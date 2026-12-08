@@ -141,7 +141,7 @@ export class LocalMcpServer {
     const identity = runtimeConnectionIdentity(host, callContext);
     const home = host.homeDirectory;
     return new ProjectDeletionService(this.withCatalog, { isPanelAlive: () => false, releaseProject: async databasePath => { await this.localHost.closeProject(databasePath); } })
-      // MCP has no dialog to ask: the files in the default output directory stay where they are, whatever the request carries (SSC-23).
+      // MCP has no dialog to ask: the files in the default location stay where they are, whatever the request carries (SSC-23).
       .deleteProject(home, { ...request, actor_id: identity.actor_id, output_files: "keep" });
   }
 
@@ -184,7 +184,7 @@ export class LocalMcpServer {
     const sessionActor = (call: McpToolCallContext) => runtimeSessionActor(this.runtimeContextHost, call) ?? undefined;
     const auditActor = sessionCall ? sessionActor(sessionCall) : undefined;
     const runtimeSessionId = auditActor?.slice(current.context.actor_id.length + 1);
-    if (auditActor) current.context = { ...current.context, audit_actor_id: auditActor, actor_kind: "runtime", runtime_session_id: runtimeSessionId };
+    if (auditActor) current.context = { ...current.context, audit_actor_id: auditActor, runtime_session_id: runtimeSessionId };
     const signal = mcpRequestSignal(this.connectionState.signal, this.transportLifetime.signal);
     const checkContext = () => { signal.throwIfAborted();
       if (this.runtimeConnection !== connection || this.currentActions().context.actor_id !== current.context.actor_id
@@ -206,13 +206,13 @@ export class LocalMcpServer {
         ports: createActionMcpPorts({ service, context: () => context, serverInfo: SERVER_INFO, toolName: molisWorkActionToolName, known }) };
     }
     const reference = this.runtimeConnection ? molisWorkHostProjectReference(this.runtimeConnection) : undefined;
-    const { context } = await authorizeMcpActions(this.localHost, current.context, home, reference, checkContext, checkContext, () => { if (this.localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "原系统服务已关闭"); });
+    const { context } = await authorizeMcpActions(this.localHost, current.context, reference, checkContext, checkContext, () => { if (this.localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "原系统服务已关闭"); });
     return { ...current, context,
       ports: createActionMcpPorts({ service: current.service, context: () => context, serverInfo: SERVER_INFO, toolName: molisWorkActionToolName, known }) };
   }
 
-  private async ensureCatalog(): Promise<AssembledMcpCatalog & { actionServiceError?: ActionError }> {
-    try { await this.restoreBoundSessionConnection(); }
+  private async ensureCatalog(callContext: McpToolCallContext = EMPTY_TOOL_CALL_CONTEXT): Promise<AssembledMcpCatalog & { actionServiceError?: ActionError }> {
+    try { await this.restoreBoundSessionConnection(callContext); }
     catch (error) {
       if (!this.actionServiceUrl || !mcpResidentUnavailable(error)) throw error;
     }
@@ -241,7 +241,7 @@ export class LocalMcpServer {
       actionToolName: molisWorkActionToolName,
       ...(locale ? { locale } : {}),
       authorized_actions: this.actionServiceUrl ? discovered.map(view => ({ capability_id: view.capability_id,
-        version: view.version, provider_id: view.provider.provider_id })) : localGrants,
+        provider_id: view.provider.provider_id })) : localGrants,
     });
     if (actionServiceError) {
       this.catalogCache = undefined;
@@ -257,11 +257,18 @@ export class LocalMcpServer {
     return catalog;
   }
 
-  private async restoreBoundSessionConnection(): Promise<void> {
-    if (this.runtimeConnection || this.audience !== "runtime") return;
-    const host = this.runtimeContextHost;
-    if (!host?.homeDirectory) return;
-    if (this.actionServiceUrl) { await this.forwardContext("restore", EMPTY_TOOL_CALL_CONTEXT); return; }
+  /**
+   * BLIND-14: implicitly connect a bound Runtime session or directory default (`workspace_default`) on first call or session/cwd change
+   * without forcing a manual `molis_work_v1_context_resolve` round-trip. Unbound or suggested contexts stay unbound (never guessed), and
+   * per-space `client:use` (C-09/C-11) still gates every discovered/called action.
+   */
+  private async restoreBoundSessionConnection(callContext: McpToolCallContext = EMPTY_TOOL_CALL_CONTEXT): Promise<void> {
+    if (this.audience !== "runtime" || this.connectionState.explicit) return;
+    if (!this.runtimeContextHost?.homeDirectory) return;
+    const host = this.requireRuntimeContextHost(callContext);
+    const observed = this.connectionState.observe(host.runtimeContext);
+    if (this.runtimeConnection && observed === "current") return;
+    if (this.actionServiceUrl) { await this.forwardContext("restore", callContext); return; }
     const resolution = await this.withCatalog({ homeDirectory: host.homeDirectory }, (catalog) =>
       catalog.resolveRuntimeContext(host.runtimeContext, host.projectSuggestionClues ?? []),
     );
@@ -294,6 +301,12 @@ export class LocalMcpServer {
       return result;
     }
     const managementTool = !!this.ensureResident && this.audience === "management" && isPlatformMcpTool(name) && !isRuntimeContextMcpTool(name);
+    if (!managementTool && !isRuntimeContextMcpTool(name) && this.audience === "runtime") {
+      try { await this.restoreBoundSessionConnection(callContext); }
+      catch (error) {
+        if (!this.actionServiceUrl || !mcpResidentUnavailable(error)) throw error;
+      }
+    }
     const cached = !managementTool && !isRuntimeContextMcpTool(name) && this.catalogCache
       && this.catalogCache.audience === this.audience
       && this.catalogCache.connection === this.runtimeConnection
@@ -303,7 +316,7 @@ export class LocalMcpServer {
     const fromCache = Boolean(cachedEntry);
     const catalog: AssembledMcpCatalog & { actionServiceError?: ActionError } = managementTool
       ? assembleMcpCatalog({ audience: this.audience, actions: [], actionToolName: molisWorkActionToolName })
-      : fromCache ? cached!.catalog : await this.ensureCatalog();
+      : fromCache ? cached!.catalog : await this.ensureCatalog(callContext);
     if (catalog.actionServiceError && !isRuntimeContextMcpTool(name) && !(this.audience === "management" && isPlatformMcpTool(name))) throw catalog.actionServiceError;
     const connection = this.runtimeConnection;
     assertMcpToolAllowed({ audience: this.audience, connectionState: this.connectionState,
@@ -324,7 +337,7 @@ export class LocalMcpServer {
       const listed = entry.action;
       const instanceId = fromCache ? cached!.instanceId : this.catalogCache?.instanceId;
       const actions = await this.authorizedActions(runtimeCall, wanted => wanted === name && listed
-        ? { capability_id: listed.capability_id, version: listed.version, provider_id: listed.provider.provider_id } : undefined, instanceId);
+        ? { capability_id: listed.capability_id, provider_id: listed.provider.provider_id } : undefined, instanceId);
       try {
         return await actions.ports.callTool(name, arguments_, callContext);
       } catch (error) {
@@ -369,7 +382,7 @@ export class LocalMcpServer {
     const signal = mcpRequestSignal(this.transportLifetime.signal, this.connectionState.signal);
     if (!host.homeDirectory) throw new ActionError("actions.home_required", "MCP 自动启动需要明确的 Runtime Home");
     const connected=await this.connectedResident(signal);signal.throwIfAborted();
-    const cacheContext = operation === "restore" ? host.runtimeContext : requireMcpRuntimeContextHost({ runtimeContextHost: host }, context).runtimeContext;
+    const cacheContext = requireMcpRuntimeContextHost({ runtimeContextHost: host }, context).runtimeContext;
     return forwardMcpContext({ url: this.actionServiceUrl!, host:{...host,homeDirectory:connected.homeDirectory}, controlToken:connected.controlToken, context, operation, tool, signal,
       checkCurrent: () => { signal.throwIfAborted(); if (this.runtimeContextHost !== host) throw mcpErrors.context_changed("MCP 调用主体已变化"); },
       updateCache: (update: ContextCacheUpdate) => {

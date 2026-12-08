@@ -67,7 +67,7 @@ export function pluginReachable(entry: { readonly project_plugin_id: string }, r
 }
 
 /**
- * What the reach judgement knows of a plugin: its catalog entry. Anything else (a signed package, a test fixture) is not the catalog's to
+ * What the reach judgement knows of a plugin: its catalog entry. Anything else (a package, a test fixture) is not the catalog's to
  * judge: it runs only where it was installed.
  */
 export function reachEntry(pluginId: string): PluginRegistration | undefined {
@@ -100,7 +100,7 @@ export function projectActionAvailability(withCatalog: LocalWebCatalogRunner, ho
     // not to a project's shown-plugin list; a missing/deleted project is still a project caller.
     const homeRuntime = caller.project_id == null && action.provider.kind === "plugin"
       && !!action.provider.plugin_install_id && action.provider.project_id === undefined
-      && entry !== undefined && (!("manifest" in entry) || !!entry.runtime);
+      && entry !== undefined && !("manifest" in entry);
     return !entry || homeRuntime || pluginReachable(entry, reachable) ? { available: true }
       : { available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件" };
   };

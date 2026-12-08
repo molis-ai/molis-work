@@ -178,7 +178,7 @@ test("APR-13: the original plugin approval can dispatch once after two days", as
 
 for (const reason of ["deactivation", "permission revocation"] as const) test(`S-50/C-09 plugin ${reason} releases its pending SDK effect and the folder without executing it`, async t => {
   const grant = { scopeKey: "partition:board", capability: `review:${held.kind}` } as const;
-  const plugin = callerPlugin("review-lifecycle", "project", { [grant.capability]: true });
+  const plugin = callerPlugin("review-lifecycle", { [grant.capability]: true });
   const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS });
   const { install } = runtime.install({ definition: plugin.definition, deployment: "local", grants: plugin.held });
   await runtime.start(install.install_id);
@@ -519,7 +519,7 @@ test("worktree creation with a missing dispatch receipt remains unknown after re
 
 test("Git uses the SDK's durable effect receipt and blocks redispatch after an uncertain result across restart", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "git-effect-")), target = path.join(root, "effect-count");
-  let queue: AgentReviewQueue, adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, calls = 0;
+  let queue!: AgentReviewQueue, adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, calls = 0;
   const start = async () => {
     queue = new AgentReviewQueue();
     adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.git.test", appVersion: "1.0.0" }, storageRoot: path.join(root, "sdk"), reviewQueue: queue,

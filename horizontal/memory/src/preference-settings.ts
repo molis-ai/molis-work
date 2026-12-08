@@ -11,9 +11,9 @@ import { decodePreferenceSetting, encodePreferenceSetting, preferenceSettingSche
 export const MEMORY_SETTING_KEYS = { personal: "memory.personal_preferences", project: "memory.project_preferences" } as const;
 const actions = defineSettingsActions({
   scope: "home",
-  read: { capability_id: "memory.preferences.read", version: 1,
+  read: { capability_id: "memory.preferences.read", 
     title: "读取记忆偏好", description: "本人查看当前记忆偏好和各层选择", permissions: [MEMORY_CONFIGURE_PERMISSION] },
-  write: { capability_id: "memory.preferences.write", version: 1, effect: "local_write",
+  write: { capability_id: "memory.preferences.write", effect: "local_write",
     title: "修改记忆偏好", description: "本人采用或恢复已查看的记忆设置", permissions: [MEMORY_CONFIGURE_PERMISSION] },
 });
 const declaration: SettingsDeclaration = {
@@ -23,8 +23,8 @@ const declaration: SettingsDeclaration = {
     { key: MEMORY_SETTING_KEYS.project, title: { key: "workbench.scene.memory-project" },
       layers: ["personal", "project"], schema: preferenceSettingSchema, consequence: ["reach"] },
   ],
-  read: { capability_id: actions.read.capability_id, version: actions.read.version },
-  write: { capability_id: actions.write.capability_id, version: actions.write.version },
+  read: { capability_id: actions.read.capability_id },
+  write: { capability_id: actions.write.capability_id },
 };
 export const memorySettingActions = actions;
 export const memorySettingOwner = { provider_id: MEMORY_PROVIDER_ID, settings_entries: declaration };
@@ -90,7 +90,7 @@ export function memorySettingHandlers(ledger: MemoryLedgerPort, assertActive: ()
   const refusal = memoryErrors.forbidden("只有本人可以管理记忆偏好");
   const denied = { available: false, code: refusal.code, kind: refusal.kind, reason: refusal.message } as const;
   function availability(caller: ActionCallContext): ActionAvailability {
-    return caller.actor_id === LOCAL_PERSON_ACTOR_ID && caller.audience === "user" && caller.actor_kind !== "runtime" && !caller.host_plugin && !caller.delegated_by
+    return caller.actor_id === LOCAL_PERSON_ACTOR_ID && caller.audience === "user" && caller.principal.kind === "human" && !caller.host_plugin && !caller.delegated_by
       ? { available: true } : denied;
   }
   function forPerson(binding: ActionHandlerBinding): ActionHandlerBinding {

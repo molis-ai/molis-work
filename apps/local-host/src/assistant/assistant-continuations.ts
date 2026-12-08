@@ -22,7 +22,6 @@ type Ports = {
   changed(work: StoredWork, current: () => boolean): Promise<void>;
   /** A notice for the person (the work stopped going on by itself), raised once per key. */
   notify?(work: StoredWork, text: { label: ReturnType<typeof assistantWords>; original: string }, key: string): void;
-  holdSetups?(sessionId: string, revision: string): void;
 };
 
 /**
@@ -93,7 +92,6 @@ export class AssistantContinuations {
     try {
       const before = work.continuation_hold;
       const updated = this.ports.store.update(this.ports.actorId, work.work_id, null, { ...(writeDraft ? { draft: text } : {}), continuation_hold: "input", step_gate: undefined }, false);
-      if (updated.session_id) this.ports.holdSetups?.(updated.session_id, String(updated.revision));
       const settle = (to: StoredWork["continuation_hold"]) => {
         if (current() && this.ports.store.get(this.ports.actorId, work.work_id).continuation_hold === "input")
           this.ports.store.update(this.ports.actorId, work.work_id, null, { continuation_hold: to }, false);

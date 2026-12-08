@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { CHARACTERS_STORE_BASELINE, openCharacterRuns, openCharacters, purgeCharactersProject } from "@molis-ai/molis-work-module-characters";
+import { homeSqlitePath, personalStorageSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { projectDeletedHooksFor } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 
@@ -31,7 +32,7 @@ function seed(directory: string) {
 }
 
 const rows = (directory: string, sql: string) => {
-  const db = new DatabaseSync(join(directory, "characters", "characters.sqlite"));
+  const db = new DatabaseSync(homeSqlitePath(directory, "home"), { readOnly: true });
   try { return db.prepare(sql).all().map(row => ({ ...row })); } finally { db.close(); }
 };
 
@@ -75,16 +76,22 @@ test("RAC-255 BL-385: the Host lists Characters among a project's data owners an
   assert.deepEqual(rows(directory, "SELECT panel_id FROM character_runs"), [{ panel_id: "panel-3" }]);
 });
 
-test("MR19-12 RAC-255 BL-385: a Home with no Characters library has nothing to clear and gets none; a store at another version is refused untouched", t => {
+test("MR19-12 RAC-255 BL-385 C-11: a Home with no home.db has nothing to clear and gets none; a foreign-space home.db is refused untouched", t => {
   const empty = home(t);
   purgeCharactersProject(empty, "doomed");
-  assert.equal(existsSync(join(empty, "characters")), false, "the purge creates nothing");
-  const newer = home(t);
-  seed(newer);
-  const file = join(newer, "characters", "characters.sqlite"), db = new DatabaseSync(file);
-  const expected = CHARACTERS_STORE_BASELINE.version, found = expected + 1;
-  db.exec(`PRAGMA user_version = ${found}`); db.close();
+  assert.equal(existsSync(homeSqlitePath(empty, "home")), false, "the purge creates nothing");
+  const foreignHome = home(t);
+  seed(foreignHome);
+  releaseHeldHomeSqlite(foreignHome);
+  const file = homeSqlitePath(foreignHome, "home"), db = new DatabaseSync(file);
+  const foreign = personalStorageSpace("https://issuer.example", "test", "other-person");
+  try {
+    db.prepare("UPDATE molis_storage_space SET space_id = ?, descriptor = ? WHERE singleton = 1").run(foreign.spaceId, JSON.stringify(foreign));
+    db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+  } finally { db.close(); }
   const bytes = readFileSync(file);
-  assert.throws(() => purgeCharactersProject(newer, "doomed"), error => error instanceof ActionError && error.code === "storage.store_too_new" && error.details?.found === found && error.details?.expected === expected);
+  assert.throws(() => purgeCharactersProject(foreignHome, "doomed"), /SPACE_OWNERSHIP_MISMATCH|space_ownership_mismatch/);
   assert.deepEqual(readFileSync(file), bytes, "the refusal writes nothing");
+  void CHARACTERS_STORE_BASELINE;
+  void ActionError;
 });

@@ -8,6 +8,14 @@ import type { GoalsRelationItem, GoalsRelationView, GoalsRelationUiPrimitives } 
 export const GOALS_RELATION_UI_CONTRIBUTION_ID = "io.molis.work.native.goals.relations.v1";
 function createRelationRenderer(primitives: GoalsRelationUiPrimitives) {
   const { escapeHtml, icon } = primitives;
+/** The reasons a relation was drawn and removed, each only when one was given (BP goals relation reason optional). */
+function relationReasons(created: string | null | undefined, removed: string | null | undefined): string {
+  const parts = [
+    created?.trim() ? `${uiText("goals.relation-ui.why-was-created")}${escapeHtml(created)}` : "",
+    removed?.trim() ? `${uiText.text("goals.relation-ui.why-was-removed")}${escapeHtml(removed)}` : "",
+  ].filter(Boolean);
+  return parts.length ? `<small class="relation-reason">${parts.join(" · ")}</small>` : "";
+}
 function relationRow(
   relation: GoalRelationRecord,
   item: GoalsRelationItem,
@@ -33,13 +41,13 @@ function relationRow(
   return `<div class="relation-record relation-record--${escapeHtml(relation.state)}" id="relation-${escapeHtml(relation.relation_id)}" data-relation-id="${escapeHtml(relation.relation_id)}">
     <button class="relation-row" type="button" data-select-goal="${escapeHtml(relatedId)}" aria-label="${uiText("goals.relation-ui.open")} ${escapeHtml(relatedName)}">
       <span class="relation-kind">${escapeHtml(label)}</span>
-      <span class="relation-copy"><span class="relation-heading"><strong>${escapeHtml(relatedName)}</strong><small class="relation-goal-id">${escapeHtml(relatedId)}</small></span><small class="relation-path">${escapeHtml(path)}</small><small class="relation-reason">${uiText("goals.relation-ui.why-was-created")}${escapeHtml(relation.reason)}${deactivated ? ` · ${uiText.text("goals.relation-ui.why-was-removed")}${escapeHtml(deactivated.reason)}` : ""}</small></span>
+      <span class="relation-copy"><span class="relation-heading"><strong>${escapeHtml(relatedName)}</strong><small class="relation-goal-id">${escapeHtml(relatedId)}</small></span><small class="relation-path">${escapeHtml(path)}</small>${relationReasons(relation.reason, deactivated?.reason)}</span>
       <span class="relation-state relation-state--${escapeHtml(relation.state)}">${escapeHtml(stateLabel)}</span>
       ${icon("chevron-right")}
     </button>
     ${editable && relation.state === "active" && !item.goal.archived_at ? `<button class="relation-deactivate-open" type="button" data-relation-deactivate-open aria-expanded="false" aria-controls="${escapeHtml(deactivateId)}">${uiText("goals.relation-ui.remove")}</button>` : ""}
     ${editable && relation.state === "active" && !item.goal.archived_at ? `<form class="relation-deactivate-form" id="${escapeHtml(deactivateId)}" data-relation-deactivate-form data-live-form="relation-deactivate-${escapeHtml(relation.relation_id)}" data-relation-id="${escapeHtml(relation.relation_id)}" hidden>
-      <label><span>${uiText("goals.relation-ui.why-remove")}</span><textarea name="reason" rows="2" required placeholder="${uiText("goals.relation-ui.say-why-relation-no-longer-holds-history-stays")}"></textarea></label>
+      <label><span>${uiText("goals.relation-ui.why-remove")}</span><textarea name="reason" rows="2" placeholder="${uiText("goals.relation-ui.say-why-relation-no-longer-holds-history-stays")}"></textarea></label>
       <p class="form-error" data-relation-deactivate-error role="alert" hidden></p>
       <footer class="mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-relation-deactivate-cancel>${uiText("goals.relation-ui.cancel")}</button><button class="mw-btn mw-btn--danger" type="submit">${uiText("goals.relation-ui.confirm-removal")}</button></footer>
     </form>` : ""}
@@ -110,7 +118,7 @@ function renderRelationForm(item: GoalsRelationItem, view: GoalsRelationView): s
         <label><span>${uiText("goals.relation-ui.other-goal")}</span><select name="target_goal_id">${targetOptions}</select></label>
       </div>
       <div class="relation-live-preview" data-relation-live-preview><small>${uiText("goals.relation-ui.after-saving")}</small><strong>${escapeHtml(item.goal.title)} <span>${uiText("goals.relation-ui.depends")}</span> ${escapeHtml(firstTarget.title)}</strong><p>${uiText("goals.relation-ui.current-goal-cannot-close-until-other-goal-done")}</p></div>
-      <label class="relation-reason-field"><span>${uiText("goals.relation-ui.why-relationship-needed")}</span><textarea name="reason" rows="3" required placeholder="${uiText("goals.relation-ui.explain-why-these-goals-need-relationship-so-can")}"></textarea></label>
+      <label class="relation-reason-field"><span>${uiText("goals.relation-ui.why-relationship-needed")}</span><textarea name="reason" rows="3" placeholder="${uiText("goals.relation-ui.explain-why-these-goals-need-relationship-so-can")}"></textarea></label>
       <details class="factor-advanced" data-progressive-fields>
         <summary><span><strong>${uiText("goals.relation-ui.view-exact-direction-relationship-type")}</strong><small>${uiText("goals.relation-ui.change-these-only-when-common-choices-above-do")}</small></span>${icon("chevron-down")}</summary>
         <div class="factor-advanced-grid">

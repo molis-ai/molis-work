@@ -8,7 +8,7 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import type { PluginConnectionResponse } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { createPluginConnectionsClient, runInPluginAction, type PluginConnectionDispatch, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { createPluginConnectionsPort, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
+import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { code, codePackageServices, SERVICES_PLUGIN_ID, serviceAction, servicesCode } from "./fixtures/code-package-services.js";
 
 // S-60 for `services.connections` (PG-017 P2; S-57 is the service itself): an installed code package sends requests through the account the
@@ -22,10 +22,10 @@ const BEARER = "fixture-bearer-for-s60";
 const URL_OK = "https://api.github.com/user";
 
 const manifest = (binding?: "per_record"): PluginManifest => ({
-  plugin_uuid: SERVICES_PLUGIN_ID, version: "1.0.0", name: "Code package connections probe", kind: "app",
-  publisher: { publisher_id: "example", signature: "probe-connections" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+  plugin_uuid: SERVICES_PLUGIN_ID, name: "Code package connections probe", kind: "app",
+  publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: ["storage:private", "connections:use"].map(permission => ({ permission, reason: "probe" })),
-  capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+  capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   connections: { slots: [{ slot_id: "github", service_id: "github", reason: "probe", ...(binding ? { binding } : {}) }] },
 });
 

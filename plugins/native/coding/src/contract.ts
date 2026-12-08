@@ -20,13 +20,13 @@ const versionReference: ActionSchema = {
 
 /**
  * `coding.results.document`, defined once: Coding declares and answers it, and a plugin that takes a copy of one of Coding's fixed
- * results (Shelf's 接收项目成果) names its `capability_id` in its Manifest `capabilities.consumes` and invokes it through
+ * results (Shelf's 接收项目成果) invokes it by its `capability_id` through
  * `services.actions`, never reaching Coding's implementation. Open to the plugin audience only, so it is neither an MCP tool nor a
  * step an agent or a workflow can pick; the caller needs `artifact:read`. Coding refuses a result that is not its own fixed report
  * or change set of this project, or is no longer current, with `coding.shelf_material_invalid`.
  */
 export const codingResultDocument: ActionDefinition<CodingResultDocumentInput, CodingResultDocument> = {
-  capability_id: "coding.results.document", version: 1, operation: "query",
+  capability_id: "coding.results.document", operation: "query",
   action: {
     title: "读取 Coding 固定成果的正文", title_text: { key: "coding.action.results-document.title" },
     description: "把本项目一份固定的 Coding 执行报告或固定变更转成可复制的 Markdown 正文；已归档、不属于本项目或不是 Coding 固定成果的拒绝；只读", description_text: { key: "coding.action.results-document.description" },

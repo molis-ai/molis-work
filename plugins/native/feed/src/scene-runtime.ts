@@ -60,14 +60,17 @@ export function createFeedSceneRuntime(options: FeedSceneRuntimeOptions): { hand
   const captureScenes = (found: readonly ActionSceneView[]) =>
     found.filter(scene => scene.definition.scene_id === feedCaptureScene.scene_id && scene.definition.version === feedCaptureScene.version);
   const selection: FeedRuleJudgmentSelection = {
-    recommendations: async caller => {
+    recommendations: async (caller, itemIds) => {
+      if (itemIds?.size === 0) return { recommendations: [] };
+      const latest = host.latestJudgments(feedCaptureScene.scene_id).filter(record =>
+        (!itemIds || itemIds.has(record.subject.id)) && !!record.scene_provenance && record.outcome === "ok" && record.subject.kind === "feed_item");
+      if (!latest.length) return { recommendations: [] };
       const usages = (await scenes.usages(caller)).filter(use => use.scene_id === feedCaptureScene.scene_id && use.enabled && use.availability.available);
       const recommendations: { item_id: string; suggested_behavior_ids: string[] }[] = [];
-      for (const record of host.latestJudgments(feedCaptureScene.scene_id)) {
-        const provenance = record.scene_provenance;
-        if (!provenance || record.outcome !== "ok" || record.subject.kind !== "feed_item") continue;
+      for (const record of latest) {
+        const provenance = record.scene_provenance!;
         const binding = usages.find(use => use.binding_id === provenance.binding_id && use.revision === provenance.binding_revision
-          && use.function.capability_id === provenance.function.capability_id && use.function.version === provenance.function.version && use.function.provider_id === provenance.function.provider_id);
+          && use.function.capability_id === provenance.function.capability_id && use.function.provider_id === provenance.function.provider_id);
         if (!binding) continue;
         let item;
         try { item = await host.item(record.subject.id); }
@@ -80,7 +83,7 @@ export function createFeedSceneRuntime(options: FeedSceneRuntimeOptions): { hand
     catalog: async caller => {
       const candidates = (await actions.discover(caller)).filter(action => action.action.kind === "judgment"
         && (!action.action.subject_kinds.length || action.action.subject_kinds.includes("feed_item")));
-      const references = candidates.map(action => ({ capability_id: action.capability_id, version: action.version, provider_id: action.provider.provider_id }));
+      const references = candidates.map(action => ({ capability_id: action.capability_id, provider_id: action.provider.provider_id }));
       const views = await scenes.discoverScenesFor(caller, references);
       const choices = candidates.map((action, index) => {
         const reference = references[index]!, scene = captureScenes(views[index]!)[0];

@@ -35,7 +35,7 @@ async function request<T = unknown>(served: TestHome, method: string, path: stri
   return { status: response.status, body: text === "" ? undefined : JSON.parse(text) as T };
 }
 
-const page = (served: TestHome, projectId: string) => `/projects/${projectId}`;
+const page = (_served: TestHome, projectId: string) => `/projects/${projectId}`;
 
 const proposalInput = (prefix: string) => ({ summary: "Create a parent and child only after approval", idempotency_key: prefix,
   items: [
@@ -125,7 +125,7 @@ test("RAC-1512 a whole proposal confirmation reaches the original action with th
   const project = await served.createProject("Goals prefix proposals", ["goals"]);
   const base = page(served, project.project_id), prefix = `${base}${GOALS_PREFIX}`;
   const caller: ActionCallContext = { actor_id: "runtime:prefix-planner", audit_actor_id: "runtime:prefix-planner", runtime_session_id: "prefix-session",
-    actor_kind: "runtime", project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["goals:read", "goals:write", "attention:write"] };
+    project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["goals:read", "goals:write", "attention:write"] };
   const actions = bindActionClient(served.host.actionClient(project.reference), () => caller);
   const proposal = await actions.invoke(goalsActions.treeSubmit, proposalInput("prefix"));
   const proposalId = proposal.proposal.proposal_id;
@@ -133,7 +133,7 @@ test("RAC-1512 a whole proposal confirmation reaches the original action with th
   const decisionPath = `${base}/api/project-approvals/decide`;
   const bodyKey = randomUUID();
   const reviewed = await served.web.post<{ reference: object }>(`${base}/api/project-approvals/request`, {
-    action: { capability_id: goalsActions.treeDecide.capability_id, version: goalsActions.treeDecide.version, provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" },
+    action: { capability_id: goalsActions.treeDecide.capability_id, provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" },
     request_id: bodyKey, draft: { proposal_id: proposalId, confirm_all_pending: true, reason: "Approve from the protected page", idempotency_key: bodyKey },
   });
   const command = { reference: reviewed.reference, choice_id: "apply", request_key: bodyKey };

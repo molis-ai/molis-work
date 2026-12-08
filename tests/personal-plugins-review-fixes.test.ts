@@ -40,7 +40,7 @@ import {
   pagesManifest,
 } from "@molis-ai/molis-work-plugin-pages";
 import { pptManifest, renderPptWorkbench } from "@molis-ai/molis-work-plugin-ppt";
-import { bindDatabaseSpace, ensureStorageSpace, homeSqlitePath, pluginLibraryFile } from "@molis-ai/molis-work-storage";
+import { ensureStorageSpace, homeSqlitePath, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { homeStores, hostCompleteText } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkUninstallService } from "../apps/local-host/dist/installer/uninstall.js";
 import { RuntimeIntegrationService } from "@molis-ai/molis-work-app-local-host";
@@ -48,7 +48,7 @@ import { MolisWorkWebServiceManager } from "@molis-ai/molis-work-app-local-host"
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { BUILTIN_PLUGIN_WORKBENCH } from "../apps/workbench/dist/plugin-workbench.js";
 import { HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
-import { ensureProjectPlugins, releaseProjectPlugins } from "../apps/local-host/dist/project-plugins.js";
+import { ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, releaseProjectPlugins } from "../apps/local-host/dist/project-plugins.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
@@ -112,14 +112,23 @@ async function listenDispatcher(
 // 113-4 ②: the mainline's and the home pages' tables sit in `home/home.db`; `context-onboarding/` keeps only the staged files.
 // 113 S line: every Home-level plugin library is `libraries/<plugin_uuid>.db` and every plugin's files `plugin-files/<plugin_uuid>/` (Shelf's
 // included, once `shelf/`), so no plugin adds a store of its own.
+// 113-5 ⑥ (D2-04): the knowledge cards' tables sit in `home/home.db` and their words in `search/search.db`; `knowledge/` is retired.
 // 113-5 K2-dir: the studio's drafts and builds sit in the personal partition (`personal-space/plugin-files/plugin-studio/`); `plugin-builder/` is retired.
+// 113-4 SLIM-05: all platform Home SQLite tables converge into the 4 unified Home blocks (`home`, `observation`, `search`, `sync`);
+// `databases.home` / `plugin-libraries/` / `libraries/` / `recovery/` are retired; every plugin keeps its library in `<partition>/libraries/<uuid>.db`.
 test("Home 存储登记列出全部个人库、讨论库 server/ 和 Home 里的其余数据", () => {
   // The device bridge credential stays out of every snapshot: tests/security-invariants-home-backup.test.ts HB-06 and HB-09.
-  assert.deepEqual(homeStores().stores.map(store => store.path).sort(), ["spaces", "storage-space.json", "config/native-session-token", "config/mcp-client-credentials", "sync", "projects", "personal-space", "outputs", "logs", "backups", "plugin-runtime", "plugin-libraries", "libraries", "plugin-packages", "assistant",
-    "placement", "agent-definitions", "agent-declarations", "connectors", "context-onboarding", "blueprints", "plugin-originals", "plugin-directories", "functions", "characters", "memory", "memory-forgetting.json", "observation", "external-sessions", "conversation-attachments", "web-search", "search", "knowledge", "security", "server",
-    "artifacts", "agent-runtime", "runtime-config-backups",
-    "runtime-integrations", "runtime-integration-attempts", "browser", "plugin-files", "home", "cache", "config/automation-recommendations.json", "config/automation-offers.json", "config/onboarding.json", "config/plugin-publisher.json",
-    "config/project-arrival.json", "config/ui-locale.json", "config/mcp-tools.json", "config/external-mcp-tools.json", "config/connector-mcp-tools.json", "config/external-mcp-actions.json", "config/connector-mcp-actions.json", "computer", "directory-access", "due-registry", "evidence", "person-settings", "upgrade", "run", "config/desktop.json"].sort());
+  assert.deepEqual(homeStores().stores.map(store => store.path).sort(), [
+    "spaces", "storage-space.json", "config/native-session-token", "config/mcp-client-credentials",
+    "home", "observation", "search", "sync",
+    "projects", "personal-space", "outputs", "logs", "backups", "plugin-packages",
+    "context-onboarding", "conversation-attachments", "memory-forgetting.json", "security", "server",
+    "artifacts", "agent-runtime", "runtime-config-backups", "runtime-integrations", "runtime-integration-attempts",
+    "browser", "plugin-files", "cache",
+    "config/automation-recommendations.json", "config/automation-offers.json", "config/onboarding.json",
+    "config/project-arrival.json", "config/ui-locale.json",
+    "computer", "directory-access", "run", "config/desktop.json",
+  ].sort());
 });
 
 test("uninstall --purge 会把登记的每个 Home 存储列入删除并真正删掉", async () => {
@@ -134,19 +143,9 @@ test("uninstall --purge 会把登记的每个 Home 存储列入删除并真正�
       if (file === join(home, "storage-space.json")) ensureStorageSpace(home);
       else await writeFile(file, "personal-store\n");
     }
-    // The ledger of installed plugins' libraries is read at purge to name them (PG-022 P1b), so it is a real one, with a library in it.
-    const ledger = homeStores().get("plugin-libraries")!;
-    await rm(homeStores().libraryPath(home, ledger));
-    const ledgerDb = new DatabaseSync(homeStores().libraryPath(home, ledger));
-    ledgerDb.exec(ledger.library!.baseline.schema);
-    bindDatabaseSpace(ledgerDb, ensureStorageSpace(home));
-    ledgerDb.exec(`PRAGMA user_version = ${ledger.library!.baseline.version}`);
+    // Under SLIM-05, every installed plugin's library sits inside its partition (`<partition>/libraries/<uuid>.db`), purged with the partition root.
     const installedUuid = "5f0c2b1e-8d4a-4c3b-9e7f-1a2b3c4d5e6f";
-    ledgerDb.prepare("INSERT INTO plugin_home_libraries (plugin_id, publisher_signature, version, schema_digest, created_at) VALUES (?, ?, 1, ?, ?)")
-      .run(installedUuid, "publisher", "0".repeat(64), "2026-10-24T00:00:00.000Z");
-    ledgerDb.close();
-    // An installed plugin's library sits with every other plugin library, named by its UUID, so the `libraries` store takes it along.
-    const installedLibrary = pluginLibraryFile(home, installedUuid);
+    const installedLibrary = pluginLibraryFile(join(home, "personal-space"), installedUuid);
     await mkdir(dirname(installedLibrary), { recursive: true });
     await writeFile(installedLibrary, "an installed plugin's rows\n");
     written.push(installedLibrary);
@@ -154,7 +153,6 @@ test("uninstall --purge 会把登记的每个 Home 存储列入删除并真正�
       homeDirectory: home,
       projects: {
         inspect: async () => ({ projects: [], conflict: null }),
-        removeDemos: async () => {},
       },
       runtimeIntegrationService: new RuntimeIntegrationService({
         homeDirectory: home,
@@ -175,7 +173,7 @@ test("uninstall --purge 会把登记的每个 Home 存储列入删除并真正�
         `purge 计划要包含 ${store.path}`,
       );
     }
-    assert.ok(plan.changes.some((change) => change.target === dirname(installedLibrary)), "purge 计划要包含装进来的插件的库");
+    assert.ok(plan.changes.some((change) => change.target === join(home, "personal-space")), "purge 计划要包含分区库所在的 personal-space");
     const result = await service.confirm({
       plan_id: plan.plan_id,
       decision: "confirmed",
@@ -223,16 +221,16 @@ test("客户端使用当前插件路径", () => {
   // Since 06-2 the shared SDK request (`pluginRequest`) builds every plugin path through `host.pluginRoute`; Pages and Forms hand it theirs.
   const source = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), "utf8");
   assert.match(source("../packages/plugin-sdk/src/browser.ts"), /: host\.pluginRoute\(path\);/);
-  assert.match(source("../plugins/native/pages/src/browser/request.ts"), /pluginRequest\(host,[\s\S]*request\(method, "\/pages" \+ tail, body\)/);
+  assert.match(source("../plugins/native/pages/src/browser/request.ts"), /pluginRequest\(host,[\s\S]*request\(method, "\/pages" \+ tail, body, signal\)/);
   // The bundled page carries the shared request: it builds the path with `pluginRoute` and is handed "/pages" + tail.
   const sharedRoute = /\?\w+\.route\(\w+\):\w+\.pluginRoute\(\w+\)/;
   assert.match(PAGES_CLIENT_FACTORY_SCRIPT, sharedRoute);
-  assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /\w+\(\w+,"\/pages"\+\w+,\w+\)/);
+  assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /\w+\(\w+,"\/pages"\+\w+,\w+,\w+\)/);
   assert.ok(pagesManifest.routes?.some(route => route.method === "GET" && route.path === "/pages"), "and the Manifest declares that collection route");
   // RAC-132: Forms uses the Manifest route supplied by the shared client host (W4-04): its page calls the routes its Manifest declares, under the project, with no short path to rewrite to.
-  assert.match(source("../plugins/native/form/src/browser/request.ts"), /pluginRequest\(host,[\s\S]*request<T>\(method, "\/forms" \+ path, body\)/);
+  assert.match(source("../plugins/native/form/src/browser/request.ts"), /pluginRequest\(host,[\s\S]*request<T>\(method, "\/forms" \+ path, body, signal\)/);
   assert.match(FORM_CLIENT_FACTORY_SCRIPT, sharedRoute);
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /\w+\(\w+,"\/forms"\+\w+,\w+\)/);
+  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /\w+\(\w+,"\/forms"\+\w+,\w+,\w+\)/);
   // W5-01-DATASET-05: the Runtime client uses the exact declared collection route.
   // RAC-150: Dataset's page names its routes under the plugin ("/datasets") and asks the shared host for the full path.
   const datasetBrowser = (file: string) => readFileSync(fileURLToPath(new URL(`../plugins/native/dataset/src/browser/${file}`, import.meta.url)), "utf8");
@@ -306,7 +304,7 @@ test("再次打开库不改已有内置规则的 instructions", async () => {
     } finally {
       functions.close();
     }
-    const db = new DatabaseSync(homeSqlitePath(home, "functions"));
+    const db = new DatabaseSync(homeSqlitePath(home, "home"));
     db.prepare("UPDATE functions SET instructions = ? WHERE function_key = ?").run("用户改过", SYSTEM_HOME_DOCK_FUNCTION_KEY);
     db.close();
     // The Host registers its scenes again on the next start; that seeds nothing over what the person changed.
@@ -410,19 +408,22 @@ test("AIC-01 D-16 HTTP 保存不带版本、后存的为准；带来的旧版本
 
 test("Workbench 静态装配和实际 Runtime 贡献覆盖 catalog 的页面", async () => {
   await withHome(async home => {
+    await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
     const databasePath = join(home, "board.db");
     await seedDemoGoals(databasePath);
     const store = new LocalProjectDatabase(databasePath);
     try {
-      const { platform } = await ensureProjectPlugins({ store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID,
-        actorId: "web-user", homeDirectory: home, actions: pluginActions(store, DEMO_PROJECT_ID) });
-      assert.ok(platform, "Runtime 必须实际启动，不能仅将 app 插件从检查中排除");
+      const state = await ensureProjectPlugins({ store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID,
+        actorId: "web-user", homeDirectory: home, membersWithoutCatalog: "every shipped plugin", actions: pluginActions(store, DEMO_PROJECT_ID) });
+      assert.ok(projectPluginPlatforms(state).length > 0, "Runtime 必须实际启动，不能仅将 app 插件从检查中排除");
       // A plugin's market words are its Manifest's `summary` since W5-02 PR-B (B2); the registration no longer carries them.
       const shipped = BUILTIN_PLUGIN_CATALOG.filter(entry => Boolean(entry.manifest.summary));
       const packed = new Set(BUILTIN_PLUGIN_WORKBENCH.map(pack => pack.project_plugin_id));
       for (const entry of shipped) {
         if (packed.has(entry.project_plugin_id)) continue;
         assert.equal(entry.manifest.kind, "app", `${entry.project_plugin_id} 缺少静态装配`);
+        const platform = projectPluginPlatform(state, entry.manifest.plugin_uuid);
+        assert.ok(platform, `${entry.project_plugin_id} 未启动分区实例`);
         assert.equal(platform.supervisor.state(entry.manifest.plugin_uuid)?.status, "running", entry.project_plugin_id);
         const contribution = platform.supervisor.contribution(entry.manifest.plugin_uuid);
         assert.equal(contribution?.kind, "app");

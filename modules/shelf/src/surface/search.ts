@@ -1,4 +1,5 @@
-import { bindFileEntriesHandler, bindSearchEntriesHandler, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, fileContentOf, FILE_CONTENT_MAX_BYTES, searchRevisionOf, searchText, subjectContext, type ActionDefinition, type ActionHandlerBinding, type ActionSubjectContext, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { type ActionCallContext, bindActionHandler, type SubjectContextRequest, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, fileContentOf, searchRevisionOf, searchText, type ActionDefinition, type ActionHandlerBinding, type ActionSubjectContext, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ShelfSnapshot } from "../contract.js";
 import { shelfErrors } from "../index.js";
@@ -14,30 +15,32 @@ const withActionText = <I, O>(definition: ActionDefinition<I, O>, slug: string):
 
 /**
  * Shelf's part in the system search. Original files stay on the shelf; only text the shelf already shows is indexed.
- * Materials reach as far as `shelf.items.read` does. Clipboard history stays with the local person, like every other
+ * Materials reach as far as `shelf.items.read` does (no plugins: the shelf is the person's Home-wide store, not a space's). Clipboard history stays with the local person, like every other
  * clipboard action, so it is its own source open to `user` only: no Agent, workflow or external client finds it.
  */
-export const shelfSearchEntriesAction = withActionText(defineSearchEntriesAction("shelf.search.entries", 1,
-  [{ kind: "shelf_item", title: "置物架材料", surface: "shelf" }], "置物架材料", ["shelf:read"], "home"), "search-entries");
-export const shelfClipboardSearchEntriesAction = withActionText(defineSearchEntriesAction("shelf.clipboard.search.entries", 1,
+const entries = defineSearchEntriesAction("shelf.search.entries", 
+  [{ kind: "shelf_item", title: "置物架材料", surface: "shelf" }], "置物架材料", ["shelf:read"], "home", ["user", "agent", "workflow", "mcp"]);
+export const shelfSearchEntriesAction = withActionText({ ...entries, action: { ...entries.action, space: "home" as const } }, "search-entries");
+export const shelfClipboardSearchEntriesAction = withActionText(defineSearchEntriesAction("shelf.clipboard.search.entries", 
   [{ kind: "shelf_clip", title: "剪贴板", surface: "shelf" }], "剪贴板", ["shelf:read"], "home", ["user"]), "clipboard-search-entries");
 
 /**
  * One Shelf material by the shared subject protocol: where it is, its name and the text the shelf already shows. It
  * reaches as far as `shelf.items.read` (no plugins); a copy deleted from the shelf answers `shelf.not_found`.
  */
-const reader = defineSubjectContextAction("shelf.subject.read", 1, "shelf_item", "置物架材料", ["shelf:read"], "home");
-export const shelfSubjectAction: ActionDefinition<{ subject_id: string }, ActionSubjectContext> = withActionText(
-  { ...reader, action: { ...reader.action, execution: { cost: "none" }, audiences: ["user", "workflow", "agent", "mcp"] } },
+const reader = defineSubjectContextAction("shelf.subject.read", "shelf_item", "置物架材料", ["shelf:read"], "home");
+export const shelfSubjectAction: ActionDefinition<SubjectContextRequest, ActionSubjectContext> = withActionText(
+  { ...reader, action: { ...reader.action, execution: { cost: "none" }, audiences: ["user", "workflow", "agent", "mcp"], space: "home" } },
   "subject-read",
 );
 
-function shelfSubjectContext(snapshot: ShelfSnapshot, id: string): ActionSubjectContext {
+function shelfSubjectContext(snapshot: ShelfSnapshot, request: SubjectContextRequest, caller: ActionCallContext): ActionSubjectContext {
+  const id = request.subject_id;
   const item = [...snapshot.materials, ...snapshot.results].find(entry => entry.item_id === id);
   if (!item) throw shelfErrors.not_found("这份材料已不在 Shelf 中");
   const content = [item.preview_text, item.failure_reason].filter(Boolean).join("\n");
-  return subjectContext({ subject: { kind: "shelf_item", id }, revision: searchRevisionOf([item.status, item.name, content]), title: item.name, content,
-    open: { surface: "shelf", id } });
+  return subjectContextPage({ subject: { kind: "shelf_item", id }, revision: searchRevisionOf([item.status, item.name, content]), title: item.name, content,
+    open: { surface: "shelf", id } }, request, caller);
 }
 
 function shelfSearchEntries(snapshot: ShelfSnapshot): SearchEntry[] {
@@ -56,8 +59,8 @@ function shelfClipboardSearchEntries(snapshot: ShelfSnapshot): SearchEntry[] {
 
 /** The side panel's file tab (specs/archive/side-panel): what is on the shelf, originals previewed as themselves. Folders stay on the shelf. */
 const shelfFileKinds = [{ kind: "shelf_item", title: "置物架材料", surface: "shelf" }];
-export const shelfFileEntriesAction = withActionText(defineFileEntriesAction("shelf.files.entries", 1, shelfFileKinds, "置物架", ["shelf:read"], "home"), "files-entries");
-export const shelfFileContentAction = withActionText(defineFileContentAction("shelf.files.content", 1, shelfFileKinds, "置物架", ["shelf:read"], "home"), "files-content");
+export const shelfFileEntriesAction = withActionText(defineFileEntriesAction("shelf.files.entries", shelfFileKinds, "置物架", ["shelf:read"], "home"), "files-entries");
+export const shelfFileContentAction = withActionText(defineFileContentAction("shelf.files.content", shelfFileKinds, "置物架", ["shelf:read"], "home"), "files-content");
 
 const shelfMedia = (item: ShelfSnapshot["materials"][number]) => item.kind === "markdown" ? "text/markdown" : item.kind === "text" || item.kind === "url" || item.kind === "website" ? "text/plain"
   : /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/u.test(item.mime) ? item.mime : "application/octet-stream";
@@ -72,18 +75,18 @@ function shelfFileEntries(snapshot: ShelfSnapshot) {
 }
 
 export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promise<ShelfSnapshot>, readFile?: (itemId: string) => { item: ShelfSnapshot["materials"][number]; bytes: Buffer }): ActionHandlerBinding[] {
-  return [{ capability_id: shelfSubjectAction.capability_id, version: shelfSubjectAction.version, handle: async (_caller, input) => shelfSubjectContext(await snapshot(), (input as { subject_id: string }).subject_id) },
+  return [bindActionHandler(shelfSubjectAction, async (input, caller) => shelfSubjectContext(await snapshot(), input, caller)),
     bindSearchEntriesHandler(shelfSearchEntriesAction, async () => shelfSearchEntries(await snapshot())),
     bindSearchEntriesHandler(shelfClipboardSearchEntriesAction, async () => shelfClipboardSearchEntries(await snapshot())),
     bindFileEntriesHandler(shelfFileEntriesAction, async () => shelfFileEntries(await snapshot())),
-    { capability_id: shelfFileContentAction.capability_id, version: shelfFileContentAction.version, handle: async (_caller, input) => {
+    { capability_id: shelfFileContentAction.capability_id, handle: async (_caller, input) => {
       const subject = (input as { subject: { kind: string; id: string } }).subject;
       const current = await snapshot();
       const item = [...current.materials, ...current.results].find(entry => entry.item_id === subject.id);
       if (!item) throw shelfErrors.not_found("这份材料已不在 Shelf 中");
       const media = shelfMedia(item), revision = searchRevisionOf([item.status, item.name, item.origin_hash]);
       // Links and captured text show as text (a link in it opens in the side panel's browser); files as their bytes.
-      if (item.kind === "url" || item.kind === "website" || !readFile || item.size_bytes > FILE_CONTENT_MAX_BYTES && !media.startsWith("text/"))
+      if (item.kind === "url" || item.kind === "website" || !readFile)
         return fileContentOf({ subject, revision, title: item.name, media_type: media.startsWith("text/") ? media : "text/plain", text: item.preview_text ?? "" });
       const { bytes } = readFile(item.item_id);
       return media.startsWith("text/") ? fileContentOf({ subject, revision, title: item.name, media_type: media, text: bytes.toString("utf8") })

@@ -1,14 +1,15 @@
+import { pageSize, PAGE_REQUEST_PROPERTIES, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCursor, pageByKey, compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import { createPrologueError, type EffectOrigin, type ScenarioPack, type ToolRunner } from "@prologue/sdk";
 import { isIrreversible, ActionError, actionFieldLabelSource, actionFieldValue, exactBoundActionView, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { SKILL_ROUND_AUTO_LIMIT, SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
 import { agentErrors } from "../errors.js";
 import { presentToolReview, reviewField, reviewText, type ToolReviewField } from "../review-presentation.js";
 import type { AgentActionClient, AgentActionOffer, AgentFrozenRole } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -37,36 +38,33 @@ const PACK_ID = "molis-action-gateway";
  */
 export const HOST_GOVERNED_TOOLS: readonly string[] = [GATEWAY_TOOLS.suggest, DELEGATION_TOOLS.start, DELEGATION_TOOLS.follow, DELEGATION_TOOLS.stop, DELIVERY_TOOLS.report,
   MEMORY_TOOLS.remember, MEMORY_TOOLS.forget, MEMORY_TOOLS.erase, MEMORY_TOOLS.propose];
-/** Bound the amount of stored memory returned to the model by an explicit lookup. */
-const LIST_LIMIT = 40;
-const LIST_CHARS = 6_000;
-
-function listed<T extends { text: string }>(memories: readonly T[]) {
-  const shown: T[] = [];
-  let chars = 0;
-  for (const memory of memories) {
-    if (shown.length === LIST_LIMIT || chars + memory.text.length > LIST_CHARS) break;
-    shown.push(memory);
-    chars += memory.text.length;
-  }
-  const more = memories.length - shown.length;
-  return { memories: shown, ...(more ? { more, note: `还有 ${more} 条没有列出：在设置的记忆页里看全部` } : {}) };
+function lookupPage(args: Record<string, unknown>): PageRequest {
+  if (args.cursor != null && typeof args.cursor !== "string") throw new ActionError("actions.input_invalid", "cursor");
+  return { cursor: args.cursor, ...(args.page_size !== undefined ? { page_size: pageSize(args.page_size, 1) } : {}) };
 }
 
 export const isGatewayChange = (name: string) => name === GATEWAY_TOOLS.change || name === GATEWAY_TOOLS.direct;
 
 type Gateway = NonNullable<AgentFrozenRole["action_gateway"]> & { declare?(view: ActionView): void };
 /** `beside`: any other fields written next to the identity, which are not the capability's input. */
-interface CapabilityArgs { capability_id: string; version: number; provider_id: string; input?: unknown; beside: string[] }
+interface CapabilityArgs { capability_id: string; provider_id: string; input?: unknown; beside: string[] }
 
 const describe = (view: ActionView, direct = false) => {
+  const identity = {
+    capability_id: view.capability_id,
+    provider_id: view.provider.provider_id,
+    ...(view.provider.plugin_id ? { plugin_uuid: view.provider.plugin_id } : {}),
+    provider: view.provider.title,
+    official: view.provider.official === true,
+    ...(view.provider.summary ? { summary: view.provider.summary } : {}),
+    title: view.action.title,
+  };
   // There but not usable now: its owner's reason, and nothing to call it with (the call would be refused).
-  if (!view.availability.available) return { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id, provider: view.provider.title,
-    title: view.action.title, available: false, reason: view.availability.reason };
+  if (!view.availability.available) return { ...identity, available: false, reason: view.availability.reason };
   const effect = view.action.effect;
-  return { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id, provider: view.provider.title,
-    title: view.action.title, effect: actionReads(view) ? "read" : isIrreversible(effect) ? "irreversible-change" : effect === "exec" ? (direct ? "runs-program-reversible" : "runs-program") : direct ? "reversible-change" : "change",
-    use: actionReads(view) ? GATEWAY_TOOLS.read : direct ? GATEWAY_TOOLS.direct : GATEWAY_TOOLS.change, description: view.action.description.slice(0, 600), ...(view.action.agent_scenario ? { scenario: { title: view.action.agent_scenario.title, instructions: view.action.agent_scenario.instructions } } : {}), input_schema: view.action.input_schema };
+  return { ...identity,
+    effect: actionReads(view) ? "read" : isIrreversible(effect) ? "irreversible-change" : effect === "exec" ? (direct ? "runs-program-reversible" : "runs-program") : direct ? "reversible-change" : "change",
+    use: actionReads(view) ? GATEWAY_TOOLS.read : direct ? GATEWAY_TOOLS.direct : GATEWAY_TOOLS.change, description: view.action.description, ...(view.action.agent_scenario ? { scenario: { title: view.action.agent_scenario.title, instructions: view.action.agent_scenario.instructions } } : {}), input_schema: view.action.input_schema };
 };
 
 /** A memory tool is offered where the round was given memory, and remember, forget, erase and suggest-memory only where it was given that one. */
@@ -79,10 +77,13 @@ const toolOffered = (name: string, gateway: Gateway): boolean => Boolean((name !
 
 /** The person's memory tools; each refuses when the round was not given memory, or not that tool. */
 type GatewayToolRun = (args: Record<string, unknown>, execution: ActionToolExecution, operationId: string, callId?: string) => Promise<string>;
-function memoryExecutors(given: AgentActionClient["memory"], guarded: (run: GatewayToolRun) => ToolRunner): Record<string, ToolRunner> {
+function memoryExecutors(reader: string, given: AgentActionClient["memory"], guarded: (run: GatewayToolRun) => ToolRunner): Record<string, ToolRunner> {
   const available = () => { if (!given) throw new ActionError("actions.forbidden", "Forming memories is switched off here; tell the person you did not keep it."); return given; };
   const without = (tool: string): never => { throw new ActionError("actions.forbidden", `This work has no ${tool} tool (a work handed to you by another work cannot keep or forget memories); tell the person or the work that handed it to you that nothing was kept or forgotten.`); };
-  const text = (value: unknown, field: string, max: number) => { if (typeof value !== "string" || !value.trim() || value.length > max) throw new ActionError("actions.reference_invalid", `"${field}" must be 1–${max} characters.`); return value.trim(); };
+  const text = (value: unknown, field: string) => {
+    if (typeof value !== "string" || !value.trim()) throw new ActionError("actions.reference_invalid", `"${field}" needs non-empty text.`);
+    return value.trim();
+  };
   return {
     [MEMORY_TOOLS.remember]: guarded(async (args, { signal, dispatchWrite }, operation_id) => {
       const scope = args.scope === "project" ? "project" : args.scope === "personal" ? "personal" : args.scope === "character" ? "character" : null;
@@ -93,71 +94,72 @@ function memoryExecutors(given: AgentActionClient["memory"], guarded: (run: Gate
       if (expires !== undefined && (!Number.isFinite(expires) || expires <= Date.now()))
         throw new ActionError("actions.reference_invalid", "\"expires_at\" must be a future ISO 8601 time with its offset, e.g. the end of today in the person's time zone.");
       const remember = available().remember ?? without(MEMORY_TOOLS.remember);
-      return JSON.stringify(await dispatchWrite(MEMORY_TOOLS.remember, () => remember({ text: text(args.text, "text", 400), scope, said: text(args.said, "said", 400),
-        ...(kind ? { kind } : {}), ...(args.replaces !== undefined ? { replaces: text(args.replaces, "replaces", 200) } : {}),
+      return JSON.stringify(await dispatchWrite(MEMORY_TOOLS.remember, () => remember({ text: text(args.text, "text"), scope, said: text(args.said, "said"),
+        ...(kind ? { kind } : {}), ...(args.replaces !== undefined ? { replaces: text(args.replaces, "replaces") } : {}),
         ...(expires === undefined ? {} : { expires_at: new Date(expires).toISOString() }) }, { signal, operation_id })));
     }),
     // What is kept comes back as this tool's output only: it is not put into the Run's memory Context, so listing never counts as using them.
-    [MEMORY_TOOLS.list]: guarded(async (_args, { signal }, operation_id) => JSON.stringify(listed(await available().list({ signal, operation_id })))),
+    [MEMORY_TOOLS.list]: guarded(async (args, { signal }, operation_id) => {
+      const request = lookupPage(args);
+      const memories = await available().list({ signal, operation_id });
+      return JSON.stringify(pageByKey(memories, request, 40, memory => JSON.stringify([memory.scope, memory.memory_id]), reader, ["memories"]));
+    }),
     [MEMORY_TOOLS.forget]: guarded(async (args, { signal, dispatchWrite }, operation_id) => {
       const forget = available().forget ?? without(MEMORY_TOOLS.forget);
-      return JSON.stringify(await dispatchWrite(MEMORY_TOOLS.forget, () => forget(text(args.memory_id, "memory_id", 200), { signal, operation_id })));
+      return JSON.stringify(await dispatchWrite(MEMORY_TOOLS.forget, () => forget(text(args.memory_id, "memory_id"), { signal, operation_id })));
     }),
     // The person asking is the consent (user decision 61, their answer of 2026-12-05): it runs at once, as the person's own memory tools do.
     [MEMORY_TOOLS.erase]: guarded(async (args, { signal, dispatchWrite }, operation_id) => {
       const erase = available().erase ?? without(MEMORY_TOOLS.erase);
-      return JSON.stringify(await dispatchWrite(MEMORY_TOOLS.erase, () => erase({ memory_id: text(args.memory_id, "memory_id", 200), passage: text(args.passage, "passage", 400) }, { signal, operation_id })));
+      return JSON.stringify(await dispatchWrite(MEMORY_TOOLS.erase, () => erase({ memory_id: text(args.memory_id, "memory_id"), passage: text(args.passage, "passage") }, { signal, operation_id })));
     }),
     [MEMORY_TOOLS.propose]: guarded(async (args, { signal, dispatchWrite }, operation_id) => {
       const scope = args.scope === "project" ? "project" : args.scope === "personal" ? "personal" : null;
       if (!scope) throw new ActionError("actions.reference_invalid", "\"scope\" must be personal or project.");
       const propose = available().propose;
       if (!propose) throw new ActionError("actions.forbidden", "The person has not allowed suggestions to keep things; do not suggest, and do not say you kept anything.");
-      return JSON.stringify(await dispatchWrite(MEMORY_TOOLS.propose, () => propose({ text: text(args.text, "text", 400), scope, why: text(args.why, "why", 300), applies: text(args.applies, "applies", 200) }, { signal, operation_id })));
+      return JSON.stringify(await dispatchWrite(MEMORY_TOOLS.propose, () => propose({ text: text(args.text, "text"), scope, why: text(args.why, "why"), applies: text(args.applies, "applies") }, { signal, operation_id })));
     }),
   };
 }
 
-type Identity = Pick<CapabilityArgs, "capability_id" | "version" | "provider_id">;
-/** One exact identity as the round saw it offered: capability, version and provider together. */
-const identityKey = (args: Identity) => JSON.stringify([args.provider_id, args.capability_id, args.version]);
-const offeredKey = (view: ActionView) => identityKey({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+type Identity = Pick<CapabilityArgs, "capability_id" | "provider_id">;
+/** One exact identity as the round saw it offered: capability and provider together. */
+const identityKey = (args: Identity) => JSON.stringify([args.provider_id, args.capability_id]);
+const offeredKey = (view: ActionView) => identityKey({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
 type CapabilityRank = { available: boolean; score: number; key: string };
 const compareCapabilityRank = (a: CapabilityRank, b: CapabilityRank) =>
   Number(b.available) - Number(a.available) || b.score - a.score || compareCodeUnits(a.key, b.key);
 
-function readCapabilityCursor(cursor: unknown, query: string): CapabilityRank {
-  let fields: unknown;
-  if (typeof cursor === "string") {
-    try { fields = JSON.parse(cursor); } catch { /* The tool reports an invalid cursor below. */ }
-  }
-  if (!Array.isArray(fields) || fields[0] !== query || typeof fields[1] !== "boolean" || !Number.isSafeInteger(fields[2]) || typeof fields[3] !== "string") {
-    throw new ActionError("actions.input_invalid", "Use the next_cursor from the same query.");
-  }
-  return { available: fields[1], score: fields[2], key: fields[3] };
-}
-
-function findCapabilityPage(views: readonly ActionView[], args: Record<string, unknown>): Page<ActionView> {
+function findCapabilityPage(views: readonly ActionView[], args: Record<string, unknown>, reader: string): Page<ActionView> {
   const query = typeof args.query === "string" ? args.query.trim().toLowerCase() : "";
   const terms = query.split(/\s+/).filter(Boolean);
-  const pageSize = args.page_size ?? 8;
-  if (typeof pageSize !== "number" || !Number.isSafeInteger(pageSize) || pageSize < 1) {
-    throw new ActionError("actions.input_invalid", "page_size must be a positive integer.");
-  }
-  const matches = views.filter(view => view.action.audiences.includes("agent")).map(view => {
+  const request = lookupPage(args);
+  const paged = request.page_size !== undefined || request.cursor != null;
+  const cursor = pageCursor(["boolean", "integer", "text"], reader, ["capabilities", query]);
+  const scored = views.filter(view => view.action.audiences.includes("agent")).map(view => {
     const head = `${view.provider.title} ${view.action.title}`.toLowerCase();
-    const hay = `${head} ${view.capability_id} ${view.action.description} ${scenarioDescription(view)}`.toLowerCase();
-    const score = terms.filter(term => hay.includes(term)).length * 10 + terms.filter(term => head.includes(term)).length * 5;
-    return { view, available: view.availability.available, score, key: offeredKey(view) };
-  }).filter(row => !terms.length || row.score > 0).sort(compareCapabilityRank);
+    const hay = `${head} ${view.provider.summary ?? ""} ${view.capability_id} ${view.action.description} ${scenarioDescription(view)}`.toLowerCase();
+    const matched = terms.filter(term => hay.includes(term)).length;
+    const score = matched * 10 + terms.filter(term => head.includes(term)).length * 5;
+    return { view, available: view.availability.available, matched, score, key: offeredKey(view) };
+  }).filter(row => !terms.length || row.score > 0);
+  const allMatched = terms.length > 1 ? scored.filter(row => row.matched === terms.length) : [];
+  const matches = (allMatched.length ? allMatched : scored).sort(compareCapabilityRank);
 
-  const cursor = args.cursor == null ? undefined : readCapabilityCursor(args.cursor, query);
-  const start = cursor ? matches.findIndex(row => compareCapabilityRank(row, cursor) > 0) : 0;
-  const page = start < 0 ? [] : matches.slice(start, start + pageSize);
+  // SLIM-08 / Decision 70: return all matching candidates by default so same-name plugins/capabilities are never hidden behind an arbitrary 8-item cut;
+  // callers that explicitly pass page_size or cursor still get deterministic cursor pagination.
+  if (!paged) {
+    return { items: matches.map(row => row.view), total: matches.length, next_cursor: null };
+  }
+  const size = pageSize(request.page_size, 8);
+  const position = cursor.decode(request.cursor, () => new ActionError("actions.input_invalid", "This cursor is invalid for this search. Start with the first page."));
+  const start = position ? matches.findIndex(row => compareCapabilityRank(row, { available: position[0], score: position[1], key: position[2] }) > 0) : 0;
+  const page = start < 0 ? [] : matches.slice(start, start + size);
   const last = page.at(-1);
   return { items: page.map(row => row.view), total: matches.length,
-    next_cursor: last && start + page.length < matches.length ? JSON.stringify([query, last.available, last.score, last.key]) : null };
+    next_cursor: last && start + page.length < matches.length ? cursor.encode(last.available, last.score, last.key) : null };
 }
 
 /**
@@ -169,11 +171,9 @@ function findCapabilityPage(views: readonly ActionView[], args: Record<string, u
 function notOffered(views: readonly ActionView[], args: Identity, offered: ReadonlySet<string>): string {
   const agents = views.filter(row => row.capability_id === args.capability_id && row.action.audiences.includes("agent"));
   const seen = offered.has(identityKey(args));
-  const other = agents.find(row => row.provider.provider_id === args.provider_id && row.version !== args.version);
-  if (other) return `That capability is not offered here${seen ? " any more" : ""} at version ${args.version}; nothing ran. Its provider now offers version ${other.version}: read its input_schema with find-capabilities and, if the person still wants this, submit it again (they will be asked to confirm).`;
   if (seen) return "That capability is not offered here any more (switched off for you, removed, or no longer offered to agents); nothing ran. Do not use a different capability to do the same thing: tell the person it was not done and why, and let them decide.";
   const providers = [...new Set(agents.map(row => JSON.stringify(row.provider.provider_id)))];
-  if (providers.length) return `Provider ${JSON.stringify(args.provider_id.slice(0, 120))} offers no capability with that id; nothing ran. It is offered here by provider ${providers.slice(0, 3).join(", ")}. Look it up with find-capabilities and use the exact identity (capability_id, version, provider_id) it returns.`;
+  if (providers.length) return `Provider ${JSON.stringify(args.provider_id)} offers no capability with that id; nothing ran. It is offered here by provider ${providers.join(", ")}. Look it up with find-capabilities and use the exact identity (capability_id, provider_id) it returns.`;
   return "No capability with that exact identity is offered here (this round never found it; it may not exist under that name); nothing ran. Look it up with find-capabilities and use the identity it returns.";
 }
 
@@ -181,9 +181,8 @@ function parseCapability(args: Record<string, unknown>): CapabilityArgs {
   for (const field of ["capability_id", "provider_id"] as const) {
     if (typeof args[field] !== "string" || !args[field]) throw new ActionError("actions.reference_invalid", `${field} must be a non-empty string from find-capabilities. Nothing ran.`);
   }
-  if (!Number.isSafeInteger(args.version)) throw new ActionError("actions.reference_invalid", "version must be a JSON integer from find-capabilities, for example 1, not the string \"1\". Correct that field; nothing ran.");
-  const { capability_id: _id, version: _version, provider_id: _provider, input, ...beside } = args;
-  return { capability_id: args.capability_id as string, version: args.version as number, provider_id: args.provider_id as string, input, beside: Object.keys(beside) };
+  const { capability_id: _id, provider_id: _provider, input, ...beside } = args;
+  return { capability_id: args.capability_id as string, provider_id: args.provider_id as string, input, beside: Object.keys(beside) };
 }
 
 /**
@@ -199,7 +198,7 @@ function gatewayInput(view: ActionView, args: CapabilityArgs): unknown {
 function fitsContract(client: AgentActionClient, view: ActionView, args: CapabilityArgs): () => Promise<boolean> {
   return async () => {
     if (!client.check) return false;
-    try { await client.check({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, gatewayInput(view, args)); return true; }
+    try { await client.check({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, gatewayInput(view, args)); return true; }
     catch { return false; }
   };
 }
@@ -235,7 +234,7 @@ function guardGatewayTool(run: GatewayToolRun, runSignal?: AbortSignal, reviews?
 async function invokeGatewayAction(client: AgentActionClient, args: CapabilityArgs, view: ActionView, execution: ActionToolExecution,
   review?: ReturnType<PrologueActionReviews["forCall"]>, pinnedRevisions?: ReadonlyMap<string, string>): Promise<string> {
   try {
-    const reference = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+    const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     const input = withPinnedKnowledgeRevision(reference, gatewayInput(view, args), pinnedRevisions);
     const result = await execution.invoke(client, view, input, review);
     assertPinnedMaterialResult(reference, input, result, pinnedRevisions);
@@ -313,15 +312,15 @@ export function assertPinnedMaterialResult(
 }
 
 /**
- * Translate per-round compact skill handles (`s1`..`sN`) into their frozen exact 8-field `SkillRef`s
+ * Translate per-round compact skill handles (`s1`..`sN`) into their frozen `SkillSelection`s
  * ONLY at the Host/Gateway boundary for `system.skills` reads (`skills.body.read` and `skills.resource.read`).
- * Full 8-field `SkillRef` objects pass through unchanged; unknown string handles are rejected immediately
- * so the closed `SkillRef` contract schema is never weakened and unlisted/manual skills can never be guessed.
+ * Full `SkillSelection` objects pass through unchanged; unknown string handles are rejected immediately
+ * so the closed `SkillSelection` contract schema is never weakened and unlisted/manual skills can never be guessed.
  */
 export function resolveSkillHandleInput(
   reference: ExactActionReference,
   input: unknown,
-  handles: ReadonlyMap<string, SkillRef> | undefined,
+  handles: ReadonlyMap<string, SkillSelection> | undefined,
 ): unknown {
   if (!handles?.size || reference.provider_id !== SKILLS_PROVIDER_ID || !input || typeof input !== "object" || Array.isArray(input)) return input;
   const record = input as Record<string, unknown>;
@@ -329,17 +328,15 @@ export function resolveSkillHandleInput(
     if (typeof value !== "string") return value;
     const found = handles.get(value);
     if (!found) {
-      throw new ActionError("actions.input_invalid", `Unknown skill handle "${value.slice(0, 40)}". Use a handle (s1..sN) from this round's methods catalog or a complete SkillRef.`);
+      throw new ActionError("actions.input_invalid", `Unknown skill handle "${value.slice(0, 40)}". Use a handle (s1..sN) from this round's methods catalog or a complete SkillSelection.`);
     }
     return structuredClone(found);
   };
   if (reference.capability_id === skillCatalogActions.readBodies.capability_id
-    && reference.version === skillCatalogActions.readBodies.version
     && Array.isArray(record.refs)) {
     return { ...record, refs: record.refs.map(resolveOne) };
   }
   if (reference.capability_id === skillCatalogActions.readResource.capability_id
-    && reference.version === skillCatalogActions.readResource.version
     && typeof record.ref === "string") {
     return { ...record, ref: resolveOne(record.ref) };
   }
@@ -350,9 +347,9 @@ export function resolveSkillHandleInput(
  * Wrap an `AgentActionClient` with round-scoped skill handle translation on `check` and `invoke` ONLY
  * (never `offer`, so ephemeral per-round `sN` handles cannot persist into suggestion cards).
  */
-export function withRoundSkillHandles(client: AgentActionClient, handles: ReadonlyMap<string, SkillRef>): AgentActionClient {
+export function withRoundSkillHandles(client: AgentActionClient, handles: ReadonlyMap<string, SkillSelection>): AgentActionClient {
   if (!handles.size) return client;
-  const frozen = new Map<string, SkillRef>([...handles].map(([handle, ref]) => [handle, structuredClone(ref)]));
+  const frozen = new Map<string, SkillSelection>([...handles].map(([handle, ref]) => [handle, structuredClone(ref)]));
   return {
     ...client,
     ...(client.check ? { check: (reference, input) => client.check!(reference, resolveSkillHandleInput(reference, input, frozen)) } : {}),
@@ -371,7 +368,7 @@ function gatewayToolDefinitions(timeoutMs: number) {
     tool(GATEWAY_TOOLS.find, "Search capabilities in this scope by provider or name. Returns identities, effects and input schemas, with unavailable matches last. Pass next_cursor with the same query to read the next page. A null next_cursor ends the results.",
       { type: "object", properties: { query: { type: "string", description: "Words from the provider or capability name, separated by spaces." },
         cursor: { type: ["string", "null"] }, page_size: { type: "integer", minimum: 1, description: "Number of matches to return on this page." } }, required: ["query"] }, "read"),
-    tool(GATEWAY_TOOLS.read, `Run a read-only capability with its exact identity from find-capabilities or a catalog. For auto skills listed in the methods catalog, call ${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readBodies.capability_id}@${skillCatalogActions.readBodies.version} with {"refs":["s1"]} (or complete SkillRef) and ${skillCatalogActions.readResource.capability_id}@${skillCatalogActions.readResource.version} with {"ref":"s1","path":"..."}; weigh description, when_to_use, and when_not_to_use, read only what fits this task (at most ${SKILL_ROUND_AUTO_LIMIT} auto skills per round; user-named skills are already loaded and do not count).`, CAPABILITY_PARAMETERS, "read"),
+    tool(GATEWAY_TOOLS.read, `Run a read-only capability with its exact identity from find-capabilities or a catalog. For auto skills listed in the methods catalog, call ${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readBodies.capability_id} with {"refs":["s1"]} (or complete SkillSelection) and ${skillCatalogActions.readResource.capability_id} with {"ref":"s1","path":"..."}; weigh description, when_to_use, and when_not_to_use, read only what fits this task, most relevant first. The auto skills you pick share a text budget from this model's context window, with no fixed count; past it the rest are refused (over_limit) and the answer's cut says how many. User-named skills are already loaded and do not count.`, CAPABILITY_PARAMETERS, "read"),
     tool(GATEWAY_TOOLS.change, "Run a capability that changes data with its exact identity. The person reviews the exact capability and input before execution; do not ask separately.", CAPABILITY_PARAMETERS, "external_send"),
     tool(GATEWAY_TOOLS.direct, "Run a change marked 可撤销 (use: change-reversible) directly without confirmation when the person asked for that exact effect; it can be undone from the work. Use change-capability for all other changes.", CAPABILITY_PARAMETERS, "external_send"),
     tool(GATEWAY_TOOLS.suggest, "Offer a ready-to-run action button with its exact capability and prepared input when suggesting work the person has not asked to run yet. Nothing runs until clicked.", SUGGEST_PARAMETERS, "external_send"),
@@ -399,8 +396,8 @@ function gatewayToolDefinitions(timeoutMs: number) {
         replaces: { type: "string", description: "Existing memory id to supersede, from list-memories or memory Context (Context scope user maps to personal)." },
         expires_at: { type: "string", description: "Future ISO 8601 timestamp with offset for time-limited items (today = 23:59:59 today, this week = Sunday 23:59:59, this month = month-end 23:59:59 in the situation's time zone). Omit for long-term." },
       } }, "external_send"),
-    tool(MEMORY_TOOLS.list, "List kept memories (personal, project, Character) with id, scope, and text. Reference data only; listing does not mean applying. Use before forgetting or replacing, or when asked what is remembered.",
-      { type: "object", properties: {} }, "read"),
+    tool(MEMORY_TOOLS.list, "List a page of kept memories (personal, project, Character) with id, scope, and complete text. Pass next_cursor as cursor to continue. Reference data only; listing does not mean applying. Use before forgetting or replacing, or when asked what is remembered.",
+      { type: "object", properties: PAGE_REQUEST_PROPERTIES }, "read"),
     tool(MEMORY_TOOLS.forget, "Switch off one memory by id (from list-memories) when asked or outdated. It stops being used but stays in memory settings (not deleted); report it as switched off. Use remember with replaces to correct an existing memory.",
       { type: "object", required: ["memory_id"], properties: { memory_id: { type: "string" } } }, "external_send"),
     tool(MEMORY_TOOLS.erase, "Erase a passage (a password, a key, anything the person wants gone) from one of their memories by id (from list-memories), when they ask. Their asking is the consent: do it, then tell them which memory it was. The passage becomes •••• in a new copy; the old one and its earlier versions are cleared, and it cannot be undone.",
@@ -425,6 +422,7 @@ export function prologueActionGateway(
   pinnedRevisions?: ReadonlyMap<string, string>,
 ) {
   // Capability ids this round has seen offered (found or used), which the round's replies do not show the person.
+  const reader = globalThis.crypto.randomUUID(); // The gateway and its authenticated client belong to this round.
   const known = new Set<string>();
   // Exact identities this round has seen offered: one missing later was taken away, not guessed.
   const offered = new Set<string>();
@@ -432,7 +430,7 @@ export function prologueActionGateway(
   const guarded = (run: GatewayToolRun) => guardGatewayTool(run, runSignal);
   const change = (run: GatewayToolRun) => guardGatewayTool(run, runSignal, reviews);
   const current = async (args: CapabilityArgs, write: boolean): Promise<ActionView> => {
-    const view = await exactBoundActionView(gateway.client, { capability_id: args.capability_id, version: args.version, provider_id: args.provider_id });
+    const view = await exactBoundActionView(gateway.client, { capability_id: args.capability_id, provider_id: args.provider_id });
     if (!view || !view.action.audiences.includes("agent")) {
       const views = await gateway.client.discover();
       throw new ActionError("actions.missing", notOffered(views, args, offered));
@@ -446,11 +444,46 @@ export function prologueActionGateway(
   };
   const executors: Record<string, ToolRunner> = {
     [GATEWAY_TOOLS.find]: guarded(async args => {
-      const page = findCapabilityPage(await gateway.client.discover(), args);
-      for (const view of page.items) { known.add(view.capability_id); offered.add(offeredKey(view)); declared.note(view); }
-      return JSON.stringify({ found: page.total, shown: page.items.length, next_cursor: page.next_cursor,
-        capabilities: page.items.map(view => describe(view, mayRunDirect(view, gateway.client.direct?.(view)))),
-        ...(page.total === 0 ? { note: "Nothing matches; try the provider's name or a shorter word from the capability directory." } : {}) });
+      const page = findCapabilityPage(await gateway.client.discover(), args, reader);
+      const capabilities: ReturnType<typeof describe>[] = [];
+      const candidates = new Map<string, {
+        plugin_uuid?: string;
+        provider_id: string;
+        name: string;
+        official: boolean;
+        summary?: string;
+        capabilities: Array<{ capability_id: string; title: string; available: boolean }>;
+      }>();
+      for (const view of page.items) {
+        known.add(view.capability_id); offered.add(offeredKey(view)); declared.note(view);
+        const item = describe(view, mayRunDirect(view, gateway.client.direct?.(view)));
+        capabilities.push(item);
+        let group = candidates.get(view.provider.provider_id);
+        if (!group) {
+          group = {
+            ...(view.provider.plugin_id ? { plugin_uuid: view.provider.plugin_id } : {}),
+            provider_id: view.provider.provider_id,
+            name: view.provider.title,
+            official: view.provider.official === true,
+            ...(view.provider.summary ? { summary: view.provider.summary } : {}),
+            capabilities: [],
+          };
+          candidates.set(view.provider.provider_id, group);
+        }
+        group.capabilities.push({
+          capability_id: view.capability_id,
+          title: view.action.title,
+          available: view.availability.available,
+        });
+      }
+      return JSON.stringify({
+        found: page.total,
+        shown: page.items.length,
+        next_cursor: page.next_cursor,
+        candidates: [...candidates.values()],
+        capabilities,
+        ...(page.total === 0 ? { note: "Nothing matches; try the provider's name or a shorter word from the capability directory." } : {}),
+      });
     }),
     [GATEWAY_TOOLS.read]: guarded(async (args, execution) => {
       const parsed = parseCapability(args);
@@ -462,17 +495,17 @@ export function prologueActionGateway(
       // The button's own words sit beside the identity; anything else there is refused with the capability's contract.
       const { title: _title, summary: _summary, editable: _editable, missing: _missing, ...call } = args;
       const parsed = parseCapability(call);
-      const view = await exactBoundActionView(gateway.client, { capability_id: parsed.capability_id, version: parsed.version, provider_id: parsed.provider_id });
+      const view = await exactBoundActionView(gateway.client, { capability_id: parsed.capability_id, provider_id: parsed.provider_id });
       if (!view || !view.action.audiences.includes("agent") || !view.availability.available) throw new ActionError("actions.missing", "That capability is not available here; nothing was suggested. Search again with find-capabilities.");
       try {
         const recorded = await dispatchWrite(GATEWAY_TOOLS.suggest, () => gateway.client.offer!({ ...offerWords(args),
-          reference: { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input: gatewayInput(view, parsed) }, signal));
+          reference: { capability_id: view.capability_id, provider_id: view.provider.provider_id }, input: gatewayInput(view, parsed) }, signal));
         return JSON.stringify({ offered: recorded.offer_id, note: "Shown to the person as a button; nothing has run. Do not call change-capability for the same thing unless they ask you to." });
       } catch (error) { throw await inputRefusal(error, view.action.input_schema, fitsContract(gateway.client, view, parsed)); }
     }),
     ...delegationExecutors(gateway.client.delegate, guarded),
     ...deliveryExecutors(gateway.client.deliver, guarded),
-    ...memoryExecutors(gateway.client.memory, guarded),
+    ...memoryExecutors(reader, gateway.client.memory, guarded),
     [GATEWAY_TOOLS.change]: change(async (args, execution, _operation, callId) => {
       if (!gateway.operate) throw new ActionError("actions.forbidden", "This role may only read.");
       const parsed = parseCapability(args);
@@ -506,7 +539,7 @@ export function prologueActionGateway(
 
 /** What a sub-task's result must satisfy, item by item (specs/proactive-assistant §7.3.1): hung on the sub-task's own object where the work has a project. */
 const DELEGATE_REQUIREMENTS = {
-  requirements: { type: "array", maxItems: 20, description: "Optional: what the result must satisfy, one item each, when the person asked for several things or will want to go through the result item by item. The sub-task reports against each, the platform records which were verified, and the person can accept or return them one by one. Set requires_person only on an item the person said they want to look at themselves.",
+  requirements: { type: "array", description: "Optional: what the result must satisfy, one item each, when the person asked for several things or will want to go through the result item by item. The sub-task reports against each, the platform records which were verified, and the person can accept or return them one by one. Set requires_person only on an item the person said they want to look at themselves.",
     items: { type: "object", required: ["statement"], properties: { statement: { type: "string", description: "One requirement, in one sentence." }, expected: { type: "string", description: "What should be seen when it holds." }, requires_person: { type: "boolean" } } } },
 } as const;
 
@@ -516,11 +549,11 @@ const DELIVERY_REPORT = {
   input: { type: "object", required: ["summary", "checks"], properties: {
     summary: { type: "string", description: "What this delivery is, and from the second one on what changed." },
     touched: { type: "array", items: { type: "string" }, description: "From the second delivery on: the ids of the requirements this round changed anything for." },
-    checks: { type: "array", minItems: 1, maxItems: 40, items: { type: "object", required: ["requirement_id", "verdict", "method", "observed"], properties: {
+    checks: { type: "array", minItems: 1, items: { type: "object", required: ["requirement_id", "verdict", "method", "observed"], properties: {
       requirement_id: { type: "string" }, verdict: { enum: ["supports", "contradicts"] }, method: { type: "string", description: "How it was checked." }, observed: { type: "string", description: "What was seen." },
       hands_on: { type: "boolean", description: "True when the product was tried by hand, as opposed to an engineering check." },
-      artifacts: { type: "array", maxItems: 8, items: { type: "object", required: ["artifact_id", "version"], properties: { artifact_id: { type: "string" }, version: { type: "integer", minimum: 1 } } }, description: "Exact versions in the 成果库 that show it." },
-      command_call_ids: { type: "array", maxItems: 8, items: { type: "string" }, description: "Commands the platform ran in this round that show it." } } } },
+      artifacts: { type: "array", items: { type: "object", required: ["artifact_id", "version"], properties: { artifact_id: { type: "string" }, version: { type: "integer", minimum: 1 } } }, description: "Exact versions in the 成果库 that show it." },
+      command_call_ids: { type: "array", items: { type: "string" }, description: "Commands the platform ran in this round that show it." } } } },
   } },
 };
 
@@ -530,37 +563,38 @@ const DELEGATE_PLACEMENT = {
   track: { type: "boolean", description: "Optional: true puts this sub-task on the work line as an event of its own, for work the person will want to follow (it makes something, or they said to keep an eye on it). Not together with for_event; leave both out for a passing errand, which then shows only in the background task panel." },
 } as const;
 
+function requiredToolText(value: unknown, field: string): string {
+  if (typeof value !== "string" || !value.trim()) throw new ActionError("actions.reference_invalid", `"${field}" must be nonempty text.`);
+  return value.trim();
+}
+
 /** A delegated work's delivery report: a thin call into the caller's own record of it (which names the object, the version and the round). */
 function deliveryExecutors(given: Gateway["client"]["deliver"], guarded: (run: GatewayToolRun) => ToolRunner): Record<string, ToolRunner> {
-  const text = (value: unknown, field: string, max: number) => {
-    if (typeof value !== "string" || !value.trim() || value.length > max) throw new ActionError("actions.reference_invalid", `"${field}" must be 1–${max} characters.`);
-    return value.trim();
-  };
   const ids = (value: unknown, field: string) => {
     if (value === undefined) return undefined;
-    if (!Array.isArray(value) || value.length > 40) throw new ActionError("actions.reference_invalid", `"${field}" must be a list of at most 40 ids.`);
-    return value.map((item, index) => text(item, `${field}[${index}]`, 200));
+    if (!Array.isArray(value)) throw new ActionError("actions.reference_invalid", `"${field}" must be a list of ids.`);
+    return value.map((item, index) => requiredToolText(item, `${field}[${index}]`));
   };
   return {
     [DELIVERY_TOOLS.report]: guarded(async (args, { signal, dispatchWrite }) => {
       if (!given) throw new ActionError("actions.forbidden", "This work was handed no requirements to report against; say what you did in your reply.");
       // The object, the version and the round are the Host's to name (S-assistant-delivery-own-object): the tool's declared input has no
       // field for any of them, the runtime refuses a call that carries one, and nothing below reads one.
-      if (!Array.isArray(args.checks) || !args.checks.length || args.checks.length > 40) throw new ActionError("actions.reference_invalid", "\"checks\" must list 1–40 requirements.");
+      if (!Array.isArray(args.checks) || !args.checks.length) throw new ActionError("actions.reference_invalid", "\"checks\" must list at least one requirement.");
       const checks = args.checks.map((raw, index) => {
         const item = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>, at = `checks[${index}]`;
         if (item.verdict !== "supports" && item.verdict !== "contradicts") throw new ActionError("actions.reference_invalid", `"${at}.verdict" must be supports or contradicts.`);
-        const artifacts = item.artifacts === undefined ? undefined : Array.isArray(item.artifacts) && item.artifacts.length <= 8 ? item.artifacts.map((one, place) => {
+        const artifacts = item.artifacts === undefined ? undefined : Array.isArray(item.artifacts) ? item.artifacts.map((one, place) => {
           const artifact = (one && typeof one === "object" ? one : {}) as Record<string, unknown>;
           if (!Number.isInteger(artifact.version) || (artifact.version as number) < 1) throw new ActionError("actions.reference_invalid", `"${at}.artifacts[${place}].version" must be the exact version number.`);
-          return { artifact_id: text(artifact.artifact_id, `${at}.artifacts[${place}].artifact_id`, 200), version: artifact.version as number };
-        }) : (() => { throw new ActionError("actions.reference_invalid", `"${at}.artifacts" must be a list of at most 8.`); })();
+          return { artifact_id: requiredToolText(artifact.artifact_id, `${at}.artifacts[${place}].artifact_id`), version: artifact.version as number };
+        }) : (() => { throw new ActionError("actions.reference_invalid", `"${at}.artifacts" must be a list.`); })();
         const calls = ids(item.command_call_ids, `${at}.command_call_ids`);
-        return { requirement_id: text(item.requirement_id, `${at}.requirement_id`, 200), verdict: item.verdict as "supports" | "contradicts", method: text(item.method, `${at}.method`, 1000), observed: text(item.observed, `${at}.observed`, 2000),
+        return { requirement_id: requiredToolText(item.requirement_id, `${at}.requirement_id`), verdict: item.verdict as "supports" | "contradicts", method: requiredToolText(item.method, `${at}.method`), observed: requiredToolText(item.observed, `${at}.observed`),
           ...(item.hands_on === true ? { hands_on: true } : {}), ...(artifacts?.length ? { artifacts } : {}), ...(calls?.length ? { command_call_ids: calls } : {}) };
       });
       const touched = ids(args.touched, "touched");
-      return JSON.stringify({ delivery: await dispatchWrite(DELIVERY_TOOLS.report, () => given.report({ summary: text(args.summary, "summary", 2000), ...(touched ? { touched } : {}), checks }, signal)) });
+      return JSON.stringify({ delivery: await dispatchWrite(DELIVERY_TOOLS.report, () => given.report({ summary: requiredToolText(args.summary, "summary"), ...(touched ? { touched } : {}), checks }, signal)) });
     }),
   };
 }
@@ -570,37 +604,33 @@ function delegationExecutors(given: Gateway["client"]["delegate"], guarded: (run
   const available = () => { if (!given) throw new ActionError("actions.forbidden", "This work cannot hand out sub-tasks (a delegated work does not delegate further)."); return given; };
   const delegate = { start: (...args: Parameters<NonNullable<typeof given>["start"]>) => available().start(...args), status: (...args: Parameters<NonNullable<typeof given>["status"]>) => available().status(...args),
     follow_up: (...args: Parameters<NonNullable<typeof given>["follow_up"]>) => available().follow_up(...args), stop: (...args: Parameters<NonNullable<typeof given>["stop"]>) => available().stop(...args) };
-  const text = (value: unknown, field: string, max: number) => {
-    if (typeof value !== "string" || !value.trim() || value.length > max) throw new ActionError("actions.reference_invalid", `"${field}" must be 1–${max} characters.`);
-    return value.trim();
-  };
   return {
     [DELEGATION_TOOLS.start]: guarded(async (args, { signal, dispatchWrite }) => {
       // Passed whole: the delegation says when there are too many, and each text keeps the rule for brought text where it lands.
       const materials = Array.isArray(args.materials) ? args.materials.flatMap(item => item && typeof item === "object" && typeof (item as { title?: unknown }).title === "string" && typeof (item as { text?: unknown }).text === "string"
         ? [{ title: (item as { title: string }).title, text: (item as { text: string }).text }] : []) : [];
-      const character = typeof args.character === "string" && args.character.trim() ? args.character.trim().slice(0, 200) : undefined;
+      const character = typeof args.character === "string" && args.character.trim() ? args.character.trim() : undefined;
       const event = args.for_event as { kind?: unknown; id?: unknown } | undefined;
-      const for_event = event && typeof event === "object" ? { kind: text(event.kind, "for_event.kind", 120), id: text(event.id, "for_event.id", 256) } : undefined;
+      const for_event = event && typeof event === "object" ? { kind: requiredToolText(event.kind, "for_event.kind"), id: requiredToolText(event.id, "for_event.id") } : undefined;
       if (for_event && args.track === true) throw new ActionError("actions.reference_invalid", "Give for_event or track, not both.");
-      if (args.requirements !== undefined && (!Array.isArray(args.requirements) || args.requirements.length > 20)) throw new ActionError("actions.reference_invalid", "\"requirements\" must be a list of at most 20 items.");
+      if (args.requirements !== undefined && !Array.isArray(args.requirements)) throw new ActionError("actions.reference_invalid", "\"requirements\" must be a list.");
       const requirements = ((args.requirements as unknown[] | undefined) ?? []).map((raw, index) => {
         const item = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-        return { statement: text(item.statement, `requirements[${index}].statement`, 1000), ...(item.expected === undefined ? {} : { expected: text(item.expected, `requirements[${index}].expected`, 1000) }), ...(item.requires_person === true ? { requires_person: true } : {}) };
+        return { statement: requiredToolText(item.statement, `requirements[${index}].statement`), ...(item.expected === undefined ? {} : { expected: requiredToolText(item.expected, `requirements[${index}].expected`) }), ...(item.requires_person === true ? { requires_person: true } : {}) };
       });
-      const started = await dispatchWrite(DELEGATION_TOOLS.start, () => delegate.start({ title: text(args.title, "title", 80), brief: text(args.brief, "brief", 8000), acceptance: text(args.acceptance, "acceptance", 2000), ...(materials.length ? { materials } : {}), ...(character ? { character } : {}),
+      const started = await dispatchWrite(DELEGATION_TOOLS.start, () => delegate.start({ title: requiredToolText(args.title, "title"), brief: requiredToolText(args.brief, "brief"), acceptance: requiredToolText(args.acceptance, "acceptance"), ...(materials.length ? { materials } : {}), ...(character ? { character } : {}),
         ...(for_event ? { for_event } : {}), ...(args.track === true ? { track: true } : {}), ...(requirements.length ? { requirements } : {}) }, signal));
       return JSON.stringify({ delegated: started, note: "It runs in the background now and you will be told when it ends or needs the person: answer the person now and end this round; do not wait for it with check-delegated-work, and do not redo its part yourself meanwhile." });
     }),
     [DELEGATION_TOOLS.check]: guarded(async (args, { signal }) => {
-      const ids = Array.isArray(args.work_ids) ? args.work_ids.filter((id): id is string => typeof id === "string").slice(0, 20) : undefined;
+      const ids = Array.isArray(args.work_ids) ? args.work_ids.filter((id): id is string => typeof id === "string") : undefined;
       const wait = typeof args.wait_seconds === "number" ? Math.max(0, Math.min(50, Math.floor(args.wait_seconds))) * 1000 : 0;
       return JSON.stringify({ works: await delegate.status({ ...(ids ? { work_ids: ids } : {}), wait_ms: wait }, signal) });
     }),
     [DELEGATION_TOOLS.follow]: guarded(async (args, { signal, dispatchWrite }) => JSON.stringify({ work: await dispatchWrite(DELEGATION_TOOLS.follow,
-      () => delegate.follow_up(text(args.work_id, "work_id", 200), text(args.text, "text", 8000), signal)) })),
+      () => delegate.follow_up(requiredToolText(args.work_id, "work_id"), requiredToolText(args.text, "text"), signal)) })),
     [DELEGATION_TOOLS.stop]: guarded(async (args, { signal, dispatchWrite }) => JSON.stringify({ work: await dispatchWrite(DELEGATION_TOOLS.stop,
-      () => delegate.stop(text(args.work_id, "work_id", 200), signal)) })),
+      () => delegate.stop(requiredToolText(args.work_id, "work_id"), signal)) })),
   };
 }
 
@@ -637,7 +667,7 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
   let parsed: CapabilityArgs;
   try { parsed = parseCapability((input ?? {}) as Record<string, unknown>); } catch (error) { return INVALID_INPUT + (error as Error).message; }
   const views = await gateway.client.discover();
-  const view = views.find(row => row.capability_id === parsed.capability_id && row.version === parsed.version && row.provider.provider_id === parsed.provider_id);
+  const view = views.find(row => row.capability_id === parsed.capability_id && row.provider.provider_id === parsed.provider_id);
   if (!view || !view.action.audiences.includes("agent")) return notOffered(views, parsed, offered ?? new Set());
   known?.add(view.capability_id); offered?.add(offeredKey(view));
   if (!view.availability.available) return `${view.availability.code}: ${view.availability.reason}; nothing was done.`;
@@ -650,7 +680,7 @@ export async function gatewayProblem(gateway: Gateway, toolName: string, input: 
   const sent = capabilityInput(view, parsed.input);
   try {
     if (isGatewayChange(toolName) && review) await review.calls.prepare(review.origin, toolName, input, view, gatewayInput(view, parsed), gateway.client, toolName === GATEWAY_TOOLS.direct);
-    else await gateway.client.check?.({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, gatewayInput(view, parsed));
+    else await gateway.client.check?.({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, gatewayInput(view, parsed));
   }
   catch (error) {
     const kind = sent === null ? "null" : Array.isArray(sent) ? "array" : typeof sent;
@@ -726,7 +756,7 @@ export function actionToolReview(view: ActionView, tool: string, sent: unknown) 
       { value: [reviewText(isIrreversible(effect) ? "value.irreversible" : "value.reversible")] }),
     ...inputFields(view.action.input_schema, sent),
     reviewField("完整参数", JSON.stringify(sent, null, 2), "exact-arguments", { format: "exact" }),
-    reviewField("能力", `${view.action.description}（${view.capability_id}@${view.version}，${view.provider.provider_id}）`, "capability", { format: "exact" }),
+    reviewField("能力", `${view.action.description}（${view.capability_id}，${view.provider.provider_id}）`, "capability", { format: "exact" }),
   ]);
 }
 

@@ -1,6 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { parseWorkspaceFileSubjectId, WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { MATERIAL_REF_LIMITS, type MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { PRESENTATION_FORM_KINDS, type FieldRole, type FormKind, type OwnedPresentationObject, type PresentationObject, type PresentationOverview,
   type PresentationOverviewDeclaration, type PresentationValueItem, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -24,21 +24,21 @@ function closed(value: unknown, part: string, keys: readonly string[]): Record<s
   if (Object.keys(record).some(key => !keys.includes(key))) throw refused(part);
   return record;
 }
-function text(value: unknown, part: string, limit: number): asserts value is string {
-  if (typeof value !== "string" || value.length === 0 || value.length > limit) throw refused(part);
+function text(value: unknown, part: string): asserts value is string {
+  if (typeof value !== "string" || value.length === 0) throw refused(part);
 }
 function positive(value: unknown, part: string): void {
   if (!Number.isSafeInteger(value) || (value as number) < 1) throw refused(part);
 }
 function version(value: unknown): void {
   const reference = closed(value, "pin.version", ["artifact_id", "version"]);
-  text(reference.artifact_id, "pin.version.artifact_id", MATERIAL_REF_LIMITS.artifact_id);
+  text(reference.artifact_id, "pin.version.artifact_id");
   positive(reference.version, "pin.version.version");
 }
 function subject(value: unknown): string {
   const named = closed(value, "subject", ["kind", "id"]);
-  text(named.kind, "subject.kind", MATERIAL_REF_LIMITS.subject_kind);
-  text(named.id, "subject.id", MATERIAL_REF_LIMITS.subject_id);
+  text(named.kind, "subject.kind");
+  text(named.id, "subject.id");
   if (named.kind === WORKSPACE_FILE_SUBJECT_KIND) {
     const file = parseWorkspaceFileSubjectId(named.id);
     // The folder id is what `projects.directories.map_source@1` names (at most 200, no control characters): a longer one could never be mapped back.
@@ -54,7 +54,7 @@ function pin(value: unknown, kind: string): void {
   const mode = closed(value, "pin", ["mode", "read_revision", "version"]).mode;
   if (mode === "current") {
     const revision = closed(value, "pin", ["mode", "read_revision"]).read_revision;
-    text(revision, "pin.read_revision", MATERIAL_REF_LIMITS.revision);
+    text(revision, "pin.read_revision");
     if (kind === WORKSPACE_FILE_SUBJECT_KIND && !WORKSPACE_FILE_REVISION.test(revision)) throw refused("pin.read_revision");
   } else if (mode === "fixed" || mode === "snapshot") version(closed(value, "pin", ["mode", "version"]).version);
   else throw refused("pin.mode");
@@ -62,7 +62,7 @@ function pin(value: unknown, kind: string): void {
 function range(value: unknown): void {
   const selected = closed(value, "range", ["anchor", "line", "length", "page"]);
   if (Object.keys(selected).length === 0) throw refused("range");
-  if (selected.anchor !== undefined) text(selected.anchor, "range.anchor", MATERIAL_REF_LIMITS.anchor);
+  if (selected.anchor !== undefined) text(selected.anchor, "range.anchor");
   for (const key of ["line", "length", "page"]) if (selected[key] !== undefined) positive(selected[key], `range.${key}`);
 }
 
@@ -121,10 +121,10 @@ export function presentationValuesProblems(input: PresentationValuesInput, value
  * service runs it on every overview it reads and an author runs it in its tests; the output's shape is the action's schema's to check.
  */
 export function presentationOverviewProblems(declaration: PresentationOverviewDeclaration, overview: PresentationOverview): string[] {
-  const offered = new Set((declaration.start ?? []).map(entry => `${entry.capability_id}@${entry.version}`));
+  const offered = new Set((declaration.start ?? []).map(entry => `${entry.capability_id}`));
   const seen = new Set<string>();
   const starts = overview.start.flatMap((entry, index) => {
-    const key = `${entry.capability_id}@${entry.version}`;
+    const key = `${entry.capability_id}`;
     const problem = !offered.has(key) ? `start[${index}] ${key} 不在声明的 overview.start 里` : seen.has(key) ? `start[${index}] ${key} 重复` : null;
     seen.add(key);
     return problem ? [problem] : [];

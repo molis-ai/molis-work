@@ -26,7 +26,7 @@ test("RAC-156 every word the Workflows page says has a stable key with both lang
   assert.deepEqual(forwarding.map(({ file, text }) => `${file}: ${text.trim()}`), [], "raw Host words do not enter a translator");
   const used = new Set<string>(calls.map(call => call.key));
   assertPageWords("workflows", used);
-  const html = withPageText("en", ["workflows"], () => renderWorkflowsWorkbench({ primitives: { escape: String } }));
+  const html = withPageText("en", ["workflows"], () => renderWorkflowsWorkbench({ primitives: { escape: String, text: String } }));
   assert.ok(html.includes(pageText("en", "workflows")("workflows.ui.new-flow")), "the server-drawn page speaks through the translator");
   assert.doesNotMatch(html, /[一-鿿]/u, "no Chinese is drawn into the page directly");
 });

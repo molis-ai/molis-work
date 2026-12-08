@@ -1,5 +1,5 @@
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { UI_HELP_LIMITS, type UiHelpDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
+import { type UiHelpDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "../json-value.js";
 import { renderButton, type MwButtonOptions } from "./button.js";
 import { cx, escapeHtml, renderAttrs, type AttrValue } from "./html.js";
@@ -7,7 +7,7 @@ import { icon, type PluginIconName } from "./icon.js";
 import { tryOwnedTextRef } from "./text-ref.js";
 import { pluginTextOwner, type TextOwner } from "./text-owner.js";
 
-const HELP_ID = /^[a-z][a-z0-9_-]{0,63}$/u;
+const HELP_ID = /^[a-z][a-z0-9_-]*$/u;
 
 export type MwFactTone = "neutral" | "ok" | "warn" | "out";
 
@@ -112,8 +112,8 @@ function inspectHelpObject(help: unknown, owner: TextOwner, path: string, hasLoc
   for (const key of Object.keys(help)) {
     if (key !== "default_topic" && key !== "topics") problems.push(`${path} 不支持属性 ${key.slice(0, 40)}`);
   }
-  if (!Array.isArray(help.topics) || help.topics.length === 0 || help.topics.length > UI_HELP_LIMITS.maxTopics) {
-    return [...problems, `${path}.topics 必须是 1 到 ${UI_HELP_LIMITS.maxTopics} 个帮助主题的数组`];
+  if (!Array.isArray(help.topics) || help.topics.length === 0) {
+    return [...problems, `${path}.topics 必须是 非空帮助主题数组`];
   }
   const checkText = (value: unknown, field: string) => {
     const problem = helpTextProblem(value, owner, field, hasLocales);
@@ -130,7 +130,7 @@ function inspectHelpObject(help: unknown, owner: TextOwner, path: string, hasLoc
       if (!["id", "title", "first_visit_tip", "sections"].includes(key)) problems.push(`${tPath} 不支持属性 ${key.slice(0, 40)}`);
     }
     if (typeof rawTopic.id !== "string" || !HELP_ID.test(rawTopic.id)) {
-      problems.push(`${tPath}.id 必须是小写字母开头的标识（至多 ${UI_HELP_LIMITS.maxIdLength} 字符）`);
+      problems.push(`${tPath}.id 必须是小写字母开头的标识`);
     } else if (topicIds.has(rawTopic.id)) {
       problems.push(`${tPath}.id 重复：${rawTopic.id}`);
     } else {
@@ -138,8 +138,8 @@ function inspectHelpObject(help: unknown, owner: TextOwner, path: string, hasLoc
     }
     checkText(rawTopic.title, `${tPath}.title`);
     if (rawTopic.first_visit_tip !== undefined) checkText(rawTopic.first_visit_tip, `${tPath}.first_visit_tip`);
-    if (!Array.isArray(rawTopic.sections) || rawTopic.sections.length === 0 || rawTopic.sections.length > UI_HELP_LIMITS.maxSectionsPerTopic) {
-      problems.push(`${tPath}.sections 必须是 1 到 ${UI_HELP_LIMITS.maxSectionsPerTopic} 节的数组`);
+    if (!Array.isArray(rawTopic.sections) || rawTopic.sections.length === 0) {
+      problems.push(`${tPath}.sections 必须是 非空章节数组`);
       continue;
     }
     const sectionIds = new Set<string>();
@@ -165,8 +165,8 @@ function inspectHelpObject(help: unknown, owner: TextOwner, path: string, hasLoc
       if (!hasBody && !hasItems) problems.push(`${sPath} 至少需要 body 或 items`);
       if (hasBody) checkText(rawSection.body, `${sPath}.body`);
       if (hasItems) {
-        if (!Array.isArray(rawSection.items) || rawSection.items.length === 0 || rawSection.items.length > UI_HELP_LIMITS.maxItemsPerSection) {
-          problems.push(`${sPath}.items 必须是 1 到 ${UI_HELP_LIMITS.maxItemsPerSection} 条有效文字引用`);
+        if (!Array.isArray(rawSection.items) || rawSection.items.length === 0) {
+          problems.push(`${sPath}.items 必须是 非空文字引用数组`);
         } else {
           for (const [ii, item] of rawSection.items.entries()) checkText(item, `${sPath}.items[${ii}]`);
         }

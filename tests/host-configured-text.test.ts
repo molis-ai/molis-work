@@ -1,24 +1,26 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { mock } from "node:test";
 import { createServer, type Server } from "node:http";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createFileSecretStore, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { createFileSecretStore, LocalSqliteStorage, resetSecretStoreCache, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { UNMARKED_IMAGES_NOTE } from "@molis-ai/molis-work-service-agent-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { hostCompleteText, type HostCompleteText, type HostTextReceipt } from "@molis-ai/molis-work-app-local-host";
-import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { recordInstallConsent, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
 import { lingguangActions, LINGGUANG_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-lingguang";
 import { feedInformationPlanAction } from "@molis-ai/molis-work-plugin-feed";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { asideReply } from "./fixtures/ending-review.js";
 import { AGENT_PROMPT_MAX_CHARS } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { SKILLS_PERMISSIONS, skillAuthoringActions, skillWorkshopActions, type SkillAuthoredFields, type SkillTrial } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILLS_PERMISSIONS, skillAuthoringActions, skillWorkshopActions, type SkillAuthoredFields, type SkillTrial, type SkillTrialRunRequest } from "@molis-ai/molis-work-contracts/services/skills";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { observed } from "./fixtures/observation-block.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 const listen = async (server: Server) => {
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -31,7 +33,7 @@ async function fixture(run: (f: {
   modelOrigin: string; requests: { url: string; headers: Record<string, unknown>; body: any }[];
   answer: (handler: (body: any) => Promise<unknown>) => void;
 }) => Promise<void>, textForHome?: (home: string) => HostCompleteText) {
-  const home = await mkdtemp(join(tmpdir(), "configured-text-"));
+  const home = await realpath(await mkdtemp(join(tmpdir(), "configured-text-")));
   const old = { ...process.env };
   process.env.MOLIS_WORK_SECRET_BACKEND = "file";
   for (const key of ["MOLIS_WORK_TEXT_API_KEY", "MINIMAX_API_KEY", "MOLIS_WORK_TEXT_BASE_URL", "MOLIS_WORK_TEXT_MODEL", "MOLIS_WORK_TEXT_API_FORMAT"]) delete process.env[key];
@@ -87,6 +89,9 @@ test("B42-F01 Skills and Feed use the same work records for their Prologue recei
   for (const plugin_id of ["inbox", "feed"]) {
     if (!f.catalog.listProjectPlugins(project_id).includes(plugin_id)) f.catalog.addProjectPlugin({ project_id, plugin_id, actor_id: "test" });
   }
+  // The person turned Inbox on (batch 113 P3): its connections:use is agreed as that enable records it, which writing the catalog
+  // directly does not, or Inbox does not start.
+  await recordInstallConsent(f.host.permissions!.service, inboxManifest, project_id, { principal: { kind: "human", entry: "workbench" }, project_id });
   const { database_path } = f.catalog.getProject(project_id);
   const reference = molisWorkHostProjectReference({ databasePath: database_path, projectId: project_id });
   const caller: ActionCallContext = { actor_id: "test", project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
@@ -167,7 +172,7 @@ test("B42-F01 a Prologue preflight refusal has no usage, and a response held bac
   });
 });
 
-test("configured image input goes to an unmarked or vision model, is refused for a model marked as not seeing, and refuses a late result after vision is disabled (decision 51)", async () => fixture(async f => {
+test("configured image input goes to an unmarked or vision model and is refused for a model marked as not seeing (decision 51); a late answer after vision is unmarked is kept (decision 70)", async () => fixture(async f => {
   configure(f);
   const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
   await writeFile(join(f.home, "original.png"), png);
@@ -187,14 +192,15 @@ test("configured image input goes to an unmarked or vision model, is refused for
   assert.ok(!JSON.stringify(f.requests.at(-1)!.body).includes(UNMARKED_IMAGES_NOTE), "a model marked as seeing images is not told");
   const parts = f.requests.at(-1)!.body.messages.at(-1).content;
   assert.equal(parts.find((part: any) => part.type === "image_url").image_url.url, `data:image/png;base64,${png.toString("base64")}`);
+  // The pictures already went and the answer is paid for: marking the model as not seeing changes what is sent next time, not this answer.
   f.answer(async () => { setVision(false); return { choices: [{ message: { content: "late answer" } }] }; });
-  await assert.rejects(complete("Describe the original.", options), { code: "actions.configuration_changed" });
+  assert.equal(await complete("Describe the original.", options), "late answer");
   assert.equal(f.requests.length, 3);
 }));
 
-test("RAC-1880 the configured-model entrance counts a prompt in characters too: 180000 two-unit characters reach the model, a prompt over the limit and a blank one are refused", async () => fixture(async f => {
+test("SLIM-20-L1q the configured-model entrance delivers the full long prompt and rejects a blank one", async () => fixture(async f => {
   configure(f);
-  const seen: string[] = [], limit = 180_000 + AGENT_PROMPT_MAX_CHARS + 100, refusal = { message: "写作输入为空或过长，请减少材料后重试" };
+  const seen: string[] = [], limit = 180_000 + AGENT_PROMPT_MAX_CHARS + 100;
   const complete = hostCompleteText({ homeDirectory: f.home, selection: { provider_id: "configured", model_id: "configured-model" },
     resolveInference: (async () => ({ completeTextResult: async (input: { prompt: string; model: string }) => {
       seen.push(input.prompt);
@@ -203,9 +209,10 @@ test("RAC-1880 the configured-model entrance counts a prompt in characters too: 
   const sent = "\u{1F7E2}".repeat(180_000);
   assert.equal(await complete(sent), "ok");
   assert.ok(seen.length === 1 && seen[0] === sent, "the model got the prompt as written");
-  await assert.rejects(complete("a".repeat(limit + 1)), refusal);
-  await assert.rejects(complete(" \n"), refusal);
-  assert.equal(seen.length, 1);
+  const longer = "a".repeat(limit + 1);
+  assert.equal(await complete(longer), "ok");
+  await assert.rejects(complete(" \n"), { message: "写作输入为空" });
+  assert.deepEqual(seen, [sent, longer]);
 }));
 
 test("production settings HTTP -> shared connection -> Lingguang action actually calls the configured server", async () => fixture(async f => {
@@ -253,7 +260,7 @@ test("production settings HTTP -> shared connection -> Lingguang action actually
     // W3-02-D: a deleted connection is `actions.connection_required`, whose kind (unavailable) is 503 at every plugin; 灵光 answered 400 through its own mapper.
     await http(`${path}/conversations/${conversation.id}/messages`, { body: "已经断开" }, 503);
     assert.equal(f.requests.length, 1);
-    assert.equal((await host.actionClient(ref).invoke(caller, lingguangActions.getConversation, { id: conversation.id })).messages.length, 2);
+    assert.equal((await typedActionClient(host.actionClient(ref)).invoke(caller, lingguangActions.getConversation, { id: conversation.id })).messages.length, 2);
   } finally { await close(web); }
 }));
 
@@ -279,7 +286,8 @@ test("discovery never decrypts; an explicit selection stays invalid rather than 
   assert.ok(second.connection_id);
 }));
 
-for (const change of ["disconnect", "disable", "replace-model", "replace-key", "delete"] as const) {
+// Withdrawals (C-09): the connection revoked (even if enabled again before the answer), the provider switched off, its model or key replaced, or it removed.
+for (const change of ["disconnect", "disable", "disable-then-enable", "replace-model", "replace-key", "delete"] as const) {
   test(`a real pending request rejects its result after ${change}`, async () => fixture(async f => {
     const connection = configure(f);
     let entered!: () => void, release!: () => void;
@@ -292,7 +300,7 @@ for (const change of ["disconnect", "disable", "replace-model", "replace-key", "
     f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "lingguang", actor_id: "test" });
     const ref = molisWorkHostProjectReference({ databasePath: created.database_path, projectId: created.project_id });
     const caller = { actor_id: "test", project_id: created.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: LINGGUANG_ACTION_PERMISSIONS };
-    const client = host.actionClient(ref);
+    const client = typedActionClient(host.actionClient(ref));
     const { spark } = await client.invoke(caller, lingguangActions.create, { body: "材料" });
     const { conversation } = await client.invoke(caller, lingguangActions.openConversation, { spark_ids: [spark.id] });
     const pending = client.invoke(caller, lingguangActions.message, { id: conversation.id, body: "before mutation" });
@@ -301,6 +309,7 @@ for (const change of ["disconnect", "disable", "replace-model", "replace-key", "
     try {
       if (change === "replace-key") withConnectorConnections(f.home, store => store.replaceToken(connection.connection_id, "replacement-fixture-key"));
       if (change === "disconnect") withConnectorConnections(f.home, store => store.disconnect(connection.connection_id));
+      if (change === "disable-then-enable") withConnectorConnections(f.home, store => { store.setEnabled(connection.connection_id, false); store.setEnabled(connection.connection_id, true); });
       if (change === "disable") f.catalog.models.upsert({ ...f.catalog.models.get("configured")!, enabled: false });
       if (change === "replace-model") f.catalog.models.upsert({ ...f.catalog.models.get("configured")!, models: [{ model_id: "replacement", enabled: true }] });
       if (change === "delete") f.catalog.models.remove("configured");
@@ -308,6 +317,37 @@ for (const change of ["disconnect", "disable", "replace-model", "replace-key", "
     await rejected;
     assert.equal((await client.invoke(caller, lingguangActions.getConversation, { id: conversation.id })).messages.length, 0);
     assert.equal(f.requests.length, 1);
+  }));
+}
+
+// Decision 70: an edit that is the person's setting for next time is not a withdrawal. The answer already paid for is kept and saved.
+for (const change of ["rename-provider", "rename-connection", "edit-model", "add-model"] as const) {
+  test(`a real pending request keeps its answer after ${change}`, async () => fixture(async f => {
+    const connection = configure(f);
+    let entered!: () => void, release!: () => void;
+    const started = new Promise<void>(resolve => { entered = resolve; });
+    const resumed = new Promise<void>(resolve => { release = resolve; });
+    f.answer(async () => { entered(); await resumed; return { choices: [{ message: { content: "kept answer" } }] }; });
+    const created = await f.catalog.createProject({ display_name: "Pending request", actor_id: "test" });
+    f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "lingguang", actor_id: "test" });
+    const ref = molisWorkHostProjectReference({ databasePath: created.database_path, projectId: created.project_id });
+    const caller = { actor_id: "test", project_id: created.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: LINGGUANG_ACTION_PERMISSIONS };
+    const client = typedActionClient(f.host.actionClient(ref));
+    const { spark } = await client.invoke(caller, lingguangActions.create, { body: "材料" });
+    const { conversation } = await client.invoke(caller, lingguangActions.openConversation, { spark_ids: [spark.id] });
+    const pending = client.invoke(caller, lingguangActions.message, { id: conversation.id, body: "before the edit" });
+    await started;
+    try {
+      const provider = f.catalog.models.get("configured")!;
+      if (change === "rename-provider") f.catalog.models.upsert({ ...provider, display_name: "Renamed provider" });
+      if (change === "rename-connection") withConnectorConnections(f.home, store => store.rename(connection.connection_id, "Renamed connection"));
+      if (change === "edit-model") f.catalog.models.upsert({ ...provider, models: provider.models.map(model => ({ ...model, display_name: "Renamed model", context_tokens: 64_000 })) });
+      if (change === "add-model") f.catalog.models.upsert({ ...provider, models: [...provider.models, { model_id: "another-model", enabled: true }] });
+    } finally { release(); }
+    await pending;
+    const messages = (await client.invoke(caller, lingguangActions.getConversation, { id: conversation.id })).messages;
+    assert.ok(messages.some(message => message.body.includes("kept answer")), "the paid answer was saved");
+    assert.equal(f.requests.length, 1, "and nothing was asked twice");
   }));
 }
 
@@ -320,7 +360,7 @@ for (const proposal of ["initial Skill draft"] as const) test(
     const databasePath = join(f.home, "project.sqlite");
     seedDemoBoard(databasePath);
     const ref = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
-    const client = f.host.actionClient(ref);
+    const client = typedActionClient(f.host.actionClient(ref));
     const person: ActionCallContext = { actor_id: "test", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
       permissions: [...SKILLS_PERMISSIONS, "model:invoke", "feed:read", "inbox:read", "evidence:read"],
       user_action: { source: "management", conversation_ref: "fixture", message_ref: "proposal" } };
@@ -383,10 +423,10 @@ for (const use of ["revise", "replay"] as const) test(
 );
 
 test("QEA-128 replacing a connection after the Skill replies prevents sending them to the judge", { timeout: 35_000 }, async () => fixture(async f => {
-  const connection = configure(f), client = f.host.homeActionClient();
+  const connection = configure(f), client = typedActionClient(f.host.homeActionClient());
   const person: ActionCallContext = { actor_id: "test", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...SKILLS_PERMISSIONS, "model:invoke"] };
-  const input = { scope: "home", fields: { name: "分入口回放", description: "整理周报时使用。", applies_to: "both", body: "# 按状态归类" },
-    case: { title: "已知答案", task: "整理进展", expected: "按状态归类。" } } as const;
+  const input: SkillTrialRunRequest = { scope: "home", fields: { name: "分入口回放", description: "整理周报时使用。", applies_to: "both", body: "# 按状态归类" },
+    case: { title: "已知答案", task: "整理进展", expected: "按状态归类。" } };
   const bothStarted = Promise.withResolvers<void>(), firstChecked = Promise.withResolvers<void>();
   let outputs = 0, replied = 0, afterReply = 0, changed = false, judged = 0;
   f.answer(async request => {
@@ -428,7 +468,11 @@ test("protocol, cache preference, cancellation and scoped Home are preserved on 
   f.catalog.models.upsert({ ...f.catalog.models.get("anthropic")!, base_url: f.modelOrigin + "/v1/messages" });
   f.answer(async () => ({ content: [{ type: "text", text: "Anthropic reply" }] }));
   const complete = runWithMolisWorkHome(f.home, () => hostCompleteText())!;
-  assert.equal(await complete("cache this material"), "Anthropic reply");
+  // B-04: one call opens the model catalog once, however often it checks the settings it reads through it.
+  const closes = mock.method(LocalSqliteStorage.prototype, "close");
+  try { assert.equal(await complete("cache this material"), "Anthropic reply"); }
+  finally { closes.mock.restore(); }
+  assert.equal(closes.mock.calls.filter(call => (call.this as LocalSqliteStorage).path === join(f.home, "projects", "catalog.db")).length, 1);
   assert.equal(f.requests[0]!.url, "/v1/messages");
   assert.equal(f.requests[0]!.headers["x-api-key"], "anthropic-fixture-key");
   assert.equal(f.requests[0]!.headers.authorization, undefined);
@@ -504,7 +548,7 @@ test("Dataset uses the configured model connection, keeps local columns offline 
   const host = f.host;
   const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const caller = { actor_id: "test", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: DATASET_ACTION_PERMISSIONS };
-  const client = host.actionClient(ref);
+  const client = typedActionClient(host.actionClient(ref));
   assert.equal((await client.discover(caller)).find(row => row.capability_id === datasetActions.generateAi.capability_id)!.availability.available, true);
   const { dataset } = await client.invoke(caller, datasetActions.create, { title: "Private table contents are not sent" });
   await client.invoke(caller, datasetActions.generate, { id: dataset.id, prompt: "Offline column" });
@@ -539,13 +583,13 @@ test("Form uses the configured model connection, keeps local questions offline a
   const host = f.host;
   const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const caller = { actor_id: "test", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: FORM_ACTION_PERMISSIONS };
-  const client = host.actionClient(ref);
+  const client = typedActionClient(host.actionClient(ref));
   assert.equal((await client.discover(caller)).find(row => row.capability_id === formActions.draft.capability_id)!.availability.available, true);
   const { form } = await client.invoke(caller, formActions.create, { title: "Private form contents are not sent" });
   await client.invoke(caller, formActions.generate, { id: form.id, prompt: "Offline question" });
   assert.equal(f.requests.length, 0);
   f.answer(async () => ({ choices: [{ message: { content: JSON.stringify({ status: "done", questions: [{ title: "截止日期", type: "date" }] }) } }] }));
-  const generated = await client.invoke(caller, formActions.draft, { id: form.id, prompt: "计划的日期" }) as { form: { version: number; questions: Array<{ title: string }> } };
+  const generated = await client.invoke(caller, formActions.draft, { id: form.id, prompt: "计划的日期" }) as { status: "done"; form: { version: number; questions: readonly { title: string }[] } };
   assert.equal(generated.form.questions.at(-1)!.title, "截止日期");
   assert.equal(f.requests.length, 1); assert.equal(f.requests[0]!.url, "/v1/chat/completions");
   assert.equal(f.requests[0]!.headers.authorization, "Bearer configured-fixture-key");

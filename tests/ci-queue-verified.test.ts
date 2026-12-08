@@ -41,7 +41,7 @@ function api(runs: Reply, jobs: Record<number, Reply> = {}) {
 }
 const baseStep = (base: string, conclusion = "success") => ({ name: `${BASE_STEP} ${base}`, conclusion });
 const verifyJob = (conclusion: string, steps: unknown[] = [baseStep(BEFORE)]) => ({ body: { jobs: [{ name: "Gates", conclusion: "success" }, { name: REQUIRED_JOB, conclusion, steps }] } });
-const ask = (stand: ReturnType<typeof api>, sha = SHA, before = BEFORE) => queueVerified({ repo: REPO, sha, before, token: "t", api: "https://api.example", fetch: stand.fetch });
+const ask = (stand: ReturnType<typeof api>, sha = SHA, before = BEFORE) => queueVerified({ repo: REPO, sha, before, token: "t", api: "https://api.example", fetch: stand.fetch as unknown as typeof fetch });
 
 test("RAC-1900 verified only for a successful merge_group run of ci.yml on this very commit, against this push's base, whose Verify passed", async () => {
   const yes = api({ body: { workflow_runs: [run()] } }, { 7: verifyJob("success") });

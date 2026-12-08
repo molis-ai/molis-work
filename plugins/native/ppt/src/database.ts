@@ -17,6 +17,7 @@ const PPT_SCHEMA = `
     artifact_version INTEGER NOT NULL DEFAULT 0,
     publication_pending_json TEXT
   );
+  CREATE INDEX presentations_page ON presentations (updated_at DESC, id DESC);
   CREATE TABLE presentation_copies (request_id TEXT PRIMARY KEY, source_id TEXT NOT NULL, target_id TEXT NOT NULL, created_at TEXT NOT NULL);
 `;
 /**
@@ -24,6 +25,4 @@ const PPT_SCHEMA = `
  * its project; deleting a project takes its whole library. A pinned version is recorded on the deck it came from.
  */
 export const PPT_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { label: { key: "ppt.project-deletion.data" }, order: 40 }, version: 1,
-  read_permission: "ppt:read", write_permission: "ppt:write", schema: PPT_SCHEMA,
-  pinned_rows: { table: "presentations", id_column: "id", version_column: "version", artifact_id_column: "artifact_id",
-    artifact_version_column: "artifact_version", write_columns: ["updated_at"], pending_column: "publication_pending_json" } };
+  read_permission: "ppt:read", write_permission: "ppt:write", schema: PPT_SCHEMA };

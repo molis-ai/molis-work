@@ -126,14 +126,14 @@ test("RAC-825: the onboarding journey, Inbox and the continuity demo call Todo a
 });
 
 test("RAC-870: Coding exposes its result-document action from its own public contract", () => {
-  assert.deepEqual([coding.codingResultDocument.capability_id, coding.codingResultDocument.version, coding.codingResultDocument.operation],
-    ["coding.results.document", 1, "query"]);
+  assert.deepEqual([coding.codingResultDocument.capability_id, coding.codingResultDocument.operation],
+    ["coding.results.document", "query"]);
   assert.ok(codingManifest.actions?.some(row => Object.is(row, coding.codingResultDocument)));
 });
 
 test("RAC-871: the Shelf module exposes its contract from its own public entry", () => {
-  assert.deepEqual([shelf.SHELF_ADMIT_ACTION.capability_id, shelf.SHELF_ADMIT_ACTION.version, shelf.SHELF_ADMIT_ACTION.operation],
-    ["shelf.items.admit", 1, "command"]);
+  assert.deepEqual([shelf.SHELF_ADMIT_ACTION.capability_id, shelf.SHELF_ADMIT_ACTION.operation],
+    ["shelf.items.admit", "command"]);
 });
 
 test("RAC-872: the platform no longer exports the Coding or Shelf contracts", async () => {
@@ -143,8 +143,6 @@ test("RAC-872: the platform no longer exports the Coding or Shelf contracts", as
 });
 
 test("RAC-873 Audit #10: Shelf and Images discover providers by role and import neither provider", () => {
-  assert.deepEqual(shelfManifest.capabilities.consumes, []);
-  assert.deepEqual(imagesManifest.capabilities.consumes, []);
   assert.ok(shelfManifest.permissions.some(item => item.permission === "actions:invoke"), "Shelf discovers document/preview role via actions.dependencies");
   assert.ok(imagesManifest.permissions.some(item => item.permission === "actions:delegate"), "Images discovers file-copy intake role via actions:delegate");
   const sources = (root: string): string[] => readdirSync(root, { withFileTypes: true }).flatMap(entry =>
@@ -214,17 +212,17 @@ test("RAC-1752: an integration's adapter and the platform's pull receipt are the
     type Receipt = { readonly status: number; readonly not_modified: boolean; readonly etag?: string; readonly last_modified?: string; readonly final_url: string; readonly feed_title?: string; readonly home_url?: string };
     export const draft: Exact<ConnectorSignalDraft, Draft> = true;
     export const adapted: Exact<ReturnType<RawEventAdapter["toSignalDraft"]>, Draft> = true;
-    export const identity: Exact<RawEventAdapter["adapter"], { plugin_id: string; version: string }> = true;
+    export const identity: Exact<RawEventAdapter["adapter"], { plugin_id: string }> = true;
     export const bound: Exact<ReturnType<PluginIntegrationContribution["bind"]>["signal_adapter"], RawEventAdapter> = true;
     export const receipt: Exact<RssFetchReceipt, Receipt> = true;
   `), []);
   // The SDK's own adapter fills exactly those fields (the receive chain's tests use an adapter written by hand).
-  const manifest = { plugin_uuid: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e", version: "1.0.0" } as Parameters<typeof pollingIntegrationBinding>[0]["manifest"];
+  const manifest = { plugin_uuid: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e" } as Parameters<typeof pollingIntegrationBinding>[0]["manifest"];
   const binding = pollingIntegrationBinding({ manifest, provider: {} as Parameters<typeof pollingIntegrationBinding>[0]["provider"] });
   const draft = binding.signal_adapter.toSignalDraft({ provider_dedupe_id: "e1", occurred_at: "2026-10-29T00:00:00.000Z", observed_at: "2026-10-29T00:00:01.000Z",
-    payload: { kind: "mail", title: "t" } } as Parameters<typeof binding.signal_adapter.toSignalDraft>[0], { project_id: "p", source_id: "s" });
+    payload: { kind: "mail", title: "t" } } as unknown as Parameters<typeof binding.signal_adapter.toSignalDraft>[0], { project_id: "p", source_id: "s" });
   assert.deepEqual(Object.keys(draft).sort(), ["content_refs", "kind", "observed_at", "occurred_at", "payload", "provenance"]);
-  assert.deepEqual(binding.signal_adapter.adapter, { plugin_id: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e", version: "1.0.0" });
+  assert.deepEqual(binding.signal_adapter.adapter, { plugin_id: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e" });
 });
 
 test("RAC-1753: what the RSS integration refuses, YouTube channels included (folded in by 44B), is refused in its own names, 400, through the real normalizers", async () => {

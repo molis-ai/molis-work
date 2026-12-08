@@ -11,7 +11,7 @@ import type { AgentRunRef, AgentSessionRef, AgentStartRequest } from "@molis-ai/
 import { startModelStandIn } from "./fixtures/model-stand-in.ts";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 
-const owner = { project_id: "recovery-board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "recovery-install" };
+const owner = { project_id: "recovery-board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "recovery-install", actor_id: "user" };
 const model = { protocol: "anthropic-compatible", endpoint: "https://127.0.0.1:1/v1/messages", model: "offline-fixture", credential_ref: "fixture" };
 
 test("BL-100: packed SDK crash prefix closes the original pending call, not the later tool-call, after cold restart", { timeout: 60_000 }, async t => {
@@ -78,7 +78,7 @@ test("BL-100: packed SDK crash prefix closes the original pending call, not the 
   const sdk = await createRuntime({ app, host: createNodeHost({ storageRoot: answeredRoot }), preset: "local-agent" });
   try {
     const pending = (await sdk.effects.pendings.readByOrigin({ session: saved.session.session_id, run: saved.ref.run_id }))
-      .find(item => item.kind === "effect-approval" && item.state === "open");
+      .find((item: { kind: string; state: string }) => item.kind === "effect-approval" && item.state === "open");
     assert.ok(pending?.effectRef); assert.equal(pending.origin?.toolCall, "approval-edit");
     assert.notEqual(pending.effectRef.id, "approval-edit", "the effect id is not the tool call id");
     await sdk.effects.pendings.answer(pending.ref, { kind: "effect-approval", answer: "allow" }, await sdk.readClock());
@@ -268,7 +268,7 @@ test("incomplete SDK recovery remains readable but refuses a blind restart or st
       recovery: { required: true, reason: "结果未知，需要核对" }, runs: [{ ref, task: "原始要求", started_at: "2026-09-20T00:00:00Z",
         frozen: { role_id: "builder", execution: "workspace-write", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null,
           directory: { canonical_path: "/tmp/original", realpath_verified: true } } }] }),
-      queued: async () => [{ input_id: "input-1", text: "顺便看注册接口", source: "user" }] },
+      queued: async () => [{ input_id: "input-1", text: "顺便看注册接口", source: "person" }] },
     startAgentRun: async () => { starts++; throw new Error("must not start"); }, shutdown: async () => {},
   };
   const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => model });
@@ -609,7 +609,7 @@ for (const restorable of [true, false]) {
           entered.resolve(); await release.promise; titles.set(id, "saved start intent"); throw failure;
         }
         return { run: { ref: { id: `${id}-run-${count}` }, subscribe: () => () => { unsubscribed.push(id + ":events"); }, cancel: async () => {} },
-          control: { state: "running", stop() {}, pause() {}, resume() {}, steer() {}, subscribe: () => () => { unsubscribed.push(id + ":control"); } } };
+          control: { state: "running", stop() {}, pause() {}, resume() {}, steer: async () => ({ steerId: "steer-1", replayed: false }), subscribe: () => () => { unsubscribed.push(id + ":control"); } } };
       }, shutdown: async () => { shutdown++; },
     };
     const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => model });

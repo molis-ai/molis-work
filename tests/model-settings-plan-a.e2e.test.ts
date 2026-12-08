@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import test from "node:test";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
-import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
+import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 /**
  * The model settings page's first key as plan A says it (specs/assistant-service-connections §13.1, batch 13 ④b), against a stand-in
@@ -17,13 +19,16 @@ const good = "stand-in-good-key-0123456789", wrong = "stand-in-wrong-key-0123456
 test("ASC-62 the first key: refused under its field, rate limited with when it checks again, then four plain rows; a saved key refused says which key", { timeout: 120_000 }, async (t) => {
   const standIn = await startModelStandIn(good, "MOLIS_OK", { throttledKey: throttled });
   t.after(() => standIn.close());
-  const browser = await openGoalBrowser(t, "seeded");
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, click, origin } = browser;
-  const shots = reviewEvidenceUrl("model-settings-plan-a/");
-  await mkdir(shots, { recursive: true });
-  const shot = async (name: string) => writeFile(new URL(`${name}.png`, shots),
-    Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png", captureBeyondViewport: true }, sessionId)).data, "base64"));
+  const shot = async (name: string) => {
+    if (!shouldSaveReviewScreenshots()) return;
+    const shots = reviewEvidenceUrl("model-settings-plan-a/");
+    await mkdir(shots, { recursive: true });
+    await writeFile(new URL(`${name}.png`, shots),
+      Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png", captureBeyondViewport: true }, sessionId)).data, "base64"));
+  };
   const size = (width: number) => command("Emulation.setDeviceMetricsOverride", { width, height: 1000, deviceScaleFactor: 1, mobile: width < 500 }, sessionId);
   const scheme = (value: "light" | "dark") => command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value }, { name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   const setValue = (selector: string, value: string) => evaluate(`(() => { const field = document.querySelector(${JSON.stringify(selector)});
@@ -43,7 +48,7 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
 
   // A refused key: said under the field, the steps stop at the key, nothing is saved, and the key stays typed.
   await setValue("[data-model-api-key]", wrong);
-  await click("[data-model-save]");
+  await click("[data-model-save-check]");
   await waitFor("document.querySelector('[data-model-key-error]')", 20_000);
   assert.deepEqual(await evaluate(`(() => { const key = document.querySelector('[data-model-api-key]'), error = document.querySelector('[data-model-key-error]');
     return { invalid: key.getAttribute('aria-invalid'), under: key.closest('[data-model-key-field]').contains(error), role: error.getAttribute('role'),
@@ -57,7 +62,7 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
   await setValue("[data-model-api-key]", throttled);
   assert.equal(await evaluate("document.querySelector('[data-model-key-error]')"), null);
   // A 429: the service's side, both causes, and when it checks again by itself; still nothing saved.
-  await click("[data-model-save]");
+  await click("[data-model-save-check]");
   await waitFor("!document.querySelector('[data-model-limited]').hidden", 30_000);
   const limited = await evaluate<{ title: string; body: string; step: string }>(`({ title: document.querySelector('[data-model-limited] strong').textContent,
     body: document.querySelector('[data-model-limited] p').textContent, step: document.querySelector('[data-connection-progress]').dataset.state })`);
@@ -70,7 +75,7 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
 
   // The right key: saved after the check; the provider then reads as its four rows, checked just now.
   await setValue("[data-model-api-key]", good);
-  await click("[data-model-save]");
+  await click("[data-model-save-check]");
   await waitFor("/连接检查通过/.test(document.querySelector('[data-model-status]')?.textContent || '')", 20_000);
   const id = ((await providers())[0] as { provider_id: string }).provider_id;
   for (const [width, lang, mode] of [[1440, "zh", "light"], [1024, "en", "light"], [390, "zh", "dark"], [390, "en", "light"]] as const) {
@@ -113,7 +118,7 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
   await evaluate(`(() => { const select = document.querySelector('[data-model-connection]'); select.value = '';
     for (const type of ['input', 'change']) select.dispatchEvent(new Event(type, { bubbles: true })); })()`);
   await setValue("[data-model-api-key]", wrong);
-  await click("[data-model-save]");
+  await click("[data-model-save-check]");
   await waitFor("document.querySelector('[data-model-key-error]')", 20_000);
   const replacing = await said();
   assert.match(replacing.field, /拒绝了新密钥。旧密钥照常在用/);
@@ -131,7 +136,7 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
   await click("[data-model-add]");
   await evaluate(`(() => { const field = [...document.querySelectorAll('[data-model-rows] [data-model-id]')].at(-1);
     field.value = 'deepseek-other'; field.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-  await click("[data-model-save]");
+  await click("[data-model-save-check]");
   await waitFor("document.querySelector('[data-model-key-error]')", 20_000);
   const current = await said();
   assert.match(current.field, /拒绝了现在用的这把密钥/);

@@ -207,7 +207,7 @@ function renderEmpty(p: CodingUiPrimitives): string {
 }
 
 /**
- * 「本轮设置」 (screen-polish §6.7): the model's rows, then 「规则 N」 (batch12-design §3.7), whose way out when the output is the default location is the project's 输入与输出 settings.
+ * 「本轮设置」 (screen-polish §6.7): the model's rows, then 「规则 N」 (batch12-design §3.7), whose way out when the default directory is the default location is the project's 文件夹 settings.
  * The model's rows are the SDK's settings section (composer-model.ts fills its rows). The outer `coding-rules__body` is one item
  * of the form body's grid that keeps its own height: the rows clip what overflows them, so as a grid item of a body that is short
  * of room they would be squeezed to nothing instead of the body scrolling.
@@ -477,6 +477,7 @@ export interface CodingSettingsModel {
   readonly project_href?: string | null;
   readonly project_name?: string;
   readonly projects?: ReadonlyArray<{ project_id: string; name: string }>;
+  readonly mcp_connections?: ReadonlyArray<{ connection_id: string; display_name: string; mcp_endpoint?: string }>;
   readonly primitives: Pick<CodingUiPrimitives, "escape" | "text">;
 }
 
@@ -541,7 +542,7 @@ export function renderCodingSettings(model: CodingSettingsModel): string {
           <div data-mcp-http class="coding-mcp-fields" hidden>
             <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.endpoint"))}<input class="mw-input" name="endpoint" aria-label="${p.escape(uiText.text("coding.settings.mcp.endpoint-label"))}" placeholder="https://example.com/mcp"></label>
             <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.auth"))}<select class="mw-select" name="auth" aria-label="${p.escape(uiText.text("coding.settings.mcp.auth-label"))}"><option value="none">${p.escape(uiText.text("coding.settings.mcp.auth.none"))}</option><option value="connection">${p.escape(uiText.text("coding.settings.mcp.auth.connection"))}</option><option value="keep-existing">${p.escape(uiText.text("coding.settings.mcp.auth.keep"))}</option></select></label>
-            <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.account"))}<select class="mw-select" name="auth_connection_id" aria-label="${p.escape(uiText.text("coding.settings.mcp.account-label"))}"><option value="">${p.escape(uiText.text("coding.settings.mcp.choose-connection"))}</option></select></label><p>${p.escape(uiText.text("coding.settings.mcp.http-note"))}</p><a href="/settings/connections">${p.escape(uiText.text("coding.settings.mcp.connections"))}</a>
+            <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.account"))}<select class="mw-select" name="auth_connection_id" aria-label="${p.escape(uiText.text("coding.settings.mcp.account-label"))}"><option value="">${p.escape(uiText.text("coding.settings.mcp.choose-connection"))}</option>${(model.mcp_connections ?? []).map(connection => `<option value="${p.escape(connection.connection_id)}"${connection.mcp_endpoint ? ` data-mcp-endpoint="${p.escape(connection.mcp_endpoint)}"` : ""}>${p.escape(connection.display_name)}</option>`).join("")}</select></label><p>${p.escape(uiText.text("coding.settings.mcp.http-note"))}</p><a href="/settings/connections">${p.escape(uiText.text("coding.settings.mcp.connections"))}</a>
           </div>
           <label class="mw-field">${p.escape(uiText.text("coding.settings.mcp.timeout"))}<input class="mw-input" type="number" name="timeout" value="30000" min="1000" max="600000" aria-label="${p.escape(uiText.text("coding.settings.mcp.timeout-label"))}"></label>
           <label class="mw-check-row"><input class="mw-check" type="checkbox" name="enabled" checked>${p.escape(uiText.text("coding.settings.mcp.enabled"))}</label>
@@ -564,7 +565,10 @@ function executionLabel(execution: string, _p: Pick<CodingUiPrimitives, "text">)
 /**
  * The page is drawn from the platform's settings context alone (its view declares no `settings_data`): the roles are this plugin's own, from its Agent Manifest, and the runtimes, projects and the project the page was opened from are the Host's.
  */
-export function codingSettingsModel({ context, primitives }: SettingsPageModel): CodingSettingsModel {
+export function codingSettingsModel({ context, data, primitives }: SettingsPageModel): CodingSettingsModel {
+  const rawConnections = data && typeof data === "object" && "mcp_connections" in data && Array.isArray((data as { mcp_connections?: unknown }).mcp_connections)
+    ? (data as { mcp_connections: Array<{ connection_id: string; display_name: string; mcp_endpoint?: string }> }).mcp_connections
+    : undefined;
   return {
     roles: codingAgentManifest.roles.map(role => ({ ...role, execution: role.execution ?? "read-only" })),
     runtimes: context.runtimes.map(runtime => ({ ...runtime,
@@ -575,6 +579,7 @@ export function codingSettingsModel({ context, primitives }: SettingsPageModel):
     projects: context.projects.map(project => ({ project_id: project.project_id, name: project.name })),
     project_name: context.project?.name,
     project_href: context.project?.href ?? null,
+    ...(rawConnections ? { mcp_connections: rawConnections } : {}),
     primitives,
   };
 }

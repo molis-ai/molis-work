@@ -42,44 +42,59 @@ const frozen = (subject: ActionSubject, read: Extract<SubjectRead, { state: "ok"
 
 type Draft = (typeof workBriefActions.save extends ActionDefinition<infer Input, unknown> ? Input : never)["draft"];
 
-/** Every cite, attention object and action of the draft, checked as the caller: what cannot be read or run refuses the save, naming it (WBR-03). */
+/** Something of the draft that cannot be used as given: the step is kept and marked, the brief is saved (decision 70, no refusing a draft). */
+class Unavailable extends Error {}
+
+/**
+ * Every cite, attention object and action of the draft, read as the caller. Nothing refuses the save (WBR-03): a sentence with no basis
+ * is marked `no_basis`, a basis that cannot be read keeps its gap (`gone` or `unreadable`), an action that is not available is an
+ * `unavailable` step. Each mark is stored with the version and shown where the sentence or the step is.
+ */
 async function checkedDraft(draft: Draft, current: BriefVersion | null, views: readonly ActionView[], ports: BriefPorts, at: string): Promise<Omit<BriefBody, "sources">> {
   const directory = ports.directory();
   for (const [index, claim] of draft.claims.entries()) {
-    if (claim.supplied_by === "owner" ? claim.cites?.length : !claim.cites?.length)
-      throw workBriefErrors.invalid(claim.supplied_by === "owner" ? "本人口述的句子不带依据" : "每句话至少要有一条依据，或标为本人口述", { claim: index });
+    if (claim.supplied_by === "owner" && claim.cites?.length) throw workBriefErrors.invalid("本人口述的句子不带依据", { claim: index });
   }
   const subjects = [...draft.claims.flatMap(claim => claim.cites ?? []), ...(draft.attention ?? []).map(item => item.subject)];
   const reads = await readBriefSubjects(directory, views, subjects);
-  const read = (subject: ActionSubject, where: Record<string, unknown>) => {
+  const cited = (subject: ActionSubject): Cite => {
     const found = reads.get(briefSubjectKey(subject));
-    if (found?.state !== "ok") throw workBriefErrors.cite_unreadable("有一条依据读不到，简报没有保存", { ...where, subject, state: found?.state ?? "unreadable" });
-    return found;
+    return found?.state === "ok" ? frozen(subject, found, at)
+      : { subject: { kind: subject.kind, id: subject.id }, owner_plugin_id: "", revision: "", title: "", read_at: at, gap: found?.state ?? "unreadable" };
   };
   const known = new Set(current?.claims.map(claim => claim.claim_id));
   const used = new Set<string>();
-  const claims = draft.claims.map((claim, index): Claim => {
+  const claims = draft.claims.map((claim): Claim => {
     const kept = claim.claim_id && known.has(claim.claim_id) && !used.has(claim.claim_id) ? claim.claim_id : ports.newId("c");
     used.add(kept);
-    return { claim_id: kept, text: claim.text, cites: (claim.cites ?? []).map(subject => frozen(subject, read(subject, { claim: index }), at)),
-      ...(claim.supplied_by ? { supplied_by: claim.supplied_by } : {}) };
+    return { claim_id: kept, text: claim.text, cites: (claim.cites ?? []).map(cited),
+      ...(claim.supplied_by ? { supplied_by: claim.supplied_by } : claim.cites?.length ? {} : { no_basis: true as const }) };
   });
-  const attention = (draft.attention ?? []).map((item, index): AttentionItem => ({ item_id: ports.newId("a"), subject: { kind: item.subject.kind, id: item.subject.id },
-    owner_plugin_id: read(item.subject, { attention: index }).owner_plugin_id, why: item.why, ...(item.blocked ? { blocked: true as const } : {}) }));
+  // An object the caller cannot read is kept with no owner: what is shown to a reader is only what that reader can read (`shownTo`).
+  const attention = (draft.attention ?? []).map((item): AttentionItem => {
+    const found = reads.get(briefSubjectKey(item.subject));
+    return { item_id: ports.newId("a"), subject: { kind: item.subject.kind, id: item.subject.id }, owner_plugin_id: found?.state === "ok" ? found.owner_plugin_id : "",
+      why: item.why, ...(item.blocked ? { blocked: true as const } : {}) };
+  });
   const next: NextOption[] = [];
-  for (const [index, option] of (draft.next ?? []).entries()) {
+  for (const option of draft.next ?? []) {
     const base = { option_id: ports.newId("o"), text: option.text, why: option.why, ...(option.subject ? { subject: { kind: option.subject.kind, id: option.subject.id } } : {}) };
     if (option.act.kind === "assistant") { next.push({ ...base, act: { kind: "assistant" } }); continue; }
     const offer = option.act;
-    const card = await draftActionCard(base.option_id, { title: option.text, summary: option.why, reference: offer.reference, input: offer.input }, views, {
-      now: () => new Date(at), refuse: (_reason, message) => workBriefErrors.invalid("这条下一步的动作现在不可用或输入不对，简报没有保存", { next: index, message }),
-      check: async (view, input) => {
-        try { await directory.check({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input); }
-        catch (error) { throw error instanceof ActionError ? workBriefErrors.invalid("这条下一步的动作现在不可用或输入不对，简报没有保存", { next: index, code: error.code }) : error; }
-      },
-      readSubject: async subject => { const found = (await readBriefSubjects(directory, views, [subject])).get(briefSubjectKey(subject)); return found?.state === "ok" ? found.context : found?.state === "gone" ? "missing" : null; },
-    });
-    next.push({ ...base, act: { kind: "card", card } });
+    try {
+      const card = await draftActionCard(base.option_id, { title: option.text, summary: option.why, reference: offer.reference, input: offer.input }, views, {
+        now: () => new Date(at), refuse: () => new Unavailable(),
+        check: async (view, input) => {
+          try { await directory.check({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, input); }
+          catch (error) { throw error instanceof ActionError ? new Unavailable() : error; }
+        },
+        readSubject: async subject => { const found = (await readBriefSubjects(directory, views, [subject])).get(briefSubjectKey(subject)); return found?.state === "ok" ? found.context : found?.state === "gone" ? "missing" : null; },
+      });
+      next.push({ ...base, act: { kind: "card", card } });
+    } catch (error) {
+      if (!(error instanceof Unavailable)) throw error;
+      next.push({ ...base, act: { kind: "unavailable" } });
+    }
   }
   return { claims, attention, next };
 }
@@ -168,7 +183,7 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
       if ("answered" in before) return before.answered!;
       const directory = ports.directory(), views = await directory.discover();
       const drafted = await checkedDraft(input.draft, before.current, views, ports, at);
-      const sources = withTurns(await readBriefSources(directory, views, before.current?.sources ?? [], at), drafted.attention, before.current?.sources ?? []);
+      const sources = withTurns(await readBriefSources(directory, views, before.current?.sources ?? [], at, caller.execution_signal ?? caller.signal!), drafted.attention, before.current?.sources ?? []);
       const named = input.task ? (await readBriefSubjects(directory, views, [input.task])).get(briefSubjectKey(input.task))?.state === "ok" : false;
       const body: BriefBody = { sources, ...drafted }, made = producedBy(caller, input.task, named);
       return writeBrief(caller, store => {
@@ -213,7 +228,7 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
         const { gap: _gap, ...rest } = cite;
         return now.context.revision === cite.revision && now.context.title === cite.title ? rest : frozen(cite.subject, now, at);
       }) });
-      const rows = await readBriefSources(directory, views, current?.sources ?? [], at);
+      const rows = await readBriefSources(directory, views, current?.sources ?? [], at, caller.execution_signal ?? caller.signal!);
       // The refresh is laid over the version as it is when written, so a sentence the person changed while it read is kept.
       const bodyOf = (latest: BriefVersion | null | undefined): BriefBody => {
         const attention = latest?.attention ?? [];

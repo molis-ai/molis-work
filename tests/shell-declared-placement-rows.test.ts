@@ -11,9 +11,10 @@ import { BUILTIN_PLUGIN_CATALOG, CLIENT_SCRIPT } from "@molis-ai/molis-work-app-
 import { buildMolisWorkWebView } from "./fixtures/web-view.js";
 import { renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
 import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
+import { pluginDocument } from "./fixtures/plugin-documents.js";
 
 /** The page as the Host draws it: the plugins it shows and the marked directory are the Host's (W5-02 B1). */
-const draw = (view: MolisWorkWebView, goalId?: string) => renderMolisWorkWeb(withHostPluginFacts(view), goalId);
+const draw = (view: MolisWorkWebView, goalId?: string) => renderMolisWorkWeb(withHostPluginFacts(view as never) as unknown as MolisWorkWebView, goalId);
 
 const EVERYTHING = [...BUILTIN_PLUGIN_IDS];
 
@@ -41,7 +42,7 @@ const showing = (view: MolisWorkWebView, enabled: readonly string[]) => ({ ...vi
 const hiding = (view: MolisWorkWebView, hidden: readonly string[]) => ({ ...view, enabled_plugins: EVERYTHING.filter(id => !hidden.includes(id)) }) as MolisWorkWebView;
 const only = (view: MolisWorkWebView, keep: readonly string[]) => ({ ...view,
   enabled_plugins: ["goals", ...keep.filter(id => BUILTIN_PLUGIN_IDS.includes(id) && id !== "goals")] }) as MolisWorkWebView;
-const creates = (html: string) => [...html.matchAll(/data-placement-create="([^"]*)" data-placement-create-title="([^"]*)"[^>]*>([^<]*)</gu)]
+const creates = (html: string) => [...pluginDocument(html, "goals").matchAll(/data-placement-create="([^"]*)" data-placement-create-title="([^"]*)"[^>]*>([^<]*)</gu)]
   .map(([, station, title, label]) => ({ station, title, label }));
 
 test("RAC-600 the Goal's 「为这个 Goal 新建」 buttons are the shown plugins' declared `creates`, in the declared order", () => {
@@ -136,6 +137,7 @@ test("RAC-600 RAC-602 a shown project plugin's declared create reaches the real 
     assert.deepEqual(creates(goalHtml).map(kind => kind.station), ["default-goal", "pages", "form", "dataset", "ppt"]);
     assert.deepEqual(creates(goalHtml)[0], { station: "default-goal", title: "默认 &quot;&lt;/button&gt;&lt;script&gt;&amp;", label: "默认 &quot;&lt;/button&gt;&lt;script&gt;&amp;" });
     assert.doesNotMatch(goalHtml, /默认 "<\/button><script>&/u);
+    assert.doesNotMatch(pluginDocument(goalHtml, "goals"), /默认 "<\/button><script>&/u);
     assert.doesNotMatch(goalHtml, /data-home-starts|起点 "<\/script>&/u);
 
     const empty = draw({ ...defaults, enabled_plugins: [] }, goalId);

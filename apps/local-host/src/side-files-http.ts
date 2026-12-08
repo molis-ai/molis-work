@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { logPreviewFailure } from "./host-log.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import {
-  FILE_ENTRIES_PAGE_LIMIT, SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, isArtifactPreviewAction, isFileContentSource, isFileEntriesSource,
+  SUBJECT_CONTEXT_TYPE, SUBJECT_REFERENCE_TYPE, isArtifactPreviewAction, isFileContentSource, isFileEntriesSource,
   type ActionSubjectContext, type ActionView, type FileContent, type FileEntriesPage,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { writeNativePluginJsonResponse } from "./native-plugin-http.js";
@@ -26,8 +26,8 @@ interface SideFilesPorts {
   readonly shownPlugins?: () => Promise<ReadonlySet<string>>;
 }
 
-const referenceOf = (view: ActionView) => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
-const sourceId = (view: ActionView) => `${view.provider.provider_id}|${view.capability_id}|${view.version}`;
+const referenceOf = (view: ActionView) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
+const sourceId = (view: ActionView) => `${view.provider.provider_id}|${view.capability_id}`;
 const isReader = ({ action }: Pick<ActionView, "action">) => action.input_type === SUBJECT_REFERENCE_TYPE && action.output_type === SUBJECT_CONTEXT_TYPE;
 const RAW_TYPES = new Set(["application/pdf", "image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"]);
 const textual = (mediaType: string) => /^text\/|\/(json|xml|yaml|javascript|typescript|x-sh)$|\+(json|xml)$/u.test(mediaType);
@@ -42,14 +42,14 @@ async function ownerPreview(subjectId: string, views: readonly ActionView[], inv
   });
   // Only the declared owner previews its type, and only versions it produced.
   if (!artifact || artifact.availability !== "available" || !declaration?.preview || artifact.producer_plugin_id !== declaration.plugin_id) return null;
-  const view = views.find(item => item.capability_id === declaration.preview!.capability_id && item.version === declaration.preview!.version && (!declaration.provider_id || item.provider.provider_id === declaration.provider_id) && item.availability.available);
+  const view = views.find(item => item.capability_id === declaration.preview!.capability_id && (!declaration.provider_id || item.provider.provider_id === declaration.provider_id) && item.availability.available);
   if (!view) return null;
   try { return await invoke(view, { artifact }) as FileContent; } catch (error) { logPreviewFailure(error, artifact.artifact_type_id); return null; }
 }
 
 const described = (view: ActionView) => ({ id: sourceId(view), plugin_id: view.provider.plugin_id ?? view.provider.provider_id, title: view.action.title,
   kinds: view.action.file_source!.kinds });
-const FIRST_PAGE = { cursor: null, limit: FILE_ENTRIES_PAGE_LIMIT };
+const FIRST_PAGE = { cursor: null, limit: 500 };
 
 /**
  * Every source this project shows, with its first page, in one answer (N52, specs/batch-06-shared-tools BSH-13): the side panel and a
@@ -101,7 +101,7 @@ export async function handleSideFilesHttp(request: IncomingMessage, response: Se
     if (!source) return unknownSource();
     if (route === "entries") {
       const cursor = url.searchParams.get("cursor");
-      const page = await client.invoke(caller, referenceOf(source), { cursor: cursor || null, limit: FILE_ENTRIES_PAGE_LIMIT }) as FileEntriesPage;
+      const page = await client.invoke(caller, referenceOf(source), { cursor: cursor || null, limit: 500 }) as FileEntriesPage;
       json(200, { page });
       return true;
     }

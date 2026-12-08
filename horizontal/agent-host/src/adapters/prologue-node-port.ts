@@ -5,7 +5,7 @@ import { childRoleRestorer } from "./prologue-child-setup.js";
 import { stopSdkRun } from "./prologue-stop-run.js";
 import { parentsFirst, purgeConversations } from "./prologue-session-purge.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
-import { bindExistingWorkDelegation } from "./prologue-work-delegation.js";
+import { bindExistingWorkDelegation } from "./prologue-delegations.js";
 import { subagentAuthorityProblem } from "./prologue-subagent-conversation.js";
 import { answerPending, readPendingQuestion, childQuestionScope } from "./prologue-question-port.js";
 import { readOriginalInput, resolveOriginalInput, originalInputIdByKey, sessionNotifier } from "./prologue-original-inputs.js";
@@ -529,7 +529,7 @@ async function continueSubagentAttempt(
     ? await deps.options.modelConfiguration(parentAttempt.model_selection)
     : parentAttempt.frozen_model ?? await deps.options.modelConfiguration();
   if (!model) throw agentErrors.model_not_configured("当前未配置可用模型，不能重试子任务");
-  const credentialRef = await deps.credentials.prologueRefFor(model.credential_ref);
+  const credentialRef = await deps.credentials.modelRefFor(model.credential_ref);
   const params = runModelParams(model, parentAttempt.frozen.budget ?? null, parentAttempt.frozen.reasoning_effort);
   const cache = model.prompt_cache === undefined || model.prompt_cache === "off" ? {} : { promptCache: model.prompt_cache };
   const retryText = queued ? "" : text ?? (reason?.trim()
@@ -549,7 +549,8 @@ async function continueSubagentAttempt(
   if (business) {
     if (!execution?.subagentGateway || !execution.beforeDispatch) throw agentErrors.capability_unavailable("业务子任务接续需要当前宿主动作授权");
     const gateway = await execution.subagentGateway(role, { runtime_id: PROLOGUE_RUNTIME_ID, session_id: child.session.id }).catch(error => { work?.release(); throw error; });
-    await bindBusinessSubagent(deps, child.session, role, gateway, child.tools ?? [], { assertCurrent, stopping: authority.stopping, work }).catch(error => { work?.release(); throw error; });
+    await bindBusinessSubagent(deps, child.session, role, gateway, child.tools ?? [], { assertCurrent, stopping: authority.stopping, work,
+      ...(parentAttempt.frozen.model_context ? { windowTokens: parentAttempt.frozen.model_context.window_tokens } : {}) }).catch(error => { work?.release(); throw error; });
     const stopGuard = state.stopGuards.get(child.session.id);
     if (stopGuard) stopGuard.task = retryText;
   }

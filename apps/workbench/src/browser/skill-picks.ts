@@ -1,4 +1,4 @@
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillCatalogEntry, SkillPick, SkillPickConsumer, SkillState } from "@molis-ai/molis-work-contracts/services/skills";
 import { renderSkillWhy, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -15,7 +15,7 @@ export interface SkillPickRequest {
   box: { x: number; y: number; width: number; height: number };
 }
 /** The person's answer for another round of the same words: exactly these Skills (none: 「这次不用技能」), and no automatic ones. */
-export interface SkillRedo { reply: string; named: Array<{ ref: SkillRef; name: string }> }
+export interface SkillRedo { reply: string; named: Array<{ ref: SkillSelection; name: string }> }
 
 interface Ports {
   /** The project the shell is in; null in the personal space. */
@@ -29,7 +29,7 @@ const say = (key: string, values?: Record<string, string | number>) => uiText.te
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text?: string): HTMLElementTagNameMap[K] => {
   const node = document.createElement(tag); if (cls) node.className = cls; if (text != null) node.textContent = text; return node;
 };
-const same = (a: SkillRef, b: SkillRef) => JSON.stringify(a) === JSON.stringify(b);
+const same = (a: SkillSelection, b: SkillSelection) => JSON.stringify(a) === JSON.stringify(b);
 const STATE = { off: "state-off", auto: "state-auto", manual: "state-manual" } as const;
 /** What the toast says once a Skill's state was changed: the title and the line under it. */
 const NOW = { off: ["now-off", "now-off-detail"], auto: ["now-auto", "now-auto-detail"], manual: ["now-manual", "now-manual-detail"] } as const;
@@ -79,7 +79,7 @@ export function mountSkillPicks(ports: Ports): void {
     const setState = async (entry: SkillCatalogEntry, state: SkillState, undo: boolean): Promise<void> => {
       const home = entry.enabled?.scope === "home" || !ports.project, was = entry.state;
       try {
-        const next = await api<SkillCatalogEntry>(home, "set", { scope: home ? "home" : "project", install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, state, expected_revision: entry.settings_revision });
+        const next = await api<SkillCatalogEntry>(home, "set", { scope: home ? "home" : "project", install_id: entry.ref.install_id, skill_id: entry.ref.skill_id, state });
         close();
         ports.card(say(undo ? "restored" : NOW[state][0], { name: entry.name }), undo ? "" : say(NOW[state][1]),
           undo ? [] : [{ label: say("undo"), run: () => void setState({ ...next, enabled: entry.enabled }, was, true) }], "done");
@@ -98,7 +98,7 @@ export function mountSkillPicks(ports: Ports): void {
     const draw = (all: SkillCatalogEntry[]) => {
       if (!pick) { others(all, request.picks.filter(used => used.picked === "named").map(({ ref, name }) => ({ ref, name }))); return; }
       const entry = all.find(row => same(row.ref, pick.ref));
-      const facts = entry ? ([["what", entry.description], ["when", entry.when_to_use], ["from", say("from-pack", { pack: entry.pack.title, version: entry.ref.version })], ["setting", say(STATE[entry.state])]] as const)
+      const facts = entry ? ([["what", entry.description], ["when", entry.when_to_use], ["from", entry.pack.title], ["setting", say(STATE[entry.state])]] as const)
         .flatMap(([label, text]) => text ? [[say(label), text] as const] : []) : [];
       // The round again without this one: the Skills the person named stay, this one leaves, and the AI adds none of its own.
       const kept = request.picks.filter(used => used.picked === "named" && used !== pick).map(({ ref, name }) => ({ ref, name }));

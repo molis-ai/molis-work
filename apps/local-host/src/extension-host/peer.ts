@@ -18,6 +18,18 @@ import type { Answer, CallMessage } from "./protocol.js";
 type Call = CallMessage & { readonly t: "call" };
 type Fn = (...args: unknown[]) => unknown;
 
+export interface NonBlockingStubOptions {
+  /** Reject if the callee returns a Promise/thenable (`pending` answer), preserving sync-only contracts. */
+  readonly requireSynchronous?: boolean;
+}
+
+const nonBlockingStubs = new WeakMap<Fn, (args: readonly unknown[], options?: NonBlockingStubOptions) => Promise<unknown>>();
+
+/** Return the non-blocking async caller for a Host-side `Peer.stub` function, if any. */
+export function nonBlockingStub(fn: unknown): ((args: readonly unknown[], options?: NonBlockingStubOptions) => Promise<unknown>) | undefined {
+  return typeof fn === "function" ? nonBlockingStubs.get(fn as Fn) : undefined;
+}
+
 /** The call an outgoing call is made as: its token, the binding of the functions handed out in it, and what to do when it is over. */
 export interface CallScope<Binding> { readonly token: string; readonly binding: Binding; readonly end?: () => void }
 
@@ -36,8 +48,14 @@ export interface PeerSide<Binding> {
   servesWhileWaiting(call: Call, waiting: readonly number[]): boolean;
   /** Whether a call to the other side's `async` function blocks until its synchronous part is done (the default) or returns at once. */
   readonly waitsOnAsync?: boolean;
+  /** Optional silence timer for a non-blocking call that requires a synchronous answer; returns a disposer to cancel once answered. */
+  startSyncWatch?(): () => void;
+  /** Error raised when a non-blocking call with `requireSynchronous` receives a `pending` (thenable) answer. */
+  syncRequired?(): unknown;
   /** Rebuild a tagged service (`marshal.ts` `BRIDGE`); throws for a tag this side does not take. */
   adapt(tag: string, bridged: Record<string, unknown>): unknown;
+  /** Resolve an opaque transaction handle token sent by the worker back to the live Host handle, if any. */
+  resolveHandle?(token: string): unknown;
 }
 
 const thenable = (value: unknown): value is PromiseLike<unknown> => !!value && (typeof value === "object" || typeof value === "function")
@@ -58,10 +76,13 @@ export class Peer<Binding> {
    */
   readonly #early = new Map<number, Answer>();
   /** Calls answered `pending`, or (`answering`) made without waiting and not answered yet. */
-  readonly #pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void; end?: () => void; answering?: boolean }>();
+  readonly #pending = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void; end?: () => void; answering?: boolean; requireSynchronous?: boolean }>();
   #promises = 0;
   /** The other side's promises this side received and that have not settled, by the other side's number. */
   readonly #awaited = new Map<number, { resolve: (value: unknown) => void; reject: (error: unknown) => void }>();
+  #signalIds = 0;
+  /** The other side's AbortSignals this side received and that have not aborted, by the other side's number. */
+  readonly #signals = new Map<number, AbortController>();
   /** How many live stubs name each function of the other side: it is released when the last one is collected. */
   readonly #holders = new Map<number, number>();
   readonly #released = new FinalizationRegistry<number>(ref => {
@@ -83,6 +104,17 @@ export class Peer<Binding> {
         error => this.#resolve(id, () => ({ error: sendError(error) })));
       return id;
     };
+    this.table.sendSignal = (signal, binding) => {
+      const id = ++this.#signalIds;
+      const onAbort = () => {
+        signal.removeEventListener("abort", onAbort);
+        try { this.side.send({ t: "abort", signal: id, reason: encode(signal.reason, this.table, binding) }); }
+        catch { /* the other side is gone */ }
+      };
+      signal.addEventListener("abort", onAbort, { once: true });
+      this.table.onDrop(binding, () => { signal.removeEventListener("abort", onAbort); });
+      return id;
+    };
   }
 
   /** Read a value the other side sent: references become stubs, sent promises promises of this side, tagged services their form on this side. */
@@ -92,7 +124,11 @@ export class Peer<Binding> {
       // Held before anyone takes it: a promise the other side rejects is never an unhandled rejection of this side's.
       void promise.catch(() => undefined);
       return promise;
-    });
+    }, id => {
+      const controller = new AbortController();
+      this.#signals.set(id, controller);
+      return controller.signal;
+    }, token => this.side.resolveHandle?.(token) ?? {});
   }
 
   /** A callable for the other side's function `ref` (`async`: an `async` function there). */
@@ -115,20 +151,29 @@ export class Peer<Binding> {
       if ("error" in answer) throw this.receive(answer.error);
       return this.receive(answer.value);
     };
+    if (this.side.waitsOnAsync === false) {
+      nonBlockingStubs.set(call, (args, options) => this.#callWithoutWaiting(ref, [...args], scope(), options));
+    }
     this.#holders.set(ref, (this.#holders.get(ref) ?? 0) + 1);
     this.#released.register(call, ref);
     return call;
   }
 
-  #callWithoutWaiting(ref: number, args: unknown[], { token, binding, end }: CallScope<Binding>): Promise<unknown> {
+  #callWithoutWaiting(ref: number, args: unknown[], { token, binding, end }: CallScope<Binding>, options?: NonBlockingStubOptions): Promise<unknown> {
     const id = ++this.#ids;
+    const within = this.#running.at(-1);
+    const stopWatch = options?.requireSynchronous ? this.side.startSyncWatch?.() : undefined;
+    const finish = stopWatch ? () => { stopWatch(); end?.(); } : end;
     return new Promise((resolve, reject) => {
-      this.#pending.set(id, { resolve, reject, ...(end ? { end } : {}), answering: true });
+      this.#pending.set(id, {
+        resolve, reject, ...(finish ? { end: finish } : {}), answering: true,
+        ...(options?.requireSynchronous ? { requireSynchronous: true } : {}),
+      });
       try {
-        this.side.send({ t: "call", id, token, ref, args: encode(args, this.table, binding) });
+        this.side.send({ t: "call", id, token, ref, args: encode(args, this.table, binding), ...(within === undefined ? {} : { within }) });
       } catch (error) {
         this.#pending.delete(id);
-        end?.();
+        finish?.();
         reject(error);
       }
     });
@@ -161,6 +206,13 @@ export class Peer<Binding> {
         else awaited.resolve(this.receive(message.outcome.value));
         return;
       }
+      case "abort": {
+        const controller = this.#signals.get(message.signal);
+        if (!controller) return;
+        this.#signals.delete(message.signal);
+        controller.abort(this.receive(message.reason));
+        return;
+      }
       case "answer": {
         if (this.#waiting.includes(message.id)) {
           this.#early.set(message.id, message.answer);
@@ -170,6 +222,12 @@ export class Peer<Binding> {
         const waiting = this.#pending.get(message.id);
         if (!waiting?.answering) return;
         if ("pending" in message.answer) {
+          if (waiting.requireSynchronous) {
+            this.#pending.delete(message.id);
+            try { waiting.reject(this.side.syncRequired?.() ?? new Error("A synchronous return value is required")); }
+            finally { waiting.end?.(); }
+            return;
+          }
           waiting.answering = false;
           return;
         }
@@ -194,6 +252,10 @@ export class Peer<Binding> {
       this.#awaited.delete(id);
       awaited.reject(error);
     }
+    for (const [id, controller] of this.#signals) {
+      this.#signals.delete(id);
+      controller.abort(error);
+    }
     this.#deferred.length = 0;
     this.#early.clear();
   }
@@ -209,8 +271,9 @@ export class Peer<Binding> {
         }
         const message = this.side.next();
         if (message.t === "answer" && message.id === id) return message.answer;
-        // A promise's outcome waits behind a call held back, which may be the call that carries the promise.
-        if ((message.t === "call" && !this.side.servesWhileWaiting(message, this.#waiting)) || (message.t === "resolve" && this.#deferred.length > 0)) {
+        // A promise's outcome or signal abort waits behind a call held back, which may be the call that carries it.
+        if ((message.t === "call" && !this.side.servesWhileWaiting(message, this.#waiting))
+          || ((message.t === "resolve" || message.t === "abort") && this.#deferred.length > 0)) {
           this.#deferred.push(message);
           continue;
         }

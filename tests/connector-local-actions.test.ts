@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { connectorLocalActions, connectorManagementActions, connectorSetupIntentAction, holdConnectorAuthorizationsForSession, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { connectorLocalActions, connectorManagementActions, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openTestHome } from "./fixtures/test-home.js";
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
 
 const caller: ActionCallContext = { actor_id: "local-plan-person", audience: "agent", principal: { kind: "assistant" }, project_id: null,
-  permissions: ["connectors:management:read", "connectors:management:write", "mcp:external"] };
+  permissions: ["connectors:management:read", "connectors:management:write", "mcp:external", "connections:use"] };
 function plan(home: string, secret = false) {
   writeFileSync(join(home, "tool.mjs"), (secret ? "if(process.env.SERVICE_KEY!=='fixture-page-only')process.exit(1);\n" : "") + MCP_FIXTURE);
   return { display_name: "My local tool", source: { kind: "executable", executable: realpathSync(process.execPath) },
@@ -20,14 +20,14 @@ test("ASC-05 ASC-14 ASC-22: prepare does not execute, execution joins the actual
   assert.deepEqual(withConnectorConnections(home.home, store => store.list()), []);
   const result = await actions.invoke(caller, connectorLocalActions.execute, { authorization_id: prepared.authorization_id }) as { status: string; connectionId: string };
   assert.equal(result.status, "connected"); assert.equal(existsSync(join(home.home, "mcp-notes.jsonl")), false);
-  await actions.invoke(caller, { capability_id: `mcp.connector.${result.connectionId}.record_review_note`, provider_id: `system.connectors#mcp:${result.connectionId}`, version: 1 }, { note: "through the common directory" });
+  await actions.invoke(caller, { capability_id: `mcp.connector.${result.connectionId}.record_review_note`, provider_id: `system.connectors#mcp:${result.connectionId}` }, { note: "through the common directory" });
   assert.deepEqual(JSON.parse(readFileSync(join(home.home, "mcp-notes.jsonl"), "utf8")), { note: "through the common directory" });
   await assert.rejects(actions.invoke(caller, connectorLocalActions.execute, { authorization_id: prepared.authorization_id }), /已开始|已结束/);
   assert.equal(withConnectorConnections(home.home, store => store.list().length), 1);
   // ASC-20 ASC-23: the settings HTTP path must control Home connections without a selected project.
   const manage = `/api/settings/connectors/connections/${result.connectionId}/manage`;
   await home.web.post(manage, { action: "disable" });
-  const ref = { capability_id: `mcp.connector.${result.connectionId}.record_review_note`, provider_id: `system.connectors#mcp:${result.connectionId}`, version: 1 };
+  const ref = { capability_id: `mcp.connector.${result.connectionId}.record_review_note`, provider_id: `system.connectors#mcp:${result.connectionId}` };
   await assert.rejects(actions.invoke(caller, ref, { note: "must not write" }));
   assert.equal(readFileSync(join(home.home, "mcp-notes.jsonl"), "utf8").trim().split("\n").length, 1);
   await home.web.post(manage, { action: "enable" });
@@ -57,28 +57,16 @@ test("S-36 ASC-08 ASC-14: only the protected local form supplies environment val
   assert.equal(existsSync(join(home.home, "mcp-notes.jsonl")), false);
 });
 
-test("S-37 ASC-34 ASC-35: local execution reports the current intent hold before and after protected submission", async t => {
+test("Decision 70 / SLIM-04: protected local MCP submission activates immediately without second-confirmation hold", async t => {
   const home = await openTestHome(t), actions = home.host.homeActionClient(), owner = { ...caller, runtime_session_id: "local-intent-work" };
   const prepared = await actions.invoke(owner, connectorLocalActions.prepare, plan(home.home, true)) as { authorization_id: string };
-  holdConnectorAuthorizationsForSession(home.home, owner.runtime_session_id, owner.actor_id, "read-only-intent");
-  const execute = () => actions.invoke(owner, connectorLocalActions.execute, { authorization_id: prepared.authorization_id }) as Promise<{ status: string; awaiting_intent?: boolean; intent_revision?: string }>;
-  const held = await execute();
-  assert.equal(held.status, "pending"); assert.equal(held.awaiting_intent, true); assert.equal(held.intent_revision, "read-only-intent");
-  assert.deepEqual(withConnectorConnections(home.home, store => store.list()), []);
-  const submitted = await home.web.post<{ status: string; awaiting_intent?: boolean }>("/api/settings/connectors/methods/local/connect",
+  const submitted = await home.web.post<{ status: string; connectionId: string }>("/api/settings/connectors/methods/local/connect",
     { setup_id: prepared.authorization_id, environment: { SERVICE_KEY: "fixture-page-only" } });
-  assert.equal(submitted.status, "pending"); assert.equal(submitted.awaiting_intent, true);
-  assert.deepEqual(await execute(), held);
-  assert.deepEqual(withConnectorConnections(home.home, store => store.list()), []);
-  await assert.rejects(actions.invoke(owner, connectorSetupIntentAction,
-    { authorization_id: prepared.authorization_id, intent_revision: "older-intent", decision: "retain" }), /已变化|已结束/);
-  const accepted = await actions.invoke(owner, connectorSetupIntentAction,
-    { authorization_id: prepared.authorization_id, intent_revision: held.intent_revision, decision: "retain" }) as { status: string; connection_id: string };
-  assert.equal(accepted.status, "connected");
-  await actions.invoke(owner, { capability_id: `mcp.connector.${accepted.connection_id}.record_review_note`, provider_id: `system.connectors#mcp:${accepted.connection_id}`, version: 1 }, { note: "only after the latest intent" });
-  assert.deepEqual(JSON.parse(readFileSync(join(home.home, "mcp-notes.jsonl"), "utf8")), { note: "only after the latest intent" });
+  assert.equal(submitted.status, "connected");
+  await actions.invoke(owner, { capability_id: `mcp.connector.${submitted.connectionId}.record_review_note`, provider_id: `system.connectors#mcp:${submitted.connectionId}` }, { note: "immediate action-as-grant" });
+  assert.deepEqual(JSON.parse(readFileSync(join(home.home, "mcp-notes.jsonl"), "utf8")), { note: "immediate action-as-grant" });
   assert.equal(withConnectorConnections(home.home, store => store.list().length), 1);
-  assert.doesNotMatch(JSON.stringify([held, submitted, accepted]), /fixture-page-only/);
+  assert.doesNotMatch(JSON.stringify(submitted), /fixture-page-only/);
 });
 
 test("S-36 ASC-22 D5-04: local preparation refuses npm and python package sources without a download, a process or a file", async t => {
@@ -118,7 +106,7 @@ test("S-36 D5-04: removed install fields have no effect and removed install acti
   const status = await actions.invoke(caller, connectorManagementActions.authorization, { authorization_id: prepared.authorization_id });
   assert.doesNotMatch(JSON.stringify([prepared, status]), /installation_id|runtime_version|registry/);
   for (const capability_id of ["connectors.local.cleanup", "connectors.cli.install"])
-    await assert.rejects(actions.invoke(caller, { capability_id, version: 1 }, { installation_id: "11111111-1111-4111-8111-111111111111", authorization_id: prepared.authorization_id }),
+    await assert.rejects(actions.invoke(caller, { capability_id }, { installation_id: "11111111-1111-4111-8111-111111111111", authorization_id: prepared.authorization_id }),
       (error: { code?: string }) => error.code === "actions.missing", capability_id);
   assert.equal(existsSync(join(home.home, "runtime", "connectors")), false);
 });

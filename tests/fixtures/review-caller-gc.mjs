@@ -10,6 +10,7 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { LocalProjectDatabase, MolisWorkLocalHost, PluginHostExecutor, composeAgentHost, hostDependencyCheck,
   molisWorkHostProjectReference, observeReviewSettlements } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { runsOutsideSupervisors } from "./outside-supervisors.ts";
 
 /** Same as `ISOLATED_OWNERS` in isolated-host.ts: a direct Runtime fixture whose Host owns no plugin. */
 const ISOLATED_OWNERS = Object.freeze({ ids: new Set(), owns: () => false, ruleKeyOwners: () => new Map(), textPrefixOwners: () => new Map() });
@@ -29,7 +30,7 @@ const composition = composeAgentHost({ localHost: host, homeDirectory: root, wor
 const store = new LocalProjectDatabase(join(root, "plugins.sqlite"));
 const registry = host.actionRegistry(reference), client = host.actionClient(reference);
 let callerRef, actions;
-const peek = { capability_id: "review.caller.peek", version: 1, operation: "query", action: { title: "Caller", description: "Observe the issued caller", kind: "query", effect: "read", scope: "project",
+const peek = { capability_id: "review.caller.peek", operation: "query", action: { title: "Caller", description: "Observe the issued caller", kind: "query", effect: "read", scope: "project",
   audiences: ["plugin"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "null" } } };
 registry.registerProvider({ provider: { provider_id: "platform", title: "Host", kind: "system" }, definitions: [peek],
   handlers: [{ ...peek, handle(context) { callerRef = new WeakRef(context.host_plugin); return null; } }] });
@@ -39,15 +40,18 @@ const runtime = new PluginRuntime(undefined, new PluginHostExecutor({ actions: {
   processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) }),
   privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), reviewPorts: () => composition.pluginReviews,
 }), { owners: ISOLATED_OWNERS, actions: { registry, project_id: "project" } });
+// The runtime starts beside the Host, not in its supervisors: the permission service counts its plugin enabled in the project (C-09) only
+// once it is registered there, as the developer entry does, and then asks every other rule as in production.
+const releaseBeside = runsOutsideSupervisors(host, "project", runtime);
 const kind = "caller-write", permission = `review:${kind}`, askPermission = "review-caller:ask", queue = composition.agentHost.reviews;
-const ask = { capability_id: "review-caller.ask", version: 1, operation: "command", action: { title: "Ask", description: "Ask a person to review one write", kind: "operation", effect: "local_write", scope: "project",
+const ask = { capability_id: "review-caller.ask", operation: "command", action: { title: "Ask", description: "Ask a person to review one write", kind: "operation", effect: "local_write", scope: "project",
   audiences: ["user"], permissions: [askPermission], subject_kinds: [], input_schema: { type: "object" } } };
 let services;
 const { install } = runtime.install({ deployment: "local", grants: [permission, askPermission], definition: {
   manifest: { plugin_uuid: "20f66572-7fe5-4c33-a494-978bb1746dca", version: "1.0.0", name: "Review caller", kind: "app",
-    publisher: { publisher_id: "example", signature: "review-caller" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.js" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.js" }],
     permissions: [{ permission: askPermission, reason: "Ask" }, { permission, reason: "Write one file a person reviews first" }],
-    capabilities: { provides: [], consumes: [peek.capability_id] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ask],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ask],
     reviews: { kinds: [{ kind, document: "operation", title_text: { key: "20f66572-7fe5-4c33-a494-978bb1746dca.review.title" }, writes_workspace: true }] } },
   async start(context) {
     actions = context.services.actions; services = context.services;
@@ -85,5 +89,5 @@ try {
     kind: "text-edit", document: { kind: "text-edit", target_path: "note", exists: false, before_text: null, after_text: "new" },
     requested_at: new Date().toISOString(), expires_at: null }), { code: "agent.capability_unavailable" }, "final Host disposal closes its shared review queue");
 } finally {
-  unsubscribe(); await runtime.stop(install.install_id); await composition.dispose(); queue.close(); await host.close(); store.close(); await rm(root, { recursive: true, force: true });
+  unsubscribe(); releaseBeside(); await runtime.stop(install.install_id); await composition.dispose(); queue.close(); await host.close(); store.close(); await rm(root, { recursive: true, force: true });
 }

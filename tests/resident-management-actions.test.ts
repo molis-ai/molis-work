@@ -23,7 +23,7 @@ import { FORGED_CALL, MANAGEMENT_ROUTE, residentManagement } from "./fixtures/re
 import { storageOwnerProcesses } from "./fixtures/home-storage-owner.js";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { ACCOUNT_CONNECT_PATH, createPersonalNativeSession, sendWebHealth, WEB_CONTROL_TOKEN_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
+import { ACTION_GATEWAY_PATH, createPersonalNativeSession, sendWebHealth, WEB_CONTROL_TOKEN_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
 import { createHash } from "node:crypto";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 import { existsSync, readFileSync } from "node:fs";
@@ -31,7 +31,7 @@ import { existsSync, readFileSync } from "node:fs";
 function oneRecord(host: Awaited<ReturnType<typeof residentManagement>>["host"], project: string, id: unknown, capability: string) {
   assert.equal(typeof id, "string"); assert.notEqual(id, FORGED_CALL);
   const rows = host.callLog!.find(String(id));
-  assert.deepEqual(rows.map(row => [row.path ?? "action", row.capability_id, row.actor_id, row.audience, row.project_id]),
+  assert.deepEqual(rows.map(row => [(row as unknown as Record<string, unknown>).path ?? "action", row.capability_id, row.actor_id, row.audience, row.project_id]),
     [["action", capability, LOCAL_PERSON_ACTOR_ID, "user", project]]);
 }
 
@@ -62,7 +62,7 @@ test("W3-07-7-03 CLI and management MCP reuse the resident project and its actua
   assert.equal((read.reference as { owner: { project_id: string } }).owner.project_id, env.project.project_id, "the resident read the review in the alias's project");
   // A directory refresh is allowed after the CLI completes and has no operation of its own.
   const beforeRefresh = operations.slice(), discoveryCount = discoveries.length;
-  await env.host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" },
+  await env.host.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
     project_id: env.project.project_id, permissions: ["goals:read"] }, env.reference);
   assert.ok(discoveries.length > discoveryCount); assert.equal(discoveries.at(-1), undefined);
   assert.deepEqual(operations, beforeRefresh, "directory sampling cannot replace the actual CLI operation number");
@@ -140,7 +140,7 @@ test("C-11 W3-07-7-01 an installation's command line that loses its resident aft
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     asked.push(url.pathname);
     if (url.pathname === "/health") return sendWebHealth(response, 200, { status: "ok", desktop_tui: true }, token, url.searchParams.get("challenge"));
-    if (url.pathname === ACCOUNT_CONNECT_PATH) {
+    if (url.pathname === ACTION_GATEWAY_PATH) {
       response.writeHead(200, { "content-type": "application/json", connection: "close" });
       response.end(JSON.stringify({ homeDirectory: env.home, controlToken: token }));
       resident.close();
@@ -155,7 +155,7 @@ test("C-11 W3-07-7-01 an installation's command line that loses its resident aft
   t.mock.method(console, "log", () => undefined);
   await assert.rejects(runV1Cli(cliEntryProbe(env.project.database_path, env.project.project_id), { homeDirectory: env.home, actionServiceUrl: origin }),
     { code: "actions.service_unavailable" });
-  assert.deepEqual(asked, ["/health", ACCOUNT_CONNECT_PATH], "the account was connected and nothing else reached the stand-in");
+  assert.deepEqual(asked, ["/health", ACTION_GATEWAY_PATH], "the account was connected and nothing else reached the stand-in");
   assert.equal(digest(), before, "the account's library is unchanged");
 });
 
@@ -173,7 +173,7 @@ test("W3-07-7-01 an online refusal preserves its code and details and never open
 
 test("W3-07-7-03 an authorized management action tool still executes through the resident Runtime gateway and keeps its grants", async t => {
   const env = await residentManagement(t), actor = "runtime:management-actions";
-  const action: ActionDefinition<{ text: string }, { saved: number }> = { capability_id: "unknown.management.save", version: 1, operation: "command", action: {
+  const action: ActionDefinition<{ text: string }, { saved: number }> = { capability_id: "unknown.management.save", operation: "command", action: {
     title: "Save management note", description: "Persistent routing fixture", kind: "operation", effect: "local_write", scope: "project", audiences: ["mcp"], permissions: ["notes:write"], subject_kinds: [],
     input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
     output_schema: { type: "object", properties: { saved: { type: "integer" } }, required: ["saved"] } } };
@@ -187,9 +187,9 @@ test("W3-07-7-03 an authorized management action tool still executes through the
       } }] });
   });
   const context = { runtime_id: "management-actions", stable_work_context_id: "management-action-session", host_declares_stable: true };
-  await env.catalog.bindRuntimeContext({ context, project_id: env.project.project_id, actor_id: "user", user_confirmed: true });
+  await env.catalog.bindRuntimeContext({ context, project_id: env.project.project_id, actor_id: "user" });
   const web = new LocalHostHttpClient({ origin: env.origin, controlToken: env.token });
-  const reference = { capability_id: action.capability_id, version: 1, provider_id: "management-routing" };
+  const reference = { capability_id: action.capability_id, provider_id: "management-routing" };
   await grantMcpAction(web, { clientId: actor, projectId: env.project.project_id, action: reference });
   const opened: string[] = [], fallbackHost = createMolisWorkLocalHost({ onRuntimeOpen: ref => opened.push(ref.storage_key) });
   changeMcpClientCredential(env.home, actor, "connect");

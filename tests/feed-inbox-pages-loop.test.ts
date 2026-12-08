@@ -98,7 +98,7 @@ test("Pages retries saved input, rejects concurrent generation and preserves lat
     assert.equal(replay.document.title, "用户改过的标题");
     const other = openPagesStore(home, "project-b");
     try {
-      assert.equal(other.generations().length, 0, "another partition's library has none of its generations");
+      assert.equal(other.generations().items.length, 0, "another partition's library has none of its generations");
       assert.throws(() => other.get(saved.document.id), /找不到/);
     } finally { other.close(); }
     await assert.rejects(generate(store, { ...record, request_hash: "changed" }, async () => "text"), /已改变/);
@@ -217,7 +217,7 @@ test("a workflow receive into Feed judges what its own ingest queued, never anot
     actions.registerProvider({ provider: { provider_id: "feed", title: "Feed", kind: "system", project_id: DEMO_PROJECT_ID },
       definitions: [feedContentActions.receive], handlers: [receive] });
     // Retained judgment authority comes from the real dispatch, including its current action and provider.
-    const received = { item_id: (await actions.invoke(caller, feedContentActions.receive, { title: "工作流交来的内容", body: "正文", request_id: "workflow:queue-test:1" })).subject.id };
+    const received = { item_id: (await actions.invoke(caller, feedContentActions.receive, { title: "工作流交来的内容", body: "正文", request_id: "workflow:queue-test:1" }) as { subject: { id: string } }).subject.id };
     const ownEntry = feed.listInboxEntries(DEMO_PROJECT_ID).find(entry => entry.subject_id === received.item_id)!;
     assert.ok(ownEntry, "the delivery was admitted to the Inbox by the rule");
     assert.equal(feed.getFeedItem(DEMO_PROJECT_ID, received.item_id).source_label, "工作流程", "W4-6-05 a workflow audience files under 「工作流程」");
@@ -234,25 +234,16 @@ test("a workflow receive into Feed judges what its own ingest queued, never anot
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
-test("RAC-2186: a generated document is at most 100,000 characters, however many units its characters take", async () => {
+// 113-6 ③ C5 (replaces RAC-2186 / RAC-2275, which capped a generated document at 100,000 characters): the document the model wrote is
+// kept however long it is; only an empty answer has nothing to keep.
+test("C5 a generated document is kept however long it is; only an empty answer is refused", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-pages-generation-length-"));
   const store = openPagesStore(home, "project-a");
   try {
-    const accepted = await generate(store, { ...request(), request_id: "length-accepted", request_hash: "hash-accepted" }, async () => "😀".repeat(100_000));
-    assert.equal(accepted.document.title, "观察文稿");
-    assert.equal(accepted.replayed, false, "100,000 two-unit characters are saved, not refused for taking 200,000 units");
-    await assert.rejects(generate(store, { ...request(), request_id: "length-refused", request_hash: "hash-refused" }, async () => "😀".repeat(100_001)), /文稿为空或过长/);
-  } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
-});
-
-test("RAC-2275: a document of 100,001 one-unit characters is refused by the character limit, though its 100,001 units are far under the unit limit", async () => {
-  const home = mkdtempSync(join(tmpdir(), "molis-pages-generation-ascii-length-"));
-  const store = openPagesStore(home, "project-a");
-  try {
-    const accepted = await generate(store, { ...request(), request_id: "ascii-accepted", request_hash: "hash-ascii-accepted" }, async () => "a".repeat(100_000));
-    assert.equal(accepted.replayed, false);
-    // 100,001 one-unit characters are 100,001 units, way under the 200,000-unit half of the check: only the character count can refuse them.
-    await assert.rejects(generate(store, { ...request(), request_id: "ascii-refused", request_hash: "hash-ascii-refused" }, async () => "a".repeat(100_001)), /文稿为空或过长/);
+    const long = await generate(store, { ...request(), request_id: "long-kept", request_hash: "hash-long" }, async () => "😀".repeat(100_001));
+    assert.equal(long.document.title, "观察文稿");
+    assert.equal(long.replayed, false);
+    await assert.rejects(generate(store, { ...request(), request_id: "empty-refused", request_hash: "hash-empty" }, async () => "  "), /文稿是空的/);
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 });
 

@@ -27,8 +27,9 @@ test("placement survives a restart: relations, a removed relation, a copy, a mov
   catalog.close();
   const token = "placement-restart-control-token-0123456789";
   const start = async () => {
+    let withCatalog: typeof withMolisWorkProjectCatalog = withMolisWorkProjectCatalog;
     const host = new MolisWorkLocalHost({ homeDirectory: home, actionAvailability: projectActionAvailability((options, operation) => withCatalog(options, operation), home) });
-    const withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
+    withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
     const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const address = server.address(); assert.ok(address && typeof address === "object");
@@ -117,9 +118,9 @@ for (const operation of ["link", "convert"] as const) for (const stop of ["cance
     // The placement provider's own registration is kept so a replacement can withdraw it first (the kernel refuses a second
     // registration of the same action).
     let withdrawPlacement: (() => void) | undefined;
-    t.mock.method(LocalHost.prototype, "actionRegistry", function (this: LocalHost<unknown>, ...args) {
+    t.mock.method(LocalHost.prototype, "actionRegistry", function (this: LocalHost<unknown>, ...args: Parameters<typeof originalRegistry>) {
       const registry = originalRegistry.apply(this, args);
-      return { ...registry, registerProvider: registration => {
+      return { ...registry, registerProvider: (registration: Parameters<typeof registry.registerProvider>[0]) => {
         const remove = registry.registerProvider({ ...registration, handlers: registration.handlers?.map(binding =>
           binding.capability_id !== placementActions[operation].capability_id ? binding : { ...binding, handle: async (caller, input) => {
             try { return await binding.handle(caller, input); } finally { finished.resolve(); }
@@ -132,7 +133,7 @@ for (const operation of ["link", "convert"] as const) for (const stop of ["cance
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let valid = true, holding = true;
     // A failing step must not leave the owner reader held: closing the Host waits for it.
     t.after(async () => { holding = false; release.resolve(); await host.close(); await rm(home, { recursive: true, force: true }); });
-    const reader = defineSubjectContextAction("fixture.clip.read", 1, "fixture-clip", "Fixture", [], "home");
+    const reader = defineSubjectContextAction("fixture.clip.read", "fixture-clip", "Fixture", [], "home");
     host.actionRegistry().registerProvider({ provider: { provider_id: "fixture-clip", title: "Fixture", kind: "system" }, definitions: [reader],
       handlers: [{ ...reader, handle: async () => { if (holding) { entered.resolve(); await release.promise; }
         return subjectContext({ subject: { kind: "fixture-clip", id: "original" }, revision: "1", title: "Fixed source", content: "original body" }); } }] });
@@ -150,7 +151,7 @@ for (const operation of ["link", "convert"] as const) for (const stop of ["cance
       host.actionRegistry().registerProvider({ provider: { provider_id: PLACEMENT_PROVIDER_ID, title: "Replacement", kind: "system" }, definitions: [definition], handlers: [{ ...definition, handle: () => ({ key: "replacement" }) }] });
     }
     holding = false; release.resolve(); await Promise.all([rejected, finished.promise]);
-    const database = new DatabaseSync(homeSqlitePath(home, "placement"));
+    const database = new DatabaseSync(homeSqlitePath(home, "home"));
     try {
       assert.equal((database.prepare("SELECT count(*) AS count FROM context_edges").get() as { count: number }).count, 0);
       assert.equal((database.prepare("SELECT count(*) AS count FROM placement_titles").get() as { count: number }).count, 0);

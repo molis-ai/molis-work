@@ -12,17 +12,18 @@ import test, { type TestContext } from "node:test";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import type { ActionCallContext, ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
-import { PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
-import { createConnectorSourcePort, homeIntegrationRegistry, connectorPluginSlotActions, CONNECTOR_MANAGEMENT_WRITE, pluginInstallActions, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { newPublisher, packageFiles, payloadOf, signedPackage } from "./fixtures/code-package.js";
+import { pluginPackageDigest, PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
+import { PluginPackageStore, createConnectorSourcePort, homeIntegrationRegistry, connectorPluginSlotActions, CONNECTOR_MANAGEMENT_WRITE, pluginInstallActions, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { packageAuthor, packageFiles, payloadOf, codeBundle } from "./fixtures/code-package.js";
 import { fixture, mac, operationsOf, person, ref } from "./fixtures/home-sandbox.js";
-import { projectInstallation } from "./fixtures/signed-package-host.js";
+import { projectInstallation } from "./fixtures/installed-package-host.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { signedResourceHttps } from "./fixtures/signed-resource-https.js";
 import { integrationPackage } from "./fixtures/home-upgrade-source.js";
-import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
+import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 
 // A signed code package (`manifest.json` + `index.mjs`) installed into a project's partition, run in the Home's ExtensionHost like every
 // plugin, with the Host's own resources: its library in the partition (`databases.partition`), its declared files (`owner_files`), a
@@ -99,9 +100,9 @@ function resources(manifest: PluginManifest, options: ResourceOptions): void {
   Object.assign(manifest, {
     permissions: [...new Set(writes)].map(permission => ({ permission, reason: "这个测试插件用它" })),
     actions: [
-      { capability_id: LIST(manifest.plugin_uuid), version: 1, operation: "query", action: { ...common, title: "List notes", description: "Read what the plugin keeps.", kind: "query", effect: "read",
+      { capability_id: LIST(manifest.plugin_uuid), operation: "query", action: { ...common, title: "List notes", description: "Read what the plugin keeps.", kind: "query", effect: "read",
         permissions: reads, input_schema: { type: "object", properties: { command: { type: "string" } } }, output_schema: { type: "array", items: note } } },
-      { capability_id: ADD(manifest.plugin_uuid), version: 1, operation: "command", action: { ...common, title: "Keep a note", description: "Run one command and keep its answer.", kind: "operation",
+      { capability_id: ADD(manifest.plugin_uuid), operation: "command", action: { ...common, title: "Keep a note", description: "Run one command and keep its answer.", kind: "operation",
         effect: "local_write", permissions: writes, input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, output_schema: { type: "boolean" } } },
     ],
     ...options.database ? { databases: { partition: { version: 1, schema: options.database.schema ?? SCHEMA,
@@ -111,22 +112,22 @@ function resources(manifest: PluginManifest, options: ResourceOptions): void {
     ...options.dependencies ? { dependencies: options.dependencies } : {},
   });
 }
-const resourcePackage = (publisher: ReturnType<typeof newPublisher>, options: ResourceOptions & { id?: string }, change?: (manifest: PluginManifest) => void) =>
-  signedPackage(publisher, (files, manifest) => { files[PLUGIN_PACKAGE_FILES.entry] = codeFor(manifest.plugin_uuid); resources(manifest, options); change?.(manifest); },
+const resourcePackage = (publisher: ReturnType<typeof packageAuthor>, options: ResourceOptions & { id?: string }, change?: (manifest: PluginManifest) => void) =>
+  codeBundle(publisher, (files, manifest) => { files[PLUGIN_PACKAGE_FILES.entry] = codeFor(manifest.plugin_uuid); resources(manifest, options); change?.(manifest); },
     { pluginId: options.id ?? ID });
 /** A package with its own files and, with `services`, a connection slot and the material readers. */
-const bundle = (publisher = newPublisher(), options: { id?: string; services?: boolean; binding?: "per_record" } = {}) =>
+const bundle = (publisher = packageAuthor(), options: { id?: string; services?: boolean; binding?: "per_record" } = {}) =>
   resourcePackage(publisher, { files: true, services: options.services, binding: options.binding, id: options.id });
 /** A package with its own library in each partition it is installed in. */
-const partitionBundle = (publisher = newPublisher(), options: { id?: string; schema?: string; dependencies?: PluginManifest["dependencies"] } = {}, change?: (manifest: PluginManifest) => void) =>
+const partitionBundle = (publisher = packageAuthor(), options: { id?: string; schema?: string; dependencies?: PluginManifest["dependencies"] } = {}, change?: (manifest: PluginManifest) => void) =>
   resourcePackage(publisher, { id: options.id, database: { schema: options.schema }, ...options.dependencies ? { dependencies: options.dependencies } : {} }, change);
 
 /** The same partition package left unsigned, as a packer hands it over: nothing has parsed its Manifest before the install preview does. */
-const unsignedPartitionBundle = (publisher: ReturnType<typeof newPublisher>, options: { id: string; schema: string }) => {
-  const { files, manifest } = packageFiles(publisher.identity, (files, manifest) => {
+const unsignedPartitionBundle = (publisher: ReturnType<typeof packageAuthor>, options: { id: string; schema: string }) => {
+  const { files, manifest } = packageFiles(publisher.label, (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = codeFor(manifest.plugin_uuid); resources(manifest, { database: { schema: options.schema } });
   }, { pluginId: options.id });
-  return { payload: payloadOf(manifest, files), signature: null, publisher_key: null };
+  return { payload: payloadOf(manifest, files) };
 };
 
 const writeFile = (text: string, path = "notes.txt", mode = "create") => ({ op: "files.write", changes: [{ path, data_base64: Buffer.from(text).toString("base64"), mode }] });
@@ -136,7 +137,7 @@ const writeFile = (text: string, path = "notes.txt", mode = "create") => ({ op: 
 async function invokeAction(client: ActionClient, caller: ActionCallContext, pluginId: string, capability: string, input: unknown) {
   const view = (await operationsOf(client, caller, pluginId)).find(item => item.capability_id === capability);
   assert.ok(view, `${capability} is offered`);
-  return client.invoke(caller, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input);
+  return client.invoke(caller, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, input);
 }
 
 async function partitionRig(t: TestContext) {
@@ -165,7 +166,7 @@ async function partitionRig(t: TestContext) {
   /** The installation as the project's 插件 list shows it. */
   const installation = async (id = ID, index = 0) => {
     const { client, who } = at(index);
-    const { plugins } = await client.invoke(who, ref(pluginInstallActions.installed), {}) as { plugins: Array<{ plugin_id: string; install_id: string; installation_generation: string; state: string }> };
+    const { plugins } = await client.invoke(who, ref(pluginInstallActions.installed), {}) as { plugins: ProjectPluginInstalledView[] };
     return plugins.find(plugin => plugin.plugin_id === id)!;
   };
   /** The package's own files in a partition: `<partition root>/plugin-files/<plugin_uuid>/`. */
@@ -190,8 +191,8 @@ const notesIn = (file: string) => {
   try { return db.prepare("SELECT text FROM notes ORDER BY id").all().map(row => (row as { text: string }).text); } finally { db.close(); }
 };
 
-test("RAC2866 RAC2870 real signed partition libraries persist and remain isolated by package and by partition; invalid scope/names/DDL fail at preview before any owner record (batch 109-3)", mac, async t => {
-  const r = await partitionRig(t), publisher = newPublisher();
+test("RAC2866 RAC2870 real installed partition libraries persist and remain isolated by package and by partition; invalid scope/names/DDL fail at preview before any owner record (batch 109-3)", mac, async t => {
+  const r = await partitionRig(t), publisher = packageAuthor();
   const preview = await r.install(partitionBundle(publisher));
   assert.equal(preview.runtime_scope, "project", "a package with a partition library is installed into the partition the person installs it in");
   assert.deepEqual(await r.call({ op: "db.write", text: "one" }), [{ changes: 1 }]);
@@ -199,7 +200,7 @@ test("RAC2866 RAC2870 real signed partition libraries persist and remain isolate
   const { client, who } = { client: r.h.host.actionClient(r.projects[0]!.reference), who: { ...person(r.projects[0]!.project_id), permissions: [] as string[] } };
   // Found as the person who may write sees it; called by one who may not.
   const available = await operationsOf(client, { ...who, permissions: ALL }, ID), write = available.find(view => view.capability_id === ADD())!;
-  await assert.rejects(client.invoke(who, { capability_id: write.capability_id, version: write.version, provider_id: write.provider.provider_id }, { text: JSON.stringify({ op: "db.write", text: "caller lacks write" }) }));
+  await assert.rejects(client.invoke(who, { capability_id: write.capability_id, provider_id: write.provider.provider_id }, { text: JSON.stringify({ op: "db.write", text: "caller lacks write" }) }));
   assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "one" }]);
   const second = idFor("second"); await r.install(partitionBundle(publisher, { id: second }));
   assert.deepEqual(await r.query({ op: "db.read" }, second), [], "another package's library is its own");
@@ -211,13 +212,21 @@ test("RAC2866 RAC2870 real signed partition libraries persist and remain isolate
   assert.deepEqual(notesIn(r.library(second)), ["two"]);
   assert.equal(existsSync(r.library(ID, 1)), false, "another partition has no library of it");
   assert.equal(existsSync(libraryUnder(r.h.home)), false, "and the Home has none");
-  await assert.rejects(r.install(partitionBundle(newPublisher())), { code: "plugin.definition_conflict" });
+  // The content digest is the install record's, not part of the installation's reference (decision 70).
+  const content = () => new PluginPackageStore(r.h.home).record(ID)?.package_digest;
+  const original = await r.installation(), originalContent = content();
+  const relabeled = partitionBundle(packageAuthor("Another author"));
+  await r.install(relabeled);
+  const replaced = await r.installation();
+  assert.notEqual(content(), originalContent);
+  assert.equal(content(), pluginPackageDigest(relabeled.payload));
+  assert.deepEqual([replaced.install_id, replaced.installation_generation], [original.install_id, original.installation_generation], "a confirmed author-label change keeps the installation and its generation");
+  assert.deepEqual(await r.query({ op: "db.read" }), [{ text: "one" }], "the same UUID still reads its own library");
   const homeScoped = partitionBundle(publisher, { id: idFor("home") }, manifest => { manifest.runtime = { scope: "home" }; });
   await assert.rejects(r.install(homeScoped), (error: { code?: string }) => ["plugin.declaration_invalid", "plugin.home_scope_unavailable"].includes(error.code ?? ""));
-  // Nor does a package get a library in the Home: its preview refuses a `databases.home` declaration, so one never installs to run nowhere
-  // (user 2026-11-29).
-  const homeLibrary = partitionBundle(publisher, { id: idFor("homelib") }, manifest => { manifest.databases = { home: { ...manifest.databases!.partition! } }; });
-  await assert.rejects(r.install(homeLibrary), { code: "plugin.declaration_invalid" });
+  // Nor does a package get a library in the Home (`SLIM-05` deleted `databases.home`): raw manifests declaring `databases.home` are refused.
+  const homeLibrary = partitionBundle(publisher, { id: idFor("homelib") }, manifest => { (manifest as unknown as Record<string, unknown>).databases = { home: { ...manifest.databases!.partition! } }; });
+  await assert.rejects(r.install(homeLibrary), (error: { code?: string }) => ["plugin.declaration_invalid", "plugin.manifest_invalid"].includes(error.code ?? ""));
   assert.equal(existsSync(libraryUnder(r.h.home, idFor("homelib"))), false, "a refused Home library leaves no file");
   // DDL that reaches outside its own file is refused at preview, before any record of the package exists: the preview's Manifest parse
   // reads the DDL, so the package never gets as far as a library.
@@ -229,7 +238,7 @@ test("RAC2866 RAC2870 real signed partition libraries persist and remain isolate
 });
 
 test("B27-UN-02 S-94 keeping data keeps the package's partition library; discarding removes it and its side files, and another package's library is untouched (batch 109-3)", mac, async t => {
-  const r = await partitionRig(t), publisher = newPublisher(), pkg = partitionBundle(publisher), second = idFor("second");
+  const r = await partitionRig(t), publisher = packageAuthor(), pkg = partitionBundle(publisher), second = idFor("second");
   await r.install(pkg); await r.call({ op: "db.write", text: "one" });
   await r.install(partitionBundle(publisher, { id: second })); await r.call({ op: "db.write", text: "beside" }, second);
   await r.control("uninstall", true);
@@ -243,7 +252,7 @@ test("B27-UN-02 S-94 keeping data keeps the package's partition library; discard
 
 test("RAC2867 a true signed partition transaction rolls back a real COMMIT refusal, and the next transaction commits on its own (batch 109-3)", mac, async t => {
   const r = await partitionRig(t);
-  await r.install(partitionBundle(newPublisher(), { schema: "CREATE TABLE parents(id INTEGER PRIMARY KEY); CREATE TABLE notes(id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE, parent INTEGER REFERENCES parents(id) DEFERRABLE INITIALLY DEFERRED);" }));
+  await r.install(partitionBundle(packageAuthor(), { schema: "CREATE TABLE parents(id INTEGER PRIMARY KEY); CREATE TABLE notes(id INTEGER PRIMARY KEY, text TEXT NOT NULL UNIQUE, parent INTEGER REFERENCES parents(id) DEFERRABLE INITIALLY DEFERRED);" }));
   const refusal = await r.call({ op: "db.write", statements: [
     { sql: "INSERT INTO notes(text) VALUES ('rolled back with COMMIT')", parameters: [] },
     { sql: "INSERT INTO notes(text,parent) VALUES ('deferred refusal',42)", parameters: [] },
@@ -259,7 +268,7 @@ test("RAC2867 a true signed partition transaction rolls back a real COMMIT refus
 // library file, under the partition's folder) and as that partition's membership, so deleting the project clears it without any purge of the
 // package's own; the same package's library in another partition, and its one Home installation, stay.
 test("RAC-239 deleting a project clears what a sandboxed package kept there without any purge of its own: its partition's library and its membership there", mac, async t => {
-  const r = await partitionRig(t), publisher = newPublisher();
+  const r = await partitionRig(t), publisher = packageAuthor();
   await r.install(partitionBundle(publisher)); await r.call({ op: "db.write", text: "doomed" });
   await r.install(partitionBundle(publisher), 1); await r.call({ op: "db.write", text: "kept" }, ID, 1);
   const [doomed, kept] = r.projects.map(project => project.project_id) as [string, string];
@@ -294,7 +303,7 @@ function observeStarts(t: TestContext) {
 }
 
 test("109-3 ruling (b) item 1: a signed package with a partition library runs as its own instance per partition, is installed only where the person installed it, and enabled there", mac, async t => {
-  const starts = observeStarts(t), r = await partitionRig(t), publisher = newPublisher();
+  const starts = observeStarts(t), r = await partitionRig(t), publisher = packageAuthor();
   await r.install(partitionBundle(publisher));
   const [first, second] = r.projects.map(project => project.project_id) as [string, string];
   assert.ok(membersOf(r.h.home, first).includes(ID), "the partition it was installed into enables it");
@@ -319,7 +328,7 @@ test("109-3 ruling (b) item 1: a signed package with a partition library runs as
 });
 
 test("109-3 item 4: a signed package's enable_with dependencies are enabled in the partition it is installed into, built-in and installed alike", mac, async t => {
-  const r = await partitionRig(t), publisher = newPublisher(), dependency = idFor("dependency");
+  const r = await partitionRig(t), publisher = packageAuthor(), dependency = idFor("dependency");
   const [first, second] = r.projects.map(project => project.project_id) as [string, string];
   await r.install(partitionBundle(publisher, { id: dependency }), 1);
   assert.equal(membersOf(r.h.home, first).includes(dependency), false);
@@ -336,8 +345,8 @@ test("109-3 item 4: a signed package's enable_with dependencies are enabled in t
   assert.equal(membersOf(r.h.home, second).includes(ID), false, "nothing is enabled anywhere else");
 });
 
-test("109-3 user decision (3): a signed integration package's sources belong to its installation, and each partition where it is enabled binds them through its own instance", mac, async t => {
-  const r = await partitionRig(t), pkg = integrationPackage(newPublisher()), pluginId = pkg.payload.manifest.plugin_uuid, integration = "example-feed";
+test("109-3 user decision (3): an integration package's sources belong to its installation, and each partition where it is enabled binds them through its own instance", mac, async t => {
+  const r = await partitionRig(t), pkg = integrationPackage(packageAuthor()), pluginId = pkg.payload.manifest.plugin_uuid, integration = "example-feed";
   const [first, second] = r.projects.map(project => project.project_id) as [string, string];
   const registry = await homeIntegrationRegistry(realpathSync(r.h.home));
   const binds = (partition: string) => registry.bind(integration, "source", { source_id: "s1", connection_id: null, credential_ref: null, config: {} }, undefined, partition);
@@ -375,9 +384,9 @@ export default { start() { return { kind: "integration", bind(binding) { return 
       const summary = input.cursor === "keep" ? "kept" : String((await control.account.request({ url: FEED })).status);
       return { ok: true, mode: "live", cursor_after: "c1", events: [{ raw_event_id: "raw-1", provider_dedupe_id: "e1", occurred_at: at, observed_at: at, payload: { title: "T", summary } }] };
     } },
-  signal_adapter: { adapter: { plugin_id: PLUGIN, version: "1.0.0" }, toSignalDraft(event, source) {
+  signal_adapter: { adapter: { plugin_id: PLUGIN }, toSignalDraft(event, source) {
     return { kind: "update", occurred_at: event.occurred_at, observed_at: event.observed_at, payload: event.payload, content_refs: [],
-      provenance: { provider_plugin_id: PLUGIN, provider_plugin_version: "1.0.0", project_id: source.project_id, source_id: source.source_id } };
+      provenance: { provider_plugin_id: PLUGIN, project_id: source.project_id, source_id: source.source_id } };
   } } }; } }; } };
 `;
 
@@ -396,7 +405,7 @@ async function sourceAccountRig(t: TestContext) {
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   t.after(() => { released(); server.closeAllConnections(); return new Promise<void>(resolve => server.close(() => resolve())); });
   const r = await partitionRig(t), home = realpathSync(r.h.home), pluginId = idFor("source-account");
-  await r.install(integrationPackage(newPublisher(), { pluginId, connectionsUse: true, code: keepingIntegration(pluginId) }));
+  await r.install(integrationPackage(packageAuthor(), { pluginId, connectionsUse: true, code: keepingIntegration(pluginId) }));
   const project_id = r.projects[0]!.project_id;
   const target = { plugin_id: "6f4f6a3e-2f38-4c84-9d0b-1b7a3c9e0c51", install_id: "install-app-consuming-source", slot_id: "feed", service_id: "example-feed", project_id, record_key: "src-1" };
   withConnectorConnections(home, store => {
@@ -444,7 +453,7 @@ test("S-95 C7 RAC-2463 real ExtensionHost: an integration uninstalled while its 
 
 test("RAC2868 true signed slots use the person's existing service binding over controlled HTTPS, and materials read/fetch/local/original retain their real Host gates", mac, async t => {
   // Batch 109-3: the package is installed into a project and runs in that partition; its slot is the installation's (Home level, S-95).
-  const tls = await signedResourceHttps(t), r = await partitionRig(t), publisher = newPublisher();
+  const tls = await signedResourceHttps(t), r = await partitionRig(t), publisher = packageAuthor();
   // Installing granted every permission the package declares: its slot, materials and files need no further step.
   await r.install(bundle(publisher, { services: true }));
   const installId = (await r.installation()).install_id;
@@ -495,7 +504,7 @@ test("RAC2868 true signed slots use the person's existing service binding over c
 
 test("RAC2869 true signed owner files survive keep/reinstall; links, traversal and oversize never change an external file, and discard cleanup can be retried", mac, async t => {
   // Batch 109-3: installed into a project, the package's files are in that partition (`<partition root>/plugin-files/<plugin_uuid>/`).
-  const r = await partitionRig(t), publisher = newPublisher(), pkg = bundle(publisher);
+  const r = await partitionRig(t), publisher = packageAuthor(), pkg = bundle(publisher);
   await r.install(pkg);
   assert.equal(await r.call(writeFile("kept")), "written");
   assert.equal(Buffer.from((await r.query({ op: "files.read" })).data_base64, "base64").toString(), "kept");

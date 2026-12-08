@@ -27,7 +27,7 @@ export interface WorkflowLink {
   /** AI: what the next step needs from this one. */
   readonly instructions: string;
   /** Judgment: the exact published Choice rule that checks this step, and the results that let the content through. */
-  readonly judgment?: { readonly capability_id: string; readonly version: number; readonly provider_id: string; readonly title?: string };
+  readonly judgment?: { readonly capability_id: string; readonly provider_id: string; readonly title?: string };
   readonly pass?: readonly string[];
 }
 
@@ -48,7 +48,7 @@ export type WorkflowPayloadField = "title" | "body" | "source" | "url" | "date";
 export const WORKFLOW_PAYLOAD_FIELDS: readonly WorkflowPayloadField[] = ["title", "body", "source", "url", "date"];
 
 export interface WorkflowActionStep {
-  readonly ref: { readonly capability_id: string; readonly version: number; readonly provider_id: string };
+  readonly ref: { readonly capability_id: string; readonly provider_id: string };
   readonly title: string;
   /** Provider label for the visual group; identity is `ref`. */
   readonly group?: string;
@@ -128,6 +128,11 @@ export interface WorkflowStep {
   /** Saved before delivery: a retry after a crash or a lost race re-sends exactly this, instead of asking the model again. */
   /** attempted_at: the station was dispatched and its result never confirmed; attempt_error: what an action said when it failed after starting. */
   readonly pending?: WorkflowHandoff & { readonly key: string; readonly attempted_at?: string; readonly attempt_error?: string };
+  /**
+   * What the model organised for this step after another call had already fixed its handoff (decision 70: an answer that came back is kept).
+   * Not handed on; kept here for the person to read or copy.
+   */
+  readonly kept_handoffs?: readonly WorkflowHandoff[];
   /** An action step keeps what it received (the next handoff reads it) and what the action returned. */
   readonly payload?: WorkflowPayload;
   readonly result?: unknown;
@@ -142,7 +147,8 @@ export interface WorkflowStep {
   readonly undone_at?: string;
 }
 
-const withoutUndoMarks = ({ undo_sent_at: _sent, undo_error: _error, undone_at: _undone, ...step }: WorkflowStep) => step;
+/** A step's marks that do not move the run: its undo (`undo_sent_at`, `undo_error`, `undone_at`) and the model answers kept beside it (`kept_handoffs`). */
+const withoutStepMarks = ({ undo_sent_at: _sent, undo_error: _error, undone_at: _undone, kept_handoffs: _kept, ...step }: WorkflowStep) => step;
 /** JSON with every object's keys in order, so two reads of the same steps compare equal however their objects were built. */
 const canonical = (value: unknown): string => JSON.stringify(value, (_key, item: unknown) => item && typeof item === "object" && !Array.isArray(item)
   ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : item);
@@ -150,20 +156,23 @@ const canonical = (value: unknown): string => JSON.stringify(value, (_key, item:
 /** The same undo command and input, however its objects were built: what was checked is what is sent. */
 export const sameUndo = (a: WorkflowStep["undo"], b: WorkflowStep["undo"]): boolean => canonical(a) === canonical(b);
 
-/** The run was written since `previous` only to mark a step's undo (`undo_sent_at`, `undo_error`, `undone_at`): nothing a run's own write depends on moved. */
-export function onlyUndoMarksMoved(previous: WorkflowInstance, latest: WorkflowInstance): boolean {
+/** The run was written since `previous` only to mark a step (its undo, or a model answer kept beside it): nothing a run's own write depends on moved. */
+export function onlyStepMarksMoved(previous: WorkflowInstance, latest: WorkflowInstance): boolean {
   return previous.status === latest.status && previous.current === latest.current && previous.title === latest.title
     && canonical(previous.chain) === canonical(latest.chain)
-    && canonical(previous.steps.map(withoutUndoMarks)) === canonical(latest.steps.map(withoutUndoMarks));
+    && canonical(previous.steps.map(withoutStepMarks)) === canonical(latest.steps.map(withoutStepMarks));
 }
 
-/** `next`, computed from `previous`, over the stored run's undo marks: a step whose marks this write did not change keeps the stored ones. */
-export function carryUndoMarks(previous: WorkflowInstance, next: WorkflowInstance, latest: WorkflowInstance): WorkflowInstance {
+/** `next`, computed from `previous`, over the stored run's step marks: a step whose undo marks or kept answers this write did not change keeps the stored ones. */
+export function carryStepMarks(previous: WorkflowInstance, next: WorkflowInstance, latest: WorkflowInstance): WorkflowInstance {
   return { ...next, steps: next.steps.map((step, index) => {
     const before = previous.steps[index], stored = latest.steps[index];
-    if (!before || !stored || step.undo_sent_at !== before.undo_sent_at || canonical(step.undo_error) !== canonical(before.undo_error) || step.undone_at !== before.undone_at) return step;
-    return { ...withoutUndoMarks(step), ...(stored.undo_sent_at ? { undo_sent_at: stored.undo_sent_at } : {}), ...(stored.undo_error ? { undo_error: stored.undo_error } : {}),
-      ...(stored.undone_at ? { undone_at: stored.undone_at } : {}) };
+    if (!before || !stored) return step;
+    const undoMoved = step.undo_sent_at !== before.undo_sent_at || canonical(step.undo_error) !== canonical(before.undo_error) || step.undone_at !== before.undone_at;
+    const undo = undoMoved ? step : stored;
+    const kept = canonical(step.kept_handoffs) !== canonical(before.kept_handoffs) ? step.kept_handoffs : stored.kept_handoffs;
+    return { ...withoutStepMarks(step), ...(undo.undo_sent_at ? { undo_sent_at: undo.undo_sent_at } : {}), ...(undo.undo_error ? { undo_error: undo.undo_error } : {}),
+      ...(undo.undone_at ? { undone_at: undo.undone_at } : {}), ...(kept?.length ? { kept_handoffs: kept } : {}) };
   }) };
 }
 
@@ -204,6 +213,20 @@ export function holdInstance(instance: WorkflowInstance, from: number, held: Wor
   if (from !== instance.current) throw workflowsErrors.conflict("这一步已经交过了，请刷新后再看");
   const steps = instance.steps.map((step, index) => index === from ? { ...step, held } : step);
   return { ...instance, status: "stopped", steps, stopped: stoppedOf("stopped", steps), updated_at: held.at };
+}
+
+/**
+ * The person retries the station a judgment stopped at (`workflows.instances.retry`): the run is active again at that step, the hold
+ * gone, so the same handoff runs once more. Only a judgment's own hold qualifies: a run the person stopped, or one stopped with a
+ * delivery not yet confirmed, has nothing to retry here.
+ */
+export function reopenHeldInstance(instance: WorkflowInstance, at: string): WorkflowInstance {
+  const from = instance.current, step = instance.steps[from];
+  if (instance.status !== "stopped" || !step?.held || step.pending || instance.chain.links[from]?.kind !== "judgment")
+    throw workflowsErrors.invalid("这一次不是被判断规则拦下的，没有可以重试的一站", undefined, { key: "workflows.error.retry-none" });
+  const { held: _held, ...open } = step;
+  const { stopped: _stopped, ...run } = instance;
+  return { ...run, status: "active", steps: instance.steps.map((item, index) => index === from ? open : item), updated_at: at };
 }
 
 export type WorkflowInstanceStatus = "active" | "done" | "stopped";
@@ -291,8 +314,8 @@ function parseStation(value: unknown): WorkflowStation {
     }
     for (const [role, ref] of Object.entries(content.actions)) {
       if (!["list", "read", "receive", "create"].includes(role) || !ref || typeof ref.capability_id !== "string"
-        || !ref.capability_id.trim() || !Number.isInteger(ref.version) || ref.version < 1) {
-        throw workflowsErrors.invalid("站点能力版本无效");
+        || !ref.capability_id.trim()) {
+        throw workflowsErrors.invalid("站点能力无效");
       }
     }
     return { station_id: stationId, plugin, content };
@@ -303,7 +326,7 @@ function parseStation(value: unknown): WorkflowStation {
 function parseActionStep(value: unknown): WorkflowActionStep {
   const raw = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
   const ref = (raw.ref && typeof raw.ref === "object" ? raw.ref : {}) as Record<string, unknown>;
-  if (typeof ref.capability_id !== "string" || !/^[a-z0-9][a-z0-9_.-]{0,160}$/i.test(ref.capability_id) || !Number.isInteger(ref.version) || Number(ref.version) < 1
+  if (typeof ref.capability_id !== "string" || !/^[a-z0-9][a-z0-9_.-]{0,160}$/i.test(ref.capability_id)
     || typeof ref.provider_id !== "string" || !ref.provider_id.trim() || ref.provider_id.length > 300) throw workflowsErrors.invalid("动作步骤引用无效");
   const mappingRaw = (raw.mapping && typeof raw.mapping === "object" && !Array.isArray(raw.mapping) ? raw.mapping : {}) as Record<string, unknown>;
   const entries = Object.entries(mappingRaw);
@@ -320,7 +343,7 @@ function parseActionStep(value: unknown): WorkflowActionStep {
       mapping[name] = { value: entry.value as string | number | boolean };
     } else throw workflowsErrors.invalid(`字段 ${name} 的映射无效`);
   }
-  return { ref: { capability_id: ref.capability_id, version: Number(ref.version), provider_id: ref.provider_id },
+  return { ref: { capability_id: ref.capability_id, provider_id: ref.provider_id },
     title: typeof raw.title === "string" && raw.title.trim() ? cutCharacters(raw.title.trim(), 200) : ref.capability_id,
     ...(typeof raw.group === "string" && raw.group.trim() ? { group: cutCharacters(raw.group.trim(), 120) } : {}), mapping };
 }
@@ -346,10 +369,10 @@ function parseJudgmentRef(value: unknown): WorkflowLink["judgment"] | undefined 
   if (!value || typeof value !== "object") return undefined;
   const raw = value as Record<string, unknown>;
   if (typeof raw.capability_id !== "string" || !/^functions\.rule\.[a-z0-9][a-z0-9_.-]{0,120}$/.test(raw.capability_id)
-    || !Number.isInteger(raw.version) || Number(raw.version) < 1 || typeof raw.provider_id !== "string" || !raw.provider_id.trim()) {
+    || typeof raw.provider_id !== "string" || !raw.provider_id.trim()) {
     throw workflowsErrors.invalid("判断规则引用无效");
   }
-  return { capability_id: raw.capability_id, version: Number(raw.version), provider_id: raw.provider_id,
+  return { capability_id: raw.capability_id, provider_id: raw.provider_id,
     ...(typeof raw.title === "string" ? { title: cutCharacters(raw.title, 200) } : {}) };
 }
 

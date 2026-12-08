@@ -18,7 +18,7 @@ export interface RuntimeProjectSetupPorts {
   provisionCreatedProject<T>(input: { displayName: string; actorId: string }, commit: (record: ProjectRecord) => T): Promise<T>;
 }
 
-/** Apply confirmation and replay rules around a Host-owned recoverable project provision. */
+/** Apply replay rules around a Host-owned recoverable project provision. */
 export function createRuntimeProjectSetup(ports: RuntimeProjectSetupPorts) {
 return async function createProjectAndBindRuntimeContext(
     input: CreateAndBindRuntimeContextInput,
@@ -26,25 +26,19 @@ return async function createProjectAndBindRuntimeContext(
     const normalized = ports.validation.requireRoutableRuntimeWorkContext(input.context);
     const actorId = ports.validation.requiredActorId(input.actor_id);
     const displayName = ports.validation.requiredName(input.display_name);
-    if (input.user_confirmed !== true) {
-      throw bindingErrors.user_confirmation_required("只有用户在当前对话明确要求新建项目后才能创建并绑定",
-      );
-    }
-    if (input.binding_scope === "workspace_default") {
-      throw bindingErrors.workspace_default_unsupported("工作目录不再保存默认项目；请为当前 Session 选择项目",
-      );
+    if (input.binding_scope === "workspace_default" && !normalized.workspace) {
+      throw bindingErrors.workspace_required("设置工作目录默认项目时，Runtime 必须提供当前项目目录");
     }
     const idempotencyKey = ports.validation.requiredContextIdempotencyKey(input.idempotency_key);
     const requestFingerprint = JSON.stringify({
       display_name: displayName,
       actor_id: actorId,
-      rebind_confirmed: input.rebind_confirmed === true,
       binding_scope: input.binding_scope ?? null,
     });
     const replay = ports.records.findRuntimeContextSetupRequest(normalized, idempotencyKey);
     if (replay) {
       if (replay.request_fingerprint !== requestFingerprint) {
-        throw bindingErrors.idempotency_conflict("同一个项目创建请求键不能用于不同的项目名称、执行者或切换决定",
+        throw bindingErrors.idempotency_conflict("同一个项目创建请求键不能用于不同的项目名称或执行者",
         );
       }
       const current = ports.bindings.resolveRuntimeContext(input.context);
@@ -61,17 +55,6 @@ return async function createProjectAndBindRuntimeContext(
       return boundResolution(normalized, ports.getProject(replay.project_id));
     }
 
-    // Refuse a missing rebind confirmation before creating a directory or DB.
-    const current = ports.bindings.resolveRuntimeContext(input.context);
-    if (
-      current.status === "bound"
-      && normalized.stable_work_context_id !== null
-      && input.rebind_confirmed !== true
-    ) {
-      throw bindingErrors.rebind_confirmation_required("这个 Runtime 工作入口已绑定其他项目；请在当前对话明确确认后再创建并切换",
-      );
-    }
-
     const bindingScope = input.binding_scope
       ?? (normalized.stable_work_context_id ? "session" : "workspace_member");
     return ports.provisionCreatedProject({ displayName, actorId }, (record) =>
@@ -86,7 +69,6 @@ return async function createProjectAndBindRuntimeContext(
           normalized,
           projectId: record.project_id,
           actorId,
-          rebindConfirmed: input.rebind_confirmed === true,
           bindingScope,
         });
         ports.insertSetupRequest({

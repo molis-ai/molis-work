@@ -1,5 +1,5 @@
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginManifest, PluginPrivateStorage, PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginManifest, PluginPrivateStorage, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import {compareAndSetPrivateValue} from './private-value.js';
 import { qualifyRuntimeTable } from "./repository.js";
 import { assertPluginActionCurrent } from "./action-scope.js";
@@ -12,8 +12,6 @@ export interface PluginPrivateStorageDatabase {
     all?(...parameters: unknown[]): unknown[];
   };
 }
-
-interface PluginPrivateStorageSnapshotRecord { item_key: string; item_value: string }
 
 
 
@@ -32,10 +30,9 @@ export class SqlitePluginPrivateStorage {
   private readonly table: string;
   constructor(private readonly db: PluginPrivateStorageDatabase, schema = "") { this.table = qualifyRuntimeTable(schema, "plugin_private_values"); }
 
-  forPlugin(context: PluginUpgradeContext, manifest: PluginManifest): PluginPrivateStorage {
-    if (manifest.plugin_uuid !== context.plugin_id || manifest.version !== context.version
-      || !manifest.permissions.some(item => item.permission === "storage:private")) {
-      throw pluginErrors.storage_denied("Manifest 未声明当前 Plugin 的私有存储权限");
+  forPlugin(context: Omit<PluginStartContext, "services">, manifest: PluginManifest): PluginPrivateStorage {
+    if (manifest.plugin_uuid !== context.plugin_id) {
+      throw pluginErrors.storage_denied("私有存储只给当前 Plugin 自己");
     }
     const installId = context.install_id;
     const authorize = (key: string) => {
@@ -101,34 +98,17 @@ export class SqlitePluginPrivateStorage {
     };
   }
 
+  /** Read-only listing of one installation's private values for Host diagnostics and tests. */
+  readInstallationData(installId: string): ReadonlyArray<{ item_key: string; item_value: string }> {
+    const statement = this.db.prepare("SELECT item_key, item_value FROM plugin_private_values WHERE install_id = ? ORDER BY item_key");
+    return ((statement.all?.(installId) ?? []) as Array<{ item_key: string; item_value: string }>).map(row => ({
+      item_key: String(row.item_key),
+      item_value: String(row.item_value),
+    }));
+  }
+
   /** Called only by the owning Host after a non-retaining uninstall succeeds. */
   deleteInstallationData(installId: string): void {
     this.db.prepare("DELETE FROM plugin_private_values WHERE install_id = ?").run(installId);
-  }
-
-  snapshotInstallationData(installId: string): PluginPrivateStorageSnapshotRecord[] {
-    const statement = this.db.prepare("SELECT item_key, item_value FROM plugin_private_values WHERE install_id = ? ORDER BY item_key");
-    if (!statement.all) throw new Error("Plugin private storage database does not support snapshots");
-    return statement.all(installId).map(row => {
-      if (!row || typeof row !== "object") throw new Error("Invalid Plugin private storage row");
-      const value = row as Record<string, unknown>;
-      if (typeof value.item_key !== "string" || typeof value.item_value !== "string") {
-        throw new Error("Invalid Plugin private storage row");
-      }
-      return { item_key: value.item_key, item_value: value.item_value };
-    });
-  }
-
-  restoreInstallationData(installId: string, snapshot: readonly PluginPrivateStorageSnapshotRecord[]): void {
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      this.db.prepare("DELETE FROM plugin_private_values WHERE install_id = ?").run(installId);
-      const insert = this.db.prepare("INSERT INTO plugin_private_values (install_id, item_key, item_value) VALUES (?, ?, ?)");
-      for (const row of snapshot) insert.run(installId, row.item_key, row.item_value);
-      this.db.exec("COMMIT");
-    } catch (error) {
-      try { this.db.exec("ROLLBACK"); } catch { /* preserve the original restoration error */ }
-      throw error;
-    }
   }
 }

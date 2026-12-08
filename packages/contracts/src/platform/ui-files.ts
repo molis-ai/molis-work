@@ -5,7 +5,7 @@ import type { TextRef, UiMessage } from "./ui-text.js";
 // hands back; the parsers themselves, and every refusal, are the plugin SDK's. No value here is CSS text: the fields hold structure,
 // and text positions hold names and translations that are only ever output as text.
 
-/** The current format of each file. A parser refuses any other value. */
+/** The current format of each file, written by generators. Parsers accept files regardless of `format_version` (decision 70). */
 export const UI_FORMAT_VERSIONS = {
   spec: 1,
   skin: 1,
@@ -25,7 +25,7 @@ export interface UiLanguageDescriptor {
 }
 
 export interface UiLanguageCatalog {
-  readonly format_version: typeof UI_FORMAT_VERSIONS.languages;
+  readonly format_version?: number;
   readonly default: string;
   readonly languages: readonly UiLanguageDescriptor[];
 }
@@ -33,8 +33,8 @@ export interface UiLanguageCatalog {
 /** The metadata a granted frame needs; the platform's whole language catalog stays in the parent. */
 export type UiFrameLanguage = Pick<UiLanguageDescriptor, "tag" | "html_lang" | "intl" | "direction">;
 
-/** Bytes per file (256 KiB, 64 KiB, 1 MiB), compared before parsing, and the deepest nesting a file may have. Plain numbers so the API snapshot shows them. */
-export const UI_FILE_LIMITS = { spec: 262_144, skin: 65_536, font: 65_536, locale: 1_048_576, registry: 65_536, depth: 12 } as const;
+/** Deepest JSON nesting allowed when parsing UI files (L5-07 DoS floor). No artificial per-file byte caps (decision 70). */
+export const UI_FILE_LIMITS = { depth: 12 } as const;
 
 /**
  * The shapes of the strings that end up inside generated CSS, and the only place a parser takes them from. Each lists what it allows rather than what it
@@ -154,7 +154,7 @@ export interface UiComponentSpec {
 
 /** `resources/ui-spec.json`: every role, its type and what may vary. */
 export interface UiSpecFile {
-  readonly format_version: typeof UI_FORMAT_VERSIONS.spec;
+  readonly format_version?: number;
   readonly id: string;
   readonly revision: number;
   /** A left-out role fills from this one baseline: there is no chain of skins inheriting from skins. */
@@ -167,7 +167,7 @@ export interface UiSpecFile {
 }
 
 export interface UiSkinFile {
-  readonly format_version: typeof UI_FORMAT_VERSIONS.skin;
+  readonly format_version?: number;
   readonly id: string;
   readonly revision: number;
   readonly spec: UiDefinitionRef;
@@ -198,7 +198,7 @@ export interface UiFontFace {
   readonly resource: string;
 }
 export interface UiFontSchemeFile {
-  readonly format_version: typeof UI_FORMAT_VERSIONS.font;
+  readonly format_version?: number;
   readonly id: string;
   readonly revision: number;
   readonly name: TextRef;
@@ -210,7 +210,7 @@ export type UiTextDirection = "ltr" | "rtl";
 
 /** One owner's words in one language. */
 export interface UiLocalePack {
-  readonly format_version: typeof UI_FORMAT_VERSIONS.locale;
+  readonly format_version?: number;
   /** The file's own statement, only compared with the owner from the trusted catalog and used for import and export. It grants no identity. */
   readonly owner: string;
   /** `LOCALE_TAG`. */
@@ -254,6 +254,6 @@ export type UiResourceRow =
   | (UiResourceFields & { readonly kind: Exclude<UiResourceKind, "font" | "asset"> })
   | (UiResourceFields & { readonly kind: "font" | "asset"; readonly sha256: string; readonly license: UiResourceLicense });
 export interface UiResourceRegistry {
-  readonly format_version: typeof UI_FORMAT_VERSIONS.registry;
+  readonly format_version?: number;
   readonly resources: readonly UiResourceRow[];
 }

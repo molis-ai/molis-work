@@ -10,7 +10,7 @@ import { acquireStorageOwner, initializeMemoryForgetting, homeSqlitePath, openMe
 test("W1-18-MEMORY-TX-01: a failed BEGIN leaves the ledger able to roll back and commit", () => {
   const homeDirectory = mkdtempSync(join(tmpdir(), "molis-memory-transaction-"));
   const ledger = openMemoryLedger({ homeDirectory });
-  const other = new DatabaseSync(homeSqlitePath(homeDirectory, "memory"));
+  const other = new DatabaseSync(homeSqlitePath(homeDirectory, "home"));
   let ledgerClosed = false;
   try {
     other.exec("BEGIN IMMEDIATE");
@@ -78,6 +78,12 @@ test("receipt batches query and write sets while preserving all rows and atomic 
   observe.mock.restore();
   assert.deepEqual(ledger.uses({ receipt_id: "original", limit: 100 }).sort((a, b) => a.memory_id.localeCompare(b.memory_id)),
     uses.toSorted((a, b) => a.memory_id.localeCompare(b.memory_id)));
+  // SLIM-20-L1k. One work can consume more receipts than the old default and maximum.
+  const many = Array.from({ length: 501 }, (_, i) => ({ ...uses[0]!, receipt_id: "all-501", memory_id: `m${i}` }));
+  ledger.recordUses(many);
+  for (const limit of [undefined, 501]) {
+    assert.deepEqual(ledger.uses({ receipt_id: "all-501", limit }).map(row => row.memory_id).sort(), many.map(row => row.memory_id).sort());
+  }
   const strong = { ...uses[0]!, receipt_id: "context", source: "run-context" as const, state: "response-observed" as const,
     run: { session_id: "session", run_id: "run" } };
   ledger.recordUses([strong]);
@@ -95,7 +101,7 @@ test("receipt batches query and write sets while preserving all rows and atomic 
   assert.deepEqual(ledger.uses({ receipt_id: "nested-rolled-back" }), []);
   assert.equal(ledger.marker("actor", "nested-receipt-marker"), null);
   assert.deepEqual(ledger.uses({ receipt_id: "context" }), [strong], "the original stronger receipt remains unchanged");
-  const persisted = new DatabaseSync(homeSqlitePath(homeDirectory, "memory"), { readOnly: true });
+  const persisted = new DatabaseSync(homeSqlitePath(homeDirectory, "home"), { readOnly: true });
   try {
     assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_uses WHERE receipt_id=?").get("nested-rolled-back")!.count, 0);
     ledger.recordUses([{ ...uses[1]!, receipt_id: "after-rollback" }]);
@@ -109,7 +115,7 @@ test("receipt set writes fold duplicate identities in input order and preserve f
   const storageOwner = acquireStorageOwner(join(homeDirectory, "agent-runtime"));
   initializeMemoryForgetting({ homeDirectory, storageOwner, assertCurrent() {} });
   const ledger = openMemoryLedger({ homeDirectory, storageOwner });
-  const persisted = new DatabaseSync(homeSqlitePath(homeDirectory, "memory"), { readOnly: true });
+  const persisted = new DatabaseSync(homeSqlitePath(homeDirectory, "home"), { readOnly: true });
   t.after(() => { persisted.close(); ledger.close(); storageOwner.release(); rmSync(homeDirectory, { recursive: true, force: true }); });
   const base: MemoryUseRecord = { memory_id: "ordered", receipt_id: "recall", at: "2026-11-07T00:00:00Z", consumer: "ui",
     title: "First", work_id: null, source: "recall", state: "returned", memory_version: 1 };
@@ -137,7 +143,7 @@ test("a failed later receipt SQL batch poisons an outer transaction even when it
   const storageOwner = acquireStorageOwner(join(homeDirectory, "agent-runtime"));
   initializeMemoryForgetting({ homeDirectory, storageOwner, assertCurrent() {} });
   const ledger = openMemoryLedger({ homeDirectory, storageOwner });
-  const persisted = new DatabaseSync(homeSqlitePath(homeDirectory, "memory"));
+  const persisted = new DatabaseSync(homeSqlitePath(homeDirectory, "home"));
   t.after(() => { persisted.close(); ledger.close(); storageOwner.release(); rmSync(homeDirectory, { recursive: true, force: true }); });
   persisted.exec(`CREATE TRIGGER reject_late_receipt BEFORE INSERT ON memory_uses
     WHEN NEW.memory_id='failure-150' BEGIN SELECT RAISE(ABORT, 'late receipt failed'); END;`);
@@ -176,7 +182,7 @@ test(`prefetched receipt rows reject reentrant ${mutation} during ${phase} witho
   const storageOwner = acquireStorageOwner(join(homeDirectory, "agent-runtime"));
   initializeMemoryForgetting({ homeDirectory, storageOwner, assertCurrent() {} });
   const ledger = openMemoryLedger({ homeDirectory, storageOwner });
-  const persisted = new DatabaseSync(homeSqlitePath(homeDirectory, "memory"), { readOnly: true });
+  const persisted = new DatabaseSync(homeSqlitePath(homeDirectory, "home"), { readOnly: true });
   t.after(() => { persisted.close(); ledger.close(); storageOwner.release(); rmSync(homeDirectory, { recursive: true, force: true }); });
   const original: MemoryUseRecord = { memory_id: "later-target", receipt_id: "same-receipt", memory_version: 1,
     at: "2026-11-07T00:00:00Z", consumer: "ui", title: "Original recall", work_id: null, source: "recall", state: "returned" };

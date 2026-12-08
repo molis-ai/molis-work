@@ -8,9 +8,8 @@ import { type MolisWorkProjectCatalog, type MolisWorkProjectCatalogOptions } fro
 import { sendLocalWebJson as sendJson, readLocalWebBody as readBody } from "./web-http.js";
 import { settingsProject, installationDiagnostics } from "./web-project-presentation.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createProjectDeletionHttp, removeDemoThroughService, sendDeletionFailure } from "./web-project-deletion.js";
+import { createProjectDeletionHttp } from "./web-project-deletion.js";
 import type { ProjectDeletionPorts } from "./project-deletion-service.js";
-import { hostLog } from "./host-log.js";
 import { projectPluginMembershipForPage } from "./web-owner-unavailable.js";
 import type { WebServerOptions } from "./web-types.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
@@ -59,9 +58,8 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
     return withMolisWorkProjectCatalog({ homeDirectory }, (catalog) => catalog.listProjects().map(settingsProject));
   }
 
-  /** `demoSamples` puts the demo's samples in Home plugins back through their own actions once the demo is made or rebuilt. */
   async function handle(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined, projectCount: number, deletionPorts: ProjectDeletionPorts,
-    setProjectPlugin: SetProjectPluginFromWeb, demoSamples?: () => Promise<void>): Promise<boolean> {
+    setProjectPlugin: SetProjectPluginFromWeb): Promise<boolean> {
     if (await handlePluginSettings(withMolisWorkProjectCatalog, request, response, url, homeDirectory, setProjectPlugin)) return true;
     if (request.method === "GET" && url.pathname === "/api/settings/projects") {
       sendJson(response, 200, { projects: await personProjects(homeDirectory) });
@@ -81,45 +79,6 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
             project: settingsProject(project),
             project_path: `/projects/${encodeURIComponent(project.project_id)}/`,
           });
-        });
-      } catch (error) {
-        sendJson(response, 400, { error: localizeWebErrorMessage(error, "common.error.invalid") });
-      }
-      return true;
-    }
-    if (request.method === "POST" && url.pathname === "/api/settings/demo") {
-      const body = await readBody(request);
-      const action = body.action === "create" || body.action === "reset" || body.action === "remove"
-        ? body.action
-        : null;
-      if (!action || body.user_confirmed !== true) {
-        sendJson(response, 400, { error: uiText.text("workbench.project-settings.confirm-that-want-create-rebuild-delete-demo-data") });
-        return true;
-      }
-      if (action === "remove") {
-        try {
-          const removed = await removeDemoThroughService(withMolisWorkProjectCatalog, homeDirectory, deletionPorts);
-          if (removed) sendJson(response, 200, { ...removed, message: uiText.text("workbench.project-settings.regenerable-demo-deleted-user-projects-were-not-changed") });
-          else sendJson(response, 404, { error: uiText.text("workbench.project-settings.demo-project-no-longer-exists") });
-        } catch (error) {
-          sendDeletionFailure(response, error);
-        }
-        return true;
-      }
-      try {
-        const result = await withMolisWorkProjectCatalog({ homeDirectory }, catalog => action === "create"
-          ? catalog.ensureDemoProject({ actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true })
-          : catalog.resetDemoProject({ actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true }));
-        let warning: string | undefined;
-        try { await demoSamples?.(); }
-        catch (error) {
-          hostLog.warn("projects", "demo_sample_failed", error, { action, project_id: result.project.project_id });
-          warning = uiText.text("workbench.project-settings.shelf-sample-could-not-be-restored-check-shelf");
-        }
-        sendJson(response, 200, {
-          ...result, project: settingsProject(result.project), ...(warning ? { warning } : {}),
-          message: action === "reset" ? uiText.text("workbench.project-settings.demo-project-rebuilt-user-projects-were-not-changed")
-            : result.status === "existing" ? uiText.text("workbench.project-settings.demo-project-already-exists") : uiText.text("workbench.project-settings.demo-project-created"),
         });
       } catch (error) {
         sendJson(response, 400, { error: localizeWebErrorMessage(error, "common.error.invalid") });

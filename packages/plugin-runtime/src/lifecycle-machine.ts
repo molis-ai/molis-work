@@ -1,11 +1,11 @@
-import type { PluginInstanceRecord, PluginLifecycleState, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginInstanceRecord, PluginLifecycleState, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { STATE_VOCABULARIES } from "@molis-ai/molis-work-contracts/platform/state-vocabulary";
 import { defineStateMachine, stateMachineErrors } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 
 /**
  * The lifecycle of one installation, declared with the same helper plugin authors use (specs/state-machine-platform SMP-20):
  * its states and families are the public vocabulary's, its transitions are the ones the Runtime performs. No state is terminal:
- * an uninstalled installation can be installed again.
+ * an uninstallation can be installed again.
  */
 export const PLUGIN_LIFECYCLE_MACHINE = defineStateMachine({
   machine_id: "platform.plugin-runtime.lifecycle",
@@ -48,9 +48,9 @@ export function lifecycleGuarded(repository: PluginRuntimeRepository): PluginRun
   return {
     get: installId => repository.get(installId),
     list: () => repository.list(),
-    save(record: PluginInstanceRecord) {
+    save(record: PluginInstanceRecord, manifest?: PluginManifest) {
       assertLifecycleStep(repository.get(record.install_id)?.state, record.state);
-      repository.save(record);
+      repository.save(record, manifest);
     },
   };
 }

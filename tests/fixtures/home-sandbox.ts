@@ -9,7 +9,7 @@ import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platfor
 import { DEMO_PROJECT_ID, HomeConsentLedger, type HostCompleteText, MolisWorkLocalHost, PLUGIN_INSTALL_PERMISSIONS, molisWorkHostProjectReference, pluginInstallActions, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { catalogFixtureBoard } from "./demo-seed.js";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./code-package.js";
+import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from "./code-package.js";
 
 // What the tests of a signed package installed in the Home (BL-628) share: the fixture package asking for the Home, a Host on a temporary
 // Home that can be closed and opened again, and the Home's plugin store read back without opening the Host's own connection.
@@ -18,9 +18,9 @@ export const mac = { skip: process.platform !== "darwin", timeout: 90_000 };
 export const SECOND_PLUGIN_ID = "2ee4c49b-7da3-4c2b-bd14-8e8a4b089b4d";
 
 /** The fixture package, asking for the Home (a code package's Manifest `runtime: { scope: "home" }`). */
-export const homePackage = (publisher = newPublisher(), options: { pluginId?: string; version?: string } = {}): PluginPackageBundle =>
-  signedPackage(publisher, undefined, { ...options, scope: "home" });
-export const ref = (action: { capability_id: string; version: number }) => ({ capability_id: action.capability_id, version: action.version });
+export const homePackage = (publisher = packageAuthor(), options: { pluginId?: string; version?: string } = {}): PluginPackageBundle =>
+  codeBundle(publisher, undefined, { ...options, scope: "home" });
+export const ref = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
 export const person = (projectId: string | null = DEMO_PROJECT_ID): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId, permissions: PLUGIN_INSTALL_PERMISSIONS,
   user_action: { source: "management", conversation_ref: "bl628:install", message_ref: "bl628:confirm" } });
 export const operationsOf = async (client: ActionClient, caller: ActionCallContext, pluginId = PACKAGE_PLUGIN_ID) =>
@@ -28,7 +28,7 @@ export const operationsOf = async (client: ActionClient, caller: ActionCallConte
 export const operate = (client: ActionClient, caller: ActionCallContext, views: readonly ActionView[], localId: string, input: unknown) => {
   const view = views.find(item => item.action.local_id === localId);
   assert.ok(view, `${localId} is offered`);
-  return client.invoke(caller, { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, input);
+  return client.invoke(caller, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, input);
 };
 export const refused = (code: string) => (error: unknown) => error instanceof ActionError && error.code === code;
 
@@ -62,18 +62,18 @@ export async function fixture(t: TestContext, options: { completeText?: HostComp
     return { preview, installed };
   };
   const store = <Result>(read: (db: DatabaseSync) => Result): Result => {
-    const db = new DatabaseSync(join(home, "plugin-runtime", "plugin-runtime.db"), { readOnly: true });
+    const db = new DatabaseSync(join(home, "home", "home.db"), { readOnly: true });
     try { return read(db); } finally { db.close(); }
   };
   return { home, reference, install, store, ledger: new HomeConsentLedger(home), open,
     get host() { return host; },
-    async reopen() { await host.close(); host = newHost(); await open(); await host.homePlugins!.ready(); return host; },
+    async reopen() { await host.close(); host = newHost(); await open(); await host.shelf!.ready(); return host; },
     homeClient: () => host.homeActionClient(), projectClient: () => host.actionClient(reference), homeCaller: (): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [] }),
     projectCaller: (): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID, permissions: [] }) };
 }
 
 export const runtimeStore = <Result>(home: string, read: (db: DatabaseSync) => Result): Result => {
-  const db = new DatabaseSync(join(home, "plugin-runtime", "plugin-runtime.db"), { readOnly: true });
+  const db = new DatabaseSync(join(home, "home", "home.db"), { readOnly: true });
   try { return read(db); } finally { db.close(); }
 };
 export const valuesOf = (home: string, installId: string) => runtimeStore(home, db => db.prepare("SELECT item_key FROM plugin_private_values WHERE install_id = ?").all(installId).map(row => (row as { item_key: string }).item_key));

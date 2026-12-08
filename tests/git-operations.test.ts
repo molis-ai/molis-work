@@ -144,6 +144,9 @@ test("merge and pull stop on conflicts for the person to resolve file by file; r
     await assert.rejects(readConflictFile(workspace, "missing.txt"), /没有未解决的冲突/);
     // A resolution with a marker left is refused; one without is written and staged, and only then can the merge be committed.
     await assert.rejects(prepareGitOperation(workspace, summary.revision, { action: "resolve", path: "a.txt", content: conflict.text }), /还有冲突标记/);
+    // BP coding/git conflict markers: only a complete block is a conflict; a Markdown setext underline or a stray marker line is content.
+    const setext = await prepareGitOperation(workspace, summary.revision, { action: "resolve", path: "a.txt", content: "Shared\n=======\nmain line\n>>>>>>> stray\n" });
+    assert.equal(setext.tool, "git-resolve");
     const resolve = await prepareGitOperation(workspace, summary.revision, { action: "resolve", path: "a.txt", content: "shared\nmain line\ntopic line\n" });
     assert.equal(resolve.tool, "git-resolve"); assert.match(resolve.document!.files[0]!.after_text!, /topic line/);
     assert.equal(said(await resolve.execute()), "已解决并暂存 a.txt");

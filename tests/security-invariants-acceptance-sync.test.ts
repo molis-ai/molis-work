@@ -199,7 +199,7 @@ test("S-acceptance-evidence-tier EVD-43: replicated checks and deliveries refuse
     const event = { ...first, operationId: `evd43-${label}`, revision: 1, value: mutated };
     c.replica.receive(event);
     assert.equal(c.replica.conflicts().length, 1, `receive quarantined: ${label}`);
-    assert.throws(() => c.replica.resolve(event.key, "remote"), undefined, `resolve refused: ${label}`);
+    assert.throws(() => c.replica.resolve(event.key, "remote"), () => true, `resolve refused: ${label}`);
     assert.equal(c.rows()[2], "[]", `no check written for: ${label}`);
   }
 

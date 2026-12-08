@@ -3,6 +3,7 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { bindActionClient, type ActionAudience, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type PluginArtifactClient, type PluginDatabase, type PluginModelClient, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { formActions, FORM_ACTION_PERMISSIONS, createFormActionHandlers, formResultsCsv, ownFormStores } from "@molis-ai/molis-work-plugin-form";
@@ -12,10 +13,10 @@ import { openDatasetStore } from "./fixtures/plugin-home-stores.js";
 import { lingguangActions, lingguangContentActions, createLingguangActionHandlers, ownLingguangStores } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
 import { pagesActions, pagesContentActions, PAGES_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-pages";
-import { pptActions, PPT_ACTION_PERMISSIONS, PPT_DATABASE, PPT_PLUGIN_ID, createPptActionHandlers, createPptPlugin, ownPptStores } from "@molis-ai/molis-work-plugin-ppt";
+import { pptActions, PPT_ACTION_PERMISSIONS, pptManifest, PPT_PLUGIN_ID, createPptActionHandlers, createPptPlugin, ownPptStores } from "@molis-ai/molis-work-plugin-ppt";
 import { openPptStore } from "./fixtures/plugin-home-stores.js";
 import { createWorkflowContentPorts } from "@molis-ai/molis-work-plugin-workflows";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, openPluginDatabase } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, openPartitionPluginDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
 import { inboxContentActions } from "@molis-ai/molis-work-plugin-inbox";
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
 import { initializeBoard } from "./fixtures/goals-board.js";
@@ -73,7 +74,7 @@ test("a form submission's source comes from the call, not from the input: only a
     assert.equal(await submit(audience, "preview"), audience);
     assert.equal(await submit(audience), audience);
   }
-  const submissions = (await f.bound.invoke(formActions.results, { id: form.id })).submissions;
+  const submissions = (await f.bound.invoke(formActions.results, { id: form.id })).items;
   assert.deepEqual(submissions.map(submission => submission.source).sort(), ["agent", "agent", "agent", "fill", "mcp", "mcp", "mcp", "preview", "preview", "workflow", "workflow", "workflow"]);
   // Every source has a name in the exported table.
   const csv = formResultsCsv(form, submissions);
@@ -111,17 +112,17 @@ test("AI actions of Form, Dataset, PPT and 灵光 recheck the grant right before
   const spark = sparks.create({ title: "S", body: "b" }), conversation = sparks.openConversation([spark.id]).conversation;
   const cases: Array<{ name: string; run: (state: ReturnType<typeof newState>) => Promise<unknown>; unchanged: () => unknown }> = [
     { name: "form.questions.draft", unchanged: () => forms.get(form.id).questions.length,
-      run: state => handle(createFormActionHandlers({ ...ownFormStores(run => run(forms)), modelAvailability: () => ({ available: true }),
+      run: async state => handle(createFormActionHandlers({ ...ownFormStores(run => run(forms)), modelAvailability: () => ({ available: true }),
         completeText: hostModel(state, JSON.stringify({ status: "done", questions: [{ title: "题目？", type: "text" }] })) }), formActions.draft.capability_id)
         .handle(revocable(state), { id: form.id, prompt: "加一题" }) },
     { name: "dataset.columns.ai", unchanged: () => datasets.get(dataset.id).columns.length,
-      run: state => handle(createDatasetActionHandlers({ ...ownDatasetStores(run => run(datasets)), modelAvailability: () => ({ available: true }), completeText: hostModel(state, "列") }), datasetActions.generateAi.capability_id)
+      run: async state => handle(createDatasetActionHandlers({ ...ownDatasetStores(run => run(datasets)), modelAvailability: () => ({ available: true }), completeText: hostModel(state, "列") }), datasetActions.generateAi.capability_id)
         .handle(revocable(state), { id: dataset.id, prompt: "加一列" }) },
     { name: "ppt.outline_ai", unchanged: () => decks.get(deck.id).version,
-      run: state => handle(createPptActionHandlers({ ...ownPptStores(run => run(decks)), modelAvailability: () => ({ available: true }), complete: completeModel(state, "## 一页\n- 要点") }), pptActions.outlineAi.capability_id)
+      run: async state => handle(createPptActionHandlers({ ...ownPptStores(run => run(decks)), modelAvailability: () => ({ available: true }), complete: completeModel(state, "## 一页\n- 要点") }), pptActions.outlineAi.capability_id)
         .handle(revocable(state), { id: deck.id, text: "整理" }) },
     { name: "lingguang.conversation.message", unchanged: () => sparks.conversation(conversation.id).messages.length,
-      run: state => handle(createLingguangActionHandlers({ ...ownLingguangStores(run => run(sparks)), modelAvailability: () => ({ available: true }), completeText: hostModel(state, "回复") }), lingguangActions.message.capability_id)
+      run: async state => handle(createLingguangActionHandlers({ ...ownLingguangStores(run => run(sparks)), modelAvailability: () => ({ available: true }), completeText: hostModel(state, "回复") }), lingguangActions.message.capability_id)
         .handle(revocable(state, "mcp"), { id: conversation.id, body: "hi" }) },
   ];
   function newState() { return { revoked: false, dispatched: 0, sawBeforeDispatch: [] as unknown[] }; }
@@ -141,7 +142,7 @@ test("AI actions of Form, Dataset, PPT and 灵光 recheck the grant right before
  */
 test("QA-019 W5-01-PPT-05: a model grant withdrawn after the answer stops ppt.outline_ai at validateResult, before the write's first SQL", async t => {
   for (const withdrawn of [true, false]) await t.test(withdrawn ? "withdrawn" : "control", async st => {
-    const home = await mkdtemp(join(tmpdir(), "ppt-result-guard-")), library = openPluginDatabase(home, PPT_PLUGIN_ID, PPT_DATABASE, () => {});
+    const home = await mkdtemp(join(tmpdir(), "ppt-result-guard-")), scope = partitionPluginScope(home, "p", PPT_PLUGIN_ID, "ppt-test"), library = openPartitionPluginDatabase(scope, home, pptManifest, () => {}, { install_id: "ppt-test", installation_generation: "1" });
     st.after(async () => { library.close(); await rm(home, { recursive: true, force: true }); });
     const events: string[] = [], grants = new Set(["model:invoke"]);
     let dispatched = 0;
@@ -152,7 +153,8 @@ test("QA-019 W5-01-PPT-05: a model grant withdrawn after the answer stops ppt.ou
         events.push("transaction");
         return write({ get: (sql, parameters) => noted(() => transaction.get(sql, parameters)),
           all: (sql, parameters) => noted(() => transaction.all(sql, parameters)),
-          run: (sql, parameters) => noted(() => transaction.run(sql, parameters)) });
+          run: (sql, parameters) => noted(() => transaction.run(sql, parameters)),
+          savepoint: body => transaction.savepoint(body) });
       }) };
     const model: PluginModelClient = { choices: () => [], availability: () => ({ available: true }),
       async complete() {
@@ -165,16 +167,21 @@ test("QA-019 W5-01-PPT-05: a model grant withdrawn after the answer stops ppt.ou
       } };
     const artifacts: PluginArtifactClient = { publish: () => { throw new Error("nothing is pinned here"); }, read: () => null, head: () => null, readOwn: () => null,
       listConsumable: () => [] };
-    const context: PluginStartContext = { install_id: "ppt-test", installation_generation: "1", provider_id: "ppt-test", plugin_id: PPT_PLUGIN_ID, version: "0.0.0", deployment: "local", grants: [...grants],
-      project_id: "p", services: { database, artifacts, model, ui: { register: () => {}, unregister: () => {} } }, requireGrant: () => {} };
+    const context: PluginStartContext = { install_id: "ppt-test", installation_generation: "1", provider_id: "ppt-test", plugin_id: PPT_PLUGIN_ID, deployment: "local", grants: [...grants],
+      project_id: "p", services: { database, artifacts, model, ui: { register: () => {}, unregister: () => {}, invalidate: () => {} } }, requireGrant: () => {} };
     const handlers = (await createPptPlugin().start(context)).actions!;
     const caller: ActionExecutionContext = { actor_id: "owner", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS,
       beforeEffect: async () => { events.push("beforeEffect"); }, assert_authority_current: () => {} };
     const run = async <I, O>(definition: ActionDefinition<I, O>, input: I) => await handlers.find(handler => handler.capability_id === definition.capability_id)!.handle(caller, input) as O;
     const { presentation: deck } = await run(pptActions.create, { title: "P" });
     const { presentation: seeded } = await run(pptActions.outline, { id: deck.id, text: "## 原有一页\n- 原有要点" });
-    const rows = () => library.client.all("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name")
-      .map(({ name }) => [name, library.client.all(`SELECT * FROM "${String(name)}" ORDER BY rowid`)]);
+    const rows = () => {
+      const inspect = new DatabaseSync(scope.libraryPath(), { readOnly: true });
+      try {
+        return (inspect.prepare("SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name").all() as Array<{ name: string }>)
+          .map(({ name }) => [name, inspect.prepare(`SELECT * FROM "${name}" ORDER BY rowid`).all()]);
+      } finally { inspect.close(); }
+    };
     const before = rows();
     events.length = 0;
     const outcome = run(pptActions.outlineAi, { id: deck.id, text: "整理" });
@@ -206,7 +213,7 @@ test("extracting tasks again adds no card for a task item longer than the card t
   assert.ok(task.length > 80);
   const item = (text: string) => ({ type: "task_item", attrs: { checked: false }, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
   const { document } = await f.bound.invoke(pagesActions.create, { title: "Tasks", body: { type: "doc", content: [{ type: "task_list", content: [item(task), item("short task")] }] } });
-  const cards = async () => (await f.bound.invoke(pagesActions.get, { id: document.id })).document.body.content!.filter(node => node.type === "task_card").length;
+  const cards = async () => (await f.bound.invoke(pagesActions.get, { id: document.id })).document.body.content!.filter(node => (node as { type?: string }).type === "task_card").length;
   assert.equal((await f.bound.invoke(pagesActions.extract, { id: document.id })).cards, 2);
   for (let run = 0; run < 2; run++) assert.equal((await f.bound.invoke(pagesActions.extract, { id: document.id })).cards, 0, `extract again #${run + 1}`);
   assert.equal(await cards(), 2);

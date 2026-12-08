@@ -1,9 +1,11 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { UiPageWorkspaces, UiPageReviews, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+const GIT_PLUGIN_ID = "920e5488-c8d1-41dc-a336-5bcfd3581a69";
 import type { CodingHost } from "./main/host.js";
 import { mountCodingDirectory } from "./main/directory-mount.js";
 import { mountCodingSubtask } from "./subtask-conversation.js";
 import { mountCoding } from "./main/mount.js";
+import { mountCodingSettings } from "./settings/mcp.js";
 
 /** What Git's client hands back; it reads through its own plugin's routes. */
 interface CompanionBrowser {
@@ -14,14 +16,14 @@ interface CompanionBrowser {
   show?(face: string): boolean | void;
 }
 
-/** A companion plugin's client, as the workbench lends it (`clientUses`): it mounts on the ports of the panel it is given. */
+/** A companion plugin's client, as the workbench lends it via `manifest.ui.embedded_plugins`: it mounts on the ports of the panel it is given. */
 type CompanionClient = (ports: { readonly root: Element; readonly openResult: () => void; readonly closeResult: () => void; readonly onWorkspaceSelected?: (workspaceId: string) => void }) => CompanionBrowser | null;
 
 /**
- * What the workbench hands Coding's bundle when it mounts a root: the shell's ports, the Git client Coding's
- * registration names in `clientUses` (`clients`), and the Host's review actions (`reviews`).
+ * What the workbench hands Coding's bundle when it mounts a root: the shell's ports, the embedded Git client declared
+ * in `manifest.ui.embedded_plugins` (`clients`), and the Host's review actions (`reviews`).
  */
-export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh"> {
+export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh" | "invalidate" | "showToast" | "scope"> {
   readonly root: Element;
   readonly mountPluginClient: CodingHost["mountPluginClient"];
   /** What a page says when the router refused a read for who-may-read reasons; empty for any other failure. */
@@ -53,6 +55,8 @@ export interface CodingWorkbenchHost extends Pick<UiPluginClientHost, "onRefresh
 export function codingWorkbench(host: CodingWorkbenchHost): void {
   const codingRoot = (host.root.matches("[data-coding-workbench]") ? host.root : host.root.querySelector("[data-coding-workbench]")) as HTMLElement | null;
   if (!codingRoot) {
+    const settings = (host.root.matches("[data-coding-settings]") ? host.root : host.root.querySelector("[data-coding-settings]")) as HTMLElement | null;
+    if (settings) { mountCodingSettings(host, settings); return; }
     const directory = host.root.matches("[data-coding-directory]") ? host.root : host.root.querySelector("[data-coding-directory]");
     if (directory) mountCodingDirectory({ ...host, root: directory });
     return;
@@ -60,7 +64,7 @@ export function codingWorkbench(host: CodingWorkbenchHost): void {
   if (host.view.task) { mountCodingSubtask(host); return; }
   const { mountPluginClient, readRefusal, pluginId, pluginRoute, confirm, clients } = host;
   // What every client mounted here gets besides its own ports.
-  const lent = { mountPluginClient, readRefusal, pluginId, pluginRoute, confirm };
+  const lent = { mountPluginClient, readRefusal, pluginId, pluginRoute, confirm, showToast: host.showToast };
   const showReviews = (element: Element, refs: readonly { readonly run_id: string }[], sessionId?: string | null, workspaceId?: string | null,
     query?: { runSession?: string; limit?: number }, control?: { signal?: AbortSignal }) => host.reviews.show(element,
     { runIds: refs.map(ref => ref.run_id), sessionId, workspaceId, ...query }, { signal: control?.signal });
@@ -72,7 +76,7 @@ export function codingWorkbench(host: CodingWorkbenchHost): void {
     delete codingRoot.dataset.companionOpen;
     codingRoot.dataset.codingResults = "false";
   };
-  const gitBrowser: CompanionBrowser | null = clients.git?.({ root: codingRoot,
+  const gitBrowser: CompanionBrowser | null = clients[GIT_PLUGIN_ID]?.({ root: codingRoot,
     openResult: openCompanionResult, closeResult: closeCompanionResult }) ?? null;
   mountCoding({ ...lent, onRefresh: host.onRefresh, view: host.view, interaction: host.interaction, receipts: host.receipts, drafts: host.drafts, returns: host.returns,
     revealTask: () => { if (matchMedia("(max-width: 600px)").matches) host.hideDirectory?.(); closeCompanionResult(); },

@@ -1,4 +1,4 @@
-import { definePresentationValuesAction, type PresentationDeclaration, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { definePresentationValuesAction, PRESENTATION_VALUES_INPUT_SCHEMA, type PresentationDeclaration, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { PagesSql, PagesSqlValue } from "./store.js";
 
 export const PAGES_SUBJECT_KIND = "pages_document";
@@ -8,8 +8,13 @@ export const pagesPresentation: PresentationDeclaration = {
   objects: [PAGES_SUBJECT_KIND, PAGES_FOLDER_KIND].map(kind => ({ kind,
     fields: [{ key: "title", role: "title" }], forms: { chip: { fields: ["title"] } }, text: { lines: ["title"] } })),
 };
-export const pagesPresentationValues = definePresentationValuesAction("pages.presentation.values", 1,
+const valuesReader = definePresentationValuesAction("pages.presentation.values", 
   [PAGES_SUBJECT_KIND, PAGES_FOLDER_KIND], "文档与文件夹名称", ["pages:read"]);
+
+// Pages grants metadata access for up to 50 targets in a single delegated read (S-pages-delegation).
+export const pagesPresentationValues: typeof valuesReader = { ...valuesReader, action: { ...valuesReader.action,
+  input_schema: { ...PRESENTATION_VALUES_INPUT_SCHEMA, properties: { ...PRESENTATION_VALUES_INPUT_SCHEMA.properties,
+    subjects: { ...PRESENTATION_VALUES_INPUT_SCHEMA.properties.subjects, maxItems: 50 } } } } };
 
 /** One bounded metadata read for both kinds. Never load document bodies just to name a permission target. */
 export function readPagesPresentation(db: PagesSql, input: PresentationValuesInput): PresentationValues {

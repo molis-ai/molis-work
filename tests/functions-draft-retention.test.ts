@@ -213,12 +213,12 @@ test("failed rule saves keep the typed fields, a trial runs once at a time, swit
   })()`);
   await sleep(400);
   const duringPreview = await read();
-  assert.equal(duringPreview.posts.filter((post) => post.input === "一段不计费的试跑").length, 1);
+  assert.equal(duringPreview.posts.filter((post: { input?: string }) => post.input === "一段不计费的试跑").length, 1);
   assert.equal(await evaluate("document.querySelector('[data-functions-preview]').disabled"), true);
   await evaluate("window.__releasePreview()");
   await sleep(500);
   const previewed = await read();
-  assert.equal(previewed.posts.filter((post) => post.input === "一段不计费的试跑").length, 1);
+  assert.equal(previewed.posts.filter((post: { input?: string }) => post.input === "一段不计费的试跑").length, 1);
   assert.equal(await evaluate("document.querySelector('[data-functions-preview]').disabled"), false);
 
   // Start the independent in-flight-save scenario with fresh fixture data.

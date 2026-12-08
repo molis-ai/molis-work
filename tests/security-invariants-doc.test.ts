@@ -222,7 +222,8 @@ test("S-20 a Rust test of the desktop crate is named by its #[test] fn, and in t
   const inCi = altered({ ...withoutCargo, [extra]: `| S-extra | x | code | \`${rust}\`「file_rule_matches_the_hosts」 | |\n` }, [extra]);
   assert.ok(securityInvariantProblems(inCi).some(problem => problem.includes("no blocking job in .github/workflows/ci.yml runs `node scripts/gates/native-checks.mjs rust`")));
   const local = altered({ ...withoutCargo, [extra]: `| S-extra | x | code | | \`${rust}\`「file_rule_matches_the_hosts」 |\n` }, [extra]);
-  assert.deepEqual(securityInvariantProblems(local), [], "the local column needs only the fn");
+  // Only the row made here: real records that list Rust tests in their CI column are refused too once no job runs cargo test.
+  assert.deepEqual(securityInvariantProblems(local).filter((problem: string) => problem.includes("S-extra")), [], "the local column needs only the fn");
   // A Rust file outside the crate cargo test runs is not a test reference at all.
   assert.ok(securityInvariantProblems(row("x | code | `server/src/sync/protocol.rs`「anything」 | ")).some(problem => problem.includes("S-extra names no test")));
 });

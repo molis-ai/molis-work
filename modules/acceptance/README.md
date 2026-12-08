@@ -2,17 +2,17 @@
 
 把一件工作要满足的各项要求挂到任何插件的对象上（助理的后台任务、待办、Goal……），记下每次交付的确切版本、每项要求的核对结果与证据、用户本人的认可或退回，并从这些记录现算每项此刻的状态。平台能力，不认识 Goals；没有 Goals 的项目照样完整可用（[主动助理](../../specs/proactive-assistant/spec.md) §7.3.1，PWA-144～147；[授权需求书](../../specs/agent-approval/spec.md) §3.5 的共用审查合同）。
 
-包名：`@molis-ai/molis-work-module-acceptance`。工作区内部包，由 Host 装配成 `system.acceptance` 的六个动作：`acceptance.requirements.set@1`、`acceptance.deliveries.record@1`、`acceptance.reports.submit@1`、`acceptance.read@1`、`acceptance.review@1`、`acceptance.decide@1`。`acceptance.read@1` 一次读一个或几个对象（`subjects`，至多 32 个），按所问的顺序返回 `views`，只开一次库；`acceptance.decide@1` 声明 `requires_trusted_decision: true`，由受保护可信决定入口（Web、CLI、管理 MCP）经 `acceptance.review@1` 冻结审查快照后记下逐项决定与项目库的不可变 `ProjectTrustedDecision`（APR-15、APR-16）。要求、交付、核对与逐项决定都记在各项目自己的项目库里（第 44 批第 3 项），逐项决定与平台决定在同一个事务里提交，要么都在、要么都不在。
+包名：`@molis-ai/molis-work-module-acceptance`。工作区内部包，由 Host 装配成 `system.acceptance` 的六个动作：`acceptance.requirements.set`、`acceptance.deliveries.record`、`acceptance.reports.submit`、`acceptance.read`、`acceptance.review@1`、`acceptance.decide`。`acceptance.read` 一次读一个或几个对象（调用方点名的 `subjects`），按所问的顺序返回 `views`，只开一次库；`acceptance.decide` 声明 `requires_trusted_decision: true`，由受保护可信决定入口（Web、CLI、管理 MCP）经 `acceptance.review@1` 冻结审查快照后记下逐项决定与项目库的不可变 `ProjectTrustedDecision`（APR-15、APR-16）。要求、交付、核对与逐项决定都记在各项目自己的项目库里（第 44 批第 3 项），逐项决定与平台决定在同一个事务里提交，要么都在、要么都不在。
 
 ## 一次典型调用
 
-助理把「定价页改成三档」交给后台任务时，用 `acceptance.requirements.set@1` 把六项要求挂到这项任务上，其中一项写明要用户本人认可。任务交回第 3 版，用 `acceptance.deliveries.record@1` 记下版本和做出它的那一轮；再用 `acceptance.reports.submit@1` 逐项报告核对了哪一版、怎么核的、看到了什么、引用哪些证据。平台自己核对证据后给每条报告定层级：引用的命令确实由平台在做出这一版的那一轮里运行、正常结束、之后没再写文件，才算「机器核过」；只有自述、证据缺失、证据是旧版本的、核对的不是这个对象、命令失败，都照常保存、记下缺口、不算通过。
+助理把「定价页改成三档」交给后台任务时，用 `acceptance.requirements.set` 把六项要求挂到这项任务上，其中一项写明要用户本人认可。任务交回第 3 版，用 `acceptance.deliveries.record` 记下版本和做出它的那一轮；再用 `acceptance.reports.submit` 逐项报告核对了哪一版、怎么核的、看到了什么、引用哪些证据。平台自己核对证据后给每条报告定层级：引用的命令确实由平台在做出这一版的那一轮里运行、正常结束、之后没再写文件，才算「机器核过」；只有自述、证据缺失、证据是旧版本的、核对的不是这个对象、命令失败，都照常保存、记下缺口、不算通过。
 
-用户在要求栏里认可一项、退回一项（可附原因）：页面把这次选择连同每项要求的版本和正在看的交付版本交给 `acceptance.decide@1`，其中任何一项在显示之后变过，整次不生效。返工交回第 4 版时写明动了哪几项：没动到的沿用它所依据的那一版的核验和认可，动到的回到「待核、待定」；上一轮没通过也没定的项不会因为没动到而算完成。
+用户在要求栏里认可一项、退回一项（可附原因）：页面把这次选择连同每项要求的版本和正在看的交付版本交给 `acceptance.decide`，其中任何一项在显示之后变过，整次不生效。返工交回第 4 版时写明动了哪几项：没动到的沿用它所依据的那一版的核验和认可，动到的回到「待核、待定」；上一轮没通过也没定的项不会因为没动到而算完成。
 
 ## 插件和页面怎样用
 
-- **插件给自己的对象挂要求。** 在 Manifest 的权限里声明 `acceptance:report`（要读回状态再加 `acceptance:read`），经动作服务调用 `acceptance.requirements.set@1`、`acceptance.deliveries.record@1`、`acceptance.reports.submit@1`，`subject` 写 `{ provider_id: 自己的提供方, subject: { kind, id } }`。不用声明任何界面：这个对象只要是事项线上的事件，或是为某个事件办的后台任务，事件卡上就会出现逐项概况和「逐项审阅」。认可与退回不在插件手里，`acceptance.decide@1` 插件调不了。
+- **插件给自己的对象挂要求。** 在 Manifest 的权限里声明 `acceptance:report`（要读回状态再加 `acceptance:read`），经动作服务调用 `acceptance.requirements.set`、`acceptance.deliveries.record`、`acceptance.reports.submit`，`subject` 写 `{ provider_id: 自己的提供方, subject: { kind, id } }`。不用声明任何界面：这个对象只要是事项线上的事件，或是为某个事件办的后台任务，事件卡上就会出现逐项概况和「逐项审阅」。认可与退回不在插件手里，`acceptance.decide` 插件调不了。
 - **助理的后台任务。** 助理交办时随 `delegate-work` 写要求，任务用 `report-delivery` 交回；宿主以这项任务自己的身份调用上面三个动作，对象固定是任务自己（`system.assistant.rules` 的 `assistant_work`），模型给不了别的对象（S-assistant-delivery-own-object）。写法在 `apps/local-host/src/assistant/assistant-delegation.ts`，验证 `tests/assistant-delegation-acceptance.test.ts`。
 - **工作台页面。** 事件卡的概况和要求栏走本人入口 `/api/acceptance/{read,decide,requirements}`（`apps/local-host/src/acceptance-http.ts`，S-work-line-person-doors），画法在 `apps/workbench/src/work-acceptance-parts.ts`，行为记在[事项线需求书](../../specs/work-line/spec.md) §6.5「逐项概况与要求栏」。
 
@@ -48,7 +48,7 @@ node scripts/run-tests.mjs tests/acceptance-requirements.test.ts tests/security-
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`。不依赖 Goals、助理或任何插件的包。
 - 不变量：
   - 层级只由平台得出：报告的输入里没有层级字段；拿不到平台事实的证据一律按自述计并记下缺口（S-acceptance-evidence-tier，PWA-144）。
-  - 只有用户本人经受保护可信决定入口能认可或退回：`acceptance.decide@1` 绑定 `requires_trusted_decision: true` 与 `acceptance.review@1`，任何绕过受保护入口的直接调用、Agent、工作流、MCP、插件和插件转来的调用都拒，被拒的调用什么都不写（S-acceptance-person-decides）。
+  - 只有用户本人经受保护可信决定入口能认可或退回：`acceptance.decide` 绑定 `requires_trusted_decision: true` 与 `acceptance.review@1`，任何绕过受保护入口的直接调用、Agent、工作流、MCP、插件和插件转来的调用都拒，被拒的调用什么都不写（S-acceptance-person-decides）。
   - 同库提交：逐项决定与 `ProjectTrustedDecision` 同一事务，最终提交被拒时两边都不落，同 key 重试读回原决定（QEA-84、QEA-85）；没有跨库恢复。
   - 谁能写：`set` 只给对象自己一方（它的提供方插件、替它办事的 Host、本人）；`deliver`、`report`、`read` 另须能经对象主人申报的读取动作读到这个对象（S-acceptance-subject-owner）。
   - 交付过之后只有本人能改要求；改了的要求得到新版本，此前的核验与认可不再算数，改要求和返工分别记录（PWA-146）。

@@ -34,7 +34,8 @@ test("RAC-212: Web resolves environment Home once for Catalog, control token and
   let server: Server | undefined;
   try {
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: envHome });
-    const { project } = await catalog.ensureDemoProject({ actor_id: "env-home-test", user_confirmed: true });
+    const project = await catalog.createProject({ display_name: "Env Home Test", actor_id: "env-home-test" });
+    catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "feed", actor_id: "env-home-test" });
     catalog.close();
     const start = async () => {
       server = createMolisWorkWebServer();
@@ -53,7 +54,7 @@ test("RAC-212: Web resolves environment Home once for Catalog, control token and
       body: JSON.stringify({ service_id: "github", display_name: "Env Home GitHub", token: "synthetic-env-home-token-cccc" }),
     });
     assert.equal(response.status, 201, await response.text());
-    assert.ok(existsSync(join(envHome, "connectors/connectors.db")));
+    assert.ok(existsSync(join(envHome, "home/home.db")));
     assert.equal(existsSync(join(envHome, "sessions/sessions.db")), false, "First startup must not create the retired Sessions database");
     assert.ok(existsSync(join(envHome, "security/secrets.json")));
     await new Promise<void>((resolve, reject) => server!.close(error => error ? reject(error) : resolve()));
@@ -189,8 +190,9 @@ const withRequestFixture = async (run: (fixture: { base: string; host: MolisWork
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   // The policy the desktop gives its Host: a plugin the project has not installed answers "not enabled" (a refused call, so a row).
   catalog.close();
+  let withCatalog!: ReturnType<MolisWorkLocalHost["configurePersonalPlanning"]>;
   const host = new MolisWorkLocalHost({ homeDirectory: home, actionAvailability: projectActionAvailability((options, work) => withCatalog(options, work), home) });
-  const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
+  withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
   const controlToken = "call-id-web-test-control-token-0123456789";
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken });
   try {
@@ -274,7 +276,7 @@ test("W3-01 C every request has a number of its own, and a number sent by the cl
 });
 
 test("W3-01 C a command of a page, whether it ends well or not, shows its number in the header, and an error body shows it too", { timeout: 60_000 }, async () => {
-  await withRequestFixture(async ({ base, host, goals, post }) => {
+  await withRequestFixture(async ({ host, goals, post }) => {
     await goals.invoke(goalsActions.create, { goal_id: "G1", title: "一个目标", idempotency_key: "create-g1" });
     const failed = await post("/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/NOPE/archive", { archived: true, reason: "没有这个目标" });
     assert.equal(failed.status, 400);

@@ -10,10 +10,10 @@ import { createPluginMaterialsClient, runInPluginAction, type PluginMaterialsDis
 const code = (expected: string) => (error: unknown) => (error as { code?: string } | undefined)?.code === expected;
 
 const manifest: PluginManifest = {
-  plugin_uuid: "f9802a74-b0a2-461d-9da5-5c120a36b3fa", version: "1.0.0", name: "Domains probe", kind: "app",
-  publisher: { publisher_id: "example", signature: "probe-domains" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  plugin_uuid: "f9802a74-b0a2-461d-9da5-5c120a36b3fa", name: "Domains probe", kind: "app",
+  publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: ["storage:private", "materials:fetch"].map(permission => ({ permission, reason: "probe" })),
-  capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+  capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
 };
 
 test("BL492-05 the plugin client passes a checked list to the Host's reader, and nothing leaves on a list it refuses", async () => {
@@ -23,10 +23,10 @@ test("BL492-05 the plugin client passes a checked list to the Host's reader, and
     async readSource(url, options) { await options.beforeEffect(); dispatches.push(options); return { text: url, source_url: url, provider: "article", extractor: "probe", coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] } }; },
   };
   const client = createPluginMaterialsClient(manifest, port, { install_id: "install-domains", installation_generation: "g1", project_id: null, assertActive() {}, requireGrant() {} });
-  const definition: ActionDefinition = { capability_id: "example.domains.read", version: 1, operation: "command", action: {
+  const definition: ActionDefinition = { capability_id: "example.domains.read", operation: "command", action: {
     title: "read", description: "probe", scope: "home", kind: "operation", effect: "local_write", subject_kinds: [], audiences: ["user"], permissions: ["materials:fetch"], scheduling: "concurrent",
     input_schema: { type: "object" } } };
-  const caller = { permissions: ["materials:fetch"], audience: "user", principal: { kind: "human", entry: "workbench" }, signal: new AbortController().signal, beforeEffect: async () => {} } as ActionExecutionContext;
+  const caller = { permissions: ["materials:fetch"], audience: "user", principal: { kind: "human", entry: "workbench" }, signal: new AbortController().signal, beforeEffect: async () => {} } as unknown as ActionExecutionContext;
   const read = (request: Parameters<NonNullable<typeof client.readSource>>[1]) => runInPluginAction({ install_id: "install-domains", installation_generation: "g1", definition, caller }, () => client.readSource!("https://docs.example.com/a", request));
   await read({ allowedDomains: ["docs.example.com", "example.org"] });
   assert.deepEqual(dispatches.at(-1)!.allowedDomains, ["docs.example.com", "example.org"]);

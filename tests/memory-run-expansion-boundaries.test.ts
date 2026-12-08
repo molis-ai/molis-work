@@ -12,6 +12,7 @@ import { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { inspectMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-storage";
 import { codingProductHost, type CodingProviderRequest } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 import { endingReviewAnswer } from "./fixtures/ending-review.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -47,7 +48,7 @@ for (const failure of ["start-failed", "waiting-cancelled", "unavailable", "ende
   const cancel = new AbortController();
   const runtime: PrologueRuntimePort = { actionTools: true, sessions: { create: async () => ({ ref: { id: "binding-session" } }) },
     async startAgentRun(input) {
-      captured = input.actions!.client; tool = captured.invoke({ capability_id: memoryActions.list.capability_id, version: memoryActions.list.version, provider_id: MEMORY_PROVIDER_ID }, {}, cancel.signal);
+      captured = input.actions!.client; tool = captured.invoke({ capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID }, {}, cancel.signal);
       void tool.catch(() => undefined); started.resolve(); await ready.promise;
       if (failure === "start-failed") throw new Error("actual start port refused");
       return { run: { ref: { id: "binding-run" }, subscribe: () => () => {}, cancel: async () => {} },
@@ -69,7 +70,7 @@ for (const failure of ["start-failed", "waiting-cancelled", "unavailable", "ende
       if (failure === "closed") await adapter.close(); else await adapter.control(handle.ref, { kind: "cancel" });
     }
     else await adapter.control(handle.ref, { kind: "cancel" });
-    await assert.rejects(captured.invoke({ capability_id: memoryActions.list.capability_id, version: memoryActions.list.version, provider_id: MEMORY_PROVIDER_ID }, {}), { code: "actions.unavailable" });
+    await assert.rejects(captured.invoke({ capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID }, {}), { code: "actions.unavailable" });
   }
   if (failure !== "ended" && failure !== "closed") { assert.equal(invokes, 0); assert.equal(expansions, 0); }
   await adapter.close();
@@ -116,7 +117,7 @@ test("C1 actual generic gateway Memory Action uses the same body-free expansion 
     if (review !== undefined) return cogniaScriptedResponse(undefined, review);
     seen.push(request);
     return seen.length === 1 ? cogniaScriptedResponse({ name: "read-capability", input: {
-      capability_id: memoryActions.list.capability_id, version: memoryActions.list.version, provider_id: MEMORY_PROVIDER_ID, input: { scope: "project" },
+      capability_id: memoryActions.list.capability_id, provider_id: MEMORY_PROVIDER_ID, input: { scope: "project" },
     } }) : cogniaScriptedResponse(undefined, "完成。");
   });
   const reference = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id });
@@ -129,8 +130,8 @@ test("C1 actual generic gateway Memory Action uses the same body-free expansion 
     const memory = new MemoryService({ ledger, backend: prologueMemoryBackend(async () => adapter.memory!) });
     const chosen = await memory.forRun({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, consumer: "agent", current_scene: "coding", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, {}); assert.ok(chosen);
     const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "gateway-host-test" };
-    const session = await adapter.createSession({ ...owner, workspace: "business", title: "Gateway selection" });
-    const context = (signal?: AbortSignal, selection?: { assert_current(): void }) => ({ actor_id: "agent:prologue", actor_kind: "runtime" as const, project_id: f.project.project_id, audience: "agent" as const, principal: { kind: "assistant" as const },
+    const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "reader", title: "Gateway selection" });
+    const context = (signal?: AbortSignal, selection?: { assert_current(): void }) => ({ actor_id: "agent:prologue", project_id: f.project.project_id, audience: "agent" as const, principal: { kind: "assistant" as const },
       permissions: [...MEMORY_PERMISSIONS], runtime_session_id: session.session_id, runtime_memory: { plugin_id: owner.plugin_id, current_scene: chosen.current_scene, class_restrictions: chosen.class_restrictions },
       ...(signal ? { signal } : {}), ...(selection ? { memory_context_selection: selection } : {}) });
     const client: AgentActionClient = { discover: async () => service.discover(context()), invoke: (ref, input, signal, selection) => service.invoke(context(signal, selection), ref, input) };
@@ -173,7 +174,7 @@ test("C1 nonempty readable parent does not grant its undeclared child canonical 
     if (child && childCalls < 2) return cogniaScriptedResponse({ name: "await-subagents", input: { refs: [child], mode: "all", timeoutMs: 1000 } });
     return cogniaScriptedResponse(undefined, "父任务已核对限制。");
   });
-  const reference = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id }), service = f.host.actionClient(reference);
+  const reference = molisWorkHostProjectReference({ databasePath: f.project.database_path, projectId: f.project.project_id }), service = typedActionClient(f.host.actionClient(reference));
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] };
   const view = (await service.discover(caller)).find(row => row.capability_id === memoryActions.list.capability_id)!; assert.ok(view);
   const system = ensureSystemAgentService(f.host, f.home); await system.ready; const adapter = system.agentHost.adapter("prologue");
@@ -213,8 +214,8 @@ test("C1 nonempty readable parent does not grant its undeclared child canonical 
     assert.equal(seenChild.length, 2); assert.ok(seenParent.length >= 2);
     for (const request of seenParent) assert.deepEqual(canonical(request).filter(entry => entry.text === text).map(entry => entry.memory), [{ id: saved.memory.memory_id, scope: "project" }]);
     for (const request of seenChild) { assert.equal(JSON.stringify(request).includes(saved.memory.memory_id), false); assert.deepEqual(canonical(request), []); }
-    assert.ok(viewRun.memory_recalled?.injected?.some(entry => entry.memory_id === saved.memory.memory_id && entry.version === saved.memory.version));
-    assert.ok(viewRun.memory_recalled?.contexts?.some(context => context.status === "response-observed" && context.references.some(ref => ref.memory_id === saved.memory.memory_id && ref.version === saved.memory.version)));
+    assert.ok(viewRun.memory_recalled?.injected?.some(entry => entry.memory_id === saved.memory!.memory_id && entry.version === saved.memory!.version));
+    assert.ok(viewRun.memory_recalled?.contexts?.some(context => context.status === "response-observed" && context.references.some(ref => ref.memory_id === saved.memory!.memory_id && ref.version === saved.memory!.version)));
     t.diagnostic(JSON.stringify({ kind: "app-child-negative", owner, saved: saved.memory, parent: handle.ref, seenParent, seenChild, invoked, recalled: viewRun.memory_recalled }));
   } finally { ledger.close(); }
 });
@@ -418,7 +419,7 @@ for (const business of ["coding", "assistant"] as const) test(`MEM-35 ${business
   for (const scope of ["personal", "project"] as const) await f.manager().invoke(memoryActions.savePrefs, { scope,
     ...(scope === "project" ? { preset: "reviewed" as const } : { prefs: { learn_from_work: false } }) });
   if (business === "assistant") await f.manager().invoke(memoryActions.savePrefs, { scope: "project", prefs: { learn_from_work: false } });
-  const keep = async (inputId: string) => {
+  const keep = async (inputId: ReturnType<typeof randomUUID>) => {
     remembered = false; remember = business === "assistant";
     const run = await f.start(text, inputId);
     if (business === "coding") {

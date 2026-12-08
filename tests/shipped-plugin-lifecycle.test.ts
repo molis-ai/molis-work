@@ -21,13 +21,11 @@ const SHIPPED: Record<string, Shipped> = {
     titles: async (web, routes) => titlesOf((await web.get<{ items: Array<{ title: string }> }>(`${routes}/items?view=all`)).items) },
   // Jelly has no routes since batch 112-2: the person writes and reads through its actions, refused the same way a route is.
   jelly: { key: "jelly", plugin_id: "180d8725-84a4-4575-b313-1b2bc156db5b", scope: "project", joins: true,
-    // A revoked partition instance registers none of its actions, so the call finds none.
-    revoked_answer: "404 actions.missing",
     write: (_web, _routes, title, call) => call("jelly.item.create", 1, { item: { title, start_date: day } }),
     titles: async (_web, _routes, call) => titlesOf((await call<{ items: Array<{ title: string }> }>("jelly.calendar.list", 1, { start: day, end: day })).items) },
   pages: { key: "pages", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", scope: "project", joins: true,
     write: (web, routes, title) => web.post(`${routes}/pages`, { title, markdown: "第一稿" }),
-    titles: async (web, routes) => titlesOf((await web.get<{ documents: Array<{ title: string }> }>(`${routes}/pages`)).documents) },
+    titles: async (web, routes) => titlesOf((await web.get<{ items: Array<{ title: string }> }>(`${routes}/pages`)).items) },
   lingguang: { key: "lingguang", plugin_id: "1664eed4-14e6-4a1d-816d-0583cff24bab", scope: "project", joins: true,
     write: (web, routes, title) => web.post(`${routes}/sparks`, { title, body: "材料" }),
     titles: async (web, routes) => titlesOf((await web.get<{ items: Array<{ title: string }> }>(`${routes}/sparks`)).items) },

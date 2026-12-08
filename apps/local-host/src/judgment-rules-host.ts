@@ -1,5 +1,6 @@
 import { createPrologueTypeSafeProvider } from "./typesafe-prologue.js";
-import { selectedTypeSafeConnection, typeSafeCredential, typeSafeConfiguration } from "./typesafe-connection.js";
+import { selectedTypeSafeConnection, typeSafeCredential, typeSafeConfiguration, typeSafeEndpoint } from "./typesafe-connection.js";
+import { configuredTypeSafeProvider } from "./configured-models.js";
 import { shippedParts } from "./plugin-registry.js";
 import { peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import type { JudgmentRuleSceneMap, JudgmentRuleSettingsStatus } from "@molis-ai/molis-work-contracts/modules/functions";
@@ -25,7 +26,7 @@ function declaredRuleTargets(rule: DeclaredRuleSubject): JudgmentRuleSceneMap {
     for (const definition of manifest.actions ?? []) {
       const { action } = definition;
       if (action.input_type !== SUBJECT_OFFERS_INPUT_TYPE || action.output_type !== SUBJECT_OFFERS_OUTPUT_TYPE) continue;
-      const source = { capability_id: definition.capability_id, version: definition.version, provider_id: manifest.plugin_uuid };
+      const source = { capability_id: definition.capability_id, provider_id: manifest.plugin_uuid };
       for (const choice of action.subject_offer_choices ?? []) {
         if (!rule.option_keys.includes(choice.offer_id) || !(choice.subject_kinds ?? action.subject_kinds).some(kind => rule.subject_kinds.includes(kind))) continue;
         targets.set(choice.offer_id, (targets.get(choice.offer_id) ?? new Set()).add(subjectOfferChoiceKey(source, choice)));
@@ -75,8 +76,10 @@ export function functionsCredentialConfigured(home: string, options: FunctionsHo
 export function functionsConnectionSnapshot(home: string, options: FunctionsHostOptions): { connection_id: string | null; available: boolean } {
   if ((options.env ?? process.env).TYPESAFE_API_KEY?.trim()) return { connection_id: null, available: true };
   if (options.credential) return { connection_id: null, available: !!options.credential()?.trim() };
+  const fromModel = configuredTypeSafeProvider(home);
+  if (fromModel?.available) return { connection_id: fromModel.connection_id, available: true };
   const connection = selectedTypeSafeConnection(home);
-  const ref = connection && connection.service_id === "typesafe" && connection.enabled && !connection.disconnected_at ? connection.credential_ref : null;
+  const ref = connection && connection.service_id === "model-api" && connection.enabled && !connection.disconnected_at ? connection.credential_ref : null;
   return { connection_id: connection?.connection_id ?? null,
     available: !!ref && runWithMolisWorkHome(home, () => peekSealedEntry(ref) !== null) };
 }
@@ -97,8 +100,14 @@ export function openFunctionsService(homeDirectory: string, options: FunctionsHo
     credential: functionsCredential(homeDirectory, options),
     env: options.env ?? process.env,
     provider: options.provider ?? createPrologueTypeSafeProvider(homeDirectory, {
-      resolveCredential: () => (options.env ?? process.env).TYPESAFE_API_KEY?.trim() || functionsCredential(homeDirectory, options)()?.trim() || null,
+      resolveCredential: () => {
+        const envKey = (options.env ?? process.env).TYPESAFE_API_KEY?.trim();
+        if (envKey) return envKey;
+        const resolved = functionsCredential(homeDirectory, options)();
+        return resolved === null ? null : resolved.trim();
+      },
       configuration: () => (options.env ?? process.env).TYPESAFE_API_KEY?.trim() ? "env" : options.credential ? "custom" : typeSafeConfiguration(homeDirectory),
+      endpoint: () => typeSafeEndpoint(homeDirectory),
     }),
   });
   let closed = false;

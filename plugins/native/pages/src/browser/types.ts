@@ -1,10 +1,10 @@
-import type { UiClientTranslate as Translate, UiPageMessages, UiPageView, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiClientTranslate as Translate, UiPageMessages, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PagesBody, PagesFolder, PagesRecord } from "../contract.js";
 import type * as EditorModule from "../editor-browser.js";
 
 export type { Translate, PagesBody, PagesFolder, PagesRecord };
 
-/** The editor's public surface: the second script of the page (`/assets/molis-work-pages-editor.js`) puts it on `window`. */
+/** The editor's public surface: inlined into Pages' own client bundle (`/assets/molis-work-plugins/pages.js`), which puts it on `window`. */
 export type PagesEditorApi = typeof EditorModule;
 export type PagesEditor = EditorModule.PagesEditorHandle;
 
@@ -14,24 +14,23 @@ declare global {
   }
 }
 
-/** What the workbench hands the Pages client: the shared host fields it uses, and the page frame's own view, messages and lifetime. */
-export interface PagesHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "route" | "pluginRoute" | "pluginId" | "projectId" | "readRefusal" | "confirmBox" | "invokeAction" | "download" | "printDocument"> {
+/** What the workbench hands the Pages client: the shared host fields it uses, and the page frame's own messages and lifetime. */
+export interface PagesHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onRefresh" | "route" | "pluginRoute" | "pluginId" | "projectId" | "readRefusal" | "confirmBox" | "invokeAction" | "download" | "printDocument"> {
   readonly surfaceFor?: UiPluginClientHost<HTMLElement, HTMLDialogElement>["surfaceFor"];
   /** The contextual side view of the comments, not the document page. */
   readonly side?: boolean;
   readonly messages: UiPageMessages;
-  readonly view: Pick<UiPageView<HTMLElement>, "onClosing">;
   readonly mountPluginClient?: (root: HTMLElement) => PagesLifetime | null;
 }
 
-/** The part of the mount scope the page uses: whether it is still there and what to do while it is shown. */
+/** The part of the mount scope the page uses: the signal that ends with the page, and the cleanups to run then. */
 export interface PagesLifetime {
-  readonly alive: boolean;
-  whenVisible(start: (signal: AbortSignal) => (() => void) | void): () => void;
+  readonly signal?: AbortSignal;
+  own(cleanup: () => void): unknown;
 }
 
 /** One request to the Pages routes; `tail` follows `/pages`. Without a `body` a GET reads; with one a POST writes. */
-export type PagesRequest = <T>(method: "GET" | "POST", tail: string, body?: Record<string, unknown>) => Promise<T>;
+export type PagesRequest = <T>(method: "GET" | "POST", tail: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
 
 export interface Goal { readonly id: string; readonly title: string }
 
@@ -48,12 +47,7 @@ export interface Draft {
   readonly base: unknown;
 }
 
-/** A document made blank by this page and the version it has while only the person's own typing has touched it. */
-export interface Fresh { title: string; version: number }
-export interface LeftBlank { readonly id: string; readonly version: number }
 
-/** A list's answer and a document's answer. */
-export interface ListAnswer { readonly documents?: readonly PagesRecord[]; readonly folders?: readonly PagesFolder[] }
 export interface DocumentAnswer {
   readonly document: PagesRecord;
   readonly recovered?: boolean;

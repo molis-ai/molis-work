@@ -2,17 +2,17 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { ActionError, defineErrorCodes, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginImageTarget } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginConnectionRecordKey, PLUGIN_CONNECTIONS_PERMISSION, type PluginConnectionSlotDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
-import { UI_CONNECTION_NEED_REASON_MAX, type UiConnectionNeedTarget } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiConnectionNeedTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { activateConnectorConnection } from "./connector-activation.js";
-import { lastConnectorCheck, withConnectorConnections } from "./connector-connection-store.js";
-import { listConnectorSettingsCards } from "./connector-directory.js";
-import { connectorManagementActions } from "./connector-management-actions.js";
-import { connectorPluginSlotActions, connectorPluginSlotSwitch } from "./connector-plugin-slot-actions.js";
-import { pinnedToAnother } from "./connector-plugin-requests.js";
-import { shownState } from "./connector-refresh-refusals.js";
-import { connectorSetupAction } from "./connector-setup.js";
-import { checkCandidateKey, rememberCandidateCheck } from "./connector-candidate-check.js";
+import { activateConnectorConnection } from "./connectors/oauth.js";
+import { lastConnectorCheck, withConnectorConnections } from "./connectors/store.js";
+import { listConnectorSettingsCards } from "./connectors/directory.js";
+import { connectorManagementActions } from "./connectors/actions.js";
+import { connectorPluginSlotActions, connectorPluginSlotSwitch } from "./connectors/actions.js";
+import { pinnedToAnother } from "./connectors/access.js";
+import { shownState } from "./connectors/store.js";
+import { connectorSetupAction } from "./connectors/actions.js";
+import { checkCandidateKey, rememberCandidateCheck } from "./connectors/access.js";
 import { connectionChoice, pageOwnerClient, scopedContextPage } from "./plugin-connection-slots-http.js";
 import { imageBaseUrl, imageConnectionSnapshot, imageConnectionViews } from "./plugin-image-connections.js";
 import { createPluginImageGenerationPort, pluginImageNamespace } from "./plugin-image-generation-service.js";
@@ -149,9 +149,9 @@ async function prepare(home: string, client: BoundActionClient, target: Resolved
  * by the first generation, as on the connections page.)
  */
 async function saveImageKey(home: string, target: Resolved & { kind: "image" }, key: string, assertCurrent: () => void, signal: AbortSignal): Promise<void> {
-  const token = key.trim(), checked = await checkCandidateKey(home, { serviceId: "image-api", token }, { signal });
+  const token = key.trim(), checked = await checkCandidateKey(home, { serviceId: "model-api", token }, { signal });
   signal.throwIfAborted(); assertCurrent();
-  const saved = activateConnectorConnection(home, { kind: "token", input: { serviceId: "image-api", displayName: `${readWorkbenchText("workbench.connection-service.image-api.title")} · ${new URL(target.origin).host}`, token, accountLabel: null } });
+  const saved = activateConnectorConnection(home, { kind: "token", input: { serviceId: "model-api", displayName: `${readWorkbenchText("workbench.connection-service.model-api.title")} · ${new URL(target.origin).host}`, token, accountLabel: null } });
   createPluginImageGenerationPort(home, target.namespace).bind(target.image, saved.connection_id);
   if (checked) rememberCandidateCheck(home, saved.connection_id, checked);
 }
@@ -161,10 +161,10 @@ async function saveImageKey(home: string, target: Resolved & { kind: "image" }, 
  * words, an image target's origin, and the account here with whether the person disabled it.
  */
 async function respond(home: string, client: BoundActionClient, target: Resolved, extra: Record<string, unknown> = {}) {
-  const connection = await bound(home, client, target), service_id = target.kind === "slot" ? target.slot.service_id : "image-api";
+  const connection = await bound(home, client, target), service_id = target.kind === "slot" ? target.slot.service_id : "model-api";
   const title = target.kind === "slot" ? (await listConnectorSettingsCards(home)).find(row => row.connector_id === service_id)?.title ?? service_id : readWorkbenchText("common.connection-need.image-model");
   const disabled = connection && withConnectorConnections(home, store => store.get(connection.connection_id)?.enabled === false, true);
-  return { service_id, service_title: title, ...(target.kind === "slot" && target.slot.reason ? { reason: [...target.slot.reason].slice(0, UI_CONNECTION_NEED_REASON_MAX).join("") } : {}),
+  return { service_id, service_title: title, ...(target.kind === "slot" && target.slot.reason ? { reason: target.slot.reason } : {}),
     ...(target.kind === "image" ? { origin: target.origin } : {}), connection: connectionChoice(connection), ...(disabled ? { disabled: true } : {}), ...extra };
 }
 

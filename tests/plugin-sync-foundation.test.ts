@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { parsePluginManifest, parsePluginSyncDeclaration, expandPluginSyncSelection } from "@molis-ai/molis-work-plugin-sdk";
+import { manifestAdvisories, parsePluginManifest, parsePluginSyncDeclaration, expandPluginSyncSelection } from "@molis-ai/molis-work-plugin-sdk";
 import {parseSpaceSyncPolicy} from "@molis-ai/molis-work-module-sync-replication";
 import { ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
@@ -38,7 +38,16 @@ test("sync declarations are optional, validated, immutable and dependency-aware"
   assert.deepEqual(expandPluginSyncSelection(declaration, []), []);
   assert.throws(() => expandPluginSyncSelection(declaration, ["unknown"]), hasCode("sync.invalid"));
   assert.ok(Object.isFrozen(parsePluginSyncDeclaration(declaration).collections));
-  for (const sync of [null, {}, { ...declaration, collections: [] }, { ...declaration, typo: true },
+  // Rejected → allowed (decision 70: no strict-key lock, no install refusal on non-safety grounds). Unknown keys install,
+  // are left out of the parsed result, and are named by a build-time advisory instead; cascade_children is one of them.
+  const extended = { ...declaration, typo: true, collections: [{ ...declaration.collections[0], cascade_children: true }, ...declaration.collections.slice(1)] };
+  const installed = parsePluginManifest({ ...legacy, sync: extended }).sync!;
+  assert.deepEqual(installed, declaration);
+  assert.equal(Object.hasOwn(installed, "typo") || installed.collections.some(row => Object.hasOwn(row, "cascade_children")), false);
+  assert.deepEqual(manifestAdvisories({ ...legacy, sync: extended }).filter(note => note.code === "unknown-sync-field").map(note => note.path),
+    ["sync.typo", "sync.collections[0].cascade_children"]);
+  assert.deepEqual(manifestAdvisories({ ...legacy, sync: declaration }).filter(note => note.code === "unknown-sync-field"), []);
+  for (const sync of [null, {}, { ...declaration, collections: [] },
     { ...declaration, collections: [declaration.collections[0]] },
     { ...declaration, collections: [declaration.collections[1], declaration.collections[1]] },
     { ...declaration, collections: [{ ...declaration.collections[0], requires: ["documents"] }] },
@@ -81,14 +90,18 @@ test("44B approval outcomes name declared section tables and columns, one subjec
   db.close();
 });
 
-test("policy wire format belongs to a space and retains exact unavailable selections for repair", () => {
-  const selection = { plugin_id: "760f271d-1119-4e07-ad4c-bf38070f77d8", publisher_id: "author", publisher_signature: "sig",
-    collection_id: "drafts", schema_version: 7 };
+test("BLIND-11 policy wire format belongs to a space, ignores unknown fields and retains exact unavailable selections for repair", () => {
+  const selection = { plugin_uuid: "760f271d-1119-4e07-ad4c-bf38070f77d8", collection_id: "drafts"};
   const policy = { spaceId: "space_a", revision: 2, selections: [selection] };
   assert.deepEqual(parseSpaceSyncPolicy(policy, "space_a"), policy);
   assert.throws(() => parseSpaceSyncPolicy(policy, "space_b"), hasCode("sync.scope"));
-  assert.throws(() => parseSpaceSyncPolicy({ ...policy, userId: "alice" }, "space_a"), hasCode("sync.invalid"));
+  // BLIND-11 (Postel): known fields are read and any other field is ignored, so it never names a different collection.
+  assert.deepEqual(parseSpaceSyncPolicy({ ...policy, userId: "alice", selections: [{ ...selection, schema_version: 8, future: {} }] }, "space_a"), policy);
   assert.throws(() => parseSpaceSyncPolicy({ ...policy, selections: [selection, { ...selection, schema_version: 8 }] }, "space_a"), hasCode("sync.invalid"));
+  // Zero compatibility: a selection without plugin_uuid is invalid, never read from an older field.
+  assert.throws(() => parseSpaceSyncPolicy({ ...policy, selections: [{ plugin_id: selection.plugin_uuid, collection_id: "drafts", schema_version: 1 }] }, "space_a"), hasCode("sync.invalid"));
+  assert.deepEqual(parseSpaceSyncPolicy({ ...policy, selections: [{ ...selection, cascade_children: true }] }, "space_a").selections, [{ ...selection, cascade_children: true }]);
+  assert.throws(() => parseSpaceSyncPolicy({ ...policy, selections: [{ ...selection, cascade_children: "yes" }] }, "space_a"), hasCode("sync.invalid"));
   assert.throws(() => parseSpaceSyncPolicy({ ...policy, revision: -1 }, "space_a"), hasCode("sync.invalid"));
 });
 
@@ -137,7 +150,7 @@ test("references, unfinished publication and local-only links block without disc
  f.a.create({body:{type:'doc',content:[{type:'image',attrs:{src:'blob:local-image'}}]}});assert.throws(()=>{for(let i=0;i<4;i++){const next=f.source.next();if(!next)break;f.source.acknowledge(next.key,next.operationId,2+i);}});
 });
 test("malformed remote records remain conflicts and never overwrite an existing draft",t=>{
- const f=fixture(t),page=f.a.create({title:'a'}),event=f.source.next()!;f.b.create({title:'local'});
+ const f=fixture(t);f.a.create({title:'a'});const event=f.source.next()!;f.b.create({title:'local'});
  let revision=0;for(const patch of [{body:null},{secret:'must not transfer'},{starred:'true'},{created_at:'invalid'},{folder_id:'missing'}]){
   const value=event.value as {project:unknown;record:object};f.target.receive({...event,operationId:'bad:'+revision,revision:++revision,value:{...value,record:{...value.record,...patch}}});assert.equal(f.target.conflicts().length,1);assert.equal(f.b.list().length,1);assert.equal(f.b.list()[0]!.title,'local');
  }
@@ -152,7 +165,12 @@ test("business writes from another connection are tracked atomically and project
  db.prepare("UPDATE pages SET title='second connection',version=version+1 WHERE id=?").run(page.id);assert.ok(f.source.next());}finally{db.close();}
  deliver(f,2);f.a.delete(page.id);assert.equal(f.source.hasProjectChanges!('project'),true);assert.equal(f.source.hasProjectChanges!('other'),false);deliver(f,3);assert.equal(f.source.hasProjectChanges!('project'),false);
 });
-test("existing databases with missing technical tables are refused intact instead of repaired",t=>{
+test("SLIM-05: existing databases with missing technical tables recreate them idempotently while keeping existing rows",t=>{
  const f=fixture(t);f.a.create({title:'retained'});const db=new DatabaseSync(partitionLibraryFile(f.aHome,'project', PAGES_PLUGIN_ID));try{db.exec('DROP TABLE '+f.a.namespace+'_replica_resolutions');}finally{db.close();}
- assert.throws(()=>openPagesStore(f.aHome,'project'),{code:'storage.schema_structure_mismatch'});assert.equal(f.a.list()[0]!.title,'retained');
+ const reopened=openPagesStore(f.aHome,'project');
+ try{
+  assert.equal(reopened.list()[0]!.title,'retained');
+  const check=new DatabaseSync(partitionLibraryFile(f.aHome,'project', PAGES_PLUGIN_ID),{readOnly:true});
+  try{assert.ok(check.prepare(`SELECT 1 FROM sqlite_master WHERE type='table' AND name=?`).get(f.a.namespace+'_replica_resolutions'));}finally{check.close();}
+ }finally{reopened.close();}
 });

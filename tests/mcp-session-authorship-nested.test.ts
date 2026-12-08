@@ -8,6 +8,7 @@ import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createMolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, bindActionClient, defineWorkflowContentActions, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { WORKFLOWS_ACTION_PERMISSIONS, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
+import { workflowChoices } from "./fixtures/workflows-actions.js";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { grantGoalsMcp } from "./fixtures/goals-mcp-grants.js";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -17,7 +18,7 @@ import { serveTestHost } from "./fixtures/test-home.js";
  * stable Session cannot have the workflows plugin create session-authored content for it, any more than it can create it itself.
  */
 const CLIENT = "runtime:codex";
-const START = "molis_work_v1_action_workflows.instances.start__v1";
+const START = "molis_work_v1_action_workflows.instances.start";
 const station = defineWorkflowContentActions({ id: "authored-notes", title: "署名笔记", icon: "note", create: true, receive: false, subject_kind: "authored_note",
   read_permissions: ["authored:read"], write_permissions: ["authored:write"] });
 
@@ -34,9 +35,8 @@ async function fixture(t: TestContext) {
   t.after(async () => { await host.close(); rmSync(directory, { recursive: true, force: true }); });
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const authors: string[] = [];
-  const create: ActionDefinition<{ title: string }, { plugin: string; item_id: string; title: string }> =
-    { ...station.create!, action: { ...station.create!.action, authorship: "session" } };
-  const sink: ActionDefinition<{ title: string }, { ok: true }> = { capability_id: "fixture.sink.write", version: 1, operation: "command",
+  const create = { ...station.create!, action: { ...station.create!.action, authorship: "session" as const } };
+  const sink: ActionDefinition<{ title: string }, { ok: true }> = { capability_id: "fixture.sink.write", operation: "command",
     action: { title: "收下", description: "收下交过来的标题", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: ["authored:write"],
       subject_kinds: ["authored_note"], input_schema: { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"] },
       output_schema: { type: "object", properties: { ok: { const: true } }, required: ["ok"] } } };
@@ -52,7 +52,7 @@ async function fixture(t: TestContext) {
   });
   const person = bindActionClient(host.actionClient(reference), () => ({ actor_id: "web-user", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
     permissions: [...WORKFLOWS_ACTION_PERMISSIONS, "authored:read", "authored:write"] }));
-  const step = (await person.invoke(w.actionSteps, {})).actions.find(row => row.ref.capability_id === "fixture.sink.write")!;
+  const step = (await workflowChoices(cursor => person.invoke(w.actionSteps, { cursor }))).find(row => row.ref.capability_id === "fixture.sink.write")!;
   const { workflow } = await person.invoke(w.create, { title: "署名笔记流程", chain: { stations: [{ plugin: "authored-notes" },
     { plugin: "action", action: { ref: step.ref, title: step.title, group: step.group, mapping: { title: { from: "title" } } } }],
     links: [{ kind: "function", title_template: "", body_template: "{正文}", instructions: "" }] } });

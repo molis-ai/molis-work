@@ -1,6 +1,6 @@
 # Work Brief
 
-项目的简报：各来源此刻怎么样、几句话的现状（每句后面是它的依据）、要你处理什么、和上次比变了什么、下一步。装了 Work Brief 的项目，简报开头的几句话（连同每句的依据）经概况的 `lede` 交给平台首页，首页一处画完；它自己的页留着看各版本和修改。移除后首页照常，只是没有这几句话。每个分区（项目与个人空间）的简报在平台概况表里留一行 `brief`（标题与开头一句），个人空间的总览经 `overview.read@1` 读这些行，把各处的简报汇到一处（第 109 批起，取代原来的个人简报）。
+项目的简报：各来源此刻怎么样、几句话的现状（每句后面是它的依据）、要你处理什么、和上次比变了什么、下一步。装了 Work Brief 的项目，简报开头的几句话（连同每句的依据）经概况的 `lede` 交给平台首页，首页一处画完；它自己的页留着看各版本和修改。移除后首页照常，只是没有这几句话。每个分区（项目与个人空间）的简报在平台概况表里留一行 `brief`（标题与开头一句），个人空间的总览经 `overview.read` 读这些行，把各处的简报汇到一处（第 109 批起，取代原来的个人简报）。
 
 包名：`@molis-ai/molis-work-plugin-work-brief`。工作区内部包，每个启用它的分区一个实例（`createWorkBriefPlugin()`，登记上的 `project_runtime`），库是分区库 `<分区>/libraries/<plugin_uuid>.db`（`databases.partition`），不在宿主里手写装配。需求见 [specs/work-brief/spec.md](../../../specs/work-brief/spec.md)，合同设计见 [contract-design.md](../../../specs/work-brief/contract-design.md)，版式见 [docs/design/archive/work-brief-core/](../../../docs/design/archive/work-brief-core/README.md)。
 
@@ -29,7 +29,7 @@
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`。不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
   - 只读写自己的库；不查别的插件的表，不复制它们的状态。读不到的来源或依据标过期、缺口或未授权，不编造，也不当成「正常」或零。
-  - 没有口述标记的句子至少一条依据，依据必须是保存时以调用者身份读得到的对象；读不到时保存当场失败并指出是哪一条。
+  - 草稿照样保存，不因为它不完整而整份拒存（决定 70 不干涉原则）：没有依据也没标口述的句子标「未给依据」，保存时以调用者身份读不到的依据标「读不到」（不留当时的标题），保存时不可用的下一步动作标「下一步不可用」、不能直接执行；标记随这一版存下，在页面上逐句、逐步显示。
   - 刷新不调模型；和上一版没有不同就不存新版本。打开页面只读已存的内容，不刷新、不启动任务。
   - 人改过的句子不被新草稿直接覆盖：不一致时草稿作为提案等本人逐处选择。提案等待期间本人再改，提案的冲突表跟着重算。
   - 本人以外的调用者刷新，不把它读不到的来源和依据写成缺口；返回给任何调用者的都只是它看得到的部分。
@@ -37,7 +37,7 @@
   - 没有 Goals 的项目里完整可用；不认任何插件自己的状态词，来源轮到谁只从本简报的内容和上一版的比较推出。
   - 写落在简报此刻的现行版上，调用方不带读到的版本号；等模型或读来源期间本人改过的句子在写入的同一事务里比对，不一致的草稿存成提案，不覆盖本人的写法（各版都留在版本列表里）。失败都是 `ActionError`，码是 `work_brief.<原因>`。
   - 界面文字走语言文件（`locales/`），文字里不许有 `<`、`>`、`&`、`"`、`'`。
-- 改动后必跑：`node scripts/run-tests.mjs tests/work-brief-plugin.test.ts`；改页面（`src/browser/`、`src/styles.ts`、`src/ui.ts`、`locales/`）加跑 `tests/work-brief-page.e2e.test.ts`（需要本机 Chrome）和 `tests/ui-text-locale-files.test.ts`。
+- 改动后必跑：`node scripts/run-tests.mjs tests/work-brief-plugin.test.ts`；改页面（`src/browser/`、`src/styles.ts`、`src/ui.ts`、`locales/`）加跑 `tests/ui-text-locale-files.test.ts`。
 - 相关手册：[skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
 ## 刷新与列表
@@ -57,3 +57,7 @@ pnpm --filter @molis-ai/molis-work-plugin-work-brief typecheck
 ```bash
 pnpm --filter @molis-ai/molis-work-plugin-work-brief build
 ```
+
+## Home opening text
+
+The Home opening preserves every saved claim and its source plugins. Reading another owner’s Home overview follows its cursor before matching references. A citation’s title and the saved opening text retain their complete strings during replication.

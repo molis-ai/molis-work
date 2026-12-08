@@ -5,7 +5,7 @@ import type { TestContext } from 'node:test';
 import { acquireStorageOwner, homeSqlitePath, initializeMemoryForgetting, MEMORY_LEDGER_STORE, openMemoryLedger } from '@molis-ai/molis-work-storage';
 import { defaultPrefs } from '@molis-ai/molis-work-service-memory';
 import { LOCAL_PERSON_ACTOR_ID } from '@molis-ai/molis-work-contracts/platform/actions';
-import { MolisWorkLocalHost, discoverRuntimeSyncCollections, molisWorkHostProjectReference, createPersonalSync, bindPersonalSpaceAuthority, personalRuntimeSyncAuthority } from '@molis-ai/molis-work-app-local-host';
+import { MolisWorkLocalHost, discoverRuntimeSyncCollections, molisWorkHostProjectReference, createPersonalSync, bindPersonalSpaceAuthority, personalRuntimeSyncAuthority, recordShippedEnabledConsentAtHome } from '@molis-ai/molis-work-app-local-host';
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import type { StorageSpace } from '@molis-ai/molis-work-contracts/platform/storage';
 import { personalSyncFixture } from './personal-sync-coordinator.js';
@@ -39,6 +39,9 @@ export async function syncOwnerPair(t: TestContext, plugins: readonly string[], 
         }
       }
     });
+    // The person turned these plugins on (batch 113 P3): what runs a program or sends out (Coding's vcs:run among them) is agreed as their
+    // enable records it, which writing the catalog directly does not, or such a plugin does not start.
+    for (const project of projects) await recordShippedEnabledConsentAtHome(home, project.project_id, plugins);
   }
   const open = async (home: string) => {
     const runtime = await runtimePersonalSync(home, f.space);
@@ -55,7 +58,7 @@ export async function syncOwnerPair(t: TestContext, plugins: readonly string[], 
     };
     const bind = async (pluginId: string, collectionId?: string) => {
       const rows = await discoverRuntimeSyncCollections(home, f.space.spaceId, runtime.host, runtime.withCatalog, () => {});
-      const registration = rows.find(row => row.selection.plugin_id === pluginId && (!collectionId || row.selection.collection_id === collectionId));
+      const registration = rows.find(row => row.selection.plugin_uuid === pluginId && (!collectionId || row.selection.collection_id === collectionId));
       assert.ok(registration, `active sync owner: ${pluginId} ${collectionId ?? ''}`);
       return personalRuntimeSyncAuthority({home, spaceId: f.space.spaceId, authorize() {}, withCatalog: runtime.withCatalog,
         readCatalog: runtime.readCatalog, policy: () => ({ revision: 1, selections: [registration.selection] }), hasArtifact: () => false, hasReference: () => false}).bind(registration);
@@ -75,7 +78,7 @@ export async function runtimePersonalSync(home:string,space:StorageSpace,authori
  };
  const lease={userId:space.ownerUserId!,applicationId:'work',authOrigin:options.authOrigin??'http://127.0.0.1:8787',signal:new AbortController().signal,assertCurrent:authorize,accessToken:options.accessToken??(async()=>'synthetic-only')};
  try {
-  await catalogAccess.warm();await openProjects();await host.homePlugins?.ready();
+  await catalogAccess.warm();await openProjects();await host.shelf?.ready();
   const sync=await createPersonalSync(home,space,lease,withCatalog,authorize,check=>discoverRuntimeSyncCollections(home,space.spaceId,host,withCatalog,check),undefined,catalogAccess.read);
   if(!sync)throw new Error('TEST_SYNC_ENDPOINT_MISSING');
   return {host,sync,withCatalog,openProjects,readCatalog:catalogAccess.read,async close(){sync.close();try{await host.close();}finally{release();}}};

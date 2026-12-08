@@ -149,8 +149,8 @@ function installTaskStops(host: WorkBarHost, { request, again }: Pick<TaskPanelL
           ? sequence > attempt.afterSequence
           : started > attempt.afterTime;
         if (!fresher) continue;
-        const { provider_id, capability_id, version } = attempt.source;
-        if (issues.some(({ source }) => source.provider_id === provider_id && source.capability_id === capability_id && source.version === version)) continue;
+        const { provider_id, capability_id } = attempt.source;
+        if (issues.some(({ source }) => source.provider_id === provider_id && source.capability_id === capability_id)) continue;
         attempts.delete(key);
         changed = true;
       }

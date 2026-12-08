@@ -122,10 +122,10 @@ function projectRig(t: TestContext, stop: (context: PluginStartContext) => Promi
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
   const runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS, actions: pluginActions(store, DEMO_PROJECT_ID) });
   const id = "81723bf6-79e3-4ed9-ab25-53da85cf0148", starts: PluginStartContext[] = [];
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "projectstop", kind: "app",
-    publisher: { publisher_id: "example", signature: "project-stop" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
-  async start(context) { starts.push(context); return { kind: "app" }; }, stop };
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: "projectstop", kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
+  async start(context) { starts.push(context); return { kind: "app" }; }, async stop(context) { await stop(context); } };
   const installId = runtime.install({ definition, deployment: "local", grants: [] }).install.install_id;
   t.after(async () => {
     if (runtime.get(installId).state === "running") await runtime.stop(installId);

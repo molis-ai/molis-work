@@ -172,7 +172,7 @@ export interface AgentRetryWait {
 
 /** One Skill body a Run read from the catalog: the exact reference and the name it had then. */
 export interface AgentRunSkillRead {
-  ref: import("./agent-definitions.js").SkillRef;
+  ref: import("./agent-definitions.js").SkillSelection;
   name: string;
 }
 

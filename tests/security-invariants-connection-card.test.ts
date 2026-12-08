@@ -5,13 +5,13 @@ import test, { type TestContext } from "node:test";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { activateConnectorConnection, connectorManagementActions, pluginImageNamespace, pluginInstallActions, pluginPagesFor, pluginSlotScope, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
-import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
+import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { partitionInstallation, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { person as installer, ref } from "./fixtures/home-sandbox.js";
-import { mac } from "./fixtures/signed-package-host.js";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/code-package.js";
+import { mac } from "./fixtures/installed-package-host.js";
+import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from "./fixtures/code-package.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -33,14 +33,14 @@ function imageProbe(name: string) {
   const id = testPluginUuid(`com.example.${name}`), declaration = { read_permission: `${name}:read`, write_permission: `${name}:write`, generate_permission: `${name}:generate` };
   const permissions = ["storage:private", "model:invoke", declaration.read_permission, declaration.write_permission, declaration.generate_permission];
   const contexts: PluginStartContext[] = [];
-  const rebind: ActionDefinition<{ base_url: string; connection_id: string }, { bound: true }> = { capability_id: `${name}.rebind`, version: 1, operation: "command", action: {
+  const rebind: ActionDefinition<{ base_url: string; connection_id: string }, { bound: true }> = { capability_id: `${name}.rebind`, operation: "command", action: {
     title: "rebind", description: "以给定地址绑定封面的图片连接", scope: "project", kind: "operation", effect: "local_write", subject_kinds: [], audiences: ["user"], permissions: [declaration.write_permission],
     input_schema: { type: "object", properties: { base_url: { type: "string" }, connection_id: { type: "string" } }, required: ["base_url", "connection_id"] } } };
   const definition: PluginDefinition = { manifest: {
-    plugin_uuid: id, version: "1.0.0", name, kind: "app",
-    publisher: { publisher_id: "example", signature: `connection-card-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    plugin_uuid: id, name, kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "连接卡测试声明" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [rebind], image_generation: declaration,
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [rebind], image_generation: declaration,
     // Image connections are a per-partition instance's (batch 108): the plugin keeps its library in each partition, and binds under its
     // declared namespace in the Home's connections (they follow the person).
     databases: { partition: { version: 1, read_permission: declaration.read_permission, write_permission: declaration.write_permission,
@@ -57,7 +57,7 @@ function imageProbe(name: string) {
 
 /** Every record a card could write: bindings, connections (state and revision), address pins and authorization records. */
 function records(home: string): string {
-  const path = homeSqlitePath(home, "connectors");
+  const path = homeSqlitePath(home, "home");
   // No store yet is the same as an empty one: opening the store to read creates its tables, which is no record.
   if (!existsSync(path)) return JSON.stringify([[], [], [], []]);
   const db = new DatabaseSync(path, { readOnly: true });
@@ -265,7 +265,7 @@ function endPageMidRequest(c: Awaited<ReturnType<typeof cardHome>>, page_id: str
 test("S-plugin-connection-card ASC-68 C3-8 a page that ends while the request is under way writes nothing: an image key, an image account or a slot's account", { timeout: 120_000 }, async t => {
   const c = await cardHome(t), account = c.token("Work GitHub");
   const image = { kind: "image", slot_id: "cover", base_url: "https://images.example.test/v1" };
-  const pinned = withConnectorConnections(c.f.home, store => store.createToken({ serviceId: "image-api", displayName: "Images key", token: `${IMAGE_KEY}-existing` }));
+  const pinned = withConnectorConnections(c.f.home, store => store.createToken({ serviceId: "model-api", displayName: "Images key", token: `${IMAGE_KEY}-existing` }));
   const before = records(c.f.home);
   for (const [plugin_id, body] of [
     [c.probes.images.id, { operation: "save_key", target: image, api_key: IMAGE_KEY }],
@@ -288,11 +288,11 @@ const PACKAGE_IMAGE = { read_permission: "image:read", write_permission: "image:
 
 /** A signed code package that declares image generation (S-91) and reads its own `main` slot from its code in the ExtensionHost (`fixture.images.state`). */
 function imagePackage() {
-  const state = { capability_id: "fixture.images.state", version: 1, operation: "query", action: { title: "Image state", description: "Read the package's own image slot.",
+  const state = { capability_id: "fixture.images.state", operation: "query", action: { title: "Image state", description: "Read the package's own image slot.",
     scope: "project", kind: "query", effect: "read", audiences: ["user"], permissions: [PACKAGE_IMAGE.read_permission], subject_kinds: [],
     input_schema: { type: "object", properties: {} },
     output_schema: { type: "object", properties: { available: { type: "boolean" }, has_key: { type: "boolean" } }, required: ["available", "has_key"] } } };
-  return signedPackage(newPublisher(), (files, manifest) => {
+  return codeBundle(packageAuthor(), (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!.replace("return { kind: \"app\", views: [], actions: [", `return { kind: "app", views: [], actions: [
       { capability_id: "fixture.images.state", version: 1, handle: async () => {
         const state = await context.services.imageGeneration.inspect({ slot_id: "main", base_url: "https://images.example.com/v1" });
@@ -323,7 +323,7 @@ test("S-plugin-connection-card ASC-68 C3-1 S-91 a code package in a project gets
     { "x-molis-context-page": page });
   const bound = (slot = "main") => withConnectorConnections(h.home, store => store.binding("home", pluginImageNamespace(PACKAGE_PLUGIN_ID), slot)?.connection_id ?? null);
   /** The package's own `fixture.images.state`: its code asks `services.imageGeneration.inspect` of the project instance, as the person. */
-  const state = () => client.invoke({ ...installer(project.project_id), permissions: [PACKAGE_IMAGE.read_permission] }, { capability_id: "fixture.images.state", version: 1 }, {});
+  const state = () => client.invoke({ ...installer(project.project_id), permissions: [PACKAGE_IMAGE.read_permission] }, { capability_id: "fixture.images.state" }, {});
   // Install means grant: the declared image write is held from install. An installation narrowed without it (through the Runtime's own grant();
   // no person-facing switch exists) gets no card.
   const { platform } = await partitionInstallation(h.host, project, PACKAGE_PLUGIN_ID);
@@ -385,7 +385,7 @@ test("S-plugin-connection-card ASC-68 C3-10 connecting, choosing, logging in aga
   const c = await cardHome(t), first = c.token("First"), second = c.token("Second");
   const recordsPage = await c.open(c.probes.records.id), imagesPage = await c.open(c.probes.images.id);
   const target = { kind: "slot", slot_id: "github", record_key: "source-1" };
-  const count = (sql: string) => { const db = new DatabaseSync(homeSqlitePath(c.f.home, "connectors"), { readOnly: true }); try { return (db.prepare(sql).get() as { n: number }).n; } finally { db.close(); } };
+  const count = (sql: string) => { const db = new DatabaseSync(homeSqlitePath(c.f.home, "home"), { readOnly: true }); try { return (db.prepare(sql).get() as { n: number }).n; } finally { db.close(); } };
   // Choosing an account: bound once; the same again is no write; another one over it is refused (a change is a switch).
   const chosen = await c.card(recordsPage, { operation: "bind", target, connection_id: first.connection_id });
   const text = await chosen.text(); assert.equal(chosen.status, 200, text);
@@ -414,10 +414,10 @@ test("S-plugin-connection-card ASC-68 C3-10 connecting, choosing, logging in aga
   assert.equal((await c.card(recordsPage, { operation: "enable", target })).status, 200);
   assert.equal(records(c.f.home), afterEnable);
   // A key typed on an image card: one connection, one pin, one binding.
-  const imageConnections = count("SELECT COUNT(*) AS n FROM connector_connections WHERE service_id = 'image-api'");
+  const imageConnections = count("SELECT COUNT(*) AS n FROM connector_connections WHERE service_id = 'model-api'");
   const image = { kind: "image", slot_id: "cover", base_url: "https://images.example.test/v1" };
   assert.equal((await c.card(imagesPage, { operation: "save_key", target: image, api_key: IMAGE_KEY })).status, 200);
-  assert.equal(count("SELECT COUNT(*) AS n FROM connector_connections WHERE service_id = 'image-api'"), imageConnections + 1);
+  assert.equal(count("SELECT COUNT(*) AS n FROM connector_connections WHERE service_id = 'model-api'"), imageConnections + 1);
   assert.equal(count("SELECT COUNT(*) AS n FROM connector_connection_targets"), 1);
   assert.notEqual(c.bound("home", pluginImageNamespace(c.probes.images.id), "cover"), null);
 });

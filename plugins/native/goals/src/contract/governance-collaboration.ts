@@ -13,7 +13,7 @@ export interface GoalTreeSemanticReview extends GoalChangeImpact {
   status: "required" | "not_required";
   next_action: "review_affected_subgraph" | "continue";
   /** The action that reviews the affected part of the Goal tree (Goals planning impact). */
-  review_action: { capability_id: "goals.planning.impact"; version: 1 };
+  review_action: { capability_id: "goals.planning.impact" };
   canonical_changes_require_new_user_confirmation: true;
 }
 
@@ -281,7 +281,8 @@ export interface GoalTreeProposalCheckInput {
 export interface GoalTreeProposalItemDecisionInput {
   item_id: string;
   decision: GoalTreeProposalDecisionAction;
-  reason: string;
+  /** Optional: the person's reason or revision note (BP goals proposal decision reason optional). */
+  reason?: string;
   revised_item?: GoalTreeProposalItemInput;
 }
 

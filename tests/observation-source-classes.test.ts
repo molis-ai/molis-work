@@ -5,7 +5,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createConnectorSourcePort, createHostObservation, homeIntegrationRegistry, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import type { IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
+import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { currentObservationSource, readRecords } from "@molis-ai/molis-work-service-observation";
 import { observed } from "./fixtures/observation-block.js";
 

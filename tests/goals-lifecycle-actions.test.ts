@@ -47,12 +47,15 @@ for (const graph of [
   const currentEdge = graph.code === "goals.planning.execution_cycle"
     ? await add("C", "B", graph.types[2], "C-B")
     : await add("B", "C", graph.types[2], "B-C");
-  const state = () => host.withProject(ref, r => ({
-    graph: boardSnapshot(r.store, project.project_id), cursor: r.store.eventCursor(project.project_id),
-    trash: r.store.db.prepare("SELECT * FROM goal_trash_records ORDER BY trash_record_id").all(),
-    relations: r.store.db.prepare("SELECT * FROM goal_trash_relation_records ORDER BY relation_id, trash_record_id").all(),
-    receipts: r.store.db.prepare("SELECT * FROM idempotency_records WHERE project_id = ? AND actor_id = ? ORDER BY operation, idempotency_key").all(project.project_id, caller.actor_id),
-  }));
+  const state = () => host.withProject(ref, r => {
+    const goalsDb = goalApplicationOf(r).goalsStore;
+    return {
+      graph: boardSnapshot(r.store, project.project_id), cursor: goalsDb.eventCursor(project.project_id),
+      trash: goalsDb.db.prepare("SELECT * FROM goal_trash_records ORDER BY trash_record_id").all(),
+      relations: goalsDb.db.prepare("SELECT * FROM goal_trash_relation_records ORDER BY relation_id, trash_record_id").all(),
+      receipts: goalsDb.db.prepare("SELECT * FROM idempotency_records WHERE project_id = ? AND actor_id = ? ORDER BY operation, idempotency_key").all(project.project_id, caller.actor_id),
+    };
+  });
   const before = await state(), restore = { goal_id: "A", trashed: false, reason: "Restore the original Goal", user_confirmed: true, idempotency_key: "restore-A" };
   await assert.rejects(actions.invoke(goalsActions.trash, restore), { code: graph.code });
   assert.deepEqual(await state(), before);
@@ -63,10 +66,10 @@ for (const graph of [
   assert.deepEqual(await state(), before);
   await host.withProject(ref, r => goalApplicationOf(r).goals.commands.deactivateRelation(project.project_id, { relation_id: currentEdge.relation_id, reason: "Remove the conflicting current edge" }, { actor_id: caller.actor_id, idempotency_key: "correct-B-C" }));
   const corrected = await state();
-  await host.withProject(ref, r => r.store.db.exec("CREATE TRIGGER reject_restore BEFORE INSERT ON events WHEN NEW.type = '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:goal.restored_from_trash' BEGIN SELECT RAISE(ABORT, 'injected restore append failure'); END"));
+  await host.withProject(ref, r => goalApplicationOf(r).goalsStore.db.exec("CREATE TRIGGER reject_restore BEFORE INSERT ON events WHEN NEW.type = '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:goal.restored_from_trash' BEGIN SELECT RAISE(ABORT, 'injected restore append failure'); END"));
   await assert.rejects(actions.invoke(goalsActions.trash, restore), /injected restore append failure/);
   assert.deepEqual(await state(), corrected, "an owner event failure rolls back both restored edges and the Goal");
-  await host.withProject(ref, r => r.store.db.exec("DROP TRIGGER reject_restore"));
+  await host.withProject(ref, r => goalApplicationOf(r).goalsStore.db.exec("DROP TRIGGER reject_restore"));
   const restored = await actions.invoke(goalsActions.trash, restore);
   assert.equal(restored.goal.trashed_at, null); assert.equal(restored.replayed, false);
   assert.deepEqual([...restored.restored_relation_ids].sort(), [ca.relation_id, ab.relation_id].sort());
@@ -105,16 +108,15 @@ test("lifecycle actions preserve old receipts, active Goal, relations, history, 
     await assert.rejects(client.invoke({ ...caller, permissions: ["goals:read"] }, goalsActions.trash, trash), { code: "actions.forbidden" });
     await assert.rejects(client.invoke({ ...caller, project_id: "foreign" }, goalsActions.active, active), { code: "actions.scope_mismatch" });
     await assert.rejects(client.invoke({ ...caller, project_id: "foreign" }, goalsActions.trashed, {}), { code: "actions.scope_mismatch" });
-    await assert.rejects(bound.invoke(goalsActions.archive, { goal_id: "left", archived: true, reason: "Not complete", idempotency_key: "archive-unfinished" }));
     assert.deepEqual(await snapshot(), before);
 
     // Fail after the owner has changed placement, relations and the current Goal pointer.
-    await host.withProject(ref, r => r.store.db.exec(`CREATE TRIGGER reject_trash BEFORE INSERT ON events
+    await host.withProject(ref, r => goalApplicationOf(r).goalsStore.db.exec(`CREATE TRIGGER reject_trash BEFORE INSERT ON events
       WHEN NEW.type = '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891:goal.trashed' BEGIN SELECT RAISE(ABORT, 'injected trash append failure'); END`));
     await assert.rejects(bound.invoke(goalsActions.trash, trash), /injected trash append failure/);
     assert.deepEqual(await snapshot(), before);
-    assert.equal(await host.withProject(ref, r => (r.store.db.prepare("SELECT COUNT(*) AS n FROM goal_trash_records WHERE goal_id = 'left'").get() as { n: number }).n), 0);
-    await host.withProject(ref, r => r.store.db.exec("DROP TRIGGER reject_trash"));
+    assert.equal(await host.withProject(ref, r => (goalApplicationOf(r).goalsStore.db.prepare("SELECT COUNT(*) AS n FROM goal_trash_records WHERE goal_id = 'left'").get() as { n: number }).n), 0);
+    await host.withProject(ref, r => goalApplicationOf(r).goalsStore.db.exec("DROP TRIGGER reject_trash"));
     const { user_confirmed: _confirmed, idempotency_key, ...oldInput } = trash;
     const oldTrash = await host.withProject(ref, r => goalApplicationOf(r).goals.lifecycle.setTrashed(project.project_id, oldInput, { actor_id: caller.actor_id, idempotency_key }));
     assert.deepEqual(await bound.invoke(goalsActions.trash, trash), { ...oldTrash, replayed: true });

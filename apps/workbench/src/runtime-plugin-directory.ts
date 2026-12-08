@@ -1,4 +1,4 @@
-import type { PluginDirectory, PluginDirectoryEntry, PluginOffer } from "@molis-ai/molis-work-ui-host";
+import type { PluginDirectory, PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { pluginDirectoryFor } from "./plugin-catalog.js";
 
 /**
@@ -11,8 +11,11 @@ export class RuntimePluginDirectory {
 
   constructor(running?: PluginDirectory) { this.entries = pluginDirectoryFor(running); }
 
-  /** The plugin a page may point at for this service: the first one that says so, in the directory's order. */
-  offering(offer: PluginOffer): PluginDirectoryEntry | undefined {
-    return this.entries.find(entry => entry.offers?.includes(offer));
+  /**
+   * The plugin a page may point at for a platform service: the first, in the directory's order, whose Manifest declares it uses it (a
+   * service block such as `image_generation`, or a permission such as `sources:pull_connector`; `PluginDirectoryEntry.uses`).
+   */
+  using(service: string): PluginDirectoryEntry | undefined {
+    return this.entries.find(entry => entry.uses?.includes(service));
   }
 }

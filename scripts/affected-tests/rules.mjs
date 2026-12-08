@@ -29,7 +29,7 @@ export const FULL_REGRESSION = {
   /**
    * "local-host 的装配、workbench 外壳": 25 files, from three places (how each got on the list is checked against the READMEs by
    * tests/affected-tests.test.ts, so this account cannot drift from them again):
-   *  - 17 that the two packages' READMEs name by file name. By table ("从哪里读代码"): local-host's project-host, home-plugins, local-host,
+   *  - 17 that the two packages' READMEs name by file name. By table ("从哪里读代码"): local-host's project-host, shelf-part, local-host,
    *    project-capabilities, web-server, mcp-server, system-agent-service, home-side (binds a Host to its Home and its Agent service,
    *    W3-06 D0), and workbench's ui-composition,
    *    shell-page-renderer, home-plugin-page, scripts/client/initialization, browser-assets. By prose: the workbench README's invariants name
@@ -51,7 +51,7 @@ export const FULL_REGRESSION = {
     // apps/local-host: 项目运行实例装配, 插件装配, Host Client 与调用生命周期, 能力绑定, Web 请求与 Home 装配, 对外 MCP 装配, Agent/Git 装配, 跨 Module 应用组合,
     // and the binding of the Workbench renderer to this host
     "apps/local-host/src/project-host.ts",
-    "apps/local-host/src/home-plugins.ts",
+    "apps/local-host/src/shelf-part.ts",
     "apps/local-host/src/project-plugins.ts",
     "apps/local-host/src/local-host.ts",
     "apps/local-host/src/project-capabilities.ts",
@@ -115,7 +115,7 @@ export const FULL_REGRESSION = {
 // ---- what a UI change is ---------------------------------------------------------------------------------------------------
 export const UI = {
   /** Packages whose sources are all UI. */
-  packages: ["apps/workbench", "packages/design-system", "packages/ui-host", "packages/im-ui"],
+  packages: ["apps/workbench", "packages/design-system", "packages/ui-host"],
   /**
    * A file of any package that is a page, a browser program or a stylesheet, by name or place: `client.ts`, `client-views.ts`,
    * `shell-page-renderer.ts`, `styles.ts`, `ui.ts`, anything in a `client/` or `views/` folder, and css, html and svg files.

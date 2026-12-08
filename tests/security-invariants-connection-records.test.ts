@@ -12,7 +12,7 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ProjectDeletionService, connectorPluginSlotActions, createPluginConnectionsPort, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { createPluginConnectionsClient, runInPluginAction, type PluginConnectionsPort } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { parsePluginBindingScope, pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
+import { parsePluginBindingScope, pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { connectionsProbe } from "./fixtures/connections-runtime.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
@@ -30,9 +30,9 @@ const BAD_KEYS: readonly unknown[] = ["", "a/b", "a:b", "line\nbreak", "tab\ther
 
 const manifest = {
   plugin_uuid: PLUGIN, version: "1.0.0", name: "Connection records", kind: "app",
-  publisher: { publisher_id: "example", signature: "connection-records" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [{ permission: "connections:use", reason: "连接服务测试声明" }],
-  capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+  capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   connections: { slots: [{ slot_id: "feed", service_id: "github", reason: "按来源读取", binding: "per_record" }, { slot_id: "account", service_id: "github", reason: "读取账号" }] },
 } as PluginManifest;
 
@@ -69,7 +69,7 @@ function rig(port: PluginConnectionsPort, instance: { project_id?: string; plugi
     ...(instance.project_id ? { project_id: instance.project_id } : {}),
     assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止"); },
     requireGrant: () => { if (!state.granted) throw new ActionError("actions.forbidden", "连接授权已撤销"); } });
-  const action = (kind: "query" | "command"): ActionDefinition => ({ capability_id: "example.records.fetch", version: 1, operation: kind, action: {
+  const action = (kind: "query" | "command"): ActionDefinition => ({ capability_id: "example.records.fetch", operation: kind, action: {
     title: "fetch", description: "probe", scope: "project", kind: kind === "query" ? "query" : "operation", effect: kind === "query" ? "read" : "local_write", subject_kinds: [], audiences: ["user"],
     permissions: ["connections:use"], scheduling: "concurrent", input_schema: { type: "object" } } });
   const inAction = <T>(project_id: string | null, run: () => T, kind: "query" | "command" = "command"): T => runInPluginAction({ install_id, installation_generation: "g1", definition: action(kind),

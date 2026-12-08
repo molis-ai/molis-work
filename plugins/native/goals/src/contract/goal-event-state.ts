@@ -374,8 +374,9 @@ export interface SetGoalEventAgreementInput {
   actor_id: string;
   actor_kind?: "user" | "runtime";
   idempotency_key: string;
-  expected_config_version: number;
-  expected_agreement_version: number;
+  /** Left out, the change stands on the versions as they are now and the later write wins. */
+  expected_config_version?: number;
+  expected_agreement_version?: number;
   outcome?: string;
   cited_decision_id?: string;
   /** Set by Goals' own handler, never by a caller: what a cited decision committed to is checked against it. */
@@ -390,11 +391,17 @@ export interface SubmitGoalEventClosureInput {
   idempotency_key: string;
   kind: GoalEventClosureKind;
   result?: string;
-  reason: string;
-  expected_config_version: number;
-  expected_agreement_version: number;
-  /** Set by Goals' own handler, never by a caller: completion stands only where every requirement is satisfied in it (§10.3). */
+  reason?: string;
+  /** Left out, the closure stands on the versions as they are now and the later write wins. */
+  expected_config_version?: number;
+  expected_agreement_version?: number;
+  /** Set by Goals' own handler, never by a caller: the requirements as the platform has them for this call (§10.3). */
   acceptance?: GoalAcceptanceReading;
+  /**
+   * Set by Goals' own handler, never by a caller: the person completes from a trusted entry. Their completion takes effect with what is
+   * still unmet as hints, unless they refused this completion earlier or the project asks for a separate approval.
+   */
+  person_entry?: boolean;
 }
 
 export interface ResumeGoalEventWorkInput {
@@ -403,7 +410,7 @@ export interface ResumeGoalEventWorkInput {
   actor_id: string;
   actor_kind?: "user" | "runtime";
   idempotency_key: string;
-  reason: string;
+  reason?: string;
 }
 
 export interface GoalEventMutationResult {

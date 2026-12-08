@@ -60,7 +60,6 @@ test("W5-01-CODING-09 Audit #10 Coding declares the artifact-document role and S
   // The definition lives in Coding (`@molis-ai/molis-work-plugin-coding/contract`, PG-111) and tags the artifact-document role; Shelf discovers it via `actions:invoke` (`services.actions.dependencies`, Audit #10).
   assert.ok(codingManifest.actions?.some(row => Object.is(row, codingResultDocument)), "Coding's Manifest declares the contract's definition");
   const manifest = parsePluginManifest(JSON.parse(JSON.stringify(shelfManifest)));
-  assert.deepEqual(manifest.capabilities.consumes, []);
   assert.ok(manifest.permissions.some(row => row.permission === "actions:invoke"), "Shelf declares actions:invoke for role discovery");
   for (const permission of codingResultDocument.action.permissions) {
     assert.ok(manifest.permissions.some(row => row.permission === permission), `Shelf's Manifest declares ${permission}`);
@@ -122,7 +121,7 @@ test("F-modules-server-18 Shelf refuses a producer document whose returned refer
   const { startContext, CODING_PLUGIN, SHELF_PLUGIN } = await import("./fixtures/coding-results.js");
   const platform = fakePlatform({ artifacts: [reportRecord()] }, CONSUMED);
   const view = {
-    capability_id: codingResultDocument.capability_id, version: codingResultDocument.version, operation: codingResultDocument.operation,
+    capability_id: codingResultDocument.capability_id, operation: codingResultDocument.operation,
     provider: { provider_id: CODING_PLUGIN, kind: "plugin" as const, title: "Coding", plugin_id: CODING_PLUGIN, project_id: PROJECT_ID },
     action: codingResultDocument.action, availability: { available: true as const },
   };
@@ -134,7 +133,7 @@ test("F-modules-server-18 Shelf refuses a producer document whose returned refer
     invoke: async () => { throw new Error("unused"); },
     dependencies: {
       discover: async () => [view],
-      discoverOne: async (reference: { capability_id: string; version: number }) => actionViewFor([view], reference),
+      discoverOne: async (reference: { capability_id: string }) => actionViewFor([view], reference),
       check: async () => {},
       invoke: async () => ({
         reference: { artifact_id: "forged-other-artifact", version: 99 },

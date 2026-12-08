@@ -33,10 +33,6 @@ export const CLIENT_EVENTS_SECONDARY_SCRIPT = `      const surfaceLink = target.
         if (!openWorkbenchSurface("home")) setDesktopWorkSurface("home");
         return;
       }
-      for (const page of pages) {
-        const handled = page.click?.(target, event);
-        if (handled) { if (handled !== true) await handled; return; }
-      }
       if (target.closest("[data-directory-toggle]")) {
         if (immersiveNavigation) { immersiveNavigation.hideDirectory(); return; }
         setDirectoryCollapsed(!workspace.classList.contains("is-directory-collapsed"));
@@ -46,15 +42,11 @@ export const CLIENT_EVENTS_SECONDARY_SCRIPT = `      const surfaceLink = target.
       if (sectionLink) {
         const targetId = sectionLink.getAttribute("href")?.slice(1);
         const targetElement = targetId ? document.getElementById(targetId) : null;
-        const openTarget = targetId ? pages.map((page) => page.anchor?.(targetId)).find(Boolean) : null;
-        if (targetId && (targetElement || openTarget)) {
+        if (targetId && targetElement) {
           event.preventDefault();
-          openTarget?.();
           history.replaceState(null, "", "#" + targetId);
-          if (targetElement) {
-            const deepLinkScrollTarget = revealDeepLinkTarget(targetElement);
-            requestAnimationFrame(() => deepLinkScrollTarget.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }));
-          }
+          const deepLinkScrollTarget = revealDeepLinkTarget(targetElement);
+          requestAnimationFrame(() => deepLinkScrollTarget.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "start" }));
           return;
         }
       }
@@ -62,9 +54,5 @@ export const CLIENT_EVENTS_SECONDARY_SCRIPT = `      const surfaceLink = target.
       if (copy) {
         if (!await window.molisCopy?.(copy, copy.dataset.copyValue, { done: globalThis.t.text("workbench.events-secondary.copied"), failed: globalThis.t.text("workbench.events-secondary.could-not-copy") })) showToast(globalThis.t.text("workbench.events-secondary.clipboard-unavailable-copy-manually"), true);
         return;
-      }
-      for (const page of pages) {
-        const handled = page.clickAfter?.(target, event);
-        if (handled) { if (handled !== true) await handled; return; }
       }
 `;

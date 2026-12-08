@@ -42,7 +42,7 @@ test('S-139 PCSYNC-11/15/22 Shelf transfers full text, binary, nested folders an
   const a=fixture(t),b=fixture(t),source=a.open(),target=b.open();
   assert.equal(source.replica().hasProjectChanges!('unrelated-project'),false,'Home copies remain independent even with provenance');
   (await saveShelfSettings(source, {drop_wheel_enabled:false}));(await saveShelfSettings(target, {drop_wheel_enabled:true}));(await source.addClipboard('private clipboard'));(await target.addClipboard('target clipboard'));
-  const bytes=Buffer.from('beyond preview\n'.repeat(15000)),text=(await source.admit({filename:'long.md',bytes,origin_realpath:join(a.home,'original.md')})),binary=(await source.admit({filename:'raw.bin',bytes:Buffer.from([255,0,254,128])}));
+  const bytes=Buffer.from('beyond preview\n'.repeat(15000)),text=(await source.admit({filename:'long.md',bytes,origin_realpath:join(a.home,'original.md')} as Parameters<typeof source.admit>[0])),binary=(await source.admit({filename:'raw.bin',bytes:Buffer.from([255,0,254,128])}));
   const folder=(await source.admitFolder({name:'directory',entries:[{relative:'z.txt',bytes:Buffer.from('last')},{relative:'nested/a.bin',bytes:Buffer.from([0,255])}]}));
   const origin=join(a.home,'original.md');writeFileSync(origin,bytes);
   const jobStore=openShelfStore(testShelfRoot(a.home),openTestShelfFiles(a.home),{},shelfTestAi(),a.options),job=await jobStore.runJob({recipe:'summarize',item_id:text.item_id});
@@ -116,7 +116,7 @@ test('S-139 PCSYNC-12/15 Shelf live work waits on its own asset, while healthy i
   assert.equal((await d.snapshot()).materials.some(row=>row.item_id===item.item_id),true);assert.equal((await d.snapshot()).materials.some(row=>row.item_id===healthy.item_id),false);
   assert.equal(d.replica().conflicts()[0]!.waiting,true);assert.equal(d.replica().counts().pending,0,'live job is not uploaded');
   finish({text:'completed explicitly',execution:shelfTestReceipt});await running;
-  d.replica().retryWaiting();assert.equal((await d.snapshot()).materials.some(row=>row.item_id===item.item_id),false);assert.equal(d.replica().conflicts().length,0);assert.ok(rev);
+  d.replica().retryWaiting!();assert.equal((await d.snapshot()).materials.some(row=>row.item_id===item.item_id),false);assert.equal(d.replica().conflicts().length,0);assert.ok(rev);
 });
 
 

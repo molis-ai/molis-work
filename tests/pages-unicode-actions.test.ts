@@ -101,7 +101,7 @@ test("RAC-1689: the synthesis offered for several documents is titled with 80 wh
     const prepared = await bound.invoke(actions.fragmentOffers, { request_id: "wide-titles", fragment: {
       object: { kind: "pages_document", id: documents[0]!.id, version: documents[0]!.version, title: documents[0]!.title },
       granularity: "objects",
-      targets: documents.map((record) => ({ kind: "object" as const, role: "object", text: "正文",
+      targets: documents.map((record) => ({ kind: "object" as const, role: "object" as const, text: "正文",
         ref: { kind: "pages_document", id: record.id, version: record.version, title: record.title } })),
     } });
     const synthesize = prepared.offers.find((offer) => offer.offer_id === "synthesize");
@@ -137,7 +137,7 @@ test("RAC-1860: the card for several documents is cut at 600 whole characters, n
     const prepared = await bound.invoke(actions.fragmentOffers, { request_id: "long-names", fragment: {
       object: { kind: "pages_document", id: "d1", version: 1, title: "甲" },
       granularity: "objects",
-      targets: titles.map((title, index) => ({ kind: "object" as const, role: "object", text: "正文",
+      targets: titles.map((title, index) => ({ kind: "object" as const, role: "object" as const, text: "正文",
         ref: { kind: "pages_document", id: `d${index + 1}`, version: 1, title } })),
     } });
     const synthesize = prepared.offers.find((offer) => offer.offer_id === "synthesize");

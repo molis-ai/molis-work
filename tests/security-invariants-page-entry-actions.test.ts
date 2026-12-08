@@ -45,7 +45,8 @@ test("S-page-entry-actions 2: without the page's own credential every write is r
   ];
   for (const definition of definitions) {
     for (const [label, extra] of cases) {
-      // The handler's first step is the door: an input of any shape is never read when the call did not come through it.
+      // The handler's first step is the door: an input of any shape is never read when the call did not come through it. So the consent an
+      // onboarding adoption records for the plugins it turns on (113 P3, 「两条路都算」) is only ever the person's: its port comes with the page's entry.
       await assert.rejects(service.invoke(person(extra), definition, {}), error => error instanceof ActionError, `${definition.capability_id}: ${label}`);
     }
     await assert.rejects(service.invoke(person({ user_action: text }), definition, minimalInput(definition.action.input_schema)), refused, `${definition.capability_id} with a valid input`);
@@ -56,9 +57,9 @@ test("S-page-entry-actions 3: a door's credential is good for its own actions, d
   const service = new ActionService(), ran: Array<{ door: string; entry: string; user_action: ActionUserAction | undefined }> = [];
   const doorA = webEntryDoor<string>("test:a", () => "A only"), doorB = webEntryDoor<string>("test:b", () => "B only");
   const schema = { type: "object", properties: {} } as const;
-  const a = doorA.define({ capability_id: "test.door.a", version: 1, title: "A", description: "A", scope: "home", effect: "local_write", input_schema: schema },
+  const a = doorA.define({ capability_id: "test.door.a", title: "A", description: "A", scope: "home", effect: "local_write", input_schema: schema },
     (entry, _input, caller) => { ran.push({ door: "a", entry, user_action: caller.user_action }); return {}; });
-  const b = doorB.define({ capability_id: "test.door.b", version: 1, title: "B", description: "B", scope: "home", effect: "local_write", input_schema: schema },
+  const b = doorB.define({ capability_id: "test.door.b", title: "B", description: "B", scope: "home", effect: "local_write", input_schema: schema },
     (entry, _input, caller) => { ran.push({ door: "b", entry, user_action: caller.user_action }); return {}; });
   service.registerProvider(webEntryProvider("system.test-doors", "Doors", [a, b]));
   const host = { homeActionClient: () => service, actionClient: () => service };
@@ -80,7 +81,7 @@ test("S-page-entry-actions 4: a request that closed before its action runs reach
   const service = new ActionService(), ran: string[] = [];
   const door = webEntryDoor<string>("test:closed", () => "closed only");
   const schema = { type: "object", properties: {} } as const;
-  const action = door.define({ capability_id: "test.door.closed", version: 1, title: "Closed", description: "Closed", scope: "home", effect: "local_write", input_schema: schema },
+  const action = door.define({ capability_id: "test.door.closed", title: "Closed", description: "Closed", scope: "home", effect: "local_write", input_schema: schema },
     entry => { ran.push(entry); return {}; });
   service.registerProvider(webEntryProvider("system.test-closed", "Closed", [action]));
   const host = { homeActionClient: () => service, actionClient: () => service };

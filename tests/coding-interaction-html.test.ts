@@ -19,11 +19,11 @@ import { seedConfiguredModels } from "./fixtures/configured-models.js";
 // row beside its composer are drawn by the platform's `services.interaction`, asked by Coding on what its routes answer its page.
 // The server here runs no Coding route hooks, so nothing else could have drawn them.
 const HAN = /[一-鿿]/u;
-const WRITE: ActionView = { capability_id: "fixture.notes.write", version: 1, operation: "command",
+const WRITE: ActionView = { capability_id: "fixture.notes.write", operation: "command",
   provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true },
   action: { title: "Save a note", description: "Store a note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { text: { type: "string", title: "Text" } }, required: ["text"] } } };
-const reference: ExactActionReference = { capability_id: WRITE.capability_id, version: WRITE.version, provider_id: WRITE.provider.provider_id };
+const reference: ExactActionReference = { capability_id: WRITE.capability_id, provider_id: WRITE.provider.provider_id };
 const offer: AgentRunOffer = { offer_id: "offer-1", offered_at: "2026-10-23T00:00:30.000Z", title: "Save <b>this</b> note", summary: "Store the minutes",
   reference, input: { text: "send the minutes" }, editable: ["text"], action_digest: "digest" };
 const question: AgentPendingQuestion = { pending_id: "p1", kind: "plan-choice", prompt: "Retry <i>three</i> times or fail at once?",
@@ -35,8 +35,8 @@ const run = (run_id: string, phase: AgentRunView["phase"], extra: Partial<AgentR
   turns: [{ turn_id: `${run_id}-0`, kind: "user", text: "fix it", at: null }], activity: [], usage: { tokens: { input: 0, output: 0 } }, awaiting_input: [], ...extra,
 } as AgentRunView);
 
-const skillRef = (id: string) => ({ source: { kind: "plugin" as const, plugin_id: "b74e75a3-04d1-43c9-a8d9-9a8a1cffee0a", plugin_version: "1.0.0", publisher_signature: "sig" },
-  skill_id: id, version: 1, install_id: "install-1", installation_generation: "g1" });
+const skillRef = (id: string) => ({ source: { kind: "plugin" as const, plugin_id: "b74e75a3-04d1-43c9-a8d9-9a8a1cffee0a" },
+  skill_id: id, install_id: "install-1" });
 const lineNames = (html: string) => [...html.matchAll(/<button[^>]*data-skill-pick="(\d*)"[^>]*>([\s\S]*?)<\/button>/g)].map(match => [match[1], match[2]!.replace(/<[^>]*>/g, "").trim()]);
 
 type Round = { ref: { run_id: string }; skills_html?: string; awaiting_input: Array<AgentPendingQuestion & { html?: string }>; cards: Array<ActionCard & { run_id: string; html?: string }>; next_html?: string };

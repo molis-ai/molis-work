@@ -17,14 +17,14 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
  */
 function viewProbe(name: string, views = true, options: { readonly tells?: boolean; readonly invalidates?: readonly import("@molis-ai/molis-work-contracts/platform/refresh").InvalidateTopic[] } = {}) {
   const id = testPluginUuid(`com.example.${name}`), write = `${name}:write`, contexts: PluginStartContext[] = [], atStart: unknown[] = [];
-  const touch: ActionDefinition<Record<string, never>, string> = { capability_id: `${name}.touch`, version: 1, operation: "command",
+  const touch: ActionDefinition<Record<string, never>, string> = { capability_id: `${name}.touch`, operation: "command",
     action: { ...(options.invalidates ? { invalidates: options.invalidates } : {}), title: "改动", description: "改了以后让自己的页面重新读取", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [write],
       subject_kinds: [], input_schema: { type: "object" } } };
   const view = { contribution_id: `${id}.list`, kind: "embedded" as const, label: "列表", slots: [] };
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app",
-    publisher: { publisher_id: "example", signature: `views-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: write, reason: "改动自己的内容" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: views ? { contributions: [view.contribution_id], views: [{ view_id: "list", slot: "navigator", title: "列表" }] } : { contributions: [] },
     actions: [touch], routes: [{ route_id: "touch", method: "POST", path: "/touch", permission: write }] },
   async start(context) {
@@ -224,7 +224,7 @@ test("X1-04 a direct page command skips its sender and a separate command during
     if (origins.size === 2) both.resolve();
   }));
   const action = direct.definition.manifest.actions![0]!;
-  const result = await post("plugin-page-actions", { reference: { capability_id: action.capability_id, version: action.version }, input: {} }, page_id);
+  const result = await post("plugin-page-actions", { reference: { capability_id: action.capability_id }, input: {} }, page_id);
   assert.equal(result.status, 200, await result.clone().text());
   await both.promise;
   assert.equal(origins.get(direct.id), refresh.origin_page);
@@ -234,7 +234,7 @@ test("X1-04 a direct page command skips its sender and a separate command during
 test("X1-06 a declared refresh query publishes only changed output, using its revision and returned topics", async t => {
   const probe = viewProbe("readrefresh"), original = probe.definition.start;
   const action: ActionDefinition<{ topics: string[]; trigger: string }, { changed: boolean; revision: string; refreshed_at: string; invalidated_topics: string[] }> = {
-    capability_id: "readrefresh.reload", version: 1, operation: "query",
+    capability_id: "readrefresh.reload", operation: "query",
     action: { title: "Reload", description: "Read the fixture revision", kind: "query", effect: "read", scope: "project", audiences: ["user"],
       permissions: [], subject_kinds: [], input_schema: { type: "object" } },
   };

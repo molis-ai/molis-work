@@ -6,7 +6,7 @@ import { resolveConfiguredHome } from "./product-home.js";
 import { workbenchDisplayReader, workbenchPlatformText } from "./ui-text-provider.js";
 import { DEFAULT_WEB_LOCALE, isWebLocale, type WebLocale } from "./web-locale.js";
 import { runLocalInstallCli, runLocalServiceCli } from "./cli-install-service.js";
-import { runLocalDemoCli, runLocalUninstallCli } from "./cli-project-maintenance.js";
+import { runLocalUninstallCli } from "./cli-project-maintenance.js";
 import { runV1CliScoped, type V1CliOptions } from "./cli-project.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { runHomeCommand } from "./cli-home.js";
@@ -68,12 +68,11 @@ export interface LocalCliOptions {
 }
 
 export function runLocalCli(args: string[], options: LocalCliOptions): Promise<number> {
-  return runWithLocalCliLocale(undefined, args, locale => dispatchCli(args, {
+  return runWithLocalCliLocale(undefined, args, () => dispatchCli(args, {
     home: homeArgs => runHomeCommand(homeArgs),
     plugin: options.runPlugin,
     install: installArgs => runLocalInstallCli(installArgs, options.defaultSourceDirectory),
     service: runLocalServiceCli,
-    demo: demoArgs => runLocalDemoCli(demoArgs, options.withCatalog, locale),
     uninstall: uninstallArgs => runLocalUninstallCli(uninstallArgs, options.withCatalog),
     v1: projectArgs => runV1CliScoped(projectArgs, {}),
   }));

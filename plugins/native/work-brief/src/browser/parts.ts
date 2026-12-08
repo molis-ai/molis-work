@@ -52,3 +52,5 @@ const NEXT = { later: { tone: "quiet", state: "paused" }, handed: { tone: "progr
   done: { tone: "done", state: "done" }, failed: { tone: "blocked", state: "failed" }, stale: { tone: "quiet", state: "stale" },
   unknown: { tone: "attention", state: "unavailable" } } as const;
 export const nextMark = (state: NextMark["state"]) => renderStatusMark({ label: text(`next.state.${state}`), ...NEXT[state] });
+/** A step whose drafted action was not available when the brief was saved: kept and shown, never run (WBR-03). */
+export const unavailableMark = () => renderStatusMark({ label: text("next.unavailable"), tone: "quiet", state: "unavailable" });

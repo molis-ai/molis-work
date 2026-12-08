@@ -34,24 +34,24 @@ test("AQD-01/AQD-06 real Runtime delegation reads Pages content and nested get/l
   assert.match(result.body, /Actual Pages body/);
   assert.equal(s.probe.seen.at(-1)!.actor_id, "runtime:query"); assert.equal(s.probe.seen.at(-1)!.project_id, s.project.project_id); assert.equal(s.probe.seen.at(-1)!.audience, "agent");
   s.probe.target.current = pagesContentActions.list;
-  const listed = await s.client.invoke({ ...s.caller, allowed_actions: refs }, s.probe.action, {}) as Array<{ item_id: string }>;
-  assert.ok(listed.some(row => row.item_id === s.page.id));
+  const listed = await s.client.invoke({ ...s.caller, allowed_actions: refs }, s.probe.action, {}) as { items: Array<{ item_id: string }> };
+  assert.ok(listed.items.some(row => row.item_id === s.page.id));
   const noPages = { ...s.caller, permissions: ["storage:private"], allowed_actions: [{ ...s.probe.action, provider_id: s.probe.id }] };
   assert.equal(await s.client.invoke(noPages, s.probe.action, { text: "Direct input" }), "Direct input");
 });
 
 test("T405-FULL17-D query delegation removes stage metadata before target availability and execution", async t => {
   const s = await setup(t), views: ActionCallContext[] = [], targetsSeen: ActionCallContext[] = [];
-  const target: ActionDefinition = { capability_id: "query.target", version: 1, operation: "query", action: { title: "Nested metadata probe", description: "Keep execution and metadata separate",
+  const target: ActionDefinition = { capability_id: "query.target", operation: "query", action: { title: "Nested metadata probe", description: "Keep execution and metadata separate",
     kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: ["pages:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "boolean" } } };
   s.host.actionRegistry(s.project.reference).registerProvider({ provider: { provider_id: "query-target", kind: "system", title: "Nested query" }, definitions: [target],
     handlers: [{ ...target, availability(caller) { views.push(caller); return { available: true }; }, handle(caller) { targetsSeen.push(caller); return true; } }] });
   s.probe.behavior.handle = context => context.services!.actions!.invokeQuery(target, {});
   const entry = (await s.client.discover(s.caller)).find(view => view.capability_id === s.probe.action.capability_id)!;
   const original: ActionCallContext = { ...s.caller, stage_scene_metadata: { actor_id: s.caller.actor_id, audience: s.caller.audience, project_id: s.caller.project_id,
-    entry: { capability_id: entry.capability_id, version: entry.version, provider_id: entry.provider.provider_id },
+    entry: { capability_id: entry.capability_id, provider_id: entry.provider.provider_id },
     owner: { plugin_id: s.probe.id, install_id: s.install.install_id, installation_generation: s.install.installation_generation, scope: "project" }, scenes: [],
-    actions: [{ capability_id: target.capability_id, version: 1, provider_id: "query-target" }] } };
+    actions: [{ capability_id: target.capability_id, provider_id: "query-target" }] } };
   views.length = 0; assert.equal(await s.read(original), true);
   const downstream = views.filter(caller => caller.query_only === true);
   assert.ok(downstream.length > 0, "the nested query target availability was checked");
@@ -66,13 +66,13 @@ test("T405-FULL17-D query delegation removes stage metadata before target availa
 });
 
 // Batch 113 W1-f ①b: each refusal names its reason. A target the nested caller may not see (the person's own permission, the run's allow-list,
-// the plugin's grant or declared permission) is not in its directory at all, so it is the missing dependency; one it sees but may not keep or
-// did not declare consuming is forbidden.
+// the plugin's grant or declared permission) is not in its directory at all, so it is the missing dependency; one it sees but may not keep
+// is forbidden.
 const QUERY_REFUSALS = { "caller-permission": "actions.dependency_missing", "direct-ref": "actions.dependency_missing", "nested-ref": "actions.forbidden",
-  "source-grant": "actions.dependency_missing", "source-declaration": "actions.dependency_missing", consumes: "actions.forbidden" } as const;
+  "source-grant": "actions.dependency_missing", "source-declaration": "actions.dependency_missing" } as const;
 for (const missing of Object.keys(QUERY_REFUSALS) as Array<keyof typeof QUERY_REFUSALS>) {
   test(`AQD-01 ${missing} refuses query delegation without delivering or storing content`, async t => {
-    const probe = queryProbe(`query-${missing}`, "project", missing !== "source-declaration", missing !== "consumes");
+    const probe = queryProbe(`query-${missing}`, "project", missing !== "source-declaration");
     const s = await setup(t, probe, missing !== "source-grant");
     const caller = { ...s.caller, permissions: missing === "caller-permission" ? ["storage:private"] : s.caller.permissions,
       allowed_actions: [{ ...probe.action, provider_id: probe.id }, ...(missing === "direct-ref" ? [] : [pagesContentActions.read]), ...(missing === "nested-ref" ? [] : [pagesActions.get])] };
@@ -99,7 +99,7 @@ test("AQD-02/AQD-07 no action scope, a finished inherited scope, and a different
 for (const mutation of ["source-stop", "source-grant", "target-replace", "parent-revoke", "cancel"] as const) {
   test(`AQD-02 ${mutation} while query waits prevents result delivery`, async t => {
     const s = await setup(t), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
-    const target: ActionDefinition = { capability_id: "query.target", version: 1, operation: "query", action: { title: "Held query", description: "Read while authority changes", kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp"], permissions: ["pages:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "string" } } };
+    const target: ActionDefinition = { capability_id: "query.target", operation: "query", action: { title: "Held query", description: "Read while authority changes", kind: "query", effect: "read", scope: "project", audiences: ["user", "agent", "mcp"], permissions: ["pages:read"], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "string" } } };
     s.probe.target.current = target;
     const registration = { provider: { provider_id: "query-provider", title: "Query provider", kind: "system" as const }, definitions: [target], handlers: [{ ...target, handle: async () => { entered.resolve(); await release.promise; return "late content"; } }] };
     let remove = s.host.actionRegistry(s.project.reference).registerProvider(registration), active = true;
@@ -120,14 +120,13 @@ for (const mutation of ["source-stop", "source-grant", "target-replace", "parent
   });
 }
 
-for (const target of ["query.command", "query.missing", "version", "provider", "schema"] as const) test(`AQD-03 ${target} cannot redirect or alter the registered query contract`, async t => {
+for (const target of ["query.command", "query.missing", "provider", "schema"] as const) test(`AQD-03 ${target} cannot redirect or alter the registered query contract`, async t => {
   const s = await setup(t); let commands = 0;
-  const command: ActionDefinition = { capability_id: "query.command", version: 1, operation: "command", action: { title: "Command", description: "Must never execute via delegation", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "agent", "mcp"], permissions: ["pages:read"], subject_kinds: [], input_schema: { type: "object" } } };
+  const command: ActionDefinition = { capability_id: "query.command", operation: "command", action: { title: "Command", description: "Must never execute via delegation", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "agent", "mcp"], permissions: ["pages:read"], subject_kinds: [], input_schema: { type: "object" } } };
   s.host.actionRegistry(s.project.reference).registerProvider({ provider: { provider_id: "command", title: "Command", kind: "system" }, definitions: [command], handlers: [{ ...command, handle: () => ++commands }] });
-  if (target === "version") s.probe.target.current = { ...pagesContentActions.read, version: 999 };
-  else if (target === "provider") s.probe.target.current = { ...pagesContentActions.read, provider_id: "wrong" };
+  if (target === "provider") s.probe.target.current = { ...pagesContentActions.read, provider_id: "wrong" };
   else if (target === "schema") s.probe.target.current = { ...pagesContentActions.read, action: { ...pagesContentActions.read.action, input_schema: {} } } as typeof pagesContentActions.read;
-  else s.probe.target.current = { ...command, capability_id: target, operation: "query" };
+  else s.probe.target.current = { ...command, capability_id: target, operation: "query" } as typeof s.probe.target.current;
   if (target === "schema") await assert.rejects(s.client.invoke(s.caller, s.probe.action, {})); else await assert.rejects(s.read());
   assert.equal(commands, 0); assert.equal(s.probe.contexts.at(-1)!.services!.storage!.get("delivered"), null);
 });
@@ -143,7 +142,7 @@ test("AQD-07 Home start may await action discovery without re-entering its own r
 });
 
 
-test("AQD-01/AQD-06 autonomous own invocation cannot manufacture user query authority from consumes and grants", async t => {
+test("AQD-01/AQD-06 113 P 0b PW-6 autonomous own invocation reads only as the plugin itself, never with the person's query authority", async t => {
   const probe = queryProbe("queryautonomous", "project");
   const s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [probe.definition] } } });
   const project = await s.createProject("Autonomous query", ["pages"]);
@@ -151,9 +150,12 @@ test("AQD-01/AQD-06 autonomous own invocation cannot manufacture user query auth
     pagesActions.create, { title: "Available material", markdown: "Must not borrow the owner" }) as { document: { id: string } };
   const context = probe.contexts.at(-1)!;
   assert.ok(context.grants.includes("pages:read")); assert.equal(probe.action.action.required_actions, undefined);
-  await assert.rejects(context.services!.actions!.invoke(probe.action, { item_id: page.document.id }), { code: "actions.dependency_missing" });
-  assert.equal(probe.seen.at(-1)!.project_id, project.project_id);
-  assert.ok(probe.seen.at(-1)!.allowed_actions?.every(item => item.capability_id === probe.action.capability_id));
-  assert.equal(context.services!.storage!.get("delivered"), null);
+  // Flip (113 P 0b PW-6): the plugin's own call reads Pages as the plugin, on its own granted `pages:read` in its space, decided by the
+  // permission service; it is never the person's call (audience and principal stay the plugin's).
+  const read = await context.services!.actions!.invoke(probe.action, { item_id: page.document.id }) as { body: string };
+  assert.match(read.body, /Must not borrow the owner/);
+  const seen = probe.seen.at(-1)!;
+  assert.equal(seen.project_id, project.project_id); assert.equal(seen.audience, "plugin"); assert.deepEqual(seen.principal, { kind: "plugin", plugin_uuid: probe.id });
+  assert.ok(seen.allowed_actions?.every(item => item.capability_id === probe.action.capability_id));
   assert.equal(await context.services!.actions!.invoke(probe.action, { text: "Autonomous direct text" }), "Autonomous direct text");
 });

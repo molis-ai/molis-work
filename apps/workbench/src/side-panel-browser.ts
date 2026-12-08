@@ -293,7 +293,7 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
     // While the person holds the page the step cannot run; after the handback the Assistant looks again first.
     const note=held?'<p class="side-browser-approval-note">'+esc(globalThis.t.text("workbench.side-panel-browser.while-hold-page-step-wont-run-after-hand"))+'</p>':!row.decisions.approve.available?'<p class="side-browser-approval-note">'+esc(globalThis.say.text(row.decisions.approve.reason))+'</p>':'';
     const details=fields.filter(field=>!isSiteField(field)).map(field=>'<dt>'+esc(field.label)+'</dt><dd>'+esc(field.value)+'</dd>').join('');
-    const choices=held||!row.decisions.approve.available?'':browserButton('approve-once',globalThis.t.text("workbench.side-panel-browser.allow-once"),'primary')+(remember?browserButton('approve-site',globalThis.t.text("workbench.side-panel-browser.dont-ask-again-site"),'secondary'):'');
+    const choices=held||!row.decisions.approve.available?'':(remember?browserButton('approve-site',globalThis.t.text("workbench.side-panel-browser.dont-ask-again-site"),'primary')+browserButton('approve-once',globalThis.t.text("workbench.side-panel-browser.allow-once"),'secondary'):browserButton('approve-once',globalThis.t.text("workbench.side-panel-browser.allow-once"),'primary'));
     approval.innerHTML='<h2 id="side-browser-approval-title" tabindex="-1">'+esc(globalThis.t.text("workbench.side-panel-browser.assistant-asks-confirm"))+'</h2>'
       +'<div class="side-browser-approval-copy" role="group" aria-labelledby="side-browser-approval-title" tabindex="0">'
       +note+'<p>'+esc(doc.summary||globalThis.t.text("workbench.side-panel-browser.assistant-wants-act-page"))+'</p><dl>'+details+'</dl></div>'
@@ -317,7 +317,9 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
     try{
       // W2-18-BROWSER-GRANT-01: the site is saved first; a refused save throws here, so the step is not approved.
       if(site)await setSite(site,'allow');
-      await molisWorkRequest(routePrefix+'/api/agent/reviews/decide',{body:{review_id:id,version,decision},fallback:globalThis.t.text("workbench.side-panel-browser.answer-was-not-sent")});
+      const body={review_id:id,version,decision};
+      if(decision==='approve'&&!site)body.lifespan='once';
+      await molisWorkRequest(routePrefix+'/api/agent/reviews/decide',{body,fallback:globalThis.t.text("workbench.side-panel-browser.answer-was-not-sent")});
       if(reviewing===id)renderApproval(null);
       void pollReviews();
     }catch(error){fail(error);}

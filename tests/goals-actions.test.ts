@@ -14,7 +14,7 @@ import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/p
 import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
-import { DEFAULT_GOAL_POLICY } from "./fixtures/goals-modules.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 import { managementCaller, managementGoals } from "./goal-management-caller.js";
 import { grantGoalsMcp } from "./fixtures/goals-mcp-grants.js";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -39,7 +39,7 @@ test("Goals actions keep the runtime author; the management caller and the first
     return { available: true };
   } });
   const caller: ActionCallContext = { actor_id: "runtime:actions", project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["goals:read", "goals:write"] };
-  const actions = host.actionClient(ref), typed = host.client(ref), management = managementGoals(actions, project.project_id);
+  const actions = typedActionClient(host.actionClient(ref)), management = managementGoals(actions, project.project_id);
   const bound = bindActionClient(actions, () => caller);
   try {
     const input = { title: "通过同一动作", goal_id: "ACTION-GOAL", outcome: "用户能看到结果", idempotency_key: "create-one", source_kind: "runtime" as const };
@@ -67,9 +67,9 @@ test("Goals actions keep the runtime author; the management caller and the first
     assert.equal(event.actor_id, caller.actor_id);
     assert.equal(event.actor_kind, "runtime");
     assert.equal((event.payload as { body: string }).body, note.body);
-    const legacy = await actions.invoke({ actor_id: "legacy-owner", actor_kind: null, audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["goals:read", "goals:write"] }, goalsActions.note, { ...note, body: "旧内部身份", idempotency_key: "legacy-note" });
+    const legacy = await actions.invoke({ actor_id: "legacy-owner", audience: "agent", principal: { kind: "system" }, project_id: project.project_id, permissions: ["goals:read", "goals:write"] }, goalsActions.note, { ...note, body: "旧内部身份", idempotency_key: "legacy-note" });
     const oldEvent = await host.withProject(ref, runtime => goalApplicationOf(runtime).goalEvents.readEvent(project.project_id, input.goal_id, legacy.event_id));
-    assert.equal(oldEvent.actor_kind, null, "unclassified legacy identity must not be rewritten as a user decision");
+    assert.equal(oldEvent.actor_kind, "runtime", "non-human principal must not be rewritten as a user decision");
     assert.equal(oldEvent.actor_id, "legacy-owner");
     await bound.invoke(goalsActions.create, { title: "第二个目标", goal_id: "SECOND-ACTION-GOAL", idempotency_key: "create-second" });
     const page = await bound.invoke(goalsActions.list, { limit: 1 });
@@ -131,7 +131,7 @@ async function openGoalsMcp(t: TestContext) {
   try {
     await host.configurePersonalPlanning(home, withCatalog)({ homeDirectory: home }, c => c.bindRuntimeContext({
       context: { runtime_id: "goals-actions", stable_work_context_id: "goals-actions-session", host_declares_stable: true },
-      project_id: project.project_id, actor_id: "user", user_confirmed: true,
+      project_id: project.project_id, actor_id: "user",
     }));
     const transport = new StdioClientTransport({ command: process.execPath, args: ["--import", "tsx", fileURLToPath(new URL("../apps/desktop/launchers/mcp/server.ts", import.meta.url))], env: {
       ...Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined)),
@@ -145,12 +145,12 @@ async function openGoalsMcp(t: TestContext) {
     assert.equal((await sdk.listTools()).tools.some(tool => tool.name === name), false);
     const views = (await host.inspectActions(caller, ref)).filter(view => Object.values(goalsActions).some(action => action.capability_id === view.capability_id));
     // Exactly the project actions Goals declares for MCP; protected management actions stay out.
-    const declaredForMcp = Object.values(goalsActions).filter(action => action.action.scope === "project" && action.action.audiences.includes("mcp"));
+    const declaredForMcp = Object.values(goalsActions).filter(action => action.action.scope === "project" && (action.action.audiences as readonly string[]).includes("mcp"));
     assert.deepEqual(views.map(view => view.capability_id).sort(), declaredForMcp.map(action => action.capability_id).sort());
     assert.equal(views.some(view => view.capability_id === goalsActions.decide.capability_id), false);
     // Every Goals action the declaration offers a model's client (the assertion above), saved through the access settings.
-    // The project's guidance is the platform's (batch 44); the client holds its actions beside Goals'.
-    await step("Host grant Goals actions", () => grantGoalsMcp(served, project, caller.actor_id, Object.values(projectGuidanceActions)));
+    // The project's guidance is the platform's (batch 44); a model's client holds only the guidance actions offered to MCP (reading), beside Goals'.
+    await step("Host grant Goals actions", () => grantGoalsMcp(served, project, caller.actor_id, Object.values(projectGuidanceActions).filter(action => action.action.audiences.includes("mcp"))));
     assert.equal((await sdk.listTools()).tools.some(tool => tool.name === name), true);
     assert.equal((await sdk.listTools()).tools.some(tool => tool.name === molisWorkActionToolName(goalsActions.decide)), false);
     assert.equal((await sdk.callTool({ name: molisWorkActionToolName(goalsActions.decide), arguments: { goal_id: "forged", idempotency_key: "forged",
@@ -276,31 +276,30 @@ test("official MCP launcher: granted reads and the trash lifecycle use the share
 
 test("official MCP launcher: guidance, live planning and user-owned configuration retain grant boundaries", { timeout: LAUNCHER_TIMEOUT }, async t => {
   const context = await openGoalsMcp(t);
-  const { home, sdk, host, ref, project, caller, served, input, views, sessionActor, invokePlanning } = context;
+  const { sdk, host, ref, project, caller, served, input, views, invokePlanning } = context;
   try {
-    const guidance = await invokePlanning(projectGuidanceActions.add, { kind: "constraint", content: "保留用户原始文件。", reason: "数据边界",
-      confirmation_summary: "已向用户展示精确原文并确认", user_confirmed: true, idempotency_key: "public-guidance" });
-    assert.equal(guidance.entry.created_by, sessionActor);
+    // A connected MCP client only reads the project's guidance (user 2026-12-06, C-05): the person writes it, and no write or proposal
+    // capability is offered to the client or runs for it.
+    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
+      project_id: project.project_id, permissions: ["projects:guidance-read", "projects:guidance"] };
+    const guidance = await typedActionClient(host.actionClient(ref)).invoke(person, projectGuidanceActions.add, { kind: "constraint", content: "保留用户原始文件。", reason: "数据边界",
+      idempotency_key: "public-guidance" });
     assert.match((await invokePlanning(projectGuidanceActions.read, {})).runtime_prompt_prefix, /保留用户原始文件/);
-    const guidanceUpdate = { guidance_id: guidance.entry.guidance_id, action: "edit" as const, kind: "constraint" as const,
-      content: "保留用户原始文件和备份。", reason: "补充备份边界", confirmation_summary: "用户同意修改", user_confirmed: true, idempotency_key: "mcp-guidance-edit" };
-    const mcpGuidance = await sdk.callTool({ name: molisWorkActionToolName(projectGuidanceActions.update), arguments: guidanceUpdate });
-    assert.equal(mcpGuidance.isError, false, JSON.stringify(mcpGuidance));
-    const afterGuidance = await invokePlanning(projectGuidanceActions.read, {});
-    assert.equal(afterGuidance.entries[0]?.revision, 2);
-    assert.equal(afterGuidance.entries[0]?.updated_by, "runtime:goals-actions:goals-actions-session");
-    assert.match(afterGuidance.runtime_prompt_prefix, /保留用户原始文件和备份/);
-    await invokePlanning(projectGuidanceActions.update, { ...guidanceUpdate, action: "deactivate", idempotency_key: "public-guidance-off" });
-    assert.equal((await invokePlanning(projectGuidanceActions.read, {})).entries.length, 0);
-    const guidanceGrant = (await host.inspectActions(caller, ref)).find(view => view.capability_id === projectGuidanceActions.update.capability_id)!;
-    await served.revoke(caller.actor_id, project.project_id, [guidanceGrant]);
-    const toolsAfterRevoke = (await sdk.listTools()).tools;
-    assert.equal(toolsAfterRevoke.some(tool => tool.name === molisWorkActionToolName(projectGuidanceActions.update)), false);
-    assert.equal((await sdk.callTool({ name: molisWorkActionToolName(projectGuidanceActions.update), arguments: { ...guidanceUpdate, action: "restore", idempotency_key: "denied-guidance" } })).isError, true);
-    assert.equal((await invokePlanning(projectGuidanceActions.read, {})).inactive_entries[0]?.revision, 3);
+    const offered = (await sdk.listTools()).tools.map(tool => tool.name);
+    for (const action of [projectGuidanceActions.add, projectGuidanceActions.update, projectGuidanceActions.propose, projectGuidanceActions.withdraw, projectGuidanceActions.decide]) {
+      assert.equal(offered.includes(molisWorkActionToolName(action)), false, `${action.capability_id} is not an MCP tool`);
+    }
+    const mcpEdit = await sdk.callTool({ name: molisWorkActionToolName(projectGuidanceActions.update), arguments: { guidance_id: guidance.entry.guidance_id, action: "edit",
+      kind: "constraint", content: "MCP 改的说明", idempotency_key: "mcp-guidance-edit" } });
+    assert.equal(mcpEdit.isError, true);
+    const mcpPropose = await sdk.callTool({ name: molisWorkActionToolName(projectGuidanceActions.propose), arguments: { action: "deactivate", guidance_id: guidance.entry.guidance_id, idempotency_key: "mcp-propose" } });
+    assert.equal(mcpPropose.isError, true);
+    await assert.rejects(host.actionClient(ref).invoke({ ...person, audience: "mcp" }, projectGuidanceActions.propose, { action: "deactivate", guidance_id: guidance.entry.guidance_id, idempotency_key: "mcp-propose" }), { code: "actions.forbidden" });
+    const kept = await invokePlanning(projectGuidanceActions.read, {});
+    assert.deepEqual([kept.entries.map(entry => [entry.content, entry.revision]), kept.proposals], [[["保留用户原始文件。", 1]], []]);
     assert.deepEqual((await invokePlanning(goalsActions.planningImpact, { changed_goal_ids: [input.goal_id] })).changed_goal_ids, [input.goal_id]);
     assert.deepEqual((await invokePlanning(goalsActions.planningGraph, {})).issues, []);
-    const user: ActionCallContext = { actor_id: "local-user", actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id,
+    const user: ActionCallContext = { actor_id: "local-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id,
       permissions: ["goals:read", "goals:write", "goals:decide"], user_action: { source: "management", conversation_ref: "test://configuration", message_ref: "test://save" } };
     const local = bindActionClient(host.actionClient(ref), () => user);
     await local.invoke(goalsActions.create, { title: "Relation target", goal_id: "RELATION-TARGET", idempotency_key: "relation-target" });
@@ -313,7 +312,7 @@ test("official MCP launcher: guidance, live planning and user-owned configuratio
     assert.equal((await invokePlanning(goalsActions.policyResolve, { goal_id: input.goal_id })).policy.human_approval, true);
     const beforeForged = await host.withProject(ref, r => boardSnapshot(r.store, project.project_id));
     const tools = (await sdk.listTools()).tools;
-    for (const [definition, payload] of [[goalsActions.relationAdd, relationInput], [goalsActions.relationDeactivate, { relation_id: relation.relation_id, reason: "Forge", idempotency_key: "forge" }], [{ capability_id: "project.approvals.rules.change", version: 1 }, { kind: "set", expected_revision: revision }]] as const) {
+    for (const [definition, payload] of [[goalsActions.relationAdd, relationInput], [goalsActions.relationDeactivate, { relation_id: relation.relation_id, reason: "Forge", idempotency_key: "forge" }], [{ capability_id: "project.approvals.rules.change" }, { kind: "set", expected_revision: revision }]] as const) {
       const protectedName = molisWorkActionToolName(definition);
       assert.equal(tools.some(tool => tool.name === protectedName), false);
       assert.equal((await sdk.callTool({ name: protectedName, arguments: { ...payload, user_action: user.user_action, actor_kind: "user", user_confirmed: true } })).isError, true);
@@ -380,18 +379,18 @@ test("official MCP launcher: work records and tree proposals retain provenance a
     const treeInput = { summary: "MCP structure proposal", idempotency_key: "mcp-tree", items: [{ item_id: "mcp-tree-child",
       kind: "goal" as const, operation: "create" as const, payload: { goal_id: "MCP-TREE-CHILD", title: "Needs user approval" },
       source_refs: ["mcp-session"], reason: "Proposed work", confidence: 1 }] };
-    const proposedWire = await sdk.callTool({ name: "molis_work_v1_action_goals.tree.submit__v1", arguments: treeInput });
+    const proposedWire = await sdk.callTool({ name: "molis_work_v1_action_goals.tree.submit", arguments: treeInput });
     assert.equal(proposedWire.isError, false, JSON.stringify(proposedWire));
     const proposed = parseText(proposedWire);
     assert.equal(proposed.proposal.submitted_by, sessionActor);
     assert.equal(proposed.proposal.submitted_session_id, "goals-actions-session", "the shared gateway preserves trusted session provenance");
-    assert.equal(parseText(await sdk.callTool({ name: "molis_work_v1_action_goals.tree.submit__v1", arguments: treeInput })).replayed, true);
+    assert.equal(parseText(await sdk.callTool({ name: "molis_work_v1_action_goals.tree.submit", arguments: treeInput })).replayed, true);
     const treeQuery = { proposal_id: proposed.proposal.proposal_id };
     const treeCheck = { ...treeQuery, idempotency_key: "mcp-tree-check" };
-    const checkedWire = await sdk.callTool({ name: "molis_work_v1_action_goals.tree.check__v1", arguments: treeCheck });
+    const checkedWire = await sdk.callTool({ name: "molis_work_v1_action_goals.tree.check", arguments: treeCheck });
     assert.equal(checkedWire.isError, false, JSON.stringify(checkedWire));
     assert.deepEqual(parseText(checkedWire).conflict_item_ids, []);
-    assert.deepEqual(parseText(await sdk.callTool({ name: "molis_work_v1_action_goals.tree.read__v1", arguments: treeQuery })), await invokePlanning(goalsActions.treeRead, treeQuery));
+    assert.deepEqual(parseText(await sdk.callTool({ name: "molis_work_v1_action_goals.tree.read", arguments: treeQuery })), await invokePlanning(goalsActions.treeRead, treeQuery));
     await invokePlanning(goalsActions.treeCheck, { ...treeQuery, idempotency_key: "public-tree-check" });
     const publicProposal = await invokePlanning(goalsActions.treeSubmit, { ...treeInput, idempotency_key: "public-tree", items: [{ ...treeInput.items[0]!,
       item_id: "public-tree", payload: { goal_id: "PUBLIC-TREE-CHILD", title: "Another pending proposal" } }] });

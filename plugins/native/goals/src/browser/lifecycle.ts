@@ -20,7 +20,7 @@ export function lifecycleClient(host: LifecycleHost) {
     const actionFailed = () => (globalThis.t ? globalThis.t.text("goals.lifecycle-client.action-failed") : "操作失败");
     const reason = globalThis.t
       ? globalThis.t.text(archived ? "goals.lifecycle-client.archive-reason" : "goals.lifecycle-client.restore-reason")
-      : (archived ? "用户在 Molis Work 手动归档已完成 Goal" : "用户在 Molis Work 恢复归档 Goal");
+      : (archived ? "用户在 Molis Work 手动归档 Goal" : "用户在 Molis Work 恢复归档 Goal");
     try {
       await molisWorkRequest(route(GOALS_PLUGIN_API + "/goals/" + encodeURIComponent(goalId) + "/archive"), {
         method: "POST",

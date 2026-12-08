@@ -1,18 +1,20 @@
-# 技能与能力包
+# Skills and Capability Packs (Kits)
 
-给 Agent 一份做事的做法（技能，Skill），或者想知道你的插件在「设置 › 能力包」里怎样出现，读这一章。命令原文、包格式和上限的细则在 `docs/platform/PLUGIN-DEVELOPMENT.md` 的「给 Agent 用的技能」「插件包格式与安装」两节；合同在 `specs/skill-packs/contract-design.md`（技能）与 `specs/capability-pack/contract-design.md`（能力包）。
+Read this chapter to ship reusable practices (Skills) for Agents, or to understand how your plugin appears under **Settings › Capability packs**. For full CLI flags, bundle layout, and limits see `docs/platform/PLUGIN-DEVELOPMENT.md`; specifications live in `specs/skill-packs/contract-design.md` (Skills) and `specs/capability-pack/contract-design.md` (Kits).
 
-## 技能是什么
+## What a Skill Is
 
-一份按需读取的文字做法：名称、什么时候用、正文，可附带参考文件。它**不授予任何权限**：声明的 `tools` 只是说明，一轮里能用什么仍由角色的工具名单和动作授权决定。技能只有一种声明（`PluginMethodDeclaration`，`packages/contracts/src/platform/plugin-agent.ts`），写在 Manifest 的 `methods` 里；内置插件、代码包和只有声明的插件写的是同一种，过同一套检查（SDK 的 `parsePluginManifest` 里那一份）。
+A Skill is an on-demand written procedure: a name, when to apply it, a markdown body, and optional supporting files. A Skill **grants zero permissions**—its `tools` list is advisory only, and what a round can actually call is strictly bounded by the role's tool set and `UnifiedPermissionService`. Every Skill uses one declaration shape (`PluginMethodDeclaration` in `packages/contracts/src/platform/plugin-agent.ts`) inside Manifest `methods`; built-in plugins, code packages, Studio plugins, and Skill-only content packages all pass through the same `parsePluginManifest` check.
 
-## 只做技能：只有声明的插件
+Under Decision 70, **Skills are versionless**: only the latest saved Skill exists, and edits take effect immediately. Who may modify a Skill is governed by `UnifiedPermissionService` (`asset:edit:skill:<id>`) rather than multi-version publish or rollback locks.
 
-**个人自用与本机开发零仪式（决定 70）：** 本人自写或从本机 Agent（Claude Code、Codex 等）导出的技能，直接放在轻量技能文件夹里即可编辑、秒存、即时生效，**不需要**强制打包、Ed25519 签名仪式、LLM 回放检查、强升版本号或先打开某个项目；支持直接读取项目目录与合法符号链接（仍守 `C-03` 敏感路径与目录穿越红线）。
+## Skills-Only Content Packages
 
-**对外分发**只带技能、不带代码的包时，打包成只有声明的插件（`kind: "content"`，安装包叫内容包，同样**零运行期签名与发布者信任分级**，每个内容包分配唯一 UUID，允许同名）。它不起进程、不挂路由、不进 MCP 工具表；你不写 Manifest，打包命令替你生成。从空目录做一个：
+For personal Skills, use **Settings › Capability packs › Import from this computer**. The Host reads the selected folders, displays a preview, and packages the chosen Skills on confirmation through the same UUID and preview flow used for all other packages.
 
-1. **目录**：每个技能一个文件夹，文件夹名就是 `skill_id`（小写字母、数字、连字符，至多 64 字）。正文是 `SKILL.md`；附带文件放在 `references/`、`scripts/`、`assets/` 下。一个包至多 128 个技能（`SKILL_LIMITS`）。
+To distribute a Skill-only pack, package it as a content plugin (`kind: "content"`). The packer builds the manifest from the Skill folders and files:
+
+1. **Directory layout.** One folder per Skill; the folder name is `skill_id` (lowercase letters, digits, hyphens, up to 64 chars). The body is `SKILL.md`; supporting files live under `references/`, `scripts/`, or `assets/`. Up to 128 Skills per pack (`SKILL_LIMITS`):
 
    ```text
    my-skills/
@@ -21,75 +23,75 @@
        references/checklist.md
    ```
 
-2. **`SKILL.md` 的开头**：frontmatter 支持常见单行与多行 YAML 值（如多行 `description`、`true`／`false`、整数或列表），同时兼容主流社区常用的连字符键与下划线键（例如 `user-invocable` 自动归一为 `user_invocable`，不再因写法习惯拒收）。
+2. **`SKILL.md` frontmatter.** Supports standard single-line and multi-line YAML values (`description`, booleans, integers, lists) and normalizes common hyphenated community keys automatically (for example `user-invocable` → `user_invocable`):
 
    ```markdown
    ---
    name: weekly-review
-   description: 每周五回顾本周完成的事与下周计划时用
+   description: Run every Friday to summarize completed work and plan next week
    applies_to: both
-   when_not_to_use: 只想看一条任务的进度时
+   when_not_to_use: When only checking the status of a single task
    ---
 
-   # 每周回顾
+   # Weekly Review
 
-   1. 读本周关闭的任务。
-   2. 按项目分组，写三句总结。
-   3. 列下周最重要的三件事，问本人是否同意。
+   1. Read tasks closed this week.
+   2. Group by project and write a three-sentence summary.
+   3. Propose the top three priorities for next week and confirm with the person.
    ```
 
-   - 必填：`description`（什么时候用，1–1024 字）和 `applies_to`（谁能用它：`assistant`、某个插件在 Manifest `memory_scene` 申报的场景名如 Coding 的 `coding`，或 `both`＝助理和每个插件场景）。
-   - 可选：`summary`（不写取 `description` 的开头）、`when_to_use`、`when_not_to_use`、`user_invocable`（`false` 时本人不能点名）、`argument_hint`（点名时名字后面写什么，至多 80 字）、`tools`、`connector_categories`（正文里 `~~project tracker` 一类占位指的连接器类别）、`native_only_reason`（只能由本地 Agent 用时写原因）。
-   - 正文：严格 UTF-8、非空白，至多 500 行、20,000 个 UTF-16 单元。正文写步骤和边界，不写死对象标识；要改数据的步骤照常经 `change-capability`，由本人确认。
-   - **去除 Skill 与 Character（角色）的版本概念，永远只留用最新版（决定 70）**：本地自写、导入、能力包与插件提供的 Skill 和 Character 均不再维护递增版本号、草稿/发布双轨、历史版本列表或回退链，**编辑保存即时以最新版生效**；防止误改或乱改统一交由 `UnifiedPermissionService` 的「谁能修改」权限设置控制（默认仅本人或显式授权主体可修改，未授权插件与模型仅只读调用），分发新版内容包则视作新插件（新 UUID）。
+   - **Required:** `description` (when to use, 1–1,024 chars) and `applies_to` (`assistant`, a plugin's declared `memory_scene` such as `coding`, or `both`).
+   - **Optional:** `summary` (defaults to the opening of `description`), `when_to_use`, `when_not_to_use`, `user_invocable` (`false` hides it from manual `/` invocation), `argument_hint` (up to 80 chars), `tools`, `connector_categories` (for placeholders like `~~project tracker`), and `native_only_reason`.
+   - **Body:** strict UTF-8, non-empty, up to 500 lines and 20,000 UTF-16 code units. Describe steps and boundaries without hardcoding object IDs; data changes still go through `change-capability` with user confirmation.
 
-3. **打包（零签名、零反向域名或 SemVer 限制）**：打包时自动分配唯一 UUID，不再要求 `io.molis.work.` 保留前缀检查、SemVer 版本号或 Ed25519 发布者密钥签名（签名属于未来独立插件市场服务）；范围 `--scope project`（默认）或 `home`（个人空间的技能，跨项目都在）。
+3. **Package the folder.** Place Skill folders under `skills/` and add `pack-content.json` beside it with a unique `plugin_uuid`, `name`, and `publisher_id` label (`"scope": "home"` for personal packs, `"project"` default for project packs). Content packs are **versionless**—rejecting `version` and `upgrade_compatibility` keys—and updating under the same UUID replaces the pack on user confirmation:
 
    ```bash
-   molis_cli="$HOME/.molis-work/bin/molis-work"
-   "$molis_cli" plugin pack-content my-skills weekly.bundle.json --name 每周回顾 --scope home
+   cat > my-pack/pack-content.json <<JSON
+   { "plugin_uuid": "$PLUGIN_UUID", "name": "Weekly review", "publisher_id": "$PUBLISHER_ID", "scope": "home" }
+   JSON
+   molis-work plugin pack my-pack weekly.bundle.json
    ```
 
-   打包时检查 Manifest 与技能声明并阻止 `..` 目录穿越或越界指向敏感路径（本机导入支持指向已授权目录内文件的符号链接），附带文件的大小与 SHA-256 由命令算好写进声明。想单独看生成的 Manifest，把包里的 `manifest` 存成 `manifest.json`，跑 `"$molis_cli" plugin validate manifest.json`。范围 `--scope project`（默认）或 `home`（个人技能：只装一次，自动带进每个项目，包括以后新建的；只有纯技能内容包能选）。技能包不分版本：同一个插件再装一次，就用新的取代旧的，换了范围也一样。
+   The packer records byte size and SHA-256 for every declared resource, and the installer verifies those resources before writing the package (no runtime signing or trust tiers). See the [Skill pack spec](../../specs/skill-packs/spec.md).
 
-4. **安装（行为即授权、长期有效）**：在 Molis Work 的「设置 › 插件」里「安装插件」选这个文件，或 `molis-work plugin install weekly.bundle.json <project-id> --confirm`（先不带 `--confirm` 看预览，零发布者固定仪式）。点击安装属于行为即授权，安装后默认开启并**长期有效**（卸载重装同一插件 UUID 不清理技能启用偏好与权限）。
+4. **Install the pack.** Pick the bundle in **Settings › Plugins** or run `molis-work plugin install weekly.bundle.json [<project-id>]` (`install my-pack` packs the folder in memory first). Settings displays a preview of contents and requested permissions before confirmation; local folder import uses the exact same install service.
 
-本人也可以不打包：「设置 › 能力包 › 从本机导入」直接把本机 Agent（Claude Code、Codex 等）已有的 Skills 文件夹导入为轻量本机技能文件夹，零打包、零本机自签。
+**`scripts/` are never executed today:** the Host flags them as executable artifacts without running them (pending OS sandboxing; see `specs/backlog/BL-skill-scripts-sandbox.md`). Do not write Skill instructions that assume a script in `scripts/` will run.
 
-**`scripts/` 里的脚本今天不会执行**：宿主只把它们标成「会运行」，不跑（等操作系统沙盒，见 `specs/backlog/BL-skill-scripts-sandbox.md`）。正文不要写成「先跑某个脚本才能继续」。
+## Plugins Shipping Skills Alongside Code
 
-## 插件顺带提供技能
+Any code plugin (built-in, Studio-authored, or installed) can share domain practices with the assistant and Coding (for example, Pages' meeting-minutes Skill):
 
-你的插件本来就有代码，也可以把本领域的做法给助理和 Coding 用（例如 Pages 的「会议纪要整理」）：
+- Declare them in Manifest `methods` (`skill_id`, `name`, `summary`, `tools`) and supply bodies in `PluginDefinition.methods` or `skills/<skill_id>/SKILL.md`.
+- Startup registers them; disabling or uninstalling withdraws runtime registration **without** clearing long-term `UnifiedPermissionService` grants or the user's Skill mode preferences.
+- `tools` may list only names from `SKILL_TOOLS` (capability gateways and non-directory business tools). It never expands a role's tool set: at round start, the Host intersects `skill.tools ∩ role.tools`.
+- `agent.skills` is private to your plugin's own Agent; `methods` exposes Skills to other Agents.
 
-- 所有插件（内置、创作台与外部安装完全一致）：Manifest 的 `methods` 写声明（同上面 frontmatter 的字段，外加 `skill_id`、`name`、`summary`、`tools`，取消强制 `version` 锁），正文放在 `PluginDefinition.methods` 或包内 `skills/<skill_id>/SKILL.md`；插件启动时登记，停用、卸载时收回运行时注册（但不清理 `UnifiedPermissionService` 中已授予的长期权限与技能偏好）。
-- `tools` 只能写 `SKILL_TOOLS` 里的名字（能力网关和不碰目录的业务工具）。它永远不扩大角色的工具：一轮开始时宿主只取「技能写的 ∩ 角色有的」。
-- 与 `agent.skills` 的区别：`agent.skills` 是你自己的 Agent 用的；`methods` 给别的 Agent 用。
+## After Installation: Who Uses Them
 
-## 装上以后谁在用
+- **Catalog identity.** A Skill is identified by `(plugin_uuid, skill_id)`. `SkillSelection` adds only the installation ID to its `SkillRef` and always points to the current (latest) Skill body. Local editing recognizes personal authored work from the scoped authored-pack UUID and locally authored installation; importing an external bundle sharing that UUID never grants edit access.
+- **Default-on and pack-level switch.** Newly installed or imported Skill packs default to **enabled**. Under **Settings › Capability packs**, the person can toggle the entire pack at once or tune individual Skills across three modes: **Auto** (assistant/Coding sees name + description each round and loads the body on demand), **Manual only** (loaded only when explicitly invoked via `/` in Assistant or "Choose method" in Coding), or **Off**. Disabling, uninstalling, and reinstalling the same plugin UUID preserves the user's mode choices and long-term grants.
+- **Per-round body budget (`D-15`).** Auto-selected Skills are admitted by character budget derived from the active model's context window (`skillAutoChars`), with no arbitrary 3-Skill count cap. Measured on actual delivered body text in relevance order, the first Skill that exceeds remaining budget stops further auto-loading (`over_limit`), and the tool reply's `cut` field reports how many were omitted. Rounds with an unknown context window skip auto-loaded Skills. Coding supports both manual external Skills and shared planning Skills. At round start, the Host resolves `SkillSelection` and freezes the bodies; delegating from Assistant to Coding carries that round's selected Skills along.
+- **Usage records.** Usage is logged only after a round accepts the Skill body, storing the reference and display name so history remains readable even after uninstall.
 
-- **目录**：一个范围（某个项目，或个人空间）里装着的全部技能，每项带稳定引用 `SkillRef`（按插件 UUID 区分，允许同名并全返交 AI 判断）。读写都经系统动作 `skills.catalog.list@1`、`skills.body.read@1`、`skills.settings.set@1` 等，宿主按当前启用插件与 `UnifiedPermissionService` 现算，没有第二份注册表。
-- **默认开启与整包开关**：技能包安装或本机导入后默认**开启**（省去逐条手工点开），本人在「设置 › 能力包」支持整包一键开关，也可对单条技能微调三档：自动（助理或 Coding 按适用条件自己选用，只把名称和说明放进每轮，合适时才读正文）、仅手动（只有本人点名的那一轮才用：助理里打 `/`、Coding 里「选择方法」）、关。停用、卸载再重装同一插件均保留本人的档位选择与长期授权。
-- **一轮怎样用**：每轮自动技能按篇幅/token 预算或至多 8 个放行（取代旧 3 个硬顶）；Coding 同时支持本人点名外部手动技能与共享通用规划技能。开轮时宿主核对 `SkillRef` 并冻结正文；停用或卸载之后旧引用提示重选。助理交活给 Coding 时，这一轮点名的技能随交接带过去（委派协议里也是 `SkillRef`）。
-- **用量**：一轮真正接受了正文之后才记一次使用，记下当时的引用和名字；卸载后历史照样能读。
+## Kits: How Your Plugin Appears
 
-## 能力包：你的插件怎样出现在里面
+**Capability packs (Kits)** group everything used for a domain in Settings: Skills, MCP servers, tools, roles, and role prompts. Kit aggregation (`gatherKit`) reads live from each owner with **no caching** so edits, installs, and toggles appear immediately.
 
-能力包是设置里把「做一类事要用的东西」放在一起看的地方：技能、MCP、工具，以及搭配的角色和角色的提示词。
+Each instruction's `used_by` renders in the reader's language using your plugin's locale key + args (or `{ literal }` for untranslated text). Provider display names come from Manifest `name_text`, falling back to `name`.
 
-能力包的「在哪用」按读者语言显示指令的 `used_by`。每个位置写本插件的词条和参数，或用 `{ literal }` 保留原文。提供方显示名来自清单的 `name_text`，缺译时使用清单原名。
+- **Every plugin is a kit.** Identified by its unique `plugin_uuid` with zero extra Manifest keys. Owners report contents automatically: roles (`agent.roles`), prompts (`agent.prompts` and registered instruction prompts), Skills (`methods`, `agent.skills`), role `host_tools`, and MCP servers attached to connections from your connector driver. Two built-in non-plugin kits also exist: "Built into Molis Work" and "Your characters".
+- **Usually no report action needed.** Only write `defineKitReportAction` (`@molis-ai/molis-work-contracts/platform/kit-report`) if your plugin stores extra prompts, roles, or MCP servers outside Agent Definitions and Agent Host's MCP registry. It must be read-only, make no network calls, and report only `prompt`, `role`, or `mcp` items; the aggregator stamps ownership from your `plugin_uuid` and ignores self-claimed sources, Skills, tools, or kit headers.
+- **Prompt ownership.** `agent.prompts` attaches to roles via `role.prompts` (omitted = all roles of this plugin). Direct model instructions (`defineInstructionPrompt`) may optionally set `role_id` to one of your declared `agent.roles` (unknown IDs fail with `agent_definitions.instruction_role_unknown`); omitted defaults to the personal assistant.
+- **Tolerant `agent` fields.** The SDK reads recognized fields on `agent`, its roles/prompts, and `agent.subagents`, reporting unknown field paths as non-blocking build/validation warnings (shown in Studio build warnings) while ignoring them at runtime. Separate `databases` and `owner_files` declarations continue rejecting unknown fields.
+- **Kit status.** Derived live from entries, never stored separately. Missing capabilities, unbound connections, or `native_only_reason` surface as actionable status lines—keep `requires`, `connector_categories`, and `native_only_reason` truthful.
+- **Export & import (`format: "molis.kit-pack"`).** Exports the Host's retained content package, the user's prompt overrides, and references to roles, tools, and MCP servers (never connection config, URLs, or credentials). Import routes each piece to its owner: content packages install normally, prompt overrides apply only after user confirmation, and references check local availability.
+- **Why content packs never carry prompt overrides.** Installing a pack must never silently alter a user's prompts. Prompt overrides belong solely to the person.
 
-- **插件就是包**：每个插件（以唯一 UUID 标识）是一个包，Manifest 不加任何键。包里有什么由各自的主人替你上报：你的角色（`agent.roles`）、提示词（`agent.prompts` 和你登记的模型指令）、技能（`methods`、`agent.skills`）、你的角色 `host_tools` 里的工具、你提供连接驱动的连接所带的 MCP。另有两个包不属于任何插件：「Molis Work 自带」和「你的角色」。
-- **一般不用写上报动作**：上面这些由各自的主人替你报（宿主的 Agent 定义登记、技能目录、Agent Host、连接器和插件安装服务）。只有你的插件自己保存了别的提示词、角色或 MCP 服务器（不经 Agent 定义登记、不在 Agent Host 的 MCP 库）时，才写一个上报动作：`defineKitReportAction`（`@molis-ai/molis-work-contracts/platform/kit-report`），只读、不连服务器，只能报 `prompt`、`role`、`mcp` 三类；来源和所属的包由汇总处按你的插件 UUID 盖，回答里自称的丢掉；技能、工具和包头报了也不认。写法见能力包设计稿第 4.6 节。
-- **提示词属于哪个角色**：`agent.prompts` 按角色的 `prompts` 点名归属（不写就归这个插件的全部角色）。直接调模型的指令（`defineInstructionPrompt`）可选写 `role_id`，说这段指令为哪个角色做事；必须是你自己在 `agent.roles` 里声明的角色，否则登记被拒（`agent_definitions.instruction_role_unknown`）。不写就归个人助理，因为默认都由个人助理执行。
-- The SDK reads the recognized fields on `agent`, its role and prompt entries, `agent.subagents`, and its role entries. The validation and packing functions pass each unknown field’s path to their warning callback. Studio shows the same paths in its build warnings. The runtime ignores those fields when loading permissions and prompt bodies. The separate `databases` and `owner_files` declarations reject unknown fields.
-- **包的状态**：从条目读出，不另存。条目缺能力、缺连接、只能本地 Agent 用时，包标「有要处理的」，并写清是哪一条、为什么。所以 `requires`、`connector_categories`、`native_only_reason` 写实，本人才看得懂。
-- **导出导回**：本人可以把一个包导出成文件（`format: "molis.kit-pack"`）：内容包原样打包（无运行期签名），加上本人的提示词改写，以及角色、工具、MCP 的引用（不带配置、地址和凭据）。导回时各部分走各自的路：内容包走插件安装；提示词改写由用户确认后套用；引用只核对这里有没有。
-- **为什么内容包不带提示词改写**：装一个包不能静默改掉用户的任何提示词。提示词改写是本人自己的数据，单独存放、只给本人、由本人决定；所以作者不要把「改过的提示词」塞进内容包里。
+## Self-Check
 
-## 自检
-
-- [ ] 本机自建技能可直接编辑秒存生效；对外分发的内容包 `pack-content` 通过（零签名仪式），装上后在「设置 › 能力包」默认可用且支持整包开关。
-- [ ] 在助理里用 `/` 点名一次、在 Coding 的「选择方法」里选一次（`applies_to` 写了 `both` 才两边都有）。
-- [ ] `tools` 没写超出 `SKILL_TOOLS` 的名字；没指望 `scripts/` 被执行。
-- [ ] 插件的提示词：要归某个角色的写了 `role_id` 或角色的 `prompts`，其余的默认归个人助理是你想要的。
+- [ ] Locally imported Skills appear in Settings; CLI-packed content bundles preview, install, and export cleanly.
+- [ ] Invoke once via `/` in Assistant and once via "Choose method" in Coding (when `applies_to: both`).
+- [ ] `tools` contains only `SKILL_TOOLS` entries; instructions never depend on executing `scripts/`.
+- [ ] Every plugin prompt sets `role_id` or `role.prompts` when targeting a specific role, leaving only assistant prompts unassigned.

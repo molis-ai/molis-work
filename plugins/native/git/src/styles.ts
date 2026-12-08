@@ -29,7 +29,7 @@ export const GIT_STYLES = `
 .git-sc-form .mw-btn { justify-self:start; }
 .git-sc-note { margin:0; color:var(--muted); font-size:12px; overflow-wrap:anywhere; }
 .git-sc-note:empty { display:none; }
-.git-set-output { margin-inline-start:6px; vertical-align:baseline; }
+.git-set-read-write { margin-inline-start:6px; vertical-align:baseline; }
 .git-sc-log { display:grid; gap:4px; margin:0; padding:0; list-style:none; font-size:12px; color:var(--muted); }
 .git-sc-log li { overflow-wrap:anywhere; }
 .git-sc-conflicts { display:grid; gap:8px; padding:8px 0; border-top:1px solid var(--line); }
@@ -40,7 +40,7 @@ export const GIT_STYLES = `
 .git-sc-pick { display:flex; flex-wrap:wrap; align-items:center; gap:4px; font-size:12px; color:var(--muted); }
 .git-sc-log li[data-outcome=succeeded] { color:var(--green); }
 .git-sc-log li[data-outcome=failed], .git-sc-log li[data-outcome=unknown] { color:var(--amber); }
-@container coding-companion (max-width:600px) {
+@container companion-panel (max-width:600px) {
   .git-reader-head { flex-wrap:wrap; }
   .git-reader-head > div { flex-basis:100%; }
 }

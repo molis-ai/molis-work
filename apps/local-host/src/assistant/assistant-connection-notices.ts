@@ -5,6 +5,7 @@ import { homeSqlitePath, openHomeSqliteDatabase } from "@molis-ai/molis-work-sto
 import { hostLog } from "../host-log.js";
 import { ASSISTANT_STORE_NAME, AssistantStore } from "./assistant-store.js";
 import { assistantWords } from "./assistant-saved-text.js";
+import { registerConnectorNoticeCallbacks } from "../connectors/store.js";
 
 /**
  * The Assistant's side of a connection's notices (ASC-53, ASC-58): the connection code says when one of the person's connections needs
@@ -73,3 +74,5 @@ export function settleConnectionNotices(home: string, connectionId: string, keep
       keepRevision === undefined ? undefined : `${dedupePrefix(connectionId)}${keepRevision}:`));
   } catch (error) { hostLog.warn("connections", "notice_unsettled", error, { connection_id: connectionId }); }
 }
+
+registerConnectorNoticeCallbacks({ raise: raiseConnectionNotice, settle: settleConnectionNotices });

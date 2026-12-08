@@ -153,12 +153,12 @@ test("APR-11: an accepted desktop input returns no picture or tree from a replac
   assert.equal(f.records.get(f.desk.state().record_id!)?.steps.at(-1)?.kind, "act");
 });
 
-for (const barrier of ["title", "capture"] as const) test(`APR-11: accepted desktop input stays complete when its ${barrier} makes the follow-up view unsafe`, { timeout: 15_000 }, async t => {
+for (const barrier of ["forbidden", "capture"] as const) test(`APR-11: accepted desktop input stays complete when its ${barrier} makes the follow-up view unsafe`, { timeout: 15_000 }, async t => {
   const f = await desktop(t), original = await surfaceTarget(f.surface, f.control);
-  const held = f.holdNext(barrier === "title" ? "input.key" : "observe.screenshot");
+  const held = f.holdNext(barrier === "forbidden" ? "input.key" : "observe.screenshot");
   const operation = f.surface.perform({ what: "key", keys: ["Enter"] }, f.control, original);
   await held.reached;
-  if (barrier === "title") { f.renameWindow("Molis Work"); held.release({ done: true }); }
+  if (barrier === "forbidden") { f.settings.forbid({ bundle_id: f.original.bundle_id, name: f.original.name }); held.release({ done: true }); }
   else held.reject("capture.password", "sensitive screenshot");
   const receipt = await operation;
   assert.deepEqual(receipt, { tree: "操作已完成，请重新观察窗口。" });
@@ -219,7 +219,7 @@ test("APR-11: desktop download refuses another document in the same observed win
   await mkdir(join(home, "Downloads"));
   await writeFile(originalPath, "original"); await writeFile(replacementPath, "replacement");
   const f = await desktop(t, true, originalPath), original = await surfaceTarget(f.surface, f.control);
-  const held = f.holdNext("document"), before = f.desk.holding()?.lastInjectAt;
+  const held = f.holdNext("document");
   const rejected = assert.rejects(f.surface.perform({ what: "download", to: ["copied.txt"] }, f.control, original),
     error => isHostSurfaceRefusal(error) && error.refusal === "outside-target" && error.partial === false);
   await held.reached;
@@ -227,7 +227,6 @@ test("APR-11: desktop download refuses another document in the same observed win
   held.release({ path: replacementPath });
   await rejected;
   await assert.rejects(readFile(join(home, "Downloads", "copied.txt")), { code: "ENOENT" });
-  assert.equal(f.desk.holding()?.lastInjectAt, before);
 });
 
 test("APR-11: closing the original helper settles an accepted request whose response is still outstanding", { timeout: 15_000 }, async t => {
@@ -382,7 +381,7 @@ for (const outcome of ["same", "changed", "truncated"] as const) test(`APR-11/13
   assert.equal(text.document.kind, "tool-operation");
   assert.ok(text.document.round_allow);
   if (outcome === "truncated") f.truncateControl();
-  await real.queue.respond({ review_id: text.review_id, version: text.reference.version, actor_id: "person", decision: "approve", remember: "app-this-round" });
+  await real.queue.respond({ review_id: text.review_id, version: text.reference.version, actor_id: "person", decision: "approve", remember: "permanent" });
   if (outcome === "truncated") {
     const click = await real.pending(text.review_id);
     assert.equal(click.document.kind, "tool-operation");

@@ -11,7 +11,6 @@ export interface SettingsDirectoryPrimitives {
   escapeHtml(value: unknown): string;
   icon(name: PluginIconName): string;
   htmlLang(): string;
-  withDesktopQuery?(path: string): string;
   projectDeletionLabels?(): readonly string[];
 }
 
@@ -114,16 +113,15 @@ export function renderSettingsWorkSurface(primitives: SettingsDirectoryPrimitive
 export function renderProjectSettingsWorkSurface(
   primitives: SettingsDirectoryPrimitives,
   project?: ProjectSettingsFoldProject,
-  desktopShell = false,
 ): string {
-  const { readText, escapeHtml, icon, withDesktopQuery = (path) => path } = primitives;
+  const { readText, escapeHtml, icon } = primitives;
   const folds = createProjectSettingsFolds({
     readText,
     escapeHtml,
     icon: (name) => icon(name),
-    withDesktopQuery, projectDeletionLabels: primitives.projectDeletionLabels,
+    projectDeletionLabels: primitives.projectDeletionLabels,
   });
-  const general = project ? withSettingsHelp("general", folds.renderGeneralPage(project, desktopShell)) : "";
+  const general = project ? withSettingsHelp("general", folds.renderGeneralPage(project)) : "";
   return `<section class="desktop-work-surface settings-stage" data-work-surface="project-settings" data-work-surface-label="${uiText("workbench.settings-directory.project-settings")}" hidden>
     ${returnBarTemplate(readText)}<div class="settings-content" data-settings-stage-body>${general}</div>
   </section>`;

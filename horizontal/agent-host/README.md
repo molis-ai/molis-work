@@ -26,7 +26,7 @@ Node 适配器类型与运行时都要求明确的绝对 `storageRoot`；缺失�
 - **Runtime 不能自己扩权**。启动后返回的冻结角色权限若与 Manifest 不一致，该 Run 会被立刻取消。
 - **副作用的批准与回执**。批准是一次性的：消费过就不能再授权第二次写入；拒绝和取消都会关闭原等待；停止一个 Run 会撤回它名下仍在等待的条目。
 
-`AgentReviewQueue.decisions/readMany` 即时读取已有回执、决定处理器及原安装授权，供 Host 审查界面显示当前可决定的动作；它不是授权，也不写状态。最终决定与 Effect 派发仍复核。重启原等待的撤回归各 Adapter，界面不推断恢复。回归：`tests/git-operation-review.test.ts`、`tests/agent-review-http.test.ts`、`tests/agent-review-availability.e2e.test.ts`。
+`AgentReviewQueue.decisions/readMany` 即时读取已有回执、决定处理器及原安装授权，供 Host 审查界面显示当前可决定的动作；它不是授权，也不写状态。最终决定与 Effect 派发仍复核。重启原等待的撤回归各 Adapter，界面不推断恢复。回归：`tests/git-operation-review.test.ts`、`tests/agent-review-http.test.ts`、`tests/plugin-page-reviews.e2e.test.ts`。
 
 ## 它不拥有什么
 
@@ -65,7 +65,7 @@ SourcePort 也只接 AgentHost 的 snake_case 引用、身份与短期正文快�
 
 ## 插件怎么够到它
 
-有界模型结果由 SDK `collectRun` 从同一 Run 收集；Host 的 `completeTextResult` 返回原引用、终态、实际模型和 typed usage，并可显式请求结构校验或观察文字/用量进度。失败保留可用的运行回执，不自动重试格式。公共模型绑定、Coding 草稿、Cognia 的具体例子见 [AI 手册](../../docs/platform/PROLOGUE-AI.md)。
+有界模型结果由 SDK `collectRun` 从同一 Run 收集；Host 的 `completeTextResult` 返回原引用、终态、实际模型和 typed usage，并可显式请求结构校验或观察文字/用量进度。失败保留可用的运行回执，不自动重试格式。模型设置的连通检查用同一推理客户端的 `probeModel`：Prologue `runtime.probeModel` 的一条固定最小请求，不开会话、不起 Run、不落库；尚未保存的密钥只为这次探测写入 Prologue 凭据库、结束即销毁，免密钥（`credential_ref` 为空，D-30）的不带凭据。失败按状态码给 `MODEL_HTTP_ERROR`（带 `status`），其余为 `MODEL_NETWORK_FAILED`。公共模型绑定、Coding 草稿、Cognia 的具体例子见 [AI 手册](../../docs/platform/PROLOGUE-AI.md)。
 
 插件不持有 Agent Host，只能调它登记的动作：运行时列表、角色可用性、方法库与 MCP、会话创建与读取、
 Run 的启动/读取/控制/等待、接续的等待。每一条只给插件、不要权限，宿主先检查插件在 Manifest 里声明消费了它；
@@ -114,12 +114,12 @@ Run 的启动/读取/控制/等待、接续的等待。每一条只给插件、�
 - 不变量：
   - 固定工具和网关都遵守实际调用的动作声明的 `execution.timeout_ms`。Work 默认不限时。成功返回时清除动作计时器，提供方的信号仍可接收停止通知。停止立即结束读取等待。委托、记忆、交付和建议卡等已经交给执行方的写入若结果未知，须核对原调用回执。
   - 仓库里唯一依赖 `@prologue/sdk` 的包。
-  - 删项目时永久删对话（第 113 批 A 线）：`sessionLifecycle.remove`（`agent.conversation.remove@1`）只结束这段对话手上的事、删它的任务板和项目板上那一格，对话本身与它存下的内容都留着。永久删除只有删项目一条路：`removeProject(projectId)`（运行时适配器必须实现）按索引里的主人分页扫完全部记录找出项目的对话，先结束（父对话在前，`parentsFirst`），再经 `src/adapters/prologue-session-purge.ts` 的 `purgeConversations` 一批交给 SDK 清除：它们名下存盘的命令回执、卸到资源里的工具输出与改动审阅材料由 SDK 的清除一并撤掉，Work 不另撤。有自己索引的子任务按自己的索引清；没有自己索引的子任务（主工作区里只读、或没有可写目录的，`prologue-run.ts` 不为它建索引，只记在父索引的 `child_openings`）随开它的父对话一起清。还在的会话一次扫盘取清除决定（`sessions.previewPurgeMany`），每份先记进索引（自己的记在 `purge_preview`，无索引子任务的按会话编号记在父索引的 `purge_previews`），全部记好再一批交给 `sessions.purgeMany`；清到一半停下的（会话已 purged、仍在清理），下次删除交回同一批决定清完；交回存着的决定前核对它的 `sessionRef` 就是记在名下的那条会话，对不上报错、这一步留着、什么都不交；索引最后删。索引里读不出、又认不出属于别的项目的记录让这一步报错留着，不当已清。最后删项目板。Host 的项目删除步骤 `agent-sessions`（`apps/local-host/src/agent-sessions-project-deletion.ts`）调它，宿主执行却拿不到删除入口时这一步留着；重建演示项目时保留。删掉的对话再读报 `agent.session_unknown`，读记忆来源的当作没有来源，插件审阅回溯来源会话时报 `vcs.source_missing`。回归：`tests/prologue-conversation-removal.test.ts`、`tests/project-deletion-processes.test.ts`。
+  - 删项目时永久删对话（第 113 批 A 线）：`sessionLifecycle.remove`（`agent.conversation.remove`）只结束这段对话手上的事、删它的任务板和项目板上那一格，对话本身与它存下的内容都留着。永久删除只有删项目一条路：`removeProject(projectId)`（运行时适配器必须实现）按索引里的主人分页扫完全部记录找出项目的对话，先结束（父对话在前，`parentsFirst`），再经 `src/adapters/prologue-session-purge.ts` 的 `purgeConversations` 一批交给 SDK 清除：它们名下存盘的命令回执、卸到资源里的工具输出与改动审阅材料由 SDK 的清除一并撤掉，Work 不另撤。有自己索引的子任务按自己的索引清；没有自己索引的子任务（主工作区里只读、或没有可写目录的，`prologue-run.ts` 不为它建索引，只记在父索引的 `child_openings`）随开它的父对话一起清。还在的会话一次扫盘取清除决定（`sessions.previewPurgeMany`），每份先记进索引（自己的记在 `purge_preview`，无索引子任务的按会话编号记在父索引的 `purge_previews`），全部记好再一批交给 `sessions.purgeMany`；清到一半停下的（会话已 purged、仍在清理），下次删除交回同一批决定清完；交回存着的决定前核对它的 `sessionRef` 就是记在名下的那条会话，对不上报错、这一步留着、什么都不交；索引最后删。索引里读不出、又认不出属于别的项目的记录让这一步报错留着，不当已清。最后删项目板。Host 的项目删除步骤 `agent-sessions`（`apps/local-host/src/agent-sessions-project-deletion.ts`）调它，宿主执行却拿不到删除入口时这一步留着；重建演示项目时保留。删掉的对话再读报 `agent.session_unknown`，读记忆来源的当作没有来源，插件审阅回溯来源会话时报 `vcs.source_missing`。回归：`tests/prologue-conversation-removal.test.ts`、`tests/project-deletion-processes.test.ts`。
   - 子角色与 Character（第 113 批 A 线）：Character 只收窄一轮的工具。子角色在收窄后的工具里放不下、但角色声明本身放得下的，这一轮不交出去（不列子角色），一个都交不出时派发、等待与引导子任务的三件工具这一轮也不给（`frozenSubagents` 同一处判断后返回这一轮的工具，适配层只按它再核一次），这一轮照常跑；声明本身放不下的照旧以 `agent.role_execution_exceeded` 拒。判断只在 `src/child-role-tools.ts` 的 `childRoleToolsFit` 一处。回归：`tests/assistant-character.test.ts`、`tests/prologue-subagents.test.ts`。
   - 任务板用法（第 113 批任务板重构 PR-1）：怎样在任务板上干活（什么时候报告、什么算完成、什么时候分派、怎样等、子任务自述不算证据）只写在 `prompts/taskboard.md` 一处，英文单份，本包是主人（`src/taskboard-prompt.ts`）。已登记为 `system:agent-host/taskboard`、`protected`（不能在设置里改，规矩与板工具的语义一起在代码里改）；protected 提示词在设置里隐藏与否由 U 线统一做。凡绑了计划、能分派、或拿着工具目录里标了 `board` 的任一工具（`src/tool-catalog.ts`，含能力网关的四个委派工具）的一轮，以及每个子任务，都在固定指令里带上它；各角色提示词与宿主拼的计划说明不再重复这些规矩，只说各自特有的事实。板工具「做什么、参数、会被什么拒」归上游工具说明，不在这里写。
-  - 证据核对（`agent.evidence.check@1`，`src/recovery-actions.ts`，安全不变量 S-agent-evidence-own-session）：给别的 owner（现在是 Goals 的逐项依据）问「某一轮跑过的几条命令」的唯一入口。只回答宿主给这次调用绑定的会话（`runtime_session_id`，不从输入读）里的轮次：宿主绑定的只有 Agent 轮次自己的会话（含插件替它转交的调用），外部客户端经 MCP 自报的会话号不算（插件 SDK `@molis-ai/molis-work-plugin-sdk` 的 `hostBoundSession`，宿主和 Goals 用同一份）；没有绑定会话的调用和插件一律拒绝，别的会话或项目的轮次按找不到拒绝且不读回执，会话读不到时按无法核对拒绝、不答成找不到；只给事实（有没有回执、退出码、超时、取消、之后这一轮有没有再写文件），不给命令文本和输出，不运行任何东西。读不到回执、没跑过、读不出先后位置的命令都不算「之后没改」；「之后写过文件」只有一处口径：`src/tool-catalog.ts` 的 `mayWriteFiles`（写、改、前台与后台命令、交给子任务），这一轮起过后台命令或子任务的（`mayKeepWriting`）不论先后都算；一并被引用的命令互不计入。改这里跑 `tests/security-invariants-agent-evidence.test.ts`。
+  - 证据核对（`agent.evidence.check`，`src/recovery-actions.ts`，安全不变量 S-agent-evidence-own-session）：给别的 owner（现在是 Goals 的逐项依据）问「某一轮跑过的几条命令」的唯一入口。只回答宿主给这次调用绑定的会话（`runtime_session_id`，不从输入读）里的轮次：宿主绑定的只有 Agent 轮次自己的会话（含插件替它转交的调用），外部客户端经 MCP 自报的会话号不算（插件 SDK `@molis-ai/molis-work-plugin-sdk` 的 `hostBoundSession`，宿主和 Goals 用同一份）；没有绑定会话的调用和插件一律拒绝，别的会话或项目的轮次按找不到拒绝且不读回执，会话读不到时按无法核对拒绝、不答成找不到；只给事实（有没有回执、退出码、超时、取消、之后这一轮有没有再写文件），不给命令文本和输出，不运行任何东西。读不到回执、没跑过、读不出先后位置的命令都不算「之后没改」；「之后写过文件」只有一处口径：`src/tool-catalog.ts` 的 `mayWriteFiles`（写、改、前台与后台命令、交给子任务），这一轮起过后台命令或子任务的（`mayKeepWriting`）不论先后都算；一并被引用的命令互不计入。改这里跑 `tests/security-invariants-agent-evidence.test.ts`。
   - 前台 SDK 写入保留原调用控制到实际 Node storage commit；最终 checker 必须同步。只有初始 Run 持久记录提交后，drive 才脱离前台信号，派出仍核独立安装授权。Session 以 SDK 记录和 owner 索引都已提交为接受点；索引前拒绝时由 SDK 清理本次未接受 Session，清理失败明确报出。尚未接受的排队效果不会因包装函数返回而丢失原 checker。
-  - thinking 与显式输出预算合成同一个 params。本包不解析文档：第 35 批（#2123）起附件文字由宿主的材料读取器读（`apps/local-host/src/material-attachments.ts`），不为文档创建 SDK 资源；图片只按附件引用每轮进 SDK、结束释放。
+  - thinking 与显式输出预算合成同一个 params（`prologue-run-params.ts`）。thinking 是 `adaptive` 或思考预算 `{ type: "enabled", budget_tokens }`（BLIND-19），预算按 SDK 的 `{ type: "enabled", budgetTokens }` 发出。开着思考、这一轮又没给输出预算时，输出上限取 32,768；思考预算加 4,096 的回答余量更大时取后者，协议下限由 SDK 自己补齐。本包不解析文档：第 35 批（#2123）起附件文字由宿主的材料读取器读（`apps/local-host/src/material-attachments.ts`），不为文档创建 SDK 资源；图片只按附件引用每轮进 SDK、结束释放。
   - 受理的那一刻（第 113 批 LH4C）：`AgentStartAuthority.handing` 经 `AgentHost.start` 交给适配器（`AgentStartExecution.handing`），Prologue 适配器在交给运行时之前的检查（模型、看图、角色、会话、`beforeStart`／`assertBeforeStart`）全过、调 `runtime.startAgentRun` 的前一刻同步调用一次（`requireSynchronous`，回调抛错时释放已取的记忆绑定与图片）。没调到就是没受理，调用方可以放心让人重发；调到之后宿主（效果准入、派发护栏）或运行时的拒绝一律算结果未知，不重放（助理的发送请求即按此释放或留作待核对）。每个 `AgentRuntimeAdapter` 起轮前都必须调它：起了轮却不调，会被当成没受理而放开重发。
   - 每一轮的冻结记录带宿主给的调用编号（`frozen.call_id`）：来自启动权限 `AgentStartAuthority.call_id`，经 `AgentHost.start` 交给适配器；适配器不读请求体里的同名字段，所以插件塞的值不会成为一轮的编号。编号只写在这份冻结记录里，不交给 Prologue（用户 2026-10-10 决定）；它不是工具调用的 `call_id`。回归：`tests/agent-start-authority.test.ts`。
   - 回复语言（第 14 批 T10）：只来自启动权限 `AgentStartAuthority.reply_language`，宿主用固定文字写好，和 `call_id` 一样不读请求；`composeRolePrompts` 把它放在分层之后的最后一段（`role` 层），所以冻结记录里有它的 `prompt_id` 和版本。这里不懂语言，也不补默认：没给就没有这一段。回归：`tests/reply-language.test.ts`；插件写语言被 `agent.run.start` 的 schema 拒绝：`tests/security-invariants-agent-run-session.test.ts`。
@@ -130,6 +130,7 @@ Run 的启动/读取/控制/等待、接续的等待。每一条只给插件、�
   - 派出前复核（`beforeDispatch`、凭据核对）拒绝时，调用方拿到复核自己抛的错误（`isDispatchRefusal` 为真），不得改写成模型或网络失败；SDK 侧对应 `EFFECT_NOT_AUTHORIZED`。
   - Agent 工具全集只在 `src/tool-catalog.ts`（`AGENT_TOOLS`，第 09 批 9-9）：角色 `host_tools` 里每个名字都要在里面，不在就在可用性检查与开轮时以 `agent.role_tool_unknown` 拒绝、原因写出那个名字；宿主名到 SDK 名的映射（`prologueToolName`）和「免逐次询问」的运行时工具（条目的 `unasked`）都从条目读，SDK 不提供给角色的工具写在 `RUNTIME_TOOLS_NOT_OFFERED` 并说明原因。换 SDK 包时多了、少了、改名的工具由 `tests/agent-host-tool-catalog.test.ts`（CPK-07）拦下。
   - 角色必须是 Manifest 声明过的，能力必须 Runtime 真支持，目录必须宿主授权且 realpath 已核；`unsupported` 就是不能用，不降级不伪装。
+  - 一轮的目录（第 113 批 D-10 目录两层模型）：宿主给的 `AgentStartAuthority.directories` 是 `{ revision, default: { workspace_id, canonical_path }, folders: [{ workspace_id, canonical_path, access }], instructions_trusted }`，`authorizedDirectories` 是其中全部核实过的可读写文件夹，只读文件夹只读不写、不在里面开进程（`projects.directory_read_only`）。开轮时冻结为 `RunDirectories`：`{ directories_revision, default, read_write[], read[], execution: { kind: "folder", workspace_id } | { kind: "worktree", worktree_id } }`，只说在哪里、不说能不能，每次读写和执行仍按当时的开关与授权核对。仓库说明文件（AGENTS.md 等）只在默认工作目录或它的宿主工作树里的一轮可信，其他可读写文件夹里的不读（S-project-instructions-trust）。
   - 项目 MCP 配置由 SDK 保管；来源插件是来历，Host 共同动作允许助理在自己的授权下复用。启用的断线连接只在获准调用时重连，目录查询不启动进程；准备和实际派出都复核原工作区授权、配置版本及工具形状。`catalog()` 仅供 Host 管理列出项目归属，不赋予调用权限。`call` 的 Host 观察回调区分业务派出和结果，连接准备不算业务调用；SDK 的明确工具失败与结果未确认分别通知，原错误合同保留。回归：`tests/external-mcp-actions.test.ts`、`tests/external-mcp-dispatch.test.ts`、`tests/coding-mcp.test.ts`。
   - 每次批准只消费一次。插件停用、卸载或激活结束时，宿主撤回该激活的全部待审卡。撤销某项审查授权时，只撤回对应分区和种类的卡片，释放其文件夹和执行回调。已经派出的操作按原回执核对。
   - 插件 caller 的项目身份只取 Host；`HostPluginCaller.project_id` 为 `null` 的 Home caller 在原归属检查处以 `agent.session_unknown` 拒绝，不补造项目。通过检查后才窄化成项目 caller；回归见 `tests/home-plugin-platform.test.ts` 的 Home 消费身份与 Agent 拒绝用例。
@@ -168,9 +169,9 @@ Prologue Node 接上宿主审查队列时声明子任务能力 `partial`。同�
 
 子任务沿用原 SDK Session、Run、Pending 和 Effect；Host 只在已有加密归属索引保存父子引用、固定角色和目录，将原待审操作送入同一个 Review 队列。文本与命令审查明确显示所属工作区；命令的相对 cwd 保持原值，命令输出按原子任务回执读取。审查桥失败停止子任务并保留宿主失败原因；重启只读取原记录，不能批准旧待审操作来重派执行。独立目录是工具根目录与命令 cwd 的边界，不代表获得操作系统级进程隔离；批准命令仍须审查其完整参数和执行范围。
 
-工作树准备、选择、成果整合与 TaskBoard 叶子节点斐波那契加权汇总（`computeWeightedStepBoardProgress`，持久化 `skipped` 标记与跨轮次未结束/失败/待核对运行中未知命令步骤的 `unknown_outcome` 对账）已接入 Coding；现有正式角色仍需完成调用方的目录授权与用户保存分工后才开放并行写入。
+工作树准备、选择、成果整合与 TaskBoard 叶子节点按故事点加权汇总（平台只认正数，斐波那契档位归 Coding）（`computeWeightedStepBoardProgress`，持久化 `skipped` 标记与跨轮次未结束/失败/待核对运行中未知命令步骤的 `unknown_outcome` 对账）已接入 Coding；现有正式角色仍需完成调用方的目录授权与用户保存分工后才开放并行写入。
 
-`agent.subagents.list@1` 读取原执行，`agent.subagents.command@1` 供可信页面提交停止、重试或扩充额度；调用核对项目、安装、原 Session 与 Run。`retry`、`extend-budget` 沿原尝试与预算，原请求回执由 `agent.subagents.request@1` 查询。SDK 登记与原事件拥有状态、正文、活动和用量；Host 只额外保存角色来源、尝试预算与历次尝试记录，关闭重启不自动重派。成功结束与用户接受分别记录，后者由消费插件拥有。完整报告通过原 SDK `await-subagents` 的 `reportOffset` 分页读取最后一段结果，默认回传明确为摘要。本轮冻结材料的 `read_revision` 由 `prologueActionTools` 与 `prologueActionGateway` 在 `knowledge.read@1` 及 `materials.read@1` 统一强制校验（`S-41`），防止中途改版混读。
+`agent.subagents.list` 读取原执行，`agent.subagents.command` 供可信页面提交停止、重试或扩充额度；调用核对项目、安装、原 Session 与 Run。`retry`、`extend-budget` 沿原尝试与预算，原请求回执由 `agent.subagents.request` 查询。SDK 登记与原事件拥有状态、正文、活动和用量；Host 只额外保存角色来源、尝试预算与历次尝试记录，关闭重启不自动重派。成功结束与用户接受分别记录，后者由消费插件拥有。完整报告通过原 SDK `await-subagents` 的 `reportOffset` 分页读取最后一段结果，默认回传明确为摘要。本轮冻结材料的 `read_revision` 由 `prologueActionTools` 与 `prologueActionGateway` 在 `knowledge.read` 及 `materials.read` 统一强制校验（`S-41`），防止中途改版混读。
 
 ReviewQueue.observeSettlement 是 Host 投影通知口：只通知执行 owner 新记录的成功、失败或未知回执，重复 settle 与 Prologue 恢复历史不重复通知。监听错误不改写已提交 Effect，也不触发执行重试；消费者必须按项目过滤并自行释放。插件发起的 Host 操作，监听者另收到发起时记下的 `ReviewAuthority`（只在本进程里，不写进审查记录）；它的 `holds()` 说那次激活是否还在。宿主据此把 `host.review.settled@1` 只发给发起的那个安装（X-6，S-54，`apps/local-host/src/review-settlement-events.ts`）；没有发起安装的（Agent 自己的改动、恢复出来的审查）不发。
 
@@ -203,7 +204,7 @@ ReviewQueue.observeSettlement 是 Host 投影通知口：只通知执行 owner �
 个人同步的 `savedHistory` 端口只读取当前 Home 唯一 Runtime 的原 Session。导出复核项目、插件、用户、未结算工作及原始轮次归属，使用 SDK 公开 replay/buildExport/readExport，保留错误正文后再按 SDK 规则脱敏和封装。`savedAgentHistoryView` 是无需 Runtime 的只读投影；没有导入、恢复执行或审批的方法。Coding 在自己的 SQL 中保存派生导出，历史不成为另一份可执行账本。
 可信初始输入由受保护 Host 入口交给现 Session attempt 保存原件，后续同 Session 接续只带引用；业务 DTO 不能自证本人身份。`tests/coding-original-inputs.test.ts` 走真实 HTTP/Node 验证原文、首个时间、重启、失败重试同身份、并发拒绝及跨 Session/派生输入拒绝；这只证明原件桥，不代表学习形成已接通。
 
-原件输入与输出对应的正式动作当前为 `agent.run.start@1`、`agent.session.read@1`、`agent.run.read@1`、`agent.run.wait@1`。读取三口包含原 Run 分类快照。固定了其他版本的引用被拒绝，不静默换版；消费者使用公开 definition 取得当前 version。`tests/agent-host-actions.test.ts` 经真实 PluginRuntime 验证拒旧，并走 Coding 生产 HTTP/Node SDK 验证原件、同 Session 接续及 session/run/wait 三读保留原件，原 owner/取消检查继续适用。
+原件输入与输出对应的正式动作当前为 `agent.run.start`、`agent.session.read`、`agent.run.read`、`agent.run.wait`。读取三口包含原 Run 分类快照。固定了其他版本的引用被拒绝，不静默换版；消费者使用公开 definition 取得当前 version。`tests/agent-host-actions.test.ts` 经真实 PluginRuntime 验证拒旧，并走 Coding 生产 HTTP/Node SDK 验证原件、同 Session 接续及 session/run/wait 三读保留原件，原 owner/取消检查继续适用。
 
 `readOriginalInput(ref)` 从该 Session attempt 读取首原件的精确正文、作者、身份和首次时间；`accepted_run` 则指向同原件最近一次已接受且未 refused 的直接尝试（排除 `frozen.continued_from`）。拒绝且未建立 Run 的尝试不阻挡后续真实重试，派生继续不能让失败原件取得学习资格。来源消费方仍检查定位 Run 的当前状态、Session owner、工作和权限；缺失或未接受不从拼接任务恢复。原时间和身份不因读取、继续或重试变化，不扫描 SDK 历史，不增加正文存储；Source Port 的 App 规则见记忆策略 §9.4。
 
@@ -248,3 +249,9 @@ Host-only disposeDispatch 与 L 的 SourceObservations 共用一份 activeRuns �
 现 Memory capability 可选提供 `previewSessionPurge` 与 `purgeSessionTarget`：只映射公开 SDK Session selection、完整 scope/owner/kind/id/version 和原 operation tuple，沿同一受控调用，不靠普通管理读授予 purge-inspection。inspection 同时核当前绑定、原持久 Session owner 与 App 固定计划；未装配明确不可用。Session lifecycle 的可选 `readOwner` 只读原 App index，不 create/open/restore/Run；正常管理仍走 read，仅全部独立决定已接受的固定清理继续可用此 owner 投影与当前业务/安装/本人/项目复核求交。缺失或坏 owner 不猜，需对账；SDK purge 的 void 返回只在确认成功时报告 completed，不据缺失推断 already-absent。
 
 Memory authority 桥对每个记忆操作只问 App 一次（`memory.authorize(caller, request, session?)`）：请求带操作、所触及的范围与所点名的条目，从不带条目的类别或正文。可信调用者从持久归属取，不从请求读。App 的答复可带只收窄的读取限制，由 SDK 逐条套用；答复的 `current()` 由桥包成 SDK 的 `revoked`，SDK 在该操作每次返回与提交前同步再问，复核时还核对调用者上下文未变。没有逐条答复、没有管理读与召回的另一条授权口。见 `tests/memory-authorize-per-operation.test.ts`（BL-1072、MEM-38）。
+
+Capability discovery returns all matching providers with their full descriptions. The explicit `list-memories` tool returns complete entries in `items`. Use `next_cursor` and an optional `page_size` for further reads under the current caller.
+
+Direct text inference collects the complete result within the JavaScript string representation. Image delivery honors explicit caller limits and the binary representation of each resource.
+
+Native inference derives text and event budgets from the actual request’s max_output_tokens. Exceeding either envelope cancels the run and closes the session.

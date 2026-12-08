@@ -114,7 +114,7 @@ function refusal(reply: Reply | null, code: string): void {
   assert.ok(reply.error, "a refusal carries a JSON-RPC error");
   assert.equal(reply.error.code, -32603);
   assert.equal(typeof reply.error.message, "string");
-  const detail = JSON.parse(reply.error.message) as { code?: unknown };
+  const detail = JSON.parse(reply.error.message as string) as { code?: unknown };
   assert.equal(detail.code, code, "the answer keeps the original action code inside its message");
 }
 

@@ -3,14 +3,13 @@ import type { ScheduledOperationView } from './operation-management.js';
 import type { ScheduledOperationOccurrence } from './operations.js';
 import type { ScheduleUiPrimitives } from './ui.js';
 
-const ringStates = { enabled: 'ready', paused: 'paused', needs_confirmation: 'approval', needs_review: 'verify', completed: 'done' };
+const ringStates = { enabled: 'ready', paused: 'paused', needs_review: 'verify', completed: 'done' };
 const occurrenceStates = { pending: 'queued', running: 'running', succeeded: 'done', failed: 'failed', unknown: 'verify', skipped: 'cancelled' };
 /** What a scheduled operation's state is called; each state's words are chosen here, never built from the state. */
 const stateWords = (state: ScheduledOperationView["state"]): string => {
   switch (state) {
     case "enabled": return uiText.text("schedule.status.enabled");
     case "paused": return uiText.text("schedule.status.paused");
-    case "needs_confirmation": return uiText.text("schedule.status.needs-confirmation");
     case "needs_review": return uiText.text("schedule.status.needs-review");
     case "completed": return uiText.text("schedule.status.completed");
   }
@@ -34,16 +33,16 @@ export function renderOperationRow(run: ScheduledOperationView, p: ScheduleUiPri
 }
 export function renderOperationDetail(run: ScheduledOperationView, p: ScheduleUiPrimitives): string {
   const target = run.installation, unknown = run.occurrences.find(item => item.state === 'unknown');
-  const review = run.state === 'needs_confirmation' || run.state === 'needs_review';
+  const review = run.state === 'needs_review';
   const canRecover = run.job && target?.operations.some(item => item.id === run.operationId);
   const occurrence = unknown ? ` data-occurrence-due-at="${p.escape(unknown.dueAt)}"` : '';
   const recover = (decision: string, label: string) => `<button class="mw-btn mw-btn--secondary" type="button" data-schedule-operation-decision="${decision}" data-operation-id="${p.escape(run.id)}"${occurrence}>${label}</button>`;
-  const controls = review ? (canRecover ? unknown ? recover('skip', uiText.text('schedule.operation.skip')) + recover('retry', uiText.text('schedule.operation.retry')) : recover('resume', uiText.text('schedule.action.confirm-restore')) : '')
+  const controls = review ? (canRecover && unknown ? recover('skip', uiText.text('schedule.operation.skip')) + recover('retry', uiText.text('schedule.operation.retry')) : '')
     : run.job && run.state !== 'completed' ? `<button class="mw-btn mw-btn--secondary" type="button" data-schedule-enabled-action="${run.state !== 'enabled'}" data-schedule-job-id="${p.escape(run.jobId)}" data-schedule-detail-id="operation:${p.escape(run.id)}">${run.state === 'enabled' ? uiText('schedule.action.pause') : uiText('schedule.action.resume')}</button>` : '';
   return `<article class="mw-detail mw-reference-detail" data-schedule-detail="operation:${p.escape(run.id)}" hidden>
     <header class="plugin-stage-detail-bar"><button class="plugin-stage-back" type="button" data-schedule-collapse aria-label="${uiText('schedule.action.back')}">${p.icon('chevron-right')}</button><div class="mw-detail-kicker"><span class="mw-status mw-status--quiet">${p.escape(run.pluginTitle)}</span><span class="mw-status mw-status--${review ? 'attention' : 'quiet'}" data-mw-state="${ringStates[run.state]}">${stateWords(run.state)}</span></div></header>
     <header class="mw-detail-header"><h1>${p.escape(run.operationTitle)}</h1></header>
-    <div class="mw-reference-body"><p>${p.escape(run.detail ?? '')}</p><p data-schedule-operation-target>${target ? p.escape(`${target.title} · ${target.version} · ${target.publisher}`) : uiText('schedule.job.install-first')}</p>
+    <div class="mw-reference-body"><p>${p.escape(run.detail ?? '')}</p><p data-schedule-operation-target>${target ? p.escape(`${target.title} · ${target.publisher}`) : uiText('schedule.job.install-first')}</p>
       ${target && !canRecover && review ? `<p>${uiText('schedule.operation.gone')}</p>` : ''}
       <dl class="mw-detail-context"><div><dt>${uiText('schedule.operation.function')}</dt><dd>${p.escape(run.operationId)}</dd></div><div><dt>${uiText('schedule.job.repeat')}</dt><dd>${run.repeat === 'none' ? uiText('schedule.label.once') : run.repeat === 'daily' ? uiText('schedule.operation.daily') : uiText('schedule.operation.weekly')}</dd></div></dl>
       <p>${uiText('schedule.operation.input')}</p><pre data-schedule-operation-input>${p.escape(JSON.stringify(run.input, null, 2))}</pre>

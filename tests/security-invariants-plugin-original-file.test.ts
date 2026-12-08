@@ -9,8 +9,10 @@ import { ORIGINAL_FILE_MAX_BYTES, projectDeletedHooksFor, readOriginalFile, regi
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { localOriginalProbe } from "./fixtures/materials-local-original.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 
-const HEADER = "sec-molis-work-original-path", NOT_OFFERED = "plugin.materials_original_not_offered";
+const HEADER = "sec-molis-work-original-path", NOT_OFFERED = "plugin.materials_original_not_offered", REVOKED = "actions.plugin_permission";
 type Probe = ReturnType<typeof localOriginalProbe>;
 
 /** The Host's entry as the desktop shell or a local client without Fetch Metadata sends it: Node's `http`, so no `Sec-Fetch-*` is added. */
@@ -38,35 +40,63 @@ const importFile = (env: { origin: string; token: string; prefix: string }, prob
 async function serve(t: TestContext, probes: Probe[]) {
   const env = await serveHomeRuntime(t, { pluginFixtures: { project: probes.map(probe => probe.definition) } });
   const space = await env.project("原始文件"), prefix = `/projects/${space.project_id}`;
-  let platform!: Awaited<ReturnType<typeof grantPartitionFixture>>["platform"];
-  for (const probe of probes) ({ platform } = await grantPartitionFixture(env.host, space, probe.id, probe.permissions));
+  const platforms = new Map<string, Awaited<ReturnType<typeof grantPartitionFixture>>["platform"]>();
+  for (const probe of probes) platforms.set(probe.id, (await grantPartitionFixture(env.host, space, probe.id, probe.permissions)).platform);
+  const platform = platforms.get(probes.at(-1)!.id)!;
   const files = realpathSync(mkdtempSync(join(tmpdir(), "originals-")));
   t.after(() => rmSync(files, { recursive: true, force: true }));
   const file = (name: string, content: string) => { const target = join(files, name); mkdirSync(join(target, ".."), { recursive: true }); writeFileSync(target, content); return target; };
   const read = (probe: Probe, key: string, max?: number) => env.host.actionClient(space.reference).invoke(person(probe.permissions, space.project_id), probe.original, max === undefined ? { key } : { key, max }) as Promise<{ text: string; length: number }>;
-  return { ...env, space, prefix, platform, files, file, read, installId: (probe: Probe) => platform.supervisor.state(probe.id)!.install_id! };
+  return { ...env, space, prefix, platform, files, file, read, installId: (probe: Probe) => (platforms.get(probe.id) ?? platform).supervisor.state(probe.id)!.install_id! };
 }
 
-test("S-45 a plugin that did not declare materials:original has no original-file methods, and one that declared it but was not granted it is refused", { timeout: 60_000 }, async t => {
+test("S-45 an action that does not name materials:original keeps and reads no file, and one that names it reads on its partition's default", { timeout: 60_000 }, async t => {
   const none = localOriginalProbe("origonone", { permissions: [] }), fetchOnly = localOriginalProbe("origfetchonly", { permissions: ["materials:fetch"] }), probe = localOriginalProbe("origungranted");
   const env = await serve(t, [none, fetchOnly, probe]), file = env.file("a.txt", "granted bytes");
-  assert.equal(none.contexts.at(-1)!.services!.materials, undefined);
-  const service = fetchOnly.contexts.at(-1)!.services!.materials!;
-  assert.deepEqual(Object.keys(service), ["readSource"]);
-  for (const method of ["claimOriginal", "readOriginal", "releaseOriginal"]) assert.equal(Reflect.get(service, method), undefined, method);
+  // Batch 113 P3, refused → allowed (coordinator ruling 12-05 「删「没声明就不发服务」：read/local_write 平台服务对同空间已启用插件一律发出、
+  // 每次只问权限服务」): every plugin enabled in the partition is given the original-file methods, declared or not (was: none without the declaration).
+  for (const plugin of [none, fetchOnly]) {
+    const service = plugin.contexts.at(-1)!.services!.materials!;
+    for (const method of ["claimOriginal", "readOriginal", "releaseOriginal"]) assert.equal(typeof Reflect.get(service, method), "function", method);
+  }
+  // What still refuses: the action the call runs in must name `materials:original` (so its Manifest declares it). The person's import into a
+  // plugin whose claim action names nothing registers nothing, and its read action reads nothing.
+  for (const plugin of [none, fetchOnly]) {
+    const refused = await importFile(env, plugin, "doc", file);
+    assert.equal(refused.status, 403, JSON.stringify(refused.body)); assert.equal(refused.body.code, "plugin.materials_permission_undeclared");
+    await assert.rejects(env.read(plugin, "doc"), { code: "plugin.materials_permission_undeclared" });
+  }
   assert.deepEqual(await importFile(env, probe, "doc", file), { status: 200, body: { claimed: "doc" } });
   assert.equal((await env.read(probe, "doc")).text, "granted bytes");
   const platform = env.platform, id = env.installId(probe);
   await platform.runtime.stop(id);
   platform.runtime.grant(id, ["storage:private", "materials:fetch"]);
   await platform.supervisor.restart(probe.id);
-  await assert.rejects(env.read(probe, "doc"), { code: "actions.plugin_permission" });
+  // Batch 113 P3: reading a file the person offered through the Host's entry is a read service in the Host's service table, so a declaring
+  // plugin enabled in the partition is answered on the partition's default; narrowing the installation's grant does not take it away (was: refused).
+  assert.equal((await env.read(probe, "doc")).text, "granted bytes", "the file already offered is read back");
+  // Through the plugin's route the caller holds what the installation was granted, and the claim action names the permission: refused there.
   const refused = await importFile(env, probe, "other", file);
-  // Through the route the person's own permissions are what the installation holds, so the refusal is the caller's: either way, refused. In a
-  // partition the runtime's own grant check refuses it, as it refuses any ungranted service (`plugin.grant_denied`, batch 109-3).
-  assert.equal(refused.status, 400, JSON.stringify(refused.body)); assert.equal(refused.body.code, "plugin.grant_denied");
-  await platform.runtime.stop(id); platform.runtime.grant(id, probe.permissions); await platform.supervisor.restart(probe.id);
+  assert.equal(refused.status, 403, JSON.stringify(refused.body)); assert.equal(refused.body.code, "actions.forbidden");
   await assert.rejects(env.read(probe, "other"), { code: "material.original.not_registered" }, "the refused import registered nothing");
+});
+
+test("S-45 revoking materials:original for a plugin in the permission service refuses reading and offering, and nothing is kept or released", { timeout: 60_000 }, async t => {
+  const probe = localOriginalProbe("origrevoked");
+  const env = await serve(t, [probe]), file = env.file("kept.txt", "kept bytes");
+  assert.deepEqual(await importFile(env, probe, "doc", file), { status: 200, body: { claimed: "doc" } });
+  // Batch 113 #2627 security review (coordinator ruling 12-05, not the user's words): the original-file methods are issued to every enabled
+  // plugin, so the person's revocation in the permission service is what refuses them.
+  const toggle = (enabled: boolean) => env.host.permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: env.space.project_id },
+    { scope: { kind: "partition", partitionId: env.space.project_id }, subjectKey: pluginSubjectKey(probe.id), capability: capability.service("materials:original"), enabled });
+  await toggle(false);
+  await assert.rejects(env.read(probe, "doc"), { code: REVOKED }, "the kept file is not read");
+  const refused = await importFile(env, probe, "later", file);
+  // The offer is refused at the plugin's own route, before its claim action runs.
+  assert.notEqual(refused.status, 200, JSON.stringify(refused.body)); assert.equal(refused.body.code, "plugin.grant_denied");
+  await toggle(true);
+  await assert.rejects(env.read(probe, "later"), { code: "material.original.not_registered" }, "the refused offer kept nothing");
+  assert.equal((await env.read(probe, "doc")).text, "kept bytes", "the refused read released nothing");
 });
 
 test("S-45 only the Host's entry can offer a file: nothing a plugin, an input or another audience names becomes a path", { timeout: 60_000 }, async t => {

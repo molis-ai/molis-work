@@ -16,15 +16,15 @@ test("every 成果 type a built-in plugin or the Host produces declares its disp
     const where = `${producer.plugin_id} ${type.artifact_type_id}`;
     if (!type.title?.trim()) problems.push(`${where}: no title`);
     if (!type.preview) { problems.push(`${where}: no preview`); continue; }
-    const action = producer.actions.find(item => item.capability_id === type.preview!.capability_id && item.version === type.preview!.version);
+    const action = producer.actions.find(item => item.capability_id === type.preview!.capability_id);
     if (!action) problems.push(`${where}: preview ${type.preview.capability_id} is not one of the plugin's actions`);
     else if (!isArtifactPreviewAction(action.action)) problems.push(`${where}: ${type.preview.capability_id} is not a preview action`);
     // A type that can be pinned on the spot (A5) names a pin action of its own plugin, for exactly one kind of work object.
     if (!type.pin) continue;
     // ...and says whether a pinned version still matches its object (A4b), so the 成果库 can tell 「原文已改」.
-    const compare = type.compare ? producer.actions.find(item => item.capability_id === type.compare!.capability_id && item.version === type.compare!.version) : undefined;
+    const compare = type.compare ? producer.actions.find(item => item.capability_id === type.compare!.capability_id) : undefined;
     if (!compare || !isArtifactCompareAction(compare.action)) problems.push(`${where}: pinned on the spot but no compare action`);
-    const pin = producer.actions.find(item => item.capability_id === type.pin!.capability_id && item.version === type.pin!.version);
+    const pin = producer.actions.find(item => item.capability_id === type.pin!.capability_id);
     if (!pin) problems.push(`${where}: pin ${type.pin.capability_id} is not one of the plugin's actions`);
     else if (!isArtifactPinAction(pin.action) || pin.action.subject_kinds.length !== 1) problems.push(`${where}: ${type.pin.capability_id} is not a pin action for one kind`);
   }

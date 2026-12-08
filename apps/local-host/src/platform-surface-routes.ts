@@ -33,7 +33,7 @@ const SURFACE_HTTP: Readonly<Record<PlatformSurfaceId, PlatformSurfaceHttp>> = {
       ownerActions: permissions => userActions(permissions),
       placementReader: userActions([PLACEMENT_READ_PERMISSION]),
       typeFor: version => projectArtifactDeclaration(store.db, version), readArtifactDisplay,
-      desktopShell: composition.isDesktopShellRequest(request, url), pageCsp: composition.PAGE_CSP,
+      pageCsp: composition.PAGE_CSP,
     }),
   },
   // Characters is the Host's own surface (CHR-1), under the platform prefix since 44B.

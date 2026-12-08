@@ -49,7 +49,7 @@ const NOW = Date.UTC(2026, 10, 7, 12);
 const SAME_INPUT = (ui: typeof nodeUi) => ({
   environment: ui.resolveUiEnvironment({ spec: SPEC, skin: SKIN, locale: { tag: "zh", source: "explicit" } }),
   skin: ui.resolveSkin(SPEC, SKIN),
-  css: ui.resolveSkin(SPEC, SKIN).ok ? ui.skinTokenDeclarations((ui.resolveSkin(SPEC, SKIN) as { value: never }).value, { theme: "light" }) : null,
+  css: ui.resolveSkin(SPEC, SKIN).ok ? ui.skinTokenDeclarations((ui.resolveSkin(SPEC, SKIN) as unknown as { value: never }).value, { theme: "light" }) : null,
   messages: [
     ui.formatMessage({ plural_arg: "n", forms: { one: "{n} file", other: "{n} files" } }, [{ name: "n", kind: "number", number: 1200, style: "compact" }], "en", { now: NOW }),
     ui.formatMessage("{at} {when} {n} {name}", [

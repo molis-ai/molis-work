@@ -19,8 +19,8 @@ const namesItself = (title: string, version?: number) => `(() => {
   return Boolean(object && !context.named_by && context.surface_title === 'Pages' && object.kind === 'pages_document'
     && Number.isInteger(object.version) && ${version === undefined ? "true" : `object.version === ${version}`} && object.title === ${JSON.stringify(title)});
 })()`;
-// The workbench's fallback runs 250 ms after it opens an item and then reads the surfaces: give it time to (not) land.
-const pastFallback = () => new Promise(resolve => setTimeout(resolve, 1200));
+// The workbench's fallback runs 250 ms after it opens an item; wait just past 250 ms + two animation frames.
+const pastFallback = () => new Promise(resolve => setTimeout(resolve, 320));
 
 test("PAGESCTX-05: real unsaved long drafts keep their context through the child observer and parent, then save and switch cleanly", { timeout: 120000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });if (!browser) return;
@@ -30,7 +30,7 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
       window.MolisWorkPagesEditor={...editor,mount(...args){return window.contextBudgetEditor=editor.mount(...args);}};}return factory(host);};return true;
   }});`);
   const pages = await pluginFrameBrowser(t, browser, "pages");
-  const documentOf = (text: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
+  const documentOf = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
   const store = openPagesStore(homeDirectory, projectId!);
   const a = store.create({ title: '长稿"上下文', body: documentOf("已保存原稿") });
   const b = store.create({ title: "另一个文档", body: documentOf("另一篇正文") });store.close();
@@ -204,7 +204,7 @@ test("the open page never saves over what it cannot show or has not seen: change
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
-  const { evaluate, waitFor, click } = await pluginFrameBrowser(t, browser, "pages");
+  const { evaluate, waitFor } = await pluginFrameBrowser(t, browser, "pages");
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);
   const paragraph = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
   // Seen with MiniMax-M3 before writes were checked: another editor's node names, stored as they were.
@@ -228,16 +228,27 @@ test("the open page never saves over what it cannot show or has not seen: change
   await waitFor(namesItself("别处会改的文档", shown.version));
   await pastFallback();
   assert.equal(await evaluate(namesItself("别处会改的文档", shown.version)), true, "shown again, the document keeps Pages' own naming");
-  // Another window saves a new version; coming back to this one shows it instead of keeping the old text under it.
-  const other = openPagesStore(homeDirectory, projectId!);
-  const changed = (() => { try { return other.update(shown.id, { body: paragraph("另一个窗口的第二版") }); } finally { other.close(); } })();
-  await evaluate("window.dispatchEvent(new Event('focus'))");
+  // 113-6: another caller commits through Pages. A visible editor receives the change and keeps its selection in the same paragraph.
+  await evaluate(`(() => { const editor = document.querySelector('[data-pages-editor] .ProseMirror');
+    window.originalPagesEditor = editor; editor.focus();
+    const text = editor.querySelector('p').firstChild;
+    getSelection().setBaseAndExtent(text, 1, text, 3);
+    document.dispatchEvent(new Event('selectionchange')); })()`, undefined, "person");
+  const changed = await browser.web.post<{ document: { version: number } }>(
+    `/projects/${projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${shown.id}`,
+    { body: { type: "doc", content: [...shown.body.content!, ...paragraph("另一个窗口的第二版").content] }, read_version: shown.version });
   await waitFor("document.querySelector('[data-pages-editor] .ProseMirror').textContent.includes('另一个窗口的第二版')");
-  await waitFor(namesItself("别处会改的文档", changed.version));
+  await waitFor(namesItself("别处会改的文档", changed.document.version));
+  assert.deepEqual(await evaluate(`[document.querySelector('[data-pages-editor] .ProseMirror') === window.originalPagesEditor,
+    getSelection().anchorNode?.textContent, getSelection().anchorOffset, getSelection().focusOffset]`), [true, "第一版正文", 1, 3]);
   // A body the editor cannot show opens read-only with a note, and nothing is saved over it.
   await open(unreadable.id);
   await waitFor("/暂时不能在编辑器里显示/.test(document.querySelector('[data-pages=workbench]').textContent) && document.querySelector('[data-pages-editor] .ProseMirror').getAttribute('contenteditable') === 'false'");
-  await new Promise(resolve => setTimeout(resolve, 1200));
+  await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+  assert.notEqual(await evaluate<string>("document.querySelector('[data-pages-editor-status]')?.textContent?.trim() ?? ''"), "正在保存");
+  const serverRow = await browser.web.get<{ document: { version: number; body: unknown } }>(
+    `/projects/${projectId}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages/${unreadable.id}`);
+  assert.equal(serverRow.document.version, unreadable.version, "opening an unreadable document sends no save request");
   const after = openPagesStore(homeDirectory, projectId!);
   try {
     const stored = after.get(unreadable.id);

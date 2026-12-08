@@ -5,7 +5,6 @@ import type { MolisWorkRuntimeContextHost, MolisWorkRuntimeConnection } from "@m
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { RuntimeProjectSuggestionClue } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 
-export const MCP_CONTEXT_PATH = "/api/internal/runtime-context";
 export type ContextCacheUpdate = { kind: "none" } | { kind: "clear"; clearRefresh: boolean }
   | { kind: "accept"; connection: MolisWorkRuntimeConnection | null };
 export type RuntimeHostMetadata = Omit<MolisWorkRuntimeContextHost, "homeDirectory">;

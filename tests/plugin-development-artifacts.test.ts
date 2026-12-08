@@ -30,7 +30,7 @@ test("W3-07-6-01: plugin dev lists the 成果 versions the plugin published alth
     symlinkSync(join(root, "packages/plugin-sdk"), join(sample, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
     const manifest = JSON.parse(readFileSync(join(sample, "manifest.json"), "utf8")) as { permissions: Array<{ permission: string }> };
     const run = () => runLocalPluginDevelopment({ directory: sample, state_directory: join(directory, "state"),
-      grants: manifest.permissions.map(value => value.permission), allow_unsigned_development: true });
+      grants: manifest.permissions.map(value => value.permission) });
 
     const first = await run();
     assert.equal(first.poll.ok, true);
@@ -58,7 +58,7 @@ test("W3-07-6-01 A3-DEV-01: Runtime refuses an undeclared development publicatio
     mkdirSync(join(sample, "node_modules/@molis-ai"), { recursive: true });
     symlinkSync(join(root, "packages/plugin-sdk"), join(sample, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
     const run = () => runLocalPluginDevelopment({ directory: sample, state_directory: join(directory, "state"),
-      grants: manifest.permissions.map(value => value.permission), allow_unsigned_development: true });
+      grants: manifest.permissions.map(value => value.permission) });
     await assert.rejects(run(), { code: "artifacts.plugin_incompatible", message: "Manifest 未声明生产此成果 type/schema" });
     const file = join(directory, "state", "development.db");
     assert.equal(existsSync(file), true, "inspect the actual developer state, not a new empty database");
@@ -67,7 +67,7 @@ test("W3-07-6-01 A3-DEV-01: Runtime refuses an undeclared development publicatio
       const versions = openProjectVersionStores(store);
       assert.deepEqual(versions.artifacts.query.listArtifacts("plugin-development"), []);
       // The run's installation is kept in the development state's Home install table (batch 109), not in its library.
-      const installs = openTestSqlite(homeSqlitePath(join(directory, "state", "home"), "plugin-runtime"));
+      const installs = openTestSqlite(homeSqlitePath(join(directory, "state", "home"), "home"));
       const installed = (() => {
         try { return new SqlitePluginRuntimeRepository(installs).list().filter(row => row.plugin_id === "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9"); } finally { installs.close(); }
       })();
@@ -107,7 +107,7 @@ function developmentRig(directory: string, failure?: "start" | "stop") {
       projectLibrary: { db: store.db, path: file },
       privateStorageFor: (context, declaration) => privateStorage.forPlugin(context, declaration),
       deleteInstallationData: (id: string) => privateStorage.deleteInstallationData(id) } satisfies Parameters<typeof runPluginDevelopment>[1];
-    const input = { directory: sample, project_id: DEMO_PROJECT_ID, grants: manifest.permissions.map(value => value.permission), allow_unsigned_development: true as const };
+    const input = { directory: sample, project_id: DEMO_PROJECT_ID, grants: manifest.permissions.map(value => value.permission) };
     return { manifest, store, versions, repository, actions, ui, input, options };
   } catch (error) {
     store?.close();
@@ -122,15 +122,15 @@ test("W3-07-6-01 A3-DEV-02: the real development installation view makes the ver
   let bound = 0, released = 0;
   const write = (type: string, id: string) => rig.versions.artifacts.commands.registerVersion({ project_id: DEMO_PROJECT_ID,
     actor_id: rig.options.actor_id, artifact_id: id, version: 1, artifact_type_id: type, schema_version: 1,
-    producer: { plugin_id: rig.manifest.plugin_uuid, plugin_version: rig.manifest.version, binding_signature: rig.manifest.publisher.signature },
+    producer: { plugin_id: rig.manifest.plugin_uuid, binding_signature: rig.manifest.plugin_uuid },
     content: { kind: "inline", payload: { title: "Owner boundary" } }, title: "Owner boundary", media_type: "application/json",
     origin: { kind: "pinned", subject: { kind: "item", id }, revision: "1" } });
   try {
     const result = await runPluginDevelopment(rig.input, { ...rig.options, bindInstallation: view => {
       bound++;
       assert.deepEqual(view.knownPluginIds(), [rig.manifest.plugin_uuid]);
-      assert.deepEqual(view.effectiveManifests().map(value => [value.plugin_uuid, value.version, value.artifacts.produces]),
-        [[rig.manifest.plugin_uuid, rig.manifest.version, rig.manifest.artifacts.produces]]);
+      assert.deepEqual(view.effectiveManifests().map(value => [value.plugin_uuid, value.artifacts.produces]),
+        [[rig.manifest.plugin_uuid, rig.manifest.artifacts.produces]]);
       assert.equal(rig.repository.list()[0].state, "installed");
       const unbind = bindProjectArtifacts(rig.store.db, view);
       try {
@@ -226,7 +226,7 @@ test("W3-07-6-01: nonempty and unsupported development state are refused before 
     for (const file of ["manifest.json", "package.json", "locales"]) cpSync(join(root, "examples/plugin-sample", file), join(plugin, file), { recursive: true });
     mkdirSync(join(plugin, "node_modules/@molis-ai"), { recursive: true });
     symlinkSync(join(root, "packages/plugin-sdk"), join(plugin, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
-    const input = { directory: plugin, grants: [], allow_unsigned_development: true as const };
+    const input = { directory: plugin, grants: [] };
     await assert.rejects(runLocalPluginDevelopment({ ...input, state_directory: ordinary }), /非空的普通目录/);
     await assert.rejects(runLocalPluginDevelopment({ ...input, state_directory: marked }), /不是受支持/);
     assert.equal(readFileSync(join(ordinary, "keep.txt"), "utf8"), "preserve this ordinary directory");
@@ -259,6 +259,6 @@ test("RAC-417 S-82 a development plugin that declares a type this build already 
     mkdirSync(join(sample, "node_modules/@molis-ai"), { recursive: true });
     symlinkSync(join(root, "packages/plugin-sdk"), join(sample, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
     await assert.rejects(runLocalPluginDevelopment({ directory: sample, state_directory: join(directory, "state"),
-      grants: manifest.permissions.map(value => value.permission), allow_unsigned_development: true }), error => error instanceof Error && (error.message.includes(CODING_REPORT_TYPE) || error.message.includes("已由")));
+      grants: manifest.permissions.map(value => value.permission) }), error => error instanceof Error && (error.message.includes(CODING_REPORT_TYPE) || error.message.includes("已由")));
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });

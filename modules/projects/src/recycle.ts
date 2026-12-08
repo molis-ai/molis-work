@@ -9,9 +9,7 @@ export interface ProjectRecycleInput {
   project_id: string;
   actor_id: string;
   operation_id: string;
-  expected_state: string;
   recycled: boolean;
-  confirmed: boolean;
 }
 export interface ProjectRecycleObservation {
   project_id: string;
@@ -19,6 +17,7 @@ export interface ProjectRecycleObservation {
   database_path: string;
   recycled: boolean;
   generation: number;
+  /** A fingerprint of the project's facts. Sync admission compares it across its asynchronous wait; a person's recycle does not. */
   state: string;
 }
 
@@ -81,12 +80,15 @@ export class ProjectRecycle {
       .map(row => this.inspect(row.project_id));
   }
 
-  /** Checked even before asynchronous runtime release; a retry returns its original receipt without reapplying it. */
+  /**
+   * Checked even before asynchronous runtime release. A retry returns its original receipt without reapplying it, and a
+   * request for the state the project is already in returns the project as it is: recycling and restoring are one click
+   * each way, with no confirmation flag and no single-machine version check (D-16).
+   */
   check(input: ProjectRecycleInput): ProjectRecycleObservation | null {
-    if (input.confirmed !== true || typeof input.recycled !== 'boolean'
-      || ![input.project_id, input.actor_id, input.operation_id].every(value => typeof value === 'string' && value.trim() === value && value.length > 0 && value.length <= 200)
-      || typeof input.expected_state !== 'string' || !/^[a-f0-9]{64}$/.test(input.expected_state)) {
-      throw errors.recycle_invalid('请确认所查看的项目版本和回收操作');
+    if (typeof input.recycled !== 'boolean'
+      || ![input.project_id, input.actor_id, input.operation_id].every(value => typeof value === 'string' && value.trim() === value && value.length > 0 && value.length <= 200)) {
+      throw errors.recycle_invalid('项目回收参数无效');
     }
     assertOrdinaryPartition(input.project_id, "不能回收或恢复");
     const receipt = this.db.prepare('SELECT fingerprint,result_json FROM project_recycle_receipts WHERE actor_id=? AND operation_id=?')
@@ -96,8 +98,7 @@ export class ProjectRecycle {
       return JSON.parse(receipt.result_json) as ProjectRecycleObservation;
     }
     const current = this.inspect(input.project_id);
-    if (current.state !== input.expected_state || current.recycled === input.recycled) throw errors.recycle_changed('项目已变化，请重新查看后确认');
-    return null;
+    return current.recycled === input.recycled ? current : null;
   }
 
   change(input: ProjectRecycleInput, beforeEffect: () => void): ProjectRecycleObservation {
@@ -121,6 +122,6 @@ export class ProjectRecycle {
   }
 
   private fingerprint(input: ProjectRecycleInput): string {
-    return JSON.stringify([input.project_id, input.expected_state, input.recycled]);
+    return JSON.stringify([input.project_id, input.recycled]);
   }
 }

@@ -1,7 +1,7 @@
 import { actionCancelledBeforeDispatch, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionOffer, AgentDelegation, AgentDelivery, AgentMemoryTools } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import { isIrreversible, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
@@ -34,19 +34,19 @@ function observeUnsettledCommand(view: ActionView | undefined, call: Promise<unk
   call.then(() => signal.removeEventListener("abort", left), () => signal.removeEventListener("abort", left));
 }
 
-export const actionKey = (ref: Pick<ActionReference, "capability_id" | "version" | "provider_id">) => JSON.stringify([ref.capability_id, ref.version, ref.provider_id ?? ""]);
+export const actionKey = (ref: Pick<ActionReference, "capability_id" | "provider_id">) => JSON.stringify([ref.capability_id, ref.provider_id ?? ""]);
 
-export const actionReference = (view: Pick<ActionView, "capability_id" | "version" | "provider">) => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+export const actionReference = (view: Pick<ActionView, "capability_id" | "provider">) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
 export function assistantActionRows<View extends Omit<ActionView, "availability">>(catalog: readonly View[], caller: ActionCallContext, disabled: ReadonlySet<string>): View[] {
   return catalog.filter(view => view.action.audiences.includes("agent") && (!view.provider.project_id || view.provider.project_id === caller.project_id)
     // Memory reaches the Assistant through its own tools and owner checks.
     && view.provider.provider_id !== MEMORY_PROVIDER_ID
-    && !disabled.has(actionKey({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id })));
+    && !disabled.has(actionKey({ capability_id: view.capability_id, provider_id: view.provider.provider_id })));
 }
 
 export const assistantActionContext = (work: StoredWork, options: { call_id?: string; locale?: WebLocale; signal?: AbortSignal } = {}): ActionCallContext => ({
-  actor_id: ASSISTANT_ACTOR, actor_kind: "runtime", audit_actor_id: "assistant:" + work.work_id, call_id: options.call_id ?? newCallId(),
+  actor_id: ASSISTANT_ACTOR, audit_actor_id: "assistant:" + work.work_id, call_id: options.call_id ?? newCallId(),
   ...(work.session_id ? { runtime_session_id: work.session_id } : {}), project_id: work.project_ref?.project_id ?? null,
   audience: "agent", principal: { kind: "assistant" }, permissions: [], locale: options.locale, signal: options.signal,
   // The work speaks for itself in the platform's requirements and acceptance (S-acceptance-subject-owner, S-assistant-delivery-own-object).
@@ -56,7 +56,7 @@ export const assistantActionContext = (work: StoredWork, options: { call_id?: st
 /** The assistant's granted directory uses installed action metadata as its initial scope. Dispatch rechecks availability. */
 export function assistantActionScope(caller: ActionCallContext, rows: readonly Omit<ActionView, "availability">[]): ActionCallContext {
   return { ...caller, permissions: [...new Set(rows.flatMap(view => view.action.permissions))], allowed_actions: rows.map(row => ({
-    capability_id: row.capability_id, version: row.version, provider_id: row.provider.provider_id,
+    capability_id: row.capability_id, provider_id: row.provider.provider_id,
   })) };
 }
 
@@ -67,8 +67,8 @@ export function assistantActionScope(caller: ActionCallContext, rows: readonly O
 export function directEligible(view: ActionView, offered: readonly ActionView[], confirmAlways: ReadonlySet<string>): boolean {
   const undo = view.action.undo;
   if (!undo || view.operation !== "command" || isIrreversible(view.action.effect)) return false;
-  if (confirmAlways.has(actionKey({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }))) return false;
-  return offered.some(row => row.capability_id === undo.capability_id && row.version === undo.version && row.provider.provider_id === view.provider.provider_id && row.availability.available);
+  if (confirmAlways.has(actionKey({ capability_id: view.capability_id, provider_id: view.provider.provider_id }))) return false;
+  return offered.some(row => row.capability_id === undo.capability_id && row.provider.provider_id === view.provider.provider_id && row.availability.available);
 }
 
 const invokeDirectly: ReturnType<typeof assistantWorkConnections> = (_action, _input, invoke) => invoke();
@@ -80,7 +80,7 @@ const invokeDirectly: ReturnType<typeof assistantWorkConnections> = (_action, _i
  * own — separate from Coding's and external agents'.
  */
 export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectActions" | "inspectActionMetadata" | "actionClient" | "homeActionClient" | "prepareActionReview">
-  & Partial<Pick<MolisWorkLocalHost, "inspectOneActionMetadata" | "inspectPreparedActionMetadata" | "inspectPreparedOneActionMetadata" | "projectActionInstallations" | "homePlugins" | "connectorMcp">>, work: StoredWork, disabled: () => ReadonlySet<string>,
+  & Partial<Pick<MolisWorkLocalHost, "inspectOneActionMetadata" | "inspectPreparedActionMetadata" | "inspectPreparedOneActionMetadata" | "projectActionInstallations" | "shelf" | "connectorMcp">>, work: StoredWork, disabled: () => ReadonlySet<string>,
   /** Records a suggestion for the person, checked against the capabilities offered now. */
   offer?: (offer: AgentActionOffer, views: readonly ActionView[], signal?: AbortSignal) => Promise<{ offer_id: string }>,
   /** Told after a command succeeded, with the action as offered, so the work can keep a relation to what it changed. */
@@ -97,7 +97,7 @@ export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectA
   dispatched?: (view: ActionView) => void,
   pageContext?: () => ActionCallContext["page_context"], locale?: WebLocale,
   /** The Skills the person named for this round (its materials): the round's frozen list, so a `manual` one can be read. */
-  roundSkills: readonly SkillRef[] = [],
+  roundSkills: readonly SkillSelection[] = [],
   /** A delegated work's report of what it delivers against the requirements it was handed (absent when it was handed none). */
   delivery?: AgentDelivery,
   /** False when the person asked for this round without automatic Skills (「这次不用技能」): only the named ones can be read. */
@@ -106,18 +106,21 @@ export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectA
   // This round's number: the request that sent the message when there is one, else a new one. The tools run later, in the Runtime's loop,
   // outside any scope, so the number goes into every call's context.
   const callId = currentCallId() ?? newCallId();
+  // The text budget of the Skills the round picks for itself, from its model's window once the Runtime froze it (D-15; `budgetSkills`).
+  let autoChars: number | undefined;
   const base = (sessionId = work.session_id ?? undefined, signal?: AbortSignal): ActionCallContext => ({ ...assistantActionContext(work, { call_id: callId, locale, signal }), runtime_session_id: sessionId, page_context: pageContext?.(),
     // This round's Skill reads are the Assistant's (`skill_round`, specs/capability-pack/contract-design.md §2.3): the catalog lets
     // through the Skills `applies_to: assistant` and those the person named, and refuses the rest. Host-written, never from input.
-    // The round's number lets the catalog count Skills the round reads of its own choice (SKL-02).
-    skill_round: { consumer: "assistant", named: roundSkills, round: callId, ...(autoSkills ? {} : { auto: false as const }) } });
+    // The round's number lets the catalog add up the Skills the round reads of its own choice against their budget (SKL-02).
+    skill_round: { consumer: "assistant", named: roundSkills, round: callId, ...(autoSkills ? {} : { auto: false as const }),
+      ...(autoChars === undefined ? {} : { auto_chars: autoChars }) } });
   const accepted = <View extends Omit<ActionView, "availability">>(catalog: readonly View[], caller: ActionCallContext) => assistantActionRows(catalog, caller, disabled());
   const inspectCatalog = (caller: ActionCallContext): Promise<readonly Omit<ActionView, "availability">[]> =>
     localHost.inspectPreparedActionMetadata ? localHost.inspectPreparedActionMetadata(caller, reference) : localHost.inspectActions(caller, reference);
   const inspectOneMetadata = async (caller: ActionCallContext, action: ActionReference): Promise<Omit<ActionView, "availability"> | undefined> => {
     if (localHost.inspectPreparedOneActionMetadata) return localHost.inspectPreparedOneActionMetadata(caller, action, reference);
     if (localHost.inspectOneActionMetadata) return localHost.inspectOneActionMetadata(caller, action, reference);
-    return (await inspectCatalog(caller)).find(view => view.capability_id === action.capability_id && view.version === action.version
+    return (await inspectCatalog(caller)).find(view => view.capability_id === action.capability_id
       && (!action.provider_id || view.provider.provider_id === action.provider_id));
   };
   const validateAuthority = (caller: ActionCallContext, validate?: () => void | Promise<void>) => async (action: ActionReference) => {
@@ -182,7 +185,7 @@ export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectA
     await validate?.();
     const view = await lookupOne(action, validate, sessionId);
     if (view?.action.undo && view.operation === "command" && !isIrreversible(view.action.effect)) {
-      await lookupOne({ capability_id: view.action.undo.capability_id, version: view.action.undo.version, provider_id: view.provider.provider_id }, validate, sessionId);
+      await lookupOne({ capability_id: view.action.undo.capability_id, provider_id: view.provider.provider_id }, validate, sessionId);
     }
     return view;
   };
@@ -195,13 +198,14 @@ export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectA
       const sessionId = session?.session_id ?? work.session_id ?? undefined;
       const currentContext = (signal?: AbortSignal) => context(validate, signal, sessionId);
       return {
+      budgetSkills: chars => { autoChars = chars; },
       discover: () => discover(validate, sessionId),
       discoverOne: action => discoverOne(action, validate, sessionId),
       prepareReview: async (view, input, automaticPolicy) => {
         await validate?.();
         const caller = base(sessionId), action = actionReference(view);
         const undo = automaticPolicy && view.action.undo;
-        const undoRef = undo ? { capability_id: undo.capability_id, version: undo.version, provider_id: action.provider_id } : undefined;
+        const undoRef = undo ? { capability_id: undo.capability_id, provider_id: action.provider_id } : undefined;
         const related = undoRef ? (knownViews.get(actionKey(undoRef)) ?? await lookupOne(undoRef, validate, sessionId)) : undefined;
         const policy = holdActionPolicy?.(actionKey(action), automaticPolicy === "reversible");
         const confirmation = holdActionPolicy?.(actionKey(action), true);
@@ -222,13 +226,13 @@ export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectA
         const originalCatalog = discovered;
         const installations = localHost.projectActionInstallations?.bind(localHost);
         return { assertCurrent, beforeEffect: async () => { await validate?.(); await held.beforeEffect(); mcp?.assertCurrent(); },
-          ...(mcp ? { resolveDelegation: async () => ({ provider_installation_generation: null, mcp_scope: mcp.scope, confirmationRequired,
+          ...(mcp ? { resolveDelegation: async () => ({ mcp_scope: mcp.scope, confirmationRequired,
             assertProviderCurrent: mcp.assertCurrent, target_owners: {} }) }
           : installations ? { resolveDelegation: async () => {
             const catalog = originalCatalog.length ? originalCatalog
               : view.action.delegation && view.action.delegation !== "confirmation-only" && view.action.delegation.targets.length
                 ? await discover(validate, sessionId) : [];
-            return assistantActionDelegation({ projectActionInstallations: installations, homePlugins: localHost.homePlugins },
+            return assistantActionDelegation({ projectActionInstallations: installations, shelf: localHost.shelf },
               work, view, input, catalog, confirmationRequired,
               (reader, kind, id) => localHost.prepareActionReview({ ...caller, permissions: reader.action.permissions }, reader,
                 { subjects: [{ kind, id }], fields: [] }, reference).assertCurrent);
@@ -265,7 +269,7 @@ export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectA
         try { caller = await currentContext(signal); }
         catch (error) {
           if (!signal?.aborted) throw error;
-          const cached = offered.find(row => row.capability_id === action.capability_id && row.version === action.version && row.provider.provider_id === action.provider_id);
+          const cached = offered.find(row => row.capability_id === action.capability_id && row.provider.provider_id === action.provider_id);
           if (cached?.operation === "command") return await stoppedBeforeDispatch(cached);
           // Naming a cancelled operation needs only registered metadata; it must not start a plugin or Runtime.
           const metadataCaller = base(sessionId);
@@ -273,13 +277,13 @@ export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectA
           try {
             const raw = localHost.inspectOneActionMetadata
               ? localHost.inspectOneActionMetadata(metadataCaller, action, reference)
-              : localHost.inspectActionMetadata(metadataCaller, reference).find(row => row.capability_id === action.capability_id && row.version === action.version && row.provider.provider_id === action.provider_id);
+              : localHost.inspectActionMetadata(metadataCaller, reference).find(row => row.capability_id === action.capability_id && row.provider.provider_id === action.provider_id);
             view = raw && accepted([raw], metadataCaller)[0];
           } catch { throw error; /* An unavailable diagnostic name does not replace the original cancellation. */ }
           if (view?.operation === "command") return await stoppedBeforeDispatch(view);
           throw error;
         }
-        const meta = offered.find(row => row.capability_id === action.capability_id && row.version === action.version && row.provider.provider_id === action.provider_id);
+        const meta = offered.find(row => row.capability_id === action.capability_id && row.provider.provider_id === action.provider_id);
         const view = knownViews.get(actionKey(action)) ?? (meta ? { ...meta, availability: { available: true as const } } : undefined);
         // Stopped before it was sent (working out the person's grants takes a moment): it never reaches its owner, and
         // the work says it did not run rather than leaving it “not known” (seen live on a reversible Todo change).

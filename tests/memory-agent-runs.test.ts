@@ -162,7 +162,7 @@ test("SystemAgentService drains late SDK memory usage on its original ledger aft
   const before = openMemoryLedger({ homeDirectory: home });
   try {
     assert.equal(before.lastUse(saved.memory.memory_id), null, "the actual sink is still waiting; no read(run) repaired it");
-    before.forget(forgotten.memory.memory_id);
+    before.forget(forgotten.memory.memory_id, "related");
   } finally { before.close(); }
   failClose = true;
   await assert.rejects(local.close(), error => error === closeFailure);
@@ -349,7 +349,8 @@ test("a real Memory ledger close refusal retains the same stopped Host and Home 
   const failure = new Error("injected actual memory ledger close refusal");
   let attempts = 0, armed = true;
   t.mock.method(DatabaseSync.prototype, "close", function(this: DatabaseSync) {
-    if (this.location() === homeSqlitePath(home, "memory")) {
+    // SLIM-05: multiple Home stores share home/home.db; intercept only MemoryLedger's own close.
+    if (this.location() === homeSqlitePath(home, "home") && (new Error().stack ?? "").includes("memory-ledger")) {
       attempts++;
       if (armed) { armed = false; throw failure; }
     }

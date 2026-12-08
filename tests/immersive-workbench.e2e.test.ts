@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { DEMO_PROJECT_ID, molisWorkHostProjectReference, openProjectVersionStores, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { newPublisher, NOTES_CLIENT, signedPackage, withStage } from "./fixtures/code-package.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
+import { codeBundle, NOTES_CLIENT, packageAuthor, withStage } from "./fixtures/code-package.js";
 import { mac, person, ref } from "./fixtures/home-sandbox.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { installProducers } from "./fixtures/installed-producers.js";
@@ -12,11 +14,11 @@ import { boardSnapshot } from "./fixtures/goal-application.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
 test("BL-912 U1 opening an installed package draws its stage icon on the tab", mac, async t => {
-  const browser = await openGoalBrowser(t, "user", undefined, null);
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { chrome });
   if (!browser) return;
   const { projectId, localHost, databasePath, origin, navigate, command, sessionId, waitFor, evaluate } = browser;
   assert.ok(projectId && localHost);
-  const bundle = signedPackage(newPublisher(), (files, manifest) => {
+  const bundle = codeBundle(packageAuthor(), (files, manifest) => {
     withStage(files, manifest);
     files[PLUGIN_PACKAGE_FILES.client] = NOTES_CLIENT;
     const stage = manifest.ui.views![0]!;
@@ -37,16 +39,16 @@ test("BL-912 U1 opening an installed package draws its stage icon on the tab", m
 });
 
 test("Project navigation preserves the fixed Goal workspace and camera without writing Goal facts", { timeout: 60_000 }, async (t) => {
-  const browser = await openGoalBrowser(t);
+  const browser = await openGoalBrowser(t, undefined, undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
-  const { command, sessionId, evaluate, waitFor, navigate, click, origin, store, before } = browser;
+  const { command, sessionId, evaluate, waitFor, navigate, click, origin, store, before, goals } = browser;
   await command("Page.addScriptToEvaluateOnNewDocument", { source: "window.__uiErrors=[];addEventListener('error',e=>window.__uiErrors.push(e.message));addEventListener('unhandledrejection',e=>window.__uiErrors.push(String(e.reason)));" }, sessionId);
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + "/" }, sessionId));
   await waitFor("document.body.dataset.desktopSurface === 'home'");
   assert.equal(await evaluate("document.querySelector('[data-work-surface=home]').hidden"), false);
-  assert.equal(await evaluate("document.querySelector('[data-goal-canvas-shell]').hidden"), true);
+  assert.equal(await evaluate("document.querySelector('[data-work-surface=goals]').hidden"), true);
   assert.deepEqual(await evaluate("window.__uiErrors"), []);
   assert.equal(await evaluate("document.querySelector('#shell-directory-pane').dataset.desktopDirectory"), "root");
   const homeRail = await evaluate<Record<string, string>>(`(() => {
@@ -64,13 +66,14 @@ test("Project navigation preserves the fixed Goal workspace and camera without w
   assert.equal(homeRail.feed, homeRail.inbox);
   assert.equal(homeRail.goals, homeRail.market);
   await click('[data-plugin-strip] [data-plugin-id="goals"]');
-  await waitFor("document.querySelector('[data-goal-momentum]')?.dataset.loaded === 'true'");
   await waitFor("document.querySelector('[data-plugin-strip] [data-plugin-id=goals]').getAttribute('aria-current') === 'page'");
-  await click("[data-board-view-tab=canvas]");
-  await waitFor("document.querySelector('[data-goal-canvas-shell]')?.dataset.boardView === 'canvas'");
-  await waitFor("document.querySelector('[data-graph-node][data-goal-id] [data-graph-open]')");
-  const camera = await evaluate("document.querySelector('[data-graph-stage]').getAttribute('style')");
-  const goalId = await evaluate<string>(`(() => {
+  await goals.clientReady();
+  await goals.waitFor("document.querySelector('[data-goal-momentum]')?.dataset.loaded === 'true'");
+  await goals.click("[data-board-view-tab=canvas]");
+  await goals.waitFor("document.querySelector('[data-goal-canvas-shell]')?.dataset.boardView === 'canvas'");
+  await goals.waitFor("document.querySelector('[data-graph-node][data-goal-id] [data-graph-open]')");
+  const camera = await goals.evaluate("document.querySelector('[data-graph-stage]').getAttribute('style')");
+  const goalId = await goals.evaluate<string>(`(() => {
     const visible = [...document.querySelectorAll('[data-graph-node][data-goal-id]')].find((node) => {
       const rect = node.getBoundingClientRect();
       return node.querySelector('[data-graph-open]') && rect.width > 8 && rect.height > 8
@@ -80,33 +83,34 @@ test("Project navigation preserves the fixed Goal workspace and camera without w
     node.querySelector('[data-graph-open]').click();
     return node.dataset.goalId;
   })()`);
-  await waitFor("document.querySelector('[data-goal-node-workspace]')?.dataset.expandedGoal === " + JSON.stringify(goalId));
+  await goals.waitFor("document.querySelector('[data-goal-node-workspace]')?.dataset.expandedGoal === " + JSON.stringify(goalId));
   await click('[data-plugin-strip] [data-plugin-id="feed"]');
   await waitFor("document.body.dataset.desktopSurface === 'feed' && document.querySelector('[data-work-surface=feed]:not([hidden])')");
   await click('[data-plugin-strip] [data-plugin-id="goals"]');
-  await waitFor("document.body.dataset.desktopSurface === 'goals' && document.querySelector('[data-goal-node-workspace]')?.dataset.expandedGoal === " + JSON.stringify(goalId) + " && document.querySelector('[data-goal-node-workspace]')?.hidden === false");
+  await waitFor("document.body.dataset.desktopSurface === 'goals'");
+  await goals.waitFor("document.querySelector('[data-goal-node-workspace]')?.dataset.expandedGoal === " + JSON.stringify(goalId) + " && document.querySelector('[data-goal-node-workspace]')?.hidden === false");
   assert.equal(await evaluate("document.querySelector('[data-workspace]').classList.contains('is-plugin-directory-empty')"), true);
   assert.equal(await evaluate("document.querySelector('#shell-directory-pane').dataset.desktopDirectory"), "root");
   assert.equal(await evaluate("document.querySelector('[data-plugin-heading]').hidden"), false);
   assert.equal(await evaluate("document.querySelector('#shell-directory-pane').dataset.desktopDirectory"), "root");
-  assert.equal(await evaluate("document.querySelector('[data-goal-node-workspace]').hidden"), false);
-  await click('[data-goal-collapse]');
-  assert.equal(await evaluate("document.querySelector('[data-graph-stage]').getAttribute('style')"), camera);
+  assert.equal(await goals.evaluate("document.querySelector('[data-goal-node-workspace]').hidden"), false);
+  await goals.click('[data-goal-collapse]');
+  assert.equal(await goals.evaluate("document.querySelector('[data-graph-stage]').getAttribute('style')"), camera);
   assert.deepEqual(boardSnapshot(store, DEMO_PROJECT_ID).goals, before.goals);
-  assert.deepEqual(boardSnapshot(store, DEMO_PROJECT_ID).runs, before.runs);
+  assert.deepEqual((boardSnapshot(store, DEMO_PROJECT_ID) as { runs?: unknown }).runs, (before as { runs?: unknown }).runs);
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);
   await click('[data-plugin-strip] [data-plugin-id="goals"]');
   await waitFor("!document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open') && document.querySelector('[data-workspace]').classList.contains('is-plugin-directory-empty')");
-  await evaluate("document.querySelector('[data-board-view-tab=list]')?.click()");
-  await waitFor("document.querySelector('[data-goal-canvas-shell]')?.dataset.boardView === 'list'");
-  await click('[data-select-goal="' + goalId + '"]');
+  await goals.evaluate("document.querySelector('[data-board-view-tab=list]')?.click()");
+  await goals.waitFor("document.querySelector('[data-goal-canvas-shell]')?.dataset.boardView === 'list'");
+  await goals.click('[data-select-goal="' + goalId + '"]');
   await waitFor("!document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open')");
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
   assert.deepEqual(await evaluate("window.__uiErrors"), []);
 });
 
 test("Bundled market adds to the selected project and Artifact versions stay in the current workbench", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user");
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { store, projectId, command, sessionId, evaluate, waitFor, navigate, click, origin } = browser;
   const inbox = await pluginFrameBrowser(t, browser, "inbox"), feed = await pluginFrameBrowser(t, browser, "feed");
@@ -115,7 +119,7 @@ test("Bundled market adds to the selected project and Artifact versions stay in 
   for (const version of [1, 2]) app.artifacts.commands.registerVersion({ ...pinnedArtifact(version === 1 ? "Original result" : "Revised result", { kind: "item", id: "review-note" }, String(version)),
     project_id: projectId!, actor_id: "fixture", artifact_id: "review-note", version,
     artifact_type_id: "example.note", schema_version: 1,
-    producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", plugin_version: "1.0.0", binding_signature: "fixture" },
+    producer: { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", binding_signature: "fixture" },
     content: { kind: "inline", payload: { text: version === 1 ? "Original result" : "Revised result" } }, metadata: {},
   });
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false }, sessionId);
@@ -199,20 +203,21 @@ test("Bundled market adds to the selected project and Artifact versions stay in 
 });
 
 test("Project entry lands at home, while refresh preserves work and Goal links remain direct", { timeout: 60_000 }, async (t) => {
-  const browser = await openGoalBrowser(t);
+  const browser = await openGoalBrowser(t, undefined, undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
-  const { command, sessionId, evaluate, waitFor, navigate, click, reloadPage, origin } = browser;
+  const { command, sessionId, evaluate, waitFor, navigate, click, reloadPage, origin, goals } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: origin + "/" }, sessionId));
   await waitFor("document.body.dataset.desktopSurface === 'home'");
   await click('[data-plugin-strip] [data-plugin-id="goals"]');
   // RAC-1934: Goals opens on the surface named by its id, as every plugin does (T-114).
   await waitFor("document.body.dataset.desktopSurface === 'goals'");
-  await waitFor("document.querySelector('[data-goal-momentum]')?.dataset.loaded === 'true'");
-  await evaluate("document.querySelector('[data-goal-collapse]')?.click(); document.querySelector('[data-board-view-tab=canvas]')?.click()");
-  await waitFor("document.querySelector('[data-goal-canvas-shell]')?.dataset.boardView === 'canvas' && document.querySelector('[data-goal-node-workspace]')?.hidden !== false");
-  await waitFor("document.querySelector('[data-graph-node][data-goal-id] [data-graph-open]')");
-  const goalId = await evaluate<string>(`(() => {
+  await goals.clientReady();
+  await goals.waitFor("document.querySelector('[data-goal-momentum]')?.dataset.loaded === 'true'");
+  await goals.evaluate("document.querySelector('[data-goal-collapse]')?.click(); document.querySelector('[data-board-view-tab=canvas]')?.click()");
+  await goals.waitFor("document.querySelector('[data-goal-canvas-shell]')?.dataset.boardView === 'canvas' && document.querySelector('[data-goal-node-workspace]')?.hidden !== false");
+  await goals.waitFor("document.querySelector('[data-graph-node][data-goal-id] [data-graph-open]')");
+  const goalId = await goals.evaluate<string>(`(() => {
     const visible = [...document.querySelectorAll('[data-graph-node][data-goal-id]')].find((node) => {
       const rect = node.getBoundingClientRect();
       return node.querySelector('[data-graph-open]') && rect.width > 8 && rect.height > 8
@@ -222,19 +227,23 @@ test("Project entry lands at home, while refresh preserves work and Goal links r
     node.querySelector('[data-graph-open]').click();
     return node.dataset.goalId;
   })()`);
-  await waitFor("!document.querySelector('[data-goal-node-workspace]').hidden");
+  await goals.waitFor("!document.querySelector('[data-goal-node-workspace]').hidden");
+  await waitFor("document.querySelector('[data-work-surface=goals]')?.dataset.expanded === 'true' && Object.values(sessionStorage).some(v => v.includes('\"workspaceMode\":\"focus\"'))");
   await reloadPage();
-  await waitFor("document.body.dataset.desktopSurface === 'goals' && document.querySelector('[data-goal-node-workspace]')?.hidden === false");
+  await waitFor("document.body.dataset.desktopSurface === 'goals'");
+  await goals.clientReady();
+  await goals.waitFor("document.querySelector('[data-goal-node-workspace]')?.hidden === false");
   const linkedGoal = goalId === "CORE" ? "WEB" : "CORE";
   await navigate(() => command("Page.navigate", { url: origin + "/goals/" + encodeURIComponent(linkedGoal) }, sessionId));
-  await waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === " + JSON.stringify(linkedGoal) + " && document.querySelector('[data-goal-frame-surface]')?.hidden === false");
+  await goals.clientReady();
+  await goals.waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === " + JSON.stringify(linkedGoal) + " && document.querySelector('[data-goal-frame-surface]')?.hidden === false");
   assert.equal(await evaluate("location.pathname"), "/goals/" + linkedGoal);
   await click('[data-plugin-strip] [data-plugin-id="home"]');
   assert.equal(await evaluate("document.body.dataset.desktopSurface"), "home");
 });
 
 test("RAC-1313 RAC-1314 a market change to another project says what came or went with it, and what did not come", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, "user");
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { projectId, command, sessionId, evaluate, waitFor, navigate, click, origin } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false }, sessionId);

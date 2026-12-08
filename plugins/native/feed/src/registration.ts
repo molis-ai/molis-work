@@ -8,7 +8,7 @@ import { createFeedPlugin, FEED_PROJECT_PLUGIN_ID, feedManifest, feedUiContribut
  */
 export const registration: PluginRegistration = {
 
-  project_plugin_id: FEED_PROJECT_PLUGIN_ID, catalog_order: 10,
+  project_plugin_id: FEED_PROJECT_PLUGIN_ID,
   manifest: feedManifest,
   project_runtime: { create: createFeedPlugin, package_name: "@molis-ai/molis-work-plugin-feed", factory_export: "createFeedPlugin" },
   workbench: {
@@ -16,12 +16,5 @@ export const registration: PluginRegistration = {
     order: 5,
     contributions: [feedUiContribution],
     stylesheet: FEED_STYLES,
-    frameStyleFeatures: ["keep-edits", "source-ladder", "detail-reading"],
-    stylesheetPrefixes: ["source-"],
-    surfaceAliases: ["sources"],
-    searchRow: { selector: "[data-feed-task-toggle]", idDataset: "feedTaskToggle" },
-    searchRecordKinds: ["source"],
-    reopenRecord: false,
-    recordRow: { selector: "[data-feed-entry-id]", idDataset: "feedEntryId" },
   },
 };

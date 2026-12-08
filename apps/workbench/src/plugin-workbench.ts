@@ -1,11 +1,16 @@
-import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { HostSurfaceRegistration, PluginFrameStyleFeature, PluginWorkbenchRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { declaresOwner, ownedContribution, type OwnedUiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import { pluginRouteBase, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { HostSurfaceRegistration, PluginWorkbenchRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import {
+  declaresOwner,
+  ownedContribution,
+  type OwnedUiContribution,
+  type PluginFrameStyleFeature,
+  type UiRecordRowDeclaration,
+} from "@molis-ai/molis-work-contracts/platform/ui";
 import { PLATFORM_SURFACES, type PlatformSurface } from "@molis-ai/molis-work-ui-host";
 import { BUILTIN_PLUGIN_CATALOG } from "./builtin-plugins.js";
 import { WORKBENCH_SURFACE_CATALOG } from "./host-surfaces.js";
 import { drawCatalogText } from "./plugin-text.js";
-import { splitPluginStylesheet, type SplitStylesheet } from "./plugin-styles.js";
 import {
   CODING_BASICS_STYLES,
   COMPOSER_STYLES,
@@ -18,48 +23,64 @@ import {
   SETTINGS_DOCUMENT_STYLES,
   SOURCE_LADDER_STYLES,
 } from "@molis-ai/molis-work-design-system";
-import { CODING_COMPANION_STYLES } from "./styles/coding-companions.js";
+import { ARTIFACT_EMBED_STYLES } from "./artifact-ui.js";
+import { TREE_DOCUMENT_STYLES } from "./styles/base.js";
+import { COMPANION_PANEL_STYLES } from "./styles/companion-panels.js";
 import { DETAIL_READING_STYLES } from "./styles/detail-reading.js";
-export type { PluginSearchRow } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import { FOCUS_SECTION_STYLES } from "./styles/focus-sections.js";
+import { MORE_STYLES } from "./styles/workbench.js";
+import { PLACEMENT_LINKED_STYLES } from "./styles/placement.js";
+import { SURFACE_LANGUAGE_STYLES } from "./styles/surface-language.js";
 
-export interface BuiltinPluginWorkbenchPack extends Omit<PluginWorkbenchRegistration, "order" | "clientServed" | "clientUses" | "contributions"> {
+/** Row selector & dataset key consumed by the plugin frame bridge (derived from `manifest.ui.search_row` / `record_row`). */
+export interface PluginSearchRow { readonly selector: string; readonly idDataset: string }
+
+function toSearchRow(row: UiRecordRowDeclaration | undefined): PluginSearchRow | undefined {
+  return row ? { selector: row.selector, idDataset: row.id_dataset } : undefined;
+}
+
+export interface BuiltinPluginWorkbenchPack extends Omit<PluginWorkbenchRegistration, "order" | "contributions"> {
   readonly project_plugin_id: string;
   readonly plugin_uuid?: string;
   /** The contributions as the platform registers them: each owned by the plugin its catalog entry's Manifest names (PG-098), never by what the contribution says. */
   readonly contributions: readonly OwnedUiContribution[];
+  /** Embedded companion bundle URLs derived solely from `manifest.ui.embedded_plugins`. */
+  readonly clientAssets?: readonly string[];
+  /** Embedded companion stylesheet ids derived solely from `manifest.ui.embedded_plugins`. */
+  readonly stylesheetUses?: readonly string[];
+  /** Specialized platform feature sheets declared in `manifest.ui.style_features`. */
+  readonly styleFeatures?: readonly PluginFrameStyleFeature[];
+  /** Derived from `manifest.ui.search_row`. */
+  readonly searchRow?: PluginSearchRow;
+  /** Derived from `manifest.ui.record_row`. */
+  readonly recordRow?: PluginSearchRow;
 }
 
-/**
- * Comments that fill whole lines (`// …` and `/* … *\/`) and the indentation in front of every line of a plugin's client script
- * are notes and layout for the people who read its source; the page does not run them. A registration that sets `clientServed`
- * is sent without them (the page asset budget only shrinks, and these are the bytes that are provably dead). A block comment
- * is taken only when nothing else shares its lines; indentation inside a multi-line string or template would be content, so a
- * script that has one cannot use this. tests/plugin-client-served.test.ts holds the result to the same program as the source.
- */
-const served = (script: string): string => script
-  .replace(/^[ \t]*(?:\/\/[^\n]*|\/\*(?:(?!\*\/)[\s\S])*\*\/[ \t]*)\n/gm, "")
-  .replace(/^[ \t]+/gm, "");
-
 type Registered = PluginWorkbenchRegistration & { readonly project_plugin_id: string };
-
-const clientOf = (workbench: Registered): string | undefined => workbench.clientServed && workbench.clientFactory !== undefined
-  ? served(workbench.clientFactory)
-  : workbench.clientFactory;
 
 /** Where a plugin's client bundle is served; a page loads it before it mounts the client. */
 const bundleUrl = (id: string): string => `/assets/molis-work-plugins/${encodeURIComponent(id)}.js`;
 
 /**
- * A client with the clients its registration names in `clientUses`, as `host.clients[<short id>]`. Each used plugin ships a
- * bundle of its own, which the page loads beside this one (`bundleUrl`); its factory takes the ports of the panel it is mounted
- * in and is given its own plugin's identity, so what it asks of its own plugin it asks as that plugin, never as this one.
+ * Embeddable companion plugins declared in `manifest.ui.embedded_plugins` whose views opt in with `embeddable: true`:
+ * each companion ships a bundle of its own, which the page loads beside this plugin's; its factory reaches the caller as
+ * `host.clients[<plugin_uuid>]` and mounts on the ports this plugin gives it, as the plugin it belongs to.
  */
-function withUsedClients(user: Registered, factory: string, all: readonly Registered[], catalog: readonly HostSurfaceRegistration[]): string {
-  const used = (user.clientUses ?? []).map(id => {
-    const lent = all.find(candidate => candidate.project_plugin_id === id), manifest = catalog.find(entry => entry.project_plugin_id === id)?.manifest;
-    if (!lent?.clientFactory || !manifest) throw new Error(`${user.project_plugin_id} uses the client of ${id}, which has none`);
-    const key = JSON.stringify(id), plugin = JSON.stringify(manifest.plugin_uuid), base = JSON.stringify(pluginRouteBase(manifest.plugin_uuid));
-    return `${key}: ports => globalThis.molisWorkbenchPluginFactories[${key}]({ ...host, ...ports, pluginId: ${plugin}, pluginRoute: path => host.route(${base} + path) })`;
+function embeddedClients(manifest: PluginManifest, catalog: readonly HostSurfaceRegistration[]): readonly HostSurfaceRegistration[] {
+  const ids = manifest.ui.embedded_plugins;
+  if (!ids?.length) return [];
+  return ids.flatMap(uuid => {
+    const target = catalog.find(entry => entry.manifest.plugin_uuid === uuid);
+    if (!target || !target.manifest.ui.views?.some(view => view.embeddable === true)) return [];
+    return [target];
+  });
+}
+
+function withUsedClients(user: Registered, factory: string, embedded: readonly HostSurfaceRegistration[]): string {
+  const used = embedded.map(target => {
+    if (!target.workbench?.clientFactory) throw new Error(`${user.project_plugin_id} embeds ${target.project_plugin_id}, which has no clientFactory`);
+    const bundleKey = JSON.stringify(target.project_plugin_id), plugin = JSON.stringify(target.manifest.plugin_uuid), base = JSON.stringify(pluginRouteBase(target.manifest.plugin_uuid));
+    return `${plugin}: ports => globalThis.molisWorkbenchPluginFactories[${bundleKey}]({ ...host, ...ports, pluginId: ${plugin}, pluginRoute: path => host.route(${base} + path) })`;
   });
   return `(host) => (${factory})({ ...host, clients: { ${used.join(", ")} } })`;
 }
@@ -74,13 +95,29 @@ export function pluginWorkbenchPacks(catalog: readonly HostSurfaceRegistration[]
   const owners = new Map(catalog.map(entry => [entry.project_plugin_id, entry.manifest]));
   return catalog.flatMap(entry => entry.workbench ? [{ project_plugin_id: entry.project_plugin_id, ...entry.workbench }] : [])
     .sort((a, b) => a.order - b.order)
-    .map((registered, _at, all) => {
-      const { order: _order, clientServed: _served, clientUses, ...rest } = registered, factory = clientOf(registered);
-      const styleUses = [...new Set([...(registered.stylesheetUses ?? []), ...(clientUses ?? [])])];
-      const pack = { ...rest, ...(styleUses.length > 0 ? { stylesheetUses: styleUses } : {}) };
+    .map((registered) => {
+      const { order: _order, ...rest } = registered;
+      const manifest = owners.get(registered.project_plugin_id)!;
+      const embedded = embeddedClients(manifest, catalog);
+      const embeddedIds = embedded.map(target => target.project_plugin_id);
+      const searchRow = toSearchRow(manifest.ui.search_row);
+      const recordRow = toSearchRow(manifest.ui.record_row);
+      const styleFeatures = manifest.ui.style_features?.length ? manifest.ui.style_features : undefined;
+      const pack = {
+        ...rest,
+        ...(embeddedIds.length > 0 ? { stylesheetUses: embeddedIds } : {}),
+        ...(styleFeatures ? { styleFeatures } : {}),
+        ...(searchRow ? { searchRow } : {}),
+        ...(recordRow ? { recordRow } : {}),
+      };
+      const factory = registered.clientFactory;
       if (factory === undefined) return pack;
-      const assets = [...(registered.clientAssets ?? []), ...(clientUses ?? []).map(bundleUrl)];
-      return { ...pack, ...(assets.length > 0 ? { clientAssets: assets } : {}), clientFactory: clientUses ? withUsedClients(registered, factory, all, catalog) : factory };
+      const assets = embeddedIds.map(bundleUrl);
+      return {
+        ...pack,
+        ...(assets.length > 0 ? { clientAssets: assets } : {}),
+        clientFactory: embedded.length > 0 ? withUsedClients(registered, factory, embedded) : factory,
+      };
     })
     .map(pack => ({ ...pack, plugin_uuid: owners.get(pack.project_plugin_id)!.plugin_uuid, contributions: pack.contributions.map(contribution => {
       // The platform fills the owner from the Manifest; a contribution that writes one is refused, as the Runtime and `ui:register` refuse it, never overwritten.
@@ -95,91 +132,60 @@ export function pluginWorkbenchPacks(catalog: readonly HostSurfaceRegistration[]
 }
 export const BUILTIN_PLUGIN_WORKBENCH: readonly BuiltinPluginWorkbenchPack[] = pluginWorkbenchPacks();
 
-const splits = new WeakMap<BuiltinPluginWorkbenchPack, SplitStylesheet | null>();
-
-/**
- * A plugin that carries a client (`clientFactory` in a frame, or `pageClient` drawn in the shell) sends the rules of its
- * own namespaces as a sheet of its own (PG-070, PEQ-08): framed plugins link it inside their frame, shell-drawn plugins
- * link it in the workbench head only when enabled in the project (`pluginShellStyleLinks`), and standalone settings pages
- * link it via `pluginSettingsStyleLinks`.
- */
-function splitOf(pack: BuiltinPluginWorkbenchPack): SplitStylesheet | null {
-  if (!pack.stylesheet || (!pack.clientFactory && !pack.pageClient)) return null;
-  let split = splits.get(pack);
-  if (split === undefined) splits.set(pack, split = splitPluginStylesheet(pack.stylesheet, pack.project_plugin_id, pack.stylesheetShared, pack.stylesheetPrefixes));
-  return split;
-}
-
-/**
- * What the shared workbench sheet holds of the plugins' styles in one layer: everything a framed plugin does not bring itself.
- * The sheet puts the "beneath-shell" layer before the shell's own layers and the "over-shell" one after them (`stylesheetLayer`).
- */
-export function pluginWorkbenchStyles(packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH, layer: "over-shell" | "beneath-shell" = "over-shell"): string {
-  return packs.filter((pack) => (pack.stylesheetLayer ?? "over-shell") === layer).map((pack) => splitOf(pack)?.shared ?? pack.stylesheet ?? "").join("");
-}
-
-/** A framed plugin's own sheet (`/assets/molis-work-plugins/<id>.css`), or null when all its rules are shared. */
+/** A framed plugin's own raw stylesheet (`/assets/molis-work-plugins/<id>.css`), or null when it declares none. */
 export function pluginOnDemandStylesheet(id: string, packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH): string | null {
   const pack = packs.find(candidate => candidate.project_plugin_id === id);
-  return (pack && splitOf(pack)?.scoped) || null;
+  return pack?.stylesheet || null;
 }
 
 /**
- * Declarative specialized feature sheets opted in by framed plugins via `workbench.frameStyleFeatures` (PEQ, 102-1).
- * Core SDK UI primitives (`mw-label`, `mw-number`, `mw-severity-grid`, `mw-calendar`, `mw-sidebar`/`mw-frame`, `mw-diff`)
+ * Declarative specialized feature sheets opted in by any framed plugin via `manifest.ui.style_features` (PEQ, 102-1, 113-B1).
+ * Core SDK UI primitives (`mw-label`, `mw-number`, `mw-severity-grid`, `mw-calendar`, `mw-sidebar`/`mw-frame`, `mw-diff`, `.tok-*`)
  * live in `molis-work-plugin-base.css` for all plugins; no plugin IDs are hardcoded here.
  */
 const FRAME_STYLE_FEATURES: Readonly<Record<PluginFrameStyleFeature, string>> = {
+  "artifact-embed": `${ARTIFACT_EMBED_STYLES}${PLACEMENT_LINKED_STYLES}`,
   "coding-basics": `${CODING_BASICS_STYLES}${FILE_LIST_STYLES}`,
-  "coding-companions": CODING_COMPANION_STYLES,
+  "coding-companions": COMPANION_PANEL_STYLES,
   composer: COMPOSER_STYLES,
   "context-toolbar": CONTEXT_TOOLBAR_STYLES,
   "detail-reading": DETAIL_READING_STYLES,
+  "document-dialogs": MORE_STYLES + "\n" + SURFACE_LANGUAGE_STYLES,
+  "focus-sections": FOCUS_SECTION_STYLES,
   "input-receipts": INPUT_RECEIPTS_STYLES,
   interaction: INTERACTION_STYLES,
   "keep-edits": KEEP_EDITS_STYLES,
   "presentation-form": PRESENTATION_FORM_STYLES,
   "settings-document": SETTINGS_DOCUMENT_STYLES,
   "source-ladder": SOURCE_LADDER_STYLES,
+  "tree-document": TREE_DOCUMENT_STYLES,
 };
 
+const FEATURE_SHEET_PREFIX = "feature-";
+
 /**
- * Full stylesheet served at `/assets/molis-work-plugins/<id>.css` for opaque plugin frames (102-1).
- * Framed plugins load the lightweight `molis-work-plugin-base.css` instead of `molis-work-workbench.css`,
- * so their served on-demand sheet includes their own `shared` split rules (e.g. `@keyframes`, `.pc-*`)
- * plus any specialized feature sheets declared in `workbench.frameStyleFeatures`. `pluginOnDemandStylesheet` stays unchanged.
+ * Full stylesheet served at `/assets/molis-work-plugins/<id>.css` for opaque plugin frames (102-1, 113-B1).
+ * Built-in plugins receive their `manifest.ui.style_features` prepended to their own `stylesheet`;
+ * installed and Plugin Studio plugins declaring `manifest.ui.style_features` fetch `/assets/molis-work-plugins/feature-<name>.css` directly.
+ * Zero plugin CSS is ever injected into `molis-work-workbench.css` or `molis-work-settings.css`.
  */
 export function pluginFrameServedStylesheet(id: string, packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH): string | null {
+  if (id.startsWith(FEATURE_SHEET_PREFIX)) {
+    const feature = id.slice(FEATURE_SHEET_PREFIX.length);
+    if (Object.hasOwn(FRAME_STYLE_FEATURES, feature)) return FRAME_STYLE_FEATURES[feature as PluginFrameStyleFeature];
+    return null;
+  }
   const pack = packs.find(candidate => candidate.project_plugin_id === id);
   if (!pack) return null;
-  const split = splitOf(pack);
-  if (!pack.clientFactory) return split?.scoped || null;
-  const extra = (pack.frameStyleFeatures ?? []).map(feature => FRAME_STYLE_FEATURES[feature] ?? "").join("");
-  if (!split?.scoped && !split?.shared && !extra) return null;
-  return `${extra}${split?.shared ?? ""}${split?.scoped ?? ""}`;
+  const extra = (pack.styleFeatures ?? []).map(feature => FRAME_STYLE_FEATURES[feature] ?? "").join("");
+  const own = pack.stylesheet ?? "";
+  if (!own && !extra) return null;
+  return `${extra}${own}`;
 }
 
-/** The sheets a plugin's frame links: its own, then those of the plugins whose classes it draws. */
+/** The sheets a plugin's frame links: its own, then those of the embedded companion plugins it declares in `manifest.ui.embedded_plugins`. */
 function framedStyles(pack: BuiltinPluginWorkbenchPack, packs: readonly BuiltinPluginWorkbenchPack[]): string[] {
   return [...new Set([pack.project_plugin_id, ...(pack.stylesheetUses ?? [])])].filter(id => pluginFrameServedStylesheet(id, packs) !== null);
-}
-
-/** The rules every plugin's settings pages draw with, for the settings sheet and the workbench sheet (settings open inside a project). */
-export function pluginSettingsStyles(packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH): string {
-  return packs.map((pack) => pack.settingsStylesheet ?? "").join("");
-}
-
-/** Every plugin's settings script, for a settings page the shell draws as a whole page of its own. */
-export function pluginSettingsClients(packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH): string {
-  return packs.map((pack) => pack.settingsClient ?? "").join("");
-}
-
-/**
- * The page clients of the plugins whose page the shell draws (`pageClient`, specs/page-client-lifecycle), in registration order,
- * as one script expression: an array of `[plugin, factory, manifest UUID]`. The shell's page script calls each and never names a plugin.
- */
-export function pluginPageClientScript(packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH): string {
-  return `[${packs.filter((pack) => pack.pageClient).map((pack) => `[${JSON.stringify(pack.project_plugin_id)}, ${pack.pageClient}, ${JSON.stringify(pack.plugin_uuid ?? pack.contributions[0]?.descriptor.plugin_id)}]`).join(", ")}]`;
 }
 
 /** The links a plugin's settings page needs beside the host's own settings sheet: the sheets its frame would link (PG-070). */
@@ -188,19 +194,6 @@ export function pluginSettingsStyleLinks(contributionId: string, packs: readonly
   if (!pack) return "";
   return framedStyles(pack, packs).map(id => `<link rel="stylesheet" href="/assets/molis-work-plugins/${encodeURIComponent(id)}.css">`).join("");
 }
-
-/** The on-demand sheets that enabled shell-drawn plugins (`pageClient`, no iframe) need in the workbench head (PEQ-08). */
-export function pluginShellStyleLinks(enabled: readonly string[], packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH): string {
-  const active = new Set(enabled);
-  const ids = new Set<string>();
-  for (const pack of packs) {
-    if (!pack.pageClient || pack.clientFactory || !active.has(pack.project_plugin_id)) continue;
-    for (const id of framedStyles(pack, packs)) ids.add(id);
-  }
-  return [...ids].map(id => `<link rel="stylesheet" href="/assets/molis-work-plugins/${encodeURIComponent(id)}.css" data-plugin-shell-style="${escapeAttr(id)}">`).join("");
-}
-
-const escapeAttr = (value: string): string => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
 
 export function pluginSearchRows(packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH): Array<[string, string, string]> {
   return packs.flatMap((pack) => pack.searchRow
@@ -215,29 +208,33 @@ export function pluginRecordRows(packs: readonly BuiltinPluginWorkbenchPack[] = 
     : []);
 }
 
-export function pluginWorkbenchClientBootstrap(packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH, deferClients = false): string {
-  return packs.flatMap((pack) => {
-    const lines: string[] = [];
-    if (pack.clientFactory && !deferClients) {
-      // The page translates what the client draws with the words of the plugin it belongs to, never with another's.
-      lines.push(`(${pack.clientFactory})({ mountPluginClient, projectId: () => state.project?.project_id || document.body.dataset.projectId || "", projectTitle: () => state.project?.display_name || "", api, route });`);
-    }
-    if (pack.settingsClient) lines.push(pack.settingsClient);
-    return lines;
-  }).join("\n    ");
-}
+/** A surface's client: the bundle that carries its factory and what it prepares first (the bundles of the clients it embeds among them). */
+export interface PluginSurfaceClient { readonly id: string; readonly plugin_id: string; readonly bundle: string; readonly assets: readonly string[]; readonly styles: readonly string[]; readonly factory: string; readonly searchRow?: PluginSearchRow; readonly recordRow?: PluginSearchRow; readonly pageRoutes?: readonly string[]; readonly fragmentRoutes?: readonly string[] }
 
-/** A surface's client: the bundle that carries its factory and what it prepares first (the bundles of the clients it uses among them). */
-export interface PluginSurfaceClient { readonly id: string; readonly plugin_id: string; readonly bundle: string; readonly assets: readonly string[]; readonly styles: readonly string[]; readonly factory: string; readonly searchRow?: PluginWorkbenchRegistration["searchRow"]; readonly recordRow?: PluginWorkbenchRegistration["recordRow"] }
-
-const pluginIdOf = (catalog: readonly HostSurfaceRegistration[], projectPluginId: string): string =>
-  catalog.find(entry => entry.project_plugin_id === projectPluginId)?.manifest.plugin_uuid ?? "";
+const catalogEntryOf = (catalog: readonly HostSurfaceRegistration[], projectPluginId: string): HostSurfaceRegistration | undefined =>
+  catalog.find(entry => entry.project_plugin_id === projectPluginId);
 
 /** Every surface with a client, each pointing at the one bundle that serves it. */
 export function pluginSurfaceClients(packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH, catalog: readonly HostSurfaceRegistration[] = WORKBENCH_SURFACE_CATALOG): PluginSurfaceClient[] {
-  return packs.flatMap((pack) => pack.clientFactory
-    ? [{ id: pack.project_plugin_id, plugin_id: pluginIdOf(catalog, pack.project_plugin_id), bundle: pack.project_plugin_id, assets: pack.clientAssets ?? [], styles: framedStyles(pack, packs), factory: pack.clientFactory, searchRow: pack.searchRow, recordRow: pack.recordRow }]
-    : []);
+  return packs.flatMap((pack) => {
+    if (!pack.clientFactory) return [];
+    const entry = catalogEntryOf(catalog, pack.project_plugin_id);
+    const routes = entry?.manifest.ui.page_routes ?? [];
+    const pageRoutes = routes.filter(r => !r.kind || r.kind === "page").map(r => r.path);
+    const fragmentRoutes = routes.filter(r => r.kind === "fragment" || r.kind === "refresh_document").map(r => r.path);
+    return [{
+      id: pack.project_plugin_id,
+      plugin_id: entry?.manifest.plugin_uuid ?? "",
+      bundle: pack.project_plugin_id,
+      assets: pack.clientAssets ?? [],
+      styles: framedStyles(pack, packs),
+      factory: pack.clientFactory,
+      searchRow: pack.searchRow,
+      recordRow: pack.recordRow,
+      ...(pageRoutes.length ? { pageRoutes } : {}),
+      ...(fragmentRoutes.length ? { fragmentRoutes } : {}),
+    }];
+  });
 }
 
 /** The platform's own pages mounted on first show beside the plugins' (`on_show`; 角色 is a settings page with a loader of its own). */
@@ -245,7 +242,7 @@ const HOST_SURFACE_CLIENTS: readonly Pick<PluginSurfaceClient, "id" | "bundle" |
   surface.client?.on_show ? [{ id: surface.id, bundle: surface.id, assets: [] }] : []);
 
 /** Every surface the deferred loader mounts on first show: the plugins' and the Host's own. */
-export function deferredSurfaceClients(): (Pick<PluginSurfaceClient, "id" | "bundle" | "assets"> & Partial<Pick<PluginSurfaceClient, "plugin_id" | "styles" | "searchRow" | "recordRow">>)[] {
+export function deferredSurfaceClients(): (Pick<PluginSurfaceClient, "id" | "bundle" | "assets"> & Partial<Pick<PluginSurfaceClient, "plugin_id" | "styles" | "searchRow" | "recordRow" | "pageRoutes" | "fragmentRoutes">>)[] {
   return [...pluginSurfaceClients(), ...HOST_SURFACE_CLIENTS];
 }
 

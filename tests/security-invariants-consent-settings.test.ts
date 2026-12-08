@@ -1,12 +1,11 @@
-import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
 import test from "node:test";
-import { LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConsentRecord } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { FILE_SNAPSHOT_SCHEMA_VERSION, FILE_SNAPSHOT_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { HomeConsentLedger, PLUGIN_CONSENT_PERMISSIONS, ensureProjectPlugins, pluginConsentActions } from "@molis-ai/molis-work-app-local-host";
+import { HomeConsentLedger, PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions, projectPluginPlatform, runningProjectPluginState } from "@molis-ai/molis-work-app-local-host";
 import { SYSTEM_MATERIALS_SOURCE } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { consentSubject } from "@molis-ai/molis-work-plugin-runtime";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
@@ -15,7 +14,7 @@ import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js"
 
 // A person's agreement to a plugin's default input group: the row the settings entry lists and takes back.
 const SHELF = "97761a74-dcee-471d-a48b-0dd52bcde386";
-const agreed = (home: string) => new HomeConsentLedger(home).record({ plugin_id: SHELF, publisher_signature: "agreed-fixture", manifest_digest: "digest",
+const agreed = (home: string) => new HomeConsentLedger(home).record({ plugin_id: SHELF, manifest_digest: "digest",
   granted_by: "user", grants: [{ kind: "default_group", subject: "group" }], at: "2026-11-23T00:00:00.000Z" })[0]!;
 const SETTINGS = "/api/settings/plugin-consents/";
 type Host = Awaited<ReturnType<typeof serveHomeRuntime>>;
@@ -23,7 +22,7 @@ const settings = (f: Host, action: "list" | "revoke", body: unknown) => f.reques
 
 test("RAC-385-SETTINGS S-77 the real Host settings entry lists, revokes and preserves the first revocation timestamp", async t => {
   const f = await serveHomeRuntime(t);
-  await f.host.homePlugins!.ready();
+  await f.host.shelf!.ready();
   const row = agreed(f.home), ledger = new HomeConsentLedger(f.home), original = ledger.consents(SHELF);
   assert.deepEqual(original, [row]);
   const listed = await settings(f, "list", { plugin_id: SHELF });
@@ -48,15 +47,15 @@ interface Directive { mode: "own" | "invoke" | "query" | "delegate"; action: "li
 function consentProbe() {
   const id = "5f33cbcb-4959-4d5e-8ad8-164bc098b9a2", run = "consententry:run", seen: ActionExecutionContext[] = [];
   const permissions = [run, "actions:delegate", ...PLUGIN_CONSENT_PERMISSIONS];
-  const action: ActionDefinition<Directive, unknown> = { capability_id: "consententry.run", version: 1, operation: "command", action: {
+  const action: ActionDefinition<Directive, unknown> = { capability_id: "consententry.run", operation: "command", action: {
     scope: "home", title: "Check consent entry", description: "Exercise the real plugin action clients", kind: "operation", effect: "local_write", scheduling: "concurrent",
     audiences: ["user"], permissions: [run], subject_kinds: [], input_schema: { type: "object", required: ["mode", "action", "input"],
       properties: { mode: { enum: ["own", "invoke", "query", "delegate"] }, action: { enum: ["list", "revoke"] }, input: { type: "object" } } },
   } };
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "Consent entry probe", kind: "app",
-    publisher: { publisher_id: "example", signature: "consent-entry-probe" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: "Consent entry probe", kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "Exercise an authorized plugin's clients" })),
-    capabilities: { provides: [], consumes: Object.values(pluginConsentActions).map(item => item.capability_id) },
+    capabilities: { provides: []},
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
     routes: [{ route_id: "run", method: "POST", path: "/run", permission: run }],
   }, async start(context) { return { kind: "app", routes: [bindPluginActionRoute(context, action, request => request.body as Directive, "run")],
@@ -64,7 +63,7 @@ function consentProbe() {
       seen.push(caller);
       const input = raw as Directive, target: ActionDefinition = pluginConsentActions[input.action];
       if (input.mode === "own") return { working: true };
-      if (input.mode === "delegate") return context.services!.actions!.directory!.invoke(target, input.input, caller);
+      if (input.mode === "delegate") return context.services!.actions!.directory!.invoke(target, input.input, { ...caller, project_id: caller.project_id ?? undefined });
       if (input.mode === "query") return context.services!.actions!.invokeQuery(target, input.input);
       return context.services!.actions!.invoke(target, input.input, caller);
     } }] }; } };
@@ -103,25 +102,24 @@ test("RAC-393-PAGE RAC-393-DELEGATE S-77 a real plugin page with user_action and
 
 test("RAC-390-LIVE S-77 a running Host reconciles a revoked default on the next project request and never rebinds it", async t => {
   // The default it reads is the platform's materials source, which every project has (the retired Files plugin was the one before).
-  const id = "65771f2f-fbf1-4e38-8a07-a8403f0f8cea", signature = "consent-reader", source = { plugin_id: SYSTEM_MATERIALS_SOURCE.plugin_id, port: "before" };
-  const reader: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "Consent reader", kind: "app",
-    publisher: { publisher_id: "example", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const id = "65771f2f-fbf1-4e38-8a07-a8403f0f8cea", source = { plugin_id: SYSTEM_MATERIALS_SOURCE.plugin_id, port: "before" };
+  const reader: PluginDefinition = { manifest: { plugin_uuid: id, name: "Consent reader", kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "artifact:read", reason: "Read the explicitly agreed snapshot input" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [{ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [{ artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION }] },
     ui: { contributions: [] }, ports: { outputs: [], inputs: [{ port: "text", artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: FILE_SNAPSHOT_SCHEMA_VERSION, optional: true, default_source: source }] },
-  }, async start() { return { kind: "app", views: [] }; } };
+  }, async start() { return { kind: "app", views: [], onUpstreamReady() {} }; } };
   const f = await serveHomeRuntime(t, { pluginFixtures: { project: [reader] } });
-  await f.host.homePlugins!.ready();
+  await f.host.shelf!.ready();
   const ledger = new HomeConsentLedger(f.home);
-  const row = ledger.record({ plugin_id: id, publisher_signature: signature, manifest_digest: "reader-digest", granted_by: "user", at: "2026-10-25T00:00:00.000Z",
-    grants: [{ kind: "default_wiring", subject: consentSubject.defaultWiring("text", source, SYSTEM_MATERIALS_SOURCE.signature) }] })[0]!;
+  const row = ledger.record({ plugin_id: id, manifest_digest: "reader-digest", granted_by: "user", at: "2026-10-25T00:00:00.000Z",
+    grants: [{ kind: "default_wiring", subject: consentSubject.defaultWiring("text", source) }] })[0]!;
   const project = await f.project("Consent live reconciliation"), path = `/projects/${project.project_id}/api/board`;
   assert.equal((await f.request(path)).status, 200);
-  const state = await f.host.withProject(project.reference, runtime => ensureProjectPlugins({ store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems,
-    projectId: project.project_id, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: f.home,
-    actions: { registry: f.host.actionRegistry(project.reference), client: f.host.actionClient(project.reference), project_id: project.project_id } }));
-  assert.ok(state.platform, state.error);
-  const wiring = state.platform.wiring;
+  const state = await f.host.withProject(project.reference, runtime => runningProjectPluginState(runtime.store, project.project_id));
+  const platform = state && projectPluginPlatform(state, id);
+  assert.ok(platform, state?.error);
+  const wiring = platform.wiring;
   const port = () => wiring.view().plugins.find(item => item.plugin_id === id)!.ports.find(item => item.port === "text")!;
   assert.deepEqual(port().source, { source_plugin_id: source.plugin_id, source_port: source.port }); assert.equal(port().origin, "default");
 
@@ -132,12 +130,13 @@ test("RAC-390-LIVE S-77 a running Host reconciles a revoked default on the next 
   const homeActionClient = f.host.homeActionClient.bind(f.host);
   t.mock.method(f.host, "homeActionClient", () => {
     const client = homeActionClient();
-    return { ...client, invoke(caller, action, input) {
+    const invoke: typeof client.invoke = (caller, action, input) => {
       if (action.capability_id === pluginConsentActions.revoke.capability_id) {
         return revokeScope.run(true, () => client.invoke(caller, action, input));
       }
       return client.invoke(caller, action, input);
-    } };
+    };
+    return { ...client, invoke };
   });
   const unboundByRevoke: boolean[] = [];
   const unbind = wiring.unbind.bind(wiring);

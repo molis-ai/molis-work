@@ -1,7 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { hostRecoveryPages, type OwnerUnavailableCard } from "./workbench-renderer.js";
 import { isHomePluginStoreRefusal } from "./home-plugin-store.js";
-import { describeUnavailable, diagnosticId, rollbackHrefFor, upgradeRefusal, type UnavailableOwner } from "./home-unavailable-owners.js";
+import { describeUnavailable, diagnosticId, storeRefusal, type UnavailableOwner } from "./home-unavailable-owners.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { ProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { WebRequestContext } from "./web-route-table.js";
@@ -25,7 +25,7 @@ const PAGE = /^\/(?:settings|capabilities|planning|assistant|side)(?:\/|$)/u;
 
 const BLOCK_TEXT = { projects: "workbench.owner-unavailable.block.projects", shelf: "workbench.owner-unavailable.block.shelf", home: "workbench.owner-unavailable.block.home" } as const;
 
-/** The part's name for the card's title (U3 design §2.4), in the person's words. */
+/** The part's name for the card's title, in the person's words. */
 function partTitle(owner: UnavailableOwner, project: { display_name: string } | null): string {
   const { block } = owner;
   if (block.kind === "plugin") return PLATFORM_PLUGIN_REGISTRATIONS.find(entry => entry.manifest.plugin_uuid === block.plugin_id)?.manifest.name ?? block.plugin_id;
@@ -34,16 +34,13 @@ function partTitle(owner: UnavailableOwner, project: { display_name: string } | 
   return uiText.text(BLOCK_TEXT[block.kind]);
 }
 
-/**
- * The card for a store an open refused, when it is one of this Home's (U3 design §2.2); otherwise nothing, and the caller lets the error go
- * on as it is. `rollbackHref` is 设置 › 更新 when a failed upgrade has a version to go back to (`rollbackHrefFor`).
- */
-export function ownerUnavailableCard(owner: UnavailableOwner, project: { display_name: string } | null, reloadHref: string, rollbackHref: string | null): OwnerUnavailableCard {
-  return { title: partTitle(owner, project), reason: owner.reason, diagnostic_id: owner.diagnostic_id, rollback_href: rollbackHref, reload_href: reloadHref };
+/** The card for a store an open refused, when it is one of this Home's; otherwise nothing, and the caller lets the error go on as it is. */
+export function ownerUnavailableCard(owner: UnavailableOwner, project: { display_name: string } | null, reloadHref: string): OwnerUnavailableCard {
+  return { title: partTitle(owner, project), reason: owner.reason, diagnostic_id: owner.diagnostic_id, reload_href: reloadHref };
 }
 
 /**
- * Every store of this Home that an open refused gets the same card in place of the page (U3 design §2.4); the Home plugin ledger's page
+ * Every store of this Home that an open refused gets the same card in place of the page; the Home plugin ledger's page
  * also keeps the saved plugins it can still list. A read API answers a ledger refusal without substitute data; a write is never caught here.
  * An error from anything that is not one of this Home's stores is not swallowed, whatever its code (RAC-403).
  */
@@ -70,24 +67,23 @@ export async function withOwnerUnavailablePage(context: WebRequestContext, proje
     const projection = selectedId && owner?.block.kind !== "projects" ? await composition.withCatalog({ homeDirectory: home }, catalog => ({
       project: catalog.getProject(selectedId), membership: ledger ? catalog.storedProjectPluginMembership(selectedId) : undefined,
     })) : { project: null, membership: ledger ? { plugins: [] } : undefined };
-    const card: OwnerUnavailableCard = owner && !ledger ? ownerUnavailableCard(owner, projection.project, reloadHref, rollbackHrefFor(home, owner.reason))
+    const card: OwnerUnavailableCard = owner && !ledger ? ownerUnavailableCard(owner, projection.project, reloadHref)
       : { title: uiText.text("workbench.owner-unavailable.block.home-plugin-ledger"), reason: owner?.reason ?? "unreadable",
-        diagnostic_id: owner?.diagnostic_id ?? diagnosticId("none", "home-plugin-runtime"), rollback_href: null, reload_href: reloadHref };
+        diagnostic_id: owner?.diagnostic_id ?? diagnosticId("home-plugin-runtime"), reload_href: reloadHref };
     sendOwnerUnavailablePage(context, card, projection.project, projection.membership);
   }
 }
 
-/** The owner of a store of this Home that an open refused for its version or upgrade; nothing for any other error (RAC-403). */
+/** The owner of a store of this Home that an open refused for its version or structure; nothing for any other error (RAC-403). */
 export function refusedOwner(home: string | undefined, error: unknown): UnavailableOwner | undefined {
-  const refusal = home ? upgradeRefusal(error) : undefined;
-  return home && refusal ? describeUnavailable(home, refusal) : undefined;
+  const refusal = home ? storeRefusal(error) : undefined;
+  return refusal ? describeUnavailable(refusal) : undefined;
 }
 
 /** The card page, in place of whatever the request would have drawn: 200, because the page itself is what the person asked for. */
-export function sendOwnerUnavailablePage({ request, response, url, composition }: WebRequestContext, card: OwnerUnavailableCard,
+export function sendOwnerUnavailablePage({ response, composition }: WebRequestContext, card: OwnerUnavailableCard,
   project: { project_id: string; display_name: string } | null, membership?: ProjectPluginMembership) {
-  const html = hostRecoveryPages.ownerUnavailablePage({ project, card, ...(membership ? { membership } : {}),
-    desktopShell: composition.isDesktopShellRequest(request, url) }, { readText, htmlLang, desktop: composition.desktopRenderer });
+  const html = hostRecoveryPages.ownerUnavailablePage({ project, card, ...(membership ? { membership } : {}) }, { readText, htmlLang, desktop: composition.desktopRenderer });
   response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": composition.PAGE_CSP });
   response.end(html);
 }

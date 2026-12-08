@@ -21,7 +21,7 @@ test("RAC-154 every word the Form page says has a stable key with both languages
   assert.deepEqual(scan.dynamicCalls.filter(call => owns(call.file)), [], "all dynamic stable-key choices are enumerated by the real scanner");
   const used = new Set<string>(calls.map(call => call.key));
   assertPageWords("form", used);
-  const html = withPageText("en", ["form"], () => renderFormWorkbench({ primitives: { escape: String } }));
+  const html = withPageText("en", ["form"], () => renderFormWorkbench({ primitives: { escape: String, text: String } }));
   assert.ok(html.includes(pageText("en", "form")("form.action.new")), "the server-drawn page speaks through the translator");
   assert.doesNotMatch(html, /[一-鿿]/u, "no Chinese is drawn into the page directly");
 });
@@ -44,7 +44,7 @@ test("RAC-155 the Form page's client is typed browser code bundled by esbuild, a
   assert.equal(pkg.devDependencies?.esbuild, root.devDependencies.esbuild, "esbuild is the package's own dev dependency, at the root's version");
   assert.doesNotThrow(() => new Function(`return ${FORM_CLIENT_FACTORY_SCRIPT}`), "the bundle is a function expression");
   assert.match(FORM_CLIENT_FACTORY_SCRIPT, /^\(host\) => \{/u);
-  for (const mark of ["data-assistant-context", "molis:placement-result", "molis:placement-changed", "molis-work:model-ready", "form.save.saved", "form.conflict"]) {
+  for (const mark of ["data-assistant-context", "molis:placement-result", "molis-work:model-ready", "form.save.saved", "form.conflict"]) {
     assert.ok(FORM_CLIENT_FACTORY_SCRIPT.includes(mark), `the bundle carries ${mark}`);
   }
   assert.doesNotMatch(FORM_CLIENT_FACTORY_SCRIPT, /molisWorkControlHeaders|320281a5-951e-4d88-8059-982a0578e75e/u, "requests go through molisWorkRequest and the plugin id comes from the host");

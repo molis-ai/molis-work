@@ -6,7 +6,7 @@ import type { TestHostServer } from "./test-home.js";
 
 type Web = TestHostServer["web"];
 type Draft = { readonly idempotency_key: string; readonly request_id?: string };
-type ReviewAction = Pick<ActionDefinition, "capability_id" | "version">;
+type ReviewAction = Pick<ActionDefinition, "capability_id">;
 type Receipt<Output> = { record: ProjectTrustedDecision; replayed: boolean; result?: Output };
 
 /** Low-level HTTP fixtures that own their loopback headers exercise the same read/decide pair. */
@@ -15,7 +15,7 @@ export function prepareWebReview<Input extends Draft>(action: ReviewAction, draf
 }
 
 export function prepareGoalReview<Input extends Draft>(action: ReviewAction, draft: Input) {
-  return { action: { capability_id: action.capability_id, version: action.version, provider_id: GOALS_PLUGIN_ID },
+  return { action: { capability_id: action.capability_id, provider_id: GOALS_PLUGIN_ID },
     request_id: draft.request_id ?? draft.idempotency_key, draft };
 }
 

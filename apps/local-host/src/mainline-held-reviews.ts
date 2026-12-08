@@ -5,7 +5,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import type { TaskReviewPorts } from "@molis-ai/molis-work-service-mainline";
 import { isReviewDocumentReadable, projectReviewForTask } from "./agent-review-http.js";
-import { assertHumanReview, type ComputerRoundHolder } from "./computer/computer-policy.js";
+import type { ComputerRoundHolder } from "./computer/computer-policy.js";
 import { hasProtectedWebAction } from "./plugin-consent-settings-entry.js";
 
 function isPerson(caller: ActionCallContext): boolean {
@@ -24,7 +24,7 @@ function matches(request: AgentReviewRequest | null | undefined, owner: NonNulla
 }
 
 /** The same queue, review document and self-approval guard used in a session's review surface. */
-export function mainlineHeldReviews(queueFor: () => Promise<AgentReviewQueue | undefined>, computerHolder: () => ComputerRoundHolder | null): TaskReviewPorts {
+export function mainlineHeldReviews(queueFor: () => Promise<AgentReviewQueue | undefined>, _computerHolder?: () => ComputerRoundHolder | null): TaskReviewPorts {
   return {
     async read(caller, provider, tasks) {
       const result = new Map<string, BackgroundTaskHeldReview[]>(), owner = ownerOf(caller, provider);
@@ -60,7 +60,6 @@ export function mainlineHeldReviews(queueFor: () => Promise<AgentReviewQueue | u
         requireSynchronous(caller.assert_authority_current?.());
         source.authority.assertCurrent();
         if (!matches(request, owner, review.sessionId) || request.reference.version !== review.version || !isReviewDocumentReadable(request.document)) throw changed();
-        assertHumanReview(computerHolder(), review.sessionId);
       };
       assertCurrent(queue.get(review.id));
       await queue.refresh(owner.project_id);

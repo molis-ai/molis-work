@@ -4,7 +4,7 @@ import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { registerAgentHostCapabilities } from "@molis-ai/molis-work-service-agent-host";
 import { PrologueAgentAdapter, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
-import { agentHostCapabilities, type AgentRuntimeAdapter, type AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities, type AgentRunRef, type AgentRuntimeAdapter, type AgentSessionRef, type AgentStartExecution, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 const owner = { project_id: "project", plugin_id: "0d2fcbd0-df2c-447e-8ec8-086cd9d43814", install_id: "install", actor_id: "actor" };
 const directory = { canonical_path: "/authorized", realpath_verified: true as const };
@@ -16,9 +16,9 @@ test("typed Agent validation and execution use the same snapshot when a Plugin h
   const session = { runtime_id: "fixture", session_id: "own-session" }, run = { session_id: "own-session", run_id: "own-run" };
   let controlled: unknown, checks = 0;
   const adapter = { descriptor: { runtime_id: "fixture", display_name: "Fixture", provider_version: "1", capabilities: emptyCapabilityMatrix() },
-    async readSession(ref) { assert.equal(ref.session_id, "own-session"); return { session: ref, owner, title: "Owned", runs: [{ session_id: "own-session", run_id: "own-run" }], latest_run: null }; },
-    async control(ref) { controlled = structuredClone(ref); },
-  } as AgentRuntimeAdapter;
+    async readSession(ref: AgentSessionRef) { assert.equal(ref.session_id, "own-session"); return { session: ref, owner, title: "Owned", runs: [{ session_id: "own-session", run_id: "own-run" }], latest_run: null }; },
+    async control(ref: AgentRunRef) { controlled = structuredClone(ref); },
+  } as unknown as AgentRuntimeAdapter;
   host.register(adapter);
   registerAgentHostCapabilities({ register(definition, handler) { handlers.set(definition.capability_id, handler); return () => {}; } },
     { agentHost: () => host, projectId: () => owner.project_id, authority: () => ({ manifest, authorizedDirectories: [directory.canonical_path] }) });
@@ -77,11 +77,11 @@ test("a returned typed start keeps only explicit dispatch authority and the orig
     let execution: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution | undefined;
     host.register({ descriptor: { runtime_id: "fixture", display_name: "Fixture", provider_version: "1", capabilities: emptyCapabilityMatrix() },
       async readSession() { return { session, owner, title: "Owned", runs: [], latest_run: null }; },
-      async start(request, guards) { execution = guards; return { ref: { session_id: session.session_id, run_id: "run" }, frozen: {
+      async start(_request: AgentStartRequest, guards?: AgentStartExecution) { execution = guards; return { ref: { session_id: session.session_id, run_id: "run" }, frozen: {
         role_id: "reader", execution: "read-only", prompts: [], skills: [], host_tools: [], mcp_tools: [], mcp_sources: [],
         text_materials: [], budget: null, directory, model_id: "fixture",
       } }; },
-    } as AgentRuntimeAdapter);
+    } as unknown as AgentRuntimeAdapter);
     registerAgentHostCapabilities({ register(definition, handler) { handlers.set(definition.capability_id, handler); return () => {}; } },
       { agentHost: () => host, projectId: () => owner.project_id, authority: () => ({ manifest, authorizedDirectories: [directory.canonical_path],
         beforeStart() { assert.ok(invocationActive, "startup callback must not survive as a network callback"); },
@@ -120,9 +120,9 @@ test("C3 typed dispatch returns one original caller fence after startup is gone"
   let execution: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartExecution | undefined;
   host.register({ descriptor: { runtime_id: "fixture", display_name: "Fixture", provider_version: "1", capabilities: emptyCapabilityMatrix() },
     async readSession() { return { session, owner, title: "Owned", runs: [], latest_run: null }; },
-    async start(_request, guards) { execution = guards; return { ref: { session_id: session.session_id, run_id: "run" }, frozen: {
+    async start(_request: AgentStartRequest, guards?: AgentStartExecution) { execution = guards; return { ref: { session_id: session.session_id, run_id: "run" }, frozen: {
       role_id: "reader", execution: "read-only", prompts: [], skills: [], host_tools: [], mcp_tools: [], mcp_sources: [], text_materials: [], budget: null, directory, model_id: "fixture" } }; },
-  } as AgentRuntimeAdapter);
+  } as unknown as AgentRuntimeAdapter);
   registerAgentHostCapabilities({ register(definition, handler) { handlers.set(definition.capability_id, handler); return () => {}; } },
     { agentHost: () => host, projectId: () => owner.project_id, authority: () => ({ manifest, authorizedDirectories: [directory.canonical_path],
       beforeStart() { assert.ok(invocationActive); }, beforeDispatch() { return () => { assert.ok(explicit, "original explicit authority revoked"); }; } }) });

@@ -20,14 +20,12 @@ Migration: `goal-reorg-f2`
 - 负责：无桌面窗口的服务协议、命令参数与生命周期；通过 `runServer(args, ports)` 接收现有 CLI 组合的端口。
 - 不负责：第二个模型运行时、Goal 或 Artifact 事实、桌面窗口启动。
 - 公开入口：`@molis-ai/molis-work-app-server`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/app-host`。
-- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-im-ui`、`@molis-ai/molis-work-module-local-collab`。方向：apps → 组合根 → 公开合同（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
+- 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-module-local-collab`。方向：apps → 组合根 → 公开合同（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
   - 恢复不复制 Catalog、不另建成果存储，也不初始化完整的动作提供方。
   - 本包不依赖 Host 或 desktop；本机授权、网关证明和成果恢复适配留在 Host，由产品 CLI 注入。
   - `server` 核心不依赖本包或 desktop，保持 local-host → core 的嵌入不成环。
   - 成果的 ID、版本、内容摘要与生产者由 Artifacts owner 校验，缺插件或来源凭据时保留提示。
   - 资产包不提供执行身份或团队共享授权：恢复使用宿主固定 actor，原 owner 仅记来源 metadata；team_project 在目标创建前拒绝，不默改为个人范围（D0002）。
-- 改动后必跑：`node scripts/run-tests.mjs tests/cross-device-continuity.test.ts tests/cross-device-gateway.test.ts tests/server-cli.test.ts`
+- 改动后必跑：`node scripts/run-tests.mjs tests/cross-device-continuity.test.ts tests/cross-device-launcher.test.ts tests/server-cli.test.ts`
 - 相关手册：[docs/platform/STORAGE-AND-EXCHANGE.md](../../docs/platform/STORAGE-AND-EXCHANGE.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
-
-已有成员需由本机管理员重跑 `molis-work server authorize …`，显式授权按 `WORK_PROGRESS_CONTINUITY_PROTOCOL` 发现的接续动作；不自动扩大旧授权。

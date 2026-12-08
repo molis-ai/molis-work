@@ -18,10 +18,24 @@ test("natural Chinese questions retrieve relevant evidence and respect domain; e
   const draft=await generateCogniaDraft(ownCogniaStores(run => run(store)),{mode:"query",question:"知识导入有什么原则？",domain_id:domain.id},{completeText:async input=>{const prompt=modelPromptText(input);calls++;assert.ok(!prompt.includes("OTHER_DOMAIN_SECRET"));return "# 原则\n保留原文与来源 [S1]";}});assert.equal(calls,1);assert.equal(draft.references.length,1);
   await assert.rejects(generateCogniaDraft(ownCogniaStores(run => run(store)),{mode:"query",question:"火星河流"},{completeText:async()=>{throw Error("must not call");}}),/没有找到相关资料/);
 }));
-test("missing provider, failure, invalid citations, cancellation and context limit never create knowledge",()=>run(async store=>{
+test("missing provider, failure, an empty answer, cancellation and context limit never create knowledge",()=>run(async store=>{
   const source=store.createMaterial({title:"source",body:"evidence"}), input={mode:"synthesize",material_ids:[source.id]};
   await assert.rejects(generateCogniaDraft(ownCogniaStores(run => run(store)),input,{}),/尚未配置/);
-  for(const output of ['missing heading','# x\nuncited','# x\n[S1] and [S9]'])await assert.rejects(generateCogniaDraft(ownCogniaStores(run => run(store)),input,{completeText:async()=>output}));
+  for(const output of ['','# only a title','  \n '])await assert.rejects(generateCogniaDraft(ownCogniaStores(run => run(store)),input,{completeText:async()=>output}),{code:"cognia.model_invalid"});
   const abort=new AbortController();await assert.rejects(generateCogniaDraft(ownCogniaStores(run => run(store)),input,{signal:abort.signal,completeText:async()=>{abort.abort();return "# x\n[S1]";}}),/取消/);
   const large=store.createMaterial({title:"large",body:"a".repeat(100_001)});await assert.rejects(generateCogniaDraft(ownCogniaStores(run => run(store)),{...input,material_ids:[large.id]},{completeText:async()=>"unused"}),/100,000/);assert.equal(store.drafts().length,0);assert.equal(store.materials().length,2);
+}));
+test("BP cognia AI draft kept: no title takes the question, no or invalid citations still save the draft marked uncited",()=>run(async store=>{
+  const source=store.createMaterial({title:"source",body:"evidence"}), stores=ownCogniaStores(run => run(store));
+  const asked=await generateCogniaDraft(stores,{mode:"synthesize",material_ids:[source.id],question:"整理一下证据\n第二行"},{completeText:async()=>"A finding without a heading [S1]"});
+  assert.equal(asked.title,"整理一下证据","the question's first line names a draft without a title");assert.equal(asked.body,"A finding without a heading [S1]");assert.equal(asked.uncited,undefined);
+  const named=await generateCogniaDraft(stores,{mode:"synthesize",material_ids:[source.id]},{completeText:async()=>"no heading at all"});
+  assert.equal(named.title,"source","without a question the selected materials' titles name it");assert.equal(named.uncited,true);
+  const uncited=await generateCogniaDraft(stores,{mode:"synthesize",material_ids:[source.id]},{completeText:async()=>"# x\nuncited"});
+  assert.equal(uncited.title,"x");assert.equal(uncited.body,"uncited");assert.equal(uncited.uncited,true);
+  const mixed=await generateCogniaDraft(stores,{mode:"synthesize",material_ids:[source.id]},{completeText:async()=>"# x\n[S1] and [S9]"});
+  assert.equal(mixed.body,"[S1] and","a citation of a source that was not given is dropped");assert.equal(mixed.uncited,undefined);
+  const invalid=await generateCogniaDraft(stores,{mode:"synthesize",material_ids:[source.id]},{completeText:async()=>"# x\nOnly [S9]"});
+  assert.equal(invalid.body,"Only","only invalid citations: dropped");assert.equal(invalid.uncited,true);
+  assert.equal(store.drafts().length,5);assert.equal(store.drafts().filter(draft=>draft.uncited).length,3);
 }));

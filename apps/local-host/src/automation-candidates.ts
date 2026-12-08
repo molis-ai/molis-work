@@ -1,14 +1,14 @@
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { AutomationCandidate, ScanServiceHints } from "@molis-ai/molis-work-service-automation-recommender";
+import type { AutomationCandidate, ScanServiceHints } from "./automation-recommender/index.js";
 import type { AutomationGap, AutomationSignal } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { SKILLS_READ_PERMISSION, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { openedAgentDefinitions } from "./agent-definitions/agent-definitions.js";
 import { observedSkillCatalog } from "./agent-definitions/skill-catalog-host.js";
 import { projectAgentDefinitionEntries } from "./agent-definitions/kit-report.js";
-import { connectorDirectory } from "./connector-directory.js";
-import { builtinIntegrationDeclarations, existingIntegrationRegistry, type IntegrationDeclarationsView } from "./builtin-integrations.js";
-import { withConnectorConnections } from "./connector-connection-store.js";
+import { connectorDirectory } from "./connectors/directory.js";
+import { builtinIntegrationDeclarations, existingIntegrationRegistry, type IntegrationDeclarationsView } from "./integration-registry.js";
+import { withConnectorConnections } from "./connectors/store.js";
 import type { ProjectPluginHost } from "./project-plugin-ports.js";
 import { observedScopeInstallations, type ScopeInstallation } from "./scope-installations.js";
 import { readWorkbenchText } from "./ui-error-words.js";
@@ -41,10 +41,10 @@ function skillSignals(skill: SkillCatalogEntry): AutomationSignal[] {
 /** Only registrations already visible in the original directories can become candidates. */
 function skillCandidate(skill: SkillCatalogEntry, locale: string | undefined): AutomationCandidate {
   const { ref, pack } = skill;
-  return { category: "skills", key: JSON.stringify([ref.source.plugin_id, ref.source.publisher_signature, ref.skill_id]), title: skill.name, names: [ref.skill_id],
+  return { category: "skills", key: JSON.stringify([ref.source.plugin_id, ref.skill_id]), title: skill.name, names: [ref.skill_id],
     match: skillSignals(skill), existing: skill.state !== "off", reason: skill.when_to_use || skill.description,
     effect: candidateWord("workbench.automation-candidates.skill-effect", locale),
-    requirements: [pack.title + " · " + pack.version, pack.publisher_label, ...skill.tools],
+    requirements: [pack.title, pack.publisher_label, ...skill.tools],
     risk: skill.runs_scripts
       ? candidateWord("workbench.automation-candidates.skill-risk-scripts", locale)
       : candidateWord("workbench.automation-candidates.skill-risk-quota", locale), next: { kind: "skill", ref } };
@@ -102,10 +102,9 @@ export async function automationCandidates(home: string, source: ProjectPluginHo
   if (definitions) {
     const scope = await observedScopeInstallations(source, project);
     const installations = new Map(scope.installations.map(row => [row.record.install_id, row]));
-    const track = (id: string, generation?: string) => {
+    const track = (id: string) => {
       const row = installations.get(id), record = row?.record;
-      if (!row || !record || row.recoveryCode || record.state !== "running" || projectAllows(record.plugin_id) === false
-        || generation !== undefined && record.installation_generation !== generation) return false;
+      if (!row || !record || row.recoveryCode || record.state !== "running" || projectAllows(record.plugin_id) === false) return false;
       tracked.set(id, row);
       return true;
     };
@@ -113,7 +112,7 @@ export async function automationCandidates(home: string, source: ProjectPluginHo
     const skills = await catalog.list({ actor_id: caller.actor_id, project_id: caller.project_id, audience: "user", principal: caller.principal, locale: caller.locale, signal: caller.signal,
       permissions: [SKILLS_READ_PERMISSION] }, {});
     for (const skill of skills.skills) {
-      if (!skill.availability.available || !track(skill.ref.install_id, skill.ref.installation_generation)) continue;
+      if (!skill.availability.available || !track(skill.ref.install_id)) continue;
       settingsRevisions.set(settingsKey(skill.ref.install_id, skill.ref.skill_id), skill.settings_revision);
       rows.push(skillCandidate(skill, locale));
     }

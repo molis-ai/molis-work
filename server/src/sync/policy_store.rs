@@ -32,15 +32,18 @@ pub(super) fn decode(row: Option<&Value>, space: &str) -> ApiResult<Value> {
 }
 
 pub(super) async fn save(db: &D1Database, space: &str, update: PolicyUpdate) -> ApiResult<Value> {
-    db.prepare("INSERT OR IGNORE INTO sync_policy VALUES (?,0,?,'[]')")
-        .bind(&[space.into(), empty(space).to_string().into()])?
-        .run()
-        .await?;
-    let changed = db.prepare("UPDATE sync_policy SET revision=?,json=?,namespaces=? WHERE space=? AND revision=? RETURNING revision")
+    db.prepare(
+        "INSERT OR IGNORE INTO sync_policy(space,revision,json,namespaces) VALUES (?,0,?,'[]')",
+    )
+    .bind(&[space.into(), empty(space).to_string().into()])?
+    .run()
+    .await?;
+    let changed = db.prepare("UPDATE sync_policy SET revision=?,json=?,namespaces=?,cascades=? WHERE space=? AND revision=? RETURNING revision")
         .bind(&[
             JsValue::from_f64((update.revision + 1) as f64),
             update.value.to_string().into(),
             serde_json::to_string(&update.namespaces)?.into(),
+            serde_json::to_string(&update.cascades)?.into(),
             space.into(),
             JsValue::from_f64(update.revision as f64),
         ])?

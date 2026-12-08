@@ -32,6 +32,9 @@ test("ASC-56 每种格式按自己的地址和头要列表，读出去重、排�
     assert.throws(() => modelListRequest(bad, "anthropic-messages", "k"), (error: { code?: string }) => error.code === "agent.model_list.invalid_url");
   }
   assert.equal(modelListRequest("http://127.0.0.1:11434/v1", "openai-chat-completions", "k").url.href, "http://127.0.0.1:11434/v1/models");
+  // BLIND-18 / D-30: a model served on this machine is asked without a key, and the request names none.
+  assert.deepEqual(modelListRequest("http://127.0.0.1:11434/v1", "openai-chat-completions", "").headers, { accept: "application/json" });
+  assert.equal("x-api-key" in modelListRequest("http://127.0.0.1:1234", "anthropic-messages", "").headers, false);
 
   const listed = readModelList(JSON.stringify({ data: [
     { id: "b-model", display_name: "B" }, { id: "a-model" }, { id: "b-model" }, { id: "" }, { id: 7 }, null, { id: "c", display_name: "c" },
@@ -78,7 +81,7 @@ test("ASC-56 设置页取模型：填的密钥、已存的连接都能取；已�
     assert.equal(seen.length, 0);
 
     // D0276: a list with no key or an unknown connection rejects without creating or changing the registry.
-    const registryPath = path.join(root, "home", "connectors", "connectors.db");
+    const registryPath = path.join(root, "home", "home", "home.db");
     const registrySnapshot = () => existsSync(registryPath) ? readFileSync(registryPath) : null;
     const registryBefore = registrySnapshot();
     for (const form of [{ base_url: serviceA, api_format: "anthropic-messages" },

@@ -1,20 +1,20 @@
 import assert from "node:assert/strict";
 import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginBackgroundExecution, PluginExecutionControl, PluginStartContext, PluginRouteRequest, PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginBackgroundExecution, PluginExecutionControl, PluginStartContext, PluginRouteRequest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { homeProbe } from "./home-runtime.js";
 
 export function backgroundProbe(name = "backgroundprobe", scope: "home" | "project" = "home", version = "1.0.0") {
-  const probe = homeProbe(name, version), handles: PluginBackgroundExecution<string>[] = [], controls: PluginExecutionControl[] = [], preflight: PluginUpgradeContext[] = [];
+  const probe = homeProbe(name, version), handles: PluginBackgroundExecution<string>[] = [], controls: PluginExecutionControl[] = [];
   const callers: ActionExecutionContext[] = [], requests: PluginRouteRequest[] = [];
   const input = { type: "object", required: ["id"], properties: { id: { type: "string", minLength: 1 } } };
   const state = { enum: ["running", "succeeded", "failed"] };
-  const status: ActionDefinition<{ id: string }, { state: string }> = { ...probe.state, capability_id: `${name}.status`, action: { ...probe.state.action, scope,
-    input_schema: input, output_schema: { type: "object", required: ["state"], properties: { state } } } };
-  const start: ActionDefinition<{ id: string }, { id: string; state: string }> = { ...probe.ask, capability_id: `${name}.start`, action: { ...probe.ask.action, scope,
+  const status = { ...probe.state, capability_id: `${name}.status`, action: { ...probe.state.action, scope,
+    input_schema: input, output_schema: { type: "object", required: ["state"], properties: { state } } } } as ActionDefinition<{ id: string }, { state: string }>;
+  const start = { ...probe.ask, capability_id: `${name}.start`, action: { ...probe.ask.action, scope,
     permissions: ["storage:private", "model:invoke", `${name}:write`], input_schema: input,
     output_schema: { type: "object", required: ["id", "state"], properties: { id: { type: "string" }, state } },
-    background_job: { status: { capability_id: status.capability_id, version: status.version }, id: "id", input: "id", state: "state", done: ["succeeded"], failed: ["failed"] } } };
+    background_job: { status: { capability_id: status.capability_id }, id: "id", input: "id", state: "state", done: ["succeeded"], failed: ["failed"] } } } as ActionDefinition<{ id: string }, { id: string; state: string }>;
   const serial = { ...start, capability_id: `${name}.background-serial`, action: { ...start.action, scheduling: undefined } };
   const undeclared = { ...start, capability_id: `${name}.undeclared`, action: { ...start.action, background_job: undefined } };
   const query = { ...undeclared, capability_id: `${name}.query`, operation: "query" as const, action: { ...undeclared.action, kind: "query" as const } };
@@ -23,7 +23,6 @@ export function backgroundProbe(name = "backgroundprobe", scope: "home" | "proje
     beforeStart: async (_caller: ActionExecutionContext) => {},
     signal: undefined as AbortSignal | undefined,
   };
-  probe.definition.validateUpgrade = ({ context }) => { preflight.push(context); };
   if (scope === "project") probe.definition.stop = async context => {
     assert.throws(() => context.services!.storage!.set("after-stop", "refused"), { code: "plugin.grant_denied" });
     await probe.behavior.stop(context);
@@ -58,6 +57,6 @@ export function backgroundProbe(name = "backgroundprobe", scope: "home" | "proje
       ...[start, serial, undeclared, query].map(definition => ({ ...definition, handle: run })),
     ], routes: [...contribution.routes!, { ...binding, handle: request => { requests.push(request); return binding.handle(request); } }] };
   };
-  return { ...probe, start, status, serial, undeclared, query, behavior, lifecycle: probe.behavior, preflight, handles, controls, callers, requests,
+  return { ...probe, start, status, serial, undeclared, query, behavior, lifecycle: probe.behavior, handles, controls, callers, requests,
     stored: (key: string) => probe.contexts.at(-1)!.services!.storage!.get(key) };
 }

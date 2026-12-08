@@ -7,8 +7,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
-import { ciYmlTouchesNative, decideJob, decideNative, extractNativeCiSlice, FULL_WHEN, NATIVE_RUN_WHEN, outputLines, securityList } from "../scripts/ci-test-selection.mjs";
-import { decideChecks } from "../scripts/ci-check-selection.mjs";
+import { ciYmlTouchesNative, decideJob as rawDecideJob, decideNative as rawDecideNative, extractNativeCiSlice, FULL_WHEN, NATIVE_RUN_WHEN, outputLines, securityList } from "../scripts/ci-test-selection.mjs";
+const decideJob = rawDecideJob as (input: { job: string; list: unknown; affected?: unknown; failure?: string; weights?: Record<string, number> }) => { mode: string; shards: number[]; files: string[]; reasons: string[] };
+const decideNative = rawDecideNative as (input: { affected?: unknown; failure?: string; root?: string; base?: string; ciYmlBase?: string; ciYmlHead?: string }) => ReturnType<typeof rawDecideNative>;
+import { decideChecks as rawDecideChecks } from "../scripts/ci-check-selection.mjs";
+const decideChecks = rawDecideChecks as (input: { affected?: unknown; failure?: string }) => ReturnType<typeof rawDecideChecks>;
 import { blockingJobs, blockingTestRuns, evaluateExpression, jobBlock, stepScript, workflow } from "./fixtures/ci-workflow.js";
 
 const repoRoot = fileURLToPath(new URL("..", import.meta.url));

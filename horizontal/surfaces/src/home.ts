@@ -3,7 +3,7 @@ import type { PresentationOverview, PresentationOverviewDeclaration } from "@mol
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SurfaceGroup, SurfaceHomeEnable, SurfaceHomeStart, SurfaceInstallationRef, SurfaceLede, SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
-import { isPresentationOverviewReader, isPresentationValuesReader, presentationOverviewProblems } from "@molis-ai/molis-work-plugin-sdk/presentation";
+import { isPresentationOverviewReader, presentationOverviewProblems } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ComposeRead } from "./composition.js";
 import { composeObjects, groupState, readAttention, retainDisplayedOperations, type ObjectSource } from "./objects.js";
@@ -38,12 +38,12 @@ function ledeOf(answer: PresentationOverview, owner: TextOwner): SurfaceLede | u
 }
 
 const installation = (plugin: HomePlugin): SurfaceInstallationRef => {
-  const { scope, install_id, home: { installation_generation, version, manifest_digest } } = plugin;
-  return { scope, install_id, installation_generation, version, manifest_digest };
+  const { scope, install_id, home: { installation_generation, manifest_digest } } = plugin;
+  return { scope, install_id, installation_generation, manifest_digest };
 };
-const refOf = (target: { capability_id: string; version: number }) => target.capability_id + "@" + target.version;
+const refOf = (target: { capability_id: string }) => target.capability_id;
 const matchesReference = (target: ExactActionReference, view: ActionView) =>
-  target.capability_id === view.capability_id && target.version === view.version && target.provider_id === view.provider.provider_id;
+  target.capability_id === view.capability_id && target.provider_id === view.provider.provider_id;
 const usable = (view: ActionView) => view.availability.available && actionReachesAudience(view.action, "user");
 
 function scopedViews(views: readonly ActionView[], plugin: HomePlugin, ref: string): ActionView[] {
@@ -92,7 +92,10 @@ async function readOverviews(read: ComposeRead, home: SurfaceHomePorts, groups: 
         return;
       }
     }
-    read.ports.diagnostic?.("overview_unavailable", { plugin_id: owner, provider_id: job.view.provider.provider_id, ref: viewRef(job.view) });
+    const reason = "error" in result
+      ? (typeof (result.error as { code?: unknown })?.code === "string" ? String((result.error as { code: string }).code) : result.error instanceof Error ? result.error.name : "error")
+      : `invalid:${presentationOverviewProblems(job.declaration, result.value).slice(0, 3).join(",") || "summary"}`;
+    read.ports.diagnostic?.("overview_unavailable", { plugin_id: owner, provider_id: job.view.provider.provider_id, ref: viewRef(job.view), reason });
   });
   return overviews;
 }
@@ -199,30 +202,7 @@ function outlineGroup(owner: string, overview: OverviewAnswer | undefined, visib
     items: own.map(row => row.item), outline: nodes.map(entry => entry.node) }];
 }
 
-async function composePageCards(read: ComposeRead, home: SurfaceHomePorts) {
-  const granted = read.ports.caller.allowed_actions ?? [];
-  const views = read.views.filter(view => view.action.scope === "project" && view.action.audiences.includes("plugin")
-    && granted.some(ref => ref.provider_id === view.provider.provider_id && ref.capability_id === view.capability_id && ref.version === view.version)
-    && (isPresentationValuesReader(view) || isPresentationOverviewReader(view)));
-  const page = { ...read, views, ports: { ...read.ports, relations: () => [] } };
-  const overviews = await readOverviews(page, home, groupInstallations(read.plugins), new Set());
-  const sources: ObjectSource[] = (read.request.subjects ?? []).map(subject => ({ subject, kind: "request" }));
-  for (const { job, answer } of overviews.values()) {
-    for (const subject of answer.subjects) sources.push({ subject, kind: "overview", plugin: job.plugin });
-  }
-  const objects = await composeObjects(page, sources);
-  const owners = new Set([...overviews.keys(), ...objects.visible.map(row => row.item.owner_plugin_id)]);
-  const groups: SurfaceGroup[] = [...owners].sort(compareCodeUnits).map(owner => {
-    const rows = objects.visible.filter(row => row.item.owner_plugin_id === owner);
-    const overview = overviews.get(owner);
-    return { kind: "plugin", owner_plugin_id: owner, ...groupState(rows, objects.unreadableOwners.has(owner)),
-      items: rows.map(row => row.item), plugin_card: overview ? { summary: overview.summary, ...(overview.note ? { note: overview.note } : {}) } : {} };
-  });
-  return { groups, simpler: objects.visible.some(row => row.simpler), adjusted: false, facts: objects.facts };
-}
-
 export async function composeHome(read: ComposeRead, home: SurfaceHomePorts) {
-  if (read.ports.caller.home_page) return composePageCards(read, home);
   const attention = readAttention(read);
   const groups = groupInstallations(read.plugins);
   const considered = new Set<ActionView>();
@@ -238,10 +218,8 @@ export async function composeHome(read: ComposeRead, home: SurfaceHomePorts) {
   const attentionRows = objects.visible.filter(row => row.attention);
   const above = new Set(attentionRows.flatMap(({ item }) => [subjectKey(item.subject), ...(item.merged ?? []).map(entry => subjectKey(entry.subject))]));
   const attended = new Set(objects.readable.filter(row => row.attention).map(row => row.item.owner_plugin_id));
-  const pinned = new Map(read.request.home_order?.map((owner, index) => [owner, index]));
-  const rank = (owner: string) => pinned.get(owner) ?? pinned.size;
   cards.sort((a, b) => Number(attended.has(b.owner)) - Number(attended.has(a.owner))
-    || rank(a.owner) - rank(b.owner) || a.order - b.order || compareCodeUnits(a.owner, b.owner));
+    || a.order - b.order || compareCodeUnits(a.owner, b.owner));
   const attentionGroup: SurfaceGroup = { kind: "attention", ...groupState(attentionRows, attention.unreadable || objects.unreadableAttention),
     items: attentionRows.map(row => row.item), ...(objects.excluded ? { excluded: objects.excluded } : {}) };
   const displayed = [...attentionRows];

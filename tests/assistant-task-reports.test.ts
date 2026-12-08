@@ -32,7 +32,7 @@ const opener = (store: AssistantStore, opened: StoredWork[] = []) => async (proj
 const roundIn = (store: AssistantStore, work: StoredWork, text: string) =>
   store.addRound(work.work_id, { run_id: `run-${work.work_id}`, text, materials: [], context: null, started_at: new Date().toISOString(), written_by: "host", report_only: true });
 
-const SOURCE = { capability_id: "demo.tasks", version: 1, provider_id: "plugin:demo" };
+const SOURCE = { capability_id: "demo.tasks", provider_id: "plugin:demo" };
 const ORIGIN = { surface: "demo", title: "示例", icon: "list" };
 const task = (over: Record<string, unknown> = {}) => ({ subject: { kind: "demo_task", id: "t1" }, title: "整理周报", state: "done", details: [], waiting: false, updated_at: "2026-11-15T10:00:00.000Z",
   executor: { kind: "plugin", label: "示例" }, serves: [], scope: "project", commands: [], decisions: [], open: null, reports_to: "assistant", ...over });
@@ -82,20 +82,20 @@ test("PWA-157 a report whose round could not start yet is looked at again when t
   assert.equal(asked.length, 2, "and once reported, not again");
 });
 
-const view = (id: string, operation: "query" | "command") => ({ capability_id: id, version: 1, operation, provider: { provider_id: "plugin:demo" }, action: { title: id } }) as ActionView;
+const view = (id: string, operation: "query" | "command") => ({ capability_id: id, operation, provider: { provider_id: "plugin:demo" }, action: { title: id } }) as ActionView;
 
 test("PWA-156 the report's round reads and does nothing else: no command, no sub-task, no proposal, no delivery, no memory", async () => {
   const invoked: string[] = [];
   const full = { manifest: {}, prompts: {}, authorizedDirectories: [], actions: async () => ({
     discover: async () => [view("demo.read", "query"), view("demo.write", "command")],
     delegate: {}, deliver: {}, memory: { list: async () => [] }, offer: async () => ({ offer_id: "o" }), direct: () => true,
-    invoke: async (reference: { capability_id: string }) => { invoked.push(reference.capability_id); return { ok: true }; } }) } as AgentStartAuthority;
+    invoke: async (reference: { capability_id: string }) => { invoked.push(reference.capability_id); return { ok: true }; } }) } as unknown as AgentStartAuthority;
   const client = await reportOnlyAuthority(full).actions!("prologue");
   assert.deepEqual((await client.discover()).map(one => one.capability_id), ["demo.read"], "only what reads is offered");
   for (const missing of ["delegate", "deliver", "memory", "offer"] as const) assert.equal(client[missing], undefined, `${missing} is not given`);
   assert.equal(client.direct?.(view("demo.write", "command")), false);
-  assert.deepEqual(await client.invoke({ capability_id: "demo.read", version: 1, provider_id: "plugin:demo" }, {}), { ok: true });
-  await assert.rejects(client.invoke({ capability_id: "demo.write", version: 1, provider_id: "plugin:demo" }, {}), (error: { code?: string }) => error.code === "assistant.action_revoked");
+  assert.deepEqual(await client.invoke({ capability_id: "demo.read", provider_id: "plugin:demo" }, {}), { ok: true });
+  await assert.rejects(client.invoke({ capability_id: "demo.write", provider_id: "plugin:demo" }, {}), (error: { code?: string }) => error.code === "assistant.action_revoked");
   assert.deepEqual(invoked, ["demo.read"], "a command is refused before it reaches its provider");
 });
 

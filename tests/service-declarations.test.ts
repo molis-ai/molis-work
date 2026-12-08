@@ -10,7 +10,7 @@ import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/p
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
-import { runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { runningProjectPluginPlatforms } from "@molis-ai/molis-work-app-local-host";
 
 // specs/archive/repository-anti-corruption/slices/pg022-manifest-declarations.md, P3: a plugin's image connections are declared in its
 // Manifest (`image_generation`) and nowhere else. A Manifest's own model choice (`settings_entries.model_configuration`) was retired with its
@@ -19,19 +19,19 @@ import { runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
 const IMAGES = { read_permission: "notes:read", write_permission: "notes:write", generate_permission: "notes:generate" };
 const manifest = (extra: Record<string, unknown>, permissions = ["storage:private", "model:invoke", "notes:read", "notes:write", "notes:generate"]) => ({
   plugin_uuid: "2be19f6f-5834-4668-8ffa-2f41b1a12c89", version: "0.1.0", name: "Notes", kind: "native",
-  publisher: { publisher_id: "example", signature: "publisher-a" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: permissions.map(permission => ({ permission, reason: "自己的设置" })),
-  capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...extra,
+  capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...extra,
 });
 const settings = defineSettingsActions({ scope: "home",
-  read: { capability_id: "probe.preferences.read", version: 1, title: "读取", description: "读取偏好", permissions: ["storage:private"] },
-  write: { capability_id: "probe.preferences.write", version: 1, effect: "local_write", title: "保存", description: "保存偏好", permissions: ["storage:private"] },
+  read: { capability_id: "probe.preferences.read", title: "读取", description: "读取偏好", permissions: ["storage:private"] },
+  write: { capability_id: "probe.preferences.write", effect: "local_write", title: "保存", description: "保存偏好", permissions: ["storage:private"] },
 });
 /** A Home personal setting of its own, declared the ordinary way; `beside` adds members next to `entries`, `read` and `write`. */
 const preferences = (beside: Record<string, unknown> = {}) => ({ actions: [settings.read, settings.write], settings_entries: {
   entries: [{ key: "probe.model", title: { key: "common.save" }, layers: ["personal"], schema: { type: "object",
     required: ["provider_id", "model_id"], properties: { provider_id: { type: "string" }, model_id: { type: "string" } } } }],
-  read: { capability_id: settings.read.capability_id, version: 1 }, write: { capability_id: settings.write.capability_id, version: 1 }, ...beside } });
+  read: { capability_id: settings.read.capability_id }, write: { capability_id: settings.write.capability_id }, ...beside } });
 
 test("RAC-311 the Manifest's image_generation declares its store, names and the permissions the Manifest holds; settings no longer carry a model choice of their own", () => {
   assert.deepEqual(parsePluginManifest(manifest({ image_generation: IMAGES })).image_generation, IMAGES);
@@ -52,7 +52,7 @@ test("RAC-312 Images' image connections are its own Manifest's declaration and n
   const find = (id: string) => BUILTIN_PLUGIN_CATALOG.find(entry => entry.manifest.plugin_uuid === id)!;
   assert.equal(find("9be7b865-e8f0-45b5-9a69-56d79237ad94").manifest.image_generation, IMAGES_IMAGE_GENERATION);
   assert.deepEqual(BUILTIN_PLUGIN_CATALOG.filter(entry => entry.manifest.image_generation).map(entry => entry.manifest.plugin_uuid), ["9be7b865-e8f0-45b5-9a69-56d79237ad94"]);
-  for (const entry of BUILTIN_PLUGIN_CATALOG) assert.equal("image_generation" in (entry.runtime ?? {}), false, `${entry.manifest.plugin_uuid}: runtime.image_generation`);
+  for (const entry of BUILTIN_PLUGIN_CATALOG) assert.equal("image_generation" in (entry.project_runtime ?? {}), false, `${entry.manifest.plugin_uuid}: project_runtime.image_generation`);
 });
 
 /** The same definition whose Manifest also asks for `extra`, with the `model:invoke` permission image generation needs. */
@@ -70,7 +70,7 @@ test("RAC-313 a definition that declares image connections and is not on the Hos
   // Reaching the project's actions opens its plugins' platform.
   await f.host.actionClient(project.reference).discover({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: [] });
   const store = await f.host.withProject(project.reference, runtime => runtime.store);
-  const platform = await runningProjectPlatform(store, project.project_id);
+  const [platform] = await runningProjectPluginPlatforms(store, project.project_id);
   assert.ok(platform, "the project's platform runs");
   const name = "besideimages", beside = ownerFilesProbe(name, "project");
   const definition = declaring(beside.withoutFiles(), { image_generation: { read_permission: beside.read, write_permission: beside.write, generate_permission: beside.write } });

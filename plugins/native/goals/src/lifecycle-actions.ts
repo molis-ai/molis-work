@@ -4,12 +4,12 @@ import { affectsGoalSlices } from "./contract/goal-action-definition.js";
 import { ActionError, bindActionHandler, type ActionDefinition, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { GoalsLifecycleApi, GoalsCommandApi, GoalsQueryApi, GoalRecord } from "./contract/goals.js";
 import { goalAction, goalActor } from "./action-contract.js";
-import { identifier, count, boolean, object } from "./contract/goal-actions.js";
+import { identifier, text, count, boolean, object } from "./contract/goal-actions.js";
 import { goalRecordSchema, goalArchiveResultSchema, goalTrashResultSchema, goalEntryActions } from "./contract/goal-actions.js";
 
 type ActiveInput = { goal_id: string; reason: string; idempotency_key: string };
 type ArchiveInput = ActiveInput & { archived: boolean };
-type TrashInput = ActiveInput & { trashed: boolean; user_confirmed: boolean };
+type TrashInput = Omit<ActiveInput, "reason"> & { reason?: string; trashed: boolean; user_confirmed: boolean };
 export interface GoalsLifecycleActionPorts {
   lifecycle: GoalsLifecycleApi;
   setActiveGoal: GoalsCommandApi["setActiveGoal"];
@@ -21,12 +21,12 @@ const notForPlugins = <I, O>(definition: ActionDefinition<I, O>): ActionDefiniti
 const write = { goal_id: identifier, reason: identifier, idempotency_key: identifier };
 export const goalsLifecycleActions = {
   active: goalEntryActions.active,
-  archive: affectsGoalSlices(goalAction<ArchiveInput, ReturnType<GoalsLifecycleApi["setArchived"]>>("goals.archive.set", 1, "设置目标归档状态", "已完成的目标可以归档，也可恢复归档；归档清除匹配的当前目标，保留原完成事实和全部历史", "local_write",
+  archive: affectsGoalSlices(goalAction<ArchiveInput, ReturnType<GoalsLifecycleApi["setArchived"]>>("goals.archive.set", "设置目标归档状态", "任何状态的目标都可以归档，也可恢复归档；归档清除匹配的当前目标，保留原有事实和全部历史", "local_write",
     object({ ...write, archived: boolean }), goalArchiveResultSchema), "home", "search", "mainline"),
   // Trashed Goals can be restored; it stays out of generated plugins because it needs the person's confirmation.
-  trash: affectsGoalSlices(notForPlugins(goalAction<TrashInput, ReturnType<GoalsLifecycleApi["setTrashed"]>>("goals.trash.set", 1, "移入或恢复回收站", "仅在用户明确确认指定目标后执行。移入回收站会停用它的关系并清除当前目标标记，之后可恢复；恢复时只恢复两端可用的关系，保留未恢复关系和完整历史", "local_write",
-    object({ ...write, trashed: boolean, user_confirmed: boolean }), goalTrashResultSchema)), "home", "search", "mainline"),
-  trashed: goalAction<PageRequest, Page<GoalRecord> & { observed_event_cursor: number }>("goals.trash.list", 1, "读取回收站", "读取当前项目回收站中的完整目标与事件游标；不会修改状态或打开页面", "query",
+  trash: affectsGoalSlices(notForPlugins(goalAction<TrashInput, ReturnType<GoalsLifecycleApi["setTrashed"]>>("goals.trash.set", "移入或恢复回收站", "仅在用户明确确认指定目标后执行。移入回收站会停用它的关系并清除当前目标标记，之后可恢复；恢复时只恢复两端可用的关系，保留未恢复关系和完整历史", "local_write",
+    object({ ...write, reason: text, trashed: boolean, user_confirmed: boolean }, ["goal_id", "idempotency_key", "trashed", "user_confirmed"]), goalTrashResultSchema)), "home", "search", "mainline"),
+  trashed: goalAction<PageRequest, Page<GoalRecord> & { observed_event_cursor: number }>("goals.trash.list", "读取回收站", "读取当前项目回收站中的完整目标与事件游标；不会修改状态或打开页面", "query",
     object(pageFields, []), object({ ...pageSchema(goalRecordSchema).properties, observed_event_cursor: count })),
 } as const;
 

@@ -17,8 +17,8 @@ const sdkEntry = (JSON.parse(readFileSync(join(sdkDirectory, "package.json"), "u
 type Declaration = { capability_id: string; operation: string; action: { scope: string; audiences: string[]; effect?: string; plugin?: false } };
 interface Sdk {
   [name: string]: unknown;
-  defineDueRemindersAction(id: string, version: number, kinds: string[], title: string, permissions: string[]): Declaration;
-  defineArtifactCompareAction(id: string, version: number, title: string, permissions: string[]): Declaration;
+  defineDueRemindersAction(id: string, kinds: string[], title: string, permissions: string[]): Declaration;
+  defineArtifactCompareAction(id: string, title: string, permissions: string[]): Declaration;
   FRAGMENT_ANY_OBJECT: string;
   FRAGMENT_INTENTS: readonly unknown[];
   FRAGMENT_GRANULARITIES: readonly unknown[];
@@ -64,14 +64,13 @@ test("the SDK exports are working functions, among them the ones W2-03 added", (
     "defineInstructionPrompt", "instructed",
   ]) assert.equal(typeof sdk[name], "function", name);
   assert.equal(sdk.FRAGMENT_ANY_OBJECT, "molis.any-object");
-  assert.equal(sdk.ARTIFACT_LINK_SUBJECTS_BATCH, 200);
   assert.ok(sdk.FRAGMENT_INTENTS.length > 0 && sdk.FRAGMENT_GRANULARITIES.length > 0 && sdk.FRAGMENT_ROLES.length > 0);
   assert.equal("defineSearchQueryAction" in sdk, false, "decision 19 removed the on-demand search source");
 
   // What an author gets from the helpers is the same declaration the Host registers.
-  const reminders = sdk.defineDueRemindersAction("notes.reminders.window", 1, ["note"], "到期提醒", ["notes:read"]);
+  const reminders = sdk.defineDueRemindersAction("notes.reminders.window", ["note"], "到期提醒", ["notes:read"]);
   assert.deepEqual([reminders.operation, reminders.action.scope, reminders.action.audiences], ["query", "home", ["user"]]);
-  assert.equal(sdk.defineArtifactCompareAction("notes.artifacts.compare", 1, "笔记", ["notes:read"]).action.effect, "read", "a helper writes the effect it declares");
+  assert.equal(sdk.defineArtifactCompareAction("notes.artifacts.compare", "笔记", ["notes:read"]).action.effect, "read", "a helper writes the effect it declares");
 });
 
 // The rule is checked on source it can be shown wrong on: a new helper without an export fails, an exception that outlived its reason fails.
@@ -97,8 +96,8 @@ test("R2-01/02/03: an author builds a closed action input and keeps its scope an
   const input = objectSchema(properties, ["title"]);
   const meta = { title: "Read", description: "Read notes", audiences: ["user"] as const, permissions: ["notes:read"],
     subject_kinds: ["note"], input_schema: input };
-  const action = createActionDefinition("notes.read", "query", meta, 1);
-  assert.deepEqual(action, { capability_id: "notes.read", version: 1, operation: "query", action: { ...meta, kind: "query", effect: "read", scope: "project" } });
+  const action = createActionDefinition("notes.read", "query", meta);
+  assert.deepEqual(action, { capability_id: "notes.read", operation: "query", action: { ...meta, kind: "query", effect: "read", scope: "project" } });
   assertActionInput(input, { title: "a" });
   assertActionInput(input, { title: "a", tags: ["x", null] });
   // An undeclared field is dropped, not refused (W1-b).
@@ -107,7 +106,7 @@ test("R2-01/02/03: an author builds a closed action input and keeps its scope an
     assert.throws(() => assertActionInput(input, value), { code: "actions.input_invalid" });
   }
   assert.throws(() => assertActionInput(objectSchema(properties), { title: "a" }), { code: "actions.input_invalid" });
-  const command = createActionDefinition("notes.home", "local_write", { ...meta, scope: "home", scheduling: "concurrent" }, 1);
+  const command = createActionDefinition("notes.home", "local_write", { ...meta, scope: "home", scheduling: "concurrent" });
   assert.equal(command.action.scope, "home");
   assert.equal(command.action.kind, "operation");
   assert.equal(command.action.scheduling, "concurrent");

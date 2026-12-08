@@ -9,7 +9,7 @@ import { recordedCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { openTestHome } from "./fixtures/test-home.js";
 
 const command: ActionDefinition<Record<string, never>, null> = {
-  capability_id: "example.platform.save", version: 1, operation: "command", action: {
+  capability_id: "example.platform.save", operation: "command", action: {
     title: "Save", description: "A rejected write", kind: "operation", effect: "local_write", scope: "project", audiences: ["mcp"],
     permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "null" },
   },
@@ -32,11 +32,12 @@ test("W3-02-G1-01 real gateway preserves owner kind and details and marks only t
   const send = (body: Record<string, unknown>) => fetch(origin + "/api/internal/action-service", { method: "POST", headers: {
     origin, "content-type": "application/json", "x-molis-work-control-token": controlToken, "x-molis-work-idempotency-key": randomUUID(),
     "x-molis-work-client-proof": createMcpClientProof(home, clientId, home, typeof body.instance_id === "string" ? body.instance_id : null),
+    "x-molis-work-operation": String(body.operation),
   }, body: JSON.stringify({ home_id: homeId, project_id: project.project_id, ...body }) });
   const directory = await send({ operation: "discover" });
   const { instance_id } = await directory.json();
   const rawId = randomUUID();
-  const denied = await send({ operation: "invoke", instance_id, call_id: rawId, capability: { capability_id: command.capability_id, version: 1 }, input: {} });
+  const denied = await send({ operation: "invoke", instance_id, call_id: rawId, capability: { capability_id: command.capability_id }, input: {} });
   assert.equal(denied.status, 409);
   assert.deepEqual(await denied.json(), { error: "原资料已变化", code: "example.stale", details, call_id: rawId });
   assert.equal(denied.headers.get("x-molis-work-call-id"), rawId);
@@ -58,7 +59,7 @@ test("W3-02-G1-01 real gateway preserves owner kind and details and marks only t
   assert.equal(malformed.headers.get("x-molis-work-call-id"), null);
   assert.deepEqual(host.callLog!.find(doorId), []);
   failure = Object.assign(new Error("存储读取失败"), { code: "EIO", details: { private_driver: "not owner data" } });
-  const internal = await send({ operation: "invoke", instance_id, call_id: randomUUID(), capability: { capability_id: command.capability_id, version: 1 }, input: {} });
+  const internal = await send({ operation: "invoke", instance_id, call_id: randomUUID(), capability: { capability_id: command.capability_id }, input: {} });
   assert.equal(internal.status, 500);
   const internalBody = await internal.json();
   assert.deepEqual([internalBody.error, internalBody.code], ["存储读取失败", "actions.execution_failed"]);
@@ -106,16 +107,16 @@ test("W3-02-G1-03/04 real platform routes reject JSON and UTF-8 byte overflow be
 test("W3-02-G1-03 real Home, Placement and Contextual routes preserve owner details, trusted recorded numbers and unknown failure messages", { timeout: 60_000 }, async t => {
   const { host, origin, controlToken, createProject } = await openTestHome(t);
   const project = await createProject("Platform owner failures"), target = await createProject("Move target");
-  const reader = defineSubjectContextAction("example.platform.subject", 1, "example_note", "Example note", []);
-  const mover = defineObjectMoveAction("example.platform.move", 1, ["example_note"], "Example note", []);
-  const write: ActionDefinition<{ id: string }, null> = { ...command, capability_id: "example.platform.write", action: {
-    ...command.action, audiences: ["user"], subject_kinds: ["example_note"], input_schema: {
+  const reader = defineSubjectContextAction("example.platform.subject", "example_note", "Example note", []);
+  const mover = defineObjectMoveAction("example.platform.move", ["example_note"], "Example note", []);
+  const write = { ...command, capability_id: "example.platform.write", action: {
+    ...command.action, audiences: ["user" as const], subject_kinds: ["example_note"], input_schema: {
       type: "object", properties: { id: { type: "string" } }, required: ["id"],
     },
-  } };
-  const offers = defineFragmentOffersAction("example.platform.fragment", 1, ["example_note"], "Example note", [], [{
+  } } as ActionDefinition<{ id: string }, null>;
+  const offers = defineFragmentOffersAction("example.platform.fragment", ["example_note"], "Example note", [], [{
     offer_id: "check", title: "检查", intent: "understand", apply: "result", hint: "检查这段内容", granularities: ["range"],
-    action: { capability_id: write.capability_id, version: 1 },
+    action: { capability_id: write.capability_id },
   }]);
   const note = { id: "note-1", project_id: project.project_id, body: "原有正文" };
   const details = { current_version: 4, call_id: "owner-data-only", code: "owner-data-only" };
@@ -172,7 +173,7 @@ test("W3-02-G1-03 real Home, Placement and Contextual routes preserve owner deta
 });
 
 test("W3-02-G1-03 Search and Contextual HTTP preserve real Host refusals and unknown directory failures", { timeout: 60_000 }, async t => {
-  const entries = defineSearchEntriesAction("example.platform.search.entries", 1,
+  const entries = defineSearchEntriesAction("example.platform.search.entries", 
     [{ kind: "example_note", title: "Example note", surface: "example-notes" }], "Example notes", [], "project", ["user"]);
   let directoryFailure: Error | undefined;
   const { host, origin, controlToken, createProject } = await openTestHome(t, { host: {

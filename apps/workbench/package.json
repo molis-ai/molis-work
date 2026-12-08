@@ -17,6 +17,14 @@
     "./terminal": {
       "types": "./dist/terminal/index.d.ts",
       "import": "./dist/terminal/index.js"
+    },
+    "./board": {
+      "types": "./dist-board/index.d.ts",
+      "import": "./dist-board/index.js"
+    },
+    "./board-parts": {
+      "types": "./dist/board-parts.d.ts",
+      "import": "./dist/board-parts.js"
     }
   },
   "files": [
@@ -25,15 +33,15 @@
     "README.md"
   ],
   "scripts": {
-    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json && node tooling/build-client.mjs",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p tsconfig.browser.json"
+    "clean": "node -e \"for(const d of ['dist','dist-board'])require('node:fs').rmSync(d,{recursive:true,force:true})\"",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.board.json && tsc -p tsconfig.browser.json && node tooling/build-client.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.board.json && tsc -p tsconfig.browser.json"
   },
   "dependencies": {
     "@molis-ai/molis-work-contracts": "workspace:*",
     "@molis-ai/molis-work-design-system": "workspace:*",
-    "@molis-ai/molis-work-im-ui": "workspace:*",
     "@molis-ai/molis-work-module-artifacts": "workspace:*",
+    "@molis-ai/molis-work-module-projects": "workspace:*",
     "@molis-ai/molis-work-module-shelf": "workspace:*",
     "@molis-ai/molis-work-plugin-coding": "workspace:*",
     "@molis-ai/molis-work-plugin-cognia": "workspace:*",
@@ -60,5 +68,8 @@
     "@molis-ai/molis-work-ui-host": "workspace:*",
     "@xterm/addon-fit": "^0.11.0",
     "@xterm/xterm": "^6.0.0"
+  },
+  "devDependencies": {
+    "@molis-ai/molis-work-design-board": "workspace:*"
   }
 }

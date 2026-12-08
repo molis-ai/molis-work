@@ -9,7 +9,7 @@ import { code, codePackageServices, serviceAction, servicesCode } from "./fixtur
 // this installation's own concurrent command that declares `background_job`, with the original caller's authority, and it ends when the
 // instance stops. RAC-236 is this slice's.
 
-const STATUS = { capability_id: "example.bg.status", version: 1 };
+const STATUS = { capability_id: "example.bg.status" };
 const declared = (definition: ActionDefinition): ActionDefinition =>
   ({ ...definition, action: { ...definition.action, background_job: { status: STATUS, id: "id", input: "id", state: "state", done: ["done"], failed: ["failed"] } } }) as ActionDefinition;
 const START = declared(serviceAction("example.bg.start"));

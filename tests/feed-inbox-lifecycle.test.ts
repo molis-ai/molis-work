@@ -9,11 +9,12 @@ import test from "node:test";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createTestSourcePull, completedSourcePull } from "./fixtures/source-pull.js";
 import {
-  DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard,
+  DEMO_PROJECT_ID, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, recordInstallConsent, seedDemoBoard,
 } from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
-import { FEED_ACTION_PERMISSIONS, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
-import { createLocalFeedApplication, createLocalFeedSourceScheduler, createLocalFeedSourceService } from "./fixtures/feed-library.js";
+import { FEED_ACTION_PERMISSIONS, feedManifest, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
+import { createLocalFeedApplication, createLocalFeedSourceScheduler, createLocalFeedSourceService, feedDatabaseOf } from "./fixtures/feed-library.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 type FeedApp = ReturnType<typeof createLocalFeedApplication>;
 type SourceRecord = Parameters<FeedApp["ingestItem"]>[0]["source"];
@@ -139,8 +140,8 @@ test("restoring an ignored Feed item closes an entry that is still pending for i
     feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived");
     // An entry that predates this behaviour is not left pending by the restore. The person can no longer reopen an
     // ignored item's entry (see below), so the stale state is written the way an older version left it.
-    store.db.prepare("UPDATE attention_entries SET status = 'open', completed_at = NULL, revision = revision + 1 WHERE project_id = ? AND subject_id = ?")
-      .run(DEMO_PROJECT_ID, item.item_id);
+    feedDatabaseOf(store.db).prepare("UPDATE molis_attention_entries SET status = 'open', completed_at = NULL, revision = revision + 1 WHERE subject_id = ?")
+      .run(item.item_id);
     assert.deepEqual(entriesOf(feed, item.item_id), ["manual:open", "source_rule:open"]);
     feed.restoreToFeed(DEMO_PROJECT_ID, item.item_id);
     assert.deepEqual(entriesOf(feed, item.item_id), ["manual:dismissed", "source_rule:dismissed"]);
@@ -313,10 +314,13 @@ esac
     seedDemoBoard(database);
     const store = new LocalProjectDatabase(database), host = new MolisWorkLocalHost({ homeDirectory: hostHome, membersWithoutCatalog: "every shipped plugin", completeText: null });
     try {
+      // The person turned Feed on in the project, as its plugin switch records it (batch 113 P3): reading the library sends out, so it passes
+      // only on the stored allow that switch writes. A Host with no catalog has no switch to press; this is that press.
+      await recordInstallConsent(host.permissions!.service, feedManifest, DEMO_PROJECT_ID, { principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID });
       const service = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID);
       const source = service.register({ kind: "research_library", repository: "fixture/research", research_source: "obs" }).source;
       const owner: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID, permissions: [...FEED_ACTION_PERMISSIONS] };
-      const client = host.actionClient(molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID }));
+      const client = typedActionClient(host.actionClient(molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID })));
       const sync = (key: string) => client.invoke(owner, feedSourceActions.sync, { source_id: source.source_id, idempotency_key: key });
       const items = () => [...service.feed.reads.items(DEMO_PROJECT_ID, source.source_id)].map(item => service.feed.getFeedItem(DEMO_PROJECT_ID, item.item_id));
       publish("第一版结论");
@@ -429,7 +433,7 @@ test("a capture whose call is refused by a revoked grant is thrown again and its
       feed.outRules.create(DEMO_PROJECT_ID, { name: "budget", match: { contains: "budget" }, admission: "inbox" });
       const before = { entries: entriesOf(feed, item.item_id), item: feed.getFeedItem(DEMO_PROJECT_ID, item.item_id) };
       // The one write boundary a Runtime commits a step with: the synchronous capture step runs inside this transaction.
-      const run = () => store.db.transaction(() => { void feed.evaluateItems(DEMO_PROJECT_ID, [item.item_id]); }).immediate();
+      const run = () => feedDatabaseOf(store.db).transaction(() => { void feed.evaluateItems(DEMO_PROJECT_ID, [item.item_id]); }).immediate();
 
       // 1. Synchronous rethrow of the original refusal.
       assert.throws(run, (error: unknown) => error === refusal, `${refused}: the caller gets the publish's own refusal, thrown during the call`);

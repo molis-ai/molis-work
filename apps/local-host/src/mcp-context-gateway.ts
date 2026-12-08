@@ -4,7 +4,7 @@ import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai
 import type { RuntimeProjectApplicationApi, RuntimeProjectConnectionState } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { withCallId } from "@molis-ai/molis-work-kernel";
 import { actionGatewayHomeId, isGatewayCallId } from "./action-gateway.js";
-import { closedRecord, MCP_CONTEXT_PATH, readContextMetadata, readProtocolContext, type ContextCacheUpdate } from "./mcp-context-envelope.js";
+import { closedRecord, readContextMetadata, readProtocolContext, type ContextCacheUpdate } from "./mcp-context-envelope.js";
 import { localMcpContextTools, lookupContextTool } from "./mcp-context-tools.js";
 import { requireMcpRuntimeContextHost } from "./mcp-authority.js";
 import { runtimeConnectionIdentity } from "./mcp-event-identity.js";
@@ -14,19 +14,17 @@ import { createRuntimePanelSessionLinker } from "./runtime-panel-session.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import { ProjectDeletionService, type ProjectDeletionPorts } from "./project-deletion-service.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import { readLocalWebBody, requestAbortSignal, sendLocalGatewayJson as sendLocalWebJson } from "./web-http.js";
+import { requestAbortSignal, sendLocalGatewayJson as sendLocalWebJson } from "./web-http.js";
 import { homeHostUrl } from "./host-endpoint.js";
 import { gatewayActionErrorResponse } from "./ui-error-words.js";
 import { lastUsedLocale } from "./ui-locale-memory.js";
 
-interface ContextGatewayOwner {
+export interface ContextGatewayOwner {
   home: string; host: MolisWorkLocalHost; withCatalog: LocalWebCatalogRunner; deletion: ProjectDeletionPorts;
 }
 
-/** Mounted after the existing Home token, Origin and one-time-key gate. No catalog opens during describe or validation. */
-export async function handleMcpContextHttp(request: IncomingMessage, response: ServerResponse, url: URL, owner: ContextGatewayOwner): Promise<boolean> {
-  if (url.pathname !== MCP_CONTEXT_PATH) return false;
-  if (request.method !== "POST") { sendLocalWebJson(response, 405, { error: "只支持本机 POST 调用" }); return true; }
+/** The gateway's `context.*`, reached after the existing Home token, Origin and one-time-key gate. No catalog opens during describe or validation. */
+export async function serveRuntimeContext(request: IncomingMessage, response: ServerResponse, rawBody: Record<string, unknown>, owner: ContextGatewayOwner): Promise<void> {
   const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "Runtime 上下文连接已断开"));
   const instance = owner.host.instanceId;
   let cache: ContextCacheUpdate = { kind: "none" };
@@ -35,14 +33,14 @@ export async function handleMcpContextHttp(request: IncomingMessage, response: S
     if (owner.host.instanceId !== instance || owner.host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "原常驻服务已关闭");
   };
   try {
-    const body = closedRecord(await readLocalWebBody(request, 64 * 1024), ["operation", "home_id", "instance_id", "metadata", "protocol", "tool", "call_id"]);
+    const body = closedRecord(rawBody, ["operation", "home_id", "instance_id", "metadata", "protocol", "tool", "call_id"]);
     if (body.home_id !== actionGatewayHomeId(owner.home)) throw new ActionError("actions.home_mismatch", "连接的常驻服务属于另一个 Home");
     check();
-    if (body.operation === "describe") {
+    if (body.operation === "context.describe") {
       if (Object.keys(body).some(key => !["operation", "home_id"].includes(key))) throw new ActionError("actions.input_invalid", "上下文发现参数无效");
-      sendLocalWebJson(response, 200, { instance_id: instance }); return true;
+      sendLocalWebJson(response, 200, { instance_id: instance }); return;
     }
-    if (typeof body.operation !== "string" || !["tool", "restore", "alias"].includes(body.operation) || !isGatewayCallId(body.call_id)) throw new ActionError("actions.input_invalid", "上下文操作无效");
+    if (typeof body.operation !== "string" || !["context.tool", "context.restore", "context.alias"].includes(body.operation) || !isGatewayCallId(body.call_id)) throw new ActionError("actions.input_invalid", "上下文操作无效");
     if (body.instance_id !== instance) throw new ActionError("actions.host_replaced", "常驻服务已重启，请重新解析上下文");
     const host = readContextMetadata(body.metadata, owner.home), protocol = readProtocolContext(body.protocol);
     // Identity is derived before any owner storage is opened, never read from a tool argument.
@@ -61,7 +59,6 @@ export async function handleMcpContextHttp(request: IncomingMessage, response: S
     const failed = gatewayActionErrorResponse(error, lastUsedLocale(owner.home));
     if (!response.destroyed) sendLocalWebJson(response, failed.status, { ...failed.body, instance_id: instance, cache });
   } finally { disconnected.dispose(); }
-  return true;
 }
 
 async function executeContext(owner: ContextGatewayOwner, body: Record<string, unknown>,
@@ -73,18 +70,19 @@ async function executeContext(owner: ContextGatewayOwner, body: Record<string, u
   })), isMissingPanel: error => error instanceof ActionError && error.code === "actions.missing" });
   let linking: Promise<void> | undefined;
   const alias = () => linking ??= link(host, protocol.runtimeSessionId);
-  if (body.operation === "alias") {
+  if (body.operation === "context.alias") {
     if (body.tool !== undefined) throw new ActionError("actions.input_invalid", "面板关联不能携带工具参数");
     await alias();
     return null;
   }
   const state = new RuntimeProjectConnection(), connection = recordedConnection(state, update);
   const requiredHost = () => requireMcpRuntimeContextHost({ runtimeContextHost: host }, protocol);
-  if (body.operation === "restore") {
+  if (body.operation === "context.restore") {
     if (body.tool !== undefined) throw new ActionError("actions.input_invalid", "恢复连接不能携带工具参数");
-    const resolution = await withCatalog({ homeDirectory: owner.home }, catalog => catalog.resolveRuntimeContext(host.runtimeContext, host.projectSuggestionClues ?? []));
+    const effective = requiredHost();
+    const resolution = await withCatalog({ homeDirectory: owner.home }, catalog => catalog.resolveRuntimeContext(effective.runtimeContext, effective.projectSuggestionClues ?? []));
     if (resolution.status === "bound" && resolution.connection) connection.accept({ projectId: resolution.connection.project_id,
-      databasePath: resolution.connection.database_path, webBaseUrl: host.webBaseUrl ?? homeHostUrl(owner.home) }, host.runtimeContext);
+      databasePath: resolution.connection.database_path, webBaseUrl: effective.webBaseUrl ?? homeHostUrl(owner.home) }, effective.runtimeContext);
     return null;
   }
   const tool = closedRecord(body.tool, ["name", "arguments"]);
@@ -97,7 +95,7 @@ async function executeContext(owner: ContextGatewayOwner, body: Record<string, u
     await alias(); return withCatalog({ homeDirectory }, catalog => operation(guardedContextCatalog(catalog, check)));
   } },
     connection, requireHost: requiredHost, actorFor: runtimeHost => runtimeConnectionIdentity(runtimeHost, protocol).actor_id,
-    // MCP has no dialog to ask: the files in the default output directory stay where they are, whatever the request carries (SSC-23).
+    // MCP has no dialog to ask: the files in the default location stay where they are, whatever the request carries (SSC-23).
     deleteProject: async (input, runtimeHost, context) => { await alias(); return deletion.deleteProject(owner.home, { ...input, actor_id: runtimeConnectionIdentity(runtimeHost, context).actor_id, output_files: "keep" }); },
     contextSignal: () => signal,
     contextActions: async () => {
@@ -105,7 +103,7 @@ async function executeContext(owner: ContextGatewayOwner, body: Record<string, u
       const reference = state.connection ? molisWorkHostProjectReference(state.connection) : undefined;
       const clientId = `runtime:${host.runtimeContext.runtime_id}`;
       const caller: ActionCallContext = { actor_id: clientId, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId }, project_id: reference?.project_id ?? null, permissions: [], signal };
-      const { service, context } = await authorizeMcpActions(owner.host, caller, owner.home, reference, check, check, check);
+      const { service, context } = await authorizeMcpActions(owner.host, caller, reference, check, check, check);
       await service.discover(context); check();
       return bindActionClient(service, () => context);
     },

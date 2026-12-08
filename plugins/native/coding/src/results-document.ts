@@ -41,6 +41,6 @@ function readCodingResultDocument(context: PluginStartContext, ref: ArtifactRefe
 }
 
 export const codingResultDocumentHandler = (context: PluginStartContext): ActionHandlerBinding => ({
-  capability_id: codingResultDocument.capability_id, version: codingResultDocument.version, execution: "sync",
+  capability_id: codingResultDocument.capability_id, execution: "sync",
   handle: (_caller, input) => readCodingResultDocument(context, (input as CodingResultDocumentInput).reference),
 });

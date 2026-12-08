@@ -7,7 +7,7 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { PLUGIN_ICON_NAMES } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { pluginInstallActions, readCodePackage } from "@molis-ai/molis-work-app-local-host";
-import { PACKAGE_PLUGIN_ID, newPublisher, packageFiles, payloadOf, signedPackage, type PackageFiles } from "./fixtures/code-package.js";
+import { PACKAGE_PLUGIN_ID, packageAuthor, packageFiles, payloadOf, codeBundle, type PackageFiles } from "./fixtures/code-package.js";
 import { fixture as homeFixture, mac, person, ref } from "./fixtures/home-sandbox.js";
 
 // BL-713 (PG-011; specs/archive/repository-anti-corruption/slices/pg011-pg017-remaining.md §5): a view's `icon` is a name from the platform's
@@ -54,11 +54,11 @@ test("RAC-2625 readCodePackage reads the Manifest itself: given an unverified pa
 });
 
 test("RAC-2625 a package that names an icon outside the platform's set is refused, at signing and at the Host's preview, and one that names a set icon installs", mac, async t => {
-  assert.throws(() => signedPackage(newPublisher(), stageIcon("not-a-glyph")), outsideTheSet, "the author cannot sign it");
+  assert.throws(() => codeBundle(packageAuthor(), stageIcon("not-a-glyph")), outsideTheSet, "the author cannot sign it");
   const h = await homeFixture(t);
   const { files, manifest } = packageFiles("example", stageIcon("not-a-glyph"));
-  await assert.rejects(h.projectClient().invoke(person(), ref(pluginInstallActions.preview), { bundle: { payload: payloadOf(manifest, files), signature: null, publisher_key: null } }),
+  await assert.rejects(h.projectClient().invoke(person(), ref(pluginInstallActions.preview), { bundle: { payload: payloadOf(manifest, files) } }),
     outsideTheSet, "the Host reads the Manifest of what it is given, whoever made it");
-  const { installed } = await h.install(signedPackage(newPublisher(), stageIcon("book")));
+  const { installed } = await h.install(codeBundle(packageAuthor(), stageIcon("book")));
   assert.equal((installed as { plugin_id: string }).plugin_id, PACKAGE_PLUGIN_ID, "a name in the set installs");
 });

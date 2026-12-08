@@ -1,11 +1,11 @@
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectPluginId, ProjectPluginRegistry } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { HostSurfaceRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.generated.js";
-import { HOSTED_SURFACES, type HostSurface } from "./host-surface-list.js";
-import type { HomePluginEntry } from "./home-plugins.js";
+import { SHELF_SURFACE, type HostSurface } from "./host-surface-list.js";
 import { ARTIFACTS_PROJECT_PLUGIN_ID } from "@molis-ai/molis-work-module-artifacts";
+import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-projects";
 import { platformSurface } from "@molis-ai/molis-work-ui-host";
 
 // The platform's facts about the plugins this build ships, derived in this one place from the plugins' own registrations
@@ -15,82 +15,66 @@ import { platformSurface } from "@molis-ai/molis-work-ui-host";
 
 export { PLATFORM_PLUGIN_REGISTRATIONS };
 
-/** A declaration the build ships: a catalog plugin's registration, or a platform part the runtime hosts (Shelf, 44B). */
+/** A declaration the build ships: a catalog plugin's registration, or the platform part the Host mounts (Shelf, 44B, 113-4). */
 export type ShippedPart = PluginRegistration | HostSurface;
 
 /**
- * Everything this build ships that the runtime runs and whose declaration the platform reads (stores, upgrades, routes, words, owners,
- * observation, data export, project deletion): the plugin catalog and the platform parts the runtime hosts. The catalog alone is for what a
- * person chooses: membership, the market, the directory, enablement.
+ * Everything this build ships that runs and whose declaration the platform reads (stores, upgrades, routes, words, owners,
+ * observation, data export, project deletion): the plugin catalog and Shelf, the platform part the Host mounts (`ShelfPart`). The catalog
+ * alone is for what a person chooses: membership, the market, the directory, enablement.
  */
 export function shippedParts(): readonly ShippedPart[] {
   // Read at each use, not copied once: callers that extend the catalog list (tests add a probe plugin to it) are seen.
-  return [...PLATFORM_PLUGIN_REGISTRATIONS, ...HOSTED_SURFACES];
+  return [...PLATFORM_PLUGIN_REGISTRATIONS, SHELF_SURFACE];
 }
 
-/** The shipped part a project key names: a catalog plugin or a hosted platform part. */
+/** The shipped part a project key names: a catalog plugin or Shelf. */
 export function shippedPartByProjectKey(key: string): ShippedPart | undefined {
   return shippedParts().find(entry => entry.project_plugin_id === key);
 }
 
-/** The shipped part a Manifest id names: a catalog plugin or a hosted platform part. */
+/** The shipped part a Manifest id names: a catalog plugin or Shelf. */
 export function shippedPartByManifestId(pluginId: string): ShippedPart | undefined {
   return shippedParts().find(entry => entry.manifest.plugin_uuid === pluginId);
 }
 
 /**
- * What makes a catalog unusable (W5-02-REG-02): two entries with one project key, Manifest id or position, a short id in
- * `workbench.clientUses` that names no entry, or a Manifest `dependencies` entry with `enable_with` that names no plugin of the catalog. scripts/generate-plugin-registry.mjs
+ * What makes a catalog unusable (W5-02-REG-02): two entries with one project key or Manifest id, or a Manifest
+ * `dependencies` entry with `enable_with` that names no plugin of the catalog. scripts/generate-plugin-registry.mjs
  * refuses these in the plugins' sources; this holds the built list to the same, and the Host does not start on one. The platform's
- * own framed surfaces (`host-surfaces.ts`, 47-1 C) are held to it beside the plugins: no shared key, Manifest id or class prefix.
+ * own framed surfaces (`host-surfaces.ts`, 47-1 C) are passed beside the catalog via `hostSurfaces` and checked for no shared key or Manifest id.
  */
-export function catalogProblems(catalog: readonly (PluginRegistration | HostSurfaceRegistration)[]): string[] {
+export function catalogProblems(
+  catalog: readonly PluginRegistration[],
+  hostSurfaces: readonly HostSurfaceRegistration[] = [],
+): string[] {
   const problems: string[] = [];
-  const once = (what: string, values: readonly (string | number)[]) => {
-    const seen = new Set<string | number>();
+  const all = [...catalog, ...hostSurfaces];
+  const once = (what: string, values: readonly string[]) => {
+    const seen = new Set<string>();
     for (const value of values) {
       if (seen.has(value)) problems.push(`two plugins have ${what} ${value}`);
       seen.add(value);
     }
   };
-  once("the project key", catalog.map(entry => entry.project_plugin_id));
-  once("the Manifest id", catalog.map(entry => entry.manifest.plugin_uuid));
-  once("the catalog position", catalog.flatMap(entry => "catalog_order" in entry ? [entry.catalog_order] : []));
-  const listed = new Set(catalog.map(entry => entry.project_plugin_id));
-  for (const entry of catalog) {
+  once("the project key", all.map(entry => entry.project_plugin_id));
+  once("the Manifest id", all.map(entry => entry.manifest.plugin_uuid));
+  for (const entry of all) {
     // The Artifact key is named for its gate (scripts/gates/artifacts-platform-ui.mjs), whichever surfaces the registration lists.
     if (entry.project_plugin_id === ARTIFACTS_PROJECT_PLUGIN_ID || platformSurface(entry.project_plugin_id)) problems.push(`${entry.project_plugin_id}: the project key belongs to the platform, not a Plugin`);
-    if (!("catalog_order" in entry)) continue;
-    // A catalog plugin runs once in each partition that enables it; only a hosted platform surface runs in the Home (batch 109-3).
-    if (entry.manifest.runtime?.scope === "home" || "runtime" in entry && entry.runtime !== undefined) {
-      problems.push(`${entry.project_plugin_id}: a catalog plugin runs in each partition, never in the Home (no runtime.scope, no registration runtime)`);
+  }
+  for (const entry of catalog) {
+    // A catalog plugin runs once in each partition that enables it; nothing of the catalog runs in the Home (batch 109-3, 113-4).
+    if (entry.manifest.runtime?.scope === "home") {
+      problems.push(`${entry.project_plugin_id}: a catalog plugin runs in each partition, never in the Home (no runtime.scope)`);
     }
-    for (const id of entry.workbench.clientUses ?? []) if (!listed.has(id)) problems.push(`${entry.project_plugin_id} names ${id} in workbench.clientUses, which is not in the catalog`);
     // A built-in turns on only what this build ships with it: an `enable_with` dependency names a plugin of the catalog.
     for (const dependency of entry.manifest.dependencies ?? []) {
       if (dependency.enable_with && !catalog.some(other => other.manifest.plugin_uuid === dependency.plugin_uuid)) problems.push(`${entry.project_plugin_id} enables ${dependency.plugin_uuid} with it, which is not in the catalog`);
     }
   }
-  // Extra class prefixes a plugin declares for its own rules (PG-070): they decide which rules leave the shared sheet, so one
-  // must not equal or cover a plugin's id namespace or repeat another prefix; the platform's own prefixes are not a plugin's.
-  const claimed = new Map<string, string>();
-  for (const entry of catalog) {
-    for (const prefix of entry.workbench.stylesheetPrefixes ?? []) {
-      if (!/^[a-z][a-z0-9]*-$/u.test(prefix)) problems.push(`${entry.project_plugin_id}: stylesheet prefix ${prefix} is not a lowercase class prefix ending in -`);
-      else if (PLATFORM_STYLE_PREFIXES.has(prefix)) problems.push(`${entry.project_plugin_id}: stylesheet prefix ${prefix} is the platform's`);
-      else if ([...listed].some(id => id === prefix.slice(0, -1) || id.startsWith(prefix))) problems.push(`${entry.project_plugin_id}: stylesheet prefix ${prefix} repeats a plugin's id`);
-      const owner = claimed.get(prefix);
-      if (owner !== undefined) problems.push(owner === entry.project_plugin_id
-        ? `${entry.project_plugin_id} lists stylesheet prefix ${prefix} twice`
-        : `${owner} and ${entry.project_plugin_id} both claim stylesheet prefix ${prefix}`);
-      else claimed.set(prefix, entry.project_plugin_id);
-    }
-  }
   return problems;
 }
-
-/** The platform's own class prefixes, which no plugin's extra prefix may take. */
-const PLATFORM_STYLE_PREFIXES = new Set(["mw-", "pc-"]);
 
 const CATALOG_PROBLEMS = catalogProblems(PLATFORM_PLUGIN_REGISTRATIONS);
 if (CATALOG_PROBLEMS.length > 0) throw new Error(`Built-in plugin catalog: ${CATALOG_PROBLEMS.join("; ")}`);
@@ -140,23 +124,10 @@ export function availableProjectPluginIds(
   return available;
 }
 
-/** Whether a catalog entry runs in the Home: its Manifest says so (PG-011), and `catalogProblems` holds that to the registration's code. */
-export const runsInHome = (entry: Pick<PluginRegistration, "manifest">): boolean => entry.manifest.runtime?.scope === "home";
-
-/** Each hosted surface's Home definition as the owner-files checks read it (Shelf, 44B). */
-export function homeDefinitionEntries(): { definition: PluginDefinition }[] {
-  return HOSTED_SURFACES.flatMap(entry => entry.runtime ? [{ definition: entry.runtime.create() }] : []);
-}
-
-/** The Home Runtime's start list: each registration that runs there, under its project key, with what deleting a project clears of it. */
-export function homePluginEntries(): HomePluginEntry[] {
-  return HOSTED_SURFACES.flatMap(entry => entry.runtime ? [{ ...entry.runtime, scope: "home" as const, key: entry.project_plugin_id, manifest: entry.manifest,
-    project_data: { owner_id: entry.project_plugin_id } }] : []);
-}
-
 /** A project instance a registration declares (PG-067): the factory the project supervisor starts. */
 export interface ProjectRuntimeDeclaration {
   readonly key: ProjectPluginId;
+  readonly manifest: PluginManifest;
   readonly create: () => PluginDefinition;
   readonly package_name: string;
   readonly factory_export: string;
@@ -164,7 +135,7 @@ export interface ProjectRuntimeDeclaration {
 
 /** Each project's built-in start list, in catalog order: every registration that declares a project instance. */
 export function projectRuntimeDeclarations(): ProjectRuntimeDeclaration[] {
-  return PLATFORM_PLUGIN_REGISTRATIONS.flatMap(entry => entry.project_runtime ? [{ ...entry.project_runtime, key: entry.project_plugin_id }] : []);
+  return PLATFORM_PLUGIN_REGISTRATIONS.flatMap(entry => entry.project_runtime ? [{ ...entry.project_runtime, key: entry.project_plugin_id, manifest: entry.manifest }] : []);
 }
 
 /**
@@ -215,10 +186,10 @@ export function enabledWith(projectPluginId: ProjectPluginId, catalog: readonly 
 }
 
 /** Look up an action definition from the generated built-in plugin registry without importing the plugin package. */
-export function registeredHostAction<I = unknown, O = unknown>(capabilityId: string, version?: number): ActionDefinition<I, O> | undefined {
+export function registeredHostAction<I = unknown, O = unknown>(capabilityId: string): ActionDefinition<I, O> | undefined {
   for (const registration of PLATFORM_PLUGIN_REGISTRATIONS) {
     for (const action of registration.manifest.actions ?? []) {
-      if (action.capability_id === capabilityId && (version === undefined || action.version === version)) {
+      if (action.capability_id === capabilityId) {
         return action as ActionDefinition<I, O>;
       }
     }
@@ -239,12 +210,13 @@ function shippedCompanions(pluginId: ProjectPluginId, only: "all" | "required"):
 
 /**
  * The registry Projects validates against, derived from what this build ships. Every partition, the personal space included, starts
- * with the plugins marked `default_enabled` (Schedule) and nothing else: there is no personal-space list of its own (decision 66, user
- * 2026-11-25, batch 108). The person enables the rest; a quick entry that needs one offers to enable it in one step.
+ * with the initial preset in `modules/projects/presets/default-project-plugins.json` and nothing else: there is no personal-space
+ * list of its own (decision 66, batch 108; preset data moved out of built-in registrations in batch 113 D-01). The person enables
+ * the rest; a quick entry that needs one offers to enable it in one step.
  */
 export const BUILTIN_PLUGIN_REGISTRY: ProjectPluginRegistry = {
   has: pluginId => BUILTIN_PLUGIN_IDS.includes(pluginId),
-  initial: () => PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => entry.default_enabled).map(entry => entry.project_plugin_id),
+  initial: () => defaultInitialProjectPluginIds(PLATFORM_PLUGIN_REGISTRATIONS),
   companions: pluginId => shippedCompanions(pluginId, "all"),
   // Removing an optional companion leaves the plugin enabled (V10: Git may be removed alone; Coding then writes in one workspace).
   requires: pluginId => shippedCompanions(pluginId, "required"),

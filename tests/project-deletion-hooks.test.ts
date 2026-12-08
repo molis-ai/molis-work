@@ -7,8 +7,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { DEMO_PROJECT_ID, HOME_DATABASE_TABLES, WORK_RECORDS_PRIORITY, closeHomeEvaluation, createHostObservation, createMolisWorkLocalHost, evaluationForHome,
-  homeProjectOwners, projectDeletedHooksFor, type ProjectDeletedOwner } from "@molis-ai/molis-work-app-local-host";
+import { HOME_DATABASE_TABLES, WORK_RECORDS_PRIORITY, closeHomeEvaluation, createHostObservation, createMolisWorkLocalHost, evaluationForHome, homeProjectOwners, projectDeletedHooksFor, type ProjectDeletedOwner } from "@molis-ai/molis-work-app-local-host";
 import { EVALUATION_HOME_TABLES } from "@molis-ai/molis-work-service-evaluation";
 import { OBSERVATION_HOME_TABLES, ObservationLayer, observationKeys } from "@molis-ai/molis-work-service-observation";
 import { releaseHeldHomeSqlite, withHomeDatabase, withHomeTransaction, type HomeTables } from "@molis-ai/molis-work-storage";
@@ -172,80 +171,6 @@ test("an owner registered again takes the place of the earlier one, and disposin
   });
 });
 
-test("the fixed-id demo is cleared by every owner when it is made again after a deletion, rebuilt or removed, and refuses to start over a clean-up that failed", async () => {
-  await withHome(async ({ home, catalog }) => {
-    const input = { actor_id: "test-user", user_confirmed: true };
-    const owner = recorder("test-demo");
-    const dispose = projectDeletedHooksFor(home).register(owner.owner);
-    try {
-      await catalog.ensureDemoProject(input);
-      assert.deepEqual(owner.calls, [], "a demo made for the first time has no earlier one: nothing is cleared, and no owner has to be reachable");
-      owner.calls.length = 0;
-      await catalog.ensureDemoProject(input);
-      assert.deepEqual(owner.calls, [], "opening the demo that exists clears nothing");
-
-      await catalog.resetDemoProject(input);
-      assert.deepEqual(owner.calls, [DEMO_PROJECT_ID], "rebuilding the demo clears what the owners kept for it");
-      owner.calls.length = 0;
-
-      await catalog.removeDemoProject({ project_id: DEMO_PROJECT_ID, actor_id: "test-user", delete_confirmed: true, idempotency_key: "demo-remove-1" });
-      assert.deepEqual(owner.calls, [DEMO_PROJECT_ID], "removing it runs the owners through the receipt");
-      owner.calls.length = 0;
-      await catalog.ensureDemoProject(input);
-      assert.deepEqual(owner.calls, [DEMO_PROJECT_ID], "an earlier demo was deleted, so every owner clears again before the new one starts");
-
-      owner.state.broken = true;
-      const removed = await catalog.removeDemoProject({ project_id: DEMO_PROJECT_ID, actor_id: "test-user", delete_confirmed: true, idempotency_key: "demo-remove-2" });
-      assert.equal(removed.deletion.cleanup_state, "pending");
-      await assert.rejects(() => catalog.ensureDemoProject(input), /清理/);
-      assert.equal(catalog.listProjects().some(project => project.project_id === DEMO_PROJECT_ID), false, "no new demo is made while the old one's data is still there");
-      owner.state.broken = false;
-      await catalog.ensureDemoProject(input);
-      assert.equal(catalog.listProjectDeletions().find(item => item.deletion_id === removed.deletion.deletion_id)?.cleanup_state, "complete", "making the demo again finished the receipt");
-    } finally { dispose(); }
-  });
-});
-
-test("an owner whose data stays valid for a project that stays is left alone by a rebuild, and cleared by a deletion and by the demo made again", async () => {
-  await withHome(async ({ home, catalog }) => {
-    const input = { actor_id: "test-user", user_confirmed: true };
-    const plain = recorder("test-plain"), kept = recorder("test-kept");
-    const checked: string[] = [];
-    kept.owner = { ...kept.owner, survivesRebuild: true, check() { checked.push("kept"); } };
-    const disposers = [projectDeletedHooksFor(home).register(plain.owner), projectDeletedHooksFor(home).register(kept.owner)];
-    try {
-      await catalog.ensureDemoProject(input);
-      await catalog.resetDemoProject(input);
-      assert.deepEqual([plain.calls, kept.calls, checked], [[DEMO_PROJECT_ID], [], []], "a rebuild neither asks nor clears the owner that survives it, and does not report it as left");
-
-      await catalog.removeDemoProject({ project_id: DEMO_PROJECT_ID, actor_id: "test-user", delete_confirmed: true, idempotency_key: "demo-remove-kept" });
-      assert.deepEqual(kept.calls, [DEMO_PROJECT_ID], "a deletion clears it like the others");
-      await catalog.ensureDemoProject(input);
-      assert.deepEqual(kept.calls, [DEMO_PROJECT_ID, DEMO_PROJECT_ID], "so does the demo made again with the same id after a deletion");
-      assert.equal(await projectDeletedHooksFor(home).clearAll(DEMO_PROJECT_ID, { rebuild: true }).then(left => left.length), 0);
-      assert.equal(kept.calls.length, 2);
-    } finally { for (const dispose of disposers) dispose(); }
-  });
-});
-
-test("a fixed-id demo whose earlier deletion has no owner steps (a receipt from before them) is cleared by every owner before it is made again", async () => {
-  await withHome(async ({ home, catalog }) => {
-    const input = { actor_id: "test-user", user_confirmed: true };
-    const owner = recorder("test-legacy");
-    const dispose = projectDeletedHooksFor(home).register(owner.owner);
-    try {
-      await catalog.ensureDemoProject(input);
-      await catalog.removeDemoProject({ project_id: DEMO_PROJECT_ID, actor_id: "test-user", delete_confirmed: true, idempotency_key: "demo-remove-legacy" });
-      const db = new DatabaseSync(join(home, "projects", "catalog.db"));
-      try { db.exec("PRAGMA busy_timeout = 5000; DELETE FROM project_deletion_steps"); } finally { db.close(); }
-      assert.deepEqual(catalog.listProjectDeletions()[0]?.owner_steps, []);
-      owner.calls.length = 0;
-      await catalog.ensureDemoProject(input);
-      assert.deepEqual(owner.calls, [DEMO_PROJECT_ID], "what that older deletion left is cleared before the demo is made again");
-    } finally { dispose(); }
-  });
-});
-
 const TOKEN = "project-deletion-hooks-test-0123456789";
 
 async function webFixture(t: TestContext) {
@@ -345,8 +270,8 @@ test("SLIM-05 MLC-16 without a running Host, deleting a project clears its work 
       createIfAbsent: (key, value) => { if (secrets.has(key)) return false; secrets.set(key, value); return true; } }, has),
     env: { platformVersion: "0.test", now: () => new Date(), projectClass: () => "user" } });
     for (const project of [gone, kept]) {
-      layer.observed({ actor_id: "local-person", actor_kind: "user", project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], call_id: `call-${project}` },
-        { capability_id: "notes.create", version: 1, provider_id: "notes-install", operation: "command" },
+      layer.observed({ actor_id: "local-person", project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], call_id: `call-${project}` },
+        { capability_id: "notes.create", provider_id: "notes-install", operation: "command" },
         { invocation_id: `inv-${project}`, started_at: Date.now() - 5, ended_at: Date.now(), handler_started: true, input: { title: project }, result: { ok: true }, outcome: { ok: true }, aborted: false });
     }
     layer.close();

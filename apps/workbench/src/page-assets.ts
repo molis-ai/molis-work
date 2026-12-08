@@ -16,7 +16,7 @@ import { SIDE_COMPUTER_STYLES, SIDE_COMPUTER_SCRIPT } from "./side-panel-compute
 import { SIDE_FILES_STYLES } from "./side-panel-files.js";
 import { SIDE_HELP_SCRIPT } from "./side-panel-help.js";
 import { MATERIALS_STAGE_STYLES } from "./materials-stage.js";
-import { CODING_COMPANION_STYLES } from "./styles/coding-companions.js";
+import { COMPANION_PANEL_STYLES } from "./styles/companion-panels.js";
 import { MODEL_SETTINGS_CLIENT_SCRIPT } from "./scripts/settings-models.js";
 import { AGENT_REVIEW_STYLES } from "./agent-review-surface.js";
 import { MODEL_SETTINGS_STYLES } from "./styles/settings-models.js";
@@ -65,6 +65,7 @@ import {
   MATERIALS_RECOVERY_PARTS_STYLES,
   RECOVERY_PARTS_STYLES,
   CODING_BASICS_STYLES,
+  CODE_TOKEN_STYLES,
   HOME_PAGE_ADOPTION_STYLES,
   PLUGIN_TYPEFACE_STYLES,
   TYPEFACE_STYLES,
@@ -80,12 +81,15 @@ import {
   RESPONSIVE_STYLES,
   RUNTIME_PLAN_CLIENT_SCRIPT,
   SETTINGS_IA_NAV_STYLES,
+  SETTINGS_PLUGIN_ENABLE_CLIENT_SCRIPT,
+  SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT,
   SETTINGS_STYLES,
   STYLES,
   WEB_SERVICE_SETTINGS_SCRIPT,
 } from "./browser-assets.js";
 import { PROJECT_SETTINGS_CLIENT_SCRIPT } from "./scripts/project-settings.js";
 import { SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT } from "./scripts/settings-view-height.js";
+import { SETTINGS_REREAD_CLIENT_SCRIPT } from "./scripts/settings-reread.js";
 import { WRITE_CHECKERS_CLIENT_SCRIPT } from "./scripts/write-checkers-client.js";
 import { PROJECT_DIRECTORIES_CLIENT_SCRIPT } from "./scripts/project-directories-client.js";
 import { DETAIL_READING_STYLES } from "./styles/detail-reading.js";
@@ -103,7 +107,6 @@ import { PROJECT_SETTINGS_PAGE_STYLES } from "./styles/project-settings-page.js"
 import { PROJECT_DIRECTORIES_STYLES } from "./styles/project-directories.js";
 import { SURFACE_LANGUAGE_STYLES } from "./styles/surface-language.js";
 import { TAB_WORKSPACE_STYLES } from "./styles/tab-workspace.js";
-import { pluginSettingsStyles, pluginWorkbenchStyles } from "./plugin-workbench.js";
 import { CAPABILITIES_STYLES } from "./styles/capabilities.js";
 import { NAVIGATION_FLOW_STYLES } from "./styles/navigation-flow.js";
 import { TAB_GROUP_STYLES } from "./styles/tab-groups.js";
@@ -119,8 +122,6 @@ import { LOCAL_DIRECTORY_SETTINGS_CLIENT_SCRIPT } from "./settings-local-directo
 import { MEMORY_SETTINGS_CLIENT_SCRIPT } from "./settings-memory.js";
 import { WORK_RECORDS_SETTINGS_LOADER_SCRIPT } from "./settings-work-records.js";
 import { PLUGIN_TRUST_SETTINGS_CLIENT_SCRIPT } from "./settings-plugins.js";
-import { TASK_GRANTS_SETTINGS_CLIENT_SCRIPT } from "./settings-task-grants.js";
-import { TASK_GRANTS_SETTINGS_STYLES } from "./styles/settings-task-grants.js";
 import { AGENT_DIAGNOSTICS_CLIENT_SCRIPT } from "./settings-agent-diagnostics.js";
 import { SETTINGS_UPDATE_CLIENT_SCRIPT } from "./scripts/settings-update.js";
 import { AUTHORIZATION_LAYOUT_STYLES } from "./assistant-permissions.js";
@@ -140,7 +141,7 @@ const ASSISTANT_INTERACTION_STYLES = `${INPUT_RECEIPTS_STYLES}${INTERACTION_QUES
 /** Shared workbench presentation. Kept outside project HTML so the browser can reuse it. Settings opened inside a project draw
  *  here, so the settings pages' own sheets (the connectors' among them) are here as well as in the settings sheet. */
 export function renderMolisWorkWorkbenchStylesheet(): string {
-  return `${STYLES}${MORE_STYLES}${RESPONSIVE_STYLES}${VISUAL_FOUNDATION_PAGE_STYLES}${FOCUS_SECTION_STYLES}${pluginWorkbenchStyles(undefined, "beneath-shell")}${ARTIFACT_EMBED_STYLES}${ARTIFACT_WORKBENCH_STYLES}${IMMERSIVE_NAVIGATION_STYLES}${IMMERSIVE_DIRECTORY_STYLES}${PROJECT_HOME_STYLES}${PLUGIN_STAGE_STYLES}${TAB_WORKSPACE_STYLES}${DETAIL_READING_STYLES}${PROJECT_GUIDANCE_SETTINGS_STYLES}${pluginSettingsStyles()}${SETTINGS_STYLES}${SKILL_SETTINGS_STYLES}${LOCAL_DIRECTORY_SETTINGS_STYLES}${WEB_SEARCH_SETTINGS_STYLES}${MODEL_SETTINGS_STYLES}${MEMORY_SETTINGS_STYLES}${KNOWLEDGE_SETTINGS_STYLES}${PLUGIN_TRUST_SETTINGS_STYLES}${TASK_GRANTS_SETTINGS_STYLES}${KNOWLEDGE_PICKER_STYLES}${PROJECT_SETTINGS_PAGE_STYLES}${PROJECT_DIRECTORIES_STYLES}${CONNECTOR_EXPERIENCE_STYLES}${CAPABILITIES_STYLES}${FUNCTIONS_STYLES}${PAGE_CHROME_OVERLAY}${LINEAR_DENSITY_STYLES}${KEEP_EDITS_TAIL}${RECOVERY_PARTS_STYLES}${CODING_BASICS_STYLES}${HOME_PAGE_ADOPTION_STYLES}${pluginWorkbenchStyles()}${DIFF_VIEW_STYLES}${CODING_COMPANION_STYLES}${AGENT_REVIEW_STYLES}${TYPEFACE_STYLES}${CRAFT_FINISH_STYLES}${ASSISTANT_INTERACTION_STYLES}${NAVIGATION_FLOW_STYLES}${TAB_GROUP_STYLES}${WORKBENCH_NAVIGATION_STYLES}${WORK_LINE_STYLES}${TOP_STRIP_STYLES}${MAINLINE_WORKBENCH_STYLES}${GLYPH_TAB_STYLES}${SIDE_PANEL_STYLES}${SIDE_BROWSER_STYLES}${SIDE_COMPUTER_STYLES}${SIDE_FILES_STYLES}${MATERIALS_STAGE_STYLES}${WHO_STYLES}${SESSION_SOURCE_STYLES}${SESSIONS_SURFACE_STYLES}${GLOBAL_SEARCH_CONTENT_STYLES}${PLACEMENT_STYLES}${CONTEXT_TOOLBAR_STYLES}${PLATFORM_AREA_STYLES}${CONNECTION_NEED_AREA_STYLES}${PACKAGE_INSTALL_AREA_STYLES}${COMPOSER_STYLES}${SUBTASK_CONVERSATION_STYLES}`;
+  return `${STYLES}${MORE_STYLES}${RESPONSIVE_STYLES}${VISUAL_FOUNDATION_PAGE_STYLES}${FOCUS_SECTION_STYLES}${ARTIFACT_EMBED_STYLES}${ARTIFACT_WORKBENCH_STYLES}${IMMERSIVE_NAVIGATION_STYLES}${IMMERSIVE_DIRECTORY_STYLES}${PROJECT_HOME_STYLES}${PLUGIN_STAGE_STYLES}${TAB_WORKSPACE_STYLES}${DETAIL_READING_STYLES}${PROJECT_GUIDANCE_SETTINGS_STYLES}${SETTINGS_STYLES}${SKILL_SETTINGS_STYLES}${LOCAL_DIRECTORY_SETTINGS_STYLES}${WEB_SEARCH_SETTINGS_STYLES}${MODEL_SETTINGS_STYLES}${MEMORY_SETTINGS_STYLES}${KNOWLEDGE_SETTINGS_STYLES}${PLUGIN_TRUST_SETTINGS_STYLES}${KNOWLEDGE_PICKER_STYLES}${PROJECT_SETTINGS_PAGE_STYLES}${PROJECT_DIRECTORIES_STYLES}${CONNECTOR_EXPERIENCE_STYLES}${CAPABILITIES_STYLES}${FUNCTIONS_STYLES}${PAGE_CHROME_OVERLAY}${LINEAR_DENSITY_STYLES}${KEEP_EDITS_TAIL}${RECOVERY_PARTS_STYLES}${CODING_BASICS_STYLES}${CODE_TOKEN_STYLES}${HOME_PAGE_ADOPTION_STYLES}${DIFF_VIEW_STYLES}${COMPANION_PANEL_STYLES}${AGENT_REVIEW_STYLES}${TYPEFACE_STYLES}${CRAFT_FINISH_STYLES}${ASSISTANT_INTERACTION_STYLES}${NAVIGATION_FLOW_STYLES}${TAB_GROUP_STYLES}${WORKBENCH_NAVIGATION_STYLES}${WORK_LINE_STYLES}${TOP_STRIP_STYLES}${MAINLINE_WORKBENCH_STYLES}${GLYPH_TAB_STYLES}${SIDE_PANEL_STYLES}${SIDE_BROWSER_STYLES}${SIDE_COMPUTER_STYLES}${SIDE_FILES_STYLES}${MATERIALS_STAGE_STYLES}${WHO_STYLES}${SESSION_SOURCE_STYLES}${SESSIONS_SURFACE_STYLES}${GLOBAL_SEARCH_CONTENT_STYLES}${PLACEMENT_STYLES}${CONTEXT_TOOLBAR_STYLES}${PLATFORM_AREA_STYLES}${CONNECTION_NEED_AREA_STYLES}${PACKAGE_INSTALL_AREA_STYLES}${COMPOSER_STYLES}${SUBTASK_CONVERSATION_STYLES}`;
 }
 
 /**
@@ -153,7 +154,7 @@ export function renderMolisWorkArrivalStylesheet(): string {
 
 /** Shared settings presentation, reused across project and global settings routes. */
 export function renderMolisWorkSettingsStylesheet(): string {
-  return `${STYLES}${MORE_STYLES}${RESPONSIVE_STYLES}${SETTINGS_STYLES}${SKILL_SETTINGS_STYLES}${LOCAL_DIRECTORY_SETTINGS_STYLES}${WEB_SEARCH_SETTINGS_STYLES}${MODEL_SETTINGS_STYLES}${MEMORY_SETTINGS_STYLES}${KNOWLEDGE_SETTINGS_STYLES}${KNOWLEDGE_PICKER_STYLES}${PLUGIN_TRUST_SETTINGS_STYLES}${ITEM_ROW_STYLES}${TASK_GRANTS_SETTINGS_STYLES}${PROJECT_GUIDANCE_SETTINGS_STYLES}${pluginSettingsStyles()}${VISUAL_FOUNDATION_PAGE_STYLES}${SETTINGS_IA_NAV_STYLES}${COSS_CONTROL_STYLES}${PROJECT_SETTINGS_PAGE_STYLES}${PROJECT_DIRECTORIES_STYLES}${INTERACTION_OPTION_STYLES}${SURFACE_LANGUAGE_STYLES}${LINEAR_DENSITY_STYLES}${KEEP_EDITS_TAIL}${TYPEFACE_STYLES}${PLUGIN_STAGE_STYLES}${FUNCTIONS_STYLES}${CAPABILITIES_STYLES}${CRAFT_FINISH_STYLES}${NAVIGATION_FLOW_STYLES}`;
+  return `${STYLES}${MORE_STYLES}${RESPONSIVE_STYLES}${SETTINGS_STYLES}${SKILL_SETTINGS_STYLES}${LOCAL_DIRECTORY_SETTINGS_STYLES}${WEB_SEARCH_SETTINGS_STYLES}${MODEL_SETTINGS_STYLES}${MEMORY_SETTINGS_STYLES}${KNOWLEDGE_SETTINGS_STYLES}${KNOWLEDGE_PICKER_STYLES}${PLUGIN_TRUST_SETTINGS_STYLES}${ITEM_ROW_STYLES}${PROJECT_GUIDANCE_SETTINGS_STYLES}${VISUAL_FOUNDATION_PAGE_STYLES}${SETTINGS_IA_NAV_STYLES}${COSS_CONTROL_STYLES}${PROJECT_SETTINGS_PAGE_STYLES}${PROJECT_DIRECTORIES_STYLES}${INTERACTION_OPTION_STYLES}${SURFACE_LANGUAGE_STYLES}${LINEAR_DENSITY_STYLES}${KEEP_EDITS_TAIL}${TYPEFACE_STYLES}${PLUGIN_STAGE_STYLES}${FUNCTIONS_STYLES}${CAPABILITIES_STYLES}${CRAFT_FINISH_STYLES}${NAVIGATION_FLOW_STYLES}`;
 }
 
 const PLUGIN_FRAME_MICRO_STYLES = `${SHOW_MORE_STYLES}${MEDIA_ZOOM_STYLES}${FOLLOW_STYLES}${OVERFLOW_FADE_STYLES}${FIELD_FIT_STYLES}${COPY_FEEDBACK_STYLES}${NUMBER_STYLES}${STREAM_TEXT_STYLES}${HIDDEN_SCROLLBAR_STYLES}`;
@@ -170,7 +171,7 @@ export function renderMolisWorkPluginBaseStylesheet(): string {
 @layer reset { *, *::before, *::after { box-sizing: border-box; } button, input, textarea, select { font: inherit; } button { color: inherit; } svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; } [hidden] { display: none !important; } .icon-sprite { position: absolute; width: 0; height: 0; overflow: hidden; } }
 @layer tokens { ${PLUGIN_TYPEFACE_STYLES}${PLUGIN_MOTION_STYLES} }
 @layer foundation { ${PLUGIN_FOUNDATION_STYLES} }
-${PLUGIN_STAGE_LAYER_STYLES}${PLACEMENT_SLOT_STYLES}${PRIMITIVE_PLUGIN_STYLES}${PLUGIN_COSS_CONTROL_STYLES}${PLUGIN_FRAME_MICRO_STYLES}${DIFF_VIEW_STYLES}${PLUGIN_STAGE_FINISH_STYLES}
+${PLUGIN_STAGE_LAYER_STYLES}${PLACEMENT_SLOT_STYLES}${PRIMITIVE_PLUGIN_STYLES}${PLUGIN_COSS_CONTROL_STYLES}${PLUGIN_FRAME_MICRO_STYLES}${DIFF_VIEW_STYLES}${CODE_TOKEN_STYLES}${PLUGIN_STAGE_FINISH_STYLES}
 .appearance-notice.mw-toast { position: fixed; inset-inline: 0; margin-inline: auto; bottom: 22px; z-index: 31; max-width: min(38em, calc(100vw - 24px)); }
 html[data-craft-still] { *, *::before, *::after { transition-duration: 0s !important; transition-delay: 0s !important; } :is(dialog[open], .mw-check, .mw-radio, [data-craft-new], [data-just-opened], [data-just-opened] > *, .is-arriving, .is-arriving *) { animation: none !important; } }
 body .mw-toggle-group {
@@ -207,10 +208,13 @@ body.immersive-workbench .mw-select-picker__trigger:focus-visible { outline: non
     .replace(/#([0-9a-fA-F])\1([0-9a-fA-F])\2([0-9a-fA-F])\3\b/g, "#$1$2$3")
     .replace(/rgba\((\d+),\s*(\d+),\s*(\d+),\s*([.\d]+)\)/g, "rgb($1 $2 $3/$4)")
     .replace(/\boutline:\s*none\b/g, "outline:0")
-    .replace(/\b130ms\b/g, ".13s")
-    .replace(/\b250ms\b/g, ".25s")
-    .replace(/\b420ms\b/g, ".42s")
-    .replace(/\b640ms\b/g, ".64s")
+    .replace(/\bborder:\s*none\b/g, "border:0")
+    .replace(/\b(margin|padding):\s*(\S+)\s+(\S+)\s+\2\s+\3(?=\s*[;}])/g, "$1:$2 $3")
+    .replace(/\b(margin|padding):\s*(\S+)\s+(\S+)\s+\2(?=\s*[;}])/g, "$1:$2 $3")
+    .replace(/\b(margin|padding):\s*(\S+)\s+\2(?=\s*[;}])/g, "$1:$2")
+    .replace(/\b(min|max|clamp|minmax|repeat|cubic-bezier)\(([^()]+)\)/g, (_, fn: string, args: string) => `${fn}(${args.replace(/,\s+/g, ",")})`)
+    .replace(/\b([1-9])00ms\b/g, ".$1s")
+    .replace(/\b([1-9])([1-9])0ms\b/g, ".$1$2s")
     .replace(/\b0\.(\d)/g, ".$1")
     .replace(/\s*-webkit-appearance:\s*none;/g, "");
   {
@@ -272,12 +276,30 @@ body.immersive-workbench .mw-select-picker__trigger:focus-visible { outline: non
     const merged = [...other, ...[...grouped.entries()].map(([decl, sels]) => `${sels.join(",")}{${decl}}`)];
     sheet += `\n@media (prefers-reduced-motion: reduce) { ${merged.join(" ")} }`;
   }
+  // Merge repeated top-level unlayered ellipsis utilities at the first occurrence (before later overrides).
+  // Keep font-variant-numeric: tabular-nums in place so diff tabular-nums always stays after font: shorthands.
+  for (const body of [
+    "min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
+  ]) {
+    const escaped = body.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/:\s+/g, ":\\s*").replace(/;\s+/g, ";\\s*");
+    const ruleRe = new RegExp(`(^|\\n)([ \\t]*)(?!@)([^{};@\\n]+?)\\s*\\{\\s*${escaped}\\s*\\}`, "g");
+    const selectors: string[] = [];
+    let matched = false;
+    sheet = sheet.replace(ruleRe, (whole, lead: string, _indent: string, sel: string) => {
+      const trimmed = sel.trim();
+      if (trimmed.startsWith("&") || trimmed.startsWith(">") || trimmed.startsWith(":where(")) return whole;
+      selectors.push(trimmed);
+      if (!matched) { matched = true; return `${lead}__MERGED_UTILITY__`; }
+      return lead;
+    });
+    if (matched) sheet = sheet.replace("__MERGED_UTILITY__", `${selectors.join(",")} { ${body} }`);
+  }
   return sheet;
 }
 
 /** Shared workbench behavior. Locale strings and project facts remain page-local. */
 export function workbenchClientSource(): string {
-  return `${UI_REQUEST_CLIENT_SCRIPT}${CAPABILITY_ASSET_LOADER}${DROP_ZONE_CLIENT_SCRIPT}${COMPOSER_LOADER_CLIENT_SCRIPT}${COMPOSER_SWEEP_CLIENT_SCRIPT}${MODEL_SETTINGS_CLIENT_SCRIPT}${PROMPT_SETTINGS_CLIENT_SCRIPT}${ASSISTANT_SETTINGS_CLIENT_SCRIPT}${LOCAL_DIRECTORY_SETTINGS_CLIENT_SCRIPT}${WEB_SEARCH_SETTINGS_CLIENT_SCRIPT}${MEMORY_SETTINGS_CLIENT_SCRIPT}${WORK_RECORDS_SETTINGS_LOADER_SCRIPT}${SKILL_SETTINGS_CLIENT_SCRIPT}${KIT_SETTINGS_LOADER_SCRIPT}${CHARACTERS_SETTINGS_LOADER_SCRIPT}${PLUGIN_TRUST_SETTINGS_CLIENT_SCRIPT}${TASK_GRANTS_SETTINGS_CLIENT_SCRIPT}${AGENT_DIAGNOSTICS_CLIENT_SCRIPT}${SETTINGS_UPDATE_CLIENT_SCRIPT}${CLIENT_SCRIPT}${WRITE_CHECKERS_CLIENT_SCRIPT}${PROJECT_DIRECTORIES_CLIENT_SCRIPT}${PROJECT_SETTINGS_CLIENT_SCRIPT}${PROJECT_GUIDANCE_CLIENT_SCRIPT}${RUNTIME_PLAN_CLIENT_SCRIPT}${WEB_SERVICE_SETTINGS_SCRIPT}${SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT}${VISUAL_FOUNDATION_CLIENT_SCRIPT}${SIDE_BROWSER_SCRIPT}${SIDE_COMPUTER_SCRIPT}${SIDE_HELP_SCRIPT}${SIDE_LINKS_SCRIPT}${SYNC_INDICATOR_SCRIPT}${AUTOMATION_RECOMMENDATIONS_LOADER}${appearanceClientSource()}`;
+  return `${UI_REQUEST_CLIENT_SCRIPT}${CAPABILITY_ASSET_LOADER}${DROP_ZONE_CLIENT_SCRIPT}${COMPOSER_LOADER_CLIENT_SCRIPT}${COMPOSER_SWEEP_CLIENT_SCRIPT}${SETTINGS_REREAD_CLIENT_SCRIPT}${SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT}${SETTINGS_PLUGIN_ENABLE_CLIENT_SCRIPT}${MODEL_SETTINGS_CLIENT_SCRIPT}${PROMPT_SETTINGS_CLIENT_SCRIPT}${ASSISTANT_SETTINGS_CLIENT_SCRIPT}${LOCAL_DIRECTORY_SETTINGS_CLIENT_SCRIPT}${WEB_SEARCH_SETTINGS_CLIENT_SCRIPT}${MEMORY_SETTINGS_CLIENT_SCRIPT}${WORK_RECORDS_SETTINGS_LOADER_SCRIPT}${SKILL_SETTINGS_CLIENT_SCRIPT}${KIT_SETTINGS_LOADER_SCRIPT}${CHARACTERS_SETTINGS_LOADER_SCRIPT}${PLUGIN_TRUST_SETTINGS_CLIENT_SCRIPT}${AGENT_DIAGNOSTICS_CLIENT_SCRIPT}${SETTINGS_UPDATE_CLIENT_SCRIPT}${CLIENT_SCRIPT}${WRITE_CHECKERS_CLIENT_SCRIPT}${PROJECT_DIRECTORIES_CLIENT_SCRIPT}${PROJECT_SETTINGS_CLIENT_SCRIPT}${PROJECT_GUIDANCE_CLIENT_SCRIPT}${RUNTIME_PLAN_CLIENT_SCRIPT}${WEB_SERVICE_SETTINGS_SCRIPT}${SETTINGS_VIEW_HEIGHT_CLIENT_SCRIPT}${VISUAL_FOUNDATION_CLIENT_SCRIPT}${SIDE_BROWSER_SCRIPT}${SIDE_COMPUTER_SCRIPT}${SIDE_HELP_SCRIPT}${SIDE_LINKS_SCRIPT}${SYNC_INDICATOR_SCRIPT}${AUTOMATION_RECOMMENDATIONS_LOADER}${appearanceClientSource()}`;
 }
 let compiledClient:string|undefined;
 export function renderMolisWorkWorkbenchClientScript():string {

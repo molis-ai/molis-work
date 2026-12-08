@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { personalConfigRegistrations, pluginImageNamespace, runWithLocale, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { ensureStorageSpace, personalStorageSpace, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { openPersonSettings } from "@molis-ai/molis-work-service-person-settings";
+import { openPersonSettings } from "@molis-ai/molis-work-app-local-host";
 import { imagesManifest, imagesActions as actions } from "@molis-ai/molis-work-plugin-images";
 import { imageRuntimeFixture, imageTerminal, pinImageAccountByCard } from "./fixtures/images-runtime.js";
 
@@ -16,9 +16,9 @@ test("image port inspects without pinning, pins only an authorized binding and h
   t.after(() => { if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous; resetSecretStoreCache(); });
   const f = await imageRuntimeFixture(t), service = f.contexts.at(-1)!.services!.imageGeneration!;
   const secret = "image-runtime-test-value";
-  const account = withConnectorConnections(f.home, store => store.createToken({ serviceId: "image-api", displayName: "Image port", token: secret }));
+  const account = withConnectorConnections(f.home, store => store.createToken({ serviceId: "model-api", displayName: "Image port", token: secret }));
   // A connector binding can already exist before an Images configuration: discovery must not pin it.
-  withConnectorConnections(f.home, store => store.bind({ scopeId: "home", pluginId: "images", slotId: "existing", serviceId: "image-api", connectionId: account.connection_id }));
+  withConnectorConnections(f.home, store => store.bind({ scopeId: "home", pluginId: "images", slotId: "existing", serviceId: "model-api", connectionId: account.connection_id }));
   const target = { slot_id: "existing", base_url: f.input.base_url };
   // Nothing bound under Images' own namespace: never usable (decision 98), and inspecting pins nothing.
   const before = service.inspect(target); assert.equal(before.available, false);
@@ -42,7 +42,7 @@ for (const change of ["disabled", "removed", "disconnected"] as const) test(`W5-
   const previous = process.env.MOLIS_WORK_SECRET_BACKEND; process.env.MOLIS_WORK_SECRET_BACKEND = "file"; resetSecretStoreCache();
   t.after(() => { if (previous === undefined) delete process.env.MOLIS_WORK_SECRET_BACKEND; else process.env.MOLIS_WORK_SECRET_BACKEND = previous; resetSecretStoreCache(); });
   const f = await imageRuntimeFixture(t);
-  const account = withConnectorConnections(f.home, store => store.createToken({ serviceId: "image-api", displayName: "Selected", token: "image-runtime-credential" }));
+  const account = withConnectorConnections(f.home, store => store.createToken({ serviceId: "model-api", displayName: "Selected", token: "image-runtime-credential" }));
   const { connection } = await f.client(null).invoke(actions.saveConnection, f.input);
   pinImageAccountByCard(f.home, connection, account.connection_id);
   withConnectorConnections(f.home, store => {
@@ -73,7 +73,7 @@ test("W5-01-IMGPORT-02: an asynchronous final authority check is refused before 
 
 test("W5-01-IMGPORT-02: actual plugin actions refuse serial and undeclared image dispatch", async t => {
   const make = (name: string, permissions: string[], concurrent: boolean): ActionDefinition<Record<string, never>, unknown> => ({
-    capability_id: `images.port.${name}`, version: 1, operation: "command", action: { title: name, description: "Image port refusal probe", scope: "home",
+    capability_id: `images.port.${name}`, operation: "command", action: { title: name, description: "Image port refusal probe", scope: "home",
       kind: "operation", effect: "local_write", audiences: ["user"], subject_kinds: [], permissions, ...(concurrent ? { scheduling: "concurrent" as const } : {}),
       input_schema: { type: "object" } },
   });
@@ -107,6 +107,7 @@ test("a connection replaced after dispatch returns cannot authorize old image by
   const f = await imageRuntimeFixture(t, { context: context => {
     const imageGeneration = context.services!.imageGeneration!, background = context.services!.background!;
     return { ...context, services: { ...context.services!, background: {
+      ...background,
       start: (work, options) => background.start(async control => { try { return await work(control); } finally { finished(); } }, options),
     }, imageGeneration: { ...imageGeneration,
       async generate(request, options) {
@@ -115,7 +116,7 @@ test("a connection replaced after dispatch returns cannot authorize old image by
       },
     } } };
   } });
-  const account = (name: string) => withConnectorConnections(f.home, store => store.createToken({ serviceId: "image-api", displayName: name, token: `test-image-${name}` }));
+  const account = (name: string) => withConnectorConnections(f.home, store => store.createToken({ serviceId: "model-api", displayName: name, token: `test-image-${name}` }));
   const first = account("first"), second = account("second");
   const { connection } = await f.client(null).invoke(actions.saveConnection, f.input);
   pinImageAccountByCard(f.home, connection, first.connection_id);
@@ -141,7 +142,7 @@ test("W5-01-IMGPORT-02: MCP availability metadata cannot recurse into its own au
 });
 
 // The port's input checks run before the action scope is read: outside an action, input that passes them is refused with image_action_required, input that fails them with image_input_invalid.
-// They count characters, like an action schema's maxLength (Ajv counts code points). WIDE (U+1F7E2) is one character and two UTF-16 units.
+// Two-unit characters and long plugin-owned settings reach the same action authority check.
 const WIDE = "\u{1F7E2}";
 const passes = { code: "plugin.image_action_required" }, refused = { code: "plugin.image_input_invalid" };
 const portFixture = async (t: Parameters<typeof imageRuntimeFixture>[0]) => {
@@ -151,48 +152,48 @@ const portFixture = async (t: Parameters<typeof imageRuntimeFixture>[0]) => {
   return { f, service, request };
 };
 
-test("RAC-2000 a prompt of 32000 two-unit characters (64000 units) passes the port's input check, one more is refused", async t => {
+test("SLIM-20-L1m RAC-2000 image prompts beyond 32000 code points reach the action authority check", async t => {
   const { f, service, request } = await portFixture(t);
   await assert.rejects(service.generate(request({ prompt: WIDE.repeat(32_000) })), passes);
-  await assert.rejects(service.generate(request({ prompt: WIDE.repeat(32_001) })), refused);
+  await assert.rejects(service.generate(request({ prompt: WIDE.repeat(32_001) })), passes);
   await assert.rejects(service.generate(request({ prompt: "a".repeat(32_000) })), passes);
-  await assert.rejects(service.generate(request({ prompt: "a".repeat(32_001) })), refused);
+  await assert.rejects(service.generate(request({ prompt: "a".repeat(32_001) })), passes);
   assert.equal(f.calls.length, 0);
 });
 
-test("RAC-2001 every other port limit counts two-unit characters once: the limit passes, one more is refused", async t => {
+test("SLIM-20-L1m RAC-2001 image settings beyond the old port limits still require action authority", async t => {
   const { service, request } = await portFixture(t);
   const limits = { slot_id: 128, base_url: 2048, expected_revision: 128, model: 200 };
   for (const [field, max] of Object.entries(limits)) {
     await assert.rejects(service.generate(request({ [field]: WIDE.repeat(max) })), passes, `${field} of ${max} characters`);
-    await assert.rejects(service.generate(request({ [field]: WIDE.repeat(max + 1) })), refused, `${field} of ${max + 1} characters`);
+    await assert.rejects(service.generate(request({ [field]: WIDE.repeat(max + 1) })), passes, `${field} of ${max + 1} characters`);
   }
   await assert.rejects(service.generate(request({ size: WIDE.repeat(64) })), passes);
-  await assert.rejects(service.generate(request({ size: WIDE.repeat(65) })), refused);
+  await assert.rejects(service.generate(request({ size: WIDE.repeat(65) })), passes);
   await assert.rejects(service.generate(request({ protocol: "gemini", aspect_ratio: WIDE.repeat(32) })), passes);
-  await assert.rejects(service.generate(request({ protocol: "gemini", aspect_ratio: WIDE.repeat(33) })), refused);
+  await assert.rejects(service.generate(request({ protocol: "gemini", aspect_ratio: WIDE.repeat(33) })), passes);
   const target = { slot_id: "slot", base_url: "http://127.0.0.1/v1" };
   await assert.rejects(service.bind(target, WIDE.repeat(160)), passes);
-  await assert.rejects(service.bind(target, WIDE.repeat(161)), refused);
+  await assert.rejects(service.bind(target, WIDE.repeat(161)), passes);
   await assert.rejects(service.unbind(WIDE.repeat(128)), passes);
-  await assert.rejects(service.unbind(WIDE.repeat(129)), refused);
+  await assert.rejects(service.unbind(WIDE.repeat(129)), passes);
 });
 
-test("RAC-2002 the port keeps blank refused, counts padding (nothing is trimmed before counting) and refuses a far longer text", async t => {
+test("SLIM-20-L1m RAC-2002 the port rejects blank settings and passes long nonempty model settings to the original authority check", async t => {
   const { service, request } = await portFixture(t);
   for (const blank of ["", "   ", "\n"]) await assert.rejects(service.generate(request({ model: blank })), refused);
   await assert.rejects(service.generate(request({ model: `  ${"a".repeat(198)}` })), passes);
-  await assert.rejects(service.generate(request({ model: `  ${"a".repeat(199)}` })), refused);
-  await assert.rejects(service.generate(request({ model: WIDE.repeat(100_001) })), refused);
-  await assert.rejects(service.generate(request({ model: "a".repeat(400_000) })), refused);
+  await assert.rejects(service.generate(request({ model: `  ${"a".repeat(199)}` })), passes);
+  await assert.rejects(service.generate(request({ model: WIDE.repeat(100_001) })), passes);
+  await assert.rejects(service.generate(request({ model: "a".repeat(400_000) })), passes);
   await assert.rejects(service.generate(request({ model: `${WIDE.repeat(199)}a` })), passes);
-  await assert.rejects(service.generate(request({ model: `${WIDE.repeat(200)}a` })), refused);
+  await assert.rejects(service.generate(request({ model: `${WIDE.repeat(200)}a` })), passes);
 });
 
 // B2R-06's concurrent account change is no longer Images' to make: the account is pinned on the platform's connection card (RAC-2632).
 test("B2R-05 a new Agent image job sees another active partition's settings", async t => {
   const f = await imageRuntimeFixture(t);
-  const one = withConnectorConnections(f.home, store => store.createToken({ serviceId: "image-api", displayName: "first", token: "first-test-token" }).connection_id);
+  const one = withConnectorConnections(f.home, store => store.createToken({ serviceId: "model-api", displayName: "first", token: "first-test-token" }).connection_id);
   const a = f.client("project-a"), agent = f.client("project-b", { audience: "agent", principal: { kind: "assistant" } });
   const { connection } = await a.invoke(actions.saveConnection, f.input);
   pinImageAccountByCard(f.home, connection, one);
@@ -251,7 +252,7 @@ test("ARF-4 an unfinished deletion survives restart and refuses dispatch until r
       return settings.setMany(updates);
     } } } };
   } });
-  const account = (name: string) => withConnectorConnections(f.home, store => store.createToken({ serviceId: "image-api", displayName: name, token: name + "-test-token" }).connection_id);
+  const account = (name: string) => withConnectorConnections(f.home, store => store.createToken({ serviceId: "model-api", displayName: name, token: name + "-test-token" }).connection_id);
   const a = account("a"), client = f.client(null);
   const create = { ...f.input, create_id: crypto.randomUUID() };
   const { connection } = await client.invoke(actions.saveConnection, create);

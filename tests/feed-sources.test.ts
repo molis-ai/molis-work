@@ -15,7 +15,7 @@ const gmailSource = (db: LocalProjectDatabase["db"], project_id = DEMO_PROJECT_I
 import { readRssHttpState } from "@molis-ai/molis-work-integration-catalog";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, recordShippedEnabledConsentAtHome, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -442,23 +442,19 @@ test("source scheduler persists the next run, collapses missed slots, and preven
       const afterFirst = service.feed.sources.get(DEMO_PROJECT_ID, source.source_id);
       assert.equal(afterFirst.schedule.mode === "interval" ? afterFirst.schedule.next_pull_at : null, "2026-08-30T09:30:00.000Z");
 
-      // RES-03: after a sleep the pull is not made on its own (user 2026-11-04, 「不自动补跑」): it is written down once, for the person,
-      // and the next time comes as usual; 「现在做」 makes it the next tick's pull, with its own idempotency identity.
+      // User 12-06 §5.3 ("错过的定时任务不补"): after a sleep, missed slots are skipped without pulling or queueing for catch-up,
+      // and the schedule advances straight to the next future interval.
       now = new Date("2026-08-30T10:20:00.000Z");
       const catchup = await scheduler.tick(now);
       assert.equal(catchup.due, 1);
       assert.equal(catchup.skipped, 1);
       assert.equal(dispatches, 1, "sleep recovery makes no pull of its own, for none of the missed slots");
-      const missed = service.feed.sources.missed.list(50, "1970-01-01T00:00:00.000Z");
-      assert.deepEqual(missed.map(entry => [entry.source_id, entry.due_at, entry.decision]), [[source.source_id, "2026-08-30T09:30:00.000Z", null]]);
+      assert.deepEqual(service.feed.sources.missed.list("1970-01-01T00:00:00.000Z"), []);
       const afterCatchup = service.feed.sources.get(DEMO_PROJECT_ID, source.source_id);
       assert.equal(afterCatchup.schedule.mode === "interval" ? afterCatchup.schedule.next_pull_at : null, "2026-08-30T10:30:00.000Z");
-      assert.deepEqual(decideMissedPull(service.feed, DEMO_PROJECT_ID, { run_id: missed[0]!.run_id, decision: "run_now" }, now), { state: "started" });
-      assert.deepEqual(decideMissedPull(service.feed, DEMO_PROJECT_ID, { run_id: missed[0]!.run_id, decision: "run_now" }, now), { state: "gone" }, "a second click finds it decided");
+      assert.deepEqual(decideMissedPull(service.feed, DEMO_PROJECT_ID, { run_id: `pull:${source.source_id}:2026-08-30T09:30:00.000Z`, decision: "run_now" }, now), { state: "gone" });
       await scheduler.tick(now);
-      assert.equal(dispatches, 2, "现在做 pulls it once, on the usual path");
-      assert.notEqual(keys[0], keys[1], "different planned slots keep different idempotency identities");
-      assert.deepEqual(service.feed.sources.missed.list(50, "1970-01-01T00:00:00.000Z"), []);
+      assert.equal(dispatches, 1, "still no pull before the next scheduled slot");
     } finally {
       store.close();
     }
@@ -601,7 +597,7 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
   process.env.NODE_ENV = "test";
   resetSecretStoreCache();
   // Feed runs in the Plugin Runtime of a project that has it (FI-7): the page and its routes are the project's, under its prefix.
-  let databasePath: string;
+  let databasePath!: string;
   const projectId = await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog => {
     const created = await catalog.createProject({ display_name: "来源", actor_id: "test" });
     if (!catalog.listProjectPlugins(created.project_id).includes("feed")) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "feed", actor_id: "test" });
@@ -610,6 +606,7 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
     try { gmailSource(seeded.db, created.project_id); } finally { seeded.close(); }
     return created.project_id;
   });
+  await recordShippedEnabledConsentAtHome(home, projectId, ["feed", "inbox"]);
   const prefix = `/projects/${encodeURIComponent(projectId)}`;
   const server = createMolisWorkWebServer({ homeDirectory: home, controlToken });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -792,7 +789,7 @@ test("D0117 source history removes signals, revisions and events atomically and 
     const source = service.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
     const other = service.register({ kind: "custom_rss", feed_url: "https://example.com/retained-signals.xml" }).source;
     const signals = new SignalsModule(fromProjectConnection(store.db));
-    const draft = { project_id: DEMO_PROJECT_ID, source_id: source.source_id, provider_dedupe_id: "history", kind: "update", occurred_at: "2026-11-08T00:00:00.000Z", observed_at: "2026-11-08T00:00:00.000Z", payload: { title: "first" }, raw_event_id: "raw-history", adapter: { plugin_id: "5079f23d-b962-4eb2-bc95-a97949994d1c", version: "1.0.0" }, provenance: {} };
+    const draft = { project_id: DEMO_PROJECT_ID, source_id: source.source_id, provider_dedupe_id: "history", kind: "update", occurred_at: "2026-11-08T00:00:00.000Z", observed_at: "2026-11-08T00:00:00.000Z", payload: { title: "first" }, raw_event_id: "raw-history", adapter: { plugin_id: "5079f23d-b962-4eb2-bc95-a97949994d1c" }, provenance: {} };
     const first = signals.commands.submitDraft(draft).signal;
     signals.commands.submitDraft({ ...draft, payload: { title: "second" } });
     const kept = signals.commands.submitDraft({ ...draft, source_id: other.source_id }).signal;

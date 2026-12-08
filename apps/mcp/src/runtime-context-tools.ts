@@ -87,7 +87,6 @@ export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
         context: host.runtimeContext,
         project_id: typeof arguments_.project_id === "string" ? arguments_.project_id : "",
         actor_id: actorId,
-        user_confirmed: arguments_.user_confirmed === true,
         suggestion_clues: host.projectSuggestionClues ?? [],
       });
       // A rejection only applies while unbound. Do not let an earlier process
@@ -109,8 +108,6 @@ export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
         context: host.runtimeContext,
         project_id: typeof arguments_.project_id === "string" ? arguments_.project_id : "",
         actor_id: actorId,
-        user_confirmed: arguments_.user_confirmed === true,
-        rebind_confirmed: arguments_.rebind_confirmed === true,
         binding_scope: arguments_.binding_scope === "workspace_default" || arguments_.binding_scope === "session"
           ? arguments_.binding_scope
           : undefined,
@@ -130,7 +127,6 @@ export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
       const result = catalog.unbindRuntimeContext({
         context: host.runtimeContext,
         actor_id: actorId,
-        user_confirmed: arguments_.user_confirmed === true,
         binding_scope: arguments_.binding_scope === "workspace" ? "workspace" : "session",
         project_id: typeof arguments_.project_id === "string" ? arguments_.project_id : undefined,
       });
@@ -151,8 +147,6 @@ export function createMcpRuntimeContextHandlers(ports: McpRuntimeContextPorts) {
         context: host.runtimeContext,
         display_name: typeof arguments_.display_name === "string" ? arguments_.display_name : "",
         actor_id: actorId,
-        user_confirmed: arguments_.user_confirmed === true,
-        rebind_confirmed: arguments_.rebind_confirmed === true,
         binding_scope: arguments_.binding_scope === "workspace_default" || arguments_.binding_scope === "session"
           ? arguments_.binding_scope
           : undefined,

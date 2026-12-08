@@ -1,13 +1,13 @@
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
-import { StatementSync } from "node:sqlite";
+import { DatabaseSync, StatementSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import type { ActionDefinition, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { PluginHostExecutor, readMcpToolPreference } from "@molis-ai/molis-work-app-local-host";
-import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import { createPluginPlatform, partitionPluginScope, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { openTestHome } from "./fixtures/test-home.js";
-import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
+import { clientGrants } from "./fixtures/mcp-client-grants.js";
 
 // BL-943 / BCC-10 (S-plugin-read-original-caller): a plugin's read of its own library asks the action's original caller, not only the
 // installation's grants. A real MCP client already inside the handler loses its exact action grant; the next native read is refused
@@ -15,7 +15,7 @@ import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 // passed `beforeEffect` and is revoked during the library's wait begins no transaction (the write fence this change keeps).
 
 const action = (capability_id: string, permission: string, operation: "query" | "command"): ActionDefinition => ({
-  capability_id, version: 1, operation, action: {
+  capability_id, operation, action: {
     title: "BL-943 probe", description: "Reads or writes the probe's own library", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write",
     scope: "project", scheduling: "concurrent", audiences: ["mcp"], permissions: [permission], subject_kinds: [],
     input_schema: { type: "object", properties: { id: { type: "integer" } } },
@@ -45,23 +45,23 @@ async function probeHome(t: TestContext) {
   const park = async (which: keyof typeof parked) => { if (parked[which]) { enter.resolve(); await release.promise; } };
   const definition: PluginDefinition = {
     manifest: {
-      plugin_uuid: "b65bc32d-15bc-49fa-9027-6f4d8f544a51", version: "1.0.0", name: "Original caller probe", kind: "app",
-      publisher: { publisher_id: "fixture", signature: "fixture-bl943" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      plugin_uuid: "b65bc32d-15bc-49fa-9027-6f4d8f544a51", name: "Original caller probe", kind: "app",
+      publisher: { publisher_id: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: grants.map(permission => ({ permission, reason: "Probe the library" })),
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [origin, peer, journalRead, command, reread],
-      databases: { project: { version: 1, read_permission: "bl943:read", write_permission: "bl943:write",
+      databases: { partition: { version: 1, read_permission: "bl943:read", write_permission: "bl943:write",
         schema: "CREATE TABLE bl943_notes (id INTEGER PRIMARY KEY)" } },
     },
     async start(context) {
-      const library = context.services.project_database;
+      const library = context.services!.database;
       assert.ok(library);
       const read = () => ({ id: Number(library.get(`SELECT id AS ${PROBE} FROM bl943_notes WHERE id=?`, [1])?.[PROBE]) });
       return { kind: "app", actions: [
         { ...origin, handle: async () => { await park("read"); return read(); } },
         { ...peer, handle: read },
         { ...reread, handle: async () => { read(); await park("reread"); return read(); } },
-        { ...journalRead, handle: async () => { await park("journal"); return { id: library.journal.eventCursor() }; } },
+        { ...journalRead, handle: async () => { await park("journal"); return { id: library.journal!.eventCursor() }; } },
         { ...command, handle: async (caller: ActionExecutionContext, input: { id: number }) => {
           await library.transaction(async () => { await caller.beforeEffect(); await park("write"); }, tx => {
             tx.run("INSERT INTO bl943_notes(id) VALUES (?)", [input.id]);
@@ -71,19 +71,24 @@ async function probeHome(t: TestContext) {
       ] };
     },
   };
-  const actions = { registry: home.host.actionRegistry(project.reference), client: home.host.actionClient(project.reference, false), project_id: project.project_id };
+  const actions = { registry: home.host.actionRegistry(project.reference), client: { ...home.host.actionClient(project.reference, false), ...home.host.syncActionClient(project.reference) }, project_id: project.project_id };
   const owner = await home.host.withProject(project.reference, opened => opened);
-  const executor = new PluginHostExecutor({
-    actions, project_id: project.project_id, actor_id: "owner", artifacts: owner.artifacts, processItems: owner.processItems,
-    ui: new UiHost(), capabilities: home.host.client(project.reference),
-    projectLibrary: { db: owner.store.db, path: project.reference.storage_key, journal: { project_id: project.project_id, actor_id: "owner", writer: owner.store } },
+  const scope = partitionPluginScope(home.home, project.project_id, definition.manifest.plugin_uuid, definition.manifest.plugin_uuid);
+  const platform = createPluginPlatform({
+    actions, project_id: project.project_id, actor_id: "owner", db: owner.store.db, journal: owner.store,
+    artifacts: owner.artifacts, processItems: owner.processItems, ui: new UiHost(),
+    home: testPluginPlatformHome(home.home, () => null), partitionScope: scope,
     privateStorageFor: () => ({ get: () => null, set: () => assert.fail("no private values declared"), delete: () => false }),
   });
-  const runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS, actions });
-  const record = runtime.install({ definition, deployment: "local", grants }).install;
-  t.after(async () => { release.resolve(); await runtime.stop(record.install_id); });
-  await runtime.start(record.install_id);
-  owner.store.db.exec("INSERT INTO bl943_notes(id) VALUES (1)");
+  const started = await platform.start([{ definition: registerHostCode(definition) }]);
+  assert.deepEqual(started.failed, []);
+  t.after(async () => {
+    release.resolve();
+    await platform.closeCoordination();
+    for (const record of platform.runtime.list()) if (record.state === "running") await platform.runtime.stop(record.install_id);
+  });
+  const seedDb = new DatabaseSync(scope.libraryPath());
+  try { seedDb.exec("INSERT INTO bl943_notes(id) VALUES (1)"); } finally { seedDb.close(); }
   const clientId = "runtime:bl943-original-caller", otherId = "runtime:bl943-other-client";
   await home.grant(clientId, project.project_id, [origin, peer, journalRead, command, reread]);
   await home.grant(otherId, project.project_id, [origin]);
@@ -96,11 +101,11 @@ async function probeHome(t: TestContext) {
     await Promise.race([enter.promise, pending.then(settled => { throw new Error("the call ended before reaching the barrier", { cause: settled.error }); })]);
     parked[which] = false; // Only this call waits; later calls of the same action run straight through.
     await home.revoke(clientId, project.project_id, [target]);
-    const rows = (await readMcpToolPreference(home.home)).action_grants.filter(row => row.client_id === clientId && row.project_id === project.project_id);
-    assert.equal(rows.find(row => row.capability_id === target.capability_id)?.enabled, false);
+    const turnedOff = (await clientGrants(home.host, clientId)).find(row => row.capability === `action:${target.capability_id}`);
+    assert.equal(turnedOff?.effect, "deny");
     return { pending };
   };
-  return { home, project, owner, mcp, other, invoke, revokedWhileRunning, release, reads: () => nativeReads };
+  return { home, project, owner, scope, mcp, other, invoke, revokedWhileRunning, release, reads: () => nativeReads };
 }
 
 const code = (error: unknown) => (error as { code?: unknown } | undefined)?.code;
@@ -148,9 +153,9 @@ test("BCC-10 S-plugin-read-original-caller a write whose caller passed beforeEff
   const probe = await probeHome(t);
   assert.deepEqual(await probe.invoke(probe.mcp, command, { id: 2 }), { id: 2 });
   const { pending } = await probe.revokedWhileRunning("write", command, { id: 3 });
-  const db = probe.owner.store.db, exec = db.exec, boundaries: string[] = [];
-  t.mock.method(db, "exec", function (this: typeof db, sql: string) {
-    if (/^(BEGIN IMMEDIATE|COMMIT)$/iu.test(sql)) boundaries.push(sql);
+  const exec = DatabaseSync.prototype.exec, boundaries: string[] = [];
+  t.mock.method(DatabaseSync.prototype, "exec", function (this: DatabaseSync, sql: string) {
+    if (/^(BEGIN IMMEDIATE|COMMIT)$/iu.test(sql) && this.location() === probe.scope.libraryPath()) boundaries.push(sql);
     return Reflect.apply(exec, this, [sql]);
   });
   probe.release.resolve();
@@ -158,5 +163,7 @@ test("BCC-10 S-plugin-read-original-caller a write whose caller passed beforeEff
   assert.equal(code(settled.error), "mcp.action_revoked");
   assert.equal(settled.result, undefined);
   assert.deepEqual(boundaries, []);
-  assert.equal(Number(db.prepare("SELECT count(*) AS n FROM bl943_notes WHERE id=3").get()?.n), 0);
+  const check = new DatabaseSync(probe.scope.libraryPath(), { readOnly: true });
+  try { assert.equal(Number(check.prepare("SELECT count(*) AS n FROM bl943_notes WHERE id=3").get()?.n), 0); }
+  finally { check.close(); }
 });

@@ -20,7 +20,7 @@ const refused = (code: string) => (error: unknown) => { assert.equal((error as {
 
 test("W5-01-CODING-01 the text action is a plugin-only query that reads artifacts, declared beside the untouched preview", () => {
   const { action } = codingResultDocument;
-  assert.deepEqual([codingResultDocument.capability_id, codingResultDocument.version, codingResultDocument.operation], ["coding.results.document", 1, "query"]);
+  assert.deepEqual([codingResultDocument.capability_id, codingResultDocument.operation], ["coding.results.document", "query"]);
   assert.deepEqual(action.audiences, ["plugin"], "neither the person, an Agent, a workflow nor an MCP client can pick it");
   assert.deepEqual(action.permissions, ["artifact:read"]);
   assert.equal(action.scope, "project");
@@ -29,11 +29,11 @@ test("W5-01-CODING-01 the text action is a plugin-only query that reads artifact
   assert.ok(codingManifest.actions?.some(row => Object.is(row, codingResultDocument)), "Coding declares the very definition the contract exports, not a copy of it");
   const manifest = parsePluginManifest(JSON.parse(JSON.stringify(codingManifest)));
   const declared = manifest.actions?.filter(row => row.capability_id === "coding.results.document");
-  assert.deepEqual(declared?.map(row => row.version), [1]);
+  assert.equal(declared?.length, 1);
   const preview = manifest.artifacts.produces.find(row => row.artifact_type_id === "coding.report.v1")?.preview;
-  assert.deepEqual(preview && { capability_id: preview.capability_id, version: preview.version }, { capability_id: "coding.artifacts.preview", version: 1 },
+  assert.deepEqual(preview && { capability_id: preview.capability_id }, { capability_id: "coding.artifacts.preview" },
     "the report's preview action keeps its id and version");
-  assert.ok(manifest.actions?.some(row => row.capability_id === "coding.artifacts.preview" && row.version === 1));
+  assert.ok(manifest.actions?.some(row => row.capability_id === "coding.artifacts.preview"));
 });
 
 test("W5-01-CODING-02 a fixed report is answered as its own Markdown, byte for byte", async () => {
@@ -68,7 +68,6 @@ test("W5-01-CODING-04 archived, other-project, other-kind, forged and unavailabl
   await assert.rejects(ask(held({ project_id: "another-project" }), REPORT_REFERENCE), refused(code));
   await assert.rejects(ask(held({ availability: "unavailable", unavailable_reason: "原正文失效" }), REPORT_REFERENCE), refused(code));
   await assert.rejects(ask(held({ artifact_type_id: "coding.plan.v1" }), REPORT_REFERENCE), refused(code), "a Coding version of another kind is not a report");
-  await assert.rejects(ask(held({ producer_binding_signature: "unofficial" }), REPORT_REFERENCE), refused(code));
   // The identity inside must agree with the reference the record is held under.
   const forged = reportRecord({ payload: { title: "伪造", run_id: "other-run", source: { session_id: "session-a" }, body_markdown: "x" } });
   await assert.rejects(ask(fakePlatform({ artifacts: [forged] }, CODING_TYPES), REPORT_REFERENCE), refused(code));
@@ -80,6 +79,8 @@ test("W5-01-CODING-04 archived, other-project, other-kind, forged and unavailabl
 test("W5-01-CODING-05 a version another producer pinned is refused by the platform before Coding looks at it", async () => {
   const other = reportRecord({ producer_plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" });
   await assert.rejects(ask(fakePlatform({ artifacts: [other] }, CODING_TYPES), REPORT_REFERENCE), refused("artifacts.plugin_denied"));
+  // Decision 70: the binding is the producer's UUID, stamped by the platform; a version bound otherwise is refused there, as another producer's is.
+  await assert.rejects(ask(fakePlatform({ artifacts: [reportRecord({ producer_binding_signature: "unofficial" })] }, CODING_TYPES), REPORT_REFERENCE), refused("artifacts.plugin_denied"));
   await assert.rejects(ask(fakePlatform({ processItems: [changeSetRecord({ producer_plugin_id: "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb" })] }, CODING_TYPES), CHANGESET_REFERENCE), refused("artifacts.plugin_denied"));
 });
 

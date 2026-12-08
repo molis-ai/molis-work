@@ -24,7 +24,7 @@ import { DEFAULT_JUDGMENT_WORDING, fragmentCandidates } from "@molis-ai/molis-wo
 import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { codingManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { SHELF_RECIPES, SHELF_SHORTCUT_RECIPE } from "@molis-ai/molis-work-module-shelf";
-import { createHomeShelfPlugin, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
+import { createShelfPart, SHELF_PLUGIN_ID, shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { AgentDefinitions, agentDeclarationsFor, agentDefinitionsFor, agentRegistration, openedAgentDefinitions } from "../apps/local-host/dist/agent-definitions/agent-definitions.js";
 import { builtinAgents, builtinRegistrations } from "../apps/local-host/dist/agent-definitions/builtin-agents.js";
 import { handleContextualHttp, judgmentWording, judgmentWordingRevision } from "../apps/local-host/dist/contextual/contextual-http.js";
@@ -47,7 +47,7 @@ function registry(now = () => new Date("2026-09-28T00:00:00.000Z")) {
   const definitions = new AgentDefinitions(new DatabaseSync(":memory:"), now);
   for (const agent of builtinAgents()) definitions.register(agentRegistration(agent.owner_id, agent.source, agent.manifest, agent.prompts));
   // A plugin's Agent comes with its running definition (PG-051): Coding's, as its definition registers it.
-  definitions.register(agentRegistration(codingManifest.plugin_uuid, { kind: "plugin", plugin_id: codingManifest.plugin_uuid, plugin_version: codingManifest.version,
+  definitions.register(agentRegistration(codingManifest.plugin_uuid, { kind: "plugin", plugin_id: codingManifest.plugin_uuid,
     title: codingManifest.name, state: "enabled" }, codingManifest.agent!, codingPrompts), "coding-install");
   return definitions;
 }
@@ -136,7 +136,7 @@ test("the two questions of the selection bar are listed under 选区推荐 with 
 // A pane with a page open and a selection in it: the candidates are Pages' own writing choices.
 const pagesProvider = { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", title: "Pages" } as ActionView["provider"];
 const pagesView = (capability_id: string, extra: Partial<ActionView["action"]> = {}): ActionView => ({
-  capability_id, version: 1, provider_id: pagesProvider.provider_id, operation: extra.fragment_offer_choices ? "query" : "command", provider: pagesProvider, availability: { available: true },
+  capability_id, provider_id: pagesProvider.provider_id, operation: extra.fragment_offer_choices ? "query" : "command", provider: pagesProvider, availability: { available: true },
   action: { title: capability_id, description: capability_id, kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["doc"], input_schema: { type: "object" }, ...extra } as ActionView["action"],
 });
 const selection = (): SurfaceFocus => ({ context_id: "ctx-wording", plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", activity: "selecting", granularity: "range",
@@ -155,7 +155,7 @@ test("over HTTP: what the person saved in 设置 › 提示词 for the selection
   const counter = candidates.find(item => item.offer_id === "counter")!;
   const asked: Record<string, unknown>[] = [];
   const unexpected = async (): Promise<never> => { throw new Error("unexpected model call"); };
-  const inference: PrologueInferenceClient = { completeText: unexpected, completeTextResult: unexpected, generateImages: unexpected,
+  const inference: PrologueInferenceClient = { completeText: unexpected, completeTextResult: unexpected, generateImages: unexpected, probeModel: unexpected,
     evaluateTypeSafe: async input => { asked.push(input.questions); return { answers: { next: { choice: counter.key, probabilities: { [counter.key]: 0.6 }, confidence: 0.7 }, surface: { choice: "none" } } }; } };
   const unbind = bindPrologueInference(home, inference);
   const actions = { discover: async () => views, invoke: async () => ({ offers: [] }) };
@@ -276,7 +276,7 @@ test("a run starts with the person's version of a registered prompt, and its rec
     for (let i = 0; i < 400 && (await service.read(sent.work.work_id)).work.state !== "completed"; i++) await new Promise(resolve => setTimeout(resolve, 20));
     assert.match(JSON.stringify(requests[0]), /每句话都以「收到」开头/);
     assert.doesNotMatch(JSON.stringify(requests[0]), /你是 Molis Work 的个人工作助理/, "the default text did not run");
-    const session = await host.adapter("prologue").readSession({ session_id: store.get("web-user", sent.work.work_id).session_id! });
+    const session = await host.adapter("prologue").readSession({ runtime_id: "prologue", session_id: store.get("web-user", sent.work.work_id).session_id! });
     const frozen = (session as any).latest_run.frozen.prompts.find((prompt: { prompt_id: string }) => prompt.prompt_id === "assistant-base");
     assert.deepEqual([frozen.version, frozen.user_revision], [BASE_VERSION, 1]);
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
@@ -315,7 +315,7 @@ test("the ending review runs with the person's version of its instructions, and 
     assert.match(JSON.stringify(reviews[0].system), /"cache_control":\{"type":"ephemeral"\}/u, "ending review forwards promptCache when enabled");
     assert.ok(!requests.some(request => JSON.stringify(request.system ?? "").includes("你读一段 AI 助理在这一轮结束时")), "the shipped text did not run");
     assert.doesNotMatch(JSON.stringify(requests[0].system), /测试用的收尾核对/, "it is never composed into the round's own role");
-    const session = await host.adapter("prologue").readSession({ session_id: store.get("web-user", sent.work.work_id).session_id! });
+    const session = await host.adapter("prologue").readSession({ runtime_id: "prologue", session_id: store.get("web-user", sent.work.work_id).session_id! });
     assert.deepEqual(session.latest_run?.frozen.ending_review, { prompt_id: "assistant-ending-review", version: shipped.version, user_revision: 1 });
     assert.match(shipped.body_by_locale?.en ?? "", /at the end of this round/u, "ending review ships with an English counterpart");
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
@@ -334,32 +334,36 @@ test("PMAT-25 PMAT-30 the Assistant's and Coding's base say once when to look in
 });
 
 
-test("SKC-05: Skill settings isolate scopes, reject stale writes and retain the original enablement", () => {
+test("SKC-05: Skill settings isolate scopes, apply latest writes immediately, advance revisions and retain the original enablement", () => {
   const db = new DatabaseSync(":memory:");
   try {
     let at = "2026-11-08T10:00:00.000Z";
     const definitions = new AgentDefinitions(db, () => new Date(at));
     const store = definitions.skills;
     assert.equal(store.setting("project-a", "install", "review"), undefined);
-    assert.equal(store.set("project-a", "install", "review", "auto", 0, "person"), "ok");
+    store.set("project-a", "install", "review", "auto", "person");
+    const initialRevision = store.setting("project-a", "install", "review")!.revision;
     at = "2026-11-08T11:00:00.000Z";
-    assert.equal(store.set("project-a", "install", "review", "manual", 1, "person"), "ok");
-    assert.equal(store.set("project-a", "install", "review", "auto", 1, "person"), "conflict");
-    assert.equal(store.setting("project-a", "install", "review")?.state, "manual");
-    assert.equal(store.setting("project-a", "install", "review")?.enabled_at, "2026-11-08T10:00:00.000Z");
+    store.set("project-a", "install", "review", "manual", "person");
+    const manualSetting = store.setting("project-a", "install", "review")!;
+    assert.equal(manualSetting.state, "manual");
+    assert.equal(manualSetting.enabled_at, "2026-11-08T10:00:00.000Z");
+    assert.ok(manualSetting.revision > initialRevision, "subsequent update advances revision");
     assert.equal(store.setting("project-b", "install", "review"), undefined);
-    assert.equal(store.set("project-b", "install", "review", "auto", 0, "person"), "ok");
+    store.set("project-b", "install", "review", "auto", "person");
     store.keep("project-a", "install", ["review"]);
     assert.equal(store.setting("project-a", "install", "review")?.state, "manual");
     store.forget("project-a", "install");
     assert.equal(store.setting("project-a", "install", "review"), undefined);
     assert.equal(store.setting("project-b", "install", "review")?.state, "auto");
-    assert.equal(store.set("project-a", "install", "review", "auto", 0, "person"), "ok");
-    assert.equal(store.set("project-a", "install", "review", "manual", 1, "stale-window"), "conflict", "SKC-05: uninstall and reinstall never reuse the old revision");
-    const beforeOff = store.setting("project-a", "install", "review")!.revision;
-    assert.equal(store.set("project-a", "install", "review", "off", beforeOff, "person"), "ok");
-    assert.equal(store.set("project-a", "install", "review", "manual", 0, "person"), "ok");
-    assert.equal(store.set("project-a", "install", "review", "auto", beforeOff, "stale-window"), "conflict", "SKC-05: off and on never reuse the old revision");
+    store.set("project-a", "install", "review", "auto", "person");
+    const afterReinstall = store.setting("project-a", "install", "review")!.revision;
+    assert.ok(afterReinstall > manualSetting.revision, "SKC-05: uninstall and reinstall never reuse the old revision");
+    store.set("project-a", "install", "review", "off", "person");
+    assert.equal(store.setting("project-a", "install", "review"), undefined);
+    store.set("project-a", "install", "review", "manual", "person");
+    const afterReenable = store.setting("project-a", "install", "review")!.revision;
+    assert.ok(afterReenable > afterReinstall, "SKC-05: off and on never reuse the old revision");
     store.keep("project-a", "install", []);
     assert.equal(store.setting("project-a", "install", "review"), undefined);
     assert.equal(store.setting("project-b", "install", "review")?.state, "auto");
@@ -370,9 +374,9 @@ test("SKC-12: Skill use history retains the accepted reference after uninstall",
   const db = new DatabaseSync(":memory:");
   try {
     const store = new AgentDefinitions(db).skills;
-    const ref = { source: { kind: "plugin" as const, plugin_id: "884fd18d-8ea6-41e0-a481-49b57b410149", plugin_version: "1.0.0", publisher_signature: "signer" },
-      skill_id: "review", version: 1, install_id: "install", installation_generation: "generation" };
-    store.set("project-a", "install", "review", "manual", 0, "person");
+    const ref = { source: { kind: "plugin" as const, plugin_id: "884fd18d-8ea6-41e0-a481-49b57b410149" },
+      skill_id: "review", install_id: "install" };
+    store.set("project-a", "install", "review", "manual", "person");
     store.recordUse({ ref, name: "Review", scope_ref: "project-a", caller: "assistant", run_ref: "round-1", at: "2026-11-08T10:00:00.000Z" });
     store.forget("project-a", "install");
     assert.deepEqual(store.uses("install", "review"), [{ ref, name: "Review", scope_ref: "project-a", caller: "assistant", run_ref: "round-1", at: "2026-11-08T10:00:00.000Z" }]);
@@ -386,7 +390,7 @@ test("AgentDeclarations preserves body_by_locale on prompts and methods across d
   const pluginId = "1dfe1dc3-9109-40a1-8fe2-11111ee3879e";
   declarations.remember("install-1", {
     owner_id: pluginId,
-    source: { kind: "plugin", plugin_id: pluginId, plugin_version: "1.0.0", title: "Localized Plugin", state: "enabled" },
+    source: { kind: "plugin", plugin_id: pluginId, title: "Localized Plugin", state: "enabled" },
     prompts: [
       {
         prompt_id: "summarize",
@@ -479,7 +483,7 @@ test("agentRegistration propagates override_policy: protected on kind: agent pro
 test("CPK-13: the Shelf shows each recipe's usage place in the reader's language and retains it without a bound reader", async t => {
   const reader = registeredBuiltinText(shelfManifest);
   assert.ok(reader, "Shelf built-in locale packs are registered");
-  const registration = pluginAgentRegistration(createHomeShelfPlugin());
+  const registration = pluginAgentRegistration(createShelfPart());
   assert.ok(registration);
   const home = await serveHomeRuntime(t);
   const definitions = homeAgentDefinitions(resolveConfiguredHome(home.home));

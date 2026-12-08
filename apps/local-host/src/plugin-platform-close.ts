@@ -1,12 +1,11 @@
-import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginPlatform } from "./plugin-platform.js";
 
 /** The parts of a platform that closing it touches. */
 type ClosingPlatform = Pick<PluginPlatform, "runtime" | "supervisor">;
 
 /**
- * Closes one plugin of a platform that is closing. Closing a Home, a project or the Host is not switching a plugin off: it is stopped with its record
- * kept enabled (`preserve_enabled`), and then revoked (the supervisor's own revoke would stop it as disabled). A Home or the Host does not start a
+ * Closes one plugin of a platform that is closing. Closing a project or the Host is not switching a plugin off: it is stopped with its record
+ * kept enabled (`preserve_enabled`), and then revoked (the supervisor's own revoke would stop it as disabled). The Host does not start a
  * plugin whose record is disabled; a project restarts it all the same (BL-755, choice A), so there only the stored state differs.
  *
  * Only a record the Runtime itself reports as running is stopped. The Supervisor does not see everything the Runtime records: a plugin it counts as
@@ -22,27 +21,6 @@ type ClosingPlatform = Pick<PluginPlatform, "runtime" | "supervisor">;
 export async function closePlugin(platform: ClosingPlatform, pluginId: string, installId: string | null, failures: unknown[]): Promise<void> {
   if (installId) await shutdownStop(platform, installId, failures);
   platform.supervisor.revoke(pluginId);
-}
-
-/**
- * Closes every plugin of a Home, which has no plugin list of its own: what is closed is what the Runtime records and what the Supervisor runs.
- * Each plugin is closed as closePlugin closes one, except that every installation the Runtime records for it is stopped before it is revoked,
- * once. A plugin can have two records (a package uninstalled, then installed again under another signature), and revoking it on the older one
- * would have the Supervisor stop the installation it runs as switched off (T-227).
- *
- * The installation the Supervisor holds (supervisedInstall) is read by its own id. A list the Runtime cannot give (one stored record it cannot
- * parse) is one entry of `failures`; the plugins the Supervisor still counts as enabled (enabledPluginIds: not revoked, not blocked) are closed all
- * the same, and only the records of other plugins are left unvisited.
- */
-export async function closeHomePlugins(platform: ClosingPlatform, failures: unknown[]): Promise<void> {
-  let records: readonly PluginInstanceRecord[] = [];
-  try { records = platform.runtime.list(); } catch (error) { failures.push(error); }
-  // In record order, as before; a plugin the Supervisor runs whose record is gone comes last.
-  for (const pluginId of new Set([...records.map(record => record.plugin_id), ...platform.supervisor.enabledPluginIds()])) {
-    const installs = new Set([supervisedInstall(platform, pluginId), ...records.filter(record => record.plugin_id === pluginId).map(record => record.install_id)]);
-    for (const installId of installs) if (installId) await shutdownStop(platform, installId, failures);
-    platform.supervisor.revoke(pluginId);
-  }
 }
 
 /**

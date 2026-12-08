@@ -58,7 +58,7 @@ export function registerProjectCapabilities(
 ): readonly ActionProviderRegistration[] {
   const { workspaceFor } = ports;
   const current = async (projectId: string) => ports.workspacesFor ? await ports.workspacesFor(projectId) : [await workspaceFor!(projectId)].filter((item): item is ProjectWorkspaceRef => item !== null);
-  /** A default output directory that is not made yet reads as an empty folder; nothing here makes it. */
+  /** A default location that is not made yet reads as an empty folder; nothing here makes it. */
   const made = async (projectId: string, workspaceId: string) => !ports.prepareDirectory || (await ports.prepareDirectory(projectId, workspaceId, "read")).exists;
   const readFile = bindActionHandler(workspaceReadActions.file, async (query: WorkspaceFileQuery, caller): Promise<WorkspaceFileResult> => {
     // Only the trusted plugin provenance can read a whole file for preview.

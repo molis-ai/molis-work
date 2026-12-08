@@ -37,26 +37,31 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 function manifest(extra: Partial<PluginManifest> & Record<string, unknown>, permissions = ["connections:use"]): PluginManifest {
   return {
     plugin_uuid: "ef7c403a-c8a6-4129-b94d-a954b3c6da6f", version: "1.0.0", name: "Connections", kind: "app",
-    publisher: { publisher_id: "example", signature: "connections-manifest" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "连接服务测试声明" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...extra,
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, ...extra,
   } as PluginManifest;
 }
 
-test("S-57 the SDK reads connection slots only with the permission, on a service the platform registered", () => {
+test("S-57 the SDK reads connection slots only with the permission and valid service_id syntax", () => {
   const slot = { slot_id: "github", service_id: "github", reason: "读取通知" };
   assert.deepEqual(parsePluginManifest(manifest({ connections: { slots: [slot] } })).connections, { slots: [slot] });
   const refused = (value: PluginManifest, fragment: RegExp) => assert.throws(() => parsePluginManifest(value),
     (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && fragment.test(error.message));
   refused(manifest({ connections: { slots: [slot] } }, []), /connections:use/);
-  refused(manifest({}), /connections\.slots/);
+  // 统筹 12-05 ruling (not the user's words), decision 70: connections:use alone, with no slots, loads; it gives no services.connections
+  // (below). Was: refused with plugin.declaration_invalid.
+  assert.equal(parsePluginManifest(manifest({})).connections, undefined);
   refused(manifest({ connections: { slots: [] } }), /至少要声明一项/);
-  refused(manifest({ connections: { slots: [{ ...slot, service_id: "example-mail" }] } }), /service_id/);
+  // Wave B2 (Decision 70): closed CONNECTOR_REQUEST_SERVICES table retired; open valid service_id syntax is accepted statically while
+  // runtime `createPluginConnectionsPort` enforces Manifest-declared origins + C-04 and refuses malformed ids statically.
+  assert.equal(parsePluginManifest(manifest({ connections: { slots: [{ ...slot, service_id: "example-mail" }] } })).connections?.slots[0]?.service_id, "example-mail");
+  refused(manifest({ connections: { slots: [{ ...slot, service_id: "Example_Mail" }] } }), /service_id/);
   refused(manifest({ connections: { slots: [{ ...slot, slot_id: "GitHub" }] } }), /slot_id/);
   refused(manifest({ connections: { slots: [slot, slot] } }), /重复/);
-  refused(manifest({ connections: { slots: [{ ...slot, origin: "https://evil.example" }] } }), /不认这些字段/);
+  refused(manifest({ connections: { slots: [{ ...slot, origin: "https://evil.example" } as never] } }), /不认这些字段/);
   refused(manifest({ connections: { slots: [{ ...slot, reason: " " }] } }), /reason/);
-  refused(manifest({ connections: { slots: [slot], origins: ["https://evil.example"] } }), /不认这些字段/);
+  refused(manifest({ connections: { slots: [slot], origins: ["https://evil.example"] } as never }), /不认这些字段/);
 });
 
 test("S-57 the Host gives the service only to a plugin whose Manifest declares connections:use with its slots", async t => {
@@ -65,6 +70,16 @@ test("S-57 the Host gives the service only to a plugin whose Manifest declares c
   await grantConnections(host, space, declared); await grantConnections(host, space, undeclared);
   assert.deepEqual(Object.keys(declared.contexts.at(-1)!.services!.connections!), ["request", "describe", "release"]);
   assert.equal(undeclared.contexts.at(-1)!.services!.connections, undefined);
+});
+
+test("113 X-3 S-57 S-15 a plugin declaring connections:use without slots loads, and gets no services.connections", async t => {
+  // 统筹 12-05 ruling (not the user's words), decision 70: the declaration alone is the person's agreement that what the plugin sets off may
+  // reach their accounts (S-15); the account service itself still needs a slot to bind.
+  const slotless = connectionsProbe("connectionsslotless", { slots: false });
+  const { host, space } = await serve(t, [slotless.definition]);
+  await grantConnections(host, space, slotless);
+  assert.ok(slotless.contexts.at(-1), "the plugin started");
+  assert.equal(slotless.contexts.at(-1)!.services!.connections, undefined, "and was given no account service");
 });
 
 test("S-57 a request is refused outside the instance's own concurrent action declaring connections:use, and before anything is sent", async t => {
@@ -89,7 +104,7 @@ test("S-57 a request is refused outside the instance's own concurrent action dec
     await refusedIn({ url }, "plugin.connections_request_invalid");
   }
   // Every header a service takes a credential in (RAC-656: GitLab's and Figma's too) is the Host's to write.
-  for (const headers of [{ Authorization: "Bearer forged" }, { cookie: "a=b" }, { "Proxy-Authorization": "x" }, { "PRIVATE-TOKEN": "x" }, { "X-Figma-Token": "x" }, { host: "evil.example" }, { "x-ok": "a\r\nb" }, { "x-ok": "a\u0001b" }, { "x-ok": "中文" }]) {
+  for (const headers of ([{ Authorization: "Bearer forged" }, { cookie: "a=b" }, { "Proxy-Authorization": "x" }, { "PRIVATE-TOKEN": "x" }, { "X-Figma-Token": "x" }, { host: "evil.example" }, { "x-ok": "a\r\nb" }, { "x-ok": "a\u0001b" }, { "x-ok": "中文" }] as Array<Record<string, string>>)) {
     await refusedIn({ url: "https://api.github.com/user", headers }, "plugin.connections_request_invalid");
   }
   await refusedIn({ url: "https://api.github.com/user", body: "{}" }, "plugin.connections_request_invalid");
@@ -150,7 +165,7 @@ test("S-57 RAC-652 the person binds an installation slot only where an installat
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: BEARER_VALUE }));
   const bind = { install_id: install.install_id, plugin_id: probe.id, slot_id: "github", service_id: "github", connection_id: connection.connection_id };
   // "Here" is the project the installations run in.
-  const invoke = (input: typeof bind) => client.invoke(as(MANAGEMENT), connectorPluginSlotActions.bind, input);
+  const invoke = (input: Omit<typeof bind, "connection_id"> & { connection_id: string | null }) => client.invoke(as(MANAGEMENT), connectorPluginSlotActions.bind, input);
   const stored = (install_id: string, plugin_id: string) => withConnectorConnections(home, store => store.binding(pluginSlotScope(install_id), plugin_id, "github"))?.connection_id ?? null;
   await assert.rejects(invoke({ ...bind, slot_id: "gitlab" }), code("connector.plugin_slots.slot_undeclared"));
   await assert.rejects(invoke({ ...bind, service_id: "gmail" }), code("connector.plugin_slots.slot_undeclared"));
@@ -225,7 +240,7 @@ test("S-57 a request whose call lost its authority after DNS never leaves", asyn
   await grantConnections(host, space, probe);
   let active = true, granted = true, sent = 0, atDns: (() => void) | undefined;
   // The Host's port rechecks the call once the address is known (`dispatch.beforeEffect`); authority lost by then stops the request.
-  const port: PluginConnectionsPort = { async request(_target, dispatch) { atDns?.(); await dispatch.beforeEffect(); sent += 1; return { status: 200, headers: {}, body: "", authenticated: false }; } };
+  const port: PluginConnectionsPort = { async request(_target, dispatch) { atDns?.(); await dispatch.beforeEffect(); sent += 1; return { status: 200, headers: {}, body: "", authenticated: false }; }, describe: () => ({ bound: false } as never), release: () => {} };
   probe.behavior.send = async context => {
     const service = createPluginConnectionsClient(probe.definition.manifest, port, { install_id: context.install_id, installation_generation: context.installation_generation,
       assertActive: () => { if (!active) throw new ActionError("actions.forbidden", "实例已停止"); },

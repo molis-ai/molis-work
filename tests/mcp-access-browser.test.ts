@@ -11,13 +11,13 @@ import { pagesActions as pages } from "@molis-ai/molis-work-plugin-pages";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
-import { readMcpToolPreference } from "@molis-ai/molis-work-app-local-host";
 import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
+import { clientGrants } from "./fixtures/mcp-client-grants.js";
 
 const artifacts = `${REVIEW_EVIDENCE}/action-service/mcp-access`;
 const row = (id: string) => `[data-grant-row*=${JSON.stringify(id)}]`;
 
-test("MCP access UI saves real grants, drives standard MCP calls, handles lost responses and keeps lifecycle failures visible", { timeout: 100_000 }, async t => {
+test("MCP access UI turns a client on per space and single actions off and on, drives standard MCP calls, handles lost responses and keeps lifecycle failures visible", { timeout: 100_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null); if (!b) return;
   const { evaluate, command, sessionId, waitFor, click, navigate, reloadPage, homeDirectory, projectId, localHost } = b;
   assert.ok(projectId && localHost);
@@ -68,24 +68,32 @@ test("MCP access UI saves real grants, drives standard MCP calls, handles lost r
     return [title.width > 0 && note.width > 0, note.top >= title.bottom - 0.5]; })()`), [true, true], "nothing matches: a title over a sentence on its own line");
   await search(pages.create.capability_id);
   assert.equal(await status(pages.create.capability_id), "ungranted");
+  // The client's switch in this space is off: nothing of the space is its yet, and an action cannot be turned on alone.
+  assert.match(await evaluate<string>(`document.querySelector(${JSON.stringify(row(pages.create.capability_id))}).innerText`), /先打开这个空间的开关/);
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(row(pages.create.capability_id))}).querySelectorAll('button').length`), 0);
+  assert.equal(await evaluate("document.querySelector('[data-mcp-client-switch]').dataset.mcpClientSwitch"), "on");
   // Changing the visible scope must never leave the old scope actionable.
-  const savedBeforeScopeChange = await readMcpToolPreference(homeDirectory);
+  const held = async () => (await clientGrants(localHost, "runtime:ui-alpha")).map(({ capability, effect, scope }) => ({ capability, effect, scope }));
+  const savedBeforeScopeChange = await held();
   for (const select of ['[data-mcp-client]', '[name=project]']) {
     await evaluate(`globalThis.scopeInput=document.querySelector(${JSON.stringify(select)});globalThis.previousScope=scopeInput.value;scopeInput.value=${select === '[data-mcp-client]' ? "'runtime:codex'" : "''"};scopeInput.dispatchEvent(new Event('change'))`);
     assert.equal(await evaluate("document.querySelector('[data-mcp-access-result]').hidden"), true);
     assert.equal(await evaluate("document.querySelector('[data-mcp-scope-pending]').hidden"), false);
     // Even a synthetic click against the stale hidden DOM cannot mutate its former scope.
-    await evaluate(`document.querySelector(${JSON.stringify(row(pages.create.capability_id))}).querySelector('[data-grant-enabled=true]').click()`);
-    assert.deepEqual(await readMcpToolPreference(homeDirectory), savedBeforeScopeChange);
+    await evaluate("document.querySelector('[data-mcp-client-switch]').click()");
+    assert.deepEqual(await held(), savedBeforeScopeChange);
     await evaluate("scopeInput.value=previousScope;scopeInput.dispatchEvent(new Event('change'))");
     assert.equal(await evaluate("document.querySelector('[data-mcp-access-result]').hidden"), false);
   }
   const alpha = await connect("ui-alpha"), beta = await connect("ui-beta");
   const createName = molisWorkActionToolName(pages.create);
   assert.equal((await alpha.listTools()).tools.some(tool => tool.name === createName), false);
-  await grant(pages.create.capability_id, true);
-  assert.equal(await status(pages.create.capability_id), "enabled");
-  assert.equal((await readMcpToolPreference(homeDirectory)).action_grants?.find(item => item.capability_id === pages.create.capability_id)?.client_id, "runtime:ui-alpha");
+  // Turned on, the client reads and makes ordinary changes in this space on its default (batch 113 BLIND-14).
+  await click('[data-mcp-client-switch="on"]');
+  await waitFor(`document.querySelector('[data-mcp-access]').getAttribute('aria-busy') === 'false'`);
+  assert.equal(await evaluate("document.querySelector('[data-mcp-client-switch]').dataset.mcpClientSwitch"), "off");
+  assert.equal(await status(pages.create.capability_id), "public");
+  assert.deepEqual(await held(), [{ capability: "client:use", effect: "allow", scope: { kind: "partition", partitionId: projectId } }]);
   assert.equal((await alpha.listTools()).tools.some(tool => tool.name === createName), true);
   assert.equal((await beta.listTools()).tools.some(tool => tool.name === createName), false);
   const created = await alpha.callTool({ name: createName, arguments: { title: "通过实际授权界面写入的文档" } });
@@ -94,13 +102,13 @@ test("MCP access UI saves real grants, drives standard MCP calls, handles lost r
   assert.ok(JSON.stringify(workspace).includes((created.structuredContent as any).document.id));
   await reloadPage();
   await shown(`!!document.querySelector(${JSON.stringify(row(pages.create.capability_id))})`);
-  assert.equal(await status(pages.create.capability_id), "enabled");
+  assert.equal(await status(pages.create.capability_id), "public");
   // The write reaches the real server, then its response is lost. UI must not claim success.
   await evaluate(`globalThis.originalFetch=globalThis.fetch;globalThis.fetch=async(...args)=>{const response=await originalFetch(...args);if(new URL(String(args[0]),location.origin).pathname==='/api/settings/mcp/actions'&&args[1]?.method==='POST'){globalThis.fetch=originalFetch;throw new TypeError('simulated response loss');}return response;}`);
   await grant(pages.create.capability_id, false);
   // The shared request helper sends the full URL and, for a write whose answer was lost, says it may or may not have happened.
   assert.match(await evaluate<string>("document.querySelector('[data-mcp-access-feedback]').textContent"), /不知道这次操作有没有完成/);
-  assert.equal(await status(pages.create.capability_id), "enabled", "uncertain result must not optimistically repaint the grant");
+  assert.equal(await status(pages.create.capability_id), "public", "uncertain result must not optimistically repaint the grant");
   assert.equal((await alpha.callTool({ name: createName, arguments: { title: "撤销后拒绝写入" } })).isError, true);
   await click('[data-mcp-access-refresh]');
   await waitFor(`document.querySelector('[data-mcp-access]').getAttribute('aria-busy')==='false'`);
@@ -108,41 +116,36 @@ test("MCP access UI saves real grants, drives standard MCP calls, handles lost r
 
   // A previously unknown provider enters the same production registry, with no UI/Host whitelist.
   const id = `fixture.${randomUUID()}`; let online = true;
-  const definition: ActionDefinition = { capability_id: id, version: 1, operation: "command", action: {
+  const definition: ActionDefinition = { capability_id: id, operation: "command", action: {
     title: '研究服务 <script>unsafe()</script>', description: "按项目整理研究材料，能力由插件自行注册。", scope: "project", kind: "operation", effect: "local_write", audiences: ["mcp"], permissions: ["fixture:write"], subject_kinds: [],
     input_schema: { type: "object" }, output_schema: { type: "integer" },
   } };
-  const install = (permissions: string[]) => localHost.actionRegistry(ref).registerProvider({ provider: { provider_id: id, title: "研究服务", kind: "plugin" }, definitions: [{ ...definition, action: { ...definition.action, permissions } }],
-    handlers: [{ capability_id: id, version: 1, handle: () => 1, availability: () => online ? { available: true } : { available: false, code: "fixture.offline", reason: "服务未连接" } }] });
-  let stop = install(["fixture:write"]); t.after(() => stop());
-  await search(id); assert.equal(await status(id), "ungranted");
+  const stop = localHost.actionRegistry(ref).registerProvider({ provider: { provider_id: id, title: "研究服务", kind: "plugin" }, definitions: [definition],
+    handlers: [{ capability_id: id, handle: () => 1, availability: () => online ? { available: true } : { available: false, code: "fixture.offline", reason: "服务未连接" } }] });
+  t.after(() => stop());
+  await search(id); assert.equal(await status(id), "public");
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(row(id))}).querySelector('script')`), null);
-  online = false; await grant(id, true);
-  assert.match(await evaluate<string>("document.querySelector('[data-mcp-access-feedback]').textContent"), /服务未连接/);
-  assert.equal(await status(id), "ungranted");
-  online = true; await grant(id, true); assert.equal(await status(id), "enabled");
-  stop(); stop = install(["fixture:write", "fixture:network"]);
-  await search(id); assert.equal(await status(id), "stale");
+  online = false; await search(id); assert.equal(await status(id), "unavailable");
+  assert.match(await evaluate<string>(`document.querySelector(${JSON.stringify(row(id))}).innerText`), /服务未连接/);
+  online = true; await grant(id, false); assert.equal(await status(id), "disabled");
+  await grant(id, true); assert.equal(await status(id), "enabled");
   await click(`${row(id)} summary`);
   // The row folds open on the shared clock; what it holds is read once it is shown.
   await waitFor(`document.querySelector(${JSON.stringify(row(id))}).querySelector('.mw-object-row__body').checkVisibility()`);
-  assert.match(await evaluate<string>(`document.querySelector(${JSON.stringify(row(id))}).innerText`), /fixture:network/);
-  await grant(id, true); assert.equal(await status(id), "enabled");
-  online = false; await search(id); assert.equal(await status(id), "unavailable");
-  stop(); await search(id); assert.equal(await status(id), "missing");
-  await grant(id, false);
-  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(row(id))}).querySelectorAll('button').length`), 0);
+  assert.match(await evaluate<string>(`document.querySelector(${JSON.stringify(row(id))}).innerText`), /fixture:write/);
+  stop(); await search(id);
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(row(id))})`), null, "an action whose provider left is no longer listed");
   await search("no-such-capability");
   assert.match(await evaluate<string>("document.querySelector('[data-mcp-access-rows]').innerText"), /没有符合条件/);
 
-  // Default Home queries can be revoked using the same interface; a project-bound client observes it.
+  // A permission-free Home query of the system is every client's by default: listed as such, with nothing to turn on or off.
   await visit("?client=runtime:ui-alpha"); await search("functions.list");
   assert.equal(await status("functions.list"), "public");
-  await grant("functions.list", false); assert.equal(await status("functions.list"), "disabled");
-  const queryName = molisWorkActionToolName({ capability_id: "functions.list", version: 1 });
-  assert.equal((await alpha.listTools()).tools.some(tool => tool.name === queryName), false);
+  assert.equal(await evaluate(`document.querySelector(${JSON.stringify(row("functions.list"))}).querySelectorAll('button').length`), 0);
+  assert.equal(await evaluate("document.querySelector('[data-mcp-client-switch]')"), null, "the Home-wide view has no switch");
+  const queryName = molisWorkActionToolName({ capability_id: "functions.list" });
+  assert.equal((await alpha.listTools()).tools.some(tool => tool.name === queryName), true);
   assert.equal((await beta.listTools()).tools.some(tool => tool.name === queryName), true);
-  await grant("functions.list", true); assert.equal(await status("functions.list"), "enabled");
   assert.equal((await alpha.callTool({ name: queryName, arguments: {} })).isError, false);
 
   // Capture the real access surface, after choosing a client and a useful provider filter.

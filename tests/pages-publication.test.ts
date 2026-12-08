@@ -7,13 +7,14 @@ import { PAGES_ARTIFACT_TYPE_ID, PAGES_ARTIFACT_SCHEMA_VERSION, pagesBodyContent
 
 import { openTestHome } from "./fixtures/test-home.js";
 import { openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 const body = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 /** Pages as the Home Runtime runs it in one project (W5-01-PAGES-04): the publication is the plugin's, the 成果库 the project's. */
 async function fixture(t: TestContext) {
   const f = await openTestHome(t), project = await f.createProject("Pages publication", ["pages"]);
-  const ref = project.reference, caller = { ...await f.host.localPersonContext(ref), actor_id: "owner" }, client = f.host.actionClient(ref);
-  return { home: f.home, host: f.host, createProject: f.createProject, origin: f.origin, ref, projectId: project.project_id, caller, client, bound: bindActionClient(client, () => caller) };
+  const ref = project.reference, caller = { ...await f.host.localPersonContext(ref), actor_id: "owner" }, client = typedActionClient(f.host.actionClient(ref));
+  return { home: f.home, host: f.host, web: f.web, createProject: f.createProject, origin: f.origin, ref, projectId: project.project_id, caller, client, bound: bindActionClient(client, () => caller) };
 }
 
 for (const failure of ["artifact write", "root update"] as const) {
@@ -29,7 +30,7 @@ for (const failure of ["artifact write", "root update"] as const) {
       const sentinel = (await f.bound.invoke(pagesActions.create, { title: "Published constraint fixture" })).document;
       await f.bound.invoke(pagesActions.promote, { id: sentinel.id });
       alterLibrary("CREATE UNIQUE INDEX fail_publication ON pages ((1)) WHERE artifact_version > 0");
-    } else await alterProject("CREATE TRIGGER fail_publication BEFORE INSERT ON library_artifact_versions BEGIN SELECT RAISE(ABORT, 'fixture artifact write interrupted'); END");
+    } else await alterProject("CREATE TRIGGER fail_publication BEFORE INSERT ON artifact_versions BEGIN SELECT RAISE(ABORT, 'fixture artifact write interrupted'); END");
     await assert.rejects(f.bound.invoke(pagesActions.promote, { id: original.id, goal_id: "refused-goal" }),
       failure === "artifact write" ? /fixture artifact write interrupted/u : /UNIQUE constraint failed/u);
     const failed = (await f.bound.invoke(pagesActions.get, { id: original.id })).document;
@@ -65,7 +66,7 @@ function seedUntrackedHead(artifacts: ProjectVersionStores["artifacts"], project
     project_id: projectId, actor_id: "owner", owner_actor_id: LOCAL_PERSON_ACTOR_ID,
     artifact_id: "pages-" + document.id, version: 1,
     artifact_type_id: PAGES_ARTIFACT_TYPE_ID, schema_version: PAGES_ARTIFACT_SCHEMA_VERSION,
-    producer: { plugin_id: pagesManifest.plugin_uuid, plugin_version: pagesManifest.version, binding_signature: pagesManifest.publisher.signature },
+    producer: { plugin_id: pagesManifest.plugin_uuid, binding_signature: pagesManifest.plugin_uuid },
     content: { kind: "inline", payload: { title: document.title, page_id: document.id, goal_id: "old-goal", body: document.body } },
     origin: { kind: "pinned", subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: "opaque-revision" },
     metadata: { page_id: document.id, goal_id: "old-goal", title: document.title }, title: document.title,
@@ -121,7 +122,7 @@ test("BSH-01 a prior immutable Artifact for a different document cannot start a 
   await f.host.withProject(f.ref, runtime => runtime.artifacts.commands.registerVersion({
     project_id: f.projectId, actor_id: "owner", owner_actor_id: LOCAL_PERSON_ACTOR_ID, artifact_id: "pages-" + original.id, version: 1,
     artifact_type_id: PAGES_ARTIFACT_TYPE_ID, schema_version: PAGES_ARTIFACT_SCHEMA_VERSION,
-    producer: { plugin_id: pagesManifest.plugin_uuid, plugin_version: pagesManifest.version, binding_signature: pagesManifest.publisher.signature },
+    producer: { plugin_id: pagesManifest.plugin_uuid, binding_signature: pagesManifest.plugin_uuid },
     content: { kind: "inline", payload: { title: "Conflicting", page_id: original.id, goal_id: "", body: body("Different content") } },
     metadata: { page_id: original.id, goal_id: "", title: "Conflicting" },
     origin: { kind: "pinned", subject: { kind: PAGES_SUBJECT_KIND, id: "another-document" }, revision: String(original.version) },
@@ -141,8 +142,13 @@ test("AC-T3-01 AC-T3-02 AC-T3-03 AC-T3-04: Pages compares exact fixed versions i
   await f.bound.invoke(pagesActions.update, { id, markdown: "Edited A\n\n# Keep this heading\n\nKeep this paragraph\n\nNew C" });
   await pin();
   await f.bound.invoke(pagesActions.update, { id, title: "Revised title" });
+  const pinned = await f.bound.invoke(pagesActions.versions, { id, page_size: 1 });
+  assert.deepEqual(pinned.items, [2]);
+  assert.ok(pinned.next_cursor);
   await pin();
   await f.bound.invoke(pagesActions.update, { id, title: "Unpublished draft", markdown: "Unpublished edits" });
+  assert.deepEqual(await f.bound.invoke(pagesActions.versions, { id, cursor: pinned.next_cursor }), { items: [1], next_cursor: null });
+  assert.deepEqual(await f.bound.invoke(pagesActions.versions, { id }), { items: [3, 2, 1], next_cursor: null });
 
   const diff = await compare(1, 2);
   assert.equal(diff.identical, false);
@@ -178,6 +184,11 @@ test("AC-T3-01 AC-T3-02 AC-T3-03 AC-T3-04: Pages compares exact fixed versions i
   const wrongProject = await fetch(url + "?before=1&after=2&project_id=" + other.project_id);
   assert.equal(wrongProject.status, 403);
   assert.equal((await wrongProject.json()).code, "actions.scope_mismatch");
+  await f.host.withProject(f.ref, ({ artifacts }: ProjectVersionStores) => artifacts.commands.archiveVersion({
+    project_id: f.projectId, actor_id: LOCAL_PERSON_ACTOR_ID, artifact_id: "pages-" + id, version: 2,
+  }));
+  assert.deepEqual(await f.bound.invoke(pagesActions.versions, { id }), { items: [3, 1], next_cursor: null });
+  assert.deepEqual(await f.bound.invoke(pagesActions.versions, { id, cursor: pinned.next_cursor }), { items: [1], next_cursor: null });
 });
 
 test("AC-T3-01: a large version pair uses positional comparison, skips empty placeholders and keeps original block indexes", async t => {
@@ -193,4 +204,49 @@ test("AC-T3-01: a large version pair uses positional comparison, skips empty pla
   const diff = await f.bound.invoke(pagesActions.artifactDiff, { id, before_version: 1, after_version: 2 });
   assert.deepEqual(diff.summary, { equal: 448, modified: 1, added: 0, removed: 0 });
   assert.deepEqual(diff.paragraphs[2], { kind: "modified", before_index: 4, after_index: 4, block_kind: "paragraph", before_text: "Original block", after_text: "Revised block" });
+});
+
+test("QEA-69: a committed publication with a lost HTTP reply reads back the actual fixed version and body without duplicating", async t => {
+  const f = await fixture(t);
+  const pageRoute = (id: string, tail = "") => `/projects/${f.projectId}/api/plugins/${pagesManifest.plugin_uuid}/pages/${id}${tail}`;
+
+  // Case 1: another writer updates the document before promote; promote fixes the latest body and a subsequent title save keeps it.
+  const concurrent = (await f.bound.invoke(pagesActions.create, { title: "Original document", body: body("Original body") })).document;
+  await f.web.post(pageRoute(concurrent.id), { title: "Other writer", body: body("Other writer body") });
+  const promoted = await f.web.post<{ document: PagesRecord; artifact: { artifact_id: string; version: number } }>(pageRoute(concurrent.id, "/promote"), {});
+  assert.equal(promoted.document.artifact_version, 1, "publication is not refused because another writer saved meanwhile");
+  assert.deepEqual(pagesBodyContent(promoted.document.body), body("Other writer body"));
+  await f.web.post(pageRoute(concurrent.id), { title: "My draft saved beside the other writer's body" });
+  const afterConcurrent = (await f.web.get<{ document: PagesRecord }>(pageRoute(concurrent.id))).document;
+  assert.equal(afterConcurrent.title, "My draft saved beside the other writer's body");
+  assert.deepEqual(pagesBodyContent(afterConcurrent.body), body("Other writer body"), "later title save does not overwrite the other writer's body");
+  assert.equal(afterConcurrent.artifact_version, 1);
+
+  // Case 2: POST /promote commits on the server, then the HTTP reply is lost before reaching the client.
+  // The recovery read-back (`GET /pages/:id`) returns the actual fixed version and body without creating a duplicate pin.
+  const doc = (await f.bound.invoke(pagesActions.create, { title: "Original document", body: body("Original body") })).document;
+  let publicationLost = false;
+  const sendPromoteWithLostReply = async () => {
+    await f.web.post(pageRoute(doc.id, "/promote"), {});
+    publicationLost = true;
+    throw new Error("fixture publication reply lost");
+  };
+  await assert.rejects(sendPromoteWithLostReply(), /fixture publication reply lost/u);
+  assert.equal(publicationLost, true);
+
+  // Read back the actual committed document over HTTP instead of re-posting /promote.
+  const readBack = (await f.web.get<{ document: PagesRecord }>(pageRoute(doc.id))).document;
+  assert.equal(readBack.artifact_version, 1);
+  assert.equal(readBack.artifact_id, "pages-" + doc.id);
+  assert.deepEqual(pagesBodyContent(readBack.body), body("Original body"));
+  const versionsAfterLostReply = await f.host.withProject(f.ref, runtime => runtime.artifacts.query.listArtifactVersions(f.projectId, readBack.artifact_id));
+  assert.equal(versionsAfterLostReply.length, 1, "committed publication created exactly one fixed version");
+
+  // Subsequent edit lands cleanly on the read-back version without duplicating or resetting the fixed version.
+  const edited = (await f.web.post<{ document: PagesRecord }>(pageRoute(doc.id), { title: "After publication" })).document;
+  assert.equal(edited.title, "After publication");
+  assert.equal(edited.artifact_version, 1);
+  assert.deepEqual(pagesBodyContent(edited.body), body("Original body"));
+  const versionsAfterEdit = await f.host.withProject(f.ref, runtime => runtime.artifacts.query.listArtifactVersions(f.projectId, readBack.artifact_id));
+  assert.equal(versionsAfterEdit.length, 1, "no duplicate fixed version was created");
 });

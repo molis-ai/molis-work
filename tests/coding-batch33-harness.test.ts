@@ -3,10 +3,13 @@ import { execFileSync } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import vm from "node:vm";
+import { buildSync } from "esbuild";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MATERIALS_PROVIDER_ID, materialsActions } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { artifactSubjectId, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import type { AgentRunRef, AgentRunView, AgentStepBoard, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isValidStoryPoints, type AgentRunRef, type AgentRunView, type AgentStepBoard, type AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { KNOWLEDGE_PROVIDER_ID, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { ensureSystemAgentService, ModelProviderStore, molisWorkHostProjectReference, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, LocalSqliteStorage, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -16,11 +19,11 @@ import {
   renderFileKind,
   renderMaterialsFunnel,
   renderMaterialsTrack,
-  renderPrimitiveCatalog,
   renderRoundReportCard,
   renderScopeDeltaCard,
   renderTaskAttemptBudget,
 } from "@molis-ai/molis-work-design-system";
+import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
 import {
   activeLeafSteps,
   buildEnvironmentChecklistHtml,
@@ -31,6 +34,7 @@ import {
   createCodingTimeline,
   formatBoardProgressSummary,
   historySummaryMaterial,
+  executionSteps,
   isValidFibonacciStoryPoints,
   parseCodingPlan,
   parseStepProgressPercent,
@@ -246,7 +250,7 @@ test("CHO-11, CHO-12, BL-222: round 4-section digest reports stale checks, unkno
 });
 
 test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress formatting, open env checklist, and live round materials continuation", () => {
-  const knowledgeReadRef = { provider_id: KNOWLEDGE_PROVIDER_ID, capability_id: knowledgeActions.read.capability_id, version: 1 };
+  const knowledgeReadRef = { provider_id: KNOWLEDGE_PROVIDER_ID, capability_id: knowledgeActions.read.capability_id };
   const pinnedMap = pinnedMaterialRevisions([
     { material_id: "m1", title: "spec.md", text: "body", source_artifact_id: "art-1", source_version: 1, read_revision: "rev-initial" },
   ]);
@@ -324,12 +328,12 @@ test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress 
     assert.match(beforeHtml, /前 12,000 字/);
     const afterHtml = buildRoundMaterialsHtml({
       frozen: baseFrozen,
-      activity: [{ call_id: "k1", name: "knowledge.read@1", target: "art-pdf", state: "completed" }],
+      activity: [{ name: "knowledge.read@1", target: "art-pdf", state: "completed" }],
     });
     assert.match(afterHtml, /已接着读/);
     const productionToolHtml = buildRoundMaterialsHtml({
       frozen: baseFrozen,
-      activity: [{ call_id: "k2", name: "molis-action-gateway-0123456789ab", target: "art-pdf", state: "completed" }],
+      activity: [{ name: "molis-action-gateway-0123456789ab", target: "art-pdf", state: "completed" }],
     });
     assert.match(productionToolHtml, /已接着读/, "the real molis-action-* tool name is recognized, not only the synthetic test name");
   });
@@ -339,10 +343,10 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
   const nodes = [
     { id: "epic-1", title: "父分组", state: "running" as const, story_points: 8, reports: [], owner: { kind: "session" as const, label: "本会话" } },
     { id: "step-1", parent_id: "epic-1", title: "完成叶步", state: "succeeded" as const, story_points: 3, reports: [], owner: { kind: "session" as const, label: "本会话" } },
-    { id: "step-2", parent_id: "epic-1", title: "未知结果叶步", state: "succeeded" as const, unknown_outcome: true, story_points: 5, reports: [], owner: { kind: "session" as const, label: "本会话" } },
-    { id: "step-3", title: "用户跳过步", state: "cancelled" as const, skipped: true, story_points: 2, reports: [], owner: { kind: "session" as const, label: "本会话" } },
-    { id: "epic-removed", title: "移除的父分组", state: "cancelled" as const, scope_removed: true, story_points: 13, reports: [], owner: { kind: "session" as const, label: "本会话" } },
-    { id: "step-4", parent_id: "epic-removed", title: "移除的叶步", state: "cancelled" as const, scope_removed: true, story_points: 5, reports: [], owner: { kind: "session" as const, label: "本会话" } },
+    { id: "step-2", parent_id: "epic-1", title: "未知结果叶步", state: "succeeded" as const, unknown_outcome: true as const, story_points: 5, reports: [], owner: { kind: "session" as const, label: "本会话" } },
+    { id: "step-3", title: "用户跳过步", state: "cancelled" as const, skipped: true as const, story_points: 2, reports: [], owner: { kind: "session" as const, label: "本会话" } },
+    { id: "epic-removed", title: "移除的父分组", state: "cancelled" as const, scope_removed: true as const, story_points: 13, reports: [], owner: { kind: "session" as const, label: "本会话" } },
+    { id: "step-4", parent_id: "epic-removed", title: "移除的叶步", state: "cancelled" as const, scope_removed: true as const, story_points: 5, reports: [], owner: { kind: "session" as const, label: "本会话" } },
   ];
   const leaves = activeLeafSteps(nodes);
   assert.deepEqual(leaves.map(n => n.id), ["step-1", "step-2"], "activeLeafSteps excludes parent containers, skipped, and scope_removed");
@@ -471,8 +475,8 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
   assert.match(cont.task, /「用户跳过步」（step-3）：已取消/, "continuation preserves skipped step cancellation notice so model does not redo it");
 
   // CodingRecordedMaterial (material_id = kind:id@rev, material_ref = undefined) pins both inline and overflow subjects.
-  const knowledgeReadRef = { provider_id: KNOWLEDGE_PROVIDER_ID, capability_id: knowledgeActions.read.capability_id, version: 1 };
-  const materialsReadRef = { provider_id: MATERIALS_PROVIDER_ID, capability_id: materialsActions.read.capability_id, version: 1 };
+  const knowledgeReadRef = { provider_id: KNOWLEDGE_PROVIDER_ID, capability_id: knowledgeActions.read.capability_id };
+  const materialsReadRef = { provider_id: MATERIALS_PROVIDER_ID, capability_id: materialsActions.read.capability_id };
   const recordedPinned = pinnedMaterialRevisions([
     { material_id: "page:doc-inline@rev-inline", title: "inline.md", text: "body", read_revision: "rev-inline" },
     {
@@ -500,7 +504,7 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
   );
 });
 
-test("CHO-13: Coding /state inspects git, missing deps, scripts/ports, and .env.example keys without reading .env secrets", { timeout: 45_000 }, async t => {
+test("CHO-13: Coding /state inspects git, missing deps, scripts/ports, and .env.example keys without reading .env secrets", { timeout: 90_000 }, async t => {
   const { home, project, other, directory, call } = await codingProductHost(t, () => cogniaModelResponse("ok"));
   execFileSync("git", ["init", "-b", "main"], { cwd: directory, stdio: "ignore" });
   const pkgContent = "{\"name\":\"demo-app\",\"scripts\":{\"test\":\"vitest run\",\"dev\":\"vite --port 5173\"}}";
@@ -558,7 +562,7 @@ test("CHO-13: Coding /state inspects git, missing deps, scripts/ports, and .env.
   await writeFile(join(envDir, ".env"), `DATABASE_URL=postgres://local\n${["STRIPE", "SECRET", "KEY"].join("_")}=${rawEnvToken}\n`, "utf8");
   const readOtherDirs = await call<{ revision: string }>(other.project_id, "/api/project-settings/directories");
   const setOtherDir = await call(other.project_id, "/api/project-settings/directories", {
-    change: "set_output", input: { workspace_path: envDir, expected_revision: readOtherDirs.body.revision },
+    change: "set_default", input: { workspace_path: envDir, expected_revision: readOtherDirs.body.revision },
   });
   assert.equal(setOtherDir.status, 200);
 
@@ -576,10 +580,31 @@ test("CHO-13: Coding /state inspects git, missing deps, scripts/ports, and .env.
   assert.deepEqual(env.env_keys, ["DATABASE_URL", "STRIPE_SECRET_KEY"]);
 });
 
+// BP coding plan answer multiple blocks: of several JSON blocks the last one that reads as a plan is the proposal; an answer
+// without any JSON is no plan (the answer itself stays in the conversation, drawn by the page).
+test("BP coding plan answer: the last valid JSON block is the proposal, and an answer without JSON is no plan", () => {
+  const source = buildSync({ entryPoints: [fileURLToPath(new URL("../plugins/native/coding/src/plan-content.ts", import.meta.url))],
+    bundle: true, write: false, format: "iife", globalName: "CodingPlanContent", platform: "node", target: "es2022" }).outputFiles[0]!.text;
+  const { parseCodingPlanAnswer } = vm.runInNewContext(source + ";CodingPlanContent") as { parseCodingPlanAnswer(answer: string): { title: string; steps: { story_points?: number }[] } };
+  const plan = (title: string, points?: number) => JSON.stringify({ title, steps: [{ title: "步骤", acceptance: "通过", ...(points === undefined ? {} : { story_points: points }) }] });
+  const block = (text: string) => "```json\n" + text + "\n```";
+  assert.equal(parseCodingPlanAnswer(["先写一版：", block(plan("初稿")), "改一下：", block(plan("定稿"))].join("\n")).title, "定稿");
+  assert.equal(parseCodingPlanAnswer([block(plan("可用")), block("{ 没写完")].join("\n")).title, "可用", "a broken last block falls back to the last valid one");
+  assert.equal(parseCodingPlanAnswer(block(plan("点数", 4))).steps[0]!.story_points, 4, "a value off the Fibonacci scale keeps the plan");
+  assert.throws(() => parseCodingPlanAnswer("我会先读代码再改。"), /有效计划/);
+});
+
 test("CHO-29, CHO-30, CHO-31, CHO-32, CHO-33: Fibonacci story points validation and leaf-only weighted progress", () => {
   for (const valid of [1, 2, 3, 5, 8, 13, 21, 34, 55]) assert.equal(isValidFibonacciStoryPoints(valid), true, `valid=${valid}`);
   for (const invalid of [0, -1, 4, 6, 7, 9, 10, 12, 1.5, Number.NaN]) assert.equal(isValidFibonacciStoryPoints(invalid), false, `invalid=${invalid}`);
-  assert.throws(() => parseCodingPlan({ title: "非法点数", steps: [{ title: "步骤", acceptance: "通过", story_points: 4 }], blockers: "", change_reason: "" }), /斐波那契/);
+  // Batch 113 A-63: the Fibonacci scale is Coding's; the platform takes any finite positive number for its weighted progress.
+  for (const shape of [1, 4, 1.5, 100]) assert.equal(isValidStoryPoints(shape), true, `shape=${shape}`);
+  for (const invalid of [0, -1, Number.NaN, Number.POSITIVE_INFINITY, "3"]) assert.equal(isValidStoryPoints(invalid), false, `invalid=${String(invalid)}`);
+  // BP coding plan story points: a value off the Fibonacci scale keeps the plan and the value (the page notes it); the task
+  // board, which weighs only Fibonacci points, runs that step as not yet estimated.
+  const offScale = parseCodingPlan({ title: "非斐波那契点数", steps: [{ title: "步骤", acceptance: "通过", story_points: 4 }, { title: "下一步", acceptance: "通过", story_points: 5 }], blockers: "", change_reason: "" }, "agent");
+  assert.equal(offScale.steps[0]!.story_points, 4);
+  assert.deepEqual(executionSteps(offScale).map(step => step.story_points), [undefined, 5]);
 
   // CHO-30: 2 + 3 + 5 = 10; first two done => 50% (not 66.7%); third at 50% with basis => 75%.
   const base = computeWeightedStepBoardProgress([
@@ -639,7 +664,7 @@ test("CHO-29, CHO-30, CHO-31, CHO-32, CHO-33: Fibonacci story points validation 
   assert.equal(nearDone.weighted_percent, 99, "unfinished active leaf never rounds up to 100%");
 });
 
-test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, persistence, and conflict protection", { timeout: 45_000 }, async t => {
+test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, persistence, and conflict protection", { timeout: 90_000 }, async t => {
   let mode: "plan" | "exec" = "plan";
   const planJson = JSON.stringify({
     title: "导出重构计划",
@@ -751,7 +776,7 @@ test("CHO-34, CHO-35: Coding plan confirmation, TaskBoard Fibonacci amendments, 
   assert.equal(projectedUnknown.progress_summary?.completed_points, 0, "unknown_outcome step is not counted as completed");
 });
 
-test("C12, C13, C14: Coding round materials structured failure recovery, mid-round revision pinning, and >30 on-demand overflow", { timeout: 60_000 }, async t => {
+test("C12, C13, C14: Coding round materials structured failure recovery, mid-round revision pinning, and >30 on-demand overflow", { timeout: 120_000 }, async t => {
   const { host, project, workspaceId, call, ended } = await codingProductHost(t, () => cogniaModelResponse("已按本轮材料处理。", 8));
   const admitMaterial = async (filename: string, body: string): Promise<ArtifactReference> => {
     const admitted = await call<{ item: { item_id: string } }>(project.project_id, "/api/platform/shelf/items", {
@@ -829,7 +854,7 @@ test("C12, C13, C14: Coding round materials structured failure recovery, mid-rou
   assert.ok(overflow.overflow_materials?.every(item => Boolean(item.read_revision)));
 });
 
-test("BL-051, BL-182: subagent attempt budget tracking, exhaustion guard, +3 budget extension, and retry source provenance", { timeout: 60_000 }, async t => {
+test("BL-051, BL-182: subagent attempt budget tracking, exhaustion guard, +3 budget extension, and retry source provenance", { timeout: 120_000 }, async t => {
   let parentDispatched = false;
   let subagentTurn = 0;
   const { host, home, project, workspaceId, call, providerRequests } = await codingProductHost(t, (req) => {

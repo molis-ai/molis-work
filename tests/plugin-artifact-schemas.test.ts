@@ -64,7 +64,7 @@ test("RAC-2342: the Module keeps all 17 actions and the platform provider and pr
   // RAC-1047 (PG-077): the id the actions are called by and the identity a version carries are two constants with one value each, pinned.
   assert.equal(module.ARTIFACTS_PROVIDER_ID, "system.artifacts");
   assert.equal(module.ARTIFACTS_PROVIDER_TITLE, "成果");
-  assert.deepEqual({ ...module.ARTIFACT_PRODUCER }, { plugin_id: "system.artifacts", plugin_version: JSON.parse(read("package.json")).version, binding_signature: "official-artifacts-binding" });
+  assert.deepEqual({ ...module.ARTIFACT_PRODUCER }, { plugin_id: "system.artifacts", binding_signature: "official-artifacts-binding" });
   assert.equal(module.ARTIFACTS_PLUGIN_ID, "system.artifacts");
   assert.equal(module.ARTIFACTS_PROJECT_PLUGIN_ID, "artifacts");
   assert.deepEqual(module.ARTIFACTS_HOME_STORE, { path: "artifacts" });
@@ -100,7 +100,7 @@ test("RAC-2344 RAC-414: the module's project deletion removes the originals it w
 });
 
 test("RAC-2342: the Host and generated registry import no retired 成果库 Plugin code", () => {
-  const importers = readdirSync(new URL("../apps/local-host/src/", import.meta.url), { recursive: true }).filter(file => file.endsWith(".ts")
+  const importers = readdirSync(new URL("../apps/local-host/src/", import.meta.url), { recursive: true, encoding: "utf8" }).filter(file => file.endsWith(".ts")
     && read(`apps/local-host/src/${file}`).includes("@molis-ai/molis-work-plugin-artifacts"));
   assert.deepEqual(importers, [], "the generated registry no longer declares the retired Plugin either");
   const specifiers = [...read("apps/local-host/src/plugin-registry.generated.ts").matchAll(/["'](@molis-ai\/molis-work-plugin-artifacts[^"']*)["']/g)].map(match => match[1]);

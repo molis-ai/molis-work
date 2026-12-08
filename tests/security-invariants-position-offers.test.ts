@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { join as joinPath } from "node:path";
 import test from "node:test";
+import vm from "node:vm";
 import { DatabaseSync } from "node:sqlite";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { pageTextScript } from "./fixtures/page-text.js";
 import { bindActionClient, defineSubjectContextAction, defineWorkflowContentActions, LOCAL_PERSON_ACTOR_ID, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
@@ -195,7 +197,7 @@ function watchReceiver(t: Parameters<typeof serveHomeRuntime>[0], receive = "pag
     pages = { registry, original, remove: register.call(registry, { ...original,
       definitions: original.definitions.map(definition => change === "consequence" && definition.capability_id === receive
         ? { ...definition, action: { ...definition.action, effect: "destructive" as const } } : definition),
-      handlers: original.handlers.map(handler => !late || handler.capability_id !== receive ? handler : { ...handler, async handle(caller, input) {
+      handlers: original.handlers.map(handler => !late || handler.capability_id !== receive ? handler : { ...handler, async handle(caller: Parameters<typeof handler.handle>[0], input: Parameters<typeof handler.handle>[1]) {
         const result = await handler.handle(caller, input);
         late(input);
         caller.assert_authority_current?.(); // The nested receive reports lost delivery after its real committed document.
@@ -240,7 +242,7 @@ test("AC-18 S-protected-position-commands IUI-07 IUI-08 IUI-10 IUI-13: a discuss
     return result.offers;
   };
   const issue = (offer: Prepared, label: string) => ({ ...request, offer: confirm(offer, label) });
-  const db = new DatabaseSync(homeSqlitePath(f.home, "placement"), { readOnly: true });
+  const db = new DatabaseSync(homeSqlitePath(f.home, "home"), { readOnly: true });
   const serverDb = openServerDatabase(joinPath(f.home, "server"));
   t.after(() => { db.close(); serverDb.close(); });
   const edits = () => ({ titles: db.prepare("SELECT kind,id,title,seen_at FROM placement_titles ORDER BY kind,id").all(),
@@ -253,7 +255,7 @@ test("AC-18 S-protected-position-commands IUI-07 IUI-08 IUI-10 IUI-13: a discuss
   assert.deepEqual(edits(), originalPlacement, "preparing and cancelling writes neither title nor relation rows");
 
   const added = await prepare("place");
-  const competing = defineSubjectContextAction("fixture.competing.subject", 1, "goal", "Competing reader", []);
+  const competing = defineSubjectContextAction("fixture.competing.subject", "goal", "Competing reader", []);
   const stop = f.host.actionRegistry(project.reference).registerProvider({ provider: { provider_id: "system.competing-reader", title: "Competing reader", kind: "system" },
     definitions: [competing], handlers: [{ ...competing, handle() { assert.fail("the current operation must never select the added reader"); } }] });
   try { await read(await surfaces(issue(added, "A real linked project")), 409); }
@@ -327,4 +329,235 @@ test("AC-18 S-protected-position-commands IUI-07 IUI-08 IUI-10 IUI-13: a discuss
   serverDb.db.prepare("UPDATE im_messages SET quote_id=? WHERE id=?").run(message.id, quote.id);
   await read(await surfaces(late), 409);
   assert.equal(pages.list().length, 2, "an already committed receive was not invoked again");
+});
+
+// S-protected-position-commands (folded from tests/surface-cross-positions.e2e.test.ts):
+// Real shipped `molisWorkHomeView.createPositionViews` (`createPositionPeek`) wired to real `/api/host/surface-attention`:
+// close and in-flight/empty refresh clear [data-position-peek] and [data-position-offers], and confirm hits only its own endpoint.
+test("IUI-07 IUI-08 IUI-10: an Attention peek clears old content on close and a successful empty refresh, and confirms at its own endpoint", { timeout: 60_000 }, async t => {
+  const f = await serveHomeRuntime(t), project = await f.project("Attention peek clear"), prefix = "/projects/" + project.project_id;
+  const web = new LocalHostHttpClient({ origin: f.origin, controlToken: f.token });
+  for (const plugin of ["feed", "inbox"]) await addProjectPlugin(web, project.project_id, plugin);
+  const store = new LocalProjectDatabase(project.database_path, { existingOnly: true });
+  t.after(() => store.close());
+  const feed = createLocalFeedApplication(store.db), sources = createLocalFeedSourceService(store.db, project.project_id);
+  const source = sources.register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "protected-peek" }).source;
+  const samples = ["Filter a live original after refresh", "Actually confirm an original offer"].map((title, index) => {
+    const { item } = feed.ingestItem({ source, externalId: "peek-" + index, title, summary: "Only the current owner projection",
+      occurredAt: new Date().toISOString(), attention: false });
+    return { item, entry: feed.ensureInboxEntryForFeedItem(project.project_id, item.item_id, "manual").entry };
+  });
+  const headers = await proof(f, prefix);
+  const endpoint = prefix + "/api/host/surface-attention";
+  const requests: Array<{ endpoint: string; mode: string; status: number }> = [];
+  const inFlight = new Set<Promise<unknown>>();
+  const apiRead = <T>(body: Record<string, unknown>, _signal: AbortSignal): Promise<T> => {
+    const offer = body.offer as { intent?: string } | undefined;
+    const mode = offer?.intent ?? (body.click ? "peek" : "read");
+    const task = (async () => {
+      const response = await f.request(endpoint, { authorized: false, headers, method: "POST", body });
+      requests.push({ endpoint, mode, status: response.status });
+      const data = await response.json();
+      if (!response.ok) throw Object.assign(new Error(data.error ?? "failed"), { code: data.code, status: response.status });
+      return data as T;
+    })();
+    inFlight.add(task);
+    void task.finally(() => { inFlight.delete(task); });
+    return task;
+  };
+
+  // Load the real shipped molisWorkHomeView bundle served by the Host.
+  const bundleResp = await f.request("/assets/molis-work-workbench.js");
+  assert.equal(bundleResp.status, 200);
+  const bundleText = await bundleResp.text();
+  const homeStart = bundleText.indexOf('"use strict";var molisWorkHomeView=');
+  assert.ok(homeStart >= 0, "workbench asset contains molisWorkHomeView");
+  const homeEnd = bundleText.indexOf("})();", homeStart);
+  assert.ok(homeEnd > homeStart, "molisWorkHomeView IIFE end located");
+  const homeBundle = bundleText.slice(homeStart, homeEnd + 5);
+
+  let lastGroupHtml = "";
+  let dialogNode: MockNode | undefined;
+  let peekContentNode: MockNode | undefined;
+  let peekOffersNode: MockNode | undefined;
+  let closeButtonNode: MockNode | undefined;
+  type MockNode = {
+    tagName: string; isConnected: boolean; hidden: boolean; open: boolean; className: string;
+    dataset: Record<string, string>; attrs: Record<string, string>;
+    listeners: Record<string, Array<(e: unknown) => void>>;
+    childElementCount: number; children: MockNode[]; firstElementChild: MockNode | null; nextElementSibling: MockNode | null;
+    parentElement: MockNode | null; ownerDocument: unknown;
+    innerHTML: string; content?: { querySelectorAll(): MockNode[]; children: MockNode[] };
+    addEventListener(type: string, fn: (e: unknown) => void): void;
+    removeEventListener(type: string, fn: (e: unknown) => void): void;
+    fire(type: string, event: unknown): void;
+    showModal(): void; close(): void; focus(): void; remove(): void;
+    append(...nodes: MockNode[]): void; replaceChildren(...nodes: MockNode[]): void; insertBefore(n: MockNode): MockNode;
+    setAttribute(k: string, v: string): void; getAttribute(k: string): string | null; removeAttribute(k: string): void; hasAttribute(k: string): boolean;
+    closest(sel: string): MockNode | null; matches(sel: string): boolean; contains(n: unknown): boolean;
+    querySelector(sel: string): MockNode | null; querySelectorAll(sel: string): MockNode[];
+    checkVisibility(): boolean;
+  };
+  const makeNode = (tagName = "div", docRef?: unknown): MockNode => {
+    let html = "";
+    const node: MockNode = {
+      tagName: tagName.toUpperCase(), isConnected: true, hidden: false, open: false, className: "",
+      dataset: {} as Record<string, string>, attrs: {} as Record<string, string>,
+      listeners: {},
+      childElementCount: 0, children: [] as MockNode[], firstElementChild: null as MockNode | null, nextElementSibling: null as MockNode | null,
+      parentElement: null as MockNode | null, ownerDocument: docRef,
+      innerHTML: "",
+      addEventListener(type, fn) { (node.listeners[type] ||= []).push(fn); },
+      removeEventListener(type, fn) { node.listeners[type] = (node.listeners[type] || []).filter(x => x !== fn); },
+      fire(type, event) { for (const fn of [...(node.listeners[type] ?? [])]) fn(event); },
+      showModal() { node.open = true; },
+      close() { node.open = false; },
+      focus() {},
+      remove() { node.isConnected = false; },
+      append(...nodes: MockNode[]) { for (const child of nodes) { child.parentElement = node; node.children.push(child); } node.childElementCount = node.children.length; },
+      replaceChildren(...nodes: MockNode[]) { html = ""; node.children = [...nodes]; node.childElementCount = nodes.length; },
+      insertBefore(n: MockNode) { node.children.push(n); node.childElementCount = node.children.length; return n; },
+      setAttribute(k: string, v: string) { node.attrs[k] = String(v); },
+      getAttribute(k: string) { return Object.hasOwn(node.attrs, k) ? node.attrs[k]! : null; },
+      removeAttribute(k: string) { delete node.attrs[k]; },
+      hasAttribute(k: string) { return Object.hasOwn(node.attrs, k); },
+      closest(sel: string) {
+        if (sel === "button" && node.tagName === "BUTTON") return node;
+        if (sel.includes("[data-home-row-peek]") && node.dataset.homeRowPeek) return node;
+        if (sel.includes(".mw-presentation__row-title") && node.attrs.role === "button") return node;
+        return null;
+      },
+      matches() { return false; },
+      contains() { return true; },
+      querySelector(sel: string) {
+        if (sel === "[data-position-peek]") return peekContentNode ?? null;
+        if (sel === "[data-position-offers]") return peekOffersNode ?? null;
+        if (sel === '[data-home-control="close"]') return closeButtonNode ?? null;
+        return null;
+      },
+      querySelectorAll() { return []; },
+      checkVisibility() { return node.isConnected && !node.hidden; },
+    };
+    if (tagName === "template") node.content = { querySelectorAll: () => [], children: [] };
+    if (tagName === "dialog") dialogNode = node;
+    Object.defineProperty(node, "innerHTML", {
+      enumerable: true, configurable: true,
+      get() { return html; },
+      set(next: string) {
+        html = String(next);
+        node.childElementCount = html.trim().length > 0 ? 1 : 0;
+        if (tagName === "template") lastGroupHtml = html;
+        if (tagName === "dialog" && html.includes("data-position-peek")) {
+          peekContentNode = makeNode("div", docRef);
+          peekOffersNode = makeNode("div", docRef);
+          closeButtonNode = makeNode("button", docRef);
+          closeButtonNode.dataset.homeControl = "close";
+        }
+      },
+    });
+    return node;
+  };
+  const win = Object.assign(new EventTarget(), { frameElement: null });
+  const bodyNode = makeNode("body");
+  const storage = new Map<string, string>();
+  const doc = Object.assign(new EventTarget(), {
+    body: bodyNode, documentElement: { lang: "zh" }, hidden: false, activeElement: bodyNode, defaultView: win,
+    location: { pathname: prefix + "/", search: "" },
+    createElement: (tag: string) => makeNode(tag, doc),
+    querySelector: () => null,
+  });
+  bodyNode.ownerDocument = doc;
+  const root = makeNode("div", doc);
+  bodyNode.append(root);
+  const receipts: string[] = [];
+  let changedCalls = 0;
+  const ctxGlobals: Record<string, unknown> = {
+    window: win, document: doc,
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    sessionStorage: { getItem: (k: string) => storage.get(k) ?? null, setItem: (k: string, v: string) => { storage.set(k, v); }, removeItem: (k: string) => { storage.delete(k); } },
+    Element: EventTarget, Event, CustomEvent, AbortController, DOMException, URL, CSS: { escape: (v: string) => v },
+    setTimeout, clearTimeout, console,
+  };
+  const ctx = vm.createContext(ctxGlobals);
+  vm.runInContext(pageTextScript("zh", "feed", "inbox"), ctx);
+  vm.runInContext(homeBundle, ctx);
+  const homeView = ctxGlobals.molisWorkHomeView as {
+    createPositionViews(host: { navigationFrom(): () => boolean; changed(): void; receipt(msg: string): void }): {
+      mount(root: unknown, read: typeof apiRead, options: { source(): Record<string, unknown> }): { update(): Promise<void>; destroy(): void };
+    };
+  };
+  const views = homeView.createPositionViews({ navigationFrom: () => () => false, changed: () => { changedCalls++; }, receipt: msg => { receipts.push(msg); } });
+  const view = views.mount(root, apiRead, { source: () => ({}) });
+  t.after(() => view.destroy());
+
+  const settle = async () => {
+    for (let round = 0; round < 10; round++) {
+      if (inFlight.size) await Promise.allSettled([...inFlight]);
+      await new Promise(resolve => setImmediate(resolve));
+    }
+  };
+  const clickDialogButton = async (btn: MockNode) => {
+    dialogNode!.fire("click", { isTrusted: true, target: btn, preventDefault() {} });
+    await settle();
+  };
+  const unescapeAttr = (raw: string) => raw.replaceAll("&quot;", '"').replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
+  const openPeekFor = async (itemId: string) => {
+    const match = new RegExp(`data-home-subject-id="${itemId}"[^>]*data-home-row-peek="([^"]+)"|data-home-row-peek="([^"]+)"[^>]*data-home-subject-id="${itemId}"`, "u").exec(lastGroupHtml);
+    const rawKey = match?.[1] ?? match?.[2];
+    assert.ok(rawKey, `found peek key for ${itemId} in rendered group HTML (${lastGroupHtml.length} chars): ${lastGroupHtml.slice(0, 400)} | reqs=${JSON.stringify(requests)}`);
+    const key = unescapeAttr(rawKey);
+    const trigger = makeNode("button", doc);
+    trigger.attrs.role = "button";
+    trigger.dataset.homeRowPeek = key;
+    root.fire("click", { isTrusted: true, target: trigger, preventDefault() {} });
+    await settle();
+  };
+
+  // 1. Initial load & open peek for samples[0], then close: dialog closes and both containers clear to 0 children.
+  await view.update();
+  await openPeekFor(samples[0]!.item.item_id);
+  assert.equal(dialogNode?.open, true, `dialog opened; reqs=${JSON.stringify(requests)}`);
+  assert.match(peekContentNode?.innerHTML ?? "", new RegExp(samples[0]!.item.title, "u"));
+  assert.ok((peekOffersNode?.childElementCount ?? 0) > 0, "peek renders offer controls");
+  await clickDialogButton(closeButtonNode!);
+  assert.deepEqual([dialogNode?.open, peekContentNode?.childElementCount, peekOffersNode?.childElementCount], [false, 0, 0],
+    "closing peek clears old content and offers");
+
+  // 2. Re-open peek for samples[0], save externally, trigger refresh: in-flight scrub clears immediately, and empty refresh closes cleanly.
+  await openPeekFor(samples[0]!.item.item_id);
+  assert.equal(dialogNode?.open, true);
+  const beforeRefresh = requests.length;
+  feed.setDisposition(project.project_id, samples[0]!.item.item_id, "saved");
+  const refreshing = view.update();
+  assert.deepEqual([peekContentNode?.childElementCount, peekOffersNode?.childElementCount], [0, 0],
+    "in-flight list refresh immediately scrubs old peek details and offers");
+  await refreshing;
+  await settle();
+  assert.deepEqual([dialogNode?.open, peekContentNode?.childElementCount, peekOffersNode?.childElementCount], [false, 0, 0],
+    "successful empty refresh keeps peek closed and cleared");
+  assert.ok(requests.slice(beforeRefresh).some(r => r.endpoint === endpoint && r.mode === "read" && r.status === 200));
+  assert.equal(lastGroupHtml.includes(samples[0]!.item.item_id), false, "former object filtered out after refresh");
+
+  // 3. Open peek for samples[1], choose 保存为资料 (no write yet), then confirm at its own endpoint.
+  await openPeekFor(samples[1]!.item.item_id);
+  assert.equal(dialogNode?.open, true);
+  const saveChoiceMatch = /data-position-offer="([^"]+)"[^>]*>[\s\S]*?保存为资料/u.exec(peekOffersNode?.innerHTML ?? "");
+  assert.ok(saveChoiceMatch?.[1], `found 保存为资料 offer key in ${peekOffersNode?.innerHTML}`);
+  const saveBtn = makeNode("button", doc);
+  saveBtn.dataset.positionOffer = unescapeAttr(saveChoiceMatch[1]);
+  await clickDialogButton(saveBtn);
+  assert.equal(feed.getFeedItem(project.project_id, samples[1]!.item.item_id).revision, samples[1]!.item.revision, "choosing offer does not write before confirm");
+  assert.match(peekOffersNode?.innerHTML ?? "", /data-position-offer="confirm"/u);
+  const confirmBtn = makeNode("button", doc);
+  confirmBtn.dataset.positionOffer = "confirm";
+  await clickDialogButton(confirmBtn);
+  assert.deepEqual([dialogNode?.open, peekContentNode?.childElementCount, peekOffersNode?.childElementCount], [false, 0, 0],
+    "confirmed offer closes and clears peek");
+  assert.equal(feed.getFeedItem(project.project_id, samples[1]!.item.item_id).revision, samples[1]!.item.revision + 1);
+  assert.deepEqual([feed.getInboxEntry(project.project_id, samples[1]!.entry.entry_id).status, feed.getInboxEntry(project.project_id, samples[1]!.entry.entry_id).revision],
+    ["done", samples[1]!.entry.revision + 1]);
+  assert.ok(receipts.some(text => text.includes("保存为资料")));
+  assert.equal(changedCalls, 1);
+  assert.ok(requests.every(r => r.endpoint === endpoint), "every request stayed on /api/host/surface-attention");
+  assert.equal(requests.filter(r => r.mode === "confirm" && r.status === 200).length, 1);
 });

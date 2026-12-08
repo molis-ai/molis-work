@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
-import { EditorState, TextSelection } from "prosemirror-state";
-import type { EditorView } from "prosemirror-view";
+import { EditorState, TextSelection, type Transaction } from "prosemirror-state";
 import {
   FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, defineSubjectOffersAction, type ActionReference, type ActionView, type FragmentOfferChoice, type FragmentOffersInput,
 } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -29,15 +28,15 @@ import { pagesActions } from "@molis-ai/molis-work-plugin-pages";
 // ---- fixtures ----------------------------------------------------------------------------------------------------
 const provider = (provider_id: string, title: string) => ({ provider_id, title }) as ActionView["provider"];
 const view = (p: ActionView["provider"], capability_id: string, extra: Partial<ActionView["action"]> = {}, available = true): ActionView => ({
-  capability_id, version: 1, provider_id: p.provider_id, operation: extra.fragment_offer_choices ? "query" : "command", provider: p,
+  capability_id, provider_id: p.provider_id, operation: extra.fragment_offer_choices ? "query" : "command", provider: p,
   availability: available ? { available: true } : { available: false, code: "actions.disabled", reason: `${p.title} 已停用` },
   action: { title: capability_id, description: capability_id, kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: ["doc"], input_schema: { type: "object" }, ...extra } as ActionView["action"],
 });
 const pages = provider("94020ba8-1177-4976-a21a-f2ee58b702e2", "Pages"), goals = provider("1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "Goals");
 const choice = (offer_id: string, intent: FragmentOfferChoice["intent"], capability_id: string, extra: Partial<FragmentOfferChoice> = {}): FragmentOfferChoice =>
-  ({ offer_id, title: offer_id, intent, apply: "result", hint: `${offer_id} hint`, action: { capability_id, version: 1 }, ...extra });
+  ({ offer_id, title: offer_id, intent, apply: "result", hint: `${offer_id} hint`, action: { capability_id }, ...extra });
 const offers = (p: ActionView["provider"], id: string, choices: FragmentOfferChoice[]) => view(p, id, {
-  ...defineFragmentOffersAction(id, 1, ["doc"], id, [], choices).action });
+  ...defineFragmentOffersAction(id, ["doc"], id, [], choices).action });
 function directory(goalsAvailable = true): ActionView[] {
   return [
     offers(pages, "pages.fragment.offers", [
@@ -62,9 +61,9 @@ const keyOf = (candidates: readonly ContextualCandidate[], offer: string) => can
 // ---- contract ----------------------------------------------------------------------------------------------------
 test("fragment offers: declarations are checked at registration; the real Pages declaration passes", () => {
   assert.deepEqual(inspectActionDeclarations([pagesActions.fragmentOffers], undefined), []);
-  const bad = defineFragmentOffersAction("x.fragment.offers", 1, ["doc"], "x", [], [choice("a", "understand", "x.run"), choice("a", "question", "x.run")]);
+  const bad = defineFragmentOffersAction("x.fragment.offers", ["doc"], "x", [], [choice("a", "understand", "x.run"), choice("a", "question", "x.run")]);
   assert.match(inspectActionDeclarations([bad], undefined).join("\n"), /片段动作选项/);
-  const unknownIntent = defineFragmentOffersAction("y.fragment.offers", 1, ["doc"], "y", [], [{ ...choice("b", "understand", "y.run"), intent: "invent" as never }]);
+  const unknownIntent = defineFragmentOffersAction("y.fragment.offers", ["doc"], "y", [], [{ ...choice("b", "understand", "y.run"), intent: "invent" as never }]);
   assert.match(inspectActionDeclarations([unknownIntent], undefined).join("\n"), /片段动作选项/);
   assert.equal(new Set(PAGES_FRAGMENT_CHOICES.map(item => item.offer_id)).size, PAGES_FRAGMENT_CHOICES.length);
 });
@@ -304,16 +303,17 @@ test("the judgment service asks with the wording the person left and reads its t
 const p = (text: string) => s.node("paragraph", null, text ? s.text(text) : undefined);
 const h = (text: string) => s.node("heading", { level: 2 }, s.text(text));
 const task = (text: string, checked = false) => s.node("task_item", { checked }, p(text));
+type PagesEditorView = Parameters<typeof freezePagesFocus>[0];
 function editor(doc = s.node("doc", null, [h("核心判断"), p("我们认为主因是上手困难。"), p("竞品普遍提供 14 天试用。"), s.node("task_list", null, [task("上线新手引导"), task("A/B 测试")])])) {
-  const holder = { state: EditorState.create({ doc, plugins: [pagesFocusPlugin()] }), dispatch(tr: Parameters<EditorView["dispatch"]>[0]) { holder.state = holder.state.apply(tr); } };
-  return holder as unknown as EditorView & { state: EditorState };
+  const holder = { state: EditorState.create({ doc, plugins: [pagesFocusPlugin()] }), dispatch(tr: Transaction) { holder.state = holder.state.apply(tr); } };
+  return holder as unknown as PagesEditorView & { state: EditorState };
 }
 const find = (state: EditorState, text: string) => {
   let at = -1;
   state.doc.descendants((node, pos) => { if (at < 0 && node.isText && node.text!.includes(text)) at = pos + node.text!.indexOf(text); });
   return at;
 };
-const select = (view: EditorView & { state: EditorState }, from: number, to: number) => view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)));
+const select = (view: PagesEditorView & { state: EditorState }, from: number, to: number) => view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)));
 
 test("focus: word, range and several blocks, with the heading path; ticking a task reads as a finished step", () => {
   const view = editor();
@@ -450,7 +450,7 @@ test("Pages prepares a whole-document choice from the document's own text, and o
   const passage = preparePagesFragmentOffers({ request_id: "r-p", fragment: { object, granularity: "range", targets: [{ kind: "text_range", role: "paragraph", text: "一段话" }] } },
     "pages_document", "94020ba8-1177-4976-a21a-f2ee58b702e2", read);
   assert.ok(!passage.some(item => item.offer_id === "proofread" || item.offer_id === "translate_new"), "a passage is not the whole document");
-  for (const offer of prepared) assertActionInput(pagesActions.ai.action.input_schema, offer.input, `${offer.offer_id} input`);
+  for (const offer of prepared) assertActionInput(pagesActions.ai.action.input_schema, offer.input);
 });
 
 // ---- review fixes (2026-09-30) -----------------------------------------------------------------------------------
@@ -502,7 +502,7 @@ test("the judgment is asked about at most sixteen candidates, the rule-ranked fi
 // ---- P2: platform-wide offers ------------------------------------------------------------------------------------
 test("a platform provider's offers fit a fragment of any object; object-bound offers still only fit their own kinds", () => {
   const anywhere = view(provider("system.search", "搜索"), "search.fragment.offers", {
-    ...defineFragmentOffersAction("search.fragment.offers", 1, [FRAGMENT_ANY_OBJECT], "搜索", [], [choice("find", "understand", "search.query", { granularities: ["word"] })]).action });
+    ...defineFragmentOffersAction("search.fragment.offers", [FRAGMENT_ANY_OBJECT], "搜索", [], [choice("find", "understand", "search.query", { granularities: ["word"] })]).action });
   const directoryWithSearch = [...directory(), anywhere, view(provider("system.search", "搜索"), "search.query")];
   const inFeed = fragmentCandidates(directoryWithSearch, focus({ granularity: "word", object: { kind: "feed_item", id: "f1" } }));
   assert.deepEqual(inFeed.map(item => item.offer_id), ["find"], "a Feed item has no Pages or Goals offers, but can be searched");
@@ -715,10 +715,11 @@ test("W3-02-G1-03 host routes: rules at once, prepare returns the provider's own
     const invalid = await call("/api/contextual/candidates", { pane_id: "main", focus: { ...f, activity: "dancing" } });
     assert.equal(invalid.status, 400);
     assert.equal(invalid.body.code, "contextual.input_invalid");
-    const tooMany = await call("/api/contextual/candidates", { pane_id: "main", focus: { ...f, targets: Array.from({ length: 30 }, () => f.targets[0]) } });
-    assert.equal(tooMany.status, 400);
+    const manyTargets = await call("/api/contextual/candidates", { pane_id: "main", focus: { ...f, targets: Array.from({ length: 30 }, () => f.targets[0]) } });
+    assert.equal(manyTargets.status, 200);
+    assert.deepEqual(manyTargets.body.plan.primary, rules.body.plan.primary);
     const long = await call("/api/contextual/candidates", { pane_id: "main", focus: { ...f, targets: [{ kind: "text_range", text: "长".repeat(20_000) }] } });
-    assert.equal(long.status, 200, "an over-long part is cut, not refused");
+    assert.equal(long.status, 200, "a long selection is accepted");
     assert.equal((await call("/api/contextual/cancel", { pane_id: "main" })).status, 200);
   } finally {
     server.close();
@@ -728,11 +729,11 @@ test("W3-02-G1-03 host routes: rules at once, prepare returns the provider's own
 // ---- one set of recommendations (§6.4.3): subject offers join the contextual service ------------------------------
 const feed = provider("04e96c4f-993a-405f-8b01-d65d1b47ef51", "Feed");
 const FEED_CHOICES = [
-  { offer_id: "todo", title: "转为待办", action: { capability_id: "feed.items.todo", version: 1 } },
-  { offer_id: "summary", title: "看摘要", action: { capability_id: "feed.items.summary", version: 1 } },
+  { offer_id: "todo", title: "转为待办", action: { capability_id: "feed.items.todo" } },
+  { offer_id: "summary", title: "看摘要", action: { capability_id: "feed.items.summary" } },
 ];
 const subjectDirectory = (available = true): ActionView[] => [
-  view(feed, "feed.subject.offers", { ...defineSubjectOffersAction("feed.subject.offers", 1, ["feed_item"], "Feed 事项动作", [], FEED_CHOICES).action }),
+  view(feed, "feed.subject.offers", { ...defineSubjectOffersAction("feed.subject.offers", ["feed_item"], "Feed 事项动作", [], FEED_CHOICES).action }),
   view(feed, "feed.items.todo", { kind: "operation", effect: "local_write", subject_kinds: ["feed_item"],
     input_schema: { type: "object", properties: { item_id: { type: "string" } }, required: ["item_id"] } } as Partial<ActionView["action"]>, available),
   view(feed, "feed.items.summary", { kind: "query", subject_kinds: ["feed_item"] }),
@@ -743,7 +744,7 @@ const wholeItem = focus({ context_id: "start:feed_item:i1:", plugin_id: "04e96c4
 test("an object's subject offers are its candidates too, under the keys the Home / Dock rules already use", () => {
   const candidates = contextualCandidates(subjectDirectory(), wholeItem);
   const todo = candidates.find(item => item.offer_id === "todo")!;
-  assert.equal(todo.key, subjectOfferChoiceKey({ capability_id: "feed.subject.offers", version: 1, provider_id: feed.provider_id }, FEED_CHOICES[0]!),
+  assert.equal(todo.key, subjectOfferChoiceKey({ capability_id: "feed.subject.offers", provider_id: feed.provider_id }, FEED_CHOICES[0]!),
     "saved rules and bindings name the same key");
   assert.match(todo.key, /^offer\.[a-f0-9]{58}$/);
   assert.equal(todo.origin, "subject");
@@ -761,8 +762,8 @@ test("an object's subject offers are its candidates too, under the keys the Home
 test("host: a subject offer is prepared by the query that declared it, checked as the Home / Dock checks it", async () => {
   const views = subjectDirectory();
   let offered: (subjectId: string) => unknown[] = id => [
-    { offer_id: "todo", title: "转为待办", action: { capability_id: "feed.items.todo", version: 1 }, input: { item_id: id } },
-    { offer_id: "summary", title: "看摘要", action: { capability_id: "feed.items.summary", version: 1 }, input: {} }];
+    { offer_id: "todo", title: "转为待办", action: { capability_id: "feed.items.todo" }, input: { item_id: id } },
+    { offer_id: "summary", title: "看摘要", action: { capability_id: "feed.items.summary" }, input: {} }];
   const invoked: ActionReference[] = [];
   const actions = { discover: async () => views, invoke: async (reference: ActionReference, input: unknown) => {
     invoked.push(reference);
@@ -787,14 +788,14 @@ test("host: a subject offer is prepared by the query that declared it, checked a
     assert.equal(prepared.status, 200);
     assert.deepEqual(prepared.body.input, { item_id: "i1" });
     assert.equal(prepared.body.origin, "subject");
-    assert.deepEqual(prepared.body.action, { capability_id: "feed.items.todo", version: 1, provider_id: feed.provider_id });
+    assert.deepEqual(prepared.body.action, { capability_id: "feed.items.todo", provider_id: feed.provider_id });
     assert.deepEqual(invoked.at(-1), todo.source);
     // The query now offers something else under that id: nothing is prepared for it.
-    offered = () => [{ offer_id: "todo", title: "转为待办", action: { capability_id: "feed.items.summary", version: 1 }, input: {} }];
+    offered = () => [{ offer_id: "todo", title: "转为待办", action: { capability_id: "feed.items.summary" }, input: {} }];
     const changed = await call("/api/contextual/prepare", { pane_id: "assistant-start", focus: wholeItem, key: todo.key, request_id: "r-s2" });
     assert.equal(changed.status, 409);
     // An input the action's contract refuses is not offered as ready.
-    offered = () => [{ offer_id: "todo", title: "转为待办", action: { capability_id: "feed.items.todo", version: 1 }, input: { wrong: true } }];
+    offered = () => [{ offer_id: "todo", title: "转为待办", action: { capability_id: "feed.items.todo" }, input: { wrong: true } }];
     const incomplete = await call("/api/contextual/prepare", { pane_id: "assistant-start", focus: wholeItem, key: todo.key, request_id: "r-s3" });
     assert.equal(incomplete.status, 409);
     assert.equal(incomplete.body.code, "contextual.unavailable");

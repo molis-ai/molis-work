@@ -6,15 +6,12 @@ export interface PluginAgentRunInput {
   title: string;
   task: string;
   workspace_id?: string;
-  /** At most ten minutes; cancelling the enclosing action also cancels this run. */
-  timeout_ms?: number;
   /**
-   * The key of one of this installation's task grant subjects (`TASK_GRANT_SUBJECT_KEY_PATTERN`, `services/agent-task-grants`): the
-   * round reads, through the action catalog, only what the person allowed that task. Only a role of the business workspace that
-   * runs read-only may take one; the project and installation come from the Host, never from here. Without it a business role
-   * gets no actions at all: a plugin's round never borrows the grants of the built-in Agent.
+   * How long the plugin waits for the answer, used as given (D-30); absent, the run has no clock of its own. It ends only the wait: a run
+   * that has answered is the plugin's. Cancelling the enclosing action, stopping the plugin or revoking `agent:run` cancels the run and
+   * discards its answer.
    */
-  grant_subject?: string;
+  timeout_ms?: number;
 }
 
 export interface PluginAgentRunResult {

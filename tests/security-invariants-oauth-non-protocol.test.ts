@@ -100,7 +100,7 @@ test("RAC-2482: the Gmail package holds no secret store, and the Host has no Gma
   t.after(() => new Promise<void>(resolve => server.close(() => resolve())));
   const address = server.address(); assert.ok(address && typeof address === "object");
   for (const path of ["/api/settings/connectors/gmail/oauth/start", "/api/settings/connectors/gmail/client", "/api/feed/connectors/gmail/oauth/callback"]) {
-    const response = await fetch(`http://127.0.0.1:${address.port}${path}${path.endsWith("callback") ? "?state=x&code=y" : ""}`, { method: path.endsWith("callback") ? "GET" : "POST", body: path.endsWith("callback") ? undefined : "{}" });
+    const response: Response = await fetch(`http://127.0.0.1:${address.port}${path}${path.endsWith("callback") ? "?state=x&code=y" : ""}`, { method: path.endsWith("callback") ? "GET" : "POST", body: path.endsWith("callback") ? undefined : "{}" });
     assert.equal(response.status, 404, path);
   }
 });

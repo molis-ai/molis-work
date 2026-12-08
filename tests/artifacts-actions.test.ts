@@ -17,12 +17,13 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { initializeBoard } from "./fixtures/goals-board.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 test("Artifacts share real records through Host and production MCP, preserving fixed versions, authority and restart", { timeout: 120_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "artifacts-actions-"));
   const policy = projectActionAvailability((options, run) => withCatalog(options, run), home);
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: policy,
-    workspaceFor: async () => ({ workspace_id: "fixture", canonical_path: await realpath(home), realpath_verified: true }) });
+    workspaceFor: async () => ({ workspace_id: "fixture", display_name: "fixture", canonical_path: await realpath(home), realpath_verified: true }) });
   const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
   try {
     await withCatalog({ homeDirectory: home }, async catalog => {
@@ -138,7 +139,7 @@ test("external Artifact import checks live authority and plugin state after fetc
   withConnectorConnections(home, store => store.createToken({ serviceId: "google-drive", displayName: "Google Drive", token: "fixture-only-token" }));
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "project" });
   const caller: ActionCallContext = { actor_id: "owner", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ARTIFACT_ACTION_PERMISSIONS };
-  const client = host.actionClient(ref), originalFetch = globalThis.fetch;
+  const client = typedActionClient(host.actionClient(ref)), originalFetch = globalThis.fetch;
   try {
     await initializeBoard(host, ref, { actor_id: "owner", idempotency_key: "init" });
     for (const mode of ["revoked", "disabled", "cancelled", "success"] as const) {

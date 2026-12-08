@@ -23,10 +23,10 @@ import { openTestHome } from "./fixtures/test-home.js";
 
 const TOKEN = "fixture-reminder-token";
 const target = { plugin_id: "0be292b1-b2ea-47c6-b58b-6588e982a5ff", install_id: "install-asc58", slot_id: "github", service_id: "github" };
-const definition: ActionDefinition = { capability_id: "example.reminders.sync", version: 1, operation: "command", action: {
+const definition: ActionDefinition = { capability_id: "example.reminders.sync", operation: "command", action: {
   title: "sync", description: "probe", scope: "home", kind: "operation", effect: "local_write", subject_kinds: [], audiences: ["user"], permissions: ["connections:use"],
   scheduling: "concurrent", input_schema: { type: "object" } } };
-const current_action = { capability_id: definition.capability_id, version: 1, provider_id: target.plugin_id };
+const current_action = { capability_id: definition.capability_id, provider_id: target.plugin_id };
 
 async function githubStandIn(t: TestContext) {
   const dir = await mkdtemp(join(tmpdir(), "asc58-tls-")); t.after(() => rm(dir, { recursive: true, force: true }));
@@ -58,19 +58,19 @@ async function rig(t: TestContext) {
   const send = (path: string, method: "GET" | "POST" = "POST") => runInPluginAction({ install_id: target.install_id, installation_generation: "g1", definition,
     caller }, () => port.request(target, dispatch(path, method)));
   const call = (): ConnectorCallObservation | undefined => {
-    const db = new DatabaseSync(homeSqlitePath(home, "connectors"));
+    const db = new DatabaseSync(homeSqlitePath(home, "home"));
     try { const row = db.prepare("SELECT call_json FROM connector_observations WHERE connection_id=?").get(connection.connection_id) as { call_json: string | null } | undefined;
       return row?.call_json ? JSON.parse(row.call_json) as ConnectorCallObservation : undefined; } finally { db.close(); }
   };
   /** Move the run's start back, as if its first failure was `minutes` ago. */
   const startedAgo = (minutes: number) => {
-    const db = new DatabaseSync(homeSqlitePath(home, "connectors"));
+    const db = new DatabaseSync(homeSqlitePath(home, "home"));
     try { const value = { ...call()!, failing_since: new Date(Date.now() - minutes * 60_000).toISOString() };
       db.prepare("UPDATE connector_observations SET call_json=? WHERE connection_id=?").run(JSON.stringify(value), connection.connection_id); } finally { db.close(); }
   };
   /** Move the last recorded use of the run back by `hours`, as if the run had gone quiet that long. */
   const quietFor = (hours: number) => {
-    const db = new DatabaseSync(homeSqlitePath(home, "connectors"));
+    const db = new DatabaseSync(homeSqlitePath(home, "home"));
     try { const value = { ...call()!, at: new Date(Date.now() - hours * 3_600_000).toISOString() };
       db.prepare("UPDATE connector_observations SET call_json=? WHERE connection_id=?").run(JSON.stringify(value), connection.connection_id); } finally { db.close(); }
   };
@@ -177,7 +177,7 @@ test("ASC-58 a record read the service refuses or cannot answer is counted, and 
   const home = await openTestHome(t);
   const row = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Work GitHub", token: TOKEN }));
   const caller: ActionCallContext = { actor_id: "status-user", audience: "agent", principal: { kind: "assistant" }, project_id: null,
-    permissions: ["connectors:management:read", "connectors:management:write", "connectors:records:read"] };
+    permissions: ["connectors:management:read", "connectors:management:write", "connectors:records:read", "connections:use"] };
   let account = 401;
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
     if (String(input) === "https://api.github.com/user") return Response.json(account === 200 ? { id: 42, login: "work-account" } : { message: "upstream said no" }, { status: account });
@@ -208,7 +208,7 @@ test("ASC-58 a record read the service refuses or cannot answer is counted, and 
   account = 503;
   for (let i = 0; i < 3; i++) await readRecords();
   assert.deepEqual([(await status()).connectivity.state, (await status()).last_call?.failure_class, notices().length], ["failed", "unavailable", 0]);
-  const db = new DatabaseSync(homeSqlitePath(home.home, "connectors"));
+  const db = new DatabaseSync(homeSqlitePath(home.home, "home"));
   try {
     const value = JSON.parse((db.prepare("SELECT call_json FROM connector_observations WHERE connection_id=?").get(row.connection_id) as { call_json: string }).call_json) as ConnectorCallObservation;
     db.prepare("UPDATE connector_observations SET call_json=? WHERE connection_id=?").run(JSON.stringify({ ...value, failing_since: new Date(Date.now() - 11 * 60_000).toISOString() }), row.connection_id);
@@ -225,7 +225,7 @@ test("ASC-58 a record read the service refuses or cannot answer is counted, and 
   const scope = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: ASSISTANT_PLUGIN_ID, project_id: ASSISTANT_PERSONAL_OWNER, install_id: "assistant", session_id: "asc58-wait" };
   const ready = assistantConnectionCheckers(home.home, home.host).find(checker => checker.id === "molis.connection-ready")!;
   const waiting = () => ready.read(scope, { connection_id: row.connection_id, expected_account: null,
-    required_actions: [{ capability_id: "connectors.records.read", version: 1, provider_id: "system.connectors" }] }, new AbortController().signal);
+    required_actions: [{ capability_id: "connectors.records.read", provider_id: "system.connectors" }] }, new AbortController().signal);
   assert.equal((await waiting()).status, "pending");
   account = 200;
   await client.invoke(caller, connectorManagementActions.check, { connection_id: row.connection_id });

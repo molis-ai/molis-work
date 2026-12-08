@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { changeMcpClientCredential, LocalActionGatewayClient, MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, LocalActionGatewayClient, MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability, resolveWebControlToken, type LocalWebCatalogRunner } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionReference, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
@@ -103,9 +103,9 @@ export async function serveTestHost(t: TestContext | null, options: { home: stri
     const directory = await inspect(clientId, projectId);
     return targets.map(target => {
       if ("provider" in target) return target;
-      const found = directory.find(view => view.capability_id === target.capability_id && view.version === target.version
+      const found = directory.find(view => view.capability_id === target.capability_id
         && (!target.provider_id || view.provider.provider_id === target.provider_id));
-      assert.ok(found, `${target.capability_id}@${target.version} is not in the directory of ${clientId} in ${projectId ?? "the Home"}`);
+      assert.ok(found, `${target.capability_id} is not in the directory of ${clientId} in ${projectId ?? "the Home"}`);
       return found;
     });
   }
@@ -129,7 +129,7 @@ export async function serveTestHost(t: TestContext | null, options: { home: stri
     async revoke(clientId: string, projectId: string | null, targets: readonly GrantTarget[]): Promise<void> {
       for (const view of await viewsOf(clientId, projectId, targets)) {
         await revokeMcpAction(web, { clientId, projectId: view.action.scope === "home" ? null : projectId,
-          action: { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id } });
+          action: { capability_id: view.capability_id, provider_id: view.provider.provider_id } });
       }
     },
     /** An MCP client's connection to this Home: the gateway client an MCP process uses, discovered once so that a later refusal is the action's own. */
@@ -151,10 +151,11 @@ export type TestHostServer = Awaited<ReturnType<typeof serveTestHost>>;
  * host's options and may replace the policy or directory ports; `catalogPolicy: false` leaves every action available.
  * The test context closes the server, the host and the Home, in that order.
  */
-export async function openTestHome(t: TestContext, options: { host?: Partial<HostOptions>; catalogPolicy?: boolean; assertAccountCurrent?: () => void } = {}) {
-  const home = await mkdtemp(join(tmpdir(), "molis-test-home-"));
+export async function openTestHome(t: TestContext, options: { homeDirectory?: string; host?: Partial<HostOptions>; catalogPolicy?: boolean; assertAccountCurrent?: () => void } = {}) {
+  const ownedHome = options.homeDirectory === undefined;
+  const home = options.homeDirectory ?? await mkdtemp(join(tmpdir(), "molis-test-home-"));
   const workspaceFor = options.host?.workspaceFor;
-  const host = new MolisWorkLocalHost({
+  const host: MolisWorkLocalHost = new MolisWorkLocalHost({
     homeDirectory: home, completeText: null,
     // Do not replace a supplied single-folder authority with the default Catalog list; explicit list options below still win.
     workspacesFor: workspaceFor
@@ -164,12 +165,14 @@ export async function openTestHome(t: TestContext, options: { host?: Partial<Hos
     ...options.host,
   });
   // T405-FULL-13: policy and workspace reads share the Web catalog whose active borrows Host.close waits for.
-  const withCatalog = host.configurePersonalPlanning(home,
+  const withCatalog: LocalWebCatalogRunner = host.configurePersonalPlanning(home,
     host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
   let served: TestHostServer | undefined;
   t.after(async () => {
     const failures: unknown[] = [];
-    for (const [name, step] of [["web server", () => served?.close()], ["Local Host", () => host.close()], ["temporary Home", () => rm(home, { recursive: true, force: true })]] as const) {
+    const steps: Array<readonly [string, () => unknown]> = [["web server", () => served?.close()], ["Local Host", () => host.close()]];
+    if (ownedHome) steps.push(["temporary Home", () => rm(home, { recursive: true, force: true })]);
+    for (const [name, step] of steps) {
       try { await within(name, Promise.resolve(step())); } catch (error) { failures.push(error); }
     }
     if (failures.length) throw new AggregateError(failures, "Test Home cleanup failed");

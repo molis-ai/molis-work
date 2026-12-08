@@ -5,7 +5,6 @@ import { isTerminalAgentPhase, type AgentRunHandle, type AgentRunView, type Agen
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, markPluginActionChecked, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
 import type { AgentRoleDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
-import { taskGrantSubjectId } from "./task-grant-subjects.js";
 import { PROLOGUE_RUNTIME_ID } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { pluginAgentRuntime, type PluginPlatformHome } from "./home-side.js";
@@ -17,36 +16,41 @@ const permission = AGENT_RUN_PERMISSION;
 /** A run belongs to its invocation, including cancellation; only this service retains its cleanup handle. */
 export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, manifest: PluginManifest, context: PluginStartContext,
   caller: HostPluginCaller, record: () => PluginInstanceRecord | null) {
-  if (!home || !manifest.permissions.some(item => item.permission === permission)) return undefined;
+  if (!home) return undefined;
   const generation = record()?.installation_generation, controllers = new Set<AbortController>();
   let active = true;
   const client = Object.freeze<PluginAgentClient>({
     async run(given) {
       const input = structuredClone(given), scope = currentPluginInvocation();
       if (!scope || !inPluginInstance(scope, context) || scope.caller.project_id !== caller.project_id || pluginInvocationReadOnly(scope)
-        || "scene" in scope || "job" in scope && !scope.caller.permissions.includes(permission) || "definition" in scope && (scope.definition.operation !== "command" || scope.definition.action.scheduling !== "concurrent" || !scope.definition.action.permissions.includes(permission))) {
+        || "scene" in scope || "definition" in scope && (scope.definition.operation !== "command" || scope.definition.action.scheduling !== "concurrent" || !scope.definition.action.permissions.includes(permission))) {
         throw new ActionError("actions.forbidden", "Agent 必须由本插件声明权限的并行动作或后台作业启动");
       }
       const role = manifest.agent?.roles.find(item => item.role_id === input.role_id);
       if (!role) throw new ActionError("actions.forbidden", "插件没有声明这个 Agent 角色");
       if (typeof input.task !== "string" || !input.task.trim() || input.task.length > 200_000 || typeof input.title !== "string" || !input.title.trim() || input.title.length > 240
         || input.workspace_id !== undefined && (typeof input.workspace_id !== "string" || !input.workspace_id)
-        || input.timeout_ms !== undefined && (!Number.isSafeInteger(input.timeout_ms) || input.timeout_ms <= 0 || input.timeout_ms > 600_000)) {
+        || input.timeout_ms !== undefined && (!Number.isSafeInteger(input.timeout_ms) || input.timeout_ms <= 0)) {
         throw new ActionError("actions.input_invalid", "Agent 任务、标题、工作区或时限无效");
       }
-      const subject = grantSubjectOf(input, role, caller);
+      const reads = readsProject(role);
       const check = () => {
         caller.assertActive(); context.requireGrant(permission);
         const current = record();
-        if (!active || !generation || !current || current.installation_generation !== generation || current.state !== "running" || !current.grants.includes(permission)) {
+        if (!active || !generation || !current || current.installation_generation !== generation || current.state !== "running") {
           throw new ActionError("actions.forbidden", "Agent 所属的插件安装已经停止或撤权");
         }
         assertCapturedPluginActionCurrent(scope, context);
       };
       check();
       const controller = new AbortController(); controllers.add(controller);
+      // Cancellation, stopping and revocation end the run and discard its answer (C-09). The plugin's own clock, if it gave one (D-30: no
+      // clock of the platform's), ends only the wait for an answer: a run that has answered is the plugin's (decision 70).
       const lifetime = createExecutionLifetime({ signal: scope.signal ? AbortSignal.any([scope.signal, controller.signal]) : controller.signal,
-        timeout: { milliseconds: input.timeout_ms ?? 600_000, reason: new ActionError("actions.timeout", "后台 Agent 执行超时") }, monitor: { intervalMs: 100, check } });
+        monitor: { intervalMs: 100, check } });
+      const clock = input.timeout_ms === undefined ? undefined
+        : createExecutionLifetime({ timeout: { milliseconds: input.timeout_ms, reason: new ActionError("actions.timeout", "后台 Agent 在插件给的时限内没有答完") } });
+      const waiting = clock ? AbortSignal.any([lifetime.signal, clock.signal]) : lifetime.signal;
       const assertCurrent = () => { lifetime.assertActive(); check(); };
       const beforeEffect = async () => {
         assertCurrent();
@@ -57,33 +61,31 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
         const runtime = pluginAgentRuntime(home);
         if (!runtime) throw new ActionError("actions.connection_required", "此 Home 的 Agent 服务尚未接通");
         await beforeEffect(); await lifetime.wait(runtime.ready); assertCurrent();
-        const prepared = await lifetime.wait(runtime.preparePlugin(caller, subject)); assertCurrent();
+        const prepared = await lifetime.wait(runtime.preparePlugin(caller, reads)); assertCurrent();
         let workspace: AgentWorkspace;
         if (role.workspace === "none" || role.workspace === "business") {
           if (input.workspace_id !== undefined) throw new ActionError("actions.input_invalid", "此角色不接收工作区");
           workspace = { workspace: role.workspace };
         } else {
-          // What names no folder runs in the output (SSC-17); a named input folder is refused as only an input when the round starts (SSC-15).
+          // What names no folder runs in the default directory (SSC-17); a named read-only folder is refused when the round starts (SSC-15).
           const chosen = input.workspace_id ? prepared.workspaces.find(item => item.workspace_id === input.workspace_id) : prepared.output;
           if (!chosen?.realpath_verified) throw new ActionError("actions.forbidden", "这个项目没有授权的工作区");
           workspace = { directory: { canonical_path: chosen.canonical_path, realpath_verified: true } };
         }
-        return await runPreparedAgent(runtime, caller, input, workspace, { ...prepared.authority, beforeStart: beforeEffect, assertBeforeStart: assertCurrent, beforeDispatch: beforeEffect, assertBeforeDispatch: assertCurrent }, lifetime.signal, assertCurrent, subject !== undefined);
-      } finally { controllers.delete(controller); lifetime.dispose(); }
+        return await runPreparedAgent(runtime, caller, input, workspace, { ...prepared.authority, beforeStart: beforeEffect, assertBeforeStart: assertCurrent, beforeDispatch: beforeEffect, assertBeforeDispatch: assertCurrent }, waiting, assertCurrent, reads);
+      } finally { controllers.delete(controller); lifetime.dispose(); clock?.dispose(); }
     },
   });
   return { client, dispose() { active = false; for (const controller of controllers) controller.abort(new ActionError("actions.forbidden", "插件已停止")); controllers.clear(); } };
 }
 
 /**
- * The task grant subject a round reads as (specs/proactive-assistant/schedule-task-reads.md §3.3): only a business role that runs
- * read-only takes one, and the plugin gives only the key; the project and the installation are its issued caller's. Without one a
- * business role is given no actions at all: a plugin's round never borrows the grants of the built-in Agent (`agent:<runtime>`).
+ * Whether a round reads the project's data through the action gateway: every role that runs read-only does, with the space's default
+ * (batch 113 P3a; D-23 「创建定时任务即自动授最小读权（同域默认放行，免写授权记录）」, decision 70: a task inherits what the partition has
+ * enabled). It reads the project's read queries only, besides whatever folder its workspace gives it; a role that writes is given no actions.
  */
-function grantSubjectOf(input: PluginAgentRunInput, role: AgentRoleDeclaration, caller: HostPluginCaller): string | undefined {
-  if (input.grant_subject === undefined) return undefined;
-  if (role.workspace !== "business" || role.execution !== "read-only") throw new ActionError("actions.input_invalid", "只有只读的业务角色能按任务授权读取数据");
-  return taskGrantSubjectId(caller.project_id, caller.install_id, input.grant_subject);
+function readsProject(role: AgentRoleDeclaration): boolean {
+  return role.execution === "read-only";
 }
 
 async function runPreparedAgent(runtime: AgentHostComposition, caller: HostPluginCaller, input: PluginAgentRunInput, workspace: AgentWorkspace,

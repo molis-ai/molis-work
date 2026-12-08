@@ -92,8 +92,8 @@ test("the Host's own MCP server: a Todo failure carries its code line", async t 
   const origin = `http://127.0.0.1:${address.port}`;
   const grant = await fetch(`${origin}/api/settings/mcp/actions`, { method: "POST", headers: { origin, "content-type": "application/json",
     "x-molis-work-control-token": token, "x-molis-work-idempotency-key": randomUUID() },
-  body: JSON.stringify({ client_id: "runtime:external", project_id: project.project_id, capability_id: todoActions.get.capability_id, version: 1,
-    provider_id: todoManifest.plugin_uuid, enabled: true, expected: { expected_absent: true } }) });
+  // The person turns the client on in the project (batch 113 BLIND-14): a read then passes on the space's default.
+  body: JSON.stringify({ client_id: "runtime:external", project_id: project.project_id, client_switch: true }) });
   assert.equal(grant.status, 200, await grant.clone().text());
   changeMcpClientCredential(home, "runtime:external", "connect");
   external = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", { projectId: project.project_id, databasePath: project.database_path, webBaseUrl: origin },

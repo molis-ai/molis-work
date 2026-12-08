@@ -54,7 +54,7 @@ function parseRecord(value: unknown, id: string, actorId: string): CharacterReco
 export const CHARACTERS_SYNC_TRIGGERS = (["INSERT", "UPDATE", "DELETE"] as const).map(event => {
   const row = event === "DELETE" ? "OLD" : "NEW";
   const mark = replicaMarkSql(`json_array(${row}.owner_actor_id,'character',${row}.character_id)`, "1=1", "characters");
-  return `CREATE TRIGGER characters_sync_${event.toLowerCase()} AFTER ${event} ON character_records BEGIN ${mark} END;`;
+  return `CREATE TRIGGER IF NOT EXISTS characters_sync_${event.toLowerCase()} AFTER ${event} ON character_records BEGIN ${mark} END;`;
 }).join("\n");
 
 export function initializeCharactersReplication(db: DatabaseSync): void {

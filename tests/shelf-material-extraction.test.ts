@@ -12,6 +12,7 @@ import { shelfActions as a, SHELF_ACTION_PERMISSIONS } from "@molis-ai/molis-wor
 import { shelfStoreProvider, openTestShelfStore } from "./shelf-direct-actions.js";
 import { extractMaterial } from "../apps/local-host/src/material-extraction.js";
 import { materialImageTextAvailable } from "../apps/local-host/src/material-native.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 const caller: ActionCallContext = { actor_id: "owner", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS };
 const pdf = createExtractablePdf("Preserve the original PDF and this preview.");
@@ -30,7 +31,7 @@ for (const stop of ["cancel", "revoke", "withdraw", "copy-change", "job-cancel"]
       if (paused) { extractionSignal = options?.signal; entered.resolve(); await release.promise; }
       return extracted;
     } }));
-    const service = new ActionService(); let dispose = service.registerProvider(registration);
+    const service = typedActionClient(new ActionService()); let dispose = service.registerProvider(registration);
     const context = { ...caller, signal: controller.signal, validate_authority: () => {
       if (!allowed) throw new ActionError("actions.forbidden", "revoked during extraction");
     } };

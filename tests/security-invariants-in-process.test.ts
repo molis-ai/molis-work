@@ -10,13 +10,12 @@ import { MemoryPluginConsentLedger, MemoryPluginRuntimeRepository, PluginRuntime
 // BL-588, S-75 ⑥ (RAC-990～993): code that runs in the Host's process is the Host's own build (the very definitions its code registered), unless the Host's own code admitted that very
 // definition object. The refusal is `plugin.in_process_denied`, before any record, consent or private data, and again before every start.
 
-const FINGERPRINT = `ed25519:sha256:${"a".repeat(64)}`;
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 
-function manifest(pluginId = "62cafdef-3146-422c-9f75-e67835ffaa86", signature = "inproc-label"): PluginManifest {
-  return { plugin_uuid: pluginId, version: "1.0.0", name: "In-process fixture", kind: "app",
-    publisher: { publisher_id: "inproc", signature }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
+function manifest(pluginId = "62cafdef-3146-422c-9f75-e67835ffaa86"): PluginManifest {
+  return { plugin_uuid: pluginId, name: "In-process fixture", kind: "app",
+    publisher: { publisher_id: "inproc" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } };
 }
 /** A definition whose code runs in the Host's process (`execution` left at its default), counting how often that code was started. */
 function inProcessDefinition(value = manifest(), starts: string[] = []): PluginDefinition {
@@ -30,7 +29,7 @@ function observed(admit?: Set<PluginDefinition>) {
   const repository = new MemoryPluginRuntimeRepository(), consents = new MemoryPluginConsentLedger(), effects: string[] = [];
   const privateData = { value: "kept" };
   const ledger = { record: (entry: Parameters<MemoryPluginConsentLedger["record"]>[0]) => { effects.push("consent"); return consents.record(entry); },
-    consents: (id: string) => consents.consents(id) };
+    consents: (id: string) => consents.consents(id), consent: (id: string) => consents.consent(id), revoke: (id: string, at: string) => consents.revoke(id, at) };
   const storage = { get: repository.get.bind(repository), list: repository.list.bind(repository), save: (r: PluginInstanceRecord) => { effects.push("save"); repository.save(r); } };
   const executor = { start: async (d: PluginDefinition, c: Parameters<PluginDefinition["start"]>[0]) => { effects.push("start"); return { contribution: await d.start(c) }; },
     stop: async (d: PluginDefinition, c: Parameters<NonNullable<PluginDefinition["stop"]>>[0]) => { effects.push("stop"); await d.stop?.(c); },
@@ -48,44 +47,37 @@ for (const state of ["running", "disabled"] as const) {
     const { install } = h.runtime.install({ definition: original, deployment: "local", grants: [] });
     await h.runtime.start(install.install_id);
     if (state === "disabled") await h.runtime.stop(install.install_id);
-    let validations = 0, starts = 0;
-    const target: PluginDefinition = { ...inProcessDefinition({ ...manifest(), version: "2.0.0", upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } }),
-      async validateUpgrade() { validations++; h.privateData.value = "upgraded"; },
-      async start() { starts++; return { kind: "app", views: [] }; } };
+    let starts = 0;
+    const target: PluginDefinition = { ...inProcessDefinition({ ...manifest(), name: "In-process fixture, replacement" }),
+      async start() { starts++; h.privateData.value = "upgraded"; return { kind: "app", views: [] }; } };
     const before = h.snapshot(), contribution = h.runtime.contribution(install.install_id);
     await assert.rejects(h.runtime.upgrade({ install_id: install.install_id, definition: target }), code("plugin.in_process_denied"));
-    assert.equal(validations, 0, "the unadmitted callback never runs");
     assert.equal(starts, 0, "the unadmitted code never starts");
     assert.deepEqual(h.snapshot(), before, "no stop, record, consent, capture or data mutation precedes the refusal");
     assert.equal(h.runtime.contribution(install.install_id), contribution, "the old live instance is unchanged");
     admit.add(target);
     const upgraded = await h.runtime.upgrade({ install_id: install.install_id, definition: target });
     assert.equal(upgraded.install.install_id, install.install_id);
-    assert.equal(upgraded.install.version, "2.0.0");
     assert.equal(upgraded.install.state, state, "upgrading keeps the person's disabled state");
-    assert.equal(validations, 1);
     assert.equal(starts, state === "running" ? 1 : 0);
-    assert.equal(h.privateData.value, "upgraded");
+    // User 2026-12-06 §5.4 (decision 70): validateUpgrade deleted, so replacing a disabled install does not run plugin code until enabled.
+    assert.equal(h.privateData.value, state === "running" ? "upgraded" : "kept");
     await h.runtime.stop(install.install_id);
   });
 }
 
-test("RAC-990 S-75 a Runtime that admits no definition refuses code the Host does not own in its process, whatever signature it carries, before any record, consent or data", () => {
+test("RAC-990 S-75 a Runtime that admits no definition refuses code the Host does not own in its process, before any record, consent or data", () => {
   const h = observed(new Set());
-  for (const signature of ["inproc-label", FINGERPRINT]) {
-    const before = h.snapshot();
-    assert.throws(() => h.runtime.install({ definition: inProcessDefinition(manifest("62cafdef-3146-422c-9f75-e67835ffaa86", signature)), deployment: "local", grants: [] }),
-      code("plugin.in_process_denied"), signature);
-    assert.deepEqual(h.snapshot(), before, "a refusal leaves no install, consent or effect");
-  }
+  const before = h.snapshot();
+  assert.throws(() => h.runtime.install({ definition: inProcessDefinition(manifest()), deployment: "local", grants: [] }), code("plugin.in_process_denied"));
+  assert.deepEqual(h.snapshot(), before, "a refusal leaves no install, consent or effect");
   assert.deepEqual(h.runtime.list(), []);
 });
 
-test("RAC-990 S-75 the Host's own build, and sandboxed definitions whatever they are signed with, are not what the rule refuses", () => {
+test("RAC-990 S-75 the Host's own build, and sandboxed definitions, are not what the rule refuses", () => {
   const h = observed(new Set());
-  assert.equal(h.runtime.install({ definition: registerHostCode(inProcessDefinition(manifest("2606b0b4-383f-4be2-8ebd-be28265f5cc0", "build"))), deployment: "local" }).install.publisher_trust, "host");
-  assert.equal(h.runtime.install({ definition: sandboxedDefinition(manifest("bd6899d5-6347-48e4-9e31-470ff3492e16", "generated")), deployment: "local", grants: [] }).install.publisher_trust, "unsigned");
-  assert.equal(h.runtime.install({ definition: sandboxedDefinition(manifest("6f18896b-e522-4a26-83b0-a541151a55dc", FINGERPRINT)), deployment: "local", grants: [] }).install.publisher_trust, "unsigned");
+  assert.equal(h.runtime.install({ definition: registerHostCode(inProcessDefinition(manifest("2606b0b4-383f-4be2-8ebd-be28265f5cc0"))), deployment: "local" }).install.execution, "host");
+  assert.equal(h.runtime.install({ definition: sandboxedDefinition(manifest("bd6899d5-6347-48e4-9e31-470ff3492e16")), deployment: "local", grants: [] }).install.execution, "sandbox");
 });
 
 test("RAC-991 S-75 a definition is admitted as the object the Host named, not by what it says or looks like", async () => {
@@ -135,8 +127,8 @@ test("RAC-992 S-75 a live instance is rechecked when it is started again, and wi
 });
 
 test("RAC-996 S-75 a start entry the Host's code did not register runs nowhere in a strict Runtime; the Host's build and an admitted fixture do", async () => {
-  const forgotten = inProcessDefinition(manifest("5f676660-fbad-4136-8448-4f3c026b8579", "forgot")), shipped = inProcessDefinition(manifest("d816edfb-1ff5-4964-bb10-5e9ffe1f0617", "shipped"));
-  const fixture = inProcessDefinition(manifest("da452664-b412-41d7-8d1e-4f9e1282fdde", "fixture"));
+  const forgotten = inProcessDefinition(manifest("5f676660-fbad-4136-8448-4f3c026b8579")), shipped = inProcessDefinition(manifest("d816edfb-1ff5-4964-bb10-5e9ffe1f0617"));
+  const fixture = inProcessDefinition(manifest("da452664-b412-41d7-8d1e-4f9e1282fdde"));
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS, inProcess: { admit: new Set([fixture]) } });
   const supervisor = new PluginSupervisor(runtime);
   const report = await supervisor.start([{ definition: forgotten }, { definition: registerHostCode(shipped) }, { definition: fixture }]);

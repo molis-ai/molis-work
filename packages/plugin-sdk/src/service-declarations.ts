@@ -5,7 +5,7 @@ import { textRefProblems } from "./ui/text-ref.js";
 // this plugin's own is for the Host to check when it starts the plugin.
 // `parsePluginManifest` is the one caller.
 
-import { PLUGIN_LOCAL_TOOLS_LIMITS, PLUGIN_LOCAL_TOOLS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_LOCAL_TOOLS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_VCS_PERMISSION, PLUGIN_VCS_PROGRAMS } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { PLUGIN_REVIEW_DOCUMENT_SHAPES, PLUGIN_REVIEW_PERMISSION_PREFIX } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 
@@ -40,8 +40,8 @@ export function localToolsDeclarationProblems(value: unknown, permissions: Reado
   const unknown = Object.keys(value).filter(field => !LOCAL_TOOLS_FIELDS.has(field));
   if (unknown.length > 0) problems.push(`local_tools 不认这些字段：${unknown.join("、")}`);
   const { tools, directories } = value;
-  if (!Array.isArray(tools) || tools.length === 0 || tools.length > PLUGIN_LOCAL_TOOLS_LIMITS.tools) {
-    problems.push(`local_tools.tools 必须是 1 到 ${PLUGIN_LOCAL_TOOLS_LIMITS.tools} 个工具`);
+  if (!Array.isArray(tools) || tools.length === 0) {
+    problems.push(`local_tools.tools 必须是 非空工具数组`);
   } else {
     const seen = new Set<string>();
     for (const tool of tools as unknown[]) {
@@ -51,16 +51,16 @@ export function localToolsDeclarationProblems(value: unknown, permissions: Reado
       else if (seen.has(id)) problems.push(`local_tools.tools 里 ${id} 重复`);
       else seen.add(id);
       const names = tool.binaries;
-      if (!Array.isArray(names) || names.length === 0 || names.length > PLUGIN_LOCAL_TOOLS_LIMITS.binaries
+      if (!Array.isArray(names) || names.length === 0
         || names.some(name => typeof name !== "string" || !LOCAL_BINARY.test(name))) {
-        problems.push(`local_tools.tools[].binaries 必须是 1 到 ${PLUGIN_LOCAL_TOOLS_LIMITS.binaries} 个不含路径的文件名`);
+        problems.push(`local_tools.tools[].binaries 必须是 非空的文件名数组，文件名不能含路径`);
       }
     }
   }
   if (directories !== undefined) {
-    if (!Array.isArray(directories) || directories.length > PLUGIN_LOCAL_TOOLS_LIMITS.directories
+    if (!Array.isArray(directories)
       || directories.some(directory => typeof directory !== "string" || !LOCAL_DIRECTORY.test(directory) || directory.split("/").includes(".."))) {
-      problems.push(`local_tools.directories 至多 ${PLUGIN_LOCAL_TOOLS_LIMITS.directories} 个，每个是以 ~/ 或 / 开头、不含 .. 的路径`);
+      problems.push(`local_tools.directories 每个是以 ~/ 或 / 开头、不含 .. 的路径`);
     }
   }
   if (value.custom_executables !== undefined && value.custom_executables !== true) problems.push("local_tools.custom_executables 只能写 true");
@@ -95,9 +95,13 @@ export function localAccessDeclarationProblems(value: unknown): string[] {
   return problems;
 }
 
-/** Manifest `vcs` (batch 109-2): the executor's programs this plugin runs, with `vcs:run` and only together with it. */
+/**
+ * Manifest `vcs` (batch 109-2): the executor's programs this plugin runs itself, only together with `vcs:run`. `vcs:run` alone is the person's
+ * agreement that the plugin drives actions that run git or gh (another plugin's, such as Git's), with no service of its own (batch 113 #2627,
+ * coordinator ruling 12-05, not the user's words).
+ */
 export function vcsDeclarationProblems(value: unknown, permissions: ReadonlySet<string>): string[] {
-  if (value === undefined) return permissions.has(PLUGIN_VCS_PERMISSION) ? [`声明 ${PLUGIN_VCS_PERMISSION} 的 Manifest 要写 vcs.programs`] : [];
+  if (value === undefined) return [];
   if (!isRecord(value) || Object.keys(value).some(field => field !== "programs")) return ["vcs 只能写 programs"];
   const programs = value.programs, problems: string[] = [];
   if (!Array.isArray(programs) || programs.length === 0 || programs.some(program => !(PLUGIN_VCS_PROGRAMS as readonly unknown[]).includes(program))
@@ -110,8 +114,6 @@ export function vcsDeclarationProblems(value: unknown, permissions: ReadonlySet<
 
 const REVIEW_KIND = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
 const REVIEW_KIND_FIELDS = new Set(["kind", "document", "title_text", "writes_workspace", "reconcile_action"]);
-/** The most review kinds one plugin declares. */
-export const PLUGIN_REVIEW_KIND_LIMIT = 16;
 
 /**
  * Manifest `reviews.kinds` (batch 109-2): each kind is the plugin's own, declared once, with its permission `review:<kind>`; a `review:`
@@ -122,7 +124,7 @@ export function reviewsDeclarationProblems(value: unknown, permissions: Readonly
   if (value === undefined) return asked.length ? [`permissions 里的 ${asked.map(kind => PLUGIN_REVIEW_PERMISSION_PREFIX + kind).join("、")} 要在 reviews.kinds 里申报`] : [];
   if (!isRecord(value) || Object.keys(value).some(field => field !== "kinds")) return ["reviews 只能写 kinds"];
   const kinds = value.kinds;
-  if (!Array.isArray(kinds) || kinds.length === 0 || kinds.length > PLUGIN_REVIEW_KIND_LIMIT) return [`reviews.kinds 必须是 1 到 ${PLUGIN_REVIEW_KIND_LIMIT} 项`];
+  if (!Array.isArray(kinds) || kinds.length === 0) return ["reviews.kinds 至少要有一项"];
   const problems: string[] = [], declared = new Set<string>();
   for (const entry of kinds as unknown[]) {
     if (!isRecord(entry) || Object.keys(entry).some(field => !REVIEW_KIND_FIELDS.has(field)) || typeof entry.kind !== "string" || !REVIEW_KIND.test(entry.kind) || entry.kind.length > 64) {
@@ -136,8 +138,8 @@ export function reviewsDeclarationProblems(value: unknown, permissions: Readonly
     if (!isRecord(title) || Object.keys(title).length !== 1 || typeof title.key !== "string" || !title.key) problems.push(`reviews.kinds 里 ${entry.kind} 的 title_text 只能写 { key }`);
     if (typeof entry.writes_workspace !== "boolean") problems.push(`reviews.kinds 里 ${entry.kind} 要写 writes_workspace（true 或 false）`);
     const reconcile = entry.reconcile_action;
-    if (reconcile !== undefined && (!isRecord(reconcile) || typeof reconcile.capability_id !== "string" || !Number.isSafeInteger(reconcile.version) || Object.keys(reconcile).length !== 2)) {
-      problems.push(`reviews.kinds 里 ${entry.kind} 的 reconcile_action 只能写 { capability_id, version }`);
+    if (reconcile !== undefined && (!isRecord(reconcile) || typeof reconcile.capability_id !== "string" || Object.keys(reconcile).length !== 1)) {
+      problems.push(`reviews.kinds 里 ${entry.kind} 的 reconcile_action 只能写 { capability_id }`);
     }
     if (!permissions.has(PLUGIN_REVIEW_PERMISSION_PREFIX + entry.kind)) problems.push(`reviews.kinds 里 ${entry.kind} 要在 permissions 里声明 ${PLUGIN_REVIEW_PERMISSION_PREFIX}${entry.kind}`);
   }

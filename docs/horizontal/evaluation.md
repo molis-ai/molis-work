@@ -8,11 +8,12 @@
 
 ## 核心职责与边界
 
-1. **只经公开合同消费采集层**：所有工作记录、证据快照、覆盖缺口与样本留存均通过注入的 `ActionClient` 调用 `observation.*@1`（携带 `use: "evaluation"`），不直连 `observation.db`，也不建立第二套埋点。
+1. **只经公开合同消费采集层**：所有工作记录、证据快照、覆盖缺口与样本留存均通过注入的 `ActionClient` 调用 `observation.*`（携带 `use: "evaluation"`），不直连 `observation.db`，也不建立第二套埋点。
 2. **样本冻结与用途分离（`PWA-54`）**：样本按 `(sample_id, version)` 计算规范化 SHA-256 摘要冻结，任何预期、窗口或基线条件变动必须升版本号；`purpose: "tuning"` 与 `purpose: "validation"` 在汇总与版本对比中严格分离。
-3. **三类判定来源与不可覆盖链（`PWA-52`、`OCL-17`）**：支持确定性规则（`deterministic`）、带版本与等价变体白名单的评估器规则（`evaluator`）以及人工准则参考（`human_reference`）；`evaluation.reviews.record@1` 只追加 `evaluation_reviews` 并叠加 `effective_verdict`，保留 `automated_verdict`，绝不改写采集层记录或插件业务表。
+3. **三类判定来源与不可覆盖链（`PWA-52`、`OCL-17`）**：支持确定性规则（`deterministic`）、带版本与等价变体白名单的评估器规则（`evaluator`）以及人工准则参考（`human_reference`）；`evaluation.reviews.record` 只追加 `evaluation_reviews` 并叠加 `effective_verdict`，保留 `automated_verdict`，绝不改写采集层记录或插件业务表。
 4. **未知与失败分离（`OCL-08`、`OCL-14`、`PWA-55`、`PWA-56`）**：覆盖缺口（到期清理、暂停、清除、丢失）、证据缺失、窗口未结束、未曝光与待人工复查统一归入 `unknown` 并记录结构化原因，不冒充通过或失败。
 5. **隔离回放（`PWA-53`、`OCL-13`、`EC-18`）**：`isolated_replay` 在 `source_class: "replay"` 作用域内运行，拦截外部连接器／发送类副作用，回放记录不混入真实工作统计。
+6. **默认不装配（`BLIND-26`）**：评测只供开发与 CI 用。普通 Home 的宿主不挂 `system.evaluation`、不列 `evaluation.*` 动作；`pnpm eval:run` 等评测脚本给宿主传 `evaluation: true`，本机调试设 `MOLIS_WORK_ENABLE_EVALUATION=1`。
 
 执行与完成按主人确认的工作身份去重，`excluded_execution_runs` 统计缺少这项依据的运行。其余六个互动阶段分别按保存的身份去重。某阶段只有数量时，汇总按该轮保存的次数累加，并在 `funnel_totals.unattributed_interactions` 单列这部分。各阶段的总数减去这部分，就是有身份依据且已跨运行去重的数量。
 

@@ -4,8 +4,8 @@ import { createRequire, syncBuiltinESMExports } from "node:module";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginRuntimeReleaseArtifact, MemoryPluginRuntimeRepository, PluginRuntime, PluginSupervisor, SqlitePluginRuntimeReleaseArtifactRepository,
-  definitionOrigin, isFrozenRegisteredManifest, platformDefinition, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
+import { MemoryPluginRuntimeRepository, PluginRuntime, PluginSupervisor, SqlitePluginRuntimeRepository,
+  definitionOrigin, isFrozenRegisteredManifest, platformDefinition, pluginManifestDigest, readInstalledManifest } from "@molis-ai/molis-work-plugin-runtime";
 import { captureRuntimeStageOwner } from "@molis-ai/molis-work-app-local-host";
 import { openInstallTestDatabase } from "./fixtures/plugin-test-database.js";
 
@@ -21,9 +21,9 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 function probe(manifestTweak?: (manifest: PluginManifest) => void) {
   const manifest = {
     plugin_uuid: ID, version: "1.0.0", name: "Frozen probe", kind: "app",
-    publisher: { publisher_id: "molis", signature: "frozen-manifest-probe" },
+    publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [ID + ".main"], views: [{ view_id: "main", slot: "stage", title: "Main" }] },
     events: { publishes: [], subscribes: [] },
   } as PluginManifest;
@@ -166,20 +166,34 @@ test("BRC-06 · only a Runtime-owned Manifest skips a repeated SHA-256", t => {
   assert.equal(hashes, 5);
 });
 
-test("BRC-06 · a Manifest decoded from a stored release is checked again after tampering", t => {
-  // Stored releases live in the Home's one install store (batch 109-3), not in a project library.
+test("BRC-06 · a Manifest decoded from plugin_runtime_installs is checked again after tampering", t => {
+  const crypto = createRequire(import.meta.url)("node:crypto") as typeof import("node:crypto");
+  const createHash = crypto.createHash;
+  let hashes = 0;
+  const hash = t.mock.method(crypto, "createHash", (...args: Parameters<typeof createHash>) => {
+    if (args[0] === "sha256") hashes++;
+    return createHash(...args);
+  });
+  syncBuiltinESMExports();
+  t.after(() => { hash.mock.restore(); syncBuiltinESMExports(); });
+
+  // Stored installs live in the Home's one install table (`home/home.db`), not in a project library.
   const db = openInstallTestDatabase(":memory:");
   t.after(() => db.close());
-  const releases = new SqlitePluginRuntimeReleaseArtifactRepository(db);
-  const original = createPluginRuntimeReleaseArtifact(platformDefinition(probe().definition).manifest, "export default {};");
-  releases.save(original);
-  const read = () => releases.get(original.plugin_id, original.publisher_signature, original.version, original.manifest_digest);
-  const decoded = read();
+  const installs = new SqlitePluginRuntimeRepository(db);
+  const manifest = platformDefinition(probe().definition).manifest;
+  const runtime = new PluginRuntime(installs, undefined, { owners: ISOLATED_OWNERS });
+  const record = runtime.install({ definition: probe().definition, deployment: "local", grants: [] }).install;
+  const beforeReads = hashes;
+  const decoded = readInstalledManifest(db, record);
   assert.ok(decoded);
-  assert.equal(pluginManifestDigest(decoded.manifest), original.manifest_digest);
-  Object.assign(decoded.manifest, { name: "Tampered release" });
-  assert.throws(() => releases.save(decoded), /发行物身份不一致/);
-  assert.deepEqual(read(), original);
+  assert.equal(hashes - beforeReads, 1, "first decode from SQLite verifies SHA-256 once");
+  assert.equal(readInstalledManifest(db, record), decoded, "unchanged SQLite row reuses decoded manifest without re-hashing");
+  assert.equal(hashes - beforeReads, 1, "unchanged SQLite manifest_json skips repeated SHA-256");
+  assert.equal(pluginManifestDigest(decoded), record.manifest_digest);
+  const tampered = { ...manifest, name: "Tampered release" };
+  db.prepare("UPDATE plugin_runtime_installs SET manifest_json = ? WHERE install_id = ?").run(JSON.stringify(tampered), record.install_id);
+  assert.equal(readInstalledManifest(db, record), null, "a tampered manifest whose digest no longer matches the install row is refused");
 });
 
 test("D0151 supervisor single and directory views expose starting while activation is pending", async () => {

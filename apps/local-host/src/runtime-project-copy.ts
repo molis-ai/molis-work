@@ -3,13 +3,13 @@ import type { AggregateReplicaContext } from '@molis-ai/molis-work-contracts/pla
 import type { ProjectCopyOwner } from '@molis-ai/molis-work-contracts/services/placement';
 import { bindRuntimeSyncCollection } from '@molis-ai/molis-work-plugin-runtime';
 import { readStorageSpace } from '@molis-ai/molis-work-storage';
-import type { HomePluginPlatform } from './home-plugins.js';
+import type { PluginPlatform } from './plugin-platform.js';
 import { withPluginSyncAuthority, type PluginSyncCollectionIdentity } from './plugin-sync-authority.js';
 
 /** Explicit copy authority, separate from account sync opt-in. Callers obtain it from the current copy preview/confirmation. */
 export interface RuntimeProjectCopyInput {
   readonly home:string;
-  readonly platform:HomePluginPlatform;
+  readonly platform: Pick<PluginPlatform, 'supervisor' | 'runtime'>;
   readonly direction:'source'|'target';
   readonly context:AggregateReplicaContext;
 }
@@ -39,7 +39,7 @@ export async function openRuntimeProjectCopyDirectory(input:RuntimeProjectCopyIn
       const binding=await bindRuntimeSyncCollection(input.platform.supervisor,pluginId,collection.id,{authorize:check,record:id=>input.platform.runtime.get(id)},{activeOnly:input.direction==='source'});
       check();if(!binding?.copy)continue;
       if(byPlugin.has(pluginId))throw new ActionError('actions.input_invalid','同一插件的复制集合尚需统一业务入口');
-      const expected:PluginSyncCollectionIdentity={plugin_id:binding.plugin_id,publisher_id:binding.publisher_id,publisher_signature:binding.publisher_signature,collection_id:binding.collection.id,schema_version:binding.collection.schema_version};
+      const expected:PluginSyncCollectionIdentity={plugin_uuid:binding.plugin_uuid,collection_id:binding.collection.id};
       const context={...input.context,authorize:check,project:input.context.project.bind(input.context),canUploadProject:input.context.canUploadProject.bind(input.context),hasArtifact:input.context.hasArtifact.bind(input.context),...(input.context.hasReference?{hasReference:input.context.hasReference.bind(input.context)}:{})};
       const authority={home:input.home,context,assertCollection(identity:PluginSyncCollectionIdentity){
         check();if(Object.keys(expected).some(key=>Reflect.get(expected,key)!==Reflect.get(identity,key))||!binding.available())throw new ActionError('actions.forbidden','复制插件身份或安装已变化');

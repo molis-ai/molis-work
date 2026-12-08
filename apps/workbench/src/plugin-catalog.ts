@@ -1,4 +1,5 @@
 import type { ProjectPluginId } from "@molis-ai/molis-work-contracts/modules/projects";
+import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-projects";
 import { directoryRegistry as registryFor, placedDirectoryViews, stageOnlyDirectoryViews, type DirectoryRegistry, type PlacedDirectoryView, type UiPlacedView } from "@molis-ai/molis-work-ui-host";
 import { browserSiteDeclarations, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiViewGroup, UiViewRail } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -26,13 +27,6 @@ export interface PluginMarketCard {
 export function extendPluginIds(directory: PluginDirectory = builtinPluginDirectory()): ReadonlySet<string> {
   return new Set(directory.filter(entry => entry.chosen && entry.ui.views.some(view => view.slot === "navigator" && view.rail === "extend")).map(entry => entry.id));
 }
-
-/**
- * Plugins whose page parts the workbench wires once, when the page loads and cannot change after, so adding or removing one
- * brings the page back once (saved first). None today: Feed's source directory and Coding's settings row both attach and detach
- * live (specs/archive/plugin-picker-dock). A plugin that cannot is listed here and nothing else needs to change.
- */
-export const RELOAD_ON_MEMBERSHIP_IDS: readonly string[] = [];
 
 export interface RailEntry {
   id: ProjectPluginId;
@@ -73,39 +67,22 @@ function entryFor(projectPluginId: ProjectPluginId): PluginRegistration | undefi
   return BUILTIN_PLUGIN_CATALOG.find((entry) => entry.project_plugin_id === projectPluginId);
 }
 
-/** The project keys of the plugins this build turns on in a new project. */
-export const shippedDefaultPlugins = (): string[] => BUILTIN_PLUGIN_CATALOG.filter(entry => entry.default_enabled === true).map(entry => entry.project_plugin_id);
+/** The project keys of the plugins this build turns on in a new project (from `modules/projects` preset data, D-01). */
+export const shippedDefaultPlugins = (): string[] => defaultInitialProjectPluginIds(BUILTIN_PLUGIN_CATALOG);
 
-/** Surface aliases declared by built-in plugins (`alias -> canonical project_plugin_id`). */
+/** Surface aliases declared by built-in plugins (`alias -> canonical project_plugin_id`), read from `ui.views[].deep_link_aliases`. */
 export function pluginSurfaceAliases(): Readonly<Record<string, string>> {
   const aliases: Record<string, string> = {};
   for (const entry of SHIPPED_WORKBENCH_PARTS) {
-    for (const alias of entry.workbench.surfaceAliases ?? []) aliases[alias] = entry.project_plugin_id;
+    for (const view of entry.manifest.ui.views ?? []) {
+      for (const alias of view.deep_link_aliases ?? []) aliases[alias] = entry.project_plugin_id;
+    }
   }
   return aliases;
 }
 
 export function resolveSurfaceAlias(surface: string): string {
   return SURFACE_ALIAS_MAP[surface] ?? surface;
-}
-
-/** Search hit kinds per plugin that jump to `searchRow` instead of opening an item tab. */
-export function pluginSearchRecordKinds(): Readonly<Record<string, readonly string[]>> {
-  const kinds: Record<string, readonly string[]> = {};
-  for (const entry of SHIPPED_WORKBENCH_PARTS) {
-    if (entry.workbench.searchRecordKinds?.length) kinds[entry.project_plugin_id] = entry.workbench.searchRecordKinds;
-  }
-  return kinds;
-}
-
-/** Plugins that opt out of auto-reopening their last record on reload. */
-export function pluginNoReopenRecords(): readonly string[] {
-  return SHIPPED_WORKBENCH_PARTS.filter(entry => entry.workbench.reopenRecord === false).map(entry => entry.project_plugin_id);
-}
-
-/** Manifest `plugin_id` for each built-in plugin and hosted platform part, keyed by its `project_plugin_id`. */
-export function pluginManifestIds(): Readonly<Record<string, string>> {
-  return Object.fromEntries(SHIPPED_WORKBENCH_PARTS.map(entry => [entry.project_plugin_id, entry.manifest.plugin_uuid]));
 }
 
 const SURFACE_ALIAS_MAP = pluginSurfaceAliases();
@@ -139,7 +116,7 @@ export const DIRECT_WORK_SURFACE_IDS: ReadonlySet<string> = new Set([
 /** Directory panels owned by a Plugin stage, including any declared surface aliases. */
 export const OWN_DIRECTORY_SURFACES: readonly string[] = shippedSurfaces;
 
-function buildDirectory(words: (manifest: PluginManifest) => Pick<PluginDirectoryEntry, "name" | "summary" | "offers" | "ui">): PluginDirectory {
+function buildDirectory(words: (manifest: PluginManifest) => Pick<PluginDirectoryEntry, "name" | "summary" | "uses" | "ui">): PluginDirectory {
   return BUILTIN_PLUGIN_CATALOG.map(entry => ({ id: entry.project_plugin_id, plugin_id: entry.manifest.plugin_uuid, chosen: true, ...words(entry.manifest) }));
 }
 

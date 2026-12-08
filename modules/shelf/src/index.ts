@@ -21,7 +21,6 @@ export {
   SHELF_RECIPES,
   SHELF_RECIPE_ORDER,
   SHELF_SHORTCUT_RECIPE,
-  looksLikeDeliverable,
   finalizeShelfRecipeResult,
   recipeAvailability,
   resolvedChoiceId,

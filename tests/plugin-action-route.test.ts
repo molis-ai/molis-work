@@ -21,7 +21,7 @@ test("unknown plugin HTTP adapter executes through the shared Kernel and revokes
   const artifacts = new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), processItems = new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) });
   const privateStorage = new SqlitePluginPrivateStorage(store.db);
   const action: ActionDefinition<{ value: number }, { doubled: number }> = {
-    capability_id: "unknown.double", version: 1, operation: "query", action: {
+    capability_id: "unknown.double", operation: "query", action: {
       // `plugin`: the activation also calls its own action outside every call (PG-028 gives that self-call the plugin audience).
       title: "Double", description: "Pure arithmetic", kind: "query", effect: "read", scope: "project", audiences: ["user", "mcp", "workflow", "plugin"], permissions: [], subject_kinds: [],
       input_schema: { type: "object", properties: { value: { type: "number" } }, required: ["value"] },
@@ -31,9 +31,9 @@ test("unknown plugin HTTP adapter executes through the shared Kernel and revokes
   let calls = 0, failStart = false;
   const contexts: PluginStartContext[] = [];
   const definition: PluginDefinition = {
-    manifest: { plugin_uuid: "19177f73-2653-4d3c-9098-00711674f6a0", version: "1.0.0", name: "Unfamiliar", kind: "app",
-      publisher: { publisher_id: "example", signature: "example-unfamiliar" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-      permissions: [], capabilities: { provides: [], consumes: ["unknown.backend"] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    manifest: { plugin_uuid: "19177f73-2653-4d3c-9098-00711674f6a0", name: "Unfamiliar", kind: "app",
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+      permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [action], routes: [{ route_id: action.capability_id, method: "POST", path: "/double" }] },
     async start(context) {
       contexts.push(context);
@@ -57,7 +57,7 @@ test("unknown plugin HTTP adapter executes through the shared Kernel and revokes
     assert.equal((await route.handle(request("owner", { value: "bad" }))).status, 400);
     assert.equal((await route.handle(request("intruder", { value: 7 }))).status, 403);
     const old = contexts[0]!.services!.actions!;
-    const backend = { capability_id: "unknown.backend", version: 1, operation: "query" as const };
+    const backend = { capability_id: "unknown.backend", operation: "query" as const };
     assert.equal(old.availability(backend).available, true);
     await assert.rejects(old.invoke({ ...action, capability_id: "foreign.action" }, { value: 1 }));
     assert.equal(calls, 1);
@@ -70,7 +70,7 @@ test("unknown plugin HTTP adapter executes through the shared Kernel and revokes
     assert.equal(await within(old.discover()), PENDING);
     // BL-403: the Host routes requests to the running activation only. Held directly, the crashed activation's route is refused by
     // the Runtime with 403 before its handler runs; the action does not run (`calls` below).
-    const refused = await within(route.handle(request("owner", { value: 7 })));
+    const refused = await within(Promise.resolve(route.handle(request("owner", { value: 7 }))));
     assert.notEqual(refused, PENDING, "the crashed activation's route answers instead of hanging");
     assert.equal((refused as { value: { status: number } }).value.status, 403);
     assert.deepEqual(await contexts[1]!.services!.actions!.invoke(action, { value: 3 }), { doubled: 6 });
@@ -90,7 +90,7 @@ test("unknown plugin HTTP adapter executes through the shared Kernel and revokes
 
 // W3-02-C: the two binders are the plugin SDK's, and a route answers a failed action by its kind (one status for one kind, one body).
 const routeAction: ActionDefinition<{ value: number }, { doubled: number }> = {
-  capability_id: "unknown.route-errors", version: 1, operation: "query", action: {
+  capability_id: "unknown.route-errors", operation: "query", action: {
     title: "Route errors", description: "Always fails with what the test gives it", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { value: { type: "number" } }, required: ["value"] },
     output_schema: { type: "object", properties: { doubled: { type: "number" } }, required: ["doubled"] },
@@ -100,7 +100,7 @@ const routeRequest = (body: unknown, actor_id = "owner"): PluginRouteRequest => 
 /** A context whose Host action client fails with whatever the case throws. */
 function failingContext(failure: unknown, services: { actions?: boolean } = { actions: true }): PluginStartContext {
   return { actor_id: "owner", install_id: "install", requireGrant: () => undefined,
-    services: services.actions === false ? {} : { actions: { invoke: async () => { throw failure; }, discover: async () => [] } } } as PluginStartContext;
+    services: services.actions === false ? {} : { actions: { invoke: async () => { throw failure; }, discover: async () => [] } } } as unknown as PluginStartContext;
 }
 const exampleErrors = defineErrorCodes("example", { gone: "not_found", stale: "conflict", too_big: "too_large" });
 

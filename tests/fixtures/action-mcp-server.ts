@@ -15,18 +15,18 @@ const metadata: ActionMetadata = { title: "笔记", description: "保存项目�
   audiences: ["user", "mcp"], permissions: ["notes:write"], subject_kinds: ["text"], input_schema: {
     type: "object", properties: { text: { type: "string", minLength: 1 } }, required: ["text"],
   }, output_schema: { type: "object", properties: { id: { type: "integer" } }, required: ["id"] } };
-const write = defineAction<{ text: string }, { id: number }>({ capability_id: "fixture.notes.create", version: 1, operation: "command", action: metadata },
+const write = defineAction<{ text: string }, { id: number }>({ capability_id: "fixture.notes.create", operation: "command", action: metadata },
   (context, input) => ({ id: Number(db.prepare("INSERT INTO notes (project, actor, text) VALUES (?, ?, ?)")
     .run(context.project_id, context.actor_id, input.text).lastInsertRowid) }));
-const read = defineAction({ capability_id: "fixture.notes.list", version: 1, operation: "query", action: {
+const read = defineAction({ capability_id: "fixture.notes.list", operation: "query", action: {
   ...metadata, title: "读取笔记", description: "读取当前项目笔记", kind: "query", effect: "read", permissions: [],
   input_schema: { type: "object" },
   output_schema: { type: "array", $defs: { row: { type: "object", properties: { text: { type: "string" }, actor: { type: "string" } }, required: ["text", "actor"] } }, items: { $ref: "#/$defs/row" } },
 } }, context => db.prepare("SELECT text, actor FROM notes WHERE project = ? ORDER BY id").all(context.project_id));
 const plugin = definePlugin({ manifest: {
-  plugin_uuid: "4ee2c806-1aa4-492c-8a6d-366dd18c2b3b", version: "1.0.0", name: "Stdio notes", kind: "app",
-  publisher: { publisher_id: "test", signature: "test" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-  permissions: [{ permission: "notes:write", reason: "Save notes" }], capabilities: { provides: [], consumes: [] },
+  plugin_uuid: "4ee2c806-1aa4-492c-8a6d-366dd18c2b3b", name: "Stdio notes", kind: "app",
+  publisher: { publisher_id: "test" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  permissions: [{ permission: "notes:write", reason: "Save notes" }], capabilities: { provides: [] },
   artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [write.definition, read.definition],
 }, async start() { return { kind: "app", actions: [write.handler, read.handler] }; } });
 const reference = { project_id: project, storage_key: database };

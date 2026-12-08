@@ -3,10 +3,10 @@ import test from "node:test";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { codingManifest, codingRouteActions } from "@molis-ai/molis-work-plugin-coding";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, recordShippedEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 
 test("Coding's business surface is redeemed by the project Runtime, owner-bound, and the same code answers its routes", { timeout: 60_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "coding-actions-"));
@@ -14,6 +14,8 @@ test("Coding's business surface is redeemed by the project Runtime, owner-bound,
   const project = await catalog.createProject({ display_name: "编码动作", actor_id: "web-user" });
   catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "coding", actor_id: "web-user" });
   catalog.close();
+  // The person turned Coding on: its agreement to drive Git (vcs:run, batch 113 #2627) is recorded as their enable records it.
+  await recordShippedEnabledConsentAtHome(home, project.project_id, ["coding"]);
   const workspace = { workspace_id: "fixture", canonical_path: await realpath(home), realpath_verified: true as const, display_name: "fixture" };
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, workspaceFor: async () => workspace, workspacesFor: async () => [workspace] });
   // Coding reads the project's folders through `projects.directories.get`, which the Home catalog answers.
@@ -41,17 +43,15 @@ test("Coding's business surface is redeemed by the project Runtime, owner-bound,
     assert.deepEqual(read.runs, []);
     const renamed = await client.invoke(owner, find("coding.update-session"), { session_id: created.session.session_id, title: "修复登录超时" }) as { session: { title: string } };
     assert.equal(renamed.session.title, "修复登录超时");
-    const update=find("coding.update-session");assert.equal(update.version,1);
-    await assert.rejects(client.invoke(owner,{...update,version:2},{}),(error:unknown)=>error instanceof ActionError&&error.code==='actions.missing');
+    const update=find("coding.update-session");assert.equal(update.capability_id,"coding.sessions.update");
     for(const premise of [{},{expected_input_revision:1}])await assert.rejects(client.invoke(owner,update,{session_id:created.session.session_id,draft:'stale',...premise}),
       (error:{code?:string})=>error.code==='coding.inputs_changed');
     const saved=await client.invoke(owner,update,{session_id:created.session.session_id,draft:'留存当前输入',expected_input_revision:read.input_revision}) as {input_revision:number};
     assert.equal(saved.input_revision,1);
     await assert.rejects(client.invoke(owner, find("coding.read-session"), { session_id: "missing" }), (error: { code?: string }) => error.code === "coding.session_unknown");
 
-    // W2-18-CODING-CONTROL-VERSION-01, RC-01, AC-27-4, AC-28-5, RCPT-321: the expanded control schema has one current version (4: typed answers carry a value; 5: a value may be picked objects; 6: withdraw, and a supplement's about; 7: a supplement's source, RCPT-368).
-    const control = find("coding.control-run"); assert.equal(control.version, 1);
-    for (const version of [2, 3, 4, 5, 6, 7, 8]) await assert.rejects(client.invoke(owner, { ...control, version }, {}), (error: unknown) => error instanceof ActionError && error.code === "actions.missing");
+    // W2-18-CODING-CONTROL-VERSION-01, RC-01, AC-27-4, AC-28-5, RCPT-321: the expanded control schema has one current versionless capability.
+    const control = find("coding.control-run"); assert.equal(control.capability_id, "coding.runs.control");
 
     // Other identities see the directory rows unavailable; starting rounds never reaches an Agent or MCP client at all.
     const external = (await client.discover({ ...owner, actor_id: "runtime:client", audience: "mcp" })).filter(row => row.provider.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8");

@@ -9,10 +9,45 @@ import type { AssistantStore } from "./assistant-store.js";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { forgetOwnedAttachments, keepConversationFile, type KeptAttachment, holdsConversationAttachment, readConversationAttachment, type AttachmentOwner, type AttachmentRead, type AttachmentReadResult } from "../material-attachments.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { MATERIAL_PART_UNITS, materialParts } from "./assistant-material-parts.js";
+export { extractOoxmlText, OOXML_LIMITS, OoxmlExtractionError, type ExtractOoxmlOptions, type OoxmlErrorReason, type OoxmlLimits } from "./ooxml-extract.js";
 
 const { material_text_chars: MAX_ATTACHMENT_TEXT, round_text_chars: MAX_MATERIAL_TEXT } = CONVERSATION_ATTACHMENT_LIMITS;
+/** One readable chunk of a long text attachment (aligned with `assistant-round-materials` part sizing). */
+export const ATTACHMENT_CHUNK_CHARS = MATERIAL_PART_UNITS;
 const TOO_LONG = "材料正文合计过长，请只带需要的片段";
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^[A-Z_]+:\s*/, "");
+
+/** One ordered chunk of an attachment's extracted text, cut only on whole-character boundaries. */
+export interface AttachmentTextChunk {
+  /** 1-based chunk index (`1..total`). */
+  index: number;
+  total: number;
+  /** UTF-16 offset into the full attachment text. */
+  offset: number;
+  length: number;
+  text: string;
+}
+
+/** Splits an attachment's text into ordered readable chunks without dropping any tail content. */
+export function splitAttachmentChunks(text: string, chunkSize = ATTACHMENT_CHUNK_CHARS): AttachmentTextChunk[] {
+  const parts = materialParts(text, Math.max(2, chunkSize));
+  const total = parts.length;
+  let offset = 0;
+  return parts.map((part, idx) => {
+    const chunk: AttachmentTextChunk = { index: idx + 1, total, offset, length: part.length, text: part };
+    offset += part.length;
+    return chunk;
+  });
+}
+
+export type ChunkedAssistantMaterial = AssistantMaterial & {
+  pages?: number;
+  truncated?: boolean;
+  chunks?: number;
+  total_chars?: number;
+  chunk?: { index: number; total: number; offset: number; length: number; total_chars: number };
+};
 
 /**
  * The Assistant's files, kept by the platform's material service like any plugin's (platform capability audit §6): the Assistant is a
@@ -67,14 +102,13 @@ export class AssistantMaterialAccess {
   }
 
   /**
-   * A file the person brings, kept by the platform's material service as a conversation attachment (platform capability audit §6):
+   * A file the person brings, kept by the platform's material service as a conversation attachment (platform capability audit §6, BLIND-20):
    * a picture (PNG, JPEG, GIF, WebP, by its bytes) is kept as it is, for the model to see in the round it goes with; any other file
-   * is read once by the platform's readers (PDF, Word, text, a picture's words) into bounded text for this
-   * Send's materials. What cannot be read says why (scanned, encrypted, damaged, a kind no reader takes); nothing is guessed.
-   * `room` is how much text the Send still has room for (`round_text_chars` less what the strip already carries): a document whose
-   * text does not fit is refused (`assistant.limit`) before it is kept, so no attachment is kept that no Send can carry.
+   * is read once by the platform's readers (PDF, Word, Excel, PowerPoint, text, a picture's words). Long documents are kept whole and
+   * delivered as readable chunks rather than silently cut to their beginning. What cannot be read says why; nothing is guessed.
+   * `room` is how much text the Send still has room for: a document that does not fit is refused (`assistant.limit`) before it is kept.
    */
-  async readAttachment(input: { name: string; data: string; room?: number }, control: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void> } = {}): Promise<AssistantMaterial & { pages?: number; truncated?: boolean }> {
+  async readAttachment(input: { name: string; data: string; room?: number }, control: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void> } = {}): Promise<ChunkedAssistantMaterial> {
     const name = typeof input?.name === "string" ? cutHead(input.name.trim(), 200) : "";
     if (!name || typeof input.data !== "string" || !input.data) throw assistantErrors.invalid("没有收到文件");
     const attachments = this.attachments;
@@ -84,7 +118,9 @@ export class AssistantMaterialAccess {
     let kept: KeptAttachment;
     let refused = false;
     const admit = (text: string) => {
-      if (cutHead(text, MAX_ATTACHMENT_TEXT).length <= room) return;
+      // Short attachments must fit `room` whole; long attachments are read in chunks so at least the first chunk must fit `room`.
+      const needed = text.length > MAX_ATTACHMENT_TEXT ? splitAttachmentChunks(text)[0]!.length : text.length;
+      if (needed <= room) return;
       refused = true;
       throw tooLong();
     };
@@ -98,7 +134,7 @@ export class AssistantMaterialAccess {
   }
 
   /** A kept attachment as this Send's material; one this call kept but cannot use is let go. */
-  private async useAttachment(name: string, kept: KeptAttachment, room: number, signal?: AbortSignal): Promise<AssistantMaterial & { pages?: number; truncated?: boolean }> {
+  private async useAttachment(name: string, kept: KeptAttachment, room: number, signal?: AbortSignal): Promise<ChunkedAssistantMaterial> {
     const attachments = this.attachments!, attached = kept.attachment;
     if (attached.kind === "image") {
       return { material_id: `image-${randomUUID()}`, kind: "image", title: name, explicit: true,
@@ -121,42 +157,105 @@ export class AssistantMaterialAccess {
       const title = uiText.text("common.punctuation.quoted", { value: name });
       throw assistantErrors.invalid(`${title}里没有读到文字${details}`);
     }
-    const text = cutHead(whole, MAX_ATTACHMENT_TEXT), truncated = whole.length > MAX_ATTACHMENT_TEXT || attached.text?.truncated === true;
+    const chunks = splitAttachmentChunks(whole);
+    const chunked = whole.length > MAX_ATTACHMENT_TEXT;
+    const needed = chunked ? chunks[0]!.length : whole.length;
     // The same bytes kept before (on the strip already, or named by a work) were not read again: still someone's, refused as they are.
-    if (text.length > room) throw assistantErrors.limit(TOO_LONG);
+    if (needed > room) throw assistantErrors.limit(TOO_LONG);
+    const upstreamTruncated = attached.text?.truncated === true;
     const pages = attached.text?.pages ?? undefined;
-    const note = pages ? `${pages} 页${truncated ? "，只取了前面一部分" : ""}` : truncated ? "只取了前面一部分" : "";
-    return { material_id: `file-${randomUUID()}`, kind: "file", title: name + (note ? `（${note}）` : ""),
-      text, file_attachment: attached.ref, explicit: true, ...(pages ? { pages } : {}), ...(truncated ? { truncated: true } : {}) };
+    const noteParts: string[] = [];
+    if (pages) noteParts.push(`${pages} 页`);
+    if (chunked) noteParts.push(`共 ${chunks.length} 段`);
+    if (upstreamTruncated) noteParts.push("只取了前面一部分");
+    const note = noteParts.join(uiText.text("common.list.separator"));
+    return {
+      material_id: `file-${randomUUID()}`,
+      kind: "file",
+      title: name + (note ? `（${note}）` : ""),
+      text: whole,
+      file_attachment: attached.ref,
+      explicit: true,
+      ...(pages ? { pages } : {}),
+      ...(chunked ? { chunks: chunks.length, total_chars: whole.length } : {}),
+      ...(upstreamTruncated ? { truncated: true } : {}),
+    };
   }
 
-  /** The composer supplies references. Get the text from their owner, once for each original in this Send. */
-  async documentInputs(materials: AssistantMaterial[]): Promise<Array<AssistantMaterial & { truncated?: true }>> {
+  /** Reads a kept document attachment as ordered chunks (or one 1-based chunk) without cutting off the tail. */
+  async readAttachmentChunks(
+    ref: MaterialRef,
+    options: { index?: number; chunkSize?: number; signal?: AbortSignal } = {},
+  ): Promise<{ total_chars: number; chunks: AttachmentTextChunk[]; chunk?: AttachmentTextChunk; truncated?: true }> {
+    const read = await this.attachments?.read(ref, { as: "text", ...(options.signal ? { signal: options.signal } : {}) }).catch(() => null);
+    if (read?.attachment.kind !== "document" || !read.text?.trim()) {
+      throw assistantErrors.invalid("附件已读不到，请重新添加");
+    }
+    const chunks = splitAttachmentChunks(read.text, options.chunkSize);
+    const upstreamTruncated = read.attachment.text?.truncated === true;
+    if (options.index !== undefined) {
+      if (!Number.isInteger(options.index) || options.index < 1 || options.index > chunks.length) {
+        throw assistantErrors.invalid(`附件分段编号超出范围（共 ${chunks.length} 段）`);
+      }
+      return {
+        total_chars: read.text.length,
+        chunks,
+        chunk: chunks[options.index - 1]!,
+        ...(upstreamTruncated ? { truncated: true as const } : {}),
+      };
+    }
+    return {
+      total_chars: read.text.length,
+      chunks,
+      ...(upstreamTruncated ? { truncated: true as const } : {}),
+    };
+  }
+
+  /**
+   * The composer supplies references. Get the text from their owner, once for each original in this Send.
+   * Long attachments (past `material_text_chars`) are expanded into ordered readable chunks instead of silently cutting to the beginning.
+   */
+  async documentInputs(materials: AssistantMaterial[]): Promise<ChunkedAssistantMaterial[]> {
     if (!materials.some(item => item.file_attachment)) return materials;
-    const textById = new Map<string, string>(), cut = new Set<string>();
+    const textById = new Map<string, { text: string; truncated: boolean }>();
     let total = 0;
-    const resolved: Array<AssistantMaterial & { truncated?: true }> = [];
+    const resolved: ChunkedAssistantMaterial[] = [];
     for (const item of materials) {
-      let text = item.text;
-      let truncated = false;
       if (item.file_attachment) {
         const ref = item.file_attachment;
         const key = JSON.stringify([ref.subject.id, ref.pin]);
-        text = textById.get(key);
-        if (text === undefined) {
+        let stored = textById.get(key);
+        if (!stored) {
           const read = await this.attachments?.read(ref, { as: "text" }).catch(() => null);
           if (read?.attachment.kind !== "document" || !read.text?.trim()) throw assistantErrors.invalid(`文件「${item.title}」已读不到，请重新添加`);
-          text = cutHead(read.text, MAX_ATTACHMENT_TEXT);
-          if (read.text.length > MAX_ATTACHMENT_TEXT || read.attachment.text?.truncated === true) cut.add(key);
-          textById.set(key, text);
+          stored = { text: read.text, truncated: read.attachment.text?.truncated === true };
+          textById.set(key, stored);
         }
-        // Cut here as `readAttachment` cuts it, and said the same way: the material carries `truncated`.
-        truncated = cut.has(key);
+        if (stored.text.length > MAX_ATTACHMENT_TEXT) {
+          const chunks = splitAttachmentChunks(stored.text);
+          for (const chunk of chunks) {
+            resolved.push({
+              ...item,
+              material_id: chunk.index === 1 ? item.material_id : `${item.material_id}#part-${chunk.index}`,
+              title: `${item.title}（${chunk.index}/${chunk.total}）`,
+              text: chunk.text,
+              chunks: chunk.total,
+              total_chars: stored.text.length,
+              chunk: { index: chunk.index, total: chunk.total, offset: chunk.offset, length: chunk.length, total_chars: stored.text.length },
+              ...(stored.truncated ? { truncated: true as const } : {}),
+            });
+          }
+          continue;
+        }
+        total += stored.text.length;
+        if (total > MAX_MATERIAL_TEXT) throw assistantErrors.invalid(TOO_LONG);
+        resolved.push({ ...item, text: stored.text, ...(stored.truncated ? { truncated: true as const } : {}) });
+        continue;
       }
       // Same budget as the composer's ordinary text. Images and registered capabilities have their own limits.
-      if (item.kind !== "image" && item.kind !== "capability" && !item.reference) total += text?.length ?? 0;
+      if (item.kind !== "image" && item.kind !== "capability" && !item.reference) total += item.text?.length ?? 0;
       if (total > MAX_MATERIAL_TEXT) throw assistantErrors.invalid(TOO_LONG);
-      resolved.push(item.file_attachment ? { ...item, text, ...(truncated ? { truncated: true as const } : {}) } : item);
+      resolved.push(item);
     }
     return resolved;
   }
@@ -168,17 +267,40 @@ export class AssistantMaterialAccess {
     return found;
   }
 
-  /** One material a round of this work brought, with its text (bounded), for the person to look at again. */
-  async material(workId: string, materialId: string): Promise<AssistantMaterialText> {
+  /** One material a round of this work brought, with its text (whole for kept file attachments, or a requested 1-based chunk), for the person to look at again. */
+  async material(workId: string, materialId: string, options: { chunk?: number; chunkSize?: number } = {}): Promise<AssistantMaterialText & { chunks?: number; chunk_index?: number; total_chars?: number }> {
     const found = this.sentMaterial(workId, materialId);
     const read = found.file_attachment ? await this.attachments?.read(found.file_attachment, { as: "text" }) : undefined;
     const text = read ? read.text ?? "" : typeof found.text === "string" ? found.text
       : isExternalSessionMaterial(found) ? "（外部会话内容仅在发送当轮提供给模型，不在助理记录中留存原文）" : undefined;
     // A page brought from the browser says where it came from on its first line.
     const url = text?.match(/^来源：\s*(https?:\/\/\S+)/u)?.[1];
+    if (read && text !== undefined) {
+      const partMatch = /#part-(\d+)$/u.exec(found.material_id);
+      const chunks = splitAttachmentChunks(text, options.chunkSize);
+      const requestedChunk = options.chunk ?? (partMatch ? Number.parseInt(partMatch[1]!, 10) : undefined);
+      const chosen = requestedChunk !== undefined ? chunks[requestedChunk - 1] : undefined;
+      if (requestedChunk !== undefined && !chosen) {
+        throw assistantErrors.invalid(`附件分段编号超出范围（共 ${chunks.length} 段）`);
+      }
+      const upstreamTruncated = read.attachment.text?.truncated === true;
+      return {
+        material_id: found.material_id,
+        kind: found.kind,
+        title: found.title,
+        text: chosen ? chosen.text : text,
+        ...(upstreamTruncated ? { truncated: true } : {}),
+        ...(chunks.length > 1 ? { chunks: chunks.length, total_chars: text.length } : {}),
+        ...(chosen ? { chunk_index: chosen.index } : {}),
+        ...(read.attachment.kind === "document" ? { original_available: true as const } : {}),
+        ...(url ? { url } : {}),
+        ...(found.source ? { source: { ...found.source } } : {}),
+        ...(found.object ? { object: { ...found.object } } : {}),
+        ...(found.draft ? { draft: true } : {}),
+      };
+    }
     return { material_id: found.material_id, kind: found.kind, title: found.title,
-      ...(text !== undefined ? { text: cutHead(text, MAX_ATTACHMENT_TEXT), ...(text.length > MAX_ATTACHMENT_TEXT || read?.attachment.text?.truncated ? { truncated: true } : {}) } : {}),
-      ...(read?.attachment.kind === "document" ? { original_available: true as const } : {}),
+      ...(text !== undefined ? { text: cutHead(text, MAX_ATTACHMENT_TEXT), ...(text.length > MAX_ATTACHMENT_TEXT ? { truncated: true } : {}) } : {}),
       ...(url ? { url } : {}), ...(found.source ? { source: { ...found.source } } : {}), ...(found.object ? { object: { ...found.object } } : {}), ...(found.draft ? { draft: true } : {}) };
   }
 

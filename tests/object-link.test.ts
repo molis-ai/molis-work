@@ -54,7 +54,7 @@ test("WLN-11 no product source joins a workbench address by hand: objectLink is 
 
 const CALLER: ActionCallContext = { actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "p1", permissions: [] };
 function reader(kind: string, available = true): ActionView {
-  return { ...defineSubjectContextAction(`${kind}.context.read`, 1, kind, `读 ${kind}`, []), provider: { provider_id: testPluginUuid(`io.example.${kind}`), title: kind, kind: "plugin" },
+  return { ...defineSubjectContextAction(`${kind}.context.read`, kind, `读 ${kind}`, []), provider: { provider_id: testPluginUuid(`io.example.${kind}`), title: kind, kind: "plugin" },
     availability: available ? { available: true } : { available: false, code: "actions.plugin_disabled", reason: "这个插件没有开启" } };
 }
 function clientOf(views: ActionView[], read: (subjectId: string) => unknown): { client: ActionClient; calls: Array<[string, unknown]> } {
@@ -66,7 +66,7 @@ function clientOf(views: ActionView[], read: (subjectId: string) => unknown): { 
 test("WLN-11 objects.open@1 asks the owner's reader as the caller: its place is the target, an object without a page has none, and what the caller cannot read gives no place", async t => {
   // The label is the host's own words, said in the reader's language (e42534c294): the reader's text is installed as a request installs it.
   t.after(installTextForTest({ locale: "zh", packs: [packOf("apps/workbench/resources/locales/zh.json")] }));
-  assert.deepEqual([mainlineActions.open.capability_id, mainlineActions.open.version, mainlineActions.open.action.effect, mainlineActions.open.action.audiences], ["objects.open", 1, "read", ["user", "agent", "workflow", "mcp"]]);
+  assert.deepEqual([mainlineActions.open.capability_id, mainlineActions.open.action.effect, mainlineActions.open.action.audiences], ["objects.open", "read", ["user", "agent", "workflow", "mcp"]]);
   const note = { subject: { kind: "note", id: "n1" }, revision: "3", title: "季度计划", content: "…", truncated: false };
   const paged = clientOf([reader("note"), reader("thing")], () => ({ ...note, open: { surface: "pages", id: "n1" } }));
   assert.deepEqual(await openObject(CALLER, paged.client, { subject: note.subject }),

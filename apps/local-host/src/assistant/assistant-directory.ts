@@ -87,5 +87,5 @@ export async function knowledgeDirectory(ports: AssistantRoundFactPorts, project
     return Object.keys(schema.properties ?? {}).map(key => schema.required?.includes(key) ? `${key}（必填）` : key).join("、");
   };
   return { ...(catalog.control ? { control: catalog.control } : {}), text: [knowledgeCatalogText(catalog.catalog), "", `资料的这些能力经 read-capability 直接调用（provider_id 为 ${KNOWLEDGE_PROVIDER_ID}，input 是对象），不必先查找：`,
-    ...tools.map(view => `- ${view.action.title}：capability_id ${view.capability_id}，version ${view.version}；input 字段 ${input(view)}`)].join("\n") };
+    ...tools.map(view => `- ${view.action.title}：capability_id ${view.capability_id}；input 字段 ${input(view)}`)].join("\n") };
 }

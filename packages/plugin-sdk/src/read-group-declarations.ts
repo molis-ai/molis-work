@@ -46,8 +46,8 @@ function memberProblems(group: string, members: unknown, declared: ReadonlyMap<s
     grouped.add(member);
     for (const action of declared.get(member) ?? []) {
       const metadata = isRecord(action.action) ? action.action : undefined;
-      if (!Array.isArray(metadata?.audiences) || !metadata.audiences.includes("agent")) problems.push(`读取分组 ${group} 的动作 ${member}@${action.version} 要对 agent 开放`);
-      if (action.operation !== "query" || !metadata || metadata.effect !== "read") problems.push(`读取分组 ${group} 只能放只读的查询，${member}@${action.version} 不是`);
+      if (!Array.isArray(metadata?.audiences) || !metadata.audiences.includes("agent")) problems.push(`读取分组 ${group} 的动作 ${member} 要对 agent 开放`);
+      if (action.operation !== "query" || !metadata || metadata.effect !== "read") problems.push(`读取分组 ${group} 只能放只读的查询，${member} 不是`);
     }
   }
   return problems;

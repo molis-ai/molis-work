@@ -28,7 +28,7 @@ export type { ArtifactReference } from "./artifact-reference.js";
 export const ARTIFACT_SUBJECT_KIND = "artifact";
 
 /** Imports a file into the caller's current project through its owner. */
-export const ARTIFACT_FILE_IMPORT_ACTION = { capability_id: "artifacts.import.file", version: 1, provider_id: "system.artifacts" } as const;
+export const ARTIFACT_FILE_IMPORT_ACTION = { capability_id: "artifacts.import.file", provider_id: "system.artifacts" } as const;
 
 /**
  * An imported file or document in the 成果库 (specs/artifact-positioning A3): its type, and its original file as imported
@@ -88,7 +88,6 @@ export function parseArtifactSubjectId(subjectId: string): ArtifactReference | n
 
 export interface ArtifactProducerIdentity {
   plugin_id: string;
-  plugin_version: string;
   binding_signature: string;
 }
 
@@ -125,7 +124,6 @@ export interface FixedVersionRecord extends ArtifactReference {
   artifact_type_id: string;
   schema_version: number;
   producer_plugin_id: string;
-  producer_plugin_version: string;
   producer_binding_signature: string;
   owner_actor_id: string;
   content_kind: ArtifactContentInput["kind"];

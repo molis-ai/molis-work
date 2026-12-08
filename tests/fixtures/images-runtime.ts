@@ -120,7 +120,7 @@ export async function imageRuntimeFixture(t: TestContext, options: {
     /** Saves the service and has the person pin a keyed account to it through the connection card, as a usable service is made. */
     connection: async (token = "fixture-image-key", overrides: Partial<typeof input> = {}) => {
       const saved = await client(null).invoke(imagesActions.saveConnection, { ...input, ...overrides });
-      const account = withConnectorConnections(home, store => store.createToken({ serviceId: "image-api", displayName: "图片测试账号", token }));
+      const account = withConnectorConnections(home, store => store.createToken({ serviceId: "model-api", displayName: "图片测试账号", token }));
       pinImageAccountByCard(home, saved.connection, account.connection_id);
       return { ...saved, account: account.connection_id };
     },
@@ -136,8 +136,8 @@ export function pinImageAccountByCard(home: string, service: { id: string; base_
     // The card changes no account that still works here (`switch` is not offered for an image target).
     const current = store.binding("home", pluginImageNamespace(pluginUuid), service.id)?.connection_id, held = current ? store.get(current) : null;
     if (held && current !== connectionId && store.state(held) === "connected") throw new Error("the connection card keeps an account that still works");
-    store.assertTarget(connectionId, "image-api", service.base_url);
-    store.bind({ scopeId: "home", pluginId: pluginImageNamespace(pluginUuid), slotId: service.id, serviceId: "image-api", connectionId });
+    store.assertTarget(connectionId, "model-api", service.base_url);
+    store.bind({ scopeId: "home", pluginId: pluginImageNamespace(pluginUuid), slotId: service.id, serviceId: "model-api", connectionId });
   });
 }
 
@@ -167,7 +167,7 @@ export async function imageSyncFixture(runtime:Awaited<ReturnType<typeof imageRu
  return {binding,close(){closed=true;},replica(scope:AggregateReplicaContext){
   check();if(!context.sync||scope.spaceId!==context.sync.spaceId)throw new Error('同步空间不匹配');
   return new Proxy(binding.replica,{get(target,key){const method=Reflect.get(target,key);return typeof method==='function'? (...args:unknown[])=>{
-   check();return withPluginSyncAuthority({home:runtime.home,context:scope,assertCollection(identity){check();const declared=imagesManifest.sync!.collections[0]!;assert.equal(identity.plugin_id,imagesManifest.plugin_uuid);assert.equal(identity.schema_version,declared.schema_version);assert.equal(identity.collection_id,declared.id);}},()=>Reflect.apply(method,target,args));
+   check();return withPluginSyncAuthority({home:runtime.home,context:scope,assertCollection(identity){check();const declared=imagesManifest.sync!.collections[0]!;assert.equal(identity.plugin_uuid,imagesManifest.plugin_uuid);assert.equal(identity.collection_id,declared.id);}},()=>Reflect.apply(method,target,args));
   }:method;}});
  },async prepare(key:string,value:unknown){check();await binding.content?.prepare?.(key,value);check();}};
 }

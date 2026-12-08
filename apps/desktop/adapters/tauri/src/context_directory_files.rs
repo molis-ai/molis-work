@@ -117,6 +117,18 @@ fn modified_ms(seconds: i64, nanos: i64) -> u64 {
     (i128::from(seconds) * 1000 + i128::from(nanos) / 1_000_000).max(0) as u64
 }
 
+fn is_blocked_root_with_home(canonical: &Path, molis_home: &Path) -> bool {
+    if crate::selected_file::is_blocked_home_path(canonical, molis_home) {
+        return true;
+    }
+    canonical.components().any(|component| {
+        component
+            .as_os_str()
+            .to_str()
+            .is_some_and(|name| matches!(name, ".ssh" | ".gnupg" | ".aws" | ".molis-work"))
+    })
+}
+
 pub(crate) fn open_root(path: &Path) -> Result<File, String> {
     if path
         .file_name()
@@ -129,6 +141,17 @@ pub(crate) fn open_root(path: &Path) -> Result<File, String> {
             "通常のフォルダーを選択してください。隠しフォルダーや依存関係フォルダーは対象外です。",
         )
         .into());
+    }
+    let molis_home = crate::web_service::molis_work_home();
+    if let Ok(canonical) = path.canonicalize() {
+        if is_blocked_root_with_home(&canonical, &molis_home) {
+            return Err(tr(
+                "出于安全保护，不能授权应用数据目录或密钥目录。",
+                "For safety, app data and sensitive key folders can’t be authorized.",
+                "安全のため、アプリデータフォルダーや鍵フォルダーは許可できません。",
+            )
+            .into());
+        }
     }
     let directory = OpenOptions::new()
         .read(true)
@@ -1155,5 +1178,30 @@ mod tests {
         assert_eq!(sum_reason(|r| r.secret), expected_reasons.secret);
         assert_eq!(sum_reason(|r| r.unreadable), expected_reasons.unreadable);
         assert_eq!(sum_reason(|r| r.time), expected_reasons.time);
+    }
+    #[test]
+    fn blind07_c03_blocks_molis_home_and_sensitive_ancestors() {
+        let fixture = Fixture::new();
+        let home = fixture.0.join("molis-home");
+        let home_sub = home.join("projects");
+        let ssh_sub = fixture.0.join(".ssh").join("configs");
+        let ok_dir = fixture.0.join("notes");
+        std::fs::create_dir_all(&home_sub).unwrap();
+        std::fs::create_dir_all(&ssh_sub).unwrap();
+        std::fs::create_dir_all(&ok_dir).unwrap();
+        let real_home = home.canonicalize().unwrap();
+        assert!(is_blocked_root_with_home(&real_home, &home));
+        assert!(is_blocked_root_with_home(
+            &home_sub.canonicalize().unwrap(),
+            &home
+        ));
+        assert!(is_blocked_root_with_home(
+            &ssh_sub.canonicalize().unwrap(),
+            &home
+        ));
+        assert!(!is_blocked_root_with_home(
+            &ok_dir.canonicalize().unwrap(),
+            &home
+        ));
     }
 }

@@ -12,6 +12,7 @@
  * - `loadSection (local sections)`: A section a plugin already renders in this page (角色) is shown as it is, with its state.
  * - `loadSection (nested pages)`: A page inside the section (one method's detail) is kept only until the section itself is asked for.
  * - `loadSection (failure)`: The reason and a way to try again, where the section would be.
+ * - `reread`: A page that changed something asks to be read again (`molisWorkRereadSettings`, scripts/settings-reread.ts): that page is fetched and swapped where it stands, quietly (no turn, the same scroll), keeping the address it had; nothing else on the page moves.
  * - `bindGlobal`: A plugin that renders its settings page into this workbench marks it; that page is shown in place.
  * - `globalSectionFromPath (pages without a row)`: 全部能力, 提示词, 判断规则 and 调用记录 open under the row they sit under.
  * - `globalSectionFromPath (projects)`: Every project on this machine: reached from its links (onboarding, a page with no project), not listed as a category.
@@ -40,10 +41,7 @@ import { KIT_SETTINGS_SECTIONS, MOVED_SETTINGS_ADDRESSES, PLATFORM_PROJECT_SETTI
 
 export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
   const { translate: readText, setDirectory, setExclusive, hideDirectory } = host;
-  const projectId = host.projectId || (() => {
-    try { return JSON.parse(document.querySelector("#molis-work-data")?.textContent || "{}").project?.project_id || ""; }
-    catch { return ""; }
-  })();
+  const projectId = host.projectId || document.body.dataset.projectId || "";
   const projectPrefix = projectId ? "/projects/" + encodeURIComponent(projectId) : "";
   // The pages' own address declarations (settings-address-params.ts): a page that hands over a settings address can only keep what the
   // page being opened reads. A page adds its own variables to the defaults of its kind; a plugin page has the defaults only.
@@ -62,7 +60,7 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
     return { query: row?.dataset.settingsAddressQuery || "", hash: row?.dataset.settingsAddressHash || "" };
   };
   const keptQuery = (search, defaults, extras, section) => {
-    const allowed = (defaults + " " + (declared(extras, section) || addressOf(section).query)).trim().split(/ +/);
+    const allowed = (defaults + " " + (declared(extras, section) || addressOf(section).query)).trim().split(/ +/).filter(Boolean);
     const kept = new URLSearchParams();
     for (const [key, value] of new URLSearchParams(search || "")) if (allowed.includes(key)) kept.append(key, value);
     const text = kept.toString();
@@ -131,24 +129,7 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
         if (owner === before) owner = after;
       },
     };
-    globalThis.molisWorkBindPromptSettings?.(root, { search: root.dataset.settingsSearch || "" });
-    globalThis.molisWorkBindAssistantSettings?.(root);
-    globalThis.molisWorkBindAuthorizationSettings?.(root);
-    globalThis.molisWorkBindLocalDirectorySettings?.(root, { search: root.dataset.settingsSearch || "" });
-    globalThis.molisWorkBindWebSearchSettings?.(root);
-    globalThis.molisWorkBindMemorySettings?.(root, { search: root.dataset.settingsSearch || "" });
-    globalThis.molisWorkBindAgentDiagnostics?.(root);
-    globalThis.molisWorkBindUpdateSettings?.(root);
-    globalThis.molisWorkBindProjectIdentity?.(root);
-    globalThis.molisWorkBindProjectManager?.(root, { hash: root.dataset.settingsHash || "" });
-    globalThis.molisWorkBindProjectGuidance?.(root, { search: root.dataset.settingsSearch || "" });
-    globalThis.molisWorkBindShelfSettings?.(root);
-    globalThis.molisWorkBindModelSettings?.(root, { saved: modelSaved });
-    globalThis.molisWorkBindConnectorsSettings?.(root, page);
-    globalThis.molisWorkBindMcpAccess?.(root, page);
-    globalThis.molisWorkBindFunctionsRules?.(root, page);
-    globalThis.molisWorkBindKit?.(root, page);
-    document.dispatchEvent(new CustomEvent("molis-work:settings-embed", { detail: { root } }));
+    globalThis.molisWorkBindSettingsPage(root, { page, saved: modelSaved });
   };
   const extractContent = ${settingsContentOf.toString()};
   const modifiedClick = (event) => event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button === 1;
@@ -175,7 +156,7 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
       });
     };
     const pool = document.querySelector("[data-surface-pool]");
-    const showNode = (node, turnDirection) => {
+    const showNode = (node, turnDirection, quiet = false) => {
       if (!body || !node) return;
       if (node.ownerDocument !== document) document.adoptNode(node);
       const hadPanel = [...body.children].some((child) => child !== node && child.matches("[data-settings-panel]"));
@@ -187,6 +168,7 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
       if (node.parentElement !== body) body.append(node);
       node.hidden = false;
       globalThis.molisWorkPreferences?.sync?.();
+      if (quiet) return;
       if (hadPanel && node.matches("[data-settings-panel]")) {
         globalThis.molisCraft?.turn?.(node, turnDirection === "back");
       }
@@ -204,7 +186,7 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
       const toIndex = order.indexOf(nextSection);
       return fromIndex >= 0 && toIndex >= 0 && toIndex < fromIndex ? "back" : "forward";
     };
-    const loadFromHtml = (section, html, fetchPath) => {
+    const loadFromHtml = (section, html, fetchPath, quiet = false, keep = null) => {
       const page = new DOMParser().parseFromString(html, "text/html");
       const wrap = extractContent(page);
       wrap.dataset.settingsPanel = section;
@@ -215,17 +197,18 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
         wrap.dataset.settingsSearch = address.search;
         wrap.dataset.settingsHash = address.hash;
       }
+      if (keep) for (const [key, value] of Object.entries(keep)) if (value !== undefined) wrap.dataset[key] = value;
       const before = caches.get(section);
       if (before) disposePage(before);
       caches.set(section, wrap);
       globalThis.molisWorkInstallSettingsText?.(wrap, page);
       const dir = directionTo(section);
-      showNode(wrap, dir);
+      showNode(wrap, dir, quiet);
       active = section;
       markNav(section);
       bindEmbed(wrap, options);
     };
-    const loadSection = async (section, fetchPath) => {
+    const loadSection = async (section, fetchPath, fresh = false) => {
       if (!body) return;
       const dir = directionTo(section);
       const local = options.local?.(section);
@@ -237,11 +220,13 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
         markNav(section);
         return;
       }
-      if (!fetchPath && caches.has(section) && !caches.get(section).dataset.settingsAddress) {
+      const cached = caches.get(section);
+      const staleFrame = Boolean(cached && (cached.matches('[data-plugin-slot="workbench.settings"]') || cached.querySelector('[data-plugin-slot="workbench.settings"]')) && !cached.querySelector('iframe[data-plugin-frame]'));
+      if (!fresh && !fetchPath && cached && !staleFrame && !cached.dataset.settingsAddress) {
         loading = null;
         host.noteCover?.(options.kind, section);
-        showNode(caches.get(section), dir);
-        bindEmbed(caches.get(section), options);
+        showNode(cached, dir);
+        bindEmbed(cached, options);
         active = section;
         markNav(section);
         return;
@@ -292,6 +277,32 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
         if (loading === request) loading = null;
       }
     };
+    // A page asks to be read again after a change it made (molisWorkRereadSettings): only that page, where it stands, with its own
+    // address and scroll; a page that could not be read again shows why and a way to try again, as loading it does.
+    const reread = async (root) => {
+      const section = root.dataset.settingsPanel, source = root.dataset.settingsSource || options.sectionPath(section);
+      const keep = { settingsSource: root.dataset.settingsSource, settingsSearch: root.dataset.settingsSearch, settingsHash: root.dataset.settingsHash };
+      const lifetime = retained.get(root);
+      if (lifetime && !await lifetime.beforeReplace()) return;
+      try {
+        const html = await molisWorkRequest(source, { as: "text", headers: { Accept: "text/html" } });
+        await ensureCapabilityScripts(html);
+        if (html.includes("data-kit-settings")) await globalThis.molisWorkLoadKit();
+        await ensureStyleSheets(html);
+        if (caches.get(section) !== root || !root.isConnected) return;
+        const scroll = body.scrollTop;
+        loadFromHtml(section, html, root.dataset.settingsAddress, true, keep);
+        body.scrollTop = scroll;
+      } catch {
+        if (caches.get(section) === root) void loadSection(section, root.dataset.settingsAddress, true);
+      }
+    };
+    body.addEventListener("molis-work:settings-reread", (event) => {
+      const root = [...caches.values()].find((page) => page.contains(event.target));
+      if (!root) return;
+      event.preventDefault();
+      if (event.detail && typeof event.detail === "object") event.detail.read = reread(root);
+    });
     nav?.addEventListener("click", (event) => {
       const button = event.target.closest("[data-settings-section]");
       if (!button) return;
@@ -463,6 +474,21 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
   // After the boot address opened the settings (the two timers above): the return trips are judged against the cover as it is then.
   // A host without return trips (the standalone settings page) schedules nothing.
   if (returns) setTimeout(returns.start, 0);
+  // The settings entry and ⌘, / Ctrl+, open the same place: the section last read, else 外观.
+  const openGlobalSettings = () => {
+    const active = globalSettings?.getActive() || "";
+    openShell("settings", active && !KIT_SECTIONS.includes(active) ? active : lastSettingsSection);
+  };
+  const MAC = /Mac|iPhone|iPad/.test(navigator.platform);
+  // ⌘, / Ctrl+, (user 12-06, BLIND-23), where this page draws the settings entry; a terminal and an open dialog keep the key.
+  document.addEventListener("keydown", (event) => {
+    if (event.key !== "," || event.defaultPrevented || event.repeat || event.isComposing || event.shiftKey || event.altKey) return;
+    if (!(MAC ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey)) return;
+    if (document.body.hasAttribute("data-pane-embedded") || !document.querySelector('[data-directory-open="settings"]')) return;
+    if (document.querySelector("dialog[open]") || event.target?.closest?.(".xterm")) return;
+    event.preventDefault();
+    openGlobalSettings();
+  });
   document.addEventListener("click", (event) => {
     const projectOpener = event.target.closest("[data-directory-open=project-settings]");
     if (projectOpener) {
@@ -473,8 +499,7 @@ export const SETTINGS_DIRECTORY_FACTORY_SCRIPT = `(host) => {
     }
     const globalOpener = event.target.closest("[data-directory-open=settings]");
     if (globalOpener) {
-      const active = globalSettings?.getActive() || "";
-      openShell("settings", active && !KIT_SECTIONS.includes(active) ? active : lastSettingsSection);
+      openGlobalSettings();
       return;
     }
     const link = event.target.closest("a[href]");

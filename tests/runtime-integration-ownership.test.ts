@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, readFile, readdir, readlink, rm, symlink, writeFile } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { changeMcpClientCredential, createMcpClientProof, hasMcpClientCredential, mcpClientCredentialPath, RuntimeIntegrationService, readRuntimeConfigBackup, runHomeUpgrade, type RuntimeIntegrationServiceOptions } from "@molis-ai/molis-work-app-local-host";
+import { changeMcpClientCredential, createMcpClientProof, hasMcpClientCredential, mcpClientCredentialPath, RuntimeIntegrationService, readRuntimeConfigBackup, type RuntimeIntegrationServiceOptions } from "@molis-ai/molis-work-app-local-host";
 
 async function fixture(t: TestContext, before = 'model = "original"\n') {
   const directory = await mkdtemp(join(tmpdir(), "molis-runtime-owner-"));
@@ -211,13 +211,13 @@ for (const action of ["connect", "remove"] as const) for (const replacement of [
     let held = false, withdrawn = false;
     const cancelled = new Error("the original account ended during the final receipt effect");
     const realRename = filesystem.rename.bind(filesystem), realRemove = filesystem.rm.bind(filesystem);
-    t.mock.method(filesystem, "rename", async (source, target) => {
+    t.mock.method(filesystem, "rename", async (source: Parameters<typeof realRename>[0], target: Parameters<typeof realRename>[1]) => {
       await realRename(source, target);
       if (action === "connect" && String(target) === receipt && !held) {
         held = true; entered.resolve(); await release.promise;
       }
     });
-    t.mock.method(filesystem, "rm", async (target, options) => {
+    t.mock.method(filesystem, "rm", async (target: Parameters<typeof realRemove>[0], options: Parameters<typeof realRemove>[1]) => {
       await realRemove(target, options);
       if (action === "remove" && String(target) === receipt && !held) {
         held = true; entered.resolve(); await release.promise;
@@ -299,8 +299,6 @@ test("PEQ-14 runtime integration accepts clean v1 receipts and refuses receipts 
   await writeFile(join(receipts, "claude-code.json"), legacyText);
   await writeFile(join(receipts, "grok-build.json"), foreignText);
 
-  const report = runHomeUpgrade(f.home);
-  assert.deepEqual(report.units.filter(unit => unit.relative_path.startsWith("runtime-integrations")), []);
   const runtime = new RuntimeIntegrationService({ homeDirectory: f.home, userHomeDirectory: userHome,
     runtimeExecutables: { codex: f.launcher, "claude-code": f.launcher, "grok-build": f.launcher }, validateConnection: () => true });
   assert.equal((await runtime.prepare("codex", "remove")).runtime_id, "codex");

@@ -39,8 +39,8 @@ async function codingServer() {
         latest = { ref: { session_id: "sdk", run_id: "run" }, phase: "completed", started_at: "2026-11-17T00:00:00Z", ended_at: "2026-11-17T00:00:01Z",
           frozen: { role_id: "writer", execution: "workspace-write", model_id: "m", directory: { canonical_path: root, realpath_verified: true },
             prompts: [], skills: [], mcp_tools: [], host_tools: [], budget: null, text_materials: [], ...(request.image_materials ? { image_materials: request.image_materials } : {}) },
-          turns: [{ turn_id: "t", kind: "user", text: request.task, at: null }], activity: [], usage: { tokens: { input: 0, output: 0 } }, awaiting_input: [] } as never;
-        return { ref: latest!.ref, frozen: latest!.frozen } as Output;
+          turns: [{ turn_id: "t", kind: "user", text: request.task, at: null }], activity: [], usage: { tokens: { input: 0, output: 0 } }, awaiting_input: [] } as unknown as AgentRunView;
+        return { ref: latest.ref, frozen: latest.frozen } as Output;
       }
       if (definition.capability_id === agent.readSession.capability_id) return { runs: latest ? [latest.ref] : [] } as Output;
       if (definition.capability_id === agent.readRun.capability_id) {

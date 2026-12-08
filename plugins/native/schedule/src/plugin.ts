@@ -7,50 +7,130 @@ import { scheduleUiContribution } from "./ui.js";
 import { schedulePrompts } from "./roles.js";
 import { SCHEDULE_RECONCILE_JOB, SCHEDULE_TASK_WAKEUP_CAPABILITY, scheduleWakeupActions } from "./background-actions.js";
 import { scheduleRuntimeDatabase } from "./runtime-database.js";
-import { scheduleRuntimeActions } from "./runtime-actions.js";
+import { scheduleRuntimeActions, type ScheduleRuntime } from "./runtime-actions.js";
 import { scheduleRuntimeWakeup, tellOpenPages } from "./runtime-wakeups.js";
 import { reconcileSchedule } from "./runtime-reconcile.js";
-import { createScheduleTaskGrants } from "./task-grants.js";
+import { reconcileScheduledOperations } from "./operations.js";
+import { rescheduleEnabledConversationTasks } from "./wakeup.js";
 import type { ScheduleWakeupInput } from "@molis-ai/molis-work-contracts/services/scheduler";
 
 export function createSchedulePlugin(): PluginDefinition {
   let problem: string | null = null;
-  return { manifest: scheduleManifest, agent_prompts: schedulePrompts, async start(context) {
-    for (const grant of scheduleManifest.permissions) context.requireGrant(grant.permission);
-    const projectId = context.project_id, services = context.services, actions = services?.actions;
-    if (!projectId || !actions?.dependencies || !services?.project_database || !services.scheduler || !services.installations || !services.notifications || !services.background) {
-      throw new ActionError("actions.unredeemed", "定时任务需要公共项目库、调度、安装目录、通知与后台服务");
-    }
-    const runtime = scheduleRuntimeDatabase(services.project_database, services.scheduler, services.notifications,
-      services.overview ? { client: services.overview } : undefined), grants = createScheduleTaskGrants(actions);
-    services.background.keep(SCHEDULE_RECONCILE_JOB, control => reconcileSchedule(runtime, services.installations!, grants, control, value => { problem = value; },
-      () => services.ui.invalidate({ topics: ["self", "search", "overview"] })));
-    const wakeups = new Set(Object.values(scheduleWakeupActions).map(item => item.capability_id));
-    return { kind: "app", sync: syncBindings(context), views: [scheduleUiContribution], actions: scheduleManifest.actions!.map(definition => ({ ...definition,
-      handle: async (caller, input) => {
-        // The Host tells a command's `invalidates` only after it succeeds (a wakeup once its receipt is accepted). A round that failed
-        // still wrote why, so a wakeup that throws tells the same topics itself, naming its task when it ran one.
-        if (wakeups.has(definition.capability_id)) {
-          const wakeup = input as ScheduleWakeupInput;
-          try {
-            return await scheduleRuntimeWakeup(services, runtime, grants, context.install_id, caller, wakeup);
-          } catch (error) {
-            tellOpenPages(services.ui, caller, { topics: definition.action.invalidates,
-              ...definition.capability_id === SCHEDULE_TASK_WAKEUP_CAPABILITY ? { subjects: [{ kind: "schedule_task", id: wakeup.object_ref }] } : {} });
-            throw error;
+  let activeRuntime: ScheduleRuntime | undefined;
+  return {
+    manifest: scheduleManifest,
+    partitionSync: syncBindings,
+    agent_prompts: schedulePrompts,
+    async start(context) {
+      for (const grant of scheduleManifest.permissions) context.requireGrant(grant.permission);
+      const projectId = context.project_id, services = context.services, actions = services?.actions;
+      if (!projectId || !actions?.dependencies || !services?.database || !services.installations || !services.notifications || !services.background) {
+        throw new ActionError("actions.unredeemed", "定时任务需要独立分区库、安装目录、通知与后台服务");
+      }
+      const runtime = scheduleRuntimeDatabase(services.database, services.notifications, { due: services.due });
+      activeRuntime = runtime;
+      runtime.syncDue();
+      services.background.keep(SCHEDULE_RECONCILE_JOB, control => reconcileSchedule(runtime, services.installations!, control, value => { problem = value; },
+        () => services.ui.invalidate({ topics: ["self", "search", "overview"] })));
+      const wakeups = new Set(Object.values(scheduleWakeupActions).map(item => item.capability_id));
+      return {
+        kind: "app",
+        sync: syncBindings(context),
+        views: [scheduleUiContribution],
+        onDue: async (entry, delivery) => {
+          if (entry.source !== "plugin") return {};
+          const job = runtime.schedule.get(entry.entry_key);
+          if (!job || !job.enabled) {
+            services.due?.cancel(entry.entry_key);
+            return {};
           }
-        }
-        const bindings = await scheduleRuntimeActions(projectId, services, runtime, grants, caller, definition.capability_id);
-        return bindings.find(binding => binding.capability_id === definition.capability_id && binding.version === definition.version)!.handle(caller, input);
-      },
-    })),
-      routes: scheduleManifest.routes!.map(({ route_id }) => ({ route_id, async handle(request: PluginRouteRequest) {
-        // The page's changes go through Schedule's own actions; the Host tells the open pages after each one that succeeds.
-        const handlers = createScheduleRouteHandlers({ actions: {
-          discover: async () => [], discoverOne: async () => undefined, invoke: (definition, input) => actions.invoke(definition, input, request.execution),
-        } });
-        return handlers[route_id]!({ params: request.params, request: { method: request.method as "GET" | "POST", pathname: request.pathname,
-          query: new URLSearchParams(request.query), body: request.body && typeof request.body === "object" && !Array.isArray(request.body) ? request.body as Record<string, unknown> : {} } });
-      } })) };
-  }, async health() { return problem ? { ok: false, message: problem } : { ok: true, message: "定时任务已接通" }; } };
+          const action = Object.values(scheduleWakeupActions).find(item => item.capability_id === job.capability_id);
+          if (!action) {
+            services.due?.cancel(entry.entry_key);
+            return {};
+          }
+          const exec = runtime.schedule.beginExecution(job.job_id, delivery.signal);
+          if (!exec) return {};
+          const assertCurrent = async () => {
+            exec.signal.throwIfAborted();
+            delivery.beforeEffect();
+          };
+          const wakeNow = () => {
+            const current = Date.now(), dueMs = Date.parse(entry.due_at);
+            return new Date(Number.isFinite(dueMs) && dueMs > current ? dueMs : current);
+          };
+          try {
+            let reply: { status?: string } | undefined;
+            try {
+              reply = await actions.invoke(action, {
+                job_id: job.job_id,
+                plugin_id: job.plugin_id,
+                capability_id: job.capability_id,
+                object_ref: job.object_ref,
+                due_at: entry.due_at,
+              }, {
+                signal: exec.signal,
+                beforeEffect: assertCurrent,
+                assert_authority_current: () => { exec.signal.throwIfAborted(); delivery.beforeEffect(); },
+              }) as { status?: string } | undefined;
+            } catch (error) {
+              if (delivery.signal.aborted) throw error;
+              try { delivery.beforeEffect(); } catch { throw error; }
+              // Job paused/deleted/replaced while running: leave new state intact and settle the stale entry.
+              if (exec.signal.aborted) return {};
+            }
+            if (exec.signal.aborted) return {};
+            if (reply?.status === "plugin_unavailable") {
+              // Keep the job enabled and let DueTimer retry once the target plugin is running again (C-09).
+              throw new ActionError("actions.plugin_unavailable", "所属插件当前未运行");
+            }
+            await runtime.write(assertCurrent, () => {
+              const at = wakeNow();
+              runtime.schedule.advanceAfterWake(job.job_id, entry.due_at, at);
+              reconcileScheduledOperations(runtime.db, runtime.schedule);
+              rescheduleEnabledConversationTasks(runtime.db, runtime.schedule, () => at);
+            });
+          } finally {
+            exec.finish();
+          }
+          return {};
+        },
+        actions: scheduleManifest.actions!.map(definition => ({
+          ...definition,
+          handle: async (caller, input) => {
+            // The Host tells a command's `invalidates` only after it succeeds. A round that failed
+            // still wrote why, so a wakeup that throws tells the same topics itself, naming its task when it ran one.
+            if (wakeups.has(definition.capability_id)) {
+              const wakeup = input as ScheduleWakeupInput;
+              try {
+                return await scheduleRuntimeWakeup(services, runtime, context.install_id, caller, wakeup);
+              } catch (error) {
+                tellOpenPages(services.ui, caller, { topics: definition.action.invalidates,
+                  ...definition.capability_id === SCHEDULE_TASK_WAKEUP_CAPABILITY ? { subjects: [{ kind: "schedule_task", id: wakeup.object_ref }] } : {} });
+                throw error;
+              }
+            }
+            const bindings = await scheduleRuntimeActions(projectId, services, runtime, caller, definition.capability_id);
+            return bindings.find(binding => binding.capability_id === definition.capability_id)!.handle(caller, input);
+          },
+        })),
+        routes: scheduleManifest.routes!.map(({ route_id }) => ({
+          route_id,
+          async handle(request: PluginRouteRequest) {
+            // The page's changes go through Schedule's own actions; the Host tells the open pages after each one that succeeds.
+            const handlers = createScheduleRouteHandlers({ actions: {
+              discover: async () => [], discoverOne: async () => undefined, invoke: (definition, input) => actions.invoke(definition, input, request.execution),
+            } });
+            return handlers[route_id]!({ params: request.params, request: { method: request.method as "GET" | "POST", pathname: request.pathname,
+              query: new URLSearchParams(request.query), body: request.body && typeof request.body === "object" && !Array.isArray(request.body) ? request.body as Record<string, unknown> : {} } });
+          },
+        })),
+      };
+    },
+    async stop() {
+      activeRuntime?.schedule.abortAll(new DOMException("Schedule stopped", "AbortError"));
+      activeRuntime = undefined;
+    },
+    async health() { return problem ? { ok: false, message: problem } : { ok: true, message: "定时任务已接通" }; },
+  };
 }

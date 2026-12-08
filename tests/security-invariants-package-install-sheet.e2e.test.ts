@@ -9,13 +9,14 @@ import test, { type TestContext } from "node:test";
 import type { PluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { mac } from "./fixtures/home-sandbox.js";
-import { SHEET_PLUGIN_ID, checkDiscardChoice, chooseWithKeyboard, retainedSheetNotes, sheetPackage } from "./fixtures/install-sheet.js";
+import path from "node:path";
+import { molisWorkHostProjectReference, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host";
+import { mac, operate, operationsOf, person } from "./fixtures/home-sandbox.js";
+import { SHEET_PLUGIN_ID, sheetPackage } from "./fixtures/install-sheet.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { STEADY_MS } from "./fixtures/steady-press.js";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { newPublisher, signedPackage } from "./fixtures/code-package.js";
+import { packageAuthor, codeBundle } from "./fixtures/code-package.js";
 
 const SHEET = "[data-install-sheet]";
 
@@ -91,7 +92,8 @@ async function open(t: TestContext) {
 
 test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, the sheet lists every permission with no switch, and only the person's own press puts the install off", { timeout: 180_000 }, async t => {
   const p = await open(t); if (!p) return;
-  const { browser, child } = p, publisher = newPublisher(), bundle = sheetPackage(publisher);
+  // The Manifest names its author "example" (as before decision 70): the chip must show exactly what the package wrote.
+  const { browser, child } = p, publisher = packageAuthor("example"), bundle = sheetPackage(publisher);
 
   // Made-up opens from the frame: a target with a name more, a message with a field more, no package, a bad id.
   await child.evaluate(`(() => { const port = window.isPort, bundle = ${JSON.stringify(bundle)};
@@ -115,9 +117,10 @@ test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, the sheet 
   await p.ready();
   const drawn = await browser.evaluate<{ height: number; scrolls: number; tiles: string[]; switches: number; publisher: string; name: string }>(`(() => { const sheet = document.querySelector(${JSON.stringify(SHEET)}), main = sheet.querySelector(".install-sheet__main");
     return { height: sheet.getBoundingClientRect().height, scrolls: main.scrollHeight - main.clientHeight, tiles: [...sheet.querySelectorAll(".install-tile strong > span")].map(tile => tile.textContent), switches: sheet.querySelectorAll("input[type=checkbox], [role=switch], [data-framed-control^='tile:'], [data-framed-control^='switch:']").length,
-      publisher: sheet.querySelector(".install-chip").textContent, name: sheet.querySelector(".install-sheet__name strong").textContent }; })()`);
+      publisher: sheet.querySelector(".install-sheet__author")?.textContent ?? "", name: sheet.querySelector(".install-sheet__name strong").textContent }; })()`);
   assert.equal(drawn.tiles.length, 2, "every permission the package asks for is a tile: " + JSON.stringify(drawn.tiles));
   assert.equal(drawn.switches, 0, "install means grant: no tile is a switch");
+  // X-3: the author the Manifest names is plain text after the chips (the first chip is where it came from, the platform's word).
   assert.match(drawn.publisher, /example/u, "the publisher is the one the Manifest names");
   assert.ok(drawn.scrolls <= 0, "one screen: the sheet's middle does not scroll");
   await child.waitFor(`document.getElementById('sheet').getBoundingClientRect().height === ${drawn.height}`);
@@ -144,7 +147,7 @@ test("S-package-install-sheet PBU-47-6 made-up messages draw nothing, the sheet 
 
 test("S-package-install-sheet PBU-47-7 the person's press installs once, with every permission the package asks for, and the page hears only the plugin and its version; the room a page reports does not change the sheet, and a window too small for it installs nothing", mac, async t => {
   const p = await open(t); if (!p) return;
-  const { browser, child } = p, publisher = newPublisher();
+  const { browser, child } = p, publisher = packageAuthor();
   // What a hostile page can do: rewrite the room of every layout it reports, and report again each frame (`undefined` stops).
   await child.evaluate(`(() => {
     const send = MessagePort.prototype.postMessage, forge = window.__forge = { room: undefined, port: null, last: null };
@@ -197,12 +200,12 @@ test("S-package-install-sheet PBU-47-7 the person's press installs once, with ev
   // Three presses at once: one confirmation.
   await Promise.all([p.press("", point), p.press("", point), p.press("", point)]);
   await p.staged("done");
-  assert.equal(await p.answer("sheet"), JSON.stringify({ status: "installed", plugin_id: SHEET_PLUGIN_ID, version: "1.0.0" }));
+  assert.equal(await p.answer("sheet"), JSON.stringify({ status: "installed", plugin_id: SHEET_PLUGIN_ID }));
   const confirmed = await p.confirms();
   assert.equal(confirmed.length, 1, "one confirmation for the person's presses");
   assert.deepEqual([confirmed[0]!.operation, Object.keys(confirmed[0]!).sort()], ["confirm", ["operation", "preview_id"]]);
   const row = await p.installed();
-  assert.deepEqual([row?.version, row?.permissions.map(item => item.permission).sort()], ["1.0.0", ["network:api.example.test", "storage:private"]], "installed with every permission it asked for");
+  assert.deepEqual(row?.permissions.map(item => item.permission).sort(), ["network:api.example.test", "storage:private"], "installed with every permission it asked for");
   // No permission reaches the frame or the frame's document.
   const heard = JSON.stringify(await p.down());
   assert.equal(/network:|api\.example\.test/u.test(heard), false, "no permission reaches the frame: " + heard);
@@ -210,21 +213,21 @@ test("S-package-install-sheet PBU-47-7 the person's press installs once, with ev
   assert.equal(await browser.evaluate<boolean>(`[...document.querySelectorAll(${JSON.stringify(SHEET + " input")})].some(input => input.value.length > 0)`), false, "the result holds nothing typed");
 });
 
-test("B47-F6 PBU-47-5 the sheet localizes a bad signature and an actual startup refusal in both languages", { ...mac, timeout: 180_000 }, async t => {
+test("B47-F6 PBU-47-5 the sheet localizes an invalid package path and an actual startup refusal in both languages", { ...mac, timeout: 180_000 }, async t => {
   const p = await open(t);
   if (!p) return;
-  const { browser } = p, publisher = newPublisher();
-  const broken = signedPackage(publisher, files => { files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('controlled startup failure');"; }, { pluginId: SHEET_PLUGIN_ID });
-  const badSignature = structuredClone(broken);
-  badSignature.signature!.value_base64 = Buffer.alloc(64).toString("base64");
+  const { browser } = p, publisher = packageAuthor();
+  const broken = codeBundle(publisher, files => { files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('controlled startup failure');"; }, { pluginId: SHEET_PLUGIN_ID });
+  const invalidPath = structuredClone(broken);
+  invalidPath.payload.files[0]!.path = "../outside";
   for (const [language, bad, start] of [
-    ["zh", "签名未通过校验", "插件没能启动"],
-    ["en", "The signature could not be verified", "The plugin could not start"],
+    ["zh", "这个包读不出来", "插件没能启动"],
+    ["en", "This package could not be read", "The plugin could not start"],
   ] as const) {
     await browser.command("Network.setCookie", { name: "molis_work_locale", value: language, url: browser.origin }, browser.sessionId);
     await browser.reloadPage();
     await p.child.waitFor("window.pageHost", WAIT_MS);
-    for (const [name, bundle, copy, phase] of [["signature", badSignature, bad, 0], ["start", broken, start, 2]] as const) {
+    for (const [name, bundle, copy, phase] of [["invalid-path", invalidPath, bad, 0], ["start", broken, start, 2]] as const) {
       await p.ask(name, "left:24px;top:24px;width:720px", bundle);
       if (phase === 2) {
         await p.staged("review");
@@ -247,34 +250,44 @@ test("B47-F6 PBU-47-5 the sheet localizes a bad signature and an actual startup 
   }
 });
 
-test("B47-K2 B47-K3 a signed package sheet keeps or discards real saved notes at each width and language", { ...mac, timeout: 360_000 }, async t => {
+// Decision 70 (113-5 ④, UUID-Only & Versionless): kept data belongs to the plugin UUID and is smoothly reused on reinstall — no discard gate.
+test("B47-K2 B47-K3 reinstalling a UUID package via the sheet preserves saved notes smoothly across widths and languages", { ...mac, timeout: 360_000 }, async t => {
   const p = await open(t); if (!p) return;
   const { browser } = p;
   const ref = molisWorkHostProjectReference({ projectId: browser.projectId!, databasePath: browser.databasePath });
-  const rig = await retainedSheetNotes(browser.localHost!, ref, p.client);
-  for (const width of [1440, 1024, 390]) for (const lang of ["zh", "en", "ja"] as const) {
+  const host = browser.localHost!, publisher = packageAuthor(), base = `/projects/${ref.project_id}/api/plugin-trust`;
+  const bundle = (n: number) => codeBundle(publisher, undefined, { pluginId: SHEET_PLUGIN_ID, version: `${n}.0.0` });
+  const actionClient = host.actionClient(ref), caller = person(ref.project_id);
+  const notes = async (operation: string, input = {}) => operate(actionClient, caller, await operationsOf(actionClient, caller, SHEET_PLUGIN_ID), operation, input);
+  const initialPreview = await p.client.post<{ preview_id: string }>(base + "/install/preview", { bundle: bundle(1) });
+  await p.client.post(base + "/install/confirm", { preview_id: initialPreview.preview_id, consent: true });
+  await notes("notes.add", { text: "Kept across reinstall" });
+  assert.deepEqual(await notes("notes.list"), [{ id: "1", text: "Kept across reinstall" }]);
+  let revision = 1;
+  for (const [width, lang] of [[1440, "zh"], [1024, "en"], [390, "ja"]] as const) {
     await browser.setViewport(width, 960);
-    const { next, saved, before } = await rig.uninstallKeepingNote();
+    const listed: { plugins: PluginInstalledView[] } = await p.client.get<{ plugins: PluginInstalledView[] }>(base + "/overview");
+    const row = listed.plugins.find(item => item.plugin_id === SHEET_PLUGIN_ID)!;
+    const saved = (): Promise<ReturnType<typeof readPartitionPrivateValues>> => host.withProject(ref, runtime => readPartitionPrivateValues(path.dirname(runtime.store.path), row.install_id, host.overviewHome()));
+    const before = await saved();
+    assert.ok(before.length > 0);
+    await p.client.post(base + "/installed/uninstall", { plugin_id: SHEET_PLUGIN_ID, keep_data: true, target: row.uninstall_target });
+    const next = bundle(++revision);
     // The language is chosen before the sheet is asked for: a change loads the page again (rule 93), and the plugin page with it.
     await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + `/locale?lang=${lang}&next=${encodeURIComponent(`/projects/${ref.project_id}/?openPlugin=feed`)}` }, browser.sessionId));
     await browser.waitFor(`document.documentElement.lang.startsWith(${JSON.stringify(lang)})`);
     await p.child.waitFor("window.pageHost");
-    for (const action of ["later", "discard"] as const) {
-      await p.ask("kept", "left:4px;top:4px;width:min(660px,calc(100% - 8px))", next);
-      await p.staged("review"); await p.ready(); await p.press(p.control("confirm")); await p.staged("discard");
-      if (action === "later") await checkDiscardChoice(browser, lang, width, p.control("discard"), "sheet", next);
-      await p.ready();
-      if (width === 1024 && lang === "en") await chooseWithKeyboard(browser, p.control(action));
-      else await p.press(p.control(action));
-      if (action === "later") {
-        assert.equal(await p.answer("kept"), JSON.stringify({ status: "cancelled" }));
-        assert.deepEqual(await saved(), before);
-        assert.equal(await p.installed(), undefined);
-      } else {
-        await p.staged("done");
-        assert.equal((await p.installed())?.version, next.payload.manifest.version);
-        assert.deepEqual(await rig.notes("notes.list"), []);
-      }
-    }
+    // Putting the reinstall off leaves nothing installed and the kept note untouched.
+    await p.ask("kept", "left:4px;top:4px;width:min(660px,calc(100% - 8px))", next);
+    await p.staged("review"); await p.ready(); await p.press(p.control("later"));
+    assert.equal(await p.answer("kept"), JSON.stringify({ status: "cancelled" }));
+    assert.deepEqual(await saved(), before);
+    assert.equal(await p.installed(), undefined);
+    // Confirming reinstalls directly to `done` (no retired `discard` stage) and smoothly reuses the saved note.
+    await p.ask("kept", "left:4px;top:4px;width:min(660px,calc(100% - 8px))", next);
+    await p.staged("review"); await p.ready(); await p.press(p.control("confirm"));
+    await p.staged("done");
+    assert.ok(await p.installed());
+    assert.deepEqual(await notes("notes.list"), [{ id: "1", text: "Kept across reinstall" }], "reinstalled UUID package reuses its kept note");
   }
 });

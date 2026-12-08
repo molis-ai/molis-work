@@ -3,13 +3,10 @@ import { execFileSync } from "node:child_process";
 import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { HomePluginHost, homeStores, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { ActionService } from "@molis-ai/molis-work-kernel";
-import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
+import { homeStores, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { codePackageServices, servicesCode, type StartedPackage } from "./fixtures/code-package-services.js";
 import { ownerFilesProbe, ownerFilesProject } from "./fixtures/plugin-owner-files.js";
 
@@ -75,52 +72,37 @@ const CODE = servicesCode({ files: `
 /** The platforms opened in a Home another platform made (`partition`): closed by the Home's own platform, before it removes the Home. */
 const joinedPlatforms = new Map<string, Array<() => Promise<void>>>();
 
-async function platformFor(t: test.TestContext, home: string, scope: "project" | "home", withoutPrivateCleanup = false, partition?: string) {
-  if (scope === "project") {
-    // Another project of the same Home, when `partition` names one: its own board, in its own partition.
-    const at = partition === undefined ? undefined : join(mkdtempSync(join(home, "project-")), "project.db");
-    if (at !== undefined) seedDemoBoard(at, partition);
-    let project = ownerFilesProject(home, { withoutPrivateCleanup, ...(at !== undefined ? { file: at, projectId: partition } : {}) });
-    if (at !== undefined) {
-      // Hooks run in the order they were added, so the Home's platform would remove the Home before this one stops what it runs there.
-      joinedPlatforms.set(home, [...joinedPlatforms.get(home) ?? [], () => project.close()]);
-    } else {
-      // Every platform is closed, each on its own, even when one before it throws; then the Home is removed and the failures are raised, a
-      // failure to remove the Home with them rather than in their place.
-      t.after(async () => {
-        const failures: unknown[] = [];
-        try {
-          for (const close of [...joinedPlatforms.get(home) ?? [], () => project.close()]) {
-            try { await close(); } catch (error) { failures.push(error); }
-          }
-        } finally {
-          joinedPlatforms.delete(home);
-          try { rmSync(home, { recursive: true, force: true }); } catch (error) { failures.push(error); }
+async function platformFor(t: test.TestContext, home: string, withoutPrivateCleanup = false, partition?: string) {
+  // Another project of the same Home, when `partition` names one: its own board, in its own partition.
+  const at = partition === undefined ? undefined : join(mkdtempSync(join(home, "project-")), "project.db");
+  if (at !== undefined) seedDemoBoard(at, partition);
+  let project = ownerFilesProject(home, { withoutPrivateCleanup, ...(at !== undefined ? { file: at, projectId: partition } : {}) });
+  if (at !== undefined) {
+    // Hooks run in the order they were added, so the Home's platform would remove the Home before this one stops what it runs there.
+    joinedPlatforms.set(home, [...joinedPlatforms.get(home) ?? [], () => project.close()]);
+  } else {
+    // Every platform is closed, each on its own, even when one before it throws; then the Home is removed and the failures are raised, a
+    // failure to remove the Home with them rather than in their place.
+    t.after(async () => {
+      const failures: unknown[] = [];
+      try {
+        for (const close of [...joinedPlatforms.get(home) ?? [], () => project.close()]) {
+          try { await close(); } catch (error) { failures.push(error); }
         }
-        if (failures.length === 1) throw failures[0];
-        if (failures.length > 1) throw new AggregateError(failures, "closing the Home's platforms failed");
-      });
-    }
-    return { get runtime() { return project.platform.runtime; }, get client() { return project.client; }, projectId: project.projectId as string | null,
-      async restart() { const file = project.file, projectId = project.projectId; await project.close(); project = ownerFilesProject(home, { file, projectId, withoutPrivateCleanup }); },
-      privateData: (installId: string) => project.privateStorage.snapshotInstallationData(installId),
-      setPrivateDataReadOnly: (enabled: boolean) => project.store.db.exec(enabled ? "PRAGMA query_only = ON" : "PRAGMA query_only = OFF"),
-      eventCursor: () => project.store.eventCursor(project.projectId),
-      base: (pluginUuid: string) => join(realpathSync(home), "projects", project.projectId, "plugin-files", pluginUuid) };
+      } finally {
+        joinedPlatforms.delete(home);
+        try { rmSync(home, { recursive: true, force: true }); } catch (error) { failures.push(error); }
+      }
+      if (failures.length === 1) throw failures[0];
+      if (failures.length > 1) throw new AggregateError(failures, "closing the Home's platforms failed");
+    });
   }
-  let actions = new ActionService();
-  const open = () => new HomePluginHost({ home, actorId: LOCAL_PERSON_ACTOR_ID, registry: actions, client: actions, entries: [] });
-  let host = open(), runtime = (await host.ready()).runtime;
-  t.after(async () => { try { await host.close(); } finally { rmSync(home, { recursive: true, force: true }); } });
-  return { get runtime() { return runtime; }, get client() { return actions; }, projectId: null as string | null,
-    async restart() { await host.close(); actions = new ActionService(); host = open(); runtime = (await host.ready()).runtime; },
-    privateData(installId: string) {
-      const db = new DatabaseSync(join(home, "plugin-runtime", "plugin-runtime.db"));
-      try { return new SqlitePluginPrivateStorage(db).snapshotInstallationData(installId); } finally { db.close(); }
-    },
-    // The Home Runtime has no event bus or domain journal (home-plugins.ts); failed installs are observed through its record and action registration.
-    eventCursor: undefined,
-    base: (pluginUuid: string) => join(realpathSync(home), "plugin-files", pluginUuid) };
+  return { get runtime() { return project.platform.runtime; }, get client() { return project.client; }, projectId: project.projectId as string | null,
+    async restart() { const file = project.file, projectId = project.projectId; await project.close(); project = ownerFilesProject(home, { file, projectId, withoutPrivateCleanup }); },
+    privateData: (installId: string) => project.privateStorage.readInstallationData(installId),
+    setPrivateDataReadOnly: (enabled: boolean) => project.store.db.exec(enabled ? "PRAGMA query_only = ON" : "PRAGMA query_only = OFF"),
+    eventCursor: () => project.store.eventCursor(project.projectId),
+    base: (pluginUuid: string) => join(realpathSync(home), "projects", project.projectId, "plugin-files", pluginUuid) };
 }
 
 interface CallSettings {
@@ -133,13 +115,13 @@ interface CallSettings {
 }
 
 /** `home` and `partition` put the installation in another project of an existing Home; `publisher` makes its package another publisher's. */
-async function rig(t: test.TestContext, options: { name?: string; granted?: string[]; scope?: "project" | "home"; withoutPrivateCleanup?: boolean;
-  home?: string; partition?: string; publisher?: { publisher_id: string; signature: string } } = {}) {
+async function rig(t: test.TestContext, options: { name?: string; granted?: string[]; scope?: "project"; withoutPrivateCleanup?: boolean;
+  home?: string; partition?: string; publisher?: { publisher_id: string } } = {}) {
   const home = options.home ?? mkdtempSync(join(tmpdir(), "sandbox-owner-files-")), scope = options.scope ?? "project";
   const probe = ownerFilesProbe(options.name ?? "sbxfiles", scope);
   probe.sandboxed();
   if (options.publisher) probe.definition.manifest = { ...probe.definition.manifest, publisher: options.publisher };
-  const project = await platformFor(t, home, scope, options.withoutPrivateCleanup, options.partition);
+  const project = await platformFor(t, home, options.withoutPrivateCleanup, options.partition);
   const runtime = project.runtime, install = runtime.install({ definition: probe.definition, deployment: "local", grants: options.granted ?? probe.permissions }).install;
   await runtime.start(install.install_id);
   const root = project.base(install.plugin_id);
@@ -374,14 +356,6 @@ test("S-64 RAC-357 an uninstall that keeps no data removes that installation's f
   await runtime.start(r.install.install_id);
   assert.deepEqual(r.tree(), []);
   assert.equal(await r.ok(read("read", "catalog.json")), null);
-  // The person's word at a reinstall that drops the data an uninstall kept drops the folder too, before the new code runs.
-  await r.ok(write({ op: "replace_atomic", path: "catalog.json", text: "to drop" }));
-  await runtime.uninstall(r.install.install_id, { retain_private_data: true });
-  assert.equal(readFileSync(join(r.root, "catalog.json"), "utf8"), "to drop");
-  runtime.install({ definition: r.probe.definition, deployment: "local", grants: r.probe.permissions, discard_kept_data: true });
-  assert.equal(existsSync(r.root), false, "gone as the install is confirmed, before anything starts");
-  await runtime.start(r.install.install_id);
-  assert.deepEqual(r.tree(), []);
   assert.equal(readFileSync(join(besideRoot, "marker.txt"), "utf8"), "another installation's");
 });
 
@@ -409,7 +383,7 @@ test("S-64 RAC-357 an uninstall that keeps nothing removes the plugin's folder i
   assert.equal(readFileSync(join(outside, r.install.plugin_id, "keep.txt"), "utf8"), "not the plugin's");
   for (const root of [r.root, ...roots]) assert.equal(existsSync(root), false, `${root} is gone with the rest of the plugin's data`);
   assert.equal(r.project.runtime.get(r.install.install_id).holds_owner_files, undefined, "with every folder gone, the installation owns none");
-  const other = await rig(t, { name: "everyroot", home: r.home, partition: elsewhere, publisher: { publisher_id: "other-publisher", signature: "owner-files-other-publisher" } });
+  const other = await rig(t, { name: "everyroot", home: r.home, partition: elsewhere, publisher: { publisher_id: "other-publisher" } });
   assert.equal(other.root, roots[0]);
   assert.equal(await other.ok(read("read", "catalog.json")), null, "another publisher's package reads nothing the first one wrote");
   assert.deepEqual(other.tree(), []);
@@ -428,7 +402,7 @@ test("S-64 RAC-357 the cleanup never follows a link out of the Home: a folder th
   assert.equal(readFileSync(join(outside, r.install.plugin_id, "keep.txt"), "utf8"), "not the plugin's");
 });
 
-for (const scope of ["project", "home"] as const) test(`S-64 RAC-357-U1 ${scope}: a refused owner-files cleanup releases definitions while preserving the error, uninstall record and retry`, { timeout: 90_000 }, async t => {
+for (const scope of ["project"] as const) test(`S-64 RAC-357-U1 ${scope}: a refused owner-files cleanup releases definitions while preserving the error, uninstall record and retry`, { timeout: 90_000 }, async t => {
   const r = await rig(t, { name: "uninstallfault", scope }), runtime = r.project.runtime;
   const other = ownerFilesProbe("uninstallother", scope);
   let stops = 0;
@@ -459,11 +433,10 @@ for (const scope of ["project", "home"] as const) test(`S-64 RAC-357-U1 ${scope}
   const saved = runtime.get(r.install.install_id);
   assert.equal(saved.state, "uninstalled");
   assert.equal(saved.retain_private_data, false);
-  // The folder is still there, so the installation is still its owner: another publisher's package that declares files is refused, writing nothing.
+  // UUID-06: the previous uninstall still owns the folder. Even the identical definition cannot take it over.
   assert.equal(saved.holds_owner_files, true);
-  const lookalike = { ...r.probe.definition, manifest: { ...r.probe.definition.manifest, publisher: { publisher_id: "other-publisher", signature: "owner-files-other-publisher" } } };
   const records = runtime.list();
-  assert.throws(() => runtime.install({ definition: lookalike, deployment: "local", grants: r.probe.permissions }), { code: pluginErrors.definition_conflict("x").code, message: /还没清理完/u });
+  assert.throws(() => runtime.install({ definition: r.probe.definition, deployment: "local", grants: r.probe.permissions }), { code: "plugin.uninstall_cleanup_pending", message: /还没清理完/u });
   assert.deepEqual(runtime.list(), records, "the refusal writes no install record");
   // Once a retry removed the folder the installation is no longer its owner (S-64): that one field goes, and nothing else of the row changes.
   const { holds_owner_files: _owner, ...released } = saved;
@@ -501,202 +474,8 @@ for (const scope of ["project", "home"] as const) test(`S-64 RAC-357-U1 ${scope}
   assert.doesNotThrow(() => runtime.register({ ...r.probe.definition }));
 });
 
-// The folder is named for the UUID alone, so the publisher is what keeps one plugin's files from a lookalike: another publisher's package under
-// the same UUID gets no install record while the first is installed or kept its data at uninstall, so it never gets a client for the folder.
-for (const scope of ["project", "home"] as const) test(`S-64 RAC-357-U1 ${scope}: another publisher's package with the same UUID never gets the files the first publisher's installation wrote or kept`, { timeout: 90_000 }, async t => {
-  const r = await rig(t, { name: "otherpublisher", scope }), runtime = r.project.runtime;
-  await r.ok(write({ op: "replace_atomic", path: "catalog.json", text: "first publisher's data" }));
-  const lookalike = { ...r.probe.definition, manifest: { ...r.probe.definition.manifest, publisher: { publisher_id: "other-publisher", signature: "owner-files-other-publisher" } } };
-  const installLookalike = () => runtime.install({ definition: lookalike, deployment: "local", grants: r.probe.permissions, retain_private_data: true });
-  const installed = runtime.list();
-  assert.throws(installLookalike, { code: pluginErrors.definition_conflict("x").code, message: /另一个发布者装上了/u });
-  assert.deepEqual(runtime.list(), installed, "the refusal writes no install record");
-  await runtime.uninstall(r.install.install_id, { retain_private_data: true });
-  const kept = runtime.list();
-  assert.throws(installLookalike, { code: pluginErrors.definition_conflict("x").code, message: /卸载时保留的数据/u });
-  assert.deepEqual(runtime.list(), kept, "the refusal writes no install record");
-  assert.equal(r.probe.contexts.length, 1, "no code was started for the lookalike");
-  assert.equal(readFileSync(join(r.root, "catalog.json"), "utf8"), "first publisher's data", "the kept files are as the first publisher left them");
-});
-
-// Another publisher's package under the UUID that declares no files may run beside the first, as a second installation, but never comes to hold
-// the folder: a version of it that starts declaring a store is refused while the first is installed or kept its data, and an uninstall of it
-// that keeps nothing leaves the folder alone, both while this Runtime holds its Manifest and when it no longer does (after a restart, at the
-// reinstall that clears what that uninstall left).
-for (const scope of ["project", "home"] as const) test(`S-64 RAC-357-U1 ${scope}: another publisher's package that declares no files is refused a version that declares them, and an uninstall of it that keeps nothing leaves the first publisher's files`, { timeout: 90_000 }, async t => {
-  const r = await rig(t, { name: "nofilespeer", scope });
-  await r.ok(write({ op: "replace_atomic", path: "catalog.json", text: "first publisher's data" }));
-  const publisher = { publisher_id: "other-publisher", signature: "owner-files-other-publisher" }, bare = r.probe.withoutFiles();
-  const lookalike = { ...bare, manifest: { ...bare.manifest, publisher } };
-  const next = ownerFilesProbe("nofilespeer", scope, "1.1.0");
-  next.sandboxed();
-  const withFiles = { ...next.definition, manifest: { ...next.definition.manifest, publisher } };
-  const installLookalike = () => r.project.runtime.install({ definition: { ...lookalike }, deployment: "local", grants: r.probe.permissions }).install;
-  const kept = (when: string) => assert.equal(readFileSync(join(r.root, "catalog.json"), "utf8"), "first publisher's data", `the first publisher's files are as it left them ${when}`);
-  const peer = installLookalike();
-  assert.notEqual(peer.install_id, r.install.install_id, "two signatures, two installations");
-  const upgradeRefused = async (message: RegExp) => {
-    const records = r.project.runtime.list();
-    await assert.rejects(r.project.runtime.upgrade({ install_id: peer.install_id, definition: withFiles, grants: next.permissions }), { code: pluginErrors.definition_conflict("x").code, message });
-    assert.deepEqual(r.project.runtime.list(), records, "the refused version change writes nothing");
-  };
-  await upgradeRefused(/另一个发布者装上了/u);
-  await r.project.runtime.uninstall(r.install.install_id, { retain_private_data: true });
-  await upgradeRefused(/卸载时保留的数据/u);
-  assert.equal(r.project.runtime.get(peer.install_id).version, "1.0.0");
-  // Its own Manifest, which this Runtime holds, declares no files: the folder is not its.
-  await r.project.runtime.uninstall(peer.install_id, { retain_private_data: false });
-  kept("after an uninstall of the other package that keeps nothing");
-  // A new Host no longer holds that Manifest; the reinstall clears what the uninstall left, and the folder stays while the first publisher's kept data is there.
-  await r.project.restart();
-  assert.equal(installLookalike().install_id, peer.install_id);
-  kept("after a reinstall that clears the other package's earlier installation");
-  await r.project.runtime.uninstall(peer.install_id, { retain_private_data: false });
-  // The first publisher's reinstall finds them.
-  const again = r.project.runtime.install({ definition: r.probe.definition, deployment: "local", grants: r.probe.permissions }).install;
-  assert.equal(again.install_id, r.install.install_id);
-  await r.project.runtime.start(again.install_id);
-  assert.deepEqual(await r.ok(read("read", "catalog.json")), { text: "first publisher's data", byte_length: 22 });
-});
-
-// A version change checks the UUID's stores before it stops the running version and checks its data, and those wait: another publisher's package
-// that declares files may be installed meanwhile and become the folder's owner. The change checks again, with no wait, before it writes its row,
-// so it is refused and the folder never has two owners.
-for (const scope of ["project", "home"] as const) test(`S-64 RAC-357-U1 ${scope}: a version that starts declaring files is refused when, while it waited for the running version to stop, another publisher's package that declares them was installed`, { timeout: 90_000 }, async t => {
-  const home = mkdtempSync(join(tmpdir(), "sandbox-owner-files-race-")), project = await platformFor(t, home, scope), runtime = project.runtime;
-  const owner = ownerFilesProbe("racer", scope), next = ownerFilesProbe("racer", scope, "1.1.0");
-  owner.sandboxed(); next.sandboxed();
-  const publisher = { publisher_id: "other-publisher", signature: "owner-files-other-publisher" }, bare = owner.withoutFiles();
-  const peer = runtime.install({ definition: { ...bare, manifest: { ...bare.manifest, publisher } }, deployment: "local", grants: owner.permissions }).install;
-  await runtime.start(peer.install_id);
-  // The running version's stop waits until the test lets it go.
-  let stopping!: () => void, release!: () => void;
-  const stopStarted = new Promise<void>(resolve => { stopping = resolve; }), held = new Promise<void>(resolve => { release = resolve; });
-  owner.behavior.stop = async () => { stopping(); await held; };
-  const upgrade = runtime.upgrade({ install_id: peer.install_id, definition: { ...next.definition, manifest: { ...next.definition.manifest, publisher } }, grants: next.permissions });
-  await stopStarted;
-  owner.behavior.stop = () => {};
-  const first = runtime.install({ definition: owner.definition, deployment: "local", grants: owner.permissions }).install;
-  assert.equal(runtime.get(first.install_id).holds_owner_files, true, "with no owner yet, the package that declares files becomes it");
-  release();
-  await assert.rejects(upgrade, { code: pluginErrors.definition_conflict("x").code, message: /另一个发布者装上了/u });
-  const after = runtime.get(peer.install_id);
-  assert.equal(after.version, "1.0.0", "the refused version change wrote no row");
-  assert.equal(after.holds_owner_files, undefined, "and never became the folder's owner");
-  assert.equal(runtime.get(first.install_id).holds_owner_files, true);
-});
-
-// The folder is the plugin's, not one version's: a later version of the same plugin that no longer declares files still takes what an earlier
-// version wrote when it is uninstalled keeping nothing, so a reinstall that declares files again reads none of it.
-for (const scope of ["project", "home"] as const) test(`S-64 RAC-357-U1 ${scope}: an uninstall that keeps nothing, of a version that stopped declaring files, still removes the files an earlier version wrote`, { timeout: 90_000 }, async t => {
-  const r = await rig(t, { name: "droppedfiles", scope });
-  await r.ok(write({ op: "replace_atomic", path: "catalog.json", text: "earlier version's data" }));
-  const next = ownerFilesProbe("droppedfiles", scope, "1.1.0");
-  next.sandboxed();
-  await r.project.runtime.upgrade({ install_id: r.install.install_id, definition: next.withoutFiles(), grants: next.permissions });
-  assert.equal(r.project.runtime.get(r.install.install_id).version, "1.1.0");
-  assert.equal(readFileSync(join(r.root, "catalog.json"), "utf8"), "earlier version's data", "the upgrade leaves the folder");
-  await r.project.runtime.uninstall(r.install.install_id, { retain_private_data: false });
-  assert.equal(existsSync(r.root), false, "the folder goes with the rest of the plugin's data");
-  const again = r.project.runtime.install({ definition: r.probe.definition, deployment: "local", grants: r.probe.permissions }).install;
-  await r.project.runtime.start(again.install_id);
-  assert.equal(await r.ok(read("read", "catalog.json")), null);
-});
-
-// Beside another publisher's package under the UUID, a version that stopped declaring files no longer tells whose the folder is: an uninstall
-// of the other package that keeps nothing leaves it, both while this Runtime holds that package's Manifest and after a restart (at the
-// reinstall that clears what that uninstall left), and the first publisher's version that declares files again reads what it wrote.
-for (const scope of ["project", "home"] as const) test(`S-64 RAC-357-U1 ${scope}: after the first publisher's version stops declaring files, an uninstall of another publisher's package that keeps nothing leaves the first publisher's files`, { timeout: 90_000 }, async t => {
-  const r = await rig(t, { name: "droppedpeer", scope });
-  await r.ok(write({ op: "replace_atomic", path: "catalog.json", text: "first publisher's data" }));
-  const quiet = ownerFilesProbe("droppedpeer", scope, "1.1.0");
-  quiet.sandboxed();
-  await r.project.runtime.upgrade({ install_id: r.install.install_id, definition: quiet.withoutFiles(), grants: quiet.permissions });
-  const bare = r.probe.withoutFiles(), lookalike = { ...bare, manifest: { ...bare.manifest, publisher: { publisher_id: "other-publisher", signature: "owner-files-other-publisher" } } };
-  const installLookalike = () => r.project.runtime.install({ definition: { ...lookalike }, deployment: "local", grants: r.probe.permissions }).install;
-  const kept = (when: string) => assert.equal(readFileSync(join(r.root, "catalog.json"), "utf8"), "first publisher's data", `the first publisher's files are as it left them ${when}`);
-  const peer = installLookalike();
-  assert.notEqual(peer.install_id, r.install.install_id);
-  await r.project.runtime.uninstall(peer.install_id, { retain_private_data: false });
-  kept("after an uninstall of the other package that keeps nothing");
-  await r.project.restart();
-  assert.equal(installLookalike().install_id, peer.install_id);
-  kept("after a reinstall that clears the other package's earlier installation");
-  await r.project.runtime.uninstall(peer.install_id, { retain_private_data: false });
-  kept("after the other package's second uninstall that keeps nothing");
-  // Back to a version that declares files, run by the rig's own probe so the rig's calls reach it.
-  const back = { ...r.probe.definition, manifest: { ...r.probe.definition.manifest, version: "1.2.0", upgrade_compatibility: { compatible_from_versions: ["1.1.0"], migratable_from_versions: [] } } };
-  await r.project.runtime.upgrade({ install_id: r.install.install_id, definition: back, grants: r.probe.permissions });
-  await r.project.runtime.start(r.install.install_id);
-  assert.deepEqual(await r.ok(read("read", "catalog.json")), { text: "first publisher's data", byte_length: 22 });
-});
-
-// The folder has one owner, kept on the install row: the installation whose version first declared files, through versions that stop declaring
-// them. Its uninstall that keeps nothing removes the folder at once, while another publisher's package is installed under the UUID (that one
-// could not declare files while the owner held it, so the folder can only be the owner's), and the other package's version that declares files,
-// now that there is no owner, finds nothing of what the person chose to discard.
-for (const scope of ["project", "home"] as const) for (const stopped of [false, true])
-test(`S-64 RAC-357-U1 ${scope}: the owner's uninstall that keeps nothing${stopped ? ", of a version that stopped declaring files," : ""} removes the folder at once while another publisher's package is installed, and that one's version that declares files finds none of it`, { timeout: 90_000 }, async t => {
-  const r = await rig(t, { name: stopped ? "droppedwait" : "ownergone", scope });
-  await r.ok(write({ op: "replace_atomic", path: "catalog.json", text: "first publisher's data" }));
-  if (stopped) {
-    const quiet = ownerFilesProbe("droppedwait", scope, "1.1.0");
-    quiet.sandboxed();
-    await r.project.runtime.upgrade({ install_id: r.install.install_id, definition: quiet.withoutFiles(), grants: quiet.permissions });
-  }
-  const publisher = { publisher_id: "other-publisher", signature: "owner-files-other-publisher" }, bare = r.probe.withoutFiles();
-  const peer = r.project.runtime.install({ definition: { ...bare, manifest: { ...bare.manifest, publisher } }, deployment: "local", grants: r.probe.permissions }).install;
-  await r.project.runtime.uninstall(r.install.install_id, { retain_private_data: false });
-  assert.equal(existsSync(r.root), false, "the folder the person chose to discard goes at once, though another publisher's package is installed under the UUID");
-  assert.equal(r.project.runtime.get(peer.install_id).state, "installed", "the other publisher's package stays as it was");
-  const next = ownerFilesProbe(stopped ? "droppedwait" : "ownergone", scope, "1.1.0");
-  next.sandboxed();
-  const withFiles = { ...next.definition, manifest: { ...next.definition.manifest, publisher } };
-  await r.project.runtime.upgrade({ install_id: peer.install_id, definition: withFiles, grants: next.permissions });
-  assert.equal(r.project.runtime.get(peer.install_id).version, "1.1.0", "with no owner, the other publisher's version that declares files goes ahead");
-  assert.equal(existsSync(r.root), false, "and nothing of the discarded data is there for it");
-});
-
-// While the owner kept its data, the folder stays its, whatever its version declares now: another publisher's package is refused a version
-// that declares files (the owner's version that stopped declaring them included, and after a restart, from the Home's install row), and so is
-// the other package's reinstall of such a version over the data that one kept. The owner's reinstall reads its files.
-for (const scope of ["project", "home"] as const) for (const stopped of [false, true])
-test(`S-64 RAC-357-U1 ${scope}: while the owner${stopped ? ", on a version that stopped declaring files," : ""} kept its data, another publisher's package is refused a version that declares files, at an upgrade and at a reinstall over the data it kept`, { timeout: 90_000 }, async t => {
-  const name = stopped ? "keptquiet" : "keptowner";
-  const r = await rig(t, { name, scope });
-  await r.ok(write({ op: "replace_atomic", path: "catalog.json", text: "first publisher's data" }));
-  const quiet = ownerFilesProbe(name, scope, "1.1.0");
-  quiet.sandboxed();
-  if (stopped) await r.project.runtime.upgrade({ install_id: r.install.install_id, definition: quiet.withoutFiles(), grants: quiet.permissions });
-  const publisher = { publisher_id: "other-publisher", signature: "owner-files-other-publisher" }, bare = r.probe.withoutFiles();
-  const lookalike = { ...bare, manifest: { ...bare.manifest, publisher } };
-  const next = ownerFilesProbe(name, scope, "1.1.0");
-  next.sandboxed();
-  const withFiles = { ...next.definition, manifest: { ...next.definition.manifest, publisher } };
-  const peer = r.project.runtime.install({ definition: { ...lookalike }, deployment: "local", grants: r.probe.permissions }).install;
-  const refusedWith = async (attempt: () => unknown) => {
-    const records = r.project.runtime.list();
-    await assert.rejects(async () => attempt(), { code: pluginErrors.definition_conflict("x").code, message: /卸载时保留的数据/u });
-    assert.deepEqual(r.project.runtime.list(), records, "the refusal writes nothing");
-  };
-  await r.project.runtime.uninstall(r.install.install_id, { retain_private_data: true });
-  await refusedWith(() => r.project.runtime.upgrade({ install_id: peer.install_id, definition: withFiles, grants: next.permissions }));
-  await r.project.restart();
-  await refusedWith(() => r.project.runtime.upgrade({ install_id: peer.install_id, definition: withFiles, grants: next.permissions }));
-  await r.project.runtime.uninstall(peer.install_id, { retain_private_data: true });
-  await refusedWith(() => r.project.runtime.install({ definition: withFiles, deployment: "local", grants: next.permissions }));
-  assert.equal(r.project.runtime.get(peer.install_id).version, "1.0.0");
-  assert.equal(readFileSync(join(r.root, "catalog.json"), "utf8"), "first publisher's data", "the kept files are as the first publisher left them");
-  const back = stopped
-    ? { ...r.probe.definition, manifest: { ...r.probe.definition.manifest, version: "1.2.0", upgrade_compatibility: { compatible_from_versions: ["1.1.0"], migratable_from_versions: [] } } }
-    : r.probe.definition;
-  const again = r.project.runtime.install({ definition: back, deployment: "local", grants: r.probe.permissions }).install;
-  assert.equal(again.install_id, r.install.install_id);
-  await r.project.runtime.start(again.install_id);
-  assert.deepEqual(await r.ok(read("read", "catalog.json")), { text: "first publisher's data", byte_length: 22 });
-});
-
-for (const scope of ["project", "home"] as const) for (const restart of [false, true]) for (const refuseFirst of [false, true])
+// Each UUID has one installation. Retaining and discarding its files across reinstall are exercised below (113-4 ① removed HomePluginHost).
+for (const scope of ["project"] as const) for (const restart of [false, true]) for (const refuseFirst of [false, true])
 test(`S-64 RAC-357-U1 ${scope} ${restart ? "restarted" : "same Runtime"}: reinstall ${refuseFirst ? "refuses incomplete cleanup without installing" : "cleans before new code reads old files and KV"}`, { timeout: 90_000 }, async t => {
   const r = await rig(t, { name: "reinstallfiles", scope }), id = r.install.install_id, key = "uninstalled-private-value";
   r.probe.contexts[0]!.services!.storage!.set(key, "private data to delete");
@@ -731,16 +510,25 @@ test(`S-64 RAC-357-U1 ${scope} ${restart ? "restarted" : "same Runtime"}: reinst
   };
   const nextDefinition = { ...r.probe.definition };
   if (refuseFirst) {
-    assert.throws(() => install(r.probe.definition, ["outside-manifest"]), { code: "plugin.grant_denied" }, "invalid input must be refused before attempting cleanup");
-    unchanged();
     for (const definition of [r.probe.definition, { ...r.probe.definition }]) {
-      assert.throws(() => install(definition), { code: "plugin.declaration_invalid" }, "the old false choice must clean before the new true choice can be installed");
+      assert.throws(() => install(definition), { code: "plugin.uninstall_cleanup_pending" }, "the old false choice must clean before the new true choice can be installed");
       unchanged();
     }
     assert.doesNotThrow(() => runtime.register(nextDefinition), "the failed installs did not register an implementation");
     unchanged();
   }
   rmSync(holder); renameSync(backup, holder);
+  assert.throws(() => install(nextDefinition), { code: "plugin.uninstall_cleanup_pending" }, "restoring the path alone does not finish the uninstall");
+  await runtime.uninstall(id);
+  const cleaned = runtime.list(), cleanedCursor = r.project.eventCursor?.(), cleanedPrivate = r.project.privateData(id);
+  assert.throws(() => install(r.probe.definition, ["outside-manifest"]), { code: "plugin.grant_denied" }, "invalid input must be refused before reinstalling");
+  assert.deepEqual(runtime.list(), cleaned);
+  assert.equal(r.project.eventCursor?.(), cleanedCursor);
+  assert.deepEqual(r.project.privateData(id), cleanedPrivate);
+  assert.equal(runtime.contribution(id), null);
+  assert.equal(r.probe.contexts.length, 1);
+  assert.equal(existsSync(r.root), false);
+  assert.equal(readFileSync(external, "utf8"), "external data");
   let firstRead: unknown;
   r.probe.behavior.start = context => {
     const bytes = context.services!.ownerFiles!.read("catalog.json");
@@ -769,6 +557,14 @@ test("S-64 RAC-357-U1 a missing project KV owner cleanup port refuses before del
   renameSync(holder, backup); symlinkSync(outside, holder);
   await assert.rejects(runtime.uninstall(id, { retain_private_data: false }), { code: "plugin.declaration_invalid" });
   rmSync(holder); renameSync(backup, holder);
+  const pending = runtime.get(id);
+  assert.throws(() => runtime.install({ definition: r.probe.definition, deployment: "local", grants: r.probe.permissions }), { code: "plugin.uninstall_cleanup_pending" });
+  assert.deepEqual(runtime.get(id), pending);
+  assert.equal(readFileSync(join(r.root, "catalog.json"), "utf8"), "old file", "a reinstall never deletes files still owned by the unfinished uninstall");
+  await runtime.uninstall(id);
+  // Exercise the reinstall cleanup with an actual leftover, after the explicit uninstall released the folder.
+  mkdirSync(r.root, { recursive: true });
+  writeFileSync(join(r.root, "catalog.json"), "old file");
   const records = runtime.list(), privateBefore = r.project.privateData(id), cursor = r.project.eventCursor?.();
   assert.throws(() => runtime.install({ definition: { ...r.probe.definition }, deployment: "local", grants: r.probe.permissions }), { code: "plugin.state_invalid" });
   assert.deepEqual(runtime.list(), records);
@@ -794,7 +590,10 @@ test("S-64 RAC-357-U1 a real KV deletion failure after file cleanup refuses the 
   renameSync(holder, backup); symlinkSync(outside, holder);
   await assert.rejects(runtime.uninstall(id, { retain_private_data: false }), { code: "plugin.declaration_invalid" });
   rmSync(holder); renameSync(backup, holder);
+  await runtime.uninstall(id);
+  assert.equal(existsSync(r.root), false, "the explicit uninstall retry removes the folder before the KV retry");
   const records = runtime.list(), privateBefore = r.project.privateData(id), cursor = r.project.eventCursor?.();
+  assert.deepEqual(privateBefore, [{ item_key: "old", item_value: "private value" }]);
   const definition = { ...r.probe.definition }, registered = { ...definition };
   readOnly(true);
   try {
@@ -814,41 +613,8 @@ test("S-64 RAC-357-U1 a real KV deletion failure after file cleanup refuses the 
   assert.equal(await r.ok(read("read", "catalog.json")), null);
 });
 
-test("S-64 RAC-358 on the Home Runtime a code package has its own folder of the Home and the same client, with the same refusals", { timeout: 90_000 }, async t => {
-  const r = await rig(t, { scope: "home" });
-  assert.equal(r.project.runtime.get(r.install.install_id).state, "running");
-  assert.equal(r.root, join(realpathSync(r.home), "plugin-files", r.install.plugin_id));
-  await r.ok(write({ op: "mkdir", path: "documents" }, { op: "write", path: "documents/a.txt", text: "home a", mode: "create" }));
-  assert.equal(readFileSync(join(r.root, "documents/a.txt"), "utf8"), "home a");
-  assert.deepEqual(await r.ok(read("read", "documents/a.txt")), { text: "home a", byte_length: 6 });
-  assert.equal(existsSync(join(r.home, "projects")), false, "a Home installation has no project folder");
-  assert.equal(existsSync(join(r.home, "libraries")), false, "and no library it did not declare");
-  // The Host's client and port are the same ones: a query that writes, an action without the permission, a path outside the entries, a location.
-  await r.refused("a query that writes", "actions.forbidden", write({ op: "mkdir", path: "documents/x" }), { action: r.probe.queryWrite });
-  await r.refused("an action without the write permission", "actions.forbidden", write({ op: "mkdir", path: "documents/x" }), { action: r.probe.undeclared });
-  await r.refused("a path outside the declared entries", "host.owner_file_invalid", read("read", "../a.txt"));
-  await r.refused("a request of the wrong shape", "host.owner_file_invalid", write({ op: "write", path: "documents/b.txt", raw: "not bytes", mode: "create" }));
-  await r.refused("the folder's location", "actions.unavailable", { method: "rootPath" });
-  assert.deepEqual(r.tree(), ["documents/", "documents/a.txt"]);
-});
-
-test("S-64 RAC-359 on the Home Runtime each plugin has its own folder, named for its UUID, an uninstall that keeps no data removes it, and a registered Home store covers the folders for a purge", { timeout: 90_000 }, async t => {
-  const r = await rig(t, { scope: "home" }), runtime = r.project.runtime, kept = ownerFilesProbe("sbxhomeb", "home");
-  kept.sandboxed();
-  const beside = runtime.install({ definition: kept.definition, deployment: "local", grants: kept.permissions }).install;
-  await runtime.start(beside.install_id);
-  const besideRoot = join(realpathSync(r.home), "plugin-files", beside.plugin_id);
-  assert.notEqual(besideRoot, r.root);
-  await r.ok(write({ op: "replace_atomic", path: "catalog.json", text: "a's" }));
-  mkdirSync(besideRoot, { recursive: true });
-  writeFileSync(join(besideRoot, "catalog.json"), "b's");
-  assert.equal(readFileSync(join(r.root, "catalog.json"), "utf8"), "a's", "each installation has its own file");
-  // Kept data keeps the folder; none removes it, and nothing of the other installation goes with it.
-  await runtime.uninstall(beside.install_id, { retain_private_data: true });
-  assert.equal(readFileSync(join(besideRoot, "catalog.json"), "utf8"), "b's");
-  await runtime.uninstall(r.install.install_id, { retain_private_data: false });
-  assert.equal(existsSync(r.root), false);
-  assert.equal(readFileSync(join(besideRoot, "catalog.json"), "utf8"), "b's");
-  // `plugin-files` is a registered Home store of the Host, so `uninstall --purge-user-data` removes the folders of every installation.
+// Batch 113-4 ① removed HomePluginHost so code packages run in project partitions only (covered by RAC-350..357);
+// `plugin-files` remains a registered Home store of the Host (covering Shelf's `<Home>/plugin-files/system.shelf/` for purge).
+test("S-64 RAC-359 plugin-files is a registered Home store of the Host so purge covers all owner-files folders", () => {
   assert.equal(homeStores().get("plugin-files")?.owner, "apps/local-host");
 });

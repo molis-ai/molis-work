@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { resolveConfiguredHome } from "./product-home.js";
-import { assertVersionedFileWritable, type VersionedFile, type VersionedFileStep } from "@molis-ai/molis-work-storage";
+import { assertVersionedFileWritable, type VersionedFile } from "@molis-ai/molis-work-storage";
 import { readVersionedFileOr } from "./versioned-file-read.js";
 
 export const ONBOARDING_STATE_RELATIVE_PATH = path.join("config", "onboarding.json");
@@ -10,7 +10,6 @@ export const ONBOARDING_STATE_RELATIVE_PATH = path.join("config", "onboarding.js
 export type FirstRunJourneyState = "pending" | "completed" | "dismissed";
 
 const ONBOARDING_SCHEMA_VERSION = 1;
-const ONBOARDING_UPGRADES: readonly VersionedFileStep[] = [];
 
 export interface MolisWorkOnboardingState {
   schema_version: typeof ONBOARDING_SCHEMA_VERSION;
@@ -72,7 +71,7 @@ function normalizeState(value: unknown): MolisWorkOnboardingState {
   };
 }
 
-export const ONBOARDING_FILE: VersionedFile<MolisWorkOnboardingState> = { version: ONBOARDING_SCHEMA_VERSION, field: "schema_version", upgrades: ONBOARDING_UPGRADES, parse: normalizeState };
+export const ONBOARDING_FILE: VersionedFile<MolisWorkOnboardingState> = { version: ONBOARDING_SCHEMA_VERSION, field: "schema_version", parse: normalizeState };
 
 export function readMolisWorkOnboardingState(homeDirectory?: string): MolisWorkOnboardingState {
   const statePath = path.join(molisWorkHome(homeDirectory), ONBOARDING_STATE_RELATIVE_PATH);

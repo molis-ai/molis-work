@@ -49,9 +49,16 @@ export function mountCodingSubtask(host: CodingWorkbenchHost): void {
     });
     return { destroy: () => controller.abort() };
   }, onBack: () => task.close(), onClose: () => task.close() });
-  let target = targetOf(task.input);
-  const open = () => { if (lifetime.visible) void handle.open(target); };
+  let target = targetOf(task.input), openTicket = 0;
+  const open = () => {
+    if (!lifetime.visible) return;
+    const ticket = ++openTicket;
+    delete content.dataset.subtaskLive;
+    void handle.open(target).finally(() => {
+      if (lifetime.alive && lifetime.visible && ticket === openTicket) content.dataset.subtaskLive = "ready";
+    });
+  };
   lifetime.own(task.subscribe(input => { const next = targetOf(input); if (next !== target) { target = next; open(); } }));
-  lifetime.whenVisible(() => { open(); return () => handle.close(); });
+  lifetime.whenVisible(() => { open(); return () => { openTicket++; delete content.dataset.subtaskLive; handle.close(); }; });
   lifetime.own(() => handle.destroy());
 }

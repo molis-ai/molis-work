@@ -1,3 +1,4 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import test, { type TestContext } from "node:test";
@@ -6,13 +7,17 @@ import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import type { Workflow, WorkflowInstance } from "@molis-ai/molis-work-plugin-workflows";
 import { openWorkflowsBrowser } from "./fixtures/workflows-browser.js";
+import { sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { openPagesStore, openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { openTestShelfStore } from "./shelf-direct-actions.js";
-import { reviewEvidenceUrl } from "./fixtures/review-evidence.js";
+import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
+import { workflowChoices } from "./fixtures/workflows-actions.js";
 
 async function handoffs(t: TestContext) {
-  const browser = await openWorkflowsBrowser(t, { open: false });
+  const browser = await openWorkflowsBrowser(t, { open: false, chrome });
   await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
   const project = browser.projectId!, path = `/projects/${project}/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows`;
   const source = createLocalFeedSourceService(browser.store.db, project).register({ kind: "research_library", repository: "molis-ai/research-library", research_source: "handoff-ownership" }).source;
@@ -98,7 +103,9 @@ async function reviewState(b: Handoffs, name: string, control: string) {
     assert.equal(await b.frame.evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
     const rect = await b.frame.evaluate<{ width: number; height: number }>(`(() => { const r = document.querySelector(${JSON.stringify(control)}).getBoundingClientRect(); return { width: r.width, height: r.height }; })()`);
     assert.ok(rect.width > 0 && rect.height > 0);
-    await writeFile(new URL(`${name}-${theme}-${width}.png`, evidence), Buffer.from((await b.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, b.sessionId)).data, "base64"));
+    if (shouldSaveReviewScreenshots()) {
+      await writeFile(new URL(`${name}-${theme}-${width}.png`, evidence), Buffer.from((await b.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, b.sessionId)).data, "base64"));
+    }
   }
   await b.setViewport(1280, 900);
 }
@@ -235,8 +242,10 @@ async function replaceA(b: Handoffs, chain: { stations: unknown[]; links: unknow
 
 test("QEA-62 · explicitly retrying a manual action preserves the accepted edit and reaches the real target once more", { timeout: 90_000 }, async t => {
   const b = await handoffs(t);
-  const offered = await b.web.get<{ actions: { ref: { capability_id: string; version: number; provider_id: string }; title: string; group: string }[] }>(`${b.path}/steps/actions`);
-  const shelf = offered.actions.find(item => item.ref.capability_id === "shelf.items.admit"); assert.ok(shelf);
+  const offered = await workflowChoices(cursor => b.web.get<Page<{ ref: { capability_id: string; provider_id: string }; title: string; group: string }>>(
+    `${b.path}/steps/actions${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`,
+  ));
+  const shelf = offered.find(item => item.ref.capability_id === "shelf.items.admit"); assert.ok(shelf);
   await replaceA(b, { stations: [{ plugin: "feed" }, { plugin: "action", action: { ref: shelf.ref, title: shelf.title, group: shelf.group, mapping: { text: { from: "body" }, title: { from: "title" } } } }],
     links: [{ kind: "manual", title_template: "", body_template: "", instructions: "" }] });
   const invoke = ActionService.prototype.invoke, inputs: unknown[] = [];
@@ -286,7 +295,7 @@ test("QEA-62 · explicitly retrying a manual action preserves the accepted edit 
 test("QEA-63 · a judgment's actual refusal stays on the stopped step without claiming a target write", { timeout: 90_000 }, async t => {
   const b = await handoffs(t);
   let allow = false, judged = 0;
-  const judge = defineAction({ capability_id: "functions.rule.handoff-ownership", version: 1, operation: "command", action: {
+  const judge = defineAction({ capability_id: "functions.rule.handoff-ownership", operation: "command", action: {
     title: "交接判断", description: "实际判断入口的结果夹具", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { content: { type: "string" } }, required: ["content"] },
     output_schema: { type: "object", properties: { data: { type: "object", properties: { choice: { type: "string", enum: ["pass", "hold"] } } } } },
@@ -295,7 +304,7 @@ test("QEA-63 · a judgment's actual refusal stays on the stopped step without cl
   const remove = b.localHost!.actionRegistry(ref).registerProvider({ provider: { provider_id: "handoff-ownership", kind: "system", title: "交接判断", project_id: b.project }, definitions: [judge.definition], handlers: [judge.handler] });
   t.after(remove);
   const chain = { stations: [{ plugin: "feed" }, { plugin: "pages" }], links: [{ kind: "judgment", title_template: "", body_template: "", instructions: "",
-    judgment: { capability_id: judge.definition.capability_id, version: 1, provider_id: "handoff-ownership" }, pass: ["pass"] }] };
+    judgment: { capability_id: judge.definition.capability_id, provider_id: "handoff-ownership" }, pass: ["pass"] }] };
   await replaceA(b, chain);
   await b.frame.evaluate(`(() => { window.__handoffToasts = []; const toast = document.querySelector('[data-wf-toast]'); new MutationObserver(() => window.__handoffToasts.push(toast.textContent)).observe(toast, { childList: true, subtree: true }); })()`);
   await b.frame.click("[data-wf-action=continue]");

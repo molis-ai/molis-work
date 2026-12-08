@@ -1,3 +1,4 @@
+import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { randomUUID } from "node:crypto";
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -19,13 +20,6 @@ function recordOf(row: PluginSqlRow): RiskRecord {
 /** How many risks one page of the overview holds. */
 export const RISK_PAGE_SIZE = 100;
 
-function cursorOf(cursor: string): [string, string] {
-  try {
-    const value: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-    if (Array.isArray(value) && value.length === 2 && value.every(part => typeof part === "string")) return [value[0], value[1]];
-  } catch { /* falls through to the refusal below */ }
-  throw riskErrors.invalid("翻页标记无效", { field: "cursor" });
-}
 const subjectOf = (row: PluginSqlRow): ActionSubject => ({ kind: text(row, "subject_kind"), id: text(row, "subject_id") });
 
 /** What a person or an Agent writes into a risk; the limits are the same whoever writes. */
@@ -56,7 +50,7 @@ export class RiskStore {
    * One page of the overview: one statement for the risks and one for their links, never one request per risk (N42–N56). Newest
    * change first; `cursor` is the last row of the page before (`next_cursor`), so a page stays put while risks are added.
    */
-  list(filter: RiskListFilter = {}, page: PageRequest = {}): Page<RiskRow> {
+  list(filter: RiskListFilter, page: PageRequest, reader: string): Page<RiskRow> {
     const where: string[] = [], parameters: (string | number)[] = [];
     const status = filter.status ?? "open";
     if (status === "open") where.push("status <> 'closed'");
@@ -69,8 +63,10 @@ export class RiskStore {
     }
     if (filter.linked) { where.push("risk_id IN (SELECT risk_id FROM risk_links WHERE subject_kind = ? AND subject_id = ?)"); parameters.push(filter.linked.kind, filter.linked.id); }
     if (filter.unlinked !== undefined) where.push(`${filter.unlinked ? "NOT " : ""}EXISTS (SELECT 1 FROM risk_links WHERE risk_links.risk_id = risk_items.risk_id)`);
-    if (page.cursor != null) {
-      const [updatedAt, riskId] = cursorOf(page.cursor);
+    const cursor = pageCursor(["text", "text"], reader, ["risk.list", where, parameters]);
+    const after = cursor.decode(page.cursor, () => riskErrors.invalid("翻页标记无效", { field: "cursor" }));
+    if (after) {
+      const [updatedAt, riskId] = after;
       where.push("(updated_at < ? OR (updated_at = ? AND risk_id > ?))"); parameters.push(updatedAt, updatedAt, riskId);
     }
     const limit = Math.min(page.page_size ?? RISK_PAGE_SIZE, Number.MAX_SAFE_INTEGER - 1);
@@ -85,7 +81,7 @@ export class RiskStore {
     }
     const last = shown[shown.length - 1]!;
     return { items: shown.map(risk => ({ ...risk, links: links.get(risk.risk_id) ?? [] })),
-      next_cursor: more ? Buffer.from(JSON.stringify([last.updated_at, last.risk_id])).toString("base64url") : null };
+      next_cursor: more ? cursor.encode(last.updated_at, last.risk_id) : null };
   }
 
   /** Every risk of the project, closed ones too, for the search source (which pages them itself). */

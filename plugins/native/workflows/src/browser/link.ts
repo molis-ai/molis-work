@@ -54,7 +54,7 @@ export function linkView(page: WorkflowsPage, link: WorkflowLink) {
     const picker = rows.length
       ? `<label class="mw-field"><span class="mw-field__label">${esc(uiText.text("workflows.kind.judgment"))}</span><select class="mw-select" data-wf-judgment>`
         + (link.judgment ? "" : `<option value="" selected>${esc(uiText.text("workflows.judgment.choose"))}</option>`)
-        + rows.map((row) => `<option value="${esc(ruleKey(row.ref))}"${row === current ? " selected" : ""}>${esc(row.title + " · v" + row.ref.version + (row.available ? "" : " · " + (row.reason || uiText.text("workflows.judgment.unavailable"))))}</option>`).join("") + "</select></label>"
+        + rows.map((row) => `<option value="${esc(ruleKey(row.ref))}"${row === current ? " selected" : ""}>${esc(row.title + (row.available ? "" : " · " + (row.reason || uiText.text("workflows.judgment.unavailable"))))}</option>`).join("") + "</select></label>"
       : `<p class="wf-hint">${esc(uiText.text("workflows.judgment.none"))} <a href="/settings/judgment-rules">${esc(uiText.text("workflows.judgment.write"))}</a></p>`;
     const choices = current ? `<fieldset class="wf-pass"><legend class="mw-field__label">${esc(uiText.text("workflows.judgment.pass-when"))}</legend>`
       + (current.choices.length ? current.choices.map((choice) => `<label class="mw-check-row"><input class="mw-check" type="checkbox" data-wf-pass value="${esc(choice)}"${(link.pass || []).includes(choice) ? " checked" : ""}><span>${esc(choice)}</span></label>`).join("")

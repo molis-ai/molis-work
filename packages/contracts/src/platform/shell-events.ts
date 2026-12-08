@@ -1,6 +1,12 @@
 import type { ActionSubject } from "./action-subject.js";
 import type { InvalidateTarget, InvalidateTopic, PluginRefreshPolicy } from "./refresh.js";
 
+/**
+ * Platform state a shell page shows: the Home's appearance, the sync status, and connection authorizations (a login a page is
+ * waiting for ended, connected or not).
+ */
+export type PlatformShellTopic = "appearance" | "sync" | "connections";
+
 /** Host-to-shell frames on the shared SSE stream. Only the shell sees partition and installation identities. */
 export type ShellEventFrame =
   | {
@@ -19,6 +25,11 @@ export type ShellEventFrame =
   | { readonly seq: number; readonly kind: "attention"; readonly partition_id: string | null }
   /** Update the directory in place when a plugin is enabled or disabled in this partition. */
   | { readonly seq: number; readonly kind: "directory"; readonly partition_id: string | null }
+  /**
+   * Home-wide state the shell itself shows, owned by the platform rather than a plugin: the page rereads it with its own authority.
+   * Carries nothing beyond the topic.
+   */
+  | { readonly seq: number; readonly kind: "platform"; readonly partition_id: null; readonly topic: PlatformShellTopic }
   /**
    * Replay could not bridge a disconnect. Deliver { trigger: "invalidated" } without a target only to visible surfaces
    * with a registered onRefresh handler. Aggregates mark revisioned slices dirty and check them when next opened.
@@ -44,5 +55,5 @@ export interface PageRefreshScope {
   readonly partition_id: string | null;
   readonly embedded: readonly string[];
   /** The specific manifest view rendered by this grant. A page without one still receives self. */
-  readonly view?: { readonly view_id: string; readonly action?: { readonly capability_id: string; readonly version: number }; readonly refresh?: PluginRefreshPolicy };
+  readonly view?: { readonly view_id: string; readonly action?: { readonly capability_id: string }; readonly refresh?: PluginRefreshPolicy };
 }

@@ -38,7 +38,7 @@ export function pinProvider<T extends Readonly<Record<string, ActionReference>>>
 }
 
 const matchesActionReference = (view: ActionView, reference: ActionReference): boolean =>
-  view.capability_id === reference.capability_id && view.version === reference.version
+  view.capability_id === reference.capability_id
   && (!reference.provider_id || view.provider.provider_id === reference.provider_id);
 
 /**
@@ -163,22 +163,22 @@ export function retainActionAuthority<Context extends ActionCallContext>(context
   if (!validate && !beforeEffect && !assertCurrent) return context;
   return { ...context, validate_authority: async (reference: ActionReference) => {
     await validate?.(pinned);
-    if (reference.capability_id !== pinned.capability_id || reference.version !== pinned.version || reference.provider_id !== pinned.provider_id) await validate?.(reference);
+    if (reference.capability_id !== pinned.capability_id || reference.provider_id !== pinned.provider_id) await validate?.(reference);
     await beforeEffect?.();
   }, assert_authority_current: (reference?: ActionReference, requiredPermissions?: readonly string[]) => {
     requireSynchronous(assertCurrent?.(), "最终授权检查必须同步完成");
     requireSynchronous(assertCurrent?.(pinned, requiredPermissions), "最终授权检查必须同步完成");
-    if (reference && (reference.capability_id !== pinned.capability_id || reference.version !== pinned.version || reference.provider_id !== pinned.provider_id)) {
+    if (reference && (reference.capability_id !== pinned.capability_id || reference.provider_id !== pinned.provider_id)) {
       requireSynchronous(assertCurrent?.(reference, requiredPermissions), "最终授权检查必须同步完成");
     }
   } };
 }
 
 function pinnedOrigin(context: ActionCallContext, origin: ActionReference): ExactActionReference {
-  if (origin.provider_id) return { capability_id: origin.capability_id, version: origin.version, provider_id: origin.provider_id };
+  if (origin.provider_id) return { capability_id: origin.capability_id, provider_id: origin.provider_id };
   const running = (context as Partial<ActionExecutionContext>).current_action;
-  if (running?.capability_id !== origin.capability_id || running.version !== origin.version) {
+  if (running?.capability_id !== origin.capability_id) {
     throw new ActionError("actions.reference_invalid", "只有正在执行的动作可以省略提供方");
   }
-  return { capability_id: running.capability_id, version: running.version, provider_id: running.provider_id };
+  return { capability_id: running.capability_id, provider_id: running.provider_id };
 }

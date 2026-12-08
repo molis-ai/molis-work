@@ -86,10 +86,12 @@ ${ASSISTANT_BROWSER_HANDBACK_PART}
   const getWork = () => works.find((work) => work.work_id === curId) || (view && view.work.work_id === curId ? view.work : null);
 ${ASSISTANT_PERMISSIONS_PART}
   const isLive = (state) => state === "running" || state === "waiting-input" || state === "waiting-review" || state === "paused";
-  let presentation, stepRow, seeOpenWork;
-  const setPanel = (open) => { if (!open) { closeSubtask(); presentation?.set(false); } if (panel && panel.hidden === open) { panel.hidden = !open; if (open) seeOpenWork?.(); } };
+  let presentation, stepRow, seeOpenWork, seeWorksAgain;
+  let discussionMode = false, discussionThreadId = "";
+  const setPanel = (open) => { if (!open) { closeSubtask(); presentation?.set(false); if (discussionMode) globalThis.molisWorkDiscussion?.leaveBottom?.(); } if (panel && panel.hidden === open) { panel.hidden = !open; if (open) { if (discussionMode) void globalThis.molisWorkDiscussion?.openInBottom?.(discussionThreadId); else { seeOpenWork?.(); seeWorksAgain?.(); } } } };
   /* ─── Where the next Send goes: the composer's receiver tag, its controls and the placeholder ─── */
   const paintAim = (sync = true) => {
+    if (discussionMode) { input.readOnly = false; input.placeholder = readText("workbench.discussion.write-placeholder"); if (sync) syncComposer(); return; }
     const work = getWork();
     if (island.dataset.receiver === "page") { if (sync) syncComposer(); return; }
     input.readOnly = !!work?.reply_target;
@@ -532,7 +534,7 @@ ${ASSISTANT_HEAD_PART}
     worksToggle?.setAttribute("aria-expanded", String(open));
     if (open) { paintList(); (workNav.querySelector("[aria-current]") || workNav.querySelector("button"))?.focus(); loadWorks(); }
   };
-  // Reads asked while one is in flight share it: the start, the panel opening, coming back to the page and the list's timer
+  // Reads asked while one is in flight share it: the start, the panel opening, coming back to the page and a change the Home said
   // ask for the same list. A caller after a change of its own (fresh) waits for one read that starts after it, shared by every such caller.
   // Shared only for the same address: on the chooser the route follows the selected project, and another project's list is another read.
   let worksRead = null, worksAt = "", worksAgain = null, worksGeneration = 0;
@@ -560,6 +562,10 @@ ${ASSISTANT_HEAD_PART}
       // An event in front takes the conversation about it once there is one (said elsewhere), unless words are being written here.
       const about = !curId && curEvent && !String(input.value || "").trim() ? aboutEvent(eventOf().subject) : null;
       if (about) { curId = about.work_id; remember(); queueMicrotask(() => { if (curId === about.work_id && !view) reload().then(poll); }); }
+      const currentWork = curId ? works.find((work) => work.work_id === curId) : null;
+      if (currentWork && view && view.work.work_id === curId && (currentWork.revision !== view.work.revision || currentWork.state !== view.work.state || currentWork.updated_at !== view.work.updated_at)) {
+        queueMicrotask(() => { if (curId === currentWork.work_id) void reload().then(poll); });
+      }
       paintList(); paintAim(); paintSum(); drawHead();
     } catch { /* the list stays as it was; the next refresh retries */ }
   };
@@ -583,7 +589,15 @@ ${ASSISTANT_HEAD_PART}
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { reload().then(poll); loadWorks(); } });
   // Another window may have changed this work (a mode, a new round): coming back to this one reads it again.
   window.addEventListener("focus", () => { if (!document.hidden && curId) reload().then(poll); });
-  const listTimer = setInterval(() => { if (!document.hidden && panel && !panel.hidden) loadWorks(); }, 15000);
+  // The works change in the Assistant's store, which says so on the shell's one event stream (an attention frame of no one project);
+  // the list is read again then, while the panel shows, or once when it opens next. Nothing is polled.
+  let worksStale = false, worksLost = false;
+  const worksChanged = () => { if (!document.hidden && panel && !panel.hidden) loadWorks(true); else worksStale = true; };
+  const worksStream = globalThis.molisWorkSubscribeShellEvents?.({
+    frame: (frame) => { if (frame.kind === "reset" || (frame.kind === "attention" && frame.partition_id === null)) worksChanged(); },
+    status: (state) => { if (state === "lost") worksLost = true; else if (state === "open" && worksLost) { worksLost = false; worksChanged(); } },
+  });
+  seeWorksAgain = () => { if (worksStale) { worksStale = false; loadWorks(); } };
 
 ${ASSISTANT_NOTICES_PART}
 
@@ -728,5 +742,5 @@ ${ASSISTANT_PAGE_MESSAGES_PART}
       void showWork(store.get(scoped("current")));
       if (panel && !panel.hidden) void ensureExecutors();
     },
-    dispose: () => { closeSubtask(); releaseSubtaskAccount?.(); executorRequest++; executorsFor = null; disposeWorkItemPill(); document.removeEventListener("molis-work:attention", placedMoved); follower.stop(); retries.stop(); clearInterval(listTimer); cancelAnimationFrame(materialsFrame); watchers.forEach((watcher) => watcher.disconnect()); composer?.destroy(); } };
+    dispose: () => { closeSubtask(); releaseSubtaskAccount?.(); executorRequest++; executorsFor = null; disposeWorkItemPill(); document.removeEventListener("molis-work:attention", placedMoved); follower.stop(); retries.stop(); worksStream?.close(); cancelAnimationFrame(materialsFrame); watchers.forEach((watcher) => watcher.disconnect()); composer?.destroy(); } };
 }`;

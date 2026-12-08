@@ -1,4 +1,4 @@
-import { registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { existingPartitionPluginHost, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -27,6 +27,8 @@ const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 /** A project with Coding enabled whose install failed to start, behind the product's web server. */
 async function withCrashedCoding(run: (api: {
   base: string;
+  projectId: string;
+  root: string;
   request: (url: string, method?: string, body?: unknown, authorized?: boolean) => Promise<Response>;
   repository: PluginRuntimeRepository;
   installId: string;
@@ -52,12 +54,13 @@ async function withCrashedCoding(run: (api: {
     const repository = installRecordsOf(db);
     const current = createCodingPlugin();
     const failing = { ...current, async start(): Promise<never> { throw new Error("fixture startup failure"); },
-      manifest: { ...current.manifest, version: "1.30.0", upgrade_compatibility: undefined } };
+      manifest: { ...current.manifest, name: "Coding (failing build)" } };
     // The seeded older Coding declares a presentation; this bare runtime has no Host catalog to check it against, and the test is about recovery.
     const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS, maxRecoveryAttempts: 1, assertPresentation: () => undefined });
     const installed = runtime.install({ definition: registerHostCode(failing), deployment: "local", grants: failing.manifest.permissions.map(p => p.permission) }).install;
     await assert.rejects(runtime.start(installed.install_id), /Plugin entrypoint 启动失败/);
-    await run({ base: `/projects/${projectId}`, request, repository, installId: installed.install_id });
+    repository.save({ ...repository.get(installed.install_id)!, execution: "sandbox" });
+    await run({ base: `/projects/${projectId}`, projectId, root, request, repository, installId: installed.install_id });
   } finally {
     await new Promise<void>(resolve => server.close(() => resolve()));
     db?.close();
@@ -99,17 +102,18 @@ test("a plugin that is not running answers 503 with its own reason, a retry need
 });
 
 test("an upgrade that does not happen answers 409 with the supervisor's reason and code, and changes nothing (route operations)", async () => {
-  await withCrashedCoding(async ({ base, request, repository, installId }) => {
+  await withCrashedCoding(async ({ base, projectId, root, request, repository, installId }) => {
     await request(base);
     const upgrade = `${base}/api/plugins/${CODING}/upgrade`;
     assert.equal((await request(upgrade, "POST", {}, false)).status, 403, "the control token comes first");
+    const platform = existingPartitionPluginHost(root)!.platform(CODING, projectId)!;
+    const current = platform.installRecords.get(installId)!;
+    // A quarantined installation cannot be upgraded until explicitly released: the route answers 409 with the supervisor's code and leaves it unchanged.
+    platform.installRecords.save({ ...current, state: "quarantined" });
     const before = repository.get(installId)!;
-    // The Host's own build is the only target a bundled plugin has, and a bundled plugin follows it when it is restarted rather than
-    // when somebody asks for an upgrade, so this install's version is not below the build's: nothing to move up to.
     const refused = await request(upgrade, "POST", {});
     assert.equal(refused.status, 409);
-    assert.deepEqual(await refused.json(), { error: "升级目标必须高于当前安装版本", code: "plugin.upgrade_required" });
-    assert.equal(repository.get(installId)!.version, before.version);
+    assert.deepEqual(await refused.json(), { error: "Plugin 当前状态 quarantined 不允许升级", code: "plugin.state_invalid" });
     assert.equal(repository.get(installId)!.manifest_digest, before.manifest_digest);
   });
 });

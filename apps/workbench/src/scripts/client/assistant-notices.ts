@@ -207,6 +207,7 @@ export const ASSISTANT_NOTICES_PART = String.raw`  /* ─── What deserves th
     void settleNotice({ work_id: curId }, "seen", true);
     return autoSeenFailures === 0;
   };
+  let onProjectAttention = null;
   document.addEventListener("molis-work:attention", (event) => {
     const detail = event.detail || {};
     readBadge(detail.board_cursor);
@@ -216,6 +217,7 @@ export const ASSISTANT_NOTICES_PART = String.raw`  /* ─── What deserves th
       if (seeOpenWork()) return;
     }
     paintAttention();
+    onProjectAttention?.(detail.board_cursor);
   });
   const settleNotice = async (target, state, auto = false) => {
     if (auto) {
@@ -237,19 +239,29 @@ export const ASSISTANT_NOTICES_PART = String.raw`  /* ─── What deserves th
     }
   };
   if (project) {
-    let looking = false;
-    const look = async () => {
+    let looking = false, lastLookAt = 0, lastOfferCursor = undefined;
+    const look = async (force = false) => {
       if (looking || document.hidden || !island.isConnected) return;
+      if (!force && lastLookAt && Date.now() - lastLookAt < ${AUTOMATION_OFFER_INTERVAL_MS}) return;
       looking = true;
+      lastLookAt = Date.now();
       try {
         const result = await molisWorkRequest(host.route("/api/automation/recommendations/offer"), { method: "POST", body: {} });
         if (result?.offered) loadNotices();
       } catch { /* The next look can retry without interrupting the project. */ }
       finally { looking = false; }
     };
-    setTimeout(look, 1500);
-    const interval = setInterval(() => { if (island.isConnected) void look(); else clearInterval(interval); }, ${AUTOMATION_OFFER_INTERVAL_MS});
-    document.addEventListener("visibilitychange", look);
+    const bootTimer = setTimeout(() => void look(true), 1500);
+    const onVisible = () => { if (!island.isConnected) { stopOfferWatch(); return; } if (!document.hidden) void look(); };
+    const stopOfferWatch = () => { clearTimeout(bootTimer); document.removeEventListener("visibilitychange", onVisible); onProjectAttention = null; };
+    onProjectAttention = (cursor) => {
+      if (!island.isConnected) { stopOfferWatch(); return; }
+      if (cursor === undefined || cursor === lastOfferCursor) return;
+      lastOfferCursor = cursor;
+      if (lastLookAt > 0) void look();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("pagehide", stopOfferWatch, { once: true });
   }
   noticeBtn?.addEventListener("click", () => setNotices(noticePop.hidden || noticeTrigger !== noticeBtn, undefined, noticeBtn));
   if (barNotices) matchMedia("(max-width:959px)").addEventListener("change", () => { setNotices(false); paintAttention(); });

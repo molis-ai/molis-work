@@ -24,7 +24,7 @@ test("plan: the longest expected file starts first; a file with no recorded dura
     { file: "tests/e.test.ts", browser: false },
     { file: "tests/d.test.ts", browser: false },
   ];
-  const order = plan(entries, { "tests/a.test.ts": 3, "tests/c.test.ts": 120 }).map((entry) => entry.file);
+  const order = plan(entries, { "tests/a.test.ts": 3, "tests/c.test.ts": 120 }).map((entry: { file: string }) => entry.file);
   assert.deepEqual(order, ["tests/c.test.ts", "tests/b.e2e.test.ts", "tests/e.test.ts", "tests/d.test.ts", "tests/a.test.ts"]);
   assert.deepEqual(Object.keys(plan(entries, {})[0]).sort(), ["browser", "expected", "file"]);
 });
@@ -32,8 +32,8 @@ test("plan: the longest expected file starts first; a file with no recorded dura
 test("CIP-07 a new shard starts known long files first before it has a private duration cache", () => {
   const entries = [{ file: "quick", browser: false }, { file: "slow", browser: true }, { file: "medium", browser: true }];
   const weights = { quick: 10, slow: 600, medium: 120 };
-  assert.deepEqual(plan(entries, {}, weights).map(entry => entry.file), ["slow", "medium", "quick"]);
-  assert.deepEqual(plan(entries, { medium: 800 }, weights).map(entry => entry.file), ["medium", "slow", "quick"], "a runner can refine its own start order without changing shard ownership");
+  assert.deepEqual(plan(entries, {}, weights).map((entry: { file: string }) => entry.file), ["slow", "medium", "quick"]);
+  assert.deepEqual(plan(entries, { medium: 800 }, weights).map((entry: { file: string }) => entry.file), ["medium", "slow", "quick"], "a runner can refine its own start order without changing shard ownership");
 });
 
 test("runQueue: never more than `jobs` files at once nor more than `browserJobs` browser files, and every file runs once", async () => {
@@ -44,7 +44,7 @@ test("runQueue: never more than `jobs` files at once nor more than `browserJobs`
   let running = 0, browsers = 0, most = 0, mostBrowsers = 0;
   const started: string[] = [];
   const results = await runQueue(queue, {
-    jobs: 3, browserJobs: 1,
+    jobs: 3, browserJobs: 1, onStart: undefined, onDone: undefined,
     runFile: async (entry: { file: string; browser: boolean }) => {
       started.push(entry.file);
       running += 1; if (entry.browser) browsers += 1;
@@ -63,7 +63,7 @@ test("runQueue: never more than `jobs` files at once nor more than `browserJobs`
 });
 
 test("runQueue: an empty queue resolves at once", async () => {
-  assert.deepEqual(await runQueue([], { jobs: 2, browserJobs: 1, runFile: async () => assert.fail("nothing to run") }), []);
+  assert.deepEqual(await runQueue([], { jobs: 2, browserJobs: 1, onStart: undefined, onDone: undefined, runFile: async () => assert.fail("nothing to run") }), []);
 });
 
 test("durations: a missing or unreadable file reads as no durations, and a written one reads back", () => {
@@ -432,7 +432,7 @@ test("strata: VISUAL_AUDIT_TESTS exist on disk, isGateMetaTest excludes only gat
     const covered = ciWorkflow.includes(name) || gateRules.includes(file);
     assert.equal(covered, true, `${file} excluded by --exclude-gate-meta must be covered by .github/workflows/ci.yml`);
   }
-  for (const file of ["tests/security-invariants-home-snapshot-entries.test.ts", "tests/todo.e2e.test.ts", "tests/goals-refresh.e2e.test.ts", "tests/plugin-manifest.test.ts", "tests/package-boundary-must-contain.test.mjs"]) {
+  for (const file of ["tests/security-invariants-home-snapshot-entries.test.ts", "tests/todo.e2e.test.ts", "tests/project-arrival.e2e.test.ts", "tests/plugin-manifest.test.ts", "tests/package-boundary-must-contain.test.mjs"]) {
     assert.equal(isGateMetaTest(file), false, `${file} is a product/security test`);
     assert.equal(isVisualAuditTest(file), false, `${file} stays in PR full-suite`);
   }

@@ -22,12 +22,13 @@ import { withPageText } from "./fixtures/page-text.js";
 /**
  * 提示缓存是一个**选择**，不是我们替用户做的优化。
  *
- * 三件事在这里立住：没选过就是关着（行为和「没有缓存这回事」一样）；
+ * 三件事在这里立住：没选过就是上游默认的「尽力缓存」（`best-effort`，D-53，BLIND-16），用户可以关掉；
  * 打不开断点的格式上给不了「要求缓存支持」，而且在**保存的时候**就说清楚；
  * 关着的时候一个字段都不往外发。
  */
 
 const p: ModelSettingsPrimitives = {
+  readText: (text) => text,
   escape: (value) => String(value)
     .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"),
   icon: (name) => `<i data-icon="${name}"></i>`,
@@ -56,7 +57,7 @@ function record(overrides: Partial<ModelProviderRecord> = {}): ModelProviderReco
   };
 }
 
-test("没选过就是关着，而不是替用户开一个他没要的东西", () => {
+test("BLIND-16 D-53 没选过就是上游默认的尽力缓存，不是关着", () => {
   const item = fixture();
   try {
     const saved = item.store.upsert({
@@ -64,8 +65,8 @@ test("没选过就是关着，而不是替用户开一个他没要的东西", ()
       provider_id: "minimax", display_name: "minimax",
       base_url: "https://api.minimaxi.com/anthropic", api_format: "anthropic-messages",
     });
-    assert.equal(saved.prompt_cache, "off");
-    assert.equal(item.store.get("minimax")?.prompt_cache, "off");
+    assert.equal(saved.prompt_cache, "best-effort");
+    assert.equal(item.store.get("minimax")?.prompt_cache, "best-effort");
   } finally {
     item.db.close();
     rmSync(item.directory, { recursive: true, force: true });
@@ -138,7 +139,7 @@ test("关着的时候，启动配置里一个缓存字段都没有", () => {
     model: { model_id: "m", enabled: true },
     api_key: "k",
   });
-  assert.equal("prompt_cache" in (absent ?? {}), false);
+  assert.equal(absent?.prompt_cache, "best-effort", "D-53：没写就是默认的尽力缓存");
 
   const on = prologueModelConfiguration({
     provider: record({ prompt_cache: "best-effort" }),

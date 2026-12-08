@@ -6,15 +6,18 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ONBOARDING_DOCUMENTS_INPUT_SCHEMA, ONBOARDING_DOCUMENTS_RESULT_SCHEMA } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { homeAgentDefinitions, homeConnectorDirectory, homeIntegrationRegistry, offerProjectAutomation, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { observationActions, type ObservationQueryOutput } from "@molis-ai/molis-work-contracts/services/observation";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { AUTOMATION_ADOPTION_PROVIDER_ID, automationAdoptionActions, type AutomationOfferResult, type AutomationReport } from "@molis-ai/molis-work-contracts/services/automation-recommender";
-import { AUTOMATION_OFFERS_FILE, AutomationRecommender, hideAutomationSuggestions } from "@molis-ai/molis-work-service-automation-recommender";
+import { AUTOMATION_ADOPTION_PROVIDER_ID, automationAdoptionActions, type AutomationOfferResult, type AutomationReport, type AutomationReportSaveResult } from "@molis-ai/molis-work-contracts/services/automation-recommender";
+import { AUTOMATION_OFFERS_FILE, AutomationRecommender, hideAutomationSuggestions } from "@molis-ai/molis-work-app-local-host";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import { newPublisher } from "./fixtures/code-package.js";
+import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, codeBundle, packageAuthor, withStage } from "./fixtures/code-package.js";
 import { attachAutomationWorkspace } from "./fixtures/automation-workspace.js";
-import { signedContentPackage } from "./fixtures/content-package.js";
+import { contentBundle } from "./fixtures/content-package.js";
+import { mac, operate, operationsOf, person } from "./fixtures/home-sandbox.js";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
 import { homeSqlitePath, readVersionedFile } from "@molis-ai/molis-work-storage";
 
@@ -110,7 +113,7 @@ test("§7 AUT-06 AUT-07 AUT-08: the Assistant's card is said once, runs as the p
   await attachAutomationWorkspace(fixture, project, folder);
   await homeConnectorDirectory(fixture.home);
   const longTitle = "📚".repeat(251);
-  const bundle = signedContentPackage(newPublisher(), { skills: [{ id: "review-tests" }, { id: "coverage-tests" }] }, (files, manifest) => {
+  const bundle = contentBundle(packageAuthor(), { skills: [{ id: "review-tests" }, { id: "coverage-tests" }] }, (files, manifest) => {
     manifest.ui.locales = { default: "zh", available: ["zh"], text_prefix: "review-tools" };
     files["locales/zh.json"] = JSON.stringify({ format_version: 1, owner: manifest.plugin_uuid, locale: "zh",
       messages: { "review-tools.skill.review-tests.name": longTitle } });
@@ -174,7 +177,7 @@ test("§7 AUT-06 AUT-07 AUT-08: the Assistant's card is said once, runs as the p
   await fixture.web.post(`${base(project)}/api/assistant/works/${first.work_id}/undo/${undoable.undo_id}`, {});
   assert.ok((await skills()).every(row => row.state === "off"), "nothing turned on is left behind");
   assert.equal((await read()).undoable?.find(row => row.undo_id === undoable.undo_id)?.state, "undone");
-  const saved = readVersionedFile(AUTOMATION_OFFERS_FILE, offersFile(fixture.home), fixture.home);
+  const saved = readVersionedFile(AUTOMATION_OFFERS_FILE, offersFile(fixture.home));
   assert.ok(saved.status === "current");
   const record = saved.value.rows.find(row => row.project === project.project_id);
   assert.ok(record);
@@ -230,7 +233,7 @@ test("SCAF-02 AUT-06 a failed preference save restores the skill and cancels onl
     const sample = await adoptionSample(fixture, project);
     const request = { service_id: "linear", method: "token", display_name: "Linear", expected_revision: null };
     const setup = () => fixture.host.actionClient(project.reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id,
-      audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["connectors:management:write"] }, { capability_id: "connectors.setup.prepare", version: 1 }, request) as Promise<{ authorization_id: string }>;
+      audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["connectors:management:write"] }, { capability_id: "connectors.setup.prepare" }, request) as Promise<{ authorization_id: string }>;
     const previous = reuse ? (await setup()).authorization_id : undefined;
     const preferences = join(fixture.home, "config", "automation-recommendations.json");
     await mkdir(preferences);
@@ -245,7 +248,7 @@ test("SCAF-02 AUT-06 a failed preference save restores the skill and cancels onl
     const saved = JSON.parse(await readFile(offersFile(fixture.home), "utf8")) as { rows: Array<{ adoptions: unknown[] }> };
     assert.ok(saved.rows.every(row => row.adoptions.length === 0));
     assert.equal((await scan(fixture, project)).preferences?.choices.length, 0);
-    using db = new DatabaseSync(homeSqlitePath(fixture.home, "connectors"), { readOnly: true });
+    using db = new DatabaseSync(homeSqlitePath(fixture.home, "home"), { readOnly: true });
     const rows = db.prepare("SELECT id, status FROM connector_authorization_results WHERE json_extract(initiator_json,'$.project_id')=?")
       .all(project.project_id) as Array<{ id: string; status: string }>;
     assert.equal(rows.length, 1, "the real setup owner ran before preferences failed");
@@ -333,14 +336,14 @@ test("SCAF-03 AUT-08 undo preserves a previously enabled skill and a skill the p
 });
 
 /** One publisher for the sample pack: the Home's one install table holds one installation of a plugin id, shared by the projects that enable it (batch 109-3). */
-const samplePublisher = newPublisher();
+const samplePublisher = packageAuthor();
 
 async function adoptionSample(fixture: TestHome, project: TestProject) {
   const folder = join(fixture.home, `workspace-${project.project_id}`);
   await mkdir(folder);
   await writeFile(join(folder, "package.json"), JSON.stringify({ devDependencies: { vitest: "*" }, dependencies: { "@linear/sdk": "*" } }));
   await attachAutomationWorkspace(fixture, project, folder);
-  const bundle = signedContentPackage(samplePublisher, { skills: [{ id: "review-tests" }, { id: "coverage-tests" }] });
+  const bundle = contentBundle(samplePublisher, { skills: [{ id: "review-tests" }, { id: "coverage-tests" }] });
   const plugin = base(project) + "/api/plugin-trust/install";
   const preview = await fixture.web.post<{ preview_id: string }>(plugin + "/preview", { bundle });
   await fixture.web.post(plugin + "/confirm", { preview_id: preview.preview_id, consent: true });
@@ -371,13 +374,12 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
   const registry = await homeIntegrationRegistry(fixture.home);
   const attached = await registry.attach({
     plugin_uuid: "a7d2b72b-0aed-4273-9b68-82bb9fe11e8d",
-    version: "1.0.0",
     name: "CLI Only Fixture",
     kind: "integration",
-    publisher: { publisher_id: "example", signature: newPublisher().identity },
+    publisher: { publisher_id: "example" },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] },
     runtime: { scope: "home" },
@@ -445,7 +447,7 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
   assert.equal(placedCards, 0);
 
   // 2. Install a skill pack at Home scope (not project scope), then offer & adopt in project: succeeds and stays isolated to this project.
-  const homeBundle = signedContentPackage(newPublisher(), { scope: "home", skills: [{ id: "home-review-tests" }] });
+  const homeBundle = contentBundle(packageAuthor(), { scope: "home", skills: [{ id: "home-review-tests" }] });
   const preview = await fixture.web.post<{ preview_id: string }>(base(project) + "/api/plugin-trust/install/preview", { bundle: homeBundle });
   await fixture.web.post(base(project) + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true });
   await addProjectPlugin(fixture.web, project.project_id, homeBundle.payload.manifest.plugin_uuid);
@@ -480,4 +482,74 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
   assert.ok(undoable);
   await fixture.web.post(`${workPath}/undo/${undoable.undo_id}`, {});
   assert.equal((await listSkillsIn(project))?.state, "off", "undo turns the Home-scoped skill pack back off for this project");
+});
+
+// A signed package runs only in the macOS sandbox: the macOS CI job runs this case.
+test("BLIND-28 saves an automation report only to the document plugin the person selects in this project", { ...mac, timeout: 95_000 }, async t => {
+  const fixture = await openTestHome(t);
+  const project = await fixture.createProject("Multi-document save target", ["pages"]);
+  const folder = join(fixture.home, "multi-doc-project");
+  await mkdir(folder);
+  await writeFile(join(folder, "package.json"), JSON.stringify({ devDependencies: { vitest: "1.0.0" } }));
+  await attachAutomationWorkspace(fixture, project, folder);
+  const skillPack = contentBundle(packageAuthor(), { skills: [{ id: "review-tests", body: "先记录第一项失败测试的文件和断言，再提出修改。\n" }] });
+  const skillPreview = await fixture.web.post<{ preview_id: string }>(base(project) + "/api/plugin-trust/install/preview", { bundle: skillPack });
+  await fixture.web.post(base(project) + "/api/plugin-trust/install/confirm", { preview_id: skillPreview.preview_id, consent: true });
+
+  const pagesId = "94020ba8-1177-4976-a21a-f2ee58b702e2";
+  const bundle = codeBundle(undefined, (files, manifest) => {
+    files[PLUGIN_PACKAGE_FILES.entry] = `export default { start({ services }) {
+      const notes = () => JSON.parse(services.storage.get("notes") ?? "[]");
+      return { kind: "app", views: [], actions: [
+        { capability_id: ${JSON.stringify(PACKAGE_ACTIONS.list)}, version: 1, handle: () => notes() },
+        { capability_id: ${JSON.stringify(PACKAGE_ACTIONS.add)}, version: 1, handle: (_caller, input) => {
+          const id = input.request_id, rows = notes();
+          if (!rows.some(row => row.id === id)) {
+            rows.push({ id, text: input.markdown });
+            services.storage.set("notes", JSON.stringify(rows));
+          }
+          return { parts: [{ subject: { kind: "note", id }, open: { surface: ${JSON.stringify(manifest.plugin_uuid)}, id, title: input.title } }] };
+        } }
+      ] };
+    } };`;
+    withStage(files, manifest);
+    return { ...manifest, actions: manifest.actions!.map(def => def.capability_id !== PACKAGE_ACTIONS.add ? def : {
+      ...def, action: { ...def.action, audiences: ["user"], subject_kinds: ["note"],
+        input_schema: ONBOARDING_DOCUMENTS_INPUT_SCHEMA, output_schema: ONBOARDING_DOCUMENTS_RESULT_SCHEMA,
+        intake: { intake_id: "notes.documents", item_kind: "note", accepts: [{ kind: "documents" }] } },
+    }) };
+  });
+  const preview = await fixture.web.post<{ preview_id: string }>(base(project) + "/api/plugin-trust/install/preview", { bundle });
+  await fixture.web.post(base(project) + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true });
+  const other = await fixture.createProject("Pages only", ["pages"]);
+
+  await fixture.host.closeProject(project.reference);
+  const save_token = (await scan(fixture, project)).save_token;
+  const choice = await fixture.web.post<AutomationReportSaveResult>(recommendations(project) + "/save", { save_token });
+  assert.ok("status" in choice && choice.status === "selection_required");
+  assert.deepEqual(choice.candidates.map(item => item.plugin_uuid).sort(), [pagesId, PACKAGE_PLUGIN_ID].sort());
+  assert.equal(choice.candidates.find(item => item.plugin_uuid === PACKAGE_PLUGIN_ID)?.name, bundle.payload.manifest.name);
+
+  const otherToken = (await scan(fixture, other)).save_token;
+  await assert.rejects(
+    fixture.web.post(recommendations(other) + "/save", { save_token: otherToken, plugin_uuid: PACKAGE_PLUGIN_ID }),
+    { code: "actions.input_invalid" },
+  );
+  const pages = async (id: string) => (await fixture.web.get<{ items: { id: string }[] }>(`/projects/${id}/api/plugins/${pagesId}/pages`)).items;
+  const client = fixture.host.actionClient(project.reference), caller = person(project.project_id);
+  const list = async () => await operate(client, caller, await operationsOf(client, caller), "notes.list", {}) as { id: string; text: string }[];
+  assert.deepEqual(await list(), []);
+  assert.deepEqual(await pages(project.project_id), []);
+  assert.deepEqual(await pages(other.project_id), []);
+
+  const saved = await fixture.web.post<AutomationReportSaveResult>(
+    recommendations(project) + "/save",
+    { save_token: (await scan(fixture, project)).save_token, plugin_uuid: PACKAGE_PLUGIN_ID },
+  );
+  assert.ok(!("status" in saved), `expected saved document result, got ${JSON.stringify(saved)}`);
+  const notes = await list();
+  assert.equal(notes.length, 1);
+  assert.ok(notes[0]!.text.includes("review-tests"));
+  assert.deepEqual(await pages(project.project_id), [], "selecting the third-party document plugin leaves Pages untouched");
+  assert.deepEqual(await pages(other.project_id), []);
 });

@@ -69,7 +69,7 @@ function assertPersonCaller(caller: ActionCallContext): void {
 function originOf(caller: ActionCallContext, fallback: ActionDefinition): ActionReference {
   const exec = caller as Partial<ActionExecutionContext>;
   if (exec.current_action) return exec.current_action;
-  return { capability_id: fallback.capability_id, version: fallback.version, provider_id: EVALUATION_PROVIDER_ID };
+  return { capability_id: fallback.capability_id, provider_id: EVALUATION_PROVIDER_ID };
 }
 
 function validateWindow(window: EvaluationSampleInput["window"]): void {
@@ -179,7 +179,6 @@ export class EvaluationService {
       // rolls back cleanly and never hides `error`.
       const cleanup: ActionCallContext = {
         actor_id: caller.actor_id,
-        actor_kind: caller.actor_kind,
         audience: caller.audience,
         principal: caller.principal,
         project_id: caller.project_id,

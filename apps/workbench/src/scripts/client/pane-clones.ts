@@ -71,19 +71,6 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
         surfaceTemplates.set(id, makeStaticTemplate(surface, id));
       }
     });
-    // A plugin that draws its own page hands over the copies a pane starts from (page client paneTemplates).
-    (pageClients?.() || []).forEach((page) => {
-      const own = page.surface && page.paneTemplates?.();
-      if (!own) return;
-      Object.entries(own).forEach(([key, copy]) => {
-        const id = "__page:" + page.surface + ":" + key;
-        if (!copy || surfaceTemplates.has(id)) return;
-        stripDuplicateIds(copy);
-        RUNTIME_SURFACE_ATTRS.forEach((attr) => copy.removeAttribute(attr));
-        copy.hidden = true;
-        surfaceTemplates.set(id, copy);
-      });
-    });
   };
   captureSurfaceTemplates();
   const isFramedSurface = (plugin, canonical) => Boolean(
@@ -91,7 +78,6 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
     && plugin !== "home"
     && plugin !== "artifacts"
     && plugin !== "materials"
-    && !pageClient?.(plugin)?.paneRoot
     && (canonical?.hasAttribute("data-deferred-surface")
       || canonical?.dataset.pluginClient
       || canonical?.dataset.installedPlugin
@@ -102,6 +88,8 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
     const params = new URLSearchParams(isClone ? "" : location.search);
     params.set("workbenchPane", pane.id);
     params.set("panePlugin", tab?.plugin || viewPlugin || "home");
+    if (isClone || embedded) params.set("paneClone", "1");
+    else params.delete("paneClone");
     if (tab?.kind === "item" && tab.itemId) params.set("paneItem", tab.itemId);
     else params.delete("paneItem");
     const view = readView(pane.id, tab?.id);
@@ -113,7 +101,7 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
     if (!Array.isArray(gone) || !gone.length) return;
     const removed = new Set(gone);
     surfaceTemplates.forEach((tpl, id) => {
-      if (removed.has(id) || [...removed].some((plugin) => id.startsWith("__page:" + plugin + ":")) || (tpl.dataset?.pluginClient && removed.has(tpl.dataset.pluginClient))) {
+      if (removed.has(id) || (tpl.dataset?.pluginClient && removed.has(tpl.dataset.pluginClient))) {
         surfaceTemplates.delete(id);
       }
     });
@@ -230,26 +218,6 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
     if (tab?.kind === "system") return systemTabs.root(tab);
     const plugin = tab ? tab.plugin : viewPlugin;
     if (!plugin) return null;
-    // A plugin that draws its own page names the page a pane shows for this tab and how a pane copies it (page client paneRoot).
-    const own = pageClient?.(plugin)?.paneRoot?.(tab || null);
-    if (own) {
-      const primary = own.primary || null;
-      // The page itself first, where this pane already holds it or there is one pane; then this tab's copy; then the page,
-      // unless another pane holds it.
-      if (primary && !claimed.has(primary) && (primary.parentElement === body || state.panes.length < 2)) return primary;
-      const existing = body && [...body.children].find((el) => el.matches(own.matches) && el.dataset.paneTab === frameKey && !claimed.has(el));
-      if (existing) return existing;
-      const heldElsewhere = primary && primary.parentElement !== pool && primary.parentElement !== body && Boolean(primary.closest("[data-tab-pane]"));
-      if (primary && !claimed.has(primary) && !heldElsewhere) return primary;
-      const tpl = surfaceTemplates.get("__page:" + plugin + ":" + own.template);
-      if (!tpl) return primary;
-      const clone = tpl.cloneNode(true);
-      clone.setAttribute("data-pane-clone", "true");
-      clone.dataset.paneTab = frameKey || "";
-      clone.dataset.paneKey = paneKey;
-      Object.entries(own.mark || {}).forEach(([key, value]) => { clone.dataset[key] = value; });
-      return clone;
-    }
     const canonical = findTopLevelSurface(plugin);
     if (isFramedSurface(plugin, canonical)) {
       const existing = body && (
@@ -257,7 +225,7 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
         || (state.panes.length < 2 ? [...body.children].find((el) => el.dataset.workSurface === plugin && !claimed.has(el)) : null)
       );
       if (existing) return existing;
-      const canonicalHasLiveFrame = Boolean(canonical?.querySelector("iframe[data-plugin-frame]"));
+      const canonicalHasLiveFrame = Boolean(canonical?.querySelector("iframe[data-plugin-frame]") || canonical?.dataset.uiClientState === "loading");
       const canonicalInOtherPane = Boolean(canonical && canonical.parentElement !== pool && canonical.parentElement !== body && canonical.closest("[data-tab-pane]"));
       const canonicalInThisPaneOtherTab = Boolean(canonical && canonical.parentElement === body && canonical.dataset.paneTab && canonical.dataset.paneTab !== frameKey
         && (pane.tabs.some((item) => item.id === canonical.dataset.paneTab) || canonical.dataset.paneTab === pane.id + ":view"));

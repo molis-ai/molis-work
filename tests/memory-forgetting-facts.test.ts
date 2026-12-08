@@ -19,7 +19,9 @@ test("Independent forgetting facts preserve fixed identities and explicitly empt
   assert.deepEqual(decoded.decisions[0], { ...accepted, source_event_ids: ["original-a", "original-b"] });
   assert.equal(serializeMemoryForgetting(decoded), encoded);
   assert.deepEqual(parseMemoryForgetting('{"format_version":1,"decisions":[]}'), file());
-  for (const body of ["", "{}", "null", '{"format_version":1}', '{"format_version":2,"decisions":[]}'])
+  assert.deepEqual(parseMemoryForgetting('{"format_version":2,"decisions":[]}'), file(), "Decision 70 SLIM-08: tolerate non-1 format_version on read");
+  assert.deepEqual(parseMemoryForgetting('{"decisions":[]}'), file(), "Decision 70 SLIM-08: tolerate omitted format_version on read");
+  for (const body of ["", "{}", "null", '{"format_version":1}'])
     assert.throws(() => parseMemoryForgetting(body), { code: "memory.forgetting_invalid" });
 });
 
@@ -212,7 +214,7 @@ test("receipt batches read current facts at their boundaries and preserve all 75
   ledger.recordUses(uses);
   assert.equal(factReads, 2, "one fresh fact set plus the original owner check immediately before COMMIT");
   assert.deepEqual(markerIdentities, new Set(uses.map(use => use.memory_id)), "set queries still check every input identity's current marker");
-  const persisted = new DatabaseSync(join(f.home, "memory", "memory.db"), { readOnly: true });
+  const persisted = new DatabaseSync(join(f.home, "home", "home.db"), { readOnly: true });
   try {
     const rows = persisted.prepare("SELECT body FROM memory_uses WHERE receipt_id=? ORDER BY memory_id").all("complete-batch")
       .map(row => JSON.parse(String(row.body)));
@@ -228,7 +230,7 @@ test("receipt batches read current facts at their boundaries and preserve all 75
       ledger.setMarker("", `memory-forgotten:${uses[index]!.memory_id}`, {}, uses[index]!.at);
     const receipt = `late-${parity}`;
     ledger.recordUses(uses.map(use => ({ ...use, receipt_id: receipt })));
-    const persisted = new DatabaseSync(join(f.home, "memory", "memory.db"), { readOnly: true });
+    const persisted = new DatabaseSync(join(f.home, "home", "home.db"), { readOnly: true });
     try {
       const rows = persisted.prepare("SELECT body FROM memory_uses WHERE receipt_id=? ORDER BY memory_id").all(receipt)
         .map(row => JSON.parse(String(row.body)));
@@ -238,12 +240,12 @@ test("receipt batches read current facts at their boundaries and preserve all 75
   }
   ledger.forgetting.accept(selection());
   ledger.recordUses([{ ...uses[0]!, memory_id: "canonical", receipt_id: "accepted-before-batch" }]);
-  const persistedAccepted = new DatabaseSync(join(f.home, "memory", "memory.db"), { readOnly: true });
+  const persistedAccepted = new DatabaseSync(join(f.home, "home", "home.db"), { readOnly: true });
   try { assert.equal(persistedAccepted.prepare("SELECT COUNT(*) AS count FROM memory_uses WHERE receipt_id=?").get("accepted-before-batch")!.count, 0); }
   finally { persistedAccepted.close(); }
 });
 
-for (const fault of ["accepted", "released", "replaced", "linked", "damaged", "restore-pending"] as const)
+for (const fault of ["accepted", "released", "replaced", "linked", "damaged"] as const)
 test(`receipt batch rolls back every staged row when ${fault} changes during synchronous SQLite execution`, t => {
   const f = storage(t); initializeMemoryForgetting(f.input());
   const ledger = openMemoryLedger(f.input()); t.after(() => ledger.close());
@@ -266,7 +268,6 @@ test(`receipt batch rolls back every staged row when ${fault} changes during syn
           }
           if (fault === "linked") { fs.renameSync(target, target + ".original"); fs.symlinkSync(target + ".original", target); }
           if (fault === "damaged") fs.writeFileSync(target, "invalid current facts");
-          if (fault === "restore-pending") fs.writeFileSync(join(f.home, "agent-runtime", ".molis-home-restore.json"), "{}");
         }
         return result;
       });
@@ -276,11 +277,10 @@ test(`receipt batch rolls back every staged row when ${fault} changes during syn
   const use = { memory_id: "canonical", memory_version: 4, receipt_id: "rollback-whole-batch", at: "2026-11-06T00:00:00Z",
     consumer: "ui" as const, title: "No stale receipt", work_id: null, source: "recall" as const, state: "returned" as const };
   assert.throws(() => ledger.recordUses([use, { ...use, memory_id: "unrelated", state: "omitted" }]), {
-    code: fault === "accepted" ? "memory.conflict" : fault === "released" ? "storage.owner.closed"
-      : fault === "restore-pending" ? "storage.owner.recovery_required" : "memory.forgetting_invalid",
+    code: fault === "accepted" ? "memory.conflict" : fault === "released" ? "storage.owner.closed" : "memory.forgetting_invalid",
   });
   observe.mock.restore(); assert.equal(injected, true);
-  const persisted = new DatabaseSync(join(f.home, "memory", "memory.db"), { readOnly: true });
+  const persisted = new DatabaseSync(join(f.home, "home", "home.db"), { readOnly: true });
   try { assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_uses").get()!.count, 0); }
   finally { persisted.close(); }
   if (fault === "accepted") {
@@ -300,7 +300,7 @@ test("nested receipt phase rechecks facts again at its outer COMMIT and refuses 
     ledger.forgetting.accept(selection());
   }), { code: "memory.conflict" });
   assert.equal(ledger.marker("person-a", "also-rollback"), null);
-  const persisted = new DatabaseSync(join(f.home, "memory", "memory.db"), { readOnly: true });
+  const persisted = new DatabaseSync(join(f.home, "home", "home.db"), { readOnly: true });
   try { assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_uses").get()!.count, 0); }
   finally { persisted.close(); }
   assert.equal(ledger.forgetting.read().decisions.length, 1);
@@ -321,7 +321,7 @@ test("catching an inner receipt phase refusal cannot commit rows checked before 
   }), { code: "memory.conflict" });
   assert.equal(changed, true);
   assert.equal(ledger.marker("person-a", "caught-inner-marker"), null);
-  const persisted = new DatabaseSync(join(f.home, "memory", "memory.db"), { readOnly: true });
+  const persisted = new DatabaseSync(join(f.home, "home", "home.db"), { readOnly: true });
   try { assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_uses").get()!.count, 0); }
   finally { persisted.close(); }
   assert.equal(ledger.forgetting.read().decisions.length, 1);
@@ -353,7 +353,7 @@ test(`receipt set queries cannot revive a marker forgotten reentrantly during ${
     ledger.setMarker("person-a", "caught-marker-refusal", {}, uses[0]!.at);
   }), { code: "memory.conflict" });
   observe.mock.restore(); assert.equal(injected, true);
-  const persisted = new DatabaseSync(join(f.home, "memory", "memory.db"), { readOnly: true });
+  const persisted = new DatabaseSync(join(f.home, "home", "home.db"), { readOnly: true });
   try {
     assert.equal(persisted.prepare("SELECT COUNT(*) AS count FROM memory_uses WHERE receipt_id='reentrant-set'").get()!.count, 0,
       "neither the already-written chunk nor the later chunk survives the changed marker gate");
@@ -369,7 +369,7 @@ test(`receipt set queries cannot revive a marker forgotten reentrantly during ${
 
 test("receipt batches hold off a second SQLite marker writer and check its committed marker on the next batch", t => {
   const f = storage(t); initializeMemoryForgetting(f.input());
-  const ledger = openMemoryLedger(f.input()), writer = new DatabaseSync(join(f.home, "memory", "memory.db"));
+  const ledger = openMemoryLedger(f.input()), writer = new DatabaseSync(join(f.home, "home", "home.db"));
   t.after(() => { writer.close(); ledger.close(); });
   writer.exec("PRAGMA busy_timeout=0");
   const mark = writer.prepare("INSERT INTO memory_markers(actor_id,key,at,body) VALUES ('',?,?,?)");

@@ -1,7 +1,7 @@
 import { rankWorkLineEvents, placedWorkLineEvent, workLineTasksBySubject, WORK_LINE_UNDER_WAY_STATES } from "@molis-ai/molis-work-contracts/services/mainline";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isDeepStrictEqual } from "node:util";
-import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, TASK_SERVES_RELATION, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, assertWorkEventWindow, resolveActionSubject, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProvider, type ActionReference,
+import { ActionError, BACKGROUND_TASKS_OUTPUT_TYPE, TASK_SERVES_RELATION, WORK_EVENTS_INPUT_TYPE, WORK_EVENTS_OUTPUT_TYPE, assertWorkEventWindow, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionProvider, type ActionReference,
   type ActionSubject, type ActionView, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection, type BackgroundTaskCommand, type BackgroundTaskDecision, type BackgroundTaskPhrase, type OpenTarget, type RetainedActionAuthority, type TaskServesRole, type WorkEvent,
   type WorkEventCollection, type WorkEventWindow } from "@molis-ai/molis-work-contracts/platform/actions";
 import { STATE_RING_FAMILIES, type ReviewOwner, type ReviewReference, type StateRingState } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -9,7 +9,7 @@ import { MAINLINE_ARRANGE_PERMISSION, mainlineErrors, type BackgroundTaskCommand
   type WaitingItem, type WaitingReadResult, type WorkLineContainsRequest, type WorkLineEvent, type WorkLineReadRequest, type WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { PRESENTATION_VALUES_INPUT_TYPE, PRESENTATION_VALUES_OUTPUT_TYPE, type OwnedPresentationObject, type PresentationValues } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { checkItemPlacement, itemLineScope, placeInItem, taskBelongsToItem, type ItemLineScope, type MainlineItemPorts } from "./items.js";
-import { compareCodeUnits, createExecutionLifetime, isProjectReadQuery } from "@molis-ai/molis-work-plugin-sdk";
+import { resolveActionSubject, compareCodeUnits, createExecutionLifetime, isProjectReadQuery } from "@molis-ai/molis-work-plugin-sdk";
 import { MISSED_RUN_KIND, isRunDecisionOf, isRunsSource, missedRunTasks, missedRunsWindow } from "./missed-runs.js";
 
 export { MAINLINE_HOME_TABLES, MainlineStore } from "./store.js";
@@ -43,9 +43,9 @@ function openOf(value: unknown): OpenTarget | null {
  */
 function commandOf<Role extends string = BackgroundTaskCommand["role"]>(value: unknown, source: Required<ActionReference>, roles: readonly string[] = ["stop", "pause", "resume"]): { role: Role; action: Required<ActionReference>; input: Record<string, unknown>; summary: string } | null {
   if (!record(value) || !roles.includes(value.role as string) || typeof value.summary !== "string" || !record(value.input) || !record(value.action)) return null;
-  const { capability_id, version, provider_id } = value.action;
-  if (!text(capability_id, 200) || !Number.isSafeInteger(version) || (version as number) < 1 || (provider_id !== undefined && provider_id !== source.provider_id)) return null;
-  return { role: value.role as Role, action: { capability_id, version: version as number, provider_id: source.provider_id }, input: value.input, summary: value.summary };
+  const { capability_id, provider_id } = value.action;
+  if (!text(capability_id, 200) || (provider_id !== undefined && provider_id !== source.provider_id)) return null;
+  return { role: value.role as Role, action: { capability_id, provider_id: source.provider_id }, input: value.input, summary: value.summary };
 }
 function reviewRefOf(value: unknown): ReviewReference<ReviewOwner> | null {
   if (!record(value)) return null;
@@ -133,8 +133,8 @@ export function backgroundTaskRows(output: unknown, source: Required<ActionRefer
 const isTaskProvider = (view: ActionView) => view.action.output_type === BACKGROUND_TASKS_OUTPUT_TYPE && isProjectReadQuery(view);
 /** What the table reads: the task providers, and the owners of what runs on its own, whose missed runs wait on the person (WLN-39). */
 const isTaskSource = (view: ActionView) => isTaskProvider(view) || isRunsSource(view);
-const referenceOf = (view: ActionView): Required<ActionReference> => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
-const same = (a: ActionReference, b: Required<ActionReference>) => a.capability_id === b.capability_id && a.version === b.version && a.provider_id === b.provider_id;
+const referenceOf = (view: ActionView): Required<ActionReference> => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
+const same = (a: ActionReference, b: Required<ActionReference>) => a.capability_id === b.capability_id && a.provider_id === b.provider_id;
 
 /** One slow provider cannot keep the reader waiting or hold another's answer behind it. */
 async function beforeDeadline<T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>, milliseconds = 2_000, reason = "后台任务读取超时，请重试"): Promise<T> {
@@ -347,7 +347,7 @@ export async function readItemTasks(caller: ActionCallContext, client: ActionCli
 /** The source's next step, first ahead of now; it opens where the source object opens on the line, when it is there. */
 function suggestionOf(scope: ItemLineScope, window: WorkEventWindow, events: readonly WorkLineEvent[]): WorkLineEvent {
   const subject = scope.item.source!, step = scope.next!.step, on = events.find(event => sameSubject(event.subject, subject));
-  return { event_id: `next:${subject.kind}:${subject.id}`.slice(0, 1000), subject, title: step.text, summary: step.waiting_on ?? "", content: "", facts: [], category: "personal",
+  return { event_id: `next:${subject.kind}:${subject.id}`, subject, title: step.text, summary: step.waiting_on ?? "", content: "", facts: [], category: "personal",
     placement: "today", occurred_at: window.now, needs_attention: false, open: on?.open ?? null, id: JSON.stringify([scope.next!.source.provider_id, scope.next!.source.capability_id, subject.kind, subject.id]),
     source: scope.next!.source, origin: on?.origin ?? { surface: "mainline", title: subject.kind, icon: "next" }, wing: "next", rank: 0, waiting: false,
     tasks: { running: 0, waiting: 0, refs: [] }, suggestion: step };
@@ -380,7 +380,7 @@ async function heldEvents(reader: ActionCallContext, client: ActionClient, scope
         const waiting = mapping?.attention === "needs_decision" || mapping?.attention === "needs_acceptance";
         if (!waiting && !due && !happened) return [];
         const placement = waiting ? "active" : happened && !due ? "occurred" : "today";
-        return [{ event_id: `held:${entry.subject.id}`.slice(0, 1000), subject: entry.subject, title: (text(roles.title) ?? entry.subject.id).slice(0, 1000), summary: "", content: "", facts: [],
+        return [{ event_id: `held:${entry.subject.id}`, subject: entry.subject, title: text(roles.title) ?? entry.subject.id, summary: "", content: "", facts: [],
           category: "personal", placement, occurred_at: happened ?? due ?? window.now, ...(due ? { scheduled_at: due } : {}), ...(mapping ? { state: mapping.ring } : {}),
           needs_attention: waiting, open: null, id: JSON.stringify([view.provider.provider_id, view.capability_id, entry.subject.kind, entry.subject.id]),
           source: referenceOf(view), origin: { surface: "mainline", title: kind, icon: "item" } }];
@@ -495,6 +495,6 @@ function withArrangePermission(caller: ActionCallContext): ActionCallContext {
  */
 export async function openObject(caller: ActionCallContext, client: ActionClient, request: ObjectOpenRequest): Promise<ObjectOpenResult> {
   const { context } = await resolveActionSubject(client, caller, request.subject);
-  const title = context.title.trim().slice(0, 1000) || request.subject.id.slice(0, 1000);
+  const title = context.title.trim() || request.subject.id;
   return { subject: context.subject, title, target: context.open ? { kind: "item", surface: context.open.surface, id: context.open.id, title, label: uiText.text("workbench.mainline.open") } : null };
 }

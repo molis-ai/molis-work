@@ -23,7 +23,7 @@ import {
   ProjectsRepository,
 } from "./repository.js";
 import type { ProjectsSqliteDatabase } from "./sqlite.js";
-import { normalizeProjectWorkspace, ProjectWorkspaceService } from "./workspace.js";
+import { normalizeProjectWorkspace, ProjectWorkspaceService, type StoredDirectoryAccess } from "./workspace.js";
 import { PROJECT_OUTPUT_PATH_PREFIX, prepareProjectOutputDirectory, projectOutputId } from "./project-output.js";
 import { ProjectDeletionSteps } from "./deletion-steps.js";
 
@@ -34,12 +34,17 @@ export interface ProjectsModuleOptions {
   /** Where the Host keeps the project databases. The catalog stores no path: a project's is `<projects_directory>/<project_id>/molis-work.db` (W5-17). */
   projects_directory: string;
   /**
-   * Where the Host keeps default output directories: the realpath of the Home joined with `outputs`. The catalog stores no path for them:
+   * Where the Host keeps default locations: the realpath of the Home joined with `outputs`. The catalog stores no path for them:
    * a project's is `<outputs_directory>/<project_id>/` (specs/shared-sources-and-surfaces §3).
    */
   outputs_directory: string;
   /** The root Home, which a folder named for another device's directory may neither be in nor hold. The Home itself when absent. */
   root_home_directory?: string;
+  /**
+   * The person's stored read-only / read-write switch for a folder in a project, read from the unified permission service (batch 113 D-10).
+   * Absent (no Home bound to a permission service yet), every folder has its default access.
+   */
+  directory_access?: StoredDirectoryAccess;
   now?: () => string;
   id?: (prefix: string) => string;
   /** The Plugins a project may enable and their companions; the Host derives it from what it ships. */
@@ -92,8 +97,8 @@ export class ProjectsModule implements ProjectsApplicationApi {
     normalizeWorkspace: typeof normalizeProjectWorkspace;
     /**
      * Before anything touches a folder of a project on disk (§3 「碰磁盘之前」): `write` for what writes or starts a process there, `read`
-     * for what only reads. A default output directory is checked level by level and, for `write`, made; a folder the person chose is
-     * answered as it is. `exists: false` means the default output directory is not made yet (a listing reads it as empty).
+     * for what only reads. A default location is checked level by level and, for `write`, made; a folder the person chose is
+     * answered as it is. `exists: false` means the default location is not made yet (a listing reads it as empty).
      */
     prepareWorkspaceDirectory(workspaceId: string, mode: "read" | "write"): { path: string; exists: boolean };
     upsertWorkspaceMembership: ProjectWorkspaceService["upsertMembership"];
@@ -107,7 +112,7 @@ export class ProjectsModule implements ProjectsApplicationApi {
     this.records = new ProjectService(repository, options.projects_directory, now, id, options.plugins);
     const membership = new ProjectPluginMembershipService(repository, this.records);
     this.recycle = new ProjectRecycle(options.db, now, options.projects_directory);
-    this.workspaces = new ProjectWorkspaceService(repository, now, id, options.root_home_directory ?? dirnameOf(options.outputs_directory));
+    this.workspaces = new ProjectWorkspaceService(repository, now, id, options.root_home_directory ?? dirnameOf(options.outputs_directory), options.directory_access);
     this.deletionSteps = new ProjectDeletionSteps(options.db, now);
     const withSteps = (receipt: StoredProjectDeletion): ProjectDeletionRecord => ({ ...this.records.deletionRecord(receipt), owner_steps: this.deletionSteps.list(receipt.deletion_id) });
     this.query = {
@@ -128,7 +133,7 @@ export class ProjectsModule implements ProjectsApplicationApi {
       listWorkspaceMemberships: () => this.workspaces.listMemberships(),
       listWorkspaceDirectory: (projectId) => this.workspaces.listDirectory(projectId),
       projectDirectories: (projectId) => this.workspaces.directories(projectId),
-      outputDirectory: (projectId) => this.workspaces.outputDirectory(projectId),
+      defaultDirectory: (projectId) => this.workspaces.defaultDirectory(projectId),
       defaultOutputDirectoryId: (projectId) => projectOutputId(repository.db, this.records.get(projectId).project_id),
       workspaceIdAt: (canonicalPath) => {
         const place = repository.workspaces.placeOf(canonicalPath);
@@ -193,6 +198,7 @@ export {
   ProjectWorkspaceService,
 };
 export type {
+  StoredDirectoryAccess,
   ProjectRecordDraftInput,
   ProjectsSqliteDatabase,
   StoredProjectDeletion,
@@ -216,3 +222,8 @@ export {
   PROJECT_GUIDANCE_RECEIPTS, PROJECT_GUIDANCE_SCHEMA_SQL, PROJECT_GUIDANCE_TABLES, type ProjectGuidanceJournal, type ProjectGuidancePorts, type ProjectGuidance,
 } from "./project-guidance.js";
 export { PROJECT_GUIDANCE_JOURNAL, projectGuidanceReplica } from "./project-guidance-replica.js";
+export {
+  DEFAULT_INITIAL_PROJECT_PLUGIN_UUIDS,
+  defaultInitialProjectPluginIds,
+  type DefaultProjectPluginCatalogEntry,
+} from "./default-plugins.js";

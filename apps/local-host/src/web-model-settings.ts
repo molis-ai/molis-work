@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { ModelApiFormat, ModelPromptCacheMode, ModelRecord, ModelThinkingMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { ALL_MODEL_API_FORMATS, isModelThinkingMode, type ModelApiFormat, type ModelAuthMode, type ModelPromptCacheMode, type ModelRecord, type ModelThinkingMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -43,8 +43,10 @@ export async function handleModelSettingsHttp(
       }));
       if (!selection) throw new Error("请先保存供应商、密钥和启用的模型");
       const target = homeDirectory ? modelCheckTarget(homeDirectory, selection.provider) : undefined;
+      const closed = new AbortController();
+      response.once("close", () => { if (!response.writableFinished) closed.abort(); });
       let result: Awaited<ReturnType<typeof testConfiguredModel>>;
-      try { result = await testConfiguredModel(selection); }
+      try { result = await testConfiguredModel(selection, { ...(homeDirectory ? { home: homeDirectory } : {}), signal: closed.signal }); }
       catch (error) {
         const raw = error instanceof Error ? error.message : "";
         if (homeDirectory) rememberModelCheck(homeDirectory, selection.provider, target, "failed", modelCheckReason(raw));
@@ -56,10 +58,11 @@ export async function handleModelSettingsHttp(
     } else if (request.method === "POST" && providerId && !match[2]) {
       const body = await readLocalWebBody(request);
       if (typeof body.display_name !== "string" || typeof body.base_url !== "string"
-        || !["anthropic-messages", "openai-chat-completions"].includes(String(body.api_format))
+        || !ALL_MODEL_API_FORMATS.includes(String(body.api_format) as ModelApiFormat)
         || typeof body.enabled !== "boolean" || !Array.isArray(body.models)
-        || !["off", "best-effort", "required"].includes(String(body.prompt_cache))
-        || (body.thinking !== undefined && !["off", "adaptive"].includes(String(body.thinking)))
+        || (body.prompt_cache !== undefined && !["off", "best-effort", "required"].includes(String(body.prompt_cache)))
+        || (body.auth_mode !== undefined && !["key", "none"].includes(String(body.auth_mode)))
+        || (body.thinking !== undefined && !isModelThinkingMode(body.thinking))
         || (body.connection_id !== undefined && typeof body.connection_id !== "string")
         || (body.check_connection !== undefined && typeof body.check_connection !== "boolean")
         || (body.api_key !== undefined && typeof body.api_key !== "string")) throw new Error("供应商配置格式无效");
@@ -84,14 +87,21 @@ export async function handleModelSettingsHttp(
         input: {
           provider_id: providerId, display_name: body.display_name as string, base_url: body.base_url as string,
           api_format: body.api_format as ModelApiFormat, enabled: body.enabled as boolean,
-          prompt_cache: body.prompt_cache as ModelPromptCacheMode, models,
+          models,
+          // Left out: the provider keeps what it had, and a new one gets the defaults (`best-effort` cache, D-53; a key).
+          ...(body.prompt_cache === undefined ? {} : { prompt_cache: body.prompt_cache as ModelPromptCacheMode }),
+          ...(body.auth_mode === undefined ? {} : { auth_mode: body.auth_mode as ModelAuthMode }),
           ...(body.thinking === undefined ? {} : { thinking: body.thinking as ModelThinkingMode }),
         },
       };
       // Refused before a key becomes a connection, and checked before anything is written: a rejected form or a
       // failed check leaves nothing behind. The check waits on the network outside the catalog.
       const selection = await withCatalog({ homeDirectory }, (catalog) => planConnectionCheck(catalog, homeDirectory, save));
-      if (selection) await verifyModelConnection(selection);
+      if (selection) {
+        const closed = new AbortController();
+        response.once("close", () => { if (!response.writableFinished) closed.abort(); });
+        await verifyModelConnection(selection, { ...(homeDirectory ? { home: homeDirectory } : {}), signal: closed.signal });
+      }
       const result = await withCatalog({ homeDirectory }, (catalog) => commitModelProvider(catalog, homeDirectory, save));
       // The check passed for exactly what was just written: remember it against that version of the provider and its key.
       // The commit has just written the key's connection; its version is read right after, with nothing awaited in between.

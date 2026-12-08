@@ -35,7 +35,6 @@ import ts from "typescript";
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const PUNCTUATION = "：，、（）「」；！？";
 const PURE_PUNCTUATION = new RegExp(`^(?:\\s*[${PUNCTUATION}])+\\s*$`, "u");
-const HAS_PUNCTUATION = new RegExp(`[${PUNCTUATION}]`, "u");
 
 /** The product source this rule is about. Tests, docs, design prototypes, generated and packaged files are not source. */
 const SCANNED = [
@@ -74,7 +73,7 @@ const EXEMPT: ReadonlyArray<{ readonly file: RegExp; readonly reason: string }> 
   { file: /^apps\/local-host\/src\/agent-definitions\/(?:agent-definitions|builtin-instructions)\.ts$/u, reason: "agent instructions and their names, read by the model" },
   { file: /^plugins\/native\/[^/]+\/src\/prompts\.ts$/u, reason: "a plugin's model prompts, read by the model" },
   // 开发工具：`/__ui/catalog/bar` 的静态标本，不是产品界面（W4 会记 BL）。
-  { file: /^apps\/workbench\/src\/primitive-catalog\.ts$/u, reason: "the `/__ui/catalog/bar` development specimen board, not a product surface (W4 records it in a BL)" },
+  { file: /^apps\/workbench\/src\/board\/primitive-catalog\.ts$/u, reason: "the `/__ui/catalog/bar` development specimen board, not a product surface (W4 records it in a BL)" },
 ];
 
 /**
@@ -106,17 +105,16 @@ const JOINED_BASELINE: Readonly<Record<string, number>> = {
   "apps/local-host/src/computer/computer-desk.ts": 1,
   "apps/local-host/src/computer/computer-driver.ts": 2,
   "apps/local-host/src/computer/computer-windows.ts": 1,
-  "apps/local-host/src/connector-plugin-requests.ts": 1,
-  "apps/local-host/src/connector-words.ts": 1,
+  "apps/local-host/src/connectors/access.ts": 1,
   "apps/local-host/src/context-onboarding-documents.ts": 1,
   "apps/local-host/src/installer/uninstall.ts": 1,
   "apps/local-host/src/installer/web-service-operations.ts": 1,
+  "apps/local-host/src/integration-declarations.ts": 1,
   "apps/local-host/src/managed-project-deletion.ts": 1,
   "apps/local-host/src/model-connection-usages.ts": 1,
   "apps/local-host/src/plugin-development.ts": 1,
   "apps/local-host/src/project-deleted-hooks.ts": 2,
   "packages/design-system/src/baseline.ts": 1,
-  "packages/design-system/src/primitives/catalog-appearance-looks.ts": 1,
   "plugins/native/coding/src/continuation.ts": 1,
   "plugins/native/coding/src/history-digest.ts": 3,
   "plugins/native/coding/src/report-inputs.ts": 1,
@@ -149,7 +147,6 @@ const twoPass = (file: string, placeholder: string): boolean => TWO_PASS.some(ro
 
 interface Violation { readonly file: string; readonly line: number; readonly kind: string; readonly snippet: string }
 
-const rel = (file: string): string => path.relative(ROOT, file);
 const files = execFileSync("git", ["-c", "core.quotepath=off", "ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 1 << 30 })
   .split("\0").filter(Boolean)
   .filter(file => /\.(ts|mts)$/u.test(file) && !file.endsWith(".d.ts") && SCANNED.some(area => area.test(file)) && !NOT_SOURCE.test(file));

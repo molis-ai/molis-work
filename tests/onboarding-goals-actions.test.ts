@@ -22,7 +22,7 @@ import { callerPlugin, issuedCaller, registerProbe, startPlugin, withReaderRole 
 // Shelf is a platform part (44B): its one Home instance is there from the Host's start, in every project, so it is not among these.
 const RUNTIME_PLUGINS = ["4195638c-0ef3-4d89-9f95-e97baad5e8c8", "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb"];
 
-const personCaller = (projectId: string): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId,
+const personCaller = (projectId: string): ActionCallContext => ({ actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId,
   permissions: ["goals:read", "goals:write", "artifact:read", "files:read", "git:read"] });
 
 test("Goals is a Runtime plugin of the project: the default client starts it before a call, an unprepared one reaches none of its actions", async () => {
@@ -60,7 +60,7 @@ test("PEQ-01: a Run reads the project guidance through the platform's action, on
   const composition = ensureSystemAgentService(host, home);
   const captured: AgentStartRequest[] = [];
   // A round is started by a plugin the Host started (R8 batch 3), in that plugin's own session.
-  const store = new LocalProjectDatabase(join(home, "plugins.db")), starter = withReaderRole(callerPlugin("guided-starter", "project", {}, [agentHostCapabilities.startRun.capability_id]));
+  const store = new LocalProjectDatabase(join(home, "plugins.db")), starter = withReaderRole(callerPlugin("guided-starter", {}));
   let owner: AgentSessionOwner | undefined;
   composition.agentHost.register({
     descriptor: { runtime_id: "probe", display_name: "Probe", provider_version: "1", capabilities: { ...emptyCapabilityMatrix(), "run.start": "supported" } },
@@ -84,7 +84,7 @@ test("PEQ-01: a Run reads the project guidance through the platform's action, on
   try {
     const management = managementGoals(host.actionClient(reference), "guided");
     await management.invoke(goalsActions.initialize, { idempotency_key: "init" });
-    await management.invoke(projectGuidanceActions.add, { kind: "constraint", content: "保留源文件。", reason: "项目边界", confirmation_summary: "用户确认", user_confirmed: true, idempotency_key: "add" });
+    await management.invoke(projectGuidanceActions.add, { kind: "constraint", content: "保留源文件。", reason: "项目边界", confirmation_summary: "用户确认", idempotency_key: "add" });
     const probe = registerProbe(host.actionRegistry(reference), "project");
     await startPlugin(host, reference, store, starter, { home });
     const issued = await issuedCaller(probe, starter, "guided"), rounds = starter.actions("guided");

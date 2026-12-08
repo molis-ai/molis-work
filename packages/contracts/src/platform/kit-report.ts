@@ -22,7 +22,7 @@ function closedThroughout(schema: unknown): ActionSchema {
 import type { ExternalToolId } from "./external-tools.js";
 import type { AgentRoleExecution } from "./plugin-agent.js";
 import type { PersonalCharacterRef, ProjectCharacterMemberRef } from "../modules/character-role-scope.js";
-import { SKILL_CATALOG_ENTRY_SCHEMA, SKILL_SCENE_CHOICE_SCHEMA, type SkillCatalogEntry, type SkillPackTrust, type SkillSceneChoice } from "../services/skills.js";
+import { SKILL_CATALOG_ENTRY_SCHEMA, SKILL_SCENE_CHOICE_SCHEMA, type SkillCatalogEntry, type SkillSceneChoice } from "../services/skills.js";
 
 // What each owner reports of its own AI kit entries — Skills, prompts, roles, tools, MCP — for the kit page (`kit.catalog.list@1`,
 // `services/kit`) to gather into packs (specs/capability-pack/contract-design.md §4.5, §4.6). The Host finds reporters by these two
@@ -42,7 +42,7 @@ export type KitEntryKey = string;
 
 /** Where an entry comes from. Never a credential, an endpoint with a secret or a raw local path. */
 export type KitSource =
-  | { kind: "plugin"; plugin_id: string; title: string; version: string; install_id: string; publisher_label: string; trust: SkillPackTrust }
+  | { kind: "plugin"; plugin_id: string; title: string; install_id: string; publisher_label: string }
   | { kind: "system"; module: string; title: string }
   /** The Agent runtime's own tools. */
   | { kind: "runtime"; package: string; version: string }
@@ -161,47 +161,42 @@ export const KIT_REPORT_OUTPUT_TYPE = "molis.kit-report.output.v1";
 export type KitReportInput = Record<string, never>;
 /**
  * A pack header the plugin install service gives for a plugin installation (§4.4), from its own install record: who it is (name,
- * version, publisher, trust) and its state. Never from a plugin reporter.
+ * version and publisher label) and its state. Never from a plugin reporter.
  */
 export interface KitReportedPack {
   source: Extract<KitSource, { kind: "plugin" }>;
   description: string;
   status: "enabled" | "disabled" | "uninstalled";
-  /** Its signed content package is kept as installed, so 「导出这个包」 can carry it (`plugins.package.export@1`). */
+  /** Its content package is kept as installed, so 「导出这个包」 can carry it (`plugins.package.export@1`). */
   exportable?: true;
-  upgraded?: { from: string; to: string; at: string };
 }
 export interface KitReport { entries: KitReportedEntry[]; packs?: KitReportedPack[]; scenes?: SkillSceneChoice[] }
 
-/** Limits written into the schemas (§4.5). */
-export const KIT_LIMITS = { nameChars: 200, descriptionChars: 2000, where: 20, whereChars: 200, declared: 64, entriesPerReporter: 2000, rolesPerPack: 64 } as const;
-
-const id = { type: "string", minLength: 1, maxLength: 200 } as const;
-const text = (maxLength: number) => ({ type: "string", maxLength } as const);
+const id = { type: "string", minLength: 1 } as const;
+const text = { type: "string" } as const;
 const count = { type: "integer", minimum: 0 } as const;
-const words = (maxLength: number) => ({ type: "array", maxItems: maxLength, items: id } as const);
+const words = { type: "array", items: id } as const;
 const executions = { "read-only": true, "text-edit": true, "workspace-write": true, operate: true } satisfies Record<AgentRoleExecution, true>;
-const trusts = { host: true, pinned: true, home_local: true } satisfies Record<SkillPackTrust, true>;
 
 /** A pack id (§4.1): the only three forms there are. */
-export const KIT_PACK_ID_SCHEMA: ActionSchema = { type: "string", maxLength: 220, pattern: "^(?:plugin:[^\\s]{1,200}|system:builtin|system:characters)$" };
+export const KIT_PACK_ID_SCHEMA: ActionSchema = { type: "string", pattern: "^(?:plugin:[^\\s]+|system:builtin|system:characters)$" };
 /** A same-origin path: never another origin, never `//` or `/\`, and no control characters or spaces. Whose surface it is the gatherer checks (§4.6). */
-export const KIT_MANAGE_LINK_SCHEMA: ActionSchema = object({ href: { type: "string", maxLength: 1000, pattern: "^/(?![/\\\\])[^\\u0000-\\u0020\\u007f]*$" }, label: text(KIT_LIMITS.nameChars) });
-export const KIT_VERSION_SCHEMA: ActionSchema = object({ label: text(KIT_LIMITS.nameChars), change: { oneOf: [
+export const KIT_MANAGE_LINK_SCHEMA: ActionSchema = object({ href: { type: "string", pattern: "^/(?![/\\\\])[^\\u0000-\\u0020\\u007f]*$" }, label: text });
+export const KIT_VERSION_SCHEMA: ActionSchema = object({ label: text, change: { oneOf: [
   object({ kind: { const: "default_updated" }, base_version: count, default_version: count }),
   object({ kind: { const: "discovered" }, added: count, removed: count, changed: count }),
 ] } }, ["label"]);
 const characterRef = { oneOf: [object({ kind: { const: "personal" }, character_id: id }), object({ kind: { const: "project" }, member_id: id })] };
-const pluginSource = object({ kind: { const: "plugin" }, plugin_id: id, title: text(KIT_LIMITS.nameChars), version: id, install_id: id,
-  publisher_label: text(KIT_LIMITS.nameChars), trust: { enum: Object.keys(trusts) } });
+const pluginSource = object({ kind: { const: "plugin" }, plugin_id: id, title: text, install_id: id,
+  publisher_label: text });
 /** The plugin form of `KitSource`: a plugin pack's installation. */
 export const KIT_PLUGIN_SOURCE_SCHEMA: ActionSchema = pluginSource;
 export const KIT_SOURCE_SCHEMA: ActionSchema = { oneOf: [pluginSource,
-  object({ kind: { const: "system" }, module: id, title: text(KIT_LIMITS.nameChars) }),
+  object({ kind: { const: "system" }, module: id, title: text }),
   object({ kind: { const: "runtime" }, package: id, version: id }),
-  object({ kind: { const: "character" }, role: characterRef, title: text(KIT_LIMITS.nameChars) }),
-  object({ kind: { const: "mcp_server" }, owner: { enum: ["project", "connection"] }, server_id: id, label: text(KIT_LIMITS.nameChars) }),
-  object({ kind: { const: "outbound" }, title: text(KIT_LIMITS.nameChars) }),
+  object({ kind: { const: "character" }, role: characterRef, title: text }),
+  object({ kind: { const: "mcp_server" }, owner: { enum: ["project", "connection"] }, server_id: id, label: text }),
+  object({ kind: { const: "outbound" }, title: text }),
 ] };
 const roleRef = { oneOf: [object({ kind: { const: "plugin" }, owner_id: id, role_id: id }), ...characterRef.oneOf, object({ kind: { const: "assistant" } })] };
 const mcpRef = { oneOf: [
@@ -211,33 +206,33 @@ const mcpRef = { oneOf: [
   object({ part: { const: "outbound" }, client_id: id }),
 ] };
 const mcpState = object({ server_enabled: { type: "boolean" }, health: { enum: ["connected", "disconnected", "unavailable", "not-reattached"] },
-  action_available: { type: "boolean" }, granted_to: { type: "array", maxItems: 200, items: object({ client_id: id, title: text(KIT_LIMITS.nameChars), external_tool: id }, ["client_id", "title"]) } }, []);
+  action_available: { type: "boolean" }, granted_to: { type: "array", items: object({ client_id: id, title: text, external_tool: id }, ["client_id", "title"]) } }, []);
 const usage = { oneOf: [
   object({ kind: { const: "recent" }, count, last_at: { type: ["string", "null"] }, kept: { oneOf: [object({ rows_per_key: count }), object({ days: count })] } }),
   object({ kind: { const: "last_only" }, last_at: id }), object({ kind: { const: "none" } }), object({ kind: { const: "not_counted" } }),
 ] };
 const availability = { oneOf: [object({ available: { const: true } }),
-  object({ available: { const: false }, reason: id, detail: text(KIT_LIMITS.descriptionChars) }, ["available", "reason"])] };
+  object({ available: { const: false }, reason: id, detail: text }, ["available", "reason"])] };
 
 /** Each kind's own fields; the closed schemas below take nothing else, so a body, a credential, an endpoint or a path has no field. */
 const KINDS = {
   skill: { skill: SKILL_CATALOG_ENTRY_SCHEMA },
   prompt: { ref: object({ owner_id: id, prompt_id: id }), prompt: object({ use: { enum: ["agent", "instruction"] }, edited: { type: "boolean" },
-    roles: { type: "array", maxItems: KIT_LIMITS.rolesPerPack, items: roleRef } }) },
-  role: { ref: roleRef, role: object({ subagent: { type: "boolean" }, execution: { enum: Object.keys(executions) }, host_tools: words(KIT_LIMITS.declared) }, ["subagent", "host_tools"]) },
+    roles: { type: "array", items: roleRef } }) },
+  role: { ref: roleRef, role: object({ subagent: { type: "boolean" }, execution: { enum: Object.keys(executions) }, host_tools: words }, ["subagent", "host_tools"]) },
   tool: { ref: object({ tool: id }), tool: object({ origin: { enum: [...KIT_TOOL_ORIGINS] }, writes: { type: "boolean" } }) },
   mcp: { ref: mcpRef, mcp: mcpState },
 } satisfies Record<KitKind, Record<string, unknown>>;
-const COMMON = { entry_id: id, name: { ...id, maxLength: KIT_LIMITS.nameChars }, description: text(KIT_LIMITS.descriptionChars), version: KIT_VERSION_SCHEMA,
-  declares: object({ tools: words(KIT_LIMITS.declared), permissions: words(KIT_LIMITS.declared), connector_categories: words(KIT_LIMITS.declared) }),
-  scope: { enum: ["project", "home"] }, where: { type: "array", maxItems: KIT_LIMITS.where, items: text(KIT_LIMITS.whereChars) }, availability, usage,
+const COMMON = { entry_id: id, name: id, description: text, version: KIT_VERSION_SCHEMA,
+  declares: object({ tools: words, permissions: words, connector_categories: words }),
+  scope: { enum: ["project", "home"] }, where: { type: "array", items: text }, availability, usage,
   manage: KIT_MANAGE_LINK_SCHEMA, export: { enum: ["package", "user_data", "reference", "none"] } };
 const REQUIRED = ["entry_id", "name", "description", "version", "declares", "scope", "where", "availability", "usage", "export"];
 
 /** One schema per kind: a reported entry (`source`, `pack` optional), or a gathered one (stamped, keyed, with its reporter). */
 function entrySchema(gathered: boolean): ActionSchema {
-  const extra = gathered ? { source: KIT_SOURCE_SCHEMA, pack: KIT_PACK_ID_SCHEMA, key: { type: "string", minLength: 1, maxLength: 420 },
-    reporter: object({ provider_id: id, title: text(KIT_LIMITS.nameChars) }), in_packs: { type: "array", items: KIT_PACK_ID_SCHEMA } }
+  const extra = gathered ? { source: KIT_SOURCE_SCHEMA, pack: KIT_PACK_ID_SCHEMA, key: { type: "string", minLength: 1 },
+    reporter: object({ provider_id: id, title: text }), in_packs: { type: "array", items: KIT_PACK_ID_SCHEMA } }
     : { source: KIT_SOURCE_SCHEMA, pack: KIT_PACK_ID_SCHEMA };
   const required = gathered ? [...REQUIRED, "source", "pack", "key", "reporter"] : REQUIRED;
   return { oneOf: Object.entries(KINDS).map(([kind, fields]) => ({ type: "object", additionalProperties: false,
@@ -248,19 +243,16 @@ export const KIT_REPORTED_ENTRY_SCHEMA: ActionSchema = closedThroughout(entrySch
 /** `KitEntry`, closed: one entry of `kit.catalog.list@1`'s answer. */
 export const KIT_ENTRY_SCHEMA: ActionSchema = closedThroughout(entrySchema(true));
 
-const upgraded = object({ from: id, to: id, at: id });
-/** `{ from, to, at }` of a plugin pack's last upgrade, from the install record. */
-export const KIT_UPGRADED_SCHEMA: ActionSchema = upgraded;
 export const KIT_REPORT_INPUT_SCHEMA: ActionSchema = inputSchemaFor<KitReportInput>()(object({}));
 /**
  * `KitReport`, closed. The dispatcher checks every answer against it: one extra field anywhere (a `body`, say) voids that reporter's
  * whole answer, which the gatherer lists among its issues.
  */
 export const KIT_REPORT_OUTPUT_SCHEMA: ActionSchema = closedThroughout(object({
-  entries: { type: "array", maxItems: KIT_LIMITS.entriesPerReporter, items: KIT_REPORTED_ENTRY_SCHEMA },
-  packs: { type: "array", maxItems: KIT_LIMITS.entriesPerReporter, items: object({ source: pluginSource, description: text(KIT_LIMITS.descriptionChars),
-    status: { enum: ["enabled", "disabled", "uninstalled"] }, exportable: { const: true }, upgraded }, ["source", "description", "status"]) },
-  scenes: { type: "array", maxItems: 200, items: SKILL_SCENE_CHOICE_SCHEMA },
+  entries: { type: "array", items: KIT_REPORTED_ENTRY_SCHEMA },
+  packs: { type: "array", items: object({ source: pluginSource, description: text,
+    status: { enum: ["enabled", "disabled", "uninstalled"] }, exportable: { const: true } }, ["source", "description", "status"]) },
+  scenes: { type: "array", items: SKILL_SCENE_CHOICE_SCHEMA },
 }, ["entries"]));
 
 /**
@@ -268,9 +260,9 @@ export const KIT_REPORT_OUTPUT_SCHEMA: ActionSchema = closedThroughout(object({
  * credential. Audiences are the owner's rule, `user` at least. It declares `concurrent` like `kit.catalog.list@1` (contract-design §10):
  * on a project's serial line one slow reporter would hold up the others; it submits nothing, so no `beforeEffect`.
  */
-export function defineKitReportAction(capabilityId: string, version: number, title: string, permissions: string[],
+export function defineKitReportAction(capabilityId: string, title: string, permissions: string[],
   options: { scope?: "project" | "home"; audiences?: ActionAudience[]; title_text?: TextRef; description_text?: TextRef } = {}): ActionDefinition<KitReportInput, KitReport> {
-  return { capability_id: capabilityId, version, operation: "query", action: { title,
+  return { capability_id: capabilityId, operation: "query", action: { title,
     ...(options.title_text ? { title_text: options.title_text } : {}),
     description: "列出这个范围里的技能、提示词、角色、工具或 MCP 条目；只读，不会连接外部服务或执行工具。",
     description_text: options.description_text ?? { key: "common.kit-report.description" },

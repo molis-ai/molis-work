@@ -6,16 +6,13 @@ import { createFormPlugin, FORM_PROJECT_PLUGIN_ID, formManifest, FORM_CLIENT_FAC
  * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
  */
 export const registration: PluginRegistration = {
-  project_plugin_id: FORM_PROJECT_PLUGIN_ID, catalog_order: 16,
+  project_plugin_id: FORM_PROJECT_PLUGIN_ID,
   manifest: formManifest,
   project_runtime: { create: createFormPlugin, package_name: "@molis-ai/molis-work-plugin-form", factory_export: "createFormPlugin" },
   workbench: {
     order: 10,
     contributions: [formUiContribution],
     stylesheet: FORM_STYLES,
-    // Goals' event documents, drawn in the shell, use this class.
-    stylesheetShared: ["form-note"],
     clientFactory: FORM_CLIENT_FACTORY_SCRIPT,
-    searchRow: { selector: "[data-form-id]", idDataset: "formId" },
   },
 };

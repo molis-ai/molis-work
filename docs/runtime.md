@@ -61,12 +61,12 @@ Runtime 可以请求决定、读取状态并引用已有决定。把具体变化
 ```text
 goals.state.read → 核对当前约定、要求、依赖与决定
   → goals.closure.submit(kind=complete 或 cancel)
-  → completed / cancelled 后需要继续：goals.work.resume(reason=具体原因)
+  → completed / cancelled 后需要继续：goals.work.resume(reason=原因，可省)
 ```
 
-记录成功不等于完成成立。`goals.closure.submit` 的完成回执只有 `completion_applied=true` 才表示正式完成；当前版本仍有验收缺口时，可以保存收尾报告而不应用完成结论。按返回差距处理具体未满足项。缺失或过期版本等非法输入则直接拒绝，不保存本次收尾。
+记录成功不等于完成成立。`goals.closure.submit` 的完成回执只有 `completion_applied=true` 才表示正式完成；当前版本仍有验收缺口时，可以保存收尾报告而不应用完成结论。按返回差距处理具体未满足项。版本号可省（省略时以后写为准）；给了但已过期的版本直接拒绝，不保存本次收尾。
 
-结果发生实质修改、有效反证等情况可能使原完成退出当前生效；历史报告和完成依据保留。普通无关笔记或报告不会自动重开目标。对 `completed` 和 `cancelled` 都用同一个 `goals.work.resume`，原因必填；已经open时不创建多余的新一轮，同键重试不会重复恢复。
+结果发生实质修改、有效反证等情况可能使原完成退出当前生效；历史报告和完成依据保留。普通无关笔记或报告不会自动重开目标。对 `completed` 和 `cancelled` 都用同一个 `goals.work.resume`，原因可写可不写；已经open时不创建多余的新一轮，同键重试不会重复恢复。
 
 ## 按需调整结构
 
@@ -80,4 +80,4 @@ goals.state.read → 核对当前约定、要求、依赖与决定
 
 切换Goal不会自动改绑终端或发送消息。Host Session、终端进程与面板继续承担各自职责。
 
-项目库的打开层只认当前 schema 版本、不就地升级；低版本由启动升级过程先升（`apps/local-host/src/platform-upgrade-stores.ts`、`packages/storage/src/sqlite-upgrade.ts`，[U1 设计](../specs/upgrade-continuity/upgrade-chain-design.md) §3、§4）；V3 导入已删除。事件之前的 Claim、Run、Evidence、Review 历史已删除（#268），事件是唯一的工作协议。
+项目库的打开层只认当前 schema 版本，版本或结构不同即拒绝、不转换（开发前阶段零迁移，决定 70）；V3 导入已删除。事件之前的 Claim、Run、Evidence、Review 历史已删除（#268），事件是唯一的工作协议。

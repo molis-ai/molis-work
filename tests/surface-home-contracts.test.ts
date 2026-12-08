@@ -2,36 +2,42 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionService, compileActionSchema, sampleRetainedActionDirectory, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import { bindActionClient, bindActionHandler, defineSubjectContextAction, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { definePresentationOverviewAction, definePresentationValuesAction, type PresentationOverviewDeclaration, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, definePresentationOverviewAction, definePresentationValuesAction, type PresentationOverviewDeclaration, type PresentationValues, type PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { readPresentationOverview } from "@molis-ai/molis-work-plugin-sdk";
 import { PLACEMENT_PROVIDER_ID, placementActions } from "@molis-ai/molis-work-contracts/services/placement";
-import { SURFACE_HOME_ORDER_LIMIT, SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceDescription, type SurfaceGroup, type SurfaceInstallationRef, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import { SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceDescription, type SurfaceGroup, type SurfaceInstallationRef, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { assertSurfaceDescription, isPresentationOverviewReader, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { SurfaceCompositionService, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 const owner = "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c";
 // The notes owner keys its words with `notes`: its Manifest's ui.locales.text_prefix, which the Host reads into its catalog entry.
 const NOTES_LOCALES = { default: "zh", available: ["zh"], text_prefix: "notes" };
 const words = pluginTextOwner({ plugin_uuid: owner, ui: { locales: NOTES_LOCALES } });
-const release = { scope: "project", install_id: "notes-project", installation_generation: "gen-2", version: "1.2.0", manifest_digest: "notes-digest" } satisfies SurfaceInstallationRef;
-const overview = definePresentationOverviewAction("notes.overview", 1, "Overview", []);
+const release = { scope: "project", install_id: "notes-project", installation_generation: "gen-2", manifest_digest: "notes-digest" } satisfies SurfaceInstallationRef;
+const overview = definePresentationOverviewAction("notes.overview", "Overview", []);
 const open = { view_id: "stage", panel: "create-dialog" };
 // The start form is the start action's own (contract-design §2.4): its intake's `start.open`, and the overview names only the action.
-const formWith = (route: Record<string, unknown>) => ({ capability_id: "notes.create", version: 1, operation: "command", action: {
+const formWith = (route: Record<string, unknown>) => ({ capability_id: "notes.create", operation: "command", action: {
   scope: "project", kind: "operation", effect: "local_write", audiences: ["user"], permissions: [], subject_kinds: [], title: "Create", description: "Create a note",
   input_schema: { type: "object", properties: { title: { type: "string" } }, required: ["title"] },
   intake: { intake_id: "notes.create", item_kind: "note", title: "Note", verb: "Create", describe: "Create a blank note", accepts: [], examples: [],
     start: { title: "Write a note", hint: "Write it down first.", open: route } },
-} }) as ActionDefinition;
+} }) as unknown as ActionDefinition;
 const formAction = formWith(open);
-const declaration = { capability_id: "notes.overview", version: 1,
-  start: [{ capability_id: "notes.create", version: 1 }] } satisfies PresentationOverviewDeclaration;
+const declaration = { capability_id: "notes.overview", 
+  start: [{ capability_id: "notes.create" }] } satisfies PresentationOverviewDeclaration;
 
 test("SSC-18 overview declarations require the common free read protocol and an own Manifest stage for the start form", () => {
   const manifest = { plugin_uuid: owner, actions: [overview, formAction], ui: { views: [{ view_id: "stage", slot: "stage" }], locales: NOTES_LOCALES },
     presentation: { objects: [], overview: declaration } };
   assert.equal(overview.action.execution?.cost, "none");
+  // SLIM-20-L1s: manifest parsing and directory discovery both copy the next_cursor type array.
+  const copied = structuredClone(overview);
+  assert.equal(isPresentationOverviewReader(copied), true);
+  const schema = PRESENTATION_OVERVIEW_OUTPUT_SCHEMA;
+  assert.equal(isPresentationOverviewReader({ ...copied, action: { ...copied.action, output_schema: { ...schema,
+    properties: { ...schema.properties, next_cursor: { type: ["string", "number"] } } } } }), false);
   assert.equal(isPresentationOverviewReader(overview), true);
   assert.deepEqual(validatePresentationDeclaration(manifest), []);
   // One home: a plugin's page does not stand in for it (decision 62). A Manifest that still names one is refused, not read around.
@@ -47,7 +53,8 @@ test("SSC-18 overview declarations require the common free read protocol and an 
     assert.equal(isPresentationOverviewReader(bad), false);
     assert.match(validatePresentationDeclaration({ ...manifest, actions: [bad, formAction] }).join("\n"), /definePresentationOverviewAction/);
   }
-  for (const route of [{ ...open, view_id: "another-owner" }, { ...open, panel: "x".repeat(101) }, { ...open, url: "/external" }]) {
+  assert.deepEqual(validatePresentationDeclaration({ ...manifest, actions: [overview, formWith({ ...open, panel: "x".repeat(101) })] }), []);
+  for (const route of [{ ...open, view_id: "another-owner" }, { ...open, panel: "" }, { ...open, url: "/external" }]) {
     assert.match(validatePresentationDeclaration({ ...manifest, actions: [overview, formWith(route)] }).join("\n"),
       /presentation\.overview\.start\[0\] 的 intake\.start\.open/);
   }
@@ -57,28 +64,24 @@ test("SSC-18 overview declarations require the common free read protocol and an 
 const card = {
   summary: { owner, key: "notes.home.empty" },
   note: { owner: "workbench", key: "common.presentation.unreadable" },
-  start: [{ kind: "form", ...open, installation: release, action: { ref: "notes.create@1", provider_id: owner, primary: true } }],
+  start: [{ kind: "form", ...open, installation: release, action: { ref: "notes.create", provider_id: owner, primary: true } }],
   open: { kind: "stage", view_id: "stage", installation: release },
 } satisfies SurfacePluginCard;
 
 const group = { kind: "plugin", owner_plugin_id: owner, state: "ok", items: [], plugin_card: card } satisfies SurfaceGroup;
 const description = (groups: SurfaceGroup[]): SurfaceDescription => ({ composed_by: "rules", revision: "home-r1", corrections_revision: "0", groups });
 
-test("SCS-11 SCS-12 SSC-18 the Kernel action contract closes home order, start routes, installation bindings and card groups", async () => {
-  const service = new ActionService();
+test("SCS-11 SCS-12 SSC-18 the Kernel action contract closes start routes, installation bindings and card groups", async () => {
+  const settled: Array<{ ok: boolean; output_mismatch?: readonly string[] }> = [];
+  const service = new ActionService(undefined, { settled: (_call, _described, outcome) => { settled.push(outcome); } });
   let answer: unknown = description([group]), calls = 0;
   const compose = surfaceCompositionActions.compose;
   service.registerProvider({ provider: { provider_id: SURFACES_PROVIDER_ID, kind: "system", title: "Surfaces", project_id: "project" },
-    definitions: [compose], handlers: [{ capability_id: compose.capability_id, version: compose.version, handle: () => { calls++; return answer; } }] });
+    definitions: [compose], handlers: [{ capability_id: compose.capability_id, handle: () => { calls++; return answer; } }] });
   const caller: ActionCallContext = { actor_id: "local-person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "project", permissions: [] };
   const home = { slot: { kind: "home" } };
   const ask = (input: unknown = home) => service.invoke(caller, compose, input);
-  assert.deepEqual(await ask({ ...home, home_order: [owner] }), answer);
-  for (const input of [
-    { ...home, home_order: [owner, owner] },
-    { ...home, home_order: Array.from({ length: SURFACE_HOME_ORDER_LIMIT + 1 }, (_, index) => testPluginUuid(`home-order-${index}`)) },
-    { slot: { kind: "attention" }, home_order: [owner] },
-  ]) await assert.rejects(ask(input), { code: "actions.input_invalid" });
+  assert.deepEqual(await ask(home), answer);
   assert.equal(calls, 1);
 
   const start = card.start[0]!;
@@ -91,14 +94,17 @@ test("SCS-11 SCS-12 SSC-18 the Kernel action contract closes home order, start r
     { enable: { kind: "home_plugin_settings", installation: release } },
   ]) {
     answer = { ...description([]), groups: [{ ...group, plugin_card }] };
-    await assert.rejects(ask(), { code: "actions.output_invalid" });
+    assert.deepEqual(await ask(), answer);
+    assert.ok((settled.at(-1)?.output_mismatch?.length ?? 0) > 0);
   }
   answer = { ...description([]), groups: [{ kind: "attention", state: "ok", items: [], plugin_card: card }] };
-  await assert.rejects(ask(), { code: "actions.output_invalid" });
+  assert.deepEqual(await ask(), answer);
+  assert.ok((settled.at(-1)?.output_mismatch?.length ?? 0) > 0);
   // The action's output schema no longer knows a group that stands a plugin's page in for the home, nor its field.
   const stand = { installation: release, view_id: "stage" };
   answer = { ...description([]), groups: [{ kind: "lead", owner_plugin_id: owner, state: "ok", items: [], lead: stand }] };
-  await assert.rejects(ask(), { code: "actions.output_invalid" });
+  assert.deepEqual(await ask(), answer);
+  assert.ok((settled.at(-1)?.output_mismatch?.length ?? 0) > 0);
   // Outputs are open (W1-b): a field the schema does not declare is data the reader leaves alone, not a refusal. Nothing reads a start's
   // `prepared_input` or a group's `lead`: a pressed start is matched to the card the Host composed itself and invoked with `{}`.
   for (const extra of [{ ...card, start: [{ ...start, action: { ...start.action, prepared_input: { title: "confidential" } } }] }]) {
@@ -149,7 +155,7 @@ test("POLISH-78 POLISH-82 the SDK keeps an owner's outline and opening sentences
   assert.deepEqual(assertSurfaceDescription(candidate, candidate), { description: candidate, dropped: [] });
   // Lengths are counted as the overview's schema counts them (code points): a sentence the owner's answer passed is not refused
   // here, where a refusal would cost every plugin its place on the page.
-  const astral = "𠀀", full = description([{ ...written, plugin_card: { ...card, lede: { ...lede, sentences: [{ text: astral.repeat(600), sources: [astral.repeat(200)] }] } } }]);
+  const astral = "𠀀", full = description([{ ...written, plugin_card: { ...card, lede: { ...lede, sentences: Array.from({ length: 9 }, () => ({ text: astral.repeat(601), sources: ["a", "b", "c", "d", astral.repeat(201)] })) } } }]);
   assert.deepEqual(assertSurfaceDescription(full, full).dropped, []);
   // The assistant arranges; it cannot rewrite the tree, the counts or the sentences.
   const picked = (groups: unknown[]) => ({ ...candidate, composed_by: "assistant", groups }) as SurfaceDescription;
@@ -158,21 +164,20 @@ test("POLISH-78 POLISH-82 the SDK keeps an owner's outline and opening sentences
     ["a rewritten count", [written, { ...outline, outline: [{ ...outline.outline[0], progress: { done: 2, total: 2 } }, outline.outline[1]] }]],
     ["a rewritten sentence", [{ ...written, plugin_card: { ...card, lede: { ...lede, sentences: [{ text: "一切正常。" }] } } }, outline]],
   ] as const) assert.throws(() => assertSurfaceDescription(picked([...groups]), candidate), { code: "actions.output_invalid" }, what);
+  const subjects = Array.from({ length: 13 }, (_, index) => String(index));
+  const whole = description([{ ...outline, items: subjects.map(row), outline: subjects.map(id => ({ subject: goal(id), depth: 0 as const })) }]);
+  assert.deepEqual(assertSurfaceDescription(whole, whole), { description: whole, dropped: [] });
   const wrong: ReadonlyArray<readonly [string, unknown]> = [
     ["a tree that starts with a child", { ...outline, outline: [{ subject: goal("a"), depth: 1 }] }],
     ["more done than there is", { ...outline, outline: [{ subject: goal("a"), depth: 0, progress: { done: 3, total: 2 } }] }],
     ["the same object twice", { ...outline, outline: [outline.outline[0], outline.outline[0]] }],
     ["a third level", { ...outline, outline: [outline.outline[0], { subject: goal("b"), depth: 2 }] }],
-    ["more than twelve nodes", { ...outline, outline: Array.from({ length: 13 }, (_, index) => ({ subject: goal("n" + index), depth: 0 })) }],
     ["no title", { ...outline, title: undefined }],
     ["a tree on a plugin group", { ...group, outline: outline.outline }],
     ["an outline group without its tree", { ...outline, outline: undefined }],
     ["another plugin's object in it", { ...outline, items: [{ ...row("a"), owner_plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }] }],
     ["a label that is not the owner's", { ...written, plugin_card: { ...card, lede: { ...lede, label: { owner: "other", key: "notes.home.version" } } } }],
-    ["nine sentences", { ...written, plugin_card: { ...card, lede: { ...lede, sentences: Array.from({ length: 9 }, () => ({ text: "x" })) } } }],
-    ["a sentence of 601 characters", { ...written, plugin_card: { ...card, lede: { ...lede, sentences: [{ text: "𠀀".repeat(601) }] } } }],
     ["an empty sentence", { ...written, plugin_card: { ...card, lede: { ...lede, sentences: [{ text: " " }] } } }],
-    ["five sources on a sentence", { ...written, plugin_card: { ...card, lede: { ...lede, sentences: [{ text: "x", sources: ["a", "b", "c", "d", "e"] }] } } }],
     ["an unknown mark", { ...written, plugin_card: { ...card, lede: { ...lede, sentences: [{ text: "x", mark: "urgent" }] } } }],
     ["sentences on a card without a summary", { ...written, state: "unreadable", plugin_card: { ...card, summary: undefined, lede } }],
   ];
@@ -191,7 +196,7 @@ function registerComposer(actions: ActionService, plugin: SurfacePlugin, afterSa
   const service = new SurfaceCompositionService();
   return actions.registerProvider({ provider: { provider_id: SURFACES_PROVIDER_ID, title: "Surfaces", kind: "system", project_id: project }, definitions: [compose],
     handlers: [bindActionHandler(compose, (input, context) => {
-      const readers = bindActionClient(actions, () => ({ ...context, query_only: true, read_only_effects: true }));
+      const readers = bindActionClient(actions, () => ({ ...context, query_only: true, allowed_effects: ["read"] }));
       return service.compose(input, {
         caller: context, signal: context.signal, beforeEffect: context.beforeEffect, current: () => context.signal?.throwIfAborted(),
         catalog: () => [plugin],
@@ -207,8 +212,8 @@ function registerComposer(actions: ActionService, plugin: SurfacePlugin, afterSa
         corrections: { read: () => ({ revision: "0", corrections: form ? [{ correction: "form", form, position: null }] : [] }),
           correct: async () => { throw new Error("unexpected correction"); } },
         home: {
-          overview: (view, signal, assertCurrent) => readers.invoke({ ...overview, provider_id: view.provider.provider_id }, {},
-            { ...context, signal, assert_authority_current: assertCurrent }),
+          overview: (view, signal, assertCurrent) => readPresentationOverview(page => readers.invoke({ ...overview, provider_id: view.provider.provider_id }, page,
+            { ...context, signal, assert_authority_current: assertCurrent }), signal),
           acceptsEmptyInput: view => compileActionSchema(view.action.input_schema)({}) === true,
           retainCatalog: () => () => undefined, hiddenAboveLabel: () => { throw new Error("unexpected count"); },
         },
@@ -220,11 +225,11 @@ test("SCS-09 SCS-17 the Kernel binds the original directory row across a same-re
   // A start with no form is called as it is (`invoke`): its intake's start opens nothing.
   const start = { ...formAction, action: { ...formAction.action, input_schema: { type: "object", properties: {} },
     intake: { ...formAction.action.intake!, start: { title: "Write a note", hint: "Write it down first." } } } } as ActionDefinition;
-  const capability = { capability_id: start.capability_id, version: start.version };
+  const capability = { capability_id: start.capability_id };
   const startProvider = "notes-start", overviewProvider = "notes-overview";
   const plugin: SurfacePlugin = { plugin_id: owner, text_owner: words, install_id: release.install_id, scope: release.scope, revision: "release-r1", state: "running", slots: [],
     presentation: { objects: [], overview: { ...declaration, start: [capability] } },
-    home: { installation_generation: release.installation_generation, version: release.version, manifest_digest: release.manifest_digest, order: 0 } };
+    home: { installation_generation: release.installation_generation, manifest_digest: release.manifest_digest, order: 0 } };
   for (const selected of [true, false]) {
     const actions = new ActionService();
     const replaced = Promise.withResolvers<void>();
@@ -235,7 +240,7 @@ test("SCS-09 SCS-17 the Kernel binds the original directory row across a same-re
     const stopOverview = actions.registerProvider({ provider: { ...common, provider_id: overviewProvider }, definitions: [overview],
       handlers: [bindActionHandler(overview, () => {
         summaries++;
-        return { summary: { key: "notes.home.empty" }, subjects: [], start: selected ? [capability] : [] };
+        return { summary: { key: "notes.home.empty" }, items: [], next_cursor: null, start: selected ? [capability] : [] };
       })] });
     let stopReplacement: (() => void) | undefined;
     const stopService = registerComposer(actions, plugin, directory => {
@@ -268,8 +273,8 @@ test("SCS-09 SCS-17 the Kernel binds the original directory row across a same-re
 
 test("SCS-09 SCS-17 only displayed object operations retain registrations after overview, including the selected placement action", { timeout: 10_000 }, async () => {
   const note = { kind: "note", id: "note-1" };
-  const reader = defineSubjectContextAction("notes.read", 1, "note", "Notes", []);
-  const values = definePresentationValuesAction("notes.values", 1, ["note"], "Note values", []);
+  const reader = defineSubjectContextAction("notes.read", "note", "Notes", []);
+  const values = definePresentationValuesAction("notes.values", ["note"], "Note values", []);
   const conversation = { ...formAction, capability_id: "notes.conversation" };
   const draft = { ...formAction, capability_id: "notes.draft" };
   const accepted = { ...formAction, capability_id: "notes.accept" };
@@ -279,14 +284,14 @@ test("SCS-09 SCS-17 only displayed object operations retain registrations after 
     status: { field: "stage", map: { ready: { ring: "ready" }, draft: { ring: "draft" } } },
     forms: { row: { fields: ["title"] }, card: { fields: ["title"] } },
     actions: [
-      { ref: "notes.conversation@1", when: { slots: ["conversation"] } },
-      { ref: "notes.draft@1", when: { status: ["draft"] } },
-      { ref: "notes.accept@1", when: { status: ["ready"] } },
+      { ref: "notes.conversation", when: { slots: ["conversation"] } },
+      { ref: "notes.draft", when: { status: ["draft"] } },
+      { ref: "notes.accept", when: { status: ["ready"] } },
     ],
   } as const;
   const plugin: SurfacePlugin = { plugin_id: owner, text_owner: words, install_id: release.install_id, scope: release.scope, revision: "release-r1", state: "running", slots: [],
-    presentation: { objects: [noteDeclaration], overview: { capability_id: overview.capability_id, version: overview.version } },
-    home: { installation_generation: release.installation_generation, version: release.version, manifest_digest: release.manifest_digest, order: 0 } };
+    presentation: { objects: [noteDeclaration], overview: { capability_id: overview.capability_id } },
+    home: { installation_generation: release.installation_generation, manifest_digest: release.manifest_digest, order: 0 } };
   const operations = [conversation, draft, accepted, placementActions.link];
   for (const scenario of [
     { replace: placementActions.link, rejects: false }, { replace: conversation, rejects: false }, { replace: draft, rejects: false },
@@ -299,9 +304,9 @@ test("SCS-09 SCS-17 only displayed object operations retain registrations after 
       handlers: [bindActionHandler(overview, async () => {
         entered.resolve();
         await releaseOverview.promise;
-        return { summary: { key: "notes.home.summary" }, subjects: [note], start: [] };
+        return { summary: { key: "notes.home.summary" }, items: [note], next_cursor: null, start: [] };
       }), bindActionHandler(reader, () => assert.fail("rule values never read a subject body")),
-      bindActionHandler(values, () => { valuesReads++; return { items: [{ subject: note, revision: "r1", state: "ok", values: { stage: "ready" } }] }; })] });
+      bindActionHandler(values, () => { valuesReads++; return { items: [{ subject: note, revision: "r1", state: "ok" as const, values: { stage: "ready" } }] }; })] });
     const register = (definition: ActionDefinition) => actions.registerProvider({
       provider: definition === placementActions.link ? { provider_id: PLACEMENT_PROVIDER_ID, title: "Placement", kind: "system" }
         : { ...common, provider_id: definition.capability_id },
@@ -320,7 +325,7 @@ test("SCS-09 SCS-17 only displayed object operations retain registrations after 
         : pending.then(value => {
           const row = (value as SurfaceDescription).groups[1]?.items[0];
           assert.equal(row?.form, "row");
-          assert.deepEqual(row?.actions.map(action => action.ref), ["notes.accept@1", "open", "peek"]);
+          assert.deepEqual(row?.actions.map(action => action.ref), ["notes.accept", "open", "peek"]);
         });
       releaseOverview.resolve();
       await result;
@@ -341,7 +346,7 @@ for (const selection of ["one row", "two rows together", "two rows separately"])
     const last = { ...formAction, capability_id: "notes.last" };
     const single = selection === "one row";
     const chosen = single ? [first] : [first, last];
-    const probe = definePresentationOverviewAction("notes.retained.probe", 1, "Retained directory", []);
+    const probe = definePresentationOverviewAction("notes.retained.probe", "Retained directory", []);
     let armed = false, replacements = 0;
     let stopFirst: () => void;
     let stopReplacement: (() => void) | undefined;
@@ -369,7 +374,7 @@ for (const selection of ["one row", "two rows together", "two rows separately"])
         armed = true;
         prior?.();
         guard();
-        return { summary: { key: "notes.home.summary" }, subjects: [], start: [] };
+        return { summary: { key: "notes.home.summary" }, items: [], next_cursor: null, start: [] };
       })] });
     try {
       await assert.rejects(actions.invoke(caller, probe, {}), { code: "actions.provider_changed" });

@@ -15,7 +15,7 @@ import { createPptPlugin } from "@molis-ai/molis-work-plugin-ppt";
 import { createRiskPlugin } from "@molis-ai/molis-work-plugin-risk";
 import { createWorkBriefPlugin } from "@molis-ai/molis-work-plugin-work-brief";
 import { createSchedulePlugin } from "@molis-ai/molis-work-plugin-schedule";
-import { createHomeShelfPlugin } from "@molis-ai/molis-work-module-shelf/surface";
+import { createShelfPart } from "@molis-ai/molis-work-module-shelf/surface";
 import { createTodoPlugin } from "@molis-ai/molis-work-plugin-todo";
 import { createWorkflowsPlugin } from "@molis-ai/molis-work-plugin-workflows";
 
@@ -25,7 +25,7 @@ import { createWorkflowsPlugin } from "@molis-ai/molis-work-plugin-workflows";
  */
 export const BUILTIN_DEFINITIONS: readonly PluginDefinition[] = [createCogniaPlugin(), createCodingPlugin(), createDatasetPlugin(), createDiffPlugin(), createFeedPlugin(),
   createFormPlugin(), createGitPlugin(), createImagesPlugin(), createIssuesPlugin(), createJellyPlugin(), createLingguangPlugin(),
-  createPagesPlugin(), createPptPlugin(), createRiskPlugin(), createSchedulePlugin(), createHomeShelfPlugin(), createTodoPlugin(), createWorkBriefPlugin(),
+  createPagesPlugin(), createPptPlugin(), createRiskPlugin(), createSchedulePlugin(), createShelfPart(), createTodoPlugin(), createWorkBriefPlugin(),
   createWorkflowsPlugin()];
 
 /** Catalog plugins with no runtime definition to carry Agent texts, and why; with BUILTIN_DEFINITIONS they are the whole catalog. */

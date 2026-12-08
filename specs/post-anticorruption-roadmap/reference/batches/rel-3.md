@@ -67,4 +67,4 @@
 [BL812]: ../../../backlog/BL-812.md
 [CEND]: ../../../archive/repository-anti-corruption/c-end-readiness.md
 [P]: ../../../../docs/product-operations/产品优化建议.md
-[UPG]: ../../../upgrade-continuity/spec.md
+[UPG]: ../../../archive/upgrade-continuity/spec.md

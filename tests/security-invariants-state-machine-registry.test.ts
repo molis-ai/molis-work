@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { chmod, mkdtemp, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,8 +13,8 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { STATE_VOCABULARIES } from "@molis-ai/molis-work-contracts/platform/state-vocabulary";
 import {
-  MemoryPluginRuntimeRepository, PLUGIN_LIFECYCLE_MACHINE, PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL,
-  PluginRuntime, SqlitePluginRuntimeReleaseArtifactRepository, SqlitePluginRuntimeRepository, createPluginRuntimeReleaseArtifact,
+  MemoryPluginRuntimeRepository, PLUGIN_LIFECYCLE_MACHINE, PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL,
+  PluginRuntime, SqlitePluginRuntimeRepository,
   lifecycleGuarded, pluginManifestDigest, projectStateMachines, stateMachineActionProvider, type PluginStartNotice, type StateMachineRegistryPorts,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
@@ -30,12 +30,12 @@ import { PACKAGE_PLUGIN_ID, packageFiles, payloadOf } from "./fixtures/code-pack
 const machineOf = (pluginId: string, states: StateMachineDeclaration["states"] = { open: "idle", closed: "done" }): StateMachineDeclaration =>
   ({ machine_id: pluginId + ".item", version: 1, states, initial: "open", terminal: ["closed"] });
 
-function manifestOf(pluginId: string, machines?: readonly unknown[], version = "1.0.0"): PluginManifest {
+function manifestOf(pluginId: string, machines?: readonly unknown[]): PluginManifest {
   return {
-    plugin_uuid: pluginId, name: pluginId, version, kind: "app",
-    publisher: { publisher_id: "state-registry", signature: "state-registry-fixture" },
+    plugin_uuid: pluginId, name: pluginId, kind: "app",
+    publisher: { publisher_id: "state-registry" },
     entrypoints: [{ deployment: "local", entrypoint: "./must-not-run.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+    permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] },
     ...(machines ? { state_machines: machines as PluginManifest["state_machines"] } : {}),
   };
@@ -53,9 +53,9 @@ function definitionOf(manifest: PluginManifest, delivered: (() => unknown) | und
 }
 
 const record = (state: PluginLifecycleState): PluginInstanceRecord => ({
-  install_id: "install-1", installation_generation: "g1", plugin_id: "1afae392-cea7-41ed-bc51-b6214dc07be0", version: "1.0.0", publisher_id: "p",
-  publisher_signature: "s", manifest_digest: "d", deployment: "local", selected_entrypoint: "./entry.mjs", grants: [], execution: "host",
-  publisher_trust: "unsigned", state, recovery_count: 0, last_error_code: null, installed_at: "2026-11-21T00:00:00.000Z",
+  install_id: "install-1", installation_generation: "g1", plugin_id: "1afae392-cea7-41ed-bc51-b6214dc07be0", publisher_id: "p",
+  manifest_digest: "d", deployment: "local", selected_entrypoint: "./entry.mjs", grants: [], execution: "host",
+  state, recovery_count: 0, last_error_code: null, installed_at: "2026-11-21T00:00:00.000Z",
   updated_at: "2026-11-21T00:00:00.000Z", uninstalled_at: null, retain_private_data: false,
 });
 
@@ -135,13 +135,13 @@ test("SMP-06 SMP-15 a development plugin is checked when its code gives machines
 
 function registryFixture() {
   const db = openTestSqlite(":memory:");
-  db.exec(PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL + PLUGIN_RELEASE_ARTIFACTS_SCHEMA_SQL);
-  const repository = new SqlitePluginRuntimeRepository(db), releases = new SqlitePluginRuntimeReleaseArtifactRepository(db);
+  db.exec(PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL);
+  const repository = new SqlitePluginRuntimeRepository(db);
   const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
   const starts: string[] = [];
   const install = (manifest: PluginManifest, archive = true) => {
     const id = runtime.install({ definition: definitionOf(manifest, undefined, starts), deployment: "local" }).install.install_id;
-    if (archive) releases.save(createPluginRuntimeReleaseArtifact(manifest, "throw new Error('entrypoint executed')"));
+    if (!archive) db.prepare("UPDATE plugin_runtime_installs SET manifest_json = NULL WHERE install_id = ?").run(id);
     return id;
   };
   let opened = 0, closed = 0;
@@ -177,9 +177,9 @@ test("SMP-08 SMP-13 the registry reads stopped, switched-off and never-started i
     const listed = await f.invoke<StateMachineListResult>("state_machines.list", {});
     assert.equal(listed.empty_reason, undefined);
     const by = new Map(listed.entries.map(entry => [entry.owner_id, entry]));
-    assert.deepEqual(by.get("platform.plugin-runtime"), { owner: "platform", owner_id: "platform.plugin-runtime", version: null, scope: "platform",
+    assert.deepEqual(by.get("platform.plugin-runtime"), { owner: "platform", owner_id: "platform.plugin-runtime", scope: "platform",
       source: "platform", install_id: null, installation_state: null, machines: [PLUGIN_LIFECYCLE_MACHINE.describe()] });
-    assert.deepEqual(by.get(f.builtin.plugin_uuid), { owner: "plugin", owner_id: f.builtin.plugin_uuid, version: "1.0.0", scope: "project", source: "builtin",
+    assert.deepEqual(by.get(f.builtin.plugin_uuid), { owner: "plugin", owner_id: f.builtin.plugin_uuid, scope: "project", source: "builtin",
       install_id: null, installation_state: null, machines: [machineOf(f.builtin.plugin_uuid)] });
     assert.equal(by.get(stopped)?.installation_state, "installed");
     assert.deepEqual(by.get(stopped)?.machines, [machineOf(stopped)]);
@@ -211,9 +211,7 @@ test("SMP-07 SMP-08 S-state-machine-registry-metadata stored declarations are da
       const clean = manifestOf(pluginId, [machineOf(pluginId)]), id = f.install(clean, false);
       const planted = { ...clean, state_machines: machines } as PluginManifest, digest = pluginManifestDigest(planted);
       f.repository.save({ ...f.repository.get(id)!, manifest_digest: digest });
-      f.db.prepare("INSERT INTO plugin_runtime_release_artifacts (plugin_id, publisher_signature, version, manifest_digest, artifact_json) VALUES (?, ?, ?, ?, ?)")
-        .run(pluginId, clean.publisher.signature, clean.version, digest,
-          JSON.stringify({ ...createPluginRuntimeReleaseArtifact(clean, "throw new Error('entrypoint executed')"), manifest: planted, manifest_digest: digest }));
+      f.db.prepare("UPDATE plugin_runtime_installs SET manifest_json = ? WHERE install_id = ?").run(JSON.stringify(planted), id);
       return id;
     };
     plant(forged, [{ ...machineOf(forged), machine_id: "platform.plugin-runtime.lifecycle" }]);
@@ -231,7 +229,7 @@ test("SMP-07 SMP-08 S-state-machine-registry-metadata stored declarations are da
         assert.equal(text.includes(leaked), false, leaked);
       }
       for (const entry of listed.entries) {
-        assert.deepEqual(Object.keys(entry).filter(key => key !== "unknown").sort(), ["install_id", "installation_state", "machines", "owner", "owner_id", "scope", "source", "version"]);
+        assert.deepEqual(Object.keys(entry).filter(key => key !== "unknown").sort(), ["install_id", "installation_state", "machines", "owner", "owner_id", "scope", "source"]);
         for (const machine of entry.machines) assert.deepEqual(Object.keys(machine).sort(), ["initial", "machine_id", "states", "terminal", "version"]);
       }
     }
@@ -249,7 +247,7 @@ test("SMP-07 SMP-08 S-state-machine-registry-metadata stored declarations are da
     const service = new ActionService();
     service.registerProvider(f.provider);
     for (const [definition, own] of [[stateMachineActions.list, {}], [stateMachineActions.get, { machine_id: "platform.plugin-runtime.lifecycle" }]] as const) {
-      const read = (input: object) => service.invoke(f.person, { capability_id: definition.capability_id, version: definition.version }, input);
+      const read = (input: object) => service.invoke(f.person, { capability_id: definition.capability_id }, input);
       assert.deepEqual(await read({ ...own, project_id: "another-project" }), await read(own), definition.capability_id);
     }
     await assert.rejects(f.invoke("state_machines.list", {}, { ...agent, signal: AbortSignal.abort() }), { name: "AbortError" });
@@ -282,7 +280,7 @@ test("SMP-06 SMP-11 a code package's machines are its Manifest's: one that decla
 test("SMP-08 the provider stays registered without a Home and answers an empty list with the reason", async () => {
   const provider = stateMachineActionProvider();
   assert.equal(provider.provider.provider_id, STATE_MACHINES_PROVIDER_ID);
-  assert.deepEqual(provider.definitions.map(definition => `${definition.capability_id}@${definition.version}`), ["state_machines.list@1", "state_machines.get@1"]);
+  assert.deepEqual(provider.definitions.map(definition => `${definition.capability_id}`), ["state_machines.list", "state_machines.get"]);
   const caller: ActionExecutionContext = { actor_id: "local-person", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} };
   const call = <T>(capability: string, input: unknown) => {
     const handler = provider.handlers.find(one => one.capability_id === capability)!;
@@ -305,7 +303,7 @@ test("F-hc2-24: dormant project state_machines.list reads a 0o444 project databa
     catalog.createProject({ display_name: "Read-only dormant project", actor_id: "local-person" }),
   );
   const reference = molisWorkHostProjectReference({ projectId: created.project_id, databasePath: created.database_path });
-  // Open and close once through the Host so the catalog-owned database settles cleanly in DELETE journal mode.
+  // Open and close once through the Host so the catalog-owned WAL database settles cleanly with no sidecars.
   const first = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   try {
     await first.withProject(reference, () => undefined);
@@ -317,6 +315,7 @@ test("F-hc2-24: dormant project state_machines.list reads a 0o444 project databa
   }
   await chmod(created.database_path, 0o444);
   const beforeMtime = (await stat(created.database_path)).mtimeMs;
+  const beforeBytes = readFileSync(created.database_path);
 
   const dormant = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   dormant.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
@@ -335,9 +334,11 @@ test("F-hc2-24: dormant project state_machines.list reads a 0o444 project databa
     ) as StateMachineListResult;
     assert.ok(listed.entries.some(entry => entry.owner === "platform" && entry.owner_id === "platform.plugin-runtime"));
     assert.equal((await stat(created.database_path)).mtimeMs, beforeMtime, "read-only query must not mutate project database mtime");
-    for (const suffix of ["-wal", "-shm", "-journal"]) {
-      assert.equal(existsSync(created.database_path + suffix), false, `read-only query must not create ${suffix} sidecar`);
+    assert.deepEqual(readFileSync(created.database_path), beforeBytes, "read-only query must not mutate project database bytes");
+    if (existsSync(created.database_path + "-wal")) {
+      assert.equal(statSync(created.database_path + "-wal").size, 0, "WAL read must write zero frames");
     }
+    assert.equal(existsSync(created.database_path + "-journal"), false, "read-only query must not create -journal sidecar");
   } finally {
     await dormant.close();
     await chmod(created.database_path, 0o644).catch(() => {});

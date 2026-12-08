@@ -1,11 +1,10 @@
+import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
-import { currentCallId, refusalExpected, type CallObserved } from "@molis-ai/molis-work-kernel";
-import type { ScheduleWakeupEnded } from "@molis-ai/molis-work-service-scheduler";
+import { refusalExpected, type CallObserved } from "@molis-ai/molis-work-kernel";
 import {
   findSubjectReader,
   isSubjectReader,
   retainActionAuthority,
-  resolveActionSubject,
   type ActionClient,
   type ActionExecutionContext,
   type ActionProviderRegistration,
@@ -16,7 +15,6 @@ import { createLazyFileSecretStore } from "@molis-ai/molis-work-storage";
 import { OBSERVATION_HOME_TABLES, ObservationLayer, observationKeys, purgeObservationPluginFile, type CoveragePlanEntry, type ObservationEnvironment, type PluginPurge } from "@molis-ai/molis-work-service-observation";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { hostLog } from "./host-log.js";
-import { isRegenerableDemo } from "./plugin-demo-seed.js";
 import { shippedParts } from "./plugin-registry.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 import { WORK_RECORDS_PRIORITY, projectDeletedHooksFor } from "./project-deleted-hooks.js";
@@ -37,7 +35,7 @@ export interface HostObservation {
   /** The kernel's collection exit, for `CallReports.observed`. */
   readonly observed: CallObserved;
   sink(service: ObservationService): ReturnType<ObservationLayer["sink"]>;
-  /** A project's runtime opened: learn its data class from the catalog, so a demonstration's records are `demo` (§5). */
+  /** A project's runtime opened: record its data class (`"user"`). */
   projectOpened(projectId: string): Promise<void>;
   /** The person cleared a plugin's data on uninstall (§6). Never throws: a failure is the plugin's data left, which the next purge retries. */
   pluginPurged(purge: PluginPurge): void;
@@ -58,25 +56,8 @@ export function observationPluginDataCleared(home: string, record: Pick<PluginIn
   catch (error) { hostLog.warn("observation", "plugin_purge_failed", error); }
 }
 
-/** The entry of work a clock started (a project clock's wakeup, a fallen-due reminder): the observation entry kind, not a plugin. */
+/** The entry of work a clock started (a fallen-due reminder or scheduled wakeup): the observation entry kind, not a plugin. */
 export const CLOCK_ENTRY = "schedule";
-
-/**
- * A project clock's wakeups as work records (design §4「定时与后台任务」): one per wakeup, in the operation it ran as, so the action call
- * it made carries the same `call_id`. One that could not run (its plugin gone) is `no_action`; one stopped part-way is `cancelled`.
- */
-export function scheduleWakeupRecords(home: string, projectId: string): (ended: ScheduleWakeupEnded) => void {
-  return ({ wakeup, job, install_id, interrupted }) => {
-    const live = liveObservation(home), call_id = currentCallId();
-    if (!live) return;
-    const outcome = interrupted ? "cancelled" : wakeup.status === "ok" ? "succeeded" : wakeup.status === "plugin_unavailable" ? "no_action" : "failed";
-    live.sink("scheduler").bind({ kind: "background", entry: CLOCK_ENTRY, actor_id: `plugin:${job.plugin_id}`, project_id: projectId,
-      ...(install_id ? { install_id } : {}), ...(call_id ? { call_id } : {}) }).record({ fact: "scheduler.wakeup", outcome, stage: job.recurrence_kind,
-      occurred_at: wakeup.started_at, subjects: [{ kind: "schedule_job", id: job.job_id }], work: { work_ref: wakeup.wakeup_id },
-      detail: { capability_id: job.capability_id, object_ref: job.object_ref, due_at: wakeup.due_at, late_ms: Math.max(0, Date.parse(wakeup.started_at) - Date.parse(wakeup.due_at)),
-        status: wakeup.status, ...(wakeup.detail ? { reply: wakeup.detail } : {}) } });
-  };
-}
 
 export interface HostObservationPorts {
   readonly catalogProjects?: () => Promise<readonly string[] | undefined>;
@@ -105,7 +86,7 @@ export function hostObservationPorts(
 }
 
 export function createHostObservation(home: string, ports: HostObservationPorts = {}): HostObservation {
-  const projects = new Map<string, "user" | "regenerable_demo">();
+  const projects = new Map<string, "user">();
   let seenAnyProject = false;
   const defaultReadableProjects: NonNullable<ObservationEnvironment["readableProjects"]> = async () => {
     const open = ports.openProjects?.() ?? [];
@@ -165,12 +146,26 @@ export function createHostObservation(home: string, ports: HostObservationPorts 
           lookup = findSubjectReader(views, resolvedKind);
         }
       }
-      if (lookup.found !== "one") return "unverified";
-      const { context } = await resolveActionSubject(client, nested, { kind: resolvedKind, id: subject.id });
-      // The owner reader returns its current revision. A recorded version that is not that revision
-      // can no longer be checked through this reader; never report the current object as the old version.
-      if (subject.version !== undefined && String(context.revision) !== String(subject.version)) return "unverified";
-      return "resolved";
+      if (lookup.found !== "one" && lookup.found !== "ambiguous") return "unverified";
+      const candidates = lookup.found === "one" ? [lookup.view] : lookup.views;
+      const resolvedContexts: Array<{ revision: string }> = [];
+      let allMissing = true;
+      for (const view of candidates) {
+        try {
+          const { context } = await resolveActionSubject(client, nested, { kind: resolvedKind, id: subject.id }, views, { provider_id: view.provider.provider_id });
+          resolvedContexts.push(context);
+        } catch (error) {
+          if (!/not_found$/u.test(String((error as { code?: unknown }).code ?? ""))) allMissing = false;
+        }
+      }
+      if (resolvedContexts.length === 1) {
+        const context = resolvedContexts[0]!;
+        // The owner reader returns its current revision. A recorded version that is not that revision
+        // can no longer be checked through this reader; never report the current object as the old version.
+        if (subject.version !== undefined && String(context.revision) !== String(subject.version)) return "unverified";
+        return "resolved";
+      }
+      return resolvedContexts.length === 0 && allMissing ? "missing" : "unverified";
     } catch (error) {
       if (/not_found$/u.test(String((error as { code?: unknown }).code ?? ""))) return "missing";
       return "unverified";
@@ -224,8 +219,7 @@ export function createHostObservation(home: string, ports: HostObservationPorts 
     sink: service => layer.sink(service),
     projectOpened: async projectId => {
       seenAnyProject = true;
-      try { projects.set(projectId, await isRegenerableDemo(home, projectId) ? "regenerable_demo" : "user"); }
-      catch { projects.delete(projectId); }
+      projects.set(projectId, "user");
     },
     pluginPurged: purge => {
       try { layer.purgePlugin(purge); }

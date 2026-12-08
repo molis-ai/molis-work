@@ -16,7 +16,7 @@ import type { StopGuard } from "./prologue-stop-guard.js";
 import { agentTool } from "../tool-catalog.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
-import type { PrologueWorkDelegation } from "./prologue-work-delegation.js";
+import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 
 /**
  * What the parts of the Node composition share (W4-06 split `initializePrologueNodeAdapter` into them): the adapter's
@@ -24,6 +24,11 @@ import type { PrologueWorkDelegation } from "./prologue-work-delegation.js";
  */
 
 export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
+  /**
+   * The Host's one unified permission service (batch 113 P3b): work delegations converge onto it (`check` / `recordActionGrant` / `revocationSignal`)
+   * with zero parallel delegation ledger in Prologue NodeStorage.
+   */
+  permissions?: import("@molis-ai/molis-work-contracts/platform/permissions").UnifiedPermissionService;
   /**
    * The Host's answer to the runtime's board rule: may a conversation read or write a board of this project. The Host
    * answers it with its unified permission check (prologue-conversation-board.ts `access`).

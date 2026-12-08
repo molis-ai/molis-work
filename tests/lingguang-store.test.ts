@@ -40,7 +40,7 @@ test("a request id names one save: the same input repeats, another input under i
 
 test("lingguang.create refuses a reused request id for different content, whoever asks", async t => {
   const store = fixture(t);
-  const handlers = createLingguangActionHandlers({ ...ownLingguangStores(run => run(store)), modelAvailability: () => ({ available: false }) });
+  const handlers = createLingguangActionHandlers({ ...ownLingguangStores(run => run(store)), modelAvailability: () => ({ available: false, code: "actions.connection_required", reason: "未配置模型" }) });
   const handler = handlers.find(handler => handler.capability_id === "lingguang.create")!;
   const caller = (actor: string) => ({ actor_id: actor, project_id: "P", audience: "mcp", principal: { kind: "mcp_client", client_id: actor }, permissions: ["lingguang:write"], beforeEffect: async () => {} }) as never;
   const create = async (actor: string, input: Record<string, string>) => (await handler.handle(caller(actor), input)) as { spark: { id: string } };

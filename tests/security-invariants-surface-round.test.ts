@@ -328,7 +328,7 @@ for (const kind of ["browser", "desktop"] as const) for (const failure of ["expi
   if (review.document.kind === "tool-operation") assert.equal(review.document.round_allow, undefined);
   const available = await f.queue.decisions(review.review_id);
   assert.equal(available.approve.available, false); assert.equal(available.reject.available, true);
-  for (const remember of [undefined, "app-this-round"] as const) {
+  for (const remember of [undefined, "permanent"] as const) {
     await assert.rejects(f.queue.respond({ review_id: review.review_id, version: review.reference.version,
       decision: "approve", actor_id: "person", ...(remember ? { remember } : {}) }), { code: "agent.review_not_permitted" });
     assert.equal(f.queue.receipt(review.review_id)?.status, "pending");
@@ -340,10 +340,10 @@ for (const kind of ["browser", "desktop"] as const) for (const failure of ["expi
 });
 
 for (const ending of ["cancelled", "expired"] as const) for (const stage of ["document", "reference", "authority"] as const) test(`APR-13: ${ending} during approval ${stage} read publishes and saves no new review`, async () => {
-  let time = Date.now(); const now = () => new Date(time);
+  const time = Date.now(), now = () => new Date(time);
   const queue = new AgentReviewQueue({ now }), entered = deferred(), release = deferred(); let active = true, saved = 0;
   const pending: ProloguePending = { ref: { kind: "pending", id: "original", revision: 1 }, kind: "effect-approval", state: "open", why: "Original request",
-    effectRef: { kind: "effect", id: "effect", revision: 1 }, origin: { session: "session", run: "run" }, expiresAtWallMs: time + 60_000 };
+    effectRef: { kind: "effect", id: "effect", revision: 1 }, origin: { session: "session", run: "run" } };
   const hold = async (at: typeof stage) => { if (stage === at) { entered.resolve(); await release.promise; } };
   const bridge = new PrologueApprovalBridge({ queue, now, recordRequest: async () => { saved += 1; }, pendings: {
     read: async () => pending,
@@ -356,10 +356,31 @@ for (const ending of ["cancelled", "expired"] as const) for (const stage of ["do
   try {
     const mirrored = bridge.mirrorPending({ pendingRef: pending.ref, owner: { project_id: "project", plugin_id: "plugin" }, run: { session_id: "session", run_id: "run" } });
     const refused = assert.rejects(mirrored, { code: "agent.pending_not_open" });
-    await entered.promise; if (ending === "cancelled") active = false; else time = pending.expiresAtWallMs!;
+    await entered.promise; if (ending === "cancelled") active = false; else pending.state = "expired";
     release.resolve(); await refused;
     assert.equal(queue.list("project").length, 0); assert.equal(saved, 0);
   } finally { release.resolve(); await bridge.close(); }
+});
+
+test("Decision 70: an open approval pending waits without wall-clock expiry refusal", async () => {
+  let time = Date.now(); const now = () => new Date(time);
+  const queue = new AgentReviewQueue({ now });
+  const pending: ProloguePending = { ref: { kind: "pending", id: "open-wait", revision: 1 }, kind: "effect-approval", state: "open", why: "Wait for person",
+    effectRef: { kind: "effect", id: "effect", revision: 1 }, origin: { session: "session", run: "run" } };
+  const bridge = new PrologueApprovalBridge({ queue, now, pendings: {
+    read: async () => pending,
+    document: async () => ({ kind: "tool-operation", tool: "surface-act", summary: "Wait for person", fields: [] }),
+    reference: async () => ({ owner: { kind: "agent-review", project_id: "project", plugin_id: "plugin", install_id: "install" }, id: "prologue:open-wait", version: "version" }),
+    approvalAuthority: async () => ({ beforeEffect() {}, assertCurrent() {} }),
+    canAnswer: () => true,
+    answer: async () => ({ authorized: true }),
+  } });
+  try {
+    time += 24 * 60 * 60_000;
+    const request = await bridge.mirrorPending({ pendingRef: pending.ref, owner: { project_id: "project", plugin_id: "plugin" }, run: { session_id: "session", run_id: "run" } });
+    assert.equal(request.review_id, "prologue:open-wait");
+    assert.equal(queue.list("project").length, 1);
+  } finally { await bridge.close(); }
 });
 
 for (const node of ["missing", "unreadable", "coordinates"] as const) test(`APR-13: browser ${node} target is approved only when the exact intended point is reviewable`, { timeout: 30_000 }, async t => {
@@ -406,7 +427,7 @@ test("APR-11 / BL-360: a failed stop save keeps the original Surface and waiter;
   assert.deepEqual(page.inputs, [context]); assert.equal(page.releases.length, 1);
 });
 
-test("APR-13: an otherwise approvable browser card refuses a forged app-this-round option before saving any decision", { timeout: 30_000 }, async t => {
+test("APR-13: an otherwise approvable browser card refuses a forged permanent remember option before saving any decision", { timeout: 30_000 }, async t => {
   const page = driver();
   const f = await sdkFixture(t, page.surface, (body, turn) => turn === 0 ? cogniaScriptedResponse({ name: "surface-list", input: {} })
     : turn === 1 ? cogniaScriptedResponse({ name: "surface-observe", input: { target: targetId(body, "browser"), kind: "dom" } })
@@ -414,7 +435,7 @@ test("APR-13: an otherwise approvable browser card refuses a forged app-this-rou
   const run = await f.adapter.start(f.request);
   const review = await until(async () => f.queue.list(f.owner.project_id, "pending")[0], "original review did not appear");
   assert.equal((await f.queue.decisions(review.review_id)).approve.available, true);
-  await assert.rejects(f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person", remember: "app-this-round" }), { code: "agent.review_not_permitted" });
+  await assert.rejects(f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person", remember: "permanent" }), { code: "agent.review_not_permitted" });
   assert.equal(f.queue.receipt(review.review_id)?.status, "pending"); assert.equal(f.queue.receipt(review.review_id)?.decided_at, null); assert.deepEqual(page.inputs, []);
   await f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person" });
   await f.finished(run.ref); assert.equal(page.inputs.length, 1);
@@ -447,7 +468,7 @@ test("APR-13: cancelled pending projection is refused at the original session in
   assert.deepEqual(page.inputs, []);
 });
 
-test("APR-13: an accepted desktop app-this-round choice is installed against its original binding after the pending settles", { timeout: 30_000 }, async t => {
+test("APR-13 + Decision 70: an accepted permanent desktop-app choice persists in UPS across runs and auto-approves ordinary actions", { timeout: 30_000 }, async t => {
   const desk = driver("desktop"); let observation = "";
   const f = await sdkFixture(t, desk.surface, (body, turn) => {
     if (turn === 0) return cogniaScriptedResponse({ name: "surface-list", input: {} });
@@ -459,14 +480,15 @@ test("APR-13: an accepted desktop app-this-round choice is installed against its
   const run = await f.adapter.start(f.request);
   const review = await until(async () => f.queue.list(f.owner.project_id, "pending")[0], "desktop review did not appear");
   assert.ok(review.document.kind === "tool-operation" && review.document.round_allow);
-  const receipt = await f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person", remember: "app-this-round" });
+  const receipt = await f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person", remember: "permanent" });
   assert.equal(receipt.remember_error, undefined);
   await f.finished(run.ref); assert.equal(desk.inputs.length, 2); assert.equal(desk.inputs[0], desk.inputs[1]);
   const rows = f.queue.list(f.owner.project_id).map(row => f.queue.receipt(row.review_id)!);
   assert.equal(rows.length, 2, "the second original effect keeps its own approval receipt");
   assert.equal(rows.filter(row => row.source?.kind === "person").length, 1);
-  assert.equal(rows.filter(row => row.source?.kind === "policy" && row.source.owner === "agent.run-app").length, 1);
-  assert.equal(f.queue.permissions.list().some(row => row.owner === "run-app"), false, "a terminal run releases its app permission");
+  assert.equal(rows.filter(row => row.source?.kind === "policy" && row.source.owner === "agent.desktop-app").length, 1);
+  const persisted = await f.queue.matchDesktopApp(f.owner.project_id, f.owner.plugin_id, review.document.round_allow.app);
+  assert.ok(persisted, "Decision 70: permanent desktop-app allow persists after the run ends");
 });
 
 test("APR-13: the person reviews the entire long text including its tail before that exact text reaches the driver", { timeout: 30_000 }, async t => {

@@ -9,6 +9,7 @@ import {
   renderMolisWorkSettingsStylesheet,
   renderMolisWorkWorkbenchStylesheet,
 } from "../apps/workbench/src/page-assets.js";
+import { pluginFrameServedStylesheet } from "../apps/workbench/src/plugin-workbench.js";
 
 // Soft Workbench visual refinement (specs/archive/soft-workbench-rollout/spec.md → 精修): guards for the fixed scales.
 
@@ -86,7 +87,9 @@ const NATURAL_HEIGHT_ROWS = [/\.mw-collapsible::details-content$/,
 test("motion never animates layout properties", () => {
   const layout = /^(?:width|height|min-width|max-width|min-height|max-height|margin(?:-[a-z]+)?|padding(?:-[a-z]+)?|top|left|right|bottom|inset|gap|grid-template-(?:columns|rows)|flex-basis|font-size|letter-spacing|border-width)$/;
   const folds = new Set<RegExp>();
-  for (const [name, css] of sheets()) {
+  const codingCss = pluginFrameServedStylesheet("coding");
+  assert.ok(codingCss, "Coding plugin stylesheet is served");
+  for (const [name, css] of [...sheets(), ["coding", codingCss] as const]) {
     for (const match of css.matchAll(/([^{};]*)\{[^{}]*?(?<![\w-])transition(?:-property)?\s*:\s*([^;}]+)/g)) {
       const selector = match[1]!.trim();
       for (const part of match[2]!.split(",")) {

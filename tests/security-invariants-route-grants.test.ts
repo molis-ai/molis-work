@@ -13,10 +13,10 @@ const OWNER_PERMISSION = "home:write";
 /** A plugin whose `owned` route declares a permission the person also holds as owner. Installing grants it; the test takes it away again. */
 function ownerNamedRoute() {
   const id = "8933c5f3-fc07-4d2e-8758-a3308673d58b", reached: string[] = [];
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "Owner route",
-    kind: "app", publisher: { publisher_id: "example", signature: "owner-route" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: "Owner route",
+    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: OWNER_PERMISSION, reason: "A route that names one of the person's own permissions" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     routes: [{ route_id: "open", method: "GET", path: "/open" }, { route_id: "owned", method: "POST", path: "/owned", permission: OWNER_PERMISSION }] },
   async start() {
     return { kind: "app", routes: ["open", "owned"].map(route_id => ({ route_id, handle() { reached.push(route_id); return { status: 200, body: { route_id } }; } })) };

@@ -10,6 +10,7 @@ export interface ActionCandidate {
   readonly provider_id: string;
   readonly plugin_id?: string;
   readonly title: string;
+  readonly official?: boolean;
   readonly summary?: string;
 }
 
@@ -20,17 +21,16 @@ export type ActionResolution =
 
 export interface ActionResolutionSource {
   /** Every registration with this exact identity and version, in any project. */
-  candidates(reference: { readonly capability_id: string; readonly version: number }): readonly HostCapabilityDescriptor[];
+  candidates(reference: { readonly capability_id: string }): readonly HostCapabilityDescriptor[];
   /** Registrations withdrawn because a system provider holds their identity (`CapabilityRegistry`), for saying so to a caller that names them. */
-  withdrawn?(reference: { readonly capability_id: string; readonly version: number }): readonly HostCapabilityDescriptor[];
+  withdrawn?(reference: { readonly capability_id: string }): readonly HostCapabilityDescriptor[];
 }
 
 /** Why a registration a caller named is gone when a system provider took its identity: the platform's actions are never shared. */
-export const SYSTEM_IDENTITY_REASON = "这个能力的名称与版本属于平台，插件登记的同名能力已停用";
+export const SYSTEM_IDENTITY_REASON = "这个能力的名称属于平台，插件登记的同名能力已停用";
 
 export interface ActionResolutionReference {
   readonly capability_id: string;
-  readonly version: number;
   readonly provider_id?: string;
   /** A directory row passed back (`ActionView`) names its provider here. */
   readonly provider?: { readonly provider_id?: string };
@@ -75,15 +75,17 @@ export function resolveAction(registry: ActionResolutionSource, context: { reado
   return { kind: "ambiguous", candidates: sortedCandidates(shown.map(descriptor => actionCandidate(descriptor.action_provider, descriptor.action?.description))) };
 }
 
-const MISSING = Object.freeze({ kind: "refused" as const, code: "actions.missing" as const, reason: "能力未注册或版本已失效" });
+const MISSING = Object.freeze({ kind: "refused" as const, code: "actions.missing" as const, reason: "能力未注册或已失效" });
 
-/** One provider as a candidate: its identity, plugin and name, and what its action says it does. */
-export function actionCandidate(provider: Pick<ActionProvider, "provider_id" | "plugin_id" | "title"> | undefined, summary?: string): ActionCandidate {
+/** One provider as a candidate: its identity, plugin and name, optional display-only official badge, and summary. */
+export function actionCandidate(provider: Pick<ActionProvider, "provider_id" | "plugin_id" | "title" | "official" | "summary"> | undefined, summary?: string): ActionCandidate {
+  const description = summary ?? provider?.summary;
   return {
     provider_id: provider?.provider_id ?? "",
     ...(provider?.plugin_id ? { plugin_id: provider.plugin_id } : {}),
     title: provider?.title ?? "",
-    ...(summary ? { summary } : {}),
+    ...(provider?.official ? { official: true } : {}),
+    ...(description ? { summary: description } : {}),
   };
 }
 
@@ -114,7 +116,7 @@ export function resolutionError(resolution: Exclude<ActionResolution, { kind: "f
 export function providerReplaced(registry: ActionResolutionSource, context: { readonly project_id?: string | null },
   reference: ActionResolutionReference, resolution: ActionResolution): boolean {
   return resolution.kind === "refused" && resolution.code === "actions.missing" && referencedProviderId(reference) !== undefined
-    && resolveAction(registry, context, { capability_id: reference.capability_id, version: reference.version }).kind !== "refused";
+    && resolveAction(registry, context, { capability_id: reference.capability_id }).kind !== "refused";
 }
 
 /** Why a reference resolves to no registration a caller may run: the provider changed, or the resolution's own reason. */

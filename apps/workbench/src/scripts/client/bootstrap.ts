@@ -74,9 +74,7 @@ export const CLIENT_BOOTSTRAP_SCRIPT = `  (() => {
     let searchBusyUntil = 0;
     let navigatorView = "list";
     let desktopCompanionActive = document.body.dataset.desktopShell === "true" && matchMedia("(max-width: 760px)").matches;
-    const pages = [];
-    const pageFor = (surface) => pages.find((page) => page.surface === surface) || null;
-    let uiScope = "current";
-    let storageKey = uiStorageKey + ":current";
+    let uiScope = document.body.dataset.boardView || "current";
+    let storageKey = uiStorageKey + ":" + uiScope;
 
 `;

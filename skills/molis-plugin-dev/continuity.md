@@ -1,67 +1,56 @@
-# 连续工作：对象、版本与助理
+# Continuity: Objects, Revisions & Assistant Handoffs
 
-同一件工作会在底栏助理、你的插件页面和用户的手动操作之间交替进行：助理产出一篇文档，用户在插件里改，再回到助理继续；或者用户先在插件里开始，再唤起助理。插件要做到的是：**别的入口随时能从你这里读到对象的最新事实，旧结果不会覆盖新版本。**
+One piece of work moves fluidly across the bottom-bar Assistant, plugin views, and direct human edits. Every plugin must uphold two guarantees: **other surfaces can always read your object's latest truth, and stale edits never silently overwrite newer revisions.**
 
-系统不另建保存一切的总账。对象（正文、版本、是否已删除）归你的插件；工作与对象的关系（从哪个对象开始、用了哪些材料、产出了什么、交给了哪个会话）是 Context Ledger 的关系边，由助理这样的语义所有者写；运行、问题和确认归 Agent Host。用户的手动修改不另记流水——它就是你那里版本的变化，别的入口靠比较版本得知。
+The platform maintains no duplicate global mirror of business bodies. Your plugin owns object content, revision, and deletion state; semantic owners (like Assistant) record work-to-object edges in Context Ledger; Agent Host owns runs, questions, and confirmations.
 
-## 插件要做的事
+## What Your Plugin Provides
 
-1. **对象上下文读取。** 界面上展示的每种对象，都提供一个读取动作：
+1. **Object context reader**: Expose one reader per displayed object kind:
 
    ```ts
-   defineSubjectContextAction("<plugin>.subject.read", 1, "<kind>", "<对象名>", ["<plugin>:read"]);        // 项目里的对象
-   defineSubjectContextAction("<plugin>.subject.read", 1, "<kind>", "<对象名>", ["<plugin>:read"], "home"); // 个人范围的对象
+   defineSubjectContextAction("<plugin>.subject.read", "<kind>", "<Name>", ["<plugin>:read"]);
    ```
 
-   读取动作的 `attached_to` 不是必填，对象未挂到其他对象就不写（不要补 `[]`）。
+   Omit `attached_to` when empty (do not pad with `[]`). Implement the handler with `subjectContextPage({ subject, revision, title, content, attached_to, open }, input, caller)`: returns full text by default, or Unicode code-point pages via `{ cursor?, page_size? }` until `next_cursor === null` (reauthorizing every page), plus a `revision` token that changes whenever content changes, `attached_to` (`ActionSubject[]`), and `open: { surface, id }` matching `host.openItem(surface, id)`. Throw `<plugin>.not_found` when deleted so Assistant shows "No longer exists" instead of "Temporarily unreadable". Only one provider may own a given kind.
 
-   handler 用 `subjectContext({ subject, revision, title, content, attached_to, open }, input)` 返回：当前正文（一次最多 32000 字；把读取器收到的 `input` 作第二个参数传进去，就能从 `input.offset` 起一页页读长文，项目资料按页读到全文；不传只给第一页并标 `truncated`）、`revision`（你自己的版本号或令牌，内容一变它就变）、挂接到的其他对象 `attached_to`（`ActionSubject[]`，如 Goal 或任意声明了读取器的插件对象），以及 `open: { surface, id }`——工作台打开它的位置（与 `host.openItem(surface, id)` 一致）。对象不存在时抛 `<plugin>.not_found`：助理据此显示“已不存在”，而不是“暂时读不到”。一种对象只能有一个提供方。
+2. **Mutating actions declare `result_subject`**: List one `subject_kinds` entry and declare `result_subject: { id: "document.id", revision: "document.version" }` pointing to fields in `output_schema`. Under **Decision 70**, use `expected_version` / `expected_revision` where real multi-device concurrent conflict detection is needed (e.g. synced `etag`) — the platform never forces mandatory CAS onto every local edit or blocks archiving on unreadable states.
 
-2. **修改类动作说清改了哪个对象、改成了哪个版本。** `subject_kinds` 只写一种；在 `result_subject` 里声明输出中对象标识与新版本的位置，例如 `{ id: "document.id", revision: "document.version" }`（`result_subject` 必须是对象，写成字符串等别的形状会被拒绝；`id` 和 `revision` 是输出里的路径字符串，且都要在本次 `output_schema` 里写出来，没有 `output_schema` 就没有位置可指）。不声明时按下面的规则推断，只对“既不是查询也不是导航、恰好写了一种 `subject_kinds`”的动作生效：输出本身带字符串 `id` 就用它；否则用输出顶层唯一一个带字符串 `id` 的对象字段；版本取该对象的 `version`，没有就取 `revision`；输出里找不到这样的对象就看输入——输入带字符串 `id` 就指它，没有版本。平台不检查推断得对不对，所以会写东西的动作应当声明 `result_subject`。**版本前提按需使用（决定 70）**：只有明确需要防多端并发覆盖的写动作（例如跨设备同步编辑的 `etag`）才在自身输入里声明并使用 `expected_version` / `expected_revision`；平台不再用全局中间件把可选版本字段强升为所有修改动作的必填前提，也不因 `unreadable` 阻断用户归档或正常本地编辑。
+3. **Declare active screen context**: Stamp `data-assistant-context` (`AssistantSurfaceContext`, `@molis-ai/molis-work-contracts/services/assistant`) on the plugin root with `plugin_id`, `surface_title`, `object: { kind, id, version, title }`, `unsaved`, optional `draft_text`, and `starters`. This is informational only — never grants permission or writes records until the person sends.
 
-3. **页面声明当前对象。** 插件根元素写 `data-assistant-context`（契约 `AssistantSurfaceContext`，`@molis-ai/molis-work-contracts/services/assistant`）：`plugin_id`、`surface_title`、`object: { kind, id, version, title }`（`kind` 与读取动作一致）、`unsaved`、`draft_text`（未保存内容，限长）、`starters`（空输入时的起步建议，点选只填入输入框）。随选择与保存更新。这是对屏幕的说明，不是授权，也不写任何记录：只有用户发送时，它才成为这一轮的材料。没有声明时，工作台按当前标签页给出对象身份，但拿不到版本、选区和草稿。
+4. **Bidirectional refresh notices**: Listen for `molis:assistant-effect` (`{ work_id, capability_id, session_id? }`) to reread when your prefix changed (never overwrite unsaved edits — surface a calm conflict notice instead). Emit `molis:assistant-surface-changed` (`{ plugin_id, object }`) when user changes affect what Assistant is displaying.
 
-4. **两个方向的通知。** 监听 `molis:assistant-effect`（`ASSISTANT_EFFECT_EVENT`，`detail: { work_id, capability_id, session_id? }`）：`capability_id` 以你的前缀开头时重新读取；有未保存修改时不覆盖，只提示“助理刚改过，保存时会提示冲突”。用户在你的页面上改变了助理可能正在展示的东西（会话的方式、自己发起了一轮）时，发 `molis:assistant-surface-changed`（`ASSISTANT_SURFACE_CHANGED_EVENT`，`detail: { plugin_id, object }`）。两者都只是“请重读”，不携带数据。事件只在同一个窗口里传递；另一个窗口靠定期读取跟上。
+5. **Respect owner truth on cached settings**: Adopt updated server settings whenever the local view has no unsaved edits (remember "last adopted value" as in Coding's client).
 
-5. **设置与草稿以所有者为准。** 页面缓存的设置（例如 Coding 会话的方式），在本页没有未保存改动时要采用已保存的值；否则下一次保存会把别处刚改的设置写回。做法见 Coding 客户端：记住“上次采用的值”，读到的已保存值不同且本页没改过，就采用。
+6. **Structured messages to Assistant (`molis:assistant-message`)**: Always set `purpose` and a unique `message_id` (deduplicated; delegation uses `message_id` for idempotency):
 
-6. **给助理发信息，按用途说清楚。** 页面用 `molis:assistant-message`（`ASSISTANT_MESSAGE_EVENT`，契约 `AssistantPluginMessage`）告诉助理一件事，`purpose` 决定助理怎么对待它，措辞不起作用：
-
-   | `purpose` | 什么时候用 | 助理怎么做 |
+   | `purpose` | When | Assistant behavior |
    | --- | --- | --- |
-   | `background` | 页面想补充“现在在看什么”（没有 `data-assistant-context` 时） | 只作为下一次发送的页面上下文；不发送、不调模型 |
-   | `change` | 你的对象被改了（`object` 必填） | 与它相关的工作重新读取；不是请求 |
-   | `suggest` | 建议用户发起一项工作（如“带到助理”） | 在底栏上方显示来源与内容，用户点“放进输入框”才填入，由用户发送 |
-   | `delegate` | 用户在你的页面上**刚刚**要求交给助理处理（如“交给助理”表单提交） | 只有页面上有真实的用户操作（`navigator.userActivation.isActive`）才立即开始或接着 `work_id` 那项工作；否则降为建议并注明“未确认是你发起的” |
-   | `reply` | 你把结果交回给一项工作（`work_id`、`object` 必填） | 把对象作为这项工作的结果关联起来，之后向你重读；收到不等于工作完成 |
+   | `background` | Supplementing active context without `data-assistant-context` | Held for next send; never calls a model |
+   | `change` | Object mutated (`object` required) | Rereads related work; not a request |
+   | `suggest` | Proposing work ("Bring to Assistant") | Displays source & preview; fills composer only when clicked |
+   | `delegate` | Person explicitly submitted "Hand to Assistant" | Runs immediately **only** when `navigator.userActivation.isActive` is true; otherwise downgrades to a suggestion |
+   | `reply` | Returning a result (`work_id`, `object` required) | Links object to the work and rereads; receipt is not completion |
 
-   每条带唯一的 `message_id`（重复的只处理一次；委托用它做发送的请求号，同一条不会开始两次）。`materials` 与附件同一条规则：份数按一次发送能带的（`CONVERSATION_ATTACHMENT_LIMITS.round_materials`），多了在发送时当面说、不会悄悄丢；单份超过 `material_text_chars` 只带开头，标题会注明。带上 `object` 就能回到原对象。不要在信息里自称“用户已同意”——助理不看这种话，只看真实的操作与授权。样例：Pages 写作菜单里的“带到助理（由你发送）”（`suggest`）与“交给助理”（`delegate`）。
+   Never claim "the user approved" inside message text — Assistant trusts only real activation and `UnifiedPermissionService` grants.
 
-同一个读取器也是系统搜索读取正文的地方：可搜索的对象再声明一个搜索来源即可被 ⌘K、助理与 MCP 搜到，见 [search.md](search.md)。
+The same subject reader also backs global search content ([search.md](search.md)).
 
-## 撤销、后台任务与同一次注册
+## Undo, Background Jobs & Cross-References
 
-动作声明里指向别的动作的地方——可撤回修改的 `undo`、会启动后台任务的 `background_job.status`、片段与事项推荐的选项目标——在 Manifest 中应指向同一份 `actions` 的实际动作。`definePlugin` 与命令行 `molis-work plugin validate` 在开发/构建期检查完整声明（SDK 的 `inspectActionCrossReferences`）并输出告警；运行期注册不再因次要引用差异硬拒整份插件注册（决定 70，防线前移至构建期）。要用别的提供方的动作，写 `required_actions`，使用时按调用者核对。片段与事项推荐的选项应与目标同一范围；事项推荐的目标支持对应的事项种类（目标没写事项种类则不限）。
+`definePlugin` and `molis-work plugin pack` run `inspectActionCrossReferences` at build time to check `undo`, `background_job.status`, and offer targets (non-blocking advisories at runtime per Decision 70):
 
-**可撤回的修改声明 `undo`：** `{ capability_id, version, input: { 字段: "输出路径" } }`，指向同一次注册里的撤销命令，以及它的输入在本次输出里的位置；需要数组时写 `["路径"]`。注册时检查：撤销命令存在、是命令、与本动作同一范围、不能是它自己；`input` 里的每个字段都是撤销命令输入 schema 的属性，撤销命令必填的输入都要填上；每个输出路径都在本动作的 `output_schema` 里写出来了（只写 `type: "object"` 的开放对象找不到，要先把字段写出来；没有 `output_schema` 就没有位置可指）。这样的修改在用户明确要求时由助理直接执行、事后可撤销，用户也可以把它设成每次确认。删除、对外发送这类撤不回的修改不要声明。样例：灵光“记下灵光”用“撤销记下灵光”撤回，`input: { id: "spark.id", expected_updated_at: "spark.created_at" }`。同一份声明也是流程运行页「撤销」的来源：动作做成流程步骤时，撤销命令要对 `workflow` 受众开放、此刻可用且不是撤不回的效应，运行页才给这一步「撤销」；对象改过由撤销命令自己拒绝，平台与 Workflows 都不替它判断。Workflows 对同一步只发一次撤销：发出后调用中途停下或撤销命令报了错（包括它自己的拒绝）的，都算结果没确认，页面请本人先到原处看一眼，本人点「再撤一次」时才重发，所以撤销命令收到第二次同样的输入时应如实拒绝或无害返回。
+- **`undo`**: `{ capability_id, input: { field: "output.path" } }` pointing to a same-scope undo command in the same registration whose required inputs map to declared `output_schema` paths (never declare `undo` on irreversible deletes or external sends). Enables instant one-click execution + Undo in Assistant and Workflows; Workflows issues at most one undo attempt per step unless the user explicitly clicks retry, so undo commands should refuse or behave idempotently on repeat inputs.
+- **`background_job`**: `{ status: { capability_id }, id: "run.jobId", input: "id", state: "status", done: [...], failed: [...] }` referencing a same-scope status query. Host tracks completion via Prologue's queue, notifies the user, and updates Assistant automatically.
 
-**会启动后台任务的命令声明 `background_job`：** `{ status: { capability_id, version }, id: "run.jobId", input: "id", state: "status", done: [...], failed: [...] }`——本提供方的实际状态查询、输出里任务标识的位置、状态查询接收标识的字段、状态的位置和结束状态。注册时检查：状态查询存在、是查询、与本动作同一范围；`id` 在本动作的 `output_schema` 里，`input` 在状态查询的输入 schema 里，`state` 在状态查询的输出 schema 里；`done`、`failed` 是非空字符串数组。助理（或用户点的建议按钮）启动后，Host 经 Prologue 队列按状态查询跟进到结束，结束时提醒用户、按钮显示结果，并在下一轮告诉助理；不必自己推送。样例：图片的“生成图片”（`images.jobs.start`，状态查询 `images.jobs.get`）。
+## Avoid
 
-## 不要做的
+- Never duplicate Assistant run logs or copy foreign object bodies — Context Ledger holds edges and readers return live truth.
+- Never turn passive browsing into writes, grants, or memory entries.
+- Adding a route or action changes Manifest content: built-in plugins follow the Host build; installed plugins apply after one user replacement confirmation under the same UUID (no version ordering).
 
-- 不要自己记录“助理做过什么”，也不要把对象正文复制到别处保存：关系由助理写进 Context Ledger，内容总是向所有者重读。
-- 不要把浏览当成任务：页面声明不写记录，不申请授权，不进记忆。
-- 不要让一个修改动作改多种对象却不声明结果对象。
-- 给插件加了新路由或动作时，要递增 Manifest `version`。内置插件（宿主构建拥有的代码）随宿主升级；第三方或用户安装的插件还要声明 `upgrade_compatibility` 来源，否则已安装的项目仍按旧清单运行，新路由不存在（见 [elements.md · 版本升级](elements.md#版本升级)）。
+## Concurrency & Content Fingerprints (Sync)
 
-## 样例与验证
+Personal sync can produce concurrent branches with identical numeric revisions and divergent content. Edit actions that protect against multi-device overwrite (such as Shelf's `expected_content_hash` or Cognia's `etag` / `expectedEtag`) must fingerprint the full read content and reject stale edits rather than re-fetching the latest fingerprint right before save.
 
-Shelf 文字副本用 `shelf.items.read@1` 的完整 `content_hash` 作为 `shelf.items.edit@1` 必需的 `expected_content_hash`；网页从同一次原文件响应的 ETag 取得同一指纹。导入时的 `origin_hash` 不代表当前编辑内容。成功保存才更新下一次前提，失败保留原前提与草稿。
-
-个人同步会产生“修订数字相同、内容不同”的并发分支。版本前提必须标识所读内容，不能只比较本机递增数字。Cognia 的 `cognia.material.get@1` 返回完整资料的 `etag`，`cognia.material.update@1` 强制携带它，owner 在同一事务核对并保存；网页与 MCP 共用处理器，旧编辑被拒绝而不覆盖新内容。对应 MCP 名为 cognia.material.get__v1、cognia.material.update__v1。
-
-编辑读取入口返回对象及完整内容 `etag`；对应的修改动作必须携带该次读取的 `expectedEtag`。旧编辑在同步选择另一分支后也必须拒绝；不能临保存时重取最新指纹替旧内容补前提。MCP 修改工具与动作同版（__v1）。
-
-- 完整样例：Pages（`plugins/native/pages`：`pages.subject.read`、`result_subject`、改动落在文档此刻的内容上并可经 `pages.revert` 撤回、「放进左边」的落点带 `expected_version` 且文档变了改放文末、页面声明与刷新）和 Coding（`plugins/native/coding`：`coding.subject.read` 路由、页面声明、方式同步、两个入口同一会话）。
-- 测试：`tests/assistant-work-continuity.test.ts`（关系、手动修改被感知、版本前提、相关工作查询、Home 作用域声明）、`tests/assistant-executor.test.ts`（两个入口、接续会话、交接与回到助理）。
-- 需求与验收：`specs/archive/system-assistant/spec.md` 第 10.4 节、AC46—AC51。
+References: `plugins/native/pages`, `plugins/native/coding`, `tests/assistant-work-continuity.test.ts`, `tests/assistant-executor.test.ts`.

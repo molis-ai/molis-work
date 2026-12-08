@@ -24,13 +24,12 @@ const routes: PluginRouteDeclaration[] = [
 ];
 export const imagesManifest: PluginManifest = {
   plugin_uuid: IMAGES_PLUGIN_ID,
-  version: "0.1.0",
   name: "图片",
   sync: imagesSync,
   name_text: { key: "images.directory.name" },
   summary: "连接生图服务，按描述生成图片。", summary_text: { key: "images.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-images-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   actions: localizeManifestActions(Object.values(imagesActions), ACTION_TEXT),
   // Each partition's own jobs and pictures (specs/unified-partition-plugins §4.2, batch 108); the image services are the person's.
@@ -49,7 +48,7 @@ export const imagesManifest: PluginManifest = {
     { permission: "storage:private", reason: "保存生图配置、项目生成记录和本机图片" },
     { permission: "actions:delegate", reason: "将选中的图片保存到项目里支持接收文件的其他插件" },
   ], PERMISSION_REASONS),
-  capabilities: { provides: [], consumes: [] },
+  capabilities: { provides: [] },
   artifacts: { produces: [], consumes: [] },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "images" },
     help: {
@@ -66,6 +65,7 @@ export const imagesManifest: PluginManifest = {
       }],
     },
     contributions: [IMAGES_UI_CONTRIBUTION_ID],
+    search_row: { selector: "[data-images-job]", id_dataset: "imagesJob" },
     views: [{ view_id: "directory", slot: "navigator", title: "图片", title_text: { key: "images.directory.view-directory" }, contribution_id: IMAGES_UI_CONTRIBUTION_ID, icon: "image", hue: "pink", order: 60, group: "make",
       refresh: { revalidate_on_visible: true } }],
   },

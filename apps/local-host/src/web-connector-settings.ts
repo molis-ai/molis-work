@@ -2,14 +2,14 @@ import type { MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
-import { connectorManagementActions } from "./connector-management-actions.js";
-import { connectorAuthorizationStatus } from "./connector-authorization-status.js";
-import { readConnectorAuthorizationPresentation } from "./connector-authorization-presentation.js";
-import { listConnectorSettingsCards } from "./connector-directory.js";
+import { connectorManagementActions } from "./connectors/actions.js";
+import { connectorAuthorizationStatus } from "./connectors/oauth.js";
+import { readConnectorAuthorizationPresentation } from "./connectors/oauth.js";
+import { listConnectorSettingsCards } from "./connectors/directory.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { pluginSlotRows } from "./plugin-connection-slots-http.js";
-import { supportsAccountSource } from "./connector-source-pull.js";
-import { supportsConnectorRecords } from "./connector-record-actions.js";
+import { supportsAccountSource } from "./connectors/access.js";
+import { supportsConnectorRecords } from "./connectors/actions.js";
 import { documentImports } from "./artifact-document-import.js";
 
 /** Settings asks the same management action as the Assistant, under the local person's own authority. */
@@ -34,7 +34,7 @@ export async function connectorSettingsView(host: MolisWorkLocalHost, home: stri
     };
     return { ...card, ready_uses: card.uses?.filter(use => ready[use]) };
   });
-  return { connectors, ...(home ? { plugin_slots: await pluginSlotRows(host, project) } : {}), connector_connections: accounts,
+  return { connectors, ...(home ? { plugin_slots: await pluginSlotRows(host, project, home) } : {}), connector_connections: accounts,
     ...(url.searchParams.has("setup") ? { connector_setup: request ? { ...request,
     ...(["prepared", "pending", "failed"].includes(request.status) ? { presentation: readConnectorAuthorizationPresentation(home!, request.id) } : {}) } : null } : {}) };
 }

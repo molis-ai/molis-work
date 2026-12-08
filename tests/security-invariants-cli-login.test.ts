@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { connectorCliActions, connectorManagementActions, connectorRecordActions, CONNECTOR_RECORDS_READ, withConnectorConnections, MolisWorkLocalHost, connectorSetupIntentAction, holdConnectorAuthorizationsForSession } from "@molis-ai/molis-work-app-local-host";
+import { connectorCliActions, connectorManagementActions, connectorRecordActions, CONNECTOR_RECORDS_READ, withConnectorConnections, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { useLocalVercel } from "./fixtures/connector-local-cli.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 
 const caller: ActionCallContext = { actor_id: "cli-connector", runtime_session_id: "cli-login-session", audience: "agent", principal: { kind: "assistant" }, project_id: null,
-  permissions: ["connectors:management:read", "connectors:management:write", CONNECTOR_RECORDS_READ] };
+  permissions: ["connectors:management:read", "connectors:management:write", CONNECTOR_RECORDS_READ, "connections:use"] };
 type Setup = { authorization_id: string; url: string };
-type Status = { status: string; connection_id: string; completion_ready?: boolean };
+type Status = { status: string; connection_id: string };
 
 async function eventually(run: () => Promise<boolean>, message: string) {
   const deadline = Date.now() + 10_000;
@@ -52,7 +52,7 @@ test("S-36 ASC-07 ASC-14 ASC-19 ASC-22: the person's own CLI keeps its own login
   } finally { await served.close(); await restored.close(); }
 });
 
-test("S-36 ASC-07 ASC-25 ASC-34: cancelling a CLI login kills its PTY and clears its candidate; a held completion waits for the latest intent", { timeout: 60_000 }, async t => {
+test("S-36 ASC-07 ASC-25 ASC-34: cancelling a CLI login kills its PTY and clears its candidate; a finished login connects immediately", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), client = useLocalVercel(t, home.home), actions = home.host.homeActionClient();
   const prepare = () => actions.invoke(caller, connectorCliActions.prepare, client.input) as Promise<Setup>;
   const status = (id: string) => actions.invoke(caller, connectorManagementActions.authorization, { authorization_id: id }) as Promise<Status>;
@@ -65,13 +65,10 @@ test("S-36 ASC-07 ASC-25 ASC-34: cancelling a CLI login kills its PTY and clears
   await eventually(async () => exited(pid), "cancel must terminate its CLI login process");
   assert.equal((await status(first.authorization_id)).status, "cancelled");
   assert.equal((await home.web.post<{ status: string }>("/api/settings/connectors/methods/cli/job", { job_id: job.job_id })).status, "failed");
-  const held = await prepare(); const waiting = await start(held.authorization_id);
-  holdConnectorAuthorizationsForSession(home.home, caller.runtime_session_id!, caller.actor_id, "latest-cli-intent");
+  const next = await prepare(); const waiting = await start(next.authorization_id);
   await home.web.post("/api/settings/connectors/methods/cli/job", { job_id: waiting.job_id, input: "fixture-input" });
-  await eventually(async () => (await status(held.authorization_id)).completion_ready === true, "login completion must be retained behind the current intent");
-  assert.equal(withConnectorConnections(home.home, store => store.list()).length, 0);
-  await actions.invoke(caller, connectorSetupIntentAction, { authorization_id: held.authorization_id, intent_revision: "latest-cli-intent", decision: "retain" });
-  assert.equal((await status(held.authorization_id)).status, "connected");
+  await eventually(async () => (await status(next.authorization_id)).status === "connected", "finished CLI login activates immediately (Decision 70 / SLIM-04)");
+  assert.equal(withConnectorConnections(home.home, store => store.list()).length, 1);
 });
 
 test("S-36 ASC-19 ASC-22: Host shutdown terminates its CLI login; restart permits a fresh login for the same request", { timeout: 60_000 }, async t => {

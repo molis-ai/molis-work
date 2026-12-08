@@ -274,7 +274,7 @@ test("a sub-task whose session opened under the Assistant's own role carries its
     await service.delegation(store.get("web-user", parent.work.work_id))!.follow_up(child.work_id, "接着把这一部分做完");
     await until(async () => (await service.read(child.work_id)).work.state === "completed", "sub-task completion");
     assert.equal(store.get("web-user", child.work_id).session_id, session.session_id, "it keeps the session it had");
-    const run = (await host.adapter("prologue").readSession({ session_id: session.session_id })).latest_run!;
+    const run = (await host.adapter("prologue").readSession({ runtime_id: "prologue", session_id: session.session_id })).latest_run!;
     assert.equal(run.frozen.role_id, "assistant-delegated");
     assert.deepEqual(run.frozen.prompts.map(prompt => prompt.prompt_id).filter(id => id.startsWith("assistant-") && id !== "assistant-compaction"), ["assistant-base", "assistant-delegated"]);
     // The sub-task's own round (the delegating work then goes on by itself once it is handed back, as the Assistant).
@@ -303,7 +303,7 @@ test("stopping a work also stops the sub-tasks it handed out that are still runn
       await Promise.race([childHeld, new Promise((_resolve, reject) => init.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true }))]);
       return reply(undefined, "草稿。");
     }
-    return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))(body);
+    return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))();
   }));
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegation-stop-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
@@ -348,7 +348,7 @@ test("the person takes a sub-task back: it stops, the board says so, no more fol
       return reply(undefined, "草稿。");
     }
     parentBodies.push(text);
-    return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))(body);
+    return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))();
   }));
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegation-takeback-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
@@ -627,7 +627,7 @@ for (const stage of ["authority", "before-start", "sdk-prepared-start"] as const
     await childWaiting.promise;
     await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "parent finishes before child");
     const before = f.store.get("web-user", sent.work.work_id); assert.ok(before.session_id);
-    const beforeSession = await f.adapter.readSession({ session_id: before.session_id }); assert.equal(beforeSession.runs.length, 1);
+    const beforeSession = await f.adapter.readSession({ runtime_id: "prologue", session_id: before.session_id }); assert.equal(beforeSession.runs.length, 1);
     if (stage === "authority") f.flags.beforeAuthority = async () => { entered.resolve(); await release.promise; };
     else if (stage === "before-start") f.flags.beforeStart = async () => { entered.resolve(); await release.promise; };
     else {
@@ -656,7 +656,7 @@ for (const stage of ["authority", "before-start", "sdk-prepared-start"] as const
     if (stage !== "sdk-prepared-start") await f.service.archive(sent.work.work_id, true);
     release.resolve();
     await until(() => f.service.notices.notices(null).some(notice => notice.kind === "needs-decision" && noticeText(notice).includes("没有自动接着做")), "cancelled hand-back settles");
-    const after = await f.adapter.readSession({ session_id: before.session_id });
+    const after = await f.adapter.readSession({ runtime_id: "prologue", session_id: before.session_id });
     assert.deepEqual(after.runs, beforeSession.runs, "the actual SDK accepted no hand-back run");
     assert.equal(f.store.rounds(sent.work.work_id).length, 1); assert.equal(f.store.get("web-user", sent.work.work_id).archived, true);
     assert.equal(parentCalls, 2, "no automatic model inference was dispatched");
@@ -667,7 +667,7 @@ for (const stage of ["authority", "before-start", "sdk-prepared-start"] as const
     await f.service.archive(sent.work.work_id, false);
     if (stage !== "sdk-prepared-start") {
       await assert.rejects(f.service.send({ work_id: sent.work.work_id, text: "尝试继续", request_id: "handback-without-grant-" + stage }, { project_ref: f.project }), { code: "agent.delegation_ended" });
-      assert.equal((await f.adapter.readSession({ session_id: before.session_id })).runs.length, 1);
+      assert.equal((await f.adapter.readSession({ runtime_id: "prologue", session_id: before.session_id })).runs.length, 1);
       await f.grantAgain(sent.work.work_id);
     }
     await f.service.send({ work_id: sent.work.work_id, text: "恢复后核对子任务交回的结果", request_id: "handback-resume-" + stage }, { project_ref: f.project });
@@ -676,7 +676,7 @@ for (const stage of ["authority", "before-start", "sdk-prepared-start"] as const
     // Refused once the SDK had committed the start, the continuation's key starts nothing else: set aside, the round goes on without it.
     // Archived and restored, the work's round goes on without the hand-back the archive ended; what it brought is already in the session.
     assert.equal((await rootOf(f, sent.work.work_id)).continuation?.state, "cancelled", "the person's round goes on without the refused hand-back");
-    assert.equal((await f.adapter.readSession({ session_id: before.session_id })).runs.length, 2);
+    assert.equal((await f.adapter.readSession({ runtime_id: "prologue", session_id: before.session_id })).runs.length, 2);
     assert.equal(parentCalls, 3);
   } finally { finishChild.resolve(); release.resolve(); await f.close(); }
 });
@@ -702,18 +702,18 @@ for (const change of ["stop", "new-round"] as const) test(`W2-18-HANDBACK-CURREN
     }
     release.resolve();
     await until(() => f.service.notices.notices(null).some(notice => noticeText(notice).includes("没有自动接着做")), "old hand-back refused");
-    assert.equal((await f.adapter.readSession({ session_id: parent.session_id })).runs.length, change === "stop" ? 1 : 2);
+    assert.equal((await f.adapter.readSession({ runtime_id: "prologue", session_id: parent.session_id })).runs.length, change === "stop" ? 1 : 2);
     if (change === "stop") {
       // The person's stop takes what came back off the work's next round (cancelled: the SDK's board has no hold the Host can set).
       assert.equal((await rootOf(f, parent.work_id)).continuation?.state, "cancelled", "the person's stop takes the hand-back off");
       await assert.rejects(f.service.send({ work_id: parent.work_id, text: "尝试继续", request_id: "stopped-handback-without-grant" }, { project_ref: f.project }), { code: "agent.delegation_ended" });
-      assert.equal((await f.adapter.readSession({ session_id: parent.session_id })).runs.length, 1);
+      assert.equal((await f.adapter.readSession({ runtime_id: "prologue", session_id: parent.session_id })).runs.length, 1);
       await f.grantAgain(parent.work_id);
       await f.service.send({ work_id: parent.work_id, text: "现在由我明确要求继续核对交回结果", request_id: "resume-stopped-handback" }, { project_ref: f.project });
       await until(async () => (await f.service.read(parent.work_id)).work.state === "completed");
     }
     assert.equal(f.store.rounds(parent.work_id).length, 2);
-    assert.equal((await f.adapter.readSession({ session_id: parent.session_id })).runs.length, 2, "only the person's current continuation was accepted");
+    assert.equal((await f.adapter.readSession({ runtime_id: "prologue", session_id: parent.session_id })).runs.length, 2, "only the person's current continuation was accepted");
     // The new round took the continuation up; one the stop took off stays off (a new wait replaces it).
     assert.equal((await rootOf(f, parent.work_id)).continuation?.state, change === "stop" ? "cancelled" : "started");
   } finally { childRelease.resolve(); release.resolve(); await f.close(); }
@@ -769,7 +769,7 @@ test("SAI-03/04/05/07/08/10: Work child input binds the original execution; a lo
     const original = (await f.service.readSubtask(child.work_id)).binding!;
     const notify = f.adapter.inputs.notify!.bind(f.adapter.inputs), notices: Array<{ text: string; notification_id: string }> = [];
     const faults = ["before", "after"];
-    t.mock.method(f.adapter.inputs, "notify", async (...args: Parameters<typeof notify>) => {
+    t.mock.method(f.adapter.inputs as Required<Pick<typeof f.adapter.inputs, "notify">>, "notify", async (...args: Parameters<typeof notify>) => {
       const fault = faults.shift();
       if (fault === "before") throw new Error("notification transport unavailable before acceptance");
       const result = await notify(...args); notices.push({ text: args[0].text, ...result });
@@ -847,7 +847,7 @@ test("SAI-05/08: an admitted stop fences new input; its replay cannot stop a new
     await more("sai-stale-first");
     const binding = (await f.service.readSubtask(child.work_id)).binding!;
     const effect = f.adapter.withEffect.bind(f.adapter); let held = false;
-    t.mock.method(f.adapter, "withEffect", async (fence, operation) => {
+    t.mock.method(f.adapter, "withEffect", async <T>(fence: Parameters<typeof effect>[0], operation: () => Promise<T>) => {
       if (!held) { held = true; entered.resolve(); await release.promise; }
       return effect(fence, operation);
     });

@@ -26,7 +26,7 @@ function harness() {
     { work: base("thread", "评论里的讨论", 51, { reply_target: { provider_id: "docs", subject_kind: "doc", subject_id: "d1", thread_id: "th1", title: "方案文档" } }), state: "running" },
     { work: base("report", "季度报告", 40), state: "completed" },
     { work: base("plan", "发布计划", 45), state: "waiting-input" },
-    { work: base("errand", "查一下汇率", 46, { ...delegated("p-1"), character: { artifact_id: "character:project:editor", version: 2, title: "严格的编辑" } }), state: "running" },
+    { work: base("errand", "查一下汇率", 46, { ...delegated("p-1"), character: { character_id: "editor", ref: { kind: "project", member_id: "editor" }, title: "严格的编辑" } }), state: "running" },
     { work: base("tracked", "整理访谈", 47, { ...delegated("p-2"), line_event: true }), state: "waiting-review",
       reviews: [{ review_id: "r1", version: "v-r1", decisions: { approve: { available: true }, reject: { available: true } }, kind: "business", run_id: "run-1", summary: "把访谈整理成三段", fields: [{ label: "标题", value: "访谈纪要" }, { label: "正文", value: "三段" }], requested_at: at(47) },
         { review_id: "r2", version: "v-r2", decisions: { approve: { available: true }, reject: { available: true } }, kind: "file", run_id: "run-1", summary: "改 notes.md", fields: [], requested_at: at(47) }] },
@@ -51,13 +51,13 @@ function harness() {
     stop: async workId => { stopped.push(workId); },
     decide: async (workId, input) => { decided.push({ work_id: workId, ...input }); },
     // The project's whole table as the person reads it: the Assistant's rows and another provider's, with what can be done to them.
-    table: async project => { tables.push(project); return { issues: [{ source: { capability_id: "broken.tasks", version: 1, provider_id: "broken" }, title: "坏掉的提供方", code: "broken.secret_detail" }], tasks: [
-      { id: "row-1", source: { capability_id: "coding.background.tasks", version: 1, provider_id: "coding" }, origin: { surface: "coding", title: "Coding", icon: "code" }, subject: { kind: "coding_session", id: "s1" }, title: "修登录",
+    table: async project => { tables.push(project); return { issues: [{ source: { capability_id: "broken.tasks", provider_id: "broken" }, title: "坏掉的提供方", code: "broken.secret_detail" }], tasks: [
+      { id: "row-1", source: { capability_id: "coding.background.tasks", provider_id: "coding" }, origin: { surface: "coding", title: "Coding", icon: "code" }, subject: { kind: "coding_session", id: "s1" }, title: "修登录",
         state: "running", step: { text: "跑了 3 项" }, details: [], waiting: false, updated_at: at(48), executor: { kind: "plugin", label: "Coding" }, serves: [{ kind: "coding_session", id: "s1" }], scope: "project",
-        commands: [{ role: "stop", action: { capability_id: "coding.background.stop", version: 1, provider_id: "coding" }, input: { session_id: "s1", task_id: "t1" }, summary: "停止 dev server" }], decisions: [], open: null },
-      { id: "row-2", source: { capability_id: "assistant.background.tasks", version: 1, provider_id: "system.assistant.rules" }, origin: { surface: "assistant", title: "助理", icon: "assistant" }, subject: subject("tracked"), title: "整理访谈",
+        commands: [{ role: "stop", action: { capability_id: "coding.background.stop", provider_id: "coding" }, input: { session_id: "s1", task_id: "t1" }, summary: "停止 dev server" }], decisions: [], open: null },
+      { id: "row-2", source: { capability_id: "assistant.background.tasks", provider_id: "system.assistant.rules" }, origin: { surface: "assistant", title: "助理", icon: "assistant" }, subject: subject("tracked"), title: "整理访谈",
         state: "approval", details: [], waiting: true, updated_at: at(47), executor: { kind: "assistant", label: "助理" }, serves: [subject("tracked")], scope: "project", commands: [],
-        decisions: [{ id: "r1", ask: "把访谈整理成三段", changes: [{ label: "标题", value: "访谈纪要" }], answers: [{ role: "approve", action: { capability_id: "assistant.background.decide", version: 1, provider_id: "system.assistant.rules" }, input: { work_id: "tracked", review_id: "r1", version: "v-r1", decision: "approve" }, summary: "同意" }] }], open: null }] }; },
+        decisions: [{ id: "r1", ask: "把访谈整理成三段", changes: [{ label: "标题", value: "访谈纪要" }], answers: [{ role: "approve", action: { capability_id: "assistant.background.decide", provider_id: "system.assistant.rules" }, input: { work_id: "tracked", review_id: "r1", version: "v-r1", decision: "approve" }, summary: "同意" }] }], open: null }] }; },
   };
   const registration = assistantLineRegistration(() => source);
   let effects = 0;
@@ -210,7 +210,7 @@ test("S-49 WLN-39: the Assistant's own round reads its project's task table as a
   const { invoke, tables } = harness();
   const T = ASSISTANT_TASK_TABLE_ACTION;
   assert.deepEqual([T.action.audiences, T.action.kind, T.action.effect, T.action.scope], [["agent"], "query", "read", "project"], "offered to Agents only, a read, in a project");
-  const round = (more: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "local-person", actor_kind: "runtime", project_id: "p1", audience: "agent", principal: { kind: "assistant" }, permissions: [], skill_round: { consumer: "assistant", named: [] }, ...more });
+  const round = (more: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "local-person", project_id: "p1", audience: "agent", principal: { kind: "assistant" }, permissions: [], skill_round: { consumer: "assistant", named: [] }, ...more });
   const table = await invoke<{ tasks: Array<Record<string, unknown>>; unreadable: string[] }>(T.capability_id, {}, round());
   assert.deepEqual(table, { unreadable: ["坏掉的提供方"], tasks: [
     { subject: { kind: "coding_session", id: "s1" }, title: "修登录", state: "running", step: "跑了 3 项", waiting: false, who: "Coding", from: "Coding", serves: [{ kind: "coding_session", id: "s1" }], asks: [], updated_at: at(48) },

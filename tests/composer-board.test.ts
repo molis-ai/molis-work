@@ -3,7 +3,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { PLUGIN_ICON_NAMES } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { listedIconNames, renderIconSprite, renderMenuItem, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system";
+import { listedIconNames, renderIconSprite, renderMenuItem } from "@molis-ai/molis-work-design-system";
+import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
+// The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
+import "@molis-ai/molis-work-app-workbench/board";
 
 // The unified input's three new board parts (specs/unified-input-voice/implementation-plan.md §3.6, UIC-04): the multi-row
 // composer shell, the menu item's description line and the microphone glyph. K0c's renderComposer() and K2's client use these

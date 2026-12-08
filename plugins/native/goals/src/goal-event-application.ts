@@ -232,6 +232,18 @@ export class GoalEventApplication {
     }
   }
 
+  /** Every current Goal in directory order, read page by page. */
+  directoryItems(projectId: string): GoalEventDirectoryItem[] {
+    const items: GoalEventDirectoryItem[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = this.listGoals({ project_id: projectId, limit: 100, ...(cursor ? { after_cursor: cursor } : {}) });
+      items.push(...page.goals);
+      cursor = page.next_cursor ?? undefined;
+    } while (cursor);
+    return items;
+  }
+
   readDirectoryItem(projectId: string, goalId: string): GoalEventDirectoryItem | null {
     const id = goalId.trim();
     if (!id) return null;

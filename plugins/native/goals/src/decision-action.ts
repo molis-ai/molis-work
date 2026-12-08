@@ -7,7 +7,7 @@ export const goalDecisionAction = goalEntryActions.decide;
 
 function authority(caller: ActionCallContext): GoalEventTrustedAuthority {
   const provenance = caller.user_action;
-  if (caller.audience !== "user" || caller.actor_kind !== "user" || !caller.actor_id.trim()
+  if (caller.audience !== "user" || caller.principal.kind !== "human" || !caller.actor_id.trim()
     || !provenance?.conversation_ref.trim() || !provenance.message_ref.trim()) {
     throw new ActionError("goals.event_decision.untrusted_actor", "用户决定需要受保护入口提供真实用户及操作出处");
   }

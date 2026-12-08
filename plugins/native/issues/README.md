@@ -17,11 +17,11 @@
 
 - 插件 UUID `1af96624-4c5a-46a1-a53e-e5e5c6fdb973`（固定，写在 Manifest 的 `plugin_uuid`），按分区运行（`src/registration.ts` 的 `project_runtime`，Manifest 的 `databases.partition` 是 `ISSUES_DATABASE`），安装 ID 另行保存。业务 SQL、数据校验、动作、方法与页面归本包；数据库打开、安装、授权、执行和关闭归 Host。数据在每个分区自己的库 `<分区>/libraries/<plugin_uuid>.db` 的 `issues` 表；错版拒绝，不自动迁移。快捷键登记在 `project_runtime.keys`，由工作台在每个分区挂出指向个人空间的侧栏页。
 - 原始描述不 trim、不改写；标题与类型必需，类型不替用户默认。图片随记录保存在同一数据库。
-- `issues.list@1` 用公共 `PageRequest` 和 `Page<IssueSummary>`。默认每页 50 条，可用 `page_size` 指定 1 到 100 条。按创建时间、ID 倒序翻页，把返回的 `next_cursor` 原样传给下一次查询的 `cursor`，读到 `null` 即结束。`type` 可筛类型，`id` 可单取一行摘要。页面的「加载更多」会继续读下一页。
+- `issues.list` 用公共 `PageRequest` 和 `Page<IssueSummary>`。默认每页 50 条，可用 `page_size` 指定 1 到 100 条。按创建时间、ID 倒序翻页，把返回的 `next_cursor` 原样传给下一次查询的 `cursor`，读到 `null` 即结束。`type` 可筛类型，`id` 可单取一行摘要。页面的「加载更多」会继续读下一页。
 - 主页面和录入侧栏首次打开、切回可见时读取本地库。两个视图都通过 `host.onRefresh` 接收同分区的更新。已显示的行按 Issue ID 重读摘要，新记录可能改变顺序时重新读取已展开的页。只读详情跟随所选记录更新，编辑中的正文和保存用的版本留给用户核对。记录写入走公开命令。新建、录入和修改声明返回的 Issue ID，宿主用 `issues.subject.read` 核对当前用户能读取该记录，再通知其他页签。删除或对象不可读时，其他页签按整个 `self` 主题重读。
 - 录入、起名、新建与修改的路由声明 `max_body_bytes`（`ISSUE_BODY_BYTES`，按图片上限折算 base64 再加余量），上限按截图折算，不靠插件路由默认的 12 MiB。
-- 页面录入走草稿：`issues.prepare@1`（只给页面）保存原文、原图和页面报告的所在位置（`page`，记为 `client_reported`）。`issues.name_draft@1`（只给页面，`concurrent`，权限 `issues:write` 加 `model:invoke`）读草稿，经 Host 的文字模型调一次（`services.model.complete`，`output: "json"`，90 秒、4000 token 上限），只要标题和类型：截图只在所用模型声明读图（`availability().vision`）时作为图片附上；只有截图、没有文字，而模型没有声明读图时，不调模型，返回固定的一句追问（写一句话说明问题，再整理），不写入；回答由插件检查（单行标题 1 到 200 字、类型三选一），用不了就报 `issues.model_reply_invalid`，不修补成记录；依据不足时返回那一句追问、不写入。能用就走 `issues.capture@1` 的写入路径一次写好，提交前在同一事务里复查回答（`validateResult`），写入人取调用上下文里的 actor。`issues.capture@1` 只带草稿 ID、标题和类型，总是新建 ID 等于草稿 ID 的记录，现在只给页面（手动保存）。模型只决定标题和类型，不复制原话和图片字节。草稿存在当前插件 Runtime 内，2 小时有效，停止或重启后需重新记录；未完成的最多 8 份，满了由最早的空闲草稿让位（它的页面可能已经不在，比如换了浏览器或清了本机数据），新的记录永远不会被挡住，让位的那条在原页面上可以手动保存。
-- `issues.capture@1` 与 `issues.create@1` 声明撤销：`issues.discard@1` 只删除记录后没改过（版本 1）的记录，改过就拒绝并说明。页面录入是人按下「记录」发起的，所以不再确认，保存后可以撤销；普通对话里被要求记录时，助理调 `issues.create`，工作里同样留「撤销」。
+- 页面录入走草稿：`issues.prepare`（只给页面）保存原文、原图和页面报告的所在位置（`page`，记为 `client_reported`）。`issues.name_draft`（只给页面，`concurrent`，权限 `issues:write` 加 `model:invoke`）读草稿，经 Host 的文字模型调一次（`services.model.complete`，`output: "json"`，90 秒、4000 token 上限），只要标题和类型：截图只在所用模型声明读图（`availability().vision`）时作为图片附上；只有截图、没有文字，而模型没有声明读图时，不调模型，返回固定的一句追问（写一句话说明问题，再整理），不写入；回答尽量收下：标题取第一行、去掉首尾空白、最多 200 字；类型不在三选一里就留空，返回 `needs_type` 和标题、不写入，由本人在页面选类型后保存；既没有标题也没有追问时才报 `issues.model_reply_invalid`；依据不足时返回那一句追问、不写入。有标题和类型就走 `issues.capture` 的写入路径一次写好，提交前在同一事务里复查回答（`validateResult`），写入人取调用上下文里的 actor。`issues.capture` 只带草稿 ID、标题和类型，总是新建 ID 等于草稿 ID 的记录，现在只给页面（手动保存）。模型只决定标题和类型，不复制原话和图片字节。草稿存在当前插件 Runtime 内，2 小时有效，停止或重启后需重新记录；未完成的最多 8 份，满了由最早的空闲草稿让位（它的页面可能已经不在，比如换了浏览器或清了本机数据），新的记录永远不会被挡住，让位的那条在原页面上可以手动保存。
+- `issues.capture` 与 `issues.create` 声明撤销：`issues.discard` 只删除记录后没改过（版本 1）的记录，改过就拒绝并说明。页面录入是人按下「记录」发起的，所以不再确认，保存后可以撤销；普通对话里被要求记录时，助理调 `issues.create`，工作里同样留「撤销」。
 - 页面录入不经 Work 助理，不留助理工作和通知；Issue 列表里的那一行是继续的唯一地方。页面另有两分钟的兜底：还在整理就先撤掉草稿，迟到的回答存不进来。
 - 手动补录保存期间只运行一次提交，沿用同一草稿 ID；回执丢失或 JSON 损坏时保留输入和身份，刷新或再次保存先核对真实记录，不重复新建。离开页面后的截图保留仍遵守上面的约定。
 - update / delete 要求读取时的 `expected_version`，beforeEffect 后同步事务提交；冲突不覆盖，结果未知不自动重试。页面遇到冲突时读回最新内容，把自己改过的字段放在上面继续编辑，提示核对后再保存。
@@ -36,7 +36,7 @@
 - 页面的起名调用用 Issue 自己登记的指令 `issues.name`（`ISSUES_NAME`，由 Issues 的插件定义 `instructions` 携带，运行时登记，PG-051），人在「Prompt 与 Character」里看得到、改得了；发出去的是人改过的版本。
 - 方法 `issues-capture` 由同一份规则拼出，只留业务规则：普通对话里「记个 issue：…」照抄原话用 `issues.create` 直接记录（可撤销），依据不足只问一句；修改和删除先读版本、只在用户明确要求时做。方法正文不写工具用法：怎样找能力、哪些改动不用确认、被拒之后怎么办，归网关和宿主。人改了 `issues.name` 不会改到方法正文。
 
-重新整理已保存 Issue 用 `issues.suggest_name@1`（只给页面，命令、效果是读，同样调一次模型；调模型要计费，所以不按「读」算，也不写任何业务记录），只把标题和类型填回当前编辑器，不写入；由人点保存，走 `issues.update@1`，仍用打开记录时的版本，冲突时核对后再保存。离开编辑器、换了记录、改了内容或等过两分钟，迟到的结果都丢掉。
+重新整理已保存 Issue 用 `issues.suggest_name`（只给页面，命令、效果是读，同样调一次模型；调模型要计费，所以不按「读」算，也不写任何业务记录），只把标题和类型填回当前编辑器，不写入；由人点保存，走 `issues.update`，仍用打开记录时的版本，冲突时核对后再保存。离开编辑器、换了记录、改了内容或等过两分钟，迟到的结果都丢掉。
 
 ## 图片
 
@@ -56,9 +56,7 @@
   - 每个分区一份数据，彼此不读；快捷键只打开个人空间那一份。
   - 原话不改写，类型不默认；可信元数据不从业务输入读取，也不从模型回答读取，页面位置只作为页面的报告保存。
   - 提交前复查授权，更新和删除要求版本，冲突不覆盖；撤销只删除没改过的新记录。
-- 改动后必跑：`node scripts/run-tests.mjs tests/issue-home.test.ts tests/issue-home-runtime.test.ts tests/issue-capture.test.ts tests/issue-naming.test.ts tests/issue-assistant.test.ts tests/issues-client-bundle.test.ts tests/issue-capture-page.e2e.test.ts tests/issue-page.e2e.test.ts`
-- 界面改动加跑（需要本机 Chrome）：`node scripts/run-tests.mjs tests/issue-manual-save.e2e.test.ts tests/issue-global-navigation.e2e.test.ts tests/issue-clarification-page.e2e.test.ts tests/issue-draft-preview.e2e.test.ts tests/issue-reorganize.e2e.test.ts`
-- 语言接线加跑：`node scripts/run-tests.mjs tests/issue-home-locale.e2e.test.ts`（W2-18-HOME-LOCALE-01：中英控件、原文保持、无模型设置往返与真实启动失败）。
+- 改动后必跑：`node scripts/run-tests.mjs tests/issue-home.test.ts tests/issue-home-runtime.test.ts tests/issue-capture.test.ts tests/issue-naming.test.ts tests/issue-assistant.test.ts tests/issues-client-bundle.test.ts tests/security-invariants-pane-messages.test.ts`
 - 相关手册：[插件开发](../../../skills/molis-plugin-dev/SKILL.md)、[Home 数据归属](../../../docs/system/HOME-DATA.md)、[开发要求](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
 模型回复替身（`tests/fixtures/issue-model.ts`）只证明数据流、撤销与写入边界；真实模型的标题与分类质量、中文输入法和跨应用粘贴手感由用户验收。

@@ -8,7 +8,7 @@ import { pluginLocaleReader, pluginManifestDigest, type PluginLocaleReader } fro
 import { createTextReader, installUiText, localeMessageArguments, type ManifestTextResolver, platformTextOwner, pluginTextOwner, projectedLocalePack, say, SHARED_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installCatalogTextScope, workbenchPlatformText, type MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
 import { pluginTextForOwner, pluginTextOwnerOfPrefix, pluginTextReader, registerPlatformText, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
-import type { HomePluginHost } from "./home-plugins.js";
+import type { ShelfPart } from "./shelf-part.js";
 import { hostLog } from "./host-log.js";
 import { activeLocale, runWithRegisteredText, textScope, webLanguage, DEFAULT_WEB_LOCALE } from "./web-locale.js";
 import { PLATFORM_PLUGIN_REGISTRATIONS, shippedPartByManifestId } from "./plugin-registry.js";
@@ -71,7 +71,7 @@ export function hostTextProblems(): readonly TextProblem[] {
 
 /**
  * The key prefixes of the platform's own words, each with its owner (batch 113 X-1a): the shared words (`common`) and the locale rows of the
- * resource registry (`workbench`, `im-ui`) are the platform's (`null`), each Host surface's (Shelf, the plugin studio) is that surface's
+ * resource registry (`workbench`) are the platform's (`null`), each Host surface's (Shelf, the plugin studio) is that surface's
  * `plugin_uuid`. `t()` finds the platform's words by these prefixes, so an install keying its words with one it does not own is refused
  * before any plugin is activated (`assertOwnedNames`).
  */
@@ -150,7 +150,7 @@ export function workbenchDisplayReader(locale = workbenchPlatformText.default) {
 
 /** Look up the current release first. An installed release with no locale pack keeps its own fallback title. */
 export function actionProviderReaders(
-  projectReader: (owner: string) => PluginTextReader | null | undefined, home?: HomePluginHost,
+  projectReader: (owner: string) => PluginTextReader | null | undefined, shelf?: ShelfPart,
 ): (owner: string) => PluginTextReader | null {
   const readers = new Map<string, PluginTextReader | null>();
   return owner => {
@@ -158,7 +158,7 @@ export function actionProviderReaders(
     if (cached !== undefined) return cached;
     let reader = projectReader(owner);
     if (reader === undefined) {
-      const source = home?.surfacePlatform()?.supervisor.activeInstance?.(owner)?.source?.();
+      const source = shelf?.lifecycle.activeInstance?.(owner)?.source?.();
       const manifest = source?.manifest ?? shippedPartByManifestId(owner)?.manifest;
       reader = (source && pluginTextReader(source.activation)) ?? (manifest ? registeredBuiltinText(manifest) : null);
     }

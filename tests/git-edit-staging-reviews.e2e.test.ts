@@ -2,10 +2,13 @@ import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { gitEditor, chooseConflict, edit, decide } from "./fixtures/git-edit-drafts.js";
+import { sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import test from "node:test";
 
 for (const surface of ["git", "coding"] as const) for (const reply of ["success", "failure"] as const) test(`QEA-78 ${surface} keeps the later file's diff and action when an earlier staging review ${reply} arrives`,{timeout:120_000},async t=>{
-  const ctx=await gitEditor(t,surface);if(!ctx)return;
+  const ctx=await gitEditor(t,surface,false,chrome);if(!ctx)return;
   const {frame,root,git}=ctx;
   await writeFile(join(root,"one.txt"),"changed one\n");await writeFile(join(root,"two.txt"),"changed two\n");
   await frame.click('[data-git-refresh]');await ctx.show();
@@ -24,13 +27,13 @@ for (const surface of ["git", "coding"] as const) for (const reply of ["success"
   await frame.waitFor("window.reviewReplyDelivered===true");
   assert.deepEqual(await frame.evaluate("[document.querySelector('[data-git-title]').textContent,document.querySelector('[data-git-index-action]').hidden]"),["two.txt",false],"the earlier reply does not take away the later file's action");
   await decide(ctx, "approve");
-  await frame.waitFor("document.querySelector('[data-git-group=staged]')?.textContent.includes('one.txt')");
+  await frame.waitFor("document.querySelector('[data-git-group=staged]')?.textContent.includes('one.txt')", 30_000);
   assert.equal(git("diff", "--cached", "--name-only"), "one.txt", "the accepted old review still writes only its original file");
   assert.deepEqual(await frame.evaluate("[document.querySelector('[data-git-title]').textContent,document.querySelector('[data-git-index-action]').hidden]"), ["two.txt", false]);
 });
 
 for (const surface of ["git", "coding"] as const) test(`QEA-78 ${surface} retries an unknown staging response with the original operation and writes only once`, { timeout: 120_000 }, async t => {
-  const ctx = await gitEditor(t, surface); if (!ctx) return;
+  const ctx = await gitEditor(t, surface, false, chrome); if (!ctx) return;
   const { frame, root, browser, git } = ctx;
   await writeFile(join(root, "one.txt"), "retry original staging review\n");
   await frame.click("[data-git-refresh]"); await ctx.show();
@@ -38,13 +41,13 @@ for (const surface of ["git", "coding"] as const) test(`QEA-78 ${surface} retrie
   await frame.waitFor("!document.querySelector('[data-git-index-action]').hidden");
   await frame.evaluate(`{
     const request = molisWorkRequest; window.preparedOperations = [];
-    window.molisWorkRequest = async (url, options) => {
+    window.molisWorkRequest = Object.assign(async (url, options) => {
       const preparing = String(url).endsWith('/prepare-index') || options?.body?.reference?.capability_id === 'git.prepare-index';
       if (preparing) preparedOperations.push((options.body.input ?? options.body).operation_id);
       const value = await request(url, options);
       if (preparing && preparedOperations.length === 1) throw new Error('qea-staging-reply-lost');
       return value;
-    };
+    }, request);
   }`);
   await frame.click("[data-git-index-action]");
   await frame.waitFor("document.querySelector('[data-git-notice]').textContent.includes('qea-staging-reply-lost') && !document.querySelector('[data-git-index-action]').disabled");
@@ -56,12 +59,12 @@ for (const surface of ["git", "coding"] as const) test(`QEA-78 ${surface} retrie
   assert.equal(reviews.reviews.filter(row => row.request.operation?.kind === "git-index").length, 1);
   assert.equal(git("diff", "--cached", "--name-only"), "");
   await decide(ctx, "approve");
-  await frame.waitFor("document.querySelector('[data-git-group=staged]')?.textContent.includes('one.txt')");
+  await frame.waitFor("document.querySelector('[data-git-group=staged]')?.textContent.includes('one.txt')", 30_000);
   assert.equal(git("show", ":one.txt"), "retry original staging review");
 });
 
 for (const surface of ["git", "coding"] as const) test(`QEA-77 QEA-78 ${surface} returns to a usable directory after switching away from a conflict and a fixed diff`, { timeout: 120_000 }, async t => {
-  const ctx = await gitEditor(t, surface, true); if (!ctx) return;
+  const ctx = await gitEditor(t, surface, true, chrome); if (!ctx) return;
   const { frame, browser } = ctx;
   await browser.setViewport(1440, 1000);
   const roundTrip = async () => {

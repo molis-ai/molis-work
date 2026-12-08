@@ -27,7 +27,7 @@ interface SessionActionPorts<C extends Call> {
   actions(call: C, runtimeId: string, session: AgentSessionRef): Promise<AgentActionClient | undefined>;
 }
 
-const sameReference = (a: ExactActionReference, b: ExactActionReference) => a.capability_id === b.capability_id && a.version === b.version && a.provider_id === b.provider_id;
+const sameReference = (a: ExactActionReference, b: ExactActionReference) => a.capability_id === b.capability_id && a.provider_id === b.provider_id;
 
 /**
  * The Agent Host's unified actions about a session's rounds: what its sessions wait for and how they go on, and what a

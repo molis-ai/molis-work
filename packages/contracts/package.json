@@ -206,10 +206,6 @@
       "types": "./dist/services/prompt-commands.d.ts",
       "import": "./dist/services/prompt-commands.js"
     },
-    "./services/agent-task-grants": {
-      "types": "./dist/services/agent-task-grants.d.ts",
-      "import": "./dist/services/agent-task-grants.js"
-    },
     "./services/assistant": {
       "types": "./dist/services/assistant.d.ts",
       "import": "./dist/services/assistant.js"
@@ -217,10 +213,6 @@
     "./services/blueprints": {
       "types": "./dist/services/blueprints.d.ts",
       "import": "./dist/services/blueprints.js"
-    },
-    "./services/home": {
-      "types": "./dist/services/home.d.ts",
-      "import": "./dist/services/home.js"
     },
     "./services/contextual": {
       "types": "./dist/services/contextual.d.ts",

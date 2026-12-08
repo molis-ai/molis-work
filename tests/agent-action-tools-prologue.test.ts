@@ -6,10 +6,9 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { LocalHost } from "@molis-ai/molis-work-app-local-host";
+import { LocalHost, createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
 import { authorizeMcpActions, prepareMcpActionReview } from "../apps/local-host/dist/mcp-action-client.js";
-import { createMcpActionGrant } from "../apps/local-host/dist/mcp-action-grants.js";
-import { writeMcpActionGrant } from "../apps/local-host/dist/mcp-settings-store.js";
+import { allowClientActions } from "./fixtures/mcp-client-grants.js";
 import type { ActionDefinition, ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionReviewControl } from "@molis-ai/molis-work-contracts/services/agent-host";
 
@@ -19,19 +18,31 @@ import { response, until } from "./fixtures/prologue-reviewed-tool.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
-test("APR-08: fixed SDK action reviews keep the original MCP grant generation and ignore unrelated grants", { timeout: 30_000 }, async t => {
+/**
+ * A core LocalHost has no permission service; the Host's own is put beside it (in memory), so what the Agent may call is that service's
+ * answer, asked at each check (batch 113 P3a). The person's allow or refusal of an action is written on it as their settings write it.
+ */
+function withPermissions<R>(t: { after(fn: () => unknown): void }, local: LocalHost<R>) {
+  const permissions = createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined }));
+  t.after(() => permissions.close());
+  return { permissions, inspectActions: local.inspectActions.bind(local), inspectPreparedActionMetadata: local.inspectPreparedActionMetadata.bind(local),
+    inspectPreparedOneActionMetadata: local.inspectPreparedOneActionMetadata.bind(local), actionClient: local.actionClient.bind(local),
+    homeActionClient: local.homeActionClient.bind(local), prepareActionReview: local.prepareActionReview.bind(local) };
+}
+
+test("APR-08: fixed SDK action reviews follow the action's current allow and ignore unrelated grants", { timeout: 30_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "review-action-generation-"));
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }), mcpHost = withPermissions(t, local);
   const project = { project_id: "project", storage_key: "memory:project" }, owner = { project_id: "project", plugin_id: "caller", install_id: "original", actor_id: "person" };
   const db = new DatabaseSync(join(home, "notes.sqlite")); db.exec("CREATE TABLE notes (body TEXT NOT NULL)");
-  const definition: ActionDefinition = { capability_id: "fixture.notes.write", version: 1, operation: "command", action: {
+  const definition: ActionDefinition = { capability_id: "fixture.notes.write", operation: "command", action: {
     title: "Save note", description: "Write a reviewed note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: ["notes:write"], subject_kinds: [],
     input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } } };
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, definitions: [definition],
     handlers: [{ ...definition, handle: (_context, input) => { db.prepare("INSERT INTO notes VALUES (?)").run((input as { text: string }).text); return { saved: true }; } }] });
-  const caller = { actor_id: "agent:prologue", actor_kind: "runtime" as const, audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: [] };
-  const view = (await local.inspectActions(caller, project))[0]!, grant = createMcpActionGrant(caller.actor_id, project.project_id, view, true);
-  const selected = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+  const caller = { actor_id: "agent:prologue", audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: [] };
+  const view = (await local.inspectActions(caller, project))[0]!;
+  const selected = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   let callNext = false;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)) as { tools: Array<{ name: string; description: string }> };
@@ -48,18 +59,20 @@ test("APR-08: fixed SDK action reviews keep the original MCP grant generation an
   const authority: AgentStartAuthority = { authorizedDirectories: [home],
     manifest: { roles: [{ role_id: "writer", name: "Writer", execution: "workspace-write", prompts: ["base"], host_tools: [] }], prompts: [{ prompt_id: "base", version: 1 }] },
     prompts: [{ prompt_id: "base", version: 1, layer: "base", body: "Use the selected action." }],
-    actions: async () => ({ discover: async () => { const auth = await authorizeMcpActions(local, caller, home, project); return auth.service.discover(auth.context); },
-      prepareReview: (view, input) => prepareMcpActionReview(local, caller, home, view, input, project, () => {}, () => {}),
-      invoke: async (ref: ExactActionReference, input: unknown, signal?: AbortSignal, review?: AgentActionReviewControl) => {
-        const auth = await authorizeMcpActions(local, { ...caller, signal }, home, project);
+    actions: async () => ({ discover: async () => { const auth = await authorizeMcpActions(mcpHost, caller, project); return auth.service.discover(auth.context); },
+      prepareReview: (view, input) => prepareMcpActionReview(mcpHost, caller, view, input, project, () => {}, () => {}),
+      invoke: async (ref: ExactActionReference, input: unknown, signal?: AbortSignal, _memorySelection?: { assert_current(): void }, review?: AgentActionReviewControl) => {
+        const auth = await authorizeMcpActions(mcpHost, { ...caller, signal }, project);
         return auth.service.invoke({ ...auth.context, assert_authority_current: (...args) => {
           auth.context.assert_authority_current?.(...args); review?.assertCurrent();
         } }, ref, input);
       } }),
   };
   let writes = 0;
-  for (const change of ["unchanged", "renewed", "unrelated"] as const) {
-    await writeMcpActionGrant(home, grant, { host_reason: "fixture" }); callNext = true;
+  // Nothing is pinned to a grant's generation any more: a pending review asks the permission service again, so turning the action off
+  // while it waits takes its approval away, and turning another action off does not.
+  for (const change of ["unchanged", "revoked", "unrelated"] as const) {
+    await allowClientActions(mcpHost, caller.actor_id, project.project_id, [view]); callNext = true;
     const run = await host.start("prologue", { ...owner, session, directory, task: "Save a note", role_id: "writer", action_tools: [selected] }, authority);
     const request = await until(async () => {
       const pending = queue.list("project", "pending").find(item => item.run?.run_id === run.ref.run_id);
@@ -67,10 +80,10 @@ test("APR-08: fixed SDK action reviews keep the original MCP grant generation an
       if (!pending && ["completed", "failed", "cancelled"].includes(current.phase)) throw new Error(JSON.stringify(current));
       return pending;
     });
-    if (change === "renewed") { await writeMcpActionGrant(home, { ...grant, enabled: false }, { host_reason: "fixture" }); await writeMcpActionGrant(home, grant, { host_reason: "fixture" }); }
-    if (change === "unrelated") await writeMcpActionGrant(home, { ...grant, capability_id: "fixture.other.write", enabled: false }, { host_reason: "fixture" });
+    if (change === "revoked") await allowClientActions(mcpHost, caller.actor_id, project.project_id, [view], false);
+    if (change === "unrelated") await allowClientActions(mcpHost, caller.actor_id, project.project_id, [{ ...view, capability_id: "fixture.other.write" }], false);
     const decision = { review_id: request.review_id, version: request.reference.version, actor_id: "person", decision: "approve" as const };
-    if (change === "renewed") {
+    if (change === "revoked") {
       assert.equal((await queue.decisions(request.review_id)).approve.available, false);
       await assert.rejects(queue.respond(decision), { code: "agent.review_not_permitted" });
       await queue.respond({ ...decision, decision: "reject" });
@@ -84,9 +97,9 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
   const home = await mkdtemp(join(tmpdir(), "molis-agent-actions-"));
   const db = new DatabaseSync(join(home, "notes.sqlite"));
   db.exec("CREATE TABLE notes (body TEXT NOT NULL, project TEXT NOT NULL, actor TEXT NOT NULL)");
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }), mcpHost = withPermissions(t, local);
   const project = { project_id: "project", storage_key: "memory:project" };
-  const definition: ActionDefinition = { capability_id: "unknown.notes.write", version: 1, operation: "command", action: {
+  const definition: ActionDefinition = { capability_id: "unknown.notes.write", operation: "command", action: {
     title: "Save a note", description: "Store a note in the original project", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"],
     permissions: ["notes:write"], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
     output_schema: { type: "object", properties: { saved: { type: "string" } }, required: ["saved"] } } };
@@ -97,12 +110,12 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
     handlers: [{ ...definition, handle(context, input) { const text = (input as { text: string }).text;
       db.prepare("INSERT INTO notes VALUES (?, ?, ?)").run(text, context.project_id, context.actor_id); return { saved: text }; } },
     { ...query, handle(_context, input) { assert.deepEqual(input, []); reads++; return Number(db.prepare("SELECT COUNT(*) n FROM notes").get()!.n); } }] });
-  const caller = { actor_id: "agent:prologue", actor_kind: "runtime" as const, audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: [] };
+  const caller = { actor_id: "agent:prologue", audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: [] };
   const catalog = await local.inspectActions(caller, project), view = catalog.find(row => row.capability_id === definition.capability_id)!;
-  const grant = createMcpActionGrant(caller.actor_id, project.project_id, view, true);
-  await writeMcpActionGrant(home, grant, { host_reason: "fixture" });
-  await writeMcpActionGrant(home, createMcpActionGrant(caller.actor_id, project.project_id, catalog.find(row => row.capability_id === query.capability_id)!, true), { host_reason: "fixture" });
-  const selected: ExactActionReference[] = [{ capability_id: definition.capability_id, version: 1, provider_id: view.provider.provider_id }];
+  const allow = (enabled = true) => allowClientActions(mcpHost, caller.actor_id, project.project_id, [view], enabled);
+  await allow();
+  await allowClientActions(mcpHost, caller.actor_id, project.project_id, [catalog.find(row => row.capability_id === query.capability_id)!]);
+  const selected: ExactActionReference[] = [{ capability_id: definition.capability_id, provider_id: view.provider.provider_id }];
   const queryRef: ExactActionReference = { ...selected[0]!, capability_id: query.capability_id };
   const requests: any[] = []; let callNext = false, readNext = false, toolName = "", characterActive = true;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
@@ -133,12 +146,12 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
       // Removing the member takes its fixed versions away: a round that runs with one stops at its next dispatch.
       readCharacter: () => { if (!characterActive) throw new Error("Character removed"); return structuredClone(character); },
       actions: async (_runtime, validate) => {
-        const current = (signal?: AbortSignal) => authorizeMcpActions(local, { ...caller, signal }, home, project, validate);
+        const current = (signal?: AbortSignal) => authorizeMcpActions(mcpHost, { ...caller, signal }, project, validate);
         return { discover: async () => { const auth = await current(); return auth.service.discover(auth.context); },
           invoke: async (ref, input, signal) => { if (removeOnInvoke) { removeOnInvoke = false; characterActive = false; } const auth = await current(signal); return auth.service.invoke(auth.context, ref, input); } };
       } };
     for (const outcome of ["allowed", "revoked", "removed"]) {
-      await writeMcpActionGrant(home, grant, { host_reason: "fixture" }); characterActive = true; removeOnInvoke = false;
+      await allow(); characterActive = true; removeOnInvoke = false;
       callNext = true;
       const handle = await host.start("prologue", { ...owner, session, directory, task: "Save a note", role_id: "writer", action_tools: selected, character: { kind: "project", member_id: "c" } }, authority);
       const review = await until(async () => { const pending = queue.list("project", "pending")[0]; const run = await adapter.read(handle.ref);
@@ -146,7 +159,7 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
       assert.equal(review.document.kind, "tool-operation");
       assert.ok(JSON.stringify(review.document).includes("unknown.notes.write"));
       assert.equal(db.prepare("SELECT COUNT(*) n FROM notes").get()!.n, outcome === "allowed" ? 0 : 1);
-      if (outcome === "revoked") await writeMcpActionGrant(home, { ...grant, enabled: false }, { host_reason: "fixture" });
+      if (outcome === "revoked") await allow(false);
       const requestsBeforeApproval = requests.length;
       if (outcome === "removed") {
         // While the role's version is gone, its pending review cannot be approved; put back, it can, and it is removed again
@@ -175,7 +188,7 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
       assert.equal(db.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 1, "revoked pending action cannot reach original handler");
     }
     assert.deepEqual(JSON.parse(JSON.stringify(db.prepare("SELECT * FROM notes").all())), [{ body: "from the model", project: "project", actor: "agent:prologue" }]);
-    await writeMcpActionGrant(home, grant, { host_reason: "fixture" });
+    await allow();
     let previousNames: string[] | undefined;
     for (const refs of [[...selected, queryRef], [queryRef, ...selected], [queryRef]]) {
       readNext = true;
@@ -199,9 +212,9 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
 
 test("C-09 real SDK keeps callers separate and stops a read round while its original handler ignores cancellation", { timeout: 40_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-agent-action-isolation-"));
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }), mcpHost = withPermissions(t, local);
   const project = { project_id: "p", storage_key: "memory:p" };
-  const definition: ActionDefinition = { capability_id: "unknown.actor.read", version: 1, operation: "query", action: {
+  const definition: ActionDefinition = { capability_id: "unknown.actor.read", operation: "query", action: {
     title: "Read caller", description: "Read using the original caller", kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["agent"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { key: { type: "string" } }, required: ["key"] },
     output_schema: { type: "object", properties: { actor: { type: "string" } }, required: ["actor"] } } };
@@ -215,7 +228,7 @@ test("C-09 real SDK keeps callers separate and stops a read round while its orig
       if (key === "cancel") { cancelledSignal = context.signal; cancelEntered.resolve(); await cancelRelease.promise; cancelledCompleted++; }
       return { actor: context.actor_id };
     } }] });
-  const selected = [{ capability_id: definition.capability_id, version: 1, provider_id: "unknown" }];
+  const selected = [{ capability_id: definition.capability_id, provider_id: "unknown" }];
   const requests: any[] = []; let nextCall: string | null = null;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)); requests.push(body);
@@ -228,10 +241,10 @@ test("C-09 real SDK keeps callers separate and stops a read round while its orig
   const owner = { project_id: "p", plugin_id: "caller", install_id: "i", actor_id: "user" }, directory = { canonical_path: home, realpath_verified: true };
   const authority = async (actor: string): Promise<AgentStartAuthority> => {
     const caller = { actor_id: actor, audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: "p", permissions: [] };
-    await writeMcpActionGrant(home, createMcpActionGrant(actor, "p", (await local.inspectActions(caller, project))[0]!, true), { host_reason: "fixture" });
+    await allowClientActions(mcpHost, actor, "p", [(await local.inspectActions(caller, project))[0]!]);
     return { authorizedDirectories: [home], manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: [], host_tools: [] }], prompts: [] },
       actions: async (_runtime, validate) => {
-        const current = (signal?: AbortSignal) => authorizeMcpActions(local, { ...caller, signal }, home, project, validate);
+        const current = (signal?: AbortSignal) => authorizeMcpActions(mcpHost, { ...caller, signal }, project, validate);
         return { discover: async () => { const auth = await current(); return auth.service.discover(auth.context); },
           invoke: async (ref, input, signal) => { const auth = await current(signal); return auth.service.invoke(auth.context, ref, input); } };
       } };
@@ -262,7 +275,7 @@ test("C-09 real SDK keeps callers separate and stops a read round while its orig
 
 test("APR-08/C-08 a stopped fixed write keeps its original SDK receipt unknown after an unverified late failure", async t => {
   const root = await mkdtemp(join(tmpdir(), "fixed-action-receipt-")), queue = new AgentReviewQueue();
-  const view: ActionView = { capability_id: "notes.save", version: 1, operation: "command",
+  const view: ActionView = { capability_id: "notes.save", operation: "command",
     provider: { kind: "plugin", provider_id: "notes", title: "Notes" }, availability: { available: true },
     action: { kind: "operation", title: "Write one note", description: "Write one reviewed note", effect: "local_write",
       scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
@@ -282,7 +295,7 @@ test("APR-08/C-08 a stopped fixed write keeps its original SDK receipt unknown a
   const owner = { project_id: "board", plugin_id: "writer", install_id: "original", actor_id: "person" };
   const directory = { canonical_path: root, realpath_verified: true }, session = await adapter.createSession({ ...owner, directory, title: "Receipt" });
   const started = await adapter.start({ ...owner, session, directory, task: "Write one note", role_id: "writer",
-    action_tools: [{ capability_id: view.capability_id, provider_id: view.provider.provider_id, version: view.version }],
+    action_tools: [{ capability_id: view.capability_id, provider_id: view.provider.provider_id }],
     role: { role_id: "writer", execution: "workspace-write", host_tools: [], prompts: [], actions: {
       tools: [view], client: { discover: async () => [view], invoke: () => { writes++; entered.resolve(); return late.promise; } },
     } } });
@@ -306,7 +319,7 @@ test("Agent tool declarations preserve each provider's own deadline and leave un
   const { prologueActionTools } = await actionToolsModule();
   const { ActionService } = await import('@molis-ai/molis-work-kernel');
   const service = new ActionService();
-  const definitions: ActionDefinition[] = [2_000, 120_000, undefined].map((timeout_ms, index) => ({ capability_id: 'arbitrary.tool' + index, version: 1, operation: 'query',
+  const definitions: ActionDefinition[] = [2_000, 120_000, undefined].map((timeout_ms, index) => ({ capability_id: 'arbitrary.tool' + index, operation: 'query',
     action: { title: 'tool', description: 'tool', kind: 'query', effect: "read", scope: 'home', audiences: ['agent'], permissions: [], subject_kinds: [], input_schema: { type: 'object' },
       ...(timeout_ms === undefined ? {} : { execution: { timeout_ms } }) } }));
   service.registerProvider({ provider: { provider_id: 'fixture', title: 'fixture', kind: 'system' }, definitions, handlers: definitions.map(definition => ({ ...definition, handle: () => ({}) })) });
@@ -335,13 +348,13 @@ test("a round's action pack id names one declaration: the suggest tool and each 
   // (SCENARIO_PACK_INVALID): Coding's 执行 round may suggest and its 修改 round may not, with the same action tools.
   const { prologueActionTools, actionToolRefs } = await actionToolsModule();
   const { ActionService } = await import('@molis-ai/molis-work-kernel');
-  const definition: ActionDefinition = { capability_id: 'arbitrary.read', version: 1, operation: 'query',
+  const definition: ActionDefinition = { capability_id: 'arbitrary.read', operation: 'query',
     action: { title: 'read', description: 'read', kind: 'query', effect: "read", scope: 'home', audiences: ['agent'], permissions: [], subject_kinds: [], input_schema: { type: 'object' } } };
   const context = { actor_id: 'agent', project_id: null, audience: 'agent' as const, principal: { kind: "assistant" as const }, permissions: [] };
   const actions = (title: string) => {
     const service = new ActionService();
     service.registerProvider({ provider: { provider_id: 'fixture', title, kind: 'system' }, definitions: [definition], handlers: [{ ...definition, handle: () => ({}) }] });
-    return { tools: service.discover(context), client: { discover: () => service.discover(context), invoke: (ref: ExactActionReference, input: unknown, signal?: AbortSignal) => service.invoke({ ...context, signal }, ref, input) } };
+    return { tools: service.discover(context), client: { discover: async () => service.discover(context), invoke: (ref: ExactActionReference, input: unknown, signal?: AbortSignal) => service.invoke({ ...context, signal }, ref, input) } };
   };
   const rounds = {
     plain: prologueActionTools(actions('fixture'), 60_000),
@@ -368,7 +381,7 @@ test("a round's action pack id names one declaration: the suggest tool and each 
   assert.deepEqual(rounds.again.names, rounds.plain.names);
   assert.equal(rounds.emptySuggesting.pack.id, rounds.empty.pack.id);
   // A round's stored scope still names its own action tools back to their references.
-  const refs = [{ capability_id: definition.capability_id, version: definition.version, provider_id: 'fixture' }];
+  const refs = [{ capability_id: definition.capability_id, provider_id: 'fixture' }];
   for (const projected of [rounds.plain, rounds.suggesting, rounds.renamed]) {
     assert.deepEqual([...actionToolRefs(refs, projected.scope).keys()], projected.names.filter(name => name.startsWith('molis-action-')));
   }

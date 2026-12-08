@@ -5,13 +5,12 @@ export interface CliCommandPorts {
   plugin(args: string[]): Promise<number>;
   install(args: string[]): Promise<number>;
   service(args: string[]): Promise<number>;
-  demo(args: string[]): Promise<number>;
   uninstall(args: string[]): Promise<number>;
   v1(args: string[]): Promise<number>;
 }
 
-const HELP_COMMANDS = "molis-work install | molis-work service <operation> | molis-work demo <operation> | molis-work uninstall | molis-work plugin <operation> | molis-work home snapshot | molis-work v1 <operation>";
-const AVAILABLE_COMMANDS = "install, service <operation>, demo <operation>, uninstall, plugin <operation>, home snapshot, v1 <operation>";
+const HELP_COMMANDS = "molis-work install | molis-work service <operation> | molis-work uninstall | molis-work plugin <operation> | molis-work home snapshot | molis-work v1 <operation>";
+const AVAILABLE_COMMANDS = "install, service <operation>, uninstall, plugin <operation>, home snapshot, v1 <operation>";
 
 export async function dispatchCli(args: string[], ports: CliCommandPorts): Promise<number> {
   try {
@@ -24,7 +23,6 @@ export async function dispatchCli(args: string[], ports: CliCommandPorts): Promi
     }
     if (args[0] === "install") return await ports.install(args);
     if (args[0] === "service") return await ports.service(args);
-    if (args[0] === "demo") return await ports.demo(args);
     if (args[0] === "uninstall") return await ports.uninstall(args);
     if (args[0] !== "v1") {
       throw new Error(cliText("workbench.cli.unknown-command", { command: args[0] ?? "", commands: AVAILABLE_COMMANDS }));

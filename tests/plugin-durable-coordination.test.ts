@@ -42,13 +42,12 @@ function view(pluginId: string): UiContribution {
 function baseManifest(pluginId: string): PluginManifest {
   return {
     plugin_uuid: pluginId,
-    version: "1.0.0",
     name: pluginId,
     kind: "app",
-    publisher: { publisher_id: "molis", signature: `${pluginId}-binding` },
+    publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] },
     ui: {
       contributions: [`${pluginId}.main`],
@@ -64,7 +63,6 @@ function artifactRecord(reference: ArtifactReference): ArtifactVersionRecord {
     artifact_type_id: PROJECT_TYPE,
     schema_version: 1,
     producer_plugin_id: PROJECTS,
-    producer_plugin_version: "1.0.0",
     producer_binding_signature: "sig",
     owner_actor_id: "actor",
     content_kind: "inline",
@@ -82,6 +80,10 @@ function artifactRecord(reference: ArtifactReference): ArtifactVersionRecord {
     created_at: "2026-09-19T00:00:00.000Z",
     archived_at: null,
     archived_by: null,
+    origin: { kind: "pinned", subject: { kind: "project", id: reference.artifact_id }, revision: String(reference.version) },
+    title: reference.artifact_id,
+    media_type: "application/json",
+    trace: [],
   };
 }
 

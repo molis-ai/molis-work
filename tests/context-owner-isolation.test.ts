@@ -4,10 +4,9 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { feedOwnedAttention } from "@molis-ai/molis-work-plugin-feed";
 import { fromProjectConnection, FeedModule } from "@molis-ai/molis-work-plugin-feed/store";
-import { AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
 import { feedLedgerPort } from "./fixtures/feed-ledger.js";
+import { feedDatabaseOf, ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
 import { installProducers } from "./fixtures/installed-producers.js";
 import { openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
@@ -22,9 +21,9 @@ test("losing the Ledger does not delete Goal, Artifact or Feed content or recrea
     const coordinator = new GoalProjectApplication(store), library = openProjectVersionStores(store);
     installProducers(store.db, { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", artifact_types: ["d91a8c21-a846-4afb-8463-25cf375569c2"] });
     const ledger = createContextLedger(store.db, { authorize: () => true });
-    let feed: FeedModule;
-    const attention = new AttentionModule(store.db, { exists: (_projectId, _type, id) => feed.query.exists(id) });
-    feed = new FeedModule(fromProjectConnection(store.db), feedOwnedAttention(attention), { ledger: feedLedgerPort(ledger) });
+    const feedDb = feedDatabaseOf(store.db);
+    const attention = ownedFeedPartitionAttention(feedDb);
+    const feed = new FeedModule(fromProjectConnection(feedDb), attention, { ledger: feedLedgerPort(ledger) });
     return { coordinator, library, ledger, feed, attention };
   };
   try {
@@ -35,7 +34,7 @@ test("losing the Ledger does not delete Goal, Artifact or Feed content or recrea
     const goal = first.coordinator.goalQueries.readGoalContract("project", "goal").goal;
     const artifact = first.library.artifacts.commands.registerVersion({ ...pinnedArtifact("Original report"), project_id: "project", artifact_id: "report", version: 1,
       actor_id: "user", artifact_type_id: "d91a8c21-a846-4afb-8463-25cf375569c2", schema_version: 1,
-      producer: { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", plugin_version: "1.0.0", binding_signature: "official-writer" },
+      producer: { plugin_id: "db155760-96b5-4c7f-aa1c-ce05ad88f8c4", binding_signature: "official-writer" },
       content: { kind: "inline", payload: { text: "Original report", custom: [1, 2] } }, metadata: {} }).artifact;
     const item = first.feed.commands.ingest({ project_id: "project", source_id: "source", source_kind: "github",
       source_label: "GitHub", external_id: "issue", title: "Original issue", summary: "Original summary",

@@ -41,16 +41,15 @@ test("AIC-10: the fixture compiles except its marked lines, and each of those is
 });
 
 const caller = { actor_id: "actor", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => undefined } as ActionExecutionContext;
-const definition: ActionDefinition<{ readonly id: string }, string> = { capability_id: "fixture.get", version: 3, operation: "query", action: {
+const definition: ActionDefinition<{ readonly id: string }, string> = { capability_id: "fixture.get", operation: "query", action: {
   title: "t", description: "d", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
 } };
 
 test("AIC-10: bindActionHandler hands over the input and caller, names the action, and leaves the handler's own timing alone", async () => {
   const seen: unknown[] = [];
   const binding = bindActionHandler(definition, (input, context) => { seen.push(input, context); return input.id; });
-  assert.deepEqual(Object.keys(binding).sort(), ["capability_id", "handle", "version"]);
+  assert.deepEqual(Object.keys(binding).sort(), ["capability_id", "handle"]);
   assert.equal(binding.capability_id, "fixture.get");
-  assert.equal(binding.version, 3);
   const input = { id: "a" };
   // Synchronous stays synchronous: a provider that declares `execution: "sync"` runs inside a transaction, where a promise is refused.
   assert.equal(binding.handle(caller, input), "a");
@@ -67,10 +66,9 @@ test("AIC-10: bindActionHandler hands over the input and caller, names the actio
 
 test("AIC-10: bindActionHandler keeps the definition's identity and handler whatever extra carries at run time", () => {
   // Not a literal, so the compiler lets the extra keys through; this is the path that must not rename the action.
-  const carried = { execution: "sync", capability_id: "fixture.other", version: 9, handle: () => "other" } as const;
+  const carried = { execution: "sync", capability_id: "fixture.other", handle: () => "other" } as const;
   const binding = bindActionHandler(definition, input => input.id, carried);
   assert.equal(binding.capability_id, "fixture.get");
-  assert.equal(binding.version, 3);
   assert.equal(binding.handle(caller, { id: "a" }), "a");
   assert.equal(binding.execution, "sync");
 });
@@ -82,7 +80,7 @@ test("AIC-10: inputSchemaFor gives back the schema it was handed, so wrapping a 
 
 test("AIC-10: defineAction built from a schema alone runs the handler with (context, input), and still checks the declaration", () => {
   const action = { title: "t", description: "d", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [] } as const;
-  const declared = { capability_id: "fixture.read", version: 1, operation: "query", action: { ...action, input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } } } as const;
+  const declared = { capability_id: "fixture.read", operation: "query", action: { ...action, input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] } } } as const;
   const { definition: copied, handler } = defineAction(declared, (context, input) => `${context.actor_id}:${input.id}`);
   assert.deepEqual(copied, declared);
   assert.notEqual(copied, declared);
@@ -90,7 +88,7 @@ test("AIC-10: defineAction built from a schema alone runs the handler with (cont
   assert.equal(handler.handle(caller, { id: "a" }), "actor:a");
   const typed = defineAction(definition, (_context, input) => input.id);
   assert.equal(typed.handler.handle(caller, { id: "b" }), "b");
-  assert.throws(() => defineAction({ ...declared, version: 0 }, () => "never"));
+  assert.throws(() => defineAction({ ...declared, capability_id: "" }, () => "never"));
 });
 
 test("AIC-11: a plugin author gets the same tools from the SDK, not a second copy", () => {

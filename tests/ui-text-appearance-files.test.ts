@@ -140,17 +140,17 @@ test("FSS-46: all four files and the registry read, and a parse gives back exact
   assert.deepEqual(value(parseResourceRegistry(registryJson())), REGISTRY);
 });
 
-test("FSS-46: an unknown field is refused, not ignored, at every level", () => {
-  refused(parseUiSpecFile(specJson({ css: "x" })), "ui.file_unknown_field", "$.css");
-  refused(parseUiSpecFile(specJson(withRole({ name: "a", type: "color", varies_by: "none", scope: "x" }))), "ui.file_unknown_field");
-  refused(parseSkin({ css: "body {}" }), "ui.file_unknown_field", "$.css");
-  refused(parseSkin({ terminal: { auto: {} } }), "ui.file_unknown_field", "$.terminal.auto");
-  refused(parseFontScheme(fontJson({ size: 13 })), "ui.file_unknown_field", "$.size");
-  refused(parseFontScheme(fontJson({ roles: { ...FONT.roles, body: { size: 13 } } })), "ui.file_unknown_field");
-  refused(parseFontScheme(fontJson({ roles: { ...FONT.roles, extra: {} } })), "ui.file_unknown_field");
-  refused(parseResourceRegistry(registryJson({ bytes: 1 })), "ui.file_unknown_field", "$.bytes");
-  refused(parseResourceRegistry(registryJson(rowAt({ bytes: 1 }))), "ui.file_unknown_field");
-  // A role's name in a skin that the spec does not have is the same thing: a skin cannot add a token.
+test("FSS-46: unknown extension fields are ignored while unknown skin roles remain refused (decision 70)", () => {
+  assert.ok(parseUiSpecFile(specJson({ css: "x" })).ok);
+  assert.ok(parseUiSpecFile(specJson(withRole({ name: "a", type: "color", varies_by: "none", scope: "x" }))).ok);
+  assert.ok(parseSkin({ css: "body {}" }).ok);
+  assert.ok(parseSkin({ terminal: { auto: {} } }).ok);
+  assert.ok(parseFontScheme(fontJson({ size: 13 })).ok);
+  assert.ok(parseFontScheme(fontJson({ roles: { ...FONT.roles, body: { size: 13 } } })).ok);
+  assert.ok(parseFontScheme(fontJson({ roles: { ...FONT.roles, extra: {} } })).ok);
+  assert.ok(parseResourceRegistry(registryJson({ bytes: 1 })).ok);
+  assert.ok(parseResourceRegistry(registryJson(rowAt({ bytes: 1 }))).ok);
+  // A role's name in a skin that the spec does not have is still refused: a skin cannot add a token.
   refused(parseOther({ light: { "not-in-spec": "#000000" } }), "ui.skin_unknown_role", "$.light.not-in-spec");
 });
 
@@ -160,7 +160,7 @@ test("FSS-46: a repeated property name is refused before JSON.parse, with its pa
   assert.equal(problem?.line, 1);
   assert.equal(source.slice(problem!.column! - 1).startsWith('"page":"#eef3f7"'), true);
   for (const parse of [(text: string) => parseUiSpecFile(text), (text: string) => parseFontScheme(text), (text: string) => parseResourceRegistry(text)]) {
-    refused(parse('{"format_version":1,"format_version":1}'), "ui.json_repeated_name", "$.format_version");
+    refused(parse('{"format_version":1,"format_version":1}') as never, "ui.json_repeated_name", "$.format_version");
   }
   const lines = refused(parseStrictJson('{\n  "light": {\n    "ink": 1,\n    "ink": 2\n  }\n}'), "ui.json_repeated_name", "$.light.ink");
   assert.deepEqual([lines?.line, lines?.column], [4, 5]);
@@ -187,12 +187,11 @@ test("FSS-46: what is not JSON is refused with a line and a column, the same in 
   assert.ok(parseStrictJson(JSON.stringify({ a: "x".repeat(2_000_000) })).ok, "a long string does not exhaust the scan");
 });
 
-test("FSS-46: each file past its size is refused before it is parsed", () => {
-  const padded = (limit: number) => `{${" ".repeat(limit)}`;
-  refused(parseUiSpecFile(padded(UI_FILE_LIMITS.spec)), "ui.file_too_large");
-  refused(parseSkinFile(padded(UI_FILE_LIMITS.skin), SPEC), "ui.file_too_large");
-  refused(parseFontScheme(padded(UI_FILE_LIMITS.font)), "ui.file_too_large");
-  refused(parseResourceRegistry(padded(UI_FILE_LIMITS.registry)), "ui.file_too_large");
+test("FSS-46: UI files have no arbitrary per-file byte caps while explicit parseStrictJson maxBytes still works (decision 70)", () => {
+  assert.ok(parseUiSpecFile(specJson() + " ".repeat(300_000)).ok);
+  assert.ok(parseSkinFile(skinJson() + " ".repeat(80_000), SPEC).ok);
+  assert.ok(parseFontScheme(fontJson() + " ".repeat(80_000)).ok);
+  assert.ok(parseResourceRegistry(registryJson() + " ".repeat(80_000)).ok);
   refused(parseStrictJson("1234", { maxBytes: 3 }), "ui.file_too_large");
   refused(parseStrictJson('"中"', { maxBytes: 4 }), "ui.file_too_large", "$");
 });
@@ -223,11 +222,11 @@ test("FSS-46: a value that does not suit its role's type, or is out of range, is
   for (const [role, token] of shared) refused(parseOther({ shared: { [role]: token } }), "ui.file_token_value", `$.shared.${role}`);
 });
 
-test("FSS-46: a wrong format_version is refused in each file", () => {
-  refused(parseUiSpecFile(specJson({ format_version: 2 })), "ui.file_format_version", "$.format_version");
-  refused(parseSkin({ format_version: 2 }), "ui.file_format_version", "$.format_version");
-  refused(parseFontScheme(fontJson({ format_version: 0 })), "ui.file_format_version", "$.format_version");
-  refused(parseResourceRegistry(registryJson({ format_version: "1" })), "ui.file_format_version", "$.format_version");
+test("FSS-46: format_version is not strictly locked across files (decision 70)", () => {
+  assert.ok(parseUiSpecFile(specJson({ format_version: 2 })).ok);
+  assert.ok(parseSkin({ format_version: 2 }).ok);
+  assert.ok(parseFontScheme(fontJson({ format_version: 0 })).ok);
+  assert.ok(parseResourceRegistry(registryJson({ format_version: "1" })).ok);
 });
 
 test("FSS-46: identities and references have their shapes, and a name is a text reference", () => {
@@ -244,8 +243,8 @@ test("FSS-46: the registry takes only the kinds that ship as files, and only a t
   refused(parseResourceRegistry(registryJson(rowAt({ kind: "style" }))), "ui.file_value");
   refused(parseResourceRegistry(registryJson(rowAt({ kind: "inline-block" }))), "ui.file_value");
   refused(parseResourceRegistry(registryJson(rowAt({ load: "sometimes" }))), "ui.file_value");
-  refused(parseResourceRegistry(registryJson(rowAt({ sha256: "a".repeat(64) }))), "ui.file_unknown_field");
-  refused(parseResourceRegistry(registryJson(rowAt({ license }))), "ui.file_unknown_field");
+  assert.ok(parseResourceRegistry(registryJson(rowAt({ sha256: "a".repeat(64) }))).ok);
+  assert.ok(parseResourceRegistry(registryJson(rowAt({ license }))).ok);
   const { sha256: _digest, ...unsigned } = REGISTRY.resources[0] as { sha256: string };
   refused(parseResourceRegistry(registryJson({ resources: [unsigned] })), "ui.file_missing_field");
   refused(parseResourceRegistry(registryJson({ resources: [REGISTRY.resources[0], REGISTRY.resources[0]] })), "ui.registry_repeated_id");
@@ -397,7 +396,7 @@ test("FSS-46: font tokens and faces read as today's text; a name is quoted when 
 });
 
 test("FSS-46: a font scheme leaves out what the baseline has, and brings only the faces in force", () => {
-  const folio: UiFontSchemeFile = { ...FONT, id: "folio", name: { literal: "Folio" }, roles: { body: { weight: 300 }, control: {}, title: {}, display: {}, code: { families: [{ system: "Menlo" }] } }, faces: [] };
+  const folio: UiFontSchemeFile = { ...FONT, id: "folio", name: { literal: "Folio" }, roles: { body: { weight: 300 }, control: {}, title: {}, display: {}, reading: {}, note: {}, code: { families: [{ system: "Menlo" }] } }, faces: [] };
   const font = value(resolveFontScheme(SPEC, FONT, folio));
   assert.deepEqual(font.ref, { id: "folio", revision: 1 });
   assert.equal(font.tokens["weight-body"], "300");

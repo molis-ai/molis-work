@@ -32,6 +32,13 @@ export const CONTEXT_LEDGER_SCHEMA = `
     (scope_kind, scope_id, relation_type, json_extract(source_json, '$.module'), json_extract(source_json, '$.id'));
 `;
 
+/** The context ledger's tables in the Home's `home` block (`SLIM-05`): shared by Assistant and Placement under distinct `scope_id`s. */
+export const CONTEXT_LEDGER_HOME_TABLES = {
+  block: "home" as const,
+  owner: "modules/context-ledger",
+  schema: CONTEXT_LEDGER_SCHEMA.replace(/CREATE (TABLE|INDEX) /g, "CREATE $1 IF NOT EXISTS "),
+};
+
 /** For databases that do not have a baseline yet (project databases): creates the ledger's tables when missing. */
 export function createContextLedgerSchema(db: ContextLedgerDatabase): void {
   db.exec(CONTEXT_LEDGER_SCHEMA.replace(/CREATE (TABLE|INDEX) /g, "CREATE $1 IF NOT EXISTS "));

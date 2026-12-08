@@ -1,6 +1,7 @@
 import { rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import { existsSync } from "node:fs";
-import { homeSqlitePath, openBaselineHomeSqlite } from "@molis-ai/molis-work-storage";
+import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
+import { homeSqlitePath, openHomeBlockDatabase, registerHomeTables } from "@molis-ai/molis-work-storage";
 import { ProjectDeletedDeferred } from "../project-deleted-deferred.js";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
@@ -8,7 +9,7 @@ import { forgetOwnedAttachments } from "../material-attachments.js";
 import { ASSISTANT_ATTACHMENT_OWNER } from "./assistant-attachments.js";
 import { assistantReceiptPrefix } from "./assistant-setting-records.js";
 import { AssistantRelations } from "./assistant-relations.js";
-import { ASSISTANT_STORE_BASELINE, ASSISTANT_STORE_NAME, type StoredWork } from "./assistant-store.js";
+import { ASSISTANT_HOME_TABLES, type StoredWork } from "./assistant-store.js";
 import { workConnectionsKey } from "./assistant-work-connections.js";
 
 /** What only a running Assistant can do for a work that is going away. */
@@ -35,20 +36,12 @@ function namedAttachments(bodies: Iterable<string>, into = new Map<string, Mater
   for (const body of bodies) visit(JSON.parse(body));
   return into;
 }
-const bodiesOf = (db: ReturnType<typeof openBaselineHomeSqlite>, sql: string, ...values: string[]) => (db.prepare(sql).all(...values) as Array<{ body: string }>).map(row => row.body);
+const bodiesOf = (db: ReturnType<typeof openHomeBlockDatabase>, sql: string, ...values: string[]) => (db.prepare(sql).all(...values) as Array<{ body: string }>).map(row => row.body);
 
-/**
- * The project is deleted: the Assistant's works that belong to it go, with their rounds, cards, notices, follow-ups,
- * background jobs (a job nobody follows is looked at no more), undo steps and the relations they recorded. A running
- * Assistant also stops the round a work is still running and cancels the timed rounds the runtime queued for it. The attachments
- * those works' rounds sent go too, unless a work that stays names the same file (the Assistant keeps them for the Home). The
- * conversation itself is the runtime's session record. Forwarding processes leave this step for the running owner,
- * which can close the work's original permission before removing its rows.
- * Returns how many works went.
- */
 export async function purgeAssistantProject(home: string, projectId: string, live?: AssistantProjectLive): Promise<number> {
-  if (!existsSync(homeSqlitePath(home, ASSISTANT_STORE_NAME))) return 0;
-  const db = openBaselineHomeSqlite(home, ASSISTANT_STORE_NAME, ASSISTANT_STORE_BASELINE);
+  if (!existsSync(homeSqlitePath(home, ASSISTANT_HOME_TABLES.block))) return 0;
+  registerHomeTables(CONTEXT_LEDGER_HOME_TABLES);
+  const db = openHomeBlockDatabase(home, ASSISTANT_HOME_TABLES);
   try {
     db.exec("PRAGMA busy_timeout = 5000;");
     const works = (db.prepare("SELECT body FROM assistant_works WHERE json_extract(body, '$.project_ref.project_id') = ? OR json_extract(body, '$.scope.project_id') = ?")

@@ -2,6 +2,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { presentationOwnerHue, renderPresentationForm } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { PresentationDeclaration } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { InboxStageData } from "./actions.js";
 import type { InboxJudgmentSummary } from "./route-handlers.js";
 import type {
@@ -11,10 +12,8 @@ import type {
   UiRenderRequest,
 } from "@molis-ai/molis-work-contracts/platform/ui";
 import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_COMPOSE_OPTION_ID, INBOX_VERIFY_OPTION_ID, defaultInboxNextOptionIds } from "./scene-options.js";
-import { buildInboxUiEntries, isActiveInboxStatus, type InboxUiEntry, type InboxUiFilter } from "./projection.js";
+import { buildInboxUiEntries, inboxOrigin, isActiveInboxStatus, type InboxUiEntry, type InboxUiFilter } from "./projection.js";
 import { INBOX_ORIGIN_SLOT, INBOX_PLUGIN_ID, INBOX_TEXT_PREFIX } from "./identity.js";
-import { inboxOrigin } from "./content-actions.js";
-import { inboxPresentation } from "./presentation.js";
 
 export const INBOX_UI_CONTRIBUTION_ID = "io.molis.work.native.inbox.ui.v1";
 
@@ -69,11 +68,15 @@ const msg = (key: string, fallback: string) => {
 
 function inboxStageModel(model: StagePageModel<InboxStageData>): InboxUiModel {
   if (!model.data) throw new ActionError("actions.dependency_missing", msg("inbox.ui.stage-data-unavailable", "Inbox 舞台数据不可用"));
-  const { entries, subjects, judgments, judgment } = model.data, p = model.primitives;
+  return { route_prefix: model.route_prefix, filter: "active", judgment: model.data.judgment, primitives: model.primitives, locale: model.drawing?.currentLocale(),
+    entries: inboxStageEntries(model.data, model.route_prefix, model.primitives.text) };
+}
+
+export function inboxStageEntries(data: InboxStageData, routePrefix: string, text: InboxUiPrimitives["text"]): InboxUiEntry[] {
+  const { entries, subjects, judgments } = data;
   const byEntry = new Map(judgments.map(record => [record.subject.id, record]));
   const names = new Map(subjects.map(subject => [subject.entry_key, subject]));
-  return { route_prefix: model.route_prefix, filter: "active", judgment, primitives: p, locale: model.drawing?.currentLocale(),
-    entries: buildInboxUiEntries(entries.map(entry => {
+  return buildInboxUiEntries(entries.map(entry => {
       const current = byEntry.get(entry.entry_key) ?? null;
       return { ...entry, next_judgment: current, suggested_behavior_ids: current?.outcome === "ok" ? current.suggested_behavior_ids : [] };
     }), entry => {
@@ -83,8 +86,8 @@ function inboxStageModel(model: StagePageModel<InboxStageData>): InboxUiModel {
       if (entry.subject_type === "source_fault") return { available, title: available ? uiText.text("inbox.ui.source-source-needs-attention", { source: subject!.title! }) : uiText.text("inbox.ui.original-source-unavailable"),
         source_label: subject?.source_label || uiText.text("inbox.ui.other-source"), open: available ? { kind: "source", source_id: entry.subject_id } : null };
       return { available, title: subject?.title || uiText.text("inbox.ui.original-goal-unavailable"), source_label: "Molis Work",
-        open: available ? { kind: "goal", href: `${model.route_prefix}/goals/${encodeURIComponent(entry.subject_id)}` } : null };
-    }, p.text) };
+        open: available ? { kind: "goal", href: `${routePrefix}/goals/${encodeURIComponent(entry.subject_id)}` } : null };
+    }, text);
 }
 
 export function renderInboxDirectory(_model: InboxUiModel): string {
@@ -99,7 +102,7 @@ export function renderInboxWorkbench(model: InboxUiModel): string {
   return `<section class="desktop-work-surface plugin-stage-shell" data-work-surface="inbox" data-work-surface-label="Inbox" hidden data-inbox-workbench data-inbox-directory data-inbox-stage-shell data-expanded="false" data-inbox-current-filter="active">
     <div class="plugin-stage-list mw-stage-list mw-stage-tree" data-inbox-list>
       <header class="plugin-stage-chrome"></header>
-      ${model.judgment ? `<details class="inbox-next-config"><summary><span class="mw-collection-caret" aria-hidden="true">${p.icon("chevron-down")}</span>${uiText("inbox.ui.suggested-next-step")}</summary><p>${p.escape(model.judgment.name || uiText.text("inbox.ui.no-rule-selected"))}${model.judgment.name && model.judgment.reason ? ` · ${p.escape(model.judgment.reason)}` : ""}</p><button class="mw-btn mw-btn--secondary" type="button" data-inbox-functions>${uiText("inbox.ui.configure-judgment-rule")}</button><button class="mw-btn mw-btn--secondary" type="button" data-inbox-evaluate${model.judgment.available && active.length ? "" : " disabled"}>${uiText("inbox.ui.update-suggestions-first-20-open-items")}</button><p role="status" data-inbox-evaluate-status></p></details>` : ""}
+      ${model.judgment ? `<details class="inbox-next-config"><summary><span class="mw-collection-caret" aria-hidden="true">${p.icon("chevron-down")}</span>${uiText("inbox.ui.suggested-next-step")}</summary><p>${p.escape(model.judgment.name || uiText.text("inbox.ui.no-rule-selected"))}${model.judgment.name && model.judgment.reason ? ` · ${p.escape(model.judgment.reason)}` : ""}</p><button class="mw-btn mw-btn--secondary" type="button" data-inbox-functions>${uiText("inbox.ui.configure-judgment-rule")}</button><button class="mw-btn mw-btn--secondary" type="button" data-rule-available="${model.judgment.available}" data-inbox-evaluate${model.judgment.available && active.length ? "" : " disabled"}>${uiText("inbox.ui.update-suggestions-first-20-open-items")}</button><p role="status" data-inbox-evaluate-status></p></details>` : ""}
       ${renderInboxFold("active", uiText.text("inbox.ui.open"), "alert", active, p)}
       ${renderInboxFold("history", uiText.text("inbox.ui.history"), "check", history, p)}
       <button class="mw-btn mw-btn--ghost inbox-compose-trigger" type="button" data-inbox-compose-open="" aria-haspopup="dialog">${p.icon("note")}<span>${uiText("inbox.ui.write-materials-pages")}</span></button>
@@ -143,8 +146,8 @@ function renderInboxFold(
   </details>`;
 }
 
-function renderInboxStageRow(entry: InboxUiEntry, p: InboxUiPrimitives): string {
-  return `<article class="inbox-stage-item mw-stage-item" role="listitem" data-inbox-item-wrap="${p.escape(entry.entry_key)}">
+export function renderInboxStageRow(entry: InboxUiEntry, p: InboxUiPrimitives): string {
+  return `<article class="inbox-stage-item mw-stage-item" role="listitem" data-inbox-item-wrap="${p.escape(entry.entry_key)}" data-rank="${entry.attention_rank}" data-updated-at="${p.escape(entry.updated_at)}">
     <button class="mw-stage-entry directory-list-row" type="button" aria-selected="false" data-frame-asset="inbox" data-frame-subject-kind="inbox_entry" data-frame-asset-id="${p.escape(entry.entry_key)}" data-frame-asset-title="${p.escape(entry.title)}" data-frame-asset-caption="${p.escape(entry.reason_label)}" data-frame-reading-reason="${p.escape(entry.reason_label)}" data-frame-reading-relation="${p.escape(entry.relation_label)}" data-frame-reading-next="${p.escape(entry.next_action)}" data-frame-reading-status="${p.escape(entry.status_label)}" data-craft-land="inbox:${p.escape(entry.entry_key)}" data-inbox-row data-inbox-entry-key="${p.escape(entry.entry_key)}" data-inbox-status="${p.escape(entry.status)}" data-inbox-subject-type="${p.escape(entry.subject_type)}" data-inbox-subject-id="${p.escape(entry.subject_id)}" data-inbox-reason="${p.escape(entry.reason)}">
       <span class="mw-stage-leading"><span data-frame-drag-slot aria-hidden="true" style="display:inline-block;width:24px;height:24px;flex:0 0 24px;vertical-align:middle"></span><strong title="${p.escape(entry.title)}">${p.escape(entry.title)}</strong></span>
       <span class="mw-entry-source">${p.escape(entry.reason_label)}</span>
@@ -153,10 +156,22 @@ function renderInboxStageRow(entry: InboxUiEntry, p: InboxUiPrimitives): string 
   </article>`;
 }
 
+export const inboxPresentation = {
+  objects: [{
+    kind: "inbox_entry",
+    fields: [{ key: "title", role: "title" }, { key: "status", role: "status" }, { key: "updated_at", role: "updated_at" },
+      { key: "origin", role: "origin" }, { key: "summary", role: "summary" }, { key: "judgment", role: "judgment" }],
+    status: { field: "status", map: { open: { ring: "waiting" }, in_progress: { ring: "running" } } },
+    forms: { chip: { fields: ["title"] }, row: { fields: ["title", "status", "updated_at", "origin"] },
+      card: { fields: ["title", "status", "updated_at", "origin", "summary", "judgment"] }, peek: { fields: ["title", "status", "updated_at", "origin", "summary", "judgment"] } },
+    text: { lines: ["title", "status", "updated_at", "origin", "summary", "judgment"] },
+  }],
+  overview: { capability_id: "inbox.presentation.overview" },
+} as const satisfies PresentationDeclaration;
 const inboxObject = { ...inboxPresentation.objects[0], owner: INBOX_PLUGIN_ID, owner_prefix: INBOX_TEXT_PREFIX };
 const inboxOwner = { name: "Inbox", icon: "inbox", hue: presentationOwnerHue(INBOX_PLUGIN_ID) } as const;
 
-function renderInboxDetail(entry: InboxUiEntry, p: InboxUiPrimitives, locale: string | null): string {
+export function renderInboxDetail(entry: InboxUiEntry, p: InboxUiPrimitives, locale: string | null): string {
   const openAction = openButton(entry, p);
   const origin = inboxOrigin(entry);
   const ownTitle = entry.available && isActiveInboxStatus(entry.status) ? renderPresentationForm(inboxObject, "chip", {
@@ -199,7 +214,8 @@ function renderNextSuggestion(entry: InboxUiEntry, p: InboxUiPrimitives): string
   const names: Record<string, string> = { [INBOX_COMPOSE_OPTION_ID]: "inbox.ui.create-document", [INBOX_VERIFY_OPTION_ID]: "inbox.ui.verify-first", [INBOX_DISMISS_OPTION_ID]: "inbox.ui.ignore", [INBOX_DONE_OPTION_ID]: "inbox.ui.done" };
   const label = judgment.outcome === "needs_review" ? uiText.text("inbox.ui.judgment-incomplete-review-manually-retry")
     : uiText.text("inbox.ui.suggested-action-choose-whether-proceed", { action: uiText.text(names[judgment.suggested_behavior_ids[0] ?? ""] ?? "inbox.ui.view-original-message") });
-  return `<p class="inbox-next-suggestion">${p.escape(label)} <small>${p.escape(p.formatDate(judgment.created_at))}</small><button class="mw-btn mw-btn--ghost" type="button" data-inbox-evaluate="${p.escape(entry.entry_key)}">${uiText("inbox.ui.evaluate-again")}</button></p>`;
+  const earlier = judgment.based_on_earlier_version ? ` · ${uiText("inbox.ui.based-on-earlier-version")}` : "";
+  return `<p class="inbox-next-suggestion">${p.escape(label)} <small>${p.escape(p.formatDate(judgment.created_at))}${earlier}</small><button class="mw-btn mw-btn--ghost" type="button" data-inbox-evaluate="${p.escape(entry.entry_key)}">${uiText("inbox.ui.evaluate-again")}</button></p>`;
 }
 
 function writeButton(entry: InboxUiEntry, optionId: string, primary: boolean, p: InboxUiPrimitives): string {

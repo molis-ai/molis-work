@@ -32,6 +32,14 @@ export class PrologueCredentialBridge {
     this.#resolve = input.resolve;
   }
 
+  /**
+   * A model's key for the runtime, or none for a model reached without one (an empty reference: `auth_mode: "none"`, D-30). Without
+   * a key the runtime itself reaches only a loopback address, so no key-less request leaves this machine.
+   */
+  async modelRefFor(credentialRef: string, resolve = this.#resolve, signal?: AbortSignal): Promise<ExactRef<"credential"> | undefined> {
+    return credentialRef === "" ? undefined : this.prologueRefFor(credentialRef, resolve, signal);
+  }
+
   async prologueRefFor(credentialRef: string, resolve = this.#resolve, signal?: AbortSignal): Promise<ExactRef<"credential">> {
     if (resolve === undefined) {
       throw new Error(
@@ -79,6 +87,8 @@ export function prepareInferenceCredential(credentials: PrologueCredentialBridge
     const normalize = (value: string | null) => value?.trim() ? value : null;
     signal.throwIfAborted();
     await input.beforeDispatch?.();
+    // A model reached without a key (D-30): nothing to exchange, nothing to rotate.
+    if (input.credential_ref === "") return { ref: undefined, assertCurrent: async () => signal.throwIfAborted() };
     const snapshot = normalize(await input.resolveCredential(input.credential_ref));
     signal.throwIfAborted();
     const assertCurrent = async () => {

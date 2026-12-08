@@ -6,9 +6,9 @@ import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { automationRecommendationActions, type AutomationPreferences, type AutomationReport } from "@molis-ai/molis-work-contracts/services/automation-recommender";
-import { newPublisher } from "./fixtures/code-package.js";
+import { packageAuthor } from "./fixtures/code-package.js";
 import { attachAutomationWorkspace } from "./fixtures/automation-workspace.js";
-import { signedContentPackage } from "./fixtures/content-package.js";
+import { contentBundle } from "./fixtures/content-package.js";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
 
 const pathFor = (project: TestProject) => `/projects/${project.project_id}/api/automation/recommendations`;
@@ -64,7 +64,7 @@ test("AUT-01–05: cold project uses its authorized folder, a bounded parser and
   await assert.rejects(access(preferencesPath(fixture.home)), { code: "ENOENT" });
   assert.equal(await readFile(join(own, "package.json"), "utf8"), packageText);
 
-  // Onboarding binds the chosen workspace via set_output (without adding an input role); recommendations must still scan it.
+  // Onboarding binds the chosen workspace via set_default; recommendations must still scan it.
   const onboarded = await fixture.createProject("Onboarding output workspace project", ["pages"]);
   const onboardFolder = join(fixture.home, "onboard-output");
   await mkdir(onboardFolder);
@@ -72,7 +72,7 @@ test("AUT-01–05: cold project uses its authorized folder, a bounded parser and
   await fixture.host.ensureWebCatalog(fixture.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: fixture.home }, owner => {
     const beforeDirs = owner.projectDirectories(onboarded.project_id);
     owner.changeDirectories({ project_id: onboarded.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, expected_revision: beforeDirs.revision,
-      change: { kind: "set_output", target: { workspace_path: onboardFolder } } });
+      change: { kind: "set_default", target: { workspace_path: onboardFolder } } });
   });
   const onboardReport = await scan(fixture, onboarded);
   assert.ok(!onboardReport.gaps.some(gap => gap.code === "no-workspace"));
@@ -99,18 +99,18 @@ test("AUT-01/05: a directory removed during its original read cannot produce or 
     await waiting.promise;
     await fixture.host.ensureWebCatalog(fixture.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: fixture.home }, owner => {
       const { directories, revision } = owner.projectDirectories(project.project_id);
-      const input = directories.find(row => row.roles.includes("input"));
+      const input = directories.find(row => !row.default);
       assert.ok(input);
       owner.changeDirectories({ project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, expected_revision: revision,
-        change: { kind: "remove_input", workspace_id: input.workspace_id } });
+        change: { kind: "remove", workspace_id: input.workspace_id } });
     });
   } finally { released.resolve(); }
   await refused;
   const final = await scan(fixture, project);
   assert.equal(final.evidence.length, 0);
   assert.ok(final.gaps.some(row => row.code === "no-workspace"));
-  const persisted = await fixture.web.get<{ documents: unknown[] }>(`/projects/${project.project_id}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages`);
-  assert.deepEqual(persisted.documents, []);
+  const persisted = await fixture.web.get<{ items: unknown[] }>(`/projects/${project.project_id}/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages`);
+  assert.deepEqual(persisted.items, []);
 });
 
 // AUT-02 through AUT-07 are cited individually in this file; the range in the name is only a summary.
@@ -125,7 +125,7 @@ test("AUT-02–07: only actual Skill matches, setting state stays with the Skill
   await mkdir(join(workspace, ".claude", "skills", "coverage-tests"));
   await writeFile(join(workspace, "package.json"), JSON.stringify({ scripts: { test: "local fixture" }, devDependencies: { vitest: "*" } }));
   await attachAutomationWorkspace(fixture, project, workspace);
-  const bundle = signedContentPackage(newPublisher(), { skills: [{ id: "coverage-tests" }, { id: "review-tests" }] });
+  const bundle = contentBundle(packageAuthor(), { skills: [{ id: "coverage-tests" }, { id: "review-tests" }] });
   const preview = await fixture.web.post<{ preview_id: string }>(base + "/api/plugin-trust/install/preview", { bundle });
   await fixture.web.post(base + "/api/plugin-trust/install/confirm", { preview_id: preview.preview_id, consent: true });
   const first = await scan(fixture, project);
@@ -140,8 +140,8 @@ test("AUT-02–07: only actual Skill matches, setting state stays with the Skill
   await assert.rejects(save(other), { status: 409, code: "actions.conflict" });
   const saved = await save(project);
   assert.equal((await save(project)).document_id, saved.document_id);
-  const persisted = await fixture.web.get<{ documents: Array<{ id: string }> }>(base + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages");
-  assert.deepEqual(persisted.documents.map(row => row.id), [saved.document_id]);
+  const persisted = await fixture.web.get<{ items: Array<{ id: string }> }>(base + "/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages");
+  assert.deepEqual(persisted.items.map(row => row.id), [saved.document_id]);
   // The report went to the project's `documents` keeper by its declaration, and opens where that keeper says (here Pages).
   assert.deepEqual([saved.open.surface, saved.open.id], ["pages", saved.document_id]);
   const bare = await fixture.createProject("No document keeper", []);

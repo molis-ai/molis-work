@@ -6,7 +6,7 @@ import { createPptPlugin, PPT_PROJECT_PLUGIN_ID, pptManifest, PPT_CLIENT_FACTORY
  * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
  */
 export const registration: PluginRegistration = {
-  project_plugin_id: PPT_PROJECT_PLUGIN_ID, catalog_order: 18,
+  project_plugin_id: PPT_PROJECT_PLUGIN_ID,
   manifest: pptManifest,
   project_runtime: { create: createPptPlugin, package_name: "@molis-ai/molis-work-plugin-ppt", factory_export: "createPptPlugin" },
   workbench: {
@@ -14,6 +14,5 @@ export const registration: PluginRegistration = {
     contributions: [pptUiContribution],
     stylesheet: PPT_STYLES,
     clientFactory: PPT_CLIENT_FACTORY_SCRIPT,
-    searchRow: { selector: "[data-ppt-id]", idDataset: "pptId" },
   },
 };

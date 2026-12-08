@@ -52,7 +52,7 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
     if (other.query.latestArtifactVersion(project_id, artifactId)) throw pluginArtifactErrors.plugin_incompatible(`这个 ID 已用于${what}`);
   };
   const fixed = <T extends PluginArtifactActionInput<"record">>(value: T, author = input.author?.() ?? actor_id) => ({ ...value, project_id, actor_id: author,
-    producer: { plugin_id: manifest.plugin_uuid, plugin_version: manifest.version, binding_signature: manifest.publisher.signature },
+    producer: { plugin_id: manifest.plugin_uuid, binding_signature: manifest.plugin_uuid },
     scope: "personal" as const });
   const ownProcess = (value: ProcessItemRecord | null) => {
     if (value && !ownsRecord(value, manifest, actor_id)) throw pluginArtifactErrors.plugin_denied("这条过程项不是这个插件和用户的");
@@ -65,7 +65,11 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
     if (!declares(manifest.artifacts.produces, projected)) throw pluginArtifactErrors.plugin_incompatible("Manifest 未声明生产此成果 type/schema");
     unused(process, projected.artifact_id, "过程项");
     current();
-    return api.commands.registerVersion(fixed(projected, author?.()));
+    const register = api.commands.registerVersion as (
+      registration: Parameters<typeof api.commands.registerVersion>[0],
+      options?: { beforeCommit?: () => void },
+    ) => ReturnType<typeof api.commands.registerVersion>;
+    return register.call(api.commands, fixed(projected, author?.()), { beforeCommit: current });
   };
   const latestOwnArtifact = (artifactId: string) => {
     checked("head", { artifact_id: artifactId });
@@ -146,7 +150,11 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
       if (!declares(manifest.process_items?.produces, projected)) throw pluginArtifactErrors.plugin_incompatible("Manifest 未声明记下这种过程项");
       unused(api, projected.artifact_id, "成果");
       input.assertCallerCurrent();
-      return process.commands.registerVersion(fixed(projected));
+      const register = process.commands.registerVersion as (
+        registration: Parameters<typeof process.commands.registerVersion>[0],
+        options?: { beforeCommit?: () => void },
+      ) => ReturnType<typeof process.commands.registerVersion>;
+      return register.call(process.commands, fixed(projected), { beforeCommit: input.assertCallerCurrent });
     },
     head(artifactId) {
       requirePermission("artifact:read");
@@ -173,13 +181,13 @@ function consumptionIssue(input: Pick<PluginArtifactOperationsInput, "api" | "pr
 }
 
 /**
- * Whether a stored version is the caller's own: the plugin ID and the publisher signature it was bound to both match, so a plugin with the
- * same ID and another signature never reads it (PG-107). A personal process item also belongs to the actor that recorded it (`actor`);
+ * Whether a stored version is the caller's own: the plugin ID and the producer binding it was recorded with both match
+ * (PG-107). A personal process item also belongs to the actor that recorded it (`actor`);
  * pass `null` for the 成果库, whose personal versions belong to the Home's person, not to the recording actor.
  */
 function ownsRecord(value: Pick<ProcessItemRecord, "producer_plugin_id" | "producer_binding_signature" | "scope" | "owner_actor_id">,
   manifest: Pick<PluginManifest, "plugin_uuid" | "publisher">, actor: string | null): boolean {
-  return value.producer_plugin_id === manifest.plugin_uuid && value.producer_binding_signature === manifest.publisher.signature
+  return value.producer_plugin_id === manifest.plugin_uuid && value.producer_binding_signature === manifest.plugin_uuid
     && (actor === null || value.scope !== "personal" || value.owner_actor_id === actor);
 }
 

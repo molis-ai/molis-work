@@ -1,4 +1,4 @@
-import { ARTIFACT_LINK_SUBJECTS_BATCH, ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, bindArtifactPreview, defineArtifactPreviewAction, bindFileEntriesHandler, bindSearchEntriesHandler, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, searchRevisionOf, searchText, type SearchEntry, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, bindArtifactPreview, defineArtifactPreviewAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, searchRevisionOf, searchText, type SearchEntry, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ArtifactConsumerType, ArtifactReference, ArtifactsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ARTIFACT_FILE_IMPORT_ACTION, ARTIFACT_SUBJECT_KIND, artifactSubjectId, importedDocumentFile, parseArtifactSubjectId, type ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -11,7 +11,7 @@ import { DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-type.js";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { OWNED_TEXT_REF_SCHEMA, type OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 
-import { arraySchema as array, createActionDefinition, nullableSchema as nullable, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { bindFileEntriesHandler, bindSearchEntriesHandler, workflowStartPage, arraySchema as array, createActionDefinition, nullableSchema as nullable, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { text, id, version, reference, consumerTypes, record } from "./plugin-action-schemas.js";
 const selection = { selected: nullable(record), requested: nullable(reference), compatibility: nullable(object({ artifact: reference,
   consumable: { type: "boolean" }, reason: { enum: ["compatible_consumer", "consumer_missing", "artifact_unavailable", "artifact_archived"] } })) };
@@ -20,10 +20,7 @@ const imported = object({ artifact_id: id, version, title: text, reused: { type:
   ["artifact_id", "version", "title", "reused", "url", "warnings", "text_available"]);
 const sources = { enum: ["notion", "feishu", "lark", "google-docs"] };
 const read = ["artifacts:read"], write = [...read, "artifacts:write"];
-const subjectDefinition = defineSubjectContextAction("artifacts.subject.read", 1, ARTIFACT_SUBJECT_KIND, "固定版本成果", read);
-const subject: ActionDefinition<{ subject_id: string }, ActionSubjectContext> = { ...subjectDefinition,
-  // Plugins read Artifacts through their own SDK with its consumption contracts, never through the subject reader.
-  action: { ...subjectDefinition.action, audiences: ["user", "agent", "workflow", "mcp"], plugin: false } };
+const subject = defineSubjectContextAction("artifacts.subject.read", ARTIFACT_SUBJECT_KIND, "固定版本成果", read);
 /**
  * A local file: a text document by its `content`, any other file by its original (A3). The original's bytes come inline as
  * `data_base64` (at most 6 MB), or, left out, from the file the Host was given for this import (`ActionCallContext.original_file`,
@@ -35,11 +32,11 @@ export interface ArtifactExternalImport { source: ExternalDocumentSource; url: s
 export interface ArtifactImportResult { artifact_id: string; version: number; title: string; reused: boolean; url: string; warnings: OwnedTextRef[];
   /** Whether the saved or reused version contains readable text. Saving an original alone does not imply successful extraction. */
   text_available: boolean }
-function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema, permissions = read, scheduling?: ActionDefinition['action']['scheduling']): ActionDefinition<I, O> {
+function define<I, O>(name: string, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema, permissions = read, scheduling?: ActionDefinition['action']['scheduling']): ActionDefinition<I, O> {
   return createActionDefinition<I, O>(`artifacts.${name}`, operation, {
     title, description, ...(scheduling ? { scheduling } : {}), audiences: ["user", "agent", "workflow", "mcp"],
     permissions, subject_kinds: ["artifact"], input_schema: input, output_schema: output,
-  }, version);
+  });
 }
 const onlyPeople = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, audiences: ["user"] } });
 /**
@@ -50,9 +47,9 @@ export interface ArtifactPluginInput { plugin_id: string; plugin_title: string; 
 const pluginInputsOutput = object({ inputs: array(object({ plugin_id: text, plugin_title: text, port: text,
   source: { enum: ["this", "another-version", "plugin", "none"] }, source_title: nullable(text) })) });
 /** System search: the newest available version of each Artifact, by title and the text inside its payload. */
-const searchEntries = defineSearchEntriesAction("artifacts.search.entries", 1, [{ kind: ARTIFACT_SUBJECT_KIND, title: "成果", surface: "artifacts", glyph: "package" }], "项目成果", read);
+const searchEntries = defineSearchEntriesAction("artifacts.search.entries", [{ kind: ARTIFACT_SUBJECT_KIND, title: "成果", surface: "artifacts", glyph: "package" }], "项目成果", read);
 /** The side panel's file tab (specs/archive/side-panel): the newest available version of each Artifact; previews read `subject`. */
-const fileEntries = defineFileEntriesAction("artifacts.files.entries", 1, [{ kind: ARTIFACT_SUBJECT_KIND, title: "成果", surface: "artifacts" }], "项目成果", read);
+const fileEntries = defineFileEntriesAction("artifacts.files.entries", [{ kind: ARTIFACT_SUBJECT_KIND, title: "成果", surface: "artifacts" }], "项目成果", read);
 /**
  * The text of a payload that a person can read under a search hit. Producers keep ids, node types, encodings and
  * references in the same payload, so only these fields count, wherever they sit in it. A `cells` object is a table row
@@ -76,36 +73,36 @@ function payloadText(value: unknown, title: string, fields: ReadonlySet<string>,
 }
 export const artifactsActions = {
   /** An imported file as the 成果库 and side panel show it (artifact-positioning A4): its text, or its original bytes. */
-  preview: defineArtifactPreviewAction("artifacts.documents.preview", 1, "导入的文件", read),
+  preview: defineArtifactPreviewAction("artifacts.documents.preview", "导入的文件", read),
   subject,
   searchEntries,
   fileEntries,
-  browser: define<{ reference?: ArtifactReference | null; supported_types?: ArtifactConsumerType[] }, ArtifactBrowserView>("browse", 1, "浏览项目成果", "读取当前项目全部成果版本及指定的固定版本；保留原生产方、正文和可用状态", "query",
+  browser: define<{ reference?: ArtifactReference | null; supported_types?: ArtifactConsumerType[] }, ArtifactBrowserView>("browse", "浏览项目成果", "读取当前项目全部成果版本及指定的固定版本；保留原生产方、正文和可用状态", "query",
     object({ reference: nullable(reference), supported_types: consumerTypes }, []), browser),
-  read: define<{ reference: ArtifactReference; supported_types?: ArtifactConsumerType[] }, Omit<ArtifactBrowserView, "versions">>("read", 1, "读取固定成果版本", "按准确身份和版本读取成果及兼容性，不自动替换成最新版本", "query",
+  read: define<{ reference: ArtifactReference; supported_types?: ArtifactConsumerType[] }, Omit<ArtifactBrowserView, "versions">>("read", "读取固定成果版本", "按准确身份和版本读取成果及兼容性，不自动替换成最新版本", "query",
     object({ reference, supported_types: consumerTypes }, ["reference"]), object(selection)),
-  export: define<{ reference: ArtifactReference }, { filename: string; mime: string; content: string }>("export", 1, "导出成果版本", "导出原成果记录为 JSON，不注册新版本或改变发布状态", "query", object({ reference }), object({ filename: text, mime: text, content: text })),
-  importFile: { ...ARTIFACT_FILE_IMPORT_ACTION, ...define<ArtifactFileImport, ArtifactImportResult>("import.file", 1, "导入本地文件", "把任何本地文件存为个人成果：Markdown、TXT、HTML 读出正文，其他文件保存原件（随请求附上最多 6 MB，交给宿主的原件不限大小）；同内容重复导入重用原版本", "local_write",
+  export: define<{ reference: ArtifactReference }, { filename: string; mime: string; content: string }>("export", "导出成果版本", "导出原成果记录为 JSON，不注册新版本或改变发布状态", "query", object({ reference }), object({ filename: text, mime: text, content: text })),
+  importFile: { ...ARTIFACT_FILE_IMPORT_ACTION, ...define<ArtifactFileImport, ArtifactImportResult>("import.file", "导入本地文件", "把任何本地文件存为个人成果：Markdown、TXT、HTML 读出正文，其他文件保存原件（随请求附上最多 6 MB，交给宿主的原件不限大小）；同内容重复导入重用原版本", "local_write",
     object({ source: { const: "file" }, filename: { ...text, minLength: 1, maxLength: 255 }, content: { ...text, description: "文本文件的 UTF-8 正文，解码后最多 2 MB" }, title: text,
       source_id: { ...text, minLength: 1, maxLength: 512 }, original_file: object({ filename: { ...text, minLength: 1, maxLength: 255 }, mime: { ...text, maxLength: 128 },
         data_base64: { ...text, maxLength: 8_000_000, description: "原文件的 base64，最多 6 MB；不写时用宿主为这次导入收下的文件" } }, ["filename", "mime"]) },
       ["source", "filename"]), imported, write, "concurrent") },
-  importExternal: define<ArtifactExternalImport, ArtifactImportResult>("import.external", 1, "导入外部文档", "使用当前 Home 已连接的文档账号读取链接，保存个人快照；不写回来源，不自动同步", "local_write",
+  importExternal: define<ArtifactExternalImport, ArtifactImportResult>("import.external", "导入外部文档", "使用当前 Home 已连接的文档账号读取链接，保存个人快照；不写回来源，不自动同步", "local_write",
     object({ source: sources, url: { ...text, minLength: 1, maxLength: 4096 }, connection_id: id }, ["source", "url"]), imported, [...write, "connectors:document:read"], "concurrent"),
-  importSources: define<Record<string, never>, { sources: Record<string, boolean>; offered: ArtifactDocumentSourceOffer[]; connections: ConnectorConnectionView[] }>("import.sources", 1, "文档来源连接状态", "查看文档导入支持来源是否已连接，不返回凭据", "query", object({}), object({ sources: { type: "object", additionalProperties: { type: "boolean" } }, offered: array(object({ source: text, service_id: text, title: text })), connections: array({ type: "object", additionalProperties: true }) })),
-  subjectEmbeds: define<{ subject_id: string; supported_types?: ArtifactConsumerType[] }, { embeds: SubjectArtifactEmbed[] }>("subject.embeds", 1, "读取对象的成果引用", "读取插件对象在 Ledger 里明确关联的输入和输出及固定版本，保留失效引用，不猜测关系", "query", object({ subject_id: id, supported_types: consumerTypes }, ["subject_id"]),
+  importSources: define<Record<string, never>, { sources: Record<string, boolean>; offered: ArtifactDocumentSourceOffer[]; connections: ConnectorConnectionView[] }>("import.sources", "文档来源连接状态", "查看文档导入支持来源是否已连接，不返回凭据", "query", object({}), object({ sources: { type: "object", additionalProperties: { type: "boolean" } }, offered: array(object({ source: text, service_id: text, title: text })), connections: array({ type: "object", additionalProperties: true }) })),
+  subjectEmbeds: define<{ subject_id: string; supported_types?: ArtifactConsumerType[] }, { embeds: SubjectArtifactEmbed[] }>("subject.embeds", "读取对象的成果引用", "读取插件对象在 Ledger 里明确关联的输入和输出及固定版本，保留失效引用，不猜测关系", "query", object({ subject_id: id, supported_types: consumerTypes }, ["subject_id"]),
     object({ embeds: array(object({ relationship: { enum: ["input", "output"] }, view: browser })) })),
-  links: define<{ reference: ArtifactReference }, ArtifactReferences>("links", 1, "这一版被谁引用", "按声明链接种类的插件分组，列出把这一版作为输入或产出（含提议的）的对象，以及其他引用的数量；不修改数据",
+  links: define<{ reference: ArtifactReference }, ArtifactReferences>("links", "这一版被谁引用", "按声明链接种类的插件分组，列出把这一版作为输入或产出（含提议的）的对象，以及其他引用的数量；不修改数据",
     "query", object({ reference }), object({ plugins: array(object({ plugin_id: id, plugin_title: text, objects: array(object({ id, title: text,
       role: { enum: ["input", "output"] }, proposal: { type: "boolean" }, open: object({ surface: id, id }) })) })), other: { type: "integer", minimum: 0 } }),
     read),
-  pluginInputs: define<{ reference: ArtifactReference }, { inputs: ArtifactPluginInput[] }>("plugin_inputs", 1, "可以接这一版的插件输入",
+  pluginInputs: define<{ reference: ArtifactReference }, { inputs: ArtifactPluginInput[] }>("plugin_inputs", "可以接这一版的插件输入",
     "列出已启用插件里能接收这一版类型的输入端口，以及它们现在读的是什么；不修改数据", "query", object({ reference }), pluginInputsOutput),
   // Changing what another plugin reads is the person's own choice (artifact-positioning, 2026-10-04).
-  bindPluginInput: onlyPeople(define<{ reference: ArtifactReference; plugin_id: string; port: string; restore?: boolean }, { inputs: ArtifactPluginInput[] }>("plugin_inputs.bind", 1,
+  bindPluginInput: onlyPeople(define<{ reference: ArtifactReference; plugin_id: string; port: string; restore?: boolean }, { inputs: ArtifactPluginInput[] }>("plugin_inputs.bind", 
     "把这一版交给插件的输入", "让一个插件的输入端口固定读这一版，直到改回原来的来源；restore 为真时改回原来的来源", "local_write",
     object({ reference, plugin_id: id, port: id, restore: { type: "boolean" } }, ["reference", "plugin_id", "port"]), pluginInputsOutput, write)),
-  projectReference: define<{ reference: string }, { filename: string; content_base64: string }>("references.open", 1, "打开项目结果引用", "通过受限读取器读取当前工作区里的 project:// 或相对路径引用；不接受调用者提供目录", "query",
+  projectReference: define<{ reference: string }, { filename: string; content_base64: string }>("references.open", "打开项目结果引用", "通过受限读取器读取当前工作区里的 project:// 或相对路径引用；不接受调用者提供目录", "query",
     object({ reference: id }, ["reference"]), object({ filename: text, content_base64: text }), [...read, "workspace:read"]),
 };
 /**
@@ -178,8 +175,9 @@ async function referringPlugins(ports: ArtifactActionPorts, references: Readonly
   }
   const groups = await Promise.all([...byPlugin].map(async ([pluginId, group]) => {
     const ids = [...new Set(group.rows.map(row => row.edge.source.id))], named = new Map<string, ArtifactLinkSubjectView>();
-    for (let start = 0; start < ids.length; start += ARTIFACT_LINK_SUBJECTS_BATCH) {
-      const batch = ids.slice(start, start + ARTIFACT_LINK_SUBJECTS_BATCH);
+    const batchSize = 200;
+    for (let start = 0; start < ids.length; start += batchSize) {
+      const batch = ids.slice(start, start + batchSize);
       const answer = await ports.linkSubjects?.(pluginId, batch, caller).catch(() => null);
       for (const id of batch) { const subject = answer?.get(id); if (subject) named.set(id, subject); }
     }
@@ -194,7 +192,7 @@ async function referringPlugins(ports: ArtifactActionPorts, references: Readonly
 
 export function createArtifactActionHandlers(ports: ArtifactActionPorts): ActionHandlerBinding[] {
   const bind = <I, O>(definition: ActionDefinition<I, O>, run: (input: I, caller: ActionExecutionContext) => O | Promise<O>): ActionHandlerBinding => ({
-    capability_id: definition.capability_id, version: definition.version, handle: (caller, input) => run(input as I, caller),
+    capability_id: definition.capability_id, handle: (caller, input) => run(input as I, caller),
   });
   return [
     bindArtifactPreview(artifactsActions.preview, DOCUMENT_ARTIFACT_TYPE, artifact => {
@@ -218,7 +216,7 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
         && edge.target.module === "artifacts" && edge.target.id === reference.artifact_id && edge.target.version === reference.version
         && currentProject(edge.target.project_id) && currentProject(edge.source.project_id) && edge.source.object_type !== undefined; })
         .map(edge => ({ kind: edge.source.object_type!, id: edge.source.id }));
-      return artifactAnalysisContext(artifact, attached, input as { offset?: number });
+      return artifactAnalysisContext(artifact, attached, { request: input, caller });
     }),
     bindSearchEntriesHandler(artifactsActions.searchEntries, () => {
       const latest = new Map<string, ArtifactVersionRecord>();
@@ -269,9 +267,8 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
       return { plugins: await referringPlugins(ports, references, caller as ActionExecutionContext), other: edges.length - references.length } satisfies ArtifactReferences;
     }),
     ...bindWorkflowContentHandlers(artifactsContentActions, {
-      list: () => ports.artifacts.query.listArtifacts(ports.projectId, { availability: "available", lifecycle_state: "active" })
-        .sort((a, b) => b.created_at.localeCompare(a.created_at))
-        .map(record => ({ item_id: artifactSubjectId(record), title: `${record.title} · v${record.version}`, caption: ports.typeTitle?.(record.artifact_type_id, record) ?? record.artifact_type_id, at: record.created_at })),
+      list: (request, caller) => workflowStartPage(ports.artifacts.query.listArtifacts(ports.projectId, { availability: "available", lifecycle_state: "active" })
+        .map(record => ({ item_id: artifactSubjectId(record), title: `${record.title} · v${record.version}`, caption: ports.typeTitle?.(record.artifact_type_id, record) ?? record.artifact_type_id, at: record.created_at })), request, 100, caller),
       read: async ({ item_id }, caller) => {
         const reference = parseArtifactSubjectId(item_id);
         const record = reference ? ports.artifacts.query.getArtifactVersion(ports.projectId, reference) : null;

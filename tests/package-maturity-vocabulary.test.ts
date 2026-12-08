@@ -35,7 +35,7 @@ test("W5-15-03 the registry rejects any maturity word outside the vocabulary, wi
   // Batch 16 adds horizontal/appearance as a slice; batch 15 adds the composition service horizontal/surfaces as a slice.
   // Batch 06 retires the production Files plugin package. Batch 28 adds the observation service horizontal/observation as a slice.
   // Batch 17 adds the experimental plugins/native/risk.
-  const counts = {};
+  const counts: Record<string, number> = {};
   for (const item of WORKSPACE_PACKAGES) {
     assert.ok(PACKAGE_MATURITY.includes(item.maturity), `${item.path}: ${item.maturity}`);
     counts[item.maturity] = (counts[item.maturity] ?? 0) + 1;
@@ -48,14 +48,13 @@ test("W5-15-03 the registry rejects any maturity word outside the vocabulary, wi
   // 44B retires the slice plugins/native/alchemist, folds the production integration-youtube into rss, and moves the slice
   // plugins/native/shelf into the platform part modules/shelf; batch 37 adds the horizontal/home slice. Batch 106 adds the slices
   // horizontal/evidence and horizontal/person-settings. Batch 113 X-2a retires the production packages/plugin-sandbox (every plugin runs
-  // in the one ExtensionHost). D5-07 folds the production integration-github, -gmail and -rss into the production integration-catalog.
-  assert.deepEqual(counts, { production: 41, experimental: 3, slice: 27 });
-  assert.deepEqual(
-    WORKSPACE_PACKAGES.filter((item: { path: string; maturity: string }) => item.path === "horizontal/home")
-      .map((item: { path: string; maturity: string }) => item.maturity),
-    ["slice"],
-  );
-  assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/automation-recommender").map(item => item.maturity), ["slice"]);
+  // in the one ExtensionHost), BLIND-25 retires production packages/im-ui, and 4B-X2a retires slice horizontal/home (folded into
+  // horizontal/surfaces). D5-07 folds the production integration-github, -gmail and -rss into the production integration-catalog.
+  // Wave 4C-K (SLIM-05 / SLIM-09) retires slice horizontal/evidence (folded into packages/storage home.db) and production
+  // horizontal/connector-host (stores moved into apps/local-host/src/connectors). Wave 4D-K (BLIND-28) folds the two single-consumer
+  // slices horizontal/person-settings and horizontal/automation-recommender into apps/local-host (67 -> 65 packages).
+  // Audit Wave A (BLIND-27) extracts the dev-only component board from packages/design-system/src/board into tooling/design-board (65 -> 66 packages).
+  assert.deepEqual(counts, { production: 40, experimental: 3, slice: 23 });
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/permissions").map(item => item.maturity), ["slice"]);
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/sessions").map(item => item.maturity), ["slice"]);
   assert.deepEqual(WORKSPACE_PACKAGES.filter(item => item.path === "horizontal/observation").map(item => item.maturity), ["slice"]);

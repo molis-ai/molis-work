@@ -36,7 +36,7 @@ for (const [artifact_id, version, title] of [
 ] as const) {
   library.artifacts.commands.registerVersion({ ...pinnedArtifact(title), project_id: DEMO_PROJECT_ID, artifact_id, version,
     actor_id: "fixture-user", artifact_type_id: "a62a1b3e-2c8c-4874-ba2f-9e1932865d15", schema_version: 1,
-    producer: { plugin_id: "75b9e3e9-03f5-40c1-9b29-b9dbcbad7fb3", plugin_version: "1.0.0", binding_signature: "fixture-signature" },
+    producer: { plugin_id: "75b9e3e9-03f5-40c1-9b29-b9dbcbad7fb3", binding_signature: "fixture-signature" },
     content: { kind: "inline", payload: { title, sections: ["公开 API", "精确版本引用", "现有功能核对"], synthetic: true } },
     metadata: { source: "本地验收数据，不是真实项目结论" } });
 }

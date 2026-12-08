@@ -27,9 +27,9 @@ function personRuns(host: MolisWorkLocalHost, reference: LocalHostProjectReferen
 export function runtimeOverviewPorts(host: MolisWorkLocalHost, homeDirectory: string): RuntimeOverviewPorts {
   return {
     readableProjects: ids => host.overviewReadable(overviewPerson, ids),
-    projectRuns: async (window, bounds) => {
+    projectRuns: async window => {
       const source = hostOverviewSource(host);
-      return source ? homeScheduledRuns(source, await host.partitions(), window, bounds) : null;
+      return source ? homeScheduledRuns(source, await host.partitions(), window) : null;
     },
     within: async (projectId, work) => {
       if (projectId === null) return work(personRuns(host, undefined));

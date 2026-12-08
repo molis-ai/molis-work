@@ -6,8 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineInstructionPrompt, instructed, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { type PluginDefinition, type PluginHostServices, type PluginManifest, type PluginModelClient, type PluginModelResult,
-  type PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type PluginDefinition, type PluginHostServices, type PluginManifest, type PluginModelClient, type PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -16,6 +15,7 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { backgroundProbe } from "./fixtures/plugin-background.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 
 // W3-06 E: a plugin the Host runs itself can call the Host's text model through `services.model`, and only from inside one of its
 // own actions that declares model:invoke and is scheduled "concurrent". The Host decides which action is running (the plugin
@@ -29,7 +29,7 @@ const idOf = (name: string) => testPluginUuid(`com.example.${name}`);
 const CODES = {
   action_required: ["plugin.model_action_required", "forbidden"], permission_undeclared: ["plugin.model_permission_undeclared", "forbidden"],
   action_not_concurrent: ["plugin.model_action_not_concurrent", "forbidden"], instruction_refused: ["plugin.model_instruction_refused", "invalid"],
-  request_invalid: ["plugin.model_request_invalid", "invalid"], output_invalid: ["plugin.model_output_invalid", "upstream"],
+  request_invalid: ["plugin.model_request_invalid", "invalid"],
 } as const;
 const refusal = (name: keyof typeof CODES) => ({ code: CODES[name][0], kind: CODES[name][1] });
 
@@ -63,20 +63,20 @@ function probe(options: ProbeOptions = {}) {
   const instructions = options.instructions?.(pluginId) ?? [summarize, tone];
   const shape = { scope: "project" as const, audiences: ["user" as const], subject_kinds: [], kind: "operation" as const, effect: "local_write" as const,
     input_schema: { type: "object" } as const, output_schema: { type: "string" } as const };
-  const define = (id: string, concurrent: boolean, permissions: string[]): ActionDefinition<Record<string, never>, string> => ({ capability_id: `${pluginId}.${id}`, version: 1,
+  const define = (id: string, concurrent: boolean, permissions: string[]): ActionDefinition<Record<string, never>, string> => ({ capability_id: `${pluginId}.${id}`, 
     operation: "command", action: { ...shape, title: id, description: `探针动作 ${id}`, permissions: declares ? permissions : [], ...(concurrent ? { scheduling: "concurrent" as const } : {}) } });
   const asks = options.asks ?? [MODEL_INVOKE];
   const ask = define("ask", true, asks), serial = define("ask-serial", false, asks), plain = define("ask-plain", true, []);
   const defaults: Behavior = ({ model }) => model.complete(instructed(summarize, "材料正文"));
   const on: Record<"ask" | "serial" | "plain", Behavior> = { ask: defaults, serial: defaults, plain: defaults };
-  const started: Array<PluginHostServices | undefined> = [], preflight: Array<PluginUpgradeContext["services"]> = [];
+  const started: Array<PluginHostServices | undefined> = [];
   const attempts: { atStart?: unknown } = {};
-  const manifest: PluginManifest = { plugin_uuid: pluginId, version, name: pluginId, kind: "app",
-    publisher: { publisher_id: "molis", signature: options.signature ?? `probe-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const manifest: PluginManifest = { plugin_uuid: pluginId, name: pluginId, summary: "Revision " + version, kind: "app",
+    publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: declares ? (options.permissions ?? [{ permission: MODEL_INVOKE }]).map(item => ({ ...item, reason: "让模型把材料压成一句话" })) : [],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ask, serial, plain],
-    upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
+};
   const definition: PluginDefinition = { manifest, ...(execution ? { execution } : {}), ...(instructions.length ? { instructions } : {}),
     async start(context) {
       started.push(context.services);
@@ -87,9 +87,8 @@ function probe(options: ProbeOptions = {}) {
         return JSON.stringify(await on[key]({ model, caller }) ?? null);
       };
       return { kind: "app", views: [], actions: [{ ...ask, handle: run("ask") }, { ...serial, handle: run("serial") }, { ...plain, handle: run("plain") }] };
-    },
-    async validateUpgrade({ context }) { preflight.push(context.services); } };
-  return { definition, id: pluginId, ask, serial, plain, summarize, tone, on, started, preflight, attempts,
+    } };
+  return { definition, id: pluginId, ask, serial, plain, summarize, tone, on, started, attempts,
     model: (): PluginModelClient => started.at(-1)?.model ?? assert.fail("this start was given no services.model") };
 }
 
@@ -126,7 +125,7 @@ function platformIn(directory: string, injection: { current: Injection } | null 
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-    home: injection === null ? null : { directory, completeText: () => injection.current } });
+    home: injection === null ? null : testPluginPlatformHome(directory, () => injection.current) });
   const installId = (pluginId: string) => platform.runtime.list().find(record => record.plugin_id === pluginId)!.install_id;
   const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [MODEL_INVOKE], ...extra });
   const invoke = async <T = unknown>(definition: ActionDefinition<Record<string, never>, string>, extra: Partial<ActionCallContext> = {}) =>
@@ -137,7 +136,7 @@ const GRANTED = { grants: [MODEL_INVOKE] };
 
 /** The person's own version of a registered instruction: a row in the Home's agent-definitions store, which every call reads. */
 function personEdits(home: string, owner: string, promptId: string, body: string) {
-  const db = new DatabaseSync(join(home, "agent-definitions", "agent-definitions.db"));
+  const db = new DatabaseSync(join(home, "home", "home.db"));
   try {
     db.prepare("INSERT INTO prompt_overrides(key, revision, base_version, body, updated_at, actor_id) VALUES (?,?,?,?,?,?)")
       .run(`${owner}/${promptId}`, 1, 1, body, new Date().toISOString(), "person");
@@ -152,7 +151,7 @@ async function withoutEnvironmentModel<T>(run: () => Promise<T>): Promise<T> {
   try { return await run(); } finally { for (const name of names) if (prior[name] === undefined) delete process.env[name]; else process.env[name] = prior[name]; }
 }
 
-test("services.model is for a plugin the Host runs itself that declares model:invoke, on a platform that reaches a Home: not for a plugin that declares no model, a platform without a Home, or the upgrade preflight; a sandboxed package gets the same client for its broker", { timeout: 60_000 },
+test("services.model is for every plugin the Host runs itself on a platform that reaches a Home, each call held to what its action names: not for a platform without a Home; a sandboxed package gets the same client for its broker", { timeout: 60_000 },
   withDirectory(async directory => {
     const item = platformIn(directory), declared = probe(), undeclared = probe({ name: "nomodel", declares: false });
     try {
@@ -160,13 +159,10 @@ test("services.model is for a plugin the Host runs itself that declares model:in
       const model = declared.model();
       assert.deepEqual(Object.keys(model).sort(), ["availability", "choices", "complete"]);
       assert.equal(Object.isFrozen(model), true, "what the plugin holds cannot be extended into a way round the Host");
-      assert.equal(undeclared.started.at(-1)?.model, undefined, "the Manifest is the account of what a plugin reaches");
-
-      // The preflight of an upgrade is read-only: it is given no model.
-      const next = probe({ version: "1.1.0" });
-      await item.platform.runtime.upgrade({ install_id: item.installId(declared.id), definition: next.definition, ...GRANTED });
-      assert.equal(next.preflight.length, 1, "the new version's preflight ran");
-      for (const services of next.preflight) assert.equal((services as Record<string, unknown> | undefined)?.model, undefined);
+      // Batch 113 P3 (统筹 12-05 裁定 5): the model is a local_write service given to every enabled plugin (was: none to a plugin that
+      // declares no model); a call from an action that does not name model:invoke is still refused before anything reaches the model.
+      assert.deepEqual(Object.keys(undeclared.model()).sort(), ["availability", "choices", "complete"]);
+      await assert.rejects(item.invoke(undeclared.ask), refusal("permission_undeclared"));
     } finally { item.store.close(); }
 
     const sandboxed = platformIn(directory), boxed = probe({ name: "boxed", execution: "sandbox" });
@@ -302,7 +298,7 @@ test("the model is for an action: not for start(), not for a handler of another 
     } finally { item.store.close(); }
   }));
 
-test("the Runtime asks the call itself and not only the kernel: a handler reached with a caller that does not hold model:invoke is refused, and one whose beforeEffect refuses never reaches the model",
+test("113 P3 the Runtime asks the call itself and not only the kernel: one whose beforeEffect refuses never reaches the model, while a caller that does not hold model:invoke reaches it on the action's declaration and the installation's grant",
   { timeout: 60_000 },
   withDirectory(async directory => {
     const model = standIn(), registered: ActionProviderRegistration[] = [];
@@ -313,11 +309,13 @@ test("the Runtime asks the call itself and not only the kernel: a handler reache
         ?? assert.fail("the Runtime registered the plugin's action");
       const context = (extra: Partial<ActionExecutionContext>): ActionExecutionContext => ({ actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
         permissions: [MODEL_INVOKE], beforeEffect: async () => {}, ...extra });
-      await assert.rejects(Promise.resolve(handler.handle(context({ permissions: [] }), {})), { code: "actions.forbidden" });
       await assert.rejects(Promise.resolve(handler.handle(context({ beforeEffect: async () => { throw new Error("这次调用已经结束"); } }), {})), /这次调用已经结束/);
-      assert.equal(model.calls.length, 0, "neither reached the model");
+      assert.equal(model.calls.length, 0, "it did not reach the model");
       assert.deepEqual(JSON.parse(await handler.handle(context({}), {}) as string), { text: "摘要结果" });
       assert.equal(model.calls.length, 1);
+      // Billed row 13: the gateway asks people, Agents and clients for what the action declares; the service asks the caller nothing more.
+      assert.deepEqual(JSON.parse(await handler.handle(context({ permissions: [] }), {}) as string), { text: "摘要结果" });
+      assert.equal(model.calls.length, 2);
     } finally { item.store.close(); }
   }));
 
@@ -340,7 +338,7 @@ test("a call is the call's: cancelled while the model answers, the answer is not
       const model = standIn(async (_prompt, options) => {
         entered.resolve();
         await release.promise;
-        if (checksDispatch) await options.beforeDispatch?.().catch(error => { refusedAtDispatch = error; throw error; });
+        if (checksDispatch) { try { await options.beforeDispatch?.(); } catch (error) { refusedAtDispatch = error; throw error; } }
         return "迟到的回答";
       });
       const item = platformIn(directory, { current: model.complete }), plugin = probe({ name: checksDispatch ? "dispatchprobe" : "ignoreprobe" });
@@ -475,7 +473,7 @@ test("PG047-02 S-15 neither held: a plugin that declares the model permissions a
     } finally { item.store.close(); }
   }));
 
-test("output json: the answer is decoded when it is JSON, a code fence around it is allowed, text stays the model's own words, and an answer that is not JSON is refused as the model's output", { timeout: 60_000 },
+test("output json: the answer is decoded when it is JSON, a code fence around it is allowed, text stays the model's own words, and an answer that is not JSON is still the plugin's, as text marked json_invalid (decision 70)", { timeout: 60_000 },
   withDirectory(async directory => {
     const answers = ["```json\n{\"items\":[1,2]}\n```", "{\"ok\":true}", "这不是 JSON"];
     const model = standIn(async () => answers.shift()!), item = platformIn(directory, { current: model.complete }), plugin = probe();
@@ -484,7 +482,7 @@ test("output json: the answer is decoded when it is JSON, a code fence around it
       plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: "json" });
       assert.deepEqual(await item.invoke(plugin.ask), { text: "```json\n{\"items\":[1,2]}\n```", value: { items: [1, 2] } });
       assert.deepEqual(await item.invoke(plugin.ask), { text: "{\"ok\":true}", value: { ok: true } });
-      await assert.rejects(item.invoke(plugin.ask), refusal("output_invalid"));
+      assert.deepEqual(await item.invoke(plugin.ask), { text: "这不是 JSON", json_invalid: true }, "the paid answer reaches the plugin");
       assert.equal(model.calls.length, 3);
       plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: "text" });
       model.calls.length = 0;
@@ -638,7 +636,7 @@ test("S-18 RAC-50 RAC-53 background execution needs its declaration and active a
     // This platform uses an inert private-storage port; lifecycle/storage refusal is tested over the real Home and project stores.
     delete probe.definition.stop;
     if (kind === "sandbox") probe.definition.execution = "sandbox";
-    if (kind === "undeclared") for (const action of probe.definition.manifest.actions ?? []) delete action.action.background_job;
+    if (kind === "undeclared") for (const action of probe.definition.manifest.actions ?? []) delete (action.action as { background_job?: unknown }).background_job;
     try {
       const started = await item.platform.start([{ definition: probe.definition, grants: probe.permissions }]);
       if (kind === "sandbox") {
@@ -657,9 +655,7 @@ test("S-18 RAC-50 RAC-53 background execution needs its declaration and active a
         await assert.rejects(services.background.start(async () => "startup"), { code: "plugin.background_action_required" });
         await item.actions.client.invoke(item.caller({ permissions: probe.permissions }), probe.start, { id: "no-model" });
         assert.equal(await probe.handles[0]!.result, "saved result");
-        const next = backgroundProbe(`background-${kind}`, "project", "1.1.0"); delete next.definition.stop;
-        await item.platform.runtime.upgrade({ install_id: item.installId(probe.id), definition: next.definition, grants: probe.permissions });
-        assert.equal(next.preflight.length, 1); assert.equal(next.preflight[0]!.services?.background, undefined);
+        // User 2026-12-06 §5.4 (decision 70): validateUpgrade preflight deleted.
       }
     } finally {
       await item.platform.closeCoordination();

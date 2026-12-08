@@ -1,9 +1,5 @@
 # 扩展点清单：怎么加、现在要改几处、目标几处
 
-> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
-> 核心收口：只守 `C-01..C-12` 硬安全底线与【不干涉原则】，全员插件统一为唯一 UUID、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），权限与跨能力同域默认放行收口至统一轻量权限服务（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
-> 本文中涉及旧 Ed25519 发布者签名与 `plugin_publishers`、Seatbelt 双轨宿主、`databases.project` / `databases.home`、休眠升级引擎、中央版本表及 380 条 `studio:replay` 的条款仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
-
 状态：2026-10-08 按 origin/main `31c357df` 核实（数字都在这个提交上重量过）。全文没有重新核对：之后各次提交只改了当时点名的几处，名字、文件和数字要用先到代码核对。2026-10-30（UTC）按 origin/main `24685fcbf` 把「界面语言」一节（3.14）的数字重新数过（命令与结果见 PR）。15 个方向各写「怎么加」「现在要改的位置」「目标」；第 4 节用六个下一步功能推演一遍；迁移到 Plugin Runtime 的计划见 [RUNTIME-MIGRATION.md](RUNTIME-MIGRATION.md)，第三方插件的安装方案见 [THIRD-PARTY-PLUGINS.md](THIRD-PARTY-PLUGINS.md)。除内置插件和服务集成的少数方向外，目标大多还没有对应实现，写出来是为了让后面的切片有数字可对。
 
 用户决定见 `specs/archive/repository-anti-corruption/spec.md` §1 的 2026-10-07 与 2026-10-08 各行；其中 2026-10-08 的第五批（宿主设置写入、界面翻译、调用编号上界面、右栏「讨论」页签与 IM、第三方插件信任、Characters 并进宿主、Runtime 插件的 methods 等）在 PR #312，合入前不在 main 上。
@@ -90,9 +86,9 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 
 ### 3.2 第三方插件
 
-**怎么加**：作者用 `tooling/plugin-cli`：`create`、`validate`、`pack`、`identity`、`sign`、`verify`（`tooling/plugin-cli/src/cli.ts`）。本机试跑用 `molis-work plugin dev <源码目录> <隔离状态目录> <授权列表> --allow-unsigned-development`，在隔离目录里 `import()` 源码，不进用户的 Home，授权也「不是 OS sandbox」。手册：`docs/platform/PLUGIN-DEVELOPMENT.md`「创建和运行」「打包与签名」。
+**怎么加**：作者用 `tooling/plugin-cli` 的四条命令：`create`、`dev`、`pack`、`install`（`tooling/plugin-cli/src/cli.ts`，BLIND-13）。本机试跑用 `molis-work plugin dev <源码目录>`（默认新的临时状态目录、授予 Manifest 声明的全部权限），在隔离目录里 `import()` 源码，不进用户的 Home，授权也「不是 OS sandbox」。手册：`docs/platform/PLUGIN-DEVELOPMENT.md`「创建和运行」「打包」。
 
-**现在**。作者改本仓库 0 处。设置里的「安装插件包」先用 `plugins.install.preview@1` 验证包并展示发布者、声明和所需权限。本人确认后由 `plugins.install.confirm@1` 安装（发布者不固定、不撤销），插件经 Runtime 在独立沙箱进程运行。开发目录的试跑仍走上面的隔离加载路径。安装拒绝见 S-84。[设置入口](../../apps/workbench/src/settings-plugins.ts) · [安装服务](../../apps/local-host/src/plugin-install-service.ts) · [原信任设计](THIRD-PARTY-PLUGINS.md)
+**现在**。作者改本仓库 0 处。设置里的「安装插件包」先用 `plugins.install.preview` 验证包并展示发布者、声明和所需权限。本人确认后由 `plugins.install.confirm` 安装（发布者不固定、不撤销），插件经 Runtime 在独立沙箱进程运行。开发目录的试跑仍走上面的隔离加载路径。安装拒绝见 S-84。[设置入口](../../apps/workbench/src/settings-plugins.ts) · [安装服务](../../apps/local-host/src/plugin-install-service.ts) · [原信任设计](THIRD-PARTY-PLUGINS.md)
 
 **目标**。作者改本仓库 0 处，本地签名包已达该口径。面向第三方的上架与审核仍按 BL-058 跟踪。
 
@@ -104,18 +100,11 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 
 | 形状 | 例子 | 现在 | 文件 |
 | --- | --- | --- | --- |
-| token 型目录连接器 | Linear、Slack、Jira 等 | 1（另可选 1 个图标） | `plugins/official-integrations/catalog/src/catalog.ts` 加一条 `spec(...)`；每个连接器的 Manifest 带自己的 `connection_services` 与 `integrations`，服务连接目录由已装插件的声明汇成（`apps/local-host/src/connector-directory.ts`、`integration-registry.ts`）；图标写在同一个包的 `src/marks.ts`（驱动的 `marks`，44C），卡片上的用途、账号提供方、首选方式与分栏凭据写在声明的 `card` 里；没有图标时显示服务 id 的前两个字母 |
+| token 型目录连接器 | Linear、Slack、Jira 等 | 1（另可选 1 个图标） | `plugins/official-integrations/catalog/src/catalog.ts` 加一条 `spec(...)`；每个连接器的 Manifest 带自己的 `connection_services` 与 `integrations`，服务连接目录由已装插件的声明汇成（`apps/local-host/src/connectors/directory.ts`、`integration-registry.ts`）；图标写在同一个包的 `src/marks.ts`（驱动的 `marks`，44C），卡片上的用途、账号提供方、首选方式与分栏凭据写在声明的 `card` 里；没有图标时显示服务 id 的前两个字母 |
 | 公开来源型 | RSS（第 44B 批已将 YouTube 频道收编进 RSS；D5-07 起 RSS 在 `plugins/official-integrations/catalog/src/services/rss`） | 5–7（历史基线；第 44B 批后由集成包 `./drivers` 导出 `public_feed` 驱动经生成清单装配） | 3 处包登记（`scripts/workspace-packages.mjs`、`package.json`、`apps/local-host/package.json`，RSS 另有 `apps/workbench/package.json`）+ 通用拉取入口 `apps/local-host/src/source-pull-runtime.ts`、`apps/local-host/src/builtin-drivers.ts` 与 `feed-source-service.ts`（驱动清单由 `apps/local-host/src/plugin-registry.generated.ts` 生成，不再在宿主里按 RSS/YouTube 写分支；RSS 的 Feed 页面随 #1725 迁回 Feed 插件，工作台不再有 `feed-projection-ui.ts`） |
-| 自带 OAuth 或专属协议型 | GitHub、Gmail | 11（历史基线；第 44C 批后宿主没有按服务的文件与分支） | 包登记 3（`scripts/workspace-packages.mjs`、`package.json`、`apps/local-host/package.json`）；鉴权方法、账号读取、研究库与邮箱读取、卡片用途与图标都写在集成包自己的 Manifest 与 `./drivers` 里，宿主经生成的驱动清单（`apps/local-host/src/plugin-registry.generated.ts` → `builtin-drivers.ts`）取；除生成的清单外，宿主与工作台不导入集成包（`scripts/check-package-boundaries.mjs` 的集成节核对）。新增 service_id 时 `packages/contracts/src/services/connector-host.ts` 的 S-69 两表仍按一处计 |
+| 自带 OAuth 或专属协议型 | GitHub、Gmail | 0（Wave B2 已将官方集成统一迁入 ExtensionHost 集成包；鉴权方法、账号读取、来源 origins、卡片用途与图标全在集成包自己的 Manifest 与源码内声明） | `plugins/official-integrations/catalog`（统一官方集成包） |
 
-**目标：1。** 集成包声明鉴权方法，平台通用流程执行；回调与连接库仍归平台，不要求每个 provider 新写授权执行代码。按两类样本结算：
-
-- 已有平台服务/账号来源，只补同类授权声明：列包内 Manifest 改动，核包外确需文件；没有包外改动才记 0，不能把包内一个 Manifest 算成包外 1。
-- 新增 service_id 或账号请求来源：S-69 的 CONNECTOR_REQUEST_SERVICES / CONNECTOR_ACCOUNT_ORIGINS 仍是平台边界，两表同在 `packages/contracts/src/services/connector-host.ts`，按文件只计一处；宿主构建声明不能自行写 origins。新包登记、同步提供方等若确需改动，另按真实文件计，不由 OAuth 声明完成推断归零。
-
-上述样本在最终 OAuth 父采用树上尚未实测；原目标 1 和原 11 处实测均保留，不为数字改 S-69，也不重测整张表。公开来源型的同步接线不由本片结账。
-
-**已知缺口（第三方自定义 `service_id` 与 Feed 账号来源，V-BASE-01）：** 目前只有登记在平台 `packages/contracts/src/services/connector-host.ts` 的 `CONNECTOR_REQUEST_SERVICES` 里的内置服务会接入 Feed 的账号来源：`apps/local-host/src/connector-directory.ts` 仅对属于 `CONNECTOR_REQUEST_SERVICES` 的服务开启 `source_pull`，`plugins/native/feed/src/manifest.ts` 的 `connections.slots` 与 `plugins/native/feed/src/source-actions.ts` 的 `feed.sources.add_account@1` 输入枚举也仅覆盖这组静态服务。因此，**第三方集成包声明自定义 `service_id` 时，尚不能直接接入 Feed 账号来源**；该限制记录为已知设计缺口，待连接器目录与 Feed 来源槽支持按已安装集成声明动态扩展后再打通。
+**目标：0（已达成 · Wave B2 + B3a）。** 所有集成（官方内置与外部安装）均在 Manifest `connection_services[]` 中直接声明鉴权方法、卡片与允许来源 `origins`（安装时本人一次性确认，守 `S-69` / `S-95`）；服务连接目录（`apps/local-host/src/connectors/directory.ts`）直接按已安装集成 Manifest 声明的 `connectorRequestServiceFrom(declaration)` 开启 `source_pull`，不再维护静态平台服务白名单。
 
 ### 3.4 AI 能力、Agent 角色、提示词
 
@@ -130,7 +119,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 | Runtime 与已安装插件的 `methods` | 0 | Manifest `methods` 加 `PluginDefinition.methods` 的正文；插件启动时登记，停用、卸载时收回，升级后登记新版本的（决定 #18，W4-02，`apps/local-host/src/plugin-instructions.ts` 的 `registerPluginAgentDefinitions`，与指令同一处；用例 `tests/plugin-methods-runtime.test.ts`）。停用后声明按「未运行」留在设置里、方法不给别的 Agent，卸载才删（PG-051 Q1 b，`agent-declarations` 库）。目录已登记该主人时拒绝启动；沙箱执行的生成插件不登记 |
 | 用户自定义角色 | 0 | 运行时数据（Characters），不改代码 |
 
-模型服务负责真实调用；消费者独立模型选择与设置由 `model-configuration.ts` 按可信声明提供，Images 的有限生图端口由 `plugin-image-generation-service.ts` 对接 Connector 和 agent-host。第 44B 批删除旧 Alchemist 后全仓构建期模型适配已归零；随系统自带的技能包迁入 `packages/system-skills`（不再放 `plugins/content` 写 `system`）；决定 67（`#2301`）起安全门控提示词支持零 DDL `override_policy: "protected"`（`S-protected-prompt-override`，保存/重置/导入/同步一律拒绝覆盖并进 `WORDING_HISTORY`）。
+模型服务负责真实调用；消费者独立模型选择与设置由 `model-configuration.ts` 按可信声明提供，Images 的有限生图端口由 `plugin-image-generation-service.ts` 对接 Connector 和 agent-host。第 44B 批删除旧 Alchemist 后全仓构建期模型适配已归零；随系统自带的技能包经 SLIM-09 统一归入 `plugins/content`（在 `pack-content.json` 写 `system.default_state`）；决定 67（`#2301`）起安全门控提示词支持零 DDL `override_policy: "protected"`（`S-protected-prompt-override`，保存/重置/导入/同步一律拒绝覆盖并进 `WORDING_HISTORY`）。
 
 **目标：0 / 0 / 2。** W3-06 E 已把模型做成 Runtime 插件服务（`services.model`，由 agent-host 支撑，带登记指令、concurrent 调度和 `beforeEffect`），不是新的 typed 宿主能力（2026-10-07「两套能力机制收敛」：typed 注册表只留作 Runtime 插件的宿主内服务通道，不许再加新项）。系统级调用保持 2：定义加登记是有意的显式登记，`tests/prompt-registration.test.ts` 已升级为覆盖 `apps/local-host/src`、`plugins/native/*/src`、`modules/*/src` 与 `horizontal/*/src` 的逐调用点 TS AST 门禁（覆盖低层入口与 `services.model.complete`）。`methods` 随 W4-02 生效：Runtime 和已安装插件声明的方法由监督器和安装宿主在启动时登记、在停用、卸载、升级时收回，目标同内置插件（0 处宿主改动）。
 
@@ -138,7 +127,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 
 **怎么加**：Manifest 声明 `actions`，在 `start()` 返回处理器（Runtime 插件）；构建期插件的处理器由包里的 `create<X>ActionHandlers` 生成，宿主文件只注入端口（如 `apps/local-host/src/artifact-actions.ts`，`definitions: ARTIFACT_ACTIONS`）。合同：`specs/action-architecture/spec.md` §3；写法：`skills/molis-plugin-dev/capabilities.md`；消费场景：`skills/molis-plugin-dev/host.md`「接到统一判断场景」。
 
-**现在：0。** 权限集合由动作自己推出（例如 `TODO_ACTION_PERMISSIONS` 是 `TODO_ACTIONS.flatMap(...)`），页面、工作流、Agent、外部 MCP 从同一个目录发现（MCP 工具名 `molis_work_v1_action_<动作>__v<版本>`，`apps/mcp/src/action-tools.ts`），场景不再改宿主白名单。**目标：0，已达到。** 这个方向是其他方向的参照。
+**现在：0。** 权限集合由动作自己推出（例如 `TODO_ACTION_PERMISSIONS` 是 `TODO_ACTIONS.flatMap(...)`），页面、工作流、Agent、外部 MCP 从同一个目录发现（MCP 工具名 `molis_work_v1_action_<动作>`，`apps/mcp/src/action-tools.ts`），场景不再改宿主白名单。**目标：0，已达到。** 这个方向是其他方向的参照。
 
 ### 3.6 设置分区
 
@@ -166,7 +155,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 | 新建入口、项目首页起点 | 0（W5-06 余项第 1 片以前是 3：`goal-inputs-html.ts`、`apps/workbench/src/scripts/client/placement.ts` 与旧首页的客户端脚本（第 15 批随旧首页删去）里各有一张手写的表，已删；服务端按 `creatableKinds`、`homeStarts` 把声明写进页面，客户端只读页面上的值） | 同一个视图的 `creates`（指向本 Manifest 里能新建的工作流内容站，默认标题为「未命名」加 `title`）与 `start`（`title`、`hint`，可选 `icon`），工作台经 `creatableKinds`、`homeStarts`（`plugin-catalog.ts`）读 |
 | 侧栏标签 | 0 | `side` 视图，贡献的目标槽是 `workbench.side`；插件启用才出现 |
 
-**工作台地址只有一个写法**（第 32 批）：服务端、插件和页面都用 `objectLink`／`objectLinkAt`／`objectLinkTemplate`（合同 `platform/object-link`，SDK 转出）写 `?openPlugin=…&openItem=…`，不手拼；只知道对象引用（类型与 id）时写成 `?openObject=<类型>&openItem=<id>`，工作台经系统动作 `objects.open@1`（`system.mainline`）向对象主人的读取器问它开在哪里，调用方读不到的对象不给位置。`tests/object-link.test.ts` 拦手拼的地址。
+**工作台地址只有一个写法**（第 32 批）：服务端、插件和页面都用 `objectLink`／`objectLinkAt`／`objectLinkTemplate`（合同 `platform/object-link`，SDK 转出）写 `?openPlugin=…&openItem=…`，不手拼；只知道对象引用（类型与 id）时写成 `?openObject=<类型>&openItem=<id>`，工作台经系统动作 `objects.open`（`system.mainline`）向对象主人的读取器问它开在哪里，调用方读不到的对象不给位置。`tests/object-link.test.ts` 拦手拼的地址。
 
 **打开插件时落在哪里由声明决定**（W2'-2）：`?openPlugin=`、搜索命中的 `open.surface`、助理通知与放置卡片的 `open`、页面里各处的「打开某插件」都只说是哪个插件（和可选的条目 id），不说位置。工作台在一处（`apps/workbench/src/plugin-catalog.ts` 的 `sideOpenedPlugins`，按本项目运行时目录算出的结果由 `sidePlaces` 写进页面的插件目录数据，页面一侧只读这份数据）按声明决定：有工作区界面（Manifest 声明了 `navigator` 或 `stage` 视图，或内置插件的界面登记有 `workbench.main`、`workbench.directory`；内置插件两者一致，运行时装上的插件只看 Manifest）的在工作区打开，和以前一样，即使它也有 `side` 视图；只有 `side` 视图的打开它的侧栏格，条目 id 原样交给那个视图（`molis-work:select-item`），工作台不解释。所以加一个只住在侧栏的插件不用改任何打开它的地方，存着的链接与 `open` 也不用迁移。第 17 批（风险插件）加一条：有工作区界面的插件，可以让一个 `side` 视图写 `opens_items: true`（一个插件至多一个，别的槽写了 SDK 拒绝），这时**带具体条目**的打开（`openItem`、带 `openItem` 的 `?openPlugin=` 链接）先落在这个侧栏视图里，推导在 `sideOpenedItemPlugins`（同一文件）；不带条目的打开照旧进工作区，人明确选的 `openBeside` 照旧分栏；这个插件自己的帧（舞台或侧栏）发来的打开不改道，所以侧栏里的「展开成整页」直接进工作区——发起方插件由 `apps/workbench/src/browser/plugin-frame/parent.ts` 按帧的身份给，不读页面传来的字。
 | 标题栏 | 插件没有入口 | 标题栏的状态项（后台任务、插件通知铃铛）是宿主的。插件通过 `background_job` 声明（后台任务）或到期提醒、插件事件间接出现，不是自己的槽。新增一种宿主状态项要改 4–7 个文件：`immersive-shell.ts`、一个客户端脚本（如 `apps/workbench/src/scripts/client/attention.ts`）、`apps/workbench/src/scripts/client/initialization.ts`、`styles/immersive-navigation.ts`；进入流程页也要显示时再加 `arrival/shell.ts`、`arrival/chooser.ts`、`styles/arrival.ts` |
@@ -285,7 +274,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 - 现在（推演，约 52）：
   - 新 Module 6，表建在项目库再加 1：7；
   - 单人身份常量 `LOCAL_PERSON_ACTOR_ID`（`packages/contracts/src/platform/local-person.ts`）被 33 个非测试源码文件点名（`git grep -l LOCAL_PERSON_ACTOR_ID -- . ':!tests' ':!docs' ':!specs' ':!skills' ':!*.md' ':!*.html'`：`apps/local-host` 25、`apps/mcp` 1、`packages/contracts` 1、`plugins/native` 6），要逐个复核：33；
-  - 访问决定的落点：`packages/kernel/src/action-service.ts`、`apps/local-host/src/local-owner-permissions.ts`、`apps/local-host/src/mcp-action-grants.ts`：3；
+  - 访问决定的落点：`packages/kernel/src/action-service.ts`、`apps/local-host/src/local-owner-permissions.ts`、`apps/local-host/src/mcp-client-calls.ts`：3；
   - 成员设置页，按 3.6 的宿主自有分区：9。
 - 超过目标：身份常量的 33 处和设置分区的 9 处。
 - 补什么：X-7「入口调用者解析集中」——Web 入口与宿主各处（`apps/local-host` 的 25 个文件）和 `apps/mcp` 的一个文件直接写死 `LOCAL_PERSON_ACTOR_ID`，用来构造调用上下文，或像 `ArtifactsModule` 的 `homeOwner` 那样指定个人范围成果的主人（CLI 不用这个常量，身份从命令输入的 `actor_id` 读），改成入口只调一个解析函数，其余文件不再点名；X-1 包登记生成（新 Module 6 变 4）；X-2 设置分区登记表（9 变 2）；X-5；W4-11。**再推演：10** = 新 Module 4 + 入口解析 1 + 访问决定 3 + 目录库或项目库表 1 + 设置分区 2 − 1（访问决定与入口解析共用 `local-owner-permissions.ts`）。该功能还会碰到 `server/` 与 `apps/server`（`server/README.md`：公共身份、设备、项目访问与事件传输，另有 `/im` 群聊）。右栏「讨论」页签与 IM 代码按 2026-10-08 决定 #4 是在用、继续迭代的产品功能，不是实验；`apps/server` 独立启动器的去留另定。这几处不在上面的计数里。

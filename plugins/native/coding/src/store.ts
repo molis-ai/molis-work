@@ -1,5 +1,5 @@
 import {CODING_HISTORY_SCHEMA_SQL,readCodingSavedHistory} from './saved-history.js';
-import { type PluginDatabase, type PluginDatabaseReader, type PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDatabase, PluginDatabaseReader, PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { codingOverviewRow } from "./home-background.js";
 import { codingStoreErrors } from "./store-errors.js";
@@ -9,8 +9,6 @@ import { codingLocalFailure } from "./words.js";
 import {CodingInputStore,CODING_INPUTS_SCHEMA_SQL} from './inputs.js';
 import type { CodingSessionEntry, CodingSessionState } from "./projection.js";
 import type { CodingPlanDraft } from "./plans.js";
-
-const BACKGROUND_TASK_SUMMARY_LIMIT = 500;
 
 /**
  * Coding's own table in the project database.
@@ -133,6 +131,12 @@ export const writeConfigurationIn = (tx: PluginDatabaseTransaction, sessionId: s
     [sessionId, configuration]);
 };
 
+/** Advance a session's `updated_at` monotonically so distinct business writes within the same millisecond still move the clock. */
+export function nextUpdatedAt(previous: string): string {
+  const parsed = Date.parse(previous);
+  return new Date(Number.isFinite(parsed) ? Math.max(Date.now(), parsed + 1) : Date.now()).toISOString();
+}
+
 const sessionIn = (reader: PluginDatabaseReader, projectId: string, sessionId: string): CodingSessionRecord => {
   const row = reader.get("SELECT * FROM coding_sessions WHERE session_id = ?", [sessionId]);
   if (!row) throw codingStoreErrors.session_unknown(`找不到这条会话：${sessionId}`);
@@ -176,25 +180,6 @@ export class CodingSessionStore {
     if (!session) {
       rows.remove("background_task", sessionId);
       return;
-    }
-    const activeMarks = CODING_ACTIVE_STATES.map(() => "?").join(", ");
-    const total = Number((tx.get(
-      `SELECT count(*) AS total FROM coding_sessions WHERE archived = 0 AND (state IN (${activeMarks}) OR steps_json IS NOT NULL OR background_json IS NOT NULL)`,
-      [...CODING_ACTIVE_STATES],
-    ) as { total: number }).total);
-    if (total > BACKGROUND_TASK_SUMMARY_LIMIT) {
-      // Coding keeps active sessions first, then the most recently updated sessions.
-      const all = backgroundSessionsOf(tx.all(
-        `SELECT session_id, runtime_session_id, title, state, updated_at, steps_json, background_json FROM coding_sessions WHERE archived = 0 AND (state IN (${activeMarks}) OR steps_json IS NOT NULL OR background_json IS NOT NULL)`,
-        [...CODING_ACTIVE_STATES],
-      )).sort((a, b) => Number(b.active) - Number(a.active) || b.updated_at.localeCompare(a.updated_at) || a.session_id.localeCompare(b.session_id));
-      const evicted = all.slice(BACKGROUND_TASK_SUMMARY_LIMIT);
-      let evictedCurrent = false;
-      for (const dropped of evicted) {
-        rows.remove("background_task", dropped.session_id);
-        if (dropped.session_id === sessionId) evictedCurrent = true;
-      }
-      if (evictedCurrent) return;
     }
     rows.upsert("background_task", codingOverviewRow(session));
   }
@@ -345,6 +330,22 @@ export class CodingSessionStore {
       this.summed(tx, sessionId);
       return sessionIn(tx, projectId, sessionId);
     }));
+  }
+
+  /** Record a passive projection of the session's state without altering `updated_at`. Skips when `shouldWrite` returns false or the state already matches. */
+  async setObservedState(beforeEffect: CodingBeforeEffect, projectId: string, sessionId: string, state: CodingSessionState,
+    shouldWrite?: (current: CodingSessionRecord) => boolean): Promise<CodingSessionRecord> {
+    let wrote = false;
+    const result = await this.db.transaction(beforeEffect, tx => {
+      const current = sessionIn(tx, projectId, sessionId);
+      if (current.state === state || shouldWrite && !shouldWrite(current)) return current;
+      tx.run("UPDATE coding_sessions SET state = ? WHERE session_id = ?", [state, sessionId]);
+      this.summed(tx, sessionId);
+      wrote = true;
+      return sessionIn(tx, projectId, sessionId);
+    });
+    if (wrote) this.changed(sessionId, true);
+    return result;
   }
 
   /**

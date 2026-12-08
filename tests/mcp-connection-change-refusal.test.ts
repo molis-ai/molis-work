@@ -8,7 +8,7 @@ import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { openTestHome } from "./fixtures/test-home.js";
 
 const action: ActionDefinition<Record<string, never>, { value: string }> = {
-  capability_id: "fixture.alias.read", version: 1, operation: "query", action: {
+  capability_id: "fixture.alias.read", operation: "query", action: {
     title: "Alias read", description: "Observe dispatch after alias", kind: "query", effect: "read", scope: "project",
     audiences: ["mcp"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" },

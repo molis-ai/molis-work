@@ -3,7 +3,7 @@ import test from "node:test";
 import { SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, SUBJECT_CONTEXT_TYPE, SUBJECT_CONTEXT_INPUT_SCHEMA, SUBJECT_CONTEXT_OUTPUT_SCHEMA, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 
-const definition: ActionDefinition = { capability_id: "example.state", version: 1, operation: "query", action: {
+const definition: ActionDefinition = { capability_id: "example.state", operation: "query", action: {
   title: "状态", description: "只读状态", kind: "query", effect: "read", scope: "project", audiences: ["user", "agent"], permissions: ["artifact:read"], subject_kinds: ["document"],
   input_type: SUBJECT_REFERENCE_TYPE, output_type: SUBJECT_STATE_TYPE, input_schema: SUBJECT_STATE_INPUT_SCHEMA, output_schema: SUBJECT_STATE_OUTPUT_SCHEMA,
 } };

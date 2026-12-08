@@ -1,8 +1,9 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle } from "../session-title.js";
 import { renderArtifacts } from "./artifacts.js";
-import { refreshState } from "./configuration.js";
+import { noteCreatedSession, refreshState } from "./configuration.js";
 import { controls } from "./controls.js";
+import { renderDirectory } from "./directory.js";
 import { renderGoalFace } from "./goals.js";
 import { resetWindow, showReviews } from "./helpers.js";
 import type { Page } from "./page.js";
@@ -33,6 +34,12 @@ export function leaveSession(page: Page, flush = true) {
   s.recoveryKey = "";
   q("[data-coding-recovery-list]").replaceChildren();
   q("[data-coding-recovery]").hidden = true;
+  // Tear down the outgoing session's interactive question cards immediately so switching sessions never leaves the previous
+  // session's card visible or clickable while the next session's first read is still in flight (AC-05).
+  for (const form of turns.querySelectorAll<HTMLElement & { ix?: { destroy(): void } }>("[data-coding-question]")) {
+    form.ix?.destroy();
+    form.remove();
+  }
   resetWindow(page);
   cooperationUi.reset();
 }
@@ -69,6 +76,7 @@ export async function select(page: Page, id: string) {
   q("[data-coding-checkpoints-status]").textContent = uiText.text("coding.checkpoints.loading");
   q("[data-coding-commands]").querySelectorAll(":scope > .coding-command").forEach(node => node.remove());
   q("[data-coding-commands]").hidden = true;
+  renderDirectory(page);
   controls(page);
   s.selectionTask = readCurrent(page, true);
   await s.selectionTask;
@@ -124,13 +132,18 @@ async function untouched(page: Page): Promise<SessionRecord | null> {
 
 /** Starts a session, or reuses an untouched one, and puts the page on it. */
 export async function create(page: Page) {
-  const { host } = page, reuse = await untouched(page);
+  const { host, s } = page, reuse = await untouched(page);
   // No title: the session keeps the server's own untitled marker (`DEFAULT_SESSION_TITLE`, the same original value the first round
   // replaces), so nothing translated is ever stored and the title can be read in whichever language comes next.
   const session = reuse || (await api<{ session: SessionRecord }>(page, "/sessions", "POST")).session;
-  if (!reuse) await refreshState(page);
+  if (!reuse) {
+    noteCreatedSession(page, session);
+    if (s.stateLoaded && !s.state.sessions.some(item => item.session_id === session.session_id)) {
+      s.state = { ...s.state, sessions: [session, ...s.state.sessions] };
+    }
+  }
   host.openItem("coding", session.session_id, sessionTitle(session.title));
-  await select(page, session.session_id);
+  await Promise.all([reuse ? Promise.resolve() : refreshState(page), select(page, session.session_id)]);
 }
 
 /** Tells the bottom Assistant this session changed here (its mode, a new round), so a work it shows reads it again. */

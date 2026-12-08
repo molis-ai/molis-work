@@ -4,12 +4,13 @@ import type { AgentManifest, AgentPromptDeclaration, AgentRoleDeclaration, Agent
 import type { OwnedTextRef, UiFileProblem } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isRecord } from "./json-value.js";
 import { isInvalidateTopic } from "./manifest-refresh.js";
+import { SYNC_COLLECTION_FIELDS, SYNC_DECLARATION_FIELDS } from "./plugin-sync.js";
 import { PLATFORM_TEXT_OWNER } from "./ui/text-keys.js";
 
 /** Build tools use the same file and field locations as other author diagnostics. The presenter resolves the message. */
 export interface ManifestAdvisory extends Pick<UiFileProblem, "file" | "path"> {
   readonly code: "query-invalidates" | "unsubscribed-trigger" | "undeclared-refresh-action" | "short-refresh-interval"
-    | "invalidate-without-receiver" | "unknown-invalidate-topic" | "unknown-agent-field";
+    | "invalidate-without-receiver" | "unknown-invalidate-topic" | "unknown-agent-field" | "unknown-sync-field";
   readonly message: Extract<OwnedTextRef, { key: string }>;
 }
 
@@ -45,6 +46,22 @@ function agentFieldAdvisories(agent: unknown): ManifestAdvisory[] {
   return notes;
 }
 
+/** The sync declaration ignores unknown keys at install; this build-time note names them (a misspelling, or a field such as
+ * `cascade_children` that only the Host can declare). It never blocks installing. */
+function syncFieldAdvisories(sync: unknown): ManifestAdvisory[] {
+  const notes: ManifestAdvisory[] = [];
+  const inspect = (value: unknown, fields: object, path: string) => {
+    if (!isRecord(value)) return;
+    for (const key of Object.keys(value)) {
+      if (!Object.hasOwn(fields, key)) notes.push({ code: "unknown-sync-field", file: PLUGIN_PACKAGE_FILES.manifest,
+        path: `${path}.${key}`, message: { owner: PLATFORM_TEXT_OWNER, key: "common.plugin-manifest.unknown-sync-field" } });
+    }
+  };
+  inspect(sync, SYNC_DECLARATION_FIELDS, "sync");
+  for (const [i, collection] of list(record(sync)?.collections).entries()) inspect(collection, SYNC_COLLECTION_FIELDS, `sync.collections[${i}]`);
+  return notes;
+}
+
 // Look for a direct call in code, including optional chaining. Quoted examples and comments are not calls.
 const commentsAndStrings = /\/\/[^\r\n]*|\/\*[\s\S]*?(?:\*\/|$)|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`/gu;
 const invalidateCall = /(?<![\w$])(?:services\s*\??\.\s*ui|host)\s*\??\.\s*invalidate\s*(?:\?\.\s*)?\(/u;
@@ -59,8 +76,8 @@ function callsInvalidate(source: string): boolean {
  */
 export function manifestAdvisories(manifest: unknown, files?: ReadonlyMap<string, string>): ManifestAdvisory[] {
   if (!isRecord(manifest)) return [];
-  const notes = agentFieldAdvisories(manifest.agent);
-  const note = (code: Exclude<ManifestAdvisory["code"], "unknown-agent-field">, path: string, file: string = PLUGIN_PACKAGE_FILES.manifest) => {
+  const notes = [...agentFieldAdvisories(manifest.agent), ...syncFieldAdvisories(manifest.sync)];
+  const note = (code: Exclude<ManifestAdvisory["code"], "unknown-agent-field" | "unknown-sync-field">, path: string, file: string = PLUGIN_PACKAGE_FILES.manifest) => {
     notes.push({ code, file, path, message: { owner: PLATFORM_TEXT_OWNER, key: `common.plugin-refresh.${code}` } });
   };
   const actions = list(manifest.actions);

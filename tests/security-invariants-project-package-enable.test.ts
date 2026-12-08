@@ -11,8 +11,8 @@ import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
-import { PACKAGE_PLUGIN_ID, newPublisher, signedMethodPackage, signedPackage } from "./fixtures/code-package.js";
-import { installedPackageHost, mac, observeSignedPackageLifecycle, projectInstallation } from "./fixtures/signed-package-host.js";
+import { PACKAGE_PLUGIN_ID, packageAuthor, methodBundle, codeBundle } from "./fixtures/code-package.js";
+import { installedPackageHost, mac, observePackageLifecycle, projectInstallation } from "./fixtures/installed-package-host.js";
 
 const target = { plugin_id: PACKAGE_PLUGIN_ID };
 const empty = { type: "object" } as const;
@@ -22,7 +22,7 @@ const enteredBefore = (pending: Promise<unknown>, marker: Promise<void>) =>
   Promise.race([marker, pending.then(() => assert.fail("the operation finished before its real wait point"))]);
 /** The Home's one install table (batch 109-3), where a replacement of the installation is written, as another writer of that row would. */
 function homeInstallRecords(t: TestContext, home: string) {
-  const db = new DatabaseSync(homeSqlitePath(home, "plugin-runtime"));
+  const db = new DatabaseSync(homeSqlitePath(home, "home"));
   t.after(() => db.close());
   return new SqlitePluginRuntimeRepository(db);
 }
@@ -31,7 +31,7 @@ function projectPackage(f: Awaited<ReturnType<typeof serveHomeRuntime>>, project
   const client = f.host.actionClient(project.reference), caller = person(project.project_id);
   return {
     client, caller,
-    async install(bundle: ReturnType<typeof signedPackage>) {
+    async install(bundle: ReturnType<typeof codeBundle>) {
       const { preview_id } = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
       await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id, consent: true });
     },
@@ -50,9 +50,9 @@ test("S-84 SCS-08 project enable requires the displayed disabled installation ev
   // Batch 109-3: a signed package is installed once in the Home's one install table and runs in each partition that enables it, so both projects
   // show the same installation (one generation); a person's 停用 is that partition's. What the enable must still prove is the exact row shown,
   // and that switching it on in one project starts it there only.
-  const f = await serveHomeRuntime(t), observe = observeSignedPackageLifecycle(t);
+  const f = await serveHomeRuntime(t), observe = observePackageLifecycle(t);
   const a = projectPackage(f, await f.project("Original installation")), b = projectPackage(f, await f.project("Other installation"));
-  const bundle = signedPackage(newPublisher());
+  const bundle = codeBundle(packageAuthor());
   await a.install(bundle); const first = observe();
   await b.install(bundle); const second = observe();
   assert.notEqual(first.runtime, second.runtime, "each project runs the installation on its own platform");
@@ -64,7 +64,7 @@ test("S-84 SCS-08 project enable requires the displayed disabled installation ev
 
   await assert.rejects(a.enable(target), { code: "actions.input_invalid" });
   await assert.rejects(a.enable({ ...target, expected_installation: { ...selected, scope: "home" } }), { code: "actions.input_invalid" });
-  for (const changed of [{ install_id: "a-forged-install" }, { installation_generation: "a-forged-generation" }, { version: "9.9.9" }, { manifest_digest: "0".repeat(64) }]) {
+  for (const changed of [{ install_id: "a-forged-install" }, { installation_generation: "a-forged-generation" }, { manifest_digest: "0".repeat(64) }]) {
     await assert.rejects(a.enable({ ...target, expected_installation: { ...selected, ...changed } }), { code: "actions.provider_replaced" });
     await assert.rejects(b.enable({ ...target, expected_installation: { ...other, ...changed } }), { code: "actions.provider_replaced" });
   }
@@ -80,16 +80,16 @@ test("S-84 SCS-08 project enable requires the displayed disabled installation ev
 });
 
 test("S-84 SCS-08 project enable rechecks after the project line and supervisor gate", mac, async t => {
-  const observe = observeSignedPackageLifecycle(t), h = await installedPackageHost();
+  const observe = observePackageLifecycle(t), h = await installedPackageHost();
   t.after(() => h.close());
-  await h.install(signedPackage());
+  await h.install(codeBundle());
   const { runtime, supervisor } = observe();
   await h.control("disable", target);
   const selected = projectInstallation((await h.plugins())[0]!);
   const before = runtime.get(selected.install_id);
   const records = homeInstallRecords(t, h.home);
   const blocker = hold(), enqueued = deferred();
-  const action: ActionDefinition = { capability_id: "fixture.hold_enable_line", version: 1, operation: "command",
+  const action: ActionDefinition = { capability_id: "fixture.hold_enable_line", operation: "command",
     action: { title: "Hold project line", description: "Hold the real project line", scope: "project", kind: "operation", effect: "local_write", audiences: ["user"], permissions: [], subject_kinds: [], input_schema: empty, output_schema: { type: "null" } } };
   t.after(h.host.actionRegistry(h.reference).registerProvider({
     provider: { provider_id: "d03b3d43-410d-4000-8da5-b34a3dc41c87", title: "Hold project line", kind: "system" },
@@ -147,12 +147,12 @@ test("S-84 SCS-08 project enable rechecks after the project line and supervisor 
 });
 
 test("S-84 SCS-08 a project enable cancelled or replaced during real executor startup commits nothing", mac, async t => {
-  const observe = observeSignedPackageLifecycle(t), h = await installedPackageHost();
+  const observe = observePackageLifecycle(t), h = await installedPackageHost();
   t.after(() => h.close());
-  await h.install(signedMethodPackage()); await h.control("disable", target);
+  await h.install(methodBundle()); await h.control("disable", target);
   const { runtime, supervisor } = observe();
   const before = runtime.get((await h.plugins())[0]!.install_id), expected_installation = projectInstallation(before);
-  const declarations = new DatabaseSync(homeSqlitePath(h.home, "agent-declarations"), { readOnly: true });
+  const declarations = new DatabaseSync(homeSqlitePath(h.home, "home"), { readOnly: true });
   t.after(() => declarations.close());
   const remembered = () => declarations.prepare("SELECT registration, updated_at FROM install_declarations WHERE install_id = ? AND owner_id = ?")
     .get(before.install_id, PACKAGE_PLUGIN_ID);
@@ -221,16 +221,16 @@ test("S-84 BL-b47-prompt-register-newest-fallback cancelling a second project's 
   // Batch 109-3: the package is installed once (one version for every project) and runs in each project that enables it; what was two
   // installations at two versions is one installation, running in A and switched off in B. Cancelling B's enable while A keeps it, switches
   // it off or takes it off must leave the remembered declarations and the offered methods as A's confirmed state says.
-  const f = await serveHomeRuntime(t), observe = observeSignedPackageLifecycle(t);
+  const f = await serveHomeRuntime(t), observe = observePackageLifecycle(t);
   const a = projectPackage(f, await f.project("Running")), b = projectPackage(f, await f.project("Switched off"));
-  const bundle = signedMethodPackage(newPublisher(), { version: "1.0.0" });
+  const bundle = methodBundle(packageAuthor(), { version: "1.0.0" });
   await a.install(bundle);
   const first = observe().runtime;
   await b.install(bundle);
   const { runtime } = observe();
   await b.disable();
   const selected = projectInstallation(await b.row());
-  const db = new DatabaseSync(homeSqlitePath(f.home, "agent-declarations"), { readOnly: true });
+  const db = new DatabaseSync(homeSqlitePath(f.home, "home"), { readOnly: true });
   t.after(() => db.close());
   const stored = () => db.prepare("SELECT registration, updated_at FROM install_declarations WHERE install_id = ? AND owner_id = ?").get(selected.install_id, PACKAGE_PLUGIN_ID);
   const registry = homeAgentDefinitions(f.home);
@@ -277,9 +277,9 @@ test("S-84 BL-b47-prompt-register-newest-fallback cancelling a second project's 
 });
 
 test("S-84 SCS-08 a committed start still closes after caller withdrawal and cannot undo a newer disable", mac, async t => {
-  const observe = observeSignedPackageLifecycle(t), h = await installedPackageHost();
+  const observe = observePackageLifecycle(t), h = await installedPackageHost();
   try {
-    await h.install(signedPackage()); await h.control("disable", target);
+    await h.install(codeBundle()); await h.control("disable", target);
     const { runtime, supervisor } = observe();
     const row = (await h.plugins())[0]!, expected_installation = projectInstallation(row);
     const executor = Reflect.get(runtime, "executor") as PluginExecutor;
@@ -320,12 +320,12 @@ test("S-84 SCS-08 a committed start still closes after caller withdrawal and can
 });
 
 /** The notes package, whose Manifest declares both of its actions (`notes.list`, `notes.add`). */
-const projectedNotes = () => signedPackage(newPublisher());
+const projectedNotes = () => codeBundle(packageAuthor());
 
 test("S-84 SCS-08 withdrawn project enable does not publish declared actions or fail a shared catalog read", mac, async t => {
-  const probe = { capability_id: "fixture.catalog_probe", version: 1 };
+  const probe = { capability_id: "fixture.catalog_probe" };
   const f = await serveHomeRuntime(t);
-  const project = await f.project("Exposure after enable"), observe = observeSignedPackageLifecycle(t), owned = projectPackage(f, project);
+  const project = await f.project("Exposure after enable"), observe = observePackageLifecycle(t), owned = projectPackage(f, project);
   t.after(f.host.actionRegistry(project.reference).registerProvider({
     provider: { provider_id: "75b4893a-5c29-4c9c-aaac-ed6dc7652b5e", title: "Independent query", kind: "system" },
     definitions: [{ ...probe, operation: "query", action: { title: "Independent query", description: "Hold the shared catalog read", scope: "project",

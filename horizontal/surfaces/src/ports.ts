@@ -5,7 +5,7 @@ import type { PluginLifecycleState } from "@molis-ai/molis-work-contracts/platfo
 import type { FormKind, PresentationDeclaration, PresentationOverview, PresentationStartForm, PresentationValues, PresentationValuesInput } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef, UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
-import type { SurfaceGroup, SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { HomeLayout, SurfaceGroup, SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SurfaceCorrections } from "./corrections.js";
 import type { SurfaceFallbackProof, SurfaceSubjectReader } from "./fallback.js";
@@ -70,7 +70,7 @@ interface SurfaceCallPorts {
 }
 
 export interface SurfaceComposePorts extends SurfaceCallPorts {
-  readonly caller: Pick<ActionCallContext, "actor_id" | "project_id" | "audience" | "plugin_install_id" | "calling_plugin_uuid" | "home_page" | "allowed_actions">;
+  readonly caller: Pick<ActionCallContext, "actor_id" | "project_id" | "audience" | "plugin_install_id" | "calling_plugin_uuid" | "allowed_actions">;
   readonly signal?: AbortSignal;
   /** The workbench shares the position's read deadline with its final display-field projection. */
   readonly deadline?: ReturnType<typeof startDeadline>;
@@ -86,12 +86,14 @@ export interface SurfaceComposePorts extends SurfaceCallPorts {
     keep(groups: readonly SurfaceGroup[], reasons: readonly (OwnedTextRef | undefined)[]): void;
   };
   readonly home?: SurfaceHomePorts;
+  /** Optional home layout reader for Cut 1b: when supplied, Home reads per-row overrides from `home_layouts` instead of `surface_corrections`. */
+  homeLayout?(): HomeLayout | null;
   discover(): SurfaceActionDirectory | Promise<SurfaceActionDirectory>;
   values(action: ActionView, input: PresentationValuesInput, signal: AbortSignal, assertCurrent: () => void): Promise<PresentationValues>;
   subject: SurfaceSubjectReader;
   attention(): readonly AttentionSurfaceEntry[];
   relations(candidates: readonly PlacedObject[]): readonly SurfaceRelation[];
-  diagnostic?(event: "values_unavailable" | "overview_unavailable" | "action_missing", details: { plugin_id?: string; provider_id?: string; ref?: string }): void;
+  diagnostic?(event: "values_unavailable" | "overview_unavailable" | "action_missing", details: { plugin_id?: string; provider_id?: string; ref?: string; reason?: string }): void;
 }
 
 export interface SurfaceCorrectPorts extends SurfaceCallPorts {
@@ -99,7 +101,7 @@ export interface SurfaceCorrectPorts extends SurfaceCallPorts {
 }
 
 export const subjectKey = (subject: ActionSubject) => JSON.stringify([subject.kind, subject.id]);
-export const viewRef = (view: ActionView) => `${view.capability_id}@${view.version}`;
+export const viewRef = (view: ActionView) => `${view.capability_id}`;
 export const viewKey = (view: ActionView) => JSON.stringify([viewRef(view), view.provider.provider_id]);
 export const viewRevision = (view: ActionView) => [viewKey(view), view.provider.kind, view.provider.plugin_install_id, view.provider.project_id, view.action.scope,
   view.availability.available ? true : [view.availability.code, view.availability.kind]];

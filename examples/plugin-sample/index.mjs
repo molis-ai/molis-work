@@ -1,4 +1,4 @@
-import { defineErrorCodes, definePlugin, defineAction, definePollingIntegrationPlugin, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, defineAction, definePollingIntegrationPlugin, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import manifest from "./manifest.json" with { type: "json" };
@@ -78,7 +78,7 @@ export default definePlugin({
     };
     // The declarations every plugin can make, the same as the built-in ones (batch 44 PEQ-05): a blank starting point, 「挂到…」 on its own
     // notes, a resume summary for outside Agents, a write the person confirms in the platform's decision, and a settings section.
-    const notes = sampleNotes(storage, services.project_database, manifest.plugin_uuid);
+    const notes = sampleNotes(storage, services.database, manifest.plugin_uuid);
     const polling = definePollingIntegrationPlugin({ manifest, createProvider: () => provider });
     // The machines this code runs; the platform checks them against the Manifest's state_machines before the plugin starts.
     return { ...await polling.start(context), state_machines: [resultMachine.describe()], actions: [
@@ -143,9 +143,9 @@ function sampleNotes(storage, projectDatabase, pluginId) {
     return { values: [{ key: "greeting", revision, state: "ok", value, source, layers: { provider_default: "Hello", ...(project !== null ? { project } : {}), ...(personal !== null ? { personal } : {}) } }] };
   };
   return {
-    "notes.read": (_context, input) => {
+    "notes.read": (caller, input) => {
       const state = read(), note = find(state, input.subject_id);
-      return { subject: { kind: NOTE, id: note.id }, revision: String(state.revision), title: note.title, content: "", truncated: false, open: { surface: pluginId, id: note.id } };
+      return subjectContextPage({ subject: { kind: NOTE, id: note.id }, revision: String(state.revision), title: note.title, content: "", open: { surface: pluginId, id: note.id } }, input, caller);
     },
     "notes.create": async context => {
       const note = await write(context, state => {
@@ -174,9 +174,10 @@ function sampleNotes(storage, projectDatabase, pluginId) {
       });
       return attachedTo(read(), key);
     },
-    "attach.candidates": (_context, input) => {
+    "attach.candidates": (caller, input) => {
       const key = input.subject.kind + ":" + input.subject.id, notes = read().notes, on = note => note.bindings.some(binding => binding.key === key);
-      return { targets: [...notes.filter(on), ...notes.filter(note => !on(note))].map(note => ({ subject: { kind: NOTE, id: note.id }, current: on(note) })) };
+      return pageByKey(notes.map(note => ({ subject: { kind: NOTE, id: note.id }, current: on(note) })), input, 50,
+        target => (target.current ? "0" : "1") + target.subject.id, pageCaller(caller), ["placement.candidates", input.subject.kind, input.subject.id]);
     },
     // A new note named so, with the object on it; the same request makes the same note. The new one is named first.
     "attach.create": async (context, input) => {

@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
 import { createSchedulePlugin, getScheduleConversationTask, getScheduleReminder, getScheduledOperation, listScheduledOperationOccurrences, reminderActions, scheduleActions,
-  scheduledOperationActions, SCHEDULE_ACTION_PERMISSIONS, SCHEDULE_PLUGIN_ID, SCHEDULE_PROJECT_DATABASE, SCHEDULE_TASK_WAKEUP_CAPABILITY } from "@molis-ai/molis-work-plugin-schedule";
+  scheduledOperationActions, SCHEDULE_ACTION_PERMISSIONS, SCHEDULE_DATABASE, SCHEDULE_PLUGIN_ID, SCHEDULE_TASK_WAKEUP_CAPABILITY } from "@molis-ai/molis-work-plugin-schedule";
 import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { scheduleRuntimeFixture } from "./fixtures/schedule-runtime.js";
 import { watchSelfRefresh } from "./fixtures/home-runtime.js";
@@ -13,8 +14,10 @@ import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
  * see only Schedule's jobs without needing to park a recurring Feed wakeup.
  */
 async function assertNoFeedWakeup(f: Awaited<ReturnType<typeof scheduleRuntimeFixture>>): Promise<void> {
-  const { db } = await f.store();
-  const enabledFeed = (db.prepare("SELECT COUNT(*) AS count FROM schedule_jobs WHERE plugin_id = ? AND enabled = 1").get(FEED_PLUGIN_ID) as { count: number }).count;
+  const services = runningPartitionPlatformServices(f.home);
+  assert.ok(services);
+  const enabledFeed = services.due.entries({ partition_id: f.project.project_id }).items
+    .filter(entry => entry.plugin_id === FEED_PLUGIN_ID).length;
   assert.equal(enabledFeed, 0, "Feed registers no enabled wakeup when no source needs auto-pull");
 }
 
@@ -34,10 +37,10 @@ test("SYS-15-D1/N1: a normal Runtime plugin schedules its own reminder and publi
   const items = await f.inbox();
   assert.deepEqual(items.map(item => item.summary).sort(), ["今天的汇总", "复习第一章"].sort());
   assert.ok(items.every(item => item.url === `/projects/${f.project.project_id}/plugins/${f.id}`));
-  const store = await f.store();
-  assert.equal(getScheduleReminder(store.db, reminder.reminderId), null);
-  assert.equal(getScheduledOperation(store.db, operation.scheduleId)?.state, "completed");
-  assert.equal(listScheduledOperationOccurrences(store.db, operation.scheduleId)[0]?.state, "succeeded");
+  const db = f.scheduleDb();
+  assert.equal(getScheduleReminder(db, reminder.reminderId), null);
+  assert.equal(getScheduledOperation(db, operation.scheduleId)?.state, "completed");
+  assert.equal(listScheduledOperationOccurrences(db, operation.scheduleId)[0]?.state, "succeeded");
 });
 
 for (const outcome of ["failed", "unknown"] as const) test(`SYS-15-D2: actual scheduled dependency ${outcome} keeps its outcome and never replays unknown work`, { timeout: 60_000 }, async t => {
@@ -45,8 +48,8 @@ for (const outcome of ["failed", "unknown"] as const) test(`SYS-15-D2: actual sc
   f.execute(async () => { throw new ActionError(outcome === "unknown" ? "actions.outcome_unknown" : "actions.execution_failed", "External failure"); });
   const created = await f.sdk.invoke(scheduledOperationActions.add, { at, operation: "summarize", input: { text: "run" }, inbox: true, repeat: "daily" });
   await f.tick(at);
-  const store = await f.store(), run = getScheduledOperation(store.db, created.scheduleId)!;
-  assert.equal(listScheduledOperationOccurrences(store.db, run.id)[0]?.state, outcome);
+  const db = f.scheduleDb(), run = getScheduledOperation(db, created.scheduleId)!;
+  assert.equal(listScheduledOperationOccurrences(db, run.id)[0]?.state, outcome);
   if (outcome === "unknown") {
     assert.equal(run.state, "needs_review"); assert.equal((await f.inbox()).length, 0);
     await f.tick(new Date(Date.parse(at) + 86400000).toISOString()); assert.equal(f.calls(), 1);
@@ -67,8 +70,7 @@ test("RAC-1803 a timed operation's result past the 100000 units a notification b
   assert.deepEqual(bodies.map(body => body.length).sort((a, b) => a - b), [99_999, 100_000], "both notices reach the Inbox, the longer result cut within 100000 units");
   assert.ok(bodies.includes("🟢".repeat(50_000)), "a result of exactly 100000 units is delivered whole");
   assert.ok(bodies.includes("🟢".repeat(49_999) + "…"), "a longer one keeps its whole characters within 99999 units and ends with 「…」");
-  const store = await f.store();
-  assert.equal(listScheduledOperationOccurrences(store.db, over.scheduleId)[0]?.state, "succeeded", "the longer result's run is recorded as done");
+  assert.equal(listScheduledOperationOccurrences(f.scheduleDb(), over.scheduleId)[0]?.state, "succeeded", "the longer result's run is recorded as done");
 });
 
 test("RAC-1803 a timed operation whose result is only blanks still reaches the Inbox, named by its operation", { timeout: 60_000 }, async t => {
@@ -81,8 +83,7 @@ test("RAC-1803 a timed operation whose result is only blanks still reaches the I
   const created = await f.sdk.invoke(scheduledOperationActions.add, { at, operation: "summarize", input: { text: "x" }, inbox: true });
   assert.equal((await f.tick(at)).failed, 0, "the notice is not refused");
   assert.deepEqual((await f.inbox()).map(item => [item.title, item.body]), [["定时笔记：汇总", "操作已结束"]], "the notice names the operation and says it finished");
-  const store = await f.store();
-  assert.equal(listScheduledOperationOccurrences(store.db, created.scheduleId)[0]?.state, "succeeded", "the run is recorded as done");
+  assert.equal(listScheduledOperationOccurrences(f.scheduleDb(), created.scheduleId)[0]?.state, "succeeded", "the run is recorded as done");
 });
 
 test("BL-schedule-view-refresh-followups a wakeup tells Schedule's pages once: the Host after a round that succeeded, Schedule itself after one that failed", { timeout: 60_000 }, async t => {
@@ -98,21 +99,33 @@ test("BL-schedule-view-refresh-followups a wakeup tells Schedule's pages once: t
   // A conversation task's round fails (this Home has no model) and writes why: Schedule tells the pages itself, once.
   const person = { actor_id: "web-user", project_id: f.project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: SCHEDULE_ACTION_PERMISSIONS };
   const due = new Date(Date.now() + 60_000).toISOString();
-  const { task } = await f.client.invoke(person, scheduleActions.createTask, { title: "晨报", instructions: "看", repeat: "none", at: due });
-  const beforeRound = await count(SCHEDULE_PLUGIN_ID);
+  const waitSelfCount = async (target: number) => {
+    const deadline = Date.now() + 5_000;
+    while (Date.now() < deadline) {
+      if (await count(SCHEDULE_PLUGIN_ID) >= target) return await count(SCHEDULE_PLUGIN_ID);
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    return await count(SCHEDULE_PLUGIN_ID);
+  };
+  const beforeCreate = await count(SCHEDULE_PLUGIN_ID);
+  const { task } = await f.client.invoke(person, scheduleActions.createTask, { title: "晨报", instructions: "看", repeat: "none", at: due }) as { task: { task_id: string; next_due_at: string } };
+  // createTask carries a subject, so ShellEvents verifies it through Schedule's ExtensionHost reader asynchronously.
+  const beforeRound = await waitSelfCount(beforeCreate + 1);
+  assert.equal(beforeRound, beforeCreate + 1, "creating the task told the pages once");
   await f.tick(task.next_due_at!);
-  const store = await f.store();
-  assert.match(getScheduleConversationTask(store.db, task.task_id)!.turns.at(-1)!.text, /没跑成/);
-  assert.equal(await count(SCHEDULE_PLUGIN_ID), beforeRound + 1, "a wakeup that failed is told once");
+  assert.match(getScheduleConversationTask(f.scheduleDb(), task.task_id)!.turns.at(-1)!.text, /没跑成/);
+  assert.equal(await waitSelfCount(beforeRound + 1), beforeRound + 1, "a wakeup that failed is told once");
+  await new Promise(resolve => setTimeout(resolve, 100));
+  assert.equal(await count(SCHEDULE_PLUGIN_ID), beforeRound + 1, "no second invalidation arrives for the failed wakeup");
 });
 
 test("BL-schedule-view-refresh-followups C-09 a wakeup that throws tells its topics and task; one cancelled or stripped of its authority tells nothing", async () => {
   const told: unknown[] = [], unused = () => { throw new Error("unexpected service call"); };
-  const db = memoryPluginDatabase(SCHEDULE_PROJECT_DATABASE.schema, ["p1"]);
+  const db = memoryPluginDatabase(SCHEDULE_DATABASE.schema, ["p1"]);
   const started = await createSchedulePlugin().start({ project_id: "p1", install_id: "install-schedule", requireGrant() {}, services: {
-    actions: { dependencies: {}, invoke: unused }, project_database: db,
-    scheduler: { list: () => [], get: () => null, isExecuting: () => false, join: unused },
-    installations: { list: () => [], get: () => undefined }, notifications: { deliver: unused },
+    actions: { dependencies: {}, invoke: unused }, database: db,
+    due: { register: () => ({ entry_key: "k", due_at: new Date().toISOString() }), cancel: () => false },
+    installations: { list: () => [], get: () => undefined }, notifications: { deliver: unused, send: unused },
     ui: { invalidate: (target: unknown) => { told.push(target); } },
     background: { keep: () => ({ done: Promise.resolve(), cancel() {} }) },
   } } as never);

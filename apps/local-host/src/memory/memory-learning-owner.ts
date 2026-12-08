@@ -31,7 +31,6 @@ function isMemoryLearningRunAction(action: ActionDefinition): boolean {
   const base = memoryLearningActions.run;
   return isLearningRunCapabilityId(action.capability_id)
     && action.operation === base.operation
-    && action.version === base.version
     && action.action.scope === base.action.scope
     && action.action.kind === base.action.kind
     && action.action.effect === base.action.effect
@@ -47,14 +46,13 @@ function payloadOf(task: Pick<AgentScheduledTask, "key" | "session_id" | "payloa
   const body = object(task.payload), owner = object(body?.owner), action = object(body?.owner_action);
   if (!body || !only(body, ["source_kind", "owner", "owner_action", "session_id", "run_id", "sources"]) || body.source_kind !== "plugin-run"
     || !owner || !only(owner, ownerKeys) || !ownerKeys.every(key => string(owner[key]))
-    || !action || !only(action, ["capability_id", "version", "provider_id"]) || !isLearningRunCapabilityId(action.capability_id)
-    || action.version !== memoryLearningActions.run.version || !string(action.provider_id) || !string(body.session_id) || !string(body.run_id) || body.session_id !== task.session_id
+    || !action || !only(action, ["capability_id", "provider_id"]) || !isLearningRunCapabilityId(action.capability_id) || !string(action.provider_id) || !string(body.session_id) || !string(body.run_id) || body.session_id !== task.session_id
     || !Array.isArray(body.sources) || !body.sources.length || body.sources.some(raw => {
       const ref = object(raw); return !ref || !only(ref, ["event_id", "version"]) || typeof ref.event_id !== "string" || !ref.event_id || ref.event_id.length > 1000 || ref.version !== "1";
     })) throw memoryErrors.invalid("持久学习任务的原来源或安装引用无效");
   const result: PluginLearningPayload = { source_kind: "plugin-run", owner: { actor_id: owner.actor_id as string, project_id: owner.project_id as string,
     plugin_id: owner.plugin_id as string, install_id: owner.install_id as string, installation_generation: owner.installation_generation as string },
-    owner_action: { capability_id: action.capability_id, version: action.version, provider_id: action.provider_id }, session_id: body.session_id, run_id: body.run_id,
+    owner_action: { capability_id: action.capability_id, provider_id: action.provider_id }, session_id: body.session_id, run_id: body.run_id,
     sources: body.sources.map(raw => { const ref = raw as { event_id: string; version: string }; return { event_id: ref.event_id, version: ref.version }; }) };
   if (keyFor(result) !== task.key || new Set(result.sources.map(source => source.event_id)).size !== result.sources.length)
     throw memoryErrors.invalid("持久学习任务的原操作身份不一致");
@@ -95,12 +93,12 @@ export function pluginMemoryLearning(input: {
     if (!record || record.state !== "running" || record.plugin_id !== plugin.plugin_id || record.installation_generation !== scope.installation_generation)
       throw memoryErrors.forbidden("原来源安装已经结束");
     const view = input.localHost.inspectActionMetadata(context, reference);
-    const own = view.find(view => view.capability_id === definition.capability_id && view.version === definition.version
+    const own = view.find(view => view.capability_id === definition.capability_id
       && view.provider.plugin_install_id === plugin.install_id);
     if (!own) throw memoryErrors.unavailable("来源插件的原动作注册不可用");
     return { owner: { actor_id: plugin.actor_id, project_id: plugin.project_id, plugin_id: plugin.plugin_id,
       install_id: plugin.install_id, installation_generation: record.installation_generation },
-      reference: { capability_id: definition.capability_id, version: definition.version, provider_id: own.provider.provider_id } };
+      reference: { capability_id: definition.capability_id, provider_id: own.provider.provider_id } };
   };
   const originals = async (payload: Pick<PluginLearningPayload, "owner" | "session_id" | "run_id">) => {
     const adapter = input.adapter(), { owner } = payload;
@@ -167,7 +165,6 @@ export function pluginMemoryLearning(input: {
     if (request.session_id !== payload.session_id || request.run_id !== payload.run_id || !scope || scope.install_id !== owner.install_id
       || scope.installation_generation !== owner.installation_generation
       || scope.definition.capability_id !== payload.owner_action.capability_id
-      || scope.definition.version !== payload.owner_action.version
       || !isMemoryLearningRunAction(scope.definition)) throw memoryErrors.forbidden("形成只能嵌套在本次当前来源主人调用内");
     const assertCurrent = authority(context, owner), check = sourceCheck(context), original = await originals(payload);
     if (!original || !isDeepStrictEqual(payload.sources, original.sources.map(({ event_id, version }) => ({ event_id, version }))))

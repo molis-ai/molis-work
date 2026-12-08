@@ -5,14 +5,14 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { startApiOAuth, completeApiOAuth, resolveApiOAuthToken, apiOAuthContext } from "../apps/local-host/src/connector-api-oauth.ts";
+import { startApiOAuth, completeApiOAuth, resolveApiOAuthToken, apiOAuthContext } from "../apps/local-host/src/connectors/oauth.ts";
 import type { PluginOAuthMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { CATALOG_OAUTH_METHODS } from "@molis-ai/molis-work-integration-catalog";
 import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { gmailIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { API_OAUTH_PROVIDERS, apiOAuthProvider } from "../apps/local-host/cloudflare/providers.ts";
-import { oauthAuthorizationUrl, oauthClientAuth, oauthEndpoint, oauthMethodOption, oauthScope, oauthSecretRequired, resolveOAuthSettings } from "../apps/local-host/src/connector-oauth-declarations.ts";
-import { connectorProtocolSecrets } from "../apps/local-host/src/connector-protocol-store.ts";
+import { oauthAuthorizationUrl, oauthClientAuth, oauthEndpoint, oauthMethodOption, oauthScope, oauthSecretRequired, resolveOAuthSettings } from "../apps/local-host/src/connectors/oauth.ts";
+import { connectorProtocolSecrets } from "../apps/local-host/src/connectors/store.ts";
 import { createOAuthBroker, type BrokerEnv } from "../apps/local-host/cloudflare/worker.ts";
 import { connectorDefinition, connectorText } from "./fixtures/connector-text.js";
 

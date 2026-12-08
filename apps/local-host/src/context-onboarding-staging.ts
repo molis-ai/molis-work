@@ -100,9 +100,6 @@ export async function stageNote(home: string, id: string, key: string, note: str
     throw error;
   }
 }
-export async function dropStagedNotes(home: string, id: string, keys: readonly string[]): Promise<void> {
-  await Promise.all(keys.map(key => rm(staged(home, id, "notes", key), { force: true })));
-}
 
 /** The rounds that have staging on disk, by journey id. */
 export async function stagedJourneyIds(home: string): Promise<{ id: string; modified_ms: number }[]> {

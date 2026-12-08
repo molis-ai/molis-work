@@ -1,6 +1,6 @@
 import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { createGoalsPlugin } from "./plugin.js";
-import { GOALS_PAGE_CLIENT_FACTORY_SCRIPT } from "./page-client.js";
+import { GOALS_CLIENT_FACTORY_SCRIPT } from "./client.js";
 import { GOALS_WORKBENCH_STYLESHEET } from "./workbench-styles.js";
 import { goalsStageUiContribution } from "./page/workbench-stage.js";
 import { GOALS_PROJECT_PLUGIN_ID, goalsManifest, goalsContextUiContribution, goalsDecisionResultsUiContribution, goalsDialogsUiContribution, goalsDocumentUiContribution, goalsFactorsUiContribution, goalsMomentumUiContribution, goalsPolicyUiContribution, goalsProposalUiContribution, goalsRelationUiContribution, goalsStatusUiContribution, goalsTreeUiContribution } from "./index.js";
@@ -10,7 +10,7 @@ import { GOALS_PROJECT_PLUGIN_ID, goalsManifest, goalsContextUiContribution, goa
  * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
  */
 export const registration: PluginRegistration = {
-  project_plugin_id: GOALS_PROJECT_PLUGIN_ID, catalog_order: 6,
+  project_plugin_id: GOALS_PROJECT_PLUGIN_ID,
   manifest: goalsManifest,
   project_runtime: { create: createGoalsPlugin, package_name: "@molis-ai/molis-work-plugin-goals", factory_export: "createGoalsPlugin" },
   workbench: {
@@ -30,8 +30,7 @@ export const registration: PluginRegistration = {
     goalsDialogsUiContribution,
   ],
     stylesheet: GOALS_WORKBENCH_STYLESHEET,
-    stylesheetPrefixes: ["goal-"],
-    pageClient: GOALS_PAGE_CLIENT_FACTORY_SCRIPT,
-    recordRow: { selector: "[data-tree-item][data-goal-id]", idDataset: "goalId" },
+    clientFactory: GOALS_CLIENT_FACTORY_SCRIPT,
+    clientMounts: "surfaces",
   },
 };

@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { installHostUiText, runningProjectPlatform, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, runningPluginPlatform, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { FILE_SNAPSHOT_TYPE, FILE_TEXT_SELECTION_TYPE, FILES_COLLECTION_TYPE, workspaceFileSubjectId, workspaceReadActions,
   WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -34,12 +34,12 @@ async function materialsHome(t: TestContext, plugins: readonly string[] = ["diff
   await writeFile(join(folder, "notes.md"), "第一行\nsecond line 🙂\n");
   const settings = `/projects/${project.project_id}/api/project-settings/directories`;
   const { revision } = await f.web.get<ProjectDirectories>(settings);
-  const changed = await f.web.post<ProjectDirectories>(settings, { change: "set_output", input: { workspace_path: folder, expected_revision: revision } });
-  const output = changed.directories.find(row => row.roles.includes("output"))!;
+  const changed = await f.web.post<ProjectDirectories>(settings, { change: "set_default", input: { workspace_path: folder, expected_revision: revision } });
+  const output = changed.directories.find(row => row.default)!;
   // Opening the project page starts its plugins, so ports and Diff's inputs are live.
   assert.equal((await fetch(`${f.origin}/projects/${project.project_id}/`, { headers: { origin: f.origin, "x-molis-work-control-token": f.controlToken } })).status, 200);
   const owner = await f.host.withProject(project.reference, opened => opened);
-  const platform = await runningProjectPlatform(owner.store, project.project_id);
+  const platform = await runningPluginPlatform(owner.store, project.project_id, DIFF);
   assert.ok(platform, "the project's plugins are running");
   const actions = f.host.actionClient(project.reference);
   const call = <Output>(definition: ActionReference, input: unknown, caller: ActionCallContext = person(writing, project.project_id)) =>
@@ -132,7 +132,7 @@ test("BSH-05 the snapshots the materials service fixes reach Diff by its default
 test("BSH-05 a refused capture writes no process item, no port value and no event", { timeout: 60_000 }, async t => {
   const m = await materialsHome(t);
   const text = "第一行\nsecond line 🙂\n";
-  const events = () => Number(m.owner.store.db.prepare("SELECT count(*) AS n FROM events").get()?.n);
+  const events = () => Number((m.owner.store.db.prepare("SELECT count(*) AS n FROM events").get() as { n?: number } | undefined)?.n);
   const quiet = () => ({ items: m.processItems().length, before: m.graph.outputReference(MATERIALS_PROVIDER_ID, "before"), events: events() });
   const start = quiet();
   const input = { workspace_id: m.output.workspace_id, path: ["notes.md"], fingerprint: sha(text), port: "before" };
@@ -201,13 +201,13 @@ test("BSH-05 materials.read refuses what is not this person's, not the platform'
   // A version under the platform's id but not its current signature (an old registration, a copy from elsewhere) is not read back.
   const stale = m.owner.processItems.commands.registerVersion({ project_id: m.project.project_id, actor_id: person(reading).actor_id, artifact_id: "stale-snapshot", version: 1,
     artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: 1, content: { kind: "inline", payload: { workspace: { workspace_id: m.output.workspace_id, name: "x" }, path: ["notes.md"], text: "stale" } },
-    producer: { plugin_id: MATERIALS_PROVIDER_ID, plugin_version: "1", binding_signature: "an-old-signature" }, scope: "personal" });
+    producer: { plugin_id: MATERIALS_PROVIDER_ID, binding_signature: "an-old-signature" }, scope: "personal" });
   await assert.rejects(m.call(materialsActions.read, { ref: { subject: captured.ref.subject, pin: { mode: "snapshot", version: { artifact_id: stale.artifact.artifact_id, version: 1 } } }, mode: "text" }),
     code("actions.subject_incompatible"));
   // The platform writes no 成果: its producer is refused by the 成果库.
   assert.throws(() => m.owner.artifacts.commands.registerVersion({ project_id: m.project.project_id, actor_id: person(reading).actor_id, artifact_id: "system-artifact", version: 1,
     artifact_type_id: FILE_SNAPSHOT_TYPE, schema_version: 1, content: { kind: "inline", payload: { workspace: { workspace_id: m.output.workspace_id, name: "x" }, path: ["notes.md"], text: "x" } },
-    producer: { plugin_id: MATERIALS_PROVIDER_ID, plugin_version: "1", binding_signature: SYSTEM_MATERIALS_SOURCE.signature }, scope: "personal",
+    producer: { plugin_id: MATERIALS_PROVIDER_ID, binding_signature: SYSTEM_MATERIALS_SOURCE.signature }, scope: "personal",
     origin: { kind: "pinned", subject: captured.ref.subject, revision: sha(text) }, title: "notes.md", media_type: "text/markdown" }),
     code("artifacts.artifact.type_undeclared"));
   await assert.rejects(m.call(materialsActions.read, { ref: { subject: captured.ref.subject, pin: { mode: "snapshot", version: { artifact_id: "absent", version: 1 } } }, mode: "head" }),
@@ -248,9 +248,9 @@ test("BSH-05 a file longer than one read is read whole in windows that never cut
   // A cursor is this person's, for this file, as signed: another person, a forged one and another file are refused.
   const next = windows[0]!.window!.next_cursor!;
   await assert.rejects(m.call(materialsActions.read, { ref, mode: "text", cursor: next }, { ...person(reading, m.project.project_id), actor_id: "someone-else" }), code("actions.input_invalid"));
-  const [body, tag] = next.split(".");
-  const moved = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(body!, "base64url").toString()), o: 0 })).toString("base64url");
-  await assert.rejects(m.call(materialsActions.read, { ref, mode: "text", cursor: `${moved}.${tag}` }), code("actions.input_invalid"));
+  const damaged = Buffer.from(next, "base64url");
+  damaged[damaged.length - 1] = damaged.at(-1)! ^ 1;
+  await assert.rejects(m.call(materialsActions.read, { ref, mode: "text", cursor: damaged.toString("base64url") }), code("actions.input_invalid"));
   await writeFile(join(m.folder, "other.md"), long);
   const other: MaterialRef = { ...ref, subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(m.output.workspace_id, ["other.md"]) } };
   await assert.rejects(m.call(materialsActions.read, { ref: other, mode: "text", cursor: next }), code("actions.input_invalid"));
@@ -272,8 +272,8 @@ test("BSH-08 the side panel's folder source is the platform's: every project fol
   await writeFile(join(input, "chart.png"), png);
   const settings = `/projects/${m.project.project_id}/api/project-settings/directories`;
   const { revision } = await m.f.web.get<ProjectDirectories>(settings);
-  const added = await m.f.web.post<ProjectDirectories>(settings, { change: "add_input", input: { workspace_path: input, expected_revision: revision } });
-  const inputFolder = added.directories.find(row => !row.roles.includes("output"))!;
+  const added = await m.f.web.post<ProjectDirectories>(settings, { change: "add", input: { workspace_path: input, expected_revision: revision } });
+  const inputFolder = added.directories.find(row => !row.default)!;
 
   const page = await m.call<FileEntriesPage>(materialsFileSource.entries, { cursor: null, limit: 500 });
   const listed = page.entries.map(entry => [...entry.folder, entry.title].join("/")).sort();
@@ -333,7 +333,7 @@ test("BSH-08 a Goal takes a fixed version of a project-folder file by its exact 
   assert.deepEqual([again.replayed, again.binding.binding_id], [true, first.binding.binding_id], "the same fixed version is bound once");
 
   // Listed back as the reader: the full reference for one who may read the folder; only the opaque version, no path, for one who may not.
-  const list = (permissions: string[]) => m.call<{ items: Bound[]; next_cursor: string | null }>({ capability_id: "goals.inputs.list", version: 1 }, { goal_id: goalId }, person(permissions, m.project.project_id));
+  const list = (permissions: string[]) => m.call<{ items: Bound[]; next_cursor: string | null }>({ capability_id: "goals.inputs.list" }, { goal_id: goalId }, person(permissions, m.project.project_id));
   const shown = (await list([...reading, "goals:read"])).items.find(item => item.binding_id === first.binding.binding_id)!;
   assert.deepEqual([shown.subject, shown.ref, shown.readable], [fixed.ref.subject, fixed.ref, true]);
   const hidden = (await list(["goals:read"])).items.find(item => item.binding_id === first.binding.binding_id)!;

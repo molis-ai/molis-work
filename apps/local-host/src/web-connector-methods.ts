@@ -2,12 +2,13 @@ import { handleConnectorLocalHttp } from "./web-connector-local.js";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readLocalWebBody, requestAbortSignal, requestHost, sendLocalWebJson } from "./web-http.js";
-import { completeMcpAuthorization, inspectMcpConnection, startMcpConnection, type StartMcpConnectionInput } from "./connector-mcp.js";
+import { completeMcpAuthorization, inspectMcpConnection, startMcpConnection, type StartMcpConnectionInput } from "./connectors/mcp-transport.js";
 import { handleConnectorApiMethodsHttp } from "./web-connector-api-methods.js";
-import { connectorAuthorizationFailed } from "./connector-authorization-return.js";
+import { connectorAuthorizationEnded } from "./connectors/oauth.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { connectorMcpCapabilityId, connectorMcpResourceCapabilityId, type ConnectorMcpDirectory, type ConnectorMcpTool } from "./connector-mcp-actions.js";
-import { EXTERNAL_MCP_PERMISSION } from "./mcp-tool-actions.js";
+import { connectorMcpCapabilityId, connectorMcpResourceCapabilityId, type ConnectorMcpDirectory, type ConnectorMcpTool } from "./connectors/outbound-mcp.js";
+import { EXTERNAL_MCP_PERMISSION } from "./connectors/outbound-mcp.js";
+import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
@@ -45,10 +46,8 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
       if (url.pathname === `${PREFIX}/callback` && request.method === "GET") {
         assertCurrent();
         const result = await completeMcpAuthorization(home, { state: url.searchParams.get("state") ?? "", code: url.searchParams.get("code") ?? "", error: url.searchParams.get("error") ?? undefined, origin });
-        if (!("awaiting_intent" in result)) remember(result.connectionId, result.tools, result.resources);
-        response.writeHead(302, { location: "awaiting_intent" in result ? `/settings/connections?setup=${result.authorization_id}`
-          : `/settings/connectors?connected=${encodeURIComponent(result.serviceId)}&connection=${encodeURIComponent(result.connectionId)}`, "cache-control": "no-store" });
-        response.end();
+        remember(result.connectionId, result.tools, result.resources);
+        connectorAuthorizationEnded(response, "connected", { service: result.serviceId, connection: result.connectionId });
         return true;
       }
       if (request.method !== "POST") { sendLocalWebJson(response, 405, { error: "不支持的 MCP 连接操作" }); return true; }
@@ -56,7 +55,7 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
       assertCurrent();
       if (url.pathname === `${PREFIX}/complete` && typeof body.returned_url === "string") {
         const result = await completeMcpAuthorization(home, { origin, returnedUrl: body.returned_url });
-        if (!("awaiting_intent" in result)) remember(result.connectionId, result.tools, result.resources);
+        remember(result.connectionId, result.tools, result.resources);
         sendLocalWebJson(response, 200, result);
         return true;
       }
@@ -78,7 +77,6 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
         assertCurrent();
         if ("tools" in result && result.tools) remember(result.connectionId, result.tools as ConnectorMcpTool[], result.resources);
         sendLocalWebJson(response, 200, { connection_id: result.connectionId, authorization_id: result.authorizationId, authorization_url: result.authorizationUrl,
-          ...("awaiting_intent" in result ? { awaiting_intent: true } : {}),
           ...("tools" in result ? { tools: result.tools, resources: result.resources } : {}) });
         return true;
       }
@@ -103,7 +101,7 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
       throw connectorErrors["connector.mcp.configuration"]("请选择检查连接，或填写要调用的 MCP 工具和参数");
     } catch (error) {
       if (request.method === "GET" && url.pathname === `${PREFIX}/callback`) {
-        connectorAuthorizationFailed(response, undefined, url.searchParams.get("error") === "access_denied");
+        connectorAuthorizationEnded(response, url.searchParams.get("error") === "access_denied" ? "cancelled" : "failed");
         return true;
       }
       const mcpRefusal = error instanceof ActionError && error.code.startsWith("connector.mcp.") && Object.hasOwn(connectorErrors, error.code);
@@ -127,7 +125,7 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
 /** A connection never listed before is listed once, then used through the directory like any other. */
 async function runThroughDirectory(localHost: MolisWorkLocalHost, directory: ConnectorMcpDirectory, home: string, connectionId: string, capabilityId: string,
   input: Record<string, unknown>, missing: string, control: { signal: AbortSignal; beforeDispatch: () => void; assertCurrent: () => void }): Promise<unknown> {
-  const actions = bindLocalWebActions(localHost, undefined, [EXTERNAL_MCP_PERMISSION], { signal: control.signal, assertCurrent: control.assertCurrent });
+  const actions = bindLocalWebActions(localHost, undefined, [EXTERNAL_MCP_PERMISSION, PLUGIN_CONNECTIONS_PERMISSION], { signal: control.signal, assertCurrent: control.assertCurrent });
   let reference = directory.reference(connectionId, capabilityId);
   if (!reference) {
     const inspected = await inspectMcpConnection(home, connectionId, control);

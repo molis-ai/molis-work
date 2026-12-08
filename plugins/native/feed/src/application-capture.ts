@@ -42,7 +42,7 @@ export interface FeedCaptureInbox {
  */
 export class FeedCapture {
   constructor(
-    private readonly ports: Pick<FeedApplicationPorts, "outRules" | "artifacts" | "attention" | "appendEvent">,
+    private readonly ports: Pick<FeedApplicationPorts, "outRules" | "artifacts" | "deferCapture" | "attention" | "appendEvent" | "changed">,
     private readonly inbox: FeedCaptureInbox,
   ) {}
 
@@ -58,6 +58,10 @@ export class FeedCapture {
           rule_name: cutHead(rule.name, FAILURE_DETAIL_MAX_STRING),
         });
       }
+    }
+    if (this.ports.deferCapture) {
+      this.ports.deferCapture(item, matched);
+      return;
     }
     if (!this.ports.artifacts) {
       this.recordFailure(item, matched.map((rule) => rule.rule_id), ["feed_artifact_producer_missing"]);
@@ -91,6 +95,7 @@ export class FeedCapture {
     }
     this.ports.appendEvent(item.project_id, "judgment", judgment.judgment_id, "judgment_completed", judgment.outcome,
       { judgment_id: judgment.judgment_id }, judgment.created_at);
+    this.ports.changed?.("feed_item", item.item_id, ["self"]);
     return createdEntry;
   }
 
@@ -117,7 +122,7 @@ export class FeedCapture {
     }
   }
 
-  private completeFailure(item: FeedItemRecord): void {
+  completeFailure(item: FeedItemRecord): void {
     try {
       for (const entry of this.ports.attention.query.findForSubject(item.project_id, "feed_item", item.item_id)) {
         if (entry.reason !== "artifact_out_failed") continue;

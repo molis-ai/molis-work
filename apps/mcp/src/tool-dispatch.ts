@@ -6,7 +6,7 @@ import type { McpPresentationErrorFactory } from "./goal-presentation.js";
 export const MANAGEMENT_REVIEW_TOOL_NAMES = {
   read: "molis_work_v1_review_request", decide: "molis_work_v1_review_decide",
 } as const satisfies Record<keyof typeof trustedReviewActions, string>;
-type McpActionReference = { readonly capability_id: string; readonly version: number };
+type McpActionReference = { readonly capability_id: string };
 
 
 /**

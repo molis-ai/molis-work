@@ -4,7 +4,7 @@ import { promptIncludesCache } from "../inference.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentImageMaterial, AgentRunHandle, AgentRunRef, AgentRunView, AgentRuntimeDescriptor, AgentStartExecution, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { STEP_TOOLS } from "../execution-plan.js";
-import { skillRefKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
+import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { freezeRunStart, validateRunAttachments } from "./prologue-frozen.js";
 import type { PrologueAdapterPorts, PrologueModelConfiguration, PrologueRuntimePort, PrologueStartInput } from "./prologue-ports.js";
 import type { PrologueRunStore, RunRecord, SessionRecord } from "./prologue-run-store.js";
@@ -61,14 +61,14 @@ async function checkRoundStartable(context: RunStartContext, request: AgentStart
     throw agentErrors.capability_unavailable("这个 Runtime 尚未接通副作用审批，不能运行会写入的角色");
   }
 
-  const requested = (request.skills ?? []).map(skillRefKey), frozen = (role.skills ?? []).map(skill => skillRefKey(skill.ref));
+  const requested = (request.skills ?? []).map(skillSelectionKey), frozen = (role.skills ?? []).map(skill => skillSelectionKey(skill.ref));
   if (JSON.stringify(requested) !== JSON.stringify(frozen) || (frozen.length > 0 && !runtime.inlineMethods)) {
     throw agentErrors.capability_unavailable("技能未由宿主解析或当前运行时不能展开技能");
   }
   if ((request.mcp_tools?.length || request.mcp_sources?.length) && descriptor.capabilities.mcp === "unsupported") throw agentErrors.capability_unavailable("此运行时尚未接通 MCP 审查");
   if (role.compaction && !runtime.compaction) throw agentErrors.capability_unavailable("上下文整理尚未接通");
   if ((role.actions?.tools.length || role.action_gateway) && !runtime.actionTools) throw agentErrors.capability_unavailable("Action tools are not connected to this runtime");
-  if (role.action_gateway && request.workspace !== "business") throw agentErrors.capability_unavailable("能力网关只用于业务会话");
+  if (role.action_gateway && request.workspace !== "business" && role.execution !== "read-only") throw agentErrors.capability_unavailable("能力网关只用于业务会话或只读角色");
   return { textMaterials, imageMaterials, model, role, mode };
 }
 

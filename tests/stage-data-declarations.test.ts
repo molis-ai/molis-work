@@ -3,6 +3,7 @@
 // permissions and knows no plugin by name: the page, and `GET /api/stage/<plugin>` that redraws the stage in place. Schedule is the
 // first plugin drawn this way.
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -17,18 +18,17 @@ import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { homeProbe } from "./fixtures/home-runtime.js";
-import { goalApplicationOf } from "./fixtures/goal-application.js";
 
 type Part = Record<string, unknown>;
 
-const readAction = (over: Part = {}, id = "notes.snapshot", version = 1) => ({ capability_id: id, version, operation: "query", action: {
+const readAction = (over: Part = {}, id = "notes.snapshot") => ({ capability_id: id, operation: "query", action: {
   title: "读取", description: "读取舞台的数据", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "object" }, ...over } });
 /** A Manifest whose views are `views`, each drawn by its own contribution, with `actions` as its own actions. */
 const withViews = (views: Part[], actions: unknown[] = [readAction()]) => declarationManifest({ actions,
   ui: { contributions: views.map(view => `${DECLARATION_PLUGIN_ID}.${String(view.view_id)}`), views } });
 const navigator = (over: Part = {}): Part => ({ view_id: "main", slot: "navigator", title: "Main", icon: "note", stage_data: { action: "notes.snapshot" }, ...over });
-const NO_ACTION = "视图 main 的 stage_data 指向 notes.snapshot，本 Manifest 没有这个只读、面向用户（audience user）、只有一个版本的查询动作";
+const NO_ACTION = "视图 main 的 stage_data 指向 notes.snapshot，本 Manifest 没有这个只读、面向用户（audience user）的查询动作";
 
 const DECLARATION_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unknown>; expected: string }> = [
   { rule: "the navigator view that opens the stage names a read of its own for the person", manifest: withViews([navigator()]), expected: "" },
@@ -42,11 +42,11 @@ const DECLARATION_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, 
   { rule: "stage_data without an action", manifest: withViews([navigator({ stage_data: {} })]), expected: "视图 main 的 stage_data 必须写明 action" },
   { rule: "stage_data that is not an object", manifest: withViews([navigator({ stage_data: "notes.snapshot" })]), expected: "视图 main 的 stage_data 必须写明 action" },
   { rule: "another plugin's action", manifest: withViews([navigator({ stage_data: { action: "schedule.tasks.list" } })]),
-    expected: "视图 main 的 stage_data 指向 schedule.tasks.list，本 Manifest 没有这个只读、面向用户（audience user）、只有一个版本的查询动作" },
+    expected: "视图 main 的 stage_data 指向 schedule.tasks.list，本 Manifest 没有这个只读、面向用户（audience user）的查询动作" },
   { rule: "a command", manifest: withViews([navigator()], [{ ...readAction(), operation: "command", action: { ...readAction().action, kind: "operation" } }]), expected: NO_ACTION },
   { rule: "a query that writes", manifest: withViews([navigator()], [readAction({ effect: "local_write" })]), expected: NO_ACTION },
   { rule: "an action that is not for the person", manifest: withViews([navigator()], [readAction({ audiences: ["workflow", "agent"] })]), expected: NO_ACTION },
-  { rule: "an action declared in two versions", manifest: withViews([navigator()], [readAction(), readAction({}, "notes.snapshot", 2)]), expected: NO_ACTION },
+  { rule: "an action declared twice", manifest: withViews([navigator()], [readAction(), readAction({}, "notes.snapshot")]), expected: `能力重复：notes.snapshot；${NO_ACTION}` },
 ];
 
 for (const { rule, manifest, expected } of DECLARATION_RULES) {
@@ -60,14 +60,14 @@ test("RAC-2500 Schedule's stage-opening view names its own task list, and the wo
   assert.equal(stageDataAction(scheduleManifest), scheduleManifest.actions!.find(action => action.capability_id === scheduleActions.list.capability_id));
   assert.equal(stageDataAction(scheduleManifest)?.capability_id, "schedule.tasks.list");
   const declaring = BUILTIN_PLUGIN_CATALOG.filter(entry => stageDataAction(entry.manifest)).map(entry => entry.project_plugin_id);
-  assert.deepEqual(declaring, ["goals", "inbox", "schedule", "feed"], "each owner declares its own stage read");
+  assert.deepEqual([...declaring].sort(), ["feed", "goals", "inbox", "schedule"], "each owner declares its own stage read");
 });
 
 /** A binder that records the action each stage read is bound for, and answers through `answer`. */
 function recordingBinder(answer: (capabilityId: string) => unknown) {
   const bound: string[] = [];
   const bind = (action: ActionDefinition): BoundActionClient => {
-    bound.push(`${action.capability_id}@${action.version}`);
+    bound.push(`${action.capability_id}`);
     return { discoverOne: async () => undefined, discover: async () => [], invoke: async definition => answer(definition.capability_id) as never };
   };
   return { bound, bind };
@@ -76,7 +76,7 @@ function recordingBinder(answer: (capabilityId: string) => unknown) {
 test("RAC-2505 a stage read is bound for its own action alone, and only for the plugins the page shows", async () => {
   const { bound, bind } = recordingBinder(() => ({ jobs: [], tasks: [], operations: [] }));
   assert.deepEqual(await declaredStageData(["schedule", "goals"], bind), { goals: { jobs: [], tasks: [], operations: [] }, schedule: { jobs: [], tasks: [], operations: [] } });
-  assert.deepEqual(bound, ["goals.stage.read@1", `${scheduleActions.list.capability_id}@${scheduleActions.list.version}`]);
+  assert.deepEqual(bound, ["goals.stage.read", `${scheduleActions.list.capability_id}`]);
   const none = recordingBinder(() => { throw new Error("not called"); });
   assert.deepEqual(await declaredStageData(["pages"], none.bind), {}, "no shown plugin declares a stage read");
   assert.deepEqual(none.bound, [], "a plugin the page does not show is not asked");
@@ -156,7 +156,8 @@ test("RAC-2501 RAC-2502 RAC-2503 the page and its redraw take Schedule's stage f
 });
 
 // T402 accepted internal-read mode preserves the external single entrance and gives its handler only the same person's
-// precise owner/consumes references, with effect execution refused. The unchanged default binder is checked in local-web-actions.
+// precise owner references and the other providers' reads the permission service lets the owner reach (batch 113 P 0b), with effect
+// execution refused. The unchanged default binder is checked in local-web-actions.
 test("RAC-2505 the page and redraw keep the person, owner references, read-only effects and current authority checks", { timeout: 60_000 }, async t => {
   const { host, scheduled, actions, base } = await servedHome(t);
   await actions.invoke(scheduleActions.createTask, { title: "Morning digest", instructions: "Read the news", time: "08:00" });
@@ -177,13 +178,13 @@ test("RAC-2505 the page and redraw keep the person, owner references, read-only 
     const [caller] = callers;
     assert.deepEqual([caller!.actor_id, caller!.audience, caller!.project_id], [LOCAL_PERSON_ACTOR_ID, "user", scheduled.project_id], path);
     assert.ok(scheduleActions.list.action.permissions.every(permission => caller!.permissions.includes(permission)), path);
-    assert.equal(caller!.read_only_effects, true, `${path}: an internal read cannot execute writes or paid queries`);
+    assert.deepEqual(caller!.allowed_effects, ["read"], `${path}: an internal read cannot execute writes or paid queries`);
     assert.equal(caller!.query_only, undefined, `${path}: promotion metadata may remain visible`);
-    const own = new Set(scheduleManifest.actions!.map(action => `${action.capability_id}@${action.version}`));
-    assert.ok(caller!.allowed_actions!.every(reference => own.has(`${reference.capability_id}@${reference.version}`)
-      || scheduleManifest.capabilities.consumes.includes(reference.capability_id)), `${path}: no unrelated authority`);
+    const own = new Set(scheduleManifest.actions!.map(action => `${action.capability_id}`));
     const provider = caller!.allowed_actions!.find(reference => reference.capability_id === scheduleActions.list.capability_id)!.provider_id;
-    assert.ok(provider && caller!.allowed_actions!.filter(reference => own.has(`${reference.capability_id}@${reference.version}`)).every(reference => reference.provider_id === provider), `${path}: own references stay on the selected provider`);
+    assert.ok(caller!.allowed_actions!.every(reference => own.has(`${reference.capability_id}`) || reference.provider_id !== provider),
+      `${path}: another provider's read is the permission service's to let through, never Schedule's own under another name`);
+    assert.ok(provider && caller!.allowed_actions!.filter(reference => own.has(`${reference.capability_id}`)).every(reference => reference.provider_id === provider), `${path}: own references stay on the selected provider`);
     assert.equal(typeof caller!.validate_authority, "function", `${path}: the installation's grant is still checked per call`);
   }
 });
@@ -193,7 +194,7 @@ test("QEA-94 a Goal refresh reads its owner without rereading another shown plug
   // The probe runs in the project's partition (batch 109-3: no Home runtime runs an ordinary plugin).
   const probe = homeProbe("fragmentcreate", undefined, "project"), contribution_id = `${probe.id}.stage`, start = probe.definition.start;
   probe.definition.manifest = { ...probe.definition.manifest, ui: { contributions: [contribution_id], views: [{ view_id: "notes", slot: "navigator", title: "Fragment notes", contribution_id,
-    creates: { station: "fragment-notes", title: "Fragment note" } }] } };
+    creates: { station: "fragment-notes", title: "Fragment note" } } as never] } };
   probe.definition.start = async context => ({ ...await start(context), views: [{ descriptor: { contribution_id, kind: "embedded", label: "Fragment notes", slots: [],
     surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] }, render: () => "<section>Fragment notes</section>" }] });
   const { host, scheduled, actions, base } = await servedHome(t, { pluginFixtures: { project: [probe.definition] } });
@@ -236,11 +237,20 @@ test("QEA-112 the Goal collection projection keeps navigation without reading or
   const caller: ActionCallContext = { actor_id: "person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id, permissions: ["goals:read", "goals:write"] };
   const client = host.actionClient(reference), actions = bindActionClient(client, () => caller);
   await actions.invoke(goalsActions.create, { goal_id: "COLLECTION", title: "Collection owner", outcome: "Keep the selected document separate", idempotency_key: "collection-goal" });
-  const events = await host.withProject(reference, runtime => goalApplicationOf(runtime).goalEvents);
-  const timeline = events.listLatestTimeline;
+  const originalPrepare = DatabaseSync.prototype.prepare;
   let timelines = 0;
-  t.mock.method(Object.getPrototypeOf(events), "listLatestTimeline", function(this: typeof events, ...args: Parameters<typeof timeline>) {
-    timelines++; return timeline.apply(this, args);
+  // Goals runs inside the ExtensionHost (113-5 ②); spy on Host-side timeline-page queries (limit > 1, excluding cursor-only limit=1 / report / intent queries).
+  t.mock.method(DatabaseSync.prototype, "prepare", function(this: DatabaseSync, sql: string, ...rest: unknown[]) {
+    const stmt = (originalPrepare as (...args: unknown[]) => unknown).call(this, sql, ...rest) as { all?: (...params: unknown[]) => unknown };
+    if (/SELECT\s+\*,\s*rowid\s+AS\s+stored_row\s+FROM\s+goal_work_events\s+WHERE\s+goal_id\s*=\s*\?(?:\s+AND\s+journal_seq\s*<\s*\?)?\s+ORDER\s+BY\s+journal_seq\s+DESC\b/i.test(sql) && typeof stmt?.all === "function") {
+      const origAll = stmt.all.bind(stmt);
+      stmt.all = (...params: unknown[]) => {
+        const limit = params.at(-1);
+        if (typeof limit === "number" && limit > 1) timelines++;
+        return origAll(...params);
+      };
+    }
+    return stmt;
   });
   const full = await actions.invoke(goalsActions.stage, { goal_id: "COLLECTION" });
   assert.equal(full.selected?.goal_id, "COLLECTION", "the default retains the existing document consumer");
@@ -293,7 +303,7 @@ test("RAC-2510 object reads and finite stage surfaces obey the same owner/read/p
     { ...object, operation: "command", action: { ...object.action, kind: "operation" } }, readAction({ audiences: ["agent"] }, "notes.object")]) {
     assert.match(manifestProblems(withViews([opening], [readAction(), invalid])), /stage_data.object_action/);
   }
-  assert.match(manifestProblems(withViews([opening], [readAction(), object, readAction({}, "notes.object", 2)])), /stage_data.object_action/);
+  assert.match(manifestProblems(withViews([opening], [readAction(), object, readAction({}, "notes.object")])), /stage_data.object_action/);
   for (const list of [[], ["source-workbench"], ["workbench", "workbench"], ["workbench", ""], "workbench"]) {
     assert.match(manifestProblems(withViews([navigator({ stage_surfaces: list })])), /stage_surfaces/);
   }
@@ -307,7 +317,7 @@ test("RAC-2508 finite automatic surfaces share one model, skip already drawn pai
   const contribution = { descriptor: { contribution_id: "surface-owner", kind: "embedded" as const, label: "Surface owner", slots: [], surfaces: [
     ...["workbench", "source-workbench", "persisted-detail", "frame-block", "workbench-fragment"].map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" })),
     { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" }, { surface_id: "overlay", target_slot_id: "workbench.overlay", format: "declarative-html" },
-  ] }, render(request: { surface: string; model: typeof model }) { assert.equal(request.model.data, data); calls.push(request.surface); return `<div data-surface="${request.surface}"></div>`; } };
+  ] }, render(request: { surface: string; model: unknown }) { assert.equal((request.model as typeof model).data, data); calls.push(request.surface); return `<div data-surface="${request.surface}"></div>`; } };
   const selected = { ...manifest, ui: { ...manifest.ui, views: [{ view_id: "stage", title: "Stage", slot: "stage" as const, stage_surfaces: ["workbench", "source-workbench"] }] } };
   const result = renderStagePage(contribution, model, "surface-owner", false, undefined, { manifest: selected });
   assert.deepEqual(calls, ["workbench", "source-workbench", "directory", "overlay"]);

@@ -9,7 +9,7 @@ import { printCliJson as print, cliText } from "./protocol.js";
  */
 export interface CliManagementActions {
   readonly project_id: string;
-  invoke<Output = unknown>(reference: { readonly capability_id: string; readonly version: number }, input: Record<string, unknown>, evidence?: unknown): Promise<Output>;
+  invoke<Output = unknown>(reference: { readonly capability_id: string }, input: Record<string, unknown>, evidence?: unknown): Promise<Output>;
 }
 
 /** CLI wire conversion: a command's JSON payload becomes the input of one platform action, which keeps validation and transaction ownership. */

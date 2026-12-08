@@ -3,7 +3,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import test from "node:test";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { captureRuntimeStageOwner, pluginPagesFor, runningPluginPlatform, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { captureRuntimeStageOwner, pluginPagesFor, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
@@ -20,7 +20,7 @@ async function pageSession(origin: string, path: string) {
 }
 
 const owner = "f7ddaeee-0bd3-4d76-9a83-9d749aad6f25";
-const manifest = { plugin_uuid: owner, kind: "app", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "text-page" } } } as PluginManifest;
+const manifest = { plugin_uuid: owner, kind: "app", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "text-page" } } } as unknown as PluginManifest;
 
 function connectText(home: string, projectId: string, title: string) {
   const instance = { install_id: "same-install", installation_generation: "same-generation" };
@@ -138,10 +138,10 @@ test("S-ui-text-page FSS-09 the Coding page cannot borrow a restarted embedded G
     assert.ok(revision);
   }
   const headers = await pageSession(f.origin, prefix + "/?openPlugin=coding");
-  const platform = await f.host.withProject(project.reference, runtime => runningProjectPlatform(runtime.store, runtime.project_id));
+  const platform = await f.host.withProject(project.reference, runtime => runningPluginPlatform(runtime.store, runtime.project_id, "920e5488-c8d1-41dc-a336-5bcfd3581a69"));
   const entry = BUILTIN_PLUGIN_CATALOG.find(row => row.project_plugin_id === "coding");
   assert.ok(platform && entry);
-  // Coding keeps a library in each partition, so it runs on its own per-partition platform; Git stays on the project's.
+  // Both Coding and Git run on their own per-partition platforms.
   const codingPlatform = await f.host.withProject(project.reference, runtime => runningPluginPlatform(runtime.store, runtime.project_id, entry.manifest.plugin_uuid));
   const coding = captureRuntimeStageOwner(codingPlatform, "project", entry);
   const git = platform.supervisor.state("920e5488-c8d1-41dc-a336-5bcfd3581a69");

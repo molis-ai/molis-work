@@ -80,7 +80,7 @@ test("a cancelled goal takes notes and progress, and refuses a closure or an agr
     assert.equal(note.replayed, false);
     const progress = data.app.goalEvents.recordProgress({
       project_id: BOARD, goal_id: goalId, ...runtime, idempotency_key: "progress-after", summary: "取消后的进展",
-      based_on_cursor: note.observed_event_cursor, next_step: null, next_actor: null,
+      based_on_cursor: note.observed_event_cursor, next_step: undefined, next_actor: undefined,
     });
     assert.equal(progress.recorded, true);
     assert.equal(data.app.goalEvents.readState(BOARD, goalId).work_status, "cancelled");
@@ -171,7 +171,7 @@ test("an archived goal takes no event-state write: every kind is refused with go
     assert.throws(
       () => data.app.goalEvents.recordProgress({
         project_id: BOARD, goal_id: goalId, ...runtime, idempotency_key: "progress-archived", summary: "不该写入",
-        based_on_cursor: note.observed_event_cursor, next_step: null, next_actor: null,
+        based_on_cursor: note.observed_event_cursor, next_step: undefined, next_actor: undefined,
       }),
       refused("goals.goal.archived"),
     );

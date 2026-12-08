@@ -16,7 +16,7 @@
 
 **冲突（决定 85/86 更新，见[12-06 实码防撞与小 PR 拆解图](#deps-2026-12-06-decision-86-small-prs)）**：每批开工前先做 **Step 0 实码拆解与模式评估**，按目录隔离与枢纽文件写锁划定并行边界——Wave 0 先以 `<200` 行极薄 PR（`W0-F` / `W0-P` / `W0-S`）冻结跨模块合同与拆聚合热点，下游按**单个插件 / 单个独立功能拆清晰独立小 PR** 全宽并发（盖过[决定 34](decisions.md#decision-34)单写手禁令：允许对互不重叠插件/子目录派并行写手子代理各自产出独立小 PR，彻底禁止跨插件/跨功能大规模大 PR），共享耦合枢纽在单一主人泳道上以聚焦小 PR 切**栈式分支**（`pnpm worktree:new <b> --from lane/<a>`）顺序推进而不干等合入。本机重任务（全仓构建、多文件套件、浏览器用例、健康检查）经 `scripts/machine-slot.mjs` 共享 2–3 个默认并发槽（按核数扩展，T0 轻量 1–3 个非浏览器单测文件免槽直跑，见[并行开发第 5 节](../../../docs/system/PARALLEL-DEVELOPMENT.md#5-builds-tests-and-the-machine-slot)）。枢纽文件、核心引擎换包（`packages/storage`/`packages/kernel`/`@prologue/sdk`）、跨包静默重构与全仓切换仍走专门 Mode C PR 或固定窗口。细则在[轨道与冲突规则](tracks.md#section-5)与[批次与泳道执行手册](batch-runbook.md)。
 
-**升级与兼容起点**：库及带版本文件的升级链从统一起点开始，按 [upgrade-continuity](../../upgrade-continuity/spec.md) 的 U0～U7 落地，不等 M1；第一个装到开发机之外的版本（M1，2026-11-14 起是[发行批](release-batch.md#release-batch) REL-5 的发出，开工由用户定）发出去以后，动作、Manifest、MCP 等合同按过渡期演进（[合同变更流程](../../../docs/system/CONTRACT-CHANGES.md) 第 7 节）。因此技能包、字体皮肤语言 A 段、观测采集、场景与生成页面、智能呈现及主线的必要公共合同都在 M1 前落；同步与团队的合同在服务端批里按过渡期加，带读取兼容（用户 2026-11-03 定）。M1 缩范围建议尚未决定（[决策记录](decisions.md#section-7) 第 18 项），不在排表时默认为已批准。
+**升级与兼容起点**：库及带版本文件的升级链从统一起点开始，按 [upgrade-continuity](../../archive/upgrade-continuity/spec.md) 的 U0～U7 落地，不等 M1；第一个装到开发机之外的版本（M1，2026-11-14 起是[发行批](release-batch.md#release-batch) REL-5 的发出，开工由用户定）发出去以后，动作、Manifest、MCP 等合同按过渡期演进（[合同变更流程](../../../docs/system/CONTRACT-CHANGES.md) 第 7 节）。因此技能包、字体皮肤语言 A 段、观测采集、场景与生成页面、智能呈现及主线的必要公共合同都在 M1 前落；同步与团队的合同在服务端批里按过渡期加，带读取兼容（用户 2026-11-03 定）。M1 缩范围建议尚未决定（[决策记录](decisions.md#section-7) 第 18 项），不在排表时默认为已批准。
 
 **不排日历。** 阶段描述能力形成顺序与阶段完成条件；独立任务的实际依赖和合同满足后可向前拿，不等待其他轨道全部完成。长期效果观察只约束对应能力的效果结论与约定发布条件，不作为全体开发的统一等待门。
 

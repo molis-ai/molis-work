@@ -16,8 +16,8 @@ import { CarrySettling, PlacementService, PLACEMENT_LEDGER_ACCESS, type Placemen
 // BSH-04: these cases are the "committed move, then revoke/close" matrix; the object's fixed version stays with its owner (the
 // artifact tests cover the fixed version), and a refused move-back writes no location edge.
 
-const reader = defineSubjectContextAction("notes.subject.read", 1, "note", "笔记", ["notes:read"]);
-const mover = defineObjectMoveAction("notes.placement.move", 1, ["note"], "笔记", ["notes:write"]);
+const reader = defineSubjectContextAction("notes.subject.read", "note", "笔记", ["notes:read"]);
+const mover = defineObjectMoveAction("notes.placement.move", ["note"], "笔记", ["notes:write"]);
 const owner = (project_id: string | null): ActionCallContext => ({ actor_id: "web-user", project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["notes:read", "notes:write"] });
 const old = { kind: "note", id: "n1", project_id: "personal" };
 
@@ -160,9 +160,9 @@ test("S-35 a service that closes while the mover itself waits before committing 
 // S-35, carried moves (batch 107): an object kept in its partition's own library is carried by placement itself, export → put → remove.
 // A refused remove takes back the put; a refused location write carries it back; a cut between the put and the remove is recorded first
 // and settled by what the two partitions hold, never by overwriting either.
-const exporter = defineObjectExportAction("notes.placement.export", 1, ["note"], "笔记", ["notes:read"]);
-const putter = defineObjectPutAction("notes.placement.put", 1, ["note"], "笔记", ["notes:write"]);
-const remover = defineObjectRemoveAction("notes.placement.remove", 1, ["note"], "笔记", ["notes:write"]);
+const exporter = defineObjectExportAction("notes.placement.export", ["note"], "笔记", ["notes:read"]);
+const putter = defineObjectPutAction("notes.placement.put", ["note"], "笔记", ["notes:write"]);
+const remover = defineObjectRemoveAction("notes.placement.remove", ["note"], "笔记", ["notes:write"]);
 
 interface CarryOptions {
   /** Refuses the remove where the note was: a conflict, or a cut (the Host stops: neither the remove nor taking back the put happens). */
@@ -339,7 +339,7 @@ test("S-35 a move under way is not settled from outside: a background pass start
 test("S-35 a put onto an object already at the target accepts only the same record again: a retried put is a replay, an edited target is a conflict", async () => {
   const w = carryWorld();
   const q4 = { client: (await w.ports.scope("q4")).client, caller: owner("q4") };
-  const put = (body: string, version: number) => q4.client.invoke(q4.caller, { capability_id: putter.capability_id, version: putter.version },
+  const put = (body: string, version: number) => q4.client.invoke(q4.caller, { capability_id: putter.capability_id },
     { kind: "note", record: { body, version }, request_id: "r1", target_id: "n1" });
   await put("检查清单", 1);
   await put("检查清单", 1);

@@ -8,8 +8,8 @@ import { AGENT_PROMPT_MAX_CHARS } from "@molis-ai/molis-work-contracts/services/
 const env = () => ({ MOLIS_WORK_TEXT_API_KEY: "private-fixture-key", MOLIS_WORK_TEXT_BASE_URL: "https://model.example/v1", MOLIS_WORK_TEXT_API_FORMAT: "openai-chat-completions", MOLIS_WORK_TEXT_MODEL: "chosen-model" });
 type Resolver = NonNullable<HostTextOptions["resolveInference"]>;
 type Client = Awaited<ReturnType<Resolver>>;
-const resolver = (completeText: Client["completeText"]): Resolver => async () => ({ completeTextResult: async input => ({ value: await completeText(input), configuredModel: input.model,
-  state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [] }) } as Client);
+const resolver = (completeText: Client["completeText"]): Resolver => async () => ({ completeTextResult: async (input: Parameters<Client["completeText"]>[0]) => ({ value: await completeText(input), configuredModel: input.model,
+  state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [] }) } as unknown as Client);
 
 test("B42-F01 HostCompleteText hands back the complete model and usage receipt once, without the text", async () => {
   const { value, ...execution } = {
@@ -33,6 +33,7 @@ test("B42-F01 HostCompleteText hands back the complete model and usage receipt o
     async completeText() { assert.fail("the Host must request the receipt"); },
     async generateImages() { assert.fail("text inference must not generate images"); },
     async evaluateTypeSafe() { assert.fail("text inference must not invoke TypeSafe"); },
+    async probeModel() { assert.fail("text inference must not probe models"); },
   }) })!;
   const receipts: HostTextReceipt[] = [];
   const onReceipt = (receipt: HostTextReceipt) => { receipts.push(receipt); };
@@ -104,7 +105,7 @@ test("SUP-06 a request sized by the model window and waiting until cancelled: no
 });
 
 // A prompt is counted in characters, like a schema's maxLength: 180_000 characters of text, the longest instruction a person can save and Pages' command line fit.
-const PROMPT_LIMIT = 180_000 + AGENT_PROMPT_MAX_CHARS + 100, ASTRAL = "\u{1F7E2}", TOO_LONG = { message: "写作输入为空或过长，请减少材料后重试" };
+const PREVIOUS_PROMPT_LIMIT = 180_000 + AGENT_PROMPT_MAX_CHARS + 100, ASTRAL = "\u{1F7E2}";
 const promptPort = (seen: string[]) => hostCompleteText({ env: env(), resolveInference: resolver(async input => { seen.push(input.prompt); return "ok"; }) })!;
 // What pages.ai sends (plugins/native/pages/src/ai-run.ts:22) with the longest instruction and the longest command name: 23 characters (2 + 3 + 16 + 2) around the text.
 const pagesPrompt = (text: string) => composeInstructedPrompt("规".repeat(AGENT_PROMPT_MAX_CHARS), `命令：比较异同（相同点、不同点、冲突）\n\n${text}`);
@@ -114,7 +115,7 @@ test("RAC-1877 a prompt is counted in characters, not UTF-16 units: 180000 two-u
   assert.equal(sent.length, 360_000);
   assert.equal(await complete(sent), "ok");
   assert.ok(seen[0] === sent, "the model got the prompt as written");
-  for (const prompt of ["a".repeat(PROMPT_LIMIT), ASTRAL.repeat(100) + "a".repeat(PROMPT_LIMIT - 100), ASTRAL.repeat(PROMPT_LIMIT)]) assert.equal(await complete(prompt), "ok");
+  for (const prompt of ["a".repeat(PREVIOUS_PROMPT_LIMIT), ASTRAL.repeat(100) + "a".repeat(PREVIOUS_PROMPT_LIMIT - 100), ASTRAL.repeat(PREVIOUS_PROMPT_LIMIT)]) assert.equal(await complete(prompt), "ok");
   assert.equal(seen.length, 4);
 });
 
@@ -129,11 +130,16 @@ test("RAC-1878 the longest pages.ai prompt (longest instruction, longest command
   assert.equal(seen.length, 2);
 });
 
-test("RAC-1879 a prompt one character over the limit, however it is made, and a blank prompt are refused with the same message, and nothing is sent", async () => {
-  const seen: string[] = [], complete = promptPort(seen);
-  const over = ["a".repeat(PROMPT_LIMIT + 1), ASTRAL.repeat(100) + "a".repeat(PROMPT_LIMIT - 99), ASTRAL.repeat(PROMPT_LIMIT + 1)];
-  for (const prompt of [...over, "", "   ", "\n\t "]) await assert.rejects(complete(prompt), TOO_LONG);
-  assert.deepEqual(seen, []);
+test("SLIM-20-L1q large prompts and system instructions reach the chosen model intact; blank input sends nothing", async () => {
+  const seen: Array<{ prompt: string; system?: string }> = [];
+  const complete = hostCompleteText({ env: env(), resolveInference: resolver(async ({ prompt, system }) => {
+    seen.push({ prompt, system }); return "ok";
+  }) })!;
+  const system = ASTRAL.repeat(64_001);
+  const prompts = ["a".repeat(PREVIOUS_PROMPT_LIMIT + 1), ASTRAL.repeat(100) + "a".repeat(PREVIOUS_PROMPT_LIMIT - 99), ASTRAL.repeat(PREVIOUS_PROMPT_LIMIT + 1)];
+  for (const prompt of prompts) assert.equal(await complete(prompt, { system }), "ok");
+  for (const blank of ["", "   ", "\n\t "]) await assert.rejects(complete(blank), { message: "写作输入为空" });
+  assert.deepEqual(seen, prompts.map(prompt => ({ prompt, system })));
 });
 
 test("W5-01-SHM-04 revoking a credential during Runtime initialization preserves the refusal and prevents model dispatch", async () => {
@@ -141,7 +147,7 @@ test("W5-01-SHM-04 revoking a credential during Runtime initialization preserves
   let calls = 0;
   const complete = hostCompleteText({ env: source, resolveInference: async () => {
     entered.resolve(); await release.promise;
-    return { completeTextResult: async () => { calls++; throw new Error("must not dispatch"); } } as Client;
+    return { completeTextResult: async () => { calls++; throw new Error("must not dispatch"); } } as unknown as Client;
   } })!;
   const pending = complete("material");
   const rejected = assert.rejects(pending, error => {
@@ -193,7 +199,7 @@ test("cancelling during lazy Runtime startup releases the caller before startup 
   const pending = complete("material", { signal: controller.signal });
   const rejected = assert.rejects(pending, { name: "AbortError" });
   await entered.promise; controller.abort(); await rejected;
-  ready.resolve({ completeTextResult: async () => assert.fail("cancelled initialization dispatched a model") } as Client);
+  ready.resolve({ completeTextResult: async () => assert.fail("cancelled initialization dispatched a model") } as unknown as Client);
 });
 
 test("a dispatch the Host's own check refused says it was not sent, in the check's words", async () => {
@@ -208,7 +214,8 @@ test("a Home execution service held by another process is reported as such, not 
     error.code === "actions.service_unavailable" && /另一个 Molis Work 进程/.test(error.message ?? "") && !/模型返回|超时/.test(error.message ?? ""));
 });
 
-test("cancellation and the operation deadline cover the check after a model result", { timeout: 5_000 }, async () => {
+// Decision 70 / D-34: once the model has answered, the deadline no longer drops the answer; a cancellation still does (C-09).
+test("a cancellation covers the check after a model result; the deadline does not, and the answer is kept", { timeout: 5_000 }, async () => {
   for (const stop of ["cancel", "timeout"] as const) {
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     const controller = new AbortController(); let checks = 0, calls = 0;
@@ -217,11 +224,18 @@ test("cancellation and the operation deadline cover the check after a model resu
       beforeDispatch: async () => { if (++checks === 2) { entered.resolve(); await release.promise; } } });
     let timer: ReturnType<typeof setTimeout> | undefined;
     const watchdog = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("result check exceeded deadline")), 2_000); });
-    const rejected = assert.rejects(Promise.race([pending, watchdog]), stop === "cancel" ? /explicit user cancellation/ : /材料已保留/);
+    const settled = Promise.race([pending, watchdog]);
     try {
       await entered.promise;
-      if (stop === "cancel") controller.abort(new Error("explicit user cancellation"));
-      await rejected; assert.equal(calls, 1);
+      if (stop === "cancel") {
+        controller.abort(new Error("explicit user cancellation"));
+        await assert.rejects(settled, /explicit user cancellation/);
+      } else {
+        await new Promise(resolve => setTimeout(resolve, 300));
+        release.resolve();
+        assert.equal(await settled, "late result");
+      }
+      assert.equal(calls, 1);
     } finally { clearTimeout(timer); release.resolve(); }
   }
 });

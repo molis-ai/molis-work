@@ -1,3 +1,4 @@
+import { callbackEnding } from "./fixtures/connector-callback-page.js";
 import { fakeBoundActionClient } from "@molis-ai/molis-work-test-kit";
 import { modelPromptText, type ModelPromptInput } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { ActionError, bindActionClient, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -102,9 +103,13 @@ test('adoption resumes after the summary action fails without replacing imported
     // person importing their own materials, kept apart from work they do there later.
     const records = hosts.get(dir)!.observation!; records.layer.flush();
     const calls = observed(records.layer, db => readRecords(db, { fact: 'action.call', project_id: resumed.project_id }))!.value;
-    const imports = calls.filter(record => String(record.detail.action).startsWith('pages.onboarding.documents@'));
+    const imports = calls.filter(record => String(record.detail.action) === 'pages.onboarding.documents');
     assert.ok(imports.length >= 2, calls.map(record => record.detail.action).join(' '));
-    assert.deepEqual([...new Set(calls.map(record => record.source_class))], ['imported']);
+    // The shell proves who may hear each change it delivers by reading the changed document (`pages.subject.read`); that proof is the
+    // platform checking itself, recorded as `system_check`, and is no more the person's real work than the import is.
+    const checks = calls.filter(record => record.source_class === 'system_check');
+    assert.deepEqual([...new Set(checks.map(record => `${record.detail.action} ${record.detail.operation}`))], checks.length ? ['pages.subject.read query'] : []);
+    assert.deepEqual([...new Set(calls.filter(record => record.source_class !== 'system_check').map(record => record.source_class))], ['imported']);
     assert.equal(store.list().length, 2);
     assert.equal(store.get(source.id).title, 'User edited source');
     const summary = store.get(resumed.summary_open!.id);
@@ -149,11 +154,16 @@ test('large materials keep their ending and resume completed model batches after
   startContextJourney(dir,long,notePorts);j=await waitContextJourney(dir,long);
   assert.equal(j.phase,'failed','a round that did not get shorter stops');
   const batches=asked.length;assert.ok(batches>=3,'the material went through several batches');
-  assert.equal(Object.keys(j.synthesis!.notes).length,1,'the note that shrank its batch stays staged; the others are let go');
+  // Decision 70: every note the model wrote stays staged, the swollen ones too; those are only marked to be asked for again.
+  assert.equal(j.synthesis!.notes.length,batches,'every note stays staged, the ones no shorter than their batch included');
+  assert.equal(j.synthesis!.redo?.length,batches-1,'the notes no shorter than their batch are the ones a retry asks for again');
+  assert.equal((await fs.readdir(join(dir,CONTEXT_ONBOARDING_HOME_STORE.path,'journeys',long,'notes'))).length,batches,'no note was deleted');
+  assert.match(j.error!,/笔记都已保留/);
   swell=false;startContextJourney(dir,long,notePorts);j=await waitContextJourney(dir,long);
   assert.equal(j.phase,'review');
   assert.equal(asked.filter(batch=>batch===asked[0]).length,1,'the kept note is not asked for again');
-  assert.equal(asked.length,batches+batches-1,'only the batches whose notes were let go are asked again');
+  assert.equal(asked.length,batches+batches-1,'only the batches whose notes were no shorter are asked again');
+  assert.deepEqual(j.synthesis!.redo,[],'the notes asked for again were written anew');
 });
 
 // The page shows the summary's calls as a bar and times the rest by the calls done (user 2026-10-22). The count of every call, later
@@ -222,11 +232,16 @@ test('the person\'s versions of both onboarding instructions are what the model 
   }
 });
 
-test('a batch cannot cite a source outside its input or pass invented evidence to final synthesis',async t=>{
+test('decision 70: a batch note or proposal with no heading or an unknown source label is kept for review, citing only real materials',async t=>{
   const dir=await home(t),id=randomUUID();withContextJourneys(dir,s=>s.create(id));
   selectContextSources(dir,id,{sources:[{kind:'files',selected:true,files:[await staged(dir,id,'long.md','Work facts\n'.repeat(11000))]}]});
-  let calls=0;startContextJourney(dir,id,{...pagesPorts(dir),model:async()=>({completeText:async()=>{calls++;return '# Invalid\nInvented evidence [S99]';}})});
-  const j=await waitContextJourney(dir,id);assert.equal(j.phase,'failed');assert.match(j.error!,/有效来源/);assert.equal(calls,1);assert.equal(Object.keys(j.synthesis!.notes).length,0);assert.equal(j.summary,null);
+  let calls=0;startContextJourney(dir,id,{...pagesPorts(dir),model:async()=>({completeText:async(prompt:ModelPromptInput)=>{calls++;
+    return typeof prompt!=='string'&&prompt.instruction.prompt_id==='onboarding.notes'?'Invented evidence [S99]':'Launch plan without a heading [S99]\nWork facts [S1]';}})});
+  const j=await waitContextJourney(dir,id);assert.equal(j.phase,'review',j.error??'');assert.ok(calls>=3,'two batch notes and the proposal');
+  assert.equal(j.synthesis!.notes.length,calls-1,'every batch note was kept, though it cites no material of its batch');
+  assert.equal(j.summary!.title,'Launch plan without a heading [S99]','the first line stands in for the missing title');
+  assert.equal(j.summary!.body,'Launch plan without a heading [S99]\nWork facts [S1]','the whole answer is the body, unknown label and all');
+  assert.deepEqual(j.summary!.references.map(r=>[r.label,r.used_in_summary]),[['S1',true]],'only a real material is marked as cited');
 });
 
 test('local scope → grounded summary → one real project and editable source documents; retries preserve edits', async t => {
@@ -235,15 +250,20 @@ test('local scope → grounded summary → one real project and editable source 
   await mkdir(folder);await writeFile(join(folder,'brief.md'),'# Brief\nLaunch October 8');await writeFile(join(folder,'.secret.txt'),'private hidden');await symlink(join(folder,'brief.md'),join(folder,'link.md'));
   const id=randomUUID();withContextJourneys(dir,s=>s.create(id));
   selectContextSources(dir,id,{sources:[{kind:'directory',selected:true,files:[await staged(dir,id,'brief.md','# Brief\nLaunch October 8')]},{kind:'mail',service_id:'gmail',selected:true,days:7}]});
-  let calls=0;
-  const ports={...pagesPorts(dir),model:async()=>({runtimeLabel:'test model',completeText:async(input:ModelPromptInput)=>{const prompt=modelPromptText(input);calls++;assert.match(prompt,/Launch October 8/);assert.doesNotMatch(prompt,/private hidden/);return '# 秋季发布\n## 当前进展\n计划于 10 月 8 日发布。[S1]\n## 下一步\n建议核对发布物料。[S1]';}})};
+  let calls=0;const consented:Array<[string,readonly string[]]>=[];
+  const ports={...pagesPorts(dir),consent:async(_home:string,projectId:string,enabled:readonly string[])=>{consented.push([projectId,enabled]);},model:async()=>({runtimeLabel:'test model',completeText:async(input:ModelPromptInput)=>{const prompt=modelPromptText(input);calls++;assert.match(prompt,/Launch October 8/);assert.doesNotMatch(prompt,/private hidden/);return '# 秋季发布\n## 当前进展\n计划于 10 月 8 日发布。[S1]\n## 下一步\n建议核对发布物料。[S1]';}})};
   startContextJourney(dir,id,ports);startContextJourney(dir,id,ports);
   const ready=await waitContextJourney(dir,id);assert.equal(ready.phase,'review');assert.equal(calls,1);assert.equal(ready.summary?.references.length,1);updateContextDraft(dir,id,{title:'已修改的草稿',body:ready.summary!.body});assert.equal(readContextJourney(dir,id).summary!.title,'已修改的草稿');assert.match(ready.sources[1]!.error!,/连接 Google/);
+  // 113 P3 review: a round that stops before the documents plugin takes anything records no agreement; the person's retry does.
+  const {take:_noTake,...withoutTake}=ports;
+  const stalled=await adoptContextJourney(dir,id,{title:'用户确认的发布',body:ready.summary!.body},withoutTake);assert.equal(stalled.phase,'failed');assert.equal(consented.length,0,'stopped at the check: no allow left behind');
   const [a,b]=await Promise.all([adoptContextJourney(dir,id,{title:'用户确认的发布',body:ready.summary!.body},ports),adoptContextJourney(dir,id,{title:'用户确认的发布'},ports)]);
   assert.equal(a.phase,'complete',JSON.stringify({error:a.error,other_phase:b.phase,other_error:b.error}));assert.equal(a.project_id,b.project_id);
   // The chooser introduces the new project in the words the person accepted: the summary's first paragraph, without its headings or [S1] marks.
   const introduced=readProjectArrival(dir).projects[a.project_id]?.description;assert.match(introduced??'',/10 月 8 日/);assert.doesNotMatch(introduced??'',/\[S\d+\]|^#/);
   await pagesPorts(dir).withCatalog({homeDirectory:dir},catalog=>{assert.equal(catalog.listProjects().length,1);assert.ok(catalog.projectPluginMembership(a.project_id).plugins.includes('pages'));});
+  // 113 P3 (user 12-05 popup 「两条路都算」): the person's adoption is their agreement to exactly the plugins it turned on, in the new project.
+  assert.ok(consented.length>=1&&consented.every(([project,enabled])=>project===a.project_id&&JSON.stringify(enabled)===JSON.stringify(['pages'])),JSON.stringify(consented));
   const pages=openPagesStore(dir,a.project_id!);try{assert.equal(pages.list().length,2);const summary=pages.get(a.summary_open!.id);assert.match(JSON.stringify(summary.body),/openPlugin=pages/);pages.update(summary.id,{title:'手动修改后'});}finally{pages.close();}
   await adoptContextJourney(dir,id,{title:'重复请求'},ports);
   const reopened=openPagesStore(dir,a.project_id!);try{assert.equal(reopened.get(a.summary_open!.id).title,'手动修改后');assert.equal(reopened.list().length,2);}finally{reopened.close();}
@@ -373,12 +393,16 @@ test("RAC-2109 a summary title over 80 whole characters is cut to 79, then …, 
   });
 });
 
-test('missing model preserves imported bodies, restart/retry does not re-read, invalid citations cannot be adopted',async t=>{
+test('missing model preserves imported bodies, restart/retry does not re-read, a proposal of any shape is kept for review',async t=>{
   const dir=await home(t),id=randomUUID();withContextJourneys(dir,s=>s.create(id));
   selectContextSources(dir,id,{sources:[{kind:'browser',selected:true,text:'Only October 8 is confirmed',url:'https://example.com/brief'}]});
   const ports={...pagesPorts(dir),model:async()=>({})};startContextJourney(dir,id,ports);let result=await waitContextJourney(dir,id);assert.equal(result.phase,'failed');assert.match(result.error!,/文字模型/);assert.equal(result.needs_model,true);const materialId=result.sources[0]!.references![0]!.source_id;
   startContextJourney(dir,id,{...pagesPorts(dir),readSource:async()=>{throw Error('must not read twice');},model:async()=>({completeText:async()=> '# Confirmed launch\nOctober 8 [S1]'})});result=await waitContextJourney(dir,id);assert.equal(result.phase,'review');assert.equal(result.summary!.references[0]!.source_id,materialId);
-  assert.throws(()=>parseContextSummary('# Bad\nNo citations',refs),/有效来源/);assert.throws(()=>parseContextSummary('# Bad\nWrong [S2]',refs),/有效来源/);
+  // Decision 70: a proposal is kept whatever its shape; the person reviews it before anything is adopted.
+  const uncited=parseContextSummary('# Plain\nNo citations',refs);assert.deepEqual([uncited.title,uncited.body,uncited.references.map(r=>r.used_in_summary)],['Plain','No citations',[false]]);
+  const wrong=parseContextSummary('# Wrong\nWrong [S2]',refs);assert.deepEqual([wrong.body,wrong.references.map(r=>r.used_in_summary)],['Wrong [S2]',[false]]);
+  const long=parseContextSummary('# '+'名'.repeat(121)+'\n'+'正文'.repeat(60_000),refs);assert.equal(long.title,'名'.repeat(120));assert.ok(long.body.startsWith('# '+'名'.repeat(121)+'\n')&&long.body.length===2+121+1+120_000,'an over-long heading stays whole in the body, and the body is not capped');
+  assert.throws(()=>parseContextSummary('  ',refs),/没有返回正文/);
   assert.throws(()=>contextSources([{kind:'browser',selected:true,url:'javascript:alert(1)',text:'x'}]),/网址/);
   const cancelled=randomUUID();withContextJourneys(dir,s=>{const j=s.create(cancelled);j.phase='reading';s.save(j);});assert.equal(readContextJourney(dir,cancelled).phase,'failed');
 });
@@ -390,8 +414,10 @@ test('empty project is real, idempotent, and has no implicit root Goal',async t=
   const result=await adoptContextJourney(dir,id,{title:'从空白开始',blank:true},{...pagesPorts(dir)});assert.equal(result.phase,'complete');
   assert.equal(readProjectArrival(dir).projects[result.project_id]?.description??null,null,'a blank start has no introduction to show');
   await pagesPorts(dir).withCatalog({homeDirectory:dir},catalog=>{assert.equal(catalog.listProjects().length,1);assert.equal(catalog.listProjects()[0]!.display_name,'从空白开始');});
-  // There is no goal command in the new flow; inspect the actual project database.
-  const {DatabaseSync}=await import('node:sqlite');const db=new DatabaseSync(join(dir,'projects',result.project_id,'molis-work.db'));try{const table=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='goals'").get();assert.ok(table);assert.equal((db.prepare('SELECT COUNT(*) AS n FROM goals').get() as {n:number}).n,0);}finally{db.close();}
+  // There is no goal command in the new flow; inspect the actual project database and Goals' partition store (Batch 113-4).
+  const {existsSync}=await import('node:fs');
+  const {DatabaseSync}=await import('node:sqlite');const db=new DatabaseSync(join(dir,'projects',result.project_id,'molis-work.db'));try{const table=db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='goals'").get();assert.equal(table,undefined,'project database no longer owns a goals table');}finally{db.close();}
+  assert.equal(existsSync(join(dir,'projects',result.project_id,'plugins','1bb0edb2-133e-4ec8-a8aa-f6461b1ba891','plugin.db')),false,'blank project creates no implicit Goals partition store or root Goal');
 });
 
 test('failed source read retains input and retry stages exactly one immutable snapshot',async t=>{
@@ -552,7 +578,7 @@ test("QEA-130 a finished onboarding summary cannot become reviewable after its m
 });
 
 test("QEA-132 a model change during real onboarding note staging prevents publication and permits retry", { timeout: 60_000 }, async t => {
-  const dir = await mkdtemp(join(tmpdir(), "molis-context-note-model-")), id = randomUUID();
+  const dir = await realpath(await mkdtemp(join(tmpdir(), "molis-context-note-model-"))), id = randomUUID();
   const marker = "QEA132_NOTES";
   let notes = 0;
   const model = await recordingTextModel(t, dir, request => {
@@ -623,11 +649,11 @@ test('HTTP control gate, persisted selection, Google PKCE start, cancellation an
   const metadata=await(await fetch(origin+'/api/onboarding/context')).json();assert.equal(metadata.resume.id,id);assert.equal(metadata.resume.title,null);assert.ok(Array.isArray(metadata.mailboxes) && metadata.mailboxes.some((m: { service_id: string }) => m.service_id === 'gmail'));assert.equal(metadata.gmail_configured, undefined);
   const begun=await start('One');
   const consent=new URL(begun.authorization_url);assert.equal(consent.hostname,'accounts.google.com');assert.equal(consent.searchParams.get('code_challenge_method'),'S256');assert.equal(consent.searchParams.get('redirect_uri'),origin+callback);
-  const cancelled=await fetch(origin+callback+'?error=access_denied&state='+begun.state,{redirect:'manual'});assert.equal(cancelled.status,302);assert.match(cancelled.headers.get('location')!,new RegExp('journey='+id+'&oauth=cancelled'));assert.equal(readContextJourney(dir,id).auto_start,false);/* A late code for a finished state is refused before any exchange; the browser returns to settings with the reason. */const late=await fetch(origin+callback+'?code=late-code&state='+begun.state,{redirect:'manual'});assert.equal(late.status,302);assert.match(late.headers.get('location')!,/connection_error=failed/);assert.equal(readContextJourney(dir,id).auto_start,false);assert.equal(readContextJourney(dir,id).oauth_status,'cancelled');
+  const cancelled=await fetch(origin+callback+'?error=access_denied&state='+begun.state,{redirect:'manual'});assert.equal(cancelled.status,302);assert.match(cancelled.headers.get('location')!,new RegExp('journey='+id+'&oauth=cancelled'));assert.equal(readContextJourney(dir,id).auto_start,false);/* A late code for a finished state is refused before any exchange; the login's window says it did not finish. */const late=await fetch(origin+callback+'?code=late-code&state='+begun.state,{redirect:'manual'});assert.equal(late.status,400);assert.equal(callbackEnding(await late.text())?.[0],'failed');assert.equal(readContextJourney(dir,id).auto_start,false);assert.equal(readContextJourney(dir,id).oauth_status,'cancelled');
   const begun2=await start('Two');
   const done=await fetch(origin+callback+'?code=fixture-code&state='+begun2.state,{redirect:'manual'});assert.equal(done.status,302);assert.match(done.headers.get('location')!,/oauth=connected/);assert.equal(readContextJourney(dir,id).sources[0]!.connection_id,begun2.connection_id);
   // Replaying a completed callback exchanges nothing and keeps the connection it already made.
-  const replay=await fetch(origin+callback+'?code=fixture-code&state='+begun2.state,{redirect:'manual'});assert.equal(replay.status,302);assert.match(replay.headers.get('location')!,/connection_error=failed/);assert.equal(readContextJourney(dir,id).sources[0]!.connection_id,begun2.connection_id);
+  const replay=await fetch(origin+callback+'?code=fixture-code&state='+begun2.state,{redirect:'manual'});assert.equal(replay.status,400);assert.equal(callbackEnding(await replay.text())?.[0],'failed');assert.equal(readContextJourney(dir,id).sources[0]!.connection_id,begun2.connection_id);
   const expired=await start('Three');
   const clock=t.mock.method(Date,'now',(now=>()=>now()+11*60_000)(Date.now.bind(Date)));
   const timedOut=await fetch(origin+callback+'?code=unused&state='+expired.state,{redirect:'manual'});
@@ -905,7 +931,7 @@ const ROUND_FITS = [
 ];
 
 /** A round whose overview fails where the model is asked, with `thrown`: the journey as the Host kept it. */
-async function failedRound(t: Parameters<Parameters<typeof test>[1]>[0], thrown: unknown) {
+async function failedRound(t: TestContext, thrown: unknown) {
   const dir = await home(t), id = randomUUID();
   withContextJourneys(dir, store => store.create(id));
   selectContextSources(dir, id, { sources: [{ kind: "browser", selected: true, text: "Original mail body." }] });
@@ -1013,7 +1039,7 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
   const take = async (home: string, project: string, definition: ActionDefinition): Promise<BoundActionClient> => {
     if (definition.capability_id === keeper.take.capability_id) return base.take(home, project, definition);
     assert.equal(definition.capability_id, 'coding.onboarding.take');
-    return { discover: () => [], invoke: async (_definition, input) => { calls.push({ project, input: input as Record<string, unknown> }); return { open: { item_id: 'session-1', title: 'From getting started' } } as never; } };
+    return { discover: async () => [], discoverOne: async () => undefined, invoke: async (_definition, input) => { calls.push({ project, input: input as Record<string, unknown> }); return { open: { item_id: 'session-1', title: 'From getting started' } } as never; } };
   };
   const ports = { ...base, model: async () => ({ completeText: async () => '# My app\nShip the login page. [S1]' }),
     takers: (kind: Parameters<typeof onboardingTakers>[0]) => kind === 'code_root' ? [taker] : onboardingTakers(kind), take };
@@ -1026,25 +1052,25 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
       ...pick ? { take: pick, code_root: '/tmp/not-the-folder', workspace_path: '/tmp/not-the-folder' } : {} }, ports);
   };
   const unticked = await journeyOf(undefined), ticked = await journeyOf('052b032b-70a6-4437-ae7e-e9a67da02dff');
-  assert.equal(ticked.phase, 'complete', ticked.error ?? ''); assert.deepEqual(ticked.adoption?.take, { plugin_id: '052b032b-70a6-4437-ae7e-e9a67da02dff', project_plugin_id: declared.project_plugin_id, code_root: folder, output_set: true });
+  assert.equal(ticked.phase, 'complete', ticked.error ?? ''); assert.deepEqual(ticked.adoption?.take, { plugin_id: '052b032b-70a6-4437-ae7e-e9a67da02dff', project_plugin_id: declared.project_plugin_id, code_root: folder, default_set: true });
   assert.deepEqual(ticked.take_result?.open, { item_id: 'session-1', title: 'From getting started' });
   await pagesPorts(dir).withCatalog({ homeDirectory: dir }, async catalog => {
     assert.ok(catalog.projectPluginMembership(ticked.project_id).plugins.includes(declared.project_plugin_id), 'the taker is in the project');
-    const output = catalog.projectDirectories(ticked.project_id).directories.find(d => d.roles.includes('output'))!;
-    assert.equal(output.canonical_path, await realpath(folder), 'the folder is the output, set by the Host');
+    const output = catalog.projectDirectories(ticked.project_id).directories.find(d => d.default)!;
+    assert.equal(output.canonical_path, await realpath(folder), 'the folder is the default working directory, set by the Host');
     assert.equal(calls.length, 1); assert.equal(calls[0]!.project, ticked.project_id);
     assert.deepEqual(calls[0]!.input.code_root, { workspace_id: output.workspace_id });
     assert.equal(calls[0]!.input.request_id, `onboarding:${ticked.id}:take`);
     const materials = calls[0]!.input.materials as { ref: { pin: { mode: string } } }[];
     assert.ok(materials.length >= 1 && materials.every(item => item.ref.pin.mode === 'fixed'), 'the round\'s fixed versions go with the folder');
     assert.ok(!catalog.projectPluginMembership(unticked.project_id).plugins.includes(declared.project_plugin_id), 'not ticked: the taker is not added');
-    assert.notEqual(catalog.projectDirectories(unticked.project_id).directories.find(d => d.roles.includes('output'))!.canonical_path, await realpath(folder), 'a material folder is not made the output');
+    assert.notEqual(catalog.projectDirectories(unticked.project_id).directories.find(d => d.default)!.canonical_path, await realpath(folder), 'a material folder is not made the default working directory');
   });
   // BCD-17: a repeat does not call the taker again; a plugin that declares nothing, or a round with no such folder, is refused.
   assert.equal((await adoptContextJourney(dir, ticked.id, { take: '052b032b-70a6-4437-ae7e-e9a67da02dff' }, ports)).phase, 'complete'); assert.equal(calls.length, 1);
   // A taker that refuses does not hold the round: the project and materials are made, it completes, and says nothing was handed.
   const refusing = { ...ports, take: async (home: string, project: string, definition: ActionDefinition): Promise<BoundActionClient> => definition.capability_id === keeper.take.capability_id
-    ? base.take(home, project, definition) : ({ discover: () => [], invoke: async () => { throw new ActionError('actions.conflict', 'not now', { kind: 'conflict' }); } }) };
+    ? base.take(home, project, definition) : ({ discover: async () => [], discoverOne: async () => undefined, invoke: async () => { throw new ActionError('actions.conflict', 'not now', { kind: 'conflict' }); } }) };
   const refusedId = randomUUID(); withContextJourneys(dir, s => s.create(refusedId));
   selectContextSources(dir, refusedId, { sources: [{ kind: 'custom', selected: true, path: folder, metadata: meta(['package.json']), files: [await staged(dir, refusedId, 'package.json', '{"name":"my-app"}')] }] });
   startContextJourney(dir, refusedId, refusing); const refusedReady = await waitContextJourney(dir, refusedId);
@@ -1052,20 +1078,20 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
   assert.equal(refused.phase, 'complete', refused.error ?? ''); assert.deepEqual(refused.take_result, { open: null, materials: 0, of: refused.take_result!.of, not_taken: 'refused' });
   // A transient failure is not a refusal: the round completes, but says it could not hand over rather than that the plugin said no.
   const transient = { ...ports, take: async (home: string, project: string, definition: ActionDefinition): Promise<BoundActionClient> => definition.capability_id === keeper.take.capability_id
-    ? base.take(home, project, definition) : ({ discover: () => [], invoke: async () => { throw new Error('not now'); } }) };
+    ? base.take(home, project, definition) : ({ discover: async () => [], discoverOne: async () => undefined, invoke: async () => { throw new Error('not now'); } }) };
   const transientId = randomUUID(); withContextJourneys(dir, s => s.create(transientId));
   selectContextSources(dir, transientId, { sources: [{ kind: 'custom', selected: true, path: folder, metadata: meta(['package.json']), files: [await staged(dir, transientId, 'package.json', '{"name":"my-app"}')] }] });
   startContextJourney(dir, transientId, transient); const transientReady = await waitContextJourney(dir, transientId);
   const unavailable = await adoptContextJourney(dir, transientId, { title: 'Unavailable', body: transientReady.summary!.body, take: '052b032b-70a6-4437-ae7e-e9a67da02dff' }, transient);
   assert.equal(unavailable.phase, 'complete', unavailable.error ?? ''); assert.equal(unavailable.take_result?.not_taken, 'unavailable');
-  // Only the folder the person picked goes (BCD-17): a round that failed after the folder became the output, and whose output the person
+  // Only the folder the person picked goes (BCD-17): a round that failed after the folder became the default, and whose default the person
   // changed before retrying, completes without handing anything over.
   const movedId = randomUUID(), elsewhere = join(dir, 'elsewhere'); await mkdir(elsewhere); withContextJourneys(dir, s => s.create(movedId));
   selectContextSources(dir, movedId, { sources: [{ kind: 'custom', selected: true, path: folder, metadata: meta(['package.json']), files: [await staged(dir, movedId, 'package.json', '{"name":"my-app"}')] }] });
   startContextJourney(dir, movedId, ports); const movedReady = await waitContextJourney(dir, movedId);
   const failing = { ...ports, take: async (home: string, project: string, definition: ActionDefinition): Promise<BoundActionClient> => {
     const client = await ports.take(home, project, definition);
-    return { discover: context => client.discover(context), invoke: async (definition, input) => {
+    return { discover: () => client.discover(), discoverOne: ref => client.discoverOne(ref), invoke: async (definition, input) => {
       if ((input as { request_id?: string }).request_id === movedId + ':summary') throw new Error('Summary storage temporarily unavailable');
       return client.invoke(definition, input);
     } };
@@ -1073,7 +1099,7 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
   const failed = await adoptContextJourney(dir, movedId, { title: 'Moved', body: movedReady.summary!.body, take: '052b032b-70a6-4437-ae7e-e9a67da02dff' }, failing);
   assert.equal(failed.phase, 'failed');
   await pagesPorts(dir).withCatalog({ homeDirectory: dir }, catalog => catalog.commit(() => catalog.changeDirectories({ project_id: failed.project_id, actor_id: 'web-user',
-    change: { kind: 'set_output', target: { workspace_path: elsewhere } }, expected_revision: catalog.projectDirectories(failed.project_id).revision })));
+    change: { kind: 'set_default', target: { workspace_path: elsewhere } }, expected_revision: catalog.projectDirectories(failed.project_id).revision })));
   const before = calls.length, moved = await adoptContextJourney(dir, movedId, {}, ports);
   assert.equal(moved.phase, 'complete', moved.error ?? ''); assert.equal(moved.take_result?.not_taken, 'moved'); assert.equal(calls.length, before, 'nothing is handed');
   const other = randomUUID(); withContextJourneys(dir, s => s.create(other));

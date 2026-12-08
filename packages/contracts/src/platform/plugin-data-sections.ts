@@ -24,7 +24,6 @@ export interface PluginDataFileSnapshot {
   readonly path: string;
   readonly byte_length: number;
   readonly content_base64?: string;
-  readonly truncated?: boolean;
 }
 
 /** Portable read-only snapshot of one plugin data section (used by business export and work-asset bundles). */
@@ -35,7 +34,6 @@ export interface PluginDataSectionSnapshot {
   readonly title?: string;
   readonly items: readonly unknown[];
   readonly files?: readonly PluginDataFileSnapshot[];
-  readonly truncated?: boolean;
 }
 
 export interface PluginDataExportResult {
@@ -55,7 +53,7 @@ function collectionTables(collection: PluginSyncCollection): string[] {
 }
 
 function defaultScope(manifest: Pick<PluginManifest, "databases" | "runtime">): "home" | "project" {
-  return !manifest.databases?.project && (manifest.databases?.home !== undefined || manifest.runtime?.scope === "home")
+  return manifest.databases?.partition === undefined && manifest.runtime?.scope === "home"
     ? "home"
     : "project";
 }
@@ -64,13 +62,10 @@ function fallbackDataSections(
   manifest: Pick<PluginManifest, "plugin_uuid" | "name" | "databases" | "owner_files" | "runtime">,
   files: readonly string[],
 ): PluginDataSectionDeclaration[] {
-  // A partition's own library is that project's data, exported with the project like its main library's.
+  // A partition's own library is that project's data, exported with the project.
   const partition = manifest.databases?.partition;
-  // A section is named by where its library is, so a plugin's sections never take their names from the plugin (its UUID is `plugin_id`).
-  const scopes = [...(["project", "home"] as const).flatMap(scope => manifest.databases?.[scope] ? [[scope, scope, manifest.databases[scope]!] as const] : []),
-    ...partition ? [["partition", "project", partition] as const] : []];
-  if (scopes.length > 0) {
-    return scopes.map(([section, scope, db]) => ({ plugin_id: manifest.plugin_uuid, section_id: section, title: manifest.name, scope, schema_version: db.version, tables: [], files }));
+  if (partition) {
+    return [{ plugin_id: manifest.plugin_uuid, section_id: "partition", title: manifest.name, scope: "project", schema_version: partition.version, tables: [], files }];
   }
   return manifest.owner_files
     ? [{ plugin_id: manifest.plugin_uuid, section_id: "files", title: manifest.name, scope: defaultScope(manifest), schema_version: 1, tables: [], files }]
@@ -106,7 +101,7 @@ const fileSnapshotSchema = {
   required: ["path", "byte_length"],
   properties: {
     path: { type: "string" }, byte_length: { type: "integer", minimum: 0 },
-    content_base64: { type: "string" }, truncated: { type: "boolean" },
+    content_base64: { type: "string" },
   },
 } as const;
 
@@ -116,13 +111,13 @@ const sectionSnapshotSchema = {
   properties: {
     plugin_id: { type: "string" }, section_id: { type: "string" }, schema_version: { type: "integer", minimum: 1 },
     title: { type: "string" }, items: { type: "array" },
-    files: { type: "array", items: fileSnapshotSchema }, truncated: { type: "boolean" },
+    files: { type: "array", items: fileSnapshotSchema },
   },
 } as const;
 
 export const pluginDataActions = {
   sections: {
-    capability_id: "plugins.data.sections", version: 1, operation: "query",
+    capability_id: "plugins.data.sections", operation: "query",
     action: {
       kind: "query", effect: "read", scope: "home", audiences: ["user"], permissions: [PLUGIN_DATA_EXPORT_PERMISSION], subject_kinds: [],
       title: "列出插件数据分段声明",
@@ -138,7 +133,7 @@ export const pluginDataActions = {
     },
   } as ActionDefinition<{ plugin_id?: string; project_id?: string }, { sections: PluginDataSectionDeclaration[] }>,
   export: {
-    capability_id: "plugins.data.export", version: 1, operation: "query",
+    capability_id: "plugins.data.export", operation: "query",
     action: {
       kind: "query", effect: "read", scope: "home", audiences: ["user"], permissions: [PLUGIN_DATA_EXPORT_PERMISSION], subject_kinds: [],
       title: "导出插件业务数据",

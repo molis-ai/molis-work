@@ -24,6 +24,7 @@ export const OVERLAY_TRIGGERS = `(() => {
  * its own; a layer inside another counts as part of it. */
 const LAYERS = `const layers = () => [...document.querySelectorAll('body *')]
     .filter(el => { if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true, contentVisibilityAuto: true })) return false;
+      if (el.matches('details')) return false;
       if (el.matches(':popover-open, dialog[open]') || (el.parentElement?.matches('details[open]') && !el.matches('summary'))) return true; const style = getComputedStyle(el);
       if (style.position !== 'absolute' && style.position !== 'fixed') return false;
       const box = el.getBoundingClientRect(); return box.width > 40 && box.height > 24 && style.visibility !== 'hidden' && style.opacity !== '0' && !el.closest('[hidden]'); });`;

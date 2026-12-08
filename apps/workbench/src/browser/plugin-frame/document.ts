@@ -107,12 +107,12 @@ export function extractHeadStyleLinks(content: string, origin: string): { headLi
  * is a `blob:` document the page made itself (a PDF it was handed, shown in place); that document keeps this frame's sandbox and policy, so
  * it runs no script of its own (C-10).
  */
-export function framePolicy(origin: string, pack: Pick<FramePack, "bundle" | "assets">, module?: string): string {
+export function framePolicy(origin: string, pack: Pick<FramePack, "bundle" | "assets" | "static">, module?: string): string {
   const script = origin + "/assets/molis-work-plugin-frame.js";
   // A code package's page is its own module at its exact address, in place of a registered bundle; nothing wider is let in.
   // A source expression has no query: the module's exact path (matched with any query) is let in.
-  const page = module ? new URL(module).origin + new URL(module).pathname : origin + "/assets/molis-work-plugins/" + encodeURIComponent(pack.bundle) + ".js";
-  const sources = [script, origin + "/assets/molis-work-composer.js", origin + "/desktop/pty-client.js", page, ...pack.assets.map(path => new URL(path, origin).href)];
+  const page = pack.static ? null : module ? new URL(module).origin + new URL(module).pathname : origin + "/assets/molis-work-plugins/" + encodeURIComponent(pack.bundle) + ".js";
+  const sources = pack.static ? [script] : [script, origin + "/assets/molis-work-composer.js", origin + "/desktop/pty-client.js", ...(page ? [page] : []), ...pack.assets.map(path => new URL(path, origin).href)];
   return "default-src 'none'; script-src " + sources.join(" ") + "; style-src 'unsafe-inline' " + origin + "/assets/; font-src " + origin
     + "/assets/; img-src data: blob: " + origin + "/assets/; connect-src 'none'; frame-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'";
 }
@@ -134,8 +134,15 @@ export function frameDocument(root: HTMLElement, pack: FramePack, challenge: str
   const attributes = [...device, ...appearanceAttrs].map(([name, value]) => value ? ` data-${name}="${escape(value)}"` : "").join("")
     + (document.documentElement.hasAttribute("data-craft-still") ? " data-craft-still" : "");
   const sheet = appearance?.stylesheet ? `<link rel="stylesheet" data-ui-appearance-sheet href="${escape(new URL(appearance.stylesheet, origin).href)}">` : "";
+  const featureLinks = (pack.styleFeatures ?? [])
+    .map(feature => `<link rel="stylesheet" href="${escape(origin + "/assets/molis-work-plugins/feature-" + encodeURIComponent(feature) + ".css")}">`)
+    .join("");
+  const settingsSlot = root.dataset.pluginSlot === "workbench.settings";
+  const baseCss = settingsSlot
+    ? "html{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;color:var(--ink)}body{margin:0;width:100%;height:100%;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:36px clamp(24px,4vw,56px) 48px;background:transparent;color:var(--ink);container:plugin-stage / inline-size}body>:is([data-work-surface],[data-ui-client-root]){position:relative;width:100%;max-width:760px;height:auto;min-width:0;margin-inline:0}body[hidden],body>:is([data-work-surface],[data-ui-client-root])[hidden]{display:none}"
+    : "html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--surface);color:var(--ink)}body{container:plugin-stage / inline-size}body>:is([data-work-surface],[data-ui-client-root]){position:relative;width:100%;height:100%;min-width:0}body[hidden],body>:is([data-work-surface],[data-ui-client-root])[hidden]{display:none}";
   return '<!doctype html><html lang="' + escape(document.documentElement.lang) + '"' + attributes + '><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="'
     + escape(policy) + '"><meta name="molis-work-frame-parent" content="' + escape(origin) + '"><meta name="molis-work-frame-mount" content="' + escape(challenge)
-    + '"><link rel="stylesheet" href="' + origin + '/assets/molis-work-plugin-base.css">' + sheet + '<style>html,body{margin:0;width:100%;height:100%;overflow:hidden;background:var(--surface);color:var(--ink)}body{container:plugin-stage / inline-size}body>:is([data-work-surface],[data-ui-client-root]){position:relative;width:100%;height:100%;min-width:0}body[hidden],body>:is([data-work-surface],[data-ui-client-root])[hidden]{display:none}</style>' + headLinks + '</head><body class="immersive-workbench">'
+    + '"><link rel="stylesheet" href="' + origin + '/assets/molis-work-plugin-base.css">' + sheet + '<style>' + baseCss + '</style>' + featureLinks + headLinks + '</head><body class="' + (settingsSlot ? 'settings-page project-preferences-page' : 'immersive-workbench') + '">'
     + (document.querySelector("svg.icon-sprite")?.outerHTML ?? "") + bodyContent + helpTag + '<script src="' + script + '"></script></body></html>';
 }

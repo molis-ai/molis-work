@@ -15,9 +15,9 @@ export const RETENTION_KEY = "observation.retention";
 const SPACE_KEY = "observation.space_reminder";
 export const retentionActions = defineSettingsActions({
   scope: "home",
-  read: { capability_id: "observation.preferences.read", version: 1,
+  read: { capability_id: "observation.preferences.read", 
     title: "读取工作记录偏好", description: "读取清理期限、空间提醒及其来源与修订", permissions: [] },
-  write: { capability_id: "observation.preferences.write", version: 1, effect: "destructive",
+  write: { capability_id: "observation.preferences.write", effect: "destructive",
     title: "修改工作记录偏好", description: "本人按已查看的版本修改清理期限或空间提醒", permissions: [] },
 });
 const declaration: SettingsDeclaration = {
@@ -26,8 +26,8 @@ const declaration: SettingsDeclaration = {
     { key: SPACE_KEY, title: { key: "workbench.settings-work-records.rem-row-title" }, summary: { key: "workbench.settings-work-records.rem-note-on" },
       layers: ["personal"], schema: { type: "object", required: [],
         properties: { bytes: { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER } } } }],
-  read: { capability_id: retentionActions.read.capability_id, version: retentionActions.read.version },
-  write: { capability_id: retentionActions.write.capability_id, version: retentionActions.write.version },
+  read: { capability_id: retentionActions.read.capability_id },
+  write: { capability_id: retentionActions.write.capability_id },
 };
 export const observationSettingOwner = { provider_id: OBSERVATION_PROVIDER_ID, settings_entries: declaration };
 

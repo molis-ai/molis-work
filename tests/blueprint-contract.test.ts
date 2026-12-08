@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { BLUEPRINT_LIMITS, type Blueprint, type BlueprintPart, type BlueprintProposal } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import { type Blueprint, type BlueprintPart, type BlueprintProposal } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { RoleTemplate } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { inspectBlueprint, inspectBlueprintLocales } from "@molis-ai/molis-work-plugin-sdk";
@@ -13,13 +13,13 @@ const draftOptions = { source: "draft" } as const;
 function fixture(options: Parameters<typeof inspectBlueprint>[1] = packageOptions) {
   const text = (name: string): TextRef => options.source === "draft" ? { literal: name } : { key: `notes.${name}` };
   const capability: Extract<BlueprintProposal, { kind: "capability" }> = { kind: "capability", requires: {
-    capability_id: "future-plugin.publish", version: 7, optional: true, reason: "Publish a copy",
+    capability_id: "future-plugin.publish", optional: true, reason: "Publish a copy",
   } };
   const skill = { kind: "skill", skill: { pack: "74de4257-5505-4bb9-ab36-716512d925ac", skill_id: "find-input" }, state: "manual" } satisfies BlueprintProposal;
   const editor: RoleTemplate = {
     title: text("role.editor"), instructions: "Prepare a draft.", materials: text("role.materials"),
     outputs: text("role.outputs"), works_with: ["reviewer"], host_tools: null,
-    action_tools: [{ capability_id: "future-plugin.search", version: 5, provider_id: "system.connectors#mcp:future" }],
+    action_tools: [{ capability_id: "future-plugin.search", provider_id: "system.connectors#mcp:future" }],
   };
   const reviewer: RoleTemplate = { title: text("role.reviewer"), instructions: "Review the draft.", works_with: ["editor"] };
   const setting = { kind: "setting", key: "future-setting", value: { view: { title: "Fixed", instructions: "Fixed", body: ["Fixed"], count: 0 } } } satisfies BlueprintProposal;
@@ -78,6 +78,7 @@ test("SPC-C03: structural objects are closed to installation identity, credentia
     [blueprint.purpose, "owner", "$.purpose.owner"],
     [blueprint.parts[0], "install_id", "$.parts[0].install_id"],
     [capability.requires, "plugin_id", "$.parts[0].proposal.requires.plugin_id"],
+    [capability.requires, "version", "$.parts[0].proposal.requires.version"],
     [skill.skill, "project_id", "$.parts[1].proposal.skill.project_id"],
     [editor, "actor_id", "$.parts[2].proposal.template.actor_id"],
     [setting, "approval", "$.parts[4].proposal.approval"],
@@ -108,15 +109,13 @@ test("SPC-C03: each proposal checks its own fields and reuses role and bounded J
     [blueprint.parts[0], "layer", "task", "$.parts[0].layer"],
     [capability, "kind", "other", "$.parts[0].proposal.kind"],
     [capability.requires, "capability_id", "future plugin", "$.parts[0].proposal.requires.capability_id"],
-    [capability.requires, "version", 0, "$.parts[0].proposal.requires.version"],
-    [capability.requires, "version", Number.MAX_SAFE_INTEGER + 1, "$.parts[0].proposal.requires.version"],
     [capability.requires, "reason", " ", "$.parts[0].proposal.requires.reason"],
     [capability.requires, "optional", "yes", "$.parts[0].proposal.requires.optional"],
     [skill.skill, "pack", "other", "$.parts[1].proposal.skill.pack"],
     [skill.skill, "skill_id", "Find_Input", "$.parts[1].proposal.skill.skill_id"],
     [skill, "state", "off", "$.parts[1].proposal.state"],
     [editor, "instructions", "x".repeat(20_001), "$.parts[2].proposal.template.instructions"],
-    [editor, "action_tools", [{ capability_id: "future-plugin.search", version: 1 }], "$.parts[2].proposal.template.action_tools"],
+    [editor, "action_tools", [{ capability_id: "future-plugin.search" }], "$.parts[2].proposal.template.action_tools"],
     [setting, "key", "  ", "$.parts[4].proposal.key"],
     [setting, "value", undefined, "$.parts[4].proposal.value"],
     [setting, "value", { invalid: Infinity }, "$.parts[4].proposal.value"],
@@ -139,28 +138,17 @@ test("SPC-C03: each proposal checks its own fields and reuses role and bounded J
   rejectAt(blueprint, "$.parts[0].proposal.requires.optional", /相反/);
 });
 
-test("SPC-C03: declaration limits and reference array limits are enforced", () => {
-  assert.deepEqual(BLUEPRINT_LIMITS, { parts: 128, steps: 128 });
-  const { blueprint, editor } = fixture();
-  while (blueprint.parts.length < BLUEPRINT_LIMITS.parts) {
+test("SPC-C03: all declared parts and steps can be referenced", () => {
+  const { blueprint } = fixture();
+  while (blueprint.parts.length < 130) {
     blueprint.parts.push({ ...blueprint.parts[5], part_id: `part-${blueprint.parts.length}` });
   }
-  while (blueprint.steps.length < BLUEPRINT_LIMITS.steps) {
+  while (blueprint.steps.length < 131) {
     blueprint.steps.push({ ...blueprint.steps[0], step_id: `step-${blueprint.steps.length}` });
   }
   blueprint.steps[0].part_ids = blueprint.parts.map(part => part.part_id);
   blueprint.example_task.step_ids = blueprint.steps.map(step => step.step_id);
   assert.deepEqual(inspectBlueprint(blueprint, packageOptions), []);
-  rejectAt({ ...blueprint, parts: [...blueprint.parts, blueprint.parts[0]] }, "$.parts", /128/);
-  rejectAt({ ...blueprint, steps: [...blueprint.steps, blueprint.steps[0]] }, "$.steps", /128/);
-  blueprint.steps[0].part_ids.push("extra");
-  rejectAt(blueprint, "$.steps[0].part_ids", /128/);
-  blueprint.steps[0].part_ids.pop();
-  blueprint.example_task.step_ids.push("extra");
-  rejectAt(blueprint, "$.example_task.step_ids", /128/);
-  blueprint.example_task.step_ids.pop();
-  editor.works_with = Array.from({ length: BLUEPRINT_LIMITS.parts }, (_, index) => `role-${index}`);
-  rejectAt(blueprint, "$.parts[2].proposal.template.works_with", /127/);
 });
 
 test("SPC-C03: ids and references are unique and resolve within their declared sets", () => {
@@ -243,7 +231,7 @@ test("SPC-C05: each structural difference names the translation file and first d
   const { blueprint } = fixture();
   const changes: ReadonlyArray<readonly [(translation: ReturnType<typeof fixture>) => void, string]> = [
     [draft => { draft.capability.requires.reason = "A translated reason"; }, "$.parts[0].proposal.requires.reason"],
-    [draft => { draft.capability.requires.version++; }, "$.parts[0].proposal.requires.version"],
+    [draft => { draft.capability.requires.capability_id = "other.capability"; }, "$.parts[0].proposal.requires.capability_id"],
     [draft => { draft.skill.skill.skill_id = "alternative-input"; }, "$.parts[1].proposal.skill.skill_id"],
     [draft => { delete draft.editor.materials; }, "$.parts[2].proposal.template.materials"],
     [draft => { draft.reviewer.outputs = { key: "notes.role.new-output" }; }, "$.parts[3].proposal.template.outputs"],

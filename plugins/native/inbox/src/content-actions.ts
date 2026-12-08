@@ -1,15 +1,21 @@
-import { defineSubjectContextAction, subjectContext, bindSearchEntriesHandler, defineSearchEntriesAction, searchRevisionOf, type SearchEntry, type ActionSubject, type ActionSubjectContext, ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionCallContext,
-  type WorkflowPayload, type WorkflowReceiveInput, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindSearchEntriesHandler, workflowStartPage, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { bindActionHandler, defineSubjectContextAction, defineSearchEntriesAction, searchRevisionOf, type SearchEntry, type ActionSubject, type ActionSubjectContext, ActionError, bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionCallContext,
+  type ActionExecutionContext, type WorkflowPayload, type WorkflowReceiveInput, type WorkflowItemRef } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { createInboxHomeEventsHandler } from "./work-events.js";
+import { inboxOrigin } from "./projection.js";
+import { invalidateAfterCommit } from "./actions.js";
 
-export const inboxContentActions = defineWorkflowContentActions({ id: "inbox", title: "Inbox", icon: "inbox", subject_kind: "inbox_entry",
+const workflowActions = defineWorkflowContentActions({ id: "inbox", title: "Inbox", icon: "inbox", subject_kind: "inbox_entry",
   read_permissions: ["inbox:read", "feed:read"], write_permissions: ["inbox:write", "feed:write", "feed:read"], receive_scheduling: "concurrent" });
+export const inboxContentActions = { ...workflowActions, receive: invalidateAfterCommit(workflowActions.receive) };
 
-export const inboxSubjectAction = defineSubjectContextAction("inbox.subject.read", 1, "inbox_entry", "Inbox 事项", ["inbox:read"]);
+export const inboxSubjectAction = defineSubjectContextAction("inbox.subject.read", "inbox_entry", "Inbox 事项", ["inbox:read"]);
 /** System search: open entries by title, reason and source. The related material's body stays with its owner (Feed keeps it encrypted). */
-export const inboxSearchEntriesAction = defineSearchEntriesAction("inbox.search.entries", 1, [{ kind: "inbox_entry", title: "Inbox 事项", surface: "inbox", glyph: "inbox" }], "Inbox 事项", ["inbox:read"]);
+const searchEntries = defineSearchEntriesAction("inbox.search.entries", [{ kind: "inbox_entry", title: "Inbox 事项", surface: "inbox", glyph: "inbox" }], "Inbox 事项", ["inbox:read"]);
+/** The search source's refresh policy sits on the source action itself: re-list when the person comes back to the page. */
+export const inboxSearchEntriesAction = { ...searchEntries, action: { ...searchEntries.action, search_source: { ...searchEntries.action.search_source!, refresh: { revalidate_on_visible: true } } } };
 const REASON_TEXT: Readonly<Record<string, string>> = { manual: "手动加入", source_rule: "来源规则加入", goal_decision: "目标待决定", source_fault: "来源故障", artifact_out_failed: "成果发出失败" };
 
 type ContentEntry = Omit<AttentionEntryRecord, "project_id">;
@@ -35,20 +41,17 @@ export interface InboxContentPorts {
   readFeed(id: string, caller: ActionCallContext): Promise<WorkflowPayload>;
   receiveFeed(input: WorkflowReceiveInput, caller: ActionCallContext): Promise<WorkflowItemRef>;
   /** The item's entry, open and judged: Feed adds it, or reopens the one that was done or dismissed (`feed.items.admit`); who added it is Feed's reading of the caller. */
-  admit(itemId: string, caller: ActionCallContext): Promise<{ owner_plugin_uuid: string; entry_id: string }>;
+  admit(itemId: string, caller: ActionExecutionContext): Promise<{ owner_plugin_uuid: string; entry_id: string }>;
 }
-export const inboxOrigin = (entry: Pick<ContentEntry, "subject_type" | "subject_id">): ActionSubject => ({
-  kind: entry.subject_type === "feed_item" ? "feed_item" : entry.subject_type === "goal_decision" ? "goal" : entry.subject_type === "source_fault" ? "source" : entry.subject_type, id: entry.subject_id,
-});
 export const sameInboxEntry = (current: ContentEntry, previous: ContentEntry) => current.revision === previous.revision
   && current.owner_plugin_uuid === previous.owner_plugin_uuid && current.subject_type === previous.subject_type
   && current.subject_id === previous.subject_id && current.status === previous.status;
 
 export function createInboxContentHandlers(ports: InboxContentPorts) {
   return [createInboxHomeEventsHandler(ports, (caller, entries) => briefsOf(ports, caller, entries)), ...bindWorkflowContentHandlers(inboxContentActions, {
-    list: async caller => {
+    list: async (request, caller) => {
       const entries = openEntries(ports), { items, sources } = await briefsOf(ports, caller, entries);
-      return entries.flatMap(entry => {
+      return workflowStartPage(entries.flatMap(entry => {
         if (entry.subject_type === "feed_item") {
           const item = items.get(entry.subject_id);
           return item ? [{ item_id: attentionEntryKey(entry), title: item.title, caption: item.source_label || "Feed", at: entry.updated_at }] : [];
@@ -58,7 +61,7 @@ export function createInboxContentHandlers(ports: InboxContentPorts) {
           return source ? [{ item_id: attentionEntryKey(entry), title: `来源「${source.name}」需要处理`, caption: "来源故障", at: entry.updated_at }] : [];
         }
         return [];
-      });
+      }), request, 100, caller);
     },
     read: async ({ item_id }, caller) => {
       const entry = ports.entry(item_id);
@@ -88,14 +91,14 @@ export function createInboxContentHandlers(ports: InboxContentPorts) {
       return { subject: { kind: "inbox_entry", id: key }, revision: searchRevisionOf([String(entry.revision), entry.status, title, summary]), title, summary,
         updated_at: entry.updated_at, content: "summary", open: { surface: "inbox", id: key } };
     });
-  }), { ...inboxSubjectAction, handle: async (caller: ActionCallContext, input: unknown) => {
-    const entry = ports.entry((input as { subject_id: string }).subject_id);
+  }), bindActionHandler(inboxSubjectAction, async (input, caller) => {
+    const entry = ports.entry(input.subject_id);
     if (entry.status !== "open" && entry.status !== "in_progress") throw new ActionError("actions.subject_unavailable", "此事项已处理，请回到原记录查看");
     if (!ports.readSubject) throw new ActionError("actions.service_unavailable", "对象上下文服务不可用");
     const related = await ports.readSubject(inboxOrigin(entry), caller);
     const key = attentionEntryKey(entry), current = ports.entry(key);
     if (!sameInboxEntry(current, entry)) throw new ActionError("actions.subject_changed", "事项在读取期间已变化");
-    return subjectContext({ subject: { kind: "inbox_entry", id: key }, revision: `${entry.revision}:${related.revision}`,
-      title: related.title, content: related.content, truncated: related.truncated, open: { surface: "inbox", id: key }, ...(related.attached_to ? { attached_to: related.attached_to } : {}) });
-  } }];
+    return subjectContextPage({ subject: { kind: "inbox_entry", id: key }, revision: `${entry.revision}:${related.revision}`,
+      title: related.title, content: related.content, truncated: related.truncated, open: { surface: "inbox", id: key }, ...(related.attached_to ? { attached_to: related.attached_to } : {}) }, input, caller);
+  })];
 }

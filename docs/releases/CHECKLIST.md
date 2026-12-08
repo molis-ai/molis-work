@@ -1,9 +1,5 @@
 # 发布前检查清单
 
-> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
-> 核心收口：只守 `C-01..C-12` 硬安全底线与【不干涉原则】，全员插件统一为唯一 UUID、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），权限与跨能力同域默认放行收口至统一轻量权限服务（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
-> 本文中涉及旧 Ed25519 发布者签名与 `plugin_publishers`、Seatbelt 双轨宿主、`databases.project` / `databases.home`、休眠升级引擎、`tooling/versions.json` 及 380 条 `studio:replay` 的条款仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
-
 每次发布把这份清单复制进发布 PR 的描述，逐项勾选；做不到的项写明原因，不删项。规则出处是 [POLICY.md](POLICY.md)。
 
 当前处于**开发前阶段（2026-11-26 定）**：产品与内置插件版本为 0.1.0（未公开发布），零存量外部用户、零旧 Home 保留、零数据迁移、零开发金样。所有持久化 SQLite 库与带版本文件一律固定为干净 v1 基线，结构调整直接原地修改基线；旧本机开发 Home 直接删除并干净重建。原 [0.3.0 候选](v0.3.0.md)只作历史记录。
@@ -54,10 +50,8 @@
 | Issue | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/issues/src/database.ts#ISSUES_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | Coding | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/coding/src/database.ts#CODING_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 分区到期登记 | `due-registry/due-registry.db` | 1 | `user_version` | `horizontal/scheduler/src/due-registry.ts#DUE_REGISTRY_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 证据正文持有账 | `evidence/evidence.db` | 1 | `user_version` | `horizontal/evidence/src/index.ts#EVIDENCE_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建（第 109 批起也记 Feed 来源的正文持有） |
-| 随本人设置 | `person-settings/person-settings.db` | 1 | `user_version` | `horizontal/person-settings/src/index.ts#PERSON_SETTINGS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
+| 随本人设置 | `person-settings/person-settings.db` | 1 | `user_version` | `apps/local-host/src/person-settings/index.ts#PERSON_SETTINGS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 记忆 | `memory/memory.db` | 1 | `user_version` | `packages/storage/src/adapters/memory-ledger.ts#MEMORY_LEDGER_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| 项目资料 | `knowledge/knowledge.db` | 1 | `user_version` | `packages/storage/src/adapters/knowledge-cards.ts#KNOWLEDGE_CARDS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 外部会话 | `external-sessions/external-sessions.db` | 1 | `user_version` | `horizontal/sessions/src/schema.ts#EXTERNAL_SESSIONS_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | Form | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/form/src/database.ts#FORM_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 放置 | `placement/placement.db` | 1 | `user_version` | `apps/local-host/src/placement-actions.ts#PLACEMENT_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
@@ -78,7 +72,7 @@
 | Workflows | `<partition>/libraries/<plugin_uuid>.db` | 1 | `user_version` | `plugins/native/workflows/src/database.ts#WORKFLOWS_DATABASE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | server（讨论） | `server/server.sqlite` | 1 | `user_version` | `modules/local-collab/src/database.ts#SERVER_DATABASE_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
 | 角色 | `characters/characters.sqlite` | 1 | `user_version` | `modules/characters/src/open.ts#CHARACTERS_STORE_BASELINE` | 开发前阶段固定 v1，不兼容旧开发库直接拒绝并清空重建 |
-| Home 共用库（权限、主线、首页、新建项目引导的表） | `home/home.db` | 无 | 每张登记表的结构（`homeDatabaseMismatch`） | `apps/local-host/src/home-stores.ts#HOME_DATABASE_TABLES` | 开发前阶段不迁移；登记表与登记结构不同即拒绝打开、备份与恢复，旧开发库直接清空重建 |
+| Home 共用库（权限、主线、新建项目引导、项目资料卡片、证据正文持有账的表） | `home/home.db` | 无 | 每张登记表的结构（`homeDatabaseMismatch`） | `apps/local-host/src/home-stores.ts#HOME_DATABASE_TABLES` | 开发前阶段不迁移；登记表与登记结构不同即拒绝打开、备份与恢复，旧开发库直接清空重建 |
 | Home 块 `observation`（工作记录与端到端评测的表） | `observation/observation.db` | 无 | 每张登记表的结构（`homeDatabaseMismatch`） | `apps/local-host/src/home-stores.ts#HOME_DATABASE_TABLES`（`OBSERVATION_HOME_TABLES`、`EVALUATION_HOME_TABLES`） | 与 `home/home.db` 同一口径：开发前阶段不迁移，不看 `user_version`；登记表与登记结构不同即拒绝打开、备份与恢复 |
 | 搜索索引（可重建的派生库） | `search/search.db` | 1 | `search_meta.schema` | `packages/storage/src/adapters/text-search-index.ts#SCHEMA_VERSION` | 清空重建 |
 | 总览索引（同一文件里可重建的派生表） | `search/search.db#overview` | 1 | `overview_meta.schema` | `packages/storage/src/adapters/overview-index.ts#OVERVIEW_INDEX_VERSION` | 清空重读 |
@@ -86,7 +80,7 @@
 | MCP 授权（JSON 文件，不是库） | `config/mcp-tools.json` | 1 | 文件里的 `version` | `apps/local-host/src/mcp-settings-store.ts#MCP_TOOL_PREFERENCE_VERSION` | 开发前阶段固定 v1；版本或结构不符拒绝读取并报告配置错误，保留原文件 |
 | Shelf 目录（JSON 文件，不是库） | `shelf/catalog.json` | 1 | `version` | `modules/shelf/src/catalog-shape.ts#CATALOG_VERSION` | 开发前阶段固定 v1，不兼容拒绝并清空重建 |
 | 上次使用语言（JSON 文件，不是库） | `config/ui-locale.json` | 1 | 文件里的 `schema_version` | `horizontal/appearance/src/locale-memory.ts#SCHEMA_VERSION` | 开发前阶段固定 v1；高版本或非法结构读成「没有记录」且不覆盖原文件 |
-| 新用户引导（JSON 文件，不是库） | `config/onboarding.json` | 1 | `schema_version` | `apps/local-host/src/onboarding.ts#ONBOARDING_SCHEMA_VERSION` | 开发前阶段固定 v1；高版本或读不了时按未引导展示且拒绝保存（`storage.store_too_new`／`storage.schema_version_mismatch`），原文件不变 |
+| 新用户引导（JSON 文件，不是库） | `config/onboarding.json` | 1 | `schema_version` | `apps/local-host/src/onboarding.ts#ONBOARDING_SCHEMA_VERSION` | 开发前阶段固定 v1；高版本或读不了时按未引导展示且拒绝保存（`storage.schema_version_mismatch`），原文件不变 |
 | 项目到达记录（JSON 文件，不是库） | `config/project-arrival.json` | 1 | `schema_version` | `apps/local-host/src/project-arrival.ts#PROJECT_ARRIVAL_SCHEMA_VERSION` | 开发前阶段固定 v1；高版本或读不了时当作空且拒绝覆盖原文件 |
 | 侧栏浏览器的网站决定（JSON 文件，不是库） | `browser/sites.json` | 1 | `version` | `apps/local-host/src/browser/browser-surfaces.ts#BROWSER_SITES_VERSION` | 开发前阶段固定 v1；高版本或读不了时 fail-closed（关闭助理使用侧栏浏览器并阻断全部网站）且拒绝保存，原文件不变 |
 | 电脑操作设置（JSON 文件，不是库） | `computer/settings.json` | 1 | `version` | `apps/local-host/src/computer/computer-settings.ts#COMPUTER_SETTINGS_VERSION` | 开发前阶段固定 v1；高版本或读不了时总开关关且拒绝保存，原文件不变 |

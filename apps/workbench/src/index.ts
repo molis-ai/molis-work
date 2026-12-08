@@ -1,10 +1,8 @@
-export { renderMolisWorkArrivalStylesheet, renderMolisWorkPluginBaseStylesheet, workbenchClientSource } from "./page-assets.js";
-export { renderUpgradeOpeningPage } from "./arrival/upgrade-opening.js";
+export { renderMolisWorkPluginBaseStylesheet, workbenchClientSource } from "./page-assets.js";
 export type { WorkbenchAppearancePorts } from "./appearance-document.js";
 export type { SideViewDocumentInput } from "./side-view-document.js";
 export { defaultPagePlugins } from "./page-plugin-visibility.js";
 export { renderHomePluginPage } from "./home-plugin-page.js";
-export { homeToolKeysScript } from "./home-plugin-navigation.js";
 export { CLIENT_SCRIPT, STYLES } from "./browser-assets.js";
 export { ASSISTANT_RECEIPTS_FACTORY_SCRIPT } from "./scripts/client/assistant-send.js";
 export { PANE_MESSAGES_SCRIPT, SIDE_FORWARD_SCRIPT } from "./scripts/client/pane-messages.js";
@@ -24,7 +22,7 @@ export { renderMcpAccessRows, type McpAccessModel, type McpAccessEntry } from ".
 export type { MolisWorkWebView, PreparedStageView } from "./page-view.js";
 export type { PluginRestartOffer, UnavailablePluginStage } from "./unavailable-plugin-stage.js";
 export { createWorkbenchLocale, DEFAULT_WEB_LOCALE, LOCALE_COOKIE, LOCALE_SWITCH_STYLES, WEB_LOCALES, webLanguage, type WebLocale, type WebLocalePreference } from "./i18n.js";
-export { catalogBoardText, WORKBENCH_LANGUAGES, workbenchPlatformText } from "./platform-languages.js";
+export { WORKBENCH_LANGUAGES, workbenchPlatformText } from "./platform-languages.js";
 export { workbenchLanguageResource } from "./language-resource.js";
 export { installCatalogTextScope } from "./plugin-text.js";
 export {
@@ -39,19 +37,13 @@ export {
 export { renderWorkbenchRefreshDocument } from "./document-shell.js";
 export type { ProjectSettingsFoldId } from "./project-settings-folds.js";
 export { createWorkbenchRenderer, type WorkbenchRendererPorts, type WorkbenchRenderer } from "./renderer.js";
-export { renderMolisWorkBarSpecimen, renderMolisWorkPrimitiveCatalog } from "./primitive-catalog.js";
-export { renderEnvironmentSection, renderEnvironmentSpecimen } from "./environment-specimens.js";
-export { parseConditionFrame, renderMolisWorkConditionsSpecimen } from "./condition-frame.js";
-export { renderMolisWorkNavigationSpecimen } from "./navigation-specimens.js";
-export { parseAssistantFrame, renderMolisWorkAssistantSpecimen, type AssistantFrameOptions } from "./assistant-board-frame.js";
-export { assistantBoardSamples } from "./assistant-board-samples.js";
 export { renderAssistantNoticeText, renderAssistantSavedText } from "./assistant-text-html.js";
 export { readAssistantReviewWords } from "./assistant-review-html.js";
-export { BUILTIN_PLUGIN_CATALOG, OWN_DIRECTORY_SURFACES, hostSurfaceDirectory, manifestFor, pluginMarketCards, pluginTabTitles, islandEntries, railEntries, settingsEntries, sideOpenedPlugins, sideOpenedItemPlugins, sidePlaces, creatableKinds, homeStarts, builtinPluginDirectory, pluginDirectoryFor, extendPluginIds } from "./plugin-catalog.js";
+export { BUILTIN_PLUGIN_CATALOG, OWN_DIRECTORY_SURFACES, hostSurfaceDirectory, manifestFor, pluginMarketCards, pluginTabTitles, islandEntries, railEntries, settingsEntries, sideOpenedPlugins, sideOpenedItemPlugins, sidePlaces, creatableKinds, homeStarts, builtinPluginDirectory, pluginDirectoryFor, extendPluginIds, shippedDefaultPlugins } from "./plugin-catalog.js";
 export { HOST_FRAMED_SURFACES } from "./host-surfaces.js";
 export { clientPluginDirectory, renderPluginDirectoryData, renderPluginTabTitlesData, sanitizePluginDirectory, scriptJson, type PluginDirectoryEntry } from "./plugin-directory.js";
 export { declaredStageContributionId, stageContributionId, stageOpeningView, stageDataAction, stageObjectAction, stageSurfaceDescriptors, stageDataInput, renderStagePage, withoutPagePublisher, type RenderedStagePage } from "./declared-stages.js";
-export { pluginWorkbenchPacks, pluginWorkbenchStyles } from "./plugin-workbench.js";
+export { pluginWorkbenchPacks } from "./plugin-workbench.js";
 export type { BuiltinPluginWorkbenchPack } from "./plugin-workbench.js";
 export { renderAgentReviewRecovery } from "./agent-review-recovery.js";
 export {
@@ -74,7 +66,7 @@ export {
 } from "./settings-models.js";
 
 export { deferredSurfaceClients, pluginFrameServedStylesheet, pluginOnDemandStylesheet, pluginSurfaceClients, pluginWorkbenchClientAsset } from "./plugin-workbench.js";
-export { pluginPageClientScript, pluginSettingsClients, pluginSettingsStyleLinks, pluginSettingsStyles } from "./plugin-workbench.js";
+export { pluginSettingsStyleLinks } from "./plugin-workbench.js";
 export { SETTINGS_DIRECTORY_FACTORY_SCRIPT } from "./scripts/client/settings-directory.js";
 // The return trips' checks and their one writer (specs/draft-and-return §2), for the unit tests of S-return-trip-*.
 export {
@@ -90,10 +82,10 @@ export {
   SETTINGS_ADDRESS_DEFAULTS,
   SETTINGS_ADDRESS_HASHES,
 } from "./settings-address-params.js";
-export { selectorNames, splitPluginStylesheet } from "./plugin-styles.js";
 export { renderMolisWorkCapabilitiesClientScript } from "./scripts/capabilities-client.js";
 export { writeCheckerFromFields, writeCheckerFieldsOf, writeCheckersAfter } from "./scripts/write-checkers.js";
 export { installConnectorMarks } from "./connector-marks.js";
+export { PERMISSION_WORDS, permissionTarget, permissionWords } from "./permission-words.js";
 export { connectorSwitchLeft } from "./scripts/connector-replacement.js";
 export { renderMolisWorkKnowledgeClientScript } from "./settings-knowledge.js";
 export { renderMolisWorkMainlineClientScript } from "./page-assets.js";
@@ -113,8 +105,6 @@ export { renderPluginFrameClientScript, renderPluginFrameSurface } from "./plugi
 export { renderPluginDocumentShell } from "./plugin-document-shell.js";
 export { renderOwnerUnavailablePage } from "./owner-unavailable.js";
 export { renderOwnerUnavailableCard, type OwnerUnavailableCard, type OwnerUnavailableReason } from "./owner-unavailable-card.js";
-// 设置 › 更新 goes out with the renderer that draws it (the execution-adapter check reads this file for SQL words, and a module name is not one).
-export { renderUpdateSettings } from "./settings-renderer.js";
 export { hostSettingsSectionLabel } from "./settings-sections.js";
 export { renderPickerExtend, renderPluginMarket, renderPluginRail } from "./immersive-shell.js";
 export { artifactReferenceUiContribution, isProjectReference, artifactBrowserUiContribution } from "./artifacts/index.js";

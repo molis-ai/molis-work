@@ -1,0 +1,110 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, type EffectClass, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { LocalHost, createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
+import { assertMcpActionAuthority, clientSubjectKey, resolveMcpActionContext } from "../apps/local-host/dist/mcp-client-calls.js";
+import { authorizeMcpAction } from "../apps/local-host/dist/mcp-action-client.js";
+
+// S-08 (batch 113 BLIND-14, user 12-06 「每个空间一个开关（推荐）」): what an outside MCP client may call is the permission service's answer,
+// asked at every check. Its switch in a space (`client:use`) is what makes it an enabled part of the space; reads and ordinary writes then pass
+// on the space default, a send out or a deletion only on the person's allow of that action (C-08), a single action the person turned off is
+// refused, a folder set read-only is not written (SUP-03), and turning the switch off refuses the next check of every call, queued or under
+// way, before its handler writes anything (C-09).
+
+const PROJECT = "p1";
+const CLIENT = "runtime:outside";
+const person = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: PROJECT };
+const caller: ActionCallContext = { actor_id: CLIENT, project_id: PROJECT, audience: "mcp", principal: { kind: "mcp_client", client_id: CLIENT }, permissions: [] };
+
+function view(id: string, effect: ActionView["action"]["effect"], operation: "query" | "command" = "command"): ActionView {
+  return { capability_id: id, operation, provider: { provider_id: "fixture-plugin", title: "Fixture", kind: "plugin" },
+    availability: { available: true },
+    action: { title: id, description: id, kind: operation === "query" ? "query" : "operation", effect, scope: "project", audiences: ["mcp"], permissions: [],
+      subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "integer" } } };
+}
+const read = view("fixture.read", "read", "query"), write = view("fixture.write", "local_write"), send = view("fixture.send", "external_send"),
+  remove = view("fixture.remove", "destructive");
+const ref = (row: ActionView) => ({ capability_id: row.capability_id, provider_id: row.provider.provider_id });
+
+function permissions(t: test.TestContext) {
+  const held = createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined }));
+  t.after(() => held.close());
+  return held.service;
+}
+const toggle = (service: UnifiedPermissionService, capabilityName: string, enabled: boolean) =>
+  service.patchToggle(person, { scope: { kind: "partition", partitionId: PROJECT }, subjectKey: clientSubjectKey(CLIENT), capability: capabilityName, enabled });
+const allowed = (service: UnifiedPermissionService) => (resolveMcpActionContext(caller, [read, write, send, remove], service).allowed_actions ?? []).map(row => row.capability_id);
+
+test("S-08 C-09 an outside client whose switch in the space is off (or was never set) discovers and calls nothing there", async t => {
+  const service = permissions(t);
+  assert.deepEqual(allowed(service), []);
+  for (const row of [read, write]) assert.throws(() => assertMcpActionAuthority(caller, [row], service, ref(row)), { code: "mcp.action_revoked", kind: "forbidden" });
+  await toggle(service, capability.clientUse, true);
+  assert.deepEqual(allowed(service), ["fixture.read", "fixture.write"], "switched on, it reads and writes ordinarily on the space default");
+  await toggle(service, capability.clientUse, false);
+  assert.deepEqual(allowed(service), []);
+  assert.throws(() => assertMcpActionAuthority(caller, [read], service, ref(read)), { code: "mcp.action_revoked" });
+  // The switch is per space: on in p1, the client is not on in p2.
+  await toggle(service, capability.clientUse, true);
+  assert.deepEqual(resolveMcpActionContext({ ...caller, project_id: "p2" }, [read], service).allowed_actions, []);
+});
+
+test("S-08 C-08 with the switch on, a send out or a deletion still waits for the person's allow of that one action", async t => {
+  const service = permissions(t);
+  await toggle(service, capability.clientUse, true);
+  for (const row of [send, remove]) {
+    assert.throws(() => assertMcpActionAuthority(caller, [row], service, ref(row)), { code: "mcp.action_revoked" }, row.capability_id);
+  }
+  await toggle(service, capability.action(send.capability_id), true);
+  assert.deepEqual(allowed(service), ["fixture.read", "fixture.write", "fixture.send"], "the allow opens that action and no other");
+  // Turning one action off is an explicit deny: it beats the space default, and the switch staying on does not lift it.
+  await toggle(service, capability.action(write.capability_id), false);
+  assert.throws(() => assertMcpActionAuthority(caller, [write], service, ref(write)), { code: "mcp.action_revoked" });
+  assert.deepEqual(allowed(service), ["fixture.read", "fixture.send"]);
+});
+
+test("S-08 SUP-03 a client with its switch on writes no folder that is read-only, and only into one the person set read-write", async t => {
+  const service = permissions(t);
+  await toggle(service, capability.clientUse, true);
+  const check = (effect: EffectClass) => service.check({ scope: { kind: "partition", partitionId: PROJECT }, subject: { kind: "mcp_client", clientId: CLIENT },
+    caller: { principal: { kind: "mcp_client", client_id: CLIENT }, project_id: PROJECT }, capability: capability.dirWrite("linked"), effect });
+  // A linked folder nobody set read-write is not written.
+  assert.deepEqual(check("local_write"), { verdict: "deny", floorId: "directory_read_only", reasonKey: "permissions.deny.read_only" });
+  await service.setDirectoryAccess(person, PROJECT, "linked", "read-only");
+  assert.deepEqual(check("local_write"), { verdict: "deny", floorId: "directory_read_only", reasonKey: "permissions.deny.read_only" });
+  await service.setDirectoryAccess(person, PROJECT, "linked", "read-write");
+  assert.equal(check("local_write").verdict, "allow");
+  assert.equal(check("destructive").verdict, "prompt", "a deletion in a read-write folder still asks (C-08)");
+  await toggle(service, capability.clientUse, false);
+  assert.deepEqual(check("local_write"), { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" });
+});
+
+test("S-08 C-09 turning the switch off refuses a queued call at its last check: its handler never runs", async t => {
+  const service = permissions(t);
+  await toggle(service, capability.clientUse, true);
+  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  t.after(() => local.close());
+  const reference = { project_id: PROJECT, storage_key: "memory:p1" };
+  let writes = 0;
+  const stop = local.actionRegistry(reference).registerProvider({ provider: write.provider, definitions: [write],
+    handlers: [{ capability_id: write.capability_id, handle: () => ++writes }] });
+  t.after(stop);
+  const host = { inspectActions: local.inspectActions.bind(local), actionClient: local.actionClient.bind(local), homeActionClient: local.homeActionClient.bind(local),
+    permissions: { service } } as never;
+  // One call that runs, then one held at its own authority check while the person turns the switch off.
+  const first = await authorizeMcpAction(host, caller, ref(write), reference);
+  assert.equal(await first.service.invoke(first.context, write, {}), 1);
+  const second = await authorizeMcpAction(host, caller, ref(write), reference);
+  const checking = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
+  t.after(() => resume.resolve());
+  const held = second.service.invoke({ ...second.context, validate_authority: async target => {
+    checking.resolve(); await resume.promise; await second.context.validate_authority?.(target);
+  } }, write, {});
+  const refused = assert.rejects(held, { code: "mcp.action_revoked", kind: "forbidden" });
+  await checking.promise;
+  await toggle(service, capability.clientUse, false);
+  resume.resolve();
+  await refused;
+  assert.equal(writes, 1, "the call held when the switch went off wrote nothing");
+});

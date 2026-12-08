@@ -49,7 +49,7 @@ export * from "./ui/environment.js";
 export * from "./ui/composer.js";
 export * from "./ui/composer-strip.js";
 export * from "./ui/recovery-parts.js";
-export * from "./ui/coding-basics.js";
+export * from "./ui/code-basics.js";
 
 export { renderSubtaskConversation, type MwSubtaskContent, type MwSubtaskLink, type MwSubtaskAction, type MwSubtaskMessage, type MwSubtaskDetail, type MwSubtaskConversationView, type MwSubtaskConversationLabels } from "./ui/subtask-conversation.js";
 export * from "./ui/on-demand-help.js";

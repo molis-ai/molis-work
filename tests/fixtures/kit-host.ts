@@ -6,8 +6,8 @@ import { SKILLS_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/skil
 import { PLUGIN_INSTALL_PERMISSIONS, molisWorkHostProjectReference, pluginInstallActions, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { codingProductHost } from "./coding-product-host.js";
 import { cogniaModelResponse } from "./cognia-model-response.js";
-import { signedContentPackage } from "./content-package.js";
-import { newPublisher } from "./code-package.js";
+import { contentBundle } from "./content-package.js";
+import { packageAuthor } from "./code-package.js";
 
 // A real Host with Coding, a project, and the person who reads the AI kit (specs/capability-pack/contract-design.md §4, §7): shared by the
 // kit catalog, export and security tests.
@@ -18,11 +18,11 @@ export async function kitHost(t: TestContext) {
   const person: ActionCallContext = { actor_id: "web-user", project_id: f.project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, locale: "zh",
     user_action: { source: "management", conversation_ref: "kit", message_ref: "confirm" },
     permissions: ["artifact:read", "artifact:write", "storage:private", ...PLUGIN_INSTALL_PERMISSIONS, ...SKILLS_PERMISSIONS, KIT_READ_PERMISSION] };
-  const invoke = <Output = unknown>(definition: { capability_id: string; version: number }, input: unknown, caller: ActionCallContext = person) =>
-    runWithLocale(caller.locale ?? "zh", () => client.invoke(caller, { capability_id: definition.capability_id, version: definition.version }, input)) as Promise<Output>;
-  const install = async (bundle: PluginPackageBundle | object = signedContentPackage(newPublisher())) => {
+  const invoke = <Output = unknown>(definition: { capability_id: string }, input: unknown, caller: ActionCallContext = person) =>
+    runWithLocale(caller.locale ?? "zh", () => client.invoke(caller, { capability_id: definition.capability_id }, input)) as Promise<Output>;
+  const install = async (bundle: PluginPackageBundle | object = contentBundle(packageAuthor())) => {
     const preview = await invoke<{ preview_id: string }>(pluginInstallActions.preview, { bundle });
-    return invoke<{ plugin_id: string; version: string; publisher_key_id: string }>(pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true });
+    return invoke<{ plugin_id: string; version: string }>(pluginInstallActions.confirm, { preview_id: preview.preview_id, consent: true });
   };
   const kit = (caller: ActionCallContext = person) => invoke<KitCatalog>(kitCatalogActions.list, {}, caller);
   return { f, client, person, invoke, install, kit };

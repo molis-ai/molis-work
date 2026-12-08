@@ -6,7 +6,7 @@ import { JELLY_PROJECT_PLUGIN_ID, jellyManifest, JELLY_CLIENT_FACTORY_SCRIPT, JE
  * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
  */
 export const registration: PluginRegistration = {
-  project_plugin_id: JELLY_PROJECT_PLUGIN_ID, catalog_order: 5,
+  project_plugin_id: JELLY_PROJECT_PLUGIN_ID,
   project_runtime: { create: createJellyPlugin,
     package_name: "@molis-ai/molis-work-plugin-jelly", factory_export: "createJellyPlugin" },
   manifest: jellyManifest,
@@ -15,6 +15,5 @@ export const registration: PluginRegistration = {
     contributions: [jellyUiContribution],
     stylesheet: JELLY_STYLES,
     clientFactory: JELLY_CLIENT_FACTORY_SCRIPT,
-    searchRow: { selector: "[data-jelly-id]", idDataset: "jellyId" },
   },
 };

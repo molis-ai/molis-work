@@ -41,7 +41,6 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
   const linkAt = (${objectLinkAt.toString()});
   const hrefFor = (task) => {
     const place = task.open && task.open.id ? { surface: task.open.surface, id: task.open.id, title: task.open.title } : { surface: task.open ? task.open.surface : task.origin.surface };
-    const desktop = new URLSearchParams(location.search).get("desktop"); if (desktop) place.params = { desktop };
     return linkAt("/projects/" + encodeURIComponent(task.project_id), place);
   };
   const render = () => {
@@ -151,7 +150,7 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
         const controller = lineController = new AbortController();
         const reply = await molisWorkRequest(address + "&line_source=" + encodeURIComponent(frame.plugin_uuid) + "&line_partition=" + encodeURIComponent(frame.partition_id ?? "") + "&line_at=" + encodeURIComponent(base.line.read_at), { signal: controller.signal });
         if (controller.signal.aborted || document.hidden || address !== readAddress() || lastAttention !== base || !reply.line) continue;
-        const ref = value => value && JSON.stringify([value.provider_id, value.capability_id, value.version]);
+        const ref = value => value && JSON.stringify([value.provider_id, value.capability_id]);
         const sources = new Set(rows.map(ref));
         const replace = (before, next) => [...before.filter(item => !sources.has(ref(item.source))), ...next.filter(item => sources.has(ref(item.source)))];
         const table = { tasks: replace(base.line.table.tasks, reply.line.table.tasks), issues: replace(base.line.table.issues, reply.line.table.issues) };

@@ -46,7 +46,7 @@ async function toolNames(mcp: LocalMcpServer): Promise<string[]> {
   const listed = (await mcp.handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/list" }))?.result as { tools: Array<{ name: string }> };
   return listed.tools.map(tool => tool.name);
 }
-const todoListTool = `molis_work_v1_action_${todoActions.list.capability_id}__v1`;
+const todoListTool = `molis_work_v1_action_${todoActions.list.capability_id}`;
 // `TestHome.host` is untyped (its fixture's initializer refers to itself), so the rows are named here.
 const callsOf = (home: TestHome, capabilityId: string) => home.host.callLog!.recent(200).filter((row: CallRow) => row.capability_id === capabilityId);
 

@@ -12,7 +12,6 @@ import {
   type EvaluationSampleView,
 } from "@molis-ai/molis-work-contracts/services/evaluation";
 import {
-  OBSERVATION_LIMITS,
   OBSERVATION_PROVIDER_ID,
   observationActions,
   type ObservationCoverageGetOutput,
@@ -28,8 +27,8 @@ import {
 } from "@molis-ai/molis-work-contracts/services/observation";
 import { isActionCommandRecord } from "./unknown-and-funnel.js";
 
-function obsRef(action: { readonly capability_id: string; readonly version: number }): ActionReference {
-  return { capability_id: action.capability_id, version: action.version, provider_id: OBSERVATION_PROVIDER_ID };
+function obsRef(action: { readonly capability_id: string }): ActionReference {
+  return { capability_id: action.capability_id, provider_id: OBSERVATION_PROVIDER_ID };
 }
 
 export function effectiveQueryForSample(
@@ -133,10 +132,10 @@ export async function readRetryReceipts(clientFor: (caller: ActionCallContext) =
   for (const record of commands) {
     if (record.outcome !== "succeeded" || !record.provider_id || !failures.some(failed => failed.project_id === record.project_id
       && failed.work.call_id === record.work.call_id && failed.detail.action === record.detail.action && failed.provider_id === record.provider_id)) continue;
-    const action = typeof record.detail.action === "string" && /^(.+)@(\d+)$/u.exec(record.detail.action);
+    const action = typeof record.detail.action === "string" ? record.detail.action.trim() : "";
     if (!action) continue;
     const scoped = { ...caller, project_id: record.project_id };
-    const reference = { capability_id: action[1]!, version: Number(action[2]), provider_id: record.provider_id };
+    const reference = { capability_id: action, provider_id: record.provider_id };
     const view = await clientFor(scoped).discoverOne(scoped, reference);
     if (!view?.action.result_subject) continue;
     const items = evidenceByRecord.get(record.record_id) ?? [];
@@ -225,14 +224,10 @@ export async function releaseEvaluationSampleHolds(
   sample?: { readonly sample_id: string; readonly version?: number },
 ): Promise<readonly string[]> {
   const series = sample && sample.version === undefined ? sampleHoldSeries(sample.sample_id) : undefined;
-  // A valid sample ID can be longer than the observation ID would allow after adding its version.
-  const fits = (id: string) => Array.from(id).length <= OBSERVATION_LIMITS.ref_text;
   const exact = sample?.version === undefined ? targets : [...targets, sampleHoldTarget(sample.sample_id, sample.version)];
-  const validTargets = exact.filter(target => fits(target.hold_id) && fits(target.sample_id));
-  const versionSeries = series && fits(series.hold_id_prefix + "1") && fits(series.sample_id_prefix + "1") ? series : undefined;
-  if (!validTargets.length && !versionSeries) return [];
+  if (!exact.length && !series) return [];
   const result = await client.invoke(nestedCaller, obsRef(observationActions.holdsRelease), {
-    targets: validTargets, ...(versionSeries ? { version_series: versionSeries } : {}),
+    targets: exact, ...(series ? { version_series: series } : {}),
   }) as ObservationHoldReleaseResult;
   return result.released_hold_ids;
 }

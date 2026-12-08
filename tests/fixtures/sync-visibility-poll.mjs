@@ -44,7 +44,7 @@ try {
   replica.conflicts = () => { scans++; return conflicts(); };
   const manifest = createPersonalNotesSample().definition.manifest, installed = {
     plugin_id: manifest.plugin_uuid, install_id: 'fixture', installation_generation: 1, version: manifest.version,
-    state: 'running', publisher_id: manifest.publisher.publisher_id, publisher_signature: manifest.publisher.signature, grants: ['storage:private'],
+    state: 'running', grants: ['storage:private'],
   };
   const instance = { install_id: installed.install_id, active: () => true, contribution: { sync: [{ collection_id: 'notes', replica }] } };
   const binding = await bindRuntimeSyncCollection({ manifest: () => manifest, enabledPluginIds: () => [manifest.plugin_uuid], activeInstance: () => instance },
@@ -60,7 +60,7 @@ try {
   service = await createPersonalSync(home, space, lease, catalog.withCatalog, lease.assertCurrent, async () => [registration], undefined, catalog.read);
   await service.refreshCatalog();
   const selections = service.status().collections.map(row => row.selection);
-  assert.equal(selections.length, 16);
+  assert.equal(selections.length, 17);
   await service.save({ spaceId: space.spaceId, revision: 0, selections });
   const namespace = syncNamespace(registration.selection);
   if (process.env.MOLIS_TEST_SYNC_HTTP === '1') {
@@ -81,7 +81,7 @@ try {
     assert.equal(code, 200, JSON.stringify(data));
     return data;
   };
-  const info = async () => (await get('/api/sync')).collections.find(row => row.selection.plugin_id === manifest.plugin_uuid);
+  const info = async () => (await get('/api/sync')).collections.find(row => row.selection.plugin_uuid === manifest.plugin_uuid);
   const page = cursor => get('/api/sync/conflicts', { namespace, after: cursor.key, snapshot: cursor.snapshot, waiting: String(cursor.waiting) });
   const first = await info(), cursor = replica.cursor();
   const warmOpens = [], latencies = [];

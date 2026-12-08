@@ -8,7 +8,7 @@ export { countGoalDecisions } from "@molis-ai/molis-work-plugin-goals";
 export type MolisWorkWebView = ReturnType<typeof buildMolisWorkWebView>;
 export type { WebSettingsProject, WebInstallationDiagnostics, MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
 
-export { type GoalPresentationState as WebGoalStatus, GOALS_PRESENTATION_STATES as WEB_GOAL_STATUSES, type GoalsInputBinding as WebInputBinding, type GoalsPolicyBinding as WebPolicyBinding, type GoalsDecisionEvent as WebEventRecord, type GoalsDocumentView as WebGoalView } from "@molis-ai/molis-work-plugin-goals";
+export { type GoalPresentationState as WebGoalStatus, GOALS_PRESENTATION_STATES as WEB_GOAL_STATUSES, type GoalsInputBinding as WebInputBinding, type GoalsDecisionEvent as WebEventRecord, type GoalsDocumentView as WebGoalView } from "@molis-ai/molis-work-plugin-goals";
 export type { WebProjectNavigation, WebSettingsSection } from "@molis-ai/molis-work-app-workbench";
 export { GOAL_TREE_STATUS_ORDER, sortGoalTreeItems } from "@molis-ai/molis-work-plugin-goals";
 export {
@@ -22,14 +22,15 @@ export type { MolisWorkOnboardingRenderOptions } from "@molis-ai/molis-work-app-
 // The platform's words, as the Host installs them when it starts: pages say stable keys (`t`) as well as `L`.
 installHostUiText();
 const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);
-export const { renderMolisWorkProjectIndex, renderMolisWorkSettings, renderMolisWorkOnboarding, renderMolisWorkProjectSettingsHub, renderMolisWorkProjectSettings, renderMolisWorkProjectGuidanceSettings, renderMolisWorkPlanningLibrary, renderMolisWorkPlanningMethodPage, renderMolisWorkPlanningSettings, renderMolisWorkWorkbenchStylesheet, renderMolisWorkPluginBaseStylesheet, renderMolisWorkArrivalStylesheet, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchClientScript } = renderer;
+export const { renderMolisWorkProjectIndex, renderMolisWorkSettings, renderMolisWorkOnboarding, renderMolisWorkProjectSettingsHub, renderMolisWorkProjectSettings, renderMolisWorkProjectGuidanceSettings, renderMolisWorkWorkbenchStylesheet, renderMolisWorkPluginBaseStylesheet, renderMolisWorkArrivalStylesheet, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchClientScript } = renderer;
 
 /** Legacy test fixtures supply facts directly; only the owners convert these into UI models or HTML. */
-function ownerStageFacts(view: MolisWorkWebView & { feed?: FeedSnapshot; feed_source_catalog?: FeedStageData["source_catalog"]; feed_connector_auth?: FeedStageData["connector_auth"] }): MolisWorkWebView {
+type FixtureGoalListItem = { goal: { goal_id: string; title: string } };
+function ownerStageFacts(view: MolisWorkWebView & Partial<{ goals: readonly FixtureGoalListItem[]; archived_goals: readonly FixtureGoalListItem[]; trashed_goals: readonly FixtureGoalListItem[] }> & { feed?: FeedSnapshot; feed_source_catalog?: FeedStageData["source_catalog"]; feed_connector_auth?: FeedStageData["connector_auth"] }): MolisWorkWebView {
   const facts = view.feed ?? { sources: [], feed_items: [], attention_entries: [], runs: [], out_rules: [] };
-  const { attention_entries, ...snapshot } = facts;
-  const feed: FeedStageData = { snapshot: { ...snapshot, offset: 0, next_offset: null, facets: snapshot.feed_items.map(item => ({ source_id: item.source_id ?? "", label: item.source_label, count: 1 })) }, attention_entries, source_catalog: view.feed_source_catalog ?? [],
-    connector_auth: view.feed_connector_auth ?? { github: { bound: false }, gmail: { bound: false } },
+  const { attention_entries, feed_items, ...snapshot } = facts;
+  const feed: FeedStageData = { snapshot: { ...snapshot, items: feed_items, next_cursor: null, run_cursors: {}, facets: feed_items.map(item => ({ source_id: item.source_id ?? "", label: item.source_label, count: 1 })) }, attention_entries, source_catalog: view.feed_source_catalog ?? [],
+    connector_auth: view.feed_connector_auth ?? { github: { bound: false }, gmail: { bound: false } }, rule_authoring_here: true,
     source_messages: Object.fromEntries(facts.sources.map(source => [source.source_id, facts.feed_items.filter(item => item.source_id === source.source_id).slice(0, 3).map(item => item.title)])),
     source_presentations: Object.fromEntries(facts.sources.flatMap(source => {
       const id = feedSourcePresentationId(source);
@@ -38,7 +39,7 @@ function ownerStageFacts(view: MolisWorkWebView & { feed?: FeedSnapshot; feed_so
   const subjects = attention_entries.map(entry => {
     const record = entry.subject_type === "feed_item" ? facts.feed_items.find(item => item.item_id === entry.subject_id)
       : entry.subject_type === "source_fault" ? facts.sources.find(source => source.source_id === entry.subject_id)
-      : [...view.goals, ...view.archived_goals, ...view.trashed_goals].find(goal => goal.goal.goal_id === entry.subject_id)?.goal;
+      : [...(view.goals ?? []), ...(view.archived_goals ?? []), ...(view.trashed_goals ?? [])].find(goal => goal.goal.goal_id === entry.subject_id)?.goal;
     return { entry_key: attentionEntryKey(entry), title: record ? "title" in record ? record.title : record.name : null,
       source_label: record && "source_label" in record ? record.source_label || record.source_kind : record && "name" in record ? record.name : null };
   });
@@ -48,8 +49,8 @@ function ownerStageFacts(view: MolisWorkWebView & { feed?: FeedSnapshot; feed_so
 export function renderPersistedFeedItemDetail(item: FeedItemRecord, routePrefix = "") {
   return runWithLocale(currentLocale(), () => runWithRegisteredText(registeredBuiltinText(feedManifest)!, () => {
     const stage = renderer.stageFragmentModel("feed", { route_prefix: routePrefix, shown_plugins: ["feed"], project: null, demo: false },
-      { item, inbox_active: false, promote_available: true }, { id: item.item_id, surface: "persisted-detail" });
-    return feedUiContribution.render({ contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "persisted-detail", model: buildFeedReaderUiModel(stage) });
+      { item, materials: { items: item.materials, next_cursor: null }, inbox_active: false, promote_available: true }, { id: item.item_id, surface: "persisted-detail" });
+    return feedUiContribution.render({ contribution_id: FEED_UI_CONTRIBUTION_ID, surface: "persisted-detail", model: buildFeedReaderUiModel(stage as Parameters<typeof buildFeedReaderUiModel>[0]) });
   }));
 }
 export const renderFeedWorkbenchFragment = (view: MolisWorkWebView) => {
@@ -62,13 +63,13 @@ export const renderMolisWorkWorkbenchWithPluginStylesheets = (): string => rende
   + [...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].map((entry) => pluginOnDemandStylesheet(entry.project_plugin_id) ?? "").join("");
 
 /** Existing fixtures supply the owner-read collection; production obtains it through the declared stage action. */
-export function renderMolisWorkWeb(view: MolisWorkWebView, goalId?: string, archive = false, trash = false, token = "", desktop = false, cli: Record<string, boolean> = {}): string {
+export function renderMolisWorkWeb(view: MolisWorkWebView, goalId?: string, archive = false, trash = false, token = "", cli: Record<string, boolean> = {}): string {
   view = ownerStageFacts(view);
   const selection = trash ? "trash" : archive ? "archive" : "current";
   return renderer.renderMolisWorkWeb({ ...view, page_owner: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", cli_availability: cli,
     stage_request: { ...view.stage_request, goals: { collection: selection, ...(goalId ? { goal_id: goalId } : {}) } },
     stage_data: { ...view.stage_data, goals: { collection: view, selection, selected: null, presentation_states: [] } },
-  }, token, desktop);
+  }, token);
 }
 function fragment(surface: string, view: MolisWorkWebView, goalId: string | undefined, selection: "current" | "archive" | "trash"): string {
   return renderer.declaredPageSurface("1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", surface, view, { collection: view, selection, selected: null, presentation_states: [] }, goalId ? { goal_id: goalId } : {});

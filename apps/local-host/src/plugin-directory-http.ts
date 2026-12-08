@@ -41,7 +41,7 @@ async function listGrants(context: WebRequestContext, grants: Awaited<ReturnType
   const names = grants.some(grant => grant.project_id) ? new Map(await context.composition.withCatalog({ homeDirectory: context.serverOptions.homeDirectory },
     catalog => catalog.listPartitions().map(project => [project.project_id, project.display_name] as const))) : new Map<string, string>();
   const perPartition = perPartitionPlugins(context.serverOptions.homeDirectory!);
-  return grants.map(({ install_id: _install, actor_id: _actor, device: _device, inode: _inode, ...grant }) => ({ ...grant,
+  return grants.map(({ actor_id: _actor, ...grant }) => ({ ...grant,
     project_name: grant.project_id ? names.get(grant.project_id) ?? grant.project_id : null, every_space: grant.project_id === null && perPartition.has(grant.plugin_id) }));
 }
 
@@ -57,7 +57,7 @@ async function selectDirectory(context: WebRequestContext, project?: LocalHostPr
       throw new ActionError("actions.input_invalid", "请指定请求目录的插件，目录由系统选择器选择");
     const page = pluginPageRequest(request);
     if (page && (page.plugin_id !== body.plugin_id || page.project_id !== (project?.project_id ?? null))) throw new ActionError("actions.forbidden", "页面不能为其他插件或项目请求目录");
-    await localHost.homePlugins?.ready();
+    await localHost.shelf?.ready();
     if (project) await localHost.withProject(project, async () => {});
     const grant = await directoryForHome(serverOptions.homeDirectory).select({ plugin_id: body.plugin_id,
       project_id: project?.project_id ?? null, actor_id: LOCAL_PERSON_ACTOR_ID }, serverOptions.chooseDirectory, page ? AbortSignal.any([controller.signal, page.signal]) : controller.signal);

@@ -16,7 +16,7 @@ const version = (state: AgentDelegationState) => JSON.stringify([state.storage_v
 type ActionNames = ReadonlyMap<string, { title: string; provider: string }>;
 const scopeName = (scope: AgentDelegationScope, actions?: ActionNames) => scope.kind === "command-exact" ? scope.workspace_path
   : scope.kind === "mcp-exact" ? scope.tool
-  : actions?.get(JSON.stringify([scope.action.capability_id, scope.action.version, scope.action.provider_id]))?.title ?? scope.action.capability_id;
+  : actions?.get(JSON.stringify([scope.action.capability_id, scope.action.provider_id]))?.title ?? scope.action.capability_id;
 
 function entry(store: WorkDelegationStore, state: AgentDelegationState, uses: ReadonlyMap<string, string>, work?: StoredWork,
   owners?: ReadonlyMap<string, string>, actions?: ActionNames): AuthorizationEntry | undefined {
@@ -24,7 +24,7 @@ function entry(store: WorkDelegationStore, state: AgentDelegationState, uses: Re
   if (!row) return undefined;
   const subject = state.subject, canChange = state.lifecycle === "open" && row.revoked_at === null;
   const status = store.cancellationPending(subject) || state.lifecycle === "ending" ? "settling" : state.lifecycle === "ended" ? "ended"
-    : row.revoked_at ? "revoked" : row.expires_at && Date.parse(row.expires_at) <= store.now() ? "expired" : row.mode === "automatic" ? "active" : "restricted";
+    : row.revoked_at ? "revoked" : row.mode === "automatic" ? "active" : "restricted";
   const executor = subject.executor.plugin_id;
   return { owner: "work-delegation", id: workDelegationKey(subject), expected: version(state), project_id: subject.project_id,
     title: work?.title ?? (subject.kind === "ongoing" ? t.text("workbench.authorization.ongoing-delegation")

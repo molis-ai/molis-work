@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import type { ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionDelegationScope, AgentDelegationScope, AgentDelegationState, AgentDelegationSubject } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { WorkDelegationStore, actionDigest, reviewProposalVersion, type WorkDelegationStorage, type ReviewDecisionControl } from "@molis-ai/molis-work-service-agent-host";
+import { WorkDelegationStore, reviewProposalVersion, type WorkDelegationStorage, type ReviewDecisionControl } from "@molis-ai/molis-work-service-agent-host";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { createPagesActionHandlers, ownPagesStores, pagesActions, pagesManifest, PagesStore, PAGES_DATABASE, PAGES_ACTIONS, PAGES_ACTION_PERMISSIONS, PAGES_SUBJECT_KIND } from "@molis-ai/molis-work-plugin-pages";
 
@@ -41,13 +41,13 @@ async function fixture(t: TestContext) {
     prepareImport: async () => { throw new Error("unused"); },
     promote: async () => assert.fail("a permission decision must not publish a document") }) });
   t.after(async () => { await store.close(); unregister(); pages.close(); db.close(); });
-  const caller: ActionCallContext = { actor_id: "person", audience: "agent", principal: { kind: "assistant" }, actor_kind: "runtime", project_id: "a", permissions: PAGES_ACTION_PERMISSIONS,
+  const caller: ActionCallContext = { actor_id: "person", audience: "agent", principal: { kind: "assistant" }, project_id: "a", permissions: PAGES_ACTION_PERMISSIONS,
     assert_authority_current: () => { if (!flags.action) throw new Error("original action revoked"); } };
   const catalog = await service.discover(caller), doc = pages.create({ title: "Original" });
   const view = (key: keyof typeof pagesActions) => catalog.find(row => row.capability_id === pagesActions[key].capability_id)!;
   const owner = { provider_id: provider.provider_id, installation_generation: "pages-1", kind: PAGES_SUBJECT_KIND };
   const proposal = (key: keyof typeof pagesActions, input: unknown, patch: Partial<Proposal> = {}): Proposal => ({ work_epoch: work.epoch, view: view(key), input,
-    provider_installation_generation: "pages-1", confirmation_required: flags.confirm,
+    confirmation_required: flags.confirm,
     target_owners: { document: { identity: owner, assertCurrent() { if (!flags.target) throw new Error("original target replaced"); } } }, ...patch });
   const control = (p: Proposal): ReviewDecisionControl => {
     const original = service.prepareReview(caller, p.view, p.input), confirm = p.confirmation_required;
@@ -55,14 +55,14 @@ async function fixture(t: TestContext) {
   };
   const decide = (p: Proposal, held = control(p)) => store.actionDecision(subject, p, held);
   const scopes = (selected: ActionView = view("update")): AgentActionDelegationScope => ({ kind: "action-objects",
-    action: { capability_id: selected.capability_id, version: selected.version, provider_id: provider.provider_id }, declaration_digest: actionDigest(selected), provider_installation_generation: "pages-1",
+    action: { capability_id: selected.capability_id, provider_id: provider.provider_id },
     operations: [{ key: "edit", targets: { document: { owner, ids: [doc.id] } } }] });
   const grant = async (ranges: readonly AgentDelegationScope[], mode: "automatic" | "confirm" | "read-only" = "automatic", forSubject = subject) => {
     const current = await store.read(forSubject);
     return store.grant(forSubject, { expected_version: current?.storage_version ?? 0, mode, scopes: ranges, expires_at: null }, userControl);
   };
-  const exact = (p: Proposal): AgentDelegationScope => ({ kind: "action-exact", action: { capability_id: p.view.capability_id, version: p.view.version, provider_id: provider.provider_id },
-    declaration_digest: actionDigest(p.view), provider_installation_generation: "pages-1", input_json: canonicalJsonText(p.input)! });
+  const exact = (p: Proposal): AgentDelegationScope => ({ kind: "action-exact", action: { capability_id: p.view.capability_id, provider_id: provider.provider_id },
+    input_json: canonicalJsonText(p.input)! });
   return { store, work, pages, doc, service, caller, flags, faults, proposal, decide, control, scopes, grant, exact, view, unregister, restart: () => new WorkDelegationStore(storage) };
 }
 
@@ -74,7 +74,7 @@ test("APR-07/08: current object scope permits changed content through real Pages
   if (permit.decision.state !== "delegation") throw new Error("expected delegation");
   assert.deepEqual(permit.decision.source, { kind: "delegation", delegation: { id: saved.selection_id, revision: 1, grantor_id: "person", work_epoch: f.work.epoch } });
   await f.service.invoke({ ...f.caller, validate_authority: () => permit.beforeEffect(), assert_authority_current: () => permit.assertCurrent() },
-    { capability_id: p.view.capability_id, version: p.view.version, provider_id: p.view.provider.provider_id }, p.input);
+    { capability_id: p.view.capability_id, provider_id: p.view.provider.provider_id }, p.input);
   const after = f.pages.get(f.doc.id); assert.equal(after.title, "Changed"); assert.equal(after.version, f.doc.version + 1);
   assert.equal((await f.decide(f.proposal("update", { id: f.doc.id, title: "Another" }))).decision.state, "delegation");
   assert.equal((await f.decide(f.proposal("update", { id: f.doc.id, folder_id: "" }))).decision.state, "confirm");
@@ -148,16 +148,15 @@ test("APR-08/11: target fences guard matched object grants without blocking orig
   assert.equal(f.pages.get(f.doc.id).title, "Original");
 });
 
-test("APR-08/11: object identity needs the exact target owner and fence, installation and declaration", async t => {
+test("APR-08/11: object identity needs the exact target owner and live fence while surviving installation generation and declaration digest changes", async t => {
   const f = await fixture(t), p = f.proposal("update", { id: f.doc.id, title: "Proposed" }); await f.grant([f.scopes()]);
-  const owners: Proposal["target_owners"][] = [{}, { document: { ...p.target_owners.document!, identity: { ...p.target_owners.document!.identity, kind: "other-kind" } } },
-    { document: { ...p.target_owners.document!, identity: { ...p.target_owners.document!.identity, installation_generation: "new-target" } } }];
-  for (const target_owners of owners) {
+  const badOwners: Proposal["target_owners"][] = [{}, { document: { ...p.target_owners.document!, identity: { ...p.target_owners.document!.identity, kind: "other-kind" } } },
+    { document: { ...p.target_owners.document!, identity: { ...p.target_owners.document!.identity, provider_id: "other-provider" } } }];
+  for (const target_owners of badOwners) {
     assert.equal((await f.decide({ ...p, target_owners })).decision.state, "confirm");
   }
-  assert.equal((await f.decide({ ...p, provider_installation_generation: "new-provider" })).decision.state, "confirm");
-  assert.equal((await f.decide({ ...p, provider_installation_generation: null })).decision.state, "confirm");
-  await f.grant([{ ...f.scopes(), declaration_digest: "previous-declaration" }]); assert.equal((await f.decide(p)).decision.state, "confirm");
+  // Decision 70 / P3b: grants are keyed by stable provider & target identity, surviving target installation_generation updates.
+  assert.equal((await f.decide({ ...p, target_owners: { document: { ...p.target_owners.document!, identity: { ...p.target_owners.document!.identity, installation_generation: "new-target" } } } })).decision.state, "delegation");
   await f.grant([f.scopes()]);
   await assert.rejects(f.decide({ ...p, target_owners: { document: { identity: p.target_owners.document!.identity, assertCurrent: async () => {} } } }), { code: "actions.async_required" });
   const permit = await f.decide(p); f.flags.target = false; assert.throws(() => permit.assertCurrent(), /target replaced/);
@@ -181,7 +180,7 @@ test("APR-07/11: final control rejects revoke during owner await and the actual 
   const permit = await f.decide(p, { assertCurrent: original.assertCurrent, beforeEffect: async () => { await original.beforeEffect(); if (wait) { entered.resolve(); await resume.promise; } } });
   wait = true;
   const refused = assert.rejects(f.service.invoke({ ...f.caller, validate_authority: () => permit.beforeEffect(), assert_authority_current: () => permit.assertCurrent() },
-    { capability_id: p.view.capability_id, version: p.view.version, provider_id: p.view.provider.provider_id }, p.input), { code: "agent.delegation_changed" });
+    { capability_id: p.view.capability_id, provider_id: p.view.provider.provider_id }, p.input), { code: "agent.delegation_changed" });
   await entered.promise; await f.store.revoke(subject, changed(saved), userControl); resume.resolve(); await refused;
   assert.equal(f.pages.get(f.doc.id).title, "Original"); assert.equal(f.pages.get(f.doc.id).version, 1);
   assert.throws(() => permit.assertCurrent(), { code: "agent.delegation_changed" });

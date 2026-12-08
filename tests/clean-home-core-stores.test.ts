@@ -1,59 +1,53 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { describeSqliteSchema, openBaselineHomeSqlite, registerHomeTables, releaseHeldHomeSqlite, STORAGE_SPACE_SCHEMA_SQL, withHomeDatabase } from "@molis-ai/molis-work-storage";
-import { AssistantStore, ASSISTANT_STORE_BASELINE, homeStores } from "@molis-ai/molis-work-app-local-host";
+import { describeSqliteSchema, ensureStorageSpace, homeSqlitePath, openBaselineHomeSqlite, personalStorageSpace, readDatabaseSpace, registerHomeTables, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
+import { AssistantStore, ASSISTANT_STORE_BASELINE } from "@molis-ai/molis-work-app-local-host";
 import { createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 import { openCharacters } from "@molis-ai/molis-work-module-characters";
 import { MAINLINE_HOME_TABLES, MainlineStore } from "@molis-ai/molis-work-service-mainline";
 
 const cases = [
-  // V7 (batch 106, user 2026-11-24): functions.db was reset to its v1 baseline.
-  { name: "functions", version: 1, file: "functions/functions.db", table: "function_scene_bindings",
-    seed: "INSERT INTO function_scene_bindings VALUES ('scene', 'project', '{}', 'revision', 'time')",
+  { name: "functions", table: "function_scene_bindings",
     open: (home: string) => { const service = createFunctionsService({ home, credential: () => null }); return () => service.close(); } },
-  { name: "assistant", version: 1, file: "assistant/assistant.db", table: "assistant_settings",
-    seed: "INSERT INTO assistant_settings VALUES ('owner', 'setting', 1, 'retained')",
-    open: (home: string) => { const db = openBaselineHomeSqlite(home, "assistant", ASSISTANT_STORE_BASELINE); try { new AssistantStore(db); return () => db.close(); } catch (error) { db.close(); throw error; } } },
-  { name: "characters", version: 1, file: "characters/characters.sqlite", table: "character_records",
-    seed: "INSERT INTO character_records VALUES ('draft', 'owner', 'time', '{}')",
+  { name: "assistant", table: "assistant_settings",
+    open: (home: string) => { const db = openBaselineHomeSqlite(home, "home", ASSISTANT_STORE_BASELINE); try { new AssistantStore(db); return () => db.close(); } catch (error) { db.close(); throw error; } } },
+  { name: "characters", table: "character_records",
     open: (home: string) => { const store = openCharacters(home, "owner"); return () => store.close(); } },
 ];
-const shape = (sql: string) => { const db = new DatabaseSync(":memory:"); try { db.exec(sql); return describeSqliteSchema(db); } finally { db.close(); } };
+
 for (const item of cases) {
-  const sql = homeStores().stores.find(store => store.path === item.name)!.library!.baseline.schema;
-  test(`RAC-2364 ${item.name} creates and reopens current complete schema at ${item.version}`, () => {
+  test(`RAC-2364 SLIM-05 ${item.name} creates and reopens its tables cleanly in unified home/home.db`, () => {
     const home = mkdtempSync(join(tmpdir(), `clean-home-${item.name}-`));
     try {
       item.open(home)(); item.open(home)();
-      const db = new DatabaseSync(join(home, item.file), { readOnly: true });
+      const db = new DatabaseSync(homeSqlitePath(home, "home"), { readOnly: true });
       try {
-        assert.equal(db.prepare("PRAGMA user_version").get()!.user_version, item.version);
-        assert.deepEqual(describeSqliteSchema(db), shape(STORAGE_SPACE_SCHEMA_SQL + sql));
+        assert.ok(describeSqliteSchema(db).tables[item.table], `${item.table} exists in home/home.db`);
+        assert.deepEqual(readDatabaseSpace(db), ensureStorageSpace(home));
         assert.equal(db.prepare("PRAGMA integrity_check").get()!.integrity_check, "ok");
         assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
       } finally { db.close(); }
-    } finally { rmSync(home, { recursive: true, force: true }); }
+    } finally { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); }
   });
-  for (const version of [0, ...(item.version > 1 ? [item.version - 1] : []), item.version + 1]) test(`RAC-2365 ${item.name} refuses current nonempty schema at version ${version} without changing facts or bytes`, () => {
-    const home = mkdtempSync(join(tmpdir(), `clean-home-${item.name}-refusal-`)), file = join(home, item.file);
+  test(`RAC-2365 C-11 ${item.name} refuses a foreign space binding in home/home.db without altering bytes`, () => {
+    const home = mkdtempSync(join(tmpdir(), `clean-home-${item.name}-refusal-`)), file = homeSqlitePath(home, "home");
     try {
-      mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-      const seeded = new DatabaseSync(file); seeded.exec(sql); seeded.exec(item.seed); seeded.exec(`PRAGMA user_version = ${version}`); seeded.close(); chmodSync(file, 0o600);
-      const before = readFileSync(file);
-      assert.throws(() => item.open(home), (error: { code?: string; details?: { found?: number; expected?: number } }) =>
-        error.code === (version === 0 ? "storage.schema_version_mismatch" : version < item.version ? "storage.upgrade_pending" : "storage.store_too_new") && error.details?.found === version && error.details?.expected === item.version);
-      assert.deepEqual(readFileSync(file), before);
-      const kept = new DatabaseSync(file, { readOnly: true });
+      item.open(home)();
+      releaseHeldHomeSqlite(home);
+      const foreign = personalStorageSpace("https://issuer.example", "test", "other-person");
+      const seeded = new DatabaseSync(file);
       try {
-        assert.equal(kept.prepare(`SELECT count(*) AS n FROM ${item.table}`).get()!.n, 1);
-        assert.equal(kept.prepare("PRAGMA user_version").get()!.user_version, version);
-        assert.deepEqual(describeSqliteSchema(kept), shape(sql));
-      } finally { kept.close(); }
-    } finally { rmSync(home, { recursive: true, force: true }); }
+        seeded.prepare("UPDATE molis_storage_space SET space_id = ?, descriptor = ? WHERE singleton = 1").run(foreign.spaceId, JSON.stringify(foreign));
+        seeded.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+      } finally { seeded.close(); }
+      const before = readFileSync(file);
+      assert.throws(() => item.open(home), /SPACE_OWNERSHIP_MISMATCH|space_ownership_mismatch/);
+      assert.deepEqual(readFileSync(file), before);
+    } finally { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); }
   });
 }
 

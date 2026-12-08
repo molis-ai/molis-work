@@ -24,27 +24,27 @@ export const LOCAL_TOOLS: PluginLocalToolsDeclaration = {
 export function localToolsProbe(name = "toolsprobe", declaration: PluginLocalToolsDeclaration | null = LOCAL_TOOLS) {
   const id = testPluginUuid(`com.example.${name}`), permissions = ["storage:private", PLUGIN_LOCAL_TOOLS_PERMISSION], contexts: PluginStartContext[] = [];
   const action = (suffix: string, operation: "query" | "command"): ActionDefinition<{ path?: string }, unknown> => ({
-    capability_id: `${name}.${suffix}`, version: 1, operation,
+    capability_id: `${name}.${suffix}`, operation,
     action: { title: suffix, description: "Ask the Host's local tools service", kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "home", audiences: ["user"],
       permissions: [PLUGIN_LOCAL_TOOLS_PERMISSION], subject_kinds: [], scheduling: "concurrent",
       input_schema: { type: "object", properties: { path: { type: "string" } } } },
   });
   const find = action("find", "query"), check = action("check", "query"), refresh = action("refresh", "command");
   const client = (): PluginLocalToolsClient => contexts.at(-1)?.services?.localTools ?? assert.fail("no local tools service");
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app",
-    publisher: { publisher_id: "example", signature: `local-tools-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: permissions.map(permission => ({ permission, reason: "Look for tools" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [find, check, refresh],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [find, check, refresh],
     ...(declaration ? { local_tools: declaration } : {}) },
     async start(context) {
       contexts.push(context);
       return { kind: "app", views: [], actions: [
         { ...find, handle: () => client().find() },
-        { ...check, handle: (_caller, input) => client().isExecutable(input.path ?? "") },
+        { ...check, handle: (_caller, input) => client().isExecutable((input as { path?: string }).path ?? "") },
         { ...refresh, handle: () => client().refresh() },
       ] };
     } };
-  return { id, definition, permissions, contexts, find, check, refresh, client, /** The service is told to a plugin of the Host's build alone (S-79): the fixture stands in for one, so it is started with that trust. */
+  return { id, definition, permissions, contexts, find, check, refresh, client, /** Started as a plugin of the Host's build: the service is the same for an installed code package (S-79), and this fixture runs in the Host's process. */
     entry: () => ({ definition: registerHostCode(definition) }),
     caller: (projectId: string | null = null) => person(permissions, projectId) };
 }

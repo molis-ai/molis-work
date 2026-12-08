@@ -10,6 +10,7 @@ import { cogniaActions, linksFor, scanCogniaDirectory, type CogniaStore, type Im
 import { openCogniaStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { directoryForHome } from "@molis-ai/molis-work-app-local-host";
 import { serveHomeRuntime, person } from "./fixtures/home-runtime.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 const text = (path: string, body: string): ImportFile => ({ path, data: Buffer.from(body).toString("base64") });
 function fixture(fn: (store: CogniaStore, home: string, t: TestContext) => void | Promise<void>) { return async (t: TestContext) => { const home = mkdtempSync(join(tmpdir(), "cognia-store-")); const store = openCogniaStore(home); try { await fn(store, home, t); } finally { store.close(); rmSync(home, { recursive: true, force: true }); } }; }
 const preview = (store: CogniaStore, files: ImportFile[], locator = "local:/vault") => store.preview({ name: "vault", kind: "obsidian", locator, files });
@@ -50,6 +51,24 @@ test("separate store connections serialize identical preview commits without dup
   const p = preview(store, [text("x.md", "# X")]), other = openCogniaStore(home); try { const first = store.commit(p.id), second = other.commit(p.id); assert.deepEqual(first, second); assert.equal(other.materials().length, 1); assert.equal(other.materials()[0]!.revision, 1); } finally { other.close(); }
 }));
 
+test("BP cognia imported material editable: an edited import is marked edited here, and importing its source again keeps that version and says so", fixture((store) => {
+  const first = store.commit(preview(store, [text("a.md", "# A\n来源正文"), text("b.md", "# B\n另一篇")]).id), id = first.material_ids[0]!;
+  const edited = store.updateMaterial(id, { title: "本人标题", body: "本人改过的正文" });
+  assert.equal(edited.revision, 2); assert.equal(edited.edited, true); assert.equal(edited.source_id, first.source_id);
+  const again = preview(store, [text("a.md", "# A\n来源又改了"), text("b.md", "# B\n另一篇也改了")]);
+  assert.deepEqual(again.entries.map(entry => [entry.path, entry.status]), [["a.md", "kept"], ["b.md", "update"]]);
+  const receipt = store.commit(again.id);
+  assert.equal(receipt.kept, 1); assert.equal(receipt.updated, 1); assert.ok(receipt.material_ids.includes(id));
+  assert.equal(receipt.entries.find(entry => entry.path === "a.md")?.status, "kept");
+  assert.equal(store.read(id).body, "本人改过的正文", "the person's version is kept"); assert.equal(store.read(id).revision, 2);
+  // Edited after the preview: the commit keeps it too, instead of refusing the batch.
+  const late = preview(store, [text("b.md", "# B\n第三版")]), other = store.materials().find(m => m.path === "b.md")!;
+  store.updateMaterial(other.id, { title: "B", body: "本人后来改的" });
+  assert.equal(store.commit(late.id).kept, 1); assert.equal(store.read(other.id).body, "本人后来改的");
+  // A manual material is the person's own: editing it marks nothing.
+  const manual = store.createMaterial({ title: "手写", body: "正文" });
+  assert.equal(store.updateMaterial(manual.id, { title: "手写", body: "改过" }).edited, undefined);
+}));
 test("资料与来源移出当前列表后固定版本仍可读，领域与草稿可管理", fixture((store) => {
   const domain = store.createDomain("旧领域");
   assert.equal(store.renameDomain(domain.id, "新领域").name, "新领域");
@@ -170,7 +189,7 @@ test("a directory with more files than a batch holds is refused whole as too lar
 
 async function scanDirectory(t: TestContext, vault: string) {
   const f = await serveHomeRuntime(t), space = await f.personal(["cognia"]);
-  const caller = person(["cognia:read", "cognia:write", "directory:read"], space.project_id), client = f.host.actionClient(space.reference, false);
+  const caller = person(["cognia:read", "cognia:write", "directory:read"], space.project_id), client = typedActionClient(f.host.actionClient(space.reference, false));
   assert.equal((await f.request(`/projects/${space.project_id}/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library`)).status, 200); // the partition instance is running before the person picks a folder for it
   const grant = await directoryForHome(f.home).select({plugin_id: "1057ecf4-58a6-4c70-9d49-8f55c16483f6", project_id: space.project_id, actor_id: caller.actor_id}, async () => ({status: "picked", path: vault}));
   assert.ok(grant);
@@ -234,7 +253,7 @@ test("F-plugins-rest-07: batch_bytes check does not poison subsequent small file
   const scanned = await scanCogniaDirectory({
     async read(request) {
       if (request.kind === "directory") {
-        return { outcome: "directory", entries: Array.from({ length: 5 }, (_, i) => ({ kind: "file" as const, name: `f${i}.pdf`, path: [`f${i}.pdf`], size: 10 })), truncated: false };
+        return { outcome: "directory", items: Array.from({ length: 5 }, (_, i) => ({ kind: "file" as const, name: `f${i}.pdf`, path: [`f${i}.pdf`], size: 10 })), next_cursor: null };
       }
       return { outcome: "bytes", bytes: 8_000_000, data: "AA==" };
     },

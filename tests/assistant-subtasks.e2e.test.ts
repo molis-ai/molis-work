@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AssistantNotice, AssistantScope, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-model.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
 import { holdSubtaskDraft } from "./fixtures/subtask-draft-barrier.js";
@@ -14,7 +16,7 @@ const userTexts = (body: ModelWire) => body.messages.filter(message => message.r
 for (const place of ["project", "home"] as const) for (const source of ["work", "sdk"] as const) test(`Assistant ${place} ${source} child opens in the shared float, continues its own context, and leaves main input untouched`, { timeout: 120_000 }, async t => {
   let parentCalls = 0, childCalls = 0; const bodies: ModelWire[] = [];
   const followUp = Promise.withResolvers<void>(); t.after(() => followUp.resolve());
-  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { prepareHome: async home => {
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, prepareHome: async home => {
     await recordingTextModel(t, home, async body => {
       bodies.push(body);
       const words = userTexts(body).join("\n");
@@ -36,7 +38,7 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
   await browser.navigate(() => browser.command("Page.navigate", { url: place === "project" ? `${browser.origin}/projects/${browser.projectId}/` : `${browser.origin}/` }, browser.sessionId));
   await browser.waitFor("document.querySelector('[data-assistant-composer] .mw-composer__input')", 20_000);
   const base = place === "project" ? `/projects/${browser.projectId}/api/assistant` : "/api/assistant";
-  const scope: AssistantScope = place === "project" ? { kind: "project", project_id: browser.projectId } : { kind: "personal" };
+  const scope: AssistantScope = place === "project" ? { kind: "project", project_id: browser.projectId! } : { kind: "personal" };
   assert.equal(await browser.evaluate("!!document.querySelector('script[data-assistant-subtasks]')"), false, "subtask program is not fetched before first opening");
   const sent = await browser.evaluate<AssistantSendResult>(`fetch(${JSON.stringify(base + "/send")}, {method:'POST',headers:molisWorkControlHeaders(),body:JSON.stringify({text:${JSON.stringify(`PARENT_${source}_59`)},scope:${JSON.stringify(scope)},request_id:crypto.randomUUID()})}).then(r=>r.json())`);
   assert.ok(sent.work, JSON.stringify(sent));

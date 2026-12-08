@@ -29,7 +29,7 @@ export function searchSourceDeclarationProblems(key: string, action: Record<stri
   const kindsValid = Array.isArray(kinds) && kinds.length > 0 && kinds.every(entry => !!entry && typeof entry === "object"
     && typeof (entry as SearchSourceKind).kind === "string" && subjectKinds.includes((entry as SearchSourceKind).kind)
     && typeof (entry as SearchSourceKind).title === "string" && (entry as SearchSourceKind).title.trim().length > 0
-    && typeof (entry as SearchSourceKind).surface === "string" && (entry as SearchSourceKind).surface.length <= SEARCH_SURFACE_SCHEMA.maxLength && new RegExp(SEARCH_SURFACE_SCHEMA.pattern, "u").test((entry as SearchSourceKind).surface)
+    && typeof (entry as SearchSourceKind).surface === "string" && new RegExp(SEARCH_SURFACE_SCHEMA.pattern, "u").test((entry as SearchSourceKind).surface)
     && ((entry as SearchSourceKind).glyph === undefined || (PLUGIN_ICON_NAMES as readonly string[]).includes((entry as SearchSourceKind).glyph!)))
     && new Set(kinds.map(entry => (entry as SearchSourceKind).kind)).size === kinds.length && kinds.length === subjectKinds.length;
   const schemas = entries ? [SEARCH_ENTRIES_INPUT_SCHEMA, SEARCH_ENTRIES_OUTPUT_SCHEMA] : null;
@@ -98,7 +98,7 @@ export function fragmentOfferDeclarationProblems(key: string, action: Record<str
     && typeof choice.hint === "string" && choice.hint.trim().length > 0 && choice.hint.length <= 160
     && INTENT_IDS.has(choice.intent) && APPLIES.has(choice.apply)
     && typeof choice.action === "object" && choice.action !== null && typeof choice.action.capability_id === "string" && choice.action.capability_id.length > 0
-    && Number.isInteger(choice.action.version) && choice.action.version >= 1 && (choice.action as { provider_id?: unknown }).provider_id === undefined
+    && (choice.action as { provider_id?: unknown }).provider_id === undefined
     && (choice.granularities === undefined || (Array.isArray(choice.granularities) && choice.granularities.length > 0 && choice.granularities.every(item => (FRAGMENT_GRANULARITIES as readonly string[]).includes(item))))
     && (choice.roles === undefined || (Array.isArray(choice.roles) && choice.roles.length > 0 && choice.roles.every(item => (FRAGMENT_ROLES as readonly string[]).includes(item))))
     && (choice.belongs_to === undefined || (Array.isArray(choice.belongs_to) && choice.belongs_to.length > 0

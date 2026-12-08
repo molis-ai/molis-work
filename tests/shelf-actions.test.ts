@@ -4,12 +4,12 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionReachesAudience, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isShelfFailure } from "@molis-ai/molis-work-module-shelf";
-import { SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PLUGIN_ID, SHELF_PROJECT_ACTIONS, SHELF_RUNTIME_ACTIONS, shelfActions as a } from "@molis-ai/molis-work-module-shelf/surface";
+import { SHELF_ACTIONS, SHELF_ACTION_PERMISSIONS, SHELF_PROJECT_ACTIONS, SHELF_RUNTIME_ACTIONS, shelfActions as a } from "@molis-ai/molis-work-module-shelf/surface";
 import { createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard, seedDemoHomeSamples, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard, DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
 import { openTestShelfStore, saveShelfSettings } from "./shelf-direct-actions.js";
 import { shelfTestAi, shelfTestReceipt } from "./shelf-test-ai.js";
 
@@ -25,6 +25,11 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     const panel = directory.filter(row => !row.capability_id.startsWith("shelf.preferences."));
     assert.deepEqual(panel.map(row => row.capability_id).sort(), SHELF_ACTIONS.map(row => row.capability_id).sort());
     assert.ok(panel.every(row => row.action.scheduling === "concurrent"));
+    // Batch 113 P3 (统筹 12-05 ruling c): a plugin working in a space reaches nothing of the person's Shelf but putting a copy in; admit returns only what it put.
+    // A settings read is listed to plugins by the settings protocol itself (`defineSettingsActions`); Shelf's handler refuses every caller but the local person (below).
+    // 统筹 12-05 ruling (not the user's words): Shelf's own actions declare `space: "home"`, refused to a project's plugin by the permission service
+    // in the Home scope; was: each carried `plugin: false`.
+    assert.deepEqual(directory.filter(row => actionReachesAudience(row.action, "plugin") && row.action.space !== "home").map(row => row.capability_id).sort(), [a.admit.capability_id, "shelf.preferences.read"].sort());
     const preferences = directory.filter(row => row.capability_id.startsWith("shelf.preferences."));
     assert.deepEqual(preferences.map(row => row.capability_id).sort(), ["shelf.preferences.read", "shelf.preferences.write"]);
     for (const action of preferences) {
@@ -68,16 +73,16 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     const tools = await handleMcpMessage({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }, mcp) as { result: { tools: { name: string }[] } };
     const names = tools.result.tools.map(tool => tool.name).filter(name => name.startsWith("shelf."));
     // Materials are searchable and readable by the shared subject protocol as far as they are readable; the clipboard source is not listed at all.
-    assert.deepEqual(names.sort(), ["shelf.items.list__v1", "shelf.items.read__v1", "shelf.search.entries__v1", "shelf.subject.read__v1"]);
-    const read = await handleMcpMessage({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "shelf.items.read__v1", arguments: { item_id: item.item_id } } }, mcp) as { result: { structuredContent: { text: string } } };
+    assert.deepEqual(names.sort(), ["shelf.items.list", "shelf.items.read", "shelf.search.entries", "shelf.subject.read"]);
+    const read = await handleMcpMessage({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "shelf.items.read", arguments: { item_id: item.item_id } } }, mcp) as { result: { structuredContent: { text: string } } };
     assert.equal(read.result.structuredContent.text, "会议纪要：周五前定稿");
     const writer = createActionMcpPorts({ service: client, serverInfo: { name: "shelf", version: "1" },
       context: () => ({ actor_id: "runtime:writer", project_id: null, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:writer" }, permissions: SHELF_ACTION_PERMISSIONS }) });
     const writerTools = await handleMcpMessage({ jsonrpc: "2.0", id: 3, method: "tools/list", params: {} }, writer) as { result: { tools: { name: string }[] } };
-    assert.ok(writerTools.result.tools.some(tool => tool.name === "shelf.items.edit__v1"));
+    assert.ok(writerTools.result.tools.some(tool => tool.name === "shelf.items.edit"));
     assert.ok(!writerTools.result.tools.some(tool => tool.name === "shelf.items.edit__v2"));
     const staleWrite = await handleMcpMessage({ jsonrpc: "2.0", id: 4, method: "tools/call", params: {
-      name: "shelf.items.edit__v1", arguments: { item_id: item.item_id, text: "stale MCP draft", expected_content_hash: initial.content_hash } } }, writer);
+      name: "shelf.items.edit", arguments: { item_id: item.item_id, text: "stale MCP draft", expected_content_hash: initial.content_hash } } }, writer);
     assert.match(JSON.stringify(staleWrite), /shelf.conflict/);
     assert.equal(openTestShelfStore(home).readFile(item.item_id).bytes.toString("utf8"), "会议纪要：周五前定稿");
 
@@ -94,7 +99,8 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     const owner: ActionCallContext = { actor_id: "web-user", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...SHELF_ACTION_PERMISSIONS, "artifact:read", "artifacts:read", "artifacts:write", "storage:private", "actions:invoke"] };
     const scoped = (await host.actionClient(project).discover(owner)).filter(row => row.provider.plugin_id === "system.shelf" && row.action.scope === "project");
     assert.ok(scoped.every(row => row.provider.plugin_install_id), "a real Runtime installation");
-    const homeInstall = (await host.homePlugins!.ready()).runtime.list().find(row => row.plugin_id === "system.shelf")!;
+    await host.shelf!.ready();
+    const homeInstall = host.shelf!.record;
     assert.deepEqual(scoped.filter(row => row.provider.plugin_install_id === homeInstall.install_id && !row.provider.project_id).map(row => row.capability_id).sort(),
       [...SHELF_PROJECT_ACTIONS, ...SHELF_RUNTIME_ACTIONS].map(row => row.capability_id).sort());
     assert.deepEqual(scoped.filter(row => row.provider.project_id), [], "no project half: there is one Shelf");
@@ -109,7 +115,7 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
   }
 });
 
-test("the demo puts Shelf's sample back through shelf.sample.seed; a Shelf that is not running is left alone", { timeout: 60_000 }, async () => {
+test("Shelf puts its first-run sample down once and restores it on explicit shelf.sample.seed", { timeout: 60_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "shelf-demo-sample-"));
   const previous = process.env.MOLIS_WORK_LOCAL_TOOLS;
   process.env.MOLIS_WORK_LOCAL_TOOLS = "off";
@@ -122,13 +128,8 @@ test("the demo puts Shelf's sample back through shelf.sample.seed; a Shelf that 
     assert.equal(sample?.name, "试用示例.pdf", "Shelf put its first-run sample down itself");
     await bound.invoke(a.delete, { item_id: sample!.item_id });
     assert.deepEqual(await names(), []);
-    await seedDemoHomeSamples(bound);
-    assert.deepEqual(await names(), ["试用示例.pdf"], "the demo puts a removed sample back through Shelf's action");
-    const platform = await host.homePlugins!.ready(), install = host.homePlugins!.installation(SHELF_PLUGIN_ID)!;
-    await platform.runtime.stop(install.install_id);
-    await seedDemoHomeSamples(bound);
-    await assert.rejects(seedDemoHomeSamples({ invoke: async () => { throw new ActionError("actions.execution_failed", "示例写坏了"); } }),
-      { code: "actions.execution_failed" }, "a failure other than Shelf being off or not granted reaches the demo");
+    await bound.invoke(a.sample, {});
+    assert.deepEqual(await names(), ["试用示例.pdf"], "explicit shelf.sample.seed restores the sample");
   } finally {
     if (previous === undefined) delete process.env.MOLIS_WORK_LOCAL_TOOLS; else process.env.MOLIS_WORK_LOCAL_TOOLS = previous;
     await host.close();

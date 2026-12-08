@@ -49,7 +49,7 @@ export function createAgreementForms(primitives: GoalsDocumentUiPrimitives, shar
       <header class="event-form-heading"><h2>${uiText("goals.event-forms-agreement.explicit-close-out")}</h2></header>
       <div class="event-form-body"><label><span>${uiText("goals.event-forms-agreement.conclusion")}</span><select name="kind"><option value="complete">${uiText("goals.event-forms-agreement.done")}</option><option value="cancel">${uiText("goals.event-forms-agreement.cancel")}</option></select></label>
       <label><span>${uiText("goals.event-forms-agreement.result-notes")}</span><textarea name="result" rows="2"></textarea></label><fieldset class="closure-deliverables" data-closure-deliverables><legend>${uiText("goals.event-forms-agreement.deliverable")}</legend><p class="form-note">${uiText("goals.event-forms-agreement.choose-versions-results-library-pin-version-goal-s")}</p><div data-closure-deliverable-list></div><p class="form-note" data-deliverable-read-status role="status" hidden></p><button type="button" class="mw-btn mw-btn--secondary" data-reconcile-deliverables hidden>${uiText("goals.event-forms-agreement.check-deliverables")}</button></fieldset>
-      <label><span>${uiText("goals.event-forms-agreement.reason")}</span><textarea name="reason" rows="3" required></textarea></label>
+      <label><span>${uiText("goals.event-forms-agreement.reason")}</span><textarea name="reason" rows="3"></textarea></label>
       <input type="hidden" name="expected_config_version" value="${state.config.version}">
       <input type="hidden" name="expected_agreement_version" value="${state.agreement.version}">
       <p class="form-note">${uiText("goals.event-forms-agreement.if-agreement-has-changed-stops-so-can-compare")}</p></div>

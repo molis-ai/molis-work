@@ -53,11 +53,11 @@ function controlOf(caller: ActionExecutionContext): PluginExecutionControl {
 }
 
 /**
- * Reports a step as this installation (`observation.report@1`, consumed in the Manifest), with the plugin version the step ran under.
+ * Reports a step as this installation (`observation.report@1`), naming the plugin the step ran under.
  * Awaited so it rides the running call's authority, but never decides the step: a refused, full or failed report leaves it as it was.
  */
 function stepReport(actions: BoundActionClient): WorkflowStepReport {
-  const plugin = { id: workflowsManifest.plugin_uuid, version: workflowsManifest.version };
+  const plugin = { id: workflowsManifest.plugin_uuid };
   return async fact => {
     try { await actions.invoke(observationActions.report, { facts: [{ ...fact, conditions: { ...fact.conditions, plugin } }] }); }
     catch { /* the work record is only lost here; the step it describes has already been written or refused on its own */ }
@@ -85,9 +85,9 @@ function workflowsRoutes(context: PluginStartContext) {
     route(workflowsActions.list, "workflows.list", request => page(request)),
     route(workflowsActions.create, "workflows.create", (_, body) => ({ ...(text(body.title) !== undefined ? { title: text(body.title) } : {}),
       ...(body.chain !== undefined ? { chain: body.chain } : {}) })),
-    route(workflowsActions.judgments, "workflows.judgments", () => ({})),
-    route(workflowsActions.actionSteps, "workflows.step_actions", () => ({})),
-    route(workflowsActions.stationItems, "workflows.station_items", request => ({ plugin: request.params.plugin ?? "" })),
+    route(workflowsActions.judgments, "workflows.judgments", request => page(request)),
+    route(workflowsActions.actionSteps, "workflows.step_actions", request => page(request)),
+    route(workflowsActions.stationItems, "workflows.station_items", request => ({ plugin: request.params.plugin ?? "", ...page(request) })),
     route(workflowsActions.instance, "workflows.instance_get", request => ({ id: id(request) })),
     route(workflowsActions.preview, "workflows.instance_preview", (request, body) => ({ id: id(request),
       ...(integer(body.from) !== undefined ? { from: integer(body.from) } : {}) })),
@@ -98,6 +98,8 @@ function workflowsRoutes(context: PluginStartContext) {
       ...(text(body.body) !== undefined ? { body: text(body.body) } : {}),
       ...(body.retry_action === true ? { retry_action: true } : {}) })),
     route(workflowsActions.stop, "workflows.instance_stop", request => ({ id: id(request) })),
+    route(workflowsActions.retry, "workflows.instance_retry", (request, body) => ({ id: id(request),
+      ...(text(body.updated_at) !== undefined ? { updated_at: text(body.updated_at) } : {}) })),
     route(workflowsActions.undoStep, "workflows.instance_undo_step", (request, body) => ({ id: id(request), step: Number(body.step), ...(body.retry === true ? { retry: true } : {}) })),
     route(workflowsActions.get, "workflows.get", request => ({ id: id(request) })),
     route(workflowsActions.instances, "workflows.instances", request => ({ id: id(request), ...page(request) })),

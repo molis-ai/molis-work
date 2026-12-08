@@ -2,12 +2,15 @@ import { builtinMailboxDrivers } from "./builtin-drivers.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readNativePluginJsonBody } from "./native-plugin-http.js";
 import { sendLocalWebJson as json } from "./web-http.js";
-import { listConnectorConnectionViews } from "./connector-connection-views.js";
-import { connectorLoginReady } from "./connector-directory.js";
+import { listConnectorConnectionViews } from "./connectors/access.js";
+import { connectorLoginReady } from "./connectors/directory.js";
 import { withContextJourneys } from "./context-onboarding-store.js";
 import { codeRoot } from "./context-onboarding-sources.js";
+import { draftPartition } from "./context-onboarding-adopt.js";
 import { contextReferenceText, readContextJourney, type ContextOnboardingPorts } from "./context-onboarding-service.js";
+import { sameInstalledRelease } from "./installed-stage-identity.js";
 import type { OnboardingMaterialKind } from "./onboarding-takers.js";
+import { existingPartitionPluginHost } from "./partition-plugin-host.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ContextJourney } from "./context-onboarding-store.js";
@@ -82,18 +85,34 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
 const named = (ports: ContextOnboardingPorts, kind: OnboardingMaterialKind) => (ports.takers?.(kind) ?? []).map(({ plugin_id, name }) => ({ plugin_id, name }));
 const choice = (ports: ContextOnboardingPorts, kind: OnboardingMaterialKind) => { const takers = named(ports, kind); return takers.length > 1 ? takers : []; };
 
-/** One grant for the keys the drafts name, from the running Home instance of the plugin that drafted them; none when it is not running. */
-function draftWords(home: string, journey: ContextJourney, host: MolisWorkLocalHost): { ref: string; owner: string; positions: string[] }[] {
+/** One grant for the keys the drafts name, from the exact running installation of the plugin that drafted them; none when it is not running or changed. */
+function draftWords(home: string, journey: ContextJourney, host: MolisWorkLocalHost): { ref: string; owner: string; positions: string[]; partition_id?: string | null }[] {
   const owner = journey.drafts?.plugin_id, keys = new Set<string>();
-  for (const batch of journey.drafts?.batches ?? []) for (const candidate of batch.snapshot?.candidates ?? []) {
-    for (const ref of [candidate.label.text, ...candidate.meta]) if ("key" in ref && typeof ref.key === "string") keys.add(ref.key);
+  for (const batch of journey.drafts?.batches ?? []) {
+    for (const ref of batch.snapshot?.notes ?? []) if ("key" in ref && typeof ref.key === "string") keys.add(ref.key);
+    for (const candidate of batch.snapshot?.candidates ?? []) {
+      for (const ref of [candidate.label.text, ...candidate.meta]) if ("key" in ref && typeof ref.key === "string") keys.add(ref.key);
+    }
   }
-  const record = owner ? host.homePlugins?.installation(owner) : undefined;
-  if (!owner || !record || record.plugin_id !== owner || record.state !== "running" || !keys.size) return [];
-  const ref = pluginPagesFor(home).grantText(null, { plugin_id: owner, project_id: null, actor_id: LOCAL_PERSON_ACTOR_ID, install_id: record.install_id,
+  if (!owner || !keys.size) return [];
+  const partitionId = draftPartition(journey);
+  const partitionPlatform = existingPartitionPluginHost(home)?.platform(owner, partitionId);
+  const record = partitionPlatform
+    ? partitionPlatform.installRecords.list().find(item => item.plugin_id === owner && item.state !== "uninstalled")
+    : host.shelf?.installation(owner);
+  const sourceProjectId = partitionPlatform ? partitionId : null;
+  if (!record || record.plugin_id !== owner || record.state !== "running") return [];
+  const drafted = journey.drafts;
+  if (drafted?.install_id && drafted.installation_generation && drafted.manifest_digest
+    && !sameInstalledRelease({ install_id: drafted.install_id, installation_generation: drafted.installation_generation, manifest_digest: drafted.manifest_digest }, record)) {
+    return [];
+  }
+  const ref = pluginPagesFor(home).grantText(null, { plugin_id: owner, project_id: sourceProjectId, actor_id: LOCAL_PERSON_ACTOR_ID, install_id: record.install_id,
     installation_generation: record.installation_generation }, keys, () => {
-    const now = host.homePlugins?.installation(record.install_id);
-    if (now?.state !== "running" || now.plugin_id !== owner || now.installation_generation !== record.installation_generation) throw new ActionError("actions.forbidden", "草稿文字的来源已变化");
+    const now = partitionPlatform
+      ? existingPartitionPluginHost(home)?.platform(owner, partitionId)?.installRecords.get(record.install_id)
+      : host.shelf?.installation(record.install_id);
+    if (now?.state !== "running" || now.plugin_id !== owner || !sameInstalledRelease(record, now)) throw new ActionError("actions.forbidden", "草稿文字的来源已变化");
   });
-  return ref ? [{ ref, owner, positions: ["onboarding:drafts"] }] : [];
+  return ref ? [{ ref, owner, positions: ["onboarding:drafts"], ...(sourceProjectId !== null ? { partition_id: sourceProjectId } : {}) }] : [];
 }

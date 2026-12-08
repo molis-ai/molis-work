@@ -170,7 +170,7 @@ function detail(model: ArtifactBrowserUiModel, embedded: boolean): string {
     ${!embedded && model.pluginInputs?.length ? renderArtifactPortInputs(model.pluginInputs, { artifact_id: artifact.artifact_id, version: artifact.version }, p) : ""}
     <dl class="artifact-facts">
       <div><dt>${uiText("workbench.browser-ui.result-type")}</dt><dd>${p.escape(model.typeTitle?.(artifact) ?? typeIdLabel(artifact.artifact_type_id))} · ${p.escape(artifact.artifact_type_id)} · Schema ${artifact.schema_version}</dd></div>
-      <div><dt>${uiText("workbench.browser-ui.source-plugin")}</dt><dd>${p.escape(artifact.producer_plugin_id)} · ${p.escape(artifact.producer_plugin_version)}</dd></div>
+      <div><dt>${uiText("workbench.browser-ui.source-plugin")}</dt><dd>${p.escape(artifact.producer_plugin_id)}</dd></div>
       <div><dt>${uiText("workbench.browser-ui.scope")}</dt><dd>${uiText(artifact.scope === "personal" ? "workbench.browser-ui.personal" : "workbench.browser-ui.shared-team-project")}</dd></div>
       <div><dt>${uiText("workbench.browser-ui.published")}</dt><dd>${p.escape(p.formatDate(artifact.created_at))}</dd></div>
     </dl>
@@ -248,7 +248,7 @@ function renderArtifactFrameBlock(model: ArtifactBrowserUiModel): string {
     <p class="frame-reading-meta">v${artifact.version} · ${p.escape(artifact.artifact_type_id)}</p>
     ${documentPreview(artifact, { ...model, presentation: undefined })}
     <div class="artifact-facts">
-      <p>${p.escape(artifact.artifact_type_id)} · Schema ${artifact.schema_version} · ${p.escape(artifact.producer_plugin_id)} ${p.escape(artifact.producer_plugin_version)} · ${p.escape(p.formatDate(artifact.created_at))}</p>
+      <p>${p.escape(artifact.artifact_type_id)} · Schema ${artifact.schema_version} · ${p.escape(artifact.producer_plugin_id)} · ${p.escape(p.formatDate(artifact.created_at))}</p>
     </div>
   </article>`;
 }

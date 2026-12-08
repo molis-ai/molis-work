@@ -10,7 +10,7 @@ import type { AgentAnswerControl } from "@molis-ai/molis-work-contracts/services
 import { PLUGIN_STUDIO_ROLE_ID, studioRoundPrompts, type StudioAgentPort } from "./agent.js";
 import { StudioDrafts, type StudioDraft } from "./drafts.js";
 import { studioErrors } from "./errors.js";
-import type { StudioSandboxCall, StudioSandboxPort, StudioSandboxReport } from "./sandbox.js";
+import type { StudioSandboxCall, StudioSandboxPort, StudioSandboxPreview, StudioSandboxReport } from "./sandbox.js";
 import { effectiveStudioSettings, renderStudioStandardsPrompt, StudioSettingsStore, type EffectiveStudioSettings, type PluginStudioAdvancedSettings } from "./settings.js";
 
 // The Studio's capabilities, registered once in the action catalog (113 K2-a, the action chain): the Studio page, the Assistant, MCP and
@@ -58,12 +58,13 @@ const STARTERS: readonly ActionAudience[] = ["user", "workflow", "mcp"];
  * (113-3 W1-d): reading the drafts is a query; creating a draft and building it write this Home's own files (the build only replaces the
  * draft's own build folder, nothing leaves the Home); deleting a draft removes the person's work with no way to get it back.
  */
+// Drafts belong to the person, in the personal space: a plugin enabled there reaches them by that space's default, a plugin of any other space never (C-11).
 const define = <Output>(audiences = EVERY_CALLER, scheduling?: ActionMetadata["scheduling"]) => <const Input extends Record<string, unknown>>(id: string, shape: ActionShape, title: string,
   description: string, input: Input, output: Record<string, unknown>): ActionDefinition<InferActionInput<Input>, Output> =>
   createActionDefinition<InferActionInput<Input>, Output>(id, shape, {
-    title, description, scope: "home", audiences, permissions: [], subject_kinds: [],
+    title, description, scope: "home", space: "personal", audiences, permissions: [], subject_kinds: [],
     input_schema: input, output_schema: output, ...(scheduling ? { scheduling } : {}),
-  }, 1);
+  });
 
 export const pluginStudioActions = {
   create: define<{ draft: StudioDraft }>()("plugin_builder.drafts.create", "local_write", "新建插件草稿",
@@ -85,6 +86,11 @@ export const pluginStudioActions = {
       ok: { type: "boolean" }, outputs: { type: "array", items: { type: "string" } },
       errors: { type: "array", items: message }, warnings: { type: "array", items: warning },
     }, required: ["ok", "outputs", "errors", "warnings"] }),
+  // One-click install (3b): the latest build as the same package any other plugin installs from; the page hands it to the shell's install
+  // sheet, where the person decides. Packaging writes nothing and installs nothing.
+  package: define<{ bundle: unknown; build_ok: boolean }>()("plugin_builder.package", "query", "把草稿打成安装包",
+    "把这份草稿最近一次构建打成标准安装包（与其他插件的安装包同一格式，带草稿自己的插件 ID），交给安装单由本人确认安装；构建有错时照样打包，并标明构建没有通过。",
+    buildUuid, { type: "object", properties: { bundle: { type: "object" }, build_ok: { type: "boolean" } }, required: ["bundle", "build_ok"] }),
   // Advanced Settings (pillar two): read with what they come to for a role and the prompt section they give, so nothing about the
   // guidance the Agent works by is hidden; saving takes any shape and takes effect on the next round, nothing is refused.
   settingsGet: define<StudioSettingsView>()("plugin_builder.settings.get", "query", "读取创作台高级设置",
@@ -123,9 +129,16 @@ export const pluginStudioActions = {
     }, required: ["ok", "problems", "actions", "views"] }),
   sandboxInvoke: define<StudioSandboxCall>(EVERY_CALLER, "concurrent")("plugin_builder.sandbox.invoke", "local_write", "在沙箱里调用插件动作",
     "在这份草稿的隔离沙箱里调用插件自己的一个动作（还没启动就先启动），返回结果或报错，以及这次调用发出的刷新目标；读写的是沙箱自己的库。",
-    { type: "object", properties: { build_uuid: { type: "string", minLength: 1 }, capability_id: { type: "string", minLength: 1 }, version: { type: "integer", minimum: 1 }, input: {} },
+    { type: "object", properties: { build_uuid: { type: "string", minLength: 1 }, capability_id: { type: "string", minLength: 1 }, input: {} },
       required: ["build_uuid", "capability_id"] },
     { type: "object", properties: { ok: { type: "boolean" }, output: {}, error: problem, invalidated: { type: "array" } }, required: ["ok", "invalidated"] }),
+  sandboxPreview: define<StudioSandboxPreview>(EVERY_CALLER, "concurrent")("plugin_builder.sandbox.preview", "local_write", "在沙箱里预览插件界面",
+    "确保这份草稿最近一次构建在隔离沙箱里运行，返回专供沙箱的 srcdoc 实时预览地址与签名脚本地址；预览里的动作只进沙箱，不碰正式数据。",
+    buildUuid, { type: "object", properties: {
+      ok: { type: "boolean" }, problems: { type: "array", items: problem }, build_uuid: { type: "string" }, plugin_uuid: { type: "string" },
+      instance_id: { type: "string" }, has_client: { type: "boolean" }, preview_url: { type: "string" }, client_url: { type: "string" },
+      actions: { type: "array", items: { type: "object" } }, views: { type: "array", items: { type: "string" } },
+    }, required: ["ok", "problems", "build_uuid", "plugin_uuid", "has_client", "actions", "views"] }),
   sandboxReset: define<{ ok: true }>()("plugin_builder.sandbox.reset", "local_write", "清空沙箱",
     "停下这份草稿的隔离沙箱并清空它的库与文件；下次启动从空的开始。", buildUuid,
     { type: "object", properties: { ok: { const: true } }, required: ["ok"] }),
@@ -148,10 +161,11 @@ export interface PluginStudioPorts {
 
 /** The Studio's own actions a builder round may call: building, and the sandbox's. */
 export const STUDIO_ROUND_TOOLS: readonly ExactActionReference[] = [
-  { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.build", version: 1 },
-  { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.sandbox.test", version: 1 },
-  { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.sandbox.invoke", version: 1 },
-  { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.sandbox.reset", version: 1 },
+  { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.build" },
+  { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.sandbox.test" },
+  { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.sandbox.invoke" },
+  { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.sandbox.preview" },
+  { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.sandbox.reset" },
 ];
 
 /** The draft a round works on, for the model: the ids its tools take. Data, not instructions. */
@@ -260,13 +274,18 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     defineAction(pluginStudioActions.sandboxInvoke, async (caller, input) => {
       caller.signal?.throwIfAborted();
       return sandbox().invoke(sandboxed(input.build_uuid, caller.locale ?? null),
-        { capability_id: input.capability_id, ...(input.version === undefined ? {} : { version: input.version }), input: input.input ?? {} }, caller.signal);
+        { capability_id: input.capability_id, input: input.input ?? {} }, caller.signal);
+    }),
+    defineAction(pluginStudioActions.sandboxPreview, async (caller, input) => {
+      caller.signal?.throwIfAborted();
+      return sandbox().preview(sandboxed(input.build_uuid, caller.locale ?? null), caller.signal);
     }),
     defineAction(pluginStudioActions.sandboxReset, async (caller, input) => {
       caller.signal?.throwIfAborted();
       await sandbox().reset(drafts.get(input.build_uuid).build_uuid);
       return { ok: true as const };
     }),
+    defineAction(pluginStudioActions.package, (_caller, input) => drafts.package(input.build_uuid)),
     defineAction(pluginStudioActions.settingsGet, (_caller, input) => view(settings.read(), input.role_id)),
     defineAction(pluginStudioActions.settingsSave, (caller, input) => {
       caller.signal?.throwIfAborted();

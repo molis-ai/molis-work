@@ -31,7 +31,7 @@ const body: Blueprint = {
 const source = { kind: "draft", draft_id: "weekly", revision: 4 } satisfies BlueprintSource;
 const blueprint = { source, part_id: "note" } satisfies BlueprintPartOrigin;
 const subject = { kind: "note", id: "week-outline" };
-const action = { capability_id: "notes.outline.adopt", version: 1, provider_id: "notes-install" };
+const action = { capability_id: "notes.outline.adopt", provider_id: "notes-install" };
 const receipt = { action, subject, revision: "owner-4" };
 const target = { kind: "current_project" } as const;
 const adoption = { adoption_id: "weekly-adoption", source, target: { kind: "project", project_id: "weekly-project" } as const, locale: "en" };
@@ -87,7 +87,7 @@ test("SPC-C07: preview separates verified bundled candidates from installed owne
     { ...input, target: { ...target, project_id: "other-project" } },
     { ...input, part_ids: ["note", "note"] },
     { ...input, changes: [{ part_id: "note", selection: { kind: "reuse", subject, expected_revision: "forged" } }] },
-    { ...input, changes: [{ part_id: "note", action: { capability_id: action.capability_id, version: action.version } }] },
+    { ...input, changes: [{ part_id: "note", action: { capability_id: action.capability_id } }] },
   );
   const installed = { kind: "owner", action, subject, current: { state: "present", value: editedNote.body, origin: null, revision: 8 } } as const;
   const bundled = { kind: "bundled", plugin_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", version: "2.0.0" } as const;
@@ -153,9 +153,9 @@ const contentSchema = { type: "object", properties: { markdown: { type: "string"
 const owner = "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c";
 const declaration: AdoptsDeclaration = {
   type: note.type, title: { key: "notes.outline.title" }, schema: contentSchema,
-  adopt: { capability_id: action.capability_id, version: 1 },
-  read: { capability_id: "notes.outline.read", version: 1 },
-  revert: { capability_id: "notes.outline.revert", version: 1 },
+  adopt: { capability_id: action.capability_id },
+  read: { capability_id: "notes.outline.read" },
+  revert: { capability_id: "notes.outline.revert" },
 };
 function definition(ref: AdoptsDeclaration["adopt"], operation: "command" | "query", input_schema: ActionSchema, output_schema: ActionSchema): ActionDefinition {
   return { ...ref, operation, action: { input_schema, output_schema, scope: "project", title: "Outline", description: "Weekly outline",
@@ -182,7 +182,7 @@ test("SPC-C07: adopter declarations pin owner's exact actions, body schema, effe
   assert.ok(properties && typeof properties === "object");
   const withoutCas = { ...adoptInput, properties: { ...properties, selection: { type: "object" } } };
   for (const candidate of [
-    { ...manifest, actions: [{ ...adoptAction, version: 2 }, readAction, revertAction] },
+    { ...manifest, actions: [{ ...adoptAction, capability_id: "notes.adopt.other" }, readAction, revertAction] },
     { ...manifest, actions: [{ ...adoptAction, action: { ...adoptAction.action, input_schema: withoutCas } }, readAction, revertAction] },
     { ...manifest, actions: [dualUse(withoutCas), readAction, revertAction] },
     { ...manifest, actions: [adoptAction, { ...readAction, action: { ...readAction.action, scope: "home" } }, revertAction] },
@@ -213,7 +213,8 @@ test("SPC-C07: write CAS and batch readback keep both original receipts and inde
     { by: "request", operation: "revert", request_id: "another-undo" },
   ];
   assertActionInput(readInput, { queries });
-  reject(readInput, { queries: [{ by: "request", request_id: write.request_id }] }, { queries: Array(129).fill(queries[0]) });
+  reject(readInput, { queries: [{ by: "request", request_id: write.request_id }] });
+  assertActionInput(readInput, { queries: Array.from({ length: 129 }, (_, index) => ({ by: "request", operation: "adopt", request_id: `adopt-${index}` })) });
   const adopted = { outcome: "created", subject, revision: "owner-4" } as const;
   const reverted = { outcome: "restored", subject, revision: "owner-5" } as const;
   const current = { state: "present", value: editedNote.body, revision: "owner-6", origin: null } as const;

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import { openGoalBrowser } from "./goal-browser.js";
+import { openGoalBrowser, type SharedGoalChrome } from "./goal-browser.js";
 
 export type AuditBrowser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
 
@@ -34,11 +34,11 @@ const RESPONSE_BARRIERS = `(() => {
   };
 })();`;
 
-export async function openAuditBrowser(t: TestContext, profileTimeouts = false, pluginFixtures?: Parameters<typeof openGoalBrowser>[7]): Promise<AuditBrowser | null> {
+export async function openAuditBrowser(t: TestContext, profileTimeouts = false, pluginFixtures?: Parameters<typeof openGoalBrowser>[7], chrome?: SharedGoalChrome): Promise<AuditBrowser | null> {
   let browser: AuditBrowser | null = null;
   browser = await openGoalBrowser(t, true, undefined, null, undefined, () => browser ? {
     workspace_id: "audit-workspace", canonical_path: join(browser.homeDirectory, "audit-workspace"), realpath_verified: true, display_name: "Audit workspace",
-  } : null, {}, pluginFixtures, undefined, profileTimeouts);
+  } : null, chrome ? { chrome } : {}, pluginFixtures, undefined, chrome ? false : profileTimeouts);
   if (!browser) return null;
   await mkdir(join(browser.homeDirectory, "audit-workspace"));
   await browser.command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false }, browser.sessionId);

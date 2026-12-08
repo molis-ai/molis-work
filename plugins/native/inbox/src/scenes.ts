@@ -1,5 +1,5 @@
 import { ActionError, objectLink, type ActionCallContext, type ActionSceneDefinition, type ActionSceneConfigureOptions, type ActionSceneBinding, type ActionSceneExecutionContext, type ActionSceneHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import { type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
+import { HOME_DOCK_SCENE_ID, type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_NEXT_SCENE_ID, SYSTEM_INBOX_NEXT_FUNCTION_KEY } from "./scene-options.js";
 
@@ -12,6 +12,7 @@ export const inboxNextScene: ActionSceneDefinition = {
   input_schema: { type: "object", properties: { content: { type: "string", minLength: 1, maxLength: 8000 } }, required: ["content"] },
   result_type: "molis.behavior-recommendation.v1",
   default_rule: { function_key: SYSTEM_INBOX_NEXT_FUNCTION_KEY, name: "挑 Inbox 下一步", instructions: "看这条 Inbox 该显示哪个按钮。", subject_kinds: ["inbox_entry"],
+    joins: [HOME_DOCK_SCENE_ID],
     options: [{ key: INBOX_DONE_OPTION_ID, description: "标记已处理" }, { key: INBOX_DISMISS_OPTION_ID, description: "忽略" }] },
   recommendation_labels: { "inbox.compose": "整理成稿", "inbox.verify": "先核查", "inbox.done": "做完了", "inbox.dismiss": "忽略" },
   result_schema: { type: "object", properties: { status: { enum: ["ok", "needs_review"] },
@@ -21,26 +22,28 @@ export const inboxNextScene: ActionSceneDefinition = {
 
 export interface InboxJudgmentSubject {
   entry_key: string; revision: number; status: string; content: string;
+  readonly staging_id?: string;
 }
 export interface InboxScenePorts {
   projectId: string;
   binding(): ActionSceneBinding | null;
   save(context: ActionSceneExecutionContext, binding: ActionSceneBinding, options?: ActionSceneConfigureOptions): void | Promise<void>;
   /** Reads what the callbacks of one run see: the entry and the text of the item it points at, both from the run that started them. */
-  resolve(entryKey: string): InboxJudgmentSubject;
+  resolve(entryKey: string, stagingId?: string): InboxJudgmentSubject;
   record(context: ActionSceneExecutionContext, subject: InboxJudgmentSubject, binding: ActionSceneBinding, result: { status: "ok" | "needs_review"; suggested_behavior_ids: string[]; error_code?: string }): JudgmentRecord | Promise<JudgmentRecord>;
 }
 
 export function inboxSceneBindingId(projectId: string): string { return `${INBOX_NEXT_SCENE_ID}:${projectId}`; }
 
-/** Trigger identity and revision stay with the consumer; only content goes to the judgment. */
+/**
+ * Trigger identity and revision stay with the consumer; only content goes to the judgment. An entry changed while the model answered does
+ * not throw the paid answer away: it is recorded as of the content the model read, and a page shows it as based on an earlier version.
+ */
 export function createInboxSceneHandler(ports: InboxScenePorts): ActionSceneHandlerBinding {
   const checkedSubject = (state: unknown) => {
     const subject = state as InboxJudgmentSubject;
-    const current = ports.resolve(subject.entry_key);
-    if (current.revision !== subject.revision || current.status !== subject.status || current.content !== subject.content) {
-      throw new ActionError("actions.subject_changed", "判断期间事项或原始内容已变化，请重新判断");
-    }
+    // The entry must still be there to record against; how it changed meanwhile does not matter here.
+    ports.resolve(subject.entry_key, subject.staging_id);
     return subject;
   };
   return {
@@ -83,7 +86,7 @@ export interface InboxJudgmentTriggerOptions {
 }
 
 /** Judgment errors that invalidate this event's decision (an entry no longer open says `actions.subject_unavailable`); they must not turn a saved Inbox entry into an ingestion failure. */
-const TOLERATED_CODES: readonly string[] = ["actions.binding_changed", "actions.binding_missing", "actions.provider_changed", "actions.subject_changed", "actions.subject_unavailable"];
+const TOLERATED_CODES: readonly string[] = ["actions.binding_changed", "actions.binding_missing", "actions.provider_changed", "actions.subject_unavailable"];
 
 /** An automatic trigger has the same caller and scope as its event source, and asks the Inbox's own action to judge. */
 export function createInboxJudgmentTrigger(options: InboxJudgmentTriggerOptions) {

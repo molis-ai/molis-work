@@ -8,7 +8,7 @@ import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {createImagesSyncBindings,imagesActions,imagesManifest} from '@molis-ai/molis-work-plugin-images';
 import {ownerSyncFixture} from './fixtures/plugin-sync-stores.js';
-import {bindPersonalSpaceAuthority} from '@molis-ai/molis-work-app-local-host';
+import {bindPersonalSpaceAuthority, openPartitionPluginDatabase, partitionPluginScope} from '@molis-ai/molis-work-app-local-host';
 import { ensureStorageSpace, personalStorageSpace, bindDatabaseSpace, retainLocalReplicaSnapshot } from '@molis-ai/molis-work-storage';
 import { partitionLibraryFile } from './fixtures/plugin-home-stores.js';
 import { IMAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-images";
@@ -63,15 +63,32 @@ test('S-128 PCSYNC-01/23 image restoration refuses foreign identities, execution
  }
  replica.receive({key,operationId:'good',base:0,revision:++revision,value});replica.resolve(key,'remote',revision);assert.equal(replica.cursor(),revision);assert.equal(replica.counts().pending,0);
 });
-test('S-128 PCSYNC-12 Images refuses the old structure and a wrong version with original bytes unchanged',async t=>{
+test('S-128 PCSYNC-12 Images refuses a foreign storage space (C-11) with original bytes unchanged and opens idempotently across schema/version',async t=>{
  const currentSql=imagesManifest.databases!.partition!.schema;
- for(const [version,schema,code] of [[1,currentSql+'; DROP INDEX jobs_created;','storage.schema_structure_mismatch'],[2,currentSql,'storage.store_too_new']] as const){
-  const root=mkdtempSync(join(tmpdir(),'sync-old-schema-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
-  const home=join(root,'images'),space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
-  // The personal space's library (batch 108: each partition keeps its own), written by hand at the old structure or a newer version.
+ // C-11: foreign-space DB is refused before any DDL or WAL mutation touches disk.
+ {
+  const root=mkdtempSync(join(tmpdir(),'sync-foreign-space-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const home=join(root,'images'),space=personalStorageSpace('https://auth.example.test','work','alice'),foreign=personalStorageSpace('https://auth.example.test','work','bob');
+  ensureStorageSpace(home,space);
+  const file=partitionLibraryFile(home,'personal', IMAGES_PLUGIN_ID);mkdirSync(dirname(file),{recursive:true,mode:0o700});
+  const db=new DatabaseSync(file);db.exec(currentSql);bindDatabaseSpace(db,foreign);db.exec('PRAGMA user_version = 1');db.close();const before=readFileSync(file);
+  assert.throws(()=>ownerSyncFixture(home,imagesManifest,createImagesSyncBindings,'personal'),/SPACE_OWNERSHIP_MISMATCH/u);
+  assert.deepEqual(readFileSync(file),before);
+ }
+ // SLIM-05 (Decision 70): same-space DB opens idempotently with CREATE TABLE/INDEX IF NOT EXISTS across user_version.
+ for(const [version,schema] of [[1,currentSql+'; DROP INDEX jobs_created;'],[2,currentSql]] as const){
+  const root=mkdtempSync(join(tmpdir(),'sync-idempotent-schema-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
+  const home=join(root,'images'),space=personalStorageSpace('https://auth.example.test','work','alice');
   const stored=ensureStorageSpace(home,space),file=partitionLibraryFile(home,'personal', IMAGES_PLUGIN_ID);mkdirSync(dirname(file),{recursive:true,mode:0o700});
-  const db=new DatabaseSync(file);db.exec(schema);bindDatabaseSpace(db,stored);db.exec(`PRAGMA user_version = ${version}`);db.close();const before=readFileSync(file);
-  assert.throws(()=>ownerSyncFixture(home,imagesManifest,createImagesSyncBindings,'personal'),{code});assert.deepEqual(readFileSync(file),before);
+  const db=new DatabaseSync(file);db.exec(schema);bindDatabaseSpace(db,stored);db.exec(`PRAGMA user_version = ${version}`);db.close();
+  const scope=partitionPluginScope(home,'personal',IMAGES_PLUGIN_ID,IMAGES_PLUGIN_ID+'-test');
+  const opened=openPartitionPluginDatabase(scope,home,imagesManifest,()=>{},{install_id:IMAGES_PLUGIN_ID+'-test',installation_generation:'one'});
+  try{
+   const check=new DatabaseSync(file,{readOnly:true});
+   try{
+    assert.ok(check.prepare("SELECT 1 FROM sqlite_master WHERE type='index' AND name='jobs_created'").get(),'missing index recreated idempotently');
+   }finally{check.close();}
+  }finally{opened.close();}
  }
 });
 

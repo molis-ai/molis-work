@@ -78,7 +78,7 @@ test("AC-07 AC-11 a round parked on its question at shutdown comes back with tha
   let adapter = await make();
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "parked", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-  const session = await adapter.createSession({ ...owner, workspace: "business", title: "Parked" });
+  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Parked" });
   const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
   const start = () => adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, task: "安排会议" });
   const until = async <T>(read: () => Promise<T | undefined>, what: string) => {
@@ -130,7 +130,7 @@ test("RCPT-363, 3e-0: a business role still gets no directory or command tool; a
     resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "business", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-  const session = await adapter.createSession({ ...owner, workspace: "business", title: "Business tools" });
+  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Business tools" });
   const start = (host_tools: string[]) => adapter.start({ ...owner, session, workspace: "business", role_id: "helper", task: "安排会议",
     role: { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools } });
   for (const tool of ["read-file", "list", "search", "write", "edit-file", "run-command"]) {

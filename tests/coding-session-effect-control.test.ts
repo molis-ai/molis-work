@@ -45,6 +45,7 @@ test("W5-01-CODING-15 every write of the session store waits for the call and wr
     const writes: ReadonlyArray<readonly [string, (beforeEffect: CodingBeforeEffect) => Promise<unknown>]> = [
       ["create", be => sessions.create(be, { project_id: P, session_id: "s3", title: "第三条", runtime_id: "prologue", at: AT })],
       ["setState", be => sessions.setState(be, P, "s1", "waiting-approval", AT)],
+      ["setObservedState", be => sessions.setObservedState(be, P, "s1", "done")],
       ["roundStarted", be => sessions.roundStarted(be, P, "s1", AT, { from: "新会话", to: "按首句命名" })],
       ["rename", be => sessions.rename(be, P, "s1", "改名", AT)],
       ["archive", be => sessions.archive(be, P, "s2", AT)],
@@ -106,7 +107,7 @@ test("W5-01-CODING-17 Coding builds its store from the service the platform lend
 
 /** What a Host hands `start`, with only the services a case names (the platform's `ui` is always there). */
 function startContext(services: Partial<PluginHostServices>): PluginStartContext {
-  return { install_id: "coding-test", installation_generation: "1", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", version: "0.0.0", deployment: "local", grants: [], project_id: "board",
+  return { install_id: "coding-test", installation_generation: "1", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", deployment: "local", grants: [], project_id: "board",
     requireGrant() {}, services: { ui: { register() {}, unregister() {}, invalidate() {} }, ...services } };
 }
 const privateStorage = (): PluginPrivateStorage => {
@@ -145,7 +146,7 @@ const runtimes = () => [{ runtime_id: "prologue", display_name: "prologue", capa
 /** Capabilities that answer only the runtime directory, the one read the routes below make before they write. */
 /** The runtime directory as Coding reads it, an Agent Host action (R8 batch 4); any other action is a test error. */
 const directory = (): Pick<PluginActionClient, "invoke"> => ({
-  async invoke<Input, Output>(definition: { capability_id: string }): Promise<Output> {
+  async invoke<_Input, Output>(definition: { capability_id: string }): Promise<Output> {
     if (definition.capability_id !== agent.listRuntimes.capability_id) throw new Error(`unexpected action ${definition.capability_id}`);
     return runtimes() as Output;
   },
@@ -340,5 +341,97 @@ test("Coding archive through the person's entry refuses a repeat; only a change 
     assert.equal((await update("bound", true)).status, 200);
     assert.deepEqual(lifecycleCalls, [endSessionWork.capability_id, unarchiveSession.capability_id, endSessionWork.capability_id, archiveSession.capability_id]);
     assert.deepEqual([h.sessions.get("board", "bound").archived, executionArchived], [true, true]);
+  } finally { h.database.close(); }
+});
+
+test("Coding lifecycle allows passive terminal state catch-up during archive/restore while still rejecting real concurrent mutations", async () => {
+  let executionArchived = false;
+  let onLifecycleRead: (() => Promise<void>) | undefined;
+  let onArchiveSession: (() => Promise<void>) | undefined;
+  let onUnarchiveSession: (() => Promise<void>) | undefined;
+  const { endSessionWork, archiveSession, unarchiveSession } = agent;
+  const runtimes = directory();
+  let archiveCalls = 0;
+  const h = routesOver({ agent: { async invoke<Input, Output>(definition: { capability_id: string }, input: Input): Promise<Output> {
+    const [session] = input as unknown[];
+    if (definition.capability_id === agent.readSession.capability_id) {
+      return { session, latest_run: { phase: "completed" }, checkpoint_busy: false, recovery: null } as Output;
+    }
+    if (definition.capability_id === agent.readSessionLifecycle.capability_id) {
+      await onLifecycleRead?.();
+      return { session, state: executionArchived ? "archived" : "active" } as Output;
+    }
+    if (definition.capability_id === endSessionWork.capability_id) return undefined as Output;
+    if (definition.capability_id === archiveSession.capability_id) {
+      archiveCalls++;
+      await onArchiveSession?.();
+      executionArchived = true;
+      return { session, state: "archived" } as Output;
+    }
+    if (definition.capability_id === unarchiveSession.capability_id) {
+      await onUnarchiveSession?.();
+      executionArchived = false;
+      return { session, state: "active" } as Output;
+    }
+    return runtimes.invoke(definition as never, input as never);
+  } } });
+  const update = (sessionId: string, archive: boolean) => h.call("coding.update-session", { method: "PATCH", params: { sessionId }, body: { archive }, execution: callControl().execution });
+  const seedRunning = async (id: string, sdkId: string) => {
+    await h.sessions.create(noEffect, { project_id: "board", session_id: id, title: "进行中", runtime_id: "prologue", at: AT });
+    await h.sessions.setRuntimeSession(noEffect, "board", id, sdkId, AT);
+    await h.sessions.roundStarted(noEffect, "board", id, AT, null);
+  };
+  try {
+    // 1. Passive `follow` / 5s `observe` settling `running -> done` during readSessionLifecycle (preserving `updated_at`) does not conflict.
+    await seedRunning("passive-read", "sdk-passive-read");
+    executionArchived = false;
+    onLifecycleRead = async () => { await h.sessions.setObservedState(noEffect, "board", "passive-read", "done"); };
+    const archived1 = await update("passive-read", true);
+    assert.equal(archived1.status, 200, JSON.stringify(archived1.body));
+    assert.deepEqual([h.sessions.get("board", "passive-read").archived, h.sessions.get("board", "passive-read").state, executionArchived], [true, "done", true]);
+    onLifecycleRead = undefined;
+
+    // 2. Passive `observe` settling `running -> done` during `archiveSession` and `follow` settling during `unarchiveSession` do not clobber `updated_at` or conflict.
+    await seedRunning("passive-write", "sdk-passive-write");
+    executionArchived = false;
+    onArchiveSession = async () => { await h.sessions.setState(noEffect, "board", "passive-write", "done", AT); };
+    const archived2 = await update("passive-write", true);
+    assert.equal(archived2.status, 200, JSON.stringify(archived2.body));
+    const archivedAt = h.sessions.get("board", "passive-write").updated_at;
+    assert.ok(Date.parse(archivedAt) > Date.parse(AT), "archive advances updated_at monotonically");
+    onArchiveSession = undefined;
+    // Simulate a late passive settlement after archive -> restore: `setObservedState` preserves `updated_at` and restore succeeds.
+    await h.sessions.setState(noEffect, "board", "passive-write", "running", archivedAt);
+    onUnarchiveSession = async () => { await h.sessions.setObservedState(noEffect, "board", "passive-write", "done"); };
+    const restored2 = await update("passive-write", false);
+    assert.equal(restored2.status, 200, JSON.stringify(restored2.body));
+    assert.deepEqual([h.sessions.get("board", "passive-write").archived, h.sessions.get("board", "passive-write").state, executionArchived], [false, "done", false]);
+    assert.ok(Date.parse(h.sessions.get("board", "passive-write").updated_at) > Date.parse(archivedAt), "restore keeps its monotonic updated_at across passive settlement");
+    onUnarchiveSession = undefined;
+
+    // 3. Real concurrent mutations during lifecycle MUST still fail with `coding.lifecycle_conflict` and never archive the runtime.
+    const conflicts: Array<readonly [string, (id: string) => Promise<void>]> = [
+      ["rename", id => h.sessions.rename(noEffect, "board", id, "已改名", "2026-10-21T00:00:00.001Z").then(() => undefined)],
+      ["new-round", id => h.sessions.roundStarted(noEffect, "board", id, "2026-10-21T00:00:00.001Z", null).then(() => undefined)],
+      ["reconcile-required", id => h.sessions.setState(noEffect, "board", id, "reconcile-required", AT).then(() => undefined)],
+      ["queued", id => h.sessions.setState(noEffect, "board", id, "queued", AT).then(() => undefined)],
+      ["aba-archive-restore", async id => {
+        await h.sessions.archive(noEffect, "board", id, "2026-10-21T00:00:00.001Z", undefined, true);
+        await h.sessions.archive(noEffect, "board", id, "2026-10-21T00:00:00.002Z", undefined, false);
+      }],
+    ];
+    for (const [kind, mutate] of conflicts) {
+      const id = `conflict-${kind}`;
+      await seedRunning(id, `sdk-${id}`);
+      executionArchived = false;
+      const beforeCalls = archiveCalls;
+      onLifecycleRead = () => mutate(id);
+      const res = await update(id, true);
+      onLifecycleRead = undefined;
+      assert.equal(res.status, 409, `${kind}: ${JSON.stringify(res.body)}`);
+      assert.equal((res.body as { code?: string }).code, "coding.lifecycle_conflict", `${kind}: ${JSON.stringify(res.body)}`);
+      assert.equal(archiveCalls, beforeCalls, `${kind}: conflicted lifecycle must not call archiveSession`);
+      assert.equal(h.sessions.get("board", id).archived, false, `${kind}: session stays unarchived`);
+    }
   } finally { h.database.close(); }
 });

@@ -330,7 +330,7 @@ test("VUX-29: Tab and Shift+Tab go round inside every modal dialog of the projec
   const requests = await refusingChanges(browser);
   const read = focusLoop(browser, seen, leaks);
   try {
-    await walkLayers(browser, screens, names, new Set(), read, (line) => t.diagnostic(line), MORE_VERBS);
+    await walkLayers(browser, screens as [string, string][], names, new Set(), read, (line) => t.diagnostic(line), MORE_VERBS);
     for (const one of direct) await readDirect(browser, views[one[1].match(/openPlugin=(\w+)/)![1]]!, one, read);
   } finally { await requests.stop(); }
   t.diagnostic(`dialogs: ${seen.dialogs.length}; Tab presses: ${seen.presses}`);
@@ -367,7 +367,7 @@ test("VUX-29: a dialog's submit sent twice goes out once, and a refused submit k
   const { browser, views, screens, direct, names } = set;
   const audit = await submitAudit(browser);
   try {
-    await walkLayers(browser, screens, names, new Set(), audit.read, (line) => t.diagnostic(line), MORE_VERBS);
+    await walkLayers(browser, screens as [string, string][], names, new Set(), audit.read, (line) => t.diagnostic(line), MORE_VERBS);
     for (const one of direct) await readDirect(browser, views[one[1].match(/openPlugin=(\w+)/)![1]]!, one, audit.read);
   } finally { await audit.stop(); }
   const { result } = audit;

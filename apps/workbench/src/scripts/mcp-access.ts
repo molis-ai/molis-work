@@ -50,14 +50,30 @@ export const MCP_ACCESS_CLIENT_SCRIPT = `
   form.addEventListener('submit', event => { event.preventDefault(); void reload(); });
   refresh.addEventListener('click', reload);
   root.addEventListener('click', async event => {
+    const toggle = event.target.closest('[data-mcp-client-switch]');
+    if (toggle && !busy && !scopeDirty) {
+      const on = toggle.dataset.mcpClientSwitch === 'on';
+      setBusy(true); message(globalThis.t.text("workbench.mcp-access.saving"));
+      try {
+        await molisWorkRequest('/api/settings/mcp/actions', {body:{client_id:root.dataset.clientId,project_id:root.dataset.projectId,client_switch:on},fallback:globalThis.t.text("workbench.mcp-access.could-not-save-access")});
+        window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
+        if (!root.isConnected) return;
+        toggle.dataset.mcpClientSwitch = on ? 'off' : 'on'; toggle.setAttribute('aria-pressed', String(on));
+        toggle.textContent = globalThis.t.text(on ? "workbench.mcp-access.turn-off" : "workbench.mcp-access.turn-on");
+        toggle.closest('[data-mcp-client-switch-row]')?.setAttribute('data-mw-state', on ? 'ready' : 'disabled');
+        await update(); message(globalThis.t.text(on ? "workbench.mcp-access.access-saved" : "workbench.mcp-access.access-revoked")); toggle.focus();
+      } catch(error) { message(error,true); refresh.hidden=false; }
+      finally { setBusy(false); }
+      return;
+    }
     const button = event.target.closest('[data-mcp-grant]');
     if (!button || busy || scopeDirty) return;
-    const [capability_id,version,provider_id] = JSON.parse(button.dataset.mcpGrant);
+    const [capability_id,provider_id] = JSON.parse(button.dataset.mcpGrant);
     const enabled = button.dataset.grantEnabled === 'true';
     const rowKey = button.dataset.mcpGrant;
     setBusy(true); message(globalThis.t.text("workbench.mcp-access.saving"));
     try {
-      await molisWorkRequest('/api/settings/mcp/actions', {body:{client_id:root.dataset.clientId,project_id:root.dataset.projectId || null,capability_id,version,provider_id,enabled,expected:JSON.parse(button.dataset.grantExpected)},fallback:globalThis.t.text("workbench.mcp-access.could-not-save-access")});
+      await molisWorkRequest('/api/settings/mcp/actions', {body:{client_id:root.dataset.clientId,project_id:root.dataset.projectId || null,capability_id,provider_id,enabled},fallback:globalThis.t.text("workbench.mcp-access.could-not-save-access")});
       window.dispatchEvent(new CustomEvent("molis:authorization-changed"));
       if (!root.isConnected) return;
       await update(); message(globalThis.t.text(enabled ? "workbench.mcp-access.access-saved" : "workbench.mcp-access.access-revoked"));

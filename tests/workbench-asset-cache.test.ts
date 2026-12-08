@@ -136,7 +136,7 @@ test("W2-18-ASSET-JS-01 / RAC-19: served JavaScript compacts trivia while preser
   const render = () => source;
   const assets = createLocalWebAssets({ ptyClientFilePath: () => "unused", renderer: {
     renderMolisWorkWorkbenchStylesheet: render, renderMolisWorkWorkbenchClientScript: render,
-    renderMolisWorkProjectIndexStylesheet: render, renderMolisWorkOnboardingStylesheet: render,
+    renderMolisWorkArrivalStylesheet: render,
     renderMolisWorkSettingsStylesheet: render,
   } });
   const server = createServer((request, response) => {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import test from "node:test";
-import type { ActionCallContext, ActionClient, ActionSceneBinding, ActionSceneUsage, ActionSceneView, ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionCallContext, ActionClient, ActionExecutionContext, ActionSceneBinding, ActionSceneUsage, ActionSceneView, ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { INBOX_NEXT_SCENE_ID } from "@molis-ai/molis-work-plugin-inbox";
 import { createFeedSceneRuntime, feedCaptureContent, feedCaptureScene, feedCaptureSubjectRevision, feedInformationPlanContext, feedInformationPlanData, type FeedApplication, type FeedItemRecord } from "@molis-ai/molis-work-plugin-feed";
@@ -20,8 +20,8 @@ installHostUiText();
 const inboxOwner = registeredBuiltinText(inboxManifest);
 assert.ok(inboxOwner);
 const inInbox = <T>(locale: "zh" | "en", run: () => T): T => runWithLocale(locale, () => runWithRegisteredText(inboxOwner, run));
-const caller = { actor_id: "tester", project_id: PROJECT, permissions: ["feed:read", "feed:write", "inbox:read", "inbox:write"] } as never;
-const FUNCTION = { capability_id: "functions.rule.rule-a", version: 2, provider_id: "system.functions" } as const;
+const caller = { actor_id: "tester", project_id: PROJECT, permissions: ["feed:read", "feed:write", "inbox:read", "inbox:write"] } as unknown as ActionExecutionContext;
+const FUNCTION = { capability_id: "functions.rule.rule-a", provider_id: "system.functions" } as const;
 
 const itemOf = (revision: number, title = "标题"): FeedItemRecord => ({ item_id: "item-1", revision, title, summary: "摘要", body: null, materials: [] }) as never;
 const judgment = (over: Partial<JudgmentRecord> & { subject: JudgmentRecord["subject"]; provenance: NonNullable<JudgmentRecord["scene_provenance"]> }): JudgmentRecord =>
@@ -67,7 +67,7 @@ test("FI-1 RAC-481 Feed recommends only judgments that still hold: the binding, 
   assert.deepEqual(await run({ judgments: [holds] }), { recommendations: [{ item_id: "item-1", suggested_behavior_ids: ["feed.open"] }] });
   for (const [what, judgments, usages] of [["a changed item", [staleRevision], [usage()]], ["a changed binding", [staleBinding], [usage()]], ["a judgment that needed review", [failed], [usage()]],
     ["another subject kind", [other], [usage()]], ["a paused binding", [holds], [usage({ enabled: false })]], ["an unavailable binding", [holds], [usage({ availability: { available: false, reason: "x" } as never })]],
-    ["another function", [holds], [usage({ function: { ...FUNCTION, version: 3 } })]]] as const) {
+    ["another function", [holds], [usage({ function: { ...FUNCTION, capability_id: "functions.rule.rule-b" } })]]] as const) {
     assert.deepEqual(await run({ judgments: [...judgments], usages: [...usages] }), { recommendations: [] }, what);
   }
   const gone = Object.assign(new Error("gone"), { code: "feed.item_not_found" });
@@ -92,7 +92,7 @@ test("FI-1 RAC-481 Feed validates a rule's judgment against the capture scene an
   }
 });
 
-const action = (reference: typeof FUNCTION, title = "规则 A"): ActionView => ({ capability_id: reference.capability_id, version: reference.version, provider: { provider_id: reference.provider_id, title: "Functions" },
+const action = (reference: typeof FUNCTION, title = "规则 A"): ActionView => ({ capability_id: reference.capability_id, provider: { provider_id: reference.provider_id, title: "Functions" },
   action: { kind: "judgment", title } }) as never;
 const entry = (over: Partial<{ revision: number; status: string; reason: string }> = {}) =>
   ({ entry_key: "entry-1", revision: 1, status: "open", reason: "manual", detail: { k: 1 }, subject_type: "manual", subject_id: "entry-1", ...over });
@@ -113,8 +113,8 @@ function inboxRuntime(over: { entry?: (id: string) => ReturnType<typeof entry>; 
 
 test("FI-1 RAC-482 Inbox binds only a published rule, and unbinding pauses the binding it has", async () => {
   const runtime = inboxRuntime({ capabilities: [action(FUNCTION)] });
-  await assert.rejects(runtime.ports.writeJudgment!("unknown-rule", caller), { code: "actions.binding_invalid" });
-  assert.deepEqual(runtime.bound, []);
+  await assert.rejects(async () => await runtime.ports.writeJudgment!("unknown-rule", caller), { code: "actions.binding_invalid" });
+  assert.deepEqual(runtime.bound, [] as ActionSceneBinding[]);
   assert.deepEqual(await runtime.ports.writeJudgment!("rule-a", caller), { function_key: "rule-a" });
   assert.equal(runtime.bound.length, 1);
   assert.deepEqual({ id: runtime.bound[0]!.binding_id, scene: runtime.bound[0]!.scene_id, version: runtime.bound[0]!.scene_version, fn: runtime.bound[0]!.function, enabled: runtime.bound[0]!.enabled },
@@ -131,7 +131,7 @@ test("FI-1 RAC-482 Inbox binds only a published rule, and unbinding pauses the b
 test("FI-1 RAC-482 Inbox lists a rule only when its capability can run the scene, and says why a binding is not usable", async () => {
   type ReadState = { functions: unknown[]; function_key: string | null; summary: { reason: string | null; name: string | null } };
   const read = async (runtime: ReturnType<typeof inboxRuntime>, locale: "zh" | "en"): Promise<ReadState> =>
-    await inInbox(locale, () => runtime.ports.readJudgment!(caller)) as ReadState;
+    await inInbox(locale, () => runtime.ports.readJudgment!(caller)) as unknown as ReadState;
   const compatible = inboxRuntime({ capabilities: [action(FUNCTION)] });
   const zhUnbound = await read(compatible, "zh"), enUnbound = await read(compatible, "en");
   assert.deepEqual(zhUnbound.functions, [{ function_key: "rule-a", name: "规则 A" }]);
@@ -164,23 +164,26 @@ test("FI-1 RAC-482 Inbox lists a rule only when its capability can run the scene
   assert.equal((await read(mismatched, "en")).summary.reason, "“归档” isn’t available right now");
 });
 
-test("FI-1 RAC-483 Inbox keeps a judgment only while its entry is open and unchanged, and judges only open entries", async () => {
+test("FI-1 RAC-483 BP inbox judgment kept: Inbox keeps a judgment while its entry is open, marks one whose content changed since, and judges only open entries", async () => {
   const bindingUsage = (over: Partial<ActionSceneUsage> = {}) => usage({ scene_id: INBOX_NEXT_SCENE_ID, binding_id: inboxSceneBindingId(PROJECT), ...over });
   const first = inboxRuntime();
   const subject = { entry_key: "entry-1", revision: 1, status: "open", content: ["manual", JSON.stringify({ k: 1 })].join("\n") };
   const { createHash } = await import("node:crypto");
-  const revision = createHash("sha256").update(JSON.stringify(subject)).digest("hex");
+  const revision = createHash("sha256").update(subject.content).digest("hex");
   const holds = judgment({ subject: { kind: "inbox_entry", id: "entry-1", project_id: PROJECT },
     provenance: { binding_id: inboxSceneBindingId(PROJECT), binding_revision: "r1", function: FUNCTION, subject_revision: revision } });
-  const run = (over: Parameters<typeof inboxRuntime>[0]) => inboxRuntime({ usages: [bindingUsage()], judgments: [holds], ...over }).ports.recommendations!(caller);
-  assert.equal((await run({})).judgments.length, 1, "unchanged entry keeps its judgment");
-  assert.equal((await run({ entry: () => entry({ revision: 2 }) })).judgments.length, 0, "a changed entry drops it");
+  const bound = { binding_id: inboxSceneBindingId(PROJECT), scene_id: INBOX_NEXT_SCENE_ID, enabled: true, revision: "r1", function: FUNCTION } as never;
+  const run = (over: Parameters<typeof inboxRuntime>[0]) => inboxRuntime({ bound, usages: [bindingUsage()], judgments: [holds], ...over }).ports.recommendations!(caller);
+  assert.deepEqual((await run({})).judgments, [holds], "unchanged entry keeps its judgment");
+  assert.deepEqual((await run({ entry: () => entry({ revision: 2, status: "in_progress" }) })).judgments, [holds], "a new revision or status alone keeps it as it is");
+  assert.deepEqual((await run({ entry: () => entry({ reason: "edited" }) })).judgments, [{ ...holds, based_on_earlier_version: true }],
+    "content changed since: kept, marked as based on an earlier version");
   assert.equal((await run({ entry: () => entry({ status: "done" }) })).judgments.length, 0, "a finished entry drops it");
   assert.equal((await run({ entry: () => { throw Object.assign(new Error("gone"), { code: "inbox.entry_not_found" }); } })).judgments.length, 0, "a missing entry drops it");
   // A Feed item the caller's directory cannot read (a client not granted Feed's content read) is said to the caller, not taken for an item
   // that is gone: without Feed in the project its entries are not Inbox's to show at all (`inbox.entry_not_found` above).
   const feedEntry = () => ({ ...entry(), subject_type: "feed_item", subject_id: "item-1" });
-  const unreachable = async () => { throw Object.assign(new Error("声明消费的动作或版本未在当前项目登记"), { code: "actions.dependency_missing" }); };
+  const unreachable = async () => { throw Object.assign(new Error("要调用的动作或版本未在当前项目登记"), { code: "actions.dependency_missing" }); };
   await assert.rejects(run({ entry: feedEntry, content: unreachable }), { code: "actions.dependency_missing" });
   assert.equal((await run({ entry: feedEntry, content: async () => { throw Object.assign(new Error("gone"), { code: "feed.item_not_found" }); } })).judgments.length, 0, "an item that is gone drops it");
   await assert.rejects(run({ entry: () => { throw new Error("storage broke"); } }), /storage broke/u);
@@ -192,7 +195,7 @@ test("FI-1 RAC-483 Inbox keeps a judgment only while its entry is open and uncha
   assert.deepEqual(await inboxRuntime().ports.evaluateJudgment!(["entry-1", "entry-1"], caller), { judgments: [{ ran: true }] }, "an id given twice is judged once");
 });
 
-test("FI-1 RAC-483 a judgment is recorded with the binding it came from, the content it read, and becomes an event of the entry", async () => {
+test("FI-1 RAC-483 BP inbox judgment kept: a judgment is recorded with the binding it came from, the content it read, and becomes an event of the entry", async () => {
   const runtime = inboxRuntime();
   const binding = { binding_id: inboxSceneBindingId(PROJECT), revision: "r7", function: FUNCTION } as never;
   const effects: string[] = [];
@@ -206,9 +209,15 @@ test("FI-1 RAC-483 a judgment is recorded with the binding it came from, the con
     scene_provenance: { binding_id: inboxSceneBindingId(PROJECT), binding_revision: "r7", function: FUNCTION, subject_revision: (runtime.recorded[0] as { scene_provenance: { subject_revision: string } }).scene_provenance.subject_revision },
     outcome: "ok", suggested_behavior_ids: ["inbox.done"], error_code: null });
   assert.equal(runtime.events.length, 1);
-  assert.throws(() => handler.consume(context, {}, { status: "ok", suggested_behavior_ids: [] }, { binding, state: { ...state, revision: 2 } }), { code: "actions.subject_changed" },
-    "the entry changed while the judgment ran");
-  assert.equal(runtime.recorded.length, 1, "a judgment of a changed entry is not recorded");
+  // The entry changed while the judgment ran: the paid answer is recorded as of the content the model read.
+  await handler.consume(context, {}, { status: "ok", suggested_behavior_ids: ["inbox.verify"] }, { binding, state: { ...state, content: "older content" } });
+  assert.equal(runtime.recorded.length, 2, "a judgment of a changed entry is recorded");
+  const { createHash } = await import("node:crypto");
+  assert.equal((runtime.recorded[1] as { scene_provenance: { subject_revision: string } }).scene_provenance.subject_revision, createHash("sha256").update("older content").digest("hex"),
+    "its provenance names the content it read");
+  // Revoked before the effect (C-09): nothing is written.
+  await assert.rejects(Promise.resolve().then(() => handler.consume({ ...context, beforeEffect: async () => { throw new Error("revoked"); } }, {}, { status: "ok", suggested_behavior_ids: [] }, { binding, state })), /revoked/);
+  assert.equal(runtime.recorded.length, 2, "a revoked call records nothing");
 });
 
 test("FI-6 a callback of the scene that no Inbox action started judges nothing for an entry that points at a Feed item", async () => {
@@ -316,4 +325,132 @@ test("F-pm3-04 Feed capture content, scene preview and information plan redact s
   for (const secret of [secretTitle, secretSummary, secretPrompt]) {
     assert.equal(serializedPlan.includes(secret), false, `information plan must not retain ${secret}`);
   }
+});
+
+test("C-09 ExtensionHost MessagePort callbacks correlate 1:1 per entry so a revoked caller never borrows a concurrent caller's effect", async () => {
+  const { MessageChannel } = await import("node:worker_threads");
+  // Deliver callbacks over a real MessagePort so AsyncLocalStorage is broken identically to ExtensionHost IPC.
+  const acrossPort = <T>(fn: () => T | Promise<T>): Promise<T> => new Promise((resolve, reject) => {
+    const { port1, port2 } = new MessageChannel();
+    port2.once("message", () => {
+      port1.close(); port2.close();
+      Promise.resolve().then(fn).then(resolve, reject);
+    });
+    port1.postMessage(null);
+  });
+
+  const feedEntry = { ...entry(), subject_type: "feed_item", subject_id: "item-1" };
+  const feedText = { item_id: "item-1", revision: 1, title: "原文", summary: null, body: "真实内容", materials: [] };
+  const binding = { binding_id: inboxSceneBindingId(PROJECT), revision: "r1", function: FUNCTION } as never;
+  const recorded: Array<{ tag: string; input: unknown }> = [];
+  const events: JudgmentRecord[] = [];
+  let releaseFirstModel!: () => void;
+  const firstModelPaused = new Promise<void>(resolve => { releaseFirstModel = resolve; });
+  let firstPrepared!: () => void;
+  const waitFirstPrepared = new Promise<void>(resolve => { firstPrepared = resolve; });
+  let sceneRuns = 0;
+  let capturedStateA: unknown;
+
+  let runtime!: ReturnType<typeof createInboxSceneRuntime>;
+  const scenes = {
+    usages: async () => [],
+    discoverScenes: async () => [sceneView(INBOX_NEXT_SCENE_ID, 1, true)],
+    discoverScenesFor: async (refs: readonly ExactActionReference[]) => refs.map(() => [sceneView(INBOX_NEXT_SCENE_ID, 1, true)]),
+    bind: async () => {},
+    runScene: async (_scene: unknown, _bindingId: string, event: unknown) => {
+      const runIndex = ++sceneRuns;
+      const prepared = await acrossPort(() => runtime.handler.prepare!(caller, event)) as { state: unknown };
+      if (runIndex === 1) {
+        capturedStateA = prepared.state;
+        firstPrepared();
+        await firstModelPaused;
+      }
+      return await acrossPort(() => runtime.handler.consume!(
+        { ...caller, beforeEffect: async () => {} } as never,
+        {},
+        { status: "ok", suggested_behavior_ids: [runIndex === 1 ? "inbox.dismiss" : "inbox.done"] },
+        { binding, state: prepared.state } as never,
+      ));
+    },
+  } as never;
+  const judgments = {
+    latest: () => [],
+    record: (input: unknown) => {
+      const tag = (input as { suggested_behavior_ids: string[] }).suggested_behavior_ids[0] ?? "none";
+      recorded.push({ tag, input });
+      return { judgment_id: `j-${recorded.length}` } as never;
+    },
+  } as never;
+  runtime = createInboxSceneRuntime({
+    projectId: PROJECT, scenes, judgments,
+    bindings: { get: () => binding, save: () => {} },
+    judgmentActions: async () => [],
+    entry: () => feedEntry,
+    content: async () => feedText,
+    recordEvent: (_context, record) => { events.push(record); },
+  });
+
+  let revokedA = false;
+  let effectAChecks = 0;
+  let effectBChecks = 0;
+  const callerA: ActionExecutionContext = {
+    ...(caller as object),
+    actor_id: "runtime:mcp-a",
+    validate_authority: async () => {
+      effectAChecks++;
+      if (revokedA) throw Object.assign(new Error("revoked"), { code: "mcp.action_revoked" });
+    },
+  } as never;
+  const callerB: ActionExecutionContext = {
+    ...(caller as object),
+    actor_id: "web-user",
+    validate_authority: async () => { effectBChecks++; },
+  } as never;
+  const abortC = new AbortController();
+  const callerC: ActionExecutionContext = {
+    ...(caller as object),
+    actor_id: "web-user",
+    signal: abortC.signal,
+    validate_authority: async () => {},
+  } as never;
+
+  // Caller A enters runScene and pauses on the model.
+  const runA = runtime.ports.evaluateJudgment!(["entry-1"], callerA);
+  await waitFirstPrepared;
+
+  // Caller B and Caller C concurrently target the same entry_key while Caller A is paused.
+  const runB = runtime.ports.evaluateJudgment!(["entry-1"], callerB);
+  const runC = runtime.ports.evaluateJudgment!(["entry-1"], callerC);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(sceneRuns, 1, "concurrent callers on the same entry_key wait for the active staged run");
+
+  // Caller C aborts while queued: rejects immediately without waiting for Caller A.
+  abortC.abort(Object.assign(new Error("cancelled"), { code: "actions.cancelled" }));
+  await assert.rejects(runC, { code: "actions.cancelled" });
+
+  // Caller A is revoked mid-flight before its model returns; Caller A must NOT borrow Caller B's effect.
+  revokedA = true;
+  releaseFirstModel();
+  await assert.rejects(runA, { code: "mcp.action_revoked" });
+  const resultB = await runB as unknown as { judgments: Array<{ judgment_id: string }> };
+
+  assert.equal(recorded.length, 1, "revoked Caller A wrote nothing; only authorized Caller B recorded a judgment");
+  assert.equal(recorded[0]!.tag, "inbox.done", "only Caller B's recommendation was persisted");
+  assert.equal(events.length, 1);
+  assert.equal(resultB.judgments.length, 1);
+  assert.ok(effectAChecks >= 2 && effectBChecks >= 2);
+
+  // Replaying Caller A's settled staging_id or a forged staging_id fails closed with zero writes.
+  for (const badState of [capturedStateA, { ...(capturedStateA as object), staging_id: "forged-staging-id" }]) {
+    await assert.rejects(
+      Promise.resolve().then(() => runtime.handler.consume!(
+        { ...caller, beforeEffect: async () => {} } as never,
+        {},
+        { status: "ok", suggested_behavior_ids: ["inbox.dismiss"] },
+        { binding, state: badState } as never,
+      )),
+      { code: "actions.subject_unavailable" },
+    );
+  }
+  assert.equal(recorded.length, 1);
 });

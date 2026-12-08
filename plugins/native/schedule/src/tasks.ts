@@ -43,7 +43,6 @@ export interface ScheduleConversationTaskRecord {
   subject: ScheduleTaskSubject | null;
   notify_important: boolean;
   enabled: boolean;
-  archived: boolean;
   unread: boolean;
   job_id: string | null;
   last_run_at: string | null;
@@ -70,7 +69,6 @@ interface TaskRow {
   subject_id: string | null;
   notify_important: number;
   enabled: number;
-  archived: number;
   unread: number;
   job_id: string | null;
   last_run_at: string | null;
@@ -90,9 +88,9 @@ interface TurnRow {
 
 export function listScheduleConversationTasks(db: ScheduleTaskDatabase, subject?: ScheduleTaskSubject): ScheduleConversationTaskRecord[] {
   const rows = (subject
-    ? db.prepare("SELECT * FROM schedule_conversation_tasks WHERE archived = 0 AND subject_kind = ? AND subject_id = ? ORDER BY enabled DESC, updated_at DESC")
+    ? db.prepare("SELECT * FROM schedule_conversation_tasks WHERE subject_kind = ? AND subject_id = ? ORDER BY enabled DESC, updated_at DESC")
       .all(subject.kind, subject.id)
-    : db.prepare("SELECT * FROM schedule_conversation_tasks WHERE archived = 0 ORDER BY enabled DESC, updated_at DESC").all()) as TaskRow[];
+    : db.prepare("SELECT * FROM schedule_conversation_tasks ORDER BY enabled DESC, updated_at DESC").all()) as TaskRow[];
   return rows.map((row) => toRecord(db, row));
 }
 
@@ -100,12 +98,12 @@ export function listScheduleConversationTasks(db: ScheduleTaskDatabase, subject?
 export const taskPageKey = (task: Pick<ScheduleConversationTaskRecord, "enabled" | "updated_at" | "task_id">): string[] =>
   [task.enabled ? "1" : "0", task.updated_at, task.task_id];
 
-/** Up to `limit` tasks that are not archived, in `taskPageKey` order after `after` (from the first task when null). */
+/** Up to `limit` tasks, in `taskPageKey` order after `after` (from the first task when null). */
 export function pageScheduleConversationTasks(db: ScheduleTaskDatabase, after: readonly string[] | null, limit: number): ScheduleConversationTaskRecord[] {
   const rows = (after
-    ? db.prepare("SELECT * FROM schedule_conversation_tasks WHERE archived = 0 AND (enabled, updated_at, task_id) < (?, ?, ?) ORDER BY enabled DESC, updated_at DESC, task_id DESC LIMIT ?")
+    ? db.prepare("SELECT * FROM schedule_conversation_tasks WHERE (enabled, updated_at, task_id) < (?, ?, ?) ORDER BY enabled DESC, updated_at DESC, task_id DESC LIMIT ?")
       .all(Number(after[0]), after[1] ?? "", after[2] ?? "", limit)
-    : db.prepare("SELECT * FROM schedule_conversation_tasks WHERE archived = 0 ORDER BY enabled DESC, updated_at DESC, task_id DESC LIMIT ?").all(limit)) as TaskRow[];
+    : db.prepare("SELECT * FROM schedule_conversation_tasks ORDER BY enabled DESC, updated_at DESC, task_id DESC LIMIT ?").all(limit)) as TaskRow[];
   return rows.map((row) => toRecord(db, row));
 }
 
@@ -162,11 +160,12 @@ export function bindScheduleConversationJob(
   db: ScheduleTaskDatabase,
   taskId: string,
   jobId: string,
-  now = () => new Date(),
+  _now = () => new Date(),
 ): ScheduleConversationTaskRecord {
   const task = mustGet(db, taskId);
-  db.prepare("UPDATE schedule_conversation_tasks SET job_id = ?, updated_at = ? WHERE task_id = ?")
-    .run(jobId, now().toISOString(), task.task_id);
+  // `job_id` is local device-only scheduler wiring (excluded from synced `TASK_COLUMNS`), so binding it leaves synced `updated_at` untouched.
+  db.prepare("UPDATE schedule_conversation_tasks SET job_id = ? WHERE task_id = ?")
+    .run(jobId, task.task_id);
   return mustGet(db, task.task_id);
 }
 
@@ -177,7 +176,6 @@ export function setScheduleConversationTaskEnabled(
   now = () => new Date(),
 ): ScheduleConversationTaskRecord {
   const task = mustGet(db, taskId);
-  if (task.archived) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
   // A one-off task whose time has passed has nothing left to run; it is given a new time instead (`tasks.update`).
   if (enabled && !task.enabled && task.repeat === "none" && Date.parse(task.run_at ?? "") <= now().getTime()) {
     throw scheduleErrors.task_invalid("这次的时间已经过了，请改一个新的时间", undefined, { key: "schedule.error.reschedule-past" });
@@ -195,7 +193,6 @@ export function updateScheduleConversationTask(
   now = () => new Date(),
 ): ScheduleConversationTaskRecord {
   const task = mustGet(db, taskId);
-  if (task.archived) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
   const title = normalizeTitle(input.title);
   const instructions = normalizeInstructions(input.instructions);
   const timing = normalizeTiming(input);
@@ -209,11 +206,13 @@ export function updateScheduleConversationTask(
   return mustGet(db, taskId);
 }
 
-export function archiveScheduleConversationTask(db: ScheduleTaskDatabase, taskId: string, now = () => new Date()): void {
-  const task = mustGet(db, taskId);
-  if (task.archived) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
-  db.prepare("UPDATE schedule_conversation_tasks SET archived = 1, enabled = 0, updated_at = ? WHERE task_id = ?")
-    .run(now().toISOString(), taskId);
+/** Permanently deletes a conversation task and all of its turns (irreversible). */
+export function deleteScheduleConversationTask(db: ScheduleTaskDatabase, taskId: string): void {
+  mustGet(db, taskId);
+  db.transaction(() => {
+    db.prepare("DELETE FROM schedule_conversation_turns WHERE task_id = ?").run(taskId);
+    db.prepare("DELETE FROM schedule_conversation_tasks WHERE task_id = ?").run(taskId);
+  }).immediate();
 }
 
 export function openScheduleConversationTask(
@@ -296,7 +295,6 @@ function toRecord(db: ScheduleTaskDatabase, row: TaskRow): ScheduleConversationT
     subject: row.subject_kind !== null && row.subject_id !== null ? { kind: row.subject_kind, id: row.subject_id } : null,
     notify_important: row.notify_important === 1,
     enabled: row.enabled === 1,
-    archived: row.archived === 1,
     unread: row.unread === 1,
     job_id: row.job_id,
     last_run_at: row.last_run_at,

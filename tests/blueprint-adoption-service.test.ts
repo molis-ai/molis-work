@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Blueprint } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import { type ProjectDeletionResult, projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { SettingsValues, SettingsWriteInput } from "@molis-ai/molis-work-contracts/platform/settings";
@@ -95,7 +95,7 @@ test("SPC-02/03/07, ONB-22/28/30: preview, adopt, reopen and undo through the Ho
     const repair = await user.invoke(a.apply, { ...request, preview_id: repaired.preview_id, request_id: "replace-offline" });
     const applied = repair.steps[0];
     assert.ok(applied?.state === "applied" && "receipt" in applied);
-    const write = { capability_id: "projects.settings.write", version: 1 };
+    const write = { capability_id: "projects.settings.write" } as ActionDefinition<Record<string, unknown>, unknown>;
     const current = { key: "projects.runtime", layer: "project", expected_revision: applied.receipt.revision, request_id: "try-other" };
     await assert.rejects(user.invoke(write, { ...current, change: { set: "unregistered" } }), { code: "host.setting_invalid" });
     await assert.rejects(user.invoke(write, { ...current, change: { set: "unregistered" }, recovery: { undo_of: repair.adoption_id + ":engine" } }), { code: "host.setting_conflict" });
@@ -153,7 +153,7 @@ test("SPC-16, ONB-22/29: a new project starts with inherited settings and resume
     const deletedTarget = await running.web.web.post<ProjectDeletionResult>("/api/settings/projects/" + id + "/delete",
       { delete_confirmed: true, idempotency_key: "delete-scene-target", output_files: "keep" });
     assert.equal(deletedTarget.deletion.cleanup_state, "complete");
-    const db = new DatabaseSync(homeSqlitePath(home, "blueprints"), { readOnly: true });
+    const db = new DatabaseSync(homeSqlitePath(home, "home"), { readOnly: true });
     try {
       assert.equal(db.prepare("SELECT count(*) AS count FROM adoptions WHERE adoption_id=?").get(first.adoption_id)!.count, 0);
     } finally { db.close(); }
@@ -195,7 +195,7 @@ test("SPC-07, ONB-30: removing the original scene retains a setting that a secon
     assert.equal(undone.undo.steps[0]?.state, "restored", "older revisions of the same value have no claim on the new adoption");
     assert.equal(await user.invoke(projectSettingsCapabilities.runtime, []), null, "restores the person’s choice to inherit");
     const interrupted = await adopt("Write before interruption");
-    const tracking = new DatabaseSync(homeSqlitePath(home, "blueprints"), { readOnly: true });
+    const tracking = new DatabaseSync(homeSqlitePath(home, "home"), { readOnly: true });
     const undo = { adoption_id: interrupted.adoption_id, request_id: "resume-before-owner-undo" };
     try {
       const watched = tracking.prepare(`SELECT json_extract(undo_json,'$.state') AS state FROM adoption_steps
@@ -270,11 +270,11 @@ test("ONB-28/SPC-04: the Assistant keeps the setting and original receipt togeth
     const key = "assistant.lookback", provider_id = "system.assistant-settings";
     async function invoke(action: "read" | "write", input: SettingsWriteInput | { keys: string[] }) {
       const who = await running.host.localPersonContext();
-      return await running.host.homeActionClient().invoke(who, { capability_id: "assistant.preferences." + action, version: 1, provider_id }, input) as SettingsValues;
+      return await running.host.homeActionClient().invoke(who, { capability_id: "assistant.preferences." + action, provider_id }, input) as SettingsValues;
     }
     const original = (await invoke("read", { keys: [key] })).values[0]!;
     const request: SettingsWriteInput = { key, layer: "personal", request_id: "resume-assistant", expected_revision: original.revision, change: { set: { count: 3, unit: "days" } } };
-    const db = new DatabaseSync(homeSqlitePath(home, "assistant"));
+    const db = new DatabaseSync(homeSqlitePath(home, "home"));
     try {
       db.exec("CREATE TRIGGER interrupt_receipt BEFORE INSERT ON assistant_settings WHEN NEW.key LIKE 'preferences/receipt/%' BEGIN SELECT RAISE(ABORT,'interrupted'); END");
       await assert.rejects(invoke("write", request));
@@ -351,8 +351,8 @@ test("ONB-22/29/30: adopting a Shelf device preference from a project and contin
       assert.equal(undo.undo.steps[0]?.state,"restored",JSON.stringify(undo));
     } else {
       const prefs = shelfManifest.settings_entries!;
-      const current = await local.invoke<{ keys: string[] }, SettingsValues>(prefs.read, { keys: [key] });
-      await local.invoke(prefs.write, { key, layer: "personal", change: { set: true }, expected_revision: current.values[0]!.revision, request_id: "manual-wheel" });
+      const current = await local.invoke(prefs.read as ActionDefinition<{ keys: string[] }, SettingsValues>, { keys: [key] });
+      await local.invoke(prefs.write as ActionDefinition<Record<string, unknown>, unknown>, { key, layer: "personal", change: { set: true }, expected_revision: current.values[0]!.revision, request_id: "manual-wheel" });
       const undo = await runner.invoke(a.revert,{adoption_id:first.adoption_id,request_id:"keep-manual"});
       assert.deepEqual(undo.undo.steps[0],{part_id:"engine",state:"skipped",reason:"revision_changed"});
     }
@@ -365,11 +365,8 @@ test("ONB-22/29/30: adopting a Shelf device preference from a project and contin
   const preview = await previewWheel();
   const accepted = await local.invoke(a.apply, { preview_id: preview.preview_id, part_ids: ["engine"], request_id: "before-stop" });
   assert.equal(accepted.steps[0]?.state, "applied");
-  const platform = await running.host.homePlugins!.ready();
-  const installation = platform.supervisor.state(shelfManifest.plugin_uuid)?.install_id;
-  assert.ok(installation);
-  platform.supervisor.revoke(shelfManifest.plugin_uuid);
-  await platform.runtime.stop(installation);
+  await running.host.shelf!.ready();
+  await running.host.shelf!.close();
   assert.equal((await previewWheel()).parts[0]?.decision, "skip");
   const unavailable = await local.invoke(a.revert, { adoption_id: accepted.adoption_id, request_id: "after-stop" });
   assert.deepEqual(unavailable.undo.steps[0], { part_id: "engine", state: "skipped", reason: "owner_unavailable" });

@@ -1,13 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  WORK_RECORDS_BOARD_STYLES,
-  WORK_RECORD_STYLES,
-  renderCategoryBar,
-  renderKindMark,
-  renderPrimitiveCatalog,
-} from "@molis-ai/molis-work-design-system";
+import { WORK_RECORD_STYLES, renderCategoryBar, renderKindMark } from "@molis-ai/molis-work-design-system";
+import { WORK_RECORDS_BOARD_STYLES, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
 import { withPageText } from "./fixtures/page-text.js";
+// The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
+import "@molis-ai/molis-work-app-workbench/board";
 
 // 29 work records (docs/design/work-records/README.md「组件板新增」, decided 2026-11-04): the kind-coloured mark and the category
 // bar as shared renderers, their component-board sections in Chinese and English, semantic tokens only, and forced-colors rules.

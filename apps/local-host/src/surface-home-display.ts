@@ -10,7 +10,7 @@ import type { withSurfaceSample } from "./surface-read-sample.js";
 export type HomeReadSample = Awaited<ReturnType<typeof withSurfaceSample<SurfaceDescription>>>;
 type ReadValues = (view: ActionView, input: PresentationValuesInput, signal: AbortSignal) => Promise<PresentationValues>;
 const key = ({ kind, id }: ActionSubject) => JSON.stringify([kind, id]);
-export const homeReference = (view: Pick<ActionView, "capability_id" | "version" | "provider">) => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+export const homeReference = (view: Pick<ActionView, "capability_id" | "provider">) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 export const homeChanged = () => new ActionError("actions.provider_changed", "原首页内容已变化，请重新读取");
 
 export function homeOwnsView(entry: HomeDirectoryEntry, view: ActionView) {
@@ -38,8 +38,9 @@ export function availableSurfaceReceivers(sample: HomeReadSample): SurfaceReceiv
   return [...stations].flatMap(([station, candidates]) => {
     const [action] = candidates, kinds = action!.action.subject_kinds;
     if (candidates.length !== 1 || kinds.length !== 1) return [];
-    const reader = findSubjectReader(readers, kinds[0]!);
-    if (reader.found !== "one" || !isSafeSurfaceReader(reader.view) || !installed.some(entry => homeOwnsView(entry, action!) && homeOwnsView(entry, reader.view))) return [];
+    const ownReaders = readers.filter(view => installed.some(entry => homeOwnsView(entry, action!) && homeOwnsView(entry, view)));
+    const reader = findSubjectReader(ownReaders, kinds[0]!);
+    if (reader.found !== "one" || !isSafeSurfaceReader(reader.view)) return [];
     return [{ action: action!, reader: reader.view, station, kind: kinds[0]! }];
   });
 }
@@ -59,7 +60,7 @@ export function displayedFallback(sample: HomeReadSample, item: Pick<SurfaceItem
 }
 
 export function displayedRoute(sample: HomeReadSample, item: SurfaceItem) {
-  const reader = findSubjectReader([...sample.views], item.subject.kind);
+  const reader = findSubjectReader([...sample.views], item.subject.kind, { plugin_id: item.owner_plugin_id });
   if (reader.found !== "one") return undefined;
   const entry = sample.catalog.entries.find(entry => item.owner_plugin_id === entry.plugin.plugin_id && homeOwnsView(entry, reader.view));
   const object = entry?.plugin.presentation?.objects.find(object => object.kind === item.subject.kind);

@@ -1,5 +1,5 @@
 import type { PluginInstanceRecord, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { currentReadCheckGeneration, readPluginReleaseManifest, SqlitePluginRuntimeRepository, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
+import { currentReadCheckGeneration, readInstalledManifest, SqlitePluginRuntimeRepository, type PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { forgetAcrossDirectoryPasses, forgetInDirectoryPass, rememberAcrossDirectoryPasses } from "@molis-ai/molis-work-kernel";
@@ -43,8 +43,8 @@ function repositoryFor(db: PluginRuntimeDatabase): PluginRuntimeRepository {
     get: installId => remembered(installId, () => frozen(rows.get(installId))),
     // The list is copied on the way out, its records shared frozen: a caller may sort or filter what it was given.
     list: () => [...remembered(LIST_PASS_KEY, () => frozen(rows.list()))],
-    save: record => {
-      rows.save(record);
+    save: (record, manifest) => {
+      rows.save(record, manifest);
       forgetInDirectoryPass(rows, record.install_id);
       forgetInDirectoryPass(rows, LIST_PASS_KEY);
     },
@@ -85,18 +85,18 @@ export function pluginInstallRecords(library: PluginRuntimeDatabase): PluginRunt
       return there ? live(there) : null;
     },
     list: () => (readable()?.list() ?? []).map(live),
-    save: record => {
+    save: (record, manifest) => {
       const instance = joined.running(record.plugin_id);
       // The instance keeps the lifecycle and hands durable facts to the Home row; with none running here, only the installation's own
       // facts reach the Home row (installed, uninstalled), never one partition's lifecycle (running, crashed, quarantined) nor its 「停用」,
       // which is kept with the partition's member row (user decision 2026-11-28) and switches off nothing in the other partitions.
       if (instance) {
-        instance.save(record);
+        instance.save(record, manifest);
         return;
       }
       const homeRows = rows();
       homeRows.save(INSTALL_STATES.has(record.state) ? record
-        : { ...record, state: homeRows.get(record.install_id)?.state ?? "installed", recovery_count: 0, last_error_code: null });
+        : { ...record, state: homeRows.get(record.install_id)?.state ?? "installed", recovery_count: 0, last_error_code: null }, manifest);
     },
   };
 }
@@ -201,7 +201,7 @@ function standaloneRows(db: PluginRuntimeDatabase): PluginRuntimeRepository {
   const existing = standaloneRepositories.get(db);
   if (existing) return existing;
   const rows = () => repositoryFor(standaloneInstalls(db));
-  const repo: PluginRuntimeRepository = { get: installId => rows().get(installId), list: () => rows().list(), save: record => rows().save(record) };
+  const repo: PluginRuntimeRepository = { get: installId => rows().get(installId), list: () => rows().list(), save: (record, manifest) => rows().save(record, manifest) };
   standaloneRepositories.set(db, repo);
   return repo;
 }
@@ -218,15 +218,23 @@ export function installDatabaseOf(db: PluginRuntimeDatabase): PluginRuntimeDatab
 }
 
 /**
- * The Manifest an installation was installed with, from the release archive beside the install table its record is in: the Home's for a
- * partition (opened read-only for this read when the partition is not running), a homeless library's own.
+ * Runs `read` once against the release archive database beside the install table `db` reads: the Home install table for a running
+ * partition, a homeless library's own, or a single read-only open of the Home store for a closed partition (closed before returning).
  */
-export function installedReleaseManifest(db: PluginRuntimeDatabase, record: Pick<PluginInstanceRecord, "plugin_id" | "publisher_signature" | "version" | "manifest_digest">) {
+export function withInstallArchive<T>(db: PluginRuntimeDatabase, read: (archive: PluginRuntimeDatabase) => T): T | null {
   const archive = installDatabaseOf(db);
-  if (archive) return readPluginReleaseManifest(archive, record);
+  if (archive) return read(archive);
   const home = partitionHomeOf(db);
   if (home === undefined) return null;
   const store = openReadOnlyHomePluginStore(home);
   if (!store) return null;
-  try { return readPluginReleaseManifest(store, record); } finally { store.close(); }
+  try { return read(store); } finally { store.close(); }
+}
+
+/**
+ * The Manifest an installation was installed with, from the release archive beside the install table its record is in: the Home's for a
+ * partition (opened read-only for this read when the partition is not running), a homeless library's own.
+ */
+export function installedReleaseManifest(db: PluginRuntimeDatabase, record: Pick<PluginInstanceRecord, "plugin_id" | "manifest_digest">) {
+  return withInstallArchive(db, archive => readInstalledManifest(archive, record));
 }

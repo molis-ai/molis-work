@@ -4,7 +4,7 @@ import { createServer } from "node:http";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ensureSystemAgentService, molisWorkHostProjectReference, withConnectorConnections, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { openKnowledgeCards, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentRunRef, AgentRuntimeAdapter, AgentSessionLifecycleCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -28,7 +28,7 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
     const answer = organize ? organizedCardFor(raw) : endingReviewAnswer(JSON.parse(raw), () => []) ?? "已完成。";
     const tool = !organize && requestToolOnce;
     if (tool) requestToolOnce = false;
-    const output = tool ? cogniaScriptedResponse({ name: "read-capability", input: { capability_id: knowledgeActions.list.capability_id, version: knowledgeActions.list.version, provider_id: "system.knowledge", input: {} } }) : cogniaModelResponse(answer);
+    const output = tool ? cogniaScriptedResponse({ name: "read-capability", input: { capability_id: knowledgeActions.list.capability_id, provider_id: "system.knowledge", input: {} } }) : cogniaModelResponse(answer);
     response.writeHead(200, { "content-type": "text/event-stream" }); response.end(await output.text());
   });
   await new Promise<void>(resolve => provider.listen(0, "127.0.0.1", resolve));
@@ -58,7 +58,7 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
   await f.web.post(prefix + "/api/knowledge/edit", { subject, title, brief });
   const complete = async (workId: string) => untilSetup(async () => { const view = await f.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${workId}`); return view.work.state === "completed" ? true : undefined; }, "Assistant reaches its normal terminal result", 20_000);
   const agentHost = ensureSystemAgentService(host, f.home).agentHost, originalStart = agentHost.start.bind(agentHost);
-  const lifecycle = agentHost.adapter("prologue").sessionLifecycle!, originalObserve = lifecycle.observeWrites!.bind(lifecycle);
+  const lifecycle = agentHost.adapter("prologue").sessionLifecycle! as AgentSessionLifecycleCapability & Required<Pick<AgentSessionLifecycleCapability, "observeWrites">>, originalObserve = lifecycle.observeWrites.bind(lifecycle);
   let liveObservations = 0, acquiredObservations = 0, releasedObservations = 0;
   t.mock.method(lifecycle, "observeWrites", (sessions: Parameters<typeof originalObserve>[0]) => {
     const held = originalObserve(sessions); let disposed = false;
@@ -89,7 +89,7 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
     trace.push({ step: "real-business-owner-archive-completed", at: performance.now() });
     release.resolve(); const sent = await sending;
     const failed = await untilSetup(async () => { const view = await f.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${sent.work.work_id}`); return view.work.state === "failed" ? view : undefined; }, "Assistant publishes the source dispatch refusal", 20_000);
-    const actual = await agentHost.adapter("prologue").read({ runtime_id: "prologue", session_id: failed.work.session_id!, run_id: failed.rounds.at(-1)!.run_id });
+    const actual = await agentHost.adapter("prologue").read({ session_id: failed.work.session_id!, run_id: failed.rounds.at(-1)!.run_id });
     assert.match(JSON.stringify(actual), /EFFECT_NOT_AUTHORIZED|knowledge.source_changed|所选项目资料当前不可用于本轮/);
     const negative = received.slice(negativeAt).filter(row => !row.organize), leaked = negative.filter(row => row.raw.includes(title) && row.raw.includes(brief));
     const archivedAt = trace.find(row => row.step === "real-business-owner-archive-completed")!.at;
@@ -146,7 +146,7 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
           continue;
         }
         const failed = await terminal(sent.work.work_id);
-        const actual = await agentHost.adapter("prologue").read({ runtime_id: "prologue", session_id: failed.work.session_id!, run_id: failed.rounds.at(-1)!.run_id });
+        const actual = await agentHost.adapter("prologue").read({ session_id: failed.work.session_id!, run_id: failed.rounds.at(-1)!.run_id });
         assert.match(JSON.stringify(actual), /EFFECT_NOT_AUTHORIZED|knowledge.source_changed|所选项目资料当前不可用于本轮/);
         const requests = received.slice(at).filter(row => !row.organize);
         assert.equal(requests.length, scenario === "second-dispatch" ? 1 : 0, scenario + " blocks precisely the new dispatch");
@@ -179,7 +179,7 @@ test("A4-K a real unbound Coding draft archives after selection and blocks dispa
   const cards = openKnowledgeCards({ homeDirectory: f.home }); t.after(() => cards.close());
   await untilSetup(async () => { await client.invoke(await f.host.localPersonContext(reference), knowledgeActions.list, {}); return cards.get(project, subject)?.state === "ready" ? true : undefined; }, "draft has a real retained card", 20_000);
   await f.web.post(prefix + "/api/knowledge/edit", { subject, title, brief });
-  const agentHost = ensureSystemAgentService(f.host, f.home).agentHost, originalStart = agentHost.start.bind(agentHost), lifecycle = agentHost.adapter("prologue").sessionLifecycle!, originalObserve = lifecycle.observeWrites!.bind(lifecycle);
+  const agentHost = ensureSystemAgentService(f.host, f.home).agentHost, originalStart = agentHost.start.bind(agentHost), lifecycle = agentHost.adapter("prologue").sessionLifecycle! as AgentSessionLifecycleCapability & Required<Pick<AgentSessionLifecycleCapability, "observeWrites">>, originalObserve = lifecycle.observeWrites.bind(lifecycle);
   let observations = 0;
   t.mock.method(lifecycle, "observeWrites", (...args: Parameters<typeof originalObserve>) => { observations++; return originalObserve(...args); });
   const selected = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
@@ -190,15 +190,15 @@ test("A4-K a real unbound Coding draft archives after selection and blocks dispa
   const at = f.requests.length, sending = f.web.post<AssistantSendResult>(prefix + "/api/assistant/send", { text: "看这份草稿资料", request_id: crypto.randomUUID() });
   try {
     await selected.promise;
-    await client.invoke(await f.host.localPersonContext(reference), { capability_id: "coding.sessions.update", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: subject.id, archive: true });
+    await client.invoke(await f.host.localPersonContext(reference), { capability_id: "coding.sessions.update", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: subject.id, archive: true });
     release.resolve(); const sent = await sending;
     const failed = await untilSetup(async () => { const view = await f.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${sent.work.work_id}`); return view.work.state === "failed" ? view : undefined; }, "draft dispatch refuses explicitly", 20_000);
-    const run = await agentHost.adapter("prologue").read({ runtime_id: "prologue", session_id: failed.work.session_id!, run_id: failed.rounds.at(-1)!.run_id });
+    const run = await agentHost.adapter("prologue").read({ session_id: failed.work.session_id!, run_id: failed.rounds.at(-1)!.run_id });
     assert.match(JSON.stringify(run), /EFFECT_NOT_AUTHORIZED|knowledge.source_changed|所选项目资料当前不可用于本轮/);
     assert.equal(f.requests.length, at); assert.equal(observations, 0);
     const owner = await f.call<{ session: { runtime_session_id: string | null; archived: boolean } }>(project, coding + `/sessions/${subject.id}`);
     assert.equal(owner.body.session.runtime_session_id, null); assert.equal(owner.body.session.archived, true);
-    await client.invoke(await f.host.localPersonContext(reference), { capability_id: "coding.sessions.update", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: subject.id, archive: false });
+    await client.invoke(await f.host.localPersonContext(reference), { capability_id: "coding.sessions.update", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: subject.id, archive: false });
     await untilSetup(async () => { await client.invoke(await f.host.localPersonContext(reference), knowledgeActions.list, {}); return cards.get(project, subject)?.state === "ready" ? true : undefined; }, "restored draft is selectable", 20_000);
     const selectedAgain = Promise.withResolvers<void>(), releaseAgain = Promise.withResolvers<void>(); let heldAgain = false;
     t.after(() => releaseAgain.resolve());
@@ -236,26 +236,26 @@ test("A4-K bounded multi-source checks preserve unrelated owners and release on 
   });
   const project = f.project.project_id, prefix = `/projects/${project}`, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const reference = molisWorkHostProjectReference({ projectId: project, databasePath: f.project.database_path }), client = f.host.actionClient(reference);
-  const made: Array<{ id: string; session: { runtime_id: string; session_id: string }; marker: string }> = [];
+  const made: Array<{ id: string; session: { session_id: string }; marker: string }> = [];
   for (const marker of ["A4_MULTI_SOURCE_FIRST", "A4_MULTI_SOURCE_SECOND"]) {
     const created = await f.call<{ session: { session_id: string } }>(project, coding + "/sessions", { title: marker });
     const id = created.body.session.session_id;
     const started = await f.call<{ run: { ref: AgentRunRef } }>(project, `${coding}/sessions/${id}/runs`, { task: "普通来源内容", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
     assert.equal(started.status, 200); assert.equal((await f.ended(started.body.run.ref)).phase, "completed"); await f.call(project, coding + "/state");
-    made.push({ id, marker, session: { runtime_id: started.body.run.ref.runtime_id, session_id: started.body.run.ref.session_id } });
+    made.push({ id, marker, session: { session_id: started.body.run.ref.session_id } });
   }
   const other = await f.call<{ session: { session_id: string } }>(f.other.project_id, coding + "/sessions", { title: "未选中的另一项目C" }); assert.equal(other.status, 200);
   const cards = openKnowledgeCards({ homeDirectory: f.home }); t.after(() => cards.close());
   const stable = async () => untilSetup(async () => { await client.invoke(await f.host.localPersonContext(reference), knowledgeActions.list, {}); return made.every(row => cards.get(project, { kind: "coding_session", id: row.id })?.state === "ready") ? true : undefined; }, "both selected source cards are current", 20_000);
   await stable();
   for (const row of made) await f.web.post(prefix + "/api/knowledge/edit", { subject: { kind: "coding_session", id: row.id }, title: row.marker, brief: row.marker + "_BRIEF" });
-  const host = ensureSystemAgentService(f.host, f.home).agentHost, adapter = host.adapter("prologue"), lifecycle = adapter.sessionLifecycle!, originalRead = lifecycle.read.bind(lifecycle), originalObserve = lifecycle.observeWrites!.bind(lifecycle), originalStart = host.start.bind(host);
+  const host = ensureSystemAgentService(f.host, f.home).agentHost, adapter = host.adapter("prologue"), lifecycle = adapter.sessionLifecycle! as AgentSessionLifecycleCapability & Required<Pick<AgentSessionLifecycleCapability, "observeWrites">>, originalRead = lifecycle.read.bind(lifecycle), originalObserve = lifecycle.observeWrites.bind(lifecycle), originalStart = host.start.bind(host);
   let live = 0, disposed = 0;
   t.mock.method(lifecycle, "observeWrites", (...args: Parameters<typeof originalObserve>) => {
     const held = originalObserve(...args); let closed = false; live++;
     return { assert_current: held.assert_current, dispose: () => { if (!closed) { closed = true; live--; disposed++; held.dispose(); } } };
   });
-  const archive = async (id: string, value: boolean) => client.invoke(await f.host.localPersonContext(reference), { capability_id: "coding.sessions.update", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: id, archive: value });
+  const archive = async (id: string, value: boolean) => client.invoke(await f.host.localPersonContext(reference), { capability_id: "coding.sessions.update", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: id, archive: value });
   const view = async (id: string, state: "completed" | "failed" | "stopped") => untilSetup(async () => { const found = await f.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${id}`); return found.work.state === state ? found : undefined; }, `Assistant becomes ${state}`, 20_000);
   for (const scenario of ["first-owner-changes-while-second-waits", "unrelated-C-changes"] as const) {
     const reached = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let first: typeof made[number] | undefined, gated = false;
@@ -274,8 +274,8 @@ test("A4-K bounded multi-source checks preserve unrelated owners and release on 
       else {
         const otherReference = molisWorkHostProjectReference({ projectId: f.other.project_id, databasePath: f.other.database_path });
         const otherClient = f.host.actionClient(otherReference), otherCaller = await f.host.localPersonContext(otherReference);
-        await otherClient.invoke(otherCaller, { capability_id: "coding.sessions.update", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: other.body.session.session_id, archive: true });
-        assert.deepEqual(await otherClient.invoke(await f.host.localPersonContext(otherReference), { capability_id: "coding.subject.state", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { subject_id: other.body.session.session_id }), { subject: { kind: "coding_session", id: other.body.session.session_id }, state: "archived" });
+        await otherClient.invoke(otherCaller, { capability_id: "coding.sessions.update", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { session_id: other.body.session.session_id, archive: true });
+        assert.deepEqual(await otherClient.invoke(await f.host.localPersonContext(otherReference), { capability_id: "coding.subject.state", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { subject_id: other.body.session.session_id }), { subject: { kind: "coding_session", id: other.body.session.session_id }, state: "archived" });
       }
       release.resolve(); const sent = await sending;
       const result = await view(sent.work.work_id, scenario === "unrelated-C-changes" ? "completed" : "failed");
@@ -284,7 +284,7 @@ test("A4-K bounded multi-source checks preserve unrelated owners and release on 
         assert.ok(f.requests.slice(at).some(request => made.every(row => JSON.stringify(request).includes(row.marker))));
       } else {
         assert.equal(f.requests.length, at);
-        const run = await adapter.read({ runtime_id: "prologue", session_id: result.work.session_id!, run_id: result.rounds.at(-1)!.run_id });
+        const run = await adapter.read({ session_id: result.work.session_id!, run_id: result.rounds.at(-1)!.run_id });
         assert.match(JSON.stringify(run), /EFFECT_NOT_AUTHORIZED|knowledge.source_changed|所选项目资料当前不可用于本轮/);
       }
       assert.equal(live, 0);
@@ -314,9 +314,9 @@ test("A4-K bounded multi-source checks preserve unrelated owners and release on 
       await providerGate.reached.promise;
       const sent = await sending, current = await f.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${sent.work.work_id}`);
       assert.ok(live > 0, "start returning does not dispose a still-running selection");
-      if (close) await adapter.close();
+      if (close) await (adapter as AgentRuntimeAdapter & { close(): Promise<void> }).close();
       else {
-        await adapter.control({ runtime_id: "prologue", session_id: current.work.session_id!, run_id: current.rounds.at(-1)!.run_id }, { kind: "cancel" });
+        await adapter.control({ session_id: current.work.session_id!, run_id: current.rounds.at(-1)!.run_id }, { kind: "cancel" });
         await view(sent.work.work_id, "stopped");
       }
       assert.equal(live, 0);
@@ -330,7 +330,7 @@ test("A4-K an existing observation invalidated inside the next retained authorit
   const f = await codingProductHost(t, request => {
     if (requestToolOnce) {
       requestToolOnce = false;
-      return cogniaScriptedResponse({ name: "read-capability", input: { capability_id: knowledgeActions.list.capability_id, version: knowledgeActions.list.version, provider_id: "system.knowledge", input: {} } });
+      return cogniaScriptedResponse({ name: "read-capability", input: { capability_id: knowledgeActions.list.capability_id, provider_id: "system.knowledge", input: {} } });
     }
     return cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "完成。");
   });
@@ -340,12 +340,13 @@ test("A4-K an existing observation invalidated inside the next retained authorit
   const id = created.body.session.session_id, subject = { kind: "coding_session", id };
   const started = await f.call<{ run: { ref: AgentRunRef } }>(project, `${coding}/sessions/${id}/runs`, { task: "只回复原始资料内容", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
   assert.equal(started.status, 200); assert.equal((await f.ended(started.body.run.ref)).phase, "completed"); await f.call(project, coding + "/state");
-  const reference = molisWorkHostProjectReference({ projectId: project, databasePath: f.project.database_path }), client = f.host.actionClient(reference), person = await f.host.localPersonContext(reference);
+  const reference = molisWorkHostProjectReference({ projectId: project, databasePath: f.project.database_path }), client = f.host.actionClient(reference);
+  await f.host.localPersonContext(reference);
   const cards = openKnowledgeCards({ homeDirectory: f.home }); t.after(() => cards.close());
   await untilSetup(async () => { await client.invoke(await f.host.localPersonContext(reference), knowledgeActions.list, {}); return cards.get(project, subject)?.state === "ready" ? true : undefined; }, "the real source card is ready", 20_000);
   const title = "A4_AUTHORITY_AWAIT_TITLE", brief = "A4_AUTHORITY_AWAIT_BRIEF";
   await f.web.post(prefix + "/api/knowledge/edit", { subject, title, brief });
-  const agentHost = ensureSystemAgentService(f.host, f.home).agentHost, adapter = agentHost.adapter("prologue"), lifecycle = adapter.sessionLifecycle!, originalObserve = lifecycle.observeWrites!.bind(lifecycle);
+  const agentHost = ensureSystemAgentService(f.host, f.home).agentHost, adapter = agentHost.adapter("prologue"), lifecycle = adapter.sessionLifecycle! as AgentSessionLifecycleCapability & Required<Pick<AgentSessionLifecycleCapability, "observeWrites">>, originalObserve = lifecycle.observeWrites.bind(lifecycle);
   let acquired = 0, released = 0, live = 0;
   t.mock.method(lifecycle, "observeWrites", (...args: Parameters<typeof originalObserve>) => {
     const observation = originalObserve(...args); let disposed = false;
@@ -379,10 +380,10 @@ test("A4-K an existing observation invalidated inside the next retained authorit
     assert.equal(f.requests.length - at, 1, "the first actual Provider request already succeeded");
     assert.match(JSON.stringify(f.requests[at]), new RegExp(title)); assert.match(JSON.stringify(f.requests[at]), new RegExp(brief));
     assert.equal(acquired, 1); assert.equal(live, 1, "the next authority await started with an existing valid observation");
-    const update = { capability_id: "coding.sessions.update", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
+    const update = { capability_id: "coding.sessions.update", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
     await client.invoke(await f.host.localPersonContext(reference), update, { session_id: id, archive: true });
     await client.invoke(await f.host.localPersonContext(reference), update, { session_id: id, archive: false });
-    assert.deepEqual(await client.invoke(await f.host.localPersonContext(reference), { capability_id: "coding.subject.state", version: 1, provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { subject_id: id }), { subject, state: "active" });
+    assert.deepEqual(await client.invoke(await f.host.localPersonContext(reference), { capability_id: "coding.subject.state", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, { subject_id: id }), { subject, state: "active" });
     const restoredOwner = await f.call<{ session: { runtime_id: string; runtime_session_id: string } }>(project, `${coding}/sessions/${id}`);
     assert.equal(restoredOwner.status, 200);
     const sourceSession = { runtime_id: restoredOwner.body.session.runtime_id, session_id: restoredOwner.body.session.runtime_session_id };
@@ -391,7 +392,7 @@ test("A4-K an existing observation invalidated inside the next retained authorit
     trace.push({ phase: "formal-archive-restore-complete", requests: f.requests.length - at, acquired, live });
     gate.resolve(); const sent = await sending;
     const final = await untilSetup(async () => { const value = await f.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${sent.work.work_id}`); return ["failed", "completed"].includes(value.work.state) ? value : undefined; }, "the actual Assistant Run reaches its terminal result", 20_000);
-    const actual = await adapter.read({ runtime_id: "prologue", session_id: final.work.session_id!, run_id: final.rounds.at(-1)!.run_id });
+    const actual = await adapter.read({ session_id: final.work.session_id!, run_id: final.rounds.at(-1)!.run_id });
     const count = f.requests.length - at;
     t.diagnostic("A4_AUTHORITY_AWAIT " + JSON.stringify({ requests: count, phase: actual.phase, acquired, released, live, trace }));
     assert.equal(count, 1, "an observation invalidated inside this retained authority await blocks the second Provider request without refreshing");

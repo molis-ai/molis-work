@@ -30,7 +30,7 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
   const hasPluginReference=(projectId:string,reference:{owner:string;collectionId?:string;assetId:string;version?:number})=>{
     check();
     const manifestId=(builtinPluginByProjectKey(reference.owner)??hostSurfaceByProjectKey(reference.owner))?.manifest.plugin_uuid??reference.owner;
-    const owner=discovered.find(row=>row.selection.plugin_id===manifestId
+    const owner=discovered.find(row=>row.selection.plugin_uuid===manifestId
       &&(reference.collectionId===undefined||row.selection.collection_id===reference.collectionId)
       &&typeof row.hasReference==='function');
     const result=owner?.hasReference?.(projectId,reference.assetId,reference.version)??false;check();return result;
@@ -43,7 +43,7 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
   const plugins=createPersonalPluginRegistrations(home,space.spaceId,lease.userId,check,withCatalog,hasArtifact,hasReference);
   plugins.push(createPersonalCharacterRegistration(home,space.spaceId,lease.userId,check));
   for(const plugin of plugins)await plugin.refresh();
-  const catalog=createPersonalCatalogRegistration(home,space.spaceId,lease.userId,check,withCatalog,'molis',lifecycleService?{service:lifecycleService,refreshChildren:async()=>{for(const child of [...children,...discovered]){await child.refresh();check();}},assertChildrenSettled:projectId=>assertProjectSyncChildren([...children,...discovered],projectId,check)}:undefined);await catalog.refresh();
+  const catalog=createPersonalCatalogRegistration(home,space.spaceId,lease.userId,check,withCatalog,lifecycleService?{service:lifecycleService,refreshChildren:async()=>{for(const child of [...children,...discovered]){await child.refresh();check();}},assertChildrenSettled:projectId=>assertProjectSyncChildren([...children,...discovered],projectId,check)}:undefined);await catalog.refresh();
   const projectPlugins=createPersonalProjectRegistrations(home,space.spaceId,lease.userId,check,withCatalog,readCatalog);
   for(const plugin of projectPlugins)await plugin.refresh();
   let service: LocalPersonalSync;
@@ -53,14 +53,14 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
   await guidance.refresh();
   const acceptance=createAcceptanceSyncRegistration(home,space.spaceId,check,withCatalog,readCatalog,()=>service.policy());
   await acceptance.refresh();
-  // Resolve active Home plugin installations read-only (never waking any plugin or creating plugin-runtime.db) so portable person settings sync automatically once plugins live in Home's install table.
+  // Resolve active Home plugin installations read-only (never waking any plugin or creating home.db) so portable person settings sync automatically once plugins live in Home's install table.
   const personSettings = personSettingsInstallations(() => readHomePluginInstallations(home, id => shippedPartByManifestId(id)?.manifest));
   const configuration = personalConfigRegistrations({ home, spaceId: space.spaceId, actor: lease.userId, authorize: check, catalog: withCatalog,
     ...(readCatalog ? { readCatalog } : {}), selected: () => service.policy(), personSettings,
-    personSettingsRevision: () => JSON.stringify(databaseStamp(homeSqlitePath(home, 'plugin-runtime'))) });
+    personSettingsRevision: () => JSON.stringify(databaseStamp(homeSqlitePath(home, 'home'))) });
   for (const registration of configuration) await registration.refresh();
   const projectConfiguration = new Set(PLATFORM_SYNC_COLLECTIONS
-    .filter(row => row.owner === 'surfaces' || row.owner === 'attention').map(row => syncNamespace(row.selection)));
+    .filter(row => row.owner === 'surfaces' || row.owner === 'home-layouts' || row.owner === 'attention').map(row => syncNamespace(row.selection)));
   children = [approvals, guidance, acceptance, ...projectPlugins, ...versions, ...plugins,
     ...configuration.filter(row => projectConfiguration.has(syncNamespace(row.selection)))];
   const runtimeAuthority=personalRuntimeSyncAuthority({home,spaceId:space.spaceId,authorize:check,policy:()=>service.policy(),withCatalog,readCatalog,hasArtifact,hasReference});

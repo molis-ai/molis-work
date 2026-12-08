@@ -5,7 +5,7 @@ import { ROLE_TEMPLATE_SCHEMA, type RoleTemplate } from "@molis-ai/molis-work-co
 import { assertActionInput, compileActionSchema } from "@molis-ai/molis-work-kernel";
 
 const minimalTemplate: RoleTemplate = { title: { literal: "Summarizer" }, instructions: "" };
-const action = { capability_id: "notes.list", version: 1, provider_id: "system.connectors#mcp:notes" };
+const action = { capability_id: "notes.list", provider_id: "system.connectors#mcp:notes" };
 const skill = { pack: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", skill_id: "draft-summary" };
 
 function assertRejected(value: unknown, reason: RegExp): void {
@@ -27,15 +27,15 @@ test("SPC-C06: the public role template schema accepts all eight content fields"
   assert.equal(validate(template), true, JSON.stringify(validate.errors));
 });
 
-test("SPC-C06: tool selections may be omitted, null or empty, with at most 100 entries", () => {
+test("SPC-C06: SLIM-20-L1m tool selections may be omitted, null, empty or include every chosen entry", () => {
   assertActionInput(ROLE_TEMPLATE_SCHEMA, minimalTemplate);
   assertActionInput(ROLE_TEMPLATE_SCHEMA, { ...minimalTemplate, host_tools: null, action_tools: null });
   assertActionInput(ROLE_TEMPLATE_SCHEMA, { ...minimalTemplate, host_tools: [], action_tools: [] });
   const hostTools = Array.from({ length: 100 }, (_, index) => `tool-${index}`);
-  const actions = Array.from({ length: 100 }, (_, index) => ({ ...action, version: index + 1 }));
+  const actions = Array.from({ length: 100 }, (_, index) => ({ ...action, capability_id: `notes.list.${index + 1}` }));
   assertActionInput(ROLE_TEMPLATE_SCHEMA, { ...minimalTemplate, host_tools: hostTools, action_tools: actions });
-  assertRejected({ ...minimalTemplate, host_tools: [...hostTools, "extra"] }, /\/host_tools maxItems/);
-  assertRejected({ ...minimalTemplate, action_tools: [...actions, { ...action, version: 101 }] }, /\/action_tools maxItems/);
+  const selected = { ...minimalTemplate, host_tools: [...hostTools, "extra"], action_tools: [...actions, { ...action, capability_id: "notes.list.101" }] };
+  assert.deepEqual(assertActionInput(ROLE_TEMPLATE_SCHEMA, selected), selected);
 });
 
 test("SPC-C06: title and instructions are required and use their declared wire types", () => {
@@ -60,15 +60,13 @@ test("SPC-C06: injected identity and unknown data are dropped from a template (W
 
 test("SPC-C06: action tools require an exact action reference", () => {
   for (const reference of [
-    { capability_id: action.capability_id, version: action.version },
-    { capability_id: action.capability_id, provider_id: action.provider_id },
-    { version: action.version, provider_id: action.provider_id },
+    { capability_id: action.capability_id },
+    { provider_id: action.provider_id },
   ]) {
     assertRejected({ ...minimalTemplate, action_tools: [reference] }, /\/action_tools\/0 required/);
   }
   // An approval written on the reference is dropped: the reference is the exact action, and nothing approves it in advance.
   assert.deepEqual(assertActionInput(ROLE_TEMPLATE_SCHEMA, { ...minimalTemplate, action_tools: [{ ...action, approved: true }] }), { ...minimalTemplate, action_tools: [action] });
-  assertRejected({ ...minimalTemplate, action_tools: [{ ...action, version: 1.5 }] }, /\/action_tools\/0\/version type/);
   assertRejected({ ...minimalTemplate, action_tools: [{ ...action, provider_id: "" }] }, /\/action_tools\/0\/provider_id minLength/);
 });
 

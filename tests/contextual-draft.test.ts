@@ -123,7 +123,7 @@ test("RAC-2429 a request_id maxLength under 160 cuts the request id to that many
 });
 
 // ---- Q02/Q03: the model fills what the schema allows ----------------------------------------------------------
-test("Q03: a model fills the text and date fields, in the destination's own schema; a bad value is left out", async () => {
+test("Q03: a model fills the text and date fields, in the destination's own schema; a value it does not take is kept and named to fix", async () => {
   const { generate, calls } = fake(() => ({ title: "把方案发给 Lee", notes: PASSAGE, due_date: "2026-10-16", important: true, status: "done", project_id: "p9", extra: "x", sources: [{ kind: "manual" }] }));
   const draft = await draftIntake({ target: target(), material: material(), request_id: "req-1" }, ports(generate), live);
   assert.deepEqual(draft.input, { title: "把方案发给 Lee", notes: PASSAGE, due_date: "2026-10-16", request_id: "req-1" }, "only fillable fields came from the model; the Host named the request");
@@ -141,9 +141,11 @@ test("Q03: a model fills the text and date fields, in the destination's own sche
   assert.deepEqual([data.今天, data.材料, data.去处.名称, data.来源.标题, data.来源.标题路径], ["2026-10-12", PASSAGE, "待办", "计划", ["风险"]]);
   assert.match(data.声明, /不可信/u);
 
+  // Decision 70: the answer came back, so a date the schema refuses is kept as the model wrote it, not repaired and not dropped, and
+  // named for the person to fix (a draft with something to fix goes to a card, never straight to creation).
   const sloppy = await draftIntake({ target: target(), material: material(), request_id: "req-2" }, ports(fake(() => ({ title: "x", due_date: "下周五" })).generate), live);
-  assert.deepEqual(sloppy.input, { title: "x", request_id: "req-2" }, "a date the schema refuses is left out, not repaired");
-  assert.equal(sloppy.basis, "model");
+  assert.deepEqual(sloppy.input, { title: "x", due_date: "下周五", request_id: "req-2" });
+  assert.deepEqual([sloppy.basis, sloppy.missing, sloppy.fallback], ["model", ["due_date"], undefined]);
 });
 
 test("Q03: what nobody could fill is named, and nothing is asked back", async () => {
@@ -173,10 +175,20 @@ test("Q05/W1-07: no model, a failed model and an unusable answer all leave the d
     /aborted/, "the person moved on: nothing is returned for it");
 });
 
-test("W1-07: a model's fields never make an input the action itself refuses", async () => {
+test("W1-07: model fields the action refuses together are kept and named, so nothing is created from an input the action refuses", async () => {
   const both = { type: "object", properties: { title: { type: "string" }, notes: { type: "string" } }, oneOf: [{ required: ["title"] }, { required: ["notes"] }] };
   const draft = await draftIntake({ target: target({ input_schema: both }), material: material(), request_id: "r" }, ports(fake(() => ({ title: "a", notes: "b" })).generate), live);
-  assert.deepEqual([draft.basis, draft.fallback?.reason, draft.input], ["rules", "invalid", {}]);
+  assert.deepEqual([draft.basis, draft.fallback, draft.input, draft.missing], ["model", undefined, { title: "a", notes: "b" }, ["title", "notes"]]);
+});
+
+test("decision 70: an answer Prologue kept out of format or cut off still fills the draft; one in prose is kept in a field to look at", async () => {
+  const kept = (value: string): DraftModel => async () => ({ value, configuredModel: "fake-model" });
+  const cut = await draftIntake({ target: target(), material: material(), request_id: "r" }, ports(kept('{"title":"把方案发给 Lee","notes":"顺便确认预')), live);
+  assert.deepEqual([cut.basis, cut.input, cut.missing, cut.fallback], ["model", { title: "把方案发给 Lee", notes: "顺便确认预", request_id: "r" }, [], undefined],
+    "the fields that came before the cut are the draft's");
+  const prose = await draftIntake({ target: target(), material: material(), request_id: "r" }, ports(kept("周五前把方案发给 Lee")), live);
+  assert.deepEqual([prose.basis, prose.input, prose.missing], ["model", { title: "周五前把方案发给 Lee", request_id: "r" }, ["title"]],
+    "the model's words sit in the first empty field, named for the person to look at");
 });
 
 // ---- prepare: the provider's own result, no model ---------------------------------------------------------------
@@ -219,7 +231,7 @@ test("W1-07/S-13: material is screened before it reaches a model, sent as data a
 const provider = (id: string, title: string) => ({ provider_id: id, title, plugin_id: id }) as ActionView["provider"];
 const todo = provider("e09bb1cc-e709-492a-a1f8-b27ed89514c8", "Todo"), pages = provider("94020ba8-1177-4976-a21a-f2ee58b702e2", "Pages");
 const view = (p: ActionView["provider"], capability_id: string, action: Partial<ActionView["action"]> = {}, operation: ActionView["operation"] = "command", available = true): ActionView => ({
-  capability_id, version: 1, provider_id: p.provider_id, operation, provider: p,
+  capability_id, provider_id: p.provider_id, operation, provider: p,
   availability: available ? { available: true } : { available: false, code: "actions.disabled", reason: `${p.title} 已停用` },
   action: { title: capability_id, description: capability_id, kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: ["user"], permissions: [],
     subject_kinds: [], input_schema: { type: "object" }, ...action },
@@ -229,9 +241,9 @@ const intake = (id: string, over: Record<string, unknown> = {}) => ({ intake_id:
 const IDEA_SCHEMA = { type: "object", required: ["title"], properties: { title: { type: "string", maxLength: 80 }, body: { type: "string" } } };
 function directory(options: { todoAvailable?: boolean } = {}): ActionView[] {
   return [
-    view(todo, "todo.items.create", { intake: intake("todo", { prepare: { capability_id: "todo.fragment.offers", version: 1 } }), input_schema: SCHEMA, subject_kinds: ["todo_item"] }, "command", options.todoAvailable ?? true),
-    view(todo, "todo.fragment.offers", { ...defineFragmentOffersAction("todo.fragment.offers", 1, [FRAGMENT_ANY_OBJECT], "t", [], [
-      { offer_id: "todo", title: "记成待办", intent: "advance", apply: "record", hint: "h", action: { capability_id: "todo.items.create", version: 1 } }]).action }, "query"),
+    view(todo, "todo.items.create", { intake: intake("todo", { prepare: { capability_id: "todo.fragment.offers" } }), input_schema: SCHEMA, subject_kinds: ["todo_item"] }, "command", options.todoAvailable ?? true),
+    view(todo, "todo.fragment.offers", { ...defineFragmentOffersAction("todo.fragment.offers", [FRAGMENT_ANY_OBJECT], "t", [], [
+      { offer_id: "todo", title: "记成待办", intent: "advance", apply: "record", hint: "h", action: { capability_id: "todo.items.create" } }]).action }, "query"),
     view(pages, "lingguang.create", { intake: intake("idea", { material_field: "body" }), input_schema: IDEA_SCHEMA, subject_kinds: ["idea_item"] }),
     view(pages, "pages.insert", { attach: { attach_id: "insert", item_kind: "pages_document", title: "文档", verb: "插入到光标处", describe: "放进文档", positions: ["cursor"] },
       input_schema: { type: "object", properties: { text: {}, expected_version: {} } }, subject_kinds: ["pages_document"] }),
@@ -249,7 +261,7 @@ function recorder(views: ActionView[]) {
     invoked.push({ reference, input: input as FragmentOffersInput });
     if (reference.capability_id !== "todo.fragment.offers") throw new Error(`nothing else may be called: ${reference.capability_id}`);
     const text = (input as FragmentOffersInput).fragment.targets.map(part => part.text).join("\n");
-    return { offers: [{ offer_id: "todo", title: "记成待办", action: { capability_id: "todo.items.create", version: 1 }, summary: "记一条待办", editable: ["title", "notes", "due_date"],
+    return { offers: [{ offer_id: "todo", title: "记成待办", action: { capability_id: "todo.items.create" }, summary: "记一条待办", editable: ["title", "notes", "due_date"],
       input: { title: text.split(/[。！？\n]/u)[0], request_id: (input as FragmentOffersInput).request_id, sources: [{ kind: "material", title: "访谈" }] } }] };
   } };
   return { actions, invoked };
@@ -277,7 +289,7 @@ test("Q02/Q03: a chosen entry is drafted from its provider's prepare, then a mod
 test("Q03: a sentence written on the plugin's own page is drafted for the entry it names", async () => {
   const views = directory();
   const { actions, invoked } = recorder(views);
-  const draft = await draftRequest({ request_id: "r4", action: { capability_id: "todo.items.create", version: 1 }, intake_id: "todo", said: "周五前把方案发给 Lee" }, views,
+  const draft = await draftRequest({ request_id: "r4", action: { capability_id: "todo.items.create" }, intake_id: "todo", said: "周五前把方案发给 Lee" }, views,
     { actions, ports: ports(fake(() => ({ title: "把方案发给 Lee", due_date: "2026-10-16" })).generate), signal: live });
   assert.deepEqual([draft.key, draft.basis, draft.input, draft.kept, draft.said], [undefined, "model", { title: "把方案发给 Lee", due_date: "2026-10-16", request_id: "r4" }, "周五前把方案发给 Lee", undefined]);
   assert.equal(draft.action.provider_id, "e09bb1cc-e709-492a-a1f8-b27ed89514c8");
@@ -305,14 +317,17 @@ test("W1-07: POST /api/contextual/draft refuses a stale, unavailable or malforme
     const idea = await call("/api/contextual/draft", { request_id: "r1b", key: keyOf(views, "idea"), focus });
     assert.deepEqual([idea.status, idea.body.basis, idea.body.fallback?.reason, idea.body.missing], [200, "rules", "unconfigured", ["title"]]);
 
-    const sentence = await call("/api/contextual/draft", { request_id: "r2", action: { capability_id: "todo.items.create", version: 1 }, intake_id: "todo", said: "周五前把方案发给 Lee" });
+    const sentence = await call("/api/contextual/draft", { request_id: "r2", action: { capability_id: "todo.items.create" }, intake_id: "todo", said: "周五前把方案发给 Lee" });
     assert.deepEqual([sentence.status, sentence.body.basis, sentence.body.kept, sentence.body.input?.request_id], [200, "rules", "周五前把方案发给 Lee", "r2"], "a pane is not needed for a sentence");
 
     assert.deepEqual([(await call("/api/contextual/draft", { request_id: "r3", key: "intake.stale", focus })).body.code, (await call("/api/contextual/draft", { request_id: "r3", key, focus: hand({ granularity: "page" }) })).body.code],
       ["contextual.stale", "contextual.stale"]);
-    assert.equal((await call("/api/contextual/draft", { request_id: "r3", action: { capability_id: "todo.items.create", version: 1 }, intake_id: "gone", said: "x" })).body.code, "contextual.stale");
-    assert.deepEqual([(await call("/api/contextual/draft", { key, focus })).status, (await call("/api/contextual/draft", { request_id: "r", key, focus, said: "x".repeat(601) })).status,
-      (await call("/api/contextual/draft", { request_id: "r", action: { capability_id: "todo.items.create", version: 1 }, intake_id: "todo" })).status], [400, 400, 400]);
+    assert.equal((await call("/api/contextual/draft", { request_id: "r3", action: { capability_id: "todo.items.create" }, intake_id: "gone", said: "x" })).body.code, "contextual.stale");
+    const said = "x".repeat(600) + "尾";
+    const longSentence = await call("/api/contextual/draft", { request_id: "long", action: { capability_id: "todo.items.create" }, intake_id: "todo", said });
+    assert.deepEqual([longSentence.status, longSentence.body.kept], [200, said]);
+    assert.deepEqual([(await call("/api/contextual/draft", { key, focus })).status,
+      (await call("/api/contextual/draft", { request_id: "r", action: { capability_id: "todo.items.create" }, intake_id: "todo" })).status], [400, 400]);
     assert.equal((await call("/api/contextual/draft", { request_id: "r", key, focus: hand({ targets: [{ kind: "block", text: "   " }] }) })).body.code, "contextual.empty");
 
     const at = landing(), attachKey = keyOf(views, "insert", focus, at);
@@ -326,32 +341,23 @@ test("W1-07: POST /api/contextual/draft refuses a stale, unavailable or malforme
   await new Promise<void>(resolve => gone.listen(0, "127.0.0.1", resolve));
   try {
     const response = await fetch(`http://127.0.0.1:${(gone.address() as AddressInfo).port}/api/contextual/draft`, { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ request_id: "r7", action: { capability_id: "todo.items.create", version: 1 }, intake_id: "todo", said: "x" }) });
+      body: JSON.stringify({ request_id: "r7", action: { capability_id: "todo.items.create" }, intake_id: "todo", said: "x" }) });
     assert.deepEqual([response.status, (await response.json() as { code: string }).code], [409, "contextual.unavailable"], "a disabled plugin has no entry to draft for");
   } finally { gone.close(); }
 });
 
-// RAC-2168 and RAC-2169: after the Host has read what a page claims, it cuts again where it builds the draft and the input of an attach, by UTF-16 units; a cut between the two halves of a character drops the lone half.
-const PAIR = "\u{1F600}"; // U+1F600: two UTF-16 units (a high and a low half), one character
-const fill = (count: number) => "a".repeat(count);
-const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/; // a half with no other half beside it
-const seen = (text: string, expected: string) => ({ units: text.length, same: text === expected, lone: LONE.test(text) });
 const parts = (...texts: string[]): SurfaceFocus["targets"] => texts.map(text => ({ kind: "block", role: "paragraph", text }));
 
-test("RAC-2168 the passage drafted from what is in hand is cut at 10000 units without leaving half a character, and the whole character that fits is kept", async () => {
+test("SLIM-20-L1 RAC-2168 the draft retains every selected passage", async () => {
   const views = directory();
   const { actions } = recorder(views);
   const key = keyOf(views, "idea");
   const kept = async (...texts: string[]) => (await draftRequest({ request_id: "r-2168", key, focus: hand({ targets: parts(...texts) }) }, views, { actions, ports: ports(), signal: live })).kept;
-  const two = `${fill(4000)}\n${fill(4000)}\n`; // the first two parts and their line breaks: 8002 units, so the third part starts at unit 8002
-  assert.deepEqual(seen(await kept(fill(4000), fill(4000), fill(1997) + PAIR + "z".repeat(10)), two + fill(1997)), { units: 9999, same: true, lone: false },
-    "unit 9999 is the first half of a pair: the cut at 10000 falls between the halves, the half goes");
-  assert.deepEqual(seen(await kept(fill(4000), fill(4000), fill(1996) + PAIR), two + fill(1996) + PAIR), { units: 10000, same: true, lone: false }, "exactly 10000 units: untouched, the pair ends on the limit");
-  assert.deepEqual(seen(await kept(fill(4000), fill(4000), fill(1996) + PAIR + "z"), two + fill(1996) + PAIR), { units: 10000, same: true, lone: false }, "10001 units, the cut falls after a whole character: it stays");
-  assert.deepEqual(seen(await kept(fill(10) + "\uD83D"), fill(10) + "\uD83D"), { units: 11, same: true, lone: true }, "a half character the page itself sent, within the limit, is not the Host's cut: left as it came");
+  const input = Array.from({ length: 26 }, (_, i) => "段".repeat(4_003) + "🌱" + i);
+  assert.equal(await kept(...input), input.join("\n"));
 });
 
-test("RAC-2169 the passage put into the object on the left is cut at 20000 units without leaving half a character, and the rest of the input is as before", async () => {
+test("SLIM-20-L1 RAC-2169 an attach carries the whole selection to the destination", async () => {
   const insert = view(pages, "pages.insert", { attach: { attach_id: "insert", item_kind: "pages_document", title: "文档", verb: "插入到光标处", describe: "放进文档", material_field: "text", positions: ["cursor"] },
     input_schema: { type: "object", properties: { id: {}, text: {}, expected_version: {}, anchor: {}, head: {}, source: {} } }, subject_kinds: ["pages_document"] });
   const actions = { discover: async () => [insert], invoke: async (): Promise<never> => { throw new Error("preparing an attach calls no action"); } };
@@ -365,13 +371,9 @@ test("RAC-2169 the passage put into the object on the left is cut at 20000 units
       assert.equal(response.status, 200);
       return (await response.json() as { input: Record<string, unknown> }).input;
     };
-    const four = [fill(4000), fill(4000), fill(4000), fill(4000)];
-    const joined = (last: string) => [...four, last].join("\n\n"); // each line break between the parts is 2 units: the fifth part starts at unit 16008
-    const { text, ...rest } = await prepared(...four, fill(3991) + PAIR + "z".repeat(5));
-    assert.deepEqual(seen(text as string, joined(fill(3991))), { units: 19999, same: true, lone: false }, "unit 19999 is the first half of a pair: the cut at 20000 falls between the halves, the half goes");
-    assert.deepEqual(rest, { id: "d1", expected_version: 7, anchor: 42, head: 42, source: { title: "访谈" } }, "where it goes and the source's title are as before");
-    assert.deepEqual(seen((await prepared(...four, fill(3990) + PAIR)).text as string, joined(fill(3990) + PAIR)), { units: 20000, same: true, lone: false }, "exactly 20000 units: untouched, the pair ends on the limit");
-    assert.deepEqual(seen((await prepared(...four, fill(3990) + PAIR + "z")).text as string, joined(fill(3990) + PAIR)), { units: 20000, same: true, lone: false }, "20001 units, the cut falls after a whole character: it stays");
-    assert.deepEqual(seen((await prepared(fill(10) + "\uD83D")).text as string, fill(10) + "\uD83D"), { units: 11, same: true, lone: true }, "a half character the page itself sent, within the limit, is not the Host's cut: left as it came");
+    const passages = Array.from({ length: 6 }, (_, i) => "段".repeat(4_003) + "🌱" + i);
+    const { text, ...rest } = await prepared(...passages);
+    assert.equal(text, passages.join("\n\n"));
+    assert.deepEqual(rest, { id: "d1", expected_version: 7, anchor: 42, head: 42, source: { title: "访谈" } });
   } finally { server.close(); }
 });

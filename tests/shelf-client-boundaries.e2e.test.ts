@@ -4,13 +4,13 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test, { type TestContext } from "node:test";
+import test, { after, type TestContext } from "node:test";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
+import { ChromeHarness, locateTestChrome, type ChromeContext } from "@molis-ai/molis-work-test-kit/browser";
 import { ShelfStore } from "../modules/shelf/dist/store.js";
 import { hashBytes } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-module-shelf/surface";
-import { createShelfRouteHandlers } from "@molis-ai/molis-work-module-shelf/surface";
+import { createShelfRouteHandlers, shelfStorePorts } from "@molis-ai/molis-work-module-shelf/surface";
 import { SHELF_STYLES } from "@molis-ai/molis-work-module-shelf/surface";
 import { renderShelfWorkbench } from "@molis-ai/molis-work-module-shelf/surface";
 import { pageText, pageTextScript, withPageText } from "./fixtures/page-text.js";
@@ -18,13 +18,28 @@ import { directShelfActions, ShelfPluginRouteTable, openTestShelfFiles } from ".
 
 // Storage and HTTP handlers are real.
 
+let sharedChromePromise: Promise<{ dir: string; harness: ChromeHarness }> | undefined;
+async function getSharedChrome(executable: string): Promise<ChromeHarness> {
+  sharedChromePromise ??= (async () => {
+    const dir = await mkdtemp(join(tmpdir(), "molis-shelf-chrome-"));
+    const harness = await ChromeHarness.start(dir, { executable, startTimeoutMs: 20_000 });
+    return { dir, harness };
+  })();
+  return (await sharedChromePromise).harness;
+}
+after(async () => {
+  const launched = await sharedChromePromise?.catch(() => undefined);
+  if (!launched) return;
+  try { await launched.harness.close(); } finally { await rm(launched.dir, { recursive: true, force: true }); }
+});
+
 async function openShelfBrowser(t: TestContext) {
   const chrome = locateTestChrome();
   if (!chrome) { t.skip("Chrome is required for Shelf boundary E2E"); return null; }
   const home = await mkdtemp(join(tmpdir(), "shelf-client-boundaries-"));
   const shelf = new ShelfStore(join(home, "plugin-files", "system.shelf"), openTestShelfFiles(home));
   await shelf.admit({ filename: "目录材料.md", bytes: Buffer.from("# Shelf 专用测试页\n"), mime: "text/markdown" });
-  const routes = new ShelfPluginRouteTable(createShelfRouteHandlers({ actions: directShelfActions(shelf) }));
+  const routes = new ShelfPluginRouteTable(createShelfRouteHandlers({ actions: directShelfActions(shelfStorePorts(() => shelf, () => ({ available: false, code: "actions.connection_required", reason: "请先配置 AI 模型" }))) }));
   const requests: string[] = [];
   let delayNextRead: (() => Promise<void>) | undefined;
   let delayNextFile: (() => Promise<void>) | undefined;
@@ -54,7 +69,7 @@ async function openShelfBrowser(t: TestContext) {
     ${pageTextScript("zh", "shelf")}
     ${UI_REQUEST_CLIENT_SCRIPT}
     window.mountShelf=(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})();
-    window.bootShelf=()=>(${SHELF_CLIENT_FACTORY_SCRIPT})({mountPluginClient:mountShelf,pluginId:'system.shelf',pluginRoute:path=>'/api/platform/shelf'+path,loadMedia:async()=>null,copyText:text=>navigator.clipboard.writeText(text),translate:globalThis.t.text});bootShelf();`;
+    window.bootShelf=()=>(${SHELF_CLIENT_FACTORY_SCRIPT})({root:document.body,mountPluginClient:mountShelf,pluginId:'system.shelf',pluginRoute:path=>'/api/platform/shelf'+path,loadMedia:async()=>null,copyText:text=>navigator.clipboard.writeText(text),translate:globalThis.t.text});bootShelf();`;
   const server = createServer(async (request, response) => {
     const url = new URL(request.url || "/", "http://localhost");
     requests.push(`${request.method} ${url.pathname}`);
@@ -78,9 +93,9 @@ async function openShelfBrowser(t: TestContext) {
       response.writeHead(failure.status, { "content-type": "application/json" }); response.end(JSON.stringify(failure.body));
     }
   });
-  let harness: ChromeHarness | undefined;
+  let context: ChromeContext | undefined;
   t.after(async () => {
-    await harness?.close();
+    await context?.close();
     server.closeAllConnections();
     if (server.listening) await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));
     await rm(home, { recursive: true, force: true });
@@ -88,11 +103,11 @@ async function openShelfBrowser(t: TestContext) {
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address === "object");
   const origin = `http://127.0.0.1:${address.port}`;
-  const browser = await ChromeHarness.start(home, { executable: chrome, startTimeoutMs: 20_000 });
-  harness = browser;
+  const browser = await getSharedChrome(chrome);
+  context = await browser.context();
   const command = <T = unknown>(method: string, params: Record<string, unknown> = {}, sessionId?: string) => browser.command<T>(method, params, sessionId);
-  const target = await command<{ targetId: string }>("Target.createTarget", { url: "about:blank" });
-  const { sessionId } = await command<{ sessionId: string }>("Target.attachToTarget", { targetId: target.targetId, flatten: true });
+  const targetId = await context.createTarget("about:blank");
+  const { sessionId } = await command<{ sessionId: string }>("Target.attachToTarget", { targetId, flatten: true });
   await command("Page.enable", {}, sessionId);
   const evaluate = async <T = unknown>(expression: string): Promise<T> => {
     const result = await command<{ result: { value: T }; exceptionDetails?: unknown }>("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }, sessionId);

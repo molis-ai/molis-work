@@ -7,9 +7,8 @@ import { randomUUID } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { placementActions } from "@molis-ai/molis-work-contracts/services/placement";
 import { SHELF_ADMIT_ACTION } from "@molis-ai/molis-work-module-shelf/contract";
-import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
+import { LOCAL_JSON_CONTROL_BYTES, dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { shippedOwnerManifest } from "./host-surfaces.js";
-import { homePageRequestBound } from "./home-page-authority.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
@@ -70,7 +69,7 @@ export function mainlineAttention(
   contains(subject: ActionSubject, signal: AbortSignal): Promise<{ on_line: boolean }>;
   summary(): Promise<{ has_items: boolean; current: string | null; source_kinds: string[] }>;
 } | null {
-  if (pluginPageRequest(request) || homePageRequestBound(request)) return null;
+  if (pluginPageRequest(request)) return null;
   return {
     line: async (item, slice) => {
       const window = { ...workbenchLineWindow(slice ? Date.parse(slice.now) : Date.now()), ...(item ? { item } : {}),
@@ -108,10 +107,10 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
   const disconnected = () => { if (!response.writableEnded) cancel(); };
   request.once("aborted", cancel);
   response.once("close", disconnected);
-  try { return await dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/mainline", maxBodyBytes: 256 * 1024,
+  try { return await dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/mainline", maxBodyBytes: LOCAL_JSON_CONTROL_BYTES,
     async handle({ method, pathname, body }) {
       if (method !== "POST") return null;
-      if (pluginPageRequest(request) || homePageRequestBound(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人放东西");
+      if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人放东西");
       if (pathname.endsWith("/targets")) {
         const [views, projectReaders] = await Promise.all([
           bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS).discover().catch(() => []),
@@ -135,7 +134,7 @@ async function handleReceiveRoutes(request: IncomingMessage, response: ServerRes
           ...(shelfManifest?.name_text && { title_text: { owner: shelfManifest.plugin_uuid, ...shelfManifest.name_text } }), icon: "bookmark" }, ...stations.values()] } };
       }
       const input = body as Record<string, unknown>;
-      const title = typeof input.title === "string" ? input.title.slice(0, 200) : "", text = typeof input.text === "string" ? input.text : "";
+      const title = typeof input.title === "string" ? input.title : "", text = typeof input.text === "string" ? input.text : "";
       if (!title || !text || text.length > 200_000) throw new ActionError("actions.input_invalid", "请写好标题与正文");
       const station = typeof input.station === "string" && input.station ? input.station : PLATFORM_RECEIVE_STATION;
       if (station === PLATFORM_RECEIVE_STATION) return { status: 200, body: await invokePersonPageAction(host, project, { ...SHELF_ADMIT_ACTION, provider_id: PLATFORM_RECEIVE_STATION } as ActionDefinition, { title, text }, controller.signal) as object };

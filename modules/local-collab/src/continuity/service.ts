@@ -1,10 +1,9 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ImError, clientId, textInput } from "../errors.js";
 import { transaction, type ServerDatabase } from "../database.js";
 import { Identity, type Member, type Role, type Session } from "../identity.js";
 import { ServerEvents } from "../events.js";
 import { ContinuityActions, type ResolvedContinuityActions } from "./actions.js";
-import type { ActionFactory, ArtifactVersionRecord, WorkItemProgressFacts, WorkItemStateFacts, WorkItemProjection, ProgressCommand, ProjectScope } from "./types.js";
+import type { ActionFactory, ArtifactVersionRecord, WorkItemProjection, ProgressCommand, ProjectScope } from "./types.js";
 
 function count(value: unknown): number {
   if (!Number.isSafeInteger(value) || Number(value) < 0) throw new ImError("im.continuity.invalid_version", "缺少有效的工作项版本");
@@ -86,26 +85,9 @@ export class ContinuityService {
       const result = await operation(bound,validate); validate(); return result;
     } finally { clearTimeout(timeout);this.active.delete(active); }
   }
-  private async items(bound: ResolvedContinuityActions, itemIds: string[]): Promise<WorkItemProjection[]> {
+  private items(itemIds: string[]): WorkItemProjection[] {
     if (!itemIds.length) return [];
-    const records = await this.actions.invoke<Array<{ goal_id: string; state: WorkItemStateFacts }>>(bound, "states.read", { goal_ids: [...new Set(itemIds)] });
-    const states = new Map(records.map(record => [record.goal_id, record.state]));
-    return itemIds.map(item_id => {
-      const state = states.get(item_id);
-      if (!state) throw new ImError("im.continuity.item_missing", "共享工作项状态不完整", 503);
-      return {
-        item_id,
-        title: state.intent.title,
-        outcome: state.agreement.outcome,
-        status: state.work_status,
-        cursor: state.goal_event_cursor,
-        can_record: state.can_record,
-        summary: state.progress_summary?.summary ?? "",
-        next_step: state.progress_summary?.next_step ?? "",
-        next_actor: state.progress_summary?.next_actor ?? "",
-        updated_at: state.progress_summary?.recorded_at ?? null,
-      };
-    });
+    throw new ImError("im.continuity.progress_unavailable", "此项目尚未启用可用的工作进展插件", 503);
   }
   private async artifacts(bound: ResolvedContinuityActions, scope: ProjectScope, team: boolean): Promise<ArtifactVersionRecord[]> {
     const records: ArtifactVersionRecord[] = [];
@@ -120,7 +102,7 @@ export class ContinuityService {
   async read(session: Session, projectId: string) {
     return this.authorized(session,projectId,"viewer",async (bound,validate) => {
       const scope = this.scope(projectId), role = this.identity.access(session,projectId);
-      const items = await this.items(bound, scope.item_ids);
+      const items = this.items(scope.item_ids);
       const artifacts = await this.artifacts(bound, scope, role !== "owner");
       validate();
       return {
@@ -162,53 +144,9 @@ export class ContinuityService {
     this.events.notify();
   }
   async progress(session: Session, input: ProgressCommand): Promise<{saved:true;event_id:string;replayed:boolean}> {
-    return this.authorized(session, input.project_id, "editor", async (bound, validate) => {
+    return this.authorized(session, input.project_id, "editor", async () => {
       if (!this.scope(input.project_id).item_ids.includes(input.item_id)) throw new ImError("im.continuity.item_denied", "此工作项未在共享范围内", 403);
-      const key = [input.project_id, session.member_id!, input.command_id];
-      const json = JSON.stringify(input);
-      const old = transaction(this.db, () => {
-        const row = this.db.prepare("SELECT request_json,result_json FROM mw_commands WHERE project_id=? AND member_id=? AND command_id=?").get(...key) as {request_json:string;result_json:string|null}|undefined;
-        if (row && row.request_json !== json) throw new ImError("im.continuity.key_reused","这条操作标识已用于不同内容，请重新提交",409);
-        if (!row) this.db.prepare("INSERT INTO mw_commands(project_id,member_id,command_id,request_json,state) VALUES (?,?,?,?,'pending')").run(...key,json);
-        return row;
-      });
-      if (old?.result_json) {
-        validate();
-        return { ...JSON.parse(old.result_json), replayed: true };
-      }
-      try {
-        let result = await this.actions.invoke<WorkItemProgressFacts | null>(bound, "progress.receipt", { goal_id: input.item_id, idempotency_key: input.command_id });
-        const replayed = !!result;
-        if (!result) {
-          validate();
-          result = await this.actions.invoke<WorkItemProgressFacts>(bound, "progress.record", {
-            goal_id: input.item_id,
-            idempotency_key: input.command_id,
-            based_on_cursor: input.cursor,
-            expected_goal_cursor: input.cursor,
-            summary: input.summary,
-            next_step: input.next_step,
-            next_actor: input.next_actor,
-          });
-        }
-        validate();
-        const receipt = { saved: true as const, event_id: result.event_id, replayed: replayed || result.replayed };
-        transaction(this.db, () => {
-          const saved = this.db.prepare("SELECT result_json FROM mw_commands WHERE project_id=? AND member_id=? AND command_id=?").get(...key) as {result_json:string|null};
-          this.db.prepare("UPDATE mw_commands SET state='saved',result_json=?,error_code=NULL WHERE project_id=? AND member_id=? AND command_id=?").run(JSON.stringify(receipt),...key);
-          if (!saved.result_json) this.events.append({ scopeKind: "project", scopeId: input.project_id, kind: "progress", entityId: input.item_id });
-        });
-        this.events.notify();
-        return receipt;
-      } catch (error) {
-        const code = error && typeof error === "object" && "code" in error ? String(error.code) : "im.continuity.delivery_unknown";
-        this.db.prepare("UPDATE mw_commands SET state='pending',error_code=? WHERE project_id=? AND member_id=? AND command_id=? AND result_json IS NULL").run(code,...key);
-        const isConflict = (error instanceof ActionError && error.kind === "conflict")
-          || (error && typeof error === "object" && "kind" in error && error.kind === "conflict")
-          || code.includes("stale") || code.includes("idempotency_key_reused");
-        if (isConflict) throw new ImError(code,"桌面状态已变化，请查看最新状态后重新提交",409);
-        throw error;
-      }
+      throw new ImError("im.continuity.progress_unavailable", "此项目尚未启用可用的工作进展插件", 503);
     });
   }
   async assets(session: Session, projectId: string) {
@@ -216,23 +154,19 @@ export class ContinuityService {
       const scope = this.scope(projectId);
       const role = this.identity.access(session, projectId);
       const artifacts = await this.artifacts(bound, scope, role !== "owner");
-      const items = await this.items(bound, scope.item_ids);
+      this.items(scope.item_ids);
       validate();
-      const providerPluginId = bound.roles["states.read"]?.plugin_id;
-      const sections = items.length && providerPluginId
-        ? [{ plugin_id: providerPluginId, section_id: "work_progress", schema_version: 1, title: "工作进展接续摘要", items }]
-        : [];
-      return {format:"molis-work-assets",version:1,source_project_id:projectId,title:scope.title,sections,
+      return {format:"molis-work-assets",version:1,source_project_id:projectId,title:scope.title,sections:[],
         artifacts:artifacts.map(a => ({artifact_id:a.artifact_id,version:a.version,artifact_type_id:a.artifact_type_id,schema_version:a.schema_version,
-          owner_actor_id:a.owner_actor_id,producer:{plugin_id:a.producer_plugin_id,plugin_version:a.producer_plugin_version,binding_signature:a.producer_binding_signature},
+          owner_actor_id:a.owner_actor_id,producer:{plugin_id:a.producer_plugin_id,binding_signature:a.producer_binding_signature},
           content:a.content_kind === "inline" ? {kind:"inline",payload:a.payload} : {kind:"reference",content_ref:`unavailable://${encodeURIComponent(a.artifact_id)}/${a.version}`,digest:a.content_digest,size_bytes:a.size_bytes,available:false},
           expected_digest:a.content_digest,metadata:typeof a.metadata.title === "string" ? {title:a.metadata.title} : {},scope:a.scope,
           // A 成果 travels with its origin, title and media type; its trace names process items that stay on the source device.
           origin:a.origin,title:a.title,media_type:a.media_type,trace:[],
           availability:a.availability,lifecycle_state:a.lifecycle_state,supersedes_version:null,
           source_supersedes_version:a.supersedes_version})),
-        dependencies:artifacts.map(a => ({plugin_id:a.producer_plugin_id,plugin_version:a.producer_plugin_version,credential_required:a.content_kind === "reference"})),
-        notes:["只包含明确选中的固定成果版本和目标接续摘要。","目标摘要不包含原项目完整事件历史、权限或完成验收证据。","外部引用不携带文件路径和凭据，换设备后保持不可用，须重新连接来源。"]};
+        dependencies:artifacts.map(a => ({plugin_id:a.producer_plugin_id,credential_required:a.content_kind === "reference"})),
+        notes:["只包含明确选中的固定成果版本。","不包含原项目完整事件历史、权限或完成验收证据。","外部引用不携带文件路径和凭据，换设备后保持不可用，须重新连接来源。"]};
     });
   }
 }

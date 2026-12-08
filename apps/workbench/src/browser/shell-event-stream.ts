@@ -2,7 +2,7 @@ import type { ShellEventFrame } from "@molis-ai/molis-work-contracts/platform/sh
 
 type Status = "open" | "lost" | "gone";
 type Reader = { frame(frame: ShellEventFrame): void; visible?(): boolean; status?(status: Status): void };
-interface Stream { catchUp(reader: Reader): void; readers: Set<Reader>; start(): void; stop(): void; reconnect(): void }
+interface Stream { catchUp(reader: Reader): void; readers: Set<Reader>; rendered: Set<Reader>; start(): void; stop(): void; reconnect(): void }
 declare global { interface Window { molisShellStreams?: Map<string, Stream> } }
 
 /** Also embedded in the pre-bundle attention reader. Keep dependencies explicit. */
@@ -15,16 +15,19 @@ export function subscribeShellEvents(reader: Reader, fromRenderedPage = false) {
   let bus = streams.get(key);
   if (!bus) {
     const readers = new Set<Reader>();
-    const rendered = document.querySelector<HTMLMetaElement>('meta[name="molis-work-event-cursor"]')?.content;
-    const atRender = rendered && /^[a-f0-9-]{36}:\d+$/.test(rendered) ? rendered : undefined;
+    const rendered = new Set<Reader>();
+    const cursorMeta = document.querySelector<HTMLMetaElement>('meta[name="molis-work-event-cursor"]')?.content;
+    const atRender = cursorMeta && /^[a-f0-9-]{36}:\d+$/.test(cursorMeta) ? cursorMeta : undefined;
     // Keep only routing hints for owners which mount after the transport. Object IDs never enter this local replay.
     const history: ShellEventFrame[] = [];
     let last: string | undefined;
     let gap = false;
+    let leading = false;
+    let followerGap = false;
     const channel = session && typeof BroadcastChannel === "function" && navigator.locks ? new BroadcastChannel("molis-work-events:" + session.slice(32)) : undefined;
     if (channel && atRender) try {
       const saved = localStorage.getItem(key);
-      if (saved && (saved.split(":")[0] !== atRender.split(":")[0] || Number(saved.split(":")[1]) > Number(atRender.split(":")[1]))) gap = true;
+      if (saved && (saved.split(":")[0] !== atRender.split(":")[0] || Number(saved.split(":")[1]) > Number(atRender.split(":")[1]))) followerGap = true;
     } catch { /* The stream can still resume from the document cursor. */ }
     let lease: AbortController | undefined, connection: AbortController | undefined;
     let retry: ReturnType<typeof setTimeout> | undefined, delay = 1000, lost = false;
@@ -41,6 +44,7 @@ export function subscribeShellEvents(reader: Reader, fromRenderedPage = false) {
         if (previous === epoch && frame.seq <= Number(seq)) return;
         if (previous !== epoch) for (const item of readers) item.frame({ kind: "reset", seq: frame.seq });
       }
+      if (!leading && followerGap) { gap = true; followerGap = false; }
       if (previousCursor && previousCursor.split(":")[0] !== epoch || frame.kind === "reset") { history.length = 0; gap = true; }
       if (atRender && (atRender.split(":")[0] !== epoch || frame.seq > Number(atRender.split(":")[1])) && frame.kind === "invalidate") {
         const { subjects: _subjects, ...hint } = frame;
@@ -125,20 +129,42 @@ export function subscribeShellEvents(reader: Reader, fromRenderedPage = false) {
       const held = new AbortController(); lease = held;
       const lead = async () => {
         if (held.signal.aborted) return;
+        leading = true;
+        if (last === undefined) followerGap = false;
         void connect(held.signal);
         await new Promise<void>(resolve => held.signal.addEventListener("abort", () => resolve(), { once: true }));
+        leading = false;
       };
-      if (channel) void navigator.locks.request(key, { signal: held.signal }, lead).catch(() => {});
-      else void lead();
+      if (channel) {
+        const acquire = () => navigator.locks.request(key, { signal: held.signal }, lead).catch(() => {});
+        if (followerGap) {
+          void navigator.locks.request(key, { ifAvailable: true }, async lock => {
+            if (held.signal.aborted) return;
+            if (lock) { await lead(); return; }
+            if (followerGap) {
+              gap = true;
+              followerGap = false;
+              for (const item of rendered) if (item.visible?.() !== false) item.frame({ kind: "reset", seq: Number(last?.split(":")[1]) || 0 });
+            }
+            await acquire();
+          }).catch(() => {});
+        } else {
+          void acquire();
+        }
+      } else {
+        void lead();
+      }
     };
     const hide = () => { suspended = true; release(); };
     const show = () => { suspended = false; start(); };
     document.addEventListener("visibilitychange", start);
     window.addEventListener("pagehide", hide);
     window.addEventListener("pageshow", show);
-    bus = { readers, start, catchUp(item: Reader) {
+    bus = { readers, rendered, start, catchUp(item: Reader) {
       if (!atRender) return;
       // A hidden view ignores resets, but it still needs matching changes observed since the gap.
+      // A leader resumes the server stream from atRender and receives exact replay or a server reset;
+      // only a confirmed follower (ifAvailable lock probe returned null while behind localStorage) sets gap.
       if (gap && item.visible?.() !== false) item.frame({ kind: "reset", seq: Number(last?.split(":")[1]) || 0 });
       else for (const hint of history) item.frame(hint);
     }, reconnect() { release(); delay = 1000; lost = false; start(); }, stop() {
@@ -147,6 +173,6 @@ export function subscribeShellEvents(reader: Reader, fromRenderedPage = false) {
     } };
     streams.set(key, bus);
   }
-  bus.readers.add(reader); if (fromRenderedPage) bus.catchUp(reader); bus.start();
-  return { reconnect: bus.reconnect, close() { bus.readers.delete(reader); if (!bus.readers.size) bus.stop(); } };
+  bus.readers.add(reader); if (fromRenderedPage) { bus.rendered.add(reader); bus.catchUp(reader); } bus.start();
+  return { reconnect: bus.reconnect, close() { bus.readers.delete(reader); bus.rendered.delete(reader); if (!bus.readers.size) bus.stop(); } };
 }

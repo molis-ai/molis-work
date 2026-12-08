@@ -27,7 +27,7 @@ async function hosts(t: import('node:test').TestContext) {
     await host.withProject(reference, () => {}, { activatePlugins: true });
     return { project_id: project.project_id, reference };
   }));
-  const discover = async (i: number) => (await discoverRuntimeSyncCollections(homes[i]!, space.spaceId, owners[i]!, catalogRuns[i]!, authorize)).find(row => row.selection.plugin_id === samples[i]!.definition.manifest.plugin_uuid)!;
+  const discover = async (i: number) => (await discoverRuntimeSyncCollections(homes[i]!, space.spaceId, owners[i]!, catalogRuns[i]!, authorize)).find(row => row.selection.plugin_uuid === samples[i]!.definition.manifest.plugin_uuid)!;
   return { space, homes, owners, samples, personal, discover, revoke() { active = false; } };
 }
 
@@ -101,7 +101,7 @@ test('S-136 PCSYNC-01/25 project instances keep identical local keys separate th
     await catalog.createProject({ display_name: 'First', actor_id: 'alice' }), await catalog.createProject({ display_name: 'Second', actor_id: 'alice' }),
   ]);
   for(const project of projects) await host.withProject(molisWorkHostProjectReference({databasePath:project.database_path,projectId:project.project_id}),()=>{}, {activatePlugins:true});
-  const registration = (await discoverRuntimeSyncCollections(home, space.spaceId, host, withCatalog, () => {})).find(row => row.selection.plugin_id === definition.manifest.plugin_uuid)!;
+  const registration = (await discoverRuntimeSyncCollections(home, space.spaceId, host, withCatalog, () => {})).find(row => row.selection.plugin_uuid === definition.manifest.plugin_uuid)!;
   assert.ok(registration); assert.equal(samples.size, 2);
   projects.forEach((project, i) => samples.get(project.project_id)!.edit('same-key', { text: `project ${i}`, attachment: null }));
   const first = registration.withReplica(replica => replica.next())!, [firstProject] = JSON.parse(first.key);
@@ -129,7 +129,7 @@ test('an independently packed SDK sample installs in clean developer folders and
  const space=personalStorageSpace('https://auth.example.test','work','distribution-user'),homes=['a','b'].map(name=>join(root,name));homes.forEach(home=>ensureStorageSpace(home,space));
  // Since batch 109-3 a plugin runs in partitions only: each Home activates the packed sample in its own personal space.
  const hosts=homes.map(home=>new MolisWorkLocalHost({homeDirectory:home,completeText:null,pluginFixtures:{project:[definition]}}));activeHosts.push(...hosts);
- const caller={actor_id:'web-user',project_id:PERSONAL_SPACE_PROJECT_ID,audience:'user' as const, principal: { kind: "human" as const, entry: "workbench" as const },permissions:['storage:private']},read=definition.manifest.actions.find(action=>action.capability_id.endsWith('.read')),change=definition.manifest.actions.find(action=>action.capability_id.endsWith('.change'));
+ const caller={actor_id:'web-user',project_id:PERSONAL_SPACE_PROJECT_ID,audience:'user' as const, principal: { kind: "human" as const, entry: "workbench" as const },permissions:['storage:private']},read=definition.manifest.actions!.find(action=>action.capability_id.endsWith('.read'))!,change=definition.manifest.actions!.find(action=>action.capability_id.endsWith('.change'))!;
  const catalogRuns=hosts.map((host,i)=>host.configurePersonalPlanning(homes[i]!,withMolisWorkProjectCatalog));
  const personal=await Promise.all(hosts.map(async(host,i)=>{const project=await catalogRuns[i]!({homeDirectory:homes[i]!},catalog=>catalog.getProject(PERSONAL_SPACE_PROJECT_ID));
   const reference=molisWorkHostProjectReference({databasePath:project.database_path,projectId:project.project_id});await host.withProject(reference,()=>{},{activatePlugins:true});return{project_id:project.project_id,reference};}));
@@ -138,7 +138,7 @@ test('an independently packed SDK sample installs in clean developer folders and
  await first.invoke(caller,change,{id:'note',expected:null,value});assert.deepEqual(await first.invoke(caller,read,{id:'note'}),{value});assert.deepEqual(await second.invoke(caller,read,{id:'note'}),{value:null},'one imported definition must not leak its last started document into another Home');
  await assert.rejects(()=>first.invoke(caller,change,{id:'note',expected:null,value:{text:'stale',attachment:null}}),{code:'sample_notes.conflict'});
  await assert.rejects(()=>first.invoke({...caller,actor_id:'foreign'},read,{id:'note'}),{code:'actions.owner_mismatch'});
- const binding=(await discoverRuntimeSyncCollections(homes[0]!,space.spaceId,hosts[0]!,catalogRuns[0]!,()=>{})).find(row=>row.selection.plugin_id===definition.manifest.plugin_uuid)!;
+ const binding=(await discoverRuntimeSyncCollections(homes[0]!,space.spaceId,hosts[0]!,catalogRuns[0]!,()=>{})).find(row=>row.selection.plugin_uuid===definition.manifest.plugin_uuid)!;
  const {platform,install:installed}=await partitionInstallation(hosts[0]!,personal[0]!,definition.manifest.plugin_uuid);await platform.runtime.stop(installed.install_id);
  assert.equal(binding.available!(),false);assert.throws(()=>binding.withReplica(replica=>replica.next()),{code:'actions.plugin_unavailable'});
 });

@@ -181,3 +181,24 @@ test("PG062-10: there is one drawing of a comparison and one comparison: the SDK
   assert.match(actions, /import \{ renderDiffComparison \} from "\.\/ui\.js"/u);
   assert.match(actions, /html: renderDiffComparison\(/u);
 });
+
+test("SLIM-20-L1s redaction work grows with the input even when private key delimiters remain unmatched", () => {
+  const marker = ["-----BEGIN", "PRIVATE KEY-----"].join(" ");
+  const sample = (lines: number) => (marker + "\n").repeat(lines);
+  const cost = (input: string) => {
+    const samples = [];
+    for (let i = 0; i < 5; i++) {
+      const start = process.cpuUsage();
+      const result = redactSecrets(input);
+      const elapsed = process.cpuUsage(start);
+      assert.equal(result, input);
+      samples.push(elapsed.user + elapsed.system);
+    }
+    return samples.sort((a, b) => a - b)[2]!;
+  };
+  cost(sample(64));
+  const small = cost(sample(256)), large = cost(sample(2048));
+  assert.ok(large < small * 20 + 1000, `8x input used ${small} → ${large} μs`);
+  const end = marker.replace("BEGIN", "END");
+  assert.equal(redactSecrets([marker, marker, "body", end, marker].join("\n")), "[REDACTED PRIVATE KEY]\n" + marker);
+});

@@ -7,9 +7,8 @@ import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
  *  2. darwin + keychain available → master key in Keychain, ciphertext in secrets.json
  *  3. otherwise → install key file (0600) + AES-GCM secrets.json
  *
- * Only the current AES-GCM format is read. An older file is refused here too: the upgrade process takes it (`SECRET_STORE_FILE`), and reading
- * never converts. Only the map's version is in the chain: `format.secret-store.envelope` and `.home-payload` stay at 1 (user 2026-11-08), and
- * a new way of sealing has to raise the map with them (upgrade-chain-design §8.2).
+ * Only the current AES-GCM format is read. Another format is refused and never converted (zero migration, decision 70):
+ * `format.secret-store.envelope` and `.home-payload` stay at 1 (user 2026-11-08).
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -24,7 +23,7 @@ import { execFileSync } from "node:child_process";
 import { withFileLock } from './file-lock.js';
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { atomicWriteFileSync } from "./atomic-write.js";
-import { assertVersionedFileWritable, type VersionedFile, type VersionedFileStep } from "../versioned-file.js";
+import { assertVersionedFileWritable, type VersionedFile } from "../versioned-file.js";
 import { readProductEnv, resolveHomeSecurityDirectory, resolveMolisWorkHome, runWithMolisWorkHome } from "./local-security-paths.js";
 
 /** Automatic services may use an already unlocked Keychain store without initiating access themselves. */
@@ -66,7 +65,6 @@ export interface SecretStoreBackendInfo {
 }
 
 const FORMAT_VERSION = 1;
-const FORMAT_UPGRADES: readonly VersionedFileStep[] = [];
 const ALG = "aes-256-gcm" as const;
 const KEYCHAIN_SERVICE = "com.molis.work.feed.secretstore";
 const KEYCHAIN_ACCOUNT = "install-master-key";
@@ -368,8 +366,8 @@ function parseSecretsFile(contents: string): SecretsFile {
   return parseSecretsValue(parsed);
 }
 
-/** `security/secrets.json` for the upgrade process. Its steps go through a `SecretStore`, never around it, and its group is the stores it seals (§8.2). */
-export const SECRET_STORE_FILE: VersionedFile<SecretsFile> = { version: FORMAT_VERSION, field: "version", upgrades: FORMAT_UPGRADES, parse: parseSecretsValue };
+/** `security/secrets.json` as a versioned file: another format is refused, never converted. */
+const SECRET_STORE_FILE: VersionedFile<SecretsFile> = { version: FORMAT_VERSION, field: "version", parse: parseSecretsValue };
 
 function parseSecretsValue(parsed: unknown): SecretsFile {
   if (!isRecord(parsed) || !isRecord(parsed.entries)) {

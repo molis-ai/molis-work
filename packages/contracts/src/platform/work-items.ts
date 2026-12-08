@@ -13,7 +13,7 @@ import type { ActionDefinition, ExactActionReference } from "./actions.js";
 /** 「建成 xx」「变成 xx」: make one object named so; the same `request_id` gives the same object, so a retried call makes one. */
 export interface WorkItemCreateInput { name: string; request_id: string }
 export interface WorkItemCreateResult { subject: ActionSubject }
-/** The owner's own relation: what in this plugin belongs with this object (a Goal's documents). At most 200. */
+/** The owner's own relation: what in this plugin belongs with this object (a Goal's documents). */
 export interface WorkItemRelatedInput { subject: ActionSubject }
 export interface WorkItemRelatedResult { subjects: ActionSubject[] }
 /**
@@ -24,21 +24,19 @@ export interface WorkItemNextStep { text: string; waiting_on?: string; start?: {
 export interface WorkItemNextInput { subjects: ActionSubject[] }
 export interface WorkItemNextResult { items: Array<{ subject: ActionSubject; next: WorkItemNextStep | null }> }
 
-export const WORK_ITEM_LIMITS = { name: 120, related: 200, next_subjects: 200, text: 200, waiting_on: 200 } as const;
-
-const text = (max: number) => ({ type: "string", minLength: 1, maxLength: max }) as const;
-export const WORK_ITEM_CREATE_INPUT_SCHEMA = { type: "object", properties: { name: text(WORK_ITEM_LIMITS.name), request_id: text(200) }, required: ["name", "request_id"] } as const;
+const text = { type: "string", minLength: 1 } as const;
+export const WORK_ITEM_CREATE_INPUT_SCHEMA = { type: "object", properties: { name: text, request_id: text }, required: ["name", "request_id"] } as const;
 export const WORK_ITEM_CREATE_OUTPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"] } as const;
 export const WORK_ITEM_RELATED_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"] } as const;
-export const WORK_ITEM_RELATED_OUTPUT_SCHEMA = { type: "object", properties: { subjects: { type: "array", maxItems: WORK_ITEM_LIMITS.related, items: ACTION_SUBJECT_SCHEMA } },
+export const WORK_ITEM_RELATED_OUTPUT_SCHEMA = { type: "object", properties: { subjects: { type: "array", items: ACTION_SUBJECT_SCHEMA } },
   required: ["subjects"] } as const;
-export const WORK_ITEM_NEXT_INPUT_SCHEMA = { type: "object", properties: { subjects: { type: "array", minItems: 1, maxItems: WORK_ITEM_LIMITS.next_subjects, items: ACTION_SUBJECT_SCHEMA } },
+export const WORK_ITEM_NEXT_INPUT_SCHEMA = { type: "object", properties: { subjects: { type: "array", minItems: 1, items: ACTION_SUBJECT_SCHEMA } },
   required: ["subjects"] } as const;
-export const WORK_ITEM_NEXT_STEP_SCHEMA = { type: "object", properties: { text: { type: "string", minLength: 1, maxLength: WORK_ITEM_LIMITS.text },
-  waiting_on: { type: "string", minLength: 1, maxLength: WORK_ITEM_LIMITS.waiting_on },
-  start: { type: "object", properties: { action: { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "version", "provider_id"] }, input: { type: "object" } },
+export const WORK_ITEM_NEXT_STEP_SCHEMA = { type: "object", properties: { text: { type: "string", minLength: 1 },
+  waiting_on: { type: "string", minLength: 1 },
+  start: { type: "object", properties: { action: { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "provider_id"] }, input: { type: "object" } },
     required: ["action", "input"] } }, required: ["text"] } as const;
-export const WORK_ITEM_NEXT_OUTPUT_SCHEMA = { type: "object", properties: { items: { type: "array", maxItems: WORK_ITEM_LIMITS.next_subjects, items: { type: "object",
+export const WORK_ITEM_NEXT_OUTPUT_SCHEMA = { type: "object", properties: { items: { type: "array", items: { type: "object",
   properties: { subject: ACTION_SUBJECT_SCHEMA, next: { anyOf: [{ type: "null" }, WORK_ITEM_NEXT_STEP_SCHEMA] } }, required: ["subject", "next"] } } },
   required: ["items"] } as const;
 
@@ -54,30 +52,29 @@ type Audience = "user" | "agent" | "workflow" | "mcp" | "plugin";
 interface WorkItemActionOptions { kind: string; title: string; description: string; permissions: string[]; audiences?: Audience[] }
 
 /** 「建成 xx」: the owner makes one object of `kind`; called as the person (or an Agent the person runs), never as a workflow. */
-export function defineItemCreateAction(capabilityId: string, version: number, options: WorkItemActionOptions): ActionDefinition<WorkItemCreateInput, WorkItemCreateResult> {
-  return { capability_id: capabilityId, version, operation: "command", action: { title: options.title, description: options.description, kind: "operation", scope: "project",
+export function defineItemCreateAction(capabilityId: string, options: WorkItemActionOptions): ActionDefinition<WorkItemCreateInput, WorkItemCreateResult> {
+  return { capability_id: capabilityId, operation: "command", action: { title: options.title, description: options.description, kind: "operation", scope: "project",
     scheduling: "concurrent", effect: "local_write", audiences: options.audiences ?? ["user", "agent", "mcp"], permissions: options.permissions, subject_kinds: [options.kind],
     input_schema: inputSchemaFor<WorkItemCreateInput>()(WORK_ITEM_CREATE_INPUT_SCHEMA), output_schema: WORK_ITEM_CREATE_OUTPUT_SCHEMA } };
 }
 
 /** The owner's own relation, read-only. */
-export function defineItemRelatedAction(capabilityId: string, version: number, options: WorkItemActionOptions): ActionDefinition<WorkItemRelatedInput, WorkItemRelatedResult> {
-  return { capability_id: capabilityId, version, operation: "query", action: { title: options.title, description: options.description, kind: "query", scope: "project",
+export function defineItemRelatedAction(capabilityId: string, options: WorkItemActionOptions): ActionDefinition<WorkItemRelatedInput, WorkItemRelatedResult> {
+  return { capability_id: capabilityId, operation: "query", action: { title: options.title, description: options.description, kind: "query", scope: "project",
     scheduling: "concurrent", effect: "read", audiences: options.audiences ?? ["user", "agent", "workflow", "mcp"], permissions: options.permissions, subject_kinds: [options.kind],
     input_schema: inputSchemaFor<WorkItemRelatedInput>()(WORK_ITEM_RELATED_INPUT_SCHEMA), output_schema: WORK_ITEM_RELATED_OUTPUT_SCHEMA } };
 }
 
 /** The next step of many objects in one call, read-only. */
-export function defineItemNextAction(capabilityId: string, version: number, options: WorkItemActionOptions): ActionDefinition<WorkItemNextInput, WorkItemNextResult> {
-  return { capability_id: capabilityId, version, operation: "query", action: { title: options.title, description: options.description, kind: "query", scope: "project",
+export function defineItemNextAction(capabilityId: string, options: WorkItemActionOptions): ActionDefinition<WorkItemNextInput, WorkItemNextResult> {
+  return { capability_id: capabilityId, operation: "query", action: { title: options.title, description: options.description, kind: "query", scope: "project",
     scheduling: "concurrent", effect: "read", audiences: options.audiences ?? ["user", "agent", "workflow", "mcp"], permissions: options.permissions, subject_kinds: [options.kind],
     input_schema: inputSchemaFor<WorkItemNextInput>()(WORK_ITEM_NEXT_INPUT_SCHEMA), output_schema: WORK_ITEM_NEXT_OUTPUT_SCHEMA } };
 }
 
-/** `capability_id@version` as a declaration writes it, or null when it is not one. */
-export function parseItemPartReference(value: unknown): { capability_id: string; version: number } | null {
-  const match = typeof value === "string" ? /^([^@\s]+)@([1-9]\d*)$/u.exec(value) : null;
-  return match ? { capability_id: match[1]!, version: Number(match[2]) } : null;
+/** `capability_id` as a declaration writes it, or null when it is not one. */
+export function parseItemPartReference(value: unknown): { capability_id: string } | null {
+  return typeof value === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u.test(value) ? { capability_id: value } : null;
 }
 
 const canonical = (value: unknown): unknown => Array.isArray(value) ? value.map(canonical)

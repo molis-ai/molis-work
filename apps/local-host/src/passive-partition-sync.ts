@@ -1,4 +1,5 @@
 import { syncOwnerConnection } from './sync-owner-connections.js';
+import { passiveSyncLibraryRevision } from './plugin-sync-library.js';
 import { passiveSyncRevisions } from './sync-status-revision.js';
 import { pluginSyncAuthority } from './plugin-sync-authority.js';
 import { createSyncConflictIndex } from '@molis-ai/molis-work-plugin-sdk';
@@ -34,10 +35,7 @@ export function passivePartitionSync(
       !current ||
       !["installed", "running", "stopped"].includes(current.state) ||
       current.installation_generation !== installed.installation_generation ||
-      current.version !== manifest.version ||
       current.manifest_digest !== digest ||
-      current.publisher_id !== manifest.publisher.publisher_id ||
-      current.publisher_signature !== manifest.publisher.signature ||
       !current.grants.includes(permission)
     )
       throw new ActionError("actions.forbidden", "分区同步安装或授权已改变");
@@ -80,7 +78,7 @@ export function passivePartitionSync(
         })
         .find((row) => row.collection_id === collection.id);
       if (!binding) throw new ActionError("actions.plugin_unavailable", "分区插件没有提供这个同步集合");
-      observe = passiveSyncRevisions.get(binding.replica);
+      observe = passiveSyncRevisions.get(binding.replica) ?? passiveSyncLibraryRevision(library.sync, collection.id);
       const result = run(binding);
       if (result instanceof Promise) {
         pending = true;
@@ -103,17 +101,14 @@ export function passivePartitionSync(
     return observe?.(allowed) ?? null;
   };
   const visible = () => use(binding => binding.replica.conflicts());
-  const identity = { plugin_id: manifest.plugin_uuid, publisher_id: manifest.publisher.publisher_id,
-    publisher_signature: manifest.publisher.signature, collection_id: collection.id, schema_version: collection.schema_version };
+  const identity = { plugin_uuid: manifest.plugin_uuid, collection_id: collection.id };
   const window = createSyncConflictIndex(() => {
     const permission = pluginSyncAuthority(home, identity).permissionRevision?.();
     const token = statusRevision();
     return permission == null || token === null ? null : JSON.stringify([permission, token]);
   });
   return {
-    plugin_id: manifest.plugin_uuid,
-    publisher_id: manifest.publisher.publisher_id,
-    publisher_signature: manifest.publisher.signature,
+    plugin_uuid: manifest.plugin_uuid,
     collection,
     dependencies: manifest.sync!.collections.filter((row) => collection.requires.includes(row.id)),
     available,

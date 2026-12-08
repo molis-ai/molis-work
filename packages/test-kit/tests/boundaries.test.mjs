@@ -725,7 +725,6 @@ test("rejects a Plugin importing a private UI package, and lets only Plugin Stud
   });
   assert.ok(violationCodes(importing("plugins/native/diff", "@molis-ai/molis-work-plugin-diff")).has("plugin-private-ui-dependency"));
   for (const other of [
-    boundaryPackage("@molis-ai/molis-work-im-ui", "packages/im-ui", "foundation"),
     boundaryPackage("@molis-ai/molis-work-ui-host", "packages/ui-host", "foundation"),
   ]) {
     assert.ok(violationCodes(importing("plugins/native/diff", "@molis-ai/molis-work-plugin-diff", other)).has("plugin-private-ui-dependency"), other.name);

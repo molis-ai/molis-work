@@ -6,7 +6,7 @@ import type { ActionCallContext, ActionDefinition, ActionReference, ActionSceneB
 
 const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["source:read"] };
 const provider = { provider_id: "24f0bbe3-43dd-4308-9a25-cd1040e01b82", title: "Unknown provider", kind: "plugin" as const };
-const action = (id: string, dependencies: readonly ActionReference[] = []): ActionDefinition => ({ capability_id: id, version: 1, operation: "query",
+const action = (id: string, dependencies: readonly ActionReference[] = []): ActionDefinition => ({ capability_id: id, operation: "query",
   action: { title: id, description: "Read through declared dependencies", kind: "query", effect: "read", scope: "project", audiences: ["user", "mcp"],
     permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "number" }, required_actions: dependencies } });
 
@@ -17,8 +17,8 @@ test("registered dependency graph enforces permissions, versions, source identit
   const middle = action("unknown.middle", [{ ...leaf, provider_id: provider.provider_id }]);
   const root = action("unknown.root", [middle]);
   let reads = 0, connected = true;
-  const start = (providerId = provider.provider_id, version = 1) => service.registerProvider({ provider: { ...provider, provider_id: providerId },
-    definitions: [{ ...secured, version }], handlers: [{ ...secured, version, handle: () => { reads++; return 7; } }],
+  const start = (providerId = provider.provider_id) => service.registerProvider({ provider: { ...provider, provider_id: providerId },
+    definitions: [{ ...secured }], handlers: [{ ...secured, handle: () => { reads++; return 7; } }],
     availability: () => connected ? { available: true } : { available: false, code: "fixture.disconnected", reason: "Source disconnected" } });
   service.registerProvider({ provider: { ...provider, provider_id: "consumer" }, definitions: [root, middle], handlers: [
     { ...root, handle: c => service.invoke(c, middle, {}) }, { ...middle, handle: c => service.invoke(c, leaf, {}) },
@@ -29,7 +29,7 @@ test("registered dependency graph enforces permissions, versions, source identit
   let stop = start();
   assert.equal(state().available, true); assert.equal(reads, 0, "discovery must not execute a handler");
   assert.equal(await service.invoke(caller, root, {}), 7); assert.equal(reads, 1);
-  for (const denied of [{ ...caller, permissions: [] }, { ...caller, allowed_capability_ids: [root.capability_id, middle.capability_id] }]) {
+  for (const denied of [{ ...caller, permissions: [] }, { ...caller, allowed_actions: [root, middle].map(({ capability_id }) => ({ capability_id, provider_id: "consumer" })) }]) {
     assert.equal(state(denied).available, false);
     await assert.rejects(service.invoke(denied, root, {}), { code: "actions.forbidden" });
   }
@@ -39,8 +39,6 @@ test("registered dependency graph enforces permissions, versions, source identit
   connected = true; assert.equal(state().available, true);
   stop(); stop = start("replacement");
   await assert.rejects(service.invoke(caller, root, {}), { code: "actions.provider_changed" });
-  stop(); stop = start(provider.provider_id, 2);
-  await assert.rejects(service.invoke(caller, root, {}), { code: "actions.dependency_missing" });
   stop(); stop = start();
   assert.equal(await service.invoke(caller, root, {}), 7); assert.equal(reads, 2);
   stop(); assert.equal(state().available, false);
@@ -48,9 +46,9 @@ test("registered dependency graph enforces permissions, versions, source identit
 
 test("invalid dependency declarations fail activation and cycles fail discovery and execution without stack overflow", async () => {
   const service = new ActionService();
-  const invalid = action("invalid", [{ capability_id: "", version: 0 }]);
+  const invalid = action("invalid", [{ capability_id: "" }]);
   assert.throws(() => service.registerProvider({ provider, definitions: [invalid], handlers: [{ ...invalid, handle: () => 0 }] }), { code: "actions.definition_invalid" });
-  const a = action("cycle.a", [{ capability_id: "cycle.b", version: 1 }]);
+  const a = action("cycle.a", [{ capability_id: "cycle.b" }]);
   const b = action("cycle.b", [a]);
   let calls = 0;
   const stop = service.registerProvider({ provider, definitions: [a, b], handlers: [a, b].map(definition => ({ ...definition, handle: () => ++calls })) });

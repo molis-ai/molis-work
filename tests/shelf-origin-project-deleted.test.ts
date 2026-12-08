@@ -4,7 +4,6 @@ import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-c
 import type { ShelfArtifactSource } from "@molis-ai/molis-work-module-shelf/contract";
 import { SHELF_ACTION_PERMISSIONS, shelfActions as a, shelfStorePorts } from "@molis-ai/molis-work-module-shelf/surface";
 import { createPluginProjectsClient } from "@molis-ai/molis-work-plugin-runtime";
-import { shelfManifest } from "@molis-ai/molis-work-module-shelf/surface";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { openTestShelfStore } from "./shelf-direct-actions.js";
 
@@ -16,15 +15,15 @@ const sourceOf = (projectId: string, artifact: string): ShelfArtifactSource => (
 
 test("BL-680 RAC-1066-BATCH Shelf queries 201 origins in bounded batches and keeps known answers when one batch fails", { timeout: 90_000 }, async t => {
   const served = await serveHomeRuntime(t);
-  await served.host.homePlugins!.ready();
+  await served.host.shelf!.ready();
   const store = openTestShelfStore(served.home), ids = Array.from({ length: 201 }, (_, index) => `origin-${index}`);
-  const items = [];
+  const items: Array<{ item_id: string }> = [];
   for (const [index, id] of ids.entries()) items.push(await store.admit({ filename: `${id}.md`, bytes: Buffer.from(`copy-${index}`),
     mime: "text/markdown", artifact_source: sourceOf(id, `version-${index}`) }));
   const kept = new Set([ids[0]!, ids[200]!]);
   for (const failingBatch of [null, 0, 1]) {
     const calls: string[][] = [];
-    const projects = createPluginProjectsClient(shelfManifest, { existing: async asked => {
+    const projects = createPluginProjectsClient({ existing: async asked => {
       const index = calls.length; calls.push([...asked]);
       if (index === failingBatch) throw new Error("this catalog batch is unavailable");
       return new Set(asked.filter(id => kept.has(id)));
@@ -46,7 +45,7 @@ test("BL-680 RAC-1066 a copy from a deleted project stays on the Shelf and is ma
   process.env.MOLIS_WORK_LOCAL_TOOLS = "off";
   t.after(() => { if (prior === undefined) delete process.env.MOLIS_WORK_LOCAL_TOOLS; else process.env.MOLIS_WORK_LOCAL_TOOLS = prior; });
   const served = await serveHomeRuntime(t);
-  await served.host.homePlugins!.ready();
+  await served.host.shelf!.ready();
   const kept = (await served.project("BL-680 kept")).project_id, gone = (await served.project("BL-680 gone")).project_id;
   const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SHELF_ACTION_PERMISSIONS };
   const shelf = bindActionClient(served.host.homeActionClient(), () => user);

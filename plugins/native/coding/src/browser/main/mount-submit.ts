@@ -83,6 +83,7 @@ export function mountRefresh(page: Page) {
     return () => { s.liveTicket++; s.liveRun = ""; };
   });
   const off = host.onRefresh?.(async ({ target, signal }) => {
+    if (!lifetime.visible) return;
     const subjects = target?.subjects;
     try {
       await Promise.all([refreshState(page), loadArchivedDirectory(page, "again"), refs.writerDirectories.refresh(), refs.integrations.refreshReviews()]);

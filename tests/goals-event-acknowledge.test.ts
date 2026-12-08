@@ -5,14 +5,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MolisWorkServer, withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalMcpServer, MolisWorkLocalHost, createMolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { GOALS_PLUGIN_ID, goalsActions, renderWorkEventBody } from "@molis-ai/molis-work-plugin-goals";
+import { goalsActions, renderWorkEventBody } from "@molis-ai/molis-work-plugin-goals";
 import { withGoalLocale } from "./goals-page-mount.js";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionAvailability, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { GoalWorkEventRecord } from "@molis-ai/molis-work-plugin-goals/contract";
 import type { PluginDefinition, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { managementCaller, managementGoals, mcpRuntimeCaller } from "./goal-management-caller.js";
+import { managementGoals, mcpRuntimeCaller } from "./goal-management-caller.js";
 import { grantGoalsMcp } from "./fixtures/goals-mcp-grants.js";
 import { mcpGoalReviews } from "./fixtures/project-review-entry.js";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -27,26 +27,25 @@ import { closeAfter, closeInOrder } from "./fixtures/ordered-cleanup.js";
 const TOOL = (id: string) => {
   const definition = Object.values(goalsActions).find(action => action.capability_id === id);
   assert.ok(definition, `Goals declares ${id}`);
-  return `molis_work_v1_action_${id}__v${definition.version}`;
+  return `molis_work_v1_action_${id}`;
 };
-const ACK = TOOL("goals.events.acknowledge");
 const NOTE = "先别动登录页，接口先做完";
 const SAID = "先做接口，登录页放到下一步";
 const ack = goalsActions.acknowledge.capability_id;
 const operationOf = (event: GoalWorkEventRecord) => (event.payload as { operation?: string }).operation;
 
 /** A probe offered to plugins only: it keeps the caller each plugin's call reached it with, which only the Host issues. */
-const PROBE: ActionDefinition<Record<string, never>, null> = { capability_id: "goals-ack.probe.peek", version: 1, operation: "query",
+const PROBE: ActionDefinition<Record<string, never>, null> = { capability_id: "goals-ack.probe.peek", operation: "query",
   action: { title: "读取探针", description: "记下调用它的插件", kind: "query", effect: "read", scope: "project", audiences: ["plugin"], permissions: [], subject_kinds: [],
     input_schema: { type: "object" } } };
 
 /** A plugin that holds Goals' read and write permissions and declares the acknowledge action, started by the Host like any other. */
 function goalsPlugin() {
   const contexts: PluginStartContext[] = [];
-  const definition: PluginDefinition = { manifest: { plugin_uuid: "aa5b6bc8-9e04-4d5d-8b08-c0a5fffabbc2", version: "1.0.0",
-    name: "Goals ack", kind: "app", publisher: { publisher_id: "example", signature: "goals-ack" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const definition: PluginDefinition = { manifest: { plugin_uuid: "aa5b6bc8-9e04-4d5d-8b08-c0a5fffabbc2", 
+    name: "Goals ack", kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["goals:read", "goals:write"].map(permission => ({ permission, reason: "读写目标" })),
-    capabilities: { provides: [], consumes: [PROBE.capability_id, ack] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start(context) { contexts.push(context); return { kind: "app" }; } };
   return { definition, contexts };
 }
@@ -83,7 +82,7 @@ async function hostRig(label: string, plugin?: ReturnType<typeof goalsPlugin>) {
     const issued = seen.at(-1);
     assert.ok(issued, "the probe saw the plugin's call");
     assert.equal(issued.plugin_id, plugin.definition.manifest.plugin_uuid, "the caller is the one the Host issued that plugin");
-    return { actor_id: issued.actor_id, actor_kind: "user", project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: issued.plugin_id }, permissions, plugin_install_id: issued.install_id, host_plugin: issued };
+    return { actor_id: issued.actor_id, project_id, audience: "plugin", principal: { kind: "plugin", plugin_uuid: issued.plugin_id }, permissions, plugin_install_id: issued.install_id, host_plugin: issued };
   };
   const withHostCatalog = host.configurePersonalPlanning(home, withCatalog);
   return { home, project_id, database_path: project.database_path, ref, host, actions, person, gate, events, acknowledged, cursor, newGoal, input, pluginCaller, withCatalog: withHostCatalog,
@@ -110,7 +109,7 @@ async function mcpRig(runtimeId: string, stable: string | null) {
     const running = new MolisWorkServer("runtime", { databasePath: project.database_path, projectId: project_id, webBaseUrl: "http://127.0.0.1:4173" },
       { homeDirectory, runtimeContext: { runtime_id: runtimeId, stable_work_context_id: stable, host_declares_stable: stable !== null } }, host);
     mcp = running;
-    const call = async (id: string, input: object) => JSON.parse(await running.callTool(TOOL(id), input));
+    const call = async (id: string, input: Record<string, unknown>) => JSON.parse(await running.callTool(TOOL(id), input));
     return { mcp: running, call, host, served, directory, actions, person, project_id, close };
   } catch (error) { await close({ error }); throw error; }
 }
@@ -125,7 +124,7 @@ test("RCPT-376: a stable-session MCP caller says how it will treat the person's 
     const catalog = await r.mcp.handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }) as { result: { tools: Array<{ name: string }> } };
     const names = catalog.result.tools.map(tool => tool.name);
     for (const id of ["goals.events.list", "goals.events.latest", "goals.events.read"]) {
-      assert.ok(names.includes(`molis_work_v1_action_${id}__v1`));
+      assert.ok(names.includes(`molis_work_v1_action_${id}`));
       assert.ok(!names.includes(`molis_work_v1_action_${id}__v2`));
       await assert.rejects(r.mcp.callTool(`molis_work_v1_action_${id}__v2`, { goal_id, event_id: note.event_id }), { code: "mcp.tool_unknown" });
     }
@@ -251,9 +250,9 @@ test("RCPT-379: who is speaking comes from the call alone; a Runtime with no sta
     }
 
     // The channel and the session are read from the context: the assistant's session, a Coding Agent with none, an MCP client by its Runtime.
-    const assistant: ActionCallContext = { actor_id: "assistant", audit_actor_id: "assistant:work-7", runtime_session_id: "asst-session-0001", actor_kind: "runtime", audience: "agent", principal: { kind: "assistant" },
+    const assistant: ActionCallContext = { actor_id: "assistant", audit_actor_id: "assistant:work-7", runtime_session_id: "asst-session-0001", audience: "agent", principal: { kind: "assistant" },
       project_id: r.project_id, permissions: ["goals:read", "goals:write"] };
-    const coding: ActionCallContext = { actor_id: "agent:codex", actor_kind: "runtime", audience: "agent", principal: { kind: "assistant" }, project_id: r.project_id, permissions: ["goals:read", "goals:write"] };
+    const coding: ActionCallContext = { actor_id: "agent:codex", audience: "agent", principal: { kind: "assistant" }, project_id: r.project_id, permissions: ["goals:read", "goals:write"] };
     const unnamed = { ...mcp, actor_id: "client-without-runtime", audit_actor_id: "client-without-runtime:s1" };
     const writers: Array<[string, ActionCallContext, object]> = [
       ["assistant", assistant, { channel: "assistant", runtime_id: null, session_id: "asst-session-0001" }],

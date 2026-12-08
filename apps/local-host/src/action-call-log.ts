@@ -1,6 +1,5 @@
-import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, truncateSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, mkdirSync, openSync, readFileSync, readSync, renameSync, statSync, truncateSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { formatHomePageSubject } from "@molis-ai/molis-work-contracts/services/home";
 import { currentCallId, markCallRecorded, refusalExpected, type CallContext, type CallDescription, type CallOutcome } from "@molis-ai/molis-work-kernel";
 
 /**
@@ -14,7 +13,6 @@ export interface ActionCallRecord {
   /** `unknown`: no action of the caller's project has the id it asked for. */
   operation: "command" | "query" | "unknown";
   capability_id: string;
-  version: number;
   provider_id: string;
   provider_title: string;
   title: string;
@@ -31,8 +29,8 @@ export interface ActionCallRecord {
   delegated_by?: string;
   /** Fields the input carried that the action does not declare, dropped before its handler (batch 113 W1-b): names only, for whoever wrote the call. */
   undeclared_fields?: string[];
-  /** The generated homepage or preview subject (`home-page:...` / `home-page-preview:...`) that made this call via the page gateway. */
-  home_page?: string;
+  /** Where a command's result did not fit its `output_schema`; the result was handed over as it is (decision 70). Paths and constraints, never values. */
+  output_mismatch?: string[];
   /** Identical consecutive outcomes (a page polling the same command) are one entry: how many, and the latest time. */
   count?: number;
   last_at?: string;
@@ -51,13 +49,15 @@ const FOLDED = 20;
 /** A prefix shorter than this would match nearly every operation. The settings page that looks a number up says so by the same count. */
 export const MIN_CALL_ID_PREFIX = 6;
 const COALESCE_MS = 10 * 60_000;
+/** How much of the file's end is read for its last line (B-06); a longer line reads further back. */
+const TAIL_BYTES = 16 * 1024;
 const OPERATIONS: readonly string[] = ["command", "query", "unknown"];
 
 /** A client asking for ids that do not exist is one entry whatever it asked for; any other repeat needs the same call. */
 const unknownId = (row: ActionCallRecord) => row.refused === true && row.code === "actions.missing";
 const sameCall = (a: ActionCallRecord, b: ActionCallRecord) => a.actor_id === b.actor_id && a.audience === b.audience && a.project_id === b.project_id
-  && a.ok === b.ok && a.code === b.code && a.refused === b.refused && a.delegated_by === b.delegated_by && a.home_page === b.home_page
-  && (unknownId(a) && unknownId(b) || a.capability_id === b.capability_id && a.version === b.version && a.provider_id === b.provider_id && a.operation === b.operation && a.message === b.message);
+  && a.ok === b.ok && a.code === b.code && a.refused === b.refused && a.delegated_by === b.delegated_by
+  && (unknownId(a) && unknownId(b) || a.capability_id === b.capability_id && a.provider_id === b.provider_id && a.operation === b.operation && a.message === b.message);
 const lastDistinct = (ids: readonly string[], id: string) => [...ids.filter(other => other !== id), id].slice(-FOLDED);
 /**
  * What the log keeps of the text a failed command gave (the only row that keeps one; a refused call and a failed read keep their code alone).
@@ -68,11 +68,10 @@ const reasonOf = (outcome: Extract<CallOutcome, { ok: false }>): string =>
   /^actions\.(input|output)_invalid/.test(outcome.code ?? "") ? outcome.message.split("：")[0]! : outcome.message;
 const ranCommand = (row: ActionCallRecord) => row.operation === "command" && row.refused !== true;
 
-/** Which kind of row a call leaves, if any: every command; a read (or a call to an id nobody has) when it failed or came from a generated home page / preview. */
-function recordedOperation(operation: string, outcome: CallOutcome, hasHomePage: boolean): ActionCallRecord["operation"] | undefined {
+/** Which kind of row a call leaves, if any: every command, a read that failed or had an output mismatch, or a call to an unknown id. */
+function recordedOperation(operation: string, outcome: CallOutcome): ActionCallRecord["operation"] | undefined {
   if (operation === "command") return "command";
-  if (hasHomePage && operation === "query") return "query";
-  if (outcome.ok) return undefined;
+  if (outcome.ok && !outcome.output_mismatch?.length) return undefined;
   return operation === "query" ? "query" : "unknown";
 }
 
@@ -115,16 +114,16 @@ export class ActionCallLog {
   constructor(homeDirectory: string) { this.file = path.join(homeDirectory, RELATIVE_PATH); }
 
   record(caller: CallContext, action: CallDescription, outcome: CallOutcome): void {
-    const operation = recordedOperation(action.operation, outcome, Boolean(caller.home_page));
+    const operation = recordedOperation(action.operation, outcome);
     // A refusal that a page was looking for (an optional area its project does not have) is its answer, not something a person will look up.
     if (!operation || !outcome.ok && outcome.refused && refusalExpected(outcome.code)) return;
-    this.write({ at: new Date().toISOString(), call_id: caller.call_id, operation, capability_id: action.capability_id, version: action.version, provider_id: action.provider_id ?? "",
+    this.write({ at: new Date().toISOString(), call_id: caller.call_id, operation, capability_id: action.capability_id, provider_id: action.provider_id ?? "",
       provider_title: action.provider_title, title: action.title, actor_id: caller.actor_id, audience: caller.audience ?? "user", project_id: caller.project_id ?? null,
       ok: outcome.ok, ...(outcome.ok ? {} : { ...(outcome.code ? { code: outcome.code } : {}), ...(outcome.refused ? { refused: true as const } : {}),
         ...(operation === "command" && !outcome.refused ? { message: reasonOf(outcome) } : {}) }),
       ...(caller.delegated_by ? { delegated_by: caller.delegated_by } : {}),
       ...(outcome.undeclared_fields?.length ? { undeclared_fields: [...outcome.undeclared_fields] } : {}),
-      ...(caller.home_page ? { home_page: formatHomePageSubject(caller.home_page) } : {}) });
+      ...(outcome.output_mismatch?.length ? { output_mismatch: [...outcome.output_mismatch] } : {}) });
     // Only now that the row is in the file may the operation that is waiting for its answer show its number to a person.
     if (currentCallId() === caller.call_id) markCallRecorded();
   }
@@ -158,7 +157,7 @@ export class ActionCallLog {
       return;
     }
     this.append(row, size);
-    if (this.lines < 0) this.lines = this.read().lines; else this.lines++;
+    if (this.lines < 0) this.lines = this.countLines(); else this.lines++;
     // Rewrite atomically after the line limit to keep the newest executed commands and a separate diagnostics tail.
     if (this.lines > LIMIT) this.rewrite(tidy(this.read().rows));
   }
@@ -182,13 +181,25 @@ export class ActionCallLog {
     try { return statSync(this.file).size; } catch { return 0; }
   }
 
+  /** The file's last line and where it starts, read from the end of the file rather than all of it (B-06). */
   private readTail(size: number): ActionCallLog["tail"] {
     if (!size) return undefined;
-    const text = readFileSync(this.file, "utf8");
-    const body = text.endsWith("\n") ? text.slice(0, -1) : text;
-    const start = body.lastIndexOf("\n") + 1;
-    const row = parseRow(body.slice(start));
-    return row ? { row, offset: Buffer.byteLength(body.slice(0, start)), end: size } : undefined;
+    for (let length = Math.min(size, TAIL_BYTES); ; length = Math.min(size, length * 4)) {
+      const end = Buffer.alloc(length), file = openSync(this.file, "r");
+      try { readSync(file, end, 0, length, size - length); } finally { closeSync(file); }
+      const body = end.at(-1) === 0x0a ? end.subarray(0, -1) : end;
+      const newline = body.lastIndexOf(0x0a);
+      if (newline < 0 && length < size) continue;
+      const row = parseRow(body.subarray(newline + 1).toString("utf8"));
+      return row ? { row, offset: size - length + newline + 1, end: size } : undefined;
+    }
+  }
+
+  /** How many lines count towards the limit, without reading each row. */
+  private countLines(): number {
+    let text = "";
+    try { text = readFileSync(this.file, "utf8"); } catch { return 0; }
+    return text.split("\n").filter(line => line.trim()).length;
   }
 
   /** The rows of the current shape, oldest first, and how many lines the file has (what counts towards its limit). */

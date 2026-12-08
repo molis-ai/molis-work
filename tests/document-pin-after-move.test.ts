@@ -52,7 +52,7 @@ async function fixture(t: test.TestContext, kind: Kind) {
   const refA = aProject.reference, refB = bProject.reference;
   const person = await host.localPersonContext(refA);
   const as = (ref: typeof refA, actor_id: string, audience: ActionCallContext["audience"]) =>
-    bindActionClient(host.actionClient(ref), () => ({ ...person, project_id: ref.project_id, actor_id, audit_actor_id: "fixture-audit", audience,
+    bindActionClient(host.actionClient(ref), () => ({ ...person, project_id: ref.project_id, actor_id, audience,
       permissions: [...new Set([...person.permissions, ...kind.permissions])] }));
   const a = as(refA, "owner", "user"), b = as(refB, "owner", "user"), personal = as(personalRef, "owner", "user");
   const versions = (ref: typeof refA, artifactId: string) => host.withProject(ref, runtime => runtime.artifacts.query.listArtifactVersions(ref.project_id, artifactId));

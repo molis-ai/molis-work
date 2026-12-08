@@ -19,8 +19,8 @@ test('passive copy owner retains revocation fence across asset preparation',asyn
   const manifest=createPersonalNotesSample().definition.manifest;
   let alive=true,starts=0,prepared=0,resume!:()=>void;
   const waiting=new Promise<void>(resolve=>{resume=resolve;});
-  const record={install_id:'copy-source',installation_generation:'one',plugin_id:manifest.plugin_uuid,version:manifest.version,
-    publisher_id:manifest.publisher.publisher_id,publisher_signature:manifest.publisher.signature,state:'running',grants:['storage:private']} as PluginInstanceRecord;
+  const record={install_id:'copy-source',installation_generation:'one',plugin_id:manifest.plugin_uuid,
+    publisher_id:manifest.publisher!.publisher_id,state:'running',grants:['storage:private']} as PluginInstanceRecord;
   const replica={next:()=>null,acknowledge(){},receive(){},cursor:()=>0,counts:()=>({pending:0,conflicts:0}),conflicts:()=>[],resolve(){}} satisfies SyncReplicaAdapter;
   const instance={install_id:record.install_id,active:()=>alive,contribution:{kind:'app' as const,sync:[{collection_id:'notes',replica,copy:()=>({kinds:[manifest.plugin_uuid+':note'],read:()=>null,snapshot:()=>[],references:()=>[],fork:(asset:{key:string;value:unknown})=>asset,apply(){},async prepare(){await waiting;prepared++;}})}]}};
   const lifecycle:PluginHostLifecycle={manifest:()=>manifest,contract:()=>undefined,generation:()=>1,installation:()=>undefined,

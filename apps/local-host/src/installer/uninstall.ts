@@ -49,9 +49,8 @@ export class MolisWorkUninstallService {
       ...runtimePlans.filter((plan) => plan.status === "conflict").map((plan) => plan.message),
       ...(webPlan.status === "conflict" ? [webPlan.message] : []),
     ];
-    const demos = catalog.projects.filter((project) => project.data_class === "regenerable_demo");
     // The personal space is part of the Home, not one of the person's projects: it is not counted in "N projects" (C2).
-    const userProjects = catalog.projects.filter((project) => project.data_class !== "regenerable_demo" && project.project_id !== PERSONAL_SPACE_PROJECT_ID);
+    const userProjects = catalog.projects.filter((project) => project.project_id !== PERSONAL_SPACE_PROJECT_ID);
     const purgeDataPaths = purgeRegistry
       // Every store the Home's registry lists (W4-11): its owners declare them, so a new store is purged without a list here. Every
       // plugin library in the Home, shipped or installed, is in its one `libraries/` folder.
@@ -66,7 +65,6 @@ export class MolisWorkUninstallService {
       ...(webPlan.status === "ready"
         ? [{ kind: "web_service" as const, target: webPlan.detection.plist_path, description: "停止并移除 Molis Work 常驻 Web 服务" }]
         : []),
-      ...demos.map((project) => ({ kind: "demo" as const, target: project.project_id, description: `删除可重建演示项目：${project.display_name}` })),
       ...assets.ownedPaths.map((ownedPath) => ({
         kind: assetKind(ownedPath),
         target: ownedPath,
@@ -91,7 +89,6 @@ export class MolisWorkUninstallService {
       home_directory: this.homeDirectory,
       purge_user_data: purgeUserData,
       user_project_count: userProjects.length,
-      demo_project_count: demos.length,
       changes,
       preserved_paths: preservedPaths,
       conflicts,
@@ -116,7 +113,6 @@ export class MolisWorkUninstallService {
       ownedPaths: assets.ownedPaths,
       purgeDataPaths,
       snapshotPaths,
-      demoProjectIds: demos.map((project) => project.project_id),
     });
     return plan;
   }
@@ -167,7 +163,7 @@ export class MolisWorkUninstallService {
       home_directory: this.homeDirectory,
       purge_user_data: plan.purge_user_data,
       preserved_projects: catalogInspection.projects
-        .filter((project) => project.data_class !== "regenerable_demo" && project.project_id !== PERSONAL_SPACE_PROJECT_ID)
+        .filter((project) => project.project_id !== PERSONAL_SPACE_PROJECT_ID)
         .map((project) => ({ project_id: project.project_id, display_name: project.display_name, data_class: project.data_class })),
       completed_steps: [],
       removed_paths: [],
@@ -187,12 +183,6 @@ export class MolisWorkUninstallService {
       if (prepared.webPlan.status === "ready") {
         await this.webService.confirm({ plan_id: prepared.webPlan.plan_id, decision: "confirmed" });
         receipt.completed_steps.push("web-service");
-        await this.writeReceipt(receipt);
-      }
-      // A purge removes `projects/` whole below, and this opens the catalog, which may be at an older version: it would stop half way through.
-      if (prepared.demoProjectIds.length > 0 && !plan.purge_user_data) {
-        await this.options.projects.removeDemos({ project_ids: prepared.demoProjectIds, plan_id: plan.plan_id }, owner!);
-        receipt.completed_steps.push("regenerable-demo-data");
         await this.writeReceipt(receipt);
       }
       for (const ownedPath of prepared.ownedPaths) {

@@ -27,11 +27,11 @@ test("scene-only plugin receives exact MCP configuration grants through existing
   const scene = { scene_id: `SceneOnly:${randomUUID()}`, version: 3, title: "只提供场景的插件", description: "审核后修改原数据", trigger: "原对象提交",
     scope: "project" as const, permissions: ["only:run"], configuration_permissions: ["only:configure"], subject_kinds: [],
     input_schema: { type: "object", properties: {} }, result_schema: resultSchema };
-  const judgment: ActionDefinition = { capability_id: "fixture.scene.judgment", version: 1, operation: "command", action: {
+  const judgment: ActionDefinition = { capability_id: "fixture.scene.judgment", operation: "command", action: {
     title: "接受判断", description: "判断原始内容", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "mcp"], permissions: ["judgment:run"], subject_kinds: [],
     input_schema: scene.input_schema, output_schema: resultSchema,
   } };
-  const judgmentRef = { capability_id: judgment.capability_id, version: judgment.version, provider_id: "0803111e-18ea-497f-a431-55f2222aa5ff" };
+  const judgmentRef = { capability_id: judgment.capability_id, provider_id: "0803111e-18ea-497f-a431-55f2222aa5ff" };
   const removeJudgment = host.actionRegistry(reference).registerProvider({ provider: { provider_id: judgmentRef.provider_id, title: "判断", kind: "system" },
     definitions: [judgment], handlers: [{ ...judgment, handle: () => ({ accepted: true }) }] });
   const current = () => {
@@ -39,10 +39,10 @@ test("scene-only plugin receives exact MCP configuration grants through existing
     return row ? { ...JSON.parse(row.value), revision: row.revision } as ActionSceneBinding : null;
   };
   let onTargets: (() => Promise<void>) | undefined;
-  const plugin = definePlugin({ manifest: { plugin_uuid: "403d81da-a79d-4e39-a93e-98a18e73cd02", version: "1.0.0", name: scene.title,
-    kind: "app", publisher: { publisher_id: "example", signature: "only-scene-mcp" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+  const plugin = definePlugin({ manifest: { plugin_uuid: "403d81da-a79d-4e39-a93e-98a18e73cd02", name: scene.title,
+    kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
     permissions: [...scene.permissions, ...scene.configuration_permissions].map(permission => ({ permission, reason: "管理或运行原场景" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], action_scenes: [scene] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [], action_scenes: [scene] },
     async start() { return { kind: "app", action_scenes: [{ ...scene,
       targets: async () => { await onTargets?.(); return [{ binding_id: "original-slot", title: "原审核位置", revision: current()?.revision ?? null }]; },
       bindings: () => { const binding = current(); return binding ? [binding] : []; },
@@ -69,7 +69,7 @@ test("scene-only plugin receives exact MCP configuration grants through existing
     await runtime.start(installed.install_id);
     const management = sceneConfigurationActions(scene);
     const actions = host.actionClient(reference), scenes = host.sceneClient(reference);
-    const actionRef = (definition: ActionDefinition) => ({ capability_id: definition.capability_id, version: definition.version, provider_id: installed.plugin_id });
+    const actionRef = (definition: ActionDefinition) => ({ capability_id: definition.capability_id, provider_id: installed.plugin_id });
     const payload = () => ({ binding_id: "original-slot", expected_revision: current()?.revision ?? null, judgment: judgmentRef });
     assert.equal((await actions.discover(caller)).filter(view => view.provider.provider_id === installed.plugin_id).length, 3);
     await actions.invoke(caller, actionRef(management.enable), payload());
@@ -78,18 +78,20 @@ test("scene-only plugin receives exact MCP configuration grants through existing
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const address = server.address(); assert.ok(address && typeof address === "object");
     const origin = `http://127.0.0.1:${address.port}`, endpoint = `${origin}/api/settings/mcp/actions`;
-    const generations = new Map<string, string>();
-    const grant = async (definition: ActionDefinition, enabled = true, authorized = true) => {
-      const previous = generations.get(definition.capability_id);
+    const post = async (body: Record<string, unknown>, authorized = true) => {
       const response = await fetch(endpoint, { method: "POST", headers: { origin, "content-type": "application/json", "x-molis-work-idempotency-key": randomUUID(),
-        ...(authorized ? { "x-molis-work-control-token": token } : {}) }, body: JSON.stringify({ ...actionRef(definition), client_id: "runtime:scene-only", project_id: project.project_id, enabled,
-          expected: previous ? { expected_generation: previous } : { expected_absent: true } }) });
+        ...(authorized ? { "x-molis-work-control-token": token } : {}) }, body: JSON.stringify({ client_id: "runtime:scene-only", project_id: project.project_id, ...body }) });
       assert.equal(response.status, authorized ? 200 : 403, await response.clone().text());
-      if (response.ok) generations.set(definition.capability_id, (await response.json() as { generation: string }).generation);
     };
+    // The person turns one action on (a lasting allow) or off (an explicit deny that beats the space's default).
+    const grant = (definition: ActionDefinition, enabled = true, authorized = true) => post({ ...actionRef(definition), enabled }, authorized);
     const settings = await (await fetch(`${endpoint}?client_id=runtime:scene-only&project_id=${project.project_id}`)).json();
     assert.equal(settings.actions.filter((row: { provider: { provider_id: string } }) => row.provider.provider_id === installed.plugin_id).length, 3);
     await grant(management.targets, true, false);
+    await post({ client_switch: true }, false);
+    // The client's switch in the project (batch 113 BLIND-14), with the separate disable action turned off.
+    await post({ client_switch: true });
+    await grant(management.disable, false);
     await grant(management.targets);
     changeMcpClientCredential(home, "runtime:scene-only", "connect");
     external = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", { projectId: project.project_id,
@@ -101,7 +103,7 @@ test("scene-only plugin receives exact MCP configuration grants through existing
       const reply = await call(management.targets, {}); assert.equal(reply.result.isError, false, JSON.stringify(reply));
       return reply.result.structuredContent.targets[0] as ActionSceneTarget;
     };
-    assert.equal((await target()).configuration_availability.available, false, "query permission does not grant the separate disable action");
+    assert.equal((await target()).configuration_availability.available, false, "the query does not open the separate disable action the person turned off");
     assert.equal((await call(management.disable, payload())).result.isError, true);
     assert.equal(current()?.enabled, true);
     await grant(management.disable);
@@ -148,6 +150,6 @@ test("N34-VS-02 scene configuration adapters retain the declared scene version",
   const scene = { scene_id: "fixture.versioned-scene", version: 7, title: "场景", description: "版本来自场景", trigger: "检查",
     scope: "project" as const, permissions: [], subject_kinds: [], input_schema: { type: "object" }, result_schema: { type: "object" } };
   const actions = sceneConfigurationActions(scene);
-  assert.deepEqual([actions.targets.version, actions.enable.version, actions.disable.version], [7, 7, 7]);
-  assert.equal(actions.targets.capability_id, "scenes.targets:fixture.versioned-scene");
+  assert.deepEqual([actions.targets.capability_id, actions.enable.capability_id, actions.disable.capability_id],
+    ["scenes.targets:fixture.versioned-scene", "scenes.enable:fixture.versioned-scene", "scenes.disable:fixture.versioned-scene"]);
 });

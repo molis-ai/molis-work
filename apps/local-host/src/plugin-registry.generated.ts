@@ -21,34 +21,27 @@ import { registration as scheduleRegistration } from "@molis-ai/molis-work-plugi
 import { registration as todoRegistration } from "@molis-ai/molis-work-plugin-todo/registration";
 import { registration as workBriefRegistration } from "@molis-ai/molis-work-plugin-work-brief/registration";
 import { registration as workflowsRegistration } from "@molis-ai/molis-work-plugin-workflows/registration";
-import type { IntegrationDrivers } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
-import { drivers as catalogDrivers } from "@molis-ai/molis-work-integration-catalog/drivers";
 
-/** Every plugin this build ships, in catalog order, as the platform reads them (apps/local-host/src/plugin-registry.ts). */
+/** Every plugin this build ships, sorted by package name, as the platform reads them (apps/local-host/src/plugin-registry.ts). */
 export const PLATFORM_PLUGIN_REGISTRATIONS: readonly (PluginRegistration & { readonly package_name: string })[] = [
-  { ...issuesRegistration, package_name: "@molis-ai/molis-work-plugin-issues" },
-  { ...cogniaRegistration, package_name: "@molis-ai/molis-work-plugin-cognia" },
-  { ...imagesRegistration, package_name: "@molis-ai/molis-work-plugin-images" },
-  { ...jellyRegistration, package_name: "@molis-ai/molis-work-plugin-jelly" },
-  { ...goalsRegistration, package_name: "@molis-ai/molis-work-plugin-goals" },
-  { ...inboxRegistration, package_name: "@molis-ai/molis-work-plugin-inbox" },
-  { ...scheduleRegistration, package_name: "@molis-ai/molis-work-plugin-schedule" },
-  { ...feedRegistration, package_name: "@molis-ai/molis-work-plugin-feed" },
-  { ...lingguangRegistration, package_name: "@molis-ai/molis-work-plugin-lingguang" },
-  { ...todoRegistration, package_name: "@molis-ai/molis-work-plugin-todo" },
-  { ...pagesRegistration, package_name: "@molis-ai/molis-work-plugin-pages" },
-  { ...formRegistration, package_name: "@molis-ai/molis-work-plugin-form" },
-  { ...datasetRegistration, package_name: "@molis-ai/molis-work-plugin-dataset" },
-  { ...pptRegistration, package_name: "@molis-ai/molis-work-plugin-ppt" },
-  { ...workflowsRegistration, package_name: "@molis-ai/molis-work-plugin-workflows" },
   { ...codingRegistration, package_name: "@molis-ai/molis-work-plugin-coding" },
-  { ...gitRegistration, package_name: "@molis-ai/molis-work-plugin-git" },
+  { ...cogniaRegistration, package_name: "@molis-ai/molis-work-plugin-cognia" },
+  { ...datasetRegistration, package_name: "@molis-ai/molis-work-plugin-dataset" },
   { ...diffRegistration, package_name: "@molis-ai/molis-work-plugin-diff" },
+  { ...feedRegistration, package_name: "@molis-ai/molis-work-plugin-feed" },
+  { ...formRegistration, package_name: "@molis-ai/molis-work-plugin-form" },
+  { ...gitRegistration, package_name: "@molis-ai/molis-work-plugin-git" },
+  { ...goalsRegistration, package_name: "@molis-ai/molis-work-plugin-goals" },
+  { ...imagesRegistration, package_name: "@molis-ai/molis-work-plugin-images" },
+  { ...inboxRegistration, package_name: "@molis-ai/molis-work-plugin-inbox" },
+  { ...issuesRegistration, package_name: "@molis-ai/molis-work-plugin-issues" },
+  { ...jellyRegistration, package_name: "@molis-ai/molis-work-plugin-jelly" },
+  { ...lingguangRegistration, package_name: "@molis-ai/molis-work-plugin-lingguang" },
+  { ...pagesRegistration, package_name: "@molis-ai/molis-work-plugin-pages" },
+  { ...pptRegistration, package_name: "@molis-ai/molis-work-plugin-ppt" },
   { ...riskRegistration, package_name: "@molis-ai/molis-work-plugin-risk" },
+  { ...scheduleRegistration, package_name: "@molis-ai/molis-work-plugin-schedule" },
+  { ...todoRegistration, package_name: "@molis-ai/molis-work-plugin-todo" },
   { ...workBriefRegistration, package_name: "@molis-ai/molis-work-plugin-work-brief" },
-];
-
-/** The connector drivers the built-in integrations declare (apps/local-host/src/builtin-drivers.ts reads them). */
-export const INTEGRATION_DRIVERS: readonly IntegrationDrivers[] = [
-  catalogDrivers,
+  { ...workflowsRegistration, package_name: "@molis-ai/molis-work-plugin-workflows" },
 ];

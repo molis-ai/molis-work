@@ -8,7 +8,7 @@ import { setTimeout } from "node:timers/promises";
 import test, { type TestContext } from "node:test";
 import { homeSqlitePath, openKnowledgeCards } from "@molis-ai/molis-work-storage";
 import { knowledgeLocateData } from "@molis-ai/molis-work-service-knowledge";
-import { MODEL_DATA_MAX_CHARS } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+
 import { knowledgeActions, type KnowledgeCardsResponse } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -71,12 +71,16 @@ for (const change of ["exclude", "delete"] as const) {
         model.release();
         // The record owners have finished deletion. A late provider response and another event-loop turn cannot recreate any row.
         await new Promise<void>(resolve => setImmediate(resolve));
-        const db = new DatabaseSync(homeSqlitePath(home.home, "knowledge"), { readOnly: true });
+        const db = new DatabaseSync(homeSqlitePath(home.home, "home"), { readOnly: true });
         try {
           for (const table of ["knowledge_cards", "knowledge_usage", "knowledge_receipts"]) {
             assert.equal(db.prepare(`SELECT count(*) AS n FROM ${table} WHERE project_id = ?`).get(project.project_id)?.n, 0, table);
           }
         } finally { db.close(); }
+        // The cards' words in search.db go with them (113-5 ⑥).
+        const index = new DatabaseSync(homeSqlitePath(home.home, "search"), { readOnly: true });
+        try { assert.equal(index.prepare("SELECT count(*) AS n FROM knowledge_card_index WHERE project_id = ?").get(project.project_id)?.n, 0, "knowledge_card_index"); }
+        finally { index.close(); }
       }
       assert.equal(model.sent.length, 1, "queued material never crosses the model HTTP boundary");
     } finally { model.release(); cards.close(); }
@@ -98,7 +102,8 @@ test("RAC-2446: what the Host measures for knowledge.locate is exactly the data 
   const model = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const raw = Buffer.concat(chunks).toString("utf8");
-    const content = JSON.parse(raw).messages[0].content as string;
+    const rawContent = JSON.parse(raw).messages[0].content;
+    const content = typeof rawContent === "string" ? rawContent : Array.isArray(rawContent) ? rawContent.map((part: { text?: string }) => part?.text ?? "").join("") : "";
     // The locate request's data is the fenced JSON payload carrying its question; a Host that re-serializes it differently is exactly what
     // this test catches (canonical fenced `{"question":...}`).
     const fenced = extractFencedMaterials(content);
@@ -115,9 +120,10 @@ test("RAC-2446: what the Host measures for knowledge.locate is exactly the data 
   t.after(async () => { model.closeAllConnections(); await new Promise<void>(resolve => model.close(() => resolve())); });
   const address = model.address(); assert.ok(address && typeof address === "object");
   await seedConfiguredModels(home.home, [{ provider_id: "fixture", model_id: "fixture-model" }], `http://127.0.0.1:${address.port}`, home.host.ensureWebCatalog(home.home, openMolisWorkProjectCatalog).withCatalog);
+  const MODEL_DATA_MAX_CHARS = 180_000;
   const caller = await home.host.localPersonContext(project.reference);
   await home.host.actionClient(project.reference).invoke(caller, { ...knowledgeActions.locate, provider_id: "system.knowledge" },
-    { question: "这份资料讲什么？", subjects: [listed.cards[0]!.subject] });
+    { question: "这份资料讲什么？", subjects: [listed.cards[0]!.subject], max_data_chars: MODEL_DATA_MAX_CHARS });
   await untilSetup(async () => locateData.length ? locateData[0] : undefined, "the locate request reaches the model");
   const data = locateData[0]!;
   const fenced = extractFencedMaterials(data);
@@ -134,11 +140,11 @@ for (const stoppedBeforeOrganize of [false, true]) test(stoppedBeforeOrganize
   ? "D0244-07 D0242 S-41 pre-indexed stopped sources send no automatic or explicit model request"
   : "D0244-05 S-41 real Host and SDK refuse an old source's held model result and allow a new explicit organize", { timeout: 60_000 }, async t => {
   const id = "3d105d49-8061-4aa5-a6d0-2aefecbe9c03", permission = "quality:read";
-  const entries = defineSearchEntriesAction("quality.entries", 1, [{ kind: "quality_piece", title: "资料", surface: "quality" }], "资料", [permission]);
-  const reader = defineSubjectContextAction("quality.read", 1, "quality_piece", "资料", [permission]);
-  const definition = definePlugin({ manifest: { plugin_uuid: id, version: "1.0.0", name: "来源探针", kind: "app",
-    publisher: { publisher_id: "example", signature: "quality-source" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission, reason: "读取测试资料" }], actions: [entries, reader], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
+  const entries = defineSearchEntriesAction("quality.entries", [{ kind: "quality_piece", title: "资料", surface: "quality" }], "资料", [permission]);
+  const reader = defineSubjectContextAction("quality.read", "quality_piece", "资料", [permission]);
+  const definition = definePlugin({ manifest: { plugin_uuid: id, name: "来源探针", kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [{ permission, reason: "读取测试资料" }], actions: [entries, reader], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start() { return { kind: "app", actions: [
       { ...entries, ...bindSearchEntriesHandler(entries, () => [{ subject: { kind: "quality_piece", id: "one" }, revision: "1", title: "来源探针资料", summary: "", updated_at: null, content: "context", open: null }]) },
       { ...reader, handle: () => subjectContext({ subject: { kind: "quality_piece", id: "one" }, revision: "1", title: "来源探针资料", content: "只有当前来源获准时才交模型。" }) },

@@ -47,7 +47,7 @@ function projectPlatform(t: TestContext, home: string, partition: Pick<Parameter
     ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
     // No step here takes the Home's storage owner; one that did would fail the test rather than run without it.
     home: { directory: home, completeText: () => undefined, consents: new MemoryPluginConsentLedger(),
-      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); } }, ...partition });
+      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); }, storedServiceAllows: () => undefined }, ...partition });
   t.after(async () => {
     try {
       for (const record of platform.runtime.list()) if (record.state === "running") await platform.runtime.stop(record.install_id);

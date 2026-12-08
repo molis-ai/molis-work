@@ -1,5 +1,5 @@
-// Bundles the parts of the Goals page that only unit tests mount alone with fake ports into dist/*-bundle.js with esbuild. The page
-// itself (dist/goals-page-client.js) is bundled by the esbuild step of package.json "build" and holds these modules too.
+// Bundles the parts of the Goals client that only unit tests mount alone with fake ports into dist/*-bundle.js with esbuild.
+// The framed client itself (dist/goals-client.js) is bundled by the esbuild step of package.json "build" and holds these modules too.
 // Each bundle is a function expression `(ports) => …` over the part's factory in src/browser/<module>.ts.
 import { build } from "esbuild";
 

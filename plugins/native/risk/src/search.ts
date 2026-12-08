@@ -1,4 +1,5 @@
-import { bindActionHandler, bindSearchEntriesHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText, subjectContext,
+import { bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText,
   type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { RISK_READ } from "./actions.js";
 import { riskErrors } from "./error.js";
@@ -7,8 +8,8 @@ import type { RiskRecord } from "./model.js";
 import type { RiskStore } from "./store.js";
 
 const searchKinds = [{ kind: RISK_KIND, title: "风险", surface: RISK_PROJECT_PLUGIN_ID }];
-const subjectReader = defineSubjectContextAction("risk.subject.read", 1, RISK_KIND, "风险", [...RISK_READ]);
-const entries = defineSearchEntriesAction("risk.search.entries", 1, searchKinds, "风险", [...RISK_READ]);
+const subjectReader = defineSubjectContextAction("risk.subject.read", RISK_KIND, "风险", [...RISK_READ]);
+const entries = defineSearchEntriesAction("risk.search.entries", searchKinds, "风险", [...RISK_READ]);
 
 /** Risk's part in the system search and in reading an object by its kind: open and closed risks alike, opened in Risk. */
 export const riskSearchActions = {
@@ -30,10 +31,10 @@ export function createRiskSearchHandlers(read: <T>(run: (store: RiskStore) => T)
     bindSearchEntriesHandler(riskSearchActions.entries, () => read(store => store.all().map(risk => ({
       subject: { kind: RISK_KIND, id: risk.risk_id }, revision: String(risk.revision), title: risk.title, summary: searchText(risk.statement, 400),
       updated_at: risk.updated_at, content: "context" as const, open: open(risk) })))),
-    bindActionHandler(riskSearchActions.subject, (input) => read(store => {
+    bindActionHandler(riskSearchActions.subject, (input, caller) => read(store => {
       const risk = store.find(input.subject_id);
       if (!risk) throw riskErrors.not_found("这条风险已不存在", { risk_id: input.subject_id });
-      return subjectContext({ subject: { kind: RISK_KIND, id: risk.risk_id }, revision: String(risk.revision), title: risk.title, content: riskContent(risk), open: open(risk) }, input);
+      return subjectContextPage({ subject: { kind: RISK_KIND, id: risk.risk_id }, revision: String(risk.revision), title: risk.title, content: riskContent(risk), open: open(risk) }, input, caller);
     })),
   ];
 }

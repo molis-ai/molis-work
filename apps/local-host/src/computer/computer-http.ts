@@ -92,6 +92,7 @@ export async function handleComputerHttp(request: IncomingMessage, response: Ser
     switch (body.action) {
       case "pause": ports.desk.pause(); break;
       case "takeover": ports.desk.takeOver(); break;
+      case "panic": ports.desk.panicStop(); break;
       case "handback": ports.desk.handBack(); break;
       default: json(400, { error: "不认识这个操作" }); return true;
     }

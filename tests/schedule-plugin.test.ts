@@ -3,33 +3,27 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
+import { setTimeout } from "node:timers/promises";
+import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
+import type { PluginJobControl } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import type { ScheduleJobRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
-import type { StagePageModel } from "@molis-ai/molis-work-contracts/platform/ui";
-import {
-  SCHEDULE_CLIENT_FACTORY_SCRIPT,
-  SCHEDULE_UI_CONTRIBUTION_ID,
-  createScheduleActionHandlers,
-  createScheduleRouteHandlers,
-  createSchedulePlugin,
-  scheduleUiContribution, scheduleManifest,
-  type ScheduleConversationTaskView,
-  type ScheduleStageData,
-  type ScheduleUiModel,
-} from "@molis-ai/molis-work-plugin-schedule";
+import { ownedContribution, type StagePageModel } from "@molis-ai/molis-work-contracts/platform/ui";
+import { SCHEDULE_UI_CONTRIBUTION_ID, createScheduleActionHandlers, createScheduleRouteHandlers, createSchedulePlugin, createScheduleConversationTask, getScheduleConversationTask, handleScheduleTaskWakeup, scheduleActions, scheduleAgentManifest, schedulePrompts, scheduledTaskRunner, SCHEDULE_DATABASE, SCHEDULE_READER_ROLE, type ScheduleActionPorts, scheduleUiContribution, scheduleManifest, type ScheduleConversationTaskView, type ScheduleStageData, type ScheduleUiModel } from "@molis-ai/molis-work-plugin-schedule";
 import { railEntries } from "@molis-ai/molis-work-app-workbench";
 import { renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
 import { directScheduleActions } from "./schedule-direct-actions.js";
 import { zh } from "./fixtures/schedule-host.js";
-import { pageText } from "./fixtures/page-text.js";
 import { registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 
 test("SYS-15-S1: the zero-port Schedule factory declares valid public services and background actions", () => {
   const plugin = createSchedulePlugin();
   assert.deepEqual(parsePluginManifest(plugin.manifest), plugin.manifest);
-  assert.equal(plugin.manifest.background?.wakeups?.length, 3);
+  assert.equal(plugin.manifest.actions?.filter(item => item.capability_id.endsWith(".wakeup")).length, 3);
+  assert.ok(plugin.manifest.databases?.partition);
 });
 
 const primitives: ScheduleUiModel["primitives"] = {
@@ -75,6 +69,9 @@ function task(overrides: Partial<ScheduleConversationTaskView> = {}): ScheduleCo
     instructions: "把未读收成三条",
     hour: 9,
     minute: 0,
+    repeat: "daily",
+    run_at: null,
+    subject: null,
     notify_important: true,
     enabled: true,
     unread: false,
@@ -109,10 +106,10 @@ function model(overrides: Partial<ScheduleStageData> = {}): StagePageModel<Sched
 
 test("Workbench registers the Schedule UI Contribution through the generic UI Host", () => {
   const host = new UiHost();
-  host.register(scheduleUiContribution);
+  host.register(ownedContribution(scheduleUiContribution, scheduleManifest.plugin_uuid));
   assert.deepEqual(host.list().map((item) => item.contribution_id), [SCHEDULE_UI_CONTRIBUTION_ID]);
   assert.throws(
-    () => host.register(scheduleUiContribution),
+    () => host.register(ownedContribution(scheduleUiContribution, scheduleManifest.plugin_uuid)),
     (error) => error instanceof ActionError && error.code === "ui_host.contribution_conflict",
   );
   const words = registeredBuiltinText(scheduleManifest);
@@ -159,6 +156,8 @@ test("Workbench registers the Schedule UI Contribution through the generic UI Ho
   assert.match(conversation, /每天汇总/);
   assert.match(conversation, /data-schedule-kind="task"/);
   assert.match(conversation, /把未读收成三条/);
+  assert.match(conversation, /data-schedule-task-delete="sct_test"[^>]*data-stage-danger/);
+  assert.doesNotMatch(conversation, /data-schedule-task-archive/);
   assert.doesNotMatch(conversation, /其他插件的提醒/);
   assert.doesNotMatch(conversation, /data-schedule-more/, "the last page offers no more");
   // A page with more after it ends with 显示更多 carrying the cursor; the fold counts every alarm, also those on later pages.
@@ -186,10 +185,9 @@ test("Schedule HTTP 能列出任务并暂停", async () => {
       listTasks: () => [],
       pageTasks: () => [],
       getTask: () => null,
-      recoverReminder: unused,
       createTask: unused,
       updateTask: unused,
-      archiveTask: unused,
+      deleteTask: unused,
       setTaskEnabled: unused,
       openTask: unused,
     }),
@@ -211,16 +209,18 @@ test("Schedule HTTP 能列出任务并暂停", async () => {
   assert.equal(paused?.status, 200);
   assert.equal((paused?.body as { job: ScheduleJobRecord }).job.enabled, false);
   assert.ok(SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.task.update"));
-  assert.ok(SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.task.archive"));
+  assert.ok(SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.task.delete"));
+  assert.ok(!SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.task.archive" || route.route_id === "schedule.task.restore"));
 });
 
 test("读一条定时任务：先说每天几点跑、是否已停用，再是说明与每次回报", async () => {
   const unused = () => { throw new Error("unused"); };
   const task: ScheduleConversationTaskView = { task_id: "sct-1", title: "每天早上汇总 Inbox 未读", instructions: "把未读按来源归类", hour: 9, minute: 0,
-    notify_important: true, enabled: false, archived: false, unread: false, job_id: null, last_run_at: null, last_error: null,
+    repeat: "daily", run_at: null, subject: null,
+    notify_important: true, enabled: false, unread: false, job_id: null, last_run_at: null, last_error: null,
     created_at: "2026-09-29T00:00:00.000Z", updated_at: "2026-09-29T00:00:00.000Z", turns: [], clock_label: "09:00", next_due_at: null };
-  const handlers = createScheduleActionHandlers("schedule-project", { listJobs: () => [], setEnabled: unused, listTasks: () => [task], pageTasks: unused, getTask: unused, recoverReminder: unused,
-    createTask: unused, updateTask: unused, archiveTask: unused, setTaskEnabled: unused, openTask: unused });
+  const handlers = createScheduleActionHandlers("schedule-project", { listJobs: () => [], setEnabled: unused, listTasks: () => [task], pageTasks: unused, getTask: unused,
+    createTask: unused, updateTask: unused, deleteTask: unused, setTaskEnabled: unused, openTask: unused });
   const read = handlers.find(row => row.capability_id === "schedule.subject.read");
   assert.ok(read);
   const context = await read.handle({ actor_id: "test", project_id: "schedule-project", audience: "agent", principal: { kind: "assistant" }, permissions: [], beforeEffect: async () => {} },
@@ -283,23 +283,140 @@ test("启用 Schedule 后导航出现且没有第二列目录", () => {
   assert.ok(documents.some(document => /data-work-surface="schedule"/.test(document) && /data-schedule-job-id="job-1"/.test(document)), 'the actual Schedule projection is inert until mounted in its isolated frame');
 });
 
-test("N0705 rendered permission-read warning distinguishes retrying the read from the due task run in both languages", () => {
-  const host = new UiHost(); host.register({ ...scheduleUiContribution, descriptor: { ...scheduleUiContribution.descriptor, plugin_id: scheduleManifest.plugin_uuid } });
-  const words = registeredBuiltinText(scheduleManifest);
-  assert.ok(words);
-  for (const locale of ["zh", "en"] as const) {
-    const text = pageText(locale, "schedule");
-    const html = runWithLocale(locale, () => runWithRegisteredText(words, () => host.render({ contribution_id: SCHEDULE_UI_CONTRIBUTION_ID, surface: "workbench", model: { ...model({ tasks: [task()] }), primitives: { ...primitives, text } } })));
-    const warning = html.match(/<div[^>]*data-schedule-reads-failed[\s\S]*?<\/div>/u)?.[0] ?? "";
-    assert.match(warning, locale === "zh" ? /可重试读取/u : /retry reading them/u);
-    assert.match(warning, locale === "zh" ? /届时仍读不到则本轮失败/u : /that run fails/u);
-    assert.doesNotMatch(warning, /last confirmed|上次确认/u);
+// Moved here from the Schedule task grant tests, whose grants are gone (batch 113 P3a, D-23): what of them is still Schedule's own.
+
+test("PWA-148 the reminders query returns this project's reminders only, never another plugin's scheduled operation or its input", async () => {
+  const job = (job_id: string, extra: Record<string, unknown> = {}) => ({ job_id, plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", capability_id: "todo.reminders.wake",
+    object_ref: `secret-ref-${job_id}`, title: `title-${job_id}`, next_due_at: "2026-11-06T09:00:00.000Z", enabled: true, created_at: "c", updated_at: "u", ...extra });
+  const reminder = { text: "交周报", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", plugin_title: "待办", skipped: false,
+    installation: { installation_id: "inst-secret", title: "待办", publisher: "p" } };
+  const unused = () => { throw new Error("unused"); };
+  const ports: ScheduleActionPorts = { listJobs: () => [job("j-reminder", { reminder }), job("j-wakeup")] as never, listTasks: () => [], pageTasks: () => [],
+    listOperations: () => [{ id: "op1", input: { token: "operation-input-secret" } }] as never, setEnabled: unused,
+    getTask: unused, createTask: unused, updateTask: unused, deleteTask: unused, setTaskEnabled: unused, openTask: unused };
+  const handler = createScheduleActionHandlers("p1", ports).find(item => item.capability_id === scheduleActions.reminders.capability_id)!;
+  const call = (project_id: string) => handler.handle({ actor_id: "agent", project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["schedule:read"] } as never, {});
+  const output = await call("p1");
+  assert.deepEqual(output, { reminders: [{ job_id: "j-reminder", text: "交周报", plugin_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", plugin_title: "待办",
+    next_due_at: "2026-11-06T09:00:00.000Z", enabled: true, skipped: false }], next_cursor: null });
+  for (const leak of ["operation-input-secret", "secret-ref", "inst-secret", "j-wakeup", "todo.reminders.wake"]) assert.ok(!JSON.stringify(output).includes(leak), `${leak} stays out`);
+  await assert.rejects(Promise.resolve().then(() => call("p2")), { code: "actions.scope_mismatch" }, "another project's reminders are not read");
+});
+
+test("PWA-149 every round runs the one read-only reader role: project files and the project's reads, no writes; its prompts name no action id or version", () => {
+  assert.deepEqual(scheduleAgentManifest.roles, [{ role_id: SCHEDULE_READER_ROLE, name: "只读执行", execution: "read-only", prompts: ["schedule-base", "schedule-reader"], host_tools: ["read-file", "search"] }]);
+  assert.deepEqual(schedulePrompts.map(prompt => prompt.prompt_id), ["schedule-base", "schedule-reader"]);
+  const reader = schedulePrompts.find(prompt => prompt.prompt_id === "schedule-reader")!.body;
+  assert.match(reader.split("\n")[0]!, /只读/u, "the round is told it only reads");
+  assert.ok(reader.split("\n").some(line => line.includes("IMPORTANT")), "and how to mark what the person must see");
+  // Batch 02 (N27, N29): a prompt names no action id and no version; the Agent finds what it may read in the catalog.
+  for (const prompt of schedulePrompts) {
+    assert.doesNotMatch(prompt.body, /\b[a-z][a-z_-]*(?:\.[a-z][a-z_-]*)+\b/u, `${prompt.prompt_id} names no action id`);
+    assert.doesNotMatch(prompt.body, /@\d|\.v\d/u, `${prompt.prompt_id} names no version`);
   }
+});
+
+test("PWA-149 a due round starts the reader role with the task's title, and a failed round is written on the task and does not use up the next one", async () => {
+  const db = openTestSqlite(":memory:");
+  db.exec(SCHEDULE_DATABASE.schema);
+  try {
+    const runs: Array<Record<string, unknown>> = [];
+    let fails = false;
+    const agents = { run: async (input: unknown) => {
+      if (fails) throw new Error("后台 Agent 暂时不可用");
+      runs.push(input as Record<string, unknown>);
+      return { text: "IMPORTANT: no\n今天没有到期的待办。", session: { session_id: "s", runtime_id: "r" }, run: { run_id: "r1" } } as never;
+    } };
+    const brief = createScheduleConversationTask(db, { title: "晨报", instructions: "列出到期待办", hour: 8, minute: 0, notify_important: true });
+    await handleScheduleTaskWakeup(db, brief.task_id, scheduledTaskRunner(agents));
+    assert.deepEqual(runs.map(({ role_id, title, grant_subject }) => ({ role_id, title, grant_subject })), [{ role_id: "reader", title: "晨报", grant_subject: undefined }]);
+    const turnsOf = (kind: string) => getScheduleConversationTask(db, brief.task_id)!.turns.filter(turn => turn.kind === kind).map(turn => turn.text);
+    assert.deepEqual(turnsOf("assistant"), ["今天没有到期的待办。"]);
+    fails = true;
+    await assert.rejects(handleScheduleTaskWakeup(db, brief.task_id, scheduledTaskRunner(agents)), /后台 Agent 暂时不可用/u);
+    assert.ok(turnsOf("system").some(text => /这一轮没跑成：后台 Agent 暂时不可用/u.test(text)), turnsOf("system").join(" / "));
+    // N0705: the failed round consumed nothing, so the next due round runs.
+    fails = false;
+    await handleScheduleTaskWakeup(db, brief.task_id, scheduledTaskRunner(agents));
+    assert.equal(runs.length, 2, "the next due round runs");
+  } finally { db.close(); }
+});
+
+/** Schedule started as the Runtime starts it, with the Host's kept job and database contracts; `live()` adds an enabled task without a job. */
+async function startedSchedule() {
+  const db = memoryPluginDatabase(SCHEDULE_DATABASE.schema, ["p1"]);
+  const controller = new AbortController();
+  let authority = true, closed = false, revokeOnRegister = false, told = 0, stopping = false;
+  let work: ((control: PluginJobControl) => Promise<void>) | undefined, running: Promise<unknown> | undefined;
+  const check = () => { controller.signal.throwIfAborted(); if (!authority) throw new Error("authority withdrawn"); };
+  const unused = () => { throw new Error("unexpected service call"); };
+  const plugin = createSchedulePlugin();
+  const started = await plugin.start({ project_id: "p1", install_id: "install-schedule", requireGrant() {}, services: {
+    actions: { dependencies: {}, invoke: unused }, database: db,
+    due: {
+      register: () => { if (revokeOnRegister) authority = false; return { entry_key: "k", due_at: new Date().toISOString() }; },
+      cancel: () => false,
+    },
+    installations: { list: () => [], get: () => undefined }, notifications: { deliver: unused, send: unused },
+    ui: { invalidate: () => { told++; if (stopping) throw new Error("the plugin is being stopped"); } },
+    background: { keep: (job: string, callback: (control: PluginJobControl) => Promise<void>) => {
+      assert.equal(job, "schedule-reconcile"); work = callback; return { done: Promise.resolve(), cancel: unused };
+    } },
+  } } as never);
+  if (started.kind !== "app") throw new Error("expected app contribution");
+  assert.ok(work);
+  return {
+    told: () => told, stopping: () => { stopping = true; }, revokeOnRegister: () => { revokeOnRegister = true; },
+    action: (capability: string) => started.actions!.find(item => item.capability_id === capability)!,
+    live() {
+      db.raw.prepare("INSERT INTO schedule_conversation_tasks (task_id,title,instructions,hour,minute,notify_important,enabled,unread,job_id,last_run_at,last_error,created_at,updated_at) VALUES ('sct_live','live','read',9,0,1,1,0,NULL,NULL,NULL,'2026-11-01','2026-11-01')").run();
+    },
+    start() {
+      running = work!({ job: "schedule-reconcile", signal: controller.signal, beforeEffect: async () => check(), assert_authority_current: check }).then(() => null, error => error);
+    },
+    async waitFor(predicate: () => boolean) {
+      const deadline = Date.now() + 8_000;
+      while (!predicate()) { assert.ok(Date.now() < deadline, "expected observed job state before deadline"); await setTimeout(5); }
+    },
+    settled: () => running,
+    async close() { if (closed) return; closed = true; controller.abort(); await running; db.close(); },
+  };
+}
+
+test("BL-schedule-view-refresh-followups a pass that set a task for its next time tells the open page; a pass that lost its authority meanwhile tells nothing", async () => {
+  const told = await startedSchedule();
+  try {
+    told.live(); told.start();
+    await told.waitFor(() => told.told() >= 1);
+  } finally { await told.close(); }
+  const revoked = await startedSchedule();
+  try {
+    revoked.live(); revoked.revokeOnRegister(); revoked.start();
+    // The pass's write set the task for its next time, and its authority went in that write: the job ends without telling the page.
+    assert.ok(await revoked.settled() instanceof Error, "the pass stopped on its lost authority");
+    assert.equal(revoked.told(), 0, "a pass that lost its authority does not tell the page");
+  } finally { await revoked.close(); }
+});
+
+test("MR21-10 BL-schedule-view-refresh-followups Schedule's commands keep their results and leave telling the open pages to the Host (tests/plugin-ui-invalidate.test.ts)", async () => {
+  const f = await startedSchedule();
+  try {
+    f.live(); f.stopping();
+    const person = { actor_id: "person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {} } as never;
+    await f.action(scheduleActions.openTask.capability_id).handle(person, { task_id: "sct_live" });
+    let revoked = false;
+    const remove = () => f.action(scheduleActions.deleteTask.capability_id).handle({ actor_id: "person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], beforeEffect: async () => {},
+      assert_authority_current: () => { if (revoked) throw new Error("authority withdrawn"); } } as never, { task_id: "sct_live" });
+    assert.deepEqual(await remove(), { deleted: true }, "a plugin being stopped does not turn a command that succeeded into a failure");
+    revoked = true;
+    await (remove() as Promise<unknown>).catch(() => undefined);
+    assert.equal(f.told(), 0, "no command of Schedule's tells a page itself, whatever its caller holds");
+  } finally { await f.close(); }
 });
 
 test("BL-schedule-one-off-detail a one-off task's rendered detail carries the day and time it runs for its edit; a daily task's does not, and the form has a place to say it", () => {
   const host = new UiHost();
-  host.register(scheduleUiContribution);
+  host.register(ownedContribution(scheduleUiContribution, scheduleManifest.plugin_uuid));
   const words = registeredBuiltinText(scheduleManifest);
   assert.ok(words);
   const render = (tasks: ScheduleConversationTaskView[]) => runWithLocale("zh", () => runWithRegisteredText(words, () => host.render({

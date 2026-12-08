@@ -14,7 +14,7 @@ import { PLATFORM_SETTINGS_HASHES, PLATFORM_SETTINGS_QUERY } from "./platform-se
  */
 
 /** The query selectors every settings page of a kind is rendered with; a page's own entries add what it also reads. */
-export const SETTINGS_ADDRESS_DEFAULTS = { global: "project desktop", project: "desktop" } as const;
+export const SETTINGS_ADDRESS_DEFAULTS = { global: "project", project: "" } as const;
 
 /** Global settings pages that read more than the defaults, by the section the workbench opens (`platform-settings-registry.ts`). */
 export const GLOBAL_SETTINGS_QUERY_EXTRAS: Readonly<Record<string, string>> = PLATFORM_SETTINGS_QUERY;
@@ -22,8 +22,8 @@ export const GLOBAL_SETTINGS_QUERY_EXTRAS: Readonly<Record<string, string>> = PL
 /** Project settings pages that read more than the defaults, by the section the workbench opens. */
 export const PROJECT_SETTINGS_QUERY_EXTRAS: Readonly<Record<string, string>> = {
   guidance: "draft_ref", memory: "memory_session_kind memory_session_id memory_session_plugin memory_session_provider",
-  // kit: install skill generation version owner role name a linked catalog item.
-  kit: "install skill generation version owner role",
+  // kit: install skill owner role name a linked catalog item.
+  kit: "install skill owner role",
 };
 
 /** The fragments settings pages read today, by section; any other fragment is dropped. */

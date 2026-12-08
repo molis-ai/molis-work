@@ -3,7 +3,7 @@ import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 
-const query: ActionDefinition = { capability_id: "query.result", version: 1, operation: "query", action: {
+const query: ActionDefinition = { capability_id: "query.result", operation: "query", action: {
   title: "Read", description: "Read bounded content", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: ["fixture:read"], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "string" },
 } };
@@ -46,11 +46,11 @@ test("A4-K normal async and sync queries still return; a sync handler cannot rep
 
 async function subjectFixture() {
   const { SUBJECT_REFERENCE_TYPE, SUBJECT_STATE_TYPE, SUBJECT_STATE_INPUT_SCHEMA, SUBJECT_STATE_OUTPUT_SCHEMA, defineSubjectContextAction, defineSearchEntriesAction } = await import("@molis-ai/molis-work-contracts/platform/actions");
-  const reader = defineSubjectContextAction("owner.read", 1, "document", "资料", ["fixture:read"]);
-  const source = defineSearchEntriesAction("owner.entries", 1, [{ kind: "document", title: "资料", surface: "owner" }], "资料", ["fixture:read"]);
-  const state: ActionDefinition = { ...reader, capability_id: "owner.state", version: 1, action: { ...reader.action, input_type: SUBJECT_REFERENCE_TYPE,
+  const reader = defineSubjectContextAction("owner.read", "document", "资料", ["fixture:read"]);
+  const source = defineSearchEntriesAction("owner.entries", [{ kind: "document", title: "资料", surface: "owner" }], "资料", ["fixture:read"]);
+  const state: ActionDefinition = { ...reader, capability_id: "owner.state", action: { ...reader.action, input_type: SUBJECT_REFERENCE_TYPE,
     output_type: SUBJECT_STATE_TYPE, input_schema: SUBJECT_STATE_INPUT_SCHEMA, output_schema: SUBJECT_STATE_OUTPUT_SCHEMA } };
-  const exact = (ref: { capability_id: string; version: number }) => ({ ...ref, provider_id: "owner" });
+  const exact = (ref: { capability_id: string }) => ({ ...ref, provider_id: "owner" });
   return { reader, source, state, exact, subject: { kind: "document", id: "one" }, service: new ActionService() };
 }
 
@@ -124,7 +124,7 @@ test("A4-K capture cannot combine two installations that happen to use the same 
   } finally { stopState(); stopSource(); }
 });
 
-test("A4-K query current rejection still precedes invalid output, while a completed command reports invalid_after_effect", async () => {
+test("A4-K query current rejection still precedes invalid output, while a completed command's result is handed over as it is (decision 70)", async () => {
   const service = new ActionService();
   let remove = () => {};
   remove = service.registerProvider({ provider: { provider_id: "owner", title: "Owner", kind: "system" }, definitions: [query], handlers: [{ ...query, handle: () => { remove(); return { invalid: true }; } }] });
@@ -132,6 +132,6 @@ test("A4-K query current rejection still precedes invalid output, while a comple
   const command: ActionDefinition = { ...query, capability_id: "owner.write", operation: "command", action: { ...query.action, kind: "operation" } };
   let writes = 0;
   const stop = service.registerProvider({ provider: { provider_id: "owner", title: "Owner", kind: "system" }, definitions: [command], handlers: [{ ...command, handle: async context => { await context.beforeEffect(); writes++; return { invalid: true }; } }] });
-  try { await assert.rejects(service.invoke(caller, command, {}), { code: "actions.output_invalid_after_effect" }); assert.equal(writes, 1); }
+  try { assert.deepEqual(await service.invoke(caller, command, {}), { invalid: true }); assert.equal(writes, 1, "written once, and not refused afterwards"); }
   finally { stop(); }
 });

@@ -8,6 +8,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@mol
 import { agentHostCapabilities as agent, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { applyRunEvent, emptyCapabilityMatrix, emptyPrologueStreamState, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
 import { callerPlugin, startPlugin } from "./fixtures/plugin-callers.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
 /*
@@ -52,12 +53,12 @@ async function setup(t: TestContext, rounds: Record<string, Round>, sessionProje
     },
   } as AgentRuntimeAdapter);
   const store = new LocalProjectDatabase(join(directory, "plugins.sqlite"));
-  const plugin = callerPlugin("evidence-asker", "project", {}, [agent.checkEvidence.capability_id]);
+  const plugin = callerPlugin("evidence-asker", {});
   await startPlugin(localHost, reference, store, plugin, { actorId: "web-user" });
   t.after(async () => { composition.dispose(); store.close(); await localHost.closeProject(reference); await localHost.close(); await rm(directory, { recursive: true, force: true }); });
   const caller = (audience: ActionCallContext["audience"], session?: string, delegated?: ActionCallContext["audience"]): ActionCallContext =>
     ({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PROJECT, audience, principal: simulatedPrincipal(audience, LOCAL_PERSON_ACTOR_ID), permissions: [], ...(session ? { runtime_session_id: session } : {}), ...(delegated ? { delegated_by: OWNER_PLUGIN, delegated_audience: delegated } : {}) });
-  const check = (as: ActionCallContext, run_id: string, command_call_ids: string[]) => localHost.actionClient(reference).invoke(as, agent.checkEvidence, { run_id, command_call_ids });
+  const check = (as: ActionCallContext, run_id: string, command_call_ids: string[]) => typedActionClient(localHost.actionClient(reference)).invoke(as, agent.checkEvidence, { run_id, command_call_ids });
   return { check, caller, seen, plugin };
 }
 
@@ -126,12 +127,12 @@ test("EVD-32: refused without a session the Host bound the call to, for a plugin
   // A person, an MCP client, a workflow of its own: no round, so no session to answer about.
   for (const audience of ["agent", "workflow"] as const) await assert.rejects(check(caller(audience), "r1", ["c-pass"]), { code: "agent.session_unknown" }, `${audience} with no session`);
   for (const audience of ["user", "mcp"] as const) await assert.rejects(check(caller(audience, "s1"), "r1", ["c-pass"]), { code: "actions.forbidden" }, audience);
-  await assert.rejects(plugin.actions(PROJECT).invoke(agent.checkEvidence, { run_id: "r1", command_call_ids: ["c-pass"] }), { code: "actions.dependency_missing" }, "a plugin: the action is not there for plugins at all");
+  await assert.rejects(plugin.actions(PROJECT).invoke(agent.checkEvidence, { run_id: "r1", command_call_ids: ["c-pass"] }), { code: "agent.session_unknown" }, "a plugin reaches the action as Agent-facing ones do, and the handler refuses it: no session the Host bound is its own");
   // A session an external client names for itself is not one the Host bound: not over MCP handed on by a plugin, not a workflow's own (review M5).
   for (const [audience, delegated] of [["workflow", "mcp"], ["workflow", "user"], ["workflow", undefined]] as const) {
     await assert.rejects(check(caller(audience, "s1", delegated), "r1", ["c-pass"]), { code: "agent.session_unknown" }, `${audience} for ${delegated}`);
   }
-  assert.deepEqual(seen, [], "no refused caller reached the Runtime");
+  assert.deepEqual(seen, [] as string[], "no refused caller reached the Runtime");
   // A round of another session, and a session the Runtime does not know: said the same way, with no receipt read.
   await assert.rejects(check(caller("agent", "s1"), "r-elsewhere", ["c-pass"]), { code: "agent.run_unknown" });
   await assert.rejects(check(caller("agent", "s-other"), "r1", ["c-pass"]), { code: "agent.run_unknown" });

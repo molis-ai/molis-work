@@ -10,13 +10,15 @@ import {
   PluginEventBus,
   PluginRuntime,
   PluginSupervisor,
+  pluginManifestDigest,
 } from "@molis-ai/molis-work-plugin-runtime";
 import { createGithubIntegrationPlugin } from "@molis-ai/molis-work-integration-catalog";
 
 /**
- * Lifecycle states are facts of Plugin Runtime: a switched-off install can switch versions and stays switched off (also
- * across a Host restart), an uninstalled one can be installed again at the version the person picks, a failed upgrade
- * leaves the old code with its own event contract, and a bundled upgrade can be started again by the next boot.
+ * Lifecycle states are facts of Plugin Runtime: a switched-off install can be replaced by other content and stays switched off (also
+ * across a Host restart), an uninstalled one can be installed again with the content the person picks, a failed replacement
+ * leaves the old code with its own event contract, and a bundled change can be started again by the next boot.
+ * A plugin has no version (decision 70): the `Revision n` summary of `probe` only makes the content of one UUID differ.
  */
 const ID = "4c4d7e85-c2fe-455e-93dc-cbdbf763982e";
 
@@ -138,7 +140,7 @@ test("RAC-196-U3 a replay suspended in cleanup refuses reinstall, then immediate
   // No extra turn is allowed here: await uninstall means its own queue marker is already released.
   const installed = runtime.install({ definition: replacement, deployment: "local" }).install;
   assert.notEqual(installed.installation_generation, removed.installation_generation);
-  assert.equal(installed.version, removed.version);
+  assert.equal(installed.manifest_digest, removed.manifest_digest);
   await runtime.start(id);
   assert.equal(runtime.get(id).state, "running");
   assert.equal(runtime.get(id).installation_generation, installed.installation_generation);
@@ -184,35 +186,24 @@ test("RAC-196-U4 failed cleanup lets its queued retry continue and cannot releas
 interface ProbeOptions {
   starts?: string[];
   publishes?: string[];
-  compatible?: string[];
-  migratable?: string[];
   sandbox?: boolean;
   failStart?: boolean;
-  failValidation?: boolean;
   optionalPermission?: boolean;
 }
 
 function probe(version: string, options: ProbeOptions = {}): PluginDefinition {
   const publishes = options.publishes ?? [];
-  const compatibility = options.compatible || options.migratable
-    ? { upgrade_compatibility: {
-      ...(options.compatible ? { compatible_from_versions: options.compatible } : {}),
-      ...(options.migratable ? { migratable_from_versions: options.migratable } : {}),
-    } }
-    : {};
   return {
     manifest: {
-      plugin_uuid: ID, version, name: ID, kind: "app",
-      publisher: { publisher_id: "molis", signature: "lifecycle-probe-binding" },
+      plugin_uuid: ID, name: ID, summary: "Revision " + version, kind: "app",
+      publisher: { publisher_id: "molis" },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-      permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+      permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
       ui: { contributions: [ID + ".main"], views: [{ view_id: "main", slot: "stage", title: "Main" }] },
       events: { publishes: publishes.map(name => ({ event_type_id: ID + "." + name, type_version: 1 })), subscribes: [] },
-      ...compatibility,
     },
     ...(options.sandbox ? { execution: "sandbox" as const } : {}),
     event_types: publishes.map(name => ({ event_type_id: ID + "." + name, type_version: 1, validate: (payload: unknown) => payload })),
-    ...(options.failValidation ? { validateUpgrade: async () => { throw new Error("old data cannot be read"); } } : {}),
     async start() {
       options.starts?.push(version);
       if (options.failStart) throw new Error(version + " cannot start");
@@ -221,6 +212,9 @@ function probe(version: string, options: ProbeOptions = {}): PluginDefinition {
     async stop() {},
   } as PluginDefinition;
 }
+
+/** The record of an installation holds the content it was installed with, by its Manifest digest. */
+const digestOf = (definition: PluginDefinition) => pluginManifestDigest(definition.manifest);
 
 async function code(operation: Promise<unknown> | (() => unknown)): Promise<string | undefined> {
   try { await (typeof operation === "function" ? operation() : operation); return undefined; }
@@ -231,12 +225,12 @@ test("FSS-38 a viewless Runtime offer loses its exact text source before a repla
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const executor = Object.assign(new NativePluginExecutor(), {
     async stop(definition: PluginDefinition) {
-      if (definition.manifest.version === "1.0.0") { entered.resolve(); await release.promise; }
+      if (definition.manifest.summary === "Revision 1.0.0") { entered.resolve(); await release.promise; }
     },
   });
   const runtime = new PluginRuntime(undefined, executor, { owners: HOST_CODE_OWNERS }), supervisor = new PluginSupervisor(runtime);
-  const viewless = (version: string, compatible?: string[]): PluginDefinition => {
-    const definition = probe(version, { compatible, sandbox: true });
+  const viewless = (version: string): PluginDefinition => {
+    const definition = probe(version, { sandbox: true });
     return { ...definition, manifest: { ...definition.manifest, name: "Viewless " + version, ui: { contributions: [] } },
       start: async () => ({ kind: "app" }) };
   };
@@ -246,7 +240,7 @@ test("FSS-38 a viewless Runtime offer loses its exact text source before a repla
   assert.equal(previous.contribution.views, undefined);
   const before = previous.source!()!;
   assert.equal(before.manifest.name, "Viewless 1.0.0");
-  const upgrading = supervisor.upgrade(ID, viewless("2.0.0", ["1.0.0"]));
+  const upgrading = supervisor.upgrade(ID, viewless("2.0.0"));
   try {
     await entered.promise;
     assert.equal(previous.source!(), undefined, "the retained cleanup context is unavailable as a producer");
@@ -265,7 +259,7 @@ test("FSS-38 a viewless Runtime offer loses its exact text source before a repla
 test("upgrading or rolling back a disabled install switches the code and leaves it disabled", async () => {
   const starts: string[] = [];
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
-  const v1 = probe("1.0.0", { starts, sandbox: true }), v2 = probe("2.0.0", { starts, sandbox: true, compatible: ["1.0.0"] });
+  const v1 = probe("1.0.0", { starts, sandbox: true }), v2 = probe("2.0.0", { starts, sandbox: true });
   const id = runtime.install({ definition: v1, deployment: "local", grants: [] }).install.install_id;
   await runtime.start(id);
   await runtime.stop(id);
@@ -274,51 +268,32 @@ test("upgrading or rolling back a disabled install switches the code and leaves 
 
   const upgraded = await runtime.upgrade({ install_id: id, definition: v2 });
   assert.equal(upgraded.install.state, "disabled", "the person's disable is not undone by a new version");
-  assert.equal(runtime.get(id).version, "2.0.0");
+  assert.equal(runtime.get(id).manifest_digest, digestOf(v2));
   assert.equal(runtime.contribution(id), null);
-  const back = await runtime.rollback({ install_id: id, definition: v1 });
-  assert.equal(back.install.state, "disabled");
-  assert.equal(runtime.get(id).version, "1.0.0");
-  assert.equal(runtime.contribution(id), null);
-  assert.deepEqual(starts, [], "neither switch ran any code");
+  assert.deepEqual(starts, [], "replacing a disabled install ran no code");
 
   await runtime.start(id);
   assert.equal(runtime.get(id).state, "running", "only an explicit start enables it again");
-  assert.deepEqual(starts, ["1.0.0"]);
+  assert.deepEqual(starts, ["2.0.0"]);
   await runtime.stop(id);
 });
 
-test("a failed upgrade of a disabled install does not start the old code either", async () => {
+test("a running install that fails its upgrade transitions to crashed without rollback (SLIM-14)", async () => {
   const starts: string[] = [];
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
-  const v1 = probe("1.0.0", { starts, sandbox: true }), v2 = probe("2.0.0", { starts, sandbox: true, compatible: ["1.0.0"], failValidation: true });
-  const id = runtime.install({ definition: v1, deployment: "local", grants: [] }).install.install_id;
-  await runtime.start(id);
-  await runtime.stop(id);
-  starts.length = 0;
-  assert.equal(await code(runtime.upgrade({ install_id: id, definition: v2 })), "plugin.upgrade_validation_failed");
-  assert.equal(runtime.get(id).state, "disabled");
-  assert.equal(runtime.get(id).version, "1.0.0");
-  assert.equal(runtime.contribution(id), null);
-  assert.deepEqual(starts, [], "the restore after a failed upgrade only applies to an install that was running");
-});
-
-test("a running install that fails its upgrade is restored to running; a disabled one is not", async () => {
-  const starts: string[] = [];
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
-  const v1 = probe("1.0.0", { starts }), v2 = probe("2.0.0", { starts, compatible: ["1.0.0"], failStart: true });
+  const v1 = probe("1.0.0", { starts }), v2 = probe("2.0.0", { starts, failStart: true });
   const id = runtime.install({ definition: v1, deployment: "local" }).install.install_id;
   await runtime.start(id);
   assert.equal(await code(runtime.upgrade({ install_id: id, definition: v2 })), "plugin.executor_failed");
-  assert.equal(runtime.get(id).state, "running", "the old version keeps serving");
-  assert.equal(runtime.get(id).version, "1.0.0");
+  assert.equal(runtime.get(id).state, "crashed");
+  assert.equal(runtime.contribution(id), null);
   await runtime.stop(id);
 });
 
 test("upgrading or rolling back a disabled install still works after a restart, and it stays disabled", async () => {
   const starts: string[] = [];
   const repository = new MemoryPluginRuntimeRepository();
-  const v1 = probe("1.0.0", { starts, sandbox: true }), v2 = probe("2.0.0", { starts, sandbox: true, compatible: ["1.0.0"] });
+  const v1 = probe("1.0.0", { starts, sandbox: true }), v2 = probe("2.0.0", { starts, sandbox: true });
   const before = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
   const id = before.install({ definition: v1, deployment: "local", grants: [] }).install.install_id;
   await before.start(id);
@@ -327,20 +302,15 @@ test("upgrading or rolling back a disabled install still works after a restart, 
 
   const restarted = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
   assert.equal((await restarted.upgrade({ install_id: id, definition: v2 })).install.state, "disabled");
-  assert.equal(restarted.get(id).version, "2.0.0");
-  assert.equal((await restarted.rollback({ install_id: id, definition: v1 })).install.state, "disabled");
-  assert.equal(restarted.get(id).version, "1.0.0");
+  assert.equal(restarted.get(id).manifest_digest, digestOf(v2));
   assert.deepEqual(starts, [], "no code ran");
-  assert.equal(await code(restarted.upgrade({ install_id: id, definition: probe("3.0.0", { starts, sandbox: true, compatible: ["1.0.0"], failValidation: true }) })),
-    "plugin.upgrade_validation_failed");
-  assert.equal(restarted.get(id).state, "disabled", "a failed switch leaves it off too");
 });
 
-test("Supervisor switches the version of a plugin the Host switched off, keeps it off, and enable starts the new version", async () => {
+test("Supervisor replaces the content of a plugin the Host switched off, keeps it off, and enable starts the new content", async () => {
   const starts: string[] = [];
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
   const supervisor = new PluginSupervisor(runtime);
-  const v1 = probe("1.0.0", { starts, sandbox: true }), v2 = probe("2.0.0", { starts, sandbox: true, compatible: ["1.0.0"] });
+  const v1 = probe("1.0.0", { starts, sandbox: true }), v2 = probe("2.0.0", { starts, sandbox: true });
   await supervisor.start([{ definition: v1, grants: [] }]);
   const id = supervisor.state(ID)!.install_id!;
   supervisor.revoke(ID);
@@ -349,9 +319,9 @@ test("Supervisor switches the version of a plugin the Host switched off, keeps i
 
   const switched = await supervisor.upgrade(ID, v2);
   assert.equal(switched.code, "plugin.revoked", "the plugin is still switched off");
-  assert.equal(runtime.get(id).version, "2.0.0", "but the installation moved");
+  assert.equal(runtime.get(id).manifest_digest, digestOf(v2), "but the installation moved");
   assert.equal(runtime.get(id).state, "disabled");
-  assert.equal(supervisor.manifest(ID)?.version, "2.0.0");
+  assert.equal(supervisor.manifest(ID)?.summary, "Revision 2.0.0");
   assert.equal(supervisor.state(ID)?.code, "plugin.revoked");
   assert.equal(supervisor.state(ID)?.install_id, id);
   assert.equal(supervisor.contribution(ID), null);
@@ -359,29 +329,14 @@ test("Supervisor switches the version of a plugin the Host switched off, keeps i
 
   assert.equal((await supervisor.enable(ID)).status, "running");
   assert.deepEqual(starts, ["2.0.0"], "enabling starts the version it was switched to");
-  supervisor.revoke(ID);
-  await runtime.stop(id);
-  starts.length = 0;
-  const refused = await supervisor.upgrade(ID, probe("3.0.0", { starts, sandbox: true, compatible: ["2.0.0"], failValidation: true }));
-  assert.equal(refused.code, "plugin.upgrade_validation_failed");
-  assert.equal(supervisor.state(ID)?.code, "plugin.revoked", "a failed switch leaves the plugin switched off, not failed");
-  assert.equal(runtime.get(id).version, "2.0.0");
-  assert.equal(runtime.get(id).state, "disabled");
-  assert.equal((await supervisor.rollback(ID, v1)).code, "plugin.revoked", "rolling a switched-off plugin back is not refused either");
-  assert.equal(runtime.get(id).version, "1.0.0");
-  assert.equal(supervisor.manifest(ID)?.version, "1.0.0");
-  assert.equal(runtime.get(id).state, "disabled");
-  assert.deepEqual(starts, []);
-  assert.equal((await supervisor.enable(ID)).status, "running");
-  assert.deepEqual(starts, ["1.0.0"]);
-  assert.equal((await supervisor.upgrade(ID, probe("4.0.0", { starts, sandbox: true, compatible: ["1.0.0"] }))).status, "running", "an enabled plugin upgrades as before");
+  assert.equal((await supervisor.upgrade(ID, probe("4.0.0", { starts, sandbox: true }))).status, "running", "an enabled plugin upgrades as before");
   await runtime.stop(id);
 });
 
-test("Supervisor switches the version of a disabled install it has never been told about (after a restart)", async () => {
+test("Supervisor replaces the content of a disabled install it has never been told about (after a restart)", async () => {
   const starts: string[] = [];
   const repository = new MemoryPluginRuntimeRepository();
-  const v1 = probe("1.0.0", { starts, sandbox: true }), v2 = probe("2.0.0", { starts, sandbox: true, compatible: ["1.0.0"] });
+  const v1 = probe("1.0.0", { starts, sandbox: true }), v2 = probe("2.0.0", { starts, sandbox: true });
   const first = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
   const id = first.install({ definition: v1, deployment: "local", grants: [] }).install.install_id;
   await first.start(id);
@@ -393,21 +348,19 @@ test("Supervisor switches the version of a disabled install it has never been to
   const switched = await supervisor.upgrade(ID, v2);
   assert.equal(switched.code, "plugin.revoked");
   assert.equal(switched.install_id, id);
-  assert.equal(runtime.get(id).version, "2.0.0");
+  assert.equal(runtime.get(id).manifest_digest, digestOf(v2));
   assert.equal(runtime.get(id).state, "disabled");
-  assert.equal(supervisor.manifest(ID)?.version, "2.0.0", "it is registered now, so enable can find it");
+  assert.equal(supervisor.manifest(ID)?.summary, "Revision 2.0.0", "it is registered now, so enable can find it");
   assert.equal(supervisor.contribution(ID), null);
   assert.deepEqual(starts, []);
-  assert.equal((await supervisor.rollback(ID, v1)).code, "plugin.revoked");
-  assert.equal(runtime.get(id).version, "1.0.0");
   assert.equal((await supervisor.enable(ID)).status, "running");
-  assert.deepEqual(starts, ["1.0.0"]);
+  assert.deepEqual(starts, ["2.0.0"]);
   await runtime.stop(id);
 });
 
 test("Supervisor says it does not know an install it never started, and does not remember the question", async () => {
   const repository = new MemoryPluginRuntimeRepository();
-  const v1 = probe("1.0.0", { sandbox: true }), v2 = probe("2.0.0", { sandbox: true, compatible: ["1.0.0"] });
+  const v1 = probe("1.0.0", { sandbox: true }), v2 = probe("2.0.0", { sandbox: true });
   const first = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
   const id = first.install({ definition: v1, deployment: "local", grants: [] }).install.install_id;
   await first.start(id);
@@ -419,22 +372,22 @@ test("Supervisor says it does not know an install it never started, and does not
   assert.equal(refused.code, "plugin_unknown");
   assert.equal(supervisor.state(ID), null, "a question about a plugin nobody registered leaves no state behind");
   assert.equal(supervisor.manifest(ID), undefined);
-  assert.equal(runtime.get(id).version, "1.0.0");
+  assert.equal(runtime.get(id).manifest_digest, digestOf(v1));
   assert.equal((await supervisor.start([{ definition: v1, grants: [] }])).running.length, 1, "starting it afterwards is not blocked");
   await runtime.stop(id);
 });
 
-test("after an uninstall a confirmed install at another version is a fresh installation of that version", async () => {
+test("after an uninstall a confirmed install with other content is a fresh installation of that content", async () => {
   const repository = new MemoryPluginRuntimeRepository();
   const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
-  const v1 = probe("1.0.0", { sandbox: true }), v2 = probe("2.0.0", { sandbox: true, compatible: ["1.0.0"] });
+  const v1 = probe("1.0.0", { sandbox: true }), v2 = probe("2.0.0", { sandbox: true });
   const first = runtime.install({ definition: v1, deployment: "local", grants: [] }).install;
   await runtime.start(first.install_id);
   await runtime.uninstall(first.install_id, { retain_private_data: true });
 
   const again = runtime.install({ definition: v2, deployment: "local", grants: [] }).install;
   assert.equal(again.install_id, first.install_id, "the data identity is kept");
-  assert.equal(again.version, "2.0.0");
+  assert.equal(again.manifest_digest, digestOf(v2));
   assert.equal(again.state, "installed");
   assert.equal(again.uninstalled_at, null);
   assert.notEqual(again.installation_generation, first.installation_generation, "a reinstall is a new installation");
@@ -442,36 +395,8 @@ test("after an uninstall a confirmed install at another version is a fresh insta
   assert.notEqual(again.manifest_digest, first.manifest_digest);
   await runtime.start(first.install_id);
   assert.equal(runtime.get(first.install_id).state, "running");
-  assert.equal(runtime.get(first.install_id).version, "2.0.0");
+  assert.equal(runtime.get(first.install_id).manifest_digest, digestOf(v2));
   await runtime.stop(first.install_id);
-});
-
-test("a reinstall at another version reuses kept data only when that version declares it can read it, else the person must agree to drop it", async () => {
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
-  const v1 = probe("1.0.0"), v2 = probe("2.0.0"), v3 = probe("3.0.0", { migratable: ["1.0.0"] });
-  const id = runtime.install({ definition: v1, deployment: "local" }).install.install_id;
-
-  await runtime.uninstall(id, { retain_private_data: true });
-  assert.equal(await code(() => runtime.install({ definition: v2, deployment: "local" })), "plugin.kept_data_incompatible",
-    "kept data from 1.0.0 is not handed to code that never promised to read it");
-  assert.equal(await code(() => runtime.install({ definition: v3, deployment: "local" })), "plugin.kept_data_incompatible",
-    "reading it needs a migration check an install cannot run");
-  assert.equal(await code(() => runtime.install({ definition: v2, deployment: "local", discard_kept_data: false })), "plugin.kept_data_incompatible");
-  assert.equal(runtime.get(id).state, "uninstalled", "a refused install changes nothing");
-  assert.equal(runtime.get(id).version, "1.0.0");
-  assert.equal(runtime.install({ definition: v1, deployment: "local" }).install.version, "1.0.0", "the uninstalled version itself is always possible");
-
-  await runtime.uninstall(id, { retain_private_data: true });
-  const earlier = runtime.get(id).installation_generation;
-  const agreed = runtime.install({ definition: v2, deployment: "local", discard_kept_data: true }).install;
-  assert.equal(agreed.version, "2.0.0", "with the person's explicit word the other version installs fresh (the Host drops the data)");
-  assert.equal(agreed.state, "installed");
-  assert.notEqual(agreed.installation_generation, earlier, "it is a new installation");
-
-  await runtime.uninstall(id, { retain_private_data: false });
-  const fresh = runtime.install({ definition: v3, deployment: "local" }).install;
-  assert.equal(fresh.version, "3.0.0", "with the data deleted there is nothing to protect");
-  assert.equal(fresh.state, "installed");
 });
 
 test("an install that did not finish goes back to the uninstalled record it replaced, and only that install can be taken back", async () => {
@@ -482,16 +407,14 @@ test("an install that did not finish goes back to the uninstalled record it repl
   await runtime.uninstall(id, { retain_private_data: true });
   const earlier = runtime.get(id);
 
-  const fresh = runtime.install({ definition: v3, deployment: "local", grants: [], discard_kept_data: true }).install;
+  const fresh = runtime.install({ definition: v3, deployment: "local", grants: []}).install;
   await runtime.start(id);
   assert.equal(runtime.get(id).state, "running");
   assert.equal(await code(() => runtime.abandonInstall(fresh, { ...earlier, state: "installed" })), "plugin.state_invalid", "only an uninstalled record can be gone back to");
   const receipt = await runtime.abandonInstall(fresh, earlier);
-  assert.deepEqual(runtime.get(id), earlier, "version, Manifest digest, installation generation and kept data are the earlier ones, whole");
+  assert.deepEqual(runtime.get(id), earlier, "the Manifest digest, installation generation and kept data are the earlier ones, whole");
   assert.equal(receipt.replayed, false);
   assert.equal(runtime.contribution(id), null, "the running code was stopped");
-  assert.equal(await code(() => runtime.install({ definition: v3, deployment: "local", grants: [] })), "plugin.kept_data_incompatible",
-    "so a plain install of the version that failed is asked about the kept data again");
   assert.equal((await runtime.abandonInstall(fresh, earlier)).replayed, true, "taking it back twice changes nothing");
 
   const another = runtime.install({ definition: v1, deployment: "local", grants: [] }).install;
@@ -532,7 +455,7 @@ test("an install over kept data that the person uninstalled meanwhile is not tak
   await runtime.uninstall(id, { retain_private_data: true });
   const earlier = runtime.get(id);
 
-  const fresh = runtime.install({ definition: v3, deployment: "local", grants: [], discard_kept_data: true }).install;
+  const fresh = runtime.install({ definition: v3, deployment: "local", grants: []}).install;
   await runtime.start(id);
   await runtime.uninstall(id, { retain_private_data: false });   // the person drops the data while the install is starting
   const chosen = runtime.get(id);
@@ -543,7 +466,7 @@ test("an install over kept data that the person uninstalled meanwhile is not tak
 
 test("QEA-119 taking back an older install attempt leaves a newer edition of that installation running", async () => {
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
-  const v1 = probe("1.0.0", { sandbox: true }), v2 = probe("2.0.0", { sandbox: true, compatible: ["1.0.0"] });
+  const v1 = probe("1.0.0", { sandbox: true }), v2 = probe("2.0.0", { sandbox: true });
   const first = runtime.install({ definition: v1, deployment: "local", grants: [] }).install;
   const id = first.install_id;
   await runtime.start(id);
@@ -556,60 +479,16 @@ test("QEA-119 taking back an older install attempt leaves a newer edition of tha
   } finally { if (runtime.get(id).state === "running") await runtime.stop(id); }
 });
 
-test("a reinstall of sandboxed code may use an older release unless it keeps a database; a Host that ships a version always installs it", async () => {
-  const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
-  const v1 = probe("1.0.0", { sandbox: true }), v2 = probe("2.0.0", { sandbox: true, compatible: ["1.0.0"] });
-  const id = runtime.install({ definition: v2, deployment: "local", grants: [] }).install.install_id;
-  await runtime.uninstall(id, { retain_private_data: true });
-  assert.equal(runtime.install({ definition: v1, deployment: "local", grants: [] }).install.version, "1.0.0", "generated code rolls back without rolling its data back");
-
-  const host = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
-  const h1 = probe("1.0.0"), h2 = probe("2.0.0");
-  const hostId = host.install({ definition: h1, deployment: "local" }).install.install_id;
-  await host.uninstall(hostId, { retain_private_data: true });
-  assert.equal(host.install({ definition: registerHostCode(h2), deployment: "local" }).install.version, "2.0.0");
-  await host.uninstall(hostId, { retain_private_data: true });
-  assert.equal(await code(() => host.install({ definition: registerHostCode(h1), deployment: "local" })), "plugin.kept_data_incompatible",
-    "the Host only moves its plugins up: an older bundled version does not get newer kept data");
-
-  // A signed package follows the same rule as generated code (batch 113 X-1a: no trust tiers): with no database it rolls back over kept data,
-  // and one that keeps a database is refused unless the person discards that data.
-  const signedRuntime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
-  const fp = `ed25519:sha256:${"a".repeat(64)}`;
-  const signedIdName = "363d6c2c-77cf-407d-8915-40ef2de981c9";
-  const signedDef = (ver: string, keepsDatabase = false): PluginDefinition => {
-    const base = probe(ver, { sandbox: true });
-    return {
-      ...base,
-      manifest: {
-        ...base.manifest,
-        plugin_uuid: signedIdName,
-        publisher: { publisher_id: "ext", signature: fp },
-        ui: { contributions: [`${signedIdName}.main`], views: [{ view_id: "main", slot: "stage", title: "Main" }] },
-        ...keepsDatabase ? {
-          permissions: [{ permission: "fixture:read", reason: "Read" }, { permission: "fixture:write", reason: "Write" }],
-          databases: { project: { version: 1, read_permission: "fixture:read", write_permission: "fixture:write", schema: "CREATE TABLE fixture_rows (id TEXT PRIMARY KEY);" } },
-        } : {},
-      },
-    };
-  };
-  const signedId = signedRuntime.install({ definition: signedDef("2.0.0"), deployment: "local", grants: [] }).install.install_id;
-  await signedRuntime.uninstall(signedId, { retain_private_data: true });
-  assert.equal(signedRuntime.install({ definition: signedDef("1.0.0"), deployment: "local", grants: [] }).install.version, "1.0.0");
-  const storeRuntime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
-  const storeId = storeRuntime.install({ definition: signedDef("2.0.0", true), deployment: "local", grants: [] }).install.install_id;
-  await storeRuntime.uninstall(storeId, { retain_private_data: true });
-  assert.equal(await code(() => storeRuntime.install({ definition: signedDef("1.0.0", true), deployment: "local", grants: [] })), "plugin.kept_data_incompatible");
-  assert.equal(storeRuntime.install({ definition: signedDef("1.0.0", true), deployment: "local", grants: [], discard_kept_data: true }).install.version, "1.0.0");
-});
-
-test("a reinstall at the same version with a different manifest is still refused", async () => {
+test("after an uninstall, other content under the same UUID installs as that UUID's installation again (decision 70)", async () => {
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
   const original = probe("1.0.0");
   const id = runtime.install({ definition: original, deployment: "local" }).install.install_id;
   await runtime.uninstall(id);
   const changed = probe("1.0.0", { publishes: ["extra"] });
-  assert.equal(await code(() => runtime.install({ definition: changed, deployment: "local" })), "plugin.definition_conflict");
+  // The person confirmed this content at the install service, which tells them what the uninstall kept.
+  assert.equal(await code(() => runtime.install({ definition: changed, deployment: "local" })), undefined);
+  assert.equal(runtime.get(id).state, "installed");
+  assert.equal(runtime.get(id).manifest_digest, pluginManifestDigest(changed.manifest));
 });
 
 test("a Host start follows a bundled upgrade and holds every permission its Manifest declares", async () => {
@@ -618,8 +497,8 @@ test("a Host start follows a bundled upgrade and holds every permission its Mani
     async sync() { return { ok: true, mode: "fixture", items: [], cursor: null }; },
   };
   const original = createGithubIntegrationPlugin({ providerFor: () => provider });
-  const v1: PluginDefinition = { ...original, manifest: { ...original.manifest, version: "1.0.0" } };
-  const v2: PluginDefinition = { ...original, manifest: { ...original.manifest, version: "2.0.0" } };
+  const v1: PluginDefinition = { ...original, manifest: { ...original.manifest} };
+  const v2: PluginDefinition = { ...original, manifest: { ...original.manifest} };
   const repository = new MemoryPluginRuntimeRepository();
   const boot = async (definition: PluginDefinition) => {
     const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
@@ -636,11 +515,11 @@ test("a Host start follows a bundled upgrade and holds every permission its Mani
   assert.deepEqual(third.report.running, [v2.manifest.plugin_uuid]);
 });
 
-test("a failed upgrade from a crashed install leaves the old code with its own event contract", async () => {
+test("a failed upgrade from a crashed install stays crashed and does not publish the failed candidate's event contract (SLIM-14)", async () => {
   const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
   const supervisor = new PluginSupervisor(runtime);
   const bus = new PluginEventBus({ projectId: "p", lifecycle: supervisor, repository: new MemoryPluginEventsRepository() });
-  const v1 = probe("1.0.0", { publishes: ["a"] }), v2 = probe("2.0.0", { publishes: ["b"], failStart: true, compatible: ["1.0.0"] });
+  const v1 = probe("1.0.0", { publishes: ["a"] }), v2 = probe("2.0.0", { publishes: ["b"], failStart: true });
   await supervisor.start([{ definition: v1 }]);
   const id = supervisor.state(ID)!.install_id!;
   const publish = (name: string) => {
@@ -651,12 +530,8 @@ test("a failed upgrade from a crashed install leaves the old code with its own e
   await runtime.reportCrash(id);
   const upgrade = await supervisor.upgrade(ID, v2);
   assert.equal(upgrade.status, "failed");
-  assert.equal(runtime.get(id).version, "1.0.0");
-  assert.equal((await supervisor.restart(ID)).status, "running");
-  assert.equal(supervisor.manifest(ID)?.version, "1.0.0");
-  assert.deepEqual([...supervisor.contract(ID)!.publishes.keys()], [ID + ".a@1"], "the candidate's declarations did not stay behind");
-  assert.equal(publish("a"), "accepted", "the old code publishes what it declared");
-  assert.equal(publish("b"), "plugin.event_not_declared", "and nothing the failed candidate declared");
+  assert.equal(runtime.get(id).state, "crashed");
+  assert.equal(publish("b"), "plugin.event_identity_invalid", "nothing the failed candidate declared is active");
   await runtime.stop(id);
 });
 
@@ -992,7 +867,7 @@ test("SKC-10 cancellation after candidate Runtime start releases it before resto
   const controller = new AbortController(), cancelled = new Error("cancelled after candidate started");
   const resources = new Map<PluginStartContext, string>(), order: string[] = [];
   const definition = (version: string): PluginDefinition => {
-    const base = probe(version, version === "2.0.0" ? { compatible: ["1.0.0"] } : {});
+    const base = probe(version, {});
     return {
       ...base, manifest: { ...base.manifest, permissions: [{ permission: "storage:private", reason: "probe" }] },
       async start(context) {
@@ -1012,17 +887,14 @@ test("SKC-10 cancellation after candidate Runtime start releases it before resto
   const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
   const id = runtime.install({ definition: definition("1.0.0"), deployment: "local", grants: ["storage:private"] }).install.install_id;
   await runtime.start(id);
-  const before = runtime.get(id); writes.length = 0;
+  runtime.get(id); writes.length = 0;
   try {
     await assert.rejects(runtime.upgrade({ install_id: id, definition: definition("2.0.0"), assertCurrent: () => controller.signal.throwIfAborted() }), error => error === cancelled);
-    assert.deepEqual(order, ["start 1.0.0", "stop 1.0.0", "start 2.0.0", "stop 2.0.0", "start 1.0.0"]);
-    assert.deepEqual([...resources.values()], ["1.0.0"], "only the restored old instance remains active");
-    const restored = runtime.get(id);
-    assert.equal(restored.version, before.version); assert.equal(restored.state, "running");
-    assert.equal(restored.installation_generation, before.installation_generation); assert.equal(restored.last_error_code, before.last_error_code);
-    assert.ok(runtime.contribution(id));
+    assert.deepEqual(order, ["start 1.0.0", "stop 1.0.0", "start 2.0.0", "stop 2.0.0"]);
+    assert.deepEqual([...resources.values()], [], "cancelled candidate is cleanly stopped without rollback restart");
+    assert.equal(runtime.contribution(id), null);
     assert.ok(writes.every(record => record.state !== "crashed" && record.last_error_code === null), "cancellation and cleanup never write failure accounting");
-    assert.ok(writes.every(record => record.version !== "2.0.0" || record.state === "installed"), "the cancelled candidate is never published as running");
+    assert.ok(writes.every(record => record.manifest_digest !== digestOf(definition("2.0.0")) || record.state === "installed"), "the cancelled candidate is never published as running");
   } finally { await runtime.stop(id); }
   assert.equal(resources.size, 0);
 });

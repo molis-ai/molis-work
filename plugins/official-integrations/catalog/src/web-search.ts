@@ -40,6 +40,8 @@ const WEB_SEARCH_CONNECTORS: readonly Draft[] = [
     identity: { request: (ctx) => ({ url: braveSearch("molis", 1), headers: braveHeaders(ctx.accessToken) }), read: () => "Brave Search API" },
     feed: NO_FEED,
     web_search: {
+      // Brave's Web Search API returns at most 20 results per request.
+      max_results: 20,
       request: (ctx, query) => ({ url: braveSearch(query.q, query.count), headers: braveHeaders(ctx.accessToken) }),
       read: (json) => results(asRecord(asRecord(json)?.web)?.results, (row) => ({ title: text(row.title), url: text(row.url), snippet: text(row.description),
         ...(nestedText(asRecord(row.meta_url), ["hostname"]) ? { site: nestedText(asRecord(row.meta_url), ["hostname"]) } : {}),
@@ -72,6 +74,8 @@ const WEB_SEARCH_CONNECTORS: readonly Draft[] = [
       read: (json) => text(nestedText(asRecord(asRecord(json)?.account), ["current_plan"]) ? `Tavily · ${nestedText(asRecord(asRecord(json)?.account), ["current_plan"])}` : "", "Tavily API") },
     feed: NO_FEED,
     web_search: {
+      // Tavily's `max_results` accepts at most 20.
+      max_results: 20,
       request: (ctx, query) => ({ url: "https://api.tavily.com/search", method: "POST", headers: { ...bearer(ctx), "content-type": "application/json" },
         body: { query: query.q, max_results: query.count, search_depth: "basic" } }),
       read: (json) => results(asRecord(json)?.results, (row) => ({ title: text(row.title), url: text(row.url), snippet: text(row.content),

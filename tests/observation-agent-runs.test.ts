@@ -48,12 +48,12 @@ async function round(t: test.TestContext, observeRun: (start: { owner: typeof ow
     modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`, model: "scripted", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });
   t.after(async () => {
-    await adapter.dispose?.(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
+    await adapter.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
     await rm(home, { recursive: true, force: true });
   });
   const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "reader", title: "Work records" });
-  const skill = { source: { kind: "plugin" as const, plugin_id: plugin, plugin_version: "1.0.0", publisher_signature: "fixture" }, skill_id: "release-notes", version: 2,
-    install_id: owner.install_id, installation_generation: "g1" };
+  const skill = { source: { kind: "plugin" as const, plugin_id: plugin }, skill_id: "release-notes",
+    install_id: owner.install_id };
   const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "reader", task: "Summarise the release notes", skills: [skill],
     text_materials: [{ material_id: "m1", title: "Release notes", text: "v2: faster sync; fixed login", source_artifact_id: "artifact-7", source_version: 3 }],
     role: { role_id: "reader", workspace: "business", execution: "read-only", host_tools: ["context-remaining"],
@@ -97,11 +97,11 @@ test("OCL-01 OCL-03 OCL-05 OCL-06: an Agent round records its start, the prompt 
   assert.deepEqual(started.conditions.model, { provider: "openai-compatible", model_id: "scripted" });
   assert.deepEqual(started.conditions.tools, ["context-remaining"], "the start says which tools the role ran with");
   assert.deepEqual(started.conditions.prompts, [{ key: "reader.base", version: 4 }]);
-  assert.deepEqual(started.conditions.skills, [{ id: "release-notes", version: 2 }]);
+  assert.deepEqual(started.conditions.skills, [{ id: `${plugin}/release-notes` }]);
   // OCL-06: the bodies in force when the round started, not their names alone.
   assert.equal(text("prompt:reader.base", find("agent.instructions")), "Read carefully; answer in one line.");
   assert.equal(text("body", find("agent.skill")), "Group the notes by area.");
-  assert.deepEqual(find("agent.skill").subjects[1], { kind: "skill", id: "release-notes", version: 2 });
+  assert.deepEqual(find("agent.skill").subjects[1], { kind: "skill", id: `${plugin}/release-notes` });
   assert.equal(text("material:m1", find("agent.materials")), "v2: faster sync; fixed login", "the text the model could read, as it was");
   assert.deepEqual(find("agent.materials").subjects[1], { kind: "artifact", id: "artifact-7", version: 3 });
   assert.equal(text("reply", find("agent.reply")), "Ready to help.", "one reply per model call, its deltas joined");
@@ -178,6 +178,7 @@ test("OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent ar
     await new Promise(resolve => setTimeout(resolve, 10));
   }
   const [child] = await adapter.subagents!.list(handle.ref); assert.ok(child);
+  assert.ok(child.child_run);
   layer.flush();
   const db = observationBlock(t, join(home, "layer"), () => layer)(), parent = readRecords(db, { run_id: handle.ref.run_id }), own = readRecords(db, { run_id: child.child_run.run_id });
   const dispatched = parent.filter(record => record.fact === "agent.subagent").map(record => [record.stage, record.outcome, record.detail.child_run_id, record.subjects[1]]);

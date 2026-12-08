@@ -22,23 +22,23 @@ const NEWER = { permission: "grants:newer", reason: "只有新构建声明的能
 const CALLER_PERMISSIONS = [CORE.permission, EXTRA.permission, NEWER.permission];
 
 const USE_EXTRA: ActionDefinition<Record<string, never>, string> = {
-  capability_id: "grants.use-extra", version: 1, operation: "query",
+  capability_id: "grants.use-extra", operation: "query",
   action: { title: "用那项权限", description: "安装持有那项权限才可用", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [EXTRA.permission],
     subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "string" } },
 };
 
 function build(version: string, permissions: PluginManifest["permissions"]): PluginDefinition {
   const manifest: PluginManifest = {
-    plugin_uuid: PLUGIN_ID, version, name: "Bundled grants fixture", kind: "app",
-    publisher: { publisher_id: "molis", signature: "bundled-grants-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions, capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [USE_EXTRA],
+    plugin_uuid: PLUGIN_ID, name: `Bundled grants fixture ${version}`, kind: "app",
+    publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions, capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [USE_EXTRA],
   };
   return { manifest, async start() { return { kind: "app", views: [], actions: [{ ...USE_EXTRA, handle: () => "used" }] }; }, async stop() {} };
 }
 
 /** A start-list entry for a plugin that ships with the Host, with the release adapter every such entry has, so each start archives its build. */
 function bundled(definition: PluginDefinition, grants?: string[]) {
-  return { definition: registerHostCode(definition), ...grants ? { grants } : {}, releaseArtifact: { capture: () => `fixture-${definition.manifest.version}`, restore: () => definition } };
+  return { definition: registerHostCode(definition), ...grants ? { grants } : {} };
 }
 
 /** One Host process over the project database in `directory`: the platform the way a start builds it. */
@@ -218,14 +218,15 @@ test("PluginRuntime.install with host trust gives a narrowed record every declar
     assert.deepEqual(followed.install.grants, [CORE.permission, EXTRA.permission, NEWER.permission]);
   });
 
-// Every permission without asking is for code the Host ships. Sandboxed code is generated or installed from outside and runs in
-// isolation: what it may do is what the person consented to at install, never a grant of everything by ownership. A sandboxed definition the
-// Host registered as its own code (a mistake in the Host's own composition) is refused rather than honoured as a grant of everything.
-test("a sandboxed definition is never granted everything because the Host registered it as its own: the install is refused, with grants or without, and the supervisor records nothing",
+// Every permission without asking is for code the Host ships (whether in-process or in the confined ExtensionHost without a
+// `package_digest`). An installed package (carrying a `package_digest`) runs in isolation under what the person consented to at install,
+// never a grant of everything by ownership. A packaged definition the Host registered as its own code (a mistake in the Host's own
+// composition) is refused rather than honoured as a grant of everything.
+test("a packaged sandboxed definition is never granted everything because the Host registered it as its own: the install is refused, with grants or without, and the supervisor records nothing",
   withDirectory(async directory => {
-    const sandboxed = { ...build("1.0.0", [CORE, EXTRA]), execution: "sandbox" as const };
-    // Ownership is of the very object the Host registered: the registered one is a copy, so `sandboxed` itself stays unowned.
-    const registered = registerHostCode({ ...sandboxed });
+    const packaged = { ...build("1.0.0", [CORE, EXTRA]), execution: "sandbox" as const, package_digest: "a".repeat(64) };
+    // Ownership is of the very object the Host registered: the registered one is a copy, so `packaged` itself stays unowned.
+    const registered = registerHostCode({ ...packaged });
     const runtime = new PluginRuntime(new MemoryPluginRuntimeRepository(), undefined, { owners: HOST_CODE_OWNERS });
     for (const grants of [undefined, [], [CORE.permission], [CORE.permission, EXTRA.permission]]) {
       assert.throws(() => runtime.install({ definition: registered, deployment: "local", ...(grants ? { grants } : {}) }),
@@ -233,7 +234,7 @@ test("a sandboxed definition is never granted everything because the Host regist
     }
     assert.deepEqual(runtime.list(), []);
     // Not registered as the Host's, with the grants the person confirmed: unchanged, and it holds exactly those.
-    assert.deepEqual(runtime.install({ definition: sandboxed, deployment: "local", grants: [CORE.permission] }).install.grants, [CORE.permission]);
+    assert.deepEqual(runtime.install({ definition: packaged, deployment: "local", grants: [CORE.permission] }).install.grants, [CORE.permission]);
 
     const host = hostProcess(directory);
     try {

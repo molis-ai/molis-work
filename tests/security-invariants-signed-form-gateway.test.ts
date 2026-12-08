@@ -1,17 +1,18 @@
 // @requires-platform darwin
 import assert from "node:assert/strict";
+import { dirname } from "node:path";
 import test, { type TestContext } from "node:test";
-import { pluginInstallActions, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
+import { pluginInstallActions, pluginInstallRecords, readPartitionPrivateValues } from "@molis-ai/molis-work-app-local-host";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
-import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, newPublisher, signedPackage } from "./fixtures/code-package.js";
+import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from "./fixtures/code-package.js";
 
 const mac = { skip: process.platform !== "darwin", timeout: 90_000 };
-const holdAction = { capability_id: "fixture.signed_form_wait", version: 1 };
-const unconsumed = { capability_id: "fixture.signed_form_unconsumed", version: 1 };
-const add = { capability_id: PACKAGE_ACTIONS.add, version: 1 }, list = { capability_id: PACKAGE_ACTIONS.list, version: 1 };
+const holdAction = { capability_id: "fixture.signed_form_wait" };
+const unconsumed = { capability_id: "fixture.signed_form_unconsumed" };
+const add = { capability_id: PACKAGE_ACTIONS.add }, list = { capability_id: PACKAGE_ACTIONS.list };
 
 /** The fixture's notes, whose `add` first calls a dependency the test holds, so a refusal can land between the call and its write. */
 const HOLDING_CODE = `const LIST = ${JSON.stringify(PACKAGE_ACTIONS.list)}, ADD = ${JSON.stringify(PACKAGE_ACTIONS.add)};
@@ -60,11 +61,10 @@ async function signedPage(t: TestContext) {
   const provider = "system.signed_form_wait";
   let withdraw = registerWait("project", provider);
   t.after(() => withdraw());
-  const bundle = signedPackage(newPublisher(), (files, manifest) => {
+  const bundle = codeBundle(packageAuthor(), (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = HOLDING_CODE;
-    // Only the hold is consumed: the Manifest is the whole account of what the plugin reaches.
     // Its page is its stage: the Manifest declares the stage view the code draws.
-    return { ...manifest, capabilities: { ...manifest.capabilities, consumes: [holdAction.capability_id] },
+    return { ...manifest, capabilities: { ...manifest.capabilities },
       ui: { ...manifest.ui, contributions: [`${manifest.plugin_uuid}.notes`], views: [{ view_id: "notes", slot: "stage", title: "Notes" }] } as typeof manifest.ui };
   });
   const client = f.host.actionClient(project.reference), caller = person(project.project_id);
@@ -72,8 +72,8 @@ async function signedPage(t: TestContext) {
   assert.equal(preview.runtime_scope, "project");
   const installed = await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
   assert.ok(installed);
-  const { records, storage } = await f.host.withProject(project.reference, runtime => ({
-    records: pluginInstallRecords(runtime.store.db), storage: new SqlitePluginPrivateStorage(runtime.store.db),
+  const { records, partitionRoot } = await f.host.withProject(project.reference, runtime => ({
+    records: pluginInstallRecords(runtime.store.db), partitionRoot: dirname(runtime.store.path),
   }));
   const installation = () => records.list().find(item => item.plugin_id === PACKAGE_PLUGIN_ID);
   const record = installation();
@@ -97,7 +97,7 @@ async function signedPage(t: TestContext) {
     return answer.json();
   };
   return { ...f, project, other, prefix, endpoint, rawPath, open, post, submission, read, records, record, client, caller,
-    storedValues: () => storage.snapshotInstallationData(record.install_id),
+    storedValues: () => readPartitionPrivateValues(partitionRoot, record.install_id, f.home),
     unconsumedCalls: () => unconsumedCalls,
     replaceWait(target: "project" | "home", newProvider = provider) {
       withdraw();
@@ -128,7 +128,7 @@ async function refusal(response: Response, status: number, code: string) {
 
 test("S-47 SCS-11 QEA-138 an installed plugin page calls its own action through the page gateway and refuses raw routes and forged identities", mac, async t => {
   const f = await signedPage(t), page = await f.open();
-  const post = (path: string, body: unknown, headers = page) => f.post(f.prefix + path, body, headers);
+  const post = (path: string, body: unknown, headers: Record<string, string> = page) => f.post(f.prefix + path, body, headers);
   assert.deepEqual(await f.read(page), [], "opening the installed page does not write");
   await refusal(await post(f.rawPath, { operation: "notes.add", input: { text: "raw" } }), 403, "actions.forbidden");
   await refusal(await f.post(f.prefix + f.endpoint, f.submission("without page")), 403, "actions.forbidden");
@@ -144,9 +144,14 @@ test("S-47 SCS-11 QEA-138 an installed plugin page calls its own action through 
 
   const fresh = await f.open();
   assert.deepEqual(await f.read(fresh), [], "closing without submitting writes nothing");
+  // PW-4: what the page's plugin reaches is the Host's permission service's to answer for that plugin, not a Manifest list (decision 70 removed
+  // `capabilities.consumes`). The person denies it this one action in this project: refused before the handler, though it is in the same catalog.
+  await f.host.permissions!.service.recordGrant({ principal: { kind: "human", entry: "workbench" }, project_id: f.project.project_id },
+    { scope: { kind: "partition", partitionId: f.project.project_id }, subjectKey: `plugin:${PACKAGE_PLUGIN_ID}`, capability: capability.action(unconsumed.capability_id),
+      origin: "explicit_grant", effect: "deny" });
   const denied = await post(f.endpoint, f.submission("unconsumed"), fresh);
   assert.equal(denied.ok, false, await denied.text());
-  assert.equal(f.unconsumedCalls(), 0, "an action the Manifest does not consume is not reached, though it is in the same catalog");
+  assert.equal(f.unconsumedCalls(), 0, "PW-4 an action the person denied this plugin is not reached, though it is in the same catalog");
   assert.deepEqual(await f.read(fresh), [], "the refused dependency writes no notes");
   const saved = await post(f.endpoint, f.submission("once"), fresh);
   assert.equal(saved.status, 200, await saved.clone().text());

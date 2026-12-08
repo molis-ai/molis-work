@@ -484,8 +484,8 @@ test("only a counted file with a failing result fails the subset; a quarantined 
   assert.deepEqual(FAILING, ["fail", "timeout", "skipped", "not-run"]);
   assert.deepEqual(STATUSES, ["pass", "flaky", "skipped", "fail", "timeout", "not-run"]);
   const results = STATUSES.flatMap((status) => [item(status, true), item(status, false)]);
-  assert.deepEqual(failing(results).map((result) => result.status).sort(), ["fail", "not-run", "skipped", "timeout"]);
-  assert.ok(failing(results).every((result) => result.counted));
+  assert.deepEqual(failing(results).map((result: { status: string }) => result.status).sort(), ["fail", "not-run", "skipped", "timeout"]);
+  assert.ok(failing(results).every((result: { counted: boolean }) => result.counted));
   assert.deepEqual(totals(results), { files: 12, counted: 6, quarantined: 6, pass: 1, flaky: 1, skipped: 1, fail: 1, timeout: 1, "not-run": 1, failing: 4 });
   const meta = { platform: DARWIN, arch: "arm64", node: "v24", commit: "abc", today: "2026-10-09", jobs: 2, timeoutSeconds: 180, browserTimeoutSeconds: 240, retries: 1, budgetMinutes: 15, browserBudgetMinutes: 8, minutes: 1, phases: { browser: 0.2, other: 0.5, quarantined: 0 }, endedBy: "finished" };
   const text = summaryMarkdown({ results: [item("pass", true)], meta });

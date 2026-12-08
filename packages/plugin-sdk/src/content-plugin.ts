@@ -9,16 +9,16 @@ import { isRecord } from "./json-value.js";
 
 /** The top-level keys a plugin with only declarations may write; any other is refused by name. */
 const CONTENT_KEYS = new Set([
-  "plugin_uuid", "version", "name", "name_text", "summary", "summary_text", "publisher", "developer", "kind",
+  "plugin_uuid", "name", "name_text", "summary", "summary_text", "publisher", "developer", "kind",
   "entrypoints", "permissions", "capabilities", "artifacts", "ui",
-  "methods", "blueprint", "requires", "upgrade_compatibility", "runtime", "market",
+  "methods", "blueprint", "requires", "runtime", "market",
 ]);
 /** The `ui` keys it may write: the empty contribution list and the language file declaration. */
 const CONTENT_UI_KEYS = new Set(["contributions", "locales"]);
 /** Lists every Manifest has that must stay empty here: nothing to start, grant, provide, consume, produce or place. */
 const EMPTY_LISTS: ReadonlyArray<readonly [string, readonly string[]]> = [
   ["entrypoints", []], ["permissions", []],
-  ["capabilities", ["provides", "consumes"]], ["artifacts", ["produces", "consumes"]], ["ui", ["contributions"]],
+  ["capabilities", ["provides"]], ["artifacts", ["produces", "consumes"]], ["ui", ["contributions"]],
 ];
 
 /**

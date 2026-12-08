@@ -58,7 +58,7 @@ export function createFixedVersionReplication<R extends FixedVersionRecord>(db: 
             service(version.archived_at!, archiveOwner).archiveVersion({ ...reference, actor_id: archiver });
           }
         }
-        db.prepare('UPDATE ' + tables.identities + ' SET created_at=? WHERE artifact_id=?').run(snapshot.identity.created_at, snapshot.identity.artifact_id);
+        db.prepare('UPDATE ' + tables.identities + ' SET created_at=? WHERE artifact_id=? AND visibility=?').run(snapshot.identity.created_at, snapshot.identity.artifact_id, tables.visibility);
         check();
       });
     },

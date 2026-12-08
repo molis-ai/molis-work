@@ -4,7 +4,7 @@ import type { PluginSyncCollectionDefinition } from "@molis-ai/molis-work-contra
 
 const TASK_COLUMNS = [
   "task_id", "title", "instructions", "hour", "minute", "notify_important",
-  "enabled", "archived", "unread", "last_run_at", "last_error", "created_at", "updated_at",
+  "enabled", "unread", "last_run_at", "last_error", "created_at", "updated_at",
   "repeat", "run_at", "subject_kind", "subject_id",
 ] as const;
 const TURN_COLUMNS = ["turn_id", "task_id", "kind", "text", "important", "created_at"] as const;
@@ -33,7 +33,7 @@ function validateTask(value: unknown, taskId: string): Row {
     || !str(row.instructions, 8_000) || !String(row.instructions).trim()
     || !Number.isInteger(row.hour) || Number(row.hour) < 0 || Number(row.hour) > 23
     || !Number.isInteger(row.minute) || Number(row.minute) < 0 || Number(row.minute) > 59
-    || !["notify_important", "enabled", "archived", "unread"].every(key => row[key] === 0 || row[key] === 1)
+    || !["notify_important", "enabled", "unread"].every(key => row[key] === 0 || row[key] === 1)
     || !date(row.last_run_at, true) || !str(row.last_error, 10_000, true)
     || !date(row.created_at) || !date(row.updated_at)
     || !(row.repeat === "daily" && row.run_at === null || row.repeat === "none" && date(row.run_at))
@@ -122,6 +122,6 @@ export function scheduleCollection(projectId: string): PluginSyncCollectionDefin
 }
 
 export const scheduleTracking: PluginSyncCollectionDefinition["tracking"] = [
-   {table:"schedule_conversation_tasks",key:[{scope:'projectId'},{literal:"schedule_task"},{column:"task_id"}]},
+   {table:"schedule_conversation_tasks",key:[{scope:'projectId'},{literal:"schedule_task"},{column:"task_id"}],updateAny:[{changed:[...TASK_COLUMNS]}]},
    {table:"schedule_conversation_turns",key:[{scope:'projectId'},{literal:"schedule_task"},{column:"task_id"}]},
 ];

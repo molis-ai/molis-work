@@ -12,7 +12,7 @@ import {
 
 const localRequire = createRequire(new URL("../plugins/native/pages/package.json", import.meta.url));
 const { history, undo, redo } = localRequire("prosemirror-history");
-const p = (text: string, marks: readonly Mark[] = [], note = "") => s.node("paragraph", { note }, text ? s.text(text, marks) : null);
+const p = (text: string, marks: readonly Mark[] = [], note = "") => s.node("paragraph", { note }, text ? s.text(text, marks) : undefined);
 const item = (text: string, blocks: Node[] = []) => s.node("list_item", null, [p(text), ...blocks]);
 const list = (items: Node[]) => s.node("bullet_list", null, items);
 const docOf = (...nodes: Node[]) => s.node("doc", null, nodes);

@@ -19,7 +19,6 @@ import { CONTEXT_ACTIONS_FACTORY_SCRIPT } from "./context-actions.js";
 import { SIDE_FILES_FACTORY_SCRIPT } from "../../side-panel-files.js";
 import { MATERIALS_STAGE_FACTORY_SCRIPT } from "../../materials-stage.js";
 import { MATERIALS_READER_CLIENT_SCRIPT } from "../../materials-reader-client.js";
-import { pluginWorkbenchClientBootstrap } from "../../plugin-workbench.js";
 /**
  * AP3 Workbench client segment: initialization.
  *
@@ -32,7 +31,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
     pageLifetime = mountPluginClient(document.body);
 
     immersiveNavigation = (${IMMERSIVE_NAVIGATION_FACTORY_SCRIPT})({
-      workspace, treePane, pageSurfaces: () => pages.map((page) => page.surface),
+      workspace, treePane,
       getSurface: () => activeDesktopSurface, translate: readText,
       setDirectory: (...args) => setDesktopDirectory(...args),
       setWorkSurface: (...args) => setDesktopWorkSurface(...args),
@@ -119,14 +118,12 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
       translate: readText, itemTabs, records: workRecords,
       route, projectId: project.project_id,
       openPluginRecord: (plugin, id) => tabWorkspace?.openPluginRecord(plugin, id),
-      openPlugin: (plugin) => tabWorkspace?.openPlugin(plugin),
-      askAssistant: (words) => assistantIsland?.ask(words),
+      openPlugin: (plugin, view) => tabWorkspace?.openPlugin(plugin, view),
+      askAssistant: (words) => assistantIsland?.ask(words), showToast,
       setMobileView: (...args) => setMobileView(...args),
       noteSearchActivity: (...args) => noteSearchActivity(...args),
       openTabItem: (plugin, id, title, mode) => tabWorkspace?.openItem(plugin, id, title, undefined, mode),
       expandDirectory: (id) => setPluginSectionExpanded(id),
-      pageClient: (surface) => pageFor(surface),
-      createCommand: () => pages.map((page) => page.createCommand?.()).find(Boolean),
     });
     const positionOffers = (${HOME_OFFERS_FACTORY_SCRIPT});
     // What each plugin lets a person begin, on its row of the start page (specs/screen-polish §八之二): the home's own read and click.
@@ -195,9 +192,8 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
       mountPluginClient, interaction, receipts, scope: pageLifetime, translate: readText, projectId: () => project.project_id,
       projectTitle: () => project.display_name, api, route, headers: () => molisWorkControlHeaders(),
       openItem: (...args) => tabWorkspace?.openItem(...args), openBeside: (...args) => tabWorkspace?.openBeside(...args),
-      openPlugin: (...args) => tabWorkspace?.openPlugin(...args), focusPane: (paneId) => tabWorkspace?.focusPane?.(paneId), hideDirectory: () => immersiveNavigation?.hideDirectory(), showToast,
+      openPlugin: (...args) => tabWorkspace?.openPlugin(...args), setItemView: (plugin, view, paneId) => tabWorkspace?.setItemView(plugin, view, paneId), focusPane: (paneId) => tabWorkspace?.focusPane?.(paneId), hideDirectory: () => immersiveNavigation?.hideDirectory(), showToast,
     });
-    ${pluginWorkbenchClientBootstrap(undefined, true)}
     document.addEventListener("click", (event) => { const btn = event.target?.closest?.("[data-sessions-open-scope]"); if (btn) void deferredClients.loadPlatformClient("sessions").then(() => globalThis.molisOpenSessionsScope?.(btn.dataset.sessionsOpenScope === "project_ai_read" ? "project_ai_read" : "tools", { overlay: !btn.closest('[data-work-surface="sessions"]') })); });
     assistantIsland = (${ASSISTANT_ISLAND_FACTORY_SCRIPT})({ translate: readText, showToast, route, headers: () => molisWorkControlHeaders(), interaction, receipts, records: workRecords,
       positions: projectPositions, positionRead, lineFocus: (subject) => workLine?.focus(subject), lineEvent: (subject) => workLine?.event(subject) || null, lineEvents: workLine ? () => workLine.events() : undefined,
@@ -255,8 +251,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
       returns: settingsReturn,
       coverKind: () => tabWorkspace?.exclusive?.() || null,
     });
-    addEventListener("popstate", (event) => {
-      if (pages.some((page) => page.popstate?.(event))) return;
+    addEventListener("popstate", () => {
       if (localPathname() === "/") {
         setDesktopDirectory("root", false, false);
         if (!openWorkbenchSurface("home")) setDesktopWorkSurface("home");
@@ -266,29 +261,25 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
     addEventListener("keydown", (event) => {
       if (event.defaultPrevented || event.isComposing) return;
       if (globalSearchPalette?.handleKeyboard(event)) return;
-      pages.some((page) => page.keydown?.(event));
     });
     addEventListener("resize", () => {
       const nextCompanionActive = document.body.dataset.desktopShell === "true" && matchMedia("(max-width: 760px)").matches;
       if (nextCompanionActive && !desktopCompanionActive) {
-        const mode = workspace.dataset.workspaceMode;
-        if (mode === "graph") setMobileView("document");
-        else if (pages.some((page) => page.selected?.())) setMobileView("document");
+        if (workspace.dataset.workspaceMode === "graph") setMobileView("document");
       }
       desktopCompanionActive = nextCompanionActive;
       applyMobilePanePresence();
       setTreeWidth(parseFloat(workspace.style.getPropertyValue("--tree-width")) || treePane.getBoundingClientRect().width, false);
-      pages.forEach((page) => page.layout?.());
     });
 
     setTreeWidth(treePane.getBoundingClientRect().width, false);
     let restoredUi = false;
     let restoredMobileView = "";
     let resetTabLayout = false;
-    for (const key of [uiStorageKey, ...[...new Set(["current", ...pages.flatMap((page) => page.uiScopes || [])])].map(view => uiStorageKey + ":" + view)]) {
+    for (const key of [uiStorageKey, ...["current", "archive", "trash"].map(view => uiStorageKey + ":" + view)]) {
       try {
         const ui = JSON.parse(sessionStorage.getItem(key) || "null");
-        if (ui && (Object.hasOwn(ui, "feedTask") || pages.some((page) => page.retiredUi?.(ui))
+        if (ui && (Object.hasOwn(ui, "feedTask")
           || Object.values(ui.feedPresets || {}).some(preset => preset && Object.hasOwn(preset, "task")))) {
           sessionStorage.removeItem(key); resetTabLayout = true;
         }
@@ -311,7 +302,6 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
     } catch { /* Fall back to default view when persisted UI state is unreadable. */ }
     if (!restoredUi) {
       setWorkspaceMode("graph", false);
-      pages.forEach((page) => page.fresh?.());
       if (desktopDirectoryPanels.length) {
         setDesktopDirectory(treePane?.dataset.desktopDirectory || "root", false, false);
       }
@@ -321,9 +311,13 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
     const restoredNavigation = restoredUi && ["reload", "back_forward"].includes(
       performance.getEntriesByType("navigation")[0]?.type,
     );
-    const addressItem = pages.map((page) => page.addressItem?.()).find(Boolean) || null;
-    const pageAddressed = pages.some((page) => page.addressed?.());
-    const pageOwnsAddress = pages.some((page) => page.ownsAddress?.());
+    const pageOwner = document.body.dataset.pageOwner || "";
+    const pageAddressItem = document.body.dataset.pageAddressItem || "";
+    const addressItem = pageOwner && pageAddressItem
+      ? { plugin: pageOwner, itemId: pageAddressItem, title: document.body.dataset.pageAddressTitle || undefined, view: document.body.dataset.pageAddressView || undefined }
+      : null;
+    const pageAddressed = Boolean(addressItem);
+    const pageOwnsAddress = document.body.dataset.pageOwnsAddress === "true";
     tabWorkspace?.restore(addressItem && !restoredNavigation ? addressItem : null, resetTabLayout);
     const restoredExclusive = tabWorkspace?.state?.()?.exclusive;
     const settingsKind = restoredExclusive === "settings" || restoredExclusive === "project-settings"
@@ -340,7 +334,6 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
       if (settingsKind === "project-settings") void settingsDirectory?.loadProjectSection?.(section || settingsDirectory?.getProjectActive?.() || "general", fetchPath);
       else void settingsDirectory?.loadSection?.(section || settingsDirectory?.getActive?.() || "appearance", fetchPath);
     }
-    pages.forEach((page) => page.arrive?.({ tabsReady: Boolean(tabWorkspace), restoredNavigation }));
     if (!tabWorkspace && !pageOwnsAddress && !restoredNavigation) {
       setDesktopDirectory("root", false, false);
       setDesktopWorkSurface("home", false, false);
@@ -349,17 +342,16 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
     let initialHashTargetId = "";
     try { initialHashTargetId = decodeURIComponent(location.hash.slice(1)); } catch { /* Ignore malformed URL hash fragment. */ }
     if (!restoredUi && initialHashTargetId) void revealDeepLinkFromId(initialHashTargetId);
-    pages.forEach((page) => page.receipts?.());
     immersiveNavigation?.sync();
-    pages.forEach((page) => page.settle?.());
     tabWorkspace?.apply();
     if (addressItem && !restoredNavigation && tabWorkspace) {
-      tabWorkspace.openItem(addressItem.plugin, addressItem.itemId);
+      tabWorkspace.openItem(addressItem.plugin, addressItem.itemId, addressItem.title, addressItem.view);
+    } else if (pageOwnsAddress && pageOwner && !restoredNavigation && tabWorkspace) {
+      tabWorkspace.openPlugin(pageOwner);
     } else if (tabWorkspace && !pageOwnsAddress) {
       const navigationType = performance.getEntriesByType("navigation")[0]?.type;
       if (navigationType !== "reload" && navigationType !== "back_forward" && !tabWorkspace.isEmbedded?.()) tabWorkspace.landAtProjectRoot();
     }
-    pages.forEach((page) => page.afterTabs?.(restoredUi));
     // The restored tab selects the plugin whose notices the shared attention read should include.
     (${ATTENTION_FACTORY_SCRIPT})({ translate: readText, route, projectId: project.project_id,
       openItem: (plugin, id, title) => tabWorkspace?.openItem(plugin, id, title) });
@@ -414,7 +406,8 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
         || parent?.closest("[data-work-surface]") || holder?.parentElement !== restartWorkspace
         || !holder?.matches("[data-surface-pool], [data-tab-panes], [data-tab-exclusive]")) return;
       button.disabled = true;
-      try { await molisWorkRequest(route("/api/plugins/" + encodeURIComponent(pluginId) + "/" + operation), { body: {}, fallback: globalThis.t.text("workbench.initialization.couldn-t-change-plugin-state") }); location.reload(); }
+      // Started again, the plugin's stage becomes what the server draws now, in place (no page reload).
+      try { await molisWorkRequest(route("/api/plugins/" + encodeURIComponent(pluginId) + "/" + operation), { body: {}, fallback: globalThis.t.text("workbench.initialization.couldn-t-change-plugin-state") }); await pluginMembership.restored(stage); }
       catch (error) { const note = button.nextElementSibling; if (error.status === 409 && typeof error.body?.state?.message === "string") error.message = error.body.state.message; molisWorkRequest.show(note, error); note.hidden = false; button.disabled = false; }
     });
     document.addEventListener("submit", async (event) => {
@@ -436,7 +429,7 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
           if (file.size > 24 * 1024 * 1024) throw new Error();
           body.bundle = JSON.parse(await file.text());
         }
-        // A signed package is installed in a partition (batch 109-3): its repair is that partition's door alone.
+        // A package is installed in a partition (batch 109-3): its repair is that partition's door alone.
         const door = route("/api/plugin-trust/installed/repair");
         await molisWorkRequest(door, { body });
         const here = new URL(location.href);
@@ -448,6 +441,5 @@ export const CLIENT_INITIALIZATION_SCRIPT = `    const itemTabs = ["artifacts", 
         button.disabled = false;
       }
     });
-    pages.forEach((page) => page.run?.());
   })();
 `;

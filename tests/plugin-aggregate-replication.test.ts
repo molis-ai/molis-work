@@ -91,7 +91,7 @@ test('PPT preserves slides, notes and colors; both sides survive conflicts and r
 test('Lingguang restores completed conversation turns, ordering and workflow idempotency without generating replies',t=>{
   const f=fixture(t),a=f.open(openLingguangStore,0),b=f.open(openLingguangStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
   const spark=a.create({title:'点子',body:'原文',request_id:'delivery-1'});const opened=a.openConversation([spark.id]);
-  a.addReply(opened.conversation.id,'怎么做','完成的回复',opened);f.send(ra,rb);
+  a.addReply(opened.conversation.id,'怎么做','完成的回复');f.send(ra,rb);
   assert.deepEqual(b.conversation(opened.conversation.id).messages,a.conversation(opened.conversation.id).messages);
   assert.equal(b.create({title:'点子',body:'原文',request_id:'delivery-1'}).id,spark.id);
   const stale=b.get(spark.id);a.update(spark.id,{body:'新原文'});f.send(ra,rb);assert.throws(()=>b.update(spark.id,{body:'旧输入',expected_updated_at:stale.updated_at}),/修改/);
@@ -123,7 +123,7 @@ test('Invalid fields, wrong space, cross-project collisions and oversized payloa
   const f=fixture(t),a=f.open(openPptStore,0),b=f.open(openPptStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
   const p=a.create({title:'safe'});f.send(ra,rb);const source=f.events[0]!;
   for(const change of [(v:TestEnvelope)=>v.spaceId='other',(v:TestEnvelope)=>v.record.slides_json='[]',(v:TestEnvelope)=>v.record.title='x'.repeat(600000)]){
-    const v=structuredClone(source.value);change(v);rb.receive({...source,operationId:crypto.randomUUID(),value:v,revision:f.nextRevision()});assert.equal(b.get(p.id).title,'safe');assert.equal(rb.counts().conflicts,1);
+    const v=structuredClone(source.value) as TestEnvelope;change(v);rb.receive({...source,operationId:crypto.randomUUID(),value:v,revision:f.nextRevision()});assert.equal(b.get(p.id).title,'safe');assert.equal(rb.counts().conflicts,1);
   }
   assert.throws(()=>b.replica({...f.context,spaceId:'other'}),/空间/);
   // The library is one partition's: once bound to another, an asset keyed to this one is refused before anything is written.

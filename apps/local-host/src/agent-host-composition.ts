@@ -8,9 +8,8 @@ import { BUILTIN_LANGUAGE_SERVERS, languageServerSettings, type PrologueInferenc
 import { readConversationAttachment } from "./material-attachments.js";
 import { hostErrors } from "./host-errors.js";
 import type { HostPluginCaller, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { createExternalMcpDirectory } from "./external-mcp-actions.js";
+import { createExternalMcpDirectory } from "./connectors/outbound-mcp.js";
 import { authorizeMcpAction, authorizeMcpActions, prepareMcpActionReview } from "./mcp-action-client.js";
-import { taskReadableHost } from "./task-grant-actions.js";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
 import {
   AgentHost,
@@ -72,7 +71,7 @@ export interface AgentHostCompositionOptions {
   directoriesFor?(projectId: string): ProjectDirectories | undefined | Promise<ProjectDirectories | undefined>;
   /**
    * Before a folder of the project is touched on disk (`MolisWorkLocalHostOptions.prepareDirectory`): a round, a session or a stdio MCP
-   * server makes a default output directory that is not made yet (`write`); Git reads whether it is there (`read`). Absent, every folder is
+   * server makes a default location that is not made yet (`write`); Git reads whether it is there (`read`). Absent, every folder is
    * taken to be there.
    */
   prepareDirectory?: PrepareProjectDirectory;
@@ -82,10 +81,11 @@ export interface AgentHostCompositionOptions {
 
 export interface AgentHostComposition {
   /**
-   * Resolves only this live installation's declarations and the project's verified workspaces. `subject` is the task grant subject the
-   * Host composed for this round (`agent:task:…`): its action calls are that subject's, reading only what the person allowed the task.
+   * Resolves only this live installation's declarations and the project's verified workspaces. `reads` is a read-only business round (a
+   * task's round, say): its action calls read what the project's enabled parts offer, and nothing else (batch 113 P3a, D-23: a task holds
+   * the space's default, no grant of its own).
    */
-  preparePlugin(caller: HostPluginCaller, subject?: string): Promise<{ authority: AgentStartAuthority; workspaces: readonly ProjectWorkspaceRef[]; output: ProjectWorkspaceRef | null }>;
+  preparePlugin(caller: HostPluginCaller, reads?: boolean): Promise<{ authority: AgentStartAuthority; workspaces: readonly ProjectWorkspaceRef[]; output: ProjectWorkspaceRef | null }>;
   readonly inference: PrologueInferenceClient;
   readonly savedHistory: Awaited<ReturnType<typeof createPrologueNodeAdapter>>["savedHistory"];
   mcpLibrary(): Promise<AgentMcpLibrary | undefined>;
@@ -122,7 +122,10 @@ export interface AgentHostComposition {
  * Its capability matrix stays read-only until effect approval is connected.
  */
 export function composeAgentHost(options: AgentHostCompositionOptions): AgentHostComposition {
-  const agentHost = new AgentHost(options.prompts ? { prompts: options.prompts } : {});
+  const agentHost = new AgentHost({
+    ...(options.prompts ? { prompts: options.prompts } : {}),
+    ...(options.localHost.permissions?.service ? { permissions: options.localHost.permissions.service } : {}),
+  });
 
   let prologue: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
   let initialization: ReturnType<typeof createPrologueNodeAdapter> | undefined;
@@ -187,13 +190,14 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     await initialize();
     return read();
   };
-  // A default output directory not made yet is no repository: reviews answer so without running (§3 「碰磁盘的调用方」).
+  // A default location not made yet is no repository: reviews answer so without running (§3 「碰磁盘的调用方」).
   const made = async (projectId: string, workspaceId: string) => !options.prepareDirectory || (await options.prepareDirectory(projectId, workspaceId, "read")).exists;
   const pluginReviews: PluginReviewsHostPorts = {
     operations: () => afterStart(() => prologue?.pluginOperations),
     queue: () => afterStart(() => agentHost.reviews),
     runtime: () => afterStart(() => prologue),
-    workspaces: projectId => workspaceGrants(options, projectId), output: async projectId => options.workspaceFor(projectId), made,
+    workspaces: projectId => workspaceGrants(options, projectId), defaultDirectory: async projectId => options.workspaceFor(projectId),
+    writable: async projectId => (await runPlaces(options, projectId)).writable.map(item => item.workspace_id), made,
   };
   const restoreExternalMcp = (reference: LocalHostProjectReference) => disposed ? Promise.resolve()
     : externalMcp.restore(reference, async runtimeId => { await initialize(); return agentHost.adapter(runtimeId).mcpLibrary; });
@@ -201,14 +205,21 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     // A block also withdraws any standing approval there; the driver refuses the site from now on.
     prologue?.surfaces?.decide(decision.decision === "block" ? { scope: decision.scope, decision: "forget" } : decision);
   };
+  // C-09: revoking a browser site allow in Settings Authorizations withdraws Prologue's remembered surface rules immediately.
+  const offSiteRevoked = options.localHost.permissions?.service.onRevoked(event => {
+    if (event.scopeKey === "home" && event.subjectKey.startsWith("browser:") && event.capability === "operate:surface") {
+      decideSurfaceSite({ scope: event.subjectKey.slice("browser:".length), decision: "forget" });
+    }
+  });
   const refreshExternalMcp = async (owner: AgentSkillOwner) => {
     if (!options.projectReference) throw hostErrors.project_connection_unavailable("项目连接目录尚未装配");
     const reference = await options.projectReference(owner.project_id); await initialize();
     if (prologue?.mcpLibrary) await externalMcp.refresh(reference, "prologue", prologue.mcpLibrary, owner);
   };
-  return { preparePlugin: (caller, subject) => preparePluginAgent(options, caller, subject), charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory:{async read(id,owner,authorize){authorize();await initialize();authorize();if(!prologue)throw new Error("会话历史服务尚未装配");return prologue.savedHistory.read(id,owner,authorize);}},  restoreExternalMcp, refreshExternalMcp, decideSurfaceSite, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
+  return { preparePlugin: (caller, reads) => preparePluginAgent(options, caller, reads), charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory:{async read(id,owner,authorize){authorize();await initialize();authorize();if(!prologue)throw new Error("会话历史服务尚未装配");return prologue.savedHistory.read(id,owner,authorize);}},  restoreExternalMcp, refreshExternalMcp, decideSurfaceSite, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
     if (disposal) return disposal;
     disposed = true;
+    offSiteRevoked?.();
     unregister();
     unregisterDraft();
     externalMcp.close();
@@ -252,33 +263,51 @@ async function workspaceGrants(options: Pick<AgentHostCompositionOptions, "works
 }
 
 /**
- * Where a round may run in this project now (specs/shared-sources-and-surfaces §3, SSC-15): the output, verified, and the Host's own
- * worktrees of it. An input folder is read, never run in: it is named only so a request for it is refused as input-only.
+ * Where a round may run in this project now (batch 113 D-10, SSC-15): its read-write folders, verified, and the Host's own worktrees of
+ * its default directory. A read-only folder is read, never run in: it is named only so a request for it is refused as read-only.
  */
 async function runPlaces(options: Pick<AgentHostCompositionOptions, "workspaceFor" | "directoriesFor" | "localHost">, projectId: string) {
-  const found = await options.workspaceFor(projectId), output = found?.realpath_verified ? found : null;
-  const listed = output && options.directoriesFor ? await options.directoriesFor(projectId) : undefined;
-  const directories = output && listed ? { revision: listed.revision, output: { workspace_id: output.workspace_id, canonical_path: output.canonical_path },
-    inputs: listed.directories.filter(row => row.roles.includes("input")).map(row => ({ workspace_id: row.workspace_id, canonical_path: row.canonical_path })),
+  const found = await options.workspaceFor(projectId), chosen = found?.realpath_verified ? found : null;
+  const listed = chosen && options.directoriesFor ? await options.directoriesFor(projectId) : undefined;
+  const writable: readonly ProjectWorkspaceRef[] = listed
+    ? listed.directories.filter(row => row.access === "read_write" && row.realpath_verified)
+    : chosen ? [chosen] : [];
+  const directories = chosen && listed ? { revision: listed.revision, default: { workspace_id: chosen.workspace_id, canonical_path: chosen.canonical_path },
+    folders: listed.directories.map(row => ({ workspace_id: row.workspace_id, canonical_path: row.canonical_path, access: row.access })),
     instructions_trusted: listed.instructions.trusted } : undefined;
-  return { output, directories, worktrees: (): Promise<readonly AgentHostWorktree[]> => Promise.resolve(output ? derivedWorktrees(options.localHost, projectId, output.canonical_path) : []) };
+  return { default: chosen, writable, directories,
+    worktrees: (): Promise<readonly AgentHostWorktree[]> => Promise.resolve(chosen ? derivedWorktrees(options.localHost, projectId, chosen.canonical_path) : []) };
 }
 
 /**
- * The derived directories plugins allocated of this output (Git's writers among them), read from the directory tree that is their only
- * registry (git-plugin-contract-design §2(c)); an installation stopped or removed has none a round may run in.
+ * The derived directories plugins allocated of the default directory (Git's writers among them), read from the directory tree that is
+ * their only registry (git-plugin-contract-design §2(c)); an installation stopped or removed has none a round may run in.
  */
 function derivedWorktrees(host: Pick<MolisWorkLocalHost, "projectPluginInstalls">, projectId: string, outputPath: string): readonly AgentHostWorktree[] {
   return readDerivedDirectories(outputPath, host.projectPluginInstalls(projectId)).map(row => ({ worktree_id: row.worktree_id, canonical_path: row.canonical_path }));
 }
 
-async function preparePluginAgent(options: AgentHostCompositionOptions, caller: HostPluginCaller, subject?: string) {
+type RoundHost = Pick<MolisWorkLocalHost, "inspectActions" | "actionClient" | "homeActionClient"> & Partial<Pick<MolisWorkLocalHost, "permissions">>;
+
+/** What a read-only business round sees: the project's read queries only, nothing Home-wide and nothing that writes (batch 113 P3a). */
+function readOnlyHost(host: RoundHost): RoundHost {
+  return {
+    inspectActions: async (caller, reference) => reference
+      ? (await host.inspectActions(caller, reference)).filter(view => view.operation === "query" && view.action.effect === "read" && view.action.scope === "project")
+      : [],
+    actionClient: (reference, preparePlugins) => host.actionClient(reference, preparePlugins),
+    homeActionClient: () => host.homeActionClient(),
+    get permissions() { return host.permissions; },
+  };
+}
+
+async function preparePluginAgent(options: AgentHostCompositionOptions, caller: HostPluginCaller, reads?: boolean) {
   caller.assertActive();
   if (!caller.project_id || !options.projectReference) throw new ActionError("actions.connection_required", "Agent 需要项目连接目录");
   const reference = await options.projectReference(caller.project_id);
   caller.assertActive();
   const authority = await options.localHost.withProject(reference, runtime =>
-    startAuthority(runtime, caller.plugin_id, options, caller, subject));
+    startAuthority(runtime, caller.plugin_id, options, caller, reads));
   const workspaces = await workspaceGrants(options, caller.project_id), output = await options.workspaceFor(caller.project_id);
   caller.assertActive();
   return { authority, workspaces, output };
@@ -295,7 +324,6 @@ function currentOriginalInput(caller: HostPluginCaller | undefined) {
   return invocation && "definition" in invocation && invocation.install_id === caller?.install_id
     && invocation.caller.original_input?.install_id === caller.install_id
     && invocation.definition.capability_id === invocation.caller.original_input.action.capability_id
-    && invocation.definition.version === invocation.caller.original_input.action.version
     ? structuredClone(invocation.caller.original_input) : undefined;
 }
 
@@ -304,7 +332,7 @@ async function startAuthority(
   pluginId: string,
   options: AgentHostCompositionOptions,
   caller?: HostPluginCaller,
-  subject?: string,
+  reads?: boolean,
 ): Promise<AgentStartAuthority> {
   const { localHost, homeDirectory } = options;
   const locale = currentCallLocale(caller) ?? modelRoundLocale(homeDirectory);
@@ -321,7 +349,7 @@ async function startAuthority(
   const places = await runPlaces(options, runtime.project_id);
   const reference = { project_id: runtime.project_id, storage_key: runtime.store.path };
   const projectRecord = caller ? pluginInstallRecords(runtime.store.db).get(caller.install_id) : undefined;
-  const record = caller ? projectRecord ?? localHost.homePlugins?.installation(caller.install_id) ?? null : null;
+  const record = caller ? projectRecord ?? localHost.shelf?.installation(caller.install_id) ?? null : null;
   // Whose attachments a round's pictures are: this installation's, in this project, or in the Home for a Home-level one (as its materials client keeps them).
   const attachmentOwner = caller ? { plugin_id: pluginId, install_id: caller.install_id, project_id: projectRecord ? runtime.project_id : null } : null;
   const named = currentNamedSkills(caller);
@@ -336,41 +364,47 @@ async function startAuthority(
       if (localHost.lifecycle && localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "能力所在运行环境已关闭");
     },
     ...(original ? { original_input: original } : {}),
-    ...(caller && record && !subject ? { sessionInstallation: { generation: record.installation_generation } } : {}),
+    ...(caller && record ? { sessionInstallation: { generation: record.installation_generation } } : {}),
     // The pictures a round of this installation brings are its own attachments, read by the platform (audit §6).
     ...(attachmentOwner ? { attachmentImage: async ref => (await readConversationAttachment(homeDirectory ?? resolveConfiguredHome(), attachmentOwner, ref, { as: "image" })).image! } : {}),
     manifest: declared?.manifest ?? { roles: [], prompts: [] },
-    // A round works in the output or one of the Host's worktrees of it, never in an input folder (SSC-15).
-    authorizedDirectories: places.output ? [places.output.canonical_path] : [],
+    // A round works in a read-write folder or one of the Host's worktrees of the default directory, never in a read-only folder (SSC-15).
+    authorizedDirectories: places.writable.map(folder => folder.canonical_path),
     ...(places.directories ? { directories: places.directories } : {}),
     worktrees: places.worktrees,
-    // Called by agent-host once a start in the output was checked, never by listing: a default output directory is made only to be used.
-    ...(places.output && options.prepareDirectory ? { prepareOutput: async () => { await options.prepareDirectory!(runtime.project_id, places.output!.workspace_id, "write"); } } : {}),
+    // Called by agent-host once a start in a folder was checked, never by listing: a default location is made only to be used.
+    ...(options.prepareDirectory ? { prepareFolder: async (canonicalPath: string) => {
+      const folder = places.writable.find(item => item.canonical_path === canonicalPath);
+      if (folder) await options.prepareDirectory!(runtime.project_id, folder.workspace_id, "write");
+    } } : {}),
     prompts: declared?.prompts ?? [],
     skills: declared?.skills ?? [],
     // A round reads the shared catalog as the plugin that starts it, with its own grants (§3.1); only the Skills the Host's own delegation
     // named are read as the person who named them. The named list is the one the Host bound to this call, never anything in its input.
     ...(caller && record ? { skill_source: ownSkillSource(record), skillCatalog: roundSkillCatalog({ client: localHost.actionClient(reference),
-      plugin: { actor_id: caller.actor_id, actor_kind: "user", project_id: runtime.project_id, audience: "plugin", principal: roundPrincipal, permissions: [...record.grants],
+      plugin: { actor_id: caller.actor_id, project_id: runtime.project_id, audience: "plugin", principal: roundPrincipal, permissions: [...record.grants],
         host_plugin: caller, plugin_install_id: caller.install_id, call_id: callId, locale },
-      ...(named?.named.from === "host" ? { delegated: { refs: named.named.refs, person: { actor_id: named.person.actor_id, actor_kind: "user" as const,
+      ...(named?.named.from === "host" ? { delegated: { refs: named.named.refs, person: { actor_id: named.person.actor_id,
         project_id: runtime.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [SKILLS_READ_PERMISSION], call_id: callId, locale } } } : {}),
       named: named?.named.refs ?? [], workspaceConsumer: skillConsumerOf(pluginId, runtime.project_id) }) } : {}),
     mcp_owner: { project_id: runtime.project_id, plugin_id: pluginId },
     actions: async (runtimeId, validate, session, skillRound, memory) => {
       const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, class_restrictions: structuredClone(memory.class_restrictions) } : undefined;
-      // `actor_id` stays the grant's client id: `agent:<runtime>`, or the task grant subject the Host composed for a plugin's round, whose
-      // catalog holds only the categories its provider offers a task now. The session is the one the Host checked against the Runtime's own
-      // record when it started the round, never one read from the request or the tool input: it scopes what the tools write and who is
-      // recorded as author (`agent:<runtime>:<session>`, a task's round as well).
-      const source = subject ? taskReadableHost(localHost) : localHost;
+      // `actor_id` is the round's client id, `agent:<runtime>`: the permission service answers its calls as the Host's own Agent in this project
+      // (the space's default for reads and ordinary writes, the person's allow for a send or a deletion). A read-only business round (a task's)
+      // sees only the project's read queries. The session is the one the Host checked against the Runtime's own record when it started the round,
+      // never one read from the request or the tool input: it scopes what the tools write and who is recorded as author (`agent:<runtime>:<session>`).
+      const source = reads ? readOnlyHost(localHost) : localHost;
       // `skill_round` is the Host's word about this round (§2.3): the grant resolution gets it, so the round's own reads of `system.skills` need
-      // no separate 对外接入 grant (mcp-action-grants.ts), and the handler context gets it only on those calls. A tool call into any other
+      // no separate 对外接入 grant, and the handler context gets it only on those calls. A tool call into any other
       // plugin's action never carries it, and nothing in the tool input can set it (S-skill-delegation §2.6). The round's memory scene and
       // class restrictions, and the selection a memory read is held to, travel the same way.
+      // The text budget of the Skills the round picks for itself, from its model's window once the Runtime froze it (D-15; `budgetSkills`).
+      let autoChars: number | undefined;
       const baseCaller = (signal?: AbortSignal, memorySelection?: { assert_current(): void }): ActionCallContext => ({
-        actor_id: subject ?? `agent:${runtimeId}`, actor_kind: "runtime", call_id: callId,
-        project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale, ...(skillRound ? { skill_round: structuredClone(skillRound) } : {}),
+        actor_id: `agent:${runtimeId}`, call_id: callId,
+        project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale,
+        ...(skillRound ? { skill_round: { ...structuredClone(skillRound), ...(autoChars === undefined ? {} : { auto_chars: autoChars }) } } : {}),
         ...(memorySelection ? { memory_context_selection: memorySelection } : {}), ...(runtimeMemory ? { runtime_memory: structuredClone(runtimeMemory) } : {}),
         ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}), ...(signal ? { signal } : {}),
       });
@@ -380,18 +414,19 @@ async function startAuthority(
         if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "能力所在运行环境已关闭");
       };
       const current = async (signal?: AbortSignal, action?: ExactActionReference, memorySelection?: { assert_current(): void }) => {
-        const authorized = await authorizeMcpActions(source, baseCaller(signal, memorySelection), homeDirectory, reference, checkBefore, checkSync(signal, memorySelection));
+        const authorized = await authorizeMcpActions(source, baseCaller(signal, memorySelection), reference, checkBefore, checkSync(signal, memorySelection));
         return { ...authorized, context: action?.provider_id === SKILLS_PROVIDER_ID ? authorized.context : withoutSkillRound(authorized.context) };
       };
       const currentOne = async (action: ActionReference, signal?: AbortSignal) => {
-        const authorized = await authorizeMcpAction(source, baseCaller(signal), action, homeDirectory, reference, checkBefore, checkSync(signal));
+        const authorized = await authorizeMcpAction(source, baseCaller(signal), action, reference, checkBefore, checkSync(signal));
         return { ...authorized, context: action.provider_id === SKILLS_PROVIDER_ID ? authorized.context : withoutSkillRound(authorized.context) };
       };
       return {
+        budgetSkills: chars => { autoChars = chars; },
         discover: async () => { const authorized = await current(); return authorized.service.discover(authorized.context); },
         discoverOne: async action => { const authorized = await currentOne(action); return authorized.service.discoverOne(authorized.context, action); },
-        prepareReview: (view, input) => prepareMcpActionReview(localHost, { actor_id: subject ?? `agent:${runtimeId}`, actor_kind: "runtime", call_id: callId,
-          project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale, ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}) }, homeDirectory, view, input, reference,
+        prepareReview: (view, input) => prepareMcpActionReview(localHost, { actor_id: `agent:${runtimeId}`, call_id: callId,
+          project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale, ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}) }, view, input, reference,
           checkBefore, () => {
             caller?.assertActive(); if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "能力所在运行环境已关闭");
           }),
@@ -463,21 +498,21 @@ async function projectPrompts(runtime: MolisWorkProjectRuntime, localHost: Molis
   }];
 }
 
-/** The catalog query that answers "which directory is this project bound to": its directories, with their roles. */
+/** The catalog query that answers "which directory is this project bound to": its directories, with the default marked. */
 export interface WorkspaceLookupPorts {
-  projectDirectories(projectId: string): { directories: readonly (ProjectWorkspaceRef & { roles: readonly string[] })[] };
+  projectDirectories(projectId: string): { directories: readonly (ProjectWorkspaceRef & { default: boolean })[] };
 }
 
 /**
- * The project's output directory: where what names no folder reads, writes and runs (specs/shared-sources-and-surfaces §3, SSC-17).
+ * The project's default working directory: where what names no folder reads, writes and runs (batch 113 D-10, SSC-17).
  * Every registered project has exactly one; a project in the recycle bin lists none, and gets null.
  */
 export function workspaceRefFor(
   ports: WorkspaceLookupPorts,
   projectId: string,
 ): ProjectWorkspaceRef | null {
-  const output = ports.projectDirectories(projectId).directories.find(entry => entry.roles.includes("output"));
-  return output ? { workspace_id: output.workspace_id, canonical_path: output.canonical_path, realpath_verified: output.realpath_verified, display_name: output.display_name } : null;
+  const chosen = ports.projectDirectories(projectId).directories.find(entry => entry.default);
+  return chosen ? { workspace_id: chosen.workspace_id, canonical_path: chosen.canonical_path, realpath_verified: chosen.realpath_verified, display_name: chosen.display_name } : null;
 }
 
 function inferenceClient(initialize: () => Promise<void>, current: () => Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined): PrologueInferenceClient {
@@ -487,37 +522,46 @@ function inferenceClient(initialize: () => Promise<void>, current: () => Awaited
     completeTextResult: async input => (await get()).completeTextResult(input),
     generateImages: async input => (await get()).generateImages(input),
     evaluateTypeSafe: async input => (await get()).evaluateTypeSafe(input),
+    probeModel: async input => (await get()).probeModel(input),
   };
 }
 
 /**
- * A round's directory is still where it may run: the output, or one of the Host's worktrees of it (SSC-15); a prepared connection proves its
- * own narrow, durable read grant. A worktree's after-write checkers are its output's: it is a checkout of the same repository.
+ * A round's directory is still where it may run: a read-write folder, or one of the Host's worktrees of the default directory (SSC-15); a
+ * prepared connection proves its own narrow, durable read grant. A worktree's after-write checkers are the default directory's: it is a
+ * checkout of the same repository.
  */
 function hostConditionChecks(options: AgentHostCompositionOptions): NonNullable<PrologueNodeAdapterOptions["checks"]> {
   const home = options.homeDirectory ?? resolveConfiguredHome();
   const runsIn = async (project: string, directory: string) => {
     const places = await runPlaces(options, project);
-    if (!places.output) return undefined;
-    return places.output.canonical_path === directory || (await places.worktrees()).some(tree => tree.canonical_path === directory) ? places.output.workspace_id : undefined;
+    const folder = places.writable.find(item => item.canonical_path === directory);
+    if (folder) return folder.workspace_id;
+    return places.default && (await places.worktrees()).some(tree => tree.canonical_path === directory) ? places.default.workspace_id : undefined;
   };
   return { directoryAuthorized: async (project, directory) => await runsIn(project, directory) !== undefined,
     workspaceAt: runsIn,
     holdCommandWorkspace: (project, id, directory, tree) => holdCommandWorkspace(options.localHost, project, id, directory, tree),
     holdWorkspaceDirectory: async (project, directory, worktreeId) => {
       const places = await runPlaces(options, project);
-      if (!places.output) return undefined;
-      const tree = directory === places.output.canonical_path ? undefined : (await places.worktrees()).find(row => row.canonical_path === directory && (!worktreeId || row.worktree_id === worktreeId));
-      if ((worktreeId || directory !== places.output.canonical_path) && !tree) return undefined;
-      return holdCommandWorkspace(options.localHost, project, places.output.workspace_id, directory, tree?.worktree_id);
+      const folder = worktreeId ? undefined : places.writable.find(item => item.canonical_path === directory);
+      if (folder) return holdCommandWorkspace(options.localHost, project, folder.workspace_id, directory);
+      if (!places.default) return undefined;
+      const tree = (await places.worktrees()).find(row => row.canonical_path === directory && (!worktreeId || row.worktree_id === worktreeId));
+      if (!tree) return undefined;
+      return holdCommandWorkspace(options.localHost, project, places.default.workspace_id, directory, tree.worktree_id);
     },
     owned: assistantConnectionCheckers(home, options.localHost), workAuthority: workAuthorityCheck(options.localHost) };
 }
 
+/**
+ * Holds a command's folder for a lasting reuse: the read-write folder `id` of the project (or, with `worktree`, one of the Host's worktrees
+ * of it), as it is on disk now. It stops holding once the folder is no longer read-write here, moved, or replaced on disk.
+ */
 async function holdCommandWorkspace(host: MolisWorkLocalHost, project: string, id: string, directory: string, worktree?: string) {
-  const original = host.readAuthorizationOutput(project);
-  if (!original || original.output.workspace_id !== id || !original.output.realpath_verified) return undefined;
-  const output = original.output.canonical_path, projectCurrent = host.holdAuthorizationProject(original.reference);
+  const original = host.readAuthorizationFolder(project, id);
+  if (!original?.folder || !original.folder.realpath_verified) return undefined;
+  const output = original.folder.canonical_path, projectCurrent = host.holdAuthorizationProject(original.reference);
   if (!worktree && directory !== output) return undefined;
   const physical = () => {
     if (realpathSync.native(directory) !== directory) throw new ActionError("actions.conflict", "原命令目录的真实路径已变化");
@@ -528,7 +572,7 @@ async function holdCommandWorkspace(host: MolisWorkLocalHost, project: string, i
   const physicalIdentity = physical();
   const assertCurrent = () => {
     projectCurrent();
-    const current = host.readAuthorizationOutput(project)?.output;
+    const current = host.readAuthorizationFolder(project, id)?.folder;
     if (current?.workspace_id !== id || current.canonical_path !== output || !current.realpath_verified || physical() !== physicalIdentity) {
       throw new ActionError("actions.conflict", "原命令目录或项目权限已变化");
     }

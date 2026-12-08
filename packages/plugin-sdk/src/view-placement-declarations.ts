@@ -14,20 +14,20 @@ const words = (value: unknown): value is string => typeof value === "string" && 
 const GROUPS: ReadonlySet<string> = new Set(UI_VIEW_GROUPS);
 const RAILS: ReadonlySet<string> = new Set(UI_VIEW_RAILS);
 const HUES: ReadonlySet<string> = new Set(UI_VIEW_HUES);
-// T-362 (BL-543, S-47): a settings page's own address parameters. The defaults (`project`, `desktop`) and the shell's entry parameters
+// T-362 (BL-543, S-47): a settings page's own address parameters. The default (`project`) and the shell's entry parameters
 // (`settings`, `settingsPath`, `embed`) belong to the shell; the lists are explicit and bounded.
 const ADDRESS_QUERY_LIMIT = 8, ADDRESS_HASH_LIMIT = 8;
 const ADDRESS_QUERY_NAME = /^[A-Za-z0-9_-]{1,32}$/u;
 const ADDRESS_HASH = /^#[A-Za-z0-9][A-Za-z0-9._~-]{0,31}$/u;
-const ADDRESS_RESERVED_QUERY = new Set(["project", "desktop", "settings", "settingsPath", "embed"]);
+const ADDRESS_RESERVED_QUERY = new Set(["project", "settings", "settingsPath", "embed"]);
 /** The station ids the Manifest's own actions can create (`workflow_content` with the `create` role). */
-/** The ids of the Manifest's own actions a settings page may read its data with: one version, a query that only reads, for the person. */
+/** The ids of the Manifest's own actions a settings page may read its data with: unique, a query that only reads, for the person. */
 export function settingsReadActions(parsed: PluginManifest): ReadonlySet<string> {
   // Entries that are not objects are the shape rules' to report; this cross-declaration read skips them rather than throwing (W1-04).
   const actions = Array.isArray(parsed.actions) ? parsed.actions.filter((action): boolean => isRecord(action)) : [];
-  const versions = new Map<string, number>();
-  for (const action of actions) versions.set(action.capability_id, (versions.get(action.capability_id) ?? 0) + 1);
-  return new Set(actions.filter(action => versions.get(action.capability_id) === 1 && action.operation === "query" && isRecord(action.action)
+  const counts = new Map<string, number>();
+  for (const action of actions) counts.set(action.capability_id, (counts.get(action.capability_id) ?? 0) + 1);
+  return new Set(actions.filter(action => counts.get(action.capability_id) === 1 && action.operation === "query" && isRecord(action.action)
     && action.action.effect === "read" && Array.isArray(action.action.audiences) && action.action.audiences.includes("user"))
     .map(action => action.capability_id));
 }
@@ -92,15 +92,15 @@ export function viewPlacementProblems(view: UiViewDeclaration, readables: Readon
   if (data !== undefined) {
     if (view.slot !== "settings") problems.push(`视图 ${id} 的 settings_data 只用于 settings 视图`);
     if (!isRecord(data) || !words(data.action)) problems.push(`视图 ${id} 的 settings_data 必须写明 action`);
-    else if (!readables.has(data.action)) problems.push(`视图 ${id} 的 settings_data 指向 ${data.action}，本 Manifest 没有这个只读、面向用户（audience user）、只有一个版本的查询动作`);
+    else if (!readables.has(data.action)) problems.push(`视图 ${id} 的 settings_data 指向 ${data.action}，本 Manifest 没有这个只读、面向用户（audience user）的查询动作`);
   }
   const stage: unknown = view.stage_data;
   if (stage !== undefined) {
     if (view.slot !== "stage" && view.slot !== "navigator") problems.push(`视图 ${id} 的 stage_data 只用于打开舞台的视图（stage 或 navigator）`);
     if (!isRecord(stage) || !words(stage.action)) problems.push(`视图 ${id} 的 stage_data 必须写明 action`);
-    else if (!readables.has(stage.action)) problems.push(`视图 ${id} 的 stage_data 指向 ${stage.action}，本 Manifest 没有这个只读、面向用户（audience user）、只有一个版本的查询动作`);
+    else if (!readables.has(stage.action)) problems.push(`视图 ${id} 的 stage_data 指向 ${stage.action}，本 Manifest 没有这个只读、面向用户（audience user）的查询动作`);
     if (isRecord(stage) && stage.object_action !== undefined && (!words(stage.object_action) || !readables.has(stage.object_action))) {
-      problems.push(`视图 ${id} 的 stage_data.object_action 必须指向本 Manifest 只读、面向用户（audience user）、只有一个版本的查询动作`);
+      problems.push(`视图 ${id} 的 stage_data.object_action 必须指向本 Manifest 只读、面向用户（audience user）的查询动作`);
     }
   }
   const surfaces: unknown = view.stage_surfaces;

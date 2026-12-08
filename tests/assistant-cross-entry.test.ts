@@ -43,12 +43,12 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
   const input = subject.input("同一个真实任务", clock);
   const caller = { actor_id: "web-user", audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: ["schedule:read", "schedule:write"] };
   const offered = await home.host.inspectActions(caller, project.reference);
-  const create = offered.find(view => view.capability_id === subject.create.capability_id), archive = offered.find(view => view.capability_id === subject.archive.capability_id);
-  assert.ok(create); assert.ok(archive);
+  const create = offered.find(view => view.capability_id === subject.create.capability_id), remove = offered.find(view => view.capability_id === subject.delete.capability_id);
+  assert.ok(create); assert.ok(remove);
   const calls = [
-    { name: "change-capability", input: { capability_id: create.capability_id, version: create.version, provider_id: create.provider.provider_id, input } },
+    { name: "change-capability", input: { capability_id: create.capability_id, provider_id: create.provider.provider_id, input } },
     undefined,
-    { name: "change-capability", input: { capability_id: archive.capability_id, version: archive.version, provider_id: archive.provider.provider_id, input: { task_id: "missing" } } },
+    { name: "change-capability", input: { capability_id: remove.capability_id, provider_id: remove.provider.provider_id, input: { task_id: "missing" } } },
     undefined,
   ];
   const network: unknown[] = [];
@@ -70,7 +70,7 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
   const done = await until(async () => { const view = await service.read(started.work.work_id); return view.work.state === "completed" ? view : undefined; }, "create round completed");
   const records = home.host.callLog!.find(roundId).filter(record => record.capability_id === subject.create.capability_id);
   assert.equal(records.length, 1);
-  assert.deepEqual([records[0]!.ok, records[0]!.actor_id, records[0]!.audience, records[0]!.project_id, records[0]!.path],
+  assert.deepEqual([records[0]!.ok, records[0]!.actor_id, records[0]!.audience, records[0]!.project_id, (records[0]! as unknown as Record<string, unknown>).path],
     [true, "web-user", "agent", project.project_id, undefined]);
   assert.equal(done.rounds.length, 1);
   const facts = await home.web.get<{ tasks: Array<{ title: string; instructions: string; clock_label: string; enabled: boolean; next_due_at: string }> }>(subject.path(project.project_id));
@@ -80,11 +80,11 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
   assert.ok(Math.abs(Date.parse(task.next_due_at) - expected.getTime()) < 60_000);
   assert.equal(changed.mock.calls.filter(call => call.arguments[0] === "4bf2ba62-9fbf-4992-afb8-a439d8224336" && call.arguments[1] === project.project_id).length, 1);
   const refusedId = newCallId();
-  await withCallId(refusedId, () => service.send({ work_id: started.work.work_id, text: "归档不存在的任务", request_id: randomUUID() }, {}));
+  await withCallId(refusedId, () => service.send({ work_id: started.work.work_id, text: "删除不存在的任务", request_id: randomUUID() }, {}));
   const refusedReview = await until(async () => { const view = await service.read(started.work.work_id); return view.reviews.length ? view : undefined; }, "actual owner refusal review");
   await withCallId(newCallId(), () => service.outcomes.decide(started.work.work_id, { review_id: refusedReview.reviews[0]!.review_id, version: refusedReview.reviews[0]!.version, decision: "approve" }));
   await until(async () => { const view = await service.read(started.work.work_id); return view.work.state === "completed" && view.rounds.length === 2 ? view : undefined; }, "refused action round completed");
-  const refused = home.host.callLog!.find(refusedId).filter(record => record.capability_id === subject.archive.capability_id);
+  const refused = home.host.callLog!.find(refusedId).filter(record => record.capability_id === subject.delete.capability_id);
   assert.equal(refused.length, 1);
   assert.deepEqual([refused[0]!.ok, refused[0]!.code, refused[0]!.refused, refused[0]!.actor_id, refused[0]!.audience], [false, subject.missing.code, undefined, "web-user", "agent"]);
   assert.deepEqual(home.host.callLog!.find(refusedId.slice(0, 8)), home.host.callLog!.find(refusedId));
@@ -114,7 +114,7 @@ for (const failure of ["disabled", "invalid"] as const) test(`W3-09-2-01 assista
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: Parameters<typeof fetch>[0], init?: RequestInit) => {
     assert.ok(typeof init?.body === "string" || init?.body instanceof Uint8Array); const body: unknown = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body)); requests.push(body);
     assert.ok(requests.length <= 2, "the model receives the refusal and ends the actual round");
-    return requests.length === 1 ? reply({ name: "change-capability", input: { capability_id: create.capability_id, version: create.version, provider_id: create.provider.provider_id,
+    return requests.length === 1 ? reply({ name: "change-capability", input: { capability_id: create.capability_id, provider_id: create.provider.provider_id,
       input: failure === "invalid" ? { ...subject.input("x", "23:00"), title: "x".repeat(201) } : subject.input("不可写的定时", "23:00") } }) : reply(undefined, "没有执行，原内容保留。");
   }));
   const roundId = newCallId(), sent = await withCallId(roundId, () => service.send({ text: "创建定时", request_id: randomUUID() }, { project_ref: project.reference }));
@@ -123,11 +123,13 @@ for (const failure of ["disabled", "invalid"] as const) test(`W3-09-2-01 assista
   assert.equal(requests.length, 2);
   const modelReply = JSON.stringify(requests[1]);
   if (failure === "invalid") assert.ok(modelReply.includes("actions.input_invalid"), "an offered action's input refusal keeps the owner code");
-  else assert.match(modelReply, /EFFECT_NOT_AUTHORIZED.*No capability with that exact identity is offered here/,
-    "SYS-15-S7: stopping the Runtime removes its actions before this round discovers them; no owner action is dispatched");
+  else assert.match(modelReply, /actions\.plugin_disabled|EFFECT_NOT_AUTHORIZED/,
+    "SYS-15-S7 / BL-088: stopping the Runtime refuses its actions before dispatch; no owner action is dispatched");
   if (failure === "disabled") {
     const now = await home.host.inspectActions({ actor_id: "web-user", audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["schedule:write"] }, project.reference);
-    assert.equal(now.some(row => row.capability_id === subject.create.capability_id), false, "a disabled Runtime no longer registers actions");
+    const scheduleCreate = now.find(row => row.capability_id === subject.create.capability_id);
+    assert.ok(!scheduleCreate || (!scheduleCreate.availability.available && scheduleCreate.availability.code === "actions.plugin_disabled"),
+      "a disabled Runtime marks its actions unavailable with actions.plugin_disabled");
     await home.web.post(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: "schedule", expected_revision: await projectPluginRevision(home.web, project.project_id) });
   }
   assert.deepEqual(await home.web.get(subject.path(project.project_id)), before, "both preflight refusals leave all owner tasks unchanged");

@@ -30,6 +30,7 @@ import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { grantMcpActions } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { todoErrors } from "@molis-ai/molis-work-plugin-todo";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { serveNativeHttp } from "./fixtures/native-http.js";
@@ -185,7 +186,7 @@ test("the table puts the platform codes where the roadmap and the old mappers pu
     "actions.connection_required": "unavailable", "actions.unredeemed": "unavailable", "actions.plugin_unavailable": "unavailable",
     "actions.service_unavailable": "unavailable", "actions.host_closed": "unavailable",
     "actions.cancelled": "cancelled", "actions.timeout": "timeout", "actions.rate_limited": "rate_limited", "actions.execution_failed": "internal",
-    "placement.same_location": "invalid", "search.entry_duplicate": "invalid", "files.entry_duplicate": "invalid", "files.too_large": "too_large",
+    "placement.same_location": "invalid", "search.entry_duplicate": "invalid", "files.entry_duplicate": "invalid",
   };
   for (const [code, kind] of Object.entries(kinds)) assert.equal(ACTION_ERROR_KINDS[code as keyof typeof ACTION_ERROR_KINDS], kind, code);
 });
@@ -309,13 +310,13 @@ test("a Runtime route answers a failure with the status of its kind: the platfor
     ["its own words pass", refused(`${id}.refused`), `${id}.refused`],
     ["and so does a shared refusal word", refused("common.error.forbidden"), "common.error.forbidden"],
   ];
-  const fail: ActionDefinition<{ case: number }, never> = { capability_id: "failing.run", version: 1, operation: "command",
+  const fail: ActionDefinition<{ case: number }, never> = { capability_id: "failing.run", operation: "command",
     action: { title: "失败", description: "按编号抛出一种失败", scope: "project", permissions: ["failing:write"], kind: "operation", effect: "local_write", audiences: ["user"], subject_kinds: [],
       input_schema: { type: "object", required: ["case"], properties: { case: { type: "integer" } } } } };
-  const failing: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "failing", kind: "app",
-    publisher: { publisher_id: "example", signature: "home-failing" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const failing: PluginDefinition = { manifest: { plugin_uuid: id, name: "failing", kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "探针" }, { permission: "failing:write", reason: "探针" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [fail],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [fail],
     routes: [{ route_id: "run", method: "POST", path: "/run", permission: "failing:write" }] },
     async start(context) {
       return { kind: "app", actions: [{ ...fail, handle: (_caller, input) => { const n = (input as { case: number }).case; throw n < cases.length ? cases[n]![1] : words[n - cases.length]![1]; } }],
@@ -353,13 +354,13 @@ test("a Runtime route and a plugin action refuse in their plugin's own words in 
     en: { [own]: "Pick a time later than {when}" },
   };
   const probe = (id: string, prefix: string) => {
-    const run: ActionDefinition<{ key: string; owner?: string }, never> = { capability_id: `${prefix}.run`, version: 1, operation: "command",
+    const run: ActionDefinition<{ key: string; owner?: string }, never> = { capability_id: `${prefix}.run`, operation: "command",
       action: { title: "拒绝", description: "按给定的词拒绝", scope: "project", permissions: [`${prefix}:write`], kind: "operation", effect: "local_write", audiences: ["user", "mcp"], subject_kinds: [],
         input_schema: { type: "object", required: ["key"], properties: { key: { type: "string" }, owner: { type: "string" } } } } };
-    const manifest = { plugin_uuid: id, version: "1.0.0", name: prefix, kind: "app" as const,
-      publisher: { publisher_id: "example", signature: `home-${prefix}` }, entrypoints: [{ deployment: "local" as const, entrypoint: "./entry.mjs" }],
+    const manifest = { plugin_uuid: id, name: prefix, kind: "app" as const,
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local" as const, entrypoint: "./entry.mjs" }],
       permissions: [{ permission: "storage:private", reason: "探针" }, { permission: `${prefix}:write`, reason: "探针" }],
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
       ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: prefix } }, actions: [run],
       routes: [{ route_id: "run", method: "POST" as const, path: "/run", permission: `${prefix}:write` }] };
     const definition: PluginDefinition = { manifest,
@@ -525,6 +526,53 @@ test("Host error edge localizes account.*, technical leaks, and opposite-languag
   }
 });
 
+test("B-14 an input that does not fit its contract says which field and why in zh, en and ja, and its Chinese sentence never reaches en/ja", async () => {
+  const schema = { type: "object", required: ["title"], properties: {
+    title: { type: "string", maxLength: 20 }, kind: { type: "string", enum: ["bug", "feature"] }, count: { type: "integer" } } };
+  const refusal = (input: unknown) => {
+    try { assertActionInput(schema, input); } catch (error) { return error; }
+    assert.fail("the input should be refused");
+  };
+  const failures = {
+    "/missing": refusal({}),
+    "/type": refusal({ title: "a", count: "three" }),
+    "/enum": refusal({ title: "a", kind: "chore" }),
+    "/long": refusal({ title: "x".repeat(21) }),
+  };
+  assert.equal((failures["/missing"] as ActionError).code, "actions.input_invalid");
+  const server = await serveNativeHttp(async (request, response, url) => {
+    const failure = failures[url.pathname as keyof typeof failures];
+    if (!failure) return false;
+    const locale = (url.searchParams.get("locale") ?? "zh") as "zh" | "en" | "ja";
+    // Thrown in the Host, and as a body that crossed the extension process.
+    if (url.searchParams.get("routed")) runWithLocale(locale, () => sendLocalWebJson(response, 400, actionErrorBody(failure)));
+    else runWithLocale(locale, () => sendUnhandledWebError(response, failure, request));
+    return true;
+  });
+  try {
+    const expected = {
+      zh: { "/missing": "请填写「title」。", "/type": "「count」填的内容类型不对。", "/enum": "「kind」不是可选的值，请从给出的选项里选。", "/long": "「title」太长了，最多 20 个字符。" },
+      en: { "/missing": "Please fill in “title”.", "/type": "“count” has the wrong kind of value.", "/enum": "“kind” isn’t one of the allowed choices.",
+        "/long": "“title” is too long. Keep it to 20 characters or fewer." },
+      ja: { "/missing": "「title」を入力してください。", "/type": "「count」の値の種類が違います。", "/enum": "「kind」は選べる値ではありません。用意された選択肢から選んでください。",
+        "/long": "「title」が長すぎます。20 文字以内にしてください。" },
+    } as const;
+    for (const [locale, words] of Object.entries(expected)) {
+      for (const [path, sentence] of Object.entries(words)) {
+        for (const routed of ["", "&routed=1"]) {
+          const answer = await server.post(`${path}?locale=${locale}${routed}`, "{}");
+          assert.equal(answer.status, 400);
+          assert.equal(answer.body.code, "actions.input_invalid", `${locale} ${path}`);
+          assert.equal(answer.body.error, sentence, `${locale} ${path}${routed}`);
+          if (locale !== "zh") assert.doesNotMatch(String(answer.body.error), /不符合能力合同|请|内容/u, `${locale} ${path}: no Chinese backend sentence`);
+        }
+      }
+    }
+  } finally {
+    await server.close();
+  }
+});
+
 test("Host error edge preserves English errors with unquoted CJK user titles while replacing raw Chinese/Japanese backend errors", async () => {
   const preservedCases = [
     "Project 季度复盘 was updated by someone else.",
@@ -625,10 +673,15 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
     ["/lease", 500, { error: "STORAGE_UNAVAILABLE: The lease store could not be written.", code: "actions.execution_failed" }, "common.error.storage-unavailable"],
     ["/pool-full", 500, { error: "RESOURCE_CAPACITY_FULL: Publishing these resources would pass the total capacity limit.", code: "actions.execution_failed" }, "common.error.runtime-room-full"],
   ];
+  // A store refused for its version or shape keeps its own Chinese sentence in zh; other languages read the storage words, not 「请检查输入」.
+  const storeRefusals: Array<[string, number, Record<string, unknown>]> = [
+    ["/store-version", 400, { error: "home/home.db 的结构版本是 2，这个版本的 Molis Work 用 1，不能在这里使用。它没有被改动：请备份后移走它让它重建。", code: "storage.schema_version_mismatch" }],
+    ["/store-shape", 400, { error: "home/home.db 里的 notes 与 notes 现在登记的建表语句结构不同。", code: "storage.schema_structure_mismatch" }],
+  ];
   const lookalikes = POOL_FULL_LOOKALIKES.map((error, at) => [`/size-${at}`, { error, code: "actions.execution_failed" }] as const);
   const server = await serveNativeHttp(async (_request, response, url) => {
     const locale = (url.searchParams.get("locale") ?? "zh") as "zh" | "en" | "ja";
-    const entry = runtimeChecks.find(([path]) => path === url.pathname), lookalike = lookalikes.find(([path]) => path === url.pathname);
+    const entry = runtimeChecks.find(([path]) => path === url.pathname) ?? storeRefusals.find(([path]) => path === url.pathname), lookalike = lookalikes.find(([path]) => path === url.pathname);
     if (!entry && !lookalike) return false;
     runWithLocale(locale, () => entry ? sendLocalWebJson(response, entry[1], entry[2]) : sendLocalWebJson(response, 500, lookalike![1]));
     return true;
@@ -637,6 +690,10 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
     for (const phase of ["standalone", "installed"] as const) {
       if (phase === "installed") installHostUiText();
       for (const locale of ["zh", "en", "ja"] as const) {
+        for (const [path, , body] of storeRefusals) {
+          const res = await server.post(`${path}?locale=${locale}`, "{}");
+          assert.equal(res.body.error, locale === "zh" ? body.error : packs[locale].messages["common.error.storage-unavailable"], `${phase}:${locale}:${path}`);
+        }
         for (const [path, , , key] of runtimeChecks) {
           const res = await server.post(`${path}?locale=${locale}`, "{}");
           assert.equal(res.body.error, packs[locale].messages[key], `${phase}:${locale}:${key} matches workbench/${locale}.json verbatim`);

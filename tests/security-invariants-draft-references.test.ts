@@ -16,8 +16,8 @@ test("D0225 draft references expire, consume once and refuse another actor, proj
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   const clients = projects.map(project => host.actionClient(molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path })));
   const caller = (project = 0, actor_id = "alice"): ActionCallContext => ({ actor_id, project_id: projects[project]!.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["ui:drafts"] });
-  const issue = { capability_id: "contextual.draft_reference.issue", version: 1, provider_id: "system.home" };
-  const take = { capability_id: "contextual.draft_reference.take", version: 1, provider_id: "system.home" };
+  const issue = { capability_id: "contextual.draft_reference.issue", provider_id: "system.home" };
+  const take = { capability_id: "contextual.draft_reference.take", provider_id: "system.home" };
   const text = "Project-only private draft 😀";
   try {
     const draft = await clients[0]!.invoke(caller(), issue, { purpose: "project-guidance", text }) as { reference: string; expires_at: string };

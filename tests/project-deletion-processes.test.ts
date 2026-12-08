@@ -4,15 +4,13 @@ import { once } from "node:events";
 import { existsSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { memoryActions, MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contracts/services/memory";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { DEMO_PROJECT_ID, MolisWorkLocalHost, ensureSystemAgentService, molisWorkHostProjectReference, projectDeletedHooksFor, registerAgentSessionsProjectDeletion, type ProjectDeletedOwner } from "@molis-ai/molis-work-app-local-host";
-import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
+import { MolisWorkLocalHost, ensureSystemAgentService, molisWorkHostProjectReference, projectDeletedHooksFor, registerAgentSessionsProjectDeletion, type ProjectDeletedOwner } from "@molis-ai/molis-work-app-local-host";
 import { openMemoryLedger, openTextSearchIndex } from "@molis-ai/molis-work-storage";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { homeBusinessTree } from "./fixtures/home-storage-files.js";
@@ -26,8 +24,6 @@ import { sameProjectBoards } from "./fixtures/board-permission.js";
  * process is only a catalog (the CLI, the uninstaller) with no memory or search service at all. The owner steps that
  * cannot run there stay pending in the receipt for a Host that can; a demo rebuild leaves them to it instead of waiting.
  */
-type Catalog = Awaited<ReturnType<typeof openMolisWorkProjectCatalog>>;
-const input = { actor_id: "test-user", user_confirmed: true };
 const deletion = (id: string, key = `delete-${id}`) => ({ project_id: id, actor_id: "test-user", delete_confirmed: true, idempotency_key: key });
 const pendingOwners = (receipt: { owner_steps: ReadonlyArray<{ owner_id: string; state: string }> }) => receipt.owner_steps.filter(step => step.state === "pending").map(step => step.owner_id);
 function recorder(id: string) {
@@ -118,7 +114,7 @@ test("RAC-105-A-09: a forwarding stdio with no resident refuses binding and dele
   const call = async (name: string, args: Record<string, unknown>) => (await server.handleMessage({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }) as
     { result: { isError: boolean; content: Array<{ text: string }> } }).result;
 
-  const bound = await call("molis_work_v1_context_bind", { project_id: project.project_id, user_confirmed: true });
+  const bound = await call("molis_work_v1_context_bind", { project_id: project.project_id });
   assert.equal(bound.isError, true, bound.content[0]?.text);
   assert.match(bound.content[0]?.text ?? "", /actions.service_unavailable/);
   const deleted = await call("molis_work_v1_project_delete", { project_id: project.project_id, delete_confirmed: true, idempotency_key: "mcp-forwarding-delete" });
@@ -238,114 +234,6 @@ for (const entry of ["unknown", "technical-link"] as const) test(`RAC-105-A-07: 
   } finally { rmSync(file, { force: true }); ledger.close(); await host.close(); }
 });
 
-test("RAC-105-A-07: an occupied Home refuses its business Host before a demo rebuild, and the rebuild works after ownership is available", { timeout: 180_000 }, async t => {
-  const { home } = await scratchHome(t);
-  let withCatalog = withMolisWorkProjectCatalog;
-  let host: MolisWorkLocalHost | undefined;
-  const created = (await withCatalog({ homeDirectory: home }, catalog => catalog.ensureDemoProject(input)));
-  const held = await holdAgentRuntime(home);
-  t.after(async () => { await held.release(); await host?.close(); });
-  const files = recorder("test-files");
-  const dispose = projectDeletedHooksFor(home).register(files.owner);
-  t.after(dispose);
-
-  assert.equal(created.status, "created", "there is no earlier demo, so there is nothing for the runtime to clear");
-  assert.deepEqual(files.calls, []);
-  const before = homeBusinessTree(home);
-  assert.throws(() => { host = new MolisWorkLocalHost({ homeDirectory: home }); }, { code: "storage.owner.busy" });
-  assert.deepEqual(homeBusinessTree(home), before);
-  assert.deepEqual(files.calls, [], "no owner cleared a part before the rebuild refused: the runtime is only busy, and a retry can clear it");
-  assert.equal(existsSync(created.project.database_path), true, "the demo is as it was");
-
-  await held.release();
-  host = new MolisWorkLocalHost({ homeDirectory: home });
-  withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
-  ensureSystemAgentService(host, home, withCatalog);
-  const rebuilt = (await withCatalog({ homeDirectory: home }, catalog => catalog.resetDemoProject(input)));
-  assert.deepEqual(files.calls, [DEMO_PROJECT_ID]);
-  assert.equal(rebuilt.owners_left, undefined, "an executor that has the runtime leaves nothing to anyone");
-});
-
-test("a process without the Agent runtime rebuilds the demo, clears what it can, and reports what it left to Molis Work", async t => {
-  const { home } = await scratchHome(t);
-  let withCatalog = withMolisWorkProjectCatalog;
-  await ranBefore(home);
-  (await withCatalog({ homeDirectory: home }, catalog => catalog.ensureDemoProject(input)));
-  const sparks = () => { const store = openLingguangStore(home, DEMO_PROJECT_ID); try { return store.list().map(spark => spark.title); } finally { store.close(); } };
-  const addSpark = (title: string) => { const store = openLingguangStore(home, DEMO_PROJECT_ID); store.create({ title, body: "私密" }); store.close(); };
-  addSpark("重建前的想法");
-  const files = recorder("test-files");
-  const dispose = projectDeletedHooksFor(home).register(files.owner);
-  t.after(dispose);
-
-  const rebuilt = (await withCatalog({ homeDirectory: home }, catalog => catalog.resetDemoProject(input)));
-
-  assert.equal(rebuilt.status, "reset", "the rebuild is not refused for what only a running Molis Work can clear");
-  assert.deepEqual(rebuilt.owners_left, ["memory", "search"], "it says which owners it left");
-  assert.deepEqual(files.calls, [DEMO_PROJECT_ID], "every owner that could clear here did");
-  assert.deepEqual(sparks(), [], "what the file-level owners kept for the old demo is gone");
-  assert.equal(existsSync(rebuilt.project.database_path), true);
-});
-
-test("a catalog-only process leaves the memory and search steps pending for the next Host, and the demo is not made again until they are done", async t => {
-  const { home } = await scratchHome(t);
-  let withCatalog = withMolisWorkProjectCatalog;
-  await ranBefore(home);
-  (await withCatalog({ homeDirectory: home }, catalog => catalog.ensureDemoProject(input)));
-
-  const removed = (await withCatalog({ homeDirectory: home }, catalog => catalog.removeDemoProject({ project_id: DEMO_PROJECT_ID, actor_id: "test-user", delete_confirmed: true, idempotency_key: "demo-remove-1" })));
-  assert.equal(removed.deletion.cleanup_state, "pending", "the receipt is not complete while memory and search are still there");
-  assert.deepEqual(pendingOwners(removed.deletion), ["memory", "agent-sessions", "search"]);
-  assert.ok(removed.deletion.owner_steps.filter(step => step.state === "complete").length >= 1, "the file-level owners cleared their part");
-  await assert.rejects(async () => (await withCatalog({ homeDirectory: home }, catalog => catalog.ensureDemoProject(input))), /清理/);
-  assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjects())).some(project => project.project_id === DEMO_PROJECT_ID), false, "no demo is made over memories that are still there");
-
-  // The next Host has the services: its owners take the steps over.
-  const memory = recorder("memory"), sessions = recorder("agent-sessions"), search = recorder("search");
-  const disposers = [memory, sessions, search].map(each => projectDeletedHooksFor(home).register(each.owner));
-  try {
-    assert.equal(((await withCatalog({ homeDirectory: home }, catalog => catalog.ensureDemoProject(input)))).status, "created");
-    assert.deepEqual([memory.calls, sessions.calls, search.calls], [[DEMO_PROJECT_ID, DEMO_PROJECT_ID], [DEMO_PROJECT_ID, DEMO_PROJECT_ID], [DEMO_PROJECT_ID, DEMO_PROJECT_ID]], "each ran the pending step of the receipt, then cleared again for the new demo");
-    assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions())).find(item => item.deletion_id === removed.deletion.deletion_id)?.cleanup_state, "complete");
-  } finally { for (const dispose of disposers) dispose(); }
-});
-
-test("a catalog-only process makes the demo again over a deletion whose owner steps a Host finished, but not over one recorded before owner steps", async t => {
-  const { home } = await scratchHome(t);
-  let withCatalog = withMolisWorkProjectCatalog;
-  await ranBefore(home);
-  (await withCatalog({ homeDirectory: home }, catalog => catalog.ensureDemoProject(input)));
-  // A Host (memory, conversation and search owners of its own) deletes the demo; every step of the receipt is complete.
-  const hostOwners = [recorder("memory"), recorder("agent-sessions"), recorder("search")].map(each => projectDeletedHooksFor(home).register(each.owner));
-  try {
-    const removed = (await withCatalog({ homeDirectory: home }, catalog => catalog.removeDemoProject({ project_id: DEMO_PROJECT_ID, actor_id: "test-user", delete_confirmed: true, idempotency_key: "demo-remove-1" })));
-    assert.equal(removed.deletion.cleanup_state, "complete");
-  } finally { for (const dispose of hostOwners) dispose(); }
-
-  // Back in a catalog-only process: the receipt says memory and search already ran, so they need not run again.
-  assert.equal(((await withCatalog({ homeDirectory: home }, catalog => catalog.ensureDemoProject(input)))).status, "created");
-  await withCatalog({ homeDirectory: home }, catalog => catalog.removeDemoProject({ project_id: DEMO_PROJECT_ID, actor_id: "test-user", delete_confirmed: true, idempotency_key: "demo-remove-2" }))
-    .then(result => assert.equal(result.deletion.cleanup_state, "pending"));
-  // A receipt from before owner steps proves nothing about them: with no Host to clear them, no demo is made.
-  const receipts = new DatabaseSync(join(home, "projects", "catalog.db"));
-  try { receipts.exec("PRAGMA busy_timeout = 5000; DELETE FROM project_deletion_steps; UPDATE project_deletions SET cleanup_state = 'complete', cleanup_error = NULL"); } finally { receipts.close(); }
-  await assert.rejects(async () => (await withCatalog({ homeDirectory: home }, catalog => catalog.ensureDemoProject(input))), /Molis Work/);
-  assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjects())).some(project => project.project_id === DEMO_PROJECT_ID), false);
-});
-
-test("a catalog-only process in a Home that never ran the app has no memory or search to wait for", async t => {
-  const { home } = await scratchHome(t);
-  const withCatalog = withMolisWorkProjectCatalog;
-  (await withCatalog({ homeDirectory: home }, catalog => catalog.ensureDemoProject(input)));
-  const removed = (await withCatalog({ homeDirectory: home }, catalog => catalog.removeDemoProject({ project_id: DEMO_PROJECT_ID, actor_id: "test-user", delete_confirmed: true, idempotency_key: "demo-remove-1" })));
-  assert.equal(removed.deletion.cleanup_state, "complete");
-  assert.deepEqual(removed.deletion.owner_steps.filter(step => ["memory", "agent-sessions", "search"].includes(step.owner_id)).map(step => step.state), ["complete", "complete", "complete"]);
-  assert.equal(((await withCatalog({ homeDirectory: home }, catalog => catalog.ensureDemoProject(input)))).status, "created");
-  const rebuilt = (await withCatalog({ homeDirectory: home }, catalog => catalog.resetDemoProject(input)));
-  assert.equal(rebuilt.status, "reset");
-  assert.equal(rebuilt.owners_left, undefined, "nothing was left: there is no runtime or index that could hold anything");
-});
-
 test("a Host finishes the deletions other processes left pending, as it starts and while it runs", { timeout: 60_000 }, async t => {
   const { home } = await scratchHome(t);
   let withCatalog = withMolisWorkProjectCatalog;
@@ -380,65 +268,6 @@ test("a Host finishes the deletions other processes left pending, as it starts a
   ready = true;
   assert.equal(await settled(projects[1]!), "complete", "a deletion made while the Host runs is finished without a restart");
   assert.deepEqual([...new Set(late.calls)].sort(), [...projects].sort());
-});
-
-test("the public CLI removes the demo, says what waits for a running Molis Work, and does not make the demo again until that is done", { timeout: 180_000 }, async t => {
-  const directory = await mkdtemp(join(tmpdir(), "molis-project-deletion-cli-"));
-  const home = join(directory, "home");
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  await withMolisWorkProjectCatalog({ homeDirectory: home }, () => undefined);
-  await ranBefore(home);
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-  const demo = (action: string, ...flags: string[]) => spawnSync(process.execPath, [join(root, "dist", "cli", "main.js"), "demo", action, "--home", home, "--confirm", ...flags], { cwd: root, env: process.env, encoding: "utf8" });
-
-  const created = demo("create", "--json");
-  assert.equal(created.status, 0, created.stderr);
-  const removed = demo("remove");
-  assert.equal(removed.status, 0, removed.stderr);
-  assert.match(removed.stdout, /memory、agent-sessions、search/, "it says which data is left for a running Molis Work");
-  const again = demo("create");
-  assert.notEqual(again.status, 0, "no demo over memories that are still there");
-  assert.match(again.stderr + again.stdout, /清理/);
-
-  const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
-  try {
-    const receipt = catalog.listProjectDeletions()[0]!;
-    assert.equal(receipt.cleanup_state, "pending");
-    assert.deepEqual(pendingOwners(receipt), ["memory", "agent-sessions", "search"]);
-    assert.equal(catalog.listProjects().some(project => project.project_id === DEMO_PROJECT_ID), false);
-  } finally { catalog.close(); }
-});
-
-test("the public CLI rebuilds the demo in a Home that has an Agent runtime, and says what it left to a running Molis Work", { timeout: 180_000 }, async t => {
-  const directory = await mkdtemp(join(tmpdir(), "molis-project-deletion-cli-reset-"));
-  const home = join(directory, "home");
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  await withMolisWorkProjectCatalog({ homeDirectory: home }, () => undefined);
-  await ranBefore(home);
-  const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-  const demo = (action: string, ...flags: string[]) => spawnSync(process.execPath, [join(root, "dist", "cli", "main.js"), "demo", action, "--home", home, "--confirm", ...flags], { cwd: root, env: process.env, encoding: "utf8" });
-  const sparks = () => { const store = openLingguangStore(home, DEMO_PROJECT_ID); try { return store.list().map(spark => spark.title); } finally { store.close(); } };
-
-  assert.equal(demo("create").status, 0);
-  const store = openLingguangStore(home, DEMO_PROJECT_ID); store.create({ title: "重建前的想法", body: "私密" }); store.close();
-  assert.deepEqual(sparks(), ["重建前的想法"]);
-
-  const reset = demo("reset");
-
-  assert.equal(reset.status, 0, `the documented upgrade step works where the app has run: ${reset.stderr}`);
-  assert.match(reset.stdout, /已重置/);
-  assert.match(reset.stdout, /memory、search/, "it names the data it did not clear");
-  assert.match(reset.stdout, /重建 demo/, "and says where to clear it");
-  assert.deepEqual(sparks(), [], "what the Home libraries kept for the old demo is cleared");
-  const json = demo("reset", "--json");
-  assert.equal(json.status, 0, json.stderr);
-  assert.deepEqual(JSON.parse(json.stdout).owners_left, ["memory", "search"]);
-
-  const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
-  try {
-    assert.equal(catalog.listProjects().some(project => project.project_id === DEMO_PROJECT_ID), true, "the demo is there");
-    assert.deepEqual(catalog.listProjectDeletions(), [], "a rebuild is not a deletion: no receipt");
-  } finally { catalog.close(); }
 });
 
 for (const boundary of ["before", "after"]) test(`ARF-1 crash ${boundary} staging the project resumes from the same durable receipt`, async t => {

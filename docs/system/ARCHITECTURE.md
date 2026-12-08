@@ -1,9 +1,5 @@
 # Molis Work 系统架构
 
-> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
-> 核心收口：只守 `C-01..C-12` 硬安全底线、`L5-01..L5-14` 物理底线与【不干涉原则 / 平台-插件彻底解耦（`S01..S22` Opt-In Manifest）】，全员插件统一为唯一 `plugin_uuid`、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），登录仍为必需（已登录后断网或登录过期只暂停同步、不锁本机数据），权限与跨能力同域默认放行收口至 `UnifiedPermissionService`（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
-> 本文中涉及双轨插件宿主、`databases.project` / Home 级插件库、签名集成包、分表 `process_items` 与 `artifact_type_id + schema_version`、双套首页引擎、`horizontal/connector-host`、`horizontal/evidence`、`packages/im-ui` 与 `apps/server` 的条款仅为过渡期现役记录，将于 `113-3`～`113-8` 随代码同步收敛。
-
 状态：已确认（F1）  
 详细 Contract：[`specs/molis-work-architecture-reorganization/spec.md`](../../specs/molis-work-architecture-reorganization/spec.md)
 
@@ -27,7 +23,7 @@ Desktop / Workbench / CLI / MCP（stdio MCP 经动作网关转发）
 
 - `User` 是个人身份和 Personal 数据 owner。
 - `Team` 是成员、权限和 Team Plugin 决策的边界。
-- `Project` 是工作边界。插件通过 Manifest 声明存储。使用 `databases.project` 的插件在所属分区主库中提交事务，使用 `databases.partition` 的插件在每个启用它的分区持有独立库（`<分区根>/libraries/<plugin_uuid>.db`）。待办、Pages 和 Work Brief 均采用独立库；[事实总账](../SSOT-MATRIX.md)列出各插件的主人。
+- `Project` 是工作边界。全部有状态插件通过 Manifest `databases.partition` 声明存储，在每个启用它的分区持有独立 WAL 分区库（`<分区根>/libraries/<plugin_uuid>.db`），并按 `(plugin, partition)` 独立实例化（第 113 批 `113-4 ②` 已删除 `databases.project`、`PARTITION_MAIN_GROUP` 与 `ProjectPluginPlatform`）；[事实总账](../SSOT-MATRIX.md)列出各插件的主人。
 - `Space` 是账号级本地/个人资产隔离边界；Home 内「个人空间」仍是保留身份的项目分区，不列为项目、不能改名或删除。
 - `project_id` 是唯一的 Project identity：目录条目用它标识项目，宿主据此选择分区主库。Goals 在该库内用单行记录保存当前目标。不创造平行的 Board 产品概念。
 
@@ -43,11 +39,11 @@ Desktop / Workbench / CLI / MCP（stdio MCP 经动作网关转发）
 
 ### Horizontal Service
 
-回答“这类技术工作怎样可靠执行”。包括连接器宿主（`horizontal/connector-host`）、定时调度与到期登记（`horizontal/scheduler`）、本机终端宿主（`horizontal/runtime-host`）、Agent 与模型运行时（`horizontal/agent-host`）以及中央账号协议与宿主会话适配（`horizontal/account`）。它可以保存 cursor、lease、retry 等技术状态，但不拥有、也不决定插件或 Module 的业务结果；跨插件的产品策略归下一类。
+回答“这类技术工作怎样可靠执行”。包括定时调度与到期登记（`horizontal/scheduler`）、本机终端宿主（`horizontal/runtime-host`）、Agent 与模型运行时（`horizontal/agent-host`）以及中央账号协议与宿主会话适配（`horizontal/account`）；原连接器宿主存储（`horizontal/connector-host`）已于 `SLIM-09` 并入宿主 `apps/local-host/src/connectors/`。它可以保存 cursor、lease、retry 等技术状态，但不拥有、也不决定插件或 Module 的业务结果；跨插件的产品策略归下一类。
 
 ### 平台产品服务
 
-回答“跨插件的产品行为由谁统一管”。目录与归属见[事实总账 §6](../SSOT-MATRIX.md#6-horizontal-services-与平台产品服务)，包括记忆（`horizontal/memory`）、放置（`horizontal/placement`）、系统搜索（`horizontal/search`）、项目资料（`horizontal/knowledge`）、呈现组合（`horizontal/surfaces`）、能力包目录（`horizontal/kit`）、主线服务（`horizontal/mainline`，事项线的读取、后台任务总表的读取与命令，第 32 批起）、Home 外观（`horizontal/appearance`）、观测采集（`horizontal/observation`）、端到端评测（`horizontal/evaluation`）、外部会话（`horizontal/sessions`）、项目自动化建议（`horizontal/automation-recommender`）、场景包（`horizontal/blueprints`）、项目首页（`horizontal/home`）、项目审批与可信决定（`horizontal/permissions`），以及统一工作分区基础设施证据持有账本（`horizontal/evidence`）与随本人设置（`horizontal/person-settings`）；情境排序在 `packages/kernel` 的 `contextual.ts`，是内核里的例外。它们可以持有跨插件的策略——哪些内容可以记住、对象放在哪里、搜索结果怎样按调用者权限聚合、呈现怎样按位置和对象组合、能力包怎样现算、外观怎样选择与恢复默认、情境里先给用户看什么——也可以保存本服务自己的机制记录，例如记忆的开关与候选、放置的关联与来源、可删除重建的搜索索引、外部会话的读取范围与归属决定、项目自动化建议偏好、平台可信决定与项目审批规则；但不拥有任何业务事实：对象事实总向所有者读取，策略不改写插件或 Module 的事实，也不替它们决定业务结果。它们的能力以系统动作登记在同一个动作目录里，情境排序是目前唯一的例外：它只给工作台自己的选区条用，只有工作台的 HTTP 传输（`/api/contextual/*`），准备输入与上报信号都经调用者自己的动作，判断只排序、不执行（2026-10-10 的日常取舍；删除条件：助理、工作流、MCP 或插件要用情境推荐时，把它做成只读的系统动作，HTTP 改为调这个动作）。代码位置暂不变动：上述服务在 `horizontal/` 下，情境排序在 `packages/kernel` 里与内核核心分开（边界规则见 [包边界](PACKAGE-BOUNDARIES.md) §6，`113-2` 起由评审把关）。
+回答“跨插件的产品行为由谁统一管”。目录与归属见[事实总账 §6](../SSOT-MATRIX.md#6-horizontal-services-与平台产品服务)，包括记忆（`horizontal/memory`）、放置（`horizontal/placement`）、系统搜索（`horizontal/search`）、项目资料（`horizontal/knowledge`）、呈现组合（`horizontal/surfaces`）、能力包目录（`horizontal/kit`）、主线服务（`horizontal/mainline`，事项线的读取、后台任务总表的读取与命令，第 32 批起）、Home 外观（`horizontal/appearance`）、观测采集（`horizontal/observation`）、端到端评测（`horizontal/evaluation`）、外部会话（`horizontal/sessions`）、场景包（`horizontal/blueprints`）以及项目审批与可信决定（`horizontal/permissions`）；原独立包 `horizontal/home` 已退场、证据持有账本（`horizontal/evidence`）已于 `SLIM-05` 并入 `packages/storage`（`home/home.db` `evidence_holds`）、随本人设置（`horizontal/person-settings`）与项目自动化建议（`horizontal/automation-recommender`）已于 `BLIND-28` 并入宿主 `apps/local-host/src/{person-settings,automation-recommender}/`；情境排序在 `packages/kernel` 的 `contextual.ts`，是内核里的例外。它们可以持有跨插件的策略——哪些内容可以记住、对象放在哪里、搜索结果怎样按调用者权限聚合、呈现怎样按位置和对象组合、能力包怎样现算、外观怎样选择与恢复默认、情境里先给用户看什么——也可以保存本服务自己的机制记录，例如记忆的开关与候选、放置的关联与来源、可删除重建的搜索索引、外部会话的读取范围与归属决定、项目自动化建议偏好、平台可信决定与项目审批规则；但不拥有任何业务事实：对象事实总向所有者读取，策略不改写插件或 Module 的事实，也不替它们决定业务结果。它们的能力以系统动作登记在同一个动作目录里，情境排序是目前唯一的例外：它只给工作台自己的选区条用，只有工作台的 HTTP 传输（`/api/contextual/*`），准备输入与上报信号都经调用者自己的动作，判断只排序、不执行（2026-10-10 的日常取舍；删除条件：助理、工作流、MCP 或插件要用情境推荐时，把它做成只读的系统动作，HTTP 改为调这个动作）。代码位置暂不变动：上述服务在 `horizontal/` 下，情境排序在 `packages/kernel` 里与内核核心分开（边界规则见 [包边界](PACKAGE-BOUNDARIES.md) §6，`113-2` 起由评审把关）。
 
 工作台另有两个[平台自带入口](../../apps/local-host/src/host-surface-list.ts)。插件创作台（`horizontal/plugin-studio`，47-1 C）拥有草稿、构建与发布记录，产出的插件走统一签名、安装和运行机制。置物架（`modules/shelf`，44B）在 Home 启动，持有个人材料与副本，始终可以从工作台打开。两者均由平台登记，无需在项目中安装。
 
@@ -95,7 +91,7 @@ Goals 是内置插件，拥有 Goal 的事实；成果（Artifacts）的正式�
 
 Local Host 是用户真正工作的地方，组合完整 Module、Horizontal Service、平台产品服务、Plugin Runtime、Storage 和 Adapter。Desktop、Workbench、CLI、MCP 共享同一个 Host 能力，不各自维护一套业务状态。
 
-AP2 已落地 embedded Local Host：typed Capability/Client Contract、Kernel registry、按 Project 复用的单 Runtime，以及 Web/CLI/MCP 的统一兼容装配。其中 typed 通道与 Kernel 的 typed 注册是 AP2 当时的形态，R8 已删：现在能力只经 `registerAction` 注册成动作，进同一个动作目录。一个 Home 只有一个常驻宿主（Web 服务）持有执行；stdio MCP 等其他进程经本机动作网关（`/api/internal/action-service`）转发给它。详细边界见 [`LOCAL-HOST.md`](../platform/LOCAL-HOST.md)。
+AP2 已落地 embedded Local Host：typed Capability/Client Contract、Kernel registry、按 Project 复用的单 Runtime，以及 Web/CLI/MCP 的统一兼容装配。其中 typed 通道与 Kernel 的 typed 注册是 AP2 当时的形态，R8 已删：现在能力只经 `registerAction` 注册成动作，进同一个动作目录。一个 Home 只有一个常驻宿主（Web 服务）持有执行；stdio MCP、命令行等其他进程经本机动作网关（`/api/internal/action-service`，常驻 Host 唯一的内部地址；管理操作、连接工具、命令行装插件、在线快照与账号连接都经它按请求体 `operation` 分派）转发给它。详细边界见 [`LOCAL-HOST.md`](../platform/LOCAL-HOST.md)。
 
 AP4 已把 Desktop 的启动配方、Panel lifecycle、Capsule presentation 和 Tauri native adapter 迁入 `apps/desktop`（胶囊在第 44 批删除）。Desktop 通过 port 使用 Project/context 能力，不直接拥有 Projects Store；`apps/desktop/src-tauri/` 只保留发布配置。当前能力和未来系统通知、Keychain、App updater 的边界见 [`DESKTOP.md`](../platform/DESKTOP.md)。
 

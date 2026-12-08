@@ -24,7 +24,7 @@ function fixture(t: test.TestContext, options: { demo?: string[]; now?: () => Da
   const home = mkdtempSync(join(tmpdir(), "observation-layer-"));
   const secrets = memorySecrets(), projects = new Set(["p1", "p2", ...(options.demo ?? [])]);
   const env: ObservationEnvironment = { platformVersion: "0.test", now: options.now ?? (() => new Date()),
-    projectClass: id => projects.has(id) ? (options.demo?.includes(id) ? "regenerable_demo" : "user") : undefined };
+    projectClass: id => projects.has(id) ? "user" : undefined };
   const open = () => new ObservationLayer({ home, env, keys: has => observationKeys(secrets, has), flushDelayMs: 5, batchRows: options.batchRows });
   let layer = open();
   t.after(() => { layer.close(); rmSync(home, { recursive: true, force: true }); });
@@ -33,10 +33,10 @@ function fixture(t: test.TestContext, options: { demo?: string[]; now?: () => Da
     records: (filter?: Parameters<typeof readRecords>[1]) => { layer.flush(); return readRecords(db(), filter); } };
 }
 
-const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "local-person", actor_kind: "user", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], call_id: "call-1", ...extra });
-const agent = (extra: Partial<ActionCallContext> = {}): ActionCallContext => person({ actor_id: "agent-1", actor_kind: "runtime", audience: "agent", principal: { kind: "assistant" }, runtime_session_id: "rs-1", ...extra });
+const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "local-person", project_id: "p1", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], call_id: "call-1", ...extra });
+const agent = (extra: Partial<ActionCallContext> = {}): ActionCallContext => person({ actor_id: "agent-1", audience: "agent", principal: { kind: "assistant" }, runtime_session_id: "rs-1", ...extra });
 /** A plugin's Host-issued caller, as the platform gives it to a system action. */
-const pluginCaller = (plugin_id: string, install_id: string): ActionCallContext => person({ audience: "plugin", principal: { kind: "plugin", plugin_uuid: { plugin_id, install_id, actor_id: "x", project_id: "p1", declaration: { manifest: {} as never }, assertActive: () => {} }.plugin_id }, actor_kind: "runtime",
+const pluginCaller = (plugin_id: string, install_id: string): ActionCallContext => person({ audience: "plugin", principal: { kind: "plugin", plugin_uuid: { plugin_id, install_id, actor_id: "x", project_id: "p1", declaration: { manifest: {} as never }, assertActive: () => {} }.plugin_id },
   host_plugin: { plugin_id, install_id, actor_id: "x", project_id: "p1", declaration: { manifest: {} as never }, assertActive: () => {} } });
 /** Runs the report handler as the dispatcher would; it answers synchronously, from the queue. */
 const reporter = (layer: ObservationLayer, shellEntry: (caller: ActionCallContext) => void = () => {}) => {
@@ -47,8 +47,8 @@ const reporter = (layer: ObservationLayer, shellEntry: (caller: ActionCallContex
     return result;
   };
 };
-const read: ExitAction = { capability_id: "notes.list", version: 1, provider_id: "notes-install", operation: "query" };
-const write: ExitAction = { capability_id: "notes.create", version: 1, provider_id: "notes-install", operation: "command" };
+const read: ExitAction = { capability_id: "notes.list", provider_id: "notes-install", operation: "query" };
+const write: ExitAction = { capability_id: "notes.create", provider_id: "notes-install", operation: "command" };
 const done = (input: unknown, result: unknown, extra: Partial<ExitObservation> = {}): ExitObservation =>
   ({ invocation_id: `inv-${Math.random()}`, started_at: Date.now() - 5, ended_at: Date.now(), handler_started: true, input, result, outcome: { ok: true }, aborted: false, ...extra });
 
@@ -151,17 +151,20 @@ test("OCL-11: credential shapes are redacted before a snapshot is kept, and the 
   assert.ok(!JSON.stringify(f.records()).includes("abc.def"), "no credential shape is kept in detail");
 });
 
-test("OCL-09: a snapshot over the size limit keeps its digest and length, and counts as a truncation", t => {
-  const f = fixture(t);
-  f.layer.observed(agent(), write, done({ body: "x".repeat(OBSERVATION_LIMITS.snapshot_bytes + 10) }, { ok: true }));
+test("SLIM-20-L1n OCL-09 keeps the complete snapshot over 4 MiB", t => {
+  const f = fixture(t), body = "x".repeat(4 * 1024 * 1024) + "tail";
+  f.layer.observed(agent(), write, done({ body }, { ok: true }));
   const input = f.records()[0]!.evidence.find(item => item.role === "input")!.ref;
-  assert.ok(input.kind === "missing" && input.reason === "truncated" && input.bytes! > OBSERVATION_LIMITS.snapshot_bytes);
-  assert.equal(readCoverage(f.db())[0]!.truncated, 1);
+  assert.ok(input.kind === "snapshot");
+  assert.deepEqual(JSON.parse(snapshotText(f.db(), observed(f.layer, (_db, keys) => keys)!.value, input.digest)!), { body });
+  assert.equal(readCoverage(f.db())[0]!.truncated, 0);
 });
 
-test("OCL-13: a demonstration project's records are demo, a source scope classes its work, and the scope closes when its run ends", async t => {
+test("OCL-13: a source scope classes its work, and the scope closes when its run ends", async t => {
   const f = fixture(t, { demo: ["demo-1"] });
-  f.layer.observed(agent({ project_id: "demo-1" }), write, done({}, {}));
+  await withObservationSource("demo" as never, async () => {
+    f.layer.observed(agent({ project_id: "demo-1" }), write, done({}, {}));
+  });
   let later: (() => void) | undefined;
   await withObservationSource("first_read", async () => {
     f.layer.observed(agent({ call_id: "sync" }), write, done({ n: 1 }, {}));
@@ -197,7 +200,7 @@ test("OCL-15: a reporter's day quota holds across a restart, and the overflow is
   const plugin = pluginCaller("spam", "spam-install");
   const facts = (n: number, offset = 0) => Array.from({ length: n }, (_, i) => ({ fact: `spam.f${i + offset}`, outcome: "succeeded" }));
   let call = reporter(f.layer);
-  for (let sent = 0; sent < OBSERVATION_LIMITS.facts_per_reporter_day; sent += OBSERVATION_LIMITS.facts_per_report) call(plugin, facts(OBSERVATION_LIMITS.facts_per_report, sent));
+  for (let sent = 0; sent < OBSERVATION_LIMITS.facts_per_reporter_day; sent += 100) call(plugin, facts(100, sent));
   f.layer.flush();
   call = reporter(f.reopen());
   for (let i = 0; i < 3; i++) assert.throws(() => call(plugin, facts(2, i * 2)), /observation\.report_quota_exceeded|上限/u);
@@ -208,12 +211,22 @@ test("OCL-15: a reporter's day quota holds across a restart, and the overflow is
   assert.ok(!readCoverage(f.db()).some(row => row.fact === "spam.f20000"));
 });
 
-test("OCL-15: a report over 1 MiB of content is turned down whole", t => {
-  const f = fixture(t);
-  const plugin = pluginCaller("notes", "i");
-  const big = { fact: "notes.x", outcome: "succeeded", evidence: [{ role: "body", ref: { kind: "content", media_type: "text/plain", text: "y".repeat(OBSERVATION_LIMITS.report_content_bytes + 1) } }] };
-  assert.throws(() => reporter(f.layer)(plugin, [big]), /observation\.report_too_large|1 MiB/u);
-  assert.equal(f.records().length, 0);
+test("SLIM-20-L1n OCL-15 keeps every fact, subject, detail and evidence supplied by the reporting plugin", t => {
+  const f = fixture(t), plugin = pluginCaller("notes", "i"), body = "y".repeat(1024 * 1024) + "tail";
+  const subjects = Array.from({ length: 17 }, (_, i) => ({ kind: "note", id: `n${i}` }));
+  const detail = Object.fromEntries(Array.from({ length: 33 }, (_, i) => [`field${i}`, "word".repeat(130)]));
+  const evidence = subjects.map(({ id }) => ({ role: id, ref: { kind: "content", media_type: "text/plain", text: id === "n16" ? body : id } }));
+  const facts = Array.from({ length: 101 }, (_, i) => ({ fact: `notes.f${i}`, outcome: "succeeded", ...(i === 100 ? { subjects, detail, evidence } : {}) }));
+  assert.deepEqual(reporter(f.layer)(plugin, facts), { accepted: 101, rejected: [] });
+  const records = f.records();
+  assert.deepEqual(records.map(one => one.fact).sort(), facts.map(one => one.fact).sort());
+  const last = records.find(one => one.fact === "notes.f100")!;
+  assert.deepEqual(last.subjects, subjects);
+  assert.deepEqual(last.detail, detail);
+  assert.deepEqual(last.evidence.map(one => one.role), subjects.map(one => one.id));
+  const ref = last.evidence.at(-1)!.ref;
+  assert.ok(ref.kind === "snapshot");
+  assert.equal(snapshotText(f.db(), observed(f.layer, (_db, keys) => keys)!.value, ref.digest), body);
 });
 
 // The clean-up half of OCL-12. Retention, expiry, quotas and the manual clean-up are batch 29's (contract-design §1).
@@ -305,10 +318,10 @@ test("OCL-15: a run that ended without writing its queue shows the stretch since
 
 test("OCL-11: the exit never records the observation layer's own calls, known by the provider that answered, not by the name", t => {
   const f = fixture(t);
-  f.layer.observed(person(), { capability_id: "observation.report", version: 1, provider_id: "system.observation", operation: "command" }, done({}, {}));
+  f.layer.observed(person(), { capability_id: "observation.report", provider_id: "system.observation", operation: "command" }, done({}, {}));
   assert.equal(f.records().length, 0);
-  f.layer.observed(person(), { capability_id: "observation.lookalike", version: 1, provider_id: "847a42b1-7b1e-446f-b4cb-032d145f1208", operation: "command" }, done({}, {}));
-  assert.deepEqual(f.records().map(record => record.subjects[0]), [{ kind: "action", id: "observation.lookalike@1" }], "another provider's look-alike is recorded");
+  f.layer.observed(person(), { capability_id: "observation.lookalike", provider_id: "847a42b1-7b1e-446f-b4cb-032d145f1208", operation: "command" }, done({}, {}));
+  assert.deepEqual(f.records().map(record => record.subjects[0]), [{ kind: "action", id: "observation.lookalike" }], "another provider's look-alike is recorded");
 });
 
 test("OCL-01: an exit record names the runtime client that acted, from the Host's audit name and never from input", t => {
@@ -393,4 +406,19 @@ test("F-horiz-runtime-21: stale read fold target falls back to INSERT when its p
   f.layer.observed(agent(), read, done({ q: "fold-fallback" }, { items: ["v1"] }));
   f.layer.flush();
   assert.equal(readRecords(f.db()).length, 1, "stale fold UPDATE with 0 changes must fall back to INSERT");
+});
+
+test("SLIM-20-L1-resource SLIM-20-L1s report admission charges detail and subjects before queueing, including their UTF-8 and JSON escapes", t => {
+  const f = fixture(t), caller = pluginCaller("notes", "notes-test");
+  const fact = { fact: "notes.saved", outcome: "succeeded", detail: { note: '引號"🙂\n'.repeat(35) }, subjects: [{ kind: "note", id: "一".repeat(80) }] };
+  const size = Buffer.byteLength(JSON.stringify({ facts: [fact] }));
+  reporter(f.layer)(caller, [fact]);
+  f.layer.flush();
+  const db = f.db(), reporterId = "install:notes-test";
+  assert.equal(db.prepare("SELECT bytes FROM report_quota WHERE reporter = ?").get(reporterId)!.bytes, size);
+  db.prepare("UPDATE report_quota SET bytes = ? WHERE reporter = ?").run(OBSERVATION_LIMITS.content_bytes_per_reporter_day - size, reporterId);
+  const report = reporter(f.reopen());
+  assert.deepEqual(report(caller, [fact]), { accepted: 1, rejected: [] });
+  assert.throws(() => report(caller, [fact]), { code: "observation.report_quota_exceeded" });
+  assert.deepEqual(f.records().map(row => [row.detail.note, row.subjects]), [[fact.detail.note, fact.subjects], [fact.detail.note, fact.subjects]]);
 });

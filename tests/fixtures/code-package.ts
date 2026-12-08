@@ -1,9 +1,18 @@
+import { fileURLToPath } from "node:url";
+import { buildSync } from "esbuild";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle, type PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { signPluginPackage } from "@molis-ai/molis-work-plugin-runtime";
-import { newPublisher } from "./plugin-publisher.js";
+import { packageAuthor } from "./package-author.js";
 
-export { fixturePublisher, newPublisher } from "./plugin-publisher.js";
+// Packaged fixtures run as standalone modules in the ExtensionHost, so embed the same public reader as a packaged plugin.
+let subjectHelpers: string | undefined;
+export function withSubjectReader(entry: string): string {
+  subjectHelpers ??= buildSync({ stdin: { contents: 'export { subjectContext } from "@molis-ai/molis-work-contracts/platform/actions";', resolveDir: fileURLToPath(new URL("../../", import.meta.url)) },
+    bundle: true, write: false, platform: "node", format: "iife", globalName: "fixtureSubjects" }).outputFiles[0]!.text;
+  return subjectHelpers + "\n" + entry;
+}
+
+export { packageAuthor } from "./package-author.js";
 
 /**
  * A signed code package (`PLUGIN_PACKAGE_FILES`) that keeps notes in its private storage: the plugin isolated test Homes install as a
@@ -20,9 +29,9 @@ function declaredActions(): NonNullable<PluginManifest["actions"]> {
   // A caller needs no permission of its own: the private storage the code reads and writes is the installation's grant, not the caller's.
   const common = { scope: "project", audiences: ["user", "agent", "workflow", "mcp"], permissions: [], subject_kinds: [] } as const;
   return [
-    { capability_id: PACKAGE_ACTIONS.list, version: 1, operation: "query", action: { ...common, local_id: "notes.list", title: "List notes", description: "Read the notes this plugin keeps.",
+    { capability_id: PACKAGE_ACTIONS.list, operation: "query", action: { ...common, local_id: "notes.list", title: "List notes", description: "Read the notes this plugin keeps.",
       kind: "query", effect: "read", input_schema: { type: "object", properties: {} }, output_schema: { type: "array", items: note } } },
-    { capability_id: PACKAGE_ACTIONS.add, version: 1, operation: "command", action: { ...common, local_id: "notes.add", title: "Add a note", description: "Keep one more note.",
+    { capability_id: PACKAGE_ACTIONS.add, operation: "command", action: { ...common, local_id: "notes.add", title: "Add a note", description: "Keep one more note.",
       kind: "operation", effect: "local_write", input_schema: { type: "object", properties: { text: { type: "string", maxLength: 200 } }, required: ["text"] },
       output_schema: { type: "boolean" } } },
   ];
@@ -48,13 +57,14 @@ export default {
 
 export interface PackageFiles { [path: string]: string | undefined }
 
+/** `version` is only a label that makes a package's content differ from another under the same UUID: a plugin has no version. */
 export interface PackageOptions { pluginId?: string; version?: string; name?: string; memoryScene?: PluginManifest["memory_scene"]; scope?: "home" | "project" }
 
 /** The fixture's Manifest. */
 export function packageManifest(publisher: string, options: PackageOptions = {}): PluginManifest {
-  return { plugin_uuid: options.pluginId ?? PACKAGE_PLUGIN_ID, version: options.version ?? "1.0.0", name: options.name ?? "Example notes", kind: "app",
-    publisher: { publisher_id: "example", signature: publisher }, entrypoints: [{ deployment: "local", entrypoint: "./" + PLUGIN_PACKAGE_FILES.entry }],
-    permissions: [{ permission: "storage:private", reason: "Keep the notes" }], capabilities: { provides: [], consumes: [] },
+  return { plugin_uuid: options.pluginId ?? PACKAGE_PLUGIN_ID, ...(options.version ? { summary: "Revision " + options.version } : {}), name: options.name ?? "Example notes", kind: "app",
+    publisher: { publisher_id: publisher }, entrypoints: [{ deployment: "local", entrypoint: "./" + PLUGIN_PACKAGE_FILES.entry }],
+    permissions: [{ permission: "storage:private", reason: "Keep the notes" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: declaredActions(),
     ...(options.scope === "home" ? { runtime: { scope: "home" } } : {}), ...(options.memoryScene === undefined ? {} : { memory_scene: options.memoryScene }) } as PluginManifest;
 }
@@ -107,13 +117,13 @@ export function payloadOf(manifest: PluginManifest, files: PackageFiles): Plugin
 }
 
 /** A signed code package made by `publisher`; `change` edits its files and Manifest before signing. */
-export function signedPackage(publisher = newPublisher(), change?: (files: PackageFiles, manifest: PluginManifest) => void | PluginManifest, options: PackageOptions = {}): PluginPackageBundle {
-  const { files, manifest } = packageFiles(publisher.identity, change, options);
-  return signPluginPackage({ payload: payloadOf(manifest, files), signature: null, publisher_key: null }, publisher.signer);
+export function codeBundle(publisher = packageAuthor(), change?: (files: PackageFiles, manifest: PluginManifest) => void | PluginManifest, options: PackageOptions = {}): PluginPackageBundle {
+  const { files, manifest } = packageFiles(publisher.label, change, options);
+  return { payload: payloadOf(manifest, files) };
 }
 
 /**
- * A `signedPackage` change that declares the plugin's own files: the installation that declares them first owns `plugin-files/<plugin_uuid>/`,
+ * A `codeBundle` change that declares the plugin's own files: the installation that declares them first owns `plugin-files/<plugin_uuid>/`,
  * so an uninstall that keeps nothing cleans that folder (S-64); a package that never declared them never touches it.
  */
 export function withOwnerFiles(_files: PackageFiles, manifest: PluginManifest): PluginManifest {
@@ -128,9 +138,9 @@ export function packageMethod(skillId: string, name: string, summary: string, ov
 }
 
 /** The fixture with packaged methods (Skills), each body under `skills/<skill_id>/SKILL.md`; `broken` code fails to start. */
-export function signedMethodPackage(publisher = newPublisher(), options: PackageOptions & { broken?: boolean; methods?: PluginMethodDeclaration[]; bodies?: Record<string, string> } = {}): PluginPackageBundle {
+export function methodBundle(publisher = packageAuthor(), options: PackageOptions & { broken?: boolean; methods?: PluginMethodDeclaration[]; bodies?: Record<string, string> } = {}): PluginPackageBundle {
   const methods = options.methods ?? [packageMethod("proofread", "校对", "逐项核对事实")];
-  return signedPackage(publisher, (files, manifest) => {
+  return codeBundle(publisher, (files, manifest) => {
     for (const entry of methods) files[entry.body!] = options.bodies?.[entry.body!] ?? "逐条核对可验证的事实。";
     if (options.broken) files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('signed-method startup failed');\n";
     return { ...manifest, methods };

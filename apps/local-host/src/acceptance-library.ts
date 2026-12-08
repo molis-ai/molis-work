@@ -35,11 +35,11 @@ export function speaksForSubject(caller: ActionCallContext, subject: AcceptanceS
 export async function assertReadsSubject(caller: ActionCallContext, client: ActionClient, subject: AcceptanceSubject): Promise<void> {
   const refused = () => acceptanceErrors.subject_unknown("这个对象上没有你能写或读的要求");
   const asked = { ...caller, query_only: true as const };
-  const views = (await client.discover(asked)).filter(view => view.provider.provider_id === subject.provider_id);
-  const reader = findSubjectReader(views, subject.subject.kind);
+  const views = await client.discover(asked);
+  const reader = findSubjectReader(views, subject.subject.kind, { provider_id: subject.provider_id });
   if (reader.found !== "one") throw refused();
   try {
-    await client.invoke(asked, { capability_id: reader.view.capability_id, version: reader.view.version, provider_id: reader.view.provider.provider_id }, { subject_id: subject.subject.id });
+    await client.invoke(asked, { capability_id: reader.view.capability_id, provider_id: reader.view.provider.provider_id }, { subject_id: subject.subject.id });
   } catch (error) {
     if (caller.signal?.aborted) throw error;
     throw refused();

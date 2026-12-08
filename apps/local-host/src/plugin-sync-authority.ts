@@ -5,7 +5,7 @@ import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { AggregateReplicaContext } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import type { PluginSyncIdentity } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 
-export interface PluginSyncCollectionIdentity extends PluginSyncIdentity { readonly collection_id: string; readonly schema_version: number }
+export interface PluginSyncCollectionIdentity extends PluginSyncIdentity { readonly collection_id: string }
 
 /** Authority belongs to a synchronization/copy operation, never to a plugin's start or saved configuration. */
 export interface PluginSyncAuthority {

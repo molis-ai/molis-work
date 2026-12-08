@@ -23,9 +23,7 @@
 
 注意事项不是 OS 通知、调度任务或自动执行指令。本包不启动 Runtime，也不拥有 Feed 条目、Session 或 Goal 内容。
 
-条目归主人插件（第 113 批第 20 项）：有自有分区库的插件把条目写在自己库的 `molis_attention_entries`（合同 `ATTENTION_TABLE_SQL`，SDK `attentionEntries(tx)`），本包不写它。本包持有人的处置表 `attention_dispositions`（`AttentionDispositions`），以及把主人的行与处置合成生效状态的 `effectiveAttention`：处置看到的修订不小于主人修订就以人为准（内容变了记诊断），主人写出更高修订才回到主人的状态，不看时间。读取入口在 Local Host 的 `attentionReader`，本包只给按库读行的函数（`ownedAttentionRows`，以及旧共享库的 `sharedAttentionRows`）。
-
-旧路：写 `databases.project` 的主人（Feed、Goals）照旧经 `AttentionModule` 在项目库的 `attention_entries`/`attention_events` 写条目，创建、状态变化和按对象删除与 Owner 的同库事务一起提交；由 Goals 搬家的 PR 删除这两张表和这条路。条目与事件存明确的 `owner_plugin_uuid`，去重、按对象查询和删除都含 owner，不按 kind 或 ID 猜。
+条目归主人插件（第 113 批统一分区独立库）：每个插件把条目写在自己分区独立库（`databases.partition`）的 `molis_attention_entries`（合同 `ATTENTION_TABLE_SQL`，SDK `attentionEntries(tx)`），本包不写它。本包持有人的处置表 `attention_dispositions`（`AttentionDispositions`），以及把主人的行与处置合成生效状态的 `effectiveAttention`：处置看到的修订不小于主人修订就以人为准（内容变了记诊断），主人写出更高修订才回到主人的状态，不看时间。读取入口在 Local Host 的 `attentionReader`，本包只给按库读行的函数（`ownedAttentionRows`，以及保留的 `sharedAttentionRows`）。
 
 由 Local Host 装配数据库与协作端口；跨 Module 协作使用公开 Contract，不从另一 Module 深层导入实现。完整依赖见 [package.json](package.json)。
 

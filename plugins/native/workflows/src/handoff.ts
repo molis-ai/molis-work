@@ -10,6 +10,7 @@ import type { WorkflowContentPorts, WorkflowsActionPorts, workflowsActions } fro
 import { withPending } from "./continuation.js";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { workflowsErrors } from "./error.js";
+import type { WorkflowsStore } from "./store.js";
 import { labelOf, readStep, resolveStation, type Pending, type Reach, type RunScope } from "./step-runner.js";
 
 type ContinueInput = (typeof workflowsActions.continue) extends ActionDefinition<infer I, unknown> ? I : never;
@@ -20,7 +21,7 @@ export interface HandoffScope extends RunScope {
 
 /** A published Choice rule a link can use to decide whether content goes on. */
 export interface WorkflowJudgmentChoice {
-  readonly ref: { readonly capability_id: string; readonly version: number; readonly provider_id: string };
+  readonly ref: { readonly capability_id: string; readonly provider_id: string };
   readonly title: string;
   readonly description: string;
   readonly choices: readonly string[];
@@ -35,7 +36,7 @@ export function workflowJudgmentChoices(directory: readonly ActionView[]): Workf
     const data = (view.action.output_schema?.properties as Record<string, { properties?: Record<string, { enum?: unknown[] }> }> | undefined)?.data;
     const choices = data?.properties?.choice?.enum?.filter((value): value is string => typeof value === "string") ?? [];
     if (!choices.length) return [];
-    return [{ ref: { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, title: view.action.title,
+    return [{ ref: { capability_id: view.capability_id, provider_id: view.provider.provider_id }, title: view.action.title,
       description: view.action.description, choices, available: view.availability.available,
       ...(view.availability.available ? {} : { reason: view.availability.reason }) }];
   });
@@ -48,19 +49,22 @@ async function judge(reach: Reach, link: WorkflowLink, handed: WorkflowPayload):
   if (!view) throw workflowsErrors.not_ready("这一段的判断规则已不可用或版本已变化；原引用已保留，请重新选择");
   if (!view.availability.available) throw workflowsErrors.not_ready(`这一段的判断规则暂不可用：${view.availability.reason}`);
   const content = cutCharacters([handed.title, handed.body].filter(Boolean).join("\n\n"), 8000);
-  const result = await reach.invoke({ capability_id: ref.capability_id, version: ref.version, provider_id: ref.provider_id }, { content }) as
+  const result = await reach.invoke({ capability_id: ref.capability_id, provider_id: ref.provider_id }, { content }) as
     { status: "ok" | "needs_review"; function_key: string; data: { choice?: string | null }; confidence: number | null };
   const choice = result.data?.choice ?? null;
   return { choice, status: result.status, passed: result.status === "ok" && !!choice && (link.pass ?? []).includes(choice),
     function_key: result.function_key, confidence: result.confidence ?? null };
 }
 
+/** What preparing a handoff left: one to deliver, a run a judgment stopped, or a run whose step another call handed on first (`kept`). */
+export type PreparedHandoff = { stopped: WorkflowInstance } | { kept: WorkflowInstance } | { instance: WorkflowInstance; pending: Pending };
+
 /**
  * What this link hands on — by rule, template, model or the person — fixed and saved before anything reaches the next
  * station. A judgment that holds the content back stops the run instead.
  */
 export async function prepareHandoff(scope: HandoffScope, caller: ActionExecutionContext, content: WorkflowContentPorts, reach: Reach, current: WorkflowInstance, from: number,
-  input: ContinueInput): Promise<{ stopped: WorkflowInstance } | { instance: WorkflowInstance; pending: Pending }> {
+  input: ContinueInput): Promise<PreparedHandoff> {
   const resolved = { ...current.chain, stations: await Promise.all(current.chain.stations.map((station, index) => index < from ? station : resolveStation(reach, content, station))) };
   const link = current.chain.links[from]!;
   const readiness = linkReadiness(link, scope.ports.textModel());
@@ -103,10 +107,30 @@ export async function prepareHandoff(scope: HandoffScope, caller: ActionExecutio
   if (!output.body.trim()) throw workflowsErrors.invalid("交接后的正文是空的，没有交过去");
   const pending: Pending = { key: handoffKey(current, from), kind: link.kind, actor, at: new Date().toISOString(), input: handed, output,
     ...(rule ? { rule } : {}), ...(judged ? { verdict: judged } : {}) };
-  // Losing a race here delivers nothing: the other call's fixed handoff wins.
-  return { pending, instance: await scope.commit(caller, store => {
-    // The model's answer is only kept while its original call and model binding are still current.
+  const written = await scope.commit(caller, store => {
+    // A cancelled, revoked or rebound call writes nothing (C-09): `commit` and the model's own check refuse it here.
     validateModelAnswer?.();
-    return store.saveInstance(current, { ...withPending(current, from, pending), chain: resolved });
-  }) };
+    if (pending.actor !== "ai") return { instance: store.saveInstance(current, { ...withPending(current, from, pending), chain: resolved }) };
+    return keepModelHandoff(store, current, from, pending, resolved);
+  });
+  // Losing a race delivers nothing: the other call's fixed handoff wins, and this answer stays on the step.
+  return "kept" in written ? written : { pending, instance: written.instance };
+}
+
+/**
+ * Saves the model's handoff over the run as it is now (decision 70: an answer that came back is not dropped). While the step still
+ * waits for a handoff it becomes the fixed one, whatever else moved; when another call fixed one meanwhile, or the run moved on, it is
+ * kept on the step (`kept_handoffs`) and not handed on. A run that is gone leaves nothing to write to.
+ */
+function keepModelHandoff(store: WorkflowsStore, current: WorkflowInstance, from: number, pending: Pending, chain: WorkflowInstance["chain"]):
+  { instance: WorkflowInstance } | { kept: WorkflowInstance } {
+  const latest = store.instance(current.instance_id);
+  const step = latest.steps[from];
+  if (latest.status === "active" && latest.current === from && step && !step.pending && !step.handoff) {
+    return { instance: store.saveInstance(latest, { ...withPending(latest, from, pending), chain }) };
+  }
+  if (!step) throw workflowsErrors.not_found("找不到这一步");
+  const { key: _key, ...answer } = pending;
+  return { kept: store.saveInstance(latest, { ...latest, updated_at: new Date().toISOString(),
+    steps: latest.steps.map((item, index) => index === from ? { ...item, kept_handoffs: [...(item.kept_handoffs ?? []), answer] } : item) }) };
 }

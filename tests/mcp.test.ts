@@ -6,13 +6,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { describe, it } from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { MolisWorkServer, runtimeContextHostFromEnvironment } from "../apps/desktop/launchers/mcp/server.js";
 
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 describe("mcp runtime surface and catalog reader", () => {
 it("defaults to a Runtime-only tool surface", async () => {
@@ -67,7 +65,7 @@ it("defaults to a Runtime-only tool surface", async () => {
     for (const name of [
       "molis_work_v1_project_delete", "molis_work_v1_context_resolve",
     ]) assert.ok(names.includes(name), name);
-    for (const action of ["molis_work_v1_action_goals.tree.submit__v1", "molis_work_v1_action_goals.tree.read__v1", "molis_work_v1_action_goals.tree.check__v1", "molis_work_v1_action_goals.active.set__v1", "molis_work_v1_action_goals.trash.set__v1", "molis_work_v1_action_goals.trash.list__v1", "molis_work_v1_action_goals.create__v1", "molis_work_v1_action_goals.list__v1", "molis_work_v1_action_goals.note__v1", "molis_work_v1_action_goals.state.read__v1", "molis_work_v1_action_goals.events.list__v1", "molis_work_v1_action_goals.events.read__v1", "molis_work_v1_action_goals.events.configure__v1", "molis_work_v1_action_goals.events.report__v1", "molis_work_v1_action_goals.progress.record__v1", "molis_work_v1_action_goals.concerns.apply__v1", "molis_work_v1_action_goals.decisions.request__v1", "molis_work_v1_action_goals.decisions.cite__v1", "molis_work_v1_action_goals.agreement.set__v1", "molis_work_v1_action_goals.closure.submit__v1", "molis_work_v1_action_goals.work.resume__v1"]) {
+    for (const action of ["molis_work_v1_action_goals.tree.submit", "molis_work_v1_action_goals.tree.read", "molis_work_v1_action_goals.tree.check", "molis_work_v1_action_goals.active.set", "molis_work_v1_action_goals.trash.set", "molis_work_v1_action_goals.trash.list", "molis_work_v1_action_goals.create", "molis_work_v1_action_goals.list", "molis_work_v1_action_goals.note", "molis_work_v1_action_goals.state.read", "molis_work_v1_action_goals.events.list", "molis_work_v1_action_goals.events.read", "molis_work_v1_action_goals.events.configure", "molis_work_v1_action_goals.events.report", "molis_work_v1_action_goals.progress.record", "molis_work_v1_action_goals.concerns.apply", "molis_work_v1_action_goals.decisions.request", "molis_work_v1_action_goals.decisions.cite", "molis_work_v1_action_goals.agreement.set", "molis_work_v1_action_goals.closure.submit", "molis_work_v1_action_goals.work.resume"]) {
       assert.equal(names.includes(action), false, "Goals action tools require a bound project and explicit action grants");
     }
     assert.ok(!names.some((name) => !name.startsWith("molis_work_v1_")));
@@ -108,11 +106,9 @@ it("returns structured reader-too-old diagnostics without exposing the catalog p
       }) as { result: { isError: boolean; content: Array<{ text: string }> } };
       const errorText = response.result.content[0]?.text ?? "";
       assert.equal(response.result.isError, true);
-      assert.match(JSON.parse(errorText).error, new RegExp(`Molis Work catalog schema=${futureSchema}`));
-      assert.match(errorText, /"code":"storage\.store_too_new"/);
-      assert.match(errorText, new RegExp(`"actual_schema_version":${futureSchema}`));
-      assert.match(errorText, new RegExp(`"supported_schema_max":${CATALOG_SCHEMA_VERSION}`));
-      assert.match(errorText, /"recovery":"upgrade_then_context_resolve"/);
+      assert.match(errorText, /"code":"storage\.schema_version_mismatch"/);
+      assert.match(errorText, new RegExp(`"found":${futureSchema}`));
+      assert.match(errorText, new RegExp(`"expected":${CATALOG_SCHEMA_VERSION}`));
       assert.doesNotMatch(errorText, new RegExp(databasePath.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });
@@ -212,8 +208,8 @@ it("a management call that names no project_id runs as database:<path>, and a la
       // W3-07-4-02: inspect the real facts without binding the Host to the catalog's project name first.
       const facts = () => {
         const store = new LocalProjectDatabase(project.database_path, { existingOnly: true });
-        // S8b: a new project has its root row and no board until it is first opened, so the facts are the rows, not a board snapshot.
-        try { return { boards: store.db.prepare("SELECT * FROM boards").all(), goals: store.db.prepare("SELECT * FROM goals").all(), events: store.readEventsDescending(project.project_id) }; }
+        // S8b: a new project has its root row and no plugin partition libraries yet, so the facts are project_root and events.
+        try { return { root: store.db.prepare("SELECT * FROM project_root").all(), events: store.readEventsDescending(project.project_id) }; }
         finally { store.close(); }
       };
       const before = facts();
@@ -297,7 +293,7 @@ async function runtimeCatalogFixture(homeDirectory: string) {
   withCatalog = localHost.configurePersonalPlanning(homeDirectory, access.withCatalog);
   const catalog = await withCatalog({ homeDirectory }, current => current);
   const runtimes: MolisWorkServer[] = [];
-  return { catalog,
+  return { catalog, localHost,
     runtime(host: ConstructorParameters<typeof MolisWorkServer>[2]) {
       const runtime = new MolisWorkServer("runtime", null, host, localHost); runtimes.push(runtime); return runtime;
     },
@@ -352,20 +348,11 @@ it("lets the current Runtime list, unbind, and separately confirm project deleti
 
       const bound = await call(runtime, "molis_work_v1_context_bind", {
         project_id: removable.project_id,
-        user_confirmed: true,
       });
       assert.equal(bound.result.isError, false, bound.result.content[0]?.text);
       assert.equal(readConnection()?.projectId, removable.project_id);
 
-      const deniedUnbind = await call(runtime, "molis_work_v1_context_unbind", {
-        user_confirmed: false,
-      });
-      assert.equal(deniedUnbind.result.isError, true);
-      assert.match(deniedUnbind.result.content[0]?.text ?? "", /明确要求解除绑定/);
-      assert.equal(readConnection()?.projectId, removable.project_id);
-
       const unbound = await call(runtime, "molis_work_v1_context_unbind", {
-        user_confirmed: true,
       });
       assert.equal(unbound.result.isError, false, unbound.result.content[0]?.text);
       const unboundPayload = JSON.parse(unbound.result.content[0]?.text ?? "{}") as {
@@ -379,7 +366,6 @@ it("lets the current Runtime list, unbind, and separately confirm project deleti
 
       const rebound = await call(runtime, "molis_work_v1_context_bind", {
         project_id: removable.project_id,
-        user_confirmed: true,
       });
       assert.equal(rebound.result.isError, false, rebound.result.content[0]?.text);
       assert.equal(readConnection()?.projectId, removable.project_id);
@@ -443,7 +429,7 @@ it("lets the current Runtime list, unbind, and separately confirm project deleti
 
 describe("mcp directory relations", () => {
 it("SRB-16 context_unbind reports a directory relation the person made as kept and takes back the one the tool brought in", async () => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "molis-work-mcp-directory-source-"));
+    const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "molis-work-mcp-directory-source-")));
     const home = path.join(directory, "home", ".molis-work");
     const own = path.join(directory, "person-workspace"), brought = path.join(directory, "tool-workspace");
     fs.mkdirSync(own, { recursive: true });
@@ -463,11 +449,11 @@ it("SRB-16 context_unbind reports a directory relation the person made as kept a
       .map(record => [path.basename(record.canonical_path), record.person_project_ids]);
     try {
       const project = await catalog.createProject({ display_name: "目录来源", actor_id: "user" });
-      catalog.addWorkspaceProject({ canonical_path: own, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true });
+      catalog.addWorkspaceProject({ canonical_path: own, project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID });
       const inOwn = runtimeIn(own, "own-entry"), inBrought = runtimeIn(brought, "brought-entry");
-      const arguments_ = { binding_scope: "workspace", project_id: project.project_id, user_confirmed: true };
-      assert.equal((await call(inOwn, "molis_work_v1_context_bind", { project_id: project.project_id, user_confirmed: true })).result.isError, false);
-      assert.equal((await call(inBrought, "molis_work_v1_context_bind", { project_id: project.project_id, user_confirmed: true })).result.isError, false);
+      const arguments_ = { binding_scope: "workspace", project_id: project.project_id };
+      assert.equal((await call(inOwn, "molis_work_v1_context_bind", { project_id: project.project_id })).result.isError, false);
+      assert.equal((await call(inBrought, "molis_work_v1_context_bind", { project_id: project.project_id })).result.isError, false);
       assert.deepEqual(person(project.project_id).sort(), [["person-workspace", [project.project_id]], ["tool-workspace", []]]);
 
       const refusedUnbind = payload(await call(inOwn, "molis_work_v1_context_unbind", arguments_));
@@ -520,7 +506,6 @@ it("W1-18-SESSION-CONFIRM-01 suggests one exact workspace project and keeps conf
       assert.equal(unbound.result.isError, false, unbound.result.content[0]?.text);
       const defaultBound = await call(runtime, "molis_work_v1_context_bind", {
         project_id: first.project_id,
-        user_confirmed: true,
       });
       assert.equal(defaultBound.result.isError, false, defaultBound.result.content[0]?.text);
 
@@ -537,13 +522,14 @@ it("W1-18-SESSION-CONFIRM-01 suggests one exact workspace project and keeps conf
       assert.equal(candidatePayload.connection, null);
       assert.deepEqual(candidatePayload.suggested_projects.map(project => project.project_id), [first.project_id]);
 
+      // BLIND-14: workspace_default stores a directory-level default project for this cwd, persisted across restarts and new sessions;
+      // an explicit session binding overrides it for that session alone.
       const explicitDefault = await call(restarted, "molis_work_v1_context_bind", {
         project_id: first.project_id,
-        user_confirmed: true,
         binding_scope: "workspace_default",
       });
-      assert.equal(explicitDefault.result.isError, true);
-      assert.match(explicitDefault.result.content[0]?.text ?? "", /不再保存默认项目/);
+      assert.equal(explicitDefault.result.isError, false, explicitDefault.result.content[0]?.text);
+      assert.match(explicitDefault.result.content[0]?.text ?? "", new RegExp(first.project_id));
       await restarted.close();
       const afterDefaultRestart = fixture.runtime(host);
       const restored = await call(afterDefaultRestart, "molis_work_v1_context_resolve", {});
@@ -552,15 +538,13 @@ it("W1-18-SESSION-CONFIRM-01 suggests one exact workspace project and keeps conf
         connection: { project_id: string } | null;
         suggested_projects: Array<{ project_id: string }>;
       };
-      assert.equal(restoredPayload.status, "suggested");
-      assert.equal(restoredPayload.connection, null);
-      assert.deepEqual(restoredPayload.suggested_projects.map(project => project.project_id), [first.project_id]);
+      assert.equal(restoredPayload.status, "bound");
+      assert.equal(restoredPayload.connection?.project_id, first.project_id);
 
       const sessionA = { threadId: "codex-thread-a" };
       const sessionB = { threadId: "codex-thread-b" };
       const override = await call(afterDefaultRestart, "molis_work_v1_context_bind", {
         project_id: second.project_id,
-        user_confirmed: true,
         binding_scope: "session",
       }, sessionA);
       assert.equal(override.result.isError, false, override.result.content[0]?.text);
@@ -569,13 +553,39 @@ it("W1-18-SESSION-CONFIRM-01 suggests one exact workspace project and keeps conf
       const otherSession = await call(afterDefaultRestart, "molis_work_v1_context_resolve", {}, sessionB);
       const otherPayload = JSON.parse(otherSession.result.content[0]?.text ?? "{}") as {
         status: string;
-        suggested_projects: Array<{ project_id: string }>;
+        connection: { project_id: string } | null;
       };
-      assert.equal(otherPayload.status, "suggested");
-      assert.deepEqual(otherPayload.suggested_projects.map((project) => project.project_id), [second.project_id, first.project_id]);
+      assert.equal(otherPayload.status, "bound");
+      assert.equal(otherPayload.connection?.project_id, first.project_id);
       const restoredOverride = await call(afterDefaultRestart, "molis_work_v1_context_resolve", {}, sessionA);
       assert.match(restoredOverride.result.content[0]?.text ?? "", new RegExp(second.project_id));
       await afterDefaultRestart.close();
+
+      // BLIND-14: a fresh MCP server auto-connects on its very first project tool call (no manual context_resolve),
+      // while still enforcing per-space client:use (C-09/C-11) and keeping the tool-bound directory read-only (SUP-03).
+      const linkedDir = catalog.projectDirectories(first.project_id).directories.find(row => row.canonical_path === fs.realpathSync.native(workspace));
+      assert.ok(linkedDir, "workspace_default keeps the folder linked to the project");
+      assert.equal(linkedDir.access, "read", "SUP-03: an external tool's bound folder stays read-only until the person toggles it");
+      catalog.addProjectPlugin({ project_id: first.project_id, plugin_id: "goals", actor_id: "user" });
+      const firstCallDenied = fixture.runtime(host);
+      try {
+        const denied = await call(firstCallDenied, "molis_work_v1_action_goals.list", {}, { threadId: "fresh-auto-denied" });
+        assert.equal(denied.result.isError, true, "C-09: client:use switch off still refuses project action even after auto-connect");
+      } finally {
+        await firstCallDenied.close();
+      }
+      await fixture.localHost.permissions!.service.patchToggle(
+        { principal: { kind: "human", entry: "workbench" }, project_id: first.project_id },
+        { scope: { kind: "partition", partitionId: first.project_id }, subjectKey: "mcp_client:runtime:codex", capability: "client:use", enabled: true },
+      );
+      const firstCallAllowed = fixture.runtime(host);
+      try {
+        const direct = await call(firstCallAllowed, "molis_work_v1_action_goals.list", {}, { threadId: "fresh-auto-allowed" });
+        assert.equal(direct.result.isError, false, direct.result.content[0]?.text);
+        assert.equal(firstCallAllowed.runtimeConnection?.projectId, first.project_id, "auto-connected to workspace_default on first tool call");
+      } finally {
+        await firstCallAllowed.close();
+      }
     } finally {
       await fixture.close();
       fs.rmSync(directory, { recursive: true, force: true });

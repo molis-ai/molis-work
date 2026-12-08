@@ -3,7 +3,6 @@ import { el, messageOf, type ActionRef, type CharacterRequest, type FindPart } f
 /** A row of the common Agent action catalog (`GET /actions`): only what this view reads. */
 interface ActionRow {
   capability_id: string;
-  version: number;
   action: { title: string; description: string; audiences: string[] };
   provider: { provider_id: string; title: string };
   availability: { available: boolean; reason: string };
@@ -22,8 +21,8 @@ export interface ActionClient {
   describe(value: ActionRef[] | null | undefined): string;
 }
 
-const key = (ref: ActionRef): string => JSON.stringify([ref.capability_id, ref.version, ref.provider_id]);
-const exact = (view: ActionRow): ActionRef => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+const key = (ref: ActionRef): string => JSON.stringify([ref.capability_id, ref.provider_id]);
+const exact = (view: ActionRow): ActionRef => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
 /** What the catalog offers to an Agent, then the selected references the catalog no longer offers (kept, shown unavailable). */
 function choicesOf(rows: ActionRow[], refs: ActionRef[]): Choice[] {
@@ -40,7 +39,7 @@ function describeRefs(rows: ActionRow[], value: ActionRef[] | null | undefined):
   if (!value.length) return globalThis.t.text("workbench.characters.actions-none");
   return value.map(ref => {
     const row = rows.find(item => key(exact(item)) === key(ref));
-    return (row?.action.title || ref.capability_id) + " · v" + ref.version + " · " + (row?.provider.title || ref.provider_id);
+    return (row?.action.title || ref.capability_id) + " · " + (row?.provider.title || ref.provider_id);
   }).join(globalThis.t.text("common.list.separator"));
 }
 
@@ -69,7 +68,7 @@ export function characterActionClient(host: ActionHost): ActionClient {
     const label = document.createElement("label"), input = document.createElement("input"), copy = document.createElement("span");
     label.className = "mw-check-row"; input.type = "checkbox"; input.className = "mw-check";
     input.checked = refs.some(ref => key(ref) === key(row.ref)); input.dataset.available = String(row.available);
-    const identity = el("span", row.title + " · " + row.source + " · v" + row.ref.version); identity.translate = false;
+    const identity = el("span", row.title + " · " + row.source); identity.translate = false;
     copy.append(identity, " — ", el("span", row.description));
     input.onchange = () => { refs = refs.filter(ref => key(ref) !== key(row.ref)); if (input.checked) refs.push(row.ref); changed(); };
     label.append(input, copy);

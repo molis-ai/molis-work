@@ -9,12 +9,11 @@ import {
 const uiText = globalThis.t;
 const say = (key: string, values?: Record<string, string | number>): string => uiText.text(key, values);
 
-/** What is open in place on the page: the add panel, one row's menu, one row's turn-off question, one difference. */
+/** What is open in place on the page: the add panel, one row's menu, one difference. */
 export interface PageUi {
   add: boolean;
   templates?: PluginRoleTemplate[];
   menu: string | null;
-  stopAsk: string | null;
   diff: string | null;
   flash: string | null;
   /** The difference shown under an upstream note: this project's section next to the original's current one. */
@@ -51,7 +50,7 @@ const fields = {
   capabilities: (content: CharacterRoleContent) => [
     content.host_tools === null ? say("workbench.characters.inherit-caller") : content.host_tools.join(", ") || say("workbench.characters.no-builtins"),
     content.action_tools == null ? say("workbench.characters.actions-inherit-task") : content.action_tools
-      .map(ref => ref.capability_id + "@" + ref.version + " (" + ref.provider_id + ")").join("\n") || say("workbench.characters.actions-none"),
+      .map(ref => ref.capability_id + " (" + ref.provider_id + ")").join("\n") || say("workbench.characters.actions-none"),
   ],
 };
 
@@ -128,13 +127,6 @@ function moreMenu(ui: PageUi, id: string, title: string, items: readonly [string
   return `<div class="roles-more">${button}${menu}</div>`;
 }
 
-/** The question under a row before it is turned off: what changes, what stays, and that it can come back. */
-function stopQuestion(id: string, title: string, facts: readonly [string, string][]): string {
-  return inset(`<p class="roles-inset__title" id="roles-stop-${esc(id)}" tabindex="-1">${esc(say("workbench.roles.stop-what", { name: title }))}</p>${facts.map(([name, effect]) =>
-    `<div class="roles-fact"><span>${esc(name)}</span><span>${esc(effect)}</span></div>`).join("")}<div class="roles-inset__end">${act("stop-cancel", id, { variant: "ghost", label: say("common.control.cancel") })}${act("stop-do", id, { variant: "primary", label: say("workbench.roles.turn-off"), attrs: { "aria-label": say("workbench.roles.turn-off-named", { name: title }) } })}</div>`,
-  { labelledBy: "roles-stop-" + id }, " roles-inset--confirm");
-}
-
 function memberRow(catalog: CharacterRoleCatalog, ui: PageUi, member: Member): string {
   const id = memberKey(member), title = member.title, changed = overridden(member);
   const off = member.role.state === "disabled", originalOff = !member.availability.available && member.availability.reason === "original_disabled";
@@ -143,14 +135,11 @@ function memberRow(catalog: CharacterRoleCatalog, ui: PageUi, member: Member): s
     : changed.length ? state("warning", say(changed.length === 2 ? "workbench.roles.two-changed" : "workbench.roles.one-changed")) + act("refollow", id, { variant: "ghost", label: say("workbench.roles.follow-again"), attrs: { "aria-label": say("workbench.roles.follow-again-named", { name: title }) } })
     : state("neutral", say("workbench.roles.following"));
   const adjust = act("open", "member:" + id, { label: say("workbench.roles.adjust"), attrs: { "aria-label": say("workbench.roles.adjust-named", { name: title }) } });
-  const more = off ? "" : moreMenu(ui, "member:" + id, title, [["stop-ask", "pause", say("workbench.roles.turn-off-ask")], ["member-remove", "x", say("workbench.roles.remove")]]);
-  const facts: [string, string][] = [[say("workbench.roles.fact-default-here"), say("workbench.roles.fact-assistant-does")], [say("workbench.roles.fact-running"), say("workbench.roles.fact-kept")],
-    [say("workbench.roles.fact-records"), say("workbench.roles.fact-kept")]];
-  const ask = ui.stopAsk === "member:" + id ? stopQuestion("member:" + id, title, facts) : "";
+  const more = off ? "" : moreMenu(ui, "member:" + id, title, [["stop-do", "pause", say("workbench.roles.turn-off")], ["member-remove", "x", say("workbench.roles.remove")]]);
   const isDefault = catalog.defaults.project?.kind === "project" && catalog.defaults.project.member_id === id;
   return `<div class="roles-row${ui.flash === "member:" + id ? " is-flash" : ""}" id="roles-row-member-${esc(id)}" tabindex="-1" aria-labelledby="roles-name-member-${esc(id)}">
     <div class="settings-record-title">${renderAvatar({ label: title })}<div><h3 id="roles-name-member-${esc(id)}"><span translate="no">${esc(title)}</span>${isDefault ? renderBadge({ label: say("workbench.roles.project-default") }) : ""}</h3><p>${esc(memberCaption(member))}</p></div></div>
-    <div class="roles-row__acts">${status}${adjust}${more}</div></div>${ask}`;
+    <div class="roles-row__acts">${status}${adjust}${more}</div></div>`;
 }
 
 /** The note under a member whose original also changed a section this project keeps: look, follow, or keep this project's. */
@@ -203,13 +192,10 @@ function originalRow(catalog: CharacterRoleCatalog, ui: PageUi, original: Origin
   const isDefault = catalog.defaults.personal?.character_id === id;
   const status = off ? state("warning", say("workbench.roles.turned-off")) + act("original-on", id, { variant: "ghost", label: say("workbench.roles.turn-back-on"), attrs: { "aria-label": say("workbench.roles.turn-back-on-named", { name: title }) } }) : "";
   const adjust = act("open", "original:" + id, { label: say("workbench.roles.adjust"), attrs: { "aria-label": say("workbench.roles.adjust-named", { name: title }) } });
-  const more = off ? "" : moreMenu(ui, "original:" + id, title, [["copy", "copy", say("workbench.roles.duplicate")], ["stop-ask", "pause", say("workbench.roles.turn-off-ask")]]);
-  const facts: [string, string][] = [[say("workbench.roles.fact-default-projects"), say("workbench.roles.fact-assistant-does")],
-    [say("workbench.roles.fact-used-in", { count: original.use.projects }), say("workbench.roles.fact-kept")], [say("workbench.roles.fact-records"), say("workbench.roles.fact-kept")]];
-  const ask = ui.stopAsk === "original:" + id ? stopQuestion("original:" + id, title, facts) : "";
+  const more = off ? "" : moreMenu(ui, "original:" + id, title, [["copy", "copy", say("workbench.roles.duplicate")], ["stop-do", "pause", say("workbench.roles.turn-off")]]);
   return `<div class="roles-row${ui.flash === "original:" + id ? " is-flash" : ""}" id="roles-row-original-${esc(id)}" data-character-id="${esc(id)}" tabindex="-1" aria-labelledby="roles-name-original-${esc(id)}">
     <div class="settings-record-title">${renderAvatar({ label: title })}<div><h3 id="roles-name-original-${esc(id)}"><span translate="no">${esc(title)}</span>${isDefault ? renderBadge({ label: say("workbench.roles.my-default") }) : ""}${original.origin ? renderBadge({ label: say("workbench.roles.from-template") }) : ""}</h3><p>${esc(originalCaption(original))}</p></div></div>
-    <div class="roles-row__acts">${status}${adjust}${more}</div></div>${ask}`;
+    <div class="roles-row__acts">${status}${adjust}${more}</div></div>`;
 }
 
 /** Settings › 角色: the person's default and their roles. */

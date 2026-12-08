@@ -83,6 +83,6 @@ test("preview changes no live state; one final drop is one undo after prior typi
   state = state.apply(state.tr.insertText("后", state.doc.content.size - 1));
   assert.ok(undo(state, (tr: Transaction) => { state = state.apply(tr); }));
   assert.ok(state.doc.eq(moved), "typing immediately after drop has its own undo");
-  assert.ok(undo(state, tr => { state = state.apply(tr); }));
+  assert.ok(undo(state, (tr: Parameters<typeof state.apply>[0]) => { state = state.apply(tr); }));
   assert.ok(state.doc.eq(before), "undo drop preserves the text typed before drag");
 });

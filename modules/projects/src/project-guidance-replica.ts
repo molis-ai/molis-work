@@ -18,7 +18,7 @@ const mark = (row: "NEW" | "OLD") => replicaMarkSql(`json_array(${row}.project_i
 /** The collection's transport tables and the marks that queue a project's key whenever its guidance changes. */
 export const PROJECT_GUIDANCE_REPLICA_SQL = `
 ${replicaSchemaSql(PROJECT_GUIDANCE_JOURNAL)}
-INSERT INTO project_guidance_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));
+INSERT OR IGNORE INTO project_guidance_replica_state(id,device) VALUES(1,lower(hex(randomblob(16))));
 CREATE TRIGGER project_guidance_entries_insert AFTER INSERT ON guidance_entries BEGIN ${mark("NEW")} END;
 CREATE TRIGGER project_guidance_entries_update AFTER UPDATE ON guidance_entries BEGIN ${mark("NEW")} END;
 CREATE TRIGGER project_guidance_revisions_insert AFTER INSERT ON guidance_revisions BEGIN ${mark("NEW")} END;

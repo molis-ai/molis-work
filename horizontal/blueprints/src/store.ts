@@ -6,8 +6,8 @@ import type { EffectiveSetting, SettingEntryDeclaration, SettingsWriteInput } fr
 import { blueprintsErrors, type BlueprintAdoptionPreviewResult, type BlueprintApplyStep, type BlueprintDraftResult,
   type BlueprintDraftSaveInput, type BlueprintLibraryInput, type BlueprintLibraryResult, type BlueprintOwnerReceipt, type UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { canonicalJsonText, inspectBlueprint } from "@molis-ai/molis-work-plugin-sdk";
-import { homeSqlitePath, openBaselineHomeSqlite } from "@molis-ai/molis-work-storage";
-import { BLUEPRINTS_BASELINE, BLUEPRINTS_STORE } from "./schema.js";
+import { homeSqlitePath, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
+import { BLUEPRINTS_HOME_TABLES, BLUEPRINTS_STORE } from "./schema.js";
 
 export interface SettingBinding {
   readonly provider_id: string;
@@ -64,11 +64,11 @@ const conflict = (message: string) => blueprintsErrors.step_conflict(message);
 export class AdoptionStore {
   constructor(private readonly home: string) {}
   // Each operation is synchronous. Release the Home connection before calling another owner.
-  private access<T>(fn: (db: ReturnType<typeof openBaselineHomeSqlite>) => T): T {
-    const db = openBaselineHomeSqlite(this.home, BLUEPRINTS_STORE, BLUEPRINTS_BASELINE);
+  private access<T>(fn: (db: ReturnType<typeof openHomeBlockDatabase>) => T): T {
+    const db = openHomeBlockDatabase(this.home, BLUEPRINTS_HOME_TABLES);
     try { return fn(db); } finally { db.close(); }
   }
-  private transaction<T>(fn: (db: ReturnType<typeof openBaselineHomeSqlite>) => T): T {
+  private transaction<T>(fn: (db: ReturnType<typeof openHomeBlockDatabase>) => T): T {
     return this.access(db => {
       db.exec("BEGIN IMMEDIATE");
       try { const value = fn(db); db.exec("COMMIT"); return value; }

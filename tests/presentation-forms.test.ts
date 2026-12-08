@@ -69,7 +69,7 @@ test("SSC-14: the real composition row and a direct owner values read use the sa
     catalog: () => [{ plugin_id: owner, text_owner: ownerText, install_id: "notes-install", revision: "1", state: "running", scope: "project",
       slots: [{ slot_id: "results", accepts: [], accepts_forms: ["row"], max: 1 }], presentation: { objects: [object] } }],
     discover: () => ({
-      views: [view(defineSubjectContextAction("notes.read", 1, subject.kind, "Read", [])), view(definePresentationValuesAction("notes.values", 1, [subject.kind], "Values", []))],
+      views: [view(defineSubjectContextAction("notes.read", subject.kind, "Read", [])), view(definePresentationValuesAction("notes.values", [subject.kind], "Values", []))],
       retain: () => () => undefined,
     }),
     values: async (_action, input) => ({ items: [{ ...current, values: Object.fromEntries(input.fields.map(key => [key, values[key as keyof typeof values]])) }] }),

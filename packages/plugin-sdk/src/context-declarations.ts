@@ -24,8 +24,8 @@ const LIMITS = ITEM_DECLARATION_LIMITS;
 
 const words = (value: unknown, max: number): value is string => typeof value === "string" && value.trim().length > 0 && value.length <= max;
 const ownId = (value: unknown): value is string => words(value, LIMITS.id) && ID_PATTERN.test(value);
-const reference = (value: unknown): value is { capability_id: string; version: number } => isRecord(value) && words(value.capability_id, 200)
-  && typeof value.version === "number" && Number.isSafeInteger(value.version) && value.version > 0 && Object.keys(value).length === 2;
+const reference = (value: unknown): value is { capability_id: string } => isRecord(value) && words(value.capability_id, 200)
+  && Object.keys(value).length === 1;
 
 /** `places`, when declared, is a non-empty set of the places that exist. */
 function placesValid(value: unknown): boolean {
@@ -203,7 +203,7 @@ function draftPartProblems(key: string, intake: unknown, definitions: readonly u
   const problems: string[] = [];
   for (const part of ["get", "keep"] as const) {
     const ref = material[part], shape = DRAFT_PART_SHAPES[part];
-    const target = reference(ref) ? definitions.find(definition => isRecord(definition) && definition.capability_id === ref.capability_id && definition.version === ref.version) as Record<string, unknown> | undefined : undefined;
+    const target = reference(ref) ? definitions.find(definition => isRecord(definition) && definition.capability_id === ref.capability_id) as Record<string, unknown> | undefined : undefined;
     const body = target && isRecord(target.action) ? target.action : undefined;
     if (!body || target!.operation !== shape.operation || body.scope !== "project" || !same(body.input_schema, shape.input) || !same(body.output_schema, shape.output)) {
       problems.push(`能力 ${key} 的草稿 ${part} 必须是本插件在分区里运行的${shape.operation === "query" ? "查询" : "写动作"}，输入输出正好是平台给草稿 ${part} 的形状`);
@@ -220,7 +220,7 @@ export function inspectContextDeclarations(manifest: Pick<PluginManifest, "actio
   const seen = { intake: new Set<string>(), attach: new Set<string>() }, delivered = new Map<string, string[]>();
   for (const definition of definitions) {
     if (!isRecord(definition) || !isRecord(definition.action)) continue;
-    const key = `${definition.capability_id}@${definition.version}`, action: Record<string, unknown> = definition.action;
+    const key = `${definition.capability_id}`, action: Record<string, unknown> = definition.action;
     for (const [name, id, declared] of [["创建入口", "intake_id", action.intake], ["追加声明", "attach_id", action.attach]] as const) {
       if (!isRecord(declared)) continue;
       const set = id === "intake_id" ? seen.intake : seen.attach, own = declared[id];
@@ -229,14 +229,14 @@ export function inspectContextDeclarations(manifest: Pick<PluginManifest, "actio
         set.add(own);
       }
       const prepare = declared.prepare;
-      if (reference(prepare) && !definitions.some(target => isRecord(target) && target.capability_id === prepare.capability_id && target.version === prepare.version
+      if (reference(prepare) && !definitions.some(target => isRecord(target) && target.capability_id === prepare.capability_id
         && target.operation === "query" && isRecord(target.action) && target.action.input_type === FRAGMENT_OFFERS_INPUT_TYPE)) {
-        problems.push(`能力 ${key} 的${name}的 prepare ${prepare.capability_id}@${prepare.version} 不是本插件的选区动作查询（defineFragmentOffersAction）`);
+        problems.push(`能力 ${key} 的${name}的 prepare ${prepare.capability_id} 不是本插件的选区动作查询（defineFragmentOffersAction）`);
       }
     }
     // An offers query with no choices of its own shows nothing on the bar: it exists only as some entry's `prepare`.
     if (Array.isArray(action.fragment_offer_choices) && !action.fragment_offer_choices.length && !definitions.some(source => isRecord(source) && isRecord(source.action)
-      && [source.action.intake, source.action.attach].some(declared => isRecord(declared) && isRecord(declared.prepare) && declared.prepare.capability_id === definition.capability_id && declared.prepare.version === definition.version))) {
+      && [source.action.intake, source.action.attach].some(declared => isRecord(declared) && isRecord(declared.prepare) && declared.prepare.capability_id === definition.capability_id))) {
       problems.push(`能力 ${key} 没有片段动作选项，也不是本插件某个创建入口或追加的 prepare`);
     }
     problems.push(...draftPartProblems(key, action.intake, definitions));

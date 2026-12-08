@@ -9,9 +9,15 @@ import { buildSync } from "esbuild";
 import { UI_VIEW_HUES, type UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import * as designSystem from "@molis-ai/molis-work-design-system";
 import {
-  BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, builtinPluginDirectory, clientPluginDirectory, hostSurfaceDirectory, renderMolisWorkPrimitiveCatalog,
-  renderPluginDirectoryData, sanitizePluginDirectory,
+  BUILTIN_PLUGIN_CATALOG,
+  HOST_FRAMED_SURFACES,
+  builtinPluginDirectory,
+  clientPluginDirectory,
+  hostSurfaceDirectory,
+  renderPluginDirectoryData,
+  sanitizePluginDirectory,
 } from "@molis-ai/molis-work-app-workbench";
+import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 import {
   renderMolisWorkArrivalStylesheet, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchClientScript, renderMolisWorkWorkbenchStylesheet,
 } from "./workbench-renderer-fixture.js";

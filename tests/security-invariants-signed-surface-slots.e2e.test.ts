@@ -5,13 +5,13 @@ import test from "node:test";
 import { molisWorkHostProjectReference, pluginControlActions, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginPackageDigest } from "@molis-ai/molis-work-plugin-runtime";
 import type { SurfaceHomeDisplay } from "@molis-ai/molis-work-design-system";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { person, ref } from "./fixtures/home-sandbox.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { projectInstallation } from "./fixtures/signed-package-host.js";
+import { projectInstallation } from "./fixtures/installed-package-host.js";
 import { SLOT_ACTIONS, SLOT_ELEMENT, signedObjectSlot } from "./fixtures/signed-surface-slot.js";
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { AttentionDispositions } from "@molis-ai/molis-work-module-attention-resumption";
@@ -38,7 +38,7 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   // The page that reserves the slot is part of what the publisher signed: a changed page is not the signed package.
   const changed = structuredClone(bundle);
   changed.payload.files.find(file => file.path === PLUGIN_PACKAGE_FILES.client)!.content_base64 = Buffer.from("export default () => {};\n").toString("base64");
-  assert.throws(() => verifyPluginPackageSignature(changed), { code: "plugin.signature_invalid" });
+  assert.notEqual(pluginPackageDigest(changed.payload), pluginPackageDigest(bundle.payload), "the reviewed page bytes are part of the package digest");
   const preview = await client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string; runtime_scope: string };
   assert.equal(preview.runtime_scope, "project");
   await client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
@@ -54,7 +54,7 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   const originalSlot = await request(endpoint, { ...reserve, mount_id: 2 }, page, true);
   assert.equal(originalSlot.status, 200);
   const { slot } = await originalSlot.json() as { slot: string };
-  assert.equal(await client.invoke({ ...caller, permissions: ["storage:private"] }, ref({ capability_id: SLOT_ACTIONS.save, version: 1 }), { id: attentionEntryKey(entry) }), true,
+  assert.equal(await client.invoke({ ...caller, permissions: ["storage:private"] }, ref({ capability_id: SLOT_ACTIONS.save }), { id: attentionEntryKey(entry) }), true,
     "the original signed package stores the reference");
   // The workbench opens an installed package's stage under its plugin UUID.
   const surfaceId = id;
@@ -184,7 +184,7 @@ test("IUI-07 IUI-08 IUI-13: an externally packed project stage mounts a stored I
   await b.waitFor(`${one(content)}?.innerText.includes(${JSON.stringify(title)})`, 15_000);
 });
 
-test("IUI-02 IUI-13: a signed free reader displays its fallback only in the original trusted slot", { skip: process.platform !== "darwin", timeout: 90_000 }, async t => {
+test("IUI-02 IUI-13: an installed free reader displays its fallback only in the original trusted slot", { skip: process.platform !== "darwin", timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null);
   if (!b) return;
   const { projectId, localHost } = b;
@@ -211,7 +211,7 @@ test("IUI-02 IUI-13: a signed free reader displays its fallback only in the orig
   assert.equal(framed.status, 200, html.slice(0, 200));
   const page = /"page_id":"([^"]+)"/u.exec(html)?.[1];
   assert.ok(page);
-  const save = (subjectId: string) => client.invoke({ ...caller, permissions: ["storage:private"] }, ref({ capability_id: SLOT_ACTIONS.save, version: 1 }), { id: subjectId });
+  const save = (subjectId: string) => client.invoke({ ...caller, permissions: ["storage:private"] }, ref({ capability_id: SLOT_ACTIONS.save }), { id: subjectId });
   const subject = { kind, id: "original-signed-object" };
   await save(subject.id);
   const endpoint = prefix + "/api/contextual/surface-slot";

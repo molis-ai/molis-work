@@ -20,9 +20,9 @@ type WithRefreshHandler<Args extends [handler: (event: RefreshEvent) => void | P
 export type RequiredRefreshRegistration = WithRefreshHandler<Parameters<UiPluginClientHost["onRefresh"]>>;
 
 const kinds = [{ kind: "note", title: "Note", surface: "notes" }];
-const indexNotes = defineSearchEntriesAction("notes.index", 1, kinds, "Notes", []);
+const indexNotes = defineSearchEntriesAction("notes.index", kinds, "Notes", []);
 const saveNote = {
-  capability_id: "notes.save", version: 1, operation: "command",
+  capability_id: "notes.save", operation: "command",
   action: {
     kind: "operation", effect: "local_write", scope: "project", subject_kinds: ["note"], audiences: ["user"], permissions: [],
     title: "Save", description: "Save the note", input_schema: { type: "object" }, output_schema: { type: "object" },
@@ -131,7 +131,7 @@ test("SLIM-20 K1 checks the policy where each view or aggregate declares it", ()
   const bad = { action: "external.refresh", triggers: [subscribed, "host.review.settled", "notes.unheard"], interval_ms: 999 };
   const good = { action: saveNote.capability_id, triggers: [subscribed, "host.review.settled"], interval_ms: 1000 };
   const parts = (refresh: PluginRefreshPolicy) => ({
-    capabilities: { provides: [], consumes: ["external.refresh"] },
+    capabilities: { provides: [] },
     events: { publishes: [], subscribes: [{ event_type_id: subscribed, type_version: 1, from_plugin_ids: [external] }] },
     permissions: ["notes:read", "notes:write"].map(permission => ({ permission, reason: "Store notes" })),
     databases: { partition: { version: 1, schema: OVERVIEW_TABLE_SQL, read_permission: "notes:read", write_permission: "notes:write" } },

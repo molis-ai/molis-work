@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_PERMISSIONS, memoryActions, type MemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
 import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger, openHomeSqliteDatabase, homeSqlitePath, MEMORY_LEDGER_STORE } from "@molis-ai/molis-work-storage";
 import { MemoryService, isCompletePrefs, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { MolisWorkLocalHost, ensureSystemAgentService, prologueMemoryBackend, hostTextGeneration, ASSISTANT_STORE_NAME, AssistantStore } from "@molis-ai/molis-work-app-local-host";
@@ -69,7 +69,7 @@ async function learnedAutomatic(home: string, env: Awaited<ReturnType<typeof ope
       store.update(owner.actor_id, work.work_id, null, { session_id: session.session_id });
       const original_input = { input_id: crypto.randomUUID(), text: automatic.text, written_by: "person" as const, occurred_at: new Date().toISOString() };
       const run = await env.adapter.start({ ...owner, session, workspace: "none", task: automatic.text, original_input, role_id: "assistant",
-        role: { role_id: "assistant", workspace: "none", execution: "read-only", prompts: [], host_tools: [], memory: await env.service.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "assistant" }, { query: automatic.text }) } });
+        role: { role_id: "assistant", workspace: "none", execution: "read-only", prompts: [], host_tools: [], memory: (await env.service.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "assistant" }, { query: automatic.text })) ?? undefined } });
       const view = await untilSetup(async () => { const value = await env.adapter.read(run.ref); return value.phase === "completed" ? value : undefined; }, "current original completed");
       const original = view.original_input; assert.ok(original); assert.equal(original.written_by, "person");
       sources.push({ event_id: "molis-input:1:" + JSON.stringify([owner.actor_id, original.ref.session_id, "original", original.ref.input_id]), version: "1",
@@ -103,7 +103,7 @@ test("a new Home is reviewed; manual saving and reading work, and a later saved 
     const saved = await env.actions.invoke(memoryActions.write, { scope: "personal", text: "周报先写风险", kind: "preference" });
     assert.equal(saved.outcome, "written");
     assert.equal((await env.service.recall(worker, { query: "周报风险" })).items.length, 1);
-    await env.actions.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { auto: true, consumers: { agent: false } } });
+    await env.actions.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { auto: true, consumers: { agent: false } as unknown as MemoryPrefs["consumers"] } });
     assert.equal((await env.service.recall(worker, { query: "周报风险" })).items.length, 0);
     await env.close(); env = await open(home);
     assert.equal((await env.actions.invoke(memoryActions.prefs, { scope: "personal" })).prefs.auto, true);
@@ -195,20 +195,28 @@ for (const shape of ["missing-ledger", "wrong-version", "missing-prefs", "partia
     if (shape !== "missing-ledger") {
       const ledger = openMemoryLedger({ homeDirectory: home });
       if (shape === "partial-prefs") {
-        ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", { auto: true });
+        ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", { auto: true } as unknown as MemoryPrefs);
         ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", originalPrefs);
       }
       if (shape === "six-field-prefs") {
         const { enabled: _enabled, task_recall: _task, ...prior } = originalPrefs;
-        ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", prior);
-        ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", prior);
+        ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", prior as unknown as MemoryPrefs);
+        ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", prior as unknown as MemoryPrefs);
       }
       ledger.close();
-      if (shape === "wrong-version") { const db = new DatabaseSync(homeSqlitePath(home, MEMORY_LEDGER_STORE)); db.exec("PRAGMA user_version = 4"); db.close(); }
+      if (shape === "wrong-version") {
+        const { personalStorageSpace } = await import("@molis-ai/molis-work-storage");
+        const foreign = personalStorageSpace("https://issuer.example", "test", "other-person");
+        const db = new DatabaseSync(homeSqlitePath(home, MEMORY_LEDGER_STORE));
+        try {
+          db.prepare("UPDATE molis_storage_space SET space_id = ?, descriptor = ? WHERE singleton = 1").run(foreign.spaceId, JSON.stringify(foreign));
+          db.exec("PRAGMA wal_checkpoint(TRUNCATE);");
+        } finally { db.close(); }
+      }
     }
     const before = files(home);
     const directories = readdirSync(home).sort();
-    const refused = { code: shape === "wrong-version" ? "storage.store_too_new" : "memory.unavailable" };
+    const refused = shape === "wrong-version" ? /SPACE_OWNERSHIP_MISMATCH|space_ownership_mismatch/ : { code: "memory.unavailable" };
     assert.throws(() => new MolisWorkLocalHost({ homeDirectory: home, completeText: null }), refused);
     assert.throws(() => createDesktopWebCore({ ptyClientFilePath: () => "unused.js" })({ homeDirectory: home }), refused);
     assert.throws(() => new MolisWorkServer("runtime", null, { homeDirectory: home, runtimeContext: { runtime_id: "codex", stable_work_context_id: "test", host_declares_stable: true } }), refused);
@@ -220,21 +228,10 @@ for (const shape of ["missing-ledger", "wrong-version", "missing-prefs", "partia
       assert.ok(generate);
       await assert.rejects(generate("must not dispatch", { timeoutMs: 500 }), { code: "actions.service_unavailable", message: "AI 执行服务尚未就绪或已停止，请稍后重试；材料已保留" });
     } finally { await unbound.close(); }
-    // The upgrade process runs before these refusals and keeps its own bookkeeping in `upgrade/` (upgrade-chain design §3.3, §7): a
-    // too-new store is recorded before it is refused (UPG1-04), and a Home whose every store is current gets its stamp (UPG1-08). That one
-    // file is the only new one, it says exactly that, and every business file keeps its bytes, modes and mtimes.
-    const { [`upgrade/${shape === "wrong-version" ? "ledger" : "state"}.json`]: bookkeeping, ...after } = files(home);
-    const upgradeFile = (name: string) => JSON.parse(readFileSync(join(home, "upgrade", name), "utf8")) as Record<string, unknown>;
-    if (shape === "missing-ledger") assert.equal(existsSync(join(home, "upgrade")), false, "a Home with no store gets no upgrade bookkeeping");
-    else if (shape === "wrong-version") {
-      assert.ok(bookkeeping, "the too-new store is on the upgrade record");
-      assert.deepEqual(upgradeFile("ledger.json").units, [{ kind: "sqlite", owner: "packages/storage", relative_path: "memory/memory.db", group: null, from: 4, to: 1, state: "too_new", error: null }]);
-    } else {
-      assert.ok(bookkeeping, "every store is current, so the Home is stamped");
-      assert.deepEqual(Object.keys(upgradeFile("state.json")).sort(), ["completed_at", "fingerprint", "home_identity", "schema_version"]);
-    }
-    assert.deepEqual(after, before, "RAC-105-A-07: rejected entrances preserve all business bytes, modes and mtimes, excluding owner bookkeeping before it is read");
-    assert.deepEqual(readdirSync(home).filter(name => name !== "upgrade").sort(), directories, "the refused startup created no Home store beyond the upgrade bookkeeping");
+    // Zero migration: nothing converts or records the refused store, so every business file keeps its bytes, modes and mtimes.
+    const after = files(home);
+    assert.deepEqual(after, before, "RAC-105-A-07: rejected entrances preserve all business bytes, modes and mtimes");
+    assert.deepEqual(readdirSync(home).sort(), directories, "the refused startup created no Home store");
     if (shape === "missing-ledger") assert.equal(existsSync(homeSqlitePath(home, MEMORY_LEDGER_STORE)), false);
   });
 }

@@ -2,7 +2,6 @@ import type { ActionReference, ActionSubject, ActionView } from "@molis-ai/molis
 import type { ContextualCandidate, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
 import { chosenCandidate } from "./contextual-choice.js";
 import { contextualErrors } from "./contextual-request.js";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 /**
  * 「放进左边」 (specs/context-program §3.4, §21.8 steps 4–6): what is in hand goes into the object open on the left, at the
@@ -20,20 +19,19 @@ type Actions = { discover(): Promise<readonly ActionView[]>; invoke(reference: A
 /** H3's check (`confirmReferences`): whether each object is still one the person may use, read from its owner just now. */
 export type ConfirmReferences = (picked: readonly ActionSubject[], kinds: readonly string[]) => Promise<boolean[]>;
 
-const MAX_MATERIAL = 20_000;
 
 function attachInput(view: ActionView, focus: SurfaceFocus, landing: SurfaceLanding): Record<string, unknown> {
   const attach = view.action.attach;
   const fields = (view.action.input_schema as { properties?: Record<string, unknown> }).properties ?? {};
   const target = landing.targets?.find(item => Number.isInteger(item.anchor) && Number.isInteger(item.head));
-  const material = cutHead(focus.targets.map(item => item.text).join("\n\n"), MAX_MATERIAL);
+  const material = focus.targets.map(item => item.text).join("\n\n");
   if (!attach || !material.trim()) throw contextualErrors.empty("手上没有可以放进去的文字");
   const version = typeof landing.version === "number" ? landing.version : Number(landing.version);
   const input: Record<string, unknown> = { id: landing.object.id };
   if ("expected_version" in fields && Number.isInteger(version)) input.expected_version = version;
   if (target && "anchor" in fields && "head" in fields) { input.anchor = target.anchor; input.head = target.head; }
   if (attach.material_field) input[attach.material_field] = material;
-  if ("source" in fields) input.source = { title: cutHead(focus.object.title || focus.object.kind, 200) };
+  if ("source" in fields) input.source = { title: focus.object.title || focus.object.kind };
   return input;
 }
 
@@ -42,7 +40,7 @@ async function chosenAttach(actions: Actions, focus: SurfaceFocus, landing: Surf
   if (!landing) throw contextualErrors.stale("左边没有可以放进去的位置，请先在左边打开要放进去的内容");
   const views = await actions.discover();
   const candidate = chosenCandidate(views, focus, landing, key);
-  const view = views.find(item => item.capability_id === candidate.action.capability_id && item.version === candidate.action.version && item.provider.provider_id === candidate.action.provider_id);
+  const view = views.find(item => item.capability_id === candidate.action.capability_id && item.provider.provider_id === candidate.action.provider_id);
   if (candidate.origin !== "attach" || !view) throw contextualErrors.not_offered("这个去处不是放进左边的内容");
   return { candidate, at: landing.object, input: attachInput(view, focus, landing) };
 }

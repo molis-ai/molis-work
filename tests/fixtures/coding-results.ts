@@ -20,8 +20,8 @@ export const OWNER = "web-user";
 const key = (ref: ArtifactReference) => `${ref.artifact_id}@${ref.version}`;
 
 const fixed = (over: Partial<FixedVersionRecord> & Pick<FixedVersionRecord, "artifact_id" | "artifact_type_id" | "payload">): FixedVersionRecord => ({
-  version: 1, project_id: PROJECT_ID, schema_version: 1, producer_plugin_id: CODING_PLUGIN, producer_plugin_version: "1.20.0",
-  producer_binding_signature: "official-coding-binding", owner_actor_id: OWNER, content_kind: "inline", content_ref: null, content_digest: "digest",
+  version: 1, project_id: PROJECT_ID, schema_version: 1, producer_plugin_id: CODING_PLUGIN, 
+  producer_binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", owner_actor_id: OWNER, content_kind: "inline", content_ref: null, content_digest: "digest",
   size_bytes: 1, metadata: {}, scope: "team_project", availability: "available", unavailable_reason: null, lifecycle_state: "active",
   supersedes_version: null, created_by: OWNER, created_at: "2026-10-20T08:30:00.000Z", archived_at: null, archived_by: null, ...over });
 
@@ -71,7 +71,7 @@ export const CHANGE_SET_MARKDOWN = [
 
 /** A Coding change set as its process-item store holds it (exchange data, not a 成果). */
 export function changeSetRecord(over: Partial<ProcessItemRecord> = {}): ProcessItemRecord {
-  return fixed({ ...CHANGESET_REFERENCE, artifact_type_id: "coding.changeset.v1", metadata: { title: "这一轮的固定变更" }, payload: structuredClone(CHANGE_SET), ...over });
+  return fixed({ ...CHANGESET_REFERENCE, artifact_type_id: "coding.changeset.v1", metadata: { title: "这一轮的固定变更" }, payload: structuredClone(CHANGE_SET) as unknown as ProcessItemRecord["payload"], ...over });
 }
 
 /**
@@ -88,7 +88,8 @@ export function fakePlatform(held: { artifacts?: readonly ArtifactVersionRecord[
   const artifacts = new Map((held.artifacts ?? []).map(record => [key(record), record]));
   const processItems = new Map((held.processItems ?? []).map(record => [key(record), record]));
   const own = <T extends FixedVersionRecord>(pluginId: string, record: T | undefined): T | null => {
-    if (record && record.producer_plugin_id !== pluginId) throw new ActionError("artifacts.plugin_denied", "这条成果线不是这个插件的");
+    // As `ownsRecord`: the producer is the plugin, and the binding the platform stamped is that plugin's UUID (decision 70).
+    if (record && (record.producer_plugin_id !== pluginId || record.producer_binding_signature !== pluginId)) throw new ActionError("artifacts.plugin_denied", "这条成果线不是这个插件的");
     return record ?? null;
   };
   const usable = <T extends FixedVersionRecord>(record: T | undefined): T | null => {
@@ -123,17 +124,17 @@ export function fakePlatform(held: { artifacts?: readonly ArtifactVersionRecord[
 
 /** A start context in the project, with only the services a test hands it. */
 export function startContext(pluginId: string, services: Partial<PluginHostServices>, over: Partial<PluginStartContext> = {}): PluginStartContext {
-  return { install_id: `${pluginId}-install`, installation_generation: "1", plugin_id: pluginId, version: "1.0.0", deployment: "local", grants: ["artifact:read", "storage:private"],
-    project_id: PROJECT_ID, actor_id: OWNER, requireGrant: () => {}, services: { ui: { register: () => {}, unregister: () => {} }, ...services }, ...over };
+  return { install_id: `${pluginId}-install`, installation_generation: "1", plugin_id: pluginId, provider_id: pluginId, deployment: "local", grants: ["artifact:read", "storage:private"],
+    project_id: PROJECT_ID, actor_id: OWNER, requireGrant: () => {}, services: { ui: { register: () => {}, unregister: () => {}, invalidate: () => {} }, ...services }, ...over };
 }
 
 /** The caller of an action: the local owner in the project, as the plugin audience when a plugin asks. */
 export const callerFor = (over: Partial<ActionExecutionContext> = {}): ActionExecutionContext => ({ actor_id: OWNER, project_id: PROJECT_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN },
   permissions: ["artifact:read"], beforeEffect: async () => {}, ...over });
 
-export function handlerOf(handlers: readonly ActionHandlerBinding[], definition: Pick<ActionDefinition, "capability_id" | "version">): ActionHandlerBinding {
-  const found = handlers.find(handler => handler.capability_id === definition.capability_id && handler.version === definition.version);
-  if (!found) throw new Error(`no handler for ${definition.capability_id}@${definition.version}`);
+export function handlerOf(handlers: readonly ActionHandlerBinding[], definition: Pick<ActionDefinition, "capability_id">): ActionHandlerBinding {
+  const found = handlers.find(handler => handler.capability_id === definition.capability_id);
+  if (!found) throw new Error(`no handler for ${definition.capability_id}`);
   return found;
 }
 
@@ -150,20 +151,22 @@ export function codingDocumentHandler(platform: FakePlatform): ActionHandlerBind
 export async function startShelf(platform: FakePlatform) {
   const coding = codingDocumentHandler(platform), asked: string[] = [];
   const codingView = {
-    capability_id: codingResultDocument.capability_id, version: codingResultDocument.version, operation: codingResultDocument.operation,
+    capability_id: codingResultDocument.capability_id, operation: codingResultDocument.operation,
     provider: { provider_id: CODING_PLUGIN, kind: "plugin" as const, title: "Coding", plugin_id: CODING_PLUGIN, project_id: PROJECT_ID },
     action: codingResultDocument.action, availability: { available: true as const },
   };
   const actions: PluginActionClient = {
     discover: async () => [],
+    discoverOne: async () => undefined,
+    availability: () => ({ available: false, code: "actions.missing", reason: "not under test" }),
     invokeQuery: async () => { throw new Error("a plugin-only action is reached by invoke"); },
     invoke: async () => { throw new Error("Shelf discovers document providers via actions.dependencies"); },
     dependencies: {
       discover: async () => [codingView], discoverOne: async reference => actionViewFor([codingView], reference),
       check: async () => {},
-      invoke: async <Output>(reference: { capability_id: string; version: number; provider_id?: string }, input: unknown) => {
-        asked.push(`${reference.capability_id}@${reference.version}`);
-        if (reference.capability_id !== coding.capability_id || reference.version !== coding.version) throw new ActionError("actions.forbidden", "未知能力");
+      invoke: async <Output>(reference: { capability_id: string; provider_id?: string }, input: unknown) => {
+        asked.push(`${reference.capability_id}`);
+        if (reference.capability_id !== coding.capability_id) throw new ActionError("actions.forbidden", "未知能力");
         const answer: unknown = await coding.handle(callerFor(), input);
         return answer as Output;
       },
@@ -172,6 +175,6 @@ export async function startShelf(platform: FakePlatform) {
   const written: unknown[] = [];
   const refuse = async (input?: unknown): Promise<never> => { written.push(input); throw new Error("receiving is not under test"); };
   const store = (): Pick<ShelfStore, "admit" | "snapshot"> => ({ admit: refuse, snapshot: () => { throw new Error("receiving is not under test"); } });
-  const context = startContext(SHELF_PLUGIN, { artifacts: platform.artifacts(SHELF_PLUGIN), actions }, { project_id: null });
+  const context = startContext(SHELF_PLUGIN, { artifacts: platform.artifacts(SHELF_PLUGIN), actions }, { project_id: undefined });
   return { handlers: shelfRuntimeActionHandlers(context, store), asked, written };
 }

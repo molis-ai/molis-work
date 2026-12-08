@@ -1,0 +1,35 @@
+{
+  "name": "@molis-ai/molis-work-design-board",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Development-only component board (/__ui/catalog) specimens and demo client, excluded from production builds (BLIND-27).",
+  "type": "module",
+  "license": "SEE LICENSE IN LICENSE",
+  "engines": {
+    "node": ">=24"
+  },
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json && ../../node_modules/.bin/esbuild src/browser/catalog.ts --bundle --format=iife --platform=browser --minify --charset=utf8 --outfile=dist/catalog-client.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.browser.json"
+  },
+  "dependencies": {
+    "@molis-ai/molis-work-contracts": "workspace:*",
+    "@molis-ai/molis-work-design-system": "workspace:*",
+    "@molis-ai/molis-work-module-shelf": "workspace:*",
+    "@molis-ai/molis-work-plugin-coding": "workspace:*",
+    "@molis-ai/molis-work-plugin-diff": "workspace:*",
+    "@molis-ai/molis-work-plugin-sdk": "workspace:*"
+  }
+}

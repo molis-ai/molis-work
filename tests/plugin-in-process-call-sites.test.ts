@@ -15,9 +15,9 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 /** How a production site says what it admits: nothing, the one plugin the development directory loaded, the Host's fixtures, or what the platform was given. */
 type Admission = "none" | "loaded-plugin" | "fixtures" | "given";
 const ALLOWED: Readonly<Record<string, readonly Admission[]>> = {
+  "apps/local-host/src/installed-plugin-host.ts": ["none"],
   "apps/local-host/src/plugin-development.ts": ["loaded-plugin"],
   "apps/local-host/src/project-plugins.ts": ["fixtures"],
-  "apps/local-host/src/home-plugins.ts": ["fixtures"],
   "apps/local-host/src/plugin-platform.ts": ["given"],
 };
 
@@ -167,7 +167,7 @@ const productionSources = execFileSync("git", ["ls-files", "--cached", "--others
   { cwd: root, encoding: "utf8" }).split("\0").filter(file => /\.(?:[cm]?[jt]sx?)$/u.test(file) && !/(?:^|\/)(?:tests?|dist|node_modules)\//u.test(file) && !/\.test\.[cm]?[tj]sx?$/u.test(file));
 
 /** The files that may build a Host with membersWithoutCatalog (C-09): each Host's Home never has a catalog. */
-const CATALOG_FREE_HOSTS: ReadonlySet<string> = new Set(["apps/local-host/src/demo-seed.ts", "apps/local-host/src/local-plugin-development.ts"]);
+const CATALOG_FREE_HOSTS: ReadonlySet<string> = new Set(["apps/local-host/src/local-plugin-development.ts"]);
 /** Where the option is declared: the Host's options and the ports a test starts a platform with. */
 const CATALOG_FREE_DECLARATIONS: ReadonlySet<string> = new Set(["apps/local-host/src/project-host.ts", "apps/local-host/src/project-plugins.ts"]);
 
@@ -244,9 +244,9 @@ test("RAC-995 no production code hands a Host its test fixtures, and the develop
     `Reflect.set(ports, "members" + "WithoutCatalog", "every shipped plugin");`,
     `const { membersWithoutCatalog = "every shipped plugin" } = options;`,
   ]) assert.notDeepEqual(sample("apps/local-host/src/web-server.ts", code), [], code);
-  assert.notDeepEqual(sample("apps/local-host/src/demo-seed.ts", `const ports = { homeDirectory, membersWithoutCatalog: "every shipped plugin" };`), [], "an allowed file sets it only on a Host it builds");
+  assert.notDeepEqual(sample("apps/local-host/src/local-plugin-development.ts", `const ports = { homeDirectory, membersWithoutCatalog: "every shipped plugin" };`), [], "an allowed file sets it only on a Host it builds");
   assert.notDeepEqual(sample("apps/local-host/src/plugin.js", `module.exports = { membersWithoutCatalog: "every shipped plugin" };`), [], "a .js file is production code too");
-  assert.deepEqual(sample("apps/local-host/src/demo-seed.ts", `const host = new MolisWorkLocalHost({ homeDirectory, membersWithoutCatalog: "every shipped plugin" });`), []);
+  assert.deepEqual(sample("apps/local-host/src/local-plugin-development.ts", `const host = new MolisWorkLocalHost({ homeDirectory, membersWithoutCatalog: "every shipped plugin" });`), []);
   assert.deepEqual(sample("apps/local-host/src/local-plugin-development.ts", `host = createMolisWorkLocalHost({ homeDirectory, membersWithoutCatalog: "every shipped plugin" });`), []);
   // The loaded plugin is the object `loadDevelopmentPlugin` returned in the same function, and no parameter can widen it.
   const file = "apps/local-host/src/plugin-development.ts", text = readFileSync(join(root, file), "utf8");

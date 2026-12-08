@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { AGENT_RUNTIME_CAPABILITIES, type AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { UiContributionDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiContributionDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   HOTKEY_MODIFIER_REQUIRED,
   chordFromKeyboardEvent,
@@ -17,7 +17,7 @@ import {
 } from "@molis-ai/molis-work-module-shelf";
 import { MolisWorkLocalHost, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import {
-  SHELF_SETTINGS_CLIENT_SCRIPT,
+  SHELF_CLIENT_FACTORY_SCRIPT,
   SHELF_SETTINGS_UI_CONTRIBUTION_ID,
   renderShelfSettings as renderShelfSettingsDocument,
   shelfManifest,
@@ -44,6 +44,14 @@ assert.ok(shelfWords);
 const renderShelfSettings = (model: Parameters<typeof renderShelfSettingsDocument>[0]) =>
   runWithLocale("zh", () => runWithRegisteredText(shelfWords, () => renderShelfSettingsDocument(model)));
 
+/** Decodes the inert JSON payload of an opaque srcdoc plugin settings frame (C-05/C-10). */
+function framedSettingsDocument(page: string): string {
+  assert.match(page, /data-plugin-slot="workbench\.settings"/, "plugin settings render inside an opaque srcdoc settings slot");
+  const match = /<script type="application\/json" data-plugin-document>([\s\S]*?)<\/script>/u.exec(page);
+  assert.ok(match?.[1], "settings frame carries inert JSON document payload");
+  return JSON.parse(match[1]) as string;
+}
+
 const primitives = {
   escape: (value: unknown) => String(value ?? "")
     .replaceAll("&", "&amp;")
@@ -60,7 +68,7 @@ function shelfSettings(
 }
 
 const directoryPrimitives = {
-  L: (text: string) => text,
+  readText: (text: string) => text,
   escapeHtml: (value: unknown) => String(value ?? ""),
   icon: () => "",
   htmlLang: () => "zh-CN",
@@ -128,8 +136,9 @@ for (const [name, ready] of [
     const response = await fixture.get("shelf");
     assert.equal(response.status, 200);
     const html = await response.text();
-    assert.match(html, /data-shelf-settings/);
-    assert.match(html, /name="drop_wheel_enabled"[^>]*checked/);
+    const doc = framedSettingsDocument(html);
+    assert.match(doc, /data-shelf-settings/);
+    assert.match(doc, /name="drop_wheel_enabled"[^>]*checked/);
     assert.equal(fixture.readyQuery.mock.callCount(), 0);
     assert.equal(fixture.runtimeQuery.mock.callCount(), 0);
   });
@@ -140,8 +149,9 @@ test("FIX-4 a page that declares runtimes queries once and renders the returned 
   const response = await fixture.get("coding-settings");
   assert.equal(response.status, 200);
   const html = await response.text();
-  assert.match(html, /data-coding-settings/);
-  assert.ok(html.includes(settingsRuntime.display_name));
+  const doc = framedSettingsDocument(html);
+  assert.match(doc, /data-coding-settings/);
+  assert.ok(doc.includes(settingsRuntime.display_name));
   assert.equal(fixture.readyQuery.mock.callCount(), 1);
   assert.equal(fixture.runtimeQuery.mock.callCount(), 1);
 });
@@ -171,8 +181,9 @@ test("FIX-4 a settings data action's own failure is still visible without a runt
   assert.equal(fixture.runtimeQuery.mock.callCount(), 0);
 });
 
-function settingsPage(overrides: Partial<UiContributionDeclaration> = {}): UiContributionDeclaration {
+function settingsPage(overrides: Partial<UiContributionDescriptor> = {}): UiContributionDescriptor {
   return {
+    plugin_id: "io.molis.work.native.example",
     contribution_id: "io.molis.work.native.example.settings.v1",
     kind: "settings-page",
     navigation_id: "example",
@@ -218,7 +229,10 @@ test("settings catalog lists registered settings-pages and ignores Feed, Inbox, 
   assert.equal(isHostGlobalSettingsSection("planning"), false);
   assert.deepEqual(pluginSettingsNavItemsFrom([]), []);
   assert.deepEqual(
-    pluginSettingsNavItemsFrom([feedUiContribution.descriptor, inboxUiContribution.descriptor]),
+    pluginSettingsNavItemsFrom([
+      { ...feedUiContribution.descriptor, plugin_id: "feed" },
+      { ...inboxUiContribution.descriptor, plugin_id: "inbox" },
+    ]),
     [],
   );
   assert.deepEqual(
@@ -249,9 +263,9 @@ test("settings catalog lists registered settings-pages and ignores Feed, Inbox, 
     [],
   );
   const listed = pluginSettingsNavItemsFrom([
-    feedUiContribution.descriptor,
-    inboxUiContribution.descriptor,
-    shelfSettingsUiDescriptor,
+    { ...feedUiContribution.descriptor, plugin_id: "feed" },
+    { ...inboxUiContribution.descriptor, plugin_id: "inbox" },
+    { ...shelfSettingsUiDescriptor, plugin_id: "system.shelf" },
     settingsPage(),
   ]);
   assert.deepEqual(listed.map((item) => item.section_id), ["shelf", "example"]);
@@ -308,7 +322,7 @@ test("Shelf settings page has the drop wheel and Molis appearance does not", () 
   assert.doesNotMatch(on, /Gmail|Inbox/);
   assert.doesNotMatch(off, /name="drop_wheel_enabled"[^>]*checked/);
   const appearance = renderAppearanceSettingsDocument({
-    L: (text) => text,
+    readText: (text: string) => text,
     currentLocale: () => "zh",
     localeSwitchHref: (locale, nextPath) => `/locale?lang=${locale}&next=${encodeURIComponent(nextPath)}`,
   }, "/settings/appearance");
@@ -383,8 +397,8 @@ for (const declared of [true, false]) {
       }));
       const { createSettingsAddressHarness } = await import("./tests/fixtures/settings-address.ts");
       const shell = createSettingsAddressHarness(rows);
-      assert.equal(shell.open("/settings/shelf?project=p1&desktop=1&tab=members&filter=active&evil=1#section"),
-        ${declared} ? "/settings/shelf?project=p1&desktop=1&tab=members&filter=active#section" : "/settings/shelf?project=p1&desktop=1",
+      assert.equal(shell.open("/settings/shelf?project=p1&tab=members&filter=active&evil=1#section"),
+        ${declared} ? "/settings/shelf?project=p1&tab=members&filter=active#section" : "/settings/shelf?project=p1",
         "real rendered declarations govern the complete forwarded address");
       assert.equal(shell.open("/settings/shelf?tab=members&evil=1#other"),
         ${declared} ? "/settings/shelf?tab=members" : "/settings/shelf", "undeclared query and hash are dropped");
@@ -517,11 +531,12 @@ test("Shelf drop-wheel preference persists through the store and HTTP settings p
   const missing = await fetch(`${origin}/settings/inbox`);
   assert.equal(missing.status, 404);
   const page = await (await fetch(`${origin}/settings/shelf`)).text();
-  assert.match(page, /data-shelf-settings/);
-  assert.match(page, /data-settings-panel="shelf"/);
+  const doc = framedSettingsDocument(page);
+  assert.match(doc, /data-shelf-settings/);
+  assert.match(doc, /data-settings-panel="shelf"/);
   assert.match(page, /href="\/settings\/shelf"/);
-  assert.match(page, /name="drop_wheel_enabled"[^>]*checked/);
-  assert.doesNotMatch(settingsDocument(page), /Gmail|Inbox/);
+  assert.match(doc, /name="drop_wheel_enabled"[^>]*checked/);
+  assert.doesNotMatch(doc, /Gmail|Inbox/);
 
   const appearancePage = await (await fetch(`${origin}/settings/appearance`)).text();
   assert.match(appearancePage, /href="\/settings\/shelf"/);
@@ -547,7 +562,7 @@ test("Shelf drop-wheel preference persists through the store and HTTP settings p
   const reread = await (await fetch(`${origin}/api/platform/shelf/settings`)).json() as { drop_wheel_enabled: boolean };
   assert.equal(reread.drop_wheel_enabled, false);
   const after = await (await fetch(`${origin}/settings/shelf`)).text();
-  assert.doesNotMatch(after, /name="drop_wheel_enabled"[^>]*checked/);
+  assert.doesNotMatch(framedSettingsDocument(after), /name="drop_wheel_enabled"[^>]*checked/);
 
   const remappedChord = { key_code: 14, carbon_modifiers: 6144 };
   const key = "shelf.hotkeys";
@@ -566,8 +581,9 @@ test("Shelf drop-wheel preference persists through the store and HTTP settings p
   assert.equal(openTestShelfStore(homeDirectory).settings().hotkeys.toggle.key_code, 14);
   assert.equal(openTestShelfStore(homeDirectory).settings().hotkeys.capture.key_code, 13);
   const remappedPage = await (await fetch(`${origin}/settings/shelf`)).text();
-  assert.match(remappedPage, /data-key-code="14"[^>]*>[^<]*<\/span>\s*<span[^>]*data-shelf-hotkey-reset>/);
-  assert.doesNotMatch(remappedPage, /data-key-code="14"[^>]*>[^<]*<\/span>\s*<span[^>]*data-shelf-hotkey-reset hidden/);
+  const remappedDoc = framedSettingsDocument(remappedPage);
+  assert.match(remappedDoc, /data-key-code="14"[^>]*>[^<]*<\/span>\s*<span[^>]*data-shelf-hotkey-reset>/);
+  assert.doesNotMatch(remappedDoc, /data-key-code="14"[^>]*>[^<]*<\/span>\s*<span[^>]*data-shelf-hotkey-reset hidden/);
 });
 
 test("Shelf hotkey recording maps KeyboardEvent.code to Carbon and rejects bare global chords", () => {
@@ -609,10 +625,10 @@ test("Shelf hotkey recording maps KeyboardEvent.code to Carbon and rejects bare 
   assert.equal("error" in bareWrite ? bareWrite.error : null, HOTKEY_MODIFIER_REQUIRED);
   const parsed = parseSettingsWriteBody({ hotkeys: { toggle: { key_code: 14, carbon_modifiers: 6144 } } });
   assert.equal("ok" in parsed ? parsed.ok.hotkeys?.toggle?.key_code : null, 14);
-  assert.match(SHELF_SETTINGS_CLIENT_SCRIPT, /molisWorkRefreshShelfPreferences/);
-  assert.match(SHELF_SETTINGS_CLIENT_SCRIPT, /shelf\.settings\.hotkey-recording/);
-  assert.match(SHELF_SETTINGS_CLIENT_SCRIPT, /shelf\.settings\.hotkey-occupied/);
-  assert.doesNotMatch(SHELF_SETTINGS_CLIENT_SCRIPT, /data-shelf-settings-tab/);
+  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /molisShelfSettingsBridge/);
+  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /shelf\.settings\.hotkey-recording/);
+  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /shelf\.settings\.hotkey-occupied/);
+  assert.doesNotMatch(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-settings-tab/);
   const remapped = renderShelfSettings({
     settings: shelfSettings({
       hotkeys: {

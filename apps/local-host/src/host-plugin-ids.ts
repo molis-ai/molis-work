@@ -3,7 +3,7 @@ import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import type { ReleasePackages } from "@molis-ai/molis-work-plugin-runtime";
 import { bundledPackagesDirectory, releasePackageIds, releasePackages } from "./bundled-packages.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
-import { builtinIntegrationDefinitions } from "./builtin-integrations.js";
+import { shippedIntegrationManifests } from "./integration-registry.js";
 import { systemSkillPacks } from "./agent-definitions/system-skill-packs.js";
 
 /**
@@ -16,23 +16,15 @@ export const HOST_PLUGIN_IDS: ReadonlySet<string> = new Set([
   ...PLATFORM_PLUGIN_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid),
   ...HOST_SURFACE_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid),
   ...PLATFORM_SURFACES.map(surface => surface.provider_id),
-  ...builtinIntegrationDefinitions().map(definition => definition.manifest.plugin_uuid),
+  ...shippedIntegrationManifests().map(manifest => manifest.plugin_uuid),
   ...systemSkillPacks().map(pack => pack.manifest.plugin_uuid),
 ]);
 
-/**
- * The release's own bundled packages (the official Skill packs, signed by this Home until the release has a publisher key of its own):
- * UUIDs code the Host's build does not own takes only from the bundled folder itself, signed as the package there is
- * (S-reserved-host-prefix), so an import from elsewhere cannot take one.
- */
+/** UUIDs listed in the application release bundle. */
 export const RELEASE_PACKAGE_IDS: ReadonlySet<string> = releasePackageIds(bundledPackagesDirectory());
 
-/**
- * The same packages as a Runtime checks them, at install and at every start (P-13): each id only under its package's signer as it lies
- * in the folder the install preview reads (`directory`, the release's own unless a test gave the Host one), which for a package the
- * release ships unsigned is this Home's own publisher key (`localKey`, read when asked: a Home may make its key later).
- */
-export const releasePackagesFor = (directory: string | undefined, localKey: () => string | null): ReleasePackages => {
+/** Read the same application package directory for discovery, installation and startup. */
+export const releasePackagesFor = (directory: string | undefined): ReleasePackages => {
   const dir = directory ?? bundledPackagesDirectory();
-  return releasePackages(dir, directory ? releasePackageIds(dir) : RELEASE_PACKAGE_IDS, localKey);
+  return releasePackages(dir, directory ? releasePackageIds(dir) : RELEASE_PACKAGE_IDS);
 };

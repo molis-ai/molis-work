@@ -408,7 +408,7 @@ body.immersive-workbench .feed-workbench .feed-setup-panel .feed-capture-rule[da
 .source-list-state[data-source-status="attention"] { color: var(--red); }
 .source-list-state[data-source-status="syncing"] { color: var(--blue-dark); }
 .source-list-state[data-source-status="paused"] { color: var(--faint); }
-.source-workbench { width: 100%; background: var(--page); }
+.source-workbench { width: 100%; height: 100%; overflow: auto; overscroll-behavior: contain; background: var(--page); }
 .source-workbench:not([hidden]) { display: block; }
 .source-detail { width: min(100%, 1120px); margin: 0 auto; padding: 32px clamp(20px, 4vw, 52px) 72px; }
 .source-detail-header { padding: 8px 8px 24px; display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; }

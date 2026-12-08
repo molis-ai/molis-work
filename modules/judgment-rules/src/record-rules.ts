@@ -90,10 +90,10 @@ export function normalizeActionMap(value: JudgmentRuleActionMap, sceneId: string
   for (const [key, reference] of Object.entries(value)) {
     if (!keys.has(key)) continue;
     if (!reference || typeof reference !== "object" || typeof reference.capability_id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u.test(reference.capability_id)
-      || !Number.isSafeInteger(reference.version) || reference.version < 1 || typeof reference.provider_id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u.test(reference.provider_id)) {
-      throw functionsErrors.invalid("推荐能力必须包含准确身份、版本和提供方");
+      || typeof reference.provider_id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u.test(reference.provider_id)) {
+      throw functionsErrors.invalid("推荐能力必须包含准确身份和提供方");
     }
-    result[key] = { capability_id: reference.capability_id, version: reference.version, provider_id: reference.provider_id };
+    result[key] = { capability_id: reference.capability_id, provider_id: reference.provider_id };
   }
   return result;
 }

@@ -26,7 +26,7 @@ test("工作目录由项目系统服务提供，Git 不安装旧 Workspace 插�
 });
 
 /** A catalog entry for the fixtures: only what the companions are worked out from (the key and the Manifest). */
-const entry = (project_plugin_id: string, manifest: PluginManifest) => ({ project_plugin_id, catalog_order: 0, manifest }) as PluginRegistration;
+const entry = (project_plugin_id: string, manifest: PluginManifest) => ({ project_plugin_id, manifest }) as PluginRegistration;
 
 test("必选输入从 Manifest 推出伴随插件：有人发布这类过程项就带上它，可选输入与没人发布的类型不拉人", () => {
   const reader = entry(SNAPSHOT_READER.project_plugin_id, snapshotReaderManifest), source = entry("snapshot-source", snapshotSourcePlugin().manifest);
@@ -89,7 +89,7 @@ test("没被启用的插件不会出现在导航条上，平台成果入口始�
 
 test("embedded surfaces follow unknown plugin declarations, transitively and without changing navigation", () => {
   const base = BUILTIN_PLUGIN_CATALOG[0]!;
-  const entry = (id: string, dependencies: string[] = []) => ({ project_plugin_id: id, manifest: {
+  const entry = (id: string, dependencies: string[] = []) => ({ project_plugin_id: id, workbench: base.workbench, manifest: {
     ...base.manifest, plugin_uuid: testPluginUuid(`com.example.${id}`), ui: { contributions: [], embedded_plugins: dependencies },
   } });
   const catalog = [entry("parent", ["2549b39d-3565-4c22-a029-27c7d53fe6ec", "4f67ab8a-d6eb-4741-ab0e-d186b407f875"]), entry("child", ["0f0bc983-bb5e-4ac4-af73-97b1f614f1f8"]),

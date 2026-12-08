@@ -165,7 +165,9 @@ export const CONTEXT_BUS_SCRIPT = String.raw`  const bus = {
     const summary = offer.summary || candidate.hint;
     const source = { surface: focus.plugin_id, title: focus.object.title || "" };
     const card = { title: candidate.title, summary, reference: offer.action, input: offer.input,
-      ...(offer.editable ? { editable: offer.editable } : {}), ...(offer.missing ? { missing: offer.missing } : {}),
+      ...(offer.editable ? { editable: offer.editable } : {}), ...(offer.missing && offer.missing.length ? { missing: offer.missing.map((item) => typeof item === "string"
+        // A draft names the fields still to give (a prepared offer already asks its own question); the card asks for each by name.
+        ? { field: item, question: globalThis.t.text("workbench.context-bus.fill-field", { field: item }) } : item) } : {}),
       source_object: focus.object, materials: [material] };
     // Into the work the person is on when the Assistant says it holds this object (assistant-work-objects.ts); else a new work.
     const work_id = ${CARD_TARGET_ASK_SCRIPT}(focus.object);

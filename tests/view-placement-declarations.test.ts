@@ -26,7 +26,7 @@ const CREATES = [creating.list, creating.read, creating.receive, creating.create
 const worded = defineWorkflowContentActions({ ...STATION, create: { title: "笔记" } });
 const WORDED = [worded.list, worded.read, worded.receive, worded.create!];
 const started = (start: unknown) => [worded.list, worded.read, worded.receive, { ...worded.create!, action: { ...worded.create!.action, intake: { ...worded.create!.action.intake!, start } } }];
-const START_INVALID = "能力 notes.content.create@1 的创建入口声明无效：需要稳定的 id、对象种类、名称、动词、说明与一到三条示例（不收文字时可以没有），起点要有名称与提示，字段都有长度上限";
+const START_INVALID = "能力 notes.content.create 的创建入口声明无效：需要稳定的 id、对象种类、名称、动词、说明与一到三条示例（不收文字时可以没有），起点要有名称与提示，字段都有长度上限";
 const GROUPS = `（${UI_VIEW_GROUPS.join("、")}）`;
 const HUES = `（${UI_VIEW_HUES.join("、")}）`;
 
@@ -106,12 +106,12 @@ for (const { rule, manifest, expected } of RAIL_RULES) {
 
 // W5-02 PR-D (PG-072, RAC-696): a settings view alone names the read action its page gets its data with, and the SDK refuses one
 // the Host could not call as the person (a command, a write, an action for others, an action the Manifest does not have).
-const readAction = (over: Part = {}, id = "notes.snapshot", version = 1) => ({ capability_id: id, version, operation: "query", action: {
+const readAction = (over: Part = {}, id = "notes.snapshot") => ({ capability_id: id, operation: "query", action: {
   title: "读取", description: "读取设置页的数据", kind: "query", effect: "read", scope: "home", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "object" }, ...over } });
 const settingsView = (over: Part = {}, actions: unknown[] = [readAction()]) =>
   placed({ slot: "settings", settings_data: { action: "notes.snapshot" }, ...over }, [...CREATES, ...actions]);
-const NO_ACTION = "视图 main 的 settings_data 指向 notes.snapshot，本 Manifest 没有这个只读、面向用户（audience user）、只有一个版本的查询动作";
+const NO_ACTION = "视图 main 的 settings_data 指向 notes.snapshot，本 Manifest 没有这个只读、面向用户（audience user）的查询动作";
 
 const DATA_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unknown>; expected: string }> = [
   { rule: "a settings view that names a read action of its own for the person", manifest: settingsView(), expected: "" },
@@ -120,11 +120,11 @@ const DATA_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unknown
   { rule: "settings_data without an action", manifest: settingsView({ settings_data: {} }), expected: "视图 main 的 settings_data 必须写明 action" },
   { rule: "settings_data that is not an object", manifest: settingsView({ settings_data: "notes.snapshot" }), expected: "视图 main 的 settings_data 必须写明 action" },
   { rule: "an action the Manifest does not have", manifest: settingsView({ settings_data: { action: "notes.other" } }),
-    expected: "视图 main 的 settings_data 指向 notes.other，本 Manifest 没有这个只读、面向用户（audience user）、只有一个版本的查询动作" },
+    expected: "视图 main 的 settings_data 指向 notes.other，本 Manifest 没有这个只读、面向用户（audience user）的查询动作" },
   { rule: "a command", manifest: settingsView({}, [{ ...readAction(), operation: "command", action: { ...readAction().action, kind: "operation" } }]), expected: NO_ACTION },
   { rule: "a query that writes", manifest: settingsView({}, [readAction({ effect: "local_write" })]), expected: NO_ACTION },
   { rule: "an action that is not for the person", manifest: settingsView({}, [readAction({ audiences: ["workflow", "agent"] })]), expected: NO_ACTION },
-  { rule: "an action declared in two versions", manifest: settingsView({}, [readAction(), readAction({}, "notes.snapshot", 2)]), expected: NO_ACTION },
+  { rule: "an action declared twice", manifest: settingsView({}, [readAction(), readAction({}, "notes.snapshot")]), expected: `能力重复：notes.snapshot；${NO_ACTION}` },
 ];
 
 for (const { rule, manifest, expected } of DATA_RULES) {
@@ -173,7 +173,6 @@ const ADDRESS_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unkn
   { rule: "query with more than 8 names", manifest: ADDRESS({ query: ["a", "b", "c", "d", "e", "f", "g", "h", "i"] }), expected: "视图 main 的 settings_address.query 最多 8 个参数名" },
   { rule: "query repeating a name", manifest: ADDRESS({ query: ["tab", "tab"] }), expected: "视图 main 的 settings_address.query 重复声明了 tab" },
   { rule: "query naming project", manifest: ADDRESS({ query: ["project"] }), expected: "视图 main 的 settings_address.query 不能声明 project（外壳的默认或入口参数）" },
-  { rule: "query naming desktop", manifest: ADDRESS({ query: ["desktop"] }), expected: "视图 main 的 settings_address.query 不能声明 desktop（外壳的默认或入口参数）" },
   { rule: "query naming settings", manifest: ADDRESS({ query: ["settings"] }), expected: "视图 main 的 settings_address.query 不能声明 settings（外壳的默认或入口参数）" },
   { rule: "hash that is not an array", manifest: ADDRESS({ hash: "#section" }), expected: "视图 main 的 settings_address.hash 必须是片段数组" },
   { rule: "hash with a fragment not starting with #", manifest: ADDRESS({ hash: ["section"] }), expected: "视图 main 的 settings_address.hash 的片段 section 不合法（以 # 起头，[A-Za-z0-9][A-Za-z0-9._~-]{0,31}）" },
@@ -288,7 +287,7 @@ test("RAC-77 W5-06-PLACE-03 a settings page's icon is its view's, also when foun
     navigation_id: "example", label: "Example", slots: [],
     surfaces: [{ surface_id: "settings", target_slot_id: "workbench.settings", format: "declarative-html" }],
   };
-  assert.equal(pluginSettingsNavItemsFrom([page])[0]?.icon, "settings", "a page whose view names no icon the Host knows shows the settings icon");
+  assert.equal(pluginSettingsNavItemsFrom([{ ...page, plugin_id: "example" }])[0]?.icon, "settings", "a page whose view names no icon the Host knows shows the settings icon");
 });
 
 // ---- making new and starting --------------------------------------------------------------------------------------------

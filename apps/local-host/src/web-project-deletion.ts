@@ -1,8 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import {handleProjectRecycleHttp} from './web-project-recycle.js';
-import { randomBytes } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { ProjectDeletionResult } from "@molis-ai/molis-work-contracts/modules/projects";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { decodeLocalWebPathPart, readLocalWebBody as readBody, respondLocalWebRefusal, sendLocalWebJson as sendJson } from "./web-http.js";
 import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
@@ -23,22 +21,6 @@ export function sendDeletionFailure(response: ServerResponse, error: unknown): v
 }
 
 /**
- * The settings page's "delete the demo": the same Host deletion service as deleting any project (terminal check, the
- * runtime let go of, then the catalog's receipt), for the one project marked as regenerable demo data. Null when there is no demo.
- */
-export async function removeDemoThroughService(withCatalog: LocalWebCatalogRunner, homeDirectory: string | undefined, ports: ProjectDeletionPorts): Promise<ProjectDeletionResult | null> {
-  const demo = await withCatalog({ homeDirectory }, catalog => catalog.listProjects().find(project => project.data_class === "regenerable_demo"));
-  if (!demo) return null;
-  return new ProjectDeletionService(withCatalog, ports).deleteProject(homeDirectory, {
-    project_id: demo.project_id,
-    actor_id: LOCAL_PERSON_ACTOR_ID,
-    delete_confirmed: true,
-    idempotency_key: `web-demo-remove-${randomBytes(16).toString("hex")}`,
-    output_files: "keep",
-  });
-}
-
-/**
  * The project deletion routes: what the confirmation dialog lists, and the deletion itself with the receipt it returns
  * (the owners of project data clear their part after the catalog commits, and a receipt that is not complete is retried
  * by sending the same deletion again).
@@ -52,7 +34,7 @@ export function createProjectDeletionHttp(withMolisWorkProjectCatalog: LocalWebC
       const owners = projectDeletionLabels(homeDirectory ?? resolveConfiguredHome());
       const projectId = decodeLocalWebPathPart(scopeMatch[1]);
       try {
-        // Whether the dialog asks about the files in the default output directory: only when it has some (§3 「永久删除怎么做」).
+        // Whether the dialog asks about the files in the default location: only when it has some (§3 「永久删除怎么做」).
         const defaultOutput = await withMolisWorkProjectCatalog({ homeDirectory }, catalog => catalog.projectDeletion.outputContents(projectId));
         sendJson(response, 200, { project_id: projectId, owners, default_output: defaultOutput });
       } catch (error) {
@@ -68,7 +50,7 @@ export function createProjectDeletionHttp(withMolisWorkProjectCatalog: LocalWebC
         sendJson(response, 400, { error: uiText.text("workbench.project-deletion.confirm-project-deletion-provide-valid-deletion-request-key") });
         return true;
       }
-      // Only this page asks the person what happens to the files in the default output directory; nothing else is taken (SSC-23).
+      // Only this page asks the person what happens to the files in the default location; nothing else is taken (SSC-23).
       if (body.output_files !== undefined && body.output_files !== "keep" && body.output_files !== "delete") {
         sendJson(response, 400, { error: uiText.text("workbench.project-deletion.files-default-output-folder-can-only-be-kept") });
         return true;

@@ -9,30 +9,23 @@ import { projectOrNull } from "./catalog-lookup.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import { readLocalWebBody, requestAbortSignal, sendLocalWebJson as sendJson } from "./web-http.js";
+import { requestAbortSignal, sendLocalWebJson as sendJson } from "./web-http.js";
 
-export const PLUGIN_INSTALL_PATH = "/api/internal/plugin-install";
-/** A sandbox package carries its code as base64, so the body is larger than the 8 MiB code it may hold. */
-const MAX_BODY = 24 * 1024 * 1024;
-const ref = (action: { capability_id: string; version: number }): ActionReference => ({ capability_id: action.capability_id, version: action.version });
+const ref = (action: { capability_id: string }): ActionReference => ({ capability_id: action.capability_id });
 
 /**
- * The command line's way to install a signed package: the person's own act at this computer, made to the resident Host (the one process
- * that runs this Home's plugins), never in the command's own process. It is the same two actions the interface uses. Without `confirm`
- * the Host only previews; with it the Host previews and confirms in this one call, so what was confirmed is what was checked.
- * Mounted only after the resident service's Origin/token/one-time-key gate.
+ * The command line's way to install a package: the person's own act at this computer, made to the resident Host (the one process
+ * that runs this Home's plugins), never in the command's own process. It is the same two actions the interface uses, in one call: the
+ * Host previews and confirms what it previewed, so what was confirmed is what was checked (the command is the person's own act).
+ The gateway's `plugin.install`, reached only after the resident service's Origin/token/one-time-key gate.
  */
-export async function handlePluginInstallHttp(request: IncomingMessage, response: ServerResponse, url: URL, home: string,
-  host: MolisWorkLocalHost, withCatalog: LocalWebCatalogRunner, accountCurrent?: () => void): Promise<boolean> {
-  if (url.pathname !== PLUGIN_INSTALL_PATH) return false;
-  if (request.method !== "POST") { sendJson(response, 405, { error: "只支持本机 POST 调用" }); return true; }
+export async function servePluginInstall(request: IncomingMessage, response: ServerResponse, body: Record<string, unknown>, home: string,
+  host: MolisWorkLocalHost, withCatalog: LocalWebCatalogRunner, accountCurrent?: () => void): Promise<void> {
   const disconnected = requestAbortSignal(request, response, new ActionError("actions.cancelled", "安装调用连接已断开"));
   try {
-    const body = await readLocalWebBody(request, MAX_BODY);
-    const fields = ["home_id", "project_id", "bundle", "confirm"];
-    if (!body || typeof body !== "object" || Array.isArray(body) || Object.keys(body).some(key => !fields.includes(key))
-      || typeof body.project_id !== "string" || !body.project_id.trim() || typeof body.bundle !== "object" || body.bundle === null
-      || (body.confirm !== undefined && typeof body.confirm !== "boolean")) {
+    const fields = ["operation", "home_id", "project_id", "bundle"];
+    if (Object.keys(body).some(key => !fields.includes(key))
+      || typeof body.project_id !== "string" || !body.project_id.trim() || typeof body.bundle !== "object" || body.bundle === null) {
       throw new ActionError("actions.input_invalid", "安装传输参数无效");
     }
     if (body.home_id !== actionGatewayHomeId(home)) throw new ActionError("actions.home_mismatch", "安装调用属于另一个 Home");
@@ -47,11 +40,13 @@ export async function handlePluginInstallHttp(request: IncomingMessage, response
     const person = (step: string) => ({ ...context,
       user_action: { source: "management" as const, conversation_ref: `management:${reference.project_id}`, message_ref: `management:plugin-install:${step}` } });
     const preview = await client.invoke(person("preview"), ref(pluginInstallActions.preview), { bundle: body.bundle }) as PluginInstallPreviewResult;
-    if (body.confirm !== true) { sendJson(response, 200, { preview }); return true; }
+    if (preview.already_installed_here) {
+      sendJson(response, 200, { preview, installed: { plugin_id: preview.preview.plugin_id } });
+      return;
+    }
     const installed = await client.invoke(person("confirm"), ref(pluginInstallActions.confirm),
       { preview_id: preview.preview_id, consent: true });
     sendJson(response, 200, { preview, installed });
   } catch (error) { const refused = actionErrorResponse(error); if (!response.destroyed) sendJson(response, refused.status, refused.body); }
   finally { disconnected.dispose(); }
-  return true;
 }

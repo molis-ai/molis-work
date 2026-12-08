@@ -6,9 +6,10 @@ import { join } from "node:path";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { charactersActions as c } from "@molis-ai/molis-work-module-characters";
 import { WORKFLOWS_ACTION_PERMISSIONS, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
+import { workflowChoices } from "./fixtures/workflows-actions.js";
 import { inboxActions, INBOX_ACTION_PERMISSIONS } from "@molis-ai/molis-work-plugin-inbox";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, recordShippedEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-content-permissions.js";
 import { actionUsageActions, type ActionUsagesResult } from "../apps/local-host/dist/action-usage-actions.js";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -21,6 +22,9 @@ test("where a capability is used comes from each owner of saved references: work
   // The workflow's first station is Feed's: Feed and the Inbox are Runtime plugins (FI-6), so their actions are there only in a project that uses them.
   for (const plugin_id of ["feed", "inbox"]) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "web-user" });
   catalog.close();
+  // The person turned these plugins on (batch 113 P3): what they use of the person's accounts (Inbox's connections:use) is agreed as that
+  // enable records it, which writing the catalog directly does not, or the plugin does not start.
+  await recordShippedEnabledConsentAtHome(home, project.project_id, ["workflows", "feed", "inbox"]);
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
   // The Home is served so that the client's grant is saved the way a person saves it; this file keeps its own host (it needs `src` imports of the usage action).
   const served = await serveTestHost(t, { home, host });
@@ -30,12 +34,12 @@ test("where a capability is used comes from each owner of saved references: work
   const client = host.actionClient(ref), actions = bindActionClient(client, () => owner);
   try {
     const status = (await client.discover(owner)).find(row => row.capability_id === inboxActions.setStatus.capability_id)!;
-    const target = { capability_id: status.capability_id, version: status.version, provider_id: status.provider.provider_id };
+    const target = { capability_id: status.capability_id, provider_id: status.provider.provider_id };
     const usagesOf = async (action = target, caller = owner) => await client.invoke(caller, actionUsageActions.read, { action }) as ActionUsagesResult;
     assert.deepEqual((await usagesOf()).usages, [], "nothing saved yet");
 
     // A workflow step, a Character scope and a client grant each save a reference to the same version.
-    const step = (await actions.invoke(w.actionSteps, {})).actions.find(row => row.ref.capability_id === target.capability_id)!;
+    const step = (await workflowChoices(cursor => actions.invoke(w.actionSteps, { cursor }))).find(row => row.ref.capability_id === target.capability_id)!;
     const { workflow } = await actions.invoke(w.create, { title: "完成事项", chain: { stations: [{ plugin: "feed" },
       { plugin: "action", action: { ref: step.ref, title: step.title, group: step.group, mapping: { entry_key: { from: "title" }, status: { value: "done" } } } }],
       links: [{ kind: "function", title_template: "", body_template: "{正文}", instructions: "" }] } });
@@ -58,8 +62,6 @@ test("where a capability is used comes from each owner of saved references: work
     assert.ok(usages.some(usage => usage.title === "内置 AI（Prologue）" && usage.enabled), "the built-in Agent's grant is a saved reference too");
     assert.ok(usages.every(usage => usage.source.provider_id && usage.usage_id));
 
-    // Another version or capability is not the same saved reference.
-    assert.deepEqual((await usagesOf({ ...target, version: 2 })).usages, []);
     assert.deepEqual((await usagesOf({ ...target, capability_id: inboxActions.list.capability_id })).usages, []);
     // Owners the caller may not read stay out of its answer; an owner that is there but refuses this caller is named.
     const limited = await usagesOf(target, { ...owner, permissions: owner.permissions.filter(permission => permission !== "workflows:read") });

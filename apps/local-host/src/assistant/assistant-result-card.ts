@@ -10,6 +10,6 @@ export function recordAssistantResultCard(store: Pick<AssistantStore, "addCard" 
   store.addCard({ card_id: `card-${randomUUID()}`, work_id: work.work_id, run_id: store.rounds(work.work_id).at(-1)?.run_id ?? null,
     revision: 1, status: "done", title: view.action.title, summary: presentation.summary, provider: view.provider.title,
     capability_title: view.action.title, effect: view.action.effect,
-    reference: { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id },
+    reference: { capability_id: view.capability_id, provider_id: view.provider.provider_id },
     input: {}, input_schema: {}, editable: [], missing: [], outcome: { literal: presentation.summary }, presentation, created_at: at, updated_at: at });
 }

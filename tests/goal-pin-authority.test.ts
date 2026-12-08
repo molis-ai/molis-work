@@ -19,7 +19,7 @@ for (const role of [goalsDeliverableActions, goalsArtifactInputActions]) for (co
         disabled && action.capability_id === role.pin.capability_id ? { available: false, code: "actions.plugin_disabled", reason: "Parent disabled" } : { available: true } } });
       const { host, home } = h, project = await h.createProject("Goal and Pages pin", ["goals", "pages"]);
       const ref = project.reference, projectId = project.project_id;
-      const user: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId,
+      const user: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: projectId,
         permissions: [...GOALS_ACTION_PERMISSIONS, ...PAGES_ACTION_PERMISSIONS] };
       const client = host.actionClient(ref), abort = new AbortController();
       const actions = bindActionClient(client, () => user);
@@ -44,14 +44,14 @@ for (const role of [goalsDeliverableActions, goalsArtifactInputActions]) for (co
         // The parent must check again once Pages commits its own atomic pin.
         const pagesReturned = () => {
           const pages = openSqliteConnection(partitionLibraryFile(home, projectId, PAGES_PLUGIN_ID), { readonly: true });
-          try { return pages.prepare("SELECT artifact_version FROM pages WHERE id=?").get(created.document.id)?.artifact_version === 1; }
+          try { return (pages.prepare("SELECT artifact_version FROM pages WHERE id=?").get(created.document.id) as { artifact_version: number } | undefined)?.artifact_version === 1; }
           finally { pages.close(); }
         };
         const assertGrant = (target?: ActionReference) => {
           if (target?.capability_id === role.pin.capability_id && !parentAllowed) throw new ActionError("actions.forbidden", "Only the parent's exact grant was revoked");
         };
         // This trusted caller's live grant keeps Pages allowed. The barrier is in the real dispatch validation, never in a fake owner.
-        const caller: ActionCallContext = { ...user, actor_id: "mcp:pin-fixture", actor_kind: "runtime", runtime_session_id: "pin-session", audience: "mcp", signal: abort.signal,
+        const caller: ActionCallContext = { ...user, actor_id: "mcp:pin-fixture", principal: { kind: "mcp_client", client_id: "mcp:pin-fixture" }, runtime_session_id: "pin-session", audience: "mcp", signal: abort.signal,
           assert_authority_current: assertGrant,
           validate_authority: async target => {
             const committed = artifacts.query.getArtifactVersion(projectId, { artifact_id: artifactId, version: 1 }) !== null;
@@ -75,7 +75,7 @@ for (const role of [goalsDeliverableActions, goalsArtifactInputActions]) for (co
         await assert.rejects(pending, { code });
         if (interruption === "archive_goal") {
           const edges = await host.withProject(ref, runtime => createContextLedger(runtime.store.db, { authorize: () => true }).query.list({ actor_id: user.actor_id, scope: { kind: "personal", id: projectId } }));
-          assert.deepEqual(edges.filter(edge => edge.source.module === "goals" && edge.source.id === "G1"), []);
+          assert.deepEqual(edges.filter(edge => (edge.source.module as string) === "goals" && edge.source.id === "G1"), []);
           await assert.rejects(client.invoke(user, role.list, { goal_id: "G1" }), { code: "goals.not_found" });
         } else {
           const listed = await client.invoke(user, role.list, { goal_id: "G1" }) as { items: unknown[]; next_cursor: string | null };

@@ -116,7 +116,7 @@ export function dialogsClient(host: DialogsHost) {
     if (reason) reason.value = "";
     setText("[data-goal-trash-title]", trashed ? globalThis.t.text("goals.dialogs-client.move-trash") : globalThis.t.text("goals.dialogs-client.restore-goal"));
     setText("[data-goal-trash-description]", trashed
-      ? globalThis.t.text("goals.dialogs-client.confirm-goal-reason-action")
+      ? globalThis.t.text("goals.dialogs-client.confirm-goal-action")
       : globalThis.t.text("goals.dialogs-client.confirm-restoring-goal-everyday-goal-tree"));
     setText("[data-goal-trash-target-title]", goalTitle);
     setText("[data-goal-trash-target-id]", goalId);
@@ -160,13 +160,8 @@ export function dialogsClient(host: DialogsHost) {
 
   const submitGoalTrashForm = async () => {
     if (!trashIntent || !trashForm || !trashError || !trashSubmit || trashPending) return;
+    // The reason is optional (BP goals trash reason optional).
     const reason = String(new FormData(trashForm).get("reason") || "").trim();
-    if (!reason) {
-      trashError.textContent = globalThis.t.text("goals.dialogs-client.give-reason-action");
-      trashError.hidden = false;
-      trashReason()?.focus();
-      return;
-    }
     trashError.hidden = true;
     const intent = { ...trashIntent };
     setTrashPending(true);

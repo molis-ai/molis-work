@@ -1,8 +1,9 @@
+import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { artifactSubjectId, parseArtifactSubjectId, type ArtifactVersionRecord, type RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { ActionError, resolveActionSubject, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ArtifactsModule, createArtifactsSchema, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ARTIFACT_ACTIONS } from "@molis-ai/molis-work-module-artifacts";
 import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
@@ -11,10 +12,14 @@ import { artifactsActions, createArtifactActionHandlers } from "@molis-ai/molis-
 import { artifactLinkKinds } from "@molis-ai/molis-work-app-local-host";
 import { requireArtifactAnalysisRecord } from "@molis-ai/molis-work-module-artifacts";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
+import { callerPlugin, projectPluginCaller } from "./fixtures/plugin-callers.js";
+import { openTestHome } from "./fixtures/test-home.js";
 
 const projectId = "canonical-project";
 const reference = { artifact_id: 'report/季度@2:["draft"]', version: 1 };
 const caller: ActionCallContext = { actor_id: "owner", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifacts:read"] };
+/** A plugin enabled in the same partition, reading with the permissions its Manifest holds. */
+const pluginCaller: ActionCallContext = { ...caller, audience: "plugin", principal: { kind: "plugin", plugin_uuid: "7d1f6a2e-3c4b-4e5f-8a9b-0c1d2e3f4a5b" }, permissions: ["artifact:read", "artifacts:read"] };
 const subject = (value = reference) => ({ kind: "artifact", id: artifactSubjectId(value) });
 
 function fixture(t: test.TestContext) {
@@ -30,7 +35,7 @@ function fixture(t: test.TestContext) {
   const ledger = createContextLedger(db, { authorize: access => access.scope.kind === "personal" && access.scope.id === projectId });
   const publish = (override: Partial<RegisterArtifactVersionInput> = {}) => artifacts.commands.registerVersion({
     project_id: projectId, actor_id: caller.actor_id, ...reference, artifact_type_id: "5b6d4ada-8f56-47ab-956e-67c31a7a37c4", schema_version: 7,
-    producer: { plugin_id: "2928756a-7e80-4a35-92a1-824bc72b30c8", plugin_version: "1.0.0", binding_signature: "original-binding" },
+    producer: { plugin_id: "2928756a-7e80-4a35-92a1-824bc72b30c8", binding_signature: "original-binding" },
     content: { kind: "inline", payload: { title: "第一版原文", content: "仍需核验的旧判断", goal_id: "not-a-relation", session_id: "not-a-session" } },
     metadata: { producer: { plugin_id: "forged-metadata" } }, ...pinnedArtifact("第一版原文"), ...override,
   }).artifact;
@@ -59,7 +64,7 @@ test("Artifact subject IDs retain exact versions and delimiter-containing IDs, r
 
 test("resolveActionSubject discovers the original provider and reads an exact inline version with original provenance", async t => {
   const f = fixture(t), first = f.publish();
-  f.publish({ version: 2, producer: { plugin_id: first.producer_plugin_id, plugin_version: "9.0.0", binding_signature: first.producer_binding_signature },
+  f.publish({ version: 2, producer: { plugin_id: first.producer_plugin_id, binding_signature: first.producer_binding_signature },
     content: { kind: "inline", payload: { title: "第二版", content: "不能替换第一版" } } });
   const before = f.artifacts.query.listArtifacts(projectId);
   assert.equal(f.reads(), 0);
@@ -67,7 +72,7 @@ test("resolveActionSubject discovers the original provider and reads an exact in
   assert.ok(directory.some(view => view.capability_id === "artifacts.subject.read"));
   assert.equal(f.reads(), 0, "discovery must not load private content");
   const { context, reader } = await resolveActionSubject(f.actions, caller, subject());
-  assert.deepEqual(reader, { capability_id: "artifacts.subject.read", version: 1, provider_id: ARTIFACTS_PROVIDER_ID });
+  assert.deepEqual(reader, { capability_id: "artifacts.subject.read", provider_id: ARTIFACTS_PROVIDER_ID });
   assert.deepEqual(context.subject, subject());
   assert.equal(context.title, "第一版原文");
   assert.equal(context.truncated, false);
@@ -76,7 +81,7 @@ test("resolveActionSubject discovers the original provider and reads an exact in
   const body = JSON.parse(context.content);
   assert.equal(body.version, 1);
   assert.deepEqual(body.payload, first.payload);
-  assert.deepEqual(body.producer, { plugin_id: "2928756a-7e80-4a35-92a1-824bc72b30c8", plugin_version: "1.0.0", binding_signature: "original-binding" });
+  assert.deepEqual(body.producer, { plugin_id: "2928756a-7e80-4a35-92a1-824bc72b30c8", binding_signature: "original-binding" });
   assert.deepEqual(body.metadata, first.metadata);
   assert.equal(body.created_at, first.created_at);
   const current = await resolveActionSubject(f.actions, caller, subject({ ...reference, version: 2 }));
@@ -114,13 +119,14 @@ test("Artifact subject reads retain the Action gate for current permissions, pro
   // Another project cannot tell that this project registered the action: missing, as for one registered nowhere (#2563).
   await assert.rejects(invoke({ ...caller, project_id: "other-project" }), { code: "actions.missing" });
   await assert.rejects(invoke({ ...caller, allowed_actions: [{ ...artifactsActions.read, provider_id: ARTIFACTS_PROVIDER_ID }] }), { code: "actions.forbidden" });
-  await assert.rejects(invoke({ ...caller, audience: "plugin", permissions: ["artifact:read", "artifacts:read"] }), { code: "actions.forbidden" });
+  // A plugin of another partition does not reach it either (matrix: same partition only).
+  await assert.rejects(invoke({ ...pluginCaller, project_id: "other-project" }), { code: "actions.missing" });
   assert.equal(f.reads(), 0, "the common gate must reject before loading an Artifact");
   const discovered = f.actions.discover(caller).find(view => view.capability_id === "artifacts.subject.read")!;
   await assert.rejects(f.actions.invoke({ ...caller, validate_authority: actual => {
-    assert.deepEqual(actual, { capability_id: discovered.capability_id, version: discovered.version, provider_id: ARTIFACTS_PROVIDER_ID });
+    assert.deepEqual(actual, { capability_id: discovered.capability_id, provider_id: ARTIFACTS_PROVIDER_ID });
     throw new ActionError("authority.revoked", "撤权");
-  } }, { capability_id: discovered.capability_id, version: discovered.version, provider_id: ARTIFACTS_PROVIDER_ID }, { subject_id: subject().id }), { code: "authority.revoked" });
+  } }, { capability_id: discovered.capability_id, provider_id: ARTIFACTS_PROVIDER_ID }, { subject_id: subject().id }), { code: "authority.revoked" });
   const controller = new AbortController(); controller.abort();
   await assert.rejects(invoke({ ...caller, signal: controller.signal }), { name: "AbortError" });
   f.disable();
@@ -130,7 +136,20 @@ test("Artifact subject reads retain the Action gate for current permissions, pro
   await assert.rejects(resolveActionSubject(f.actions, caller, subject()), { code: "actions.subject_unavailable" });
 });
 
-test("Artifact subject uses only exact explicit Goal relations and marks bounded projection truncation", async t => {
+test("Artifact subject reads reach an enabled plugin of the same partition on the scope's default, and refuse a plugin calling into another partition", async t => {
+  // Batch 113 P3 matrix (same partition: reads pass by default): the plugin holds only what its Manifest declares, nothing names this action.
+  const plugin = callerPlugin("subject-reader", { "artifacts:read": true });
+  const { host, createProject } = await openTestHome(t, { host: { pluginFixtures: { project: [plugin.definition] } }, catalogPolicy: false });
+  const { reference: ref } = await createProject("Subject reader", []), { reference: other } = await createProject("Elsewhere", []);
+  const call = await projectPluginCaller(host, ref, plugin, ["artifacts:read"]);
+  const read = (as: ActionCallContext, where = ref) => host.actionClient(where).invoke(as, { ...artifactsActions.subject, provider_id: ARTIFACTS_PROVIDER_ID }, { subject_id: subject().id });
+  // It reaches the handler, which says the version is not there: not a refusal of the caller.
+  await assert.rejects(read(call), { code: "actions.subject_unavailable" }, "a plugin enabled in this partition reaches artifacts.subject.read");
+  await assert.rejects(read({ ...call, project_id: other.project_id }, other), { code: "host.plugin_caller_mismatch" },
+    "the same plugin calling into another partition is refused before the handler");
+});
+
+test("Artifact subject uses only exact explicit Goal relations and returns the complete stored projection", async t => {
   const f = fixture(t), first = f.publish();
   f.publish({ version: 2 });
   const scope = { kind: "personal" as const, id: projectId };
@@ -150,8 +169,9 @@ test("Artifact subject uses only exact explicit Goal relations and marks bounded
   assert.notEqual((await resolveActionSubject(f.actions, caller, subject())).context.revision, result.context.revision);
   const long = f.publish({ artifact_id: "long", content: { kind: "inline", payload: "x".repeat(40000) } });
   const context = (await resolveActionSubject(f.actions, caller, subject(long))).context;
-  assert.equal(context.content.length, 32000);
-  assert.equal(context.truncated, true);
+  const projection = JSON.parse(context.content!);
+  assert.deepEqual([projection.artifact_id, projection.version, projection.payload], ["long", 1, "x".repeat(40000)]);
+  assert.equal(context.truncated, false);
   const stored: ArtifactVersionRecord = f.artifacts.query.getArtifactVersion(projectId, long)!;
   assert.equal((stored.payload as string).length, 40000);
 });

@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { runInNewContext } from 'node:vm';
 import { setImmediate as settle } from 'node:timers/promises';
-import { SYNC_SETTINGS_CLIENT_SCRIPT } from '@molis-ai/molis-work-app-workbench';
+import { renderMolisWorkKnowledgeClientScript, SYNC_SETTINGS_CLIENT_SCRIPT } from '@molis-ai/molis-work-app-workbench';
+import { ASSISTANT_NOTICES_PART } from '../apps/workbench/dist/scripts/client/assistant-notices.js';
+import { PLUGIN_MEMBERSHIP_FACTORY_SCRIPT } from '../apps/workbench/dist/scripts/client/plugin-membership.js';
 
 class Element {
   dataset = {}; style = {}; classList = { remove() {} };
@@ -21,9 +23,9 @@ class Element {
   contains() { return false; }
 }
 
-test('T6 a count-only poll keeps the inputs and history; changing project discards a late conflict page', async () => {
+test('T6 a count-only shell sync event keeps the inputs and history without polling; changing project discards a late conflict page', async () => {
   const root = new Element();
-  const selection = { plugin_id:'notes', publisher_id:'example', publisher_signature:'signed', collection_id:'items', schema_version:1 };
+  const selection = { plugin_uuid:'notes', collection_id:'items'};
   const conflict = (key: string) => ({key,reason:'changed'});
   const collection = {selection, title:'Notes', pending:1, decisionCount:101, waitingCount:0, conflicts:[conflict('first')],
     nextConflict:{key:'first',waiting:false,snapshot:'snap'}, partitions:[{id:'a',title:'A'},{id:'b',title:'B'}]};
@@ -31,10 +33,23 @@ test('T6 a count-only poll keeps the inputs and history; changing project discar
     progress:{selected:1}, collections:[collection], unavailable:[] };
   const requests: URL[] = [];
   const first = Promise.withResolvers<unknown>();
-  let poll: () => void;
+  let reader: { frame?: (frame: { kind: string; topic?: string }) => void; status?: (state: string) => void } | undefined;
+  let closed = false;
+  let intervals = 0;
+  const docListeners = new Map<string, Set<() => void>>();
   runInNewContext(SYNC_SETTINGS_CLIENT_SCRIPT,{
-    document:{querySelector:(s:string)=>s==='[data-sync-settings]'?root:null,createElement:()=>new Element(),addEventListener(){}},
-    setInterval(callback:()=>void,ms:number){assert.equal(ms,5000);poll=callback;},
+    document:{
+      hidden: false,
+      querySelector:(s:string)=>s==='[data-sync-settings]'?root:null,
+      createElement:()=>new Element(),
+      addEventListener(type:string, fn:()=>void){ (docListeners.get(type) ?? docListeners.set(type, new Set()).get(type)!).add(fn); },
+      removeEventListener(type:string, fn:()=>void){ docListeners.get(type)?.delete(fn); },
+    },
+    setInterval(){ intervals++; },
+    molisWorkSubscribeShellEvents(next: typeof reader) {
+      reader = next;
+      return { close() { closed = true; } };
+    },
     t:{text:(key:string)=>key}, URLSearchParams,
     async molisWorkRequest(path:string){
       const url=new URL(path,'http://localhost');
@@ -45,12 +60,17 @@ test('T6 a count-only poll keeps the inputs and history; changing project discar
     },
   });
   await settle();
+  assert.equal(intervals, 0, 'sync settings must subscribe to shell events instead of starting a setInterval poll');
+  assert.ok(reader?.frame, 'sync settings subscribes to shell events');
   const fields=root.querySelector('[data-sync-fields]'),history=root.querySelector('[data-sync-history]');
   const originalRow=fields.children.at(-1)!,summary=history.children[0];
   const conflicts=root.querySelector('[data-sync-conflicts]'),label=conflicts.children[0]!,body=conflicts.children[1]!;
   const select=label.children[0]!;
   collection.pending=3;
-  poll!(); await settle();
+  // Unrelated platform topics are ignored; matching sync frames refresh in place.
+  reader.frame!({ kind: 'platform', topic: 'appearance' }); await settle();
+  assert.match(originalRow.children[1]!.textContent,/1/);
+  reader.frame!({ kind: 'platform', topic: 'sync' }); await settle();
   assert.equal(fields.children.at(-1),originalRow);
   assert.equal(history.children[0],summary);
   assert.equal(conflicts.children[1],body);
@@ -68,4 +88,15 @@ test('T6 a count-only poll keeps the inputs and history; changing project discar
   assert.equal(body.children.length,1);
   assert.equal(body.children[0],winner);
   assert.equal(body.hidden,false);
+  root.isConnected = false;
+  reader.frame!({ kind: 'platform', topic: 'sync' });
+  assert.equal(closed, true, 'disconnecting the settings root closes the shell event subscription');
+  assert.equal(docListeners.get('visibilitychange')?.size ?? 0, 0);
+});
+
+test('workbench client scripts avoid fixed polling loops and membership shell reloads', () => {
+  assert.doesNotMatch(SYNC_SETTINGS_CLIENT_SCRIPT, /\bsetInterval\s*\(/);
+  assert.doesNotMatch(ASSISTANT_NOTICES_PART, /\bsetInterval\s*\(/);
+  assert.doesNotMatch(PLUGIN_MEMBERSHIP_FACTORY_SCRIPT, /\blocation\.reload\s*\(/);
+  assert.doesNotMatch(renderMolisWorkKnowledgeClientScript(), /\bsetInterval\s*\(/);
 });

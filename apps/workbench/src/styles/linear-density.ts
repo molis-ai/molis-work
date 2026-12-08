@@ -81,8 +81,7 @@ export const LINEAR_DENSITY_STYLES = `
   body.immersive-workbench .tree-pane .mw-dir-row--meta { height: var(--dir-row-2h); min-height: var(--dir-row-2h); }
   /* 4px here + the 8px gap before the drag strip + the tab strip's 4px keep the last titlebar control 16px from the edge. */
   body.immersive-workbench .immersive-titlebar { height: var(--desktop-titlebar-height); min-height: var(--desktop-titlebar-height); padding: 0 4px 0 0; }
-  html[data-native-desktop="true"] body.immersive-workbench .immersive-titlebar,
-  body.immersive-workbench[data-native-desktop="true"] .immersive-titlebar {
+  html[data-native-desktop="true"] body.immersive-workbench .immersive-titlebar {
     margin-inline-start: var(--desktop-window-safe-inline-start, 88px);
     padding-left: 0;
   }

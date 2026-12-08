@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { withPageText } from "./fixtures/page-text.js";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
-import { CRAFT_FINISH_STYLES, PRIMITIVE_CATALOG_IDS, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system";
+import { CRAFT_FINISH_STYLES } from "@molis-ai/molis-work-design-system";
+import { PRIMITIVE_CATALOG_IDS, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
 
-// W5-10 R4a (specs/archive/repository-anti-corruption/slices/w5-10-design-system-giants.md): the design system's giant units were
-// cut into pieces without changing what they produce. The pieces are checked here by what they must still add up to.
+// W5-10 R4a / BLIND-27: the component board lives in its own dev-only package (`tooling/design-board`), and the Soft
+// Workbench finish layer lives in `craft-finish.ts` with exact cascade order preserved.
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+const exists = (path: string) => existsSync(new URL(`../${path}`, import.meta.url));
 
 test("RAC-370 the component board lists every primitive's section once and carries the bundled demo script", () => {
   const board = withPageText("zh", [], renderPrimitiveCatalog);
@@ -25,24 +27,32 @@ test("RAC-370 the component board lists every primitive's section once and carri
   }
   const scripts = [...board.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((match) => match[1]!);
   assert.ok(scripts.some((script) => script.includes("data-compose-menu") && script.includes("data-catalog-open")), "the demo script is not on the board");
-  assert.match(read("packages/design-system/package.json"), /src\/browser\/catalog\.ts[^&]*--outfile=dist\/catalog-client\.js/, "the demo script is built from TypeScript");
+  assert.match(read("tooling/design-board/package.json"), /src\/browser\/catalog\.ts[^&]*--outfile=dist\/catalog-client\.js/, "the demo script is built from TypeScript");
+  assert.equal(exists("packages/design-system/src/board"), false, "BLIND-27: design-system production package contains no board source");
+  assert.equal(exists("packages/design-system/tsconfig.board.json"), false, "BLIND-27: tsconfig.board.json removed from design-system");
 });
 
-test("RAC-371 the finish layer's rules are one cascade cut between rules, not inside one", () => {
-  // T01-STYLE-ORDER-01: navigation 07-S0 added the bar's zones between its base and the Assistant.
-  for (const file of ["craft-finish-bar", "bar-zones", "craft-finish-assistant", "craft-finish-pages"]) {
-    const source = read(`packages/design-system/src/styles/${file}.ts`);
+test("RAC-371 BLIND-27 the finish layer's rules are merged into craft-finish.ts in exact cascade order", () => {
+  for (const retired of ["craft-finish-selectors.ts", "craft-finish-bar.ts", "craft-finish-assistant.ts", "craft-finish-pages.ts"]) {
+    assert.equal(exists(`packages/design-system/src/styles/${retired}`), false, `${retired} stays merged into craft-finish.ts`);
+  }
+  const barZones = read("packages/design-system/src/styles/bar-zones.ts");
+  const whole = read("packages/design-system/src/styles/craft-finish.ts");
+  for (const [label, source] of [
+    ["bar-zones.ts", barZones],
+    ["CRAFT_BAR_STYLES", whole.slice(whole.indexOf("const CRAFT_BAR_STYLES = `"), whole.indexOf("const CRAFT_ASSISTANT_STYLES = `"))],
+    ["CRAFT_ASSISTANT_STYLES", whole.slice(whole.indexOf("const CRAFT_ASSISTANT_STYLES = `"), whole.indexOf("const CRAFT_PAGES_STYLES = `"))],
+    ["CRAFT_PAGES_STYLES", whole.slice(whole.indexOf("const CRAFT_PAGES_STYLES = `"), whole.indexOf("const CRAFT_BASE_STYLES ="))],
+  ] as const) {
     const start = source.indexOf("= `");
-    assert.notEqual(start, -1, `${file}.ts has no style template`);
+    assert.notEqual(start, -1, `${label} has no style template`);
     const css = source.slice(start + 3, source.lastIndexOf("`"));
     const open = css.split("{").length - 1, close = css.split("}").length - 1;
-    assert.equal(open, close, `${file}.ts ends inside a rule`);
+    assert.equal(open, close, `${label} ends inside a rule`);
   }
-  const whole = read("packages/design-system/src/styles/craft-finish.ts");
   assert.match(whole, /CRAFT_BAR_STYLES \+ BAR_ZONE_STYLES \+ CRAFT_ASSISTANT_STYLES \+ CRAFT_PAGES_STYLES/, "the parts are not joined in cascade order");
   const zones = CRAFT_FINISH_STYLES.indexOf(".nav-warn-dot{display:inline-block");
   const bar = CRAFT_FINISH_STYLES.indexOf("Bottom bar: the Dock");
   assert.ok(bar >= 0 && zones > bar && zones < CRAFT_FINISH_STYLES.indexOf("概况: the state"), "the bar zones are not between the bar and Assistant rules");
   assert.ok(CRAFT_FINISH_STYLES.indexOf("Bottom bar: the Dock") < CRAFT_FINISH_STYLES.indexOf("Directory: rows on the desk"), "the sections changed order");
 });
-

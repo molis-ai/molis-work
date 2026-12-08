@@ -4,10 +4,10 @@ import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/projec
 import type { SkillPickConsumer } from "@molis-ai/molis-work-contracts/services/skills";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { HostReviewFactory } from "./review-slots.js";
-import type { UiRequest, UiClientScope, UiClientTranslate, UiPluginClientHost, UiPageView, UiPageReviewQuery, UiPageReviewOutcome, UiPageMessage, UiPageTerminal, UiTerminalCommand, UiTerminalEvent, UiPageInstructionSettings, UiShowToastOptions } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiRequest, UiClientScope, UiClientTranslate, UiPluginClientHost, UiPageView, UiPageReviewQuery, UiPageReviewOutcome, UiPageMessage, UiPageTerminal, UiTerminalCommand, UiTerminalEvent, UiPageInstructionSettings, UiShowToastOptions, UiSerializedFrameAsset, UiFrameBlockTarget, UiPageFragmentResponse } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { ContextUp, ContextDown } from "./context.js";
 import type { PresentationMessage } from "./presentation.js";
-import type { UiClientMount, UiViewSelection, UiConnectionSlotChoice, UiFrameAssetReference } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { OpenRecordRequest, UiClientMount, UiViewSelection, UiConnectionSlotChoice, UiFrameAssetReference } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { frameAssets } from "./frame-assets.js";
 import type { AppearanceProjection } from "../appearance-view.js";
 import type { FrameLanguage } from "./language.js";
@@ -31,6 +31,7 @@ export interface FrameHost {
   openItem?(...args: unknown[]): void;
   openBeside?(...args: unknown[]): void;
   openPlugin?(...args: unknown[]): void;
+  setItemView?(plugin: string, view: string | undefined, paneId?: string): void;
   focusPane?(paneId: string): void;
   hideDirectory?(): void;
   showToast?(message: string, failureOrOptions?: boolean | UiShowToastOptions): void;
@@ -41,11 +42,20 @@ export interface FrameHost {
   positionChanged?(): void;
 }
 export interface FramePack { id: string; plugin_id: string; view_id?: string; bundle: string; assets: string[];
+  /** Read-only opaque frame with no plugin JS bundle or runtime grant (e.g. project-scoped settings before a project is selected). */
+  static?: boolean;
+  /** Server-trusted manifest `ui.page_routes` paths with `kind === "page"` (default), for own-route navigation validation. */
+  pageRoutes?: readonly string[];
+  /** Server-trusted manifest `ui.page_routes` paths with `kind === "fragment" | "refresh_document"`, for own-fragment reads. */
+  fragmentRoutes?: readonly string[];
   recordRow?: { selector: string; idDataset: string };
   searchRow?: { selector: string; idDataset: string };
+  /** Specialized platform feature stylesheets opted into via `manifest.ui.style_features` (installed & studio plugins). */
+  styleFeatures?: readonly string[];
   projection?: string;
   authorization?: { page_id: string; storage_scope: string; refresh?: PageRefreshScope } }
 export interface FrameConfig {
+  static?: boolean;
   task?: Readonly<Record<string, string>>;
   mount: UiClientMount | null;
   appearance?: AppearanceProjection;
@@ -58,6 +68,8 @@ export interface FrameConfig {
   nativeFiles: boolean;
   /** Object kind → the one surface that opens it, from what the plugins declare; a kind that is not unique is left out. */
   subjectSurfaces: Readonly<Record<string, string>>;
+  /** Surface id → localized display title, from the shell's plugin catalog. */
+  pluginTitles: Readonly<Record<string, string>>;
   stage: { title: string; description: string };
   shortcuts: string[];
   search?: string;
@@ -67,7 +79,9 @@ export interface FrameConfig {
   sideHelp?: boolean;
   /** A code package's `client.mjs`: imported as an ES module, its default export mounts the page (instead of the bundle's factory). */
   module?: string;
-  origin: string; bundle: string; assets: string[]; projectId: string; projectTitle: string; routePrefix: string; side: boolean; page: unknown;
+  /** Per-frame bootstrap secret closed over inside `startChild` before plugin scripts load (BLIND-22, C-05/C-08). */
+  interactionClaimSecret?: string;
+  origin: string; bundle: string; assets: string[]; projectId: string; projectTitle: string; routePrefix: string; side: boolean; ownPathname?: string; ownHash?: string; page: unknown;
   storage: Record<"localStorage" | "sessionStorage", Record<string, string>>;
 }
 export interface FrameFetch {
@@ -87,17 +101,6 @@ export type SurfaceSlotUp = { type: "surface-slot-open"; id: number; slot_id: st
 export type SurfaceSlotDown = { type: "surface-slot-ready"; id: number; error?: "unavailable" }
   | { type: "surface-slot-size"; id: number; height: number };
 /**
- * The platform's reads area on one of the page's tasks (task-grants-area.ts). Up: only a key, a place and closing — nothing that
- * chooses a category or writes. Down: only the element's height (one of two steps, or 0 when too narrow), when it shows (with the
- * one fixed error), the two flags after a write, and a request to scroll the element into view.
- */
-export type TaskGrantsUp = { type: "task-grants-open"; id: number; key: string }
-  | { type: "task-grants-layout"; id: number; box: FrameBox | null } | { type: "task-grants-close"; id: number };
-export type TaskGrantsDown = { type: "task-grants-size"; id: number; height: number }
-  | { type: "task-grants-shown"; id: number; error?: string }
-  | { type: "task-grants-changed"; id: number; state: import("@molis-ai/molis-work-contracts/platform/ui").UiTaskGrantsAreaState }
-  | { type: "task-grants-reveal"; id: number };
-/**
  * The connection card on a place the page keeps for it (connection-need.ts, specs/assistant-service-connections/spec.md §13.5).
  * Up: a target, a place and closing; nothing that names an account, a service or words. Down: the element's height (two steps by
  * width, one line once folded, or 0 when too narrow), the service's name for the element's spoken note, a request to scroll the
@@ -110,7 +113,7 @@ export type ConnectionNeedDown = { type: "connection-need-size"; id: number; hei
   | { type: "connection-need-reveal"; id: number }
   | { type: "connection-need-done"; id: number; outcome?: import("@molis-ai/molis-work-contracts/platform/ui").UiConnectionNeedOutcome; error?: string };
 /**
- * The install sheet on a place the page keeps for it (package-install.ts, specs/plugin-builder-upgrade/spec.md §7.0). Up: the signed
+ * The install sheet on a place the page keeps for it (package-install.ts, specs/plugin-builder-upgrade/spec.md §7.0). Up: the
  * package as the page holds it, a place and closing. Down: the element's height (what the package asks adds up to, or 0 when too
  * narrow), that the sheet is shown, a request to scroll the element into view, and the outcome: the installed plugin and version, that
  * the person put it off, a refusal's code, or the one fixed error. Never a permission the person chose, or a key.
@@ -126,6 +129,31 @@ export type PackageInstallDown = { type: "package-install-size"; id: number; hei
  */
 export type ReturnUp = { type: "return-go"; id: number; need: unknown; carry?: unknown } | { type: "return-arrived"; id: number } | { type: "return-abort"; id: number };
 export type ReturnDown = { type: "return-result"; id: number; outcome?: import("@molis-ai/molis-work-contracts/platform/ui").UiReturnOutcome | null; error?: string };
+export type PlacementMaterialSpec = {
+  id: number;
+  kind: string;
+  objectId: string;
+  targetKind: string;
+  targetId: string;
+  bindingId?: string;
+  digest?: string;
+  reviewAction?: string;
+  reviewDraft?: string;
+};
+export type PlacementSnapshotSpec = { id: number; snapshot: string };
+export type PlacementMaterialAction = { name: "open" | "remove" | "source-review"; label: string };
+export type PlacementUp =
+  | { type: "placement-slots"; slots: Array<{ id: number; target: boolean; home: boolean; saved: boolean; box: {x: number; y: number; width: number; height: number} | null }> }
+  | { type: "placement-open"; id: number; credential?: string }
+  | { type: "placement-materials-sync"; materials: PlacementMaterialSpec[]; snapshots: PlacementSnapshotSpec[] }
+  | { type: "placement-material-act"; act: "add"; targetKind: string; targetId: string; credential?: string }
+  | { type: "placement-material-act"; act: "create"; station: string; title: string; targetKind?: string; targetId?: string; credential?: string }
+  | { type: "placement-material-act"; act: "open" | "remove" | "source-review"; id: number; credential?: string };
+export type PlacementDown =
+  | { type: "placement-label"; id: number; html: string }
+  | { type: "placement-material-update"; id: number; kind: "material" | "snapshot"; stateHtml?: string; gone: boolean; filled: boolean; removed?: boolean; digest?: string; pendingReview?: boolean; actions?: PlacementMaterialAction[] }
+  | { type: "placement-material-created"; targetKind: string; targetId: string; kind: string; id: string; title: string };
+
 export type FrameUp =
   | { type: "refresh-subscribe"; active: boolean } | { type: "invalidate"; target?: InvalidateTarget }
   | { type: "task-open"; id: number; input: Readonly<Record<string, string>> }
@@ -136,36 +164,51 @@ export type FrameUp =
   | { type: "automation-suggestions" }
   | { type: "connection-slot"; id: number; slot_id: string; record_key: string; mode: "read" | "choose"; box?: { x: number; y: number; width: number; height: number } }
   | { type: "on-closing"; action: Parameters<UiPageView["onClosing"]>[0] }
-  | { type: "placement-slots"; slots: Array<{ id: number; target: boolean; home: boolean; saved: boolean; box: {x: number; y: number; width: number; height: number} | null }> }
-  | { type: "placement-open"; id: number }
+  | PlacementUp
   | { type: "open-behind"; itemId: string; title: string }
   | { type: "review-show"; id: number; query: UiPageReviewQuery }
   | { type: "review-layout"; id: number; box: {x: number; y: number; width: number; height: number} | null }
   | { type: "review-close"; id: number }
-  | { type: "workspace"; id: number; operation: "add" | "set_output" | "read_instructions"; value: string }
+  | { type: "workspace"; id: number; operation: "add" | "set_read_write" | "read_instructions"; value: string; credential?: string }
   | { type: "embed-open"; id: number; target: { surface: string; itemId: string; title?: string } }
   | { type: "embed-layout"; id: number; box: {x: number; y: number; width: number; height: number} | null }
   | { type: "embed-close"; id: number }
-  | TaskGrantsUp | ConnectionNeedUp | PackageInstallUp | ReturnUp | ComposerUp | SurfaceSlotUp
+  | { type: "open-record-result"; id: number; shown: boolean }
+  | { type: "locate-text-result"; id: number; found: boolean }
+  | ConnectionNeedUp | PackageInstallUp | ReturnUp | ComposerUp | SurfaceSlotUp
   | FrameRequest | ContextUp | PresentationMessage | { type: "ready" } | { type: "failed"; message: string }
-  | { type: "interaction" } | { type: "modal"; open: boolean } | { type: "read-document"; id: number; object?: { id: string; surface: string }; input?: Readonly<Record<string, string>> }
+  | { type: "interaction" } | { type: "interaction-claim"; secret: string } | { type: "modal"; open: boolean } | { type: "read-document"; id: number; object?: { id: string; surface: string }; input?: Readonly<Record<string, string>> }
   | { type: "document-cancel"; id: number } | { type: "refresh-shell" }
-  | { type: "context-intake"; intake_id: string; id: string; title: string; text: string }
-  | { type: "copy"; id: number; text: string }
+  | { type: "context-intake"; intake_id: string; id: string; title: string; text: string; credential?: string }
+  | { type: "copy"; id: number; text: string; credential?: string }
   | { type: "announce"; text: string; urgent?: boolean }
   | { type: "draft"; id: number; key: string; value?: string | null; expected?: string | null }
   | { type: "draft-flushed"; id: number; error?: string; edited?: boolean }
   | { type: "shortcut"; keys: string } | { type: "close-side" }
-  | { type: "native-files"; id: number; operation: "copy" | "drag" | "open"; paths: readonly string[]; itemIds?: readonly string[] }
+  | { type: "native-files"; id: number; operation: "copy" | "drag" | "open"; paths: readonly string[]; itemIds?: readonly string[]; credential?: string }
   | { type: "material-paste"; id: number }
-  | { type: "native-file-pick"; id: number; query: string }
-  | { type: "skill-pick"; reply: string; consumer: SkillPickConsumer; picks: import("@molis-ai/molis-work-contracts/services/skills").SkillPick[]; index: number | null; box: { x: number; y: number; width: number; height: number } }
-  | { type: "knowledge-pick"; request_id: string; selected: Array<{ ref: MaterialRef; title: string }>; max?: number }
+  | { type: "native-file-pick"; id: number; query: string; credential?: string }
+  | { type: "skill-pick"; reply: string; consumer: SkillPickConsumer; picks: import("@molis-ai/molis-work-contracts/services/skills").SkillPick[]; index: number | null; box: { x: number; y: number; width: number; height: number }; credential?: string }
+  | { type: "knowledge-pick"; request_id: string; selected: Array<{ ref: MaterialRef; title: string }>; max?: number; credential?: string }
   | { type: "terminal"; id: number; command: UiTerminalCommand }
-  | { type: "download"; filename: string; mime: string; bytes: ArrayBuffer } | { type: "print"; html: string }
+  | { type: "download"; filename: string; mime: string; bytes: ArrayBuffer; credential?: string } | { type: "print"; html: string; credential?: string }
   | { type: "page-message"; message: UiPageMessage }
-  | { type: "ui"; name: "openItem" | "openBeside" | "openPlugin" | "hideDirectory" | "showToast" | "status"; args: unknown[]; itemTabId?: string }
-  | { type: "link"; url: string; download: boolean } | { type: "context"; value: string | null; expanded: string | null }
+  | { type: "ui"; name: "openItem" | "openBeside" | "openPlugin" | "setItemView" | "recordGone" | "recordSelected" | "setTitle" | "hideDirectory" | "showToast" | "status"; args: unknown[]; itemTabId?: string; credential?: string }
+  | { type: "navigate-own"; path: string; replace?: boolean }
+  | { type: "replace-own-url"; path: string; push?: boolean }
+  | { type: "read-page-fragment"; id: number; path: string }
+  | { type: "page-fragment-cancel"; id: number }
+  | { type: "frame-assets-list"; id: number }
+  | { type: "frame-assets-resolve"; id: number; sourceId: string; reference: UiFrameAssetReference }
+  | { type: "frame-assets-drag"; id: number; value: unknown }
+  | { type: "frame-assets-read-block"; id: number; target: UiFrameBlockTarget }
+  | { type: "frame-assets-cancel"; id: number }
+  | { type: "project-review-request"; id: number; action: { capability_id: string; provider_id: string }; request_id: string; draft: Record<string, unknown>; credential?: string }
+  | { type: "project-review-decide"; id: number; reference_token: string; choice_id: string; request_key: string; credential?: string }
+  | { type: "link"; url: string; download: boolean; credential?: string } | { type: "context"; value: string | null; expanded: string | null }
+  | { type: "shelf-settings-invoke"; id: number; name: "shelf_hotkey_status" | "shelf_setup_status" }
+  | { type: "shelf-settings-refresh-prefs"; id: number }
+  | { type: "shelf-settings-notify" }
   | { type: "storage"; area: "localStorage" | "sessionStorage"; key: string; value: string | null };
 export type FrameDown =
   | { type: "refresh"; trigger: RefreshTrigger; target?: InvalidateTarget } | { type: "refresh-revoke" }
@@ -176,13 +219,13 @@ export type FrameDown =
   | { type: "task-return-focus"; id: number }
   | { type: "frame-asset-source"; handle: string }
   | { type: "connection-slot"; id: number; value?: UiConnectionSlotChoice | null; error?: string; need?: true }
-  | { type: "placement-label"; id: number; html: string }
+  | PlacementDown
   | { type: "review-size"; id: number; height: number }
   | { type: "review-shown"; id: number; error?: string }
   | { type: "review-decided"; id: number; outcome: UiPageReviewOutcome }
   | { type: "workspace-result"; id: number; workspace?: { workspace_id: string }; instructions?: UiPageInstructionSettings; error?: string; status?: number }
   | { type: "embedded"; id: number; error?: string }
-  | TaskGrantsDown | ConnectionNeedDown | PackageInstallDown | ReturnDown | ComposerDown | SurfaceSlotDown
+  | ConnectionNeedDown | PackageInstallDown | ReturnDown | ComposerDown | SurfaceSlotDown
   | { type: "focus" } | FrameAnswer | ContextDown | { type: "state"; visible: boolean; theme: Record<string, string> }
   | { type: "environment"; snapshot: AppearanceProjection["snapshot"]; skin_href: string | null }
   | { type: "document"; id: number; html?: string; error?: string }
@@ -193,13 +236,24 @@ export type FrameDown =
   | { type: "native-files-done"; id: number; error?: string }
   | { type: "material-pasted"; id: number; text: string | null }
   | { type: "native-file-picked"; id: number; file?: { name: string; bytes_base64: string }; error?: string }
-  | { type: "skill-redo"; reply: string; named: Array<{ ref: import("@molis-ai/molis-work-contracts/services/agent-definitions").SkillRef; name: string }> }
+  | { type: "skill-redo"; reply: string; named: Array<{ ref: import("@molis-ai/molis-work-contracts/services/agent-definitions").SkillSelection; name: string }> }
   | { type: "knowledge-picked"; request_id: string; outcome: "confirmed" | "cancelled" | "unavailable"; items: Array<{ ref: MaterialRef; title: string; hint?: string }> }
   | { type: "model-ready" }
+  | { type: "page-fragment-result"; id: number; result?: UiPageFragmentResponse; error?: string }
+  | { type: "own-url-changed"; pathname: string; hash: string }
+  | { type: "frame-assets-result"; id: number; assets?: UiSerializedFrameAsset[]; asset?: UiSerializedFrameAsset | null; html?: string; error?: string }
+  | { type: "project-review-result"; id: number; result?: UiPageFragmentResponse; error?: string; status?: number }
   | { type: "shelf-event"; name: "molis:shelf-refresh" | "molis:shelf-notice"; detail: unknown }
+  | { type: "shelf-settings-result"; id: number; value: unknown }
   | { type: "terminal-event"; event: UiTerminalEvent } | { type: "terminal-sent"; id: number; error?: string }
   | { type: "page-message"; message: UiPageMessage }
-  | { type: "select"; detail: unknown; itemTab: FrameConfig["itemTab"] } | { type: "collapse" } | { type: "dispose" };
+  | { type: "select"; detail: unknown; itemTab: FrameConfig["itemTab"] }
+  | { type: "open-record"; id: number; request: OpenRecordRequest }
+  | { type: "locate-text"; id: number; text: string }
+  | { type: "interaction-credential"; token: string; expiresAt: number }
+  | { type: "interaction-credential-clear" }
+  | { type: "storage-sync"; area: "localStorage" | "sessionStorage"; key: string; newValue: string | null }
+  | { type: "collapse" } | { type: "dispose" };
 
 declare global {
   interface Window { molisPluginFrames: typeof globalThis.molisPluginFrames }
@@ -207,16 +261,28 @@ declare global {
   var molisBarReceivers: { front(): BarReceiver | null } | undefined;
   /** Set by the bar (the Dock island's composer): told when the receiver in front may have changed. */
   var molisBarReceiverChanged: (() => void) | undefined;
-  var molisPlacement: { paintBar(slot: HTMLElement): Promise<void>; paintTargets(root: HTMLElement): void } | undefined;
+  var molisPlacement: {
+    paintBar(slot: HTMLElement): Promise<void>;
+    paintTargets(root: HTMLElement): void;
+    paintMaterials?(container?: ParentNode): void;
+    addTargetInput?(targetId: string, targetKind: string): Promise<void>;
+    createAttached?(station: string, kind: string, attachTo: { kind: string; id: string } | null): Promise<{ kind: string; id: string; title: string; targetKind: string; targetId: string } | null>;
+  } | undefined;
   var molisFrameReviews: HostReviewFactory;
   var molisPageTerminal: UiPageTerminal;
   var molisWorkControlHeaders: UiRequest["headers"];
   var molisWorkbenchPluginFactories: Record<string, (host: UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLImageElement | HTMLIFrameElement>) => void>;
-  var molisPluginFrames: { pageRefresh: typeof import("./parent.js").mountShellPageRefresh; assets: typeof frameAssets; mount(root: HTMLElement, host: FrameHost, pack: FramePack): Promise<{ frame: HTMLIFrameElement; scope: FrameScope }> };
+  var molisPluginFrames: { assets: typeof frameAssets; mount(root: HTMLElement, host: FrameHost, pack: FramePack): Promise<{ frame: HTMLIFrameElement; scope: FrameScope }> };
   var molisFrameUi: () => {
     mountPluginClient(root: HTMLElement): FrameScope | null;
     interaction: typeof import("@molis-ai/molis-work-design-system").createInteractionClient;
     receipts: unknown;
     surfaceFocus(host: { surfaceOnly: true }): void;
   };
+  var molisShelfSettingsBridge: {
+    invoke(name: "shelf_hotkey_status" | "shelf_setup_status"): Promise<unknown>;
+    refreshPreferences(): Promise<void>;
+    notifyRefresh(): void;
+  } | undefined;
+  var molisWorkRefreshShelfPreferences: (() => Promise<void>) | undefined;
 }

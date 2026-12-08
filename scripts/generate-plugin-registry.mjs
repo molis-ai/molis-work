@@ -5,9 +5,9 @@
 // Each plugin package under plugins/native/ that the workspace registry (scripts/workspace-packages.mjs) lists writes its
 // catalog entry in src/registration.ts, `export const registration: PluginRegistration = { … }`, and declares it in its
 // package.json: `exports["./registration"]` and `"molis-work": { "registration": "./registration" }`. The catalog file is
-// only the list of those entries: one import per package (by package name, in code-point order) and the array in
-// `catalog_order`; the platform's file is the same list under its own name. Neither is edited by hand: a new plugin writes its
-// own registration and this script lists it.
+// only the list of those entries: one import per package and the array both in code-point order by package name; the
+// platform's file is the same list under its own name. Neither is edited by hand: a new plugin writes its own
+// registration and this script lists it.
 // The packages that import those files depend on exactly the plugins they list (PG-069, W5-02 PR-C): this script also writes the
 // built-in plugin dependencies of apps/workbench/package.json, apps/local-host/package.json and the root package.json (the
 // union of the two files' imports), and the workspace registry reads each plugin's entry from its own package.json, so a new
@@ -24,10 +24,8 @@
 // registration at all (W5-02-REG-02: deleting a plugin's registration and its package.json declaration together does not
 // drop it from the catalog unnoticed), a declared package without src/registration.ts (or the other way round), a
 // registration that is not an object literal, a key the contract (PluginRegistration and PluginWorkbenchRegistration in
-// packages/contracts/src/platform/plugin-registration.ts) does not have, at the top or in `workbench`, a spread, a
-// `catalog_order` that is not a positive integer literal (W5-02-REG-02: 0, 1.5 and -1 are refused) or repeats, a literal
-// `project_plugin_id` that is malformed or repeats, and `clientUses` that are not literal
-// short ids. What it cannot see:
+// packages/contracts/src/platform/plugin-registration.ts) does not have, at the top or in `workbench`, a spread, and a
+// literal `project_plugin_id` that is malformed or repeats. What it cannot see:
 // an id given through a constant (most are) and a short id that names no plugin; the built catalog is checked for those
 // when it loads (apps/workbench/src/plugin-catalog.ts) and by tests/plugin-registry-generation.test.ts.
 import { readFileSync, writeFileSync } from "node:fs";
@@ -46,11 +44,8 @@ export const PLUGIN_DEPENDENCY_MANIFESTS = [
 ];
 export const REGISTRATION_CONTRACT = "packages/contracts/src/platform/plugin-registration.ts";
 const PLUGIN_ROOT = "plugins/native/";
-/** Official integrations that declare connector drivers export them from `./drivers` (D3 A, M11); the platform file lists them. */
-const INTEGRATION_ROOT = "plugins/official-integrations/";
 const REGISTRATION_FILE = "src/registration.ts";
 const SHORT_ID = /^[a-z0-9][a-z0-9-]*$/;
-const SHORT_ID_LISTS = { clientUses: "workbench" };
 
 const parse = (file, text) => ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 const keyOf = (property) => property.name && (ts.isIdentifier(property.name) || ts.isStringLiteral(property.name)) ? property.name.text : null;
@@ -96,7 +91,7 @@ export function registeredPackages(snapshot, packages) {
   return { packages: result, problems };
 }
 
-/** One registration read as syntax: its `catalog_order`, its literal `project_plugin_id` (or null), and what is wrong. */
+/** One registration read as syntax: its literal `project_plugin_id` (or null), and what is wrong. */
 export function readRegistration(pkg, keys) {
   const problems = [], say = (problem) => problems.push(`${pkg.name}: ${pkg.file} ${problem}`);
   const tree = parse(pkg.file, pkg.source);
@@ -104,10 +99,10 @@ export function readRegistration(pkg, keys) {
     .filter((statement) => statement.modifiers?.some((item) => item.kind === ts.SyntaxKind.ExportKeyword))
     .flatMap((statement) => statement.declarationList.declarations.map((declaration) => ({ statement, declaration })))
     .filter(({ declaration }) => ts.isIdentifier(declaration.name) && declaration.name.text === "registration");
-  if (declarations.length !== 1) { say("must export one `registration`"); return { order: null, id: null, problems }; }
+  if (declarations.length !== 1) { say("must export one `registration`"); return { id: null, problems }; }
   const [{ statement, declaration }] = declarations, object = unwrap(declaration.initializer);
   if ((statement.declarationList.flags & ts.NodeFlags.Const) === 0) say("must declare `registration` with const");
-  if (!object || !ts.isObjectLiteralExpression(object)) { say("must give `registration` an object literal"); return { order: null, id: null, problems }; }
+  if (!object || !ts.isObjectLiteralExpression(object)) { say("must give `registration` an object literal"); return { id: null, problems }; }
   const properties = (literal, allowed, where) => {
     const found = new Map();
     for (const property of literal.properties) {
@@ -122,71 +117,34 @@ export function readRegistration(pkg, keys) {
   const top = properties(object, keys.top, ""), workbench = top.get("workbench");
   const inner = workbench && ts.isObjectLiteralExpression(workbench) ? properties(workbench, keys.workbench, "workbench ") : null;
   if (!inner) say(`must give "workbench" an object literal`);
-  const orderNode = top.get("catalog_order"), idNode = top.get("project_plugin_id");
-  const written = orderNode && ts.isNumericLiteral(orderNode) ? Number(orderNode.text) : null;
-  if (written === null) say(`must give "catalog_order" a number literal, a positive integer`);
-  else if (!Number.isSafeInteger(written) || written < 1) say(`gives "catalog_order" ${orderNode.getText()}, which is not a positive integer`);
-  const order = Number.isSafeInteger(written) && written >= 1 ? written : null;
+  const idNode = top.get("project_plugin_id");
   let id = null;
   if (!idNode) say(`has no "project_plugin_id"`);
   else if (ts.isStringLiteralLike(idNode)) {
     id = idNode.text;
     if (!SHORT_ID.test(id)) say(`gives "project_plugin_id" "${id}", which is not a short id (${SHORT_ID})`);
   }
-  for (const [key, level] of Object.entries(SHORT_ID_LISTS)) {
-    const value = (level === "top" ? top : inner)?.get(key); if (!value) continue;
-    const items = ts.isArrayLiteralExpression(value) ? [...value.elements] : null;
-    if (!items || items.some((item) => !ts.isStringLiteralLike(item) || !SHORT_ID.test(item.text))) say(`must give "${key}" literal short ids (another plugin's constants cannot be imported here)`);
-  }
-  return { order, id, problems };
+  return { id, problems };
 }
 
 const aliasOf = (dir) => dir.replace(/-([a-z0-9])/g, (_, letter) => letter.toUpperCase()) + "Registration";
 
-/** The catalog file's text for registrations already read; imports by package name, entries by `catalog_order`. */
+/** The catalog file's text for registrations already read; imports and entries sorted deterministically by package name. */
 export function generateCatalog(entries) {
   return generatedList(entries, "BUILTIN_PLUGIN_CATALOG",
-    "/** Every plugin this build ships, in catalog order: the shared build composition for the catalog and the UI resources. */");
+    "/** Every plugin this build ships, sorted by package name: the shared build composition for the catalog and the UI resources. */");
 }
 
-/** The platform's file: the same list, which apps/local-host/src/plugin-registry.ts derives the platform's facts from, and the integrations' drivers. */
-export function generatePlatformRegistry(entries, drivers = []) {
-  const text = generatedList(entries, "PLATFORM_PLUGIN_REGISTRATIONS",
-    "/** Every plugin this build ships, in catalog order, as the platform reads them (apps/local-host/src/plugin-registry.ts). */", true);
-  if (!drivers.length) return text;
-  const sorted = [...drivers].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-  const alias = (entry) => entry.dir.replace(/-([a-z0-9])/g, (_, letter) => letter.toUpperCase()) + "Drivers";
-  const lines = text.split("\n"), at = lines.findIndex((line) => line === "");
-  return [
-    ...lines.slice(0, at),
-    `import type { IntegrationDrivers } from "@molis-ai/molis-work-contracts/platform/integration-drivers";`,
-    ...sorted.map((entry) => `import { drivers as ${alias(entry)} } from "${entry.name}/drivers";`),
-    ...lines.slice(at),
-    "/** The connector drivers the built-in integrations declare (apps/local-host/src/builtin-drivers.ts reads them). */",
-    "export const INTEGRATION_DRIVERS: readonly IntegrationDrivers[] = [",
-    ...sorted.map((entry) => `  ${alias(entry)},`),
-    "];",
-    "",
-  ].join("\n");
-}
-
-/** The official integrations whose package.json exports `./drivers`. */
-export function integrationDriverPackages(snapshot, packages) {
-  const result = [];
-  for (const entry of packages.filter((item) => item.path.startsWith(INTEGRATION_ROOT))) {
-    const manifestText = snapshot.read(`${entry.path}/package.json`);
-    if (manifestText === null) continue;
-    let json;
-    try { json = JSON.parse(manifestText); } catch { continue; }
-    if (json.exports?.["./drivers"]) result.push({ name: entry.name, dir: entry.path.slice(INTEGRATION_ROOT.length) });
-  }
-  return result;
+/** The platform's file: the same list, which apps/local-host/src/plugin-registry.ts derives the platform's facts from. */
+export function generatePlatformRegistry(entries) {
+  return generatedList(entries, "PLATFORM_PLUGIN_REGISTRATIONS",
+    "/** Every plugin this build ships, sorted by package name, as the platform reads them (apps/local-host/src/plugin-registry.ts). */", true);
 }
 
 function generatedList(entries, name, doc, platform = false) {
-  const imports = [...entries].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
-    .map((entry) => `import { registration as ${aliasOf(entry.dir)} } from "${entry.name}/registration";`);
-  const items = [...entries].sort((a, b) => a.order - b.order).map((entry) => platform
+  const sorted = [...entries].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const imports = sorted.map((entry) => `import { registration as ${aliasOf(entry.dir)} } from "${entry.name}/registration";`);
+  const items = sorted.map((entry) => platform
     ? `  { ...${aliasOf(entry.dir)}, package_name: ${JSON.stringify(entry.name)} },` : `  ${aliasOf(entry.dir)},`);
   return [
     "// Generated by `node scripts/generate-plugin-registry.mjs` from each built-in plugin's src/registration.ts (W5-02). Do not",
@@ -214,17 +172,16 @@ export function pluginRegistry(snapshot, packages) {
   const entries = listed.packages.map((pkg) => {
     const read = readRegistration(pkg, keys);
     problems.push(...read.problems);
-    return { ...pkg, order: read.order, id: read.id };
+    return { ...pkg, id: read.id };
   });
   const repeated = (field, what) => {
     const seen = new Map();
     for (const entry of entries) if (entry[field] !== null) seen.set(entry[field], [...(seen.get(entry[field]) ?? []), entry.name]);
     for (const [value, names] of seen) if (names.length > 1) problems.push(`${what} ${JSON.stringify(value)} is given by ${names.join(" and ")}; each plugin needs its own`);
   };
-  repeated("order", "catalog_order");
   repeated("id", "project_plugin_id");
   if (problems.length) return { text: null, platformText: null, problems: problems.map((problem) => `Plugin registry: ${problem}`) };
-  return { text: generateCatalog(entries), platformText: generatePlatformRegistry(entries, integrationDriverPackages(snapshot, packages)), problems: [] };
+  return { text: generateCatalog(entries), platformText: generatePlatformRegistry(entries), problems: [] };
 }
 
 /** The packages a generated file's text imports registrations from. */

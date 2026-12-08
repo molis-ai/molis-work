@@ -134,7 +134,7 @@ test("S-18 RAC-53 background model work retains its caller and ends progress/con
   const project = await f.project("Background model"), { install } = await grantPartitionFixture(f.host, project, probe.id, probe.permissions);
   const original: HostOfferedOriginalInput = { input_id: "one-operation", text: "Only this operation's words", written_by: "person",
     occurred_at: "2026-10-24T00:00:00.000Z", install_id: install.install_id,
-    action: { capability_id: probe.start.capability_id, version: probe.start.version, provider_id: install.install_id } };
+    action: { capability_id: probe.start.capability_id, provider_id: install.install_id } };
   const caller = { ...person(probe.permissions, project.project_id), actor_id: "original-user", original_input: original };
   try {
     await f.host.actionClient(project.reference).invoke(caller, probe.start, { id: "model" }); await entered.promise;
@@ -196,7 +196,7 @@ for (const cancelled of [false, true]) {
     withPartitionLibrary(probe, { read: `${name}:read`, write: `${name}:write` });
     const fixture = { definition: probe.definition };
     const f = await serveHomeRuntime(t, { pluginFixtures: { project: [fixture] } }), project = await f.project("Background files");
-    probe.behavior.work = async (context, control) => {
+    probe.behavior.work = async (context, _control) => {
       entered.resolve(); await release.promise;
       try { await context.services!.ownerFiles!.write(writer => writer.writeFile("assets/result.bin", Buffer.from("durable bytes"), "create")); return "durable result"; }
       finally { finished.resolve(); }

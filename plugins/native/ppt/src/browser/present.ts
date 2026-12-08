@@ -28,12 +28,12 @@ const PRINT_PAGE = "<!doctype html><html><head><meta charset='utf-8'><title></ti
 
 /** Full-screen presenting on this computer, and every slide on its own landscape page for the browser's print dialog. */
 export function installPresent(page: PptPage): void {
-  const { el, s } = page;
+  const { s } = page;
 
   /** Arrows or click to move, N for speaker notes, Esc to leave. */
   page.present = (record, start) => {
     const slides = record.slides || [];
-    if (!slides.length) return;
+    if (!slides.length || !page.host.scope.visible) return;
     let index = Math.max(0, Math.min(slides.length - 1, start));
     let notes = false;
     const stage = document.createElement("div");
@@ -60,13 +60,17 @@ export function installPresent(page: PptPage): void {
       notesEl.textContent = text;
       bar.textContent = (index + 1) + " / " + slides.length + " · " + uiText.text("ppt.present.bar");
     };
-    let watch: ReturnType<typeof setInterval> | undefined;
+    let releaseVisibility: (() => void) | undefined;
+    let showing = true;
     const leave = () => {
-      document.removeEventListener("keydown", key, true);
-      window.removeEventListener("resize", fit);
-      clearInterval(watch);
+      if (!showing) return;
+      showing = false;
       if (document.fullscreenElement === stage) document.exitFullscreen().catch(() => {});
       stage.remove();
+      releaseVisibility?.();
+      document.removeEventListener("keydown", key, true);
+      window.removeEventListener("resize", fit);
+      if (!page.host.scope.alive) return;
       s.slideKey = slides[index]!.id;
       if (s.selected && s.selected.id === record.id) {
         page.renderSlideList(s.selected);
@@ -92,11 +96,9 @@ export function installPresent(page: PptPage): void {
     });
     stage.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement && stage.isConnected) leave(); });
     document.addEventListener("keydown", key, true);
-    // Switching to another plugin hides this surface; the show must not stay on top of the next one.
-    // The surface hides through an ancestor (the tab workspace pool), so visibility is what to watch.
-    watch = setInterval(() => { if (!el.bench.isConnected || (el.bench.checkVisibility && !el.bench.checkVisibility())) leave(); }, 250);
     draw();
     document.body.append(stage);
+    releaseVisibility = page.host.scope.whenVisible(() => leave);
     stage.focus();
     stage.requestFullscreen?.().catch(() => {});
   };

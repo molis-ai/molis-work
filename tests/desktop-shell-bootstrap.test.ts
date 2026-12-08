@@ -21,7 +21,7 @@ function bootstrap(native: boolean, initialFullscreen = false) {
     } } },
     location: { href: "http://localhost:4173/projects/test", origin: "http://localhost:4173",
       replace: (url: string) => navigations.push(url) },
-    ...(native ? { __TAURI__: { core: { invoke: async (command: string, args: { url: string }) => {
+    ...(native ? { molisWorkNativeDesktop: true, __TAURI__: { core: { invoke: async (command: string, args: { url: string }) => {
       if(command === 'personal_account_request'){accountCalls.push(args);return {status:200,body:{identity:null}};}
       invocations.push({ command, url: args.url });
     } }, window: { getCurrentWindow: () => ({
@@ -41,7 +41,7 @@ test("native navigation and resize use real fullscreen state for both titlebar s
   await new Promise<void>((resolve) => setImmediate(resolve));
   assert.equal(page.dataset.nativeFullscreen, "false");
   assert.equal(page.properties.get("--desktop-window-safe-inline-start"), "88px");
-  assert.deepEqual(page.navigations, ["http://localhost:4173/projects/test?desktop=1"]);
+  assert.deepEqual(page.navigations, [], "D6-01: the desktop window keeps its address; nothing is appended");
   await page.resize(true);
   assert.equal(page.dataset.nativeFullscreen, "true");
   assert.equal(page.properties.get("--desktop-window-safe-inline-start"), "2px");
@@ -55,6 +55,12 @@ test("native navigation and resize use real fullscreen state for both titlebar s
 });
 
 test("ordinary Web does not activate native layout or rewrite navigation", () => {
+  // D6-01: without the window mark the script does nothing, even if a page script defines a Tauri-like global.
+  const spoofed: Record<string, unknown> = { URL, Response, console: { warn: () => {} }, document: { documentElement: { dataset: {}, style: { setProperty: () => { throw Error("must not run"); } } } },
+    location: { href: "http://localhost:4173/", origin: "http://localhost:4173", replace: () => { throw Error("must not run"); } },
+    __TAURI__: { core: { invoke: async () => { throw Error("must not run"); } } } };
+  runInNewContext(NATIVE_DESKTOP_BOOTSTRAP_SCRIPT, spoofed);
+  assert.equal(spoofed.molisWorkPersonalAccountFetch, undefined);
   const page = bootstrap(false);
   assert.deepEqual(page.dataset, {});
   assert.equal(page.properties.size, 0);
@@ -65,9 +71,9 @@ test("ordinary Web does not activate native layout or rewrite navigation", () =>
 
 test('native account UI calls the fixed host bridge without forwarding browser headers or credentials', async () => {
   const page=bootstrap(true);
-  const response=await page.accountFetch!('/api/personal/status?desktop=1',{headers:{authorization:'must-not-forward'}});
+  const response=await page.accountFetch!('/api/personal/status',{headers:{authorization:'must-not-forward'}});
   assert.deepEqual(await response.json(),{identity:null});
-  assert.equal(JSON.stringify(page.accountCalls),JSON.stringify([{path:'/api/personal/status?desktop=1',method:'GET'}]));
+  assert.equal(JSON.stringify(page.accountCalls),JSON.stringify([{path:'/api/personal/status',method:'GET'}]));
   await page.accountFetch!('/api/personal/login',{method:'POST',body:'must-not-forward'});
   assert.equal(JSON.stringify(page.accountCalls[1]),JSON.stringify({path:'/api/personal/login',method:'POST'}));
 });
@@ -97,10 +103,11 @@ test("102-2 soft host reconnect refreshes attention and shelf state without relo
       dispatchEvent: (event: { type: string; detail?: unknown }) => { dispatched.push({ type: event.type, detail: event.detail }); },
     },
     location: {
-      href: "http://127.0.0.1:4173/projects/test?desktop=1",
+      href: "http://127.0.0.1:4173/projects/test",
       origin: "http://127.0.0.1:4173",
       replace: (url: string) => navigations.push(url),
     },
+    molisWorkNativeDesktop: true,
     __TAURI__: {
       core: { invoke: async () => ({}) },
       event: { listen: async (name: string, fn: () => void) => { if (name === "molis:host-reconnected") listener = fn; return () => {}; } },
@@ -143,10 +150,11 @@ test("F-host-subsystems-w3-05 desktop shelf bridge relays refresh and notice to 
       querySelector: (selector: string) => selector === '[data-side-body^="plugin:shelf/"] > iframe[data-side-frame]' ? shelfFrame : null,
     },
     location: {
-      href: "http://127.0.0.1:4173/projects/test?desktop=1",
+      href: "http://127.0.0.1:4173/projects/test",
       origin: "http://127.0.0.1:4173",
       replace: () => {},
     },
+    molisWorkNativeDesktop: true,
     __TAURI__: {
       core: { invoke: async () => ({}) },
       window: { getCurrentWindow: () => ({ isFullscreen: async () => false, onResized: async () => () => {} }) },

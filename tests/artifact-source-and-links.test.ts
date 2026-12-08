@@ -11,7 +11,6 @@ import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work
 import { openTestHome } from "./fixtures/test-home.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 
-const controlToken = "artifact-source-links-control-token-0123456789";
 
 // specs/artifact-positioning A4b: a pinned version says whether its work object changed since, and who refers to it.
 test("a pinned document shows when the original changed or was deleted, and which Goals and documents use it", async t => {
@@ -182,7 +181,7 @@ test("RAC-2088 RAC-2495 an MCP client reads the Goal titles under 「被谁引�
   t.after(() => store.close());
   const v1 = new GoalProjectApplication(store).goalQueries.getGoal(project.project_id, "V1")!.title;
 
-  const linksAction = { capability_id: "artifacts.links", version: 1 }, namesAction = { capability_id: "goals.artifacts.link_subjects", version: 1 };
+  const linksAction = { capability_id: "artifacts.links" }, namesAction = { capability_id: "goals.artifacts.link_subjects" };
   await served.grant("links-mcp", project.project_id, [linksAction, namesAction]);
   const mcp = await served.mcp("links-mcp", project.project_id);
   type Linked = { plugins: Array<{ plugin_id: string; objects: Array<{ id: string; title: string }> }> };

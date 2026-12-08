@@ -2,7 +2,7 @@ import { AsyncResource } from "node:async_hooks";
 import { ActionError, requireSynchronous, type ActionCallContext, type ActionClient, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginActionDirectory, PluginExecutionControl, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, currentPluginInvocation, enclosingPluginsOf, inPluginInstance, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { checkedReference } from "./plugin-action-query.js";
 import { activeLocale } from "./web-locale.js";
@@ -17,23 +17,27 @@ export function pluginActionDependencies(context: PluginStartContext, manifest: 
   const invocation = (control?: PluginExecutionControl) => {
     const scope = currentPluginInvocation();
     // A nested target runs under its own installation. The originating plugin's checks still use its own services.
-    const check = AsyncResource.bind((_reference?: ActionReference, permissions?: readonly string[]) => {
+    // What the target needs of this plugin is the Host's permission service, asked by the ActionService (batch 113 P 0a); this
+    // checks only that the installation still holds this service and that the call it is made in is still current.
+    const check = AsyncResource.bind((_reference?: ActionReference) => {
       options.assertActive(); context.requireGrant(permission);
       if (!scope || "scene" in scope || !inPluginInstance(scope, context) || options.project_id !== undefined && scope.caller.project_id !== options.project_id) {
         throw new ActionError("actions.forbidden", "动态动作只能由当前安装的动作或后台作业调用");
       }
-      for (const required of permissions ?? []) context.requireGrant(required);
       assertCapturedPluginActionCurrent(scope, context);
       control?.signal?.throwIfAborted(); requireSynchronous(control?.assert_authority_current?.());
     });
     check();
     const caller: ActionCallContext = { actor_id: options.pluginCaller.actor_id, project_id: scope!.caller.project_id,
       audience: "plugin", principal: { kind: "plugin", plugin_uuid: options.pluginCaller.plugin_id }, permissions: context.grants, plugin_install_id: context.install_id, locale: activeLocale() ?? undefined,
+      // The plugins the call it is made in passes through are asked too (C-11, 统筹 12-05 security review): a dependency does not lend this
+      // plugin's holding, or what the person left on for it, to the plugin that called it.
+      ...enclosingPluginsOf(scope!.caller, options.pluginCaller.plugin_id),
       host_plugin: routedPluginCaller(options.pluginCaller, scope!.caller.project_id),
       signal: scope!.signal && control?.signal ? AbortSignal.any([scope!.signal, control.signal]) : control?.signal ?? scope!.signal,
       query_only: pluginInvocationReadOnly(scope) || control?.query_only,
       validate_authority: AsyncResource.bind(async (reference) => { check(reference); await control?.beforeEffect(); check(reference); }),
-      validate_permissions: async permissions => { check(undefined, permissions); }, assert_authority_current: check };
+      validate_permissions: async () => { check(); }, assert_authority_current: check };
     return { caller, check };
   };
   return Object.freeze({
@@ -51,13 +55,13 @@ export function pluginActionDependencies(context: PluginStartContext, manifest: 
     },
     invoke: async <Output>(reference: ActionReference, input: unknown, control?: PluginExecutionControl) => {
       const { caller, check } = invocation(control), referenceValue = checkedReference(reference);
-      const view = await pluginActionView(options.client, caller, referenceValue); check(referenceValue, view.action.permissions);
+      const view = await pluginActionView(options.client, caller, referenceValue); check(referenceValue);
       const result = await options.client.invoke(caller, { ...referenceValue, provider_id: view.provider.provider_id }, input);
-      check(referenceValue, view.action.permissions); return result as Output;
+      check(referenceValue); return result as Output;
     },
     check: async (reference: ActionReference, input: unknown) => {
       const { caller, check } = invocation(), ref = checkedReference(reference);
-      const view = await pluginActionView(options.client, caller, ref); check(ref, view.action.permissions);
+      const view = await pluginActionView(options.client, caller, ref); check(ref);
       assertActionInput(view.action.input_schema, input);
     },
   });

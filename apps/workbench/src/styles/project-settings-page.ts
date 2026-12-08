@@ -11,7 +11,7 @@ export const PROJECT_SETTINGS_PAGE_STYLES = `${SETTINGS_DOCUMENT_STYLES}
   .project-preferences-chrome > a { display: grid; place-items: center; width: 32px; height: 32px; color: var(--muted); border-radius: 8px; }
   .project-preferences-chrome > a:hover { color: var(--ink); background: var(--nav-hover); }
   .project-preferences-chrome svg { width: 16px; height: 16px; }
-  :is(html[data-native-desktop="true"], body[data-native-desktop="true"]) .project-preferences-chrome, :is(body.project-preferences-page, .settings-stage)[data-native-desktop="true"] .project-preferences-chrome { padding-left: var(--desktop-window-safe-inline-start, 88px); }
+  html[data-native-desktop="true"] .project-preferences-chrome { padding-left: var(--desktop-window-safe-inline-start, 88px); }
   :is(body.project-preferences-page, .settings-stage) .settings-shell { grid-template-columns: 228px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
   :is(body.project-preferences-page, .settings-stage) .settings-navigation.settings-navigation--codex { padding: 16px 12px; border-color: var(--line); background: var(--nav-bg); }
   .settings-project-identity { display: grid; gap: 4px; padding: 16px 12px 24px; min-width: 0; }
@@ -21,6 +21,10 @@ export const PROJECT_SETTINGS_PAGE_STYLES = `${SETTINGS_DOCUMENT_STYLES}
   html[data-resolved-theme="dark"] :is(body.project-preferences-page, .settings-stage) .settings-content { box-shadow: none; }
   html[data-resolved-theme="dark"] :is(body.project-preferences-page, .settings-stage) .settings-content > :is(.settings-document, .appearance-document) { background: transparent; }
   :is(body.project-preferences-page, .settings-stage) .settings-content > :is(.project-settings-page, .settings-document, .guidance-document, [data-settings-panel], [data-settings-loading]) { display: block; width: 100%; max-width: 760px; height: auto; min-height: 0; overflow: visible; margin-inline: 0; padding: 0; background: transparent; border: 0; box-shadow: none; }
+  :is(.settings-page, .settings-stage) .settings-content:has([data-settings-surface]) { display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden; }
+  :is(.settings-page, .settings-stage) .settings-content > [data-settings-panel]:has(> [data-settings-surface]) { display: flex; flex-direction: column; flex: 1; width: 100%; max-width: none; height: 100%; min-height: 0; margin: 0; overflow: hidden; }
+  :is(.settings-page, .settings-stage) :is(.settings-content, [data-settings-panel]) > [data-settings-surface] { max-width: none; flex: 1; width: 100%; height: auto; min-height: 0; margin: 0; padding: 0; overflow: hidden; position: relative; background: transparent; border: 0; box-shadow: none; }
+  :is(.settings-page, .settings-stage) :is(.settings-content, [data-settings-panel]) > [data-settings-plugin-disabled] { flex: none; max-width: 760px; margin: 24px clamp(24px, 4vw, 56px) 0; }
   :is(body.project-preferences-page, .settings-stage) :is(.settings-content, .settings-content > [data-settings-panel]) > .settings-breadcrumb { flex: none; margin: 0 0 16px; }
   :is(body.project-preferences-page, .settings-stage) .settings-content > p.mw-loading[data-settings-loading] { opacity: 0; animation: mw-loading-in var(--dur-hover) var(--ease-quint) var(--dur-move) both; }
   :root:not([data-craft-still]) :is(body.project-preferences-page, .settings-stage) .settings-content > [data-settings-panel] { animation: craft-fade-in var(--dur-hover) var(--ease-quint); }

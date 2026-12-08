@@ -6,17 +6,17 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import { dispatchNativePluginJsonHttp, matchesNativePluginPrefix } from "./native-plugin-http.js";
-import { withPackageDiscardEntry, withPluginPermissionSettingsEntry } from "./plugin-consent-settings-entry.js";
+import { withPluginPermissionSettingsEntry } from "./plugin-consent-settings-entry.js";
 import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions, pluginInstallActions } from "./plugin-install-actions.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 
-/** A package carries the plugin's code and files, base64 inside the signed bundle; the command line's route takes the same. */
+/** A package carries the plugin's code and files, base64 inside the bundle; the command line's route takes the same. */
 const MAX_PACKAGE_BYTES = 24 * 1024 * 1024;
 
 /**
  * The workbench's door to a project's plugins (ac-trust T7): what is installed here with its permissions and agreements, installing a
- * signed package (preview, then confirm; a newer package of an installed plugin is its upgrade), switching it off and on, taking it off. Each route invokes the shared actions as the person, and says so itself: the entry stamps the
+ * package (preview, then confirm; a newer package of an installed plugin is its upgrade), switching it off and on, taking it off. Each route invokes the shared actions as the person, and says so itself: the entry stamps the
  * person's own page request (`user_action`, S-58) and nothing in the request body is read for it. Taking an agreement back is not here:
  * `plugins.consents.revoke@1` takes only the Host's settings door (`/api/settings/plugin-consents/revoke`, S-77), so the page calls that.
  * Installing is the one consent for every permission a package declares (install means grant): there is no switch per permission after it.
@@ -42,8 +42,8 @@ export async function handlePluginTrustHttp(request: IncomingMessage, response: 
       let person: Promise<ActionCallContext> | undefined;
       const personContext = () => person ??= localWebActionContext(ports.localHost, ports.projectRef, LOCAL_OWNER_PERMISSIONS, controller.signal)
         .then(context => ({ ...context, user_action: { source: "web", conversation_ref: `web:${ports.projectRef.project_id}`, message_ref: `web:request:${randomUUID()}` } }));
-      const call = async (provider_id: string, definition: { capability_id: string; version: number }, input: unknown) =>
-        client.invoke(await personContext(), { capability_id: definition.capability_id, version: definition.version, provider_id }, input);
+      const call = async (provider_id: string, definition: { capability_id: string }, input: unknown) =>
+        client.invoke(await personContext(), { capability_id: definition.capability_id, provider_id }, input);
       if (method === "GET" && route === "overview") {
         return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginInstallActions.installed, {}) as object };
       }
@@ -57,9 +57,9 @@ export async function handlePluginTrustHttp(request: IncomingMessage, response: 
       if (route === "skills/authored/save" || route === "skills/authored/draft" || route === "skills/authored/remove") {
         if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人写或删技能");
         if (route.endsWith("/remove")) {
-          const { capability_id, version } = skillAuthoringActions.remove, entered = await personContext();
+          const { capability_id } = skillAuthoringActions.remove, entered = await personContext();
           return { status: 200, body: await withPluginPermissionSettingsEntry(entered, entry =>
-            client.invoke(entry, { capability_id, version, provider_id: PLUGIN_INSTALL_PROVIDER_ID }, body)) as object };
+            client.invoke(entry, { capability_id, provider_id: PLUGIN_INSTALL_PROVIDER_ID }, body)) as object };
         }
         return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, route.endsWith("/save") ? skillAuthoringActions.save : skillAuthoringActions.draft, body) };
       }
@@ -67,12 +67,6 @@ export async function handlePluginTrustHttp(request: IncomingMessage, response: 
       if (route === "install/preview") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginInstallActions.preview, body) };
       if (route === "install/confirm") {
         if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人确认安装");
-        if (body.discard_kept_data === true && typeof body.preview_id === "string") {
-          const caller = await personContext();
-          const { capability_id, version } = pluginInstallActions.confirm;
-          return { status: 200, body: await withPackageDiscardEntry(body.preview_id, user_action =>
-            client.invoke({ ...caller, user_action }, { capability_id, version, provider_id: PLUGIN_INSTALL_PROVIDER_ID }, body)) as object };
-        }
         return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginInstallActions.confirm, body) };
       }
       if (route === "installed/disable") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions.disable, body) };
@@ -81,9 +75,9 @@ export async function handlePluginTrustHttp(request: IncomingMessage, response: 
         // Taking a plugin off is the project settings door's (S-94, BL-915): a plugin's own page cannot.
         if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人恢复或卸载插件");
         const caller = await installCaller();
-        const { capability_id, version } = route.endsWith("/repair") ? pluginControlActions.repair : pluginControlActions.uninstall;
+        const { capability_id } = route.endsWith("/repair") ? pluginControlActions.repair : pluginControlActions.uninstall;
         return { status: 200, body: await withPluginPermissionSettingsEntry(caller, entry =>
-          client.invoke(entry, { capability_id, version, provider_id: PLUGIN_INSTALL_PROVIDER_ID }, body)) as object };
+          client.invoke(entry, { capability_id, provider_id: PLUGIN_INSTALL_PROVIDER_ID }, body)) as object };
       }
       return null;
     },

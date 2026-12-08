@@ -1,6 +1,6 @@
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ActionError, defineErrorCodes, requireSynchronous, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { inCheckPass, inDirectoryPass } from "./directory-pass.js";
+import { inCheckPass, inCheckPassAsync, inDirectoryPass, inDirectoryPassAsync } from "./directory-pass.js";
 import { freezeActionDeclaration } from "./action-schema.js";
 import { requireResolvedAction, resolveAction, SYSTEM_IDENTITY_REASON, type ActionCandidateFilter, type ActionResolutionReference } from "./action-resolution.js";
 
@@ -20,21 +20,22 @@ interface RegisteredCapability<Context> {
   descriptor: HostCapabilityDescriptor;
   handler: CapabilityHandler<Context, unknown, unknown>;
   availability?: (context: Context) => ActionAvailability;
+  availabilityAsync?: (context: Context, ancestors?: ReadonlySet<string>) => ActionAvailability | Promise<ActionAvailability>;
   metadataAvailability?: (context: Context) => ActionAvailability;
+  metadataAvailabilityAsync?: (context: Context, ancestors?: ReadonlySet<string>) => ActionAvailability | Promise<ActionAvailability>;
   synchronous?: boolean;
 }
 
 function normalizedDescriptor(definition: HostCapabilityDescriptor): HostCapabilityDescriptor {
   const capabilityId = definition.capability_id.trim();
-  if (!capabilityId || !Number.isInteger(definition.version) || definition.version < 1) {
-    throw kernelErrors.capability_invalid("Capability 必须有非空 ID 和正整数版本");
+  if (!capabilityId) {
+    throw kernelErrors.capability_invalid("Capability 必须有非空 ID");
   }
   if (definition.operation !== "query" && definition.operation !== "command") {
     throw kernelErrors.capability_invalid("Capability operation 必须是 query 或 command");
   }
   return {
     capability_id: capabilityId,
-    version: definition.version,
     operation: definition.operation,
     ...(definition.action ? { action: structuredClone(definition.action) } : {}),
     ...(definition.action_provider ? { action_provider: structuredClone(definition.action_provider) } : {}),
@@ -42,12 +43,12 @@ function normalizedDescriptor(definition: HostCapabilityDescriptor): HostCapabil
   };
 }
 
-type RegistryReference = Pick<HostCapabilityDescriptor, "capability_id" | "version" | "action_provider">;
-/** One registration is one provider's version of one capability in one scope (batch 113 W1-f): same-named actions of two providers never meet. */
+type RegistryReference = Pick<HostCapabilityDescriptor, "capability_id" | "action_provider">;
+/** One registration is one provider's capability in one scope (batch 113 W1-f): same-named actions of two providers never meet. */
 function capabilityKey(descriptor: RegistryReference): string {
-  return JSON.stringify([descriptor.action_provider?.provider_id ?? null, descriptor.capability_id, descriptor.version, descriptor.action_provider?.project_id ?? null]);
+  return JSON.stringify([descriptor.action_provider?.provider_id ?? null, descriptor.capability_id, descriptor.action_provider?.project_id ?? null]);
 }
-const identityKey = (reference: { readonly capability_id: string; readonly version: number }) => JSON.stringify([reference.capability_id, reference.version]);
+const identityKey = (reference: { readonly capability_id: string }) => reference.capability_id;
 
 /** Provider-neutral registry. It owns routing, never business facts. */
 export class CapabilityRegistry<Context> {
@@ -72,8 +73,8 @@ export class CapabilityRegistry<Context> {
    * name no provider. Reserved identities are refused to plugins (`SYSTEM_IDENTITY_REASON`), and until the platform registers one a
    * call to it is `actions.missing`, answered by nobody. The Host reserves them before any provider registers.
    */
-  reserve(identities: Iterable<{ readonly capability_id: string; readonly version: number }>): void {
-    for (const identity of identities) this.systemIdentities.add(identityKey({ capability_id: identity.capability_id.trim(), version: identity.version }));
+  reserve(identities: Iterable<{ readonly capability_id: string }>): void {
+    for (const identity of identities) this.systemIdentities.add(identityKey({ capability_id: identity.capability_id.trim() }));
   }
 
   /** Monotonic counter bumped whenever any capability is registered or withdrawn. */
@@ -84,7 +85,13 @@ export class CapabilityRegistry<Context> {
   register<Input, Output>(
     definition: ActionDefinition<Input, Output>,
     handler: CapabilityHandler<Context, Input, Output>,
-    options: { availability?: (context: Context) => ActionAvailability; metadataAvailability?: (context: Context) => ActionAvailability; synchronous?: boolean } = {},
+    options: {
+      availability?: (context: Context) => ActionAvailability;
+      availabilityAsync?: (context: Context, ancestors?: ReadonlySet<string>) => ActionAvailability | Promise<ActionAvailability>;
+      metadataAvailability?: (context: Context) => ActionAvailability;
+      metadataAvailabilityAsync?: (context: Context, ancestors?: ReadonlySet<string>) => ActionAvailability | Promise<ActionAvailability>;
+      synchronous?: boolean;
+    } = {},
   ): () => void {
     const descriptor = freezeActionDeclaration(normalizedDescriptor(definition));
     const key = capabilityKey(descriptor);
@@ -100,7 +107,7 @@ export class CapabilityRegistry<Context> {
       throw kernelErrors.capability_duplicate(`Capability 已注册: ${key}`);
     }
     if (!system && this.systemIdentities.has(identity)) {
-      throw kernelErrors.capability_duplicate(`${SYSTEM_IDENTITY_REASON}: ${descriptor.capability_id}@${descriptor.version}`);
+      throw kernelErrors.capability_duplicate(`${SYSTEM_IDENTITY_REASON}: ${descriptor.capability_id}`);
     }
     if (system) {
       for (const taken of siblings) if (taken.action_provider?.kind !== "system") this.withdraw(taken);
@@ -142,7 +149,7 @@ export class CapabilityRegistry<Context> {
   }
 
   /** Registrations of this identity withdrawn because a system provider holds it (`resolveAction`'s refusal reads it). */
-  withdrawn(reference: { readonly capability_id: string; readonly version: number }): readonly HostCapabilityDescriptor[] {
+  withdrawn(reference: { readonly capability_id: string }): readonly HostCapabilityDescriptor[] {
     return this.withdrawals.get(identityKey(reference)) ?? [];
   }
 
@@ -159,7 +166,7 @@ export class CapabilityRegistry<Context> {
   }
 
   /** Every registration of this identity and version, of any provider and scope (`resolveAction` reads it). */
-  candidates(reference: { readonly capability_id: string; readonly version: number }): readonly HostCapabilityDescriptor[] {
+  candidates(reference: { readonly capability_id: string }): readonly HostCapabilityDescriptor[] {
     return this.byIdentity.get(identityKey(reference)) ?? [];
   }
 
@@ -181,11 +188,32 @@ export class CapabilityRegistry<Context> {
       : { available: false, code: "actions.missing", reason: "能力未注册或已停用" };
   }
 
+  /** Non-blocking counterpart to `availability`: returns synchronously for pure in-process entries and awaits non-blocking IPC stubs without blocking the event loop. */
+  availabilityAsync(context: Context, reference: RegistryReference, ancestors?: ReadonlySet<string>): ActionAvailability | Promise<ActionAvailability> {
+    const entry = this.entries.get(capabilityKey(reference));
+    if (!entry) return { available: false, code: "actions.missing", reason: "能力未注册或已停用" };
+    if (!entry.availabilityAsync) {
+      return inDirectoryPass<ActionAvailability>(() => entry.availability?.(context) ?? { available: true });
+    }
+    return inDirectoryPassAsync(() => Promise.resolve(entry.availabilityAsync!(context, ancestors)));
+  }
+
   /** Composition-only declaration eligibility; execution always uses the ordinary availability evaluator. */
   metadataAvailability(context: Context, reference: RegistryReference): ActionAvailability {
     const entry = this.entries.get(capabilityKey(reference));
     return entry ? inDirectoryPass(() => (entry.metadataAvailability ?? entry.availability)?.(context) ?? { available: true })
       : { available: false, code: "actions.missing", reason: "能力未注册或已停用" };
+  }
+
+  /** Non-blocking counterpart to `metadataAvailability`. */
+  metadataAvailabilityAsync(context: Context, reference: RegistryReference, ancestors?: ReadonlySet<string>): ActionAvailability | Promise<ActionAvailability> {
+    const entry = this.entries.get(capabilityKey(reference));
+    if (!entry) return { available: false, code: "actions.missing", reason: "能力未注册或已停用" };
+    const asyncFn = entry.metadataAvailabilityAsync ?? entry.availabilityAsync;
+    if (!asyncFn) {
+      return inDirectoryPass<ActionAvailability>(() => (entry.metadataAvailability ?? entry.availability)?.(context) ?? { available: true });
+    }
+    return inDirectoryPassAsync(() => Promise.resolve(asyncFn(context, ancestors)));
   }
 
   /** Ephemeral identity distinguishes a restarted provider with the same public contract. */
@@ -199,7 +227,8 @@ export class CapabilityRegistry<Context> {
     definition: HostCapabilityDescriptor,
     input: Input,
   ): Promise<Output> {
-    return await this.requireCapability(context, definition).handler(context, input) as Output;
+    const registered = await this.requireCapabilityAsync(context, definition);
+    return await registered.handler(context, input) as Output;
   }
 
   invokeSync<Input, Output>(context: Context, definition: HostCapabilityDescriptor, input: Input): Output {
@@ -211,13 +240,34 @@ export class CapabilityRegistry<Context> {
   private requireCapability(context: Context, definition: HostCapabilityDescriptor): RegisteredCapability<Context> {
     // Only the key is needed: copying the whole definition (its schemas run to hundreds of KB) on every call is what the frozen
     // registration snapshot exists to avoid. The id is trimmed as at registration, so a caller's own definition still finds its entry.
-    const key = capabilityKey({ capability_id: definition.capability_id.trim(), version: definition.version, action_provider: definition.action_provider });
+    const key = capabilityKey({ capability_id: definition.capability_id.trim(), action_provider: definition.action_provider });
     const registered = this.entries.get(key);
     if (!registered || registered.descriptor.operation !== definition.operation) {
       throw kernelErrors.capability_missing(`Capability 未注册: ${key}`);
     }
     const availability = requireSynchronous(inCheckPass(() => registered.availability?.(context)));
     if (availability && !availability.available) throw new ActionError(availability.code, availability.reason, { kind: availability.kind });
+    return registered;
+  }
+
+  private async requireCapabilityAsync(context: Context, definition: HostCapabilityDescriptor): Promise<RegisteredCapability<Context>> {
+    const key = capabilityKey({ capability_id: definition.capability_id.trim(), action_provider: definition.action_provider });
+    const registered = this.entries.get(key);
+    if (!registered || registered.descriptor.operation !== definition.operation) {
+      throw kernelErrors.capability_missing(`Capability 未注册: ${key}`);
+    }
+    if (!registered.availabilityAsync) {
+      const availability = requireSynchronous(inCheckPass(() => registered.availability?.(context)));
+      if (availability && !availability.available) throw new ActionError(availability.code, availability.reason, { kind: availability.kind });
+      return registered;
+    }
+    const availability = await inCheckPassAsync(() => Promise.resolve(registered.availabilityAsync!(context)));
+    if (availability && !availability.available) throw new ActionError(availability.code, availability.reason, { kind: availability.kind });
+    const signal = (context as { readonly signal?: AbortSignal } | null | undefined)?.signal;
+    signal?.throwIfAborted();
+    if (this.entries.get(key) !== registered) {
+      throw new ActionError("actions.provider_changed", "授权检查期间能力已重新加载，请重新执行");
+    }
     return registered;
   }
 }

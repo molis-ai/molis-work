@@ -1,50 +1,48 @@
 import assert from "node:assert/strict";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { MEMORY_LEDGER_BASELINE, acquireStorageOwner, describeSqliteSchema, initializeMemoryForgetting, openMemoryLedger, ensureStorageSpace, readDatabaseSpace } from "@molis-ai/molis-work-storage";
+import { MEMORY_LEDGER_STORE, acquireStorageOwner, describeSqliteSchema, homeSqlitePath, initializeMemoryForgetting, openMemoryLedger, ensureStorageSpace, personalStorageSpace, readDatabaseSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { isMemorySessionTarget } from "@molis-ai/molis-work-contracts/services/memory";
 import { MemoryService } from "@molis-ai/molis-work-service-memory";
 
-const current = MEMORY_LEDGER_BASELINE.version, newer = current + 1;
-
-const sql = MEMORY_LEDGER_BASELINE.schema;
-const shape = (bound = false) => { const db = new DatabaseSync(":memory:"); try { db.exec(sql); if (bound) db.exec("CREATE TABLE molis_storage_space (singleton INTEGER PRIMARY KEY CHECK(singleton=1), space_id TEXT NOT NULL, descriptor TEXT NOT NULL)"); return describeSqliteSchema(db); } finally { db.close(); } };
-test("RAC-2372 memory ledger creates and reopens unchanged current complete schema at v1 with zero upgrades", () => {
+test("RAC-2372 SLIM-05 memory ledger creates and reopens tables in unified home/home.db with zero upgrades", () => {
   const home = mkdtempSync(join(tmpdir(), "clean-memory-baseline-"));
   try {
     openMemoryLedger({ homeDirectory: home }).close(); openMemoryLedger({ homeDirectory: home }).close();
-    const db = new DatabaseSync(join(home, "memory", "memory.db"), { readOnly: true });
+    const db = new DatabaseSync(homeSqlitePath(home, MEMORY_LEDGER_STORE), { readOnly: true });
     try {
-      assert.equal(current, 1);
-      assert.deepEqual(MEMORY_LEDGER_BASELINE.upgrades ?? [], []);
-      assert.equal(db.prepare("PRAGMA user_version").get()!.user_version, current);
-      assert.deepEqual(describeSqliteSchema(db), shape(true));
+      const schema = describeSqliteSchema(db);
+      assert.ok(schema.tables.memory_markers);
+      assert.ok(schema.tables.memory_prefs);
       assert.deepEqual(readDatabaseSpace(db), ensureStorageSpace(home));
       assert.equal(db.prepare("PRAGMA integrity_check").get()!.integrity_check, "ok");
       assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
     } finally { db.close(); }
-  } finally { rmSync(home, { recursive: true, force: true }); }
+  } finally { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); }
 });
-test("RAC-2373 a nonempty current memory schema at another version refuses before WAL changes its bytes", () => {
-  const home = mkdtempSync(join(tmpdir(), "clean-memory-refusal-")), file = join(home, "memory", "memory.db");
+
+test("RAC-2373 C-11 a foreign-space home.db refuses openMemoryLedger without altering bytes", () => {
+  const home = mkdtempSync(join(tmpdir(), "clean-memory-refusal-")), file = homeSqlitePath(home, MEMORY_LEDGER_STORE);
   try {
-    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
-    const db = new DatabaseSync(file); db.exec(sql); db.exec(`INSERT INTO memory_markers VALUES ('owner','retained','time','{}'); PRAGMA user_version = ${newer}`); db.close(); chmodSync(file, 0o600);
+    openMemoryLedger({ homeDirectory: home }).close();
+    releaseHeldHomeSqlite(home);
+    const foreign = personalStorageSpace("https://issuer.example", "test", "other-person");
+    const db = new DatabaseSync(file);
+    try {
+      db.prepare("UPDATE molis_storage_space SET space_id = ?, descriptor = ? WHERE singleton = 1").run(foreign.spaceId, JSON.stringify(foreign));
+      db.exec("INSERT INTO memory_markers VALUES ('owner','retained','time','{}'); PRAGMA wal_checkpoint(TRUNCATE);");
+    } finally { db.close(); }
     const before = readFileSync(file);
-    assert.throws(() => openMemoryLedger({ homeDirectory: home }), (error: { code?: string; details?: { found?: number; expected?: number } }) =>
-      error.code === "storage.store_too_new" && error.details?.found === newer && error.details?.expected === current);
+    assert.throws(() => openMemoryLedger({ homeDirectory: home }), /SPACE_OWNERSHIP_MISMATCH|space_ownership_mismatch/);
     assert.deepEqual(readFileSync(file), before);
-    const kept = new DatabaseSync(file, { readOnly: true });
-    try { assert.equal(kept.prepare("SELECT count(*) AS n FROM memory_markers").get()!.n, 1); assert.deepEqual(describeSqliteSchema(kept), shape()); }
-    finally { kept.close(); }
-  } finally { rmSync(home, { recursive: true, force: true }); }
+  } finally { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); }
 });
 
 test("memory ledger v1 validates exact provider-attributed session-clear plans without legacy fallback", () => {
-  const home = mkdtempSync(join(tmpdir(), "memory-ledger-v1-clean-")), file = join(home, "memory", "memory.db");
+  const home = mkdtempSync(join(tmpdir(), "memory-ledger-v1-clean-")), file = homeSqlitePath(home, MEMORY_LEDGER_STORE);
   try {
     ensureStorageSpace(home);
     const setupOwner = acquireStorageOwner(join(home, "agent-runtime"));

@@ -31,7 +31,7 @@ interface HeldActionReview {
 }
 
 function choiceFor(view: ActionView, input: unknown): AgentDelegationActionChoice | undefined {
-  const action = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+  const action = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   const result = extractActionDelegation(view.action, input);
   if (result.state === "resolved") return { kind: "objects", action, operations: result.operations.map(row => ({ key: row.key,
     targets: Object.entries(row.targets).map(([key, id]) => ({ key, ids: [id] })) })) };
@@ -106,9 +106,9 @@ export class PrologueActionReviews {
     const work = this.delegation;
     if (work?.permission.mode !== "automatic" || !work.permission.automatic || !original.resolveDelegation) return undefined;
     const facts = await original.resolveDelegation();
-    if (!(facts.provider_installation_generation || facts.mcp_scope) || facts.confirmationRequired()) return undefined;
+    if ((view.provider.kind === "mcp" && !facts.mcp_scope) || facts.confirmationRequired()) return undefined;
     const decided = await work.store.actionDecision(work.permission.subject, {
-      work_epoch: work.permission.work_epoch, view, input, provider_installation_generation: facts.provider_installation_generation,
+      work_epoch: work.permission.work_epoch, view, input,
       mcp_scope: facts.mcp_scope, confirmation_required: false, target_owners: facts.target_owners,
     }, control, work.permission);
     if (decided.decision.state !== "delegation") return undefined;

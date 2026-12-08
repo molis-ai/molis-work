@@ -1,4 +1,4 @@
-import { pluginErrors, STATE_MACHINE_DECLARATION_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { inspectStateMachineDeclarations } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import { syncContributionProblems } from './sync-contribution.js';
@@ -162,13 +162,13 @@ function assertStateMachines(manifest: PluginManifest, contribution: PluginContr
   const declared = new Map((manifest.state_machines ?? []).map(machine => [machine.machine_id, machine]));
   const delivered = contribution.state_machines;
   if (delivered === undefined) return [];
-  if (!Array.isArray(delivered) || delivered.length > STATE_MACHINE_DECLARATION_LIMITS.machines) return ["运行时的 state_machines 不是有效清单"];
+  if (!Array.isArray(delivered)) return ["运行时的 state_machines 不是有效清单"];
   const problems: string[] = [], seen = new Set<string>();
   for (const [index, machine] of delivered.entries()) {
     const id = isRecord(machine) && typeof machine.machine_id === "string" ? machine.machine_id : undefined;
     try { inspectStateMachineDeclarations([machine], manifest.plugin_uuid); }
     catch (error) {
-      problems.push(`状态机 ${id?.slice(0, STATE_MACHINE_DECLARATION_LIMITS.id) ?? index}：${error instanceof Error ? error.message : "声明无效"}`);
+      problems.push(`状态机 ${id ?? index}：${error instanceof Error ? error.message : "声明无效"}`);
       continue;
     }
     const expected = declared.get(machine.machine_id);
@@ -183,10 +183,10 @@ function assertStateMachines(manifest: PluginManifest, contribution: PluginContr
 
 function assertActions(manifest: PluginManifest, contribution: PluginContribution): string[] {
   const problems: string[] = [];
-  const expectedActions = new Set((manifest.actions ?? []).map(d => `${d.capability_id}@${d.version}`));
+  const expectedActions = new Set((manifest.actions ?? []).map(d => `${d.capability_id}`));
   const actions = new Set<string>();
   for (const h of contribution.actions ?? []) {
-    const key = `${h.capability_id}@${h.version}`;
+    const key = `${h.capability_id}`;
     if (!expectedActions.has(key) || actions.has(key) || typeof h.handle !== "function") problems.push(`能力 ${key} 未声明、重复或缺少处理器`);
     actions.add(key);
   }
@@ -209,11 +209,11 @@ function assertActions(manifest: PluginManifest, contribution: PluginContributio
  * order: every declared one, as redemption owes them all.
  */
 export function offeredManifest(manifest: PluginManifest, contribution: PluginContribution): PluginManifest {
-  const actions = new Set((contribution.actions ?? []).map(h => `${h.capability_id}@${h.version}`));
+  const actions = new Set((contribution.actions ?? []).map(h => `${h.capability_id}`));
   const scenes = new Set((contribution.action_scenes ?? []).map(h => `${h.scene_id}@${h.version}`));
   return {
     ...manifest,
-    ...(manifest.actions ? { actions: manifest.actions.filter(d => actions.has(`${d.capability_id}@${d.version}`)) } : {}),
+    ...(manifest.actions ? { actions: manifest.actions.filter(d => actions.has(`${d.capability_id}`)) } : {}),
     ...(manifest.action_scenes ? { action_scenes: manifest.action_scenes.filter(d => scenes.has(`${d.scene_id}@${d.version}`)) } : {}),
   };
 }

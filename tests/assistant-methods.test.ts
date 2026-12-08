@@ -7,8 +7,8 @@ import { DatabaseSync } from "node:sqlite";
 
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, resolveSkillHandleInput, withRoundSkillHandles } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import { SKILLS_PERMISSIONS, SKILLS_PROVIDER_ID, skillAutoChars, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
+import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { AGENT_TEXT_MATERIAL_CHARS, agentTextMaterialContent, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantMaterial } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
@@ -20,10 +20,11 @@ import { withObservedSdk } from "./fixtures/observed-prologue-sdk.js";
 import { createPagesPlugin } from "@molis-ai/molis-work-plugin-pages";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
-import { installedPackageHost } from "./fixtures/signed-package-host.js";
-import { newPublisher } from "./fixtures/code-package.js";
-import { CONTENT_PLUGIN_ID, MEETING_NOTES, signedContentPackage } from "./fixtures/content-package.js";
+import { installedPackageHost } from "./fixtures/installed-package-host.js";
+import { packageAuthor } from "./fixtures/code-package.js";
+import { CONTENT_PLUGIN_ID, MEETING_NOTES, contentBundle } from "./fixtures/content-package.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 installHostUiText();
@@ -79,7 +80,7 @@ test("a method a Plugin offers for business work is declared with business tools
   try {
     const registry = homeAgentDefinitions(home);
     assert.equal(registry.methods().find(method => method.owner_id === PAGES_ID), undefined, "nothing of Pages' until it runs (PG-051)");
-    registerPluginAgentDefinitions({ directory: home, completeText: () => undefined }, createPagesPlugin(), "pages-install");
+    registerPluginAgentDefinitions(testPluginPlatformHome(home), createPagesPlugin(), "pages-install");
     const listed = registry.methods().find(method => method.key === `${PAGES_ID}/meeting-notes`);
     assert.ok(listed, "Pages' method is registered with the Host, from its running definition");
     assert.equal(listed.source.kind, "plugin");
@@ -99,7 +100,7 @@ test("a method a Plugin offers for business work is declared with business tools
 
 // SKP-02 SKP-04 SKC-07: the Assistant reads the shared catalog. A package that only carries content (no action) is offered once the person
 // turns its Skill on; before 9-2 it was offered only when its plugin had an available action here (expected change, not a looser check).
-test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant; one the person chose goes with that round only, by its SkillRef, and its use is recorded", { timeout: 120_000 }, async t => {
+test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant; one the person chose goes with that round only, by its SkillSelection, and its use is recorded", { timeout: 120_000 }, async t => {
   const h = await installedPackageHost();
   const requests: string[] = [];
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => {
@@ -114,15 +115,15 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
   const { service } = assistantServiceFor({ localHost: h.host, homeDirectory: h.home, agentHost, agentReady: async () => {}, projectTitle: async () => "方法实操", pages: async () => [] });
   const offered = async () => (await service.reads.methods(null, { project_ref: h.reference })).flatMap(item => item.kind === "skill" && item.skill.ref.source.plugin_id === CONTENT_PLUGIN_ID ? [item.skill] : []);
   try {
-    await h.install(signedContentPackage(newPublisher()));
+    await h.install(contentBundle(packageAuthor()));
     assert.deepEqual(await offered(), [], "installed and off: the person has not turned it on");
-    const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] }, ref = (action: { capability_id: string; version: number }) => ({ capability_id: action.capability_id, version: action.version });
+    const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] }, ref = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
     const [off] = ((await h.client.invoke(person, ref(skillCatalogActions.list), {})) as { skills: SkillCatalogEntry[] }).skills.filter(row => row.ref.source.plugin_id === CONTENT_PLUGIN_ID);
     assert.ok(off);
     await h.client.invoke(person, ref(skillCatalogActions.setState), { install_id: off.ref.install_id, skill_id: off.ref.skill_id, scope: "project", expected_revision: 0, state: "auto" });
     const [skill] = await offered();
     assert.ok(skill, "a content-only package's Skill is offered to the Assistant");
-    assert.deepEqual(skill.ref, off.ref, "the same SkillRef as the catalog's, no second reference");
+    assert.deepEqual(skill.ref, off.ref, "the same SkillSelection as the catalog's, no second reference");
 
     // Chosen with “/”: its body goes with this round, said as the person's choice; it is recorded once the round accepted it.
     const sent = await service.send({ text: "整理一下：周三定了双周会", request_id: "method-send-1",
@@ -132,13 +133,13 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
     assert.ok(first.includes(`用户为这一轮选定的方法「${MEETING_NOTES.id}」`), "the chosen method reaches the model as the person's choice");
     assert.ok(first.includes("先读 references/template.md"), "with its body from the catalog");
     const round = (await service.read(sent.work.work_id)).rounds[0]!;
-    assert.deepEqual(round.materials.map(item => [item.kind, item.method?.kind === "skill" && item.method.ref]), [["method", skill.ref]]);
+    assert.deepEqual(round.materials.map(item => { const method = (item as AssistantMaterial).method; return [item.kind, method?.kind === "skill" && method.ref]; }), [["method", skill.ref]]);
     // SKL-11, SKL-01: the round's own record says which Skills it used and who chose each; the person's is 「named」.
     assert.deepEqual(round.skills, [{ ref: skill.ref, name: skill.name, picked: "named" }]);
     const uses = homeAgentDefinitions(h.home).skills.uses(skill.ref.install_id, skill.ref.skill_id);
     assert.deepEqual(uses.map(use => [use.caller, use.ref]), [["assistant", skill.ref]]);
 
-    // The next round does not carry it; the Skill is listed with a compact per-round handle (sN) instead of its verbose SkillRef.
+    // The next round does not carry it; the Skill is listed with a compact per-round handle (sN) instead of its verbose SkillSelection.
     await service.send({ text: "再补一条：李四负责预算", request_id: "method-send-2", work_id: sent.work.work_id }, {});
     await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === 2 && view.work.state === "completed"; }, "second round");
     const second = requests.at(-1)!;
@@ -146,9 +147,9 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
     const secondMethods = methodsMaterial(second);
     const listedSkill = secondMethods.rows.find(row => row.kind === "skill" && row.name === skill.name);
     assert.ok(listedSkill && typeof listedSkill.handle === "string" && /^s[1-9]\d*$/u.test(listedSkill.handle), `expected compact handle for ${skill.name}, got ${JSON.stringify(listedSkill)}`);
-    assert.equal("ref" in listedSkill, false, "verbose SkillRef is omitted from methods catalog rows");
-    assert.ok(!second.includes(skill.ref.installation_generation), "verbose SkillRef internals do not bloat the methods catalog");
-    assert.ok(secondMethods.text.includes(`${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readBodies.capability_id}@${skillCatalogActions.readBodies.version}`),
+    assert.equal("ref" in listedSkill, false, "verbose SkillSelection is omitted from methods catalog rows");
+    assert.ok(!second.includes(skill.ref.install_id), "verbose SkillSelection internals do not bloat the methods catalog");
+    assert.ok(secondMethods.text.includes(`${SKILLS_PROVIDER_ID} / ${skillCatalogActions.readBodies.capability_id}`),
       "and points to the shared catalog read capability");
     assert.equal(homeAgentDefinitions(h.home).skills.uses(skill.ref.install_id, skill.ref.skill_id).length, 1, "a listed Skill is not a use");
     assert.deepEqual((await service.read(sent.work.work_id)).rounds[1]!.skills, [], "a round that read none used none");
@@ -158,8 +159,8 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
     await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === 3 && view.work.state === "completed"; }, "third round");
     assert.equal(methodsMaterial(requests.at(-1)!).rows.filter(row => row.kind === "skill").length, 0, "a round told not to pick Skills is not shown any skill handles");
 
-    // A choice that is no longer current is refused, never swapped for another version.
-    const stale: SkillRef = { ...skill.ref, installation_generation: "old" };
+    // A choice that is no longer in the catalog (an installation that is gone) is refused, never swapped for another Skill.
+    const stale: SkillSelection = { ...skill.ref, install_id: "gone-install" };
     await assert.rejects(service.send({ text: "用旧的", request_id: "method-send-3", work_id: sent.work.work_id,
       materials: [{ material_id: "method-2", kind: "method", title: "方法", explicit: true, method: { kind: "skill", ref: stale } }] }, {}), /not_current/);
   } finally {
@@ -168,9 +169,9 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
 });
 
 /** A catalog entry for the counting fixture: only what the Assistant reads. */
-const entry = (index: number): SkillCatalogEntry => ({ ref: { source: { kind: "plugin", plugin_id: `p${index}`, plugin_version: "1.0.0", publisher_signature: "sig" }, skill_id: `s${index}`, version: 1,
-  install_id: `i${index}`, installation_generation: "g" }, name: `技能 ${index}`, description: "d", applies_to: "assistant", user_invocable: true, tools: [], resources: [],
-  connector_categories: [], runs_scripts: false, excerpt: "", pack: { plugin_id: `p${index}`, title: `包 ${index}`, version: "1.0.0", publisher_label: "x", trust: "pinned", scope: "project" },
+const entry = (index: number): SkillCatalogEntry => ({ ref: { source: { kind: "plugin", plugin_id: `p${index}` }, skill_id: `s${index}`,
+  install_id: `i${index}` }, name: `技能 ${index}`, description: "d", applies_to: "assistant", user_invocable: true, tools: [], resources: [],
+  connector_categories: [], runs_scripts: false, excerpt: "", pack: { plugin_id: `p${index}`, title: `包 ${index}`, publisher_label: "x", scope: "project" },
   state: "auto", settings_revision: 1, availability: { available: true } });
 
 // 09 §3.4: before, `methods()` bound each signed entry on its own (one read of the project's install records each, 20 for 20) after one full
@@ -178,7 +179,7 @@ const entry = (index: number): SkillCatalogEntry => ({ ref: { source: { kind: "p
 test("SKC-07 reading 20 offered roles and Skills reads the install records once and the catalog once; 20 chosen Skills are one body read", async () => {
   const counts = { bind: 0, bound: 0, skills: 0, readSkills: 0, refs: 0 };
   const skills = Array.from({ length: 20 }, (_, index) => entry(index));
-  const roles = Array.from({ length: 20 }, (_, index) => ({ install_id: `r${index}`, owner_id: `o${index}`, source: { kind: "plugin" as const, plugin_id: `o${index}`, plugin_version: "1.0.0", title: "包", publisher_signature: "sig" },
+  const roles = Array.from({ length: 20 }, (_, index) => ({ install_id: `r${index}`, owner_id: `o${index}`, source: { kind: "plugin" as const, plugin_id: `o${index}`, title: "包" },
     role_id: `role-${index}`, name: `角色 ${index}`, purpose: "p" }));
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service = new AssistantService(store, { pages: async () => [], host: async () => { throw new Error("no round"); }, authority: async () => { throw new Error("no round"); },
@@ -192,7 +193,7 @@ test("SKC-07 reading 20 offered roles and Skills reads the install records once 
   assert.equal(offered.length, 40);
   assert.deepEqual([counts.bind, counts.bound, counts.skills], [1, 20, 1], "one binding read for all 20 roles, one catalog read");
   const work = store.create({ actor_id: "web-user", title: "计数", scope: { kind: "personal" }, origin: null });
-  const { chosen } = await service.materials.chosenMethods(work, skills.map((skill, index) => ({ material_id: `m${index}`, kind: "method" as const, title: "方法", explicit: true, method: { kind: "skill" as const, ref: skill.ref } })));
+  const { chosen } = await service["materials"].chosenMethods(work, skills.map((skill, index) => ({ material_id: `m${index}`, kind: "method" as const, title: "方法", explicit: true, method: { kind: "skill" as const, ref: skill.ref } })));
   assert.equal(chosen.length, 20);
   assert.deepEqual([counts.readSkills, counts.refs], [1, 20], "20 chosen Skills are one body read");
 });
@@ -203,23 +204,33 @@ test("SKC-07 reading 20 offered roles and Skills reads the install records once 
 test("B1 B3 SKP-10: an Assistant round reads an auto assistant-only Skill through its action port, and a manual one only when named", { timeout: 120_000 }, async () => {
   const h = await installedPackageHost();
   try {
-    await h.install(signedContentPackage(newPublisher(), { skills: [{ ...MEETING_NOTES, applies_to: "assistant" }] }));
-    const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] }, ref = (action: { capability_id: string; version: number }) => ({ capability_id: action.capability_id, version: action.version });
+    await h.install(contentBundle(packageAuthor(), { skills: [{ ...MEETING_NOTES, applies_to: "assistant" }] }));
+    const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] }, ref = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
     const [offer] = ((await h.client.invoke(person, ref(skillCatalogActions.list), {})) as { skills: SkillCatalogEntry[] }).skills.filter(row => row.ref.source.plugin_id === CONTENT_PLUGIN_ID);
     assert.ok(offer, "the content package's Skill is in the catalog");
     const setState = (state: "auto" | "manual", expected_revision: number) => h.client.invoke(person, ref(skillCatalogActions.setState),
       { install_id: offer.ref.install_id, skill_id: offer.ref.skill_id, scope: "project", expected_revision, state });
     await setState("auto", 0);
     const work = { work_id: "work-b1", session_id: null, project_ref: h.reference } as never;
-    const readBody = async (named: readonly typeof offer.ref[]) => {
+    const readBody = async (named: readonly typeof offer.ref[], budgeted = true) => {
       const ports = await assistantAuthority(h.host, work, () => new Set(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, named).actions?.("prologue");
       assert.ok(ports);
-      const read = await ports.invoke({ capability_id: skillCatalogActions.readBodies.capability_id, version: skillCatalogActions.readBodies.version, provider_id: SKILLS_PROVIDER_ID },
+      // What the adapter does once the round's model is frozen (D-15): without it the round picks no auto Skill of its own.
+      if (budgeted) ports.budgetSkills?.(skillAutoChars(200_000));
+      const read = await ports.invoke({ capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID },
         { refs: [offer.ref] }) as { results: Array<{ ok: boolean; reason?: string; body?: string }> };
       return read.results[0]!;
     };
     const auto = await readBody([]);
     assert.deepEqual([auto.ok, auto.body?.includes("先读 references/template.md")], [true, true], "the round reads its own auto Skill's body");
+    assert.deepEqual([(await readBody([], false)).reason], ["over_limit"], "a round with no budget reads no auto Skill of its own choice");
+    // SKL-02 D-15: once the Runtime hands the round its model's budget, the round's own reads are held to it, and the answer says how many were cut.
+    const budgeted = await assistantAuthority(h.host, work, () => new Set(), undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, []).actions?.("prologue");
+    assert.ok(budgeted?.budgetSkills, "the Assistant's round client takes its model's budget");
+    budgeted.budgetSkills(1);
+    const cut = await budgeted.invoke({ capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID },
+      { refs: [offer.ref] }) as { results: Array<{ ok: boolean; reason?: string }>; cut?: number };
+    assert.deepEqual([cut.results[0]?.reason, cut.cut], ["over_limit", 1]);
     await setState("manual", 1);
     assert.equal((await readBody([])).reason, "not_named", "a manual Skill nobody named is not readable");
     assert.equal((await readBody([offer.ref])).ok, true, "the person's named list makes it readable");
@@ -251,13 +262,13 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   }, "web-user", () => clock);
   const work = store.create({ actor_id: "web-user", title: "37 项技能可见性与缓存顺序", scope: { kind: "personal" }, origin: null });
   const offered: ActionView[] = [{
-    capability_id: "skills.body.read", version: 1, operation: "query",
+    capability_id: "skills.body.read", operation: "query",
     provider: { provider_id: SKILLS_PROVIDER_ID, title: "技能", kind: "system" }, availability: { available: true },
     action: { title: "读取技能正文", description: "按精确引用读技能正文", kind: "query", effect: "read", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" } },
   }];
   const roundMaterials = async (
     materials: AssistantMaterial[],
-  ): Promise<{ materials: AgentTextMaterial[]; skillHandles?: ReadonlyMap<string, SkillRef> }> =>
+  ): Promise<{ materials: AgentTextMaterial[]; skillHandles?: ReadonlyMap<string, SkillSelection> }> =>
     service["materials"].roundMaterials(work, materials, null, offered, [], false, true);
   const first = await roundMaterials([]);
   // All 37 auto skills appear (no .slice(0, 20) truncation); manual skill never gets a handle.
@@ -316,15 +327,15 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
     return true;
   });
 
-  // Gateway handle translation boundary: translates sN on check & invoke, passes full SkillRef through, rejects unknown handles, never wraps offer.
+  // Gateway handle translation boundary: translates sN on check & invoke, passes full SkillSelection through, rejects unknown handles, never wraps offer.
   const handles = first.skillHandles!;
-  const readBodiesRef = { capability_id: skillCatalogActions.readBodies.capability_id, version: skillCatalogActions.readBodies.version, provider_id: SKILLS_PROVIDER_ID };
-  const readResourceRef = { capability_id: skillCatalogActions.readResource.capability_id, version: skillCatalogActions.readResource.version, provider_id: SKILLS_PROVIDER_ID };
+  const readBodiesRef = { capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID };
+  const readResourceRef = { capability_id: skillCatalogActions.readResource.capability_id, provider_id: SKILLS_PROVIDER_ID };
   const fullRef = skills[36]!.ref;
   assert.deepEqual(resolveSkillHandleInput(readBodiesRef, { refs: ["s1", fullRef] }, handles), { refs: [skills[0]!.ref, fullRef] });
   assert.deepEqual(resolveSkillHandleInput(readResourceRef, { ref: "s37", path: "references/a.md" }, handles), { ref: fullRef, path: "references/a.md" });
-  assert.deepEqual(resolveSkillHandleInput({ ...readBodiesRef, version: readBodiesRef.version + 1 }, { refs: ["s1"] }, handles), { refs: ["s1"] }, "version mismatch is not translated");
-  assert.deepEqual(resolveSkillHandleInput({ ...readResourceRef, version: readResourceRef.version + 1 }, { ref: "s37", path: "a.md" }, handles), { ref: "s37", path: "a.md" }, "resource version mismatch is not translated");
+  assert.deepEqual(resolveSkillHandleInput({ ...readBodiesRef, provider_id: "other.provider" }, { refs: ["s1"] }, handles), { refs: ["s1"] }, "provider mismatch is not translated");
+  assert.deepEqual(resolveSkillHandleInput({ ...readResourceRef, provider_id: "other.provider" }, { ref: "s37", path: "a.md" }, handles), { ref: "s37", path: "a.md" }, "resource provider mismatch is not translated");
   assert.throws(() => resolveSkillHandleInput(readBodiesRef, { refs: ["s999"] }, handles), (e: unknown) => e instanceof ActionError && e.code === "actions.input_invalid");
   assert.throws(() => resolveSkillHandleInput(readResourceRef, { ref: "manual-only", path: "a.md" }, handles), (e: unknown) => e instanceof ActionError && e.code === "actions.input_invalid");
   const seen: { checked?: unknown; invoked?: unknown; offered?: unknown } = {};
@@ -337,12 +348,12 @@ test("M3: per-round skill handle translation, 37/37 visibility, cold-to-hot orde
   await wrapped.check!(readBodiesRef, { refs: ["s1"] });
   await wrapped.invoke(readBodiesRef, { refs: ["s37"] });
   await wrapped.offer!({ title: "t", summary: "s", reference: readBodiesRef, input: { refs: ["s1"] } });
-  assert.deepEqual(seen.checked, { refs: [skills[0]!.ref] }, "check resolves handle to exact frozen SkillRef");
-  assert.deepEqual(seen.invoked, { refs: [fullRef] }, "invoke resolves handle to exact frozen SkillRef");
+  assert.deepEqual(seen.checked, { refs: [skills[0]!.ref] }, "check resolves handle to exact frozen SkillSelection");
+  assert.deepEqual(seen.invoked, { refs: [fullRef] }, "invoke resolves handle to exact frozen SkillSelection");
   assert.deepEqual(seen.offered, { refs: ["s1"] }, "offer never resolves ephemeral handles");
 });
 
-test("M3: end-to-end Assistant round reads an auto Skill via compact handle and records canonical SkillRef", { timeout: 120_000 }, async t => {
+test("M3: end-to-end Assistant round reads an auto Skill via compact handle and records canonical SkillSelection", { timeout: 120_000 }, async t => {
   const h = await installedPackageHost();
   let toolStep = 0;
   let pickedHandle: string | undefined;
@@ -357,7 +368,7 @@ test("M3: end-to-end Assistant round reads an auto Skill via compact handle and 
       emit("message_start", { message: { id: "m1", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 20, output_tokens: 0 } } });
       emit("content_block_start", { index: 0, content_block: { type: "tool_use", id: "call-read-skill", name: "read-capability", input: {} } });
       emit("content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify({
-        capability_id: skillCatalogActions.readBodies.capability_id, version: skillCatalogActions.readBodies.version, provider_id: SKILLS_PROVIDER_ID, input: { refs: [pickedHandle] },
+        capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID, input: { refs: [pickedHandle] },
       }) } });
       emit("content_block_stop", { index: 0 });
       emit("message_delta", { delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 10 } });
@@ -373,8 +384,8 @@ test("M3: end-to-end Assistant round reads an auto Skill via compact handle and 
   agentHost.register(adapter);
   const { service } = assistantServiceFor({ localHost: h.host, homeDirectory: h.home, agentHost, agentReady: async () => {}, projectTitle: async () => "句柄实测", pages: async () => [] });
   try {
-    await h.install(signedContentPackage(newPublisher()));
-    const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] }, ref = (action: { capability_id: string; version: number }) => ({ capability_id: action.capability_id, version: action.version });
+    await h.install(contentBundle(packageAuthor()));
+    const person = { ...h.person, permissions: [...h.person.permissions, ...SKILLS_PERMISSIONS] }, ref = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
     const [off] = ((await h.client.invoke(person, ref(skillCatalogActions.list), {})) as { skills: SkillCatalogEntry[] }).skills.filter(row => row.ref.source.plugin_id === CONTENT_PLUGIN_ID);
     assert.ok(off);
     await h.client.invoke(person, ref(skillCatalogActions.setState), { install_id: off.ref.install_id, skill_id: off.ref.skill_id, scope: "project", expected_revision: 0, state: "auto" });
@@ -382,7 +393,7 @@ test("M3: end-to-end Assistant round reads an auto Skill via compact handle and 
     await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", "handle round");
     assert.equal(toolStep, 1, "model read the Skill via compact handle s1");
     const round = (await service.read(sent.work.work_id)).rounds[0]!;
-    assert.deepEqual(round.skills, [{ ref: off.ref, name: off.name, picked: "auto" }], "round.skills records the canonical 8-field SkillRef");
+    assert.deepEqual(round.skills, [{ ref: off.ref, name: off.name, picked: "auto" }], "round.skills records the canonical 8-field SkillSelection");
   } finally {
     service.continuations.close(); await adapter.close(); await h.close();
   }
@@ -393,9 +404,9 @@ test("M3 S-skill-delegation: assistant-dispatch isolates per-round skill handles
   const autoSkill = entry(0);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const invokedInputs: Array<{ session: string; input: unknown }> = [];
-  const readBodiesRef = { capability_id: skillCatalogActions.readBodies.capability_id, version: skillCatalogActions.readBodies.version, provider_id: SKILLS_PROVIDER_ID };
+  const readBodiesRef = { capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID };
   const offered: ActionView[] = [{
-    capability_id: skillCatalogActions.readBodies.capability_id, version: skillCatalogActions.readBodies.version, operation: "query",
+    capability_id: skillCatalogActions.readBodies.capability_id, operation: "query",
     provider: { provider_id: SKILLS_PROVIDER_ID, title: "技能", kind: "system" }, availability: { available: true },
     action: { title: "读取技能正文", description: "按精确引用读技能正文", kind: "query", effect: "read", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" } },
   }];
@@ -447,7 +458,7 @@ test("M3 S-skill-delegation: assistant-dispatch isolates per-round skill handles
       { session: capturedSessionId, input: { refs: [autoSkill.ref] } },
       { session: `${capturedSessionId}-child`, input: { refs: ["s1"] } },
       { session: "none", input: { refs: ["s1"] } },
-    ], "only the exact parent session translates s1 to the frozen SkillRef; child and unscoped sessions never inherit parent handles");
+    ], "only the exact parent session translates s1 to the frozen SkillSelection; child and unscoped sessions never inherit parent handles");
   } finally {
     service.continuations.close(); await adapter.close(); await rm(home, { recursive: true, force: true });
   }
@@ -504,7 +515,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     store.saveUndo("web-user", {
       undo_id: "undo-a", work_id: workA.work_id, title: "已撤销的改动", state: "undone",
       created_at: "2026-11-24T00:00:00.000Z", undone_at: "2026-11-24T00:01:00.000Z",
-      reference: { capability_id: "demo.undo", version: 1, provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
+      reference: { capability_id: "demo.undo", provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
     });
     const sentA = await service.send({
       work_id: workA.work_id, text: "继续处理", request_id: "overflow-semi-1",
@@ -529,7 +540,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
       store.saveUndo("web-user", {
         undo_id: `undo-b-${idx}`, work_id: workB.work_id, title: `${longUndoTitle}-${idx}`, state: "undone",
         created_at: "2026-11-24T00:00:00.000Z", undone_at: "2026-11-24T00:01:00.000Z",
-        reference: { capability_id: "demo.undo", version: 1, provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
+        reference: { capability_id: "demo.undo", provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
       });
     }
     for (const state of ["pending", "completed"] as const) {
@@ -550,7 +561,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
       store.saveUndo("web-user", {
         undo_id: `undo-c-${idx}`, work_id: workC.work_id, title: `${longUndoTitle}-${idx}`, state: "undone",
         created_at: "2026-11-24T00:00:00.000Z", undone_at: "2026-11-24T00:01:00.000Z",
-        reference: { capability_id: "demo.undo", version: 1, provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
+        reference: { capability_id: "demo.undo", provider_id: "a017e66d-2e5b-4708-a2c6-c8fbd3599ff9" }, input: {},
       });
     }
     const { round_materials: most } = CONVERSATION_ATTACHMENT_LIMITS;

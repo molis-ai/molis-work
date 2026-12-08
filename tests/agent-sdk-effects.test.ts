@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { LocalHost, LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, registerAgentHostCapabilities } from "@molis-ai/molis-work-service-agent-host";
-import { agentHostCapabilities as agent, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentHostCapabilities as agent, type AgentRunControl, type AgentRunRef, type AgentSessionRef, type AgentStartInput } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
@@ -18,6 +18,9 @@ import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { hostPluginPermits } from "./fixtures/plugin-permits.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 /** A call made for the plugin the Host issued `caller` to, with the original call's own fence: what the plugin's SDK presents. */
 const as = (caller: HostPluginCaller, fence: { signal?: AbortSignal; beforeEffect?: () => Promise<void>; current?: () => void } = {}): ActionCallContext =>
@@ -51,7 +54,7 @@ test("I6-02: a real Node questionnaire refusal preserves each problem and the pe
   });
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const owner = { project_id: "questions", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-  const session = await adapter.createSession({ ...owner, workspace: "business", title: "Questions" });
+  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Questions" });
   const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
   const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, task: "确认安排" });
   const deadline = Date.now() + 20_000;
@@ -123,9 +126,10 @@ test("plugin start revocation at SDK commit rejects only its invocation; accepte
   const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId, appVersion: "1.0.0" }, storageRoot,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter = await make(); const agentHost = new AgentHost(); agentHost.register(adapter);
-  const local = new LocalHost<{ project_id: string }>({ runtimeFactory: { open: project => ({ project_id: project.project_id }), close: () => {} } });
+  const permits = hostPluginPermits(testPluginUuid("com.example.sdk-effects"));
+  const local = new LocalHost<{ project_id: string }>({ runtimeFactory: { open: project => ({ project_id: project.project_id }), close: () => {} }, pluginPermits: permits.pluginPermits });
   const finished = Promise.withResolvers<void>(); let originalSession = "";
-  registerAgentHostCapabilities({ register: (definition, inner) => {
+  registerAgentHostCapabilities<{ project_id: string }>({ register: (definition, inner) => {
     const handler: typeof inner = async (source, input, invocation) => {
       try { return await inner(source, input, invocation); }
       finally { if (definition.capability_id === agent.startRun.capability_id && (input as [string, { session: { session_id: string } }])[1].session.session_id === originalSession) finished.resolve(); }
@@ -134,11 +138,11 @@ test("plugin start revocation at SDK commit rejects only its invocation; accepte
   } }, { agentHost: () => agentHost, projectId: runtime => runtime.project_id,
     authority: () => ({ manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [home] }) });
   // Sessions and rounds are a plugin's own actions (R8 batch 3): each project's round is started by a plugin the Host started there.
-  const store = new LocalProjectDatabase(join(home, "plugins.db")), starter = callerPlugin("sdk-effects", "project");
+  const store = new LocalProjectDatabase(join(home, "plugins.db")), starter = callerPlugin("sdk-effects");
   const callerIn = async (project_id: string) => {
     const reference = { project_id, storage_key: join(home, project_id) }, probe = registerProbe(local.actionRegistry(reference), "project");
     await startPlugin(local, reference, store, starter, { actorId: "person" });
-    return { client: local.actionClient(reference), plugin_caller: await issuedCaller(probe, starter, project_id) };
+    return { client: typedActionClient(local.actionClient(reference)), plugin_caller: await issuedCaller(probe, starter, project_id) };
   };
   const { client, plugin_caller } = await callerIn("project");
   const session = await client.invoke(as(plugin_caller), agent.createSession, ["prologue", { directory, title: "Revoked" }]);
@@ -157,12 +161,12 @@ test("plugin start revocation at SDK commit rejects only its invocation; accepte
     if (holding && index.attempts.length) { holding = false; entered.resolve(); await release.promise; }
   };
   const modelEndpoint = await loopbackModel(t, async () => { providerCalls++; network.resolve(); await response.promise; return cogniaModelResponse("The accepted round finished."); });
-  const request = (target: typeof session) => ["prologue", { session: target, directory, role_id: "reader", task: "Read without tools." }] as const;
-  t.after(async () => { release.resolve(); response.resolve(); await local.close(); await adapter.close(); store.close(); await rm(home, { recursive: true, force: true }); });
-  const original = client.invoke(as(plugin_caller, { signal: controller.signal, beforeEffect: beforeEffect, current: assertCurrent }), agent.startRun, [...request(session)]);
+  const request = (target: AgentSessionRef): [string, AgentStartInput] => ["prologue", { session: target, directory, role_id: "reader", task: "Read without tools." }];
+  t.after(async () => { release.resolve(); response.resolve(); await local.close(); permits.close(); await adapter.close(); store.close(); await rm(home, { recursive: true, force: true }); });
+  const original = client.invoke(as(plugin_caller, { signal: controller.signal, beforeEffect: beforeEffect, current: assertCurrent }), agent.startRun, request(session));
   const rejected = assert.rejects(original);
   await entered.promise;
-  const accepted = await peerClient.invoke(as(peerCaller), agent.startRun, [...request(peer)]); await network.promise;
+  const accepted = await peerClient.invoke(as(peerCaller), agent.startRun, request(peer)); await network.promise;
   assert.equal(providerCalls, 1, "a peer with the same permissions cannot lend its authority to the held call");
   current = false; controller.abort(); release.resolve(); await rejected; await finished.promise;
   assert.deepEqual((await adapter.readSession(session)).runs, []);
@@ -170,7 +174,7 @@ test("plugin start revocation at SDK commit rejects only its invocation; accepte
   const detached = new AbortController(); let detachedCurrent = true;
   const guard = () => { detached.signal.throwIfAborted(); if (!detachedCurrent) throw new ActionError("actions.forbidden", "foreground ended"); };
   const third = await client.invoke(as(plugin_caller), agent.createSession, ["prologue", { directory, title: "Accepted" }]);
-  const background = await client.invoke(as(plugin_caller, { signal: detached.signal, beforeEffect: async () => guard(), current: guard }), agent.startRun, [...request(third)]);
+  const background = await client.invoke(as(plugin_caller, { signal: detached.signal, beforeEffect: async () => guard(), current: guard }), agent.startRun, request(third));
   detachedCurrent = false; detached.abort(); response.resolve();
   const settle = (ref: AgentRunRef) => new Promise<void>((resolve, reject) => {
     let off = () => {}; const timer = setTimeout(() => reject(new Error("accepted SDK round did not finish")), 10_000);
@@ -186,7 +190,7 @@ test("plugin start revocation at SDK commit rejects only its invocation; accepte
 // W2-18-CODING-EFFECT-03: check both commits of actual SDK Session creation, including rejected half completion.
 for (const phase of ["sdk-session", "owner-index"] as const) test(`new Session revoked at ${phase} leaves no readable unpublished SDK Session or index`, async t => {
   const home = await mkdtemp(join(tmpdir(), "agent-session-effects-")), appId = "2102421e-3192-4db7-971f-42ca5b6ad332";
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId, appVersion: "1.0.0" }, storageRoot: home });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId, appVersion: "1.0.0" }, storageRoot: home, modelConfiguration: async () => null });
   const inspector = createNodeHost({ storageRoot: home }), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let current = true;
   t.after(async () => { release.resolve(); await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const pending = adapter.withEffect({ beforeEffect: async () => {
@@ -249,12 +253,13 @@ for (const stage of ["configuration", "credential", "sdk-acceptance"] as const) 
         return "fixture-only";
       } });
     const host = new AgentHost(); host.register(adapter);
-    const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} } });
+    const permits = hostPluginPermits(testPluginUuid("com.example.switch-authority"));
+    const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} }, pluginPermits: permits.pluginPermits });
     registerAgentHostCapabilities<null>({ register: (definition, handler) => local.registerAction(definition, handler) }, { agentHost: () => host, projectId: () => "project", authority: () => ({ manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [home] }) });
-    const reference = { project_id: "project", storage_key: join(home, "project.db") }, client = local.actionClient(reference);
+    const reference = { project_id: "project", storage_key: join(home, "project.db") }, client = typedActionClient(local.actionClient(reference));
     // Controlling a round is a plugin's own action (R8 batch 3): the round is started and switched by a plugin the Host started.
     const store = new LocalProjectDatabase(join(home, "plugins.db")), probe = registerProbe(local.actionRegistry(reference), "project");
-    const starter = callerPlugin("switch-authority", "project");
+    const starter = callerPlugin("switch-authority");
     await startPlugin(local, reference, store, starter, { actorId: "person" });
     const plugin_caller = await issuedCaller(probe, starter, reference.project_id);
     const directory = { canonical_path: home, realpath_verified: true };
@@ -275,14 +280,14 @@ for (const stage of ["configuration", "credential", "sdk-acceptance"] as const) 
       if (models.length === 1) { network.resolve(); await response.promise; return switchReadResponse(); }
       return cogniaModelResponse("Finished with the accepted model B.");
     });
-    t.after(async () => { release.resolve(); response.resolve(); await local.close(); await adapter.close(); store.close(); await rm(home, { recursive: true, force: true }); });
+    t.after(async () => { release.resolve(); response.resolve(); await local.close(); permits.close(); await adapter.close(); store.close(); await rm(home, { recursive: true, force: true }); });
     const session = await client.invoke(as(plugin_caller), agent.createSession, ["prologue", { directory, title: "One running session" }]);
     const handle = await client.invoke(as(plugin_caller), agent.startRun, ["prologue", { session, directory, role_id: "reader", task: "Read note.txt, then answer." }]);
     await network.promise;
-    const requested = (id: string) => [session, handle.ref, { kind: "switch-model" as const, provider_id: "fixture", model_id: id }] as const;
-    await client.invoke(as(plugin_caller), agent.controlRun, [...requested("peer")]);
+    const requested = (id: string): [AgentSessionRef, AgentRunRef, AgentRunControl] => [session, handle.ref, { kind: "switch-model", provider_id: "fixture", model_id: id }];
+    await client.invoke(as(plugin_caller), agent.controlRun, requested("peer"));
     assert.equal((await adapter.read(handle.ref)).model_switch?.requested, "B");
-    const refused = client.invoke(as(plugin_caller, { signal: controller.signal, beforeEffect: async () => check(), current: check }), agent.controlRun, [...requested("denied")]);
+    const refused = client.invoke(as(plugin_caller, { signal: controller.signal, beforeEffect: async () => check(), current: check }), agent.controlRun, requested("denied"));
     const rejected = assert.rejects(refused);
     if (stage === "sdk-acceptance") { await rejected; assert.equal(held, true, "the original checker reached the actual SDK acceptance frame"); }
     else await entered.promise;
@@ -328,19 +333,20 @@ for (const invalidation of ["plugin-stopped", "character-removed"] as const)
     const resolveCharacter = () => { if (!characterAvailable) throw new Error("Character removed"); return structuredClone(character); };
     const readCharacter = () => { if (!characterAvailable) throw new Error("Character removed"); return structuredClone(character); };
     const host = new AgentHost(); host.register(adapter);
-    const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} } });
+    const permits = hostPluginPermits(testPluginUuid("com.example.switcher"));
+    const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} }, pluginPermits: permits.pluginPermits });
     registerAgentHostCapabilities<null>({ register: (definition, handler) => local.registerAction(definition, handler) }, { agentHost: () => host, projectId: () => "project",
       authority: () => ({ manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [home], resolveCharacter, readCharacter }) });
-    const reference = { project_id: "project", storage_key: join(home, "project.db") }, client = local.actionClient(reference);
+    const reference = { project_id: "project", storage_key: join(home, "project.db") }, client = typedActionClient(local.actionClient(reference));
     // The plugin instance that starts the round, started by the Host for the person: its calls present the caller the Host issued
     // its session (S-15), and that caller refuses once the instance stops (apps/local-host/src/plugin-host-services.ts).
     const store = new LocalProjectDatabase(join(home, "plugins.db")), probe = registerProbe(local.actionRegistry(reference), "project");
-    const starter = callerPlugin("switcher", "project"), started = await startPlugin(local, reference, store, starter, { actorId: "person" });
+    const starter = callerPlugin("switcher"), started = await startPlugin(local, reference, store, starter, { actorId: "person" });
     const plugin_caller = await issuedCaller(probe, starter, reference.project_id);
-    t.after(async () => { response.resolve(); await local.close(); await adapter.close(); store.close(); await rm(home, { recursive: true, force: true }); });
+    t.after(async () => { response.resolve(); await local.close(); permits.close(); await adapter.close(); store.close(); await rm(home, { recursive: true, force: true }); });
     const session = await client.invoke(as(plugin_caller), agent.createSession, ["prologue", { directory, title: "Switch then revoke" }]);
     const handle = await client.invoke(as(plugin_caller), agent.startRun, ["prologue", { session, directory, role_id: "reader", task: "Read note.txt, then answer.",
-      ...(invalidation === "character-removed" ? { character: { kind: "personal", character_id: "verifier" } } : {}) }]);
+      ...(invalidation === "character-removed" ? { character: { kind: "personal" as const, character_id: "verifier" } } : {}) }]);
     await network.promise;
     await client.invoke(as(plugin_caller), agent.controlRun, [session, handle.ref, { kind: "switch-model", provider_id: "fixture", model_id: "peer" }]);
     assert.equal((await adapter.read(handle.ref)).model_switch?.requested, "B", "the SDK accepted the switch for the next model call");

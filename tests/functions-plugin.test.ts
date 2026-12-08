@@ -16,9 +16,9 @@ import { join } from "node:path";
 import test from "node:test";
 import { pageText } from "./fixtures/page-text.js";
 import { INTERACTION_TEXTURE_STYLES } from "@molis-ai/molis-work-design-system";
-import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
+import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { renderMolisWorkSettings, renderMolisWorkWorkbenchClientScript } from "./workbench-renderer-fixture.js";
+import { renderMolisWorkSettings } from "./workbench-renderer-fixture.js";
 import { renderSettingsDirectorySection } from "../apps/workbench/dist/settings-directory.js";
 import { choiceCriteriaFollowContext, type JudgmentRuleAuthoringCatalog, type TypeSafeEvaluateResult } from "@molis-ai/molis-work-contracts/modules/functions";
 import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, INBOX_NEXT_SCENE_ID } from "@molis-ai/molis-work-plugin-inbox";
@@ -459,7 +459,7 @@ test("system judgment editor and connection settings render without plugin contr
   assert.doesNotMatch(settings, /Gmail|Inbox|AI 与执行工具/);
   assert.doesNotMatch(INTERACTION_TEXTURE_STYLES, /data-settings-section="functions"/);
   const directory = renderSettingsDirectorySection({
-    L: (text) => text,
+    readText: (text) => text,
     escapeHtml: (value) => String(value ?? ""),
     icon: () => "",
     htmlLang: () => "zh-CN",
@@ -501,7 +501,7 @@ test("catalog HTTP saves a TypeSafe key without echoing it and keeps Functions o
   });
   const page = await (await fetch(`${origin}/settings/functions`)).text();
   assert.match(page, /data-functions-settings/);
-  assert.match(page, /data-connector-detail="typesafe"[\s\S]*data-functions-settings/);
+  assert.match(page, /data-connector-detail="model-api"[\s\S]*data-functions-settings/);
   assert.doesNotMatch(page, /sk-live-secret|sk-test|TYPESAFE_API_KEY=sk/);
   const headers = () => ({
     origin,
@@ -517,7 +517,7 @@ test("catalog HTTP saves a TypeSafe key without echoing it and keeps Functions o
   assert.equal(direct.status, 400);
   const connectorCreated = await fetch(`${origin}/api/settings/connectors/connections`, {
     method: "POST", headers: headers(),
-    body: JSON.stringify({ service_id: "typesafe", display_name: "TypeSafe 测试账号", token: "sk-live-secret" }),
+    body: JSON.stringify({ service_id: "model-api", display_name: "TypeSafe 测试账号", token: "sk-live-secret" }),
   });
   assert.equal(connectorCreated.status, 201);
   const createdBody = await connectorCreated.json() as { connection: { connection_id: string } };
@@ -538,12 +538,12 @@ test("catalog HTTP saves a TypeSafe key without echoing it and keeps Functions o
   const catalog = await (await fetch(`${origin}/api/functions/catalog`)).json() as {
     catalog: {
       destinations: Array<{ destination_id: string; configure_at: string; kind: string; when?: string; option_ids?: string[]; availability?: { available: boolean; code?: string } }>;
-      options: Array<{ option_id: string; source: string; effect: string; action_ref?: { capability_id: string; version: number; provider_id: string } }>;
+      options: Array<{ option_id: string; source: string; effect: string; action_ref?: { capability_id: string; provider_id: string } }>;
     };
   };
   assert.deepEqual(catalog.catalog.destinations.map(row => row.destination_id), ["agent.mcp"], "global authoring lists actual registered scenes only");
   assert.ok(catalog.catalog.options.some(row => row.action_ref?.capability_id === "functions.invoke"));
-  assert.ok(catalog.catalog.options.every(row => row.action_ref?.provider_id && row.action_ref.version > 0));
+  assert.ok(catalog.catalog.options.every(row => row.action_ref?.provider_id && row.action_ref.capability_id));
   assert.equal(catalog.catalog.options.some(row => row.option_id === "molis_work_v1_form_create" || row.option_id === "feed.save"), false,
     "global authoring must not invent unavailable project actions or legacy MCP aliases");
   const created = await fetch(`${origin}/api/functions`, {

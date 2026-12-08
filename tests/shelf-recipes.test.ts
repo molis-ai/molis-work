@@ -64,10 +64,10 @@ test("every AI recipe preserves source identity, uses frozen copies, and stores 
 
 test("a failed model response retains its reason and receipt without a fake deliverable", async () => fixture(async home => {
   const store = openTestShelfStore(home, materials, shelfTestAi(async () => {
-    const error: ShelfFailure = shelfErrors.invalid_result("没有交付正文"); error.execution = shelfTestReceipt; throw error;
+    const error: ShelfFailure = shelfErrors.job_failed("模型请求失败"); error.execution = shelfTestReceipt; throw error;
   }));
   const item = await store.admit({ filename: "材料.md", bytes: Buffer.from("事实") });
-  await assert.rejects(store.runJob({ recipe: "summarize", item_id: item.item_id }), { code: "shelf.invalid_result" });
+  await assert.rejects(store.runJob({ recipe: "summarize", item_id: item.item_id }), { code: "shelf.job_failed" });
   const failed = (await store.snapshot()).results[0]!;
   assert.equal(failed.status, "failed"); assert.equal(failed.relative_path, ""); assert.deepEqual(failed.source_item_ids, [item.item_id]);
   assert.throws(() => store.readFile(failed.item_id), { code: "shelf.missing_output" });

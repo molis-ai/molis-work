@@ -1,3 +1,4 @@
+import { PAGE_REQUEST_PROPERTIES, type PageRequest } from "../platform/refresh.js";
 import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
 import type { ContractDescriptor } from "../platform/package.js";
 import type { ActionDefinition, ActionSubject } from "../platform/actions.js";
@@ -93,7 +94,7 @@ export interface PlacementConvertResponse {
 export interface PlacementMoveResponse { object: PlacedObject; location: PlacementLocation; open: PlacementOpen | null }
 export interface PlacementSpaceView { project_id: string; title: string; kind: "personal" | "project" }
 
-const id = { type: "string", minLength: 1, maxLength: 200 };
+const id = { type: "string", minLength: 1 };
 const nullable = (schema: Record<string, unknown>) => ({ anyOf: [{ type: "null" }, schema] });
 const projectRef = { type: "string", minLength: 1, maxLength: 120, pattern: "^[A-Za-z0-9][A-Za-z0-9_.:-]*$" };
 const kindSchema = { type: "string", minLength: 1, maxLength: 80 };
@@ -116,7 +117,9 @@ const related = { type: "object", properties: { key: { type: "string" }, object:
 const moved = { type: "object", properties: { object: PLACED_OBJECT_SCHEMA, location, open }, required: ["object", "location", "open"] };
 
 const read = { kind: "query" as const, effect: "read" as const, scope: "home" as const, scheduling: "concurrent" as const, subject_kinds: [] as string[],
-  audiences: ["user", "agent"] as ("user" | "agent")[], permissions: [PLACEMENT_READ_PERMISSION] };
+  audiences: ["user", "agent"] as ("user" | "agent")[], permissions: [PLACEMENT_READ_PERMISSION],
+  /** Placement spans every space of the Home; a plugin working in one space never reads where things sit in the others (batch 113 P3). */
+  space: "home" as const };
 /** Changing where something is or who can read it is the person's decision; agents propose, never apply. */
 const write = { kind: "operation" as const, scope: "home" as const, subject_kinds: [] as string[], effect: "local_write" as const,
   audiences: ["user"] as ("user")[], permissions: [PLACEMENT_READ_PERMISSION, PLACEMENT_WRITE_PERMISSION] };
@@ -124,34 +127,34 @@ const object = (properties: Record<string, unknown>, required = Object.keys(prop
 
 /** Registered once by the Host as `system.placement`. */
 export const placementActions = {
-  describe: { capability_id: "placement.describe", version: 1, operation: "query", action: { ...read,
+  describe: { capability_id: "placement.describe", operation: "query", action: { ...read,
     title: "对象放在哪里", description: "按对象身份说明它现在存放在哪里、谁能看到、关联了哪些工作、能否移动或复制，以及在哪里打开；移动过的对象按新位置说明。不修改数据。",
     input_schema: object({ object: PLACED_OBJECT_SCHEMA }), output_schema: description } } as ActionDefinition<{ object: PlacedObject }, PlacementDescription>,
-  spaces: { capability_id: "placement.spaces", version: 1, operation: "query", action: { ...read,
+  spaces: { capability_id: "placement.spaces", operation: "query", action: { ...read,
     title: "可以放的位置", description: "列出本人的个人空间和当前可见的全部项目，供移动、复制、新建或「用于项目」时选择目标位置；只读、无副作用。",
     input_schema: object({}), output_schema: object({ spaces: { type: "array", items: object({ project_id: projectRef, title: { type: "string" }, kind: { enum: ["personal", "project"] } }) } }) } } as ActionDefinition<Record<string, never>, { spaces: PlacementSpaceView[] }>,
-  related: { capability_id: "placement.related", version: 1, operation: "query", action: { ...read,
+  related: { capability_id: "placement.related", operation: "query", action: { ...read,
     title: "用于这个项目的资料", description: "列出从个人空间或其他项目通过「用于项目」关联到指定项目的对象，以及它们当前的可访问状态与打开位置；只读、不读取对象正文。",
     input_schema: object({ project_id: projectRef }), output_schema: object({ items: { type: "array", items: related } }) } } as ActionDefinition<{ project_id: string }, { items: PlacementRelatedItem[] }>,
-  locate: { capability_id: "placement.locate", version: 1, operation: "query", action: { ...read,
+  locate: { capability_id: "placement.locate", operation: "query", action: { ...read,
     title: "对象现在在哪里", description: "按对象身份查询它当前所在的最新位置及是否经历过移动（moved）；只读、无副作用，对象已移动时自动追踪到新位置。",
     input_schema: object({ object: PLACED_OBJECT_SCHEMA }), output_schema: object({ object: PLACED_OBJECT_SCHEMA, moved: { type: "boolean" } }) } } as ActionDefinition<{ object: PlacedObject }, { object: PlacedObject; moved: boolean }>,
-  link: { capability_id: "placement.link", version: 1, operation: "command", action: { ...write,
+  link: { capability_id: "placement.link", operation: "command", action: { ...write,
     title: "用于项目", description: "把一个对象关联到项目：项目主页列出它，你在项目里能打开；它仍在原位置，项目里的助理和 Runtime 读不到正文。",
     input_schema: object({ object: PLACED_OBJECT_SCHEMA, project_id: projectRef }), output_schema: object({ key: { type: "string" } }) } } as ActionDefinition<{ object: PlacedObject; project_id: string }, { key: string }>,
-  unlink: { capability_id: "placement.unlink", version: 1, operation: "command", action: { ...write,
+  unlink: { capability_id: "placement.unlink", operation: "command", action: { ...write,
     title: "移除关联", description: "移除一条由系统登记的关联记录（如「用于项目」），写动作；仅解除关联，不删除原对象，也不影响已产生的副本或固定版本。仅限本人执行；关联 key 无效或非系统可移除关联时拒绝。",
     input_schema: object({ key: { type: "string", minLength: 1, maxLength: 600 } }), output_schema: object({ removed: { type: "boolean" } }) } } as ActionDefinition<{ key: string }, { removed: boolean }>,
-  move: { capability_id: "placement.move", version: 1, operation: "command", action: { ...write,
+  move: { capability_id: "placement.move", operation: "command", action: { ...write,
     title: "移到另一个位置", description: "把对象移动到个人空间或另一个项目（写动作，仅限本人执行）；保持同一份内容和原有引用有效，但访问范围与 AI 可读边界随新位置立即变化。目标位置不支持该对象、权限不足或跨区移动被拒时保持原位不丢数据。",
     input_schema: object({ object: PLACED_OBJECT_SCHEMA, to_project_id: projectRef }), output_schema: moved } } as ActionDefinition<{ object: PlacedObject; to_project_id: string }, PlacementMoveResponse>,
-  copy: { capability_id: "placement.copy", version: 1, operation: "command", action: { ...write,
+  copy: { capability_id: "placement.copy", operation: "command", action: { ...write,
     title: "复制到另一个位置", description: "在目标位置创建对象的独立副本并记录「复制自」关联，写动作（仅限本人执行）；原对象不变，重试传相同 request_id 幂等不重复创建。原对象不可读、不支持复制或目标位置不可用时拒绝。",
     input_schema: object({ object: PLACED_OBJECT_SCHEMA, to_project_id: projectRef, request_id: id }), output_schema: moved } } as ActionDefinition<{ object: PlacedObject; to_project_id: string; request_id: string }, PlacementMoveResponse>,
-  convert: { capability_id: "placement.convert", version: 1, operation: "command", action: { ...write,
+  convert: { capability_id: "placement.convert", operation: "command", action: { ...write,
     title: "转成另一种内容", description: "把对象内容（或显式 payload）交给目标插件在指定位置生成新对象（如转成文档、数据表或可挂接对象）并记录来源，写动作（仅限本人执行）；原对象不变，传相同 request_id 幂等。目标插件未安装、类型不支持或原对象不可读时拒绝。",
     input_schema: object({ source: PLACED_OBJECT_SCHEMA, to: { anyOf: [object({ station: { type: "string", pattern: "^[a-z][a-z0-9-]{1,40}$" } }), object({ attach_kind: kindSchema })] },
-      to_project_id: projectRef, request_id: id, payload: object({ title: { type: "string", maxLength: 200 }, body: { type: "string", maxLength: 400000 }, url: nullable({ type: "string", maxLength: 1000 }) }, ["title", "body"]) }, ["source", "to", "to_project_id", "request_id"]),
+      to_project_id: projectRef, request_id: id, payload: object({ title: { type: "string" }, body: { type: "string" }, url: nullable({ type: "string" }) }, ["title", "body"]) }, ["source", "to", "to_project_id", "request_id"]),
     output_schema: object({ object: PLACED_OBJECT_SCHEMA, title: { type: "string" }, location, open, noun: { type: "string" } }, ["object", "title", "location", "open"]) } } as ActionDefinition<PlacementConvertRequest, PlacementConvertResponse>,
 };
 
@@ -159,7 +162,9 @@ export const placementActions = {
  * The targets of one 「挂到…」 relation in a location for one object: their subject kind, the noun their owner gives it, and the ones it
  * offers (the ones the object is attached to now are `current`).
  */
+export interface PlacementTargetPage extends PageRequest { target_kind?: string }
 export interface PlacementAttachKindView {
+  next_cursor?: string;
   kind: string; noun: string;
   /** The owner's view that lists what is attached to a target of this kind (`PlacementRelationTarget.open_view`). */
   open_view?: string;
@@ -169,17 +174,17 @@ export interface PlacementCreateRequest { station: string; project_id: string; t
 
 /** 「挂到…」 and creating straight onto a target: the target's owner keeps the binding; this service only asks it. */
 export const placementAttachActions = {
-  targets: { capability_id: "placement.attach.targets", version: 1, operation: "query", action: { ...read,
+  targets: { capability_id: "placement.attach.targets", operation: "query", action: { ...read,
     title: "可以挂到哪里", description: "列出指定位置里可供该对象挂接的目标对象（按种类分组，并标出当前已挂接项），供「挂到…」选择；只读、无副作用。",
-    input_schema: object({ project_id: projectRef, object: PLACED_OBJECT_SCHEMA }), output_schema: object({ kinds: { type: "array", items: object({ kind: { type: "string" }, noun: { type: "string" }, open_view: { type: "string" },
-      targets: { type: "array", items: object({ id: { type: "string" }, title: { type: "string" }, current: { type: "boolean" } }) } }, ["kind", "noun", "targets"]) } }) } } as ActionDefinition<{ project_id: string; object: PlacedObject }, { kinds: PlacementAttachKindView[] }>,
-  attach: { capability_id: "placement.attach", version: 1, operation: "command", action: { ...write,
+    input_schema: object({ project_id: projectRef, object: PLACED_OBJECT_SCHEMA, target_kind: kindSchema, ...PAGE_REQUEST_PROPERTIES }, ["project_id", "object"]), output_schema: object({ kinds: { type: "array", items: object({ kind: { type: "string" }, noun: { type: "string" }, open_view: { type: "string" }, next_cursor: { type: "string" },
+      targets: { type: "array", items: object({ id: { type: "string" }, title: { type: "string" }, current: { type: "boolean" } }) } }, ["kind", "noun", "targets"]) } }) } } as ActionDefinition<{ project_id: string; object: PlacedObject } & PlacementTargetPage, { kinds: PlacementAttachKindView[] }>,
+  attach: { capability_id: "placement.attach", operation: "command", action: { ...write,
     title: "挂到…", description: "把对象挂到另一个对象上（由对方的主人记录）；不复制、不移动。对象在别处时，同时用于对方所在的项目。给了读到的版本（read_revision）时，对方的主人可以记下它，以后能看出原文改没改；mode 为 fixed 时按固定版本记下输入。",
-    input_schema: object({ object: PLACED_OBJECT_SCHEMA, project_id: projectRef, target: object({ kind: kindSchema, id }), read_revision: { type: "string", minLength: 1, maxLength: 200 }, mode: { enum: ["live", "fixed"] }, material_ref: MATERIAL_REF_SCHEMA }, ["object", "project_id", "target"]),
+    input_schema: object({ object: PLACED_OBJECT_SCHEMA, project_id: projectRef, target: object({ kind: kindSchema, id }), read_revision: { type: "string", minLength: 1 }, mode: { enum: ["live", "fixed"] }, material_ref: MATERIAL_REF_SCHEMA }, ["object", "project_id", "target"]),
     output_schema: object({ key: { type: "string" } }) } } as ActionDefinition<{ object: PlacedObject; project_id: string; target: { kind: string; id: string }; read_revision?: string; mode?: "live" | "fixed"; material_ref?: MaterialRef }, { key: string }>,
-  create: { capability_id: "placement.create", version: 1, operation: "command", action: { ...write,
+  create: { capability_id: "placement.create", operation: "command", action: { ...write,
     title: "在这里新建", description: "在指定位置调用对应插件新建一份内容（如文档、演示稿或数据表），可选同时挂接到指定目标对象（attach_to）；写动作（仅限本人执行），传相同 request_id 幂等。目标插件未启用或挂接目标不可用时拒绝。",
-    input_schema: object({ station: { type: "string", pattern: "^[a-z][a-z0-9-]{1,40}$" }, project_id: projectRef, title: { type: "string", maxLength: 200 },
+    input_schema: object({ station: { type: "string", pattern: "^[a-z][a-z0-9-]{1,40}$" }, project_id: projectRef, title: { type: "string" },
       attach_to: nullable(object({ kind: kindSchema, id })), request_id: id }, ["station", "project_id", "request_id"]),
     output_schema: object({ object: PLACED_OBJECT_SCHEMA, title: { type: "string" }, location, open, attached_key: { type: ["string", "null"] } }) } } as ActionDefinition<PlacementCreateRequest, PlacementConvertResponse & { attached_key: string | null }>,
 };

@@ -208,6 +208,10 @@ export interface UnifiedPermissionService {
    *    the same capability as `destructive`: refused as read-only unless the folder is read-write, and in a read-write folder it is C-08 (step 2
    *    or step 5);
    * 5. `external_send` / `destructive` (C-08) without a step-2 grant → prompt, "allow, lasting" first.
+   * A platform service a plugin uses (`service:<permission>`) that runs a command, sends out or deletes passes only on a stored allow: the one
+   * the person's install, enable or add of the plugin recorded in the `home` scope under `plugin:<uuid>` (for each such service its Manifest
+   * declares), or a same-key grant in the request's scope. A deny on either holds. It is refused, not asked, otherwise; a service that reads
+   * or writes ordinarily is step 3 like any call between enabled parts of one scope.
    * `local:files` / `local:network` are kept in the `home` scope and pass only on a stored allow (never steps 3–4); revoking one stores an
    * explicit deny on the same key, so installing or reseeding never turns it back on by itself.
    * Who may change a personal asset (Skill, Character, memory or judgment rule) (`asset:edit:*`) is the person alone unless a grant says otherwise, or, for a kind
@@ -216,6 +220,16 @@ export interface UnifiedPermissionService {
    * any other subject is refused without a prompt, and a model's change is a suggestion the person adopts.
    */
   check(request: PermissionCheckRequest): PermissionDecision;
+  /**
+   * The one answer whether a plugin may use a platform service (`service:<permission>`) in a space, under the effect the Host's service table
+   * gives it (batch 113 #2627: every Host path that asks this asks here). It is `check` in the space the call works in (a partition, or the
+   * Home when `space` is null); a Home-level plugin, whose agreements are kept in the Home scope, is asked there too, but only after the space
+   * gave no explicit deny (the person turning it off in that space comes first; a plugin not enabled in the Home is refused there, C-09).
+   * `use: "read"` is a read of a sending service's state (whether an account is connected, a vocabulary): asked as a read, so it passes on the
+   * space's default and the person's refusal still refuses (总规范 §5.9 统筹口径二十四); a service that reaches this computer itself is never
+   * asked so.
+   */
+  holdsService(request: { readonly plugin_uuid: PluginUuid; readonly space: string | null; readonly permission: string; readonly effect: EffectClass; readonly use?: "read" }): boolean;
   /*
    * Every write takes the signed caller first (C-05): the person's decisions reach the service only through their own protected entries,
    * and identity comes from the call context, never from input. A caller `isDirectHuman` does not accept is refused
@@ -225,30 +239,38 @@ export interface UnifiedPermissionService {
   recordGrant(caller: PermissionCaller, input: PermissionGrantInput): Promise<{ readonly grantId: string; readonly lifespan: GrantLifespan }>;
   /** Records the grant the person's own action is. */
   recordActionGrant(caller: PermissionCaller, input: PermissionActionGrantInput): Promise<{ readonly grantId: string }>;
-  /** Copies a predecessor plugin's lasting grants to its successor, only when the person chooses to (`supersedes`). */
-  copyGrantsFrom?(caller: PermissionCaller, fromPluginUuid: PluginUuid, toPluginUuid: PluginUuid): Promise<number>;
+  /** Copies a predecessor plugin's lasting grants to its successor, only when the person chooses to (`supersedes`), intersected with `options.capabilities` when given (C-11). */
+  copyGrantsFrom?(caller: PermissionCaller, fromPluginUuid: PluginUuid, toPluginUuid: PluginUuid, options?: { readonly capabilities?: readonly string[] }): Promise<number>;
   setDirectoryAccess(caller: PermissionCaller, partitionId: string, dirId: string, mode: "read-only" | "read-write"): Promise<void>;
+  /**
+   * The person's stored switch for one folder of a partition (`setDirectoryAccess`), or undefined when they never set one: the project
+   * directory owner then gives the folder its default access (batch 113 D-10). Synchronous, from the index; it decides nothing by itself.
+   */
+  directoryAccess(partitionId: string, dirId: string): "read-only" | "read-write" | undefined;
   setProjectTrustTier(caller: PermissionCaller, partitionId: string, tier: "cautious" | "workspace-auto"): Promise<void>;
   patchToggle(
     caller: PermissionCaller,
     input: { readonly scope: PermissionScope; readonly subjectKey: string; readonly capability: string; readonly enabled: boolean },
   ): Promise<void>;
-  /** Only the person's own revocation removes a lasting grant; it notifies `onRevoked` at once (C-09). */
+  /**
+   * Only the person's own revocation removes a lasting grant; it notifies `onRevoked` at once (C-09). Revoking or turning off what an install
+   * agreed to (`local:*`, `service:*`) stores an explicit deny on the same key instead, so a reinstall never turns it back on.
+   */
   revoke(caller: PermissionCaller, grantId: string): Promise<void>;
   /** The one subscription for long or later work: it stops on revocation instead of keeping its own grant snapshot. */
   onRevoked(listener: (event: PermissionRevokedEvent) => void): () => void;
   /** A signal that aborts on the first matching revocation (C-09); it stops listening once `done` aborts. */
   revocationSignal(filter: PermissionRevocationFilter, done?: AbortSignal): AbortSignal;
   /** The grants for the permissions page, a page at a time. */
-  listGrants(query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>>;
+  listGrants(caller: ActionCallContext, query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>>;
 }
 
 /**
- * Capability prefixes only the platform writes. A Manifest permission under one of them will be refused at install from wave 3 on; until then
- * nothing checks them. `review:`, `surface:browser`, `vcs:run`, `workspace:read` and the like stay permissions a plugin may declare.
+ * Capability prefixes only the platform writes. The SDK's Manifest parser refuses a permission under one of them (`plugin.permission_invalid`),
+ * so a Manifest never grants itself one. `review:`, `surface:browser`, `vcs:run`, `workspace:read` and the like stay permissions a plugin may declare.
  */
 export const RESERVED_CAPABILITY_PREFIXES = [
-  "dir:", "local:", "asset:edit:", "space:", "tool:", "action:", "mcp-tool:", "exec:", "trust:", "sessions:", "operate:",
+  "dir:", "local:", "asset:edit:", "space:", "tool:", "action:", "mcp-tool:", "exec:", "trust:", "sessions:", "operate:", "service:", "client:", "plugin:",
 ] as const;
 
 export function isReservedCapability(name: string): boolean {
@@ -290,14 +312,33 @@ export const capability = {
   exec: (commandPrefix: string) => `exec:${commandPrefix}` as const,
   tool: (toolName: string) => `tool:${toolName}` as const,
   action: (capabilityId: string) => `action:${capabilityId}` as const,
+  /**
+   * A platform service a plugin uses (`services.*`), named by the Manifest permission string the service has always been asked for (batch 113
+   * P3: no new names). Its effect is the Host's, set once in its service table, never the plugin's.
+   */
+  service: (permission: string) => `service:${permission}` as const,
   mcpTool: (serverId: string, toolName: string) => `mcp-tool:${serverId}:${toolName}` as const,
   operateSurface: "operate:surface",
+  /** Master switch for whether the Assistant may use the side-panel browser (on by default; explicit deny turns it off). */
+  operateBrowser: "operate:browser",
+  /** Master switch for whether the Assistant may use desktop Computer Control (off by default; lasting allow turns it on). */
+  operateComputer: "operate:computer",
   sessionsRead: "sessions:read",
   localFiles: "local:files",
   localNetwork: "local:network",
   spaceCross: "space:cross",
+  /**
+   * An outside MCP client turned on in one space (batch 113 BLIND-14, user 12-06 「每个空间一个开关（推荐）」): the person's switch, kept as a
+   * lasting allow in that space under `mcp_client:<client_id>`. With it on, the client is an enabled part of the space (its reads and ordinary
+   * writes pass on the space default); off, every call of the client in that space is refused (C-09).
+   */
+  clientUse: "client:use",
   spaceUse: (partitionId: string | "all") => `space:use:${partitionId}` as const,
   assetEdit: (kind: EditableAssetKind, assetId: string) => `asset:edit:${kind}:${assetId}` as const,
+  /** Lasting OS-picker consent for a plugin to read one local directory at its canonical path (`plugin:<uuid>` + scope + path; no install_id or inode). */
+  pluginDir: (root: string) => `plugin:dir:${root}` as const,
+  /** Lasting consent for a successor plugin (`supersedes`) to read a predecessor plugin's partition library and owner files read-only (S14, C-10). */
+  readPredecessor: (pluginUuid: PluginUuid) => `plugin:read-predecessor:${pluginUuid}` as const,
 } as const;
 
 /** Who is calling, as the Host signs it into the call context (C-05). Never read from input. A subagent calls as its parent. */

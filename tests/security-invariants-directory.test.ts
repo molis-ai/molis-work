@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { syncBuiltinESMExports } from "node:module";
 import { promises as fs } from "node:fs";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
@@ -25,7 +25,7 @@ function directoryProbe(name: string) {
   let request: PluginDirectoryReadRequest = { grant_id: "missing" };
   // Offered to plugins too, so a plugin's call reaches the read and the service itself decides (RAC-663).
   probe.ask.action = { ...probe.ask.action, audiences: [...probe.ask.action.audiences, "plugin"] };
-  probe.definition.manifest = { ...probe.definition.manifest, capabilities: { provides: [], consumes: [`directorya.ask`] } };
+  probe.definition.manifest = { ...probe.definition.manifest, capabilities: { provides: [] } };
   probe.behavior.ask = async context => JSON.stringify(await context.services!.directory!.read(request));
   return { ...probe, reading: (value: PluginDirectoryReadRequest) => { request = value; } };
 }
@@ -47,7 +47,7 @@ async function fixture(t: Parameters<typeof serveHomeRuntime>[0]) {
   const select = (prefix = at, body: unknown = { plugin_id: a.id }) => f.request(prefix + "/api/host/directory-grants", { method: "POST", body });
   const caller = (probe = a) => person(probe.permissions, space.project_id);
   const read = async (probe = a, context = caller(probe), project = space) => JSON.parse(
-    await f.host.actionClient(project.reference).invoke<string>(context, probe.ask, {})) as PluginDirectoryReadResult;
+    await f.host.actionClient(project.reference).invoke(context, probe.ask, {}) as string) as PluginDirectoryReadResult;
   const listed = () => directoryForHome(f.home).list();
   const platform = async () => (await grantPartitionFixture(f.host, space, a.id)).platform;
   return { ...f, a, b, space, at, regrant, caller, platform, vault, select, read, listed, choice: (next: () => Promise<string | null>) => { choose = next; }, prompt: () => prompt, picks: () => picks };
@@ -141,11 +141,13 @@ for (const invalidation of ["cancel", "revoke", "withdraw"] as const) {
 }
 
 const notices = (home: string) => {
-  const path = join(home, "assistant", "assistant.db");
+  const path = homeSqlitePath(home, "home");
   if (!existsSync(path)) return [];
   const db = new DatabaseSync(path, { readOnly: true });
-  try { return db.prepare("SELECT body FROM assistant_notices WHERE kind = 'directory-read'").all().map(row => JSON.parse(String(row.body)) as AssistantNotice); }
-  finally { db.close(); }
+  try {
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'assistant_notices'").get()) return [];
+    return db.prepare("SELECT body FROM assistant_notices WHERE kind = 'directory-read'").all().map(row => JSON.parse(String(row.body)) as AssistantNotice);
+  } finally { db.close(); }
 };
 
 test("S-83 RAC-662 the person takes a grant back at once, and only on the platform's own page", async t => {
@@ -178,10 +180,9 @@ test("S-83 RAC-662 the person takes a grant back at once, and only on the platfo
 });
 
 const directoryRows = (home: string) => {
-  const db = new DatabaseSync(homeSqlitePath(home, "plugin-directories"), { readOnly: true });
+  const db = new DatabaseSync(homeSqlitePath(home, "home"), { readOnly: true });
   try { return {
-    grants: db.prepare("SELECT * FROM plugin_directory_grants ORDER BY grant_id").all(),
-    reads: db.prepare("SELECT * FROM plugin_directory_reads ORDER BY read_id").all(),
+    grants: db.prepare("SELECT grant_id, scope_key, subject_key, capability, effect, origin, source, coverage_json, created_at FROM permission_grants WHERE capability LIKE 'plugin:dir:%' ORDER BY grant_id").all(),
   }; } finally { db.close(); }
 };
 
@@ -198,7 +199,7 @@ test("S-83 PG049-STATUS-01 settings observes current identity and keeps prior re
   assert.equal((await f.read()).outcome, "directory");
   const before = directoryRows(f.home), told = notices(f.home), [recorded] = await f.listed();
   for (const state of ["current", "changed"] as const) {
-    if (state === "changed") { renameSync(f.vault, f.vault + "-old"); mkdirSync(f.vault); }
+    if (state === "changed") { renameSync(f.vault, f.vault + "-old"); symlinkSync(f.vault + "-old", f.vault); }
     for (let view = 0; view < 2; view++) {
       const response = await f.request("/api/host/directory-grants"); assert.equal(response.status, 200);
       const { grants } = await response.json();
@@ -214,21 +215,12 @@ test("S-83 PG049-STATUS-01 settings observes current identity and keeps prior re
   }
 });
 
-for (const change of ["missing", "replacement", "symlink", "device", "inode"] as const) {
-  test(`S-83 PG049-STATUS-02 PG049-STATUS-03 ${change} is visible before the first plugin read, which still refuses and revokes`, async t => {
+for (const change of ["missing", "symlink"] as const) {
+  test(`S-83 PG049-STATUS-02 PG049-STATUS-03 ${change} is visible before the first plugin read, which still refuses and revokes (C-03)`, async t => {
     const f = await fixture(t), grant = await (await f.select()).json();
     f.a.reading({ grant_id: grant.grant_id });
-    if (change === "device" || change === "inode") {
-      // A restored record with a different identity is compared against the real filesystem, through the real HTTP owner.
-      const actual = lstatSync(f.vault), db = new DatabaseSync(homeSqlitePath(f.home, "plugin-directories"));
-      try { db.prepare(`UPDATE plugin_directory_grants SET ${change} = ? WHERE grant_id = ?`)
-        .run(String(BigInt(change === "device" ? actual.dev : actual.ino) + 1n), grant.grant_id); }
-      finally { db.close(); }
-    } else {
-      renameSync(f.vault, f.vault + "-old");
-      if (change === "replacement") mkdirSync(f.vault);
-      if (change === "symlink") symlinkSync(f.vault + "-old", f.vault);
-    }
+    renameSync(f.vault, f.vault + "-old");
+    if (change === "symlink") symlinkSync(f.vault + "-old", f.vault);
     const before = directoryRows(f.home), response = await f.request("/api/host/directory-grants");
     assert.equal(response.status, 200);
     const { grants } = await response.json();
@@ -237,19 +229,30 @@ for (const change of ["missing", "replacement", "symlink", "device", "inode"] as
     assert.equal(grants[0].read_count, 0, "not even one plugin read has happened");
     assert.deepEqual(directoryRows(f.home), before, "status does not revoke or rebind the stored grant");
     assert.deepEqual(notices(f.home), []);
-    assert.equal((await f.read()).outcome, "changed", "the existing live read refuses the identity difference");
+    assert.equal((await f.read()).outcome, "changed", "the existing live read refuses a missing or symlinked folder (C-03)");
     assert.deepEqual(await f.listed(), [], "the read still revokes a changed grant");
     assert.equal((await f.read()).outcome, "denied");
     assert.deepEqual(notices(f.home), [], "refused reads create no notices");
   });
 }
 
+test("S-83 Decision 70: real directory recreated at the same canonical path keeps its UPS grant (no inode invalidation)", async t => {
+  const f = await fixture(t), grant = await (await f.select()).json();
+  f.a.reading({ grant_id: grant.grant_id });
+  renameSync(f.vault, f.vault + "-old");
+  mkdirSync(f.vault);
+  writeFileSync(join(f.vault, "fresh.md"), "fresh");
+  assert.equal((await f.listed())[0]!.directory_status, "current");
+  assert.equal((await f.read()).outcome, "directory");
+});
+
 test("S-83 PG049-STATUS-03 an invalid grant stays withdrawable and an explicit new choice authorizes the replacement", async t => {
   const f = await fixture(t), old = await (await f.select()).json();
-  renameSync(f.vault, f.vault + "-old"); mkdirSync(f.vault);
+  renameSync(f.vault, f.vault + "-old"); symlinkSync(f.vault + "-old", f.vault);
   assert.equal((await f.listed())[0]!.directory_status, "changed");
   assert.deepEqual(await (await f.request(`/api/host/directory-grants/grant/${old.grant_id}`, { method: "DELETE" })).json(), { revoked: 1 });
   f.a.reading({ grant_id: old.grant_id }); assert.equal((await f.read()).outcome, "denied");
+  rmSync(f.vault); mkdirSync(f.vault);
   const fresh = await (await f.select()).json();
   assert.notEqual(fresh.grant_id, old.grant_id);
   assert.equal((await f.listed())[0]!.directory_status, "current");
@@ -331,16 +334,16 @@ test("S-83 RAC-666 a kept background job reads with the grant, and the person is
   assert.equal(told[0]!.directory_origin, "background");
 });
 
-test("S-83 RAC-665 a folder moved, swapped or replaced by a link is no longer the granted one", async t => {
+test("S-83 RAC-665 a folder moved away or replaced by a symlink is no longer the granted one (C-03)", async t => {
   const f = await fixture(t), grant = await (await f.select()).json();
   f.a.reading({ grant_id: grant.grant_id });
-  renameSync(f.vault, f.vault + "-moved"); mkdirSync(f.vault);
+  renameSync(f.vault, f.vault + "-moved"); symlinkSync(f.vault + "-moved", f.vault);
   assert.equal((await f.read()).outcome, "changed");
   assert.equal((await f.read()).outcome, "denied", "the changed grant is void");
   assert.deepEqual(await f.listed(), []);
 });
 
-test("S-83 RAC-664 a disabled installation reads nothing, an uninstall takes its grants", async t => {
+test("S-83 RAC-664 Decision 70: a disabled installation reads nothing (C-09), while uninstall keeps UPS grants for same-UUID reinstall", async t => {
   const f = await fixture(t), grant = await (await f.select()).json();
   f.a.reading({ grant_id: grant.grant_id });
   const platform = await f.platform();
@@ -350,9 +353,19 @@ test("S-83 RAC-664 a disabled installation reads nothing, an uninstall takes its
   assert.equal((await f.listed()).length, 1, "the grant waits for the next activation");
   await platform.supervisor.enable(f.a.id); await f.regrant(f.a);
   assert.equal((await f.read()).outcome, "directory");
-  await platform.runtime.uninstall(platform.supervisor.state(f.a.id)!.install_id!, { retain_private_data: true });
+  const oldInstall = platform.supervisor.installation(f.a.id)!;
+  platform.supervisor.revoke(f.a.id);
+  await platform.runtime.uninstall(oldInstall.install_id, { retain_private_data: true });
 
-  assert.deepEqual(await f.listed(), [], "kept data does not keep a directory grant");
+  assert.equal((await f.listed()).length, 1, "Decision 70: uninstall never clears permanent UPS directory grants");
+  // Reinstalling the same plugin UUID gets a new installation_generation and seamlessly reuses its existing UPS directory grant without re-picking.
+  const reinstalled = platform.runtime.install({ definition: f.a.definition, deployment: "local", grants: [...f.a.permissions] });
+  assert.notEqual(reinstalled.install.installation_generation, oldInstall.installation_generation);
+  await platform.runtime.start(reinstalled.install.install_id);
+  await platform.supervisor.start([{ definition: f.a.definition, grants: [...f.a.permissions] }]);
+  await platform.supervisor.enable(f.a.id);
+  await f.regrant(f.a);
+  assert.equal((await f.read()).outcome, "directory", "reinstalled same UUID seamlessly reuses the existing directory grant");
 });
 
 test("F-hc2-07 S-83 directory read refuses a file larger than the 8 MiB limit before allocating a buffer", async t => {

@@ -6,15 +6,15 @@ import { assistantErrors } from "./assistant-errors.js";
 import type { AssistantStore } from "./assistant-store.js";
 
 const metadataCaller = (reference?: LocalHostProjectReference): ActionCallContext => ({
-  actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "runtime", project_id: reference?.project_id ?? null, audience: "agent", principal: { kind: "assistant" }, permissions: [],
+  actor_id: LOCAL_PERSON_ACTOR_ID, project_id: reference?.project_id ?? null, audience: "agent", principal: { kind: "assistant" }, permissions: [],
 });
 
 type Metadata = Omit<ActionView, "availability">;
 const matchesAction = (view: Metadata, action: ExactActionReference) =>
-  view.capability_id === action.capability_id && view.version === action.version && view.provider.provider_id === action.provider_id;
+  view.capability_id === action.capability_id && view.provider.provider_id === action.provider_id;
 
 function policyOf(view: Metadata, policies: ReturnType<AssistantStore["policies"]["read"]>) {
-  const action = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+  const action = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   const key = actionKey(action), reversible = Boolean(view.action.undo && view.operation === "command");
   return { ...action, ...policies.forAction(key), reversible,
     provider: view.provider.title, title: view.action.title, description: view.action.description,

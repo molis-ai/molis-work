@@ -105,7 +105,7 @@ test("an external MCP client searches through the same action with only what it 
     const withHostCatalog = host.configurePersonalPlanning(home, withCatalog);
     await withHostCatalog({ homeDirectory: home }, catalog => catalog.bindRuntimeContext({
       context: { runtime_id: "search-client", stable_work_context_id: "search-session", host_declares_stable: true },
-      project_id: project.project_id, actor_id: "user", user_confirmed: true,
+      project_id: project.project_id, actor_id: "user",
     }));
     const transport = new StdioClientTransport({ command: process.execPath, args: ["--import", "tsx",
       fileURLToPath(new URL("../apps/desktop/launchers/mcp/server.ts", import.meta.url))], env: {
@@ -119,18 +119,20 @@ test("an external MCP client searches through the same action with only what it 
     const clientId = "runtime:search-client";
     const caller = { actor_id: clientId, project_id: project.project_id, audience: "mcp" as const, principal: { kind: "mcp_client" as const, client_id: clientId }, permissions: [] };
     const views = await host.inspectActions(caller, reference);
-    const view = (definition: ActionDefinition) => views.find(item => item.capability_id === definition.capability_id && item.version === definition.version)!;
+    const view = (definition: ActionDefinition) => views.find(item => item.capability_id === definition.capability_id)!;
     const searchTool = molisWorkActionToolName({ ...searchActions.query, provider_id: view(searchActions.query).provider.provider_id });
     changeMcpClientCredential(home, clientId, "connect");
     assert.equal((await sdk.listTools()).tools.some(tool => tool.name === searchTool), false, "search is not offered before the person grants it");
-    await served.grant(clientId, null, [view(searchActions.query)]);
+    // User 12-06 「每个空间一个开关（推荐）」 (BLIND-14): turning on the space switch admits reads by default unless explicitly denied.
+    await served.grant(clientId, project.project_id, [view(searchActions.query)]);
     assert.ok((await sdk.listTools()).tools.some(tool => tool.name === searchTool));
     const ask = async (query: string) => {
       const result = await sdk!.callTool({ name: searchTool, arguments: { query } });
       assert.equal(result.isError, false, JSON.stringify(result));
       return result.structuredContent as SearchQueryResponse;
     };
-    assert.deepEqual(titles(await ask("采购")), [], "granting search alone reveals no content");
+    await served.revoke(clientId, project.project_id, [view(formActions.searchEntries), view(formActions.subject)]);
+    assert.deepEqual(titles(await ask("采购")), [], "granting search alone (with sources denied) reveals no content");
     await served.grant(clientId, project.project_id, [view(formActions.searchEntries), view(formActions.subject)]);
     assert.deepEqual(titles(await ask("采购")), ["采购审批问卷"]);
     assert.deepEqual(titles(await ask("预算审批")), ["采购审批问卷"], "body text is visible once the reader is granted too");
@@ -160,7 +162,7 @@ test("the Assistant finds content through search.query and reads the hit through
     const find = async (capability: string) => (await directory()).find(view => view.capability_id === capability && view.availability.available);
     const query = await find(searchActions.query.capability_id);
     assert.ok(query, "search is one of the Assistant's read capabilities in its work's scope");
-    const ref = (view: NonNullable<typeof query>) => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+    const ref = (view: NonNullable<typeof query>) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
     const result = await gateway.invoke(ref(query), { query: "账号准备" }) as SearchQueryResponse;
     assert.deepEqual(result.hits.map(hit => hit.title), ["新员工入职问卷"]);
     // The hit names the object; the Assistant reads its current text through the same reader the Workbench opens by.

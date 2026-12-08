@@ -1,6 +1,6 @@
 // The parts of an AI kit page (docs/design/capability-pack/README.md「组件板新增」, decided by the user 2026-11-09: scheme A, eight
-// parts after the D track's review), on top of 08's list and detail and item rows (catalog-skill-packs.ts). The board shows them
-// (catalog-capability-packs.ts) and the 「能力包」 settings page draws them (apps/workbench/src/browser/kit): one set of rules and
+// parts after the D track's review), on top of 08's list and detail and item rows (styles/skill-packs.ts). The board shows them
+// (board/catalog-capability-packs.ts) and the 「能力包」 settings page draws them (apps/workbench/src/browser/kit): one set of rules and
 // renderers for both. Every control inside them is an existing one (button, status mark, badge, menu); the rules only place them,
 // on tokens only. Browser-safe: a page's program imports this file alone (`@molis-ai/molis-work-design-system/capability-pack`).
 import { cx, escapeHtml, icon, renderAttrs, renderButton, renderStateRing, type AttrValue, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";

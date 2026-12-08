@@ -76,10 +76,22 @@ async function callMeter(t: TestContext) {
     const directory = discover.apply(this, args);
     return counts ? rows("actionDirectoryRows", directory) : directory;
   });
+  const discoverAsync = ActionService.prototype.discoverAsync;
+  t.mock.method(ActionService.prototype, "discoverAsync", async function (this: typeof ActionService.prototype, ...args: Parameters<typeof discoverAsync>) {
+    count("discover");
+    const directory = await discoverAsync.apply(this, args);
+    return counts ? rows("actionDirectoryRows", directory) : directory;
+  });
   const scenes = ActionService.prototype.discoverScenes;
   t.mock.method(ActionService.prototype, "discoverScenes", function (this: typeof ActionService.prototype, ...args: Parameters<typeof scenes>) {
     count("discoverScenes");
     const directory = scenes.apply(this, args);
+    return counts ? rows("sceneDirectoryRows", directory) : directory;
+  });
+  const scenesAsync = ActionService.prototype.discoverScenesAsync;
+  t.mock.method(ActionService.prototype, "discoverScenesAsync", async function (this: typeof ActionService.prototype, ...args: Parameters<typeof scenesAsync>) {
+    count("discoverScenes");
+    const directory = await scenesAsync.apply(this, args);
     return counts ? rows("sceneDirectoryRows", directory) : directory;
   });
   const membership = MolisWorkProjectCatalog.prototype.projectPluginMembership;
@@ -124,7 +136,7 @@ test("S-partition-wake-scope · the personal overview opens no sleeping project,
   const overviewRead = { ...overviewReadAction, provider_id: OVERVIEW_PROVIDER_ID };
   const overviewPerson = { actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], project_id: null } as const;
   const readPage = () => home.host.homeActionClient().invoke(overviewPerson, overviewRead, {}) as Promise<OverviewReadResult>;
-  const readOverview = async () => { assert.ok(Array.isArray((await readPage()).rows)); };
+  const readOverview = async () => { assert.ok(Array.isArray((await readPage()).items)); };
   const overviewCounts = async () => {
     await refreshedOverview(readPage);
     const runs: Counts[] = [];
@@ -168,8 +180,8 @@ test("S-partition-wake-scope · the personal overview opens no sleeping project,
   const initialChildren = children(), install = installIdentity(todoManifest);
   for (const dirty of [1, dormantIds.length]) {
     for (const id of dormantIds.slice(0, dirty)) service.services!.overview.markDirty(id, install);
-    const populated = () => home.host.homeActionClient().invoke(overviewPerson, overviewRead, { kinds: ["task"], limit: 100 }) as Promise<OverviewReadResult>;
-    const countTasks = (result: OverviewReadResult) => result.rows.filter(row => String(row.fields.title).startsWith("G4 ")).length;
+    const populated = () => home.host.homeActionClient().invoke(overviewPerson, overviewRead, { kinds: ["task"], page_size: 100 }) as Promise<OverviewReadResult>;
+    const countTasks = (result: OverviewReadResult) => result.items.filter(row => String(row.fields.title).startsWith("G4 ")).length;
     const first = await measure(async () => {
       const page = await populated();
       assert.equal(countTasks(page), dirty === 1 ? dormantIds.length : dormantIds.length - dirty);

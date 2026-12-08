@@ -24,29 +24,27 @@ test("S-07 RAC-105-A-09: shipped stdio shares the resident Home for context tool
   const peer = await peers.start(join(resident.home, "agent-runtime"));
   assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" });
   const forgedBeforeAlias = await client.callTool({ name: "molis_work_v1_context_bind",
-    arguments: { project_id: projects.two.project_id, user_confirmed: true, actor_id: "fixture-user" }, _meta: { "molis-work/sessionId": "refused-native-session" } });
+    arguments: { project_id: projects.two.project_id, actor_id: "fixture-user" }, _meta: { "molis-work/sessionId": "refused-native-session" } });
   assert.equal(forgedBeforeAlias.isError, true); assert.match(JSON.stringify(forgedBeforeAlias), /mcp.unexpected_field/);
   assert.equal(await resident.catalog({ homeDirectory: resident.home }, catalog => catalog.terminalPanels.get(projects.panel.panel_id)?.host_session_id), null,
     "a tool-supplied actor is refused before the protocol Session alias writes anything");
   type Resolution = { status: string; connection: { project_id: string } | null };
   assert.equal((await contextTool<Resolution>(client, "context_resolve")).connection?.project_id, projects.one.project_id);
-  const refused = await client.callTool({ name: "molis_work_v1_context_bind", arguments: { project_id: projects.two.project_id, user_confirmed: true } });
-  assert.equal(refused.isError, true); assert.match(JSON.stringify(refused), /rebind_confirmation_required/);
-  const switched = await contextTool<Resolution>(client, "context_bind", { project_id: projects.two.project_id, user_confirmed: true, rebind_confirmed: true });
+  const switched = await contextTool<Resolution>(client, "context_bind", { project_id: projects.two.project_id });
   assert.equal(switched.connection?.project_id, projects.two.project_id);
-  await contextTool(client, "context_unbind", { user_confirmed: true });
+  await contextTool(client, "context_unbind", {});
   const workspace = await mkdtemp(join(tmpdir(), "home-context-rejection-workspace-"));
   t.after(() => rm(workspace, { recursive: true, force: true }));
   const rejection = await homeContextStdio(t, { ...resident, workContext: "fresh-rejection-session", sessionTitle: "已有项目", workspace });
   const suggestions = await contextTool<{ suggested_projects: Array<{ project_id: string }> }>(rejection, "context_resolve");
   assert.ok(suggestions.suggested_projects.some(project => project.project_id === projects.one.project_id));
-  assert.equal((await contextTool<{ changed: boolean }>(rejection, "context_reject_suggestion", { project_id: projects.one.project_id, user_confirmed: true })).changed, true);
+  assert.equal((await contextTool<{ changed: boolean }>(rejection, "context_reject_suggestion", { project_id: projects.one.project_id })).changed, true);
   await rejection.close();
-  const input = { display_name: "真正由常驻服务创建", user_confirmed: true, idempotency_key: "create-from-real-stdio" };
+  const input = { display_name: "真正由常驻服务创建", idempotency_key: "create-from-real-stdio" };
   const created = await contextTool<Resolution>(client, "context_create_and_bind", input);
   assert.ok(created.connection);
   assert.equal((await contextTool<Resolution>(client, "context_create_and_bind", input)).connection?.project_id, created.connection.project_id);
-  const forged = await client.callTool({ name: "molis_work_v1_context_bind", arguments: { project_id: projects.one.project_id, user_confirmed: true, rebind_confirmed: true, actor_id: "fixture-user" } });
+  const forged = await client.callTool({ name: "molis_work_v1_context_bind", arguments: { project_id: projects.one.project_id, actor_id: "fixture-user" } });
   assert.equal(forged.isError, true); assert.match(JSON.stringify(forged), /mcp.unexpected_field/);
   await contextTool(client, "context_list_projects", {}, { "molis-work/sessionId": "late-native-session" });
   const persisted = await resident.catalog({ homeDirectory: resident.home }, catalog => ({
@@ -59,7 +57,7 @@ test("S-07 RAC-105-A-09: shipped stdio shares the resident Home for context tool
   const deleted = await contextTool<{ deletion: { actor_id: string } }>(client, "project_delete", { project_id: created.connection.project_id, delete_confirmed: true, idempotency_key: "delete-from-real-stdio" });
   assert.equal(deleted.deletion.actor_id, `runtime:codex:${projects.panel.panel_id}`);
   await contextTool(client, "project_delete", { project_id: created.connection.project_id, delete_confirmed: true, idempotency_key: "delete-from-real-stdio" });
-  await contextTool(client, "context_bind", { project_id: projects.two.project_id, user_confirmed: true });
+  await contextTool(client, "context_bind", { project_id: projects.two.project_id });
   await client.close();
   const restarted = await homeContextStdio(t, { ...resident, workContext: projects.panel.panel_id });
   assert.ok((await restarted.listTools()).tools.some(tool => tool.name === "molis_work_v1_context_resolve"));
@@ -70,18 +68,19 @@ test("S-07 RAC-105-A-09: shipped stdio shares the resident Home for context tool
 
 test("S-03/S-07 RAC-105-A-10: context transport refuses foreign authority, open metadata, stale instances and one-time replay without business writes", { timeout: 60_000 }, async t => {
   const resident = await homeContextHost(t);
-  const homeId = createHash("sha256").update(resolve(resident.home)).digest("hex"), endpoint = resident.origin + "/api/internal/runtime-context";
+  const homeId = createHash("sha256").update(resolve(resident.home)).digest("hex"), endpoint = resident.origin + "/api/internal/action-service";
   const metadata = { runtimeContext: { runtime_id: "codex", stable_work_context_id: "wire-session", host_declares_stable: true } };
   const protocol = { runtimeSessionId: "wire-native", runtimeSessionIdSource: "threadId" };
-  const envelope = { operation: "tool", home_id: homeId, instance_id: resident.host.instanceId, metadata, protocol, call_id: randomUUID(),
-    tool: { name: "molis_work_v1_context_create_and_bind", arguments: { display_name: "forbidden", user_confirmed: true, idempotency_key: "forbidden-create" } } };
+  const envelope = { operation: "context.tool", home_id: homeId, instance_id: resident.host.instanceId, metadata, protocol, call_id: randomUUID(),
+    tool: { name: "molis_work_v1_context_create_and_bind", arguments: { display_name: "forbidden", idempotency_key: "forbidden-create" } } };
   const send = (body: unknown, headers: Record<string, string> = {}, raw?: string) => fetch(endpoint, { method: "POST", headers: {
-    origin: resident.origin, "content-type": "application/json", "x-molis-work-control-token": resident.token, "x-molis-work-idempotency-key": randomUUID(), ...headers,
+    origin: resident.origin, "content-type": "application/json", "x-molis-work-control-token": resident.token, "x-molis-work-idempotency-key": randomUUID(),
+    "x-molis-work-operation": typeof (body as { operation?: unknown }).operation === "string" ? (body as { operation: string }).operation : "context.tool", ...headers,
   }, body: raw ?? JSON.stringify(body) });
   const original = homeStorageTree(resident.home);
   const badHeaders: Record<string, string>[] = [{ origin: "https://foreign.invalid" }, { "x-molis-work-control-token": "wrong-token" }, { "x-molis-work-control-token": "" }];
   for (const headers of badHeaders) assert.equal((await send(envelope, headers)).status, 403);
-  for (const patch of [{ actor_id: "fixture-user" }, { database_path: join(resident.home, "projects", "untrusted.db") }, { operation: "sql" }, { operation: ["tool"] }, { operation: { toString: "tool" } },
+  for (const patch of [{ actor_id: "fixture-user" }, { database_path: join(resident.home, "projects", "untrusted.db") }, { operation: "sql" }, { operation: ["context.tool"] }, { operation: { toString: "context.tool" } },
     { metadata: { ...metadata, actor_id: "fixture-user" } }, { metadata: { ...metadata, homeDirectory: resident.home } },
     { metadata: { runtimeContext: { ...metadata.runtimeContext, project_id: "forged" } } },
     { metadata: { runtimeContext: { ...metadata.runtimeContext, runtime_id: " " } } },
@@ -93,7 +92,7 @@ test("S-03/S-07 RAC-105-A-10: context transport refuses foreign authority, open 
   assert.equal((await send({}, {}, "{")).status, 400);
   assert.equal((await send({}, {}, " ".repeat(64 * 1024 + 1))).status, 413);
   const key = randomUUID();
-  const describe = { operation: "describe", home_id: homeId };
+  const describe = { operation: "context.describe", home_id: homeId };
   assert.equal((await send(describe, { "x-molis-work-idempotency-key": key })).status, 200);
   assert.equal((await send(describe, { "x-molis-work-idempotency-key": key })).status, 409);
   assert.deepEqual(homeStorageTree(resident.home), original);
@@ -103,13 +102,13 @@ test("S-03/S-07 RAC-105-A-GW-02: the retained context deletion gate refuses untr
   const resident = await homeContextHost(t);
   const project = await resident.catalog({ homeDirectory: resident.home }, catalog => catalog.createProject({ display_name: "只能由现行服务删除", actor_id: "fixture-user" }));
   const other = await resident.catalog({ homeDirectory: resident.home }, catalog => catalog.createProject({ display_name: "同一个键不能改删它", actor_id: "fixture-user" }));
-  const homeId = createHash("sha256").update(resolve(resident.home)).digest("hex"), endpoint = resident.origin + "/api/internal/runtime-context";
+  const homeId = createHash("sha256").update(resolve(resident.home)).digest("hex"), endpoint = resident.origin + "/api/internal/action-service";
   const input = { project_id: project.project_id, delete_confirmed: true, idempotency_key: "retained-context-delete" };
-  const envelope = { operation: "tool", home_id: homeId, instance_id: resident.host.instanceId,
+  const envelope = { operation: "context.tool", home_id: homeId, instance_id: resident.host.instanceId,
     metadata: { runtimeContext: { runtime_id: "codex", stable_work_context_id: "environment-session", host_declares_stable: true } },
     protocol: { runtimeSessionId: "protocol-session", runtimeSessionIdSource: "threadId" }, call_id: randomUUID(),
     tool: { name: "molis_work_v1_project_delete", arguments: input } };
-  const headers = () => ({ origin: resident.origin, "content-type": "application/json", "accept-language": "zh-CN", "x-molis-work-control-token": resident.token, "x-molis-work-idempotency-key": randomUUID() });
+  const headers = () => ({ origin: resident.origin, "content-type": "application/json", "accept-language": "zh-CN", "x-molis-work-control-token": resident.token, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-operation": "context.tool" });
   const post = (body: unknown, extra: Record<string, string> = {}) => fetch(endpoint, { method: "POST", headers: { ...headers(), ...extra }, body: JSON.stringify(body) });
   const original = homeStorageTree(resident.home);
   for (const method of ["GET", "PUT", "PATCH", "DELETE"]) {

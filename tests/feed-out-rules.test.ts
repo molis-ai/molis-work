@@ -11,17 +11,17 @@ import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ATTENTION_SCHEMA_SQL, AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
+import { ATTENTION_TABLE_SQL } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, openProjectVersionStores, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import {
   FEED_CAPTURE_ARTIFACT_TYPE_ID,
   feedCaptureArtifactId,
-  feedManifest,
   createFeedRuleHandlers, feedRuleActions,
 } from "@molis-ai/molis-work-plugin-feed";
-import { FEED_CAPTURE_SCENE_ID, FEED_PLUGIN_ID, INBOX_ADMIT_OPTION_ID } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_CAPTURE_SCENE_ID, INBOX_ADMIT_OPTION_ID } from "@molis-ai/molis-work-plugin-feed";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { FEED_API, feedTestRoutes } from "./fixtures/feed-http.js";
 
@@ -73,15 +73,11 @@ test("FVR-01 FVR-02 a capture line adds a version only when the captured content
     assert.equal(ingest(3, "Launch notes revised").updated, true);
     assert.deepEqual(line(), [[1, null], [2, 1]], "a source re-sending the same content writes nothing");
 
-    // Simulate opening a project whose capture versions were written before the product upgrade.
-    const previousVersion = "0.0.1";
-    assert.notEqual(feedManifest.version, previousVersion);
-    data.store.db.prepare("UPDATE library_artifact_versions SET producer_plugin_version = ? WHERE artifact_id = ?").run(previousVersion, artifactId);
     const beforeUpgradeReplay = versions();
     await tryRules();
-    assert.deepEqual(versions(), beforeUpgradeReplay, "trying the rules under a newer Feed leaves the stored versions intact");
+    assert.deepEqual(versions(), beforeUpgradeReplay, "trying the rules over unchanged content leaves the stored versions intact");
     assert.equal(ingest(4, "Launch notes revised").updated, true);
-    assert.deepEqual(versions(), beforeUpgradeReplay, "a source re-sending the same captured content after an upgrade writes nothing");
+    assert.deepEqual(versions(), beforeUpgradeReplay, "a source re-sending the same captured content writes nothing");
     assert.equal(data.feed.listInboxEntries(DEMO_PROJECT_ID).some(entry =>
       entry.subject_id === item.item_id && entry.reason === "artifact_out_failed"), false);
 
@@ -91,7 +87,6 @@ test("FVR-01 FVR-02 a capture line adds a version only when the captured content
     assert.deepEqual(afterContentChange.slice(0, 2), beforeUpgradeReplay);
     const newest = afterContentChange[2];
     assert.ok(newest);
-    assert.equal(newest.producer_plugin_version, feedManifest.version);
     assert.equal(newest.title, "Launch notes final");
     assert.equal((newest.payload as { title: string }).title, "Launch notes final");
     await tryRules();
@@ -414,6 +409,18 @@ test("out-rule CRUD rejects an empty match and can disable a rule", () => {
     );
     data.feed.outRules.delete(DEMO_PROJECT_ID, rule.rule_id);
     assert.equal(data.feed.outRules.list(DEMO_PROJECT_ID).length, 0);
+    const rules = data.feed.outRules;
+    for (const id of ["rule-z", "rule-a", "rule-m"]) {
+      const prepared = rules.prepareCreate(DEMO_PROJECT_ID, { name: id, match: { contains: "launch" } });
+      rules.saveCreate({ ...prepared, rule_id: id, created_at: "2026-11-01T00:00:00Z" });
+    }
+    const first = rules.page(DEMO_PROJECT_ID, { page_size: 1 });
+    assert.deepEqual(first.items.map(row => row.rule_id), ["rule-a"]);
+    assert.ok(first.next_cursor);
+    rules.delete(DEMO_PROJECT_ID, "rule-a");
+    const rest = rules.page(DEMO_PROJECT_ID, { cursor: first.next_cursor, page_size: 2 });
+    assert.deepEqual(rest.items.map(row => row.rule_id), ["rule-m", "rule-z"]);
+    assert.equal(rest.next_cursor, null);
   } finally {
     close(data);
   }
@@ -421,12 +428,10 @@ test("out-rule CRUD rejects an empty match and can disable a rule", () => {
 
 test("Attention records an Inbox entry for a failed 成果 output", () => {
   const db = openTestSqlite(":memory:");
-  db.exec("CREATE TABLE project_root (project_id TEXT PRIMARY KEY); INSERT INTO project_root (project_id) VALUES ('board');");
-  db.exec(ATTENTION_SCHEMA_SQL);
-  const attention = new AttentionModule(db, { exists: () => true });
+  db.exec(ATTENTION_TABLE_SQL);
+  const attention = ownedFeedPartitionAttention(db);
   const created = attention.commands.create({
     project_id: "board",
-    owner_plugin_uuid: FEED_PLUGIN_ID,
     subject_type: "feed_item",
     subject_id: "item-new",
     reason: "artifact_out_failed",
@@ -471,13 +476,16 @@ test("Feed out-rule HTTP CRUD is owned by Feed plugin routes", async (t) => {
     body: JSON.stringify({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }) });
   assert.equal(registered.status, 201, await registered.clone().text());
   const page = await (await webFetch(`${origin}${prefix}/`)).text();
-  assert.match(page, /data-feed-rule-instructions/);
+  // A rule by description is one of the person's judgment rules, written only in the personal space (统筹 12-05 ruling 2, #2657, not the
+  // user's words): a project's Feed offers no such field and points there instead. Was: the field was offered in every project.
+  assert.doesNotMatch(page, /data-feed-rule-instructions/);
+  assert.match(page, /data-feed-rule-elsewhere/);
   assert.match(page, /data-feed-out-rule-function-key/);
   const directory = await (await webFetch(`${origin}${prefix}${FEED_API}/out-rules/judgments`)).json() as { choices: { reference: { capability_id: string } }[] };
   assert.ok(directory.choices.some(choice => choice.reference.capability_id === "functions.rule.system_admit_inbox"));
   assert.doesNotMatch(page, /data-feed-add-out-rule-function-key/);
 
-  const published = (key: string) => ({ capability_id: `functions.rule.${key}`, version: 1, provider_id: "system.functions" });
+  const published = (key: string) => ({ capability_id: `functions.rule.${key}`, provider_id: "system.functions" });
   const unpublished = await webFetch(`${origin}${prefix}${FEED_API}/out-rules`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -607,7 +615,7 @@ test("Feed rule saves the fields it gives and keeps a field edited elsewhere whi
       }) });
     const client = bindActionClient(service, () => ({ actor_id: "fixture", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read", "feed:write"] }));
     const pending = client.invoke(feedRuleActions.update, { rule_id: rule.rule_id, patch: {
-      judgment: { capability_id: "fixture.judgment", version: 1, provider_id: "fixture" }, name: "旧页面修改" } });
+      judgment: { capability_id: "fixture.judgment", provider_id: "fixture" }, name: "旧页面修改" } });
     await ready;
     data.feed.outRules.update(DEMO_PROJECT_ID, rule.rule_id, { match: { contains: "另一窗口的新关键词" } });
     release(); await pending;
@@ -621,7 +629,7 @@ test("Feed rule saves the fields it gives and keeps a field edited elsewhere whi
 test("Feed rule save checks what it writes after the wait: no field it did not give, no unchecked judgment turned on, no automatic admission without inbox:write", async () => {
   const data = harness();
   try {
-    const J1 = { capability_id: "fixture.judgment", version: 1, provider_id: "fixture" }, J2 = { capability_id: "fixture.other", version: 1, provider_id: "fixture" };
+    const J1 = { capability_id: "fixture.judgment", provider_id: "fixture" }, J2 = { capability_id: "fixture.other", provider_id: "fixture" };
     let entered!: () => void, release!: () => void, ready!: Promise<void>;
     const gate = () => { ready = new Promise<void>(resolve => { entered = resolve; }); };
     const service = new ActionService();

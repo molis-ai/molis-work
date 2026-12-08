@@ -1,6 +1,5 @@
 import type { ActionDefinition, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { projectDirectoryActions, type ProjectDirectories, type ProjectDirectoryPage, type SourceKind } from "@molis-ai/molis-work-contracts/modules/projects";
-import { isProjectOutputWorkspaceId } from "@molis-ai/molis-work-module-projects";
+import { projectDirectoryActions, type ProjectDirectories, type ProjectDirectoryPage } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { pickLocalDirectory } from "./directory-picker.js";
 import { respondLocalWebRefusal } from "./web-http.js";
 
@@ -14,35 +13,33 @@ export interface ProjectWorkspaceHttpContext {
   respond(status: number, body: unknown): void;
   /** Opens the system folder window on the computer running this host. */
   pickDirectory(): ReturnType<typeof pickLocalDirectory>;
-  /** What the page draws besides the directories: the project's default output directory and whether it is made yet (`directoryPage`), from the directories already read for this request. */
+  /** What the page draws besides the directories: the project's default location and whether it is made yet (`directoryPage`), from the directories already read for this request. */
   defaultOutput(read: ProjectDirectories): Promise<{ workspace_id: string; made: boolean; tool_brought_ids?: readonly string[] }>;
 }
 
 /**
- * What the settings page draws besides `projects.directories.get@1`: which folder is the default output directory (shown by that name,
- * and offered to set back), whether it is made yet (it is made the first time it is used, SSC-24), what each source link's folder was,
- * and which folders were brought into the project by an external tool (`context_bind`) rather than linked by the person.
+ * What the settings page draws besides `projects.directories.get@1`: which folder is the project's default location (shown by that name,
+ * and offered to set back as the default directory), whether it is made yet (it is made the first time it is used, SSC-24), and which
+ * folders were brought into the project by an external tool (`context_bind`) rather than linked by the person.
  * Read for the page only; nothing here is a fact the page could change.
  */
 export function directoryPage(
-  directories: ProjectDirectories,
   defaultOutput: { workspace_id: string; made: boolean; tool_brought_ids?: readonly string[] },
 ): ProjectDirectoryPage & { tool_brought_ids?: string[] } {
-  const kind = (source: string): SourceKind => source === defaultOutput.workspace_id ? "former_default_output" : isProjectOutputWorkspaceId(source) ? "other_default_output" : "folder";
   const toolBrought = defaultOutput.tool_brought_ids ? [...defaultOutput.tool_brought_ids] : undefined;
   return {
     default_output_id: defaultOutput.workspace_id,
     default_output_made: defaultOutput.made,
-    source_kinds: Object.fromEntries(directories.source_links.map(link => [link.source_workspace_id, kind(link.source_workspace_id)])),
     ...(toolBrought && toolBrought.length > 0 ? { tool_brought_ids: toolBrought } : {}),
   };
 }
 
 /** The settings page's changes, each one of `projects.directories.*`, by the name the page posts. */
 const CHANGES: Readonly<Record<string, ActionDefinition<never, ProjectDirectories>>> = {
-  add_input: projectDirectoryActions.addInput as ActionDefinition<never, ProjectDirectories>,
-  remove_input: projectDirectoryActions.removeInput as ActionDefinition<never, ProjectDirectories>,
-  set_output: projectDirectoryActions.setOutput as ActionDefinition<never, ProjectDirectories>,
+  add: projectDirectoryActions.add as ActionDefinition<never, ProjectDirectories>,
+  remove: projectDirectoryActions.remove as ActionDefinition<never, ProjectDirectories>,
+  set_access: projectDirectoryActions.setAccess as ActionDefinition<never, ProjectDirectories>,
+  set_default: projectDirectoryActions.setDefault as ActionDefinition<never, ProjectDirectories>,
   repair: projectDirectoryActions.repair as ActionDefinition<never, ProjectDirectories>,
   map_source: projectDirectoryActions.mapSource as ActionDefinition<never, ProjectDirectories>,
   unmap_source: projectDirectoryActions.unmapSource as ActionDefinition<never, ProjectDirectories>,
@@ -68,7 +65,7 @@ async function pickWorkspace(context: ProjectWorkspaceHttpContext) {
  * `expected_revision`). Both answer the directories as the action does, with `page` for drawing them (`directoryPage`).
  */
 async function directories(context: ProjectWorkspaceHttpContext) {
-  const answer = async (read: ProjectDirectories) => ({ ...read, page: directoryPage(read, await context.defaultOutput(read)) });
+  const answer = async (read: ProjectDirectories) => ({ ...read, page: directoryPage(await context.defaultOutput(read)) });
   try {
     if (context.method === "GET") { context.respond(200, await answer(await context.actions.invoke(projectDirectoryActions.get, {}))); return; }
     const body = await context.readBody();
@@ -87,7 +84,7 @@ function workspaceRoute(method: string | undefined, pathname: string): ((context
 }
 
 /**
- * The project's inputs and output as the settings page reads and changes them, and the folder window that picks one. They are a project
+ * The project's folders as the settings page reads and changes them, and the folder window that picks one. They are a project
  * setting kept by the Home catalog; this only adapts the form to its actions, as the person under the project setting's permission. A
  * refused action answers by its kind and with its code; the folder window's answers (cancelled, busy, unavailable) are results.
  */

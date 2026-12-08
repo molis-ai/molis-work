@@ -1,8 +1,9 @@
 import { directoryWordProblems } from "./ui/directory-words.js";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { parsePluginSyncDeclaration } from "./plugin-sync.js";
+import { isReservedCapability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { knownPluginSyncFields, parsePluginSyncDeclaration } from "./plugin-sync.js";
 import { SURFACE_BROWSER_PERMISSION, type PluginDeclarationProblem, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { TEXT_REF_LIMITS, UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { isMemoryPluginScene } from "@molis-ai/molis-work-contracts/services/memory";
 import { inspectActionCrossReferences } from "./action-cross-references.js";
 import { inspectActionDeclarations } from "./action-declarations.js";
@@ -16,10 +17,8 @@ import { validateAdoptsDeclaration } from "./adopts-declaration.js";
 import { isRecord } from "./json-value.js";
 import { artifactDeclarationProblems } from "./artifact-declarations.js";
 import { backgroundDeclarationProblems } from "./background-declarations.js";
-import { demoSeedDeclarationProblems } from "./demo-seed-declarations.js";
 import { attentionDeclarationProblems, attentionSyncDeclarationProblems } from "./attention-declarations.js";
 import { readGroupDeclarationProblems } from "./read-group-declarations.js";
-import { taskSubjectDeclarationProblems } from "./task-subject-declarations.js";
 import { validatePresentationDeclaration } from "./presentation-declaration.js";
 import { connectionDeclarationProblems } from "./connection-declarations.js";
 import { databaseDeclarationProblems } from "./database-declarations.js";
@@ -41,9 +40,6 @@ import { uiHelpDeclarationProblems } from "./ui/on-demand-help.js";
 
 
 const ROUTE_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
-const NUMERIC = "(?:0|[1-9]\\d*)";
-const PRERELEASE_IDENTIFIER = "(?:0|[1-9]\\d*|[0-9A-Za-z-]*[A-Za-z-][0-9A-Za-z-]*)";
-const SEMVER = new RegExp(`^${NUMERIC}\\.${NUMERIC}\\.${NUMERIC}(?:-${PRERELEASE_IDENTIFIER}(?:\\.${PRERELEASE_IDENTIFIER})*)?(?:\\+[0-9A-Za-z-]+(?:\\.[0-9A-Za-z-]+)*)?$`, "u");
 
 /**
  * Validate the public wire shape before authors or tools use any Manifest fields. Reading a Manifest records nothing: each of its declarations
@@ -52,24 +48,26 @@ const SEMVER = new RegExp(`^${NUMERIC}\\.${NUMERIC}\\.${NUMERIC}(?:-${PRERELEASE
  */
 export function parsePluginManifest(input: unknown): PluginManifest {
   const manifest = record(input, "Manifest");
-  const publisher = record(manifest.publisher, "publisher");
+  const publisher = manifest.publisher === undefined ? undefined : record(manifest.publisher, "publisher");
   // A plugin's UUID, or a platform part's `system.<name>` (lower-case letters, digits and hyphens): the id stands in routes and file names.
   if (!text(manifest.plugin_uuid) || !isPluginOrPlatformId(manifest.plugin_uuid)
-    || !text(manifest.version) || !SEMVER.test(manifest.version)
-    || !text(manifest.name) || !text(publisher.publisher_id) || !text(publisher.signature)
+    || !text(manifest.name) || (publisher !== undefined && !text(publisher.publisher_id))
     || (manifest.kind !== "native" && manifest.kind !== "integration" && manifest.kind !== "app" && manifest.kind !== "content")) {
-    throw pluginErrors.manifest_invalid("Plugin Manifest 身份、名称、类型或版本不合法");
+    throw pluginErrors.manifest_invalid("Plugin Manifest 身份、名称或类型不合法");
   }
   // A text reference names its owner by this id and refuses a longer one, so a longer id would fail every page that draws the plugin's words.
-  if (manifest.plugin_uuid.length > TEXT_REF_LIMITS.owner) invalid(`plugin_uuid 最长 ${TEXT_REF_LIMITS.owner} 个字符`);
   // A plugin with only declarations is held to its own list of keys first, so a key it may not write is refused by name.
   if (manifest.kind === "content") { const problems = inspectContentPlugin(manifest); if (problems.length) refuseDeclarations(problems); }
   inspectOptionalDeclarations(manifest);
   inspectStateMachineDeclarations(manifest.state_machines, manifest.plugin_uuid);
-  inspectUpgradeCompatibility(manifest);
   inspectPresentation(manifest);
   if (manifest.memory_scene !== undefined && !isMemoryPluginScene(manifest.memory_scene)) {
     invalid('memory_scene 只能是 "common"，或这个插件自己的场景名：小写字母开头、只用小写字母、数字和连字符、至多 40 字，且不是 assistant、agent、both');
+  }
+  if (manifest.supersedes !== undefined) {
+    if (!text(manifest.supersedes) || !isPluginUuid(manifest.supersedes) || manifest.supersedes === manifest.plugin_uuid) {
+      invalid("supersedes 必须是另一个插件的 UUID");
+    }
   }
   if (!Array.isArray(manifest.entrypoints) || (manifest.entrypoints.length === 0 && manifest.kind !== "content")) {
     throw pluginErrors.entrypoint_missing("Plugin 至少需要一个 entrypoint");
@@ -94,6 +92,10 @@ export function parsePluginManifest(input: unknown): PluginManifest {
     }
     // Install means grant (user decision 2026-11-28): every declared permission is in effect once installed, so none is optional.
     if (Object.hasOwn(permission, "required")) throw pluginErrors.permission_invalid("Plugin permission 不再区分必需与可选：安装即授权，去掉 required");
+    // A capability only the platform writes (a person's stored allow, a directory, a space, a platform service) is never a Manifest line: the
+    // install sheet's agreement and the person's settings give it, so a Manifest cannot grant it to itself.
+    // Read as written but compared as the platform keys it, so a leading space or another letter case is no way past (security review 12-05).
+    if (isReservedCapability(permission.permission.trim().toLowerCase())) throw pluginErrors.permission_invalid(`${permission.permission} 由平台按本人的同意记录，插件清单不能声明`);
     permissions.add(permission.permission);
     if (permission.permission === SURFACE_BROWSER_PERMISSION) {
       // Coarse and exact, like a site rule: a path or query would make the declaration say less than it allows.
@@ -113,7 +115,6 @@ export function parsePluginManifest(input: unknown): PluginManifest {
   if (serviceProblems.length > 0) invalid(serviceProblems.join("；"));
   const capabilities = record(manifest.capabilities, "capabilities");
   strings(capabilities.provides, "capabilities.provides");
-  strings(capabilities.consumes, "capabilities.consumes");
   for (const field of ["artifacts", "process_items"] as const) {
     if (field === "process_items" && manifest.process_items === undefined) continue;
     const declared = record(manifest[field], field);
@@ -156,7 +157,11 @@ export function parsePluginManifest(input: unknown): PluginManifest {
   assertDeclarations(parsed, ui);
   const directory = directoryWordProblems(parsed);
   if (directory.length) throw pluginErrors.declaration_invalid(directory.join("；"));
-  return readManifestRefreshFields(manifest) as PluginManifest;
+  const read = readManifestRefreshFields(manifest) as PluginManifest;
+  // Unknown sync keys were ignored by validation and are not carried into the effective manifest either.
+  const effective = read.sync ? { ...read, sync: knownPluginSyncFields(read.sync) } : read;
+  if (!effective.publisher || Object.keys(effective.publisher).length === 1) return effective;
+  return { ...effective, publisher: { publisher_id: effective.publisher.publisher_id } };
 }
 
 function inspectOptionalDeclarations(manifest: Record<string, unknown>): void {
@@ -165,67 +170,12 @@ function inspectOptionalDeclarations(manifest: Record<string, unknown>): void {
   catch (error) { invalid(error instanceof Error ? error.message : "同步声明不合法"); }
 }
 
-const SUMMARY_LIMIT = 120;
 
-/** What the market and the page heading show (W5-02 B2): `summary` is non-empty and at most 120 characters once trimmed. */
+/** What the market and the page heading show (W5-02 B2): `summary` is non-empty once trimmed. */
 function inspectPresentation(manifest: Record<string, unknown>): void {
   const summary = typeof manifest.summary === "string" ? manifest.summary.trim() : null;
-  if (manifest.summary !== undefined && (!summary || [...summary].length > SUMMARY_LIMIT)) invalid(`summary 必须是不超过 ${SUMMARY_LIMIT} 字的非空文字`);
+  if (manifest.summary !== undefined && !summary) invalid(`summary 必须是非空文字`);
   if (Object.hasOwn(manifest, "name_en")) invalid("Manifest 不接收 name_en：请声明 name_text 并在语言文件中写词");
-}
-
-function inspectUpgradeCompatibility(manifest: Record<string, unknown>): void {
-  const value = manifest.upgrade_compatibility;
-  if (value === undefined) return;
-  const compatibility = record(value, "upgrade_compatibility");
-  const fields = ["compatible_from_versions", "migratable_from_versions"] as const;
-  const seen = new Set<string>();
-  let count = 0;
-  for (const field of fields) {
-    const versions = compatibility[field];
-    if (versions === undefined) continue;
-    if (!Array.isArray(versions)) invalid(`upgrade_compatibility.${field} 必须为数组`);
-    count += versions.length;
-    for (const version of versions) {
-      if (typeof version !== "string" || !SEMVER.test(version) || seen.has(version)) {
-        invalid("升级来源必须是不重复的精确 SemVer；每个来源只能声明为兼容或可迁移之一");
-      }
-      const isSameVersion = version === manifest.version;
-      if (isSameVersion && field !== "compatible_from_versions") {
-        invalid("同版本 Manifest 只能声明为直接兼容，不能声明为可迁移");
-      }
-      if (!isSameVersion && comparePluginVersions(version, String(manifest.version)) >= 0) {
-        invalid("升级来源版本必须早于当前 Manifest 版本");
-      }
-      seen.add(version);
-    }
-  }
-  if (count === 0) invalid("upgrade_compatibility 至少要声明一个兼容或可迁移来源版本");
-}
-
-export function comparePluginVersions(left: string, right: string): number {
-  const parse = (value: string) => {
-    const withoutBuild = value.split("+", 1)[0]!;
-    const separator = withoutBuild.indexOf("-");
-    const core = separator < 0 ? withoutBuild : withoutBuild.slice(0, separator);
-    return { core: core.split(".").map(BigInt), prerelease: separator < 0 ? null : withoutBuild.slice(separator + 1).split(".") };
-  };
-  const a = parse(left), b = parse(right);
-  for (let index = 0; index < 3; index += 1) {
-    if (a.core[index] !== b.core[index]) return a.core[index]! < b.core[index]! ? -1 : 1;
-  }
-  if (a.prerelease === null || b.prerelease === null) {
-    return a.prerelease === b.prerelease ? 0 : a.prerelease === null ? 1 : -1;
-  }
-  for (let index = 0; index < Math.min(a.prerelease.length, b.prerelease.length); index += 1) {
-    const leftPart = a.prerelease[index]!, rightPart = b.prerelease[index]!;
-    if (leftPart === rightPart) continue;
-    const leftNumeric = /^\d+$/u.test(leftPart), rightNumeric = /^\d+$/u.test(rightPart);
-    if (leftNumeric && rightNumeric) return BigInt(leftPart) < BigInt(rightPart) ? -1 : 1;
-    if (leftNumeric !== rightNumeric) return leftNumeric ? -1 : 1;
-    return leftPart < rightPart ? -1 : 1;
-  }
-  return a.prerelease.length === b.prerelease.length ? 0 : a.prerelease.length < b.prerelease.length ? -1 : 1;
 }
 
 function blueprintDeclarationProblems(manifest: PluginManifest, ui: Record<string, unknown>): PluginDeclarationProblem[] {
@@ -290,15 +240,12 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   problems.push(...inspectPortPermissions(parsed));
   problems.push(...artifactDeclarationProblems(parsed));
   problems.push(...inspectContextDeclarations(parsed));
-  problems.push(...backgroundDeclarationProblems(parsed.background, declaredPermissions, parsed.actions));
+  problems.push(...backgroundDeclarationProblems(parsed.background, declaredPermissions));
   problems.push(...retiredDeclarationProblems(parsed));
-  problems.push(...demoSeedDeclarationProblems(parsed.demo_seed, parsed.actions));
-  problems.push(...connectionDeclarationProblems(parsed.connections, declaredPermissions, undefined,
-    Array.isArray(parsed.integrations) && parsed.integrations.some(item => isRecord(item) && item.kind === "source")));
+  problems.push(...connectionDeclarationProblems(parsed.connections, declaredPermissions));
   problems.push(...integrationDeclarationProblems(parsed));
   problems.push(...attentionDeclarationProblems(parsed.attention, declaredPermissions), ...attentionSyncDeclarationProblems(parsed));
   problems.push(...readGroupDeclarationProblems(parsed.read_groups, parsed.actions));
-  problems.push(...taskSubjectDeclarationProblems(parsed.task_subjects, parsed.actions));
   problems.push(...validatePresentationDeclaration(parsed));
   problems.push(...partitionDeclarationProblems(parsed));
   if (problems.length) refuseDeclarations(problems);
@@ -391,18 +338,13 @@ function inspectRequirementDeclarations(parsed: PluginManifest): string[] {
   const requires = parsed.requires;
   if (requires === undefined) return [];
   const problems: string[] = [];
-  const consumes = new Set(parsed.capabilities.consumes);
   const seen = new Set<string>();
   for (const requirement of requires) {
     if (!text(requirement.capability_id)) {
       problems.push("依赖缺少 Capability ID");
       continue;
     }
-    if (!Number.isSafeInteger(requirement.version) || requirement.version < 1) {
-      problems.push(`依赖 ${requirement.capability_id} 的版本无效`);
-      continue;
-    }
-    const key = `${requirement.capability_id}@${requirement.version}`;
+    const key = `${requirement.capability_id}`;
     if (seen.has(key)) {
       problems.push(`依赖重复：${key}`);
       continue;
@@ -410,11 +352,6 @@ function inspectRequirementDeclarations(parsed: PluginManifest): string[] {
     seen.add(key);
     if (!text(requirement.reason)) {
       problems.push(`依赖 ${key} 必须说明用途`);
-    }
-    // A plugin with only declarations calls nothing, so its `consumes` stays empty; its `requires` only decides whether it can be
-    // enabled (specs/skill-packs/contract-design.md §3, batch 08 coordinator 2026-11-06).
-    if (parsed.kind !== "content" && !consumes.has(requirement.capability_id)) {
-      problems.push(`依赖 ${key} 未列入 capabilities.consumes`);
     }
   }
   return problems;

@@ -21,17 +21,15 @@ export const ONBOARDING_DISMISS_CLIENT_SCRIPT = `
     };
     const dismiss = async (kind) => {
       const mode = document.body.dataset.onboardingMode || "update";
-      const returnHref = new URLSearchParams(location.search).get("desktop") === "1"
-        || document.body.dataset.nativeDesktop === "true" ? "/?desktop=1" : "/";
       if (mode === "new_project") {
-        location.assign(returnHref);
+        location.assign("/");
         return;
       }
       dismissButtons.forEach((button) => { button.disabled = true; });
       setGlobalError("");
       try {
         await molisWorkRequest("/api/onboarding/dismiss", {body:{kind,user_confirmed:true},fallback:globalThis.t.text("workbench.control.could-not-save-onboarding-progress")});
-        location.assign(returnHref);
+        location.assign("/");
       } catch (error) {
         setGlobalError(error);
         dismissButtons.forEach((button) => { button.disabled = false; });

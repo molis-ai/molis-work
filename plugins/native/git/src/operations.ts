@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { parseFilePath } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import type { PluginVcsClient, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import type { PluginFileChangesReviewDocument, PluginReviewField } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
+import { conflictBlocks, hasConflictBlock } from "./conflict-blocks.js";
 import { parsePorcelainStatus } from "./porcelain.js";
 import { headCommit, statusWithoutHelpers } from "./repository.js";
 import type { OwnedTextRef, TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -61,11 +62,10 @@ const configured = async (vcs: PluginVcsClient, workspaceId: string, key: string
 export const repositoryRoot = (vcs: PluginVcsClient, workspaceId: string) => text(vcs, workspaceId, ["rev-parse", "--show-toplevel"]);
 
 async function effectivePushTargets(vcs: PluginVcsClient, workspaceId: string): Promise<Array<{ name: string; url: string }>> {
-  const rows: Array<{ name: string; url: string }> = [];
-  for (const name of (await text(vcs, workspaceId, ["remote"])).split("\n").filter(Boolean)) {
-    for (const url of (await text(vcs, workspaceId, ["remote", "get-url", "--push", "--all", "--", name])).split("\n").filter(Boolean)) rows.push({ name, url });
-  }
-  return rows;
+  const names = (await text(vcs, workspaceId, ["remote"])).split("\n").filter(Boolean);
+  // Each remote's push URLs are read at the same time (B-07), and listed in the order of the remotes.
+  const urls = await Promise.all(names.map(name => text(vcs, workspaceId, ["remote", "get-url", "--push", "--all", "--", name])));
+  return names.flatMap((name, i) => urls[i]!.split("\n").filter(Boolean).map(url => ({ name, url })));
 }
 
 const CONFLICT_FILE_LIMIT = 1024 * 1024;
@@ -91,16 +91,22 @@ async function conflictFingerprint(context: GitReadContext, workspaceId: string,
 /** Where committing, branching, pushing or opening a PR starts from, with the fingerprint an operation is held to. */
 export async function readGitSummary(context: GitReadContext, workspaceId: string): Promise<WorkspaceGitSummary> {
   const { vcs } = context;
-  const porcelain = await statusWithoutHelpers(vcs, workspaceId, ["--porcelain=v1", "-z", "--branch", "--untracked-files=all"]);
+  // These reads take no lock and depend on none of the others, so they run at the same time (B-07).
+  const [porcelain, headOrUnborn, refs, remotes, mergeHead, index] = await Promise.all([
+    statusWithoutHelpers(vcs, workspaceId, ["--porcelain=v1", "-z", "--branch", "--untracked-files=all"]),
+    // The porcelain branch header names the branch but not its commit; HEAD is read on its own.
+    headCommit(vcs, workspaceId),
+    text(vcs, workspaceId, ["for-each-ref", "--format=%(refname:short)", "refs/heads"]),
+    effectivePushTargets(vcs, workspaceId),
+    optional(vcs, workspaceId, ["rev-parse", "-q", "--verify", "--end-of-options", "MERGE_HEAD"]),
+    text(vcs, workspaceId, ["diff", "--cached", "--raw", "--no-abbrev", "-z"]),
+  ]);
   const status = parsePorcelainStatus({ stdout: porcelain });
   const branch = status.head.kind === "detached" ? null : status.head.name;
-  // The porcelain branch header names the branch but not its commit; HEAD is read on its own.
-  const head = status.head.kind === "unborn" ? null : await headCommit(vcs, workspaceId);
-  const branches = (await text(vcs, workspaceId, ["for-each-ref", "--format=%(refname:short)", "refs/heads"])).split("\n").filter(Boolean);
-  const remotes = await effectivePushTargets(vcs, workspaceId);
-  const merging = (await optional(vcs, workspaceId, ["rev-parse", "-q", "--verify", "--end-of-options", "MERGE_HEAD"])) !== null;
+  const head = status.head.kind === "unborn" ? null : headOrUnborn;
+  const branches = refs.split("\n").filter(Boolean);
+  const merging = mergeHead !== null;
   const staged = status.staged.map(change => ({ path: change.path.join("/"), status: change.code[0] ?? "M" }));
-  const index = await text(vcs, workspaceId, ["diff", "--cached", "--raw", "--no-abbrev", "-z"]);
   const conflicts = await Promise.all(status.conflicted.map(async change => {
     const name = change.path.join("/");
     return [name, await conflictFingerprint(context, workspaceId, name)];
@@ -150,7 +156,6 @@ const worded = (label: string, value_text: OwnedTextRef): PluginReviewField => (
 
 const ACTION_TOOL: Record<GitOperation["action"], string> = { commit: "git-commit", "branch-create": "git-branch-create", "branch-switch": "git-branch-switch", push: "git-push", "pr-create": "git-pr-create",
   merge: "git-merge", pull: "git-pull", resolve: "git-resolve", "merge-abort": "git-merge-abort" };
-const CONFLICT_MARKER = /^(<{7}|={7}|>{7}|\|{7})(\s|$)/m;
 
 /** A conflicted file as it stands, markers included, with the two sides' names. Reads only. */
 export async function readConflictFile(context: GitReadContext, workspaceId: string, file: string): Promise<{ outcome: "conflict-file"; path: string; text: string; conflicts: number; ours: string; theirs: string; revision: string }> {
@@ -161,7 +166,7 @@ export async function readConflictFile(context: GitReadContext, workspaceId: str
   const merging = await optional(context.vcs, workspaceId, ["rev-parse", "-q", "--verify", "--end-of-options", "MERGE_HEAD"]);
   // A side Git cannot name is ":ours" or ":theirs", which the page says in the viewer's language.
   const theirs = merging ? (await optional(context.vcs, workspaceId, ["name-rev", "--name-only", "--no-undefined", "--end-of-options", merging])) ?? merging.slice(0, 8) : ":theirs";
-  return { outcome: "conflict-file", path: file, text: read.text, conflicts: (read.text.match(/^<{7}(\s|$)/gm) ?? []).length, ours: summary.branch ?? ":ours", theirs, revision: summary.revision };
+  return { outcome: "conflict-file", path: file, text: read.text, conflicts: conflictBlocks(read.text).length, ours: summary.branch ?? ":ours", theirs, revision: summary.revision };
 }
 
 /** A merge or pull that stopped on conflicts did its part: it says which files wait for the person, not that it failed. */
@@ -322,7 +327,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
     case "resolve": {
       const file = operation.path.trim(), content = operation.content.replace(/\r\n/g, "\n");
       if (!summary.conflicted.includes(file)) throw gitRefusal("git.error.no-conflict");
-      if (CONFLICT_MARKER.test(content)) throw gitRefusal("git.error.resolution-has-markers");
+      if (hasConflictBlock(content)) throw gitRefusal("git.error.resolution-has-markers");
       if (Buffer.byteLength(content) > CONFLICT_FILE_LIMIT) throw gitRefusal("git.error.resolution-too-long");
       const reviewed = await readConflictSnapshot(context, workspaceId, file);
       const index = (await vcs.indexState({ directory: where })).checksum;

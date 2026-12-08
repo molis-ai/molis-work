@@ -4,7 +4,6 @@ import { createIsolatedPluginHarness, IsolatedHostBoundaryError } from "../dist/
 
 const makeView = (capability_id, version, provider_id) => ({
   capability_id,
-  version,
   ...(provider_id ? { provider_id } : {}),
   title: capability_id,
   description: capability_id,
@@ -38,7 +37,7 @@ test("D85 isolated plugin harness mounts only the target plugin and refuses unmo
 
   assert.deepEqual(harness.mountedPluginIds, ["plugin-alpha"]);
   const created = await harness.boundActions.invoke(
-    { capability_id: "alpha.items.create", version: 1 },
+    { capability_id: "alpha.items.create" },
     { title: "Isolated task" },
   );
   assert.deepEqual(created, { id: "item-1", input: { title: "Isolated task" } });
@@ -46,7 +45,7 @@ test("D85 isolated plugin harness mounts only the target plugin and refuses unmo
   assert.deepEqual(harness.events, [{ pluginId: "plugin-alpha", event: "alpha.created", payload: { id: "item-1" } }]);
 
   await assert.rejects(
-    () => harness.boundActions.invoke({ capability_id: "beta.items.list", version: 1 }, {}),
+    () => harness.boundActions.invoke({ capability_id: "beta.items.list" }, {}),
     (error) => error instanceof IsolatedHostBoundaryError && error.code === "ISOLATED_HOST_CROSS_PLUGIN_DENIED",
   );
 
@@ -62,7 +61,7 @@ test("D85 isolated plugin harness allows explicit boundary stubs without loading
         id: "plugin-alpha",
         actions: [makeView("alpha.ping", 1, "plugin-alpha")],
         invoke: async (_ref, _input, _caller, runtime) => {
-          const clock = await runtime.actions.invoke({ capability_id: "system.clock.now", version: 1 }, {});
+          const clock = await runtime.actions.invoke({ capability_id: "system.clock.now" }, {});
           return { ok: true, clock };
         },
       },
@@ -75,7 +74,7 @@ test("D85 isolated plugin harness allows explicit boundary stubs without loading
     ],
   });
 
-  const result = await harness.boundActions.invoke({ capability_id: "alpha.ping", version: 1 }, {});
+  const result = await harness.boundActions.invoke({ capability_id: "alpha.ping" }, {});
   assert.deepEqual(result, { ok: true, clock: "2026-12-06T00:00:00Z" });
   assert.deepEqual(harness.mountedPluginIds, ["plugin-alpha"]);
 });

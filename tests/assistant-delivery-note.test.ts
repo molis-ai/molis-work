@@ -43,7 +43,7 @@ const full = (end: "completed" | "failed" | "stopped" | "cancelled" = "completed
   turn("a1", "好的", undefined, "assistant"),
 ], {
   objects: [result("a", "周报"), result("b", "纪要", { state: "missing" }), result("c", "附件", { open: undefined }), { ...result("d", "来源页"), relation: "origin" }, { ...result("e", "素材"), relation: "material" }],
-  delegated: [{ work_id: "c1", title: "查数据", state: "completed", follow_ups: 0, created_at: "2026-10-02T09:00:00.000Z" }, { work_id: "c2", title: "排版", state: "running", follow_ups: 0, created_at: "2026-10-02T09:00:00.000Z" }, { work_id: "c3", title: "被收回的", state: "running", follow_ups: 0, taken_back: true }],
+  delegated: [{ work_id: "c1", title: "查数据", state: "completed", follow_ups: 0, created_at: "2026-10-02T09:00:00.000Z" }, { work_id: "c2", title: "排版", state: "running", follow_ups: 0, created_at: "2026-10-02T09:00:00.000Z" }, { work_id: "c3", title: "被收回的", state: "running", follow_ups: 0, taken_back: true, created_at: "2026-10-02T09:00:00.000Z" }],
   queued_inputs: [{ input_id: "q1", text: "顺便发给团队", source: "person" }, { input_id: "q2", text: "Molis 补的一句", source: "host" }, { input_id: "q3", text: "另一个会话说的", source: "peer" }] satisfies AgentQueuedInput[],
 });
 

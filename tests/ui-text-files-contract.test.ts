@@ -23,7 +23,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/ui";
 import { parseUiLanguageCatalog } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-import { BROWSER_SNAPSHOT, FONT_SCHEME, LOCALE_EN, LOCALE_ZH, MINIMAL_SKIN, REGISTRY, SERVER_SNAPSHOT, SKIN, SPEC } from "./fixtures/ui-files-types.ts";
+import { BROWSER_SNAPSHOT, FONT_SCHEME, LOCALE_EN, LOCALE_ZH, MINIMAL_SKIN, REGISTRY, SERVER_SNAPSHOT, SKIN, SPEC } from "./fixtures/ui-files-samples.js";
 
 // The types and the current format constants of FSS-46 (specs/font-and-skin-system/spec.md §11): what a parser hands back and what it compares
 // against. The other half is the parsers' and is proved with them in slice T5: unknown fields and repeated names in a real file, dangerous
@@ -60,16 +60,13 @@ test("FSS-46 (types): the samples compile as an author's package, and every mark
   assert.ok(expected.length >= 37, `the fixture keeps its refusals, found ${expected.length}`);
 });
 
-test("FSS-46 (types): each file has a current format version and a byte limit, and the limits are the ones the design names", () => {
+test("FSS-46 (types): each file has a current format version and JSON depth floor (L5-07), with no per-file byte caps (decision 70)", () => {
   // Not the numbers themselves: moving a format on changes the JSON files, and nothing here.
   assert.deepEqual(Object.keys(UI_FORMAT_VERSIONS), ["spec", "skin", "font", "locale", "languages", "registry"]);
   for (const version of Object.values(UI_FORMAT_VERSIONS)) assert.ok(Number.isInteger(version) && version > 0, `format version ${version}`);
-  assert.deepEqual(UI_FILE_LIMITS, { spec: 262_144, skin: 65_536, font: 65_536, locale: 1_048_576, registry: 65_536, depth: 12 });
-  for (const file of Object.keys(UI_FORMAT_VERSIONS)) assert.ok((file === "languages" ? "registry" : file) in UI_FILE_LIMITS, `${file} has no byte limit`);
+  assert.deepEqual(UI_FILE_LIMITS, { depth: 12 });
   const languages = JSON.stringify({ format_version: UI_FORMAT_VERSIONS.languages, default: "en", languages: [{ tag: "en", html_lang: "en", intl: "en", direction: "ltr", name: "English" }] });
-  assert.ok(parseUiLanguageCatalog(languages.padEnd(UI_FILE_LIMITS.registry)).ok);
-  const oversized = parseUiLanguageCatalog(languages.padEnd(UI_FILE_LIMITS.registry + 1));
-  assert.ok(!oversized.ok && oversized.problems.some(problem => problem.code === "ui.file_too_large"));
+  assert.ok(parseUiLanguageCatalog(languages.padEnd(70_000)).ok);
 });
 
 test("FSS-46 (types): only the kinds of file that ship are registry kinds, and the listed values are the types' values", () => {
@@ -100,7 +97,6 @@ test("FSS-46 (types): the valid samples hold the current format, patterns and li
   for (const [file, sample] of samples) {
     assert.equal(sample.format_version, UI_FORMAT_VERSIONS[file]);
     assert.deepEqual(JSON.parse(JSON.stringify(sample)), sample);
-    assert.ok(Buffer.byteLength(JSON.stringify(sample)) < UI_FILE_LIMITS[file], `${file} is within its limit`);
   }
   for (const ref of [SPEC, SPEC.baseline_skin, SPEC.baseline_font, SKIN, SKIN.spec, SKIN.recommended_font, MINIMAL_SKIN, FONT_SCHEME]) assertRef(ref);
   for (const skin of [SKIN, MINIMAL_SKIN]) for (const tokens of skinMaps(skin)) Object.values(tokens).forEach(assertToken);

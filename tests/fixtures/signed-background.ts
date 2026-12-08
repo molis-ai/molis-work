@@ -10,8 +10,8 @@ import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/serv
 import { partitionRoot } from '@molis-ai/molis-work-module-projects';
 import { pluginInstallActions } from '@molis-ai/molis-work-app-local-host';
 import { fixture, person, ref } from './home-sandbox.js';
-import { newPublisher, signedPackage } from './code-package.js';
-import { projectInstallation } from './signed-package-host.js';
+import { packageAuthor, codeBundle } from './code-package.js';
+import { projectInstallation } from './installed-package-host.js';
 import { serveTestHost, type TestProject } from './test-home.js';
 import { partitionInstallation } from './home-runtime.js';
 import { setInstallGrant } from './runtime-grants.js';
@@ -35,7 +35,7 @@ type Declared = NonNullable<PluginManifest['actions']>[number];
 function declaredActions(): Declared[] {
   const action = (id: string, operation: 'query' | 'command', permissions: string[], input: Record<string, unknown>, output: Record<string, unknown>,
     extra: Partial<Declared['action']> = {}): Declared => ({
-    capability_id: id, version: 1, operation, action: { title: id, description: `The background fixture's ${id}.`, kind: operation === 'query' ? 'query' : 'operation',
+    capability_id: id, operation, action: { title: id, description: `The background fixture's ${id}.`, kind: operation === 'query' ? 'query' : 'operation',
       effect: operation === 'query' ? 'read' : 'local_write', scope: 'project', audiences: ['user', 'agent', 'workflow', 'mcp'], permissions, subject_kinds: [],
       input_schema: input, output_schema: output, ...extra } });
   return [
@@ -43,7 +43,7 @@ function declaredActions(): Declared[] {
     // The launcher: a concurrent command that declares the job its run keeps, and every permission the run's writes need.
     action(BACKGROUND_ACTIONS.launch, 'command', ['jobs:read', 'jobs:write', 'owner-files:write', 'storage:private'],
       { type: 'object', properties: { text }, required: ['text'] }, jobOutput, { scheduling: 'concurrent',
-        background_job: { status: { capability_id: BACKGROUND_ACTIONS.status, version: 1 }, id: 'job_id', input: 'job_id', state: 'state', done: ['done'], failed: ['failed'] } }),
+        background_job: { status: { capability_id: BACKGROUND_ACTIONS.status }, id: 'job_id', input: 'job_id', state: 'state', done: ['done'], failed: ['failed'] } }),
     action(BACKGROUND_ACTIONS.status, 'query', ['jobs:read'], jobInput, jobOutput),
     action(BACKGROUND_ACTIONS.cancel, 'command', ['jobs:read'], { type: 'object', properties: { job_id: text, execution_id: text }, required: ['job_id', 'execution_id'] }, jobOutput),
     action(BACKGROUND_ACTIONS.release, 'command', ['storage:private'], jobInput, { type: 'boolean' }),
@@ -118,8 +118,8 @@ export default {
 `;
 
 /** The signed code package: a partition library for its jobs, a `data` directory of owner files, and one launcher that keeps background runs. */
-export function signedBackgroundPackage(publisher = newPublisher(), options: { version?: string; id?: string } = {}): PluginPackageBundle {
-  return signedPackage(publisher, (files, manifest) => {
+export function signedBackgroundPackage(publisher = packageAuthor(), options: { version?: string; id?: string } = {}): PluginPackageBundle {
+  return codeBundle(publisher, (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = CODE;
     return { ...manifest, name: 'Background jobs',
       permissions: BACKGROUND_PERMISSIONS.map(permission => ({ permission, reason: 'Keep and run background jobs' })),
@@ -158,7 +158,7 @@ export async function backgroundRig(t: TestContext) {
   /** One permission taken from or given back to the installation through the Runtime's own grant(): installing granted every declared one. */
   const set = async (permission: string,granted: boolean) => {const {platform,install}=await partitionInstallation(h.host,main,BACKGROUND_ID);await setInstallGrant(platform.runtime,install.install_id,permission,granted);};
   const call = (id: keyof typeof BACKGROUND_ACTIONS,input: unknown,who=caller(),project: TestProject = main) =>
-    client(project).invoke(who,{capability_id:BACKGROUND_ACTIONS[id],version:1},input);
+    client(project).invoke(who,{capability_id:BACKGROUND_ACTIONS[id]},input);
   const root = (project: TestProject = main) => partitionRoot(realpathSync(h.home),project.project_id);
   const dbPath = (project: TestProject = main) => join(root(project),'libraries',BACKGROUND_ID+'.db');
   const read = (sql: string,parameters: string[]=[],project: TestProject = main) => {const db=new DatabaseSync(dbPath(project),{readOnly:true});try{return db.prepare(sql).all(...parameters)}finally{db.close()}};

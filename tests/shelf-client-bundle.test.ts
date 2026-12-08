@@ -8,8 +8,6 @@ import { isProductSource, scanTree, workingTreeSnapshot } from "../scripts/gates
 import { HOTKEY_OCCUPIED, HOTKEY_RECORDING, SHELF_RECIPES } from "@molis-ai/molis-work-module-shelf";
 import {
   SHELF_CLIENT_FACTORY_SCRIPT,
-
-  SHELF_SETTINGS_CLIENT_SCRIPT,
   renderShelfWorkbench,
 } from "@molis-ai/molis-work-module-shelf/surface";
 
@@ -49,7 +47,7 @@ test("RAC-164 every word the Shelf page's client and drawn list say has a stable
   // The chord words the module's own errors and the settings page's drawn page speak are the ones the bundle shows.
   assert.equal(pageText("zh", "shelf")("shelf.settings.hotkey-occupied"), HOTKEY_OCCUPIED);
   assert.equal(pageText("zh", "shelf")("shelf.settings.hotkey-recording"), HOTKEY_RECORDING);
-  const html = withPageText("en", ["shelf"], () => renderShelfWorkbench({ materials: [], results: [], clipboard: [], selected_id: null, primitives: { escape: String } }));
+  const html = withPageText("en", ["shelf"], () => renderShelfWorkbench({ materials: [], results: [], clipboard: [], selected_id: null, primitives: { escape: String, text: pageText("en", "shelf") } }));
   assert.ok(html.includes(pageText("en", "shelf")("shelf.ui.clipboard-history")), "the server draws the shipped label");
   assert.doesNotMatch(html, /[一-鿿]/u, "no Chinese is drawn into the list directly");
 });
@@ -76,8 +74,7 @@ test("RAC-165 the Shelf page's client is typed browser code bundled by esbuild, 
   assert.match(readFileSync(join(BROWSER, "request.ts"), "utf8"), /molisWorkRequest/);
   const pkg = JSON.parse(readFileSync("modules/shelf/package.json", "utf8")) as { scripts: Record<string, string>; devDependencies?: Record<string, string> };
   assert.match(pkg.scripts.build, /tsc -p tsconfig\.browser\.json/, "the build type-checks the browser code");
-  assert.match(pkg.scripts.build, /esbuild src\/surface\/browser\/factory\.ts --bundle/, "and bundles the page's client");
-  assert.match(pkg.scripts.build, /esbuild src\/surface\/browser\/settings\/factory\.ts --bundle/, "and the settings page's");
+  assert.match(pkg.scripts.build, /esbuild src\/surface\/browser\/factory\.ts --bundle/, "and bundles the page and settings client in one srcdoc factory");
   assert.match(pkg.scripts.typecheck, /tsc -p tsconfig\.browser\.json/, "and so does the type check");
   const root = JSON.parse(readFileSync("package.json", "utf8")) as { devDependencies: Record<string, string> };
   assert.equal(pkg.devDependencies?.esbuild, root.devDependencies.esbuild, "esbuild is the package's own dev dependency, at the root's version");
@@ -89,18 +86,12 @@ test("RAC-165 the Shelf page's client is typed browser code bundled by esbuild, 
   assert.doesNotMatch(SHELF_CLIENT_FACTORY_SCRIPT, /molisWorkControlHeaders|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/u, "requests go through molisWorkRequest and the plugin id comes from the host");
 });
 
-test("RAC-166 the Shelf settings page's client is bundled the same way, with the chord tables and the route put in front of it", () => {
-  assert.doesNotThrow(() => new Function(SHELF_SETTINGS_CLIENT_SCRIPT), "the settings client is a script");
-  assert.match(SHELF_SETTINGS_CLIENT_SCRIPT, /^\(\(\) => \{\nconst SHELF_HOTKEY_TABLES = \{"codes":\{/u);
-  assert.match(SHELF_SETTINGS_CLIENT_SCRIPT, /const SHELF_SETTINGS_API = "\/api\/platform\/shelf";/u);
-  assert.match(SHELF_SETTINGS_CLIENT_SCRIPT, /molisWorkRefreshShelfPreferences/u);
-  assert.doesNotMatch(SHELF_SETTINGS_CLIENT_SCRIPT, /shelf_apply_hotkeys|shelf_sync_device_preferences/u);
-  assert.match(SHELF_SETTINGS_CLIENT_SCRIPT, /shelf\.settings\.hotkey-recording/u);
-  assert.doesNotMatch(SHELF_SETTINGS_CLIENT_SCRIPT, /molisWorkControlHeaders|data-shelf-settings-tab/u, "requests go through molisWorkRequest");
-  const tables = /const SHELF_HOTKEY_TABLES = (\{.*\});/u.exec(SHELF_SETTINGS_CLIENT_SCRIPT)?.[1];
-  assert.ok(tables, "the tables are put in front as JSON");
-  const parsed = JSON.parse(tables) as { codes: Record<string, number>; defaults: Record<string, { key_code: number; carbon_modifiers: number }>; control: number; cmd: number };
-  assert.equal(parsed.codes.KeyD, 2, "the tables are the module's own");
-  assert.deepEqual(Object.keys(parsed.defaults).sort(), ["capture", "files", "toggle"]);
-  assert.ok(parsed.control > 0 && parsed.cmd > 0);
+test("RAC-166 the Shelf settings page's client runs inside the same srcdoc clientFactory bundle with hotkey tables and MessagePort bridge", () => {
+  assert.doesNotThrow(() => new Function(`return ${SHELF_CLIENT_FACTORY_SCRIPT}`), "the combined client factory is a function expression");
+  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /molisShelfSettingsBridge/u);
+  assert.doesNotMatch(SHELF_CLIENT_FACTORY_SCRIPT, /shelf_apply_hotkeys|shelf_sync_device_preferences|molisWorkBindShelfSettings/u);
+  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /shelf\.settings\.hotkey-recording/u);
+  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /shelf\.settings\.hotkey-occupied/u);
+  assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /data-shelf-settings/u);
+  assert.doesNotMatch(SHELF_CLIENT_FACTORY_SCRIPT, /molisWorkControlHeaders|data-shelf-settings-tab/u, "requests go through molisWorkRequest");
 });

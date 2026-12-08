@@ -1,17 +1,22 @@
 import { watchSelfRefresh } from "./fixtures/home-runtime.js";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { SCHEDULE_ACTION_PERMISSIONS, handleScheduleTaskWakeup, scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
-import { molisWorkHostProjectReference, scheduleServiceFor } from "@molis-ai/molis-work-app-local-host";
+import { molisWorkHostProjectReference, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
+import { openScheduleDatabase } from "./fixtures/schedule-runtime.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
-test("SYS-15 Schedule isolated page creates, edits, pauses, reopens, resumes and archives persisted tasks", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, true); if (!browser) return;
+test("SYS-15 12-06 §5.1 Schedule isolated page creates, edits, pauses, reopens, resumes, and irreversibly deletes with danger confirmation", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   // The stage keeps its new-task chrome on a desktop window; the CI browser can start at a 780px window, where the narrow stage
   // hides the directory chrome (the shard 4 failure). Set the size the test describes before looking for the button.
   await browser.setViewport(1440, 900);
+  await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
   const child = await pluginFrameBrowser(t, browser, "schedule");
   const api = `/projects/${browser.projectId}/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336`;
   const open = async () => {
@@ -59,21 +64,31 @@ test("SYS-15 Schedule isolated page creates, edits, pauses, reopens, resumes and
   assert.equal((await browser.web.get<typeof tasks>(api + '/list')).tasks[0]!.enabled, false);
   await child.click('[data-schedule-task-enabled-action=true]');
   await child.waitFor("document.querySelector('[data-schedule-task-enabled-action=false]')");
-  await child.click('[data-schedule-task-archive]');
-  await child.waitFor("document.querySelector('dialog[data-page-dialog]')?.open");
-  await child.click('dialog[data-page-dialog] button[type=submit]');
+  // Deleting a task is irreversible (C-08, 12-06 §5.1): requires danger host.confirm with mw-btn--danger + concrete verb (no undo toast).
+  await child.click('[data-schedule-task-delete]');
+  await child.waitFor("Boolean(document.querySelector('dialog[data-page-dialog=\"confirm\"][data-tone=\"danger\"]')?.open)");
+  const dangerText = await child.evaluate<string>("document.querySelector('dialog[data-page-dialog=\"confirm\"] button.mw-btn--danger')?.textContent?.trim() ?? ''");
+  assert.ok(dangerText.length > 0 && !/^(确定|提交|Confirm|Submit)$/u.test(dangerText), `expected concrete danger verb, got ${dangerText}`);
+  await child.click('dialog[data-page-dialog="confirm"] button[type="button"]');
+  await child.waitFor("!document.querySelector('dialog[data-page-dialog=\"confirm\"]')");
+  assert.equal((await browser.web.get<typeof tasks>(api + '/list')).tasks.length, 1, "cancelling danger confirmation keeps the task");
+  await child.click('[data-schedule-task-delete]');
+  await child.waitFor("Boolean(document.querySelector('dialog[data-page-dialog=\"confirm\"][data-tone=\"danger\"]')?.open)");
+  await child.click('dialog[data-page-dialog="confirm"] button.mw-btn--danger');
   await child.waitFor("document.querySelector('[data-schedule-empty]')");
   assert.deepEqual((await browser.web.get<typeof tasks>(api + '/list')).tasks, []);
+  assert.equal(await browser.evaluate("Boolean(document.querySelector('[data-toast] [data-toast-action]'))"), false, "irreversible delete shows no undo toast");
 });
 
 test("SCC-01 96-2: an open task's detail shows the round that just failed and why without a reload; a late answer keeps the newer choice", { timeout: 150_000 }, async t => {
   // The Host is this test's own (no model configured), so the test can reach the project's clock.
-  const browser = await openGoalBrowser(t, true, undefined, null); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   await browser.setViewport(1440, 900);
+  await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
   const child = await pluginFrameBrowser(t, browser, "schedule");
   const ref = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: browser.projectId! });
   const caller: ActionCallContext = { actor_id: "browser-test", project_id: browser.projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS };
-  const actions = browser.localHost!.actionClient(ref);
+  const actions = typedActionClient(browser.localHost!.actionClient(ref));
   // One-off tasks due shortly: their rounds run for real (this Home has no model, so each fails and says why).
   const soon = async (title: string, seconds: number) => (await actions.invoke(caller, scheduleActions.createTask,
     { title, instructions: "Read the project", repeat: "none", at: new Date(Date.now() + seconds * 1000).toISOString() })).task;
@@ -83,7 +98,7 @@ test("SCC-01 96-2: an open task's detail shows the round that just failed and wh
   const round = async (task: { next_due_at: string | null }) => {
     const due = Date.parse(task.next_due_at!);
     await new Promise(resolve => setTimeout(resolve, Math.max(0, due - Date.now()) + 200));
-    await browser.localHost!.withProject(ref, runtime => scheduleServiceFor(runtime.store.db).tick(new Date(due + 1000)));
+    await runningPartitionPlatformServices(browser.homeDirectory)!.timer.fire(new Date(due + 1000));
   };
   const row = (id: string) => `[data-schedule-row][data-schedule-task-id="${id}"]`, detail = (id: string) => `[data-schedule-detail="${id}"]`;
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=schedule` }, browser.sessionId));
@@ -144,12 +159,13 @@ test("SCC-01 96-2: an open task's detail shows the round that just failed and wh
 });
 
 test("BL-schedule-one-off-detail editing a real one-off task says the day and time it runs instead of a daily time; a daily task keeps its time", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   await browser.setViewport(1440, 900);
+  await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
   const child = await pluginFrameBrowser(t, browser, "schedule");
   const ref = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: browser.projectId! });
   const caller: ActionCallContext = { actor_id: "browser-test", project_id: browser.projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS };
-  const actions = browser.localHost!.actionClient(ref);
+  const actions = typedActionClient(browser.localHost!.actionClient(ref));
   // Made the way a risk's review makes one: by Schedule's action, with a day and a time. Nothing on the page is marked by hand.
   const at = new Date(); at.setDate(at.getDate() + 2); at.setHours(14, 35, 0, 0);
   const once = (await actions.invoke(caller, scheduleActions.createTask, { title: "Review the risk", instructions: "Read the risk", repeat: "none", at: at.toISOString() })).task;
@@ -188,13 +204,14 @@ test("BL-schedule-one-off-detail editing a real one-off task says the day and ti
 });
 
 test("BL-schedule-view-refresh-followups the open page follows changes made through actions and one made before its first check; a read that answers late draws nothing; reads of its own leave an unread task unread", { timeout: 150_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null); if (!browser) return;
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   await browser.setViewport(1440, 900);
+  await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
   const child = await pluginFrameBrowser(t, browser, "schedule");
   const ref = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: browser.projectId! });
   // The changes below come through Schedule's actions as the Assistant's or an MCP client's would, not through the page.
   const caller: ActionCallContext = { actor_id: "browser-test", project_id: browser.projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS };
-  const actions = browser.localHost!.actionClient(ref);
+  const actions = typedActionClient(browser.localHost!.actionClient(ref));
   const daily = async (title: string, time: string) => (await actions.invoke(caller, scheduleActions.createTask, { title, instructions: "Read the project", time, notify_important: true })).task;
   const alpha = await daily("Alpha", "06:00"), beta = await daily("Beta", "07:00");
   const rename = (task: typeof alpha, title: string) => actions.invoke(caller, scheduleActions.updateTask, { task_id: task.task_id, title, instructions: "Read the project", time: task.clock_label, notify_important: true });
@@ -247,9 +264,9 @@ test("BL-schedule-view-refresh-followups the open page follows changes made thro
   await child.evaluate(`window.__staleDrawn = 0; window.__watching = setInterval(() => {
     if (!document.querySelector('${detail(alpha.task_id)} [data-schedule-task-enabled-action=true]')) window.__staleDrawn++; }, 5)`);
   await release(late);
-  await new Promise(resolve => setTimeout(resolve, 1_500));
-  assert.equal(await child.evaluate<number>("(clearInterval(window.__watching), window.__staleDrawn)"), 0, "the late answer drew nothing: Alpha stayed paused");
   await child.waitFor(titled(beta.task_id, "Beta v1"), 20_000);
+  await child.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
+  assert.equal(await child.evaluate<number>("(clearInterval(window.__watching), window.__staleDrawn)"), 0, "the late answer drew nothing: Alpha stayed paused");
   assert.equal(await child.evaluate<boolean>(`!document.querySelector('${detail(alpha.task_id)}').hidden && Boolean(document.querySelector('${detail(alpha.task_id)} [data-schedule-task-enabled-action=true]'))`), true,
     "the page shows the newest state, Alpha still open");
   assert.equal((await actions.invoke(caller, scheduleActions.list, {})).tasks.find(task => task.task_id === alpha.task_id)!.enabled, false);
@@ -260,11 +277,14 @@ test("BL-schedule-view-refresh-followups the open page follows changes made thro
 
   // ④ A round of Alpha's says something important while its detail is open: Alpha is unread. The page reads again on its own (a
   // change through an action) and shows the round, but the person has not opened it since: it stays unread.
-  await browser.localHost!.withProject(ref, runtime => handleScheduleTaskWakeup(runtime.store.db, alpha.task_id,
-    { run: async () => ({ text: "Something needs a look", important: true }) }));
+  const scheduleStorage = openScheduleDatabase(browser.homeDirectory, browser.projectId!);
+  try {
+    await handleScheduleTaskWakeup(scheduleStorage.db, alpha.task_id,
+      { run: async () => ({ text: "Something needs a look", important: true }) });
+  } finally { scheduleStorage.close(); }
   await rename(beta, "Beta v2");
   await child.waitFor(`document.querySelector('${detail(alpha.task_id)} .schedule-turn--assistant') && ${titled(beta.task_id, "Beta v2")}`, 20_000);
-  await new Promise(resolve => setTimeout(resolve, 1_000));
+  await child.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   assert.deepEqual(await child.evaluate(`({ open: !document.querySelector('${detail(alpha.task_id)}').hidden,
     detail: document.querySelector('${detail(alpha.task_id)} [data-schedule-detail-status]').dataset.mwState,
     row: document.querySelector('${row(alpha.task_id)} [data-schedule-row-status]').dataset.mwState })`), { open: true, detail: "unread", row: "unread" },
@@ -285,11 +305,13 @@ test("BL-schedule-view-refresh-followups the open page follows changes made thro
   }));
   assert.equal(await count(schedule), beforeFail, "a failed ordinary command publishes no refresh");
 
-  await child.evaluate("document.querySelector('[data-schedule-recovery-dialog]').showModal()");
+  await child.evaluate("document.querySelector('[data-schedule-operation-dialog]').showModal()");
+  const beforeDialog = await count(schedule);
   await rename(beta, "Beta while dialog open");
-  await new Promise(resolve => setTimeout(resolve, 2_500));
-  assert.equal(await child.evaluate<string>(`document.querySelector('${row(beta.task_id)} strong').textContent`), "Beta v2", "open recoveryDialog blocks silent refresh");
-  await child.evaluate("document.querySelector('[data-schedule-recovery-dialog]').close()");
+  await within((async () => { while (await count(schedule) <= beforeDialog) await new Promise(resolve => setTimeout(resolve, 40)); })(), "invalidation did not publish while operationDialog was open");
+  await new Promise(resolve => setTimeout(resolve, 400));
+  assert.equal(await child.evaluate<string>(`document.querySelector('${row(beta.task_id)} strong').textContent`), "Beta v2", "open operationDialog blocks silent refresh");
+  await child.evaluate("document.querySelector('[data-schedule-operation-dialog]').close()");
   await child.waitFor(titled(beta.task_id, "Beta while dialog open"), 10_000);
 
   // Observe the actual stream handshake and document reads when reopening unchanged server-rendered content.
@@ -309,7 +331,8 @@ test("BL-schedule-view-refresh-followups the open page follows changes made thro
   try {
     await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=schedule` }, browser.sessionId));
     await browser.surfaceReady("schedule");
-    await child.waitFor(`document.querySelector('${row(alpha.task_id)}')?.getClientRects().length > 0`, 20_000);
+    // Reload may restore Alpha's selected detail (collapsing the directory list), or show its row in the list.
+    await child.waitFor(`document.querySelector('${row(alpha.task_id)}')?.getClientRects().length > 0 || document.querySelector('${detail(alpha.task_id)}:not([hidden])')?.getClientRects().length > 0`, 20_000);
     await within(connected.promise.then(() => "open"), "the shell did not reconnect");
     assert.equal(redundantPageReads, 0, "unchanged server-rendered Schedule opens without rereading its document");
   } finally {

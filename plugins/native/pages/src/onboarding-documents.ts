@@ -18,10 +18,10 @@ import type { PagesBody } from "./contract.js";
  */
 export const pagesOnboardingDocuments = createActionDefinition<InferActionInput<typeof ONBOARDING_DOCUMENTS_INPUT_SCHEMA>, OnboardingDocumentsResult>("pages.onboarding.documents", "local_write", {
   title: "保存文档", description: "把平台交来的一份文字（上手时的材料与工作摘要、项目自动化建议的报告）存成文档；太长时分成几篇，重试返回同样的文档",
-  audiences: ["user"], permissions: ["pages:write"], subject_kinds: [PAGES_SUBJECT_KIND],
+  audiences: ["user"], permissions: ["pages:write"], subject_kinds: [PAGES_SUBJECT_KIND], invalidates: [],
   input_schema: ONBOARDING_DOCUMENTS_INPUT_SCHEMA, output_schema: ONBOARDING_DOCUMENTS_RESULT_SCHEMA,
   intake: { intake_id: "onboarding.documents", item_kind: PAGES_SUBJECT_KIND, accepts: [{ kind: "documents" }] },
-}, 1);
+});
 
 const PART_UNITS = 400_000;
 const TITLE_MAX = 80;

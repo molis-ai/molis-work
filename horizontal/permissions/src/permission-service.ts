@@ -1,15 +1,17 @@
+import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   capability as capabilities, isDirectHuman, permissionScopeKey, subjectKeyOf,
   type GrantLifespan, type PermissionCaller, type PermissionGrantInput, type PermissionGrantQuery,
+  type PermissionCheckRequest, type PermissionDecision,
   type PermissionGrantRecord, type PermissionRevokedEvent, type PermissionScope, type PermissionScopeKey, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey, type PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { homeTransaction, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
-import { evaluatePermission, spaceSubjectKey, type GrantLookup, type GrantView, type PermissionHost } from "./permission-evaluate.js";
+import { homeTransaction, readSqliteKeysetPage, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
+import { evaluatePermission, spaceSubjectKey, THIS_COMPUTER_SERVICES, type GrantLookup, type GrantView, type PermissionHost } from "./permission-evaluate.js";
 import { PERMISSIONS_HOME_TABLES } from "./permission-schema.js";
 
 /** How the service reaches its library: `work` runs synchronously on the store's held connection and never waits (`withHomeDatabase`). */
@@ -43,6 +45,50 @@ interface Slot { allow?: Row; deny?: Row }
 interface OnceGrant { readonly grantId: string; readonly scopeKey: PermissionScopeKey; readonly subjectKey: string; readonly capability: string; readonly callId: string }
 
 const keyOf = (scopeKey: string, subjectKey: string, capability: string) => `${scopeKey}\u0000${subjectKey}\u0000${capability}`;
+/** Capabilities whose allow, once the person turns it off, stays an explicit deny: local file and network access, and a plugin's platform services. */
+const keptOff = (capability: string) => capability.startsWith("local:") || capability.startsWith(capabilities.service(""));
+/**
+ * Capabilities whose stored record carries durable revocation/tombstone state (`S-work-delegations`, `S-77`):
+ * direct `revoke()` transitions `allow` in-place to explicit `deny` with revoked metadata and NEVER hard-deletes an existing `deny` tombstone.
+ */
+const preserveDeny = (capability: string) => capability.startsWith("delegation:") || capability.startsWith("plugin:consent:");
+
+function revokedDelegationCoverage(raw: string | null, at: string): Record<string, unknown> | undefined {
+  if (!raw) return undefined;
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { return undefined; }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+  const record = parsed as Record<string, unknown>;
+  const state = record.state;
+  if (!state || typeof state !== "object" || Array.isArray(state)) return undefined;
+  const s = state as Record<string, unknown>;
+  if (typeof s.storage_version !== "number" || !Array.isArray(s.selections)) return record;
+  return {
+    ...record,
+    state: {
+      ...s,
+      submission_id: randomUUID(),
+      storage_version: s.storage_version + 1,
+      selections: s.selections.map(item =>
+        item && typeof item === "object" && !Array.isArray(item) && (item as Record<string, unknown>).revoked_at === null
+          ? { ...(item as Record<string, unknown>), revoked_at: at }
+          : item,
+      ),
+    },
+  };
+}
+
+function revokedConsentCoverage(raw: string | null, at: string): Record<string, unknown> | undefined {
+  if (!raw) return undefined;
+  let parsed: unknown;
+  try { parsed = JSON.parse(raw); } catch { return undefined; }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+  const record = parsed as Record<string, unknown>;
+  return {
+    ...record,
+    revoked_at: typeof record.revoked_at === "string" ? record.revoked_at : at,
+  };
+}
 const view = (row: Row): GrantView => ({ grantId: row.grant_id, origin: row.origin });
 const forbidden = (floor: string, message: string) => new ActionError("actions.forbidden", message, { details: { floor } });
 /** Only the person's own act on this very item lifts an explicit deny; an install's consent, a new task or a copied grant never does. */
@@ -88,22 +134,45 @@ function record(row: Row): PermissionGrantRecord {
   };
 }
 
-const encodeCursor = (row: Pick<Row, "created_at" | "grant_id">) => Buffer.from(JSON.stringify([row.created_at, row.grant_id])).toString("base64url");
-function decodeCursor(cursor: string): [string, string] {
-  const parsed: unknown = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8"));
-  if (!Array.isArray(parsed) || parsed.length !== 2 || !parsed.every(part => typeof part === "string")) throw new ActionError("actions.input_invalid", "分页位置无效");
-  return parsed as [string, string];
-}
-
 /**
  * The one unified permission service (specs/slimming-and-unified-permissions §2.2–§2.4). Lasting grants live in one table and an
  * in-memory index; `check` never touches the disk. Only the person's revocation (or a narrowing they choose) removes an allow, and it
  * tells `onRevoked` before returning (C-09). Uninstalling, reinstalling, restarting or upgrading removes nothing: there is no call for it.
  */
-export function createPermissionService(options: PermissionServiceOptions): UnifiedPermissionService {
+export interface CopyGrantsOptions {
+  /** When provided, only `allow` grants whose capability is in this set are copied (C-11); `deny` grants always carry over. */
+  readonly capabilities?: readonly string[];
+}
+
+export type PermissionSyncOp =
+  | { readonly kind: "toggle"; readonly input: Parameters<UnifiedPermissionService["patchToggle"]>[1] }
+  | { readonly kind: "revoke"; readonly grantId: string }
+  | { readonly kind: "store"; readonly input: PermissionGrantInput; readonly effect?: "allow" | "deny"; readonly grantId?: string; readonly liftsDeny?: boolean };
+
+export type LocalPermissionService = UnifiedPermissionService & {
+  copyGrantsFrom(caller: PermissionCaller, fromPluginUuid: PluginUuid, toPluginUuid: PluginUuid, options?: CopyGrantsOptions): Promise<number>;
+  /** Synchronous in-memory read of matching stored grants for same-process Host adapters (zero disk hit once loaded). */
+  listGrantsSync(query: PermissionGrantQuery): readonly PermissionGrantRecord[];
+  /** Synchronous toggle write with immediate error propagation (zero detached promises). */
+  patchToggleSync(caller: PermissionCaller, input: Parameters<UnifiedPermissionService["patchToggle"]>[1]): void;
+  /** Synchronous revoke write with immediate error propagation (zero detached promises). */
+  revokeSync(caller: PermissionCaller, grantId: string): void;
+  /** Atomic synchronous batch of toggle/revoke operations in one transaction (rolls back on any error; `onRevoked` fires only after commit). */
+  applySync(caller: PermissionCaller, ops: readonly PermissionSyncOp[]): void;
+  /** Updates non-authorizing audit metadata (`coverage_json`) on an existing stored allow row; returns false if the grant no longer exists. */
+  updateGrantCoverageSync(grantId: string, update: (current: Readonly<Record<string, unknown>> | undefined) => Readonly<Record<string, unknown>>): boolean;
+  /** Monotonic revocation counter bumped on every committed revocation (`C-09`), so in-flight calls reject same-value regrants without leaking listeners. */
+  revocationEpoch(): number;
+  /** Whether `(scopeKey, subjectKey, capability)` saw any committed revocation strictly after `epoch`. */
+  revokedSince(epoch: number, scopeKey: PermissionScopeKey, subjectKey: string, capability: string): boolean;
+};
+
+export function createPermissionService(options: PermissionServiceOptions): LocalPermissionService {
   const now = options.now ?? (() => new Date());
   const listeners = new Set<(event: PermissionRevokedEvent) => void>();
   const onceGrants = new Map<string, OnceGrant>();
+  let revocationSeq = 0;
+  const lastRevokedAt = new Map<string, number>();
   let index = new Map<string, Slot>(), byId = new Map<string, Row>(), loaded = false;
   options.invalidations?.(() => { loaded = false; });
   options.callEnded?.(callId => { for (const [grantId, once] of onceGrants) if (once.callId === callId) onceGrants.delete(grantId); });
@@ -140,6 +209,10 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
    * the later rows from hearing it (an in-flight call's abort may be among them, C-09); each failure is reported once all are told.
    */
   function emit(rows: readonly Pick<Row, "scope_key" | "subject_key" | "capability" | "grant_id">[]) {
+    if (rows.length > 0) {
+      revocationSeq += 1;
+      for (const row of rows) lastRevokedAt.set(keyOf(row.scope_key, row.subject_key, row.capability), revocationSeq);
+    }
     const failures: unknown[] = [];
     for (const row of rows) {
       const event: PermissionRevokedEvent = { scopeKey: row.scope_key as PermissionScopeKey, subjectKey: row.subject_key, capability: row.capability, grantId: row.grant_id };
@@ -165,14 +238,25 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
     forget(row);
     if (row.effect === "allow") revoking.push(row);
   }
-  function store(db: DatabaseSync, input: PermissionGrantInput, effect: "allow" | "deny", liftsDeny = PERSON_SOURCES.has(input.source ?? "")): Row {
+  function store(db: DatabaseSync, input: PermissionGrantInput, effect: "allow" | "deny", liftsDeny = PERSON_SOURCES.has(input.source ?? ""), explicitGrantId?: string): Row {
     if (effect === "allow" && input.subjectKey === SYSTEM_SUBJECT) throw forbidden("C-11", `${input.subjectKey} 不能持有长期授权，只能放行这一次`);
     const scopeKey = permissionScopeKey(input.scope), slot = index.get(keyOf(scopeKey, input.subjectKey, input.capability));
     const opposite = slot?.[effect === "allow" ? "deny" : "allow"];
-    let row = slot?.[effect];
+    // Remove opposite before inserting so an allow→deny transition that preserves the same grant_id (e.g. consent revoke) has no PK collision;
+    // `onRevoked` still fires only after COMMIT.
+    if (opposite && (effect === "deny" || liftsDeny)) remove(db, opposite);
+    let row = index.get(keyOf(scopeKey, input.subjectKey, input.capability))?.[effect];
+    if (row && effect === "allow" && row.capability.startsWith("delegation:") && input.coverage !== undefined) {
+      const nextCoverage = JSON.stringify(input.coverage);
+      if (row.coverage_json !== nextCoverage) {
+        // Supersede an active delegation allow atomically inside this transaction so `onRevoked` fires after COMMIT (`C-09`, `C-12`).
+        remove(db, row);
+        row = undefined;
+      }
+    }
     if (!row) {
       row = {
-        grant_id: randomUUID(), scope_key: scopeKey, subject_key: input.subjectKey, capability: input.capability, effect, origin: input.origin,
+        grant_id: explicitGrantId ?? randomUUID(), scope_key: scopeKey, subject_key: input.subjectKey, capability: input.capability, effect, origin: input.origin,
         source: input.source ?? null, subject_label_json: input.subjectLabel === undefined ? null : JSON.stringify(input.subjectLabel),
         coverage_json: input.coverage === undefined ? null : JSON.stringify(input.coverage), created_at: now().toISOString(),
       };
@@ -180,10 +264,14 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(row.grant_id, row.scope_key, row.subject_key, row.capability, row.effect, row.origin, row.source,
         row.subject_label_json, row.coverage_json, row.created_at);
       remember(row);
+    } else if (input.coverage !== undefined) {
+      const nextCoverage = JSON.stringify(input.coverage);
+      if (row.coverage_json !== nextCoverage) {
+        db.prepare("UPDATE permission_grants SET coverage_json = ? WHERE grant_id = ?").run(nextCoverage, row.grant_id);
+        row = { ...row, coverage_json: nextCoverage };
+        remember(row);
+      }
     }
-    // Denying takes the allow away (a revocation, heard at once). An allow lifts an explicit deny only when it is the person's own act on
-    // this item (a widening: nothing is told); any other allow is kept beside the deny, and the deny wins.
-    if (opposite && (effect === "deny" || liftsDeny)) remove(db, opposite);
     return row;
   }
   /**
@@ -248,10 +336,121 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
     });
   }
 
-  const service: UnifiedPermissionService = {
-    check: (request) => {
-      current();
-      return evaluatePermission(request, options.host, lookup);
+  function applyToggleInTx(db: DatabaseSync, input: Parameters<UnifiedPermissionService["patchToggle"]>[1]): void {
+    if (input.enabled) {
+      store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "action_as_grant", source: "ui_toggle" }, "allow");
+      return;
+    }
+    const slot = index.get(keyOf(permissionScopeKey(input.scope), input.subjectKey, input.capability));
+    // Turning local file or network access, or a held platform service (batch 113 P3), off is kept as an explicit deny, so a reinstall,
+    // re-enable or re-add never turns it back on by itself. So is one action the person turned off (batch 113 P3, U8): only that item is
+    // refused, every other action in the space still passes on the space default, and only the person turning it back on lifts it.
+    if (keptOff(input.capability) || input.capability.startsWith(capabilities.action("")) || input.capability.startsWith("assistant:")
+      || input.capability === capabilities.operateBrowser || input.capability === capabilities.operateComputer) {
+      const denied = store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
+      // Turning off a platform service, this computer's access, or an action/assistant policy that was allowed by default takes no stored
+      // allow away, yet it is a revocation all the same (C-09): in-flight calls relying on it are told at once.
+      if (!slot?.allow && !slot?.deny) revoking!.push(denied);
+    } else if (slot?.allow) remove(db, slot.allow);
+  }
+
+  function applyRevokeInTx(db: DatabaseSync, grantId: string): void {
+    const row = byId.get(grantId);
+    if (!row) return;
+    if (preserveDeny(row.capability)) {
+      // Never delete delegation tombstones (`ended`/`confirm`/`read-only`) or revoked consent records (`S-work-delegations`, `S-77`).
+      if (row.effect === "deny") return;
+      const at = now().toISOString();
+      const coverage = row.capability.startsWith("delegation:")
+        ? revokedDelegationCoverage(row.coverage_json, at)
+        : revokedConsentCoverage(row.coverage_json, at);
+      store(db, {
+        scope: scopeOf(row.scope_key),
+        subjectKey: row.subject_key,
+        capability: row.capability,
+        origin: "explicit_grant",
+        source: "ui_toggle",
+        ...(coverage === undefined ? {} : { coverage }),
+      }, "deny", true, row.capability.startsWith("plugin:consent:") ? row.grant_id : undefined);
+      return;
+    }
+    if (row.effect === "allow" && keptOff(row.capability)) {
+      store(db, { scope: scopeOf(row.scope_key), subjectKey: row.subject_key, capability: row.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
+    } else remove(db, row);
+  }
+
+  function patchToggleSync(caller: PermissionCaller, input: Parameters<UnifiedPermissionService["patchToggle"]>[1]): void {
+    requirePerson(caller);
+    write(db => { applyToggleInTx(db, input); });
+  }
+
+  function revokeSync(caller: PermissionCaller, grantId: string): void {
+    requirePerson(caller);
+    const once = onceGrants.get(grantId);
+    if (once) {
+      onceGrants.delete(grantId);
+      emit([{ scope_key: once.scopeKey, subject_key: once.subjectKey, capability: once.capability, grant_id: grantId }]);
+      return;
+    }
+    write(db => { applyRevokeInTx(db, grantId); });
+  }
+
+  function applySync(caller: PermissionCaller, ops: readonly PermissionSyncOp[]): void {
+    requirePerson(caller);
+    if (ops.length === 0) return;
+    const onceRevoked: Array<Pick<Row, "scope_key" | "subject_key" | "capability" | "grant_id">> = [];
+    const dbOps: PermissionSyncOp[] = [];
+    for (const op of ops) {
+      if (op.kind === "revoke" && onceGrants.has(op.grantId)) {
+        const once = onceGrants.get(op.grantId)!;
+        onceGrants.delete(op.grantId);
+        onceRevoked.push({ scope_key: once.scopeKey, subject_key: once.subjectKey, capability: once.capability, grant_id: op.grantId });
+      } else {
+        dbOps.push(op);
+      }
+    }
+    if (dbOps.length > 0) {
+      write(db => {
+        for (const op of dbOps) {
+          if (op.kind === "toggle") applyToggleInTx(db, op.input);
+          else if (op.kind === "store") store(db, op.input, op.effect ?? op.input.effect ?? "allow", op.liftsDeny, op.grantId);
+          else applyRevokeInTx(db, op.grantId);
+        }
+      });
+    }
+    if (onceRevoked.length > 0) emit(onceRevoked);
+  }
+
+  function updateGrantCoverageSync(
+    grantId: string,
+    update: (current: Readonly<Record<string, unknown>> | undefined) => Readonly<Record<string, unknown>>,
+  ): boolean {
+    return write(db => {
+      const row = byId.get(grantId);
+      if (!row || row.effect !== "allow") return false;
+      const currentCoverage = row.coverage_json === null ? undefined : JSON.parse(row.coverage_json) as Readonly<Record<string, unknown>>;
+      const nextCoverage = JSON.stringify(update(currentCoverage));
+      if (row.coverage_json !== nextCoverage) {
+        db.prepare("UPDATE permission_grants SET coverage_json = ? WHERE grant_id = ?").run(nextCoverage, row.grant_id);
+        remember({ ...row, coverage_json: nextCoverage });
+      }
+      return true;
+    });
+  }
+
+  const check = (request: PermissionCheckRequest): PermissionDecision => {
+    current();
+    return evaluatePermission(request, options.host, lookup);
+  };
+  const service: LocalPermissionService = {
+    check,
+    holdsService: ({ plugin_uuid, space, permission, effect, use }) => {
+      const principal = { kind: "plugin", plugin_uuid } as const, capability = capabilities.service(permission);
+      const asked = use === "read" && effect === "external_send" && !THIS_COMPUTER_SERVICES.includes(permission) ? "read" : effect;
+      const ask = (scope: PermissionScope) => check({ scope, subject: { kind: "plugin", pluginUuid: plugin_uuid }, caller: { principal, project_id: space }, capability, effect: asked });
+      const decision = ask(space ? { kind: "partition", partitionId: space } : { kind: "home" });
+      if (decision.verdict === "allow" || space === null) return decision.verdict === "allow";
+      return !(decision.verdict === "deny" && decision.reasonKey === "permissions.deny.explicit") && ask({ kind: "home" }).verdict === "allow";
     },
     recordGrant,
     recordActionGrant: async (caller, input) => {
@@ -259,13 +458,18 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
       const row = write(db => store(db, { ...input, origin: "action_as_grant" }, "allow"));
       return { grantId: row.grant_id };
     },
-    copyGrantsFrom: async (caller, from: PluginUuid, to: PluginUuid) => {
+    copyGrantsFrom: async (caller, from: PluginUuid, to: PluginUuid, copyOptions?: CopyGrantsOptions) => {
       requirePerson(caller);
+      const allowed = copyOptions?.capabilities ? new Set(copyOptions.capabilities) : undefined;
       return write(db => {
         // A copied allow never lifts a deny the successor already carries.
+        // Predecessor-read grants belong only to the specific pair that agreed to them (C-10) and never transfer.
+        // When `copyOptions.capabilities` is given, only `allow` rows declared by the successor are copied (C-11); `deny` rows still carry over.
         const source = pluginSubjectKey(from), target = pluginSubjectKey(to);
         let copied = 0;
         for (const row of [...byId.values()].filter(row => row.subject_key === source)) {
+          if (row.capability.startsWith("plugin:read-predecessor:") || row.capability.startsWith("plugin:consent:") || row.capability.startsWith("plugin:dir:") || row.capability.startsWith("delegation:")) continue;
+          if (row.effect === "allow" && allowed && !allowed.has(row.capability)) continue;
           const before = index.get(keyOf(row.scope_key, target, row.capability))?.[row.effect];
           store(db, { scope: scopeOf(row.scope_key), subjectKey: target, capability: row.capability, origin: row.origin, effect: row.effect,
             ...(row.source === null ? {} : { source: row.source as PermissionGrantRecord["source"] & string }),
@@ -280,39 +484,23 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
       requirePerson(caller);
       setSpaceGrant(partitionId, capabilities.dirWrite(dirId), mode === "read-write" ? "allow" : "deny");
     },
+    directoryAccess: (partitionId, dirId) => {
+      current();
+      const slot = lookup.find(permissionScopeKey({ kind: "partition", partitionId }), spaceSubjectKey(partitionId), capabilities.dirWrite(dirId));
+      return slot.deny ? "read-only" : slot.allow ? "read-write" : undefined;
+    },
     setProjectTrustTier: async (caller, partitionId, tier) => {
       requirePerson(caller);
       setSpaceGrant(partitionId, capabilities.workspaceAuto, tier === "workspace-auto" ? "allow" : undefined);
     },
-    patchToggle: async (caller, input) => {
-      requirePerson(caller);
-      if (input.enabled) {
-        write(db => store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "action_as_grant", source: "ui_toggle" }, "allow"));
-        return;
-      }
-      write(db => {
-        const slot = index.get(keyOf(permissionScopeKey(input.scope), input.subjectKey, input.capability));
-        // Turning local file or network access off is kept as an explicit deny, so a reinstall never turns it back on by itself.
-        if (input.capability.startsWith("local:")) store(db, { scope: input.scope, subjectKey: input.subjectKey, capability: input.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
-        else if (slot?.allow) remove(db, slot.allow);
-      });
-    },
-    revoke: async (caller, grantId) => {
-      requirePerson(caller);
-      const once = onceGrants.get(grantId);
-      if (once) {
-        onceGrants.delete(grantId);
-        emit([{ scope_key: once.scopeKey, subject_key: once.subjectKey, capability: once.capability, grant_id: grantId }]);
-        return;
-      }
-      write(db => {
-        const row = byId.get(grantId);
-        if (!row) return;
-        if (row.effect === "allow" && row.capability.startsWith("local:")) {
-          store(db, { scope: scopeOf(row.scope_key), subjectKey: row.subject_key, capability: row.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
-        } else remove(db, row);
-      });
-    },
+    patchToggleSync,
+    revokeSync,
+    applySync,
+    updateGrantCoverageSync,
+    revocationEpoch: () => revocationSeq,
+    revokedSince: (epoch, scopeKey, subjectKey, capability) => (lastRevokedAt.get(keyOf(scopeKey, subjectKey, capability)) ?? 0) > epoch,
+    patchToggle: async (caller, input) => { patchToggleSync(caller, input); },
+    revoke: async (caller, grantId) => { revokeSync(caller, grantId); },
     onRevoked: (listener) => {
       listeners.add(listener);
       return () => {
@@ -331,7 +519,20 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
       done?.addEventListener("abort", stop, { once: true });
       return controller.signal;
     },
-    listGrants: async (query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>> => withDb(db => {
+    listGrantsSync: (query: PermissionGrantQuery): readonly PermissionGrantRecord[] => {
+      current();
+      const rows: PermissionGrantRecord[] = [];
+      for (const row of byId.values()) {
+        if (query.scopeKey !== undefined && row.scope_key !== query.scopeKey) continue;
+        if (query.subjectKey !== undefined && row.subject_key !== query.subjectKey) continue;
+        if (query.capabilityPrefix !== undefined && !row.capability.startsWith(query.capabilityPrefix)) continue;
+        if (query.effect !== undefined && row.effect !== query.effect) continue;
+        rows.push(record(row));
+      }
+      return rows;
+    },
+    listGrants: async (caller: ActionCallContext, query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>> => withDb(db => {
+      if (!isDirectHuman(caller)) throw forbidden("C-11", "只有本人可读取权限清单");
       const where: string[] = [], values: string[] = [];
       const filter = (clause: string, ...bound: string[]) => {
         where.push(clause);
@@ -341,17 +542,9 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
       if (query.subjectKey !== undefined) filter("subject_key = ?", query.subjectKey);
       if (query.capabilityPrefix !== undefined) filter("substr(capability, 1, length(?)) = ?", query.capabilityPrefix, query.capabilityPrefix);
       if (query.effect !== undefined) filter("effect = ?", query.effect);
-      if (page?.cursor) {
-        const [at, id] = decodeCursor(page.cursor);
-        filter("(created_at > ? OR (created_at = ? AND grant_id > ?))", at, at, id);
-      }
-      const size = page?.page_size;
-      if (size !== undefined && !(Number.isInteger(size) && size >= 1)) throw new ActionError("actions.input_invalid", "每页条数要是正整数");
-      const rows = db.prepare(`SELECT * FROM permission_grants${where.length ? ` WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at, grant_id`
-        + (size === undefined ? "" : ` LIMIT ${size + 1}`)).all(...values).map(rowOf);
-      const more = size !== undefined && rows.length > size;
-      const items = more ? rows.slice(0, -1) : rows;
-      return { items: items.map(record), next_cursor: more ? encodeCursor(items.at(-1)!) : null };
+      const result = readSqliteKeysetPage(db, { ...page, page_size: page?.page_size ?? Number.MAX_SAFE_INTEGER },
+        `SELECT * FROM permission_grants WHERE ${where.join(" AND ") || "1"}`, values, ["created_at", "grant_id"], pageCaller(caller));
+      return { ...result, items: result.items.map(raw => record(rowOf(raw))) };
     }),
   };
   return service;

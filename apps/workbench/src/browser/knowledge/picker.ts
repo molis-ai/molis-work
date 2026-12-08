@@ -271,6 +271,7 @@ export function bindKnowledgePicker(): void {
     }
     $<HTMLInputElement>("query").value = "";
     $<HTMLSelectElement>("kind").value = "pieces";
+    paintChosen();
     detail.signal?.addEventListener("abort", () => { if (asked === detail && dialog?.open) dialog.close(); }, { once: true });
     if (!dialog.open) dialog.showModal();
     $<HTMLInputElement>("query").focus();

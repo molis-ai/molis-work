@@ -4,7 +4,6 @@ import type { HostSurfaceRegistration, PluginWorkbenchRegistration } from "@moli
 import type { StagePagePresentation, UiContribution, UiRenderRequest, UiSurfaceDescriptor, UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import { HOST_FRAMED_SURFACES, WORKBENCH_SURFACE_CATALOG } from "./host-surfaces.js";
 import { renderWorkbenchContribution, WORKBENCH_UI_SLOTS } from "./ui-composition.js";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPluginFrameSurface } from "./plugin-frame.js";
 
 export { stageOpeningView };
@@ -113,6 +112,7 @@ export function renderStagePage(contribution: UiContribution, model: unknown, ow
   let active = false, parts: StagePagePresentation | undefined;
   const page = { publish(value: StagePagePresentation) {
     if (active) parts = { ...value, body_attributes: value.body_attributes ? { ...value.body_attributes } : undefined,
+      address_item: value.address_item ? { ...value.address_item } : undefined,
       bootstrap: value.bootstrap ? { id: value.bootstrap.id, value: structuredClone(value.bootstrap.value) } : undefined,
       overlays: value.overlays ? { ...value.overlays } : undefined };
   } };
@@ -124,18 +124,17 @@ export function renderStagePage(contribution: UiContribution, model: unknown, ow
       const html = draw({ contribution_id, surface, model: publishing ? scoped : own });
       surfaces.push({ contribution_id, surface });
       const descriptor = contribution.descriptor.surfaces?.find(item => item.surface_id === surface);
-      if (html.trim() && client?.clientMounts === "surfaces" && client.clientFactory) {
-        if (descriptor) {
-          const id = html.match(/\bdata-(?:work-surface|directory-panel)="([^"]+)"/)?.[1] ?? owner;
-          const title = html.match(/\bdata-work-surface-label="([^"]+)"/)?.[1] ?? options?.manifest?.name ?? owner;
-          return renderPluginFrameSurface(html, id, title, descriptor.target_slot_id !== "workbench.directory", false, owner,
-            { contribution_id, surface, target_slot_id: descriptor.target_slot_id }, options?.manifest?.plugin_uuid, options?.producer, false, undefined,
-            descriptor.target_slot_id === "workbench.directory" ? undefined : options?.manifest?.ui.help);
-        }
-      }
-      if (options?.producer && options.manifest && descriptor?.target_slot_id === "workbench.main") {
-        const mount = ` data-plugin-owner="${escapeHtml(options.manifest.plugin_uuid)}" data-plugin-contribution="${escapeHtml(contribution_id)}" data-plugin-surface="${escapeHtml(surface)}" data-plugin-slot="workbench.main" data-plugin-producer="${escapeHtml(options.producer)}"`;
-        return html.replace(/^(\s*<[a-z][a-z0-9-]*)\b/u, "$1" + mount);
+      const surfaceMount = Boolean(client?.clientMounts === "surfaces" && client.clientFactory);
+      const frameMain = Boolean(descriptor?.target_slot_id === "workbench.main" && (options?.producer || client?.clientFactory));
+      if (html.trim() && descriptor && (surfaceMount || frameMain)) {
+        const id = html.match(/\bdata-(?:work-surface|directory-panel)="([^"]+)"/)?.[1] ?? owner;
+        const title = html.match(/\bdata-work-surface-label="([^"]+)"/)?.[1] ?? options?.manifest?.name ?? owner;
+        const mount = surfaceMount || options?.producer
+          ? { contribution_id, surface, target_slot_id: descriptor.target_slot_id }
+          : undefined;
+        return renderPluginFrameSurface(html, id, title, descriptor.target_slot_id !== "workbench.directory", false, owner,
+          mount, options?.manifest?.plugin_uuid, options?.producer, !surfaceMount && Boolean(options?.producer), undefined,
+          descriptor.target_slot_id === "workbench.directory" ? undefined : options?.manifest?.ui.help);
       }
       return html;
     } finally { active = false; }

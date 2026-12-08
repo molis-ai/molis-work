@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{AppHandle, Manager, Url, WebviewWindow};
 
-pub(crate) const IDS: [&str; 4] = ["downloads", "documents", "desktop", "custom"];
+const DEFAULT_IDS: [&str; 4] = ["downloads", "documents", "desktop", "custom"];
 
 #[derive(Default)]
 pub(crate) struct ContextDirectoryState {
@@ -90,7 +90,13 @@ pub(crate) struct DirectoryRecord {
 type Records = BTreeMap<String, DirectoryRecord>;
 
 fn valid_id(id: &str) -> Result<(), String> {
-    if IDS.contains(&id) {
+    let bytes = id.as_bytes();
+    if (1..=128).contains(&bytes.len())
+        && bytes[0].is_ascii_alphanumeric()
+        && bytes
+            .iter()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
+    {
         Ok(())
     } else {
         Err(tr(
@@ -104,6 +110,33 @@ fn valid_id(id: &str) -> Result<(), String> {
 
 pub(crate) fn directory_name(id: &str) -> String {
     crate::native_language::folder_name(id)
+}
+
+fn directory_name_for(id: &str, path: Option<&str>) -> String {
+    if DEFAULT_IDS.contains(&id) {
+        return directory_name(id);
+    }
+    path.and_then(|value| Path::new(value).file_name())
+        .and_then(|name| name.to_str())
+        .filter(|name| !name.is_empty())
+        .map(str::to_string)
+        .unwrap_or_else(|| directory_name(id))
+}
+
+fn status_list(
+    records: &Records,
+    resolve: impl Fn(&str, Option<&DirectoryRecord>) -> DirectoryStatus,
+) -> Vec<DirectoryStatus> {
+    let mut statuses: Vec<DirectoryStatus> = DEFAULT_IDS
+        .iter()
+        .map(|id| resolve(id, records.get(*id)))
+        .collect();
+    for (id, record) in records {
+        if !DEFAULT_IDS.contains(&id.as_str()) {
+            statuses.push(resolve(id, Some(record)));
+        }
+    }
+    statuses
 }
 
 fn unconnected(id: &str) -> DirectoryStatus {
@@ -123,7 +156,6 @@ fn trusted_location(label: &str, url: &Url) -> bool {
         && url.port_or_known_default() == Some(crate::host_port::port())
         && url.username().is_empty()
         && url.password().is_none()
-        && url.path() == "/onboarding"
 }
 
 pub(crate) fn validate_caller(window: &WebviewWindow) -> Result<(), String> {
@@ -138,9 +170,9 @@ pub(crate) fn validate_caller(window: &WebviewWindow) -> Result<(), String> {
         Ok(())
     } else {
         Err(tr(
-            "只有在主窗口的工作准备页面里才能授权文件夹。",
-            "Folders can only be authorized from the setup page in the main window.",
-            "フォルダーの許可はメインウィンドウのセットアップ画面からのみ行えます。",
+            "只有在主窗口里才能授权文件夹。",
+            "Folders can only be authorized from the main window.",
+            "フォルダーの許可はメインウィンドウからのみ行えます。",
         )
         .into())
     }
@@ -246,14 +278,14 @@ fn status_for(id: &str, record: Option<&DirectoryRecord>) -> DirectoryStatus {
     match access {
         Ok(path) => DirectoryStatus {
             id: id.into(),
-            name: directory_name(id),
+            name: directory_name_for(id, Some(&path)),
             path: Some(path),
             state: "ready".into(),
             message: None,
         },
         Err(message) => DirectoryStatus {
             id: id.into(),
-            name: directory_name(id),
+            name: directory_name_for(id, Some(&record.path)),
             path: Some(record.path.clone()),
             state: "unavailable".into(),
             message: Some(message),
@@ -298,10 +330,7 @@ pub async fn context_directory_status(
 ) -> Result<Vec<DirectoryStatus>, String> {
     operation(app, window, |_, _, path| {
         let records = load_records(path)?;
-        Ok(IDS
-            .iter()
-            .map(|id| status_for(id, records.get(*id)))
-            .collect())
+        Ok(status_list(&records, status_for))
     })
     .await
 }
@@ -604,25 +633,42 @@ pub async fn context_directory_stage(
 mod tests {
     use super::*;
     #[test]
-    fn caller_is_only_the_main_local_onboarding_page() {
+    fn caller_accepts_any_local_main_window_route_and_enforces_c01_loopback_origin() {
         for address in [
-            "http://127.0.0.1:4173/onboarding?desktop=1",
+            "http://127.0.0.1:4173/onboarding",
+            "http://127.0.0.1:4173/onboarding/child",
+            "http://127.0.0.1:4173/projects/a",
+            "http://127.0.0.1:4173/settings/directories",
+            "http://127.0.0.1:4173/",
             "http://localhost:4173/onboarding",
-            "http://[::1]:4173/onboarding?desktop=1",
+            "http://localhost:4173/projects/a",
             "http://[::1]:4173/onboarding",
+            "http://[::1]:4173/settings/directories",
         ] {
-            assert!(trusted_location("main", &Url::parse(address).unwrap()));
-            assert!(!trusted_location("capsule", &Url::parse(address).unwrap()));
+            assert!(
+                trusted_location("main", &Url::parse(address).unwrap()),
+                "{address}"
+            );
+            assert!(
+                !trusted_location("capsule", &Url::parse(address).unwrap()),
+                "{address}"
+            );
+            assert!(
+                !trusted_location("other", &Url::parse(address).unwrap()),
+                "{address}"
+            );
         }
         for address in [
             "https://127.0.0.1:4173/onboarding",
-            "https://[::1]:4173/onboarding",
+            "https://[::1]:4173/projects/a",
             "http://127.0.0.1:4339/onboarding",
-            "http://[::1]:4339/onboarding",
+            "http://[::1]:4339/projects/a",
+            "http://127.0.0.2:4173/projects/a",
+            "http://169.254.169.254:4173/latest/meta-data",
             "http://example.com:4173/onboarding",
-            "http://localhost:4173/onboarding/child",
-            "http://localhost:4173/projects/a",
             "http://user@localhost:4173/onboarding",
+            "http://user:pass@127.0.0.1:4173/projects/a",
+            "tauri://localhost/index.html",
         ] {
             assert!(
                 !trusted_location("main", &Url::parse(address).unwrap()),
@@ -631,10 +677,84 @@ mod tests {
         }
     }
     #[test]
-    fn unconnected_status_has_no_path_and_cannot_access_a_directory() {
+    fn directory_ids_allow_multiple_custom_slots_and_enforce_c03_safety() {
         assert_eq!(status_for("downloads", None).state, "unconnected");
         assert!(status_for("downloads", None).path.is_none());
-        assert!(valid_id("../../etc").is_err());
+        for accepted in [
+            "downloads",
+            "documents",
+            "desktop",
+            "custom",
+            "custom-2",
+            "work_notes",
+            "550e8400-e29b-41d4-a716-446655440000",
+        ] {
+            assert!(valid_id(accepted).is_ok(), "{accepted}");
+        }
+        let too_long = "a".repeat(129);
+        for refused in [
+            "",
+            ".",
+            "..",
+            "../../etc",
+            "/etc/passwd",
+            "a/b",
+            "a\\b",
+            "foo\0bar",
+            ".ssh",
+            "-leading",
+            "_leading",
+            "with space",
+            too_long.as_str(),
+        ] {
+            assert!(valid_id(refused).is_err(), "{refused}");
+        }
+        let mut records = Records::new();
+        records.insert(
+            "custom".into(),
+            DirectoryRecord {
+                path: "/tmp/first".into(),
+                bookmark: "b1".into(),
+            },
+        );
+        records.insert(
+            "custom-2".into(),
+            DirectoryRecord {
+                path: "/tmp/research-notes".into(),
+                bookmark: "b2".into(),
+            },
+        );
+        records.insert(
+            "work_docs".into(),
+            DirectoryRecord {
+                path: "/tmp/client-work".into(),
+                bookmark: "b3".into(),
+            },
+        );
+        let list = status_list(&records, |id, record| match record {
+            Some(entry) => DirectoryStatus {
+                id: id.into(),
+                name: directory_name_for(id, Some(&entry.path)),
+                path: Some(entry.path.clone()),
+                state: "ready".into(),
+                message: None,
+            },
+            None => unconnected(id),
+        });
+        let ids: Vec<&str> = list.iter().map(|entry| entry.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            vec![
+                "downloads",
+                "documents",
+                "desktop",
+                "custom",
+                "custom-2",
+                "work_docs"
+            ]
+        );
+        assert_eq!(list[4].name, "research-notes");
+        assert_eq!(list[5].name, "client-work");
     }
     #[test]
     fn records_persist_and_forget_without_touching_imports() {
@@ -657,11 +777,25 @@ mod tests {
                 bookmark: "fixture-data".into(),
             },
         );
+        records.insert(
+            "custom-2".into(),
+            DirectoryRecord {
+                path: "/fixture-two".into(),
+                bookmark: "fixture-data-2".into(),
+            },
+        );
         save_records(&path, &records).unwrap();
         let mut restored = load_records(&path).unwrap();
         assert_eq!(restored["custom"].bookmark, "fixture-data");
+        assert_eq!(restored["custom-2"].bookmark, "fixture-data-2");
         restored.remove("custom");
         save_records(&path, &restored).unwrap();
+        let after_one = load_records(&path).unwrap();
+        assert!(!after_one.contains_key("custom"));
+        assert_eq!(after_one["custom-2"].bookmark, "fixture-data-2");
+        let mut emptied = after_one;
+        emptied.remove("custom-2");
+        save_records(&path, &emptied).unwrap();
         assert!(load_records(&path).unwrap().is_empty());
         std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
     }

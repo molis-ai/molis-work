@@ -2,12 +2,28 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import {
-  CRAFT_FINISH_STYLES, INTERACTION_CALENDAR_STYLES, INTERACTION_DATE_STYLES, INTERACTION_NUMBER_STYLES, INTERACTION_OPERATION_STYLES, INTERACTION_QUESTION_STYLES, INTERACTION_REFERENCE_STYLES,
-  INTERACTION_STEP_STYLES, INTERACTION_STYLES, INTERACTION_TRACE_STYLES, PRIMITIVE_STYLES, VISUAL_FOUNDATION_STYLES,
-  renderInteractionNextSteps, renderInteractionOperation, renderInteractionOptions, renderInteractionQuestion, renderPrimitiveCatalog,
+  CRAFT_FINISH_STYLES,
+  INTERACTION_CALENDAR_STYLES,
+  INTERACTION_DATE_STYLES,
+  INTERACTION_NUMBER_STYLES,
+  INTERACTION_OPERATION_STYLES,
+  INTERACTION_QUESTION_STYLES,
+  INTERACTION_REFERENCE_STYLES,
+  INTERACTION_STEP_STYLES,
+  INTERACTION_STYLES,
+  INTERACTION_TRACE_STYLES,
+  PRIMITIVE_STYLES,
+  VISUAL_FOUNDATION_STYLES,
+  renderInteractionNextSteps,
+  renderInteractionOperation,
+  renderInteractionOptions,
+  renderInteractionQuestion,
   type InteractionField,
 } from "@molis-ai/molis-work-design-system";
+import { renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
 import { renderMolisWorkArrivalStylesheet, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
+// The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
+import "@molis-ai/molis-work-app-workbench/board";
 
 const footer = { note: "草稿只在本页保留", actions: [{ id: "submit", label: "提交回答", variant: "primary" as const, type: "submit" as const }] };
 const fields: InteractionField[] = [

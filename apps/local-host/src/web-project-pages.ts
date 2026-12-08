@@ -1,6 +1,6 @@
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import { hostLog } from "./host-log.js";
-import { installedPluginStages } from "./installed-plugin-http.js";
+import { installedPluginStages } from "./project-plugin-http.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { artifactProducerSources, declaredArtifactTypes } from "./artifact-type-registry.js";
 import { matchPageRoute } from "./page-routes.js";
@@ -17,11 +17,11 @@ import { pluginPagesFor } from "./plugin-page-authority.js";
 import { renderWorkbenchRefreshDocument, type createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
 import { sendLocalWebJson as sendJson } from "./web-http.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ensureProjectPlugins, projectPluginPlatforms, type ProjectPluginState } from "./project-plugins.js";
+import type { PluginPlatform } from "./plugin-platform.js";
+import { ensureProjectPlugins, projectPluginPlatforms } from "./project-plugins.js";
 import { renderProjectRuntimeStages, stageErrorsOf, type ProjectPluginSurfacePorts } from "./project-plugin-stages.js";
-import { homeStageHalves } from "./home-plugin-http.js";
 import { builtinMarketDirectory, mergePluginDirectories, runningPluginDirectory } from "./plugin-directory.js";
-import { isInstalledPackage } from "./installed-plugin-common.js";
+import { hasStoredPackage } from "./installed-release.js";
 import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
 
 const noInstalledStages = (error: unknown): [] => { hostLog.warn("plugins", "installed_stages_unavailable", error); return []; };
@@ -42,9 +42,8 @@ function asStagePayload(value: unknown): StageRoutePayload | null {
   return value && typeof value === "object" && !Array.isArray(value) ? value as StageRoutePayload : null;
 }
 
-function redirectProjectRules(response: ServerResponse, projectId: string, desktop: boolean): true {
+function redirectProjectRules(response: ServerResponse, projectId: string): true {
   const query = new URLSearchParams({ view: "project-rules", project: projectId });
-  if (desktop) query.set("desktop", "1");
   response.writeHead(302, { location: `/settings/authorizations?${query}`, "cache-control": "no-store" });
   response.end();
   return true;
@@ -56,10 +55,10 @@ async function projectSettingsRequirements(homeDirectory: string | undefined, st
     .map(plugin => ({ plugin_id: plugin.plugin_id, installed: plugin.installed || installed.has(plugin.plugin_id) })));
 }
 
-function installedPackageOn(platform: NonNullable<ProjectPluginState["platform"]>, pluginId: string): boolean {
+function installedPackageOn(platform: PluginPlatform, pluginId: string): boolean {
   const installId = platform.supervisor.state(pluginId)?.install_id;
   if (!installId) return false;
-  try { return isInstalledPackage(platform.runtime.get(installId)); }
+  try { return hasStoredPackage(platform.runtime.get(installId)); }
   catch { return false; }
 }
 
@@ -68,12 +67,12 @@ async function projectPluginStages(ports: ProjectPluginSurfacePorts, view: Molis
   model: (projectPluginId: string, view: MolisWorkWebView) => unknown) {
   const record = await ensureProjectPlugins(ports);
   // The installed packages run on this platform too (47-1 B), but their entries are the installed host's, keyed by their installation
-  // (`installedPluginStages`): listed here under the plugin id they would take the id of a Home plugin by another publisher (BL-586).
+  // (`installedPluginStages`): the Home install provider already contributes their stages (BL-586).
   // A plugin with a library in each partition runs as its own instance here (batch 107); its entry is that instance's.
   const directory = projectPluginPlatforms(record).flatMap(platform => runningPluginDirectory(platform.supervisor).filter(entry => entry.chosen || !installedPackageOn(platform, entry.plugin_id)));
   const stageView = { ...view, plugin_directory: mergePluginDirectories(directory, view.plugin_directory ?? [], builtinMarketDirectory()) };
   const runtime = renderProjectRuntimeStages(record, ports.store, { routePrefix: view.route_prefix, shown: view.shown_plugins ?? [...configuration.plugins],
-    drawn: view.plugin_stage_surfaces ?? [], views: view.plugin_stage_views, page_owner: view.page_owner, model: projectPluginId => model(projectPluginId, stageView), home: await homeStageHalves(ports.homePlugins),
+    drawn: view.plugin_stage_surfaces ?? [], views: view.plugin_stage_views, page_owner: view.page_owner, model: projectPluginId => model(projectPluginId, stageView),
     ...(ports.homeDirectory ? { homeDirectory: ports.homeDirectory } : {}) });
   return { html: runtime.html, panels: runtime.panels, overlays: runtime.overlays, surfaces: runtime.surfaces, unavailable: runtime.unavailable, page: runtime.page,
     directory };
@@ -82,7 +81,7 @@ async function projectPluginStages(ports: ProjectPluginSurfacePorts, view: Molis
 async function withProjectPluginSurfaces(view: MolisWorkWebView, input: {
   store: LocalProjectDatabase; projectId: string; homeDirectory: string | undefined;
   configuration: { readonly plugins: readonly string[] };
-  pluginServices: Pick<ProjectPluginSurfacePorts, "dependencyCheck" | "actions" | "homeDirectory" | "artifacts" | "processItems" | "homePlugins">;
+  pluginServices: Pick<ProjectPluginSurfacePorts, "dependencyCheck" | "actions" | "homeDirectory" | "artifacts" | "processItems">;
   stageModel: (projectPluginId: string, view: MolisWorkWebView) => unknown;
 }): Promise<MolisWorkWebView> {
   const { store, homeDirectory, pluginServices } = input;
@@ -140,10 +139,9 @@ async function withStageArtifactContexts(view: MolisWorkWebView, artifactActions
 export function createLocalProjectPagesHttp(ports: {
   withCatalog: LocalWebCatalogRunner;
   renderer: Pick<ReturnType<typeof createLocalHostWorkbenchRenderer>, "renderMolisWorkProjectSettingsHub" | "declaredPageSurface" | "renderMolisWorkWeb" | "declaredStageModel">;
-  isDesktopShellRequest(request: IncomingMessage, url: URL): boolean;
   pageCsp: string;
 }) {
-  const { withCatalog: withMolisWorkProjectCatalog, isDesktopShellRequest, pageCsp: PAGE_CSP } = ports;
+  const { withCatalog: withMolisWorkProjectCatalog, pageCsp: PAGE_CSP } = ports;
   const { renderMolisWorkProjectSettingsHub, declaredPageSurface, renderMolisWorkWeb, declaredStageModel } = ports.renderer;
 
   async function settings(request: IncomingMessage, response: ServerResponse, url: URL,
@@ -158,7 +156,7 @@ export function createLocalProjectPagesHttp(ports: {
         return true;
       }
       const embed = url.searchParams.get("embed") === "1";
-      if (open === "rules") return redirectProjectRules(response, view.project.project_id, isDesktopShellRequest(request, url));
+      if (open === "rules") return redirectProjectRules(response, view.project.project_id);
       let guidance;
       if (open === "guidance") {
         try { guidance = await actions.invoke(pinnedProjectGuidanceRead, {}); }
@@ -166,7 +164,7 @@ export function createLocalProjectPagesHttp(ports: {
       }
       const html = renderMolisWorkProjectSettingsHub(
         { ...view, project: { ...view.project, plugin_requirements: await projectSettingsRequirements(homeDirectory, store, view.project.project_id, withMolisWorkProjectCatalog) } },
-        guidance, controlToken, isDesktopShellRequest(request, url), open, embed ? open : null,
+        guidance, controlToken, open, embed ? open : null,
       );
       response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP, "x-content-type-options": "nosniff" });
       response.end(html);
@@ -224,7 +222,7 @@ export function createLocalProjectPagesHttp(ports: {
   async function page(request: IncomingMessage, response: ServerResponse, url: URL, options: WebViewOptions,
     homeDirectory: string | undefined, readWebView: () => MolisWorkWebView | Promise<MolisWorkWebView>, controlToken: string, artifactActions: BoundActionClient,
     readArtifactDisplay: ReadArtifactDisplay, store?: LocalProjectDatabase,
-    pluginServices?: Pick<ProjectPluginSurfacePorts, "dependencyCheck" | "actions" | "homeDirectory" | "artifacts" | "processItems" | "homePlugins">,
+    pluginServices?: Pick<ProjectPluginSurfacePorts, "dependencyCheck" | "actions" | "homeDirectory" | "artifacts" | "processItems">,
   ): Promise<boolean> {
     if (request.method !== "GET") return false;
     const match = matchPageRoute(url);
@@ -250,7 +248,6 @@ export function createLocalProjectPagesHttp(ports: {
         return true;
       }
     }
-    const desktopShell = isDesktopShellRequest(request, url);
     const projectConfiguration = options.project
       ? await withMolisWorkProjectCatalog({ homeDirectory }, catalog => catalog.projectPluginMembership(options.project!.project_id))
       : null;
@@ -265,7 +262,7 @@ export function createLocalProjectPagesHttp(ports: {
     }
     if (url.searchParams.has("workbenchPane")) view = { ...view, pane_plugin: url.searchParams.get("panePlugin") || "home" };
     else if (url.searchParams.has("openPlugin")) view = { ...view, initial_plugin: url.searchParams.get("openPlugin") || undefined };
-    const html = renderMolisWorkWeb(view, controlToken, desktopShell, eventCursor);
+    const html = renderMolisWorkWeb(view, controlToken, eventCursor);
     response.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": PAGE_CSP });
     response.end(html);
     return true;

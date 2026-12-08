@@ -9,7 +9,7 @@ import { ActionError, type ActionView, type ExactActionReference } from "@molis-
 import { sameProjectBoards } from "./board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
-export const NOTES_WRITE: ActionView = { capability_id: "fixture.notes.write", version: 1, operation: "command",
+export const NOTES_WRITE: ActionView = { capability_id: "fixture.notes.write", operation: "command",
   provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true },
   action: { title: "Save a note", description: "Store a note in the project", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
@@ -17,7 +17,7 @@ export const NOTES_WRITE: ActionView = { capability_id: "fixture.notes.write", v
 /** Discoverable by the same caller but not chosen for the round. */
 export const NOTES_DELETE: ActionView = { ...NOTES_WRITE, capability_id: "fixture.notes.delete",
   action: { ...NOTES_WRITE.action, title: "Delete every note", description: "Remove all notes" } };
-export const refOf = (view: ActionView): ExactActionReference => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+export const refOf = (view: ActionView): ExactActionReference => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
 export async function until<T>(read: () => T | Promise<T>): Promise<NonNullable<T>> {
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }

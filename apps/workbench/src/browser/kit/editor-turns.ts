@@ -20,12 +20,15 @@ export function editorTurns(c: WritingContext) {
 
   async function ask(w: Workshop): Promise<void> {
     if (w.asking || w.saving || !w.ask.trim()) return;
-    w.asking = true; w.askFailure = undefined; w.changed = undefined; draw("sk-ask");
+    w.asking = true; w.askFailure = undefined; w.askAnswer = undefined; w.changed = undefined; draw("sk-ask");
     try {
       const next = await revise(project, w, w.ask);
       if (view.workshop !== w) return;
-      w.changed = changedFields(sentFields(w.fields), next);
-      w.fields = fieldsOf(next); w.placeholderBase = undefined; w.ask = "";
+      if (next.json_invalid) w.askAnswer = next.answer ?? "";
+      else {
+        w.changed = changedFields(sentFields(w.fields), next);
+        w.fields = fieldsOf(next); w.placeholderBase = undefined; w.ask = "";
+      }
     } catch (cause) { w.askFailure = messageOf(cause); }
     w.asking = false;
     if (view.workshop === w) draw("sk-ask");
@@ -89,8 +92,7 @@ export function editorTurns(c: WritingContext) {
   }
   async function save(w: Workshop): Promise<void> {
     if (w.saving || w.asking) return;
-    const own = w.kind === "own" ? w.skill_id : undefined;
-    w.errors = check(w.fields, c.limits, new Set(c.ownSkills(w.scope).filter(entry => entry.skill.ref.skill_id !== own).map(entry => entry.skill.name.trim())));
+    w.errors = check(w.fields, c.limits);
     if (Object.keys(w.errors).length) { w.tab = "edit"; return draw("au-error"); }
     w.saving = true; w.saveFailure = undefined; draw();
     try {

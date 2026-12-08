@@ -6,9 +6,7 @@ export const workBriefErrors = defineErrorCodes("work_brief", {
   not_found: "not_found",
   /** The brief changed since the caller read it. */
   conflict: "conflict",
-  /** A cite of the draft cannot be read as the caller; `details` names the claim and the object. */
-  cite_unreadable: "invalid",
-  /** The draft's shape is wrong: a claim with no basis, an unknown choice. */
+  /** The input's shape is wrong: a sentence told by the person that carries cites, an unknown choice. */
   invalid: "invalid",
   /** The object of a next step moved on, or its action is no longer offered: the old card does not run. */
   option_stale: "conflict",

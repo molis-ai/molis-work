@@ -1,14 +1,19 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { UI_FORMAT_VERSIONS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { samplePluginSource, sampleStateMachine, samplePluginActions, samplePluginPermissions, sampleArtifactType } from "./sample-source.js";
 
 export interface CreatePluginProjectInput {
   directory: string;
-  plugin_id: string;
-  publisher_id: string;
-  binding_signature: string;
+  /** The plugin's name as people see it; left out, the sample's own. */
+  name?: string;
+  /** The plugin's UUID; left out, a new one is made (decision 70: the UUID is the plugin). */
+  plugin_id?: string;
+  /** The author label the install sheet shows; left out, `local`. */
+  publisher_id?: string;
 }
 
 /** The sample's words, one file per language (`locales/<language>.json`, trilingual en/zh/ja by default); values must not contain `<>&"'`. */
@@ -45,31 +50,34 @@ const SAMPLE_WORDS: Readonly<Record<string, Readonly<Record<string, string | { p
   },
 };
 
-export async function createPluginProject(input: CreatePluginProjectInput): Promise<{ directory: string; plugin_id: string }> {
+export async function createPluginProject(given: CreatePluginProjectInput): Promise<{ directory: string; plugin_id: string }> {
+  const input = { ...given, plugin_id: given.plugin_id ?? randomUUID(), publisher_id: given.publisher_id ?? "local" };
+  const name = given.name?.trim();
   // The scaffold keys its words by the plugin's own UUID (its ui.locales.text_prefix); an author may rename the prefix to a short word.
   const owner = input.plugin_id;
   const resultType = sampleArtifactType(input.plugin_id);
   const manifest = parsePluginManifest({
-    plugin_uuid: input.plugin_id, version: "2.0.0",
-    name: "Local Plugin Sample", name_text: { key: owner + ".main.title" }, kind: "integration",
-    publisher: { publisher_id: input.publisher_id, signature: input.binding_signature },
+    plugin_uuid: input.plugin_id,
+    name: name || "Local Plugin Sample", name_text: { key: owner + ".main.title" }, kind: "integration",
+    publisher: { publisher_id: input.publisher_id },
     entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
     permissions: samplePluginPermissions(owner),
     actions: samplePluginActions(input.plugin_id),
     state_machines: [sampleStateMachine(input.plugin_id)],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [resultType],
       consumes: [{ artifact_type_id: resultType.artifact_type_id, schema_version: resultType.schema_version }] },
     ui: { contributions: [input.plugin_id + ".main"], locales: { default: "en", available: Object.keys(SAMPLE_WORDS), text_prefix: owner } },
   });
   const directory = resolve(input.directory);
-  // Exclusive directory creation: never overwrite a developer's existing project, even an empty one.
-  await mkdir(directory);
+  // A new or empty directory only: a developer's existing project is never written over.
+  await mkdir(directory, { recursive: true });
+  if ((await readdir(directory)).length) throw pluginErrors.package_invalid(`目录不是空的，不会写进去：${directory}`);
   await mkdir(join(directory, "locales"));
   // The sample's text_prefix (in its Manifest only) is its own plugin_uuid, so two samples made side by side never share a prefix; an author
   // renames it to a short word there, and its keys follow.
   const localeFiles = Object.fromEntries(Object.entries(SAMPLE_WORDS).map(([locale, words]) => [`locales/${locale}.json`, JSON.stringify({ format_version: UI_FORMAT_VERSIONS.locale,
-    owner: input.plugin_id, locale, messages: Object.fromEntries(Object.entries(words).map(([name, text]) => [`${owner}.${name}`, text])) }, null, 2) + "\n"]));
+    owner: input.plugin_id, locale, messages: Object.fromEntries(Object.entries(words).map(([key, text]) => [`${owner}.${key}`, key === "main.title" && name ? name : text])) }, null, 2) + "\n"]));
   const files: Record<string, string> = {
     "manifest.json": JSON.stringify(manifest, null, 2) + "\n",
     "index.mjs": samplePluginSource.replaceAll('t("notes.', `t("${owner}.`),
@@ -77,11 +85,11 @@ export async function createPluginProject(input: CreatePluginProjectInput): Prom
     "package.json": JSON.stringify({ name: input.plugin_id.replaceAll(".", "-"), version: "2.0.0", private: true,
       type: "module",
       dependencies: { "@molis-ai/molis-work-plugin-sdk": "0.0.0" } }, null, 2) + "\n",
-    "README.md": "# Local Plugin Sample\n\nThis is a local development sample, not a reviewed marketplace release.\n"
-      + "The supplied publisher signature is a binding identity, not proof of cryptographic signing.\n\n"
+    "README.md": `# ${name || "Local Plugin Sample"}\n\n` + "This is a local development sample, not a reviewed marketplace release.\n"
+      + "The plugin UUID identifies the installation. The author label appears in its preview.\n\n"
       + "Install the matching local Molis Work SDK distribution, then run through the Molis Work application Host.\n"
       + "The manifest registers health, results.read, results.publish and results.preview with the common action service.\n"
-      + "Interface words use stable keys and the declared locales/en.json, locales/zh.json and locales/ja.json. Run molis-work plugin validate before packaging.\n"
+      + "Interface words use stable keys and the declared locales/en.json, locales/zh.json and locales/ja.json. molis-work plugin dev runs it; molis-work plugin pack checks and packs it.\n"
       + "The saved result type has a display name and a preview action of its own, which every Artifact type a plugin pins must declare.\n"
       + "The result state machine is declared in manifest.json. Each save checks the state before writing.\n"
       + "Each poll invokes the same registered publish action; the UI displays the original private counter.\n"

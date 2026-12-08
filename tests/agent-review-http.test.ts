@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
 
-import { assistantServiceFor, ComputerDesk, ensureSystemAgentService, MolisWorkLocalHost, handleAgentReviewHttp, handleUnscopedAgentReviews, installHostUiText, resolveWebLocale, runWithLocale, WebSessions, webPageToken, withWebSessionRequest } from "@molis-ai/molis-work-app-local-host";
+import { assistantServiceFor, ensureSystemAgentService, MolisWorkLocalHost, handleAgentReviewHttp, handleUnscopedAgentReviews, installHostUiText, resolveWebLocale, runWithLocale, WebSessions, webPageToken, withWebSessionRequest } from "@molis-ai/molis-work-app-local-host";
 import type { AgentReviewRequest, AgentReviewDecisions } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -63,7 +63,7 @@ test("待审列表读得到，批准之后回执说「还没发生」", async ()
   const item = await fixture();
   try {
     item.agentHost.reviews.request(pending("r1"));
-    item.agentHost.reviews.registerDecisionHandler("r1", async (input, commit) => await commit());
+    item.agentHost.reviews.registerDecisionHandler("r1", async (_input, commit) => await commit());
 
     const listed = await (await fetch(`${item.base}/api/agent/reviews?status=pending`)).json() as
       { reviews: Array<{ request: { review_id: string }; receipt: { status: string; decided_by: string | null; effect_settled: boolean } }> };
@@ -92,7 +92,7 @@ test("同一条不能决定两次——换个入口重放也不行", async () =>
   const item = await fixture();
   try {
     item.agentHost.reviews.request(pending("r1"));
-    item.agentHost.reviews.registerDecisionHandler("r1", async (input, commit) => await commit());
+    item.agentHost.reviews.registerDecisionHandler("r1", async (_input, commit) => await commit());
     const body = JSON.stringify({ review_id: "r1", version: "proposal-1", decision: "reject" });
     const headers = { "content-type": "application/json" };
 
@@ -112,7 +112,7 @@ test("review feedback is bounded, scoped to the actual decision and cannot repla
   const item = await fixture();
   try {
     item.agentHost.reviews.request(pending("feedback"));
-    item.agentHost.reviews.registerDecisionHandler("feedback", async (input, commit) => await commit());
+    item.agentHost.reviews.registerDecisionHandler("feedback", async (_input, commit) => await commit());
     const decide = (note: unknown) => fetch(`${item.base}/api/agent/reviews/decide`, { method: "POST", headers: { "content-type": "application/json" },
       body: JSON.stringify({ review_id: "feedback", version: "proposal-1", decision: "reject", note, actor_id: "forged" }) });
     for (const note of [42, "x".repeat(2001)]) assert.equal((await decide(note)).status, 400);
@@ -163,7 +163,7 @@ test("another project's review cannot be decided even with a known review id", a
   try {
     item.agentHost.reviews.request({ ...pending("foreign"), project_id: "board-b", reference: { ...pending("foreign").reference, owner: { ...pending("foreign").reference.owner, project_id: "board-b" } } });
     let calls = 0;
-    item.agentHost.reviews.registerDecisionHandler("foreign", async (input, commit) => { calls++; return await commit(); });
+    item.agentHost.reviews.registerDecisionHandler("foreign", async (_input, commit) => { calls++; return await commit(); });
     const response = await fetch(`${item.base}/api/agent/reviews/decide`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ review_id: "foreign", version: "proposal-1", decision: "approve" }) });
     assert.equal(response.status, 404);
     assert.equal(calls, 0);
@@ -266,7 +266,7 @@ test("BL-360: GET carries current decisions and POST rechecks an owner lost afte
   try {
     const queue = item.agentHost.reviews;
     queue.request(pending("availability"));
-    queue.registerDecisionHandler("availability", async (input, commit) => { calls++; return await commit(); }, async () => () => live);
+    queue.registerDecisionHandler("availability", async (_input, commit) => { calls++; return await commit(); }, async () => () => live);
     const before = await (await fetch(`${item.base}/api/agent/reviews`)).json() as { reviews: Array<{ decisions: { approve: { available: boolean } } }>; html: string };
     assert.equal(before.reviews[0]?.decisions.approve.available, true);
     assert.match(before.html, /data-agent-review-approve/);
@@ -299,23 +299,6 @@ test("BL-360: GET rereads receipts and reapplies the pending filter after all ow
   } finally { release(); queue.close(); item.server.close(); }
 });
 
-test("BL-360: a computer injection during owner waiting cannot commit its own approval", async () => {
-  const holder = { sessionId: "s-1", projectId: BOARD, lastInjectAt: null as number | null };
-  const item = await fixture(undefined, { computerHolder: () => holder, now: () => 5_000 }), queue = item.agentHost.reviews;
-  let entered!: () => void, release!: () => void, effects = 0;
-  const read = new Promise<void>(resolve => { entered = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
-  try {
-    queue.request(pending("injected"));
-    queue.registerDecisionHandler("injected", async (_input, commit) => { entered(); await waiting; const receipt = await commit(); effects++; return receipt; });
-    const response = fetch(`${item.base}/api/agent/reviews/decide`, { method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ review_id: "injected", version: "proposal-1", decision: "approve" }) });
-    await read; holder.lastInjectAt = 5_000; release();
-    const refused = await response;
-    assert.equal(refused.status, 409); assert.match(await refused.text(), /computer.self_approval/);
-    assert.equal(effects, 0); assert.equal(queue.receipt("injected")?.status, "pending");
-  } finally { release(); queue.close(); item.server.close(); }
-});
-
 for (const mode of ["expired", "closed"] as const) test(`BL-360: a Web session ${mode} during owner waiting cannot commit`, async () => {
   let now = 0;
   const sessions = new WebSessions("review-test-home", () => now, 60_000), item = await fixture(undefined, {}, sessions), queue = item.agentHost.reviews;
@@ -345,7 +328,7 @@ for (const mode of ["expired", "closed"] as const) test(`BL-360: a Web session $
 });
 
 test("BL-360: a changed computer holder cannot return the previous project's pending rows", async () => {
-  const holder = { sessionId: "s-1", projectId: "other-project", lastInjectAt: null };
+  const holder = { sessionId: "s-1", projectId: "other-project" };
   const item = await fixture(undefined, { computerHolder: () => holder }), queue = item.agentHost.reviews;
   let enter!: () => void, release!: () => void;
   const entered = new Promise<void>(resolve => { enter = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
@@ -359,9 +342,9 @@ test("BL-360: a changed computer holder cannot return the previous project's pen
   } finally { release(); queue.close(); item.server.close(); }
 });
 
-// BL-360 / S-25 / S-page-entry-actions: real HTTP, Web session, Assistant work ownership and queue commit;
-// only the execution owner's last read and the desktop input fact are controlled. No native desktop is operated.
-for (const withdrawn of ["session", "computer", "work"] as const) test(`BL-360: Assistant approval refuses a changed ${withdrawn} after its execution owner waits`, { timeout: 30_000 }, async t => {
+// BL-360 / S-page-entry-actions: real HTTP, Web session, Assistant work ownership and queue commit;
+// only the execution owner's last read is controlled.
+for (const withdrawn of ["session", "work"] as const) test(`BL-360: Assistant approval refuses a changed ${withdrawn} after its execution owner waits`, { timeout: 30_000 }, async t => {
   let now = 0;
   const sessions = new WebSessions("assistant-review-entry", () => now, 60_000);
   const f = await serveHomeRuntime(t, {}, { webSessions: sessions });
@@ -377,8 +360,7 @@ for (const withdrawn of ["session", "computer", "work"] as const) test(`BL-360: 
   const decisions = reviewDecisionStorage();
   queue.bindDecisionStore(decisions.store);
   t.after(() => { release.resolve(); sessions.close(); });
-  let lastInjectAt: number | null = null, effects = 0;
-  t.mock.method(ComputerDesk.prototype, "holding", () => ({ sessionId, projectId: null, lastInjectAt }));
+  let effects = 0;
   queue.request({ reference: { owner: { kind: "agent-review" as const, project_id: ASSISTANT_PERSONAL_OWNER, plugin_id: ASSISTANT_PLUGIN_ID, install_id: "install" }, id: "original-review", version: "proposal-1" }, review_id: "original-review", project_id: ASSISTANT_PERSONAL_OWNER, plugin_id: ASSISTANT_PLUGIN_ID,
     run: { session_id: sessionId, run_id: "original-run" }, kind: "text-edit",
     document: { kind: "text-edit", target_path: "note.md", exists: true, before_text: "before", after_text: "after" },
@@ -396,12 +378,11 @@ for (const withdrawn of ["session", "computer", "work"] as const) test(`BL-360: 
     headers: { cookie, "x-molis-work-page-session": proof }, body: { decision: "approve", version: "proposal-1" } });
   await Promise.race([entered.promise, response.then(async value => { throw new Error(`request ended before owner waiting: ${value.status} ${await value.clone().text()}`); })]);
   if (withdrawn === "session") now = 60_001;
-  else if (withdrawn === "computer") lastInjectAt = Date.now();
   else store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { archived: true });
   release.resolve();
   const refused = await response, body = await refused.json() as { code: string };
-  assert.equal(refused.status, withdrawn === "session" ? 403 : withdrawn === "computer" ? 409 : 403);
-  assert.equal(body.code, withdrawn === "session" ? "actions.forbidden" : withdrawn === "computer" ? "computer.self_approval" : "assistant.scope");
+  assert.equal(refused.status, 403);
+  assert.equal(body.code, withdrawn === "session" ? "actions.forbidden" : "assistant.scope");
   assert.equal(effects, 0, "the original owner gets no authorization and performs no effect");
   const receipt = queue.receipt("original-review");
   assert.equal(receipt?.status, "pending"); assert.equal(receipt?.decided_by, null); assert.equal(receipt?.effect_settled, false);
@@ -432,7 +413,7 @@ test("QEA-21 a revoked live review only offers rejection, while a disconnected p
     const revoked = await read();
     assert.doesNotMatch(revoked.html, /data-agent-review-approve/, "do not offer an approval that the owner refuses");
     assert.match(revoked.html, /data-agent-review-reject/);
-    assert.equal(revoked.reviews[0]?.decisions.approve.code, "agent.review_not_permitted");
+    assert.equal(revoked.reviews[0]?.decisions.approve.available === false ? revoked.reviews[0].decisions.approve.code : undefined, "agent.review_not_permitted");
     assert.equal(revoked.reviews[0]?.decisions.reject.available, true);
     assert.equal(item.agentHost.reviews.receipt(request.review_id)?.status, "pending", "reading records no decision");
     const denied = await decide("approve");
@@ -449,7 +430,7 @@ test("QEA-21 a revoked live review only offers rejection, while a disconnected p
     const disconnected = await read();
     assert.doesNotMatch(disconnected.html, /data-agent-review-(approve|reject)=/);
     assert.equal(disconnected.reviews[1]?.decisions.approve.available, false);
-    assert.equal(disconnected.reviews[1]?.decisions.reject.code, "agent.capability_unavailable");
+    assert.equal(disconnected.reviews[1]?.decisions.reject.available === false ? disconnected.reviews[1].decisions.reject.code : undefined, "agent.capability_unavailable");
     await assert.rejects(item.agentHost.reviews.respond({ version: "proposal-1", review_id: "no-execution", decision: "reject", actor_id: "user" }), { code: "agent.capability_unavailable" });
     assert.equal(item.agentHost.reviews.receipt("no-execution")?.status, "pending");
     assert.equal(effects, 0);

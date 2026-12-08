@@ -1,10 +1,5 @@
 import { ActionError, type ActionSubject, type SearchOpenTarget } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  KNOWLEDGE_BRIEF_MAX_CHARS,
-  KNOWLEDGE_CARD_MAX_KEYWORDS,
-  KNOWLEDGE_KEYWORD_MAX_CHARS,
-  KNOWLEDGE_SECTION_SUMMARY_MAX_CHARS,
-  KNOWLEDGE_TITLE_MAX_CHARS,
   type KnowledgeCardFields,
   type KnowledgeCardRecord,
   type KnowledgeCardStorePort,
@@ -12,7 +7,7 @@ import {
   type KnowledgeQuota,
   type KnowledgeSectionNote,
 } from "@molis-ai/molis-work-contracts/services/knowledge";
-import { SEARCH_INDEX_CONTENT_CHARS, type SearchIndexPort } from "@molis-ai/molis-work-contracts/services/search";
+import type { SearchIndexPort } from "@molis-ai/molis-work-contracts/services/search";
 import { reasonOf } from "./errors.js";
 import { outlineOf } from "./text.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
@@ -66,16 +61,13 @@ export function knowledgeCatalog(index: Pick<SearchIndexPort, "catalog" | "docum
 }
 
 /** Metadata suffices to find pieces whose indexed text was cut, without reading their bodies. */
-export function knowledgeCutPieces(index: Pick<SearchIndexPort, "catalog" | "document">, projectId: string): ActionSubject[] {
+export function knowledgeCutPieces(index: Pick<SearchIndexPort, "catalog">, projectId: string): ActionSubject[] {
   const subjects: ActionSubject[] = [];
   let cursor: string | undefined;
   do {
     const page = index.catalog(projectId, cursor);
     for (const document of page.entries) {
-      // SQLite counts Unicode code points; a JS slice counts UTF-16 units. Only the large candidates need their exact text length.
-      if (document.content_chars < SEARCH_INDEX_CONTENT_CHARS / 2) continue;
-      if (document.content_chars >= SEARCH_INDEX_CONTENT_CHARS || (index.document(document.source_key, document.kind, document.object_id)?.content.length ?? 0) >= SEARCH_INDEX_CONTENT_CHARS)
-        subjects.push({ kind: document.kind, id: document.object_id });
+      if (document.content_truncated) subjects.push({ kind: document.kind, id: document.object_id });
     }
     cursor = page.next_cursor ?? undefined;
   } while (cursor !== undefined);
@@ -103,7 +95,12 @@ export function knowledgeCardSource(card: KnowledgeCardRecord): KnowledgeSource 
  * lists them but whose complete pass the index does not hold yet (an emptied index after a Home restore or a rebuild, a first
  * pass that has not finished, a pass that failed): a card from one of them is neither removed nor marked missing.
  */
-export interface KnowledgeCatalogSnapshot { pieces: KnowledgePiece[]; unsettled: ReadonlySet<string> }
+export interface KnowledgeCatalogSnapshot {
+  pieces: KnowledgePiece[];
+  unsettled: ReadonlySet<string>;
+  /** Same-pass owner state check reusing this catalog snapshot's discovered directory views (still live-invokes owner state actions, C-09). */
+  sourceState?(source: KnowledgeSource, subject: ActionSubject): Promise<KnowledgeSourceState>;
+}
 
 export interface KnowledgeOrganizerOptions {
   store: KnowledgeCardStorePort;
@@ -127,7 +124,7 @@ export const OUTLINE_MIN_CHARS = 2_000;
 const MAX_NOTES = 60;
 
 const keyOf = (subject: ActionSubject) => `${subject.kind}\u0000${subject.id}`;
-const clip = (value: unknown, max: number) => cutHead((typeof value === "string" ? value : "").replace(/\s+/gu, " ").trim(), max);
+const cardText = (value: unknown) => (typeof value === "string" ? value : "").replace(/\s+/gu, " ").trim();
 const sameFields = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
@@ -141,7 +138,7 @@ export function cardFor(projectId: string, piece: KnowledgePiece): KnowledgeCard
   const listed = bare(piece);
   return { project_id: projectId, subject: piece.subject, source_key: piece.source_key, provider_id: piece.provider_id, plugin_id: piece.plugin_id, plugin_title: piece.plugin_title,
     content_policy: piece.content_policy, revision: piece.revision, organized_revision: null, state: listed ? "listed" : "pending",
-    title: clip(piece.title, KNOWLEDGE_TITLE_MAX_CHARS), brief: listed ? clip(piece.summary, KNOWLEDGE_BRIEF_MAX_CHARS) : "", keywords: [], outline: [], edited: [], suggestion: null,
+    title: cardText(piece.title), brief: listed ? cardText(piece.summary) : "", keywords: [], outline: [], edited: [], suggestion: null,
     excluded: false, error: null, updated_at: piece.updated_at, organized_at: null, open: piece.open };
 }
 
@@ -156,7 +153,7 @@ export function cardSeen(card: KnowledgeCardRecord, piece: KnowledgePiece): Know
     content_policy: piece.content_policy, revision: piece.revision, updated_at: piece.updated_at, open: piece.open };
   if (bare(piece)) {
     // Nothing of its text was organized: the owner's own title and summary, unless the person wrote their own.
-    const own = { title: clip(piece.title, KNOWLEDGE_TITLE_MAX_CHARS), brief: clip(piece.summary, KNOWLEDGE_BRIEF_MAX_CHARS) };
+    const own = { title: cardText(piece.title), brief: cardText(piece.summary) };
     return { ...next, state: "listed", outline: [], organized_revision: null,
       title: card.edited.includes("title") ? card.title : own.title, brief: card.edited.includes("brief") ? card.brief : own.brief };
   }
@@ -183,12 +180,12 @@ export function draftInput(piece: KnowledgePiece): KnowledgeDraftInput {
  * when it differs, waits in `suggestion` for the person to adopt.
  */
 export function cardOrganized(card: KnowledgeCardRecord, input: KnowledgeDraftInput, draft: KnowledgeDraft, at: string): KnowledgeCardRecord {
-  const proposed: KnowledgeCardFields = { title: clip(draft.title, KNOWLEDGE_TITLE_MAX_CHARS) || card.title, brief: clip(draft.brief, KNOWLEDGE_BRIEF_MAX_CHARS),
-    keywords: [...new Set((Array.isArray(draft.keywords) ? draft.keywords : []).map(word => clip(word, KNOWLEDGE_KEYWORD_MAX_CHARS)).filter(Boolean))].slice(0, KNOWLEDGE_CARD_MAX_KEYWORDS) };
+  const proposed: KnowledgeCardFields = { title: cardText(draft.title) || card.title, brief: cardText(draft.brief),
+    keywords: [...new Set((Array.isArray(draft.keywords) ? draft.keywords : []).map(word => cardText(word)).filter(Boolean))] };
   const heads = new Map(input.sections.map(section => [section.anchor, section.title]));
   const outline: KnowledgeSectionNote[] = [];
   for (const note of Array.isArray(draft.sections) ? draft.sections : []) {
-    const anchor = note?.anchor, title = anchor === undefined ? undefined : heads.get(anchor), summary = clip(note?.summary, KNOWLEDGE_SECTION_SUMMARY_MAX_CHARS);
+    const anchor = note?.anchor, title = anchor === undefined ? undefined : heads.get(anchor), summary = cardText(note?.summary);
     if (anchor === undefined || title === undefined || !summary || outline.some(item => item.anchor === anchor)) continue;
     outline.push({ anchor, title, summary });
   }
@@ -226,10 +223,15 @@ export class KnowledgeOrganizer {
     const pass = (async () => {
       do {
         this.again.delete(projectId);
-        await this.reconcile(projectId);
-        if (!controller.signal.aborted) await this.organizePending(projectId, controller.signal);
+        try {
+          const initialCatalog = await this.reconcilePass(projectId);
+          if (!controller.signal.aborted) await this.organizePending(projectId, controller.signal, initialCatalog ?? undefined);
+        } catch (error) {
+          if (controller.signal.aborted) return;
+          this.options.onError?.(error, "knowledge.organize");
+        }
       } while (this.again.has(projectId) && !controller.signal.aborted);
-    })().catch(error => { if (!controller.signal.aborted) this.options.onError?.(error, "knowledge.organize"); }).finally(() => {
+    })().finally(() => {
       this.running.delete(projectId); this.controllers.delete(projectId);
     });
     this.running.set(projectId, pass);
@@ -241,10 +243,14 @@ export class KnowledgeOrganizer {
    * kept it back. A source not completely listed now says nothing about what left it, so its cards stay as they are.
    */
   async reconcile(projectId: string): Promise<void> {
-    if (this.closed || this.removed.has(projectId)) return;
+    await this.reconcilePass(projectId);
+  }
+
+  private async reconcilePass(projectId: string): Promise<KnowledgeCatalogSnapshot | null> {
+    if (this.closed || this.removed.has(projectId)) return null;
     const store = this.options.store;
     const catalog = await this.options.catalog(projectId);
-    if (!catalog || this.closed || this.removed.has(projectId)) return;
+    if (!catalog || this.closed || this.removed.has(projectId)) return null;
     const { pieces, unsettled } = catalog;
     const cards = new Map(store.list(projectId).map(card => [keyOf(card.subject), card]));
     // The search index inserts sources concurrently. Its row order is not a stable order for new card IDs.
@@ -258,15 +264,18 @@ export class KnowledgeOrganizer {
       const next = card ? cardSeen(card, piece) : cardFor(projectId, piece);
       if (!card || !sameFields(card, next)) store.put(next);
     }
+    let yielded = false;
     for (const card of cards.values()) {
       if (unsettled.has(card.source_key)) continue;
-      const state = await this.state(projectId, knowledgeCardSource(card), card.subject);
-      if (this.closed || this.removed.has(projectId)) return;
+      yielded = true;
+      const state = await this.state(projectId, knowledgeCardSource(card), card.subject, catalog);
+      if (this.closed || this.removed.has(projectId)) return null;
       const current = store.get(projectId, card.subject);
       if (!current || current.source_key !== card.source_key) continue;
       if (state === "deleted" || state === undefined && !current.edited.length && !current.excluded) store.remove(projectId, card.subject);
       else if (current.state !== "missing") store.put({ ...current, state: "missing" });
     }
+    return yielded ? null : catalog;
   }
 
   /**
@@ -310,19 +319,25 @@ export class KnowledgeOrganizer {
     await Promise.allSettled([...this.running.values()]);
   }
 
-  private async organizePending(projectId: string, signal: AbortSignal): Promise<void> {
+  private async organizePending(projectId: string, signal: AbortSignal, initialCatalog?: KnowledgeCatalogSnapshot): Promise<void> {
     const writer = this.options.writer();
     if (!writer) return;
+    // Reuse the immediately preceding catalog snapshot only across zero-yield transitions (reconcile -> card 0, skipped cards,
+    // or a post-writer fresh catalog when no external state query yielded after it); always refresh after every `writer()` call (C-09).
+    let currentCatalog: KnowledgeCatalogSnapshot | null | undefined = initialCatalog;
+    const getCatalog = async () => currentCatalog !== undefined ? currentCatalog : (currentCatalog = await this.options.catalog(projectId));
     // A piece kept from agents waits: its text goes to no model until the person lets agents have it again.
     for (const queued of this.options.store.list(projectId).filter(card => card.state === "pending" && !card.excluded)) {
       if (signal.aborted) return;
-      const piece = (await this.options.catalog(projectId))?.pieces.find(item => keyOf(item.subject) === keyOf(queued.subject));
+      const catalog = await getCatalog();
       if (signal.aborted) return;
+      const piece = catalog?.pieces.find(item => keyOf(item.subject) === keyOf(queued.subject));
       const waiting = this.options.store.get(projectId, queued.subject);
       if (!waiting || waiting.excluded || waiting.state !== "pending" || !piece || piece.revision !== waiting.revision || bare(piece)) continue;
-      const state = await this.state(projectId, knowledgeCardSource(waiting), waiting.subject);
+      const state = await this.state(projectId, knowledgeCardSource(waiting), waiting.subject, catalog);
       if (signal.aborted || this.closed || this.removed.has(projectId)) return;
       if (state !== undefined && state !== "active") {
+        currentCatalog = undefined;
         piece.assertCurrent?.();
         const current = this.options.store.get(projectId, waiting.subject);
         if (current?.revision === waiting.revision && current.state === "pending") this.options.store.put({ ...current, state: "missing" });
@@ -337,16 +352,21 @@ export class KnowledgeOrganizer {
         return;
       }
       this.options.store.addUsage(projectId, this.day(), { pieces: 1, chars: input.text.length });
+      currentCatalog = undefined;
       const outcome = await writer(input, signal, () => { signal.throwIfAborted(); piece.assertCurrent?.(); }).then(draft => ({ draft }), (error: unknown) => ({ error }));
       if (signal.aborted) return;
       // Refresh availability and revision, then fence the original source before any success or failure record.
-      const fresh = (await this.options.catalog(projectId))?.pieces.find(item => keyOf(item.subject) === keyOf(piece.subject));
+      const freshCatalog = await this.options.catalog(projectId);
       if (signal.aborted) return;
+      const fresh = freshCatalog?.pieces.find(item => keyOf(item.subject) === keyOf(piece.subject));
       piece.assertCurrent?.();
-      if (!fresh || fresh.source_key !== piece.source_key || fresh.revision !== piece.revision || fresh.content_policy !== piece.content_policy) continue;
+      if (!fresh || fresh.source_key !== piece.source_key || fresh.revision !== piece.revision || fresh.content_policy !== piece.content_policy) {
+        currentCatalog = freshCatalog;
+        continue;
+      }
       fresh.assertCurrent?.();
       // The owner may have archived or removed the subject while the model wrote: then this draft is for nothing.
-      const finalState = await this.state(projectId, knowledgeCardSource(waiting), waiting.subject);
+      const finalState = await this.state(projectId, knowledgeCardSource(waiting), waiting.subject, freshCatalog);
       if (signal.aborted || this.closed || this.removed.has(projectId)) return;
       if (finalState !== undefined && finalState !== "active") continue;
       piece.assertCurrent?.();
@@ -356,12 +376,19 @@ export class KnowledgeOrganizer {
       if (!now || now.revision !== waiting.revision || now.state !== "pending" || now.excluded) continue;
       this.options.store.put("draft" in outcome ? cardOrganized(now, input, outcome.draft, this.clock().toISOString())
         : { ...now, state: "failed", error: reasonOf(outcome.error) });
+      // Carry `freshCatalog` into the next card only when `finalState` returned `undefined` without awaiting an external owner query.
+      if (finalState === undefined && (!this.options.sourceState || Boolean(freshCatalog?.sourceState))) currentCatalog = freshCatalog;
     }
   }
 
-  private async state(projectId: string, source: KnowledgeSource, subject: ActionSubject): Promise<KnowledgeSourceState> {
-    if (!this.options.sourceState) return undefined;
-    try { return await this.options.sourceState(projectId, source, subject); }
+  private async state(projectId: string, source: KnowledgeSource, subject: ActionSubject, catalog?: KnowledgeCatalogSnapshot | null): Promise<KnowledgeSourceState> {
+    const check = catalog?.sourceState
+      ? () => catalog.sourceState!(source, subject)
+      : this.options.sourceState
+        ? () => this.options.sourceState!(projectId, source, subject)
+        : undefined;
+    if (!check) return undefined;
+    try { return await check(); }
     catch (error) {
       if (error instanceof Error && error.name === "AbortError") throw error;
       this.options.onError?.(error, "knowledge.source_state");

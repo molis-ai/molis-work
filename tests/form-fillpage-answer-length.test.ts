@@ -182,6 +182,7 @@ const runWorkbenchFillPage = async (record: FormRecord) => {
   node("div", [["data-form", "directory"]]);
   const rows = node("div", [["data-form-rows"]]);
   node("div", [["data-form-empty"]]);
+  node("button", [["data-form-more"]]);
   const workspace = node("div", [["data-form-stage-workspace"]]);
   node("h2", [["data-form-editor-title"]], workspace);
   node("span", [["data-form-editor-status"]], workspace);
@@ -195,6 +196,7 @@ const runWorkbenchFillPage = async (record: FormRecord) => {
   const preview = node("div", [["data-form-preview"]], previewForm);
   node("div", [["data-form-result-summary"]], workspace);
   node("div", [["data-form-result-list"]], workspace);
+  node("button", [["data-form-results-more"]], workspace);
   node("div", [["data-form-result-stats"]], workspace);
   node("button", [["data-form-generate-ai"]], workspace);
   node("p", [["data-form-ai-reason"]], workspace);
@@ -219,14 +221,14 @@ const runWorkbenchFillPage = async (record: FormRecord) => {
     const method = init?.method ?? "GET";
     requests.push({ method, path: url });
     if (method === "GET" && url.includes("/forms/")) return { form: record };
-    if (method === "GET") return { forms: [record], ai_available: false };
+    if (method === "GET") return { items: [record], next_cursor: null, ai_available: false };
     return {};
   };
   const factory = vm.runInNewContext(`${pageTextScript("zh", "form")}\n(${FORM_CLIENT_FACTORY_SCRIPT})`, {
     document, window, molisWorkRequest, setTimeout, clearTimeout, crypto, HTMLElement: FakeElement, HTMLInputElement: FakeInput,
     HTMLLabelElement: FakeLabel, HTMLSelectElement: FakeSelect, requestAnimationFrame: (callback: () => void) => callback(),
   }) as (host: unknown) => void;
-  factory({ translate: pageText("zh", "form"), download: async () => {}, pluginId: "320281a5-951e-4d88-8059-982a0578e75e", projectId: () => "p",
+  factory({ scope: { signal: new AbortController().signal }, translate: pageText("zh", "form"), download: async () => {}, pluginId: "320281a5-951e-4d88-8059-982a0578e75e", projectId: () => "p",
     route: (path: string) => path, pluginRoute: (path: string) => path, confirmBox: async () => false });
   await settle();
   const row = rows.querySelectorAll("button").find(candidate => candidate.dataset.formId === record.id);
@@ -239,7 +241,7 @@ const runWorkbenchFillPage = async (record: FormRecord) => {
 };
 const settle = async () => { for (let index = 0; index < 20; index += 1) await new Promise(resolve => setImmediate(resolve)); };
 
-const textQuestion = (): FormQuestion => ({ id: "words", title: "备注", type: "text" });
+const textQuestion = (): FormQuestion => ({ id: "words", title: "备注", type: "text", required: false, order: 0 });
 
 test("B-F2 the shipped fill page and the workbench fields keep a long answer as typed, and the saved answer file carries it whole", async t => {
   const home = await mkdtemp(join(tmpdir(), "form-fillpage-long-"));

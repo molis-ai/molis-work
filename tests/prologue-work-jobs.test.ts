@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { LocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -20,7 +21,7 @@ const until = async (what: string, check: () => boolean | Promise<boolean>, ms =
 };
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-const status: ActionDefinition = { capability_id: "fixture.jobs.status", version: 1, operation: "query", action: { title: "Job status", description: "Read a job's status", kind: "query", effect: "read", scope: "project",
+const status: ActionDefinition = { capability_id: "fixture.jobs.status", operation: "query", action: { title: "Job status", description: "Read a job's status", kind: "query", effect: "read", scope: "project",
   audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
   output_schema: { type: "object", properties: { status: { type: "string" } }, required: ["status"] } } };
 
@@ -36,17 +37,17 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
   const project = { project_id: "project", storage_key: "memory:project" };
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278", kind: "plugin", title: "Jobs" }, definitions: [status],
     handlers: [{ ...status, handle(_context, input) { job.looks++; job.inputs.push(input); return { status: job.state }; } }] });
-  const caller = { actor_id: "agent:assistant", actor_kind: "runtime" as const, audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: [] };
+  const caller = { actor_id: "agent:assistant", audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: project.project_id, permissions: [] };
   /** The work's authority: none once the work is gone; asked at every look, with where the look is. */
   const work = { gone: false, asked: [] as Array<{ taskboard_id: string; node_id: string }> };
   const workAuthority = async (at: { taskboard_id: string; node_id: string }) => {
     work.asked.push(at);
     if (work.gone) return undefined;
     const client = local.actionClient(project);
-    return { actions: { client: { discover: () => client.discover(caller), invoke: (reference: never, input: unknown) => client.invoke(caller, reference, input) } } };
+    return { actions: { client: { discover: async () => client.discover(caller), invoke: (reference: never, input: unknown) => client.invoke(caller, reference, input) } } };
   };
   const queue = new AgentReviewQueue();
-  const open = () => createPrologueNodeAdapter({ app: { appId: "io.molis.work-jobs", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work-jobs", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only",
     checks: { workAuthority } });
   let adapter = await open();
@@ -62,7 +63,7 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
   const read = () => works().read(taskboard_id);
   const step = async (id: string) => (await read()).find(node => node.node_id === id);
   const follow = (key = "k1", job_id = "job-1", deadline_ms = 3_600_000) => works().follow({ taskboard_id, key, job_id, title: "Jobs · Start research", deadline_ms, every: { first_ms: 1000, max_ms: 1000 },
-    query: { action: { capability_id: "fixture.jobs.status", version: 1, provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278" }, input: { id: job_id }, path: ["status"], done: ["completed"], failed: ["failed"] } });
+    query: { action: { capability_id: "fixture.jobs.status", provider_id: "b3596e29-a4af-47c7-be6f-c26022b0e278" }, input: { id: job_id }, path: ["status"], done: ["completed"], failed: ["failed"] } });
   const start = (task: string) => host.start("prologue", { ...owner, directory, session, role_id: "builder", task }, authority);
   const ended = async (ref: AgentRunRef) => {
     await until("the round ends", async () => {

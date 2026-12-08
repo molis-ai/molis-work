@@ -10,7 +10,7 @@ export const gitWords = (key: string) => ({ owner: "920e5488-c8d1-41dc-a336-5bcf
 /** The operation record the platform keeps for one of Git's kinds; the staging kind carries the query that answers an uncertain outcome. */
 export const gitOperation = (kind: string, operation_id: string, workspace_id: string, directory = `/fixture/${workspace_id}`) => ({
   kind, operation_id, workspace_id, writes_workspace: kind !== "git-worktree", directory, plugin_text: gitWords("git.plugin.name"),
-  ...(kind === "git-index" ? { reconcile_action: { capability_id: "git.reconcile-index", version: 1 } } : {}),
+  ...(kind === "git-index" ? { reconcile_action: { capability_id: "git.reconcile-index" } } : {}),
 });
 
 const NOTE: ReviewedFile = { path: "note", before_text: "before", after_text: "after", before_mode: "100644", after_mode: "100644" };

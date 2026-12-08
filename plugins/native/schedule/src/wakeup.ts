@@ -1,7 +1,7 @@
-import { RUN_MISSED_KEPT_MS } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ScheduleJobRecord, ScheduleRegisterInput, ScheduleWakeupControl } from "@molis-ai/molis-work-contracts/services/scheduler";
 
 import { nextDailyLocalDue } from "./calendar.js";
+import { isScheduleJobNotFound } from "./error.js";
 import { SCHEDULE_PLUGIN_ID, SCHEDULE_TASK_WAKEUP_CAPABILITY } from "./manifest.js";
 import { parseScheduledAgentReply } from "./reply.js";
 import {
@@ -17,7 +17,6 @@ import {
 
 export interface ScheduledTaskRunner {
   run(input: {
-    /** Also the key of the task's grant subject, when the person let it read data. */
     task_id: string;
     title: string;
     instructions: string;
@@ -54,18 +53,16 @@ export async function handleScheduleTaskWakeup(
   onSaved?: (turn: ScheduleConversationTurnRecord) => Promise<void>,
 ): Promise<{ detail?: string }> {
   const task = getScheduleConversationTask(db, objectRef);
-  if (!task || !task.enabled || task.archived) return { detail: "任务已停" };
+  if (!task || !task.enabled) return { detail: "任务已停" };
   const history = task.turns.map((turn) => ({ kind: turn.kind, text: turn.text }));
+  // Only a pause or a deleted task stops the round's answer from being saved (C-09). An edit made while the round ran (its
+  // title, instructions, time, subject) does not: the answer was paid for and is kept, and the edit applies from the next round on
+  // (113-6 ③ C3).
   const assertCurrent = () => {
     control?.beforeEffect();
     const current = getScheduleConversationTask(db, objectRef);
-    // Marking the conversation read changes updated_at but does not invalidate the work.
-    if (!current || !current.enabled || current.archived || current.title !== task.title || current.instructions !== task.instructions
-      || current.hour !== task.hour || current.minute !== task.minute || current.notify_important !== task.notify_important
-      || current.repeat !== task.repeat || current.run_at !== task.run_at
-      || current.subject?.kind !== task.subject?.kind || current.subject?.id !== task.subject?.id) {
-      throw new Error("定时任务已暂停或改变，本轮结果未保存");
-    }
+    if (!current || !current.enabled) throw new Error("定时任务已暂停，本轮结果未保存");
+    return current;
   };
   const writeTurn = async (operation: () => ScheduleConversationTurnRecord | undefined) => {
     let turn: ScheduleConversationTurnRecord | undefined;
@@ -88,28 +85,29 @@ export async function handleScheduleTaskWakeup(
     const text = parsed.text || "这一轮没有写出正文。";
     const important = parsed.marked ? parsed.important : raw.important;
     await writeTurn(() => {
-      assertCurrent();
+      const current = assertCurrent();
       const turn = appendScheduleConversationTurn(db, {
         task_id: task.task_id,
         kind: "assistant",
         text,
         important,
-        mark_unread: important && task.notify_important,
+        mark_unread: important && current.notify_important,
       }, now);
-      // A one-off task has run its one time; it stops in the same write as its answer.
-      if (task.repeat === "none") setScheduleConversationTaskEnabled(db, task.task_id, false, now);
+      // A one-off task has run its one time; it stops in the same write as its answer unless it was rescheduled to a future time while the round ran.
+      if (current.repeat === "none" && (current.run_at === task.run_at || Date.parse(current.run_at ?? "") <= now().getTime())) {
+        setScheduleConversationTaskEnabled(db, task.task_id, false, now);
+      }
       return turn;
     });
     return { detail: important ? "important" : "ok" };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     // A lost lease writes nothing; it is asked inside the write, so it cannot be lost between the check and the write. A pause
-    // or archive writes nothing. A task that is still on, even if its words changed while the round ran, keeps the sentence
-    // that the round did not finish.
+    // or delete writes nothing. A task that is still on keeps the sentence that the round did not finish.
     await writeTurn(() => {
       try { control?.beforeEffect(); } catch { return; }
       const latest = getScheduleConversationTask(db, objectRef);
-      if (!latest?.enabled || latest.archived) return;
+      if (!latest?.enabled) return;
       return appendScheduleConversationTurn(db, {
         task_id: task.task_id,
         kind: "system",
@@ -118,24 +116,6 @@ export async function handleScheduleTaskWakeup(
       }, now);
     });
     throw error;
-  }
-}
-
-function hasPendingMissedTask(
-  db: ScheduleTaskDatabase,
-  taskId: string,
-  runAt: string | null,
-  nowMs: number,
-): boolean {
-  const targetDue = Date.parse(runAt ?? "");
-  if (!Number.isFinite(targetDue)) return false;
-  try {
-    const rows = db.prepare(
-      "SELECT due_at FROM schedule_missed_runs WHERE kind = 'task' AND ref = ? AND decision IS NULL AND due_at > ?",
-    ).all(taskId, new Date(nowMs - RUN_MISSED_KEPT_MS).toISOString()) as Array<{ due_at: string }>;
-    return rows.some(entry => Date.parse(entry.due_at) === targetDue);
-  } catch {
-    return false;
   }
 }
 
@@ -150,16 +130,9 @@ export function rescheduleEnabledConversationTasks(
   for (const task of listScheduleConversationTasks(db)) {
     if (!task.enabled) continue;
     const job = task.job_id ? schedule.get(task.job_id) : null;
-    if (job && "authorization" in job && job.authorization === "needs_confirmation") {
-      setScheduleConversationTaskEnabled(db, task.task_id, false, now);
-      changed = true;
-      continue;
-    }
     if (job && (job.enabled || schedule.isExecuting?.(job.job_id))) continue;
-    // A one-off task whose job is gone after its time has run (or was let go as missed): keep it enabled
-    // while a missed-run decision is still open within its 7-day window; otherwise stop it.
+    // A one-off task whose job is gone after its time has run (or was missed — missed runs are not caught up, §5.3): stop it.
     if (task.repeat === "none" && Date.parse(task.run_at ?? "") <= nowMs) {
-      if (hasPendingMissedTask(db, task.task_id, task.run_at, nowMs)) continue;
       setScheduleConversationTaskEnabled(db, task.task_id, false, now);
       changed = true;
       continue;
@@ -200,8 +173,7 @@ export function pauseOrResumeConversationTask(
       try {
         schedule.setEnabled(task.job_id, false);
       } catch (error) {
-        const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
-        if (code !== "scheduler.job_not_found") throw error;
+        if (!isScheduleJobNotFound(error)) throw error;
       }
     }
     return getScheduleConversationTask(db, task.task_id) ?? task;

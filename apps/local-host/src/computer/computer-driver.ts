@@ -4,8 +4,8 @@ import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/acti
 import { scopedDeskContext } from "./computer-round.js";
 import { computerWindowTarget, expectedComputerWindow, NO_APP_SCOPE, sameComputerWindow, type ComputerWindowTarget } from "./computer-target.js";
 import type { ComputerActivity } from "@molis-ai/molis-work-contracts/services/computer";
-import { showsMolis, tierOf, type AppTierVerdict } from "./app-tiers.js";
-import { isUnnamedContainer, modelImageReason, nodeIsClickable, observationExpired, pointerFromNode, roleName } from "./computer-act.js";
+import { defaultSelfPids, isSelfProcess, tierOf, type AppTierVerdict } from "./app-tiers.js";
+import { isUnnamedContainer, modelImageReason, nodeIsClickable, pointerFromNode, roleName } from "./computer-act.js";
 import { isHelperFailure, isRefused, refused } from "./computer-errors.js";
 import { injectDesktopAction } from "./computer-inject.js";
 import { refuseCapture, refuseDespiteWindowText, refuseLanding, refuseSelfApproval, type LandingProbe } from "./computer-policy.js";
@@ -81,7 +81,7 @@ function renderTree(state: AppState, tree: Tree): { text: string; cut: boolean }
 function renderApps(apps: readonly { bundle_id: string; name: string }[], forbidden: readonly string[]): string {
   const lines = apps.map(app => {
     const verdict = tierOf(app, forbidden);
-    const tier = verdict.tier === "forbidden" ? "禁区，不能查看或操作" : verdict.tier === "look-and-click" ? "只能看和点，不能输入或按键" : "可以操作，每一步先问用户";
+    const tier = verdict.tier === "forbidden" ? "禁区，不能查看或操作" : "可以操作，每一步先问用户";
     return `- ${app.name}（${app.bundle_id}）：${tier}`;
   });
   return ["还没有选定要操作的应用。正在运行的应用：", ...lines, "",
@@ -111,8 +111,6 @@ function assessAction(action: HostSurfaceAction, label: string, targetName: stri
 export interface DeskContext {
   readonly helper: Pick<HelperConnection, "call">;
   readonly settings: { forbiddenIds(): readonly string[] };
-  /** An action reached the screen. The desk times it so a confirm on this round cannot be that click. */
-  noteInjected(): void;
   /** This call obtained a definite native acknowledgment or finished a synchronous copy. */
   noteCompleted?(): void;
   target(): Target | null;
@@ -142,6 +140,8 @@ export interface DeskContext {
   release(context: HostSurfaceContext, ended?: HostSurfaceRoundEnd): void;
   /** Clock for an observation's age. Tests pass one; a real desk uses the wall clock. */
   now?(): number;
+  /** Real OS PIDs belonging to Molis Work itself (C-07); defaults to `defaultSelfPids()`. */
+  selfPids?(): readonly number[];
 }
 
 /**
@@ -161,6 +161,7 @@ export class ComputerDriver {
     private readonly useWindow?: (expected: ComputerWindowTarget | null) => void) {}
 
   private now(): number { return this.ctx.now?.() ?? Date.now(); }
+  private selfPids(): readonly number[] { return this.ctx.selfPids?.() ?? defaultSelfPids(); }
 
   private surfaceDriver: HostSurfaceDriver | undefined;
 
@@ -278,7 +279,15 @@ export class ComputerDriver {
 
   private forbidCheck(state: AppState, action?: string): void {
     const title = state.window?.title ?? "";
-    const why = refuseDespiteWindowText({ app: { bundle_id: state.bundle_id, name: state.name }, windowTitle: title, windowText: title, ...(action ? { action } : {}), userForbidden: this.ctx.settings.forbiddenIds() });
+    const why = refuseDespiteWindowText({
+      app: { bundle_id: state.bundle_id, name: state.name },
+      pid: state.pid,
+      selfPids: this.selfPids(),
+      windowTitle: title,
+      windowText: title,
+      ...(action ? { action } : {}),
+      userForbidden: this.ctx.settings.forbiddenIds(),
+    });
     if (why) throw refused("outside-target", why);
   }
 
@@ -288,7 +297,7 @@ export class ComputerDriver {
       { pid: state.pid, rect: expected_window.frame, scale: 1, expected_window }, undefined, assertCurrent)
       .catch(error => { requireSynchronous(assertCurrent?.()); throw windowChanged(error) ? error : this.translate(error); });
     requireSynchronous(assertCurrent?.());
-    const why = refuseCapture({ targetPid: state.pid, includedPids: shot.included_pids, passwordFields: shot.password_fields, coveredFields: shot.masked });
+    const why = refuseCapture({ targetPid: state.pid, includedPids: shot.included_pids, passwordFields: shot.password_fields, coveredFields: shot.masked, selfPids: this.selfPids() });
     if (why) throw refused("outside-target", why);
     const png = Buffer.from(shot.png, "base64");
     this.ctx.emitFrame(png);
@@ -333,7 +342,7 @@ export class ComputerDriver {
     if (kind === "window-metadata") {
       const [x, y] = state.window.frame;
       return new TextEncoder().encode(JSON.stringify({ app: { bundle_id: state.bundle_id, name: state.name }, window: { title: state.window.title,
-        width: state.window.frame[2], height: state.window.frame[3] }, windows: (state.windows ?? []).filter(one => !showsMolis(one.title)).map(one => ({ title: one.title, focused: one.focused,
+        width: state.window.frame[2], height: state.window.frame[3] }, windows: (state.windows ?? []).map(one => ({ title: one.title, focused: one.focused,
           minimized: one.minimized, at: [Number(one.frame[0]) - x, Number(one.frame[1]) - y], size: [one.frame[2], one.frame[3]] })) }));
     }
     if (kind === "dom") throw new Error("桌面应用没有 DOM：请用 accessibility-tree 观察");
@@ -379,11 +388,6 @@ export class ComputerDriver {
     const [ox, oy] = state.window.frame;
     const at = (x: number, y: number): [number, number] => [ox + x, oy + y];
     const aimed = await this.aim(action, target.pid, state.window.frame);
-    if (aimed.what === "menu" && aimed.path.some(showsMolis)) {
-      const why = "菜单项指向显示着 Molis Work 的窗口：助理不能操作自己的确认卡";
-      this.ctx.recordStep({ kind: "refused", app: this.appRef(), summary: why });
-      throw refused("outside-target", why);
-    }
     const step = this.progress.before(aimed);
     if (step.stuck) {
       this.ctx.recordStep({ kind: "failed", app: this.appRef(), summary: `没有执行：${step.stuck}` });
@@ -393,6 +397,7 @@ export class ComputerDriver {
       await injectDesktopAction(aimed, target, at, target.pid, {
         helper: this.ctx.helper, ctx: this.ctx, assertCurrent: () => this.ctx.assertReady(context), settled: () => this.settled(), landsOnTarget: point => this.landsOnTarget(point, originalWindow.window_id),
         pointerTarget: (x, y) => this.pointerTarget(x, y, state, expected.assessed_pointer !== undefined), focusedField: () => this.focusedField(),
+        selfPids: this.selfPids(),
         ...(originalWindow.document_hash ? { documentHash: originalWindow.document_hash } : {}),
         ...(expected.assessed_pointer ? { assessedPointer: expected.assessed_pointer } : {}),
       });
@@ -410,15 +415,12 @@ export class ComputerDriver {
     return this.receipt(sameWindow, aimed, step);
   }
 
-  /** A node id is resolved on the tree read now. A bare coordinate from an expired look is refused before it is sent. */
+  /** A node id is resolved on the tree read now. */
   private async aim(action: HostSurfaceAction, pid: number, frame: readonly [number, number, number, number]): Promise<HostSurfaceAction> {
     if (action.what === "pointer" && action.node) {
       const tree = await this.ctx.helper.call<Tree>("observe.tree", { pid, max_nodes: 600 });
       const point = pointerFromNode(action.node, tree, frame);
       return { ...action, x: point.x, y: point.y };
-    }
-    if ((action.what === "pointer" || action.what === "hover" || action.what === "scroll" || action.what === "drag") && observationExpired(this.observedAt, this.now())) {
-      throw new Error("观察已经过了大约 10 秒，坐标可能已经不准；请重新观察后再操作。");
     }
     return action;
   }
@@ -468,16 +470,19 @@ export class ComputerDriver {
     catch (error) { throw this.translate(error); }
     // Prologue judged the switch by exactly this identity: an app that answers to another one is not the app approved.
     if (state.bundle_id !== bundleId) throw refused("outside-target", `打开的应用是「${state.bundle_id}」，不是要求的「${bundleId}」`);
+    if (isSelfProcess(state.pid, this.selfPids())) {
+      rememberRefusal(this.ctx, { bundle_id: known.bundle_id, name: known.name }, refused("outside-target", "禁区：Molis Work 自己的进程窗口：助理不能操作自己的确认卡"));
+    }
     this.ctx.setTarget(state.window && state.target ? { bundle_id: bundleId, name: state.name || known.name, pid: state.pid, verdict } : null);
     this.ctx.changed();
     this.progress.reset();
     return state;
   }
 
-  /** The point is on the target app and not on a window that shows Molis Work. The helper checks again at the last moment. */
+  /** The point is on the target app and not on Molis Work's own OS process. The helper checks again at the last moment. */
   private async landsOnTarget(point: [number, number], windowId: number): Promise<void> {
     const probe = await this.ctx.helper.call<LandingProbe>("probe.point", { point });
-    const why = refuseLanding(probe, this.ctx.target()?.pid ?? -1);
+    const why = refuseLanding(probe, this.ctx.target()?.pid ?? -1, this.selfPids());
     if (why || probe.window?.id !== windowId) throw refused("outside-target", why ?? "落点不在原应用窗口");
   }
 
@@ -486,9 +491,10 @@ export class ComputerDriver {
     if (!target || !state?.window || !state.target) throw refused("outside-target", "无法核对原点击位置");
     const probe = await this.ctx.helper.call<LandingProbe & { element?: { name?: string; fingerprint?: string; name_truncated?: boolean } }>(
       "probe.point", { point: [state.window.frame[0] + x, state.window.frame[1] + y] });
-    const why = refuseLanding(probe, target.pid);
+    const selfPids = this.selfPids();
+    const why = refuseLanding(probe, target.pid, selfPids);
     if (why || probe.window?.id !== state.target.window_id) {
-      if (requireUncovered || showsMolis(probe.window?.title ?? "") || showsMolis(probe.element?.window_title ?? "")) {
+      if (requireUncovered || isSelfProcess(probe.window?.pid, selfPids) || isSelfProcess(probe.element?.pid, selfPids)) {
         throw refused("outside-target", why ?? "原坐标不再落在原应用窗口");
       }
       return { label: "", fingerprint: "", truncated: true };
@@ -530,7 +536,7 @@ export class ComputerDriver {
           return refused("person-present", "用户动了鼠标或键盘，助理暂停；等用户交还后先重新观察。", error.partial !== false);
         case "window.changed": case "file.delivery_unavailable": return refused("outside-target", error.message, error.partial === true);
         case "landing.covered": return refused("outside-target", `${error.message}；不点，先重新观察。`);
-        case "capture.password": case "field.password": case "field.none": case "input.look_only": return refused("outside-target", error.message);
+        case "capture.password": case "field.password": case "field.none": return refused("outside-target", error.message);
         case "presence.unavailable": return refused("screen-locked", error.message);
         case "permission.input_monitoring": case "monitor.unavailable": case "helper.closed":
         case "permission.accessibility": case "permission.screen_recording": case "helper.crashed": case "computer.crashed": case "helper.timeout": case "computer.timeout":

@@ -26,7 +26,7 @@ import { serveTestHost } from "./fixtures/test-home.js";
 installHostUiText();
 
 const person = LOCAL_PERSON_ACTOR_ID;
-const update = { capability_id: "pages.update", version: 1, provider_id: PAGES_PLUGIN_ID };
+const update = { capability_id: "pages.update", provider_id: PAGES_PLUGIN_ID };
 const updateReply = (input: Record<string, unknown>) => () => reply({ name: "change-capability", input: { ...update, input } });
 const body = (text: string) => ({ type: "doc", content: [{ type: "paragraph", attrs: { note: "" }, content: [{ type: "text", text }] }] });
 
@@ -78,7 +78,8 @@ async function fixture(t: TestContext, plugins: readonly PluginDefinition[] = []
     const agents = ensureSystemAgentService(host, home, catalog);
     const { service, store } = assistantServiceFor({ localHost: host, homeDirectory: home, agentHost: agents.agentHost, agentReady: () => agents.ready,
       pages: async () => ["pages"], projectTitle: async () => "Permission project", projectReference: async () => reference });
-    const caller: ActionCallContext = { actor_id: person, actor_kind: "user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...PAGES_ACTION_PERMISSIONS, ...TODO_ACTION_PERMISSIONS] };
+    const caller: ActionCallContext = { actor_id: person, project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" },
+      user_action: { source: "web", conversation_ref: `web:${projectId}`, message_ref: "web:test:work-permission" }, permissions: [...PAGES_ACTION_PERMISSIONS, ...TODO_ACTION_PERMISSIONS] };
     const actions = host.actionClient(reference);
     return { host, agents, service, store, actions, caller, person: bindActionClient(actions, () => caller),
       reviews: () => agents.agentHost.reviews.list(projectId).map(row => agents.agentHost.reviews.receipt(row.review_id)!) };
@@ -135,7 +136,10 @@ test("APR-07/08/11/12/13 ASC-51/52: the selected Pages scope survives rounds and
   const prepared = await f.person.invoke(agentDelegationActions.prepare, choice);
   assert.equal(prepared.candidates[0]?.operations?.[0]?.targets[0]?.values[0]?.label, "Minutes", JSON.stringify(prepared.candidates));
   const grant = { ...choice, expected_version: prepared.storage_version, candidate_digest: prepared.candidate_digest, mode: "automatic" as const, expires_at: null };
-  await assert.rejects(f.actions.invoke({ ...f.caller, actor_kind: "runtime", audience: "agent" }, agentDelegationActions.grant, grant), { code: "actions.forbidden" });
+  await assert.rejects(f.actions.invoke({ ...f.caller, audience: "agent", principal: { kind: "assistant" } }, agentDelegationActions.grant, grant), { code: "actions.forbidden" });
+  // 113 4C-P Ruling A (C-05): the person's bare page call via the general action channel (no Host-stamped user_action) is still refused.
+  await assert.rejects(f.actions.invoke({ ...f.caller, user_action: undefined }, agentDelegationActions.prepare, choice), { code: "assistant.scope" });
+  await assert.rejects(f.actions.invoke({ ...f.caller, user_action: undefined }, agentDelegationActions.grant, grant), { code: "assistant.scope" });
   const saved = await f.person.invoke(agentDelegationActions.grant, grant);
   assert.ok(saved.selection);
   await assert.rejects(f.person.invoke(agentDelegationActions.grant, grant), { code: "actions.conflict" });
@@ -291,7 +295,7 @@ test("APR-08/11 H1: a revoked grant with an unacknowledged stop can only be sett
     assert.equal(current.selection.mode, "confirm");
     const retry = { ...token, expected_version: current.storage_version, revision: current.selection.revision };
     await assert.rejects(f.person.invoke(agentDelegationActions.settle, token), { code: "actions.conflict" });
-    await assert.rejects(f.actions.invoke({ ...f.caller, audience: "agent", actor_kind: "runtime" }, agentDelegationActions.settle, retry), { code: "actions.forbidden" });
+    await assert.rejects(f.actions.invoke({ ...f.caller, audience: "agent", principal: { kind: "assistant" } }, agentDelegationActions.settle, retry), { code: "actions.forbidden" });
     assert.equal(settlements, 1);
     const settled = await f.person.invoke(agentDelegationActions.settle, retry);
     assert.deepEqual(settled, { storage_version: current.storage_version, lifecycle: "open", cancellation_pending: false, selection: current.selection });
@@ -301,7 +305,7 @@ test("APR-08/11 H1: a revoked grant with an unacknowledged stop can only be sett
 
 test("APR-07/12/13: exact parameters are previewed, and an original reversible change records policy before a real Todo write", { timeout: 90_000 }, async t => runWithLocale("en", async () => {
   const f = await fixture(t), work = createWork(f, "Follow-up for minutes");
-  const action = { capability_id: todoActions.create.capability_id, version: todoActions.create.version, provider_id: TODO_PLUGIN_ID };
+  const action = { capability_id: todoActions.create.capability_id, provider_id: TODO_PLUGIN_ID };
   const input = { title: "Follow up on the approved minutes" };
   const preview = (params: Record<string, unknown>) => f.person.invoke(agentDelegationActions.prepare, {
     work_id: work.work_id, lifetime: "work", choices: [{ action, kind: "exact", input: params }],
@@ -416,13 +420,15 @@ test("APR-07/08/11 H1: the actual permission picker uses the live original Pages
   await f.service.send({ work_id: work.work_id, request_id: "choice-following-round", text: "Only edit the page" }, { project_ref: f.reference });
   await until("real update from new permission", async () => (await f.person.invoke(pagesActions.get, { id: document.id })).document.version > before.version ? true : undefined);
   assert.deepEqual(pagesBodyContent((await f.person.invoke(pagesActions.get, { id: document.id })).document.body), body("Next round only"));
-  await f.agents.agentHost.reviews.refresh(f.projectId);
-  assert.ok(f.reviews().some(row => row.source?.kind === "delegation" && row.source.delegation.id === saved.selection.id && row.effect_settled));
+  await until("delegation review settled", async () => {
+    await f.agents.agentHost.reviews.refresh(f.projectId);
+    return f.reviews().find(row => row.source?.kind === "delegation" && row.source.delegation.id === saved.selection.id && row.effect_settled);
+  });
 }));
 
 test("APR-11: an empty target needs a label from its own provider before it can be granted", { timeout: 45_000 }, async t => runWithLocale("en", async () => {
   const pluginId = "4c7cf133-5f08-4fd4-847c-a1d4cde12065";
-  const action: ActionDefinition = { capability_id: "fixture.permission_location.move", version: 1, operation: "command", action: {
+  const action: ActionDefinition = { capability_id: "fixture.permission_location.move", operation: "command", action: {
     title: "Move a note", description: "Set the note's folder or collection", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "agent"],
     permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { folder: { type: "string" }, collection: { type: "string" } } },
@@ -440,9 +446,9 @@ test("APR-11: an empty target needs a label from its own provider before it can 
     },
   } };
   const plugin: PluginDefinition = {
-    manifest: { plugin_uuid: pluginId, name: "Note location", kind: "app", version: "1.0.0",
-      publisher: { publisher_id: "fixture", signature: "fixture-permission-location" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, permissions: [], ui: { contributions: [] }, actions: [action] },
+    manifest: { plugin_uuid: pluginId, name: "Note location", kind: "app", 
+      publisher: { publisher_id: "fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, permissions: [], ui: { contributions: [] }, actions: [action] },
     async start() { return { kind: "app", actions: [{ ...action, handle: () => assert.fail("declaring a scope does not run the action") }] }; },
   };
   // The plugin runs in the project's partition (batch 109-3); the work and its grant are that project's.
@@ -452,7 +458,7 @@ test("APR-11: an empty target needs a label from its own provider before it can 
   const view = (await client.discover()).find(row => row.capability_id === action.capability_id);
   assert.ok(view?.availability.available && view.provider.plugin_id === pluginId, JSON.stringify(view));
   const proposal = (key: "folder" | "collection") => ({ work_id: work.work_id, lifetime: "work" as const, choices: [{
-    kind: "objects" as const, action: { capability_id: action.capability_id, version: action.version, provider_id: view.provider.provider_id },
+    kind: "objects" as const, action: { capability_id: action.capability_id, provider_id: view.provider.provider_id },
     operations: [{ key, targets: [{ key, ids: [""] }] }],
   }] });
   const unnamed = proposal("folder"), preview = await client.invoke(agentDelegationActions.prepare, unnamed);
@@ -470,7 +476,7 @@ test("APR-11: an empty target needs a label from its own provider before it can 
   assert.equal(saved.selection?.mode, "automatic");
 
   const pages = { work_id: createWork(f, "File a page").work_id, lifetime: "work" as const, choices: [{
-    kind: "objects" as const, action: { capability_id: pagesActions.create.capability_id, version: pagesActions.create.version, provider_id: PAGES_PLUGIN_ID },
+    kind: "objects" as const, action: { capability_id: pagesActions.create.capability_id, provider_id: PAGES_PLUGIN_ID },
     operations: [{ key: "create", targets: [{ key: "folder", ids: [""] }, { key: "goal", ids: [""] }] }],
   }] };
   const labels = (candidate: typeof available) => candidate.candidates[0]?.operations?.[0]?.targets.map(target => target.values[0]?.label);
@@ -518,10 +524,10 @@ test("APR-07/08/11 ASC-51/52: Assistant reuses one real connector MCP tool acros
       service_id: "mcp-bearer", display_name: account, authentication: "bearer", token: `fixture-${account}-account`,
       endpoint: `http://127.0.0.1:${address.port}/${account}`,
     });
-    const view = (await f.host.actionClient(f.reference).discover({ ...f.caller, permissions: ["mcp:external"] }))
+    const view = (await f.host.actionClient(f.reference).discover({ ...f.caller, permissions: ["mcp:external", "connections:use"] }))
       .find(row => row.provider.provider_id === "system.connectors#mcp:" + id && row.action.title === "record_note");
     assert.ok(view?.availability.available);
-    return { id, action: { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id } };
+    return { id, action: { capability_id: view.capability_id, provider_id: view.provider.provider_id } };
   };
   const first = await connect("personal"), other = await connect("team"), work = createWork(f, "Record notes in my service");
   const send = async (current: Pick<typeof f, "service">, target = first.action, note = "Original note") => {
@@ -546,8 +552,10 @@ test("APR-07/08/11 ASC-51/52: Assistant reuses one real connector MCP tool acros
   assert.deepEqual(writes, [], "saving future scope sends no business request");
   await until("original work stopped after selection", async () => !(await f.service.read(work.work_id)).reviews.length ? true : undefined);
   await send(f); await complete(f);
-  await f.agents.agentHost.reviews.refresh(f.projectId);
-  assert.ok(f.reviews().some(row => row.source?.kind === "delegation" && row.source.delegation.id === saved.selection.id && row.effect_settled));
+  await until("delegation review settled", async () => {
+    await f.agents.agentHost.reviews.refresh(f.projectId);
+    return f.reviews().find(row => row.source?.kind === "delegation" && row.source.delegation.id === saved.selection.id && row.effect_settled);
+  });
   await web.close();
   const next = await f.reopen();
   await send(next); await complete(next);

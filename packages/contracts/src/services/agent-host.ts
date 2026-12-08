@@ -33,7 +33,7 @@ export type {
   AgentSessionWriteObservation,
   AgentSessionLifecycleView,
 } from "./agent-host-runtime.js";
-export { agentTextMaterialContent, AGENT_TEXT_MATERIAL_CHARS, AGENT_REASONING_EFFORTS, FIBONACCI_STORY_POINTS, isValidFibonacciStoryPoints, parseAgentRunBudget } from "./agent-host-start.js";
+export { agentTextMaterialContent, AGENT_TEXT_MATERIAL_CHARS, AGENT_REASONING_EFFORTS, isValidStoryPoints, parseAgentRunBudget } from "./agent-host-start.js";
 export type {
   AgentActionReviewControl,
   AgentActionReviewAuthority,
@@ -250,4 +250,4 @@ export interface AgentDraftTextResult {
   usage: { input: number; output: number } | null;
 }
 
-export { agentSubagentCommandSchema, agentHostCapabilities, PENDING_REVIEW_SESSIONS_PER_QUERY, type AgentHostCapabilityId } from "./agent-host-capabilities.js";
+export { agentSubagentCommandSchema, agentHostCapabilities, type AgentHostCapabilityId } from "./agent-host-capabilities.js";

@@ -9,11 +9,11 @@ import {
   type ArtifactDocumentImportPorts, type ArtifactDocumentSourceOffer, type OfferedOriginal,
 } from "@molis-ai/molis-work-module-artifacts";
 import { resolveConfiguredHome } from "./product-home.js";
-import { listConnectorConnectionViews } from "./connector-connection-views.js";
-import { resolveApiConnection } from "./connector-access.js";
-import { withConnectorConnections } from "./connector-connection-store.js";
-import { withConnectorRequest } from "./connector-lifecycle.js";
-import { homeIntegrationRegistry } from "./builtin-integrations.js";
+import { listConnectorConnectionViews } from "./connectors/access.js";
+import { resolveApiConnection } from "./connectors/access.js";
+import { withConnectorConnections } from "./connectors/store.js";
+import { withConnectorRequest } from "./connectors/store.js";
+import { homeIntegrationRegistry } from "./integration-registry.js";
 
 /**
  * What the Host's side of the document import refuses: reading the request, the HTML file and the connected service. Every code is

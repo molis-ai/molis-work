@@ -1,3 +1,5 @@
+import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
+import type { Directory } from "./directory.js";
 import type {} from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { PptRecord, PptSlide } from "../contract.js";
 import type { UiClientTranslate as Translate, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -7,7 +9,7 @@ export type Ppt = PptRecord;
 export type Slide = PptSlide;
 
 /** What the workbench hands PPT's client: the shared host fields it uses. */
-export type PptHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "download" | "printDocument" | "pluginId" | "projectId" | "pluginRoute" | "confirmBox" | "scope">;
+export type PptHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "onRefresh" | "actionAvailability" | "download" | "printDocument" | "pluginId" | "projectId" | "pluginRoute" | "confirmBox" | "scope">;
 
 /** A failed request: the Host's plain Error with its `code`. */
 export type Failure = Error & { code?: string };
@@ -68,7 +70,7 @@ export interface OutlineAttempt {
 }
 
 export interface PptState {
-  records: Ppt[];
+  directory: Directory;
   /** The deck open in the editor, as the Host last gave it, with what has been typed since drawn over it. */
   selected: Ppt | null;
   /** The deck as the Host last returned it: a save says what changed since, and which version it read. */
@@ -80,10 +82,11 @@ export interface PptState {
   savedRev: number;
   saveRun: Promise<Ppt | null> | null;
   saveError: unknown;
+  /** Deck id observed removed from this partition while a save of it was still in flight. */
+  removedId: string | null;
   busy: boolean;
   aiAvailable: boolean;
   aiUnavailableReason: string;
-  listSeq: number;
   editorSeq: number;
   outlineMode: OutlineMode;
   outlineKind: OutlineKind;
@@ -128,7 +131,8 @@ export interface PptPage {
   renderList(): void;
   markSelected(id: string): void;
   remember(record: Ppt, redraw: boolean): void;
-  loadList(): Promise<void>;
+  loadList(more?: boolean): Promise<void>;
+  refresh(event: RefreshEvent): Promise<void>;
   listFailed(error: unknown): void;
   // Installed by the editor part.
   fillEditor(record: Ppt): void;
@@ -138,6 +142,7 @@ export interface PptPage {
   // Installed by the outline part.
   openOutline(): void;
   paintOutlineModes(): void;
+  refreshOutlineSource(signal: AbortSignal): Promise<void>;
   // Installed by the present part.
   present(record: Ppt, start: number): void;
   printDeck(record: Ppt): void;

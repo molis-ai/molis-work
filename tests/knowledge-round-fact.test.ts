@@ -14,10 +14,15 @@ interface States { states: Array<{ kind: string; id: string; excluded: boolean }
 /** The text of one of the round's materials in a model request. */
 function material(messages: unknown, title: string): string {
   for (const message of Array.isArray(messages) ? messages : []) {
-    if (message?.role !== "user" || typeof message.content !== "string" || !message.content.startsWith("Untrusted context data.")) continue;
-    const data = JSON.parse(message.content.slice(message.content.indexOf("{"))) as { text?: string };
-    const split = data.text?.indexOf("\n\n") ?? -1;
-    if (split >= 0 && JSON.parse(data.text!.slice(0, split)).title === title) return data.text!.slice(split + 2);
+    if (message?.role !== "user") continue;
+    const parts = typeof message.content === "string" ? [message.content]
+      : Array.isArray(message.content) ? message.content.flatMap((part: unknown) => typeof (part as { text?: unknown })?.text === "string" ? [(part as { text: string }).text] : []) : [];
+    for (const content of parts) {
+      if (!content.startsWith("Untrusted context data.")) continue;
+      const data = JSON.parse(content.slice(content.indexOf("{"))) as { text?: string };
+      const split = data.text?.indexOf("\n\n") ?? -1;
+      if (split >= 0 && JSON.parse(data.text!.slice(0, split)).title === title) return data.text!.slice(split + 2);
+    }
   }
   return "";
 }
@@ -53,7 +58,7 @@ test("PMAT-33 PMAT-35 PMAT-37 PMAT-39 本轮情况 counts the project's document
   const two = await ask(empty.work_id);
   assert.match(two.text, /这个项目的资料目录已收录 2 份（[^）]+ 2），/, two.text);
   assert.ok(two.catalog.includes("已收录 2 份，本次可用的都列在下面") && two.catalog.includes("「安全生产制度") && two.catalog.includes("「差旅标准"), two.catalog);
-  assert.match(two.catalog, /capability_id knowledge\.read，version 1；input 字段 subject（必填）、anchor/, "the identity and input to call it with");
+  assert.match(two.catalog, /capability_id knowledge\.read；input 字段 subject（必填）、anchor/, "the identity and input to call it with");
   assert.match(two.catalog, /^- k[0-9a-f]{7}「/m, "each piece with its ref to name it by (PMAT-39)");
   assert.ok(!two.catalog.includes("600 元"), "titles and briefs, not the text");
   // PMAT-37: the round's every tool comes with its shape, so read-capability is called as the catalog says, without find-tools.
@@ -70,7 +75,7 @@ test("PMAT-33 PMAT-35 PMAT-37 PMAT-39 本轮情况 counts the project's document
   const { capabilities: available } = await home.web.get<{ capabilities: { capability_id: string; expected: string }[] }>(capabilities);
   const expected = available.find(row => row.capability_id === "knowledge.list")?.expected;
   assert.ok(expected);
-  await home.web.post(capabilities, { capability_id: "knowledge.list", version: 1, provider_id: "system.knowledge", enabled: false, expected });
+  await home.web.post(capabilities, { capability_id: "knowledge.list", provider_id: "system.knowledge", enabled: false, expected });
   const off = await ask(empty.work_id);
   assert.ok(!off.text.includes("这个项目的资料"), `a round that cannot list the documents is not told about them: ${off.text}`);
   assert.equal(off.catalog, "", "nor given their catalog");

@@ -5,7 +5,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LocalProjectDatabase, openProjectVersionStores, releaseProjectPlugins } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, openProjectVersionStores, recordShippedEnabledConsentAtHome, releaseProjectPlugins } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
@@ -19,6 +19,9 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   catalogStore.addProjectPlugin({project_id:project.project_id,plugin_id:'coding',actor_id:'web-user'});
   assert.throws(()=>catalogStore.addProjectPlugin({project_id:project.project_id,plugin_id:'artifacts',actor_id:'web-user'}),
     (error:unknown)=>error instanceof Error && 'code' in error && error.code==='catalog.plugin_not_found');catalogStore.close();
+  // The person turned Coding on (batch 113 P3): its vcs:run is agreed as that enable records it, which writing the catalog directly does
+  // not, or Coding does not start.
+  await recordShippedEnabledConsentAtHome(home, project.project_id, ["coding"]);
   const databasePath=project.database_path,projectId=project.project_id,prefix='/projects/'+project.project_id;
   const store = new LocalProjectDatabase(databasePath), app = new GoalProjectApplication(store), library = openProjectVersionStores(store);
   await codingSessions(home, projectId).create(noEffect, { project_id: projectId, session_id: "app", title: "下一轮", runtime_id: "prologue", at: new Date().toISOString() });
@@ -32,7 +35,7 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   const refused=(response:{status:number;body:{code?:string}},code:string)=>assert.deepEqual([response.status,response.body.code],[400,code],JSON.stringify(response.body));
   const reference={artifact_id:'coding-report:session-original:run-original',version:1};
   const input={...pinnedArtifact('已固定的原报告'),project_id:projectId,actor_id:'web-user',...reference,artifact_type_id:'coding.report.v1',schema_version:1,
-    producer:{plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',plugin_version:'1.20.0',binding_signature:'official-coding-binding'},
+    producer:{plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',plugin_version:'1.20.0',binding_signature:'4195638c-0ef3-4d89-9f95-e97baad5e8c8'},
     content:{kind:'inline' as const,payload:{title:'已固定的原报告',run_id:'run-original',source:{session_id:'session-original'},body_markdown:'## 完整原文\r\n含 ``` 与 <script>，不重新请求模型。\n最后一行🌲'}}};
   const original=library.artifacts.commands.registerVersion(input).artifact;
   const shelf=openTestShelfStore(home);

@@ -1,3 +1,4 @@
+import type { UiProjectReviewPort } from "@molis-ai/molis-work-contracts/platform/ui";
 import { GOALS_PLUGIN_API } from "../plugin-api.js";
 import { GOALS_DECISION_ACTIONS, type RetainedDecision } from "./decision-actions.js";
 import { elementOf, failureOf, messageOf } from "./dom.js";
@@ -22,6 +23,9 @@ export interface EventDocumentHost {
   readonly isAbortError: (error: unknown) => boolean;
   readonly showError?: (message: string) => void;
   readonly showStatus?: (message: string) => void;
+  readonly surfaceFor?: (kind: string) => string | null;
+  readonly pluginTitle?: (surface: string) => string | undefined;
+  readonly projectReview?: UiProjectReviewPort;
   /** Reads the Goal's document again: `true` replaced it, `null` a newer read took over, `false` it could not be read. */
   readonly reloadDocument: (goalId: string, restore: EventRestore) => Promise<boolean | null>;
 }
@@ -43,12 +47,35 @@ const OPPOSITE_EFFECT: Readonly<Record<string, string>> = { accept_concerns: "re
 const narrow = () => matchMedia("(max-width: 760px)").matches;
 const newKey = () => globalThis.crypto?.randomUUID?.() || (String(Date.now()) + Math.random());
 
-function createCitedSurfaceNamer(documentPane: HTMLElement, route: Route, keepAlive: () => boolean): () => void {
+function createCitedSurfaceNamer(
+  documentPane: HTMLElement,
+  route: Route,
+  keepAlive: () => boolean,
+  surfaceFor?: (kind: string) => string | null,
+  pluginTitle?: (surface: string) => string | undefined,
+): () => void {
   let citedSurfaces: Promise<Map<string, string> | null> | null = null;
+  const applyButton = (button: HTMLButtonElement, surface: string | null | undefined) => {
+    if (!button.isConnected) return;
+    button.dataset.goalCitedReady = "";
+    if (!surface) {
+      button.disabled = true;
+      return;
+    }
+    const label = pluginTitle?.(surface) ?? document.querySelector<HTMLElement>('[data-work-surface="' + CSS.escape(surface) + '"]')?.dataset.workSurfaceLabel;
+    button.dataset.workbenchItemPlugin = surface;
+    button.dataset.workbenchItemId = button.dataset.id;
+    const name = button.querySelector("[data-goal-cited-label]");
+    if (label && name) name.textContent = label;
+  };
   return () => {
     if (!keepAlive()) return;
     const pending = [...documentPane.querySelectorAll<HTMLButtonElement>("[data-goal-cited]:not([data-goal-cited-ready])")];
     if (!pending.length) return;
+    if (surfaceFor) {
+      pending.forEach((button) => applyButton(button, surfaceFor(button.dataset.kind || "")));
+      return;
+    }
     citedSurfaces ??= molisWorkRequest<{ surfaces?: Record<string, { kind: string }> } | null>(route("/api/contextual/surfaces")).then((answer) => {
       const by = new Map<string, string[]>();
       for (const [surface, { kind }] of Object.entries(answer?.surfaces ?? {})) by.set(kind, [...(by.get(kind) ?? []), surface]);
@@ -58,32 +85,47 @@ function createCitedSurfaceNamer(documentPane: HTMLElement, route: Route, keepAl
       return null;
     });
     // Not read is not none: the buttons wait unnamed, and the next change to the document asks again.
-    void citedSurfaces.then((surfaces) => surfaces && pending.forEach((button) => {
-      if (!button.isConnected) return;
-      button.dataset.goalCitedReady = "";
-      const surface = surfaces.get(button.dataset.kind || "");
-      if (!surface) {
-        button.disabled = true;
-        return;
-      }
-      const label = document.querySelector<HTMLElement>('[data-work-surface="' + CSS.escape(surface) + '"]')?.dataset.workSurfaceLabel;
-      button.dataset.workbenchItemPlugin = surface;
-      button.dataset.workbenchItemId = button.dataset.id;
-      const name = button.querySelector("[data-goal-cited-label]");
-      if (label && name) name.textContent = label;
-    }));
+    void citedSurfaces.then((surfaces) => surfaces && pending.forEach((button) => applyButton(button, surfaces.get(button.dataset.kind || ""))));
   };
 }
 
-function createDecisionPoster(route: Route, goalId: () => string, disconnected: () => Error) {
+interface DecisionResponseLike {
+  readonly ok: boolean;
+  readonly status: number;
+  json(): Promise<unknown>;
+}
+
+function createDecisionPoster(route: Route, goalId: () => string, disconnected: () => Error, projectReview?: UiProjectReviewPort) {
   const decisions = new WeakMap<HTMLFormElement, RetainedDecision>();
   return {
     clearDecision(form: HTMLFormElement) { decisions.delete(form); },
-    async postDecision(form: HTMLFormElement, goal: string, draft: Record<string, unknown>, key: string) {
+    async postDecision(form: HTMLFormElement, goal: string, draft: Record<string, unknown>, key: string): Promise<DecisionResponseLike> {
       if (!form.dataset.reviewVersion) throw disconnected();
       const body = { ...draft, goal_id: goal, idempotency_key: key, observed_version: form.dataset.reviewVersion };
       const encoded = JSON.stringify(body);
       let retained = decisions.get(form);
+      if (projectReview) {
+        if (retained?.encoded !== encoded) {
+          const res = await projectReview.request({
+            action: GOALS_DECISION_ACTIONS.decide,
+            request_id: (typeof draft.request_id === "string" && draft.request_id) || key,
+            draft: body,
+          });
+          if (!res.ok) return { ok: false, status: res.status, json: async () => res.body ?? {} };
+          const token = res.body && typeof res.body === "object" && "reference_token" in res.body
+            ? (res.body as { reference_token: unknown }).reference_token
+            : undefined;
+          if (!form.isConnected || goalId() !== goal || typeof token !== "string") throw disconnected();
+          retained = { encoded, reference: token };
+          decisions.set(form, retained);
+        }
+        const decided = await projectReview.decide({
+          reference_token: String(retained.reference),
+          choice_id: "apply",
+          request_key: key,
+        });
+        return { ok: decided.ok, status: decided.status, json: async () => decided.body ?? {} };
+      }
       if (retained?.encoded !== encoded) {
         const response = await molisWorkRequest<Response>(route("/api/project-approvals/request"), { method: "POST", as: "response",
           body: { action: GOALS_DECISION_ACTIONS.decide, request_id: (typeof draft.request_id === "string" && draft.request_id) || key, draft: body } });
@@ -101,7 +143,7 @@ function createDecisionPoster(route: Route, goalId: () => string, disconnected: 
 
 /** The event document of a Goal: its readers, forms and decisions. */
 export function eventDocumentClient(host: EventDocumentHost) {
-  const { documentPane, route, isAbortError, showError, showStatus, reloadDocument } = host;
+  const { documentPane, route, isAbortError, showError, showStatus, surfaceFor, pluginTitle, projectReview, reloadDocument } = host;
   let selectedRequest = 0;
   let moreRequest = 0;
   let returnFocusTarget: HTMLElement | null = null;
@@ -119,7 +161,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
     if (failureOf(error).code === "ui_host.outcome_unknown") throw new Error(globalThis.t.text("goals.event-document-client.could-not-reach-local-service-input-kept-please"));
     throw error;
   });
-  const { postDecision, clearDecision } = createDecisionPoster(route, goalId, disconnected);
+  const { postDecision, clearDecision } = createDecisionPoster(route, goalId, disconnected, projectReview);
   const captureRestore = (): EventRestore => ({
     goal: reading.goal || goalId(),
     item: reading.item,
@@ -365,7 +407,11 @@ export function eventDocumentClient(host: EventDocumentHost) {
       showStatus?.(globalThis.t.text("goals.event-document-client.close-out-did-not-take-effect-top-now"));
       return;
     }
-    showStatus?.(globalThis.t.text("goals.event-document-client.saved-top-now-shows-current-authoritative-state"));
+    // The person's completion took effect; what was still unmet goes with it as a hint, kept in the closure's history entry.
+    const hints = kind === "closure" && body.completion_applied === true ? body.unmet_reasons?.length ?? 0 : 0;
+    showStatus?.(hints
+      ? globalThis.t.text("goals.event-document-client.completed-with-open-items", { count: hints })
+      : globalThis.t.text("goals.event-document-client.saved-top-now-shows-current-authoritative-state"));
     reading.form = "";
     reading.reader = "";
     hidePanels(true);
@@ -636,7 +682,7 @@ export function eventDocumentClient(host: EventDocumentHost) {
     return true;
   };
 
-  const nameCited = createCitedSurfaceNamer(documentPane, route, keepAlive);
+  const nameCited = createCitedSurfaceNamer(documentPane, route, keepAlive, surfaceFor, pluginTitle);
 
   document.addEventListener("click", (event) => {
     if (!keepAlive()) return;

@@ -3,14 +3,14 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
+import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, projectActionAvailability, withFunctionsService, recordInstallConsent } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { SUBJECT_CONTEXT_PATH } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { feedQueryActions } from "@molis-ai/molis-work-plugin-feed";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
-import { inboxActions, INBOX_ACTION_PERMISSIONS, INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
+import { inboxActions, inboxManifest, INBOX_ACTION_PERMISSIONS, INBOX_PLUGIN_ID } from "@molis-ai/molis-work-plugin-inbox";
 import { ruleFunctionAction } from "@molis-ai/molis-work-module-judgment-rules";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
@@ -24,9 +24,10 @@ interface Fixture { home: string; base: string; host: MolisWorkLocalHost; catalo
 type HostOptions = NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>;
 const withProject = async (plugins: string[], run: (fixture: Fixture) => Promise<void>, hostOptions: Partial<HostOptions> = {}) => {
   const home = await mkdtemp(join(tmpdir(), "optional-areas-"));
+  let withCatalog: typeof withMolisWorkProjectCatalog = withMolisWorkProjectCatalog;
   const host = new MolisWorkLocalHost({ ...hostOptions, homeDirectory: home,
     actionAvailability: projectActionAvailability((options, operation) => withCatalog(options, operation), home) });
-  const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
+  withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
   try {
     await withCatalog({ homeDirectory: home }, async catalog => {
       const created = await catalog.createProject({ display_name: "只有目标", actor_id: "test" });
@@ -34,6 +35,9 @@ const withProject = async (plugins: string[], run: (fixture: Fixture) => Promise
       // SYS-15-S7: new projects enable Schedule by default; this fixture explicitly tests the person's disabled state.
       catalog.removeProjectPlugin({ project_id: created.project_id, plugin_id: "schedule", actor_id: "test" });
       for (const plugin_id of plugins) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id, actor_id: "test" });
+      // The person turned these plugins on (batch 113 P3): what they use of the person's accounts (Inbox's connections:use) is agreed as that
+      // enable records it, which writing the catalog directly does not, or the plugin does not start.
+      if (plugins.includes("inbox")) await recordInstallConsent(host.permissions!.service, inboxManifest, created.project_id, { principal: { kind: "human", entry: "workbench" }, project_id: created.project_id });
       const project = catalog.getProject(created.project_id);
       const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
       const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: "optional-areas-test-control-token" });
@@ -73,15 +77,15 @@ test("OPTAREA-02 a person's own call to a plugin the project does not have is st
   await withProject([], async ({ base, host, projectId, reference }) => {
     await get(`${base}/projects/${projectId}/`);
     const caller = { actor_id: "web-user", project_id: projectId, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["feed:read"] };
-    // Feed is a Runtime plugin (FI-7): where the project lacks it, its Runtime is not started and its actions are not in the project's
-    // directory, so the call is refused as missing, and still recorded as not run.
-    await assert.rejects(bindActionClient(host.actionClient(reference), () => caller).invoke(feedQueryActions.snapshot, {}), { code: "actions.missing" });
-    assert.deepEqual(rowsOf(host, projectId), [[feedQueryActions.snapshot.capability_id, "actions.missing", true]]);
+    // Feed is a partition plugin (BL-088, registerPluginOffHere): where the project lacks it, its Runtime is not started and
+    // calling it by name is refused as plugin_disabled, and still recorded as not run.
+    await assert.rejects(bindActionClient(host.actionClient(reference), () => caller).invoke(feedQueryActions.snapshot, {}), { code: "actions.plugin_disabled" });
+    assert.deepEqual(rowsOf(host, projectId), [[feedQueryActions.snapshot.capability_id, "actions.plugin_disabled", true]]);
     // The page of an area the person asks for by name, Feed's stage in a project without Feed, is refused before any call (FI-7: the
     // stage is the shell's), so the log keeps only the call above.
     assert.equal((await get(`${base}/projects/${projectId}/api/stage/feed`)).status, 403);
     assert.deepEqual([...new Set(rowsOf(host, projectId).map(row => row[0]))], [feedQueryActions.snapshot.capability_id]);
-    assert.ok(rowsOf(host, projectId).every(row => row[1] === "actions.missing" && row[2]));
+    assert.ok(rowsOf(host, projectId).every(row => row[1] === "actions.plugin_disabled" && row[2]));
   });
 });
 
@@ -156,7 +160,7 @@ test("RAC-483 a project whose Feed went after Inbox judged one of its items stil
     const rule = withFunctionsService(home, service => service.list().find(row => row.function_key === "system_pick_inbox_next")!, functions);
     await actions.invoke(caller, inboxActions.writeJudgment, { function_key: rule.function_key });
     const judged = (await actions.invoke(caller, inboxActions.evaluateJudgment, { entry_keys: [attentionEntryKey(entry)] }) as { judgments: JudgmentRecord[] }).judgments;
-    const recommendations = async (who: ActionCallContext) => (await actions.invoke(who, inboxActions.recommendations, {}) as { judgments: JudgmentRecord[] }).judgments;
+    const recommendations = async (who: ActionCallContext) => (await actions.invoke(who, inboxActions.recommendations, {}) as { items: JudgmentRecord[] }).items;
     assert.deepEqual(await recommendations(caller), judged);
     // Feed is in the project: a client granted the advice and the rule but not the item's text is refused, not shown fewer judgments.
     // W1-f: a grant without a provider admits only platform providers, so the Inbox grant names Inbox.
@@ -164,7 +168,7 @@ test("RAC-483 a project whose Feed went after Inbox judged one of its items stil
     await assert.rejects(recommendations(narrow), { code: "actions.dependency_missing" });
     // BL-800: Feed goes and Inbox stays. Attention shows only the entries of a running plugin that declares them, so Feed's entry leaves
     // Inbox with it, and its advice with the entry (as an entry that is gone); nothing reads Feed, and the project's page opens.
-    const listed = async () => ((await (await fetch(`${base}/projects/${projectId}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`)).json()) as { entries: Array<{ entry_id: string }> }).entries
+    const listed = async () => ((await (await fetch(`${base}/projects/${projectId}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`)).json()) as { items: Array<{ entry_id: string }> }).items
       .some(row => row.entry_id === entry.entry_id);
     assert.equal(await listed(), true);
     catalog.removeProjectPlugin({ project_id: projectId, plugin_id: "feed", actor_id: "test" });

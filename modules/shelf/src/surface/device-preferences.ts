@@ -7,8 +7,8 @@ import { shelfErrors, type ShelfStore } from "../index.js";
 import type { ShelfPreferenceKey, ShelfDeviceSettings } from "../contract.js";
 
 const rawShelfPreferences = defineSettingsActions({ scope: "home",
-  read: { capability_id: "shelf.preferences.read", version: 1, title: "查看置物架本机偏好", description: "读取此设备上的置物架设置及来源", permissions: ["shelf:read"] },
-  write: { capability_id: "shelf.preferences.write", version: 1, effect: "local_write", title: "更改置物架本机偏好", description: "在本机应用或恢复一项设置", permissions: ["shelf:read", "shelf:write"] },
+  read: { capability_id: "shelf.preferences.read", title: "查看置物架本机偏好", description: "读取此设备上的置物架设置及来源", permissions: ["shelf:read"] },
+  write: { capability_id: "shelf.preferences.write", effect: "local_write", title: "更改置物架本机偏好", description: "在本机应用或恢复一项设置", permissions: ["shelf:read", "shelf:write"] },
 });
 export const shelfPreferences = {
   read: { ...rawShelfPreferences.read, action: { ...rawShelfPreferences.read.action,
@@ -27,8 +27,8 @@ function device(key: ShelfPreferenceKey, title: string, schema: JsonSchema, cons
   return { key, title: { key: "shelf.settings-ui." + title }, layers: ["personal"], device_only: true, schema, ...(consequence && { consequence }) };
 }
 export const shelfSettings: SettingsDeclaration = {
-  read: { capability_id: shelfPreferences.read.capability_id, version: shelfPreferences.read.version },
-  write: { capability_id: shelfPreferences.write.capability_id, version: shelfPreferences.write.version },
+  read: { capability_id: shelfPreferences.read.capability_id },
+  write: { capability_id: shelfPreferences.write.capability_id },
   entries: [
     device("shelf.drop_wheel", "drop-wheel", bool),
     device("shelf.hotkeys", "global-hotkeys", object({ toggle: hotkey, capture: hotkey, files: hotkey })),

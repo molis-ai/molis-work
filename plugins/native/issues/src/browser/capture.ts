@@ -1,7 +1,7 @@
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { codeOf, isAbort, statusOf } from "./dom.js";
 import { issueNote, type IssueNote } from "./note.js";
-import type { Issue, IssuesHost, IssuesPage, PageReport, Pending, QuestionResult, SavedResult } from "./types.js";
+import type { Issue, IssuesHost, IssuesPage, PageReport, Pending, QuestionResult, SavedResult, TitledResult } from "./types.js";
 
 const t = globalThis.t;
 
@@ -9,7 +9,7 @@ const UNSENT = "molis:issue-unsent";
 /** Beside the model's own limit: still waiting after this long, the draft is retired first so a late answer cannot save beside one made by hand. */
 const ORGANIZE_LIMIT_MS = 120_000;
 const MODEL_DOWN = ["actions.connection_required", "plugin.model_failed"];
-const NO_WORDS_OF_OURS = ["actions.execution_failed", "plugin.model_output_invalid"];
+const NO_WORDS_OF_OURS = ["actions.execution_failed"];
 
 type Stored = Omit<Pending, "images"> & { shots?: number };
 
@@ -109,9 +109,10 @@ export function installCapture(page: IssuesPage): void {
     overdue();
     try {
       await page.api("prepare", { draft_id: item.id, description: item.text, images: item.images, ...(item.page ? { page: item.page } : {}) });
-      const result = await page.api<SavedResult | QuestionResult>("name-draft", { draft_id: item.id });
+      const result = await page.api<SavedResult | QuestionResult | TitledResult>("name-draft", { draft_id: item.id });
       if (!live()) return;
       if (result.status === "saved") saved(item, result.issue);
+      else if (result.status === "needs_type") { item.card = { title: result.title, type: "" }; attention(item, issueNote("issues.capture.pick-type")); }
       else attention(item, issueNote("issues.capture.need-more", { question: result.question }), "question");
     } catch (error) {
       if (isAbort(error) || !live()) return;

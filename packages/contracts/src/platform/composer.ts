@@ -55,7 +55,7 @@ export const COMPOSER_PICK_OUTPUT_SCHEMA: ActionSchema = closed({
 export type ComposerMaterial =
   | { kind: "attachment"; ref: string; title: string }
   /** `source` is for display only, as `AssistantMaterial.capability` is; the target authorizes by the reference's owner. */
-  | { kind: "material"; ref: MaterialRef; title: string; source: { capability_id: string; version: number; provider_id: string };
+  | { kind: "material"; ref: MaterialRef; title: string; source: { capability_id: string; provider_id: string };
       /** A system-search pick keeps its hit for search.open, including sources that offer only a snippet. */
       search?: { hit_id: string; snippet: string; plugin_id: string; plugin_title: string } };
 

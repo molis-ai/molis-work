@@ -20,7 +20,7 @@ test('PCSYNC-11/12/15/19/22 Shelf actual Host actions and catalog transfer compl
   const previous={origin:process.env.MOLIS_WORK_SYNC_ORIGIN,local:process.env.MOLIS_WORK_SYNC_LOCAL};process.env.MOLIS_WORK_SYNC_ORIGIN='https://sync.example.test';delete process.env.MOLIS_WORK_SYNC_LOCAL;
   const clients=[];t.after(async()=>{for(const client of clients)client.close();for(const host of hosts)await host.close();for(const release of releases)release();rmSync(root,{recursive:true,force:true});
     for(const [key,value]of [['MOLIS_WORK_SYNC_ORIGIN',previous.origin],['MOLIS_WORK_SYNC_LOCAL',previous.local]])if(value===undefined)delete process.env[key];else process.env[key]=value;});
-  await Promise.all(hosts.map(host=>host.homePlugins.ready()));
+  await Promise.all(hosts.map(host=>host.shelf.ready()));
   const actions=hosts.map(host=>bindActionClient(host.homeActionClient(),()=>({actor_id:'alice',project_id:null,audience:'user',principal:{kind:'human',entry:'workbench'},permissions:SHELF_ACTION_PERMISSIONS})));
   const initialIds=(await Promise.all(actions.map(action=>action.invoke(shelfActions.snapshot,{})))).flatMap(snapshot=>snapshot.materials.map(item=>item.item_id));
   t.mock.method(globalThis,'fetch',cloud.transport);
@@ -30,7 +30,7 @@ test('PCSYNC-11/12/15/19/22 Shelf actual Host actions and catalog transfer compl
     const withCatalog=hosts[index].configurePersonalPlanning(home,access.withCatalog);
     clients.push(await createPersonalSync(home,space,lease,withCatalog,()=>{},undefined,undefined,access.read));
   }
-  const collection=shelfManifest.sync.collections[0],selection={plugin_id:shelfManifest.plugin_uuid,publisher_id:shelfManifest.publisher.publisher_id,publisher_signature:shelfManifest.publisher.signature,collection_id:collection.id,schema_version:collection.schema_version},namespace=syncNamespace(selection);
+  const collection=shelfManifest.sync.collections[0],selection={plugin_uuid:shelfManifest.plugin_uuid,collection_id:collection.id},namespace=syncNamespace(selection);
   assert.ok(clients.every(client=>client.status().collections.some(row=>syncNamespace(row.selection)===namespace)));
   const bytes=Buffer.from('full content beyond preview\n'.repeat(10000)),binary=Buffer.from(Array.from({length:900001},(_,i)=>i%256));
   const item=(await actions[0].invoke(shelfActions.admit,{filename:'complete.md',bytes_base64:bytes.toString('base64')})).item;

@@ -35,7 +35,6 @@ export interface WebEntryDoor<Entry> {
 
 export interface WebEntryActionSpec<S extends ActionSchema> {
   readonly capability_id: string;
-  readonly version: number;
   readonly title: string;
   readonly description: string;
   readonly scope: "home" | "project";
@@ -83,7 +82,7 @@ export function webEntryDoor<Entry>(scope: string, refusal: () => string): WebEn
   };
   function define<const S extends ActionSchema, Output>(spec: WebEntryActionSpec<S>,
     handle: (entry: Entry, input: InferActionInput<S>, caller: ActionExecutionContext) => Output | Promise<Output>) {
-    const definition: ActionDefinition<InferActionInput<S>, Output> = { capability_id: spec.capability_id, version: spec.version, operation: "command",
+    const definition: ActionDefinition<InferActionInput<S>, Output> = { capability_id: spec.capability_id, operation: "command",
       action: { title: spec.title, description: spec.description, kind: "operation", scope: spec.scope, effect: spec.effect, scheduling: "concurrent",
         audiences: ["user"], permissions: [], subject_kinds: [], input_schema: spec.input_schema, output_schema: { type: "object" },
         execution: { cost: spec.metered ? "metered" : "none" }, ...(spec.draft ? { draft: true as const } : {}) } };
@@ -104,13 +103,13 @@ export function webEntryDoor<Entry>(scope: string, refusal: () => string): WebEn
         sessionCurrent();
         call.assertCurrent?.();
         call.signal?.throwIfAborted();
-        if (target && (target.capability_id !== definition.capability_id || target.version !== definition.version)) throw new ActionError("actions.forbidden", refusal());
+        if (target && (target.capability_id !== definition.capability_id)) throw new ActionError("actions.forbidden", refusal());
       };
       assertAuthority();
       // Called by the provider that registered it (batch 113 W1-f): a same-named action of anyone else is neither reached nor in the way.
       const provider_id = doorProviders.get(definition);
-      const target: ActionReference = { capability_id: definition.capability_id, version: definition.version, ...(provider_id ? { provider_id } : {}) };
-      const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: call.reference?.project_id ?? null, audience: "user", principal: { kind: "human", entry: "workbench" },
+      const target: ActionReference = { capability_id: definition.capability_id, ...(provider_id ? { provider_id } : {}) };
+      const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: call.reference?.project_id ?? null, audience: "user", principal: { kind: "human", entry: "workbench" },
         permissions: [], user_action, allowed_actions: [target],
         ...(locale ? { locale } : {}), ...(call.signal ? { signal: call.signal } : {}), ...(call.original_file ? { original_file: call.original_file } : {}),
         validate_authority: async target => { assertAuthority(target); }, assert_authority_current: target => { assertAuthority(target); } };

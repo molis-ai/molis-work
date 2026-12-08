@@ -6,11 +6,11 @@ import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-c
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ConnectorPullReceipt } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
+import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { resolveMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { openTestHome } from "./fixtures/test-home.js";
-import { oauthNetwork } from "./fixtures/oauth-network.js";
+import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
 
 // FI-C-01/02, S-97: actual Runtime -> sourcePull -> default registry -> SDK -> production Gmail -> controlled HTTP.
@@ -25,7 +25,7 @@ const refused = /cancel|abort|withdrawn|ended|stopped|forbidden|取消|已结束
 const profile = () => Response.json({ historyId: "1001", emailAddress: "account@example.test", messagesTotal: 0, threadsTotal: 0 });
 const emptyList = () => Response.json({ messages: [], resultSizeEstimate: 0 });
 
-async function gmailRuntime(t: TestContext, transport: typeof fetch) {
+async function gmailRuntime(t: TestContext, transport: OAuthNetworkAnswer) {
   let stop = async () => {};
   t.after(() => stop());
   const home = resolveMolisWorkHome(), fixture = await openTestHome(t);
@@ -42,11 +42,7 @@ async function gmailRuntime(t: TestContext, transport: typeof fetch) {
     return bound;
   });
   const project = await fixture.createProject("Controlled Gmail", ["feed"]), reference = project.reference;
-  const localFetch = globalThis.fetch;
-  t.mock.method(globalThis, "fetch", (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-    const url = new URL(input instanceof Request ? input.url : String(input));
-    return url.hostname === "gmail.googleapis.com" || url.hostname === "oauth2.googleapis.com" ? transport(input, init) : localFetch(input, init);
-  });
+  oauthNetwork(t, (url, init) => transport(url, init));
   const projectRuntime = await fixture.host.withProject(reference, value => value);
   const registry = fixture.host.actionRegistry(reference);
   const client = { ...fixture.host.actionClient(reference), ...fixture.host.syncActionClient(reference) };
@@ -56,13 +52,13 @@ async function gmailRuntime(t: TestContext, transport: typeof fetch) {
     actions: { registry, client, project_id: reference.project_id }, home: null, artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports),
     ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set() {}, delete: () => false }), sourcePullIntegrations: () => homeIntegrationRegistry(home) });
   const id = "f86632fe-6a47-4673-ab24-88cc64e06eb6";
-  const action: ActionDefinition<{ record_key: string }, ConnectorPullReceipt> = { capability_id: "controlled.gmail.pull", version: 1, operation: "command",
+  const action: ActionDefinition<{ record_key: string }, ConnectorPullReceipt> = { capability_id: "controlled.gmail.pull", operation: "command",
     action: { title: "Pull Gmail", description: "Exercise the current account source", scope: "project", kind: "operation", effect: "local_write", subject_kinds: [], audiences: ["user"],
       permissions: PERMISSIONS, scheduling: "concurrent", input_schema: { type: "object", properties: { record_key: { type: "string" } }, required: ["record_key"] }, output_schema: {} } };
   let delivered = 0;
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "Controlled Gmail", kind: "app",
-    publisher: { publisher_id: "example", signature: "controlled-gmail-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: PERMISSIONS.map(permission => ({ permission, reason: "Pull a bound source" })), capabilities: { provides: [], consumes: [] },
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: "Controlled Gmail", kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions: PERMISSIONS.map(permission => ({ permission, reason: "Pull a bound source" })), capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
     connections: { slots: [{ slot_id: "gmail", service_id: "gmail", binding: "per_record", reason: "Source account" }] } },
     async start(context) { return { kind: "app", actions: [{ ...action, handle: async (_caller, input) => {

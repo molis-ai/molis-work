@@ -17,7 +17,7 @@ export async function ensureProjectRoot(host: MolisWorkLocalHost, reference: Ref
  */
 export async function initializeBoard(host: MolisWorkLocalHost, reference: Reference, options: { actor_id?: string; idempotency_key?: string } = {}): Promise<void> {
   await ensureProjectRoot(host, reference);
-  const person: ActionCallContext = { actor_id: options.actor_id ?? "owner", actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id,
+  const person: ActionCallContext = { actor_id: options.actor_id ?? "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: reference.project_id,
     permissions: ["goals:read", "goals:write"], user_action: { source: "management", conversation_ref: "test://board", message_ref: "test://board-initialize" } };
   try {
     await bindActionClient(host.actionClient(reference), () => person).invoke(goalEntryActions.initialize, { idempotency_key: options.idempotency_key ?? "init" });

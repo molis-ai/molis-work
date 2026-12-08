@@ -26,7 +26,7 @@ test("从断点继续：用宿主核实的事实说明写入、命令与未结�
       review("x1", { kind: "command", command: "npm", args: ["test"] }, { status: "approved", effect_settled: true }),
       review("x2", { kind: "command", command: "rm", args: ["-rf", "dist"] }, { status: "rejected", effect_settled: false }),
     ],
-    commands: [{ call_id: "c2", output: { ref: { call_id: "c2" }, command: "npm test", exit_code: 1, stdout: "", stderr: "", truncated: false } }],
+    commands: [{ call_id: "c2", output: { ref: { call_id: "c2", run_id: "r" }, command: "npm test", exit_code: 1, stdout: "", stderr: "", truncated: false } }],
   });
   assert.equal(next.intent, "execute", "沿用原轮次的方式");
   assert.ok(next.task.startsWith(CONTINUATION_MARKER + "第 2 轮没有完成：你停止了这一轮"));
@@ -135,7 +135,7 @@ test("问过几句话之后，最近一次计划轮仍可继续；后面还有�
 });
 
 test("C3 continuation uses only the owner's exact child task; raw unknown opening remains display-only", () => {
-  const child = { subagent_id: "child", role_id: "reader", parent_run: { session_id: "s", run_id: "r" },
+  const child = { subagent_id: "child", role_id: "reader", execution: "read-only", parent_run: { session_id: "s", run_id: "r" },
     task: "RAW_UNKNOWN_OLD_OPENING", state: "completed", result: "ordinary assistant response", workspace_path: null } as const;
   const missing = codingContinuation({ number: 1, run: run(), reviews: [], commands: [], subagents: [{ ...child, continuation_task: { status: "unavailable" } }] });
   assert.doesNotMatch(missing.task, /RAW_UNKNOWN_OLD_OPENING/);

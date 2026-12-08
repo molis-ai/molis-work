@@ -89,7 +89,7 @@
 | S11 视图/页签/深链/图标 | `ui.views[]`；U1 已把图标、保活改读目录投影（`apps/workbench/src/plugin-directory.ts:106-160`）| `PLUGIN_MANIFEST_IDS`/`RECORD_ROWS`/`SURFACE_ALIASES`/`NO_REOPEN_RECORDS`（`tab-workspace.ts:35`，只读自带登记）；`deep_link_aliases` 有字段无消费方，别名走 `surfaceAliases`（Feed）；`page_routes` 只扫自带插件（`apps/local-host/src/page-routes.ts:9-10`，外装插件的页面路由不生效）；`pageClient`（Goals）、`clientUses`（Coding→Git）、`clientMounts`/`clientServed`/`clientAssets`/`clientFactory`/`stylesheet*`/`frameStyleFeatures`；`rail: core/extend` 只对自带插件生效（`ui.ts:226-230` 注释）；图标闭集 `PLUGIN_ICON_NAMES` |
 | S12 助理/同名 | 动作目录按 `audiences` 过滤（`prologue-action-gateway.ts:142`）；注册键带提供方（`capability-registry.ts:47-48`），同名不冲突 | 约 14 处 `found !== "one"`（如 `action-subjects.ts:193`、`surface-placement.ts:38`）；`OFFICIAL_CODING_PACK`（`prologue-node-kit.ts:215`、`coding-tools.ts:29,37`，C8）|
 | S13 推送/同步 | `sync` 声明式（`sync-activation.ts`、`plugin-sync-library.ts` 等）| `PluginRegistration.sync` 无插件用（只有置物架这个平台部件）；`partitionSync` 只给宿主内插件（`partition-plugin-host.ts:333`，S 线统一）；`push` 无消费方（111）；100MB 字面量 11 处（110）|
-| S14 迁移 | 无 `supersedes`/`migration_action`/`services.migration` | `upgrade_compatibility` 还活着（`package-upgrade.ts:13-24`），#2656 去版本会删 |
+| S14 迁移 | 已落地 `supersedes` 与 `services.predecessor`（统筹 12-06 口径：不加 `migration_action`）；按安装时同意落 `plugin:read-predecessor:<旧 UUID>` 长期授权，可选勾选按新 Manifest 求交继承旧授权 | `upgrade_compatibility` 与库 `upgrades` 已删 |
 | S15 事件 | `events` 声明式（`packages/plugin-runtime/src/events.ts:287-300`、`host-events.ts:103-113`）| 订阅必须写 `from_plugin_ids`（`plugin-events.ts:141`）；载荷 16 KiB（`:15`）|
 | S16 端口 | `ports` 声明式（`plugin-default-bindings.ts:43-66`）| `default_source` 只在随宿主发的插件之间生效（`plugin-wiring.ts:58-60`，用户 10-16 定「装插件时的同意流程有了再议」）；`SystemOutputSource.signature`（#2656）|
 | S17 放置 | 角色 `placement_relation` 与搬运/复制协议类型（`horizontal/placement/src/index.ts:788-808`）| `PLACEMENT_RELATION_LIMITS`（500 目标/200 字等，`placement.ts:205`）|
@@ -238,7 +238,7 @@ host.onOpenRecord(handler: (request: OpenRecordRequest, signal: AbortSignal) => 
 // SDK 另给一个可选的定位辅助：在本帧文档里用 CSS.highlights 标出 text 并滚到可见。
 ```
 
-- 外壳规则：目录投影里某视图声明了该 `kind` 的 `record_kinds` → 打开那个视图并发 `open-record`；否则照旧开对象页签。处理函数返回 `false`、抛错或没注册 → 外壳给一句轻提示（已定）。
+- 外壳规则：目录投影里**提供该记录的插件**（命中的 provider `plugin_uuid`）自己的某视图声明了该 `kind` 的 `record_kinds` → 打开那个视图并发 `open-record`；否则照旧开对象页签。只按 kind 字符串、不认插件的匹配不成立：别的插件声明同名 kind 也收不到（#2662 安全评审跟进）。处理函数返回 `false`、抛错或没注册 → 外壳给一句轻提示（已定）。
 - `reopenRecord:false`（Feed）没了：外壳恢复页签时一律发 `reason:"restore"`，插件自己决定理不理。
 - 外壳不再读插件文档的 DOM。
 

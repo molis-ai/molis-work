@@ -1,20 +1,21 @@
-import { bindActionHandler, bindSearchEntriesHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText, subjectContext, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { COMPOSER_PICK_INPUT_SCHEMA, COMPOSER_PICK_INPUT_TYPE, COMPOSER_PICK_OUTPUT_SCHEMA, COMPOSER_PICK_OUTPUT_TYPE, type ComposerPickInput, type ComposerPickItem, type ComposerPickOutput } from "@molis-ai/molis-work-contracts/platform/composer";
 import { TODO_PROJECT_PLUGIN_ID, TODO_SUBJECT_KIND, type TodoEditableField, type TodoItem } from "./contract.js";
 import type { TodoAccess, TodoStore } from "./store.js";
 import { todoErrors } from "./error.js";
 
-const subjectReader = defineSubjectContextAction("todo.item.subject.read", 1, TODO_SUBJECT_KIND, "待办", ["todo:read"]);
+const subjectReader = defineSubjectContextAction("todo.item.subject.read", TODO_SUBJECT_KIND, "待办", ["todo:read"]);
 // The unified input's ＋ (unified-input-voice K5): a todo picked there goes with the words as a reference, read again by
 // `todo.item.subject.read` when the target takes it. Only reads, and only what the caller's search would find.
 const composerPick: ActionDefinition<ComposerPickInput, ComposerPickOutput> = {
-  capability_id: "todo.composer.pick", version: 1, operation: "query",
+  capability_id: "todo.composer.pick", operation: "query",
   action: { title: "选待办", description: "按标题找还没做完的待办，交给输入框作为资料", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: ["todo:read"],
     subject_kinds: [TODO_SUBJECT_KIND], input_type: COMPOSER_PICK_INPUT_TYPE, output_type: COMPOSER_PICK_OUTPUT_TYPE,
     input_schema: COMPOSER_PICK_INPUT_SCHEMA, output_schema: COMPOSER_PICK_OUTPUT_SCHEMA, composer_source: { title: "待办", title_text: { key: "todo.directory.name" }, layers: ["ai", "plain"] } },
 };
 
-const searchEntries = defineSearchEntriesAction("todo.search.entries", 1, [{ kind: TODO_SUBJECT_KIND, title: "待办", surface: TODO_PROJECT_PLUGIN_ID, glyph: "check" }], "待办", ["todo:read"]);
+const searchEntries = defineSearchEntriesAction("todo.search.entries", [{ kind: TODO_SUBJECT_KIND, title: "待办", surface: TODO_PROJECT_PLUGIN_ID, glyph: "check" }], "待办", ["todo:read"]);
 /** The source and its refresh policy are declared on the listing action (`search_source`). */
 const todoSearchSource = { kinds: searchEntries.action.search_source!.kinds, refresh: { revalidate_on_visible: true } };
 
@@ -77,12 +78,12 @@ export function createTodoSearchHandlers(read: <T>(run: (store: TodoStore) => T)
   return [
     bindSearchEntriesHandler(todoSearchActions.entries, caller => read(store => store.list(access(caller)).map(entry))),
     bindActionHandler(composerPick, (input, caller) => read(store => todoPicks(store.list(access(caller)), input))),
-    { ...todoSearchActions.subject, handle: (caller, input) => read(store => {
-      const item = store.get((input as { subject_id: string }).subject_id, access(caller));
+    bindActionHandler(todoSearchActions.subject, (input, caller) => read(store => {
+      const item = store.get(input.subject_id, access(caller));
       // Readers treat an archived object as gone from use (the shared convention); Todo itself still lists it under 已归档.
       if (item.archived_at) throw todoErrors.not_found("这件待办已归档");
-      return subjectContext({ subject: { kind: TODO_SUBJECT_KIND, id: item.id }, revision: String(item.revision), title: item.title,
-        content: todoText(item), attached_to: attached(item), open: open(item.id) });
-    }) },
+      return subjectContextPage({ subject: { kind: TODO_SUBJECT_KIND, id: item.id }, revision: String(item.revision), title: item.title,
+        content: todoText(item), attached_to: attached(item), open: open(item.id) }, input, caller);
+    })),
   ];
 }

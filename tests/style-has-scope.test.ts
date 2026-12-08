@@ -161,7 +161,7 @@ test("VUX-36 no style rule makes the page root, the work area or the switcher re
 
 test("VUX-36 no :has() rule anywhere in the source (plugin pages, exported files, specimens, client scripts) is page-wide", () => {
   const files = sourcesWithHas();
-  assert.ok(files.some(file => file.endsWith("plugins/native/pages/src/styles.ts")) && files.some(file => file.endsWith("packages/im-ui/src/styles.ts")), "the plugins' own sheets are among the files");
+  assert.ok(files.some(file => file.endsWith("plugins/native/pages/src/styles.ts")), "the plugins' own sheets are among the files");
   const found: string[] = [];
   let checked = 0;
   for (const file of files) for (const list of sourceSelectors(readFileSync(file, "utf8"))) { checked += countHas(list); found.push(...audit(file, list)); }

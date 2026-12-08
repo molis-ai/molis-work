@@ -102,11 +102,10 @@ export const ROLE_TEMPLATE_SCHEMA = {
   properties: {
     title: TEXT_REF_SCHEMA,
     instructions: { type: "string", maxLength: 20_000 },
-    host_tools: { type: ["array", "null"], maxItems: 100, items: { type: "string" } },
+    host_tools: { type: ["array", "null"], items: { type: "string" } },
     action_tools: {
       type: ["array", "null"],
-      maxItems: 100,
-      items: { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "version", "provider_id"] },
+      items: { ...ACTION_REFERENCE_SCHEMA, required: ["capability_id", "provider_id"] },
     },
     skills: {
       type: "array",
@@ -167,10 +166,10 @@ const CONTENT_READERS = ["user", "agent", "workflow", "mcp"] as const;
  * A role action. Plugins reach only the ones that name them (`roles.list`, `roles.resolve`): the rest are `plugin: false`, so the
  * rule that lets plugins reach agent actions does not hand them a person's role content or a way to change their roles (S-15).
  */
-function roleAction<I, O>(capabilityId: string, version: number, operation: "query" | "command", title: string, description: string,
+function roleAction<I, O>(capabilityId: string, operation: "query" | "command", title: string, description: string,
   audiences: readonly ("user" | "agent" | "workflow" | "mcp" | "plugin")[], schemas: { input: ActionSchema; output: ActionSchema },
   commandEffect: "local_write" | "destructive" = "local_write"): ActionDefinition<I, O> {
-  return { capability_id: capabilityId, version, operation, action: { title, description, kind: operation === "query" ? "query" : "operation",
+  return { capability_id: capabilityId, operation, action: { title, description, kind: operation === "query" ? "query" : "operation",
     effect: operation === "query" ? "read" : commandEffect, scope: "project", audiences: [...audiences], ...(audiences.includes("plugin") ? {} : { plugin: false }), permissions: [], subject_kinds: ["character"],
     input_schema: schemas.input, output_schema: schemas.output } };
 }
@@ -194,27 +193,27 @@ export const characterRoleActions: {
   memberState: ActionDefinition<CharacterMemberStateInput, { role: CharacterMemberResult["role"] | null }>;
   defaults: ActionDefinition<CharacterDefaultSelection, { defaults: CharacterDefaults; effective: EffectiveCharacterSelection }>;
 } = {
-  pluginTemplates: roleAction("characters.roles.templates.list", 1, "query", "随包角色", "列出此项目运行中的插件提供的角色", ["user"], {
+  pluginTemplates: roleAction("characters.roles.templates.list", "query", "随包角色", "列出此项目运行中的插件提供的角色", ["user"], {
     input: objectSchema({}), output: objectSchema({ templates: { type: "array", items: objectSchema({ ...pluginTemplateRef, name: observation, purpose: observation, plugin_title: observation }) } }) }),
-  adoptPluginTemplate: roleAction("characters.roles.templates.adopt", 1, "command", "采用随包角色", "按插件与角色找到随包角色，用插件提供的正文创建项目角色", ["user"], {
+  adoptPluginTemplate: roleAction("characters.roles.templates.adopt", "command", "采用随包角色", "按插件与角色找到随包角色，用插件提供的正文创建项目角色", ["user"], {
     input: objectSchema({ ...pluginTemplateRef, request_id: observation }), output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
-  fromTemplate: roleAction("characters.from_template", 1, "command", "采用角色模板", "按已确认的选择创建或复用角色；同一请求重放原回执",
+  fromTemplate: roleAction("characters.from_template", "command", "采用角色模板", "按已确认的选择创建或复用角色；同一请求重放原回执",
     ["user"], { input: CHARACTER_TEMPLATE_ADOPTION_INPUT_SCHEMA, output: CHARACTER_TEMPLATE_ADOPTION_RESULT_SCHEMA }),
-  read: roleAction("characters.roles.read", 1, "query", "批读角色与采用回执", "按角色引用或采用请求读取角色及回执",
+  read: roleAction("characters.roles.read", "query", "批读角色与采用回执", "按角色引用或采用请求读取角色及回执",
     ["user"], { input: CHARACTER_ROLE_READ_INPUT_SCHEMA, output: CHARACTER_ROLE_READ_OUTPUT_SCHEMA }),
-  list: roleAction("characters.roles.list", 1, "query", "角色列表",
+  list: roleAction("characters.roles.list", "query", "角色列表",
     "一次读出我的角色（几个项目在用）、本项目的角色（跟随或改过哪一节）、两层默认、新任务默认用哪个角色，以及每个角色现在能不能选", READERS, CHARACTER_ROLE_SCHEMAS.list),
-  resolve: roleAction("characters.roles.resolve", 1, "query", "新任务由哪个角色来做",
+  resolve: roleAction("characters.roles.resolve", "query", "新任务由哪个角色来做",
     "按「这一次 → 项目默认 → 我的默认 → 助理自己」得出新任务的角色和要存在任务上的稳定选择；这一次另选的角色不能用时拒绝并说原因，不换成别的", READERS, CHARACTER_ROLE_SCHEMAS.resolve),
-  content: roleAction("characters.content.read", 1, "query", "读取角色内容", "读取当前原件或项目成员的内容", CONTENT_READERS, CHARACTER_ROLE_SCHEMAS.content),
-  memberAdd: roleAction("characters.members.add", 1, "command", "把角色加进本项目", "把我的一个角色加进当前项目，两节都跟随原件", WRITERS, CHARACTER_ROLE_SCHEMAS.memberAdd),
-  memberSave: roleAction("characters.members.save", 1, "command", "保存项目角色的修改",
+  content: roleAction("characters.content.read", "query", "读取角色内容", "读取当前原件或项目成员的内容", CONTENT_READERS, CHARACTER_ROLE_SCHEMAS.content),
+  memberAdd: roleAction("characters.members.add", "command", "把角色加进本项目", "把我的一个角色加进当前项目，两节都跟随原件", WRITERS, CHARACTER_ROLE_SCHEMAS.memberAdd),
+  memberSave: roleAction("characters.members.save", "command", "保存项目角色的修改",
     "保存选中的部分。选择同时修改原件时，项目中的这些部分会恢复跟随原件", WRITERS, CHARACTER_ROLE_SCHEMAS.memberSave),
-  memberSection: roleAction("characters.members.section", 1, "command", "恢复跟随或保持本项目的",
+  memberSection: roleAction("characters.members.section", "command", "恢复跟随或保持本项目的",
     "选中的部分可以恢复跟随原件，也可以保留本项目的写法", WRITERS, CHARACTER_ROLE_SCHEMAS.memberSection),
-  memberState: roleAction("characters.members.state", 1, "command", "启用、停用或移出本项目的角色",
+  memberState: roleAction("characters.members.state", "command", "启用、停用或移出本项目的角色",
     "只改本项目里的这个角色。移出后保留原件，已开始的任务继续使用启动时的内容", WRITERS, CHARACTER_ROLE_SCHEMAS.memberState, "destructive"),
-  defaults: roleAction("characters.defaults.set", 1, "command", "设默认角色",
+  defaults: roleAction("characters.defaults.set", "command", "设默认角色",
     "设我的默认或本项目的默认；本项目可选「助理自己」，不选就沿用我的默认", WRITERS, CHARACTER_ROLE_SCHEMAS.defaults),
 };
 
@@ -270,7 +269,7 @@ export function parseCharacterContent(value: unknown): CharacterContent {
 
 export function parseCharacterTools(value: unknown): string[] | null {
   if (value === null) return null;
-  if (!Array.isArray(value) || value.length > 100 || value.some(tool => typeof tool !== "string"
+  if (!Array.isArray(value) || value.some(tool => typeof tool !== "string"
     || !/^[a-z][a-z0-9-]{0,79}$/.test(tool)) || new Set(value).size !== value.length) throw new Error("Character 工具范围无效或重复");
   return [...value] as string[];
 }

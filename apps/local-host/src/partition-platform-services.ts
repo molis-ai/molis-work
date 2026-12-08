@@ -1,13 +1,14 @@
+import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
+import type { OverviewIndexStage } from "@molis-ai/molis-work-contracts/services/search";
 import { existsSync, lstatSync, realpathSync } from "node:fs";
 import path from "node:path";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { OVERVIEW_MAIN_TABLE, type OverviewReadResult, type PluginDueEntry, type OverviewKind, type PluginManifest, type PluginPersonSettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type OverviewReadRequest, type OverviewReadResult, type PluginDueEntry, type PluginManifest, type PluginPersonSettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { DUE_REGISTRY_STORE, DueTimer, openDueRegistry, type DueEntryOwner, type DueEntryRecord, type DueExpiredRecord, type DueRegistry } from "@molis-ai/molis-work-service-scheduler";
-import { EVIDENCE_STORE, openEvidenceLedger } from "@molis-ai/molis-work-service-evidence";
-import { PERSON_SETTINGS_STORE, openPersonSettings, type PersonSettingsInstallation } from "@molis-ai/molis-work-service-person-settings";
+import { PERSON_SETTINGS_STORE, openPersonSettings, type PersonSettingsInstallation } from "./person-settings/index.js";
 import { OverviewService, overviewReach, type OverviewGrant, type OverviewLibrary } from "@molis-ai/molis-work-service-search";
 import {
-  createEvidenceContentStore, createLazyFileSecretStore, derivedIndex, homeSqlitePath, openHomeSqliteFile, openOverviewIndex, openSqliteConnection, runWithMolisWorkHome, TEXT_SEARCH_STORE,
+  createEvidenceContentStore, createLazyFileSecretStore, derivedIndex, homeSqlitePath, openEvidenceLedger, openHomeSqliteFile, openOverviewIndex, openSqliteConnection, runWithMolisWorkHome, TEXT_SEARCH_STORE,
   type DerivedIndex, type LibraryTransactionHooks,
 } from "@molis-ai/molis-work-storage";
 import { AttentionDispositions } from "@molis-ai/molis-work-module-attention-resumption";
@@ -15,8 +16,6 @@ import { attentionOverviewNotificationRows } from "./attention-reader.js";
 import { partitionPluginScope, type PartitionPluginLease } from "./partition-plugin-assembly.js";
 import { hostLog } from "./host-log.js";
 import { liveObservation } from "./observation-live.js";
-import { directoryForHome } from "./plugin-directory-service.js";
-import { forgetMainOverviewRows } from "./plugin-overview-service.js";
 import { PERSONAL_SPACE_DIRECTORY, partitionDatabasePath, partitionRoot, partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 
@@ -92,16 +91,7 @@ export function assertOwnPartitionFile(home: string, partitionId: string, candid
 export function partitionOverviewLibraries(home: string, partitions: readonly { readonly partition_id: string; readonly plugins: readonly OverviewInstallation[] }[]): OverviewLibrary[] {
   return partitions.flatMap(partition => partition.plugins.flatMap(({ install_id, manifest }) => {
     const declaration = manifest.databases?.partition, kinds = manifest.overview_projection?.kinds;
-    if (!kinds?.length) return [];
-    // A plugin that keeps its data in the partition's main database has its rows in the platform's table there (V17).
-    if (!declaration) {
-      if (!manifest.databases?.project) return [];
-      try { return [mainOverviewLibrary(home, partition.partition_id, install_id, manifest)]; }
-      catch (error) {
-        if (error instanceof ActionError && error.code === "actions.forbidden") return [];
-        throw error;
-      }
-    }
+    if (!kinds?.length || !declaration) return [];
     const scope = partitionPluginScope(home, partition.partition_id, manifest.plugin_uuid, install_id);
     let libraryFile: string;
     try {
@@ -113,14 +103,6 @@ export function partitionOverviewLibraries(home: string, partitions: readonly { 
     }
     return [{ partition_id: partition.partition_id, install_id, plugin_id: manifest.plugin_uuid, path: libraryFile, kinds }];
   }));
-}
-
-/** One main-database plugin's overview rows in one partition: the platform's table in that partition's `molis-work.db`, read by installation. */
-export function mainOverviewLibrary(home: string, partitionId: string, installId: string, manifest: Pick<PluginManifest, "plugin_uuid" | "overview_projection">): OverviewLibrary {
-  const realHome = realpathSync(home);
-  const file = assertOwnPartitionFile(realHome, partitionId, partitionDatabasePath(realHome, partitionId));
-  return { partition_id: partitionId, install_id: installId, plugin_id: manifest.plugin_uuid, path: file,
-    kinds: manifest.overview_projection?.kinds ?? [], table: "main" };
 }
 
 /**
@@ -142,7 +124,7 @@ export function attentionOverviewLibrary(home: string, partitionId: string): Ove
  * on a read-only connection, and each owner's own library through the reader. A main database not written yet holds nothing; a symlink,
  * an unreadable library or an owner that could not be read stays dirty.
  */
-function readAttentionLibrary(home: string, library: OverviewLibrary): Array<Readonly<Record<string, string | null>>> | null {
+function readAttentionLibrary(home: string, library: OverviewLibrary, request: { cursor?: string | null }) {
   try {
     assertOwnPartitionFile(home, library.partition_id, library.path);
   } catch {
@@ -152,13 +134,13 @@ function readAttentionLibrary(home: string, library: OverviewLibrary): Array<Rea
   try {
     stat = lstatSync(library.path);
   } catch (error) {
-    return (error as NodeJS.ErrnoException | null)?.code === "ENOENT" ? [] : null;
+    return (error as NodeJS.ErrnoException | null)?.code === "ENOENT" ? { items: [], next_cursor: null } : null;
   }
   if (stat.isSymbolicLink() || !stat.isFile()) return null;
   // A connection that knows its file: the reader finds the partition's Home, and the Home's installations, from it.
   let db: ReturnType<typeof openSqliteConnection>;
   try { db = openSqliteConnection(library.path, { readonly: true }); } catch { return null; }
-  try { return attentionOverviewNotificationRows(db, home, library.partition_id); } catch { return null; } finally { db.close(); }
+  try { return attentionOverviewNotificationRows(db, home, library.partition_id, request); } catch { return null; } finally { db.close(); }
 }
 
 /** Runs `work` on a partition's main database when it is there and a plain file; a cleanup never creates it nor follows a link. Best effort. */
@@ -216,12 +198,6 @@ export function forgetAttentionHandlingEverywhere(home: string, ownerPluginUuid:
   let partitions: string[];
   try { partitions = partitionIdsOnDisk(realpathSync(home)); } catch { return; }
   for (const partitionId of partitions) forgetPartitionAttentionHandling(home, partitionId, ownerPluginUuid);
-}
-
-/** Clears one main-database plugin's rows from `<partition>/molis-work.db`'s `plugin_overview_rows` without creating the database or following symlinks. */
-export function forgetPartitionMainOverviewRows(home: string, partitionId: string, installId: string): void {
-  // The overview index already removed the rows; this clears the platform's table behind it.
-  onPartitionMainDatabase(home, partitionId, db => { if (hasTable(db, OVERVIEW_MAIN_TABLE)) forgetMainOverviewRows(db, installId); });
 }
 
 export interface PartitionPlatformServicesOptions {
@@ -288,19 +264,18 @@ export class PartitionPlatformServices {
     });
     this.overview = new OverviewService(openOverviewIndex({ homeDirectory: options.home, partitionRoot }), {
       // A reminder time read from a plugin's overview table becomes a due entry of that plugin in that partition, so one synced in rings too.
-      reminders: (library, entries) => {
-        this.due.replaceOverview({ install_id: library.install_id, plugin_id: library.plugin_id, partition_id: library.partition_id }, entries);
-        this.timer.arm();
-      },
-      readAttention: library => readAttentionLibrary(this.home, library),
+      reminders: (library, stage) => this.refreshReminders(library, stage),
+      invalidated: (partition, install) => this.overviewIndex.retry(lib => lib.partition_id === partition && (install === undefined || lib.install_id === install)),
+      readAttention: (library, request) => readAttentionLibrary(this.home, library, request),
     });
     // A library handed to the scheduler stands: its plugin is writing it, or the caller just resolved it. One known to have left (disabled,
     // uninstalled, its partition deleted) is cleared and dropped by `forget`; one that cannot be told now is neither read nor cleared.
+    const overview = this.overview;
     this.overviewIndex = derivedIndex<OverviewLibrary>({
       key: overviewKey,
       stale: library => this.overview.stale(library),
       mark: library => this.overview.markDirty(library.partition_id, library.install_id),
-      derive: library => this.overview.refresh(library) !== null,
+      derive: function* (library) { return (yield* overview.refresh(library)) !== null; },
     }, {
       drained: (refreshed, failed) => {
         liveObservation(this.home)?.sink("home").bind({ kind: "background", entry: "background", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null })
@@ -309,6 +284,11 @@ export class PartitionPlatformServices {
     });
     this.timer.arm();
     running.set(this.home, this);
+  }
+
+  private *refreshReminders(library: OverviewLibrary, stage: Pick<OverviewIndexStage, "reminders" | "reminder">) {
+    yield* this.due.reconcileOverview(library, stage);
+    this.timer.arm();
   }
 
   /** Registers one of the plugin's own due entries; the owner is the Host's stamp from the trusted context. */
@@ -338,13 +318,14 @@ export class PartitionPlatformServices {
    * read-only and waking nothing, so synced reminders update the due registry and arm the timer right away (V11). When the libraries cannot
    * be told now, they stay marked and are read on the next open.
    */
-  partitionChanged(partitionId: string, installId?: string): void {
+  async partitionChanged(partitionId: string, installId?: string): Promise<void> {
     this.overview.markDirty(partitionId, installId);
     const matches = (library: OverviewLibrary) => library.partition_id === partitionId && (installId === undefined || library.install_id === installId);
-    this.overviewIndex.retry(matches);
     let source: readonly OverviewLibrary[];
     try { source = this.resolveLibraries?.(partitionId, installId) ?? []; } catch { return; }
-    for (const library of source.filter(matches)) this.overviewIndex.derive(library);
+    const jobs = source.filter(matches);
+    for (const library of jobs) this.overviewIndex.derive(library);
+    await Promise.all(jobs.map(library => this.overviewIndex.settled(library)));
   }
 
   /**
@@ -353,25 +334,26 @@ export class PartitionPlatformServices {
    * before the read and again before the rows are handed over (`overview-readers`).
    */
   readOverview(caller: ActionCallContext, libraries: readonly OverviewLibrary[], now: () => { readonly readable: readonly string[]; readonly grants: readonly OverviewGrant[] },
-    query: { readonly kinds?: readonly OverviewKind[]; readonly limit?: number } = {}): OverviewReadResult & { refreshing?: string[]; unavailable?: string[] } {
+    query: OverviewReadRequest = {}): OverviewReadResult & { refreshing?: string[]; unavailable?: string[] } {
     const initial = overviewReach(caller, now());
     const allowed = new Set(initial.map(entry => entry.partition_id));
     const { pending, unavailable } = this.overviewIndex.refresh(libraries.filter(library => allowed.has(library.partition_id)));
     let reach = initial;
-    const rows = this.overview.read(() => {
+    const page = this.overview.read(() => {
       reach = overviewReach(caller, now());
       return reach;
-    }, query);
+    }, query, pageCaller(caller));
     const visible = new Set(reach.map(entry => entry.partition_id));
     const missing = [...new Set(unavailable.map(library => library.partition_id).filter(id => visible.has(id)))];
     const refreshing = [...new Set(pending.map(library => library.partition_id).filter(id => visible.has(id)))];
-    return { rows, ...(refreshing.length && { updating: true, refreshing }), ...(missing.length && { unavailable: missing }) };
+    return { ...page, ...(refreshing.length && { updating: true, refreshing }), ...(missing.length && { unavailable: missing }) };
   }
 
   /** The overview row behind a reminder: the library is read first when it is stale; one that cannot be read now is tried again later. */
-  overviewRow(library: OverviewLibrary, kind: string, rowId: string) {
-    if (this.overview.stale(library) && this.overviewIndex.derive(library) === "failed") {
-      throw new ActionError("actions.plugin_unavailable", "暂时无法读取提醒");
+  async overviewRow(library: OverviewLibrary, kind: string, rowId: string) {
+    if (this.overview.stale(library)) {
+      this.overviewIndex.derive(library);
+      if (await this.overviewIndex.settled(library) === "failed") throw new ActionError("actions.plugin_unavailable", "暂时无法读取提醒");
     }
     return this.overview.row(library, kind, rowId);
   }
@@ -440,7 +422,7 @@ export function forgetInstallationPlatformRecords(home: string, installId: strin
 const evidenceContent = (home: string) => runWithMolisWorkHome(home, () => createEvidenceContentStore({ secretStore: createLazyFileSecretStore(home) }));
 
 export function forgetRetainedPlatformRecords(home: string, installId: string, partition: string | undefined, installedElsewhere: boolean): void {
-  ifStore(home, EVIDENCE_STORE, () => {
+  ifStore(home, "home", () => {
     const ledger = openEvidenceLedger(home);
     try { ledger.forgetAndCollect(evidenceContent(home), { install_id: installId, ...partition === undefined ? {} : { partition_id: partition } }); } finally { ledger.close(); }
   });
@@ -449,8 +431,7 @@ export function forgetRetainedPlatformRecords(home: string, installId: string, p
     const settings = openPersonSettings(home);
     try { settings.clearInstall(installId); } finally { settings.close(); }
   });
-  // The local directories the person let it read follow them like their settings (batch 108): they go with the last place it was in.
-  directoryForHome(home).forgetInstallation(installId, null);
+  // Local directory grants live in UPS keyed by `plugin_uuid` and survive uninstall/reinstall (Decision 70).
 }
 
 /**
@@ -505,7 +486,7 @@ export function forgetPartitionPlatformRecords(home: string, partitionId: string
       try { index.removePartition(partitionId); } finally { index.close(); }
     });
   }
-  ifStore(home, EVIDENCE_STORE, () => {
+  ifStore(home, "home", () => {
     const ledger = openEvidenceLedger(home);
     try { ledger.forgetAndCollect(evidenceContent(home), { partition_id: partitionId }); } finally { ledger.close(); }
   });

@@ -2,7 +2,6 @@ import { pageDialogs } from "./dialogs.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTaskFloat, type TaskFrame, type TaskFrameContext } from "./task-parent.js";
 import { collapsePage, pageRefreshTransport } from "./view.js";
-import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
 import { slowSurface } from "../../scripts/client/slow-surface.js";
 import { accountTransition } from "../account-transition.js";
 import { pagePlacement } from "./placement.js";
@@ -10,7 +9,6 @@ import { pageReviews } from "./reviews.js";
 import { pageEmbeds } from "./embed.js";
 import { pageFramedAreas } from "./framed-area.js";
 import { pageSurfaceSlots } from "./surface-slot-parent.js";
-import { pageTaskGrants } from "./task-grants-area.js";
 import { pageConnectionNeed } from "./connection-need.js";
 import { pagePackageInstall } from "./package-install.js";
 import { pageReturns } from "./returns.js";
@@ -35,11 +33,35 @@ import { pageFilePicker } from "./file-picker.js";
 import { pageMaterialsPicker } from "./materials-picker.js";
 import { pageSkillPicks } from "./skill-picks.js";
 import { pageWorkspaces } from "./workspaces.js";
-import { pageFrameAssets } from "./frame-assets.js";
+import { pageFrameAssets, pageFrameAssetsConsumer } from "./frame-assets.js";
+import { pageProjectReview } from "./project-review.js";
+import { pageOpenRecords } from "./open-record.js";
+import { createFrameInteractionGate, type FrameGestureCheck } from "./interaction-credential.js";
 import type { FrameConfig, FrameDown, FrameHost, FramePack, FrameScope, FrameUp } from "./types.js";
 import { frameEnvironment } from "./appearance.js";
 import { frameStageWords, openingFrameLanguage, pageLanguage } from "./language.js";
 import { barTakes, pageComposer } from "./composer-parent.js";
+
+const storagePeers = new Map<string, Set<{ port: MessagePort }>>();
+
+function hasShellSessionMeta(html: string): boolean {
+  return new DOMParser().parseFromString(html, "text/html").querySelector('meta[name="molis-work-page-session"]') !== null;
+}
+
+/** Extract only this plugin's own embedded document from a shell page response, never shell credentials or sibling surfaces. */
+function extractOwnPluginDocument(shellHtml: string, surfaceId: string): string | null {
+  const parsed = new DOMParser().parseFromString(shellHtml, "text/html");
+  const escaped = CSS.escape(surfaceId);
+  const script = parsed.querySelector(`[data-work-surface="${escaped}"] > script[data-plugin-document]`)?.textContent;
+  if (script) {
+    try {
+      const decoded: unknown = JSON.parse(script);
+      if (typeof decoded === "string" && !hasShellSessionMeta(decoded)) return decoded;
+    } catch { return null; }
+  }
+  const srcdoc = parsed.querySelector(`iframe[data-plugin-frame="${escaped}"]`)?.getAttribute("srcdoc");
+  return typeof srcdoc === "string" && srcdoc.length > 0 && !hasShellSessionMeta(srcdoc) ? srcdoc : null;
+}
 
 function stored(prefix: string): FrameConfig["storage"] {
   const storage: FrameConfig["storage"] = { localStorage: {}, sessionStorage: {} };
@@ -90,17 +112,69 @@ function openProjectHome(path: string, held: () => void): void {
   shell.location.assign(path);
 }
 
+/** Matches a project-local pathname against this plugin's own server-trusted `ui.page_routes` declarations. */
+function matchesDeclaredRoute(localPathname: string, patterns: readonly string[] | undefined): boolean {
+  if (!patterns?.length || !localPathname.startsWith("/")) return false;
+  const normalized = localPathname.length > 1 && localPathname.endsWith("/") ? localPathname.slice(0, -1) : localPathname;
+  const actual = normalized === "/" ? [] : normalized.slice(1).split("/");
+  if (actual.some(seg => !seg || seg === "." || seg === "..")) return false;
+  for (const pattern of patterns) {
+    const clean = pattern.length > 1 && pattern.endsWith("/") ? pattern.slice(0, -1) : pattern;
+    const expected = clean === "/" ? [] : clean.slice(1).split("/");
+    if (actual.length !== expected.length) continue;
+    let ok = true;
+    for (let i = 0; i < expected.length; i++) {
+      const part = expected[i]!, value = actual[i]!;
+      if (part.startsWith(":")) {
+        let decoded: string;
+        try { decoded = decodeURIComponent(value); } catch { ok = false; break; }
+        if (!decoded || decoded.includes("/") || decoded.length > 256) { ok = false; break; }
+      } else if (part !== value) {
+        ok = false; break;
+      }
+    }
+    if (ok) return true;
+  }
+  return false;
+}
+
+/** Strips the current project prefix and verifies `url` points to a declared route of this plugin in the same project. */
+function ownProjectRouteUrl(raw: string, prefix: string, patterns: readonly string[] | undefined): URL | null {
+  if (!patterns?.length) return null;
+  let url: URL;
+  try { url = new URL(raw, location.origin); } catch { return null; }
+  if (url.origin !== location.origin || url.username || url.password) return null;
+  if (prefix) {
+    if (url.pathname !== prefix && !url.pathname.startsWith(prefix + "/")) return null;
+  }
+  const localPathname = prefix ? (url.pathname.slice(prefix.length) || "/") : url.pathname;
+  return matchesDeclaredRoute(localPathname, patterns) ? url : null;
+}
+
+function readShellPluginTitles(): Readonly<Record<string, string>> {
+  try {
+    const parsed = JSON.parse(document.querySelector("#plugin-tab-titles")?.textContent ?? "null");
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const out: Record<string, string> = {};
+    for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+      if (typeof v === "string") out[k] = v;
+    }
+    return out;
+  } catch { return {}; }
+}
+
 /**
- * A page navigates the owner document in one case only, the bare home of another project. Otherwise an object link opens in the
- * workbench and a settings address opens its settings (returns.ts); any other address changes nothing.
+ * A page navigates the owner document in two bounded cases: the bare home of another project, or a same-project route
+ * explicitly declared in this plugin's own `ui.page_routes`. Otherwise an object link opens in the workbench and a settings
+ * address opens its settings (returns.ts); any other address changes nothing.
  */
-function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "link" }>, prefix: string, openSettings: (url: URL) => void, notice: (text: string) => void): void {
+function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "link" }>, prefix: string, openSettings: (url: URL) => void, notice: (text: string) => void, consumeGesture: FrameGestureCheck, pageRoutes?: readonly string[]): void {
   let url: URL;
   try { url = new URL(message.url); } catch { return; }
   const objectLink = url.pathname === prefix + "/" && /^[a-z][a-z0-9-]{0,100}$/u.test(url.searchParams.get("openPlugin") ?? "")
     && [...url.searchParams.keys()].every(key => ["openPlugin", "openItem", "openTitle", "openVersion"].includes(key));
   if (url.origin !== location.origin) {
-    if (!navigator.userActivation?.isActive) return;
+    if (!consumeGesture(message.credential)) return;
     if (url.protocol === "https:" || url.protocol === "http:") {
       const external = globalThis.molisWorkOpenExternalUrl;
       if (typeof external === "function") void Promise.resolve(external(url.href)).catch(() => undefined);
@@ -112,7 +186,17 @@ function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "link" }>
   }
   const project = objectLink ? null : otherProjectHome(url, prefix);
   if (project) { openProjectHome(project, () => notice(uiText.text("workbench.plugin-frame.project-jump-held"))); return; }
-  if (!objectLink) { openSettings(url); return; }
+  if (!objectLink) {
+    const ownPage = ownProjectRouteUrl(url.href, prefix, pageRoutes);
+    if (ownPage) {
+      let shell: Window = window;
+      try { if (window.top && window.top.location.origin === location.origin) shell = window.top; } catch { /* A foreign embedder keeps its own document. */ }
+      shell.location.assign(ownPage.pathname + ownPage.search + ownPage.hash);
+      return;
+    }
+    openSettings(url);
+    return;
+  }
   const link = document.createElement("a"); link.href = url.pathname + url.search; link.hidden = true; root.append(link); link.click(); link.remove();
 }
 
@@ -130,13 +214,13 @@ function claimShellRefresh(storageScope: string, alreadyRefreshed: boolean): boo
 }
 
 /** An installed surface may have appeared since this shell loaded. The server rebuilds the current project's catalog. */
-function openPlugin(host: FrameHost, surface: unknown, prefix: string, claimReload: () => boolean, view?: unknown, panel?: unknown): void {
+function openPlugin(host: FrameHost, surface: unknown, prefix: string, claimReload: () => boolean, consumeGesture: FrameGestureCheck, credential?: unknown, view?: unknown, panel?: unknown): void {
   if (typeof surface !== "string" || !/^[a-z][a-z0-9-]{0,100}$/u.test(surface)) return;
   if (host.openPlugin && document.querySelector('[data-work-surface="' + CSS.escape(surface) + '"]')) {
     host.openPlugin(surface, typeof view === "string" && view.length <= 1000 ? view : undefined, typeof panel === "string" && panel.length <= 100 ? panel : undefined);
     return;
   }
-  if (!navigator.userActivation?.isActive) return;
+  if (!consumeGesture(credential)) return;
   let shell: Window = window;
   if (host.side) {
     try {
@@ -189,9 +273,9 @@ export function sanitizeFrameToastOptions(opt: unknown): boolean | { tone?: "def
 }
 
 /** D0124/D0335: one typed UI boundary, after the live/visible frame check. */
-function frameUi(host: FrameHost, pack: FramePack, message: Extract<FrameUp, { type: "ui" }>, prefix: string, tabId: string | undefined, root: HTMLElement, claimReload: () => boolean, port: MessagePort, scope: FrameScope): void {
+function frameUi(host: FrameHost, pack: FramePack, message: Extract<FrameUp, { type: "ui" }>, prefix: string, tabId: string | undefined, root: HTMLElement, claimReload: () => boolean, port: MessagePort, scope: FrameScope, consumeGesture: FrameGestureCheck): void {
   const args = message.args;
-  if (!Array.isArray(args) || args.length > 3) return;
+  if (!Array.isArray(args) || args.length > 4) return;
   const text = (value: unknown, limit = 1000): value is string => typeof value === "string" && value.length <= limit;
   const paneId = root.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane;
   if (message.name === "showToast") {
@@ -212,16 +296,38 @@ function frameUi(host: FrameHost, pack: FramePack, message: Extract<FrameUp, { t
   } else if (message.name === "openPlugin") {
     if ((args[1] === undefined || text(args[1])) && (args[2] === undefined || text(args[2], 100))) {
       if (paneId) host.focusPane?.(paneId);
-      openPlugin(host, args[0], prefix, claimReload, args[1], args[2]);
+      openPlugin(host, args[0], prefix, claimReload, consumeGesture, message.credential, args[1], args[2]);
     }
   } else if (message.name === "openItem" || message.name === "openBeside") {
-    if (!text(args[0], 101) || !/^[a-z][a-z0-9-]{0,100}$/u.test(args[0]) || !text(args[1]) || !args[1] || (args[2] !== undefined && !text(args[2]))) return;
+    if (!text(args[0], 101) || !/^[a-z][a-z0-9-]{0,100}$/u.test(args[0]) || !text(args[1]) || !args[1] || (args[2] !== undefined && !text(args[2])) || (args[3] !== undefined && !text(args[3], 100))) return;
     if (paneId) host.focusPane?.(paneId);
+    const view = typeof args[3] === "string" ? args[3] : undefined;
     if (message.itemTabId !== undefined) {
       if (message.name !== "openItem" || message.itemTabId !== tabId) return;
-      host.openItem?.(pack.id, args[1], args[2], undefined, { from: pack.id });
-    } else if (message.name === "openItem") host.openItem?.(args[0], args[1], args[2], undefined, { from: pack.id });
+      host.openItem?.(pack.id, args[1], args[2], view, { from: pack.id });
+    } else if (message.name === "openItem") host.openItem?.(args[0], args[1], args[2], view, { from: pack.id });
     else host.openBeside?.(args[0], args[1], args[2]);
+  } else if (message.name === "setItemView") {
+    if (args.length <= 1 && (args[0] === undefined || args[0] === null || text(args[0], 100))) {
+      host.setItemView?.(pack.id, typeof args[0] === "string" ? args[0] : undefined, paneId);
+    }
+  } else if (message.name === "recordGone") {
+    if (args.length === 1 && text(args[0], 1000) && args[0]) {
+      document.dispatchEvent(new CustomEvent("molis-work:record-gone", { detail: { plugin: pack.id, itemId: args[0] } }));
+    }
+  } else if (message.name === "recordSelected") {
+    if (scope.visible && args.length === 2 && text(args[0], 1000) && args[0] && text(args[1], 1000)) {
+      document.dispatchEvent(new CustomEvent("molis-work:record-selected", {
+        detail: { plugin: pack.id, itemId: args[0], title: args[1], paneId, paneTab: root.dataset.paneTab },
+      }));
+    }
+  } else if (message.name === "setTitle") {
+    if (args.length === 1 && text(args[0], 300) && args[0] && !host.side && !document.body.hasAttribute("data-pane-embedded")) {
+      const focusedPane = document.querySelector<HTMLElement>("[data-tab-pane].is-focused");
+      if (!paneId || !focusedPane || focusedPane.dataset.tabPane === paneId) {
+        document.title = args[0] + " · Molis Work";
+      }
+    }
   } else if (message.name === "hideDirectory" && !args.length) host.hideDirectory?.();
   else if (message.name === "status" && args.length === 1 && (args[0] === null || text(args[0], 4000))) host.status?.(args[0]);
 }
@@ -271,7 +377,7 @@ function bindFrameDocument(frame: HTMLIFrameElement, scope: FrameScope, document
     unlisten();
     const reply = event.ports[0]!;
     void settledConfig().then(prepared => {
-      if (!frame.isConnected || prepared.text.language.tag !== pageLanguage()) throw new Error("View closed or language changed");
+      if (!frame.isConnected || (!prepared.static && prepared.text.language.tag !== pageLanguage())) throw new Error("View closed or language changed");
       reply.postMessage({ type: "molis:plugin-connect", config: prepared }, [port]);
       connected();
     }).catch(error => reject(error instanceof Error ? error : new Error(String(error)))).finally(() => reply.close());
@@ -300,23 +406,6 @@ function trustedMount(root: HTMLElement, plugin: string) {
   return { contribution_id: pluginContribution, surface: pluginSurface, target_slot_id: pluginSlot };
 }
 
-/** A shell-rendered page uses the same grant, transport and SDK callbacks as an isolated page. */
-export async function mountShellPageRefresh(root: HTMLElement, scope: FrameScope, plugin: string,
-  route: (path: string) => string, failed: (error: unknown) => void) {
-  const mountRoot = root.closest<HTMLElement>("[data-plugin-contribution][data-plugin-slot]") ?? root;
-  const { grant } = await openFrameGrant(mountRoot, { plugin_id: plugin }, scope, route, trustedMount(mountRoot, plugin), () => null);
-  scope.assertCurrent();
-  const transport = pageRefreshTransport(root, scope, plugin, grant, route, () => scope.visible,
-    event => handlers.receive(event), () => handlers.revoke(), failed);
-  const handlers = createRefreshHandlers(scope.signal, transport.subscribe, failed);
-  handlers.setVisible(scope.visible);
-  scope.whenVisible(() => {
-    handlers.setVisible(true);
-    return () => handlers.setVisible(false);
-  });
-  return { onRefresh: handlers.onRefresh, invalidate: transport.invalidate };
-}
-
 /**
  * A code package's page names its own `client.mjs`: the one module its frame imports, on this Host only. Any other page has none, and a
  * page naming another origin's address is refused rather than loaded.
@@ -332,10 +421,10 @@ function codeClientModule(page: unknown): string | undefined {
 /**
  * The trusted shell binds a real frame, channel and server authorization; child-supplied identity never selects them.
  */
-function createPluginFrame(root: HTMLElement, pack: FramePack, directory: string | undefined): HTMLIFrameElement {
+function createPluginFrame(root: HTMLElement, pack: FramePack, directory: string | undefined, settingsSlot = false): HTMLIFrameElement {
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-scripts allow-forms"); frame.setAttribute("referrerpolicy", "no-referrer");
-  frame.title = root.dataset.workSurfaceLabel ?? pack.id; frame.dataset.pluginFrame = directory ? pack.id + ":" + directory : root.dataset.workSurface || pack.id;
+  frame.title = root.dataset.workSurfaceLabel ?? pack.id; frame.dataset.pluginFrame = directory ? pack.id + ":" + directory : settingsSlot ? pack.id + ":settings" : root.dataset.workSurface || pack.id;
   frame.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0;padding:0;background:transparent";
   return frame;
 }
@@ -365,17 +454,22 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const reload = new Error("View reloaded");
   try {
   const mount = trustedMount(root, pack.plugin_id);
+  const settingsSlot = mount?.target_slot_id === "workbench.settings";
   const clientMount = root.hasAttribute("data-plugin-integrated") ? null : mount;
   directoryLayout(root);
+  const staticFrame = Boolean(pack.static || root.dataset.pluginStatic === "true");
+  const effectivePack: FramePack = staticFrame ? { ...pack, static: true } : pack;
   let closing: Extract<FrameUp, {type: "on-closing"}>["action"] = null;
-  const { grant, page } = await openFrameGrant(root, pack, scope, route, mount, () => closing);
-  const clientModule = codeClientModule(page ?? host.page?.() ?? null);
-  const surfaces = await subjectSurfaces(route, scope);
+  const { grant, page } = staticFrame
+    ? { grant: { page_id: "", storage_scope: "static:" + pack.plugin_id }, page: undefined }
+    : await openFrameGrant(root, effectivePack, scope, route, mount, () => closing);
+  const clientModule = staticFrame ? undefined : codeClientModule(page ?? host.page?.() ?? null);
+  const surfaces = staticFrame ? {} : await subjectSurfaces(route, scope);
   scope.assertCurrent();
   if (accountTransition().preparing) throw new Error("Account is switching");
-  root.dataset.pluginPage = grant.page_id;
-  const storagePrefix = "molis-plugin-page:" + grant.storage_scope + ":", storage = stored(storagePrefix);
-  const frame = createPluginFrame(root, pack, mount?.target_slot_id === "workbench.directory" ? mount.surface : undefined), channel = new MessageChannel();
+  if (grant.page_id) root.dataset.pluginPage = grant.page_id;
+  const storagePrefix = "molis-plugin-page:" + grant.storage_scope + ":", storage = staticFrame ? { localStorage: {}, sessionStorage: {} } : stored(storagePrefix);
+  const frame = createPluginFrame(root, effectivePack, mount?.target_slot_id === "workbench.directory" ? mount.surface : undefined, settingsSlot), channel = new MessageChannel();
   const transition = accountTransition();
   const businessScope = new Proxy(scope, {get(target, key) {
     if (key === "assertCurrent") return () => { target.assertCurrent(); if (transition.preparing) throw new Error("Account is switching"); };
@@ -413,17 +507,36 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const documentReads = new Map<number, AbortController>();
   const cancelDocuments = () => { for (const controller of documentReads.values()) controller.abort(); documentReads.clear(); };
   scope.own(cancelDocuments);
+  const fragmentReads = new Map<number, AbortController>();
+  const cancelFragments = () => { for (const controller of fragmentReads.values()) controller.abort(); fragmentReads.clear(); };
+  scope.own(cancelFragments);
+  let navigatedOwn = false;
+  const ownLocalPath = () => {
+    const prefix = route("");
+    const pathname = prefix && location.pathname.startsWith(prefix) ? (location.pathname.slice(prefix.length) || "/") : location.pathname;
+    return pack.pageRoutes?.length && matchesDeclaredRoute(pathname, pack.pageRoutes) ? pathname : "";
+  };
+  if (pack.pageRoutes?.length && !host.side && !document.body.hasAttribute("data-pane-embedded")) {
+    const notifyOwnUrl = () => {
+      if (!scope.alive) return;
+      const pathname = ownLocalPath();
+      if (pathname) port.postMessage({ type: "own-url-changed", pathname, hash: location.hash } satisfies FrameDown);
+    };
+    scope.listen(window, "popstate", notifyOwnUrl);
+    scope.listen(window, "hashchange", notifyOwnUrl);
+  }
   const terminal = frameTerminal(port, scope, grant.page_id);
   const contextMessage = frameContext(port, scope, root, frame, pack.plugin_id, grant.page_id);
   let childReady = false;
   const drafts = pageDrafts(port, scope, storagePrefix), navigation = pageNavigation(scope, port, Boolean(host.side), frame, () => childReady);
   const receiveMessage = pageMessages(port, scope, pack.plugin_id, Boolean(host.side), root);
-  const makeIntake = pageIntake(scope, frame, root);
-  const placement = pagePlacement(port, scope, root, frame);
-  const presentation = pagePresentation(scope, frame, root, pack, grant.page_id);
+  const interactionGate = createFrameInteractionGate({ frame, port, scope });
+  const makeIntake = pageIntake(scope, frame, root, interactionGate.consume);
+  const placement = pagePlacement(port, scope, root, frame, pack.plugin_id, grant.page_id, route, interactionGate.consume);
+  const presentation = pagePresentation(scope, frame, root, pack, grant.page_id, interactionGate.consume);
   const modal = pageModal(scope, frame);
   const embed = pageEmbeds(port, scope, root, frame, grant.page_id, route);
-  const workspaces = pageWorkspaces(port, scope, grant.page_id, route, uiText.text, frame.title, host.projectTitle?.() ?? "");
+  const workspaces = pageWorkspaces(port, scope, grant.page_id, route, uiText.text, frame.title, host.projectTitle?.() ?? "", interactionGate.consume);
   let childExpanded: string | null = null;
   let readyResolve!: () => void, readyReject!: (error: Error) => void;
   const ready = new Promise<void>((resolve, reject) => { readyResolve = resolve; readyReject = reject; });
@@ -456,11 +569,13 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const flushShelf = relayShelfEvents(pack.plugin_id, scope, port, () => childReady);
   const environment = frameEnvironment(port, scope, root, frame);
   const { visible } = environment;
-  const refresh = pageRefreshTransport(root, scope, pack.plugin_id, grant, route, visible,
-    event => port.postMessage({ type: "refresh", ...event } satisfies FrameDown),
-    () => port.postMessage({ type: "refresh-revoke" } satisfies FrameDown), error => {
-    if (scope.alive) host.showToast?.(error instanceof Error ? error.message : String(error), true);
-  });
+  const refresh = staticFrame
+    ? { subscribe: () => {}, setVisible: () => {}, invalidate: () => {} }
+    : pageRefreshTransport(root, scope, pack.plugin_id, grant, route, visible,
+      event => port.postMessage({ type: "refresh", ...event } satisfies FrameDown),
+      () => port.postMessage({ type: "refresh-revoke" } satisfies FrameDown), error => {
+      if (scope.alive) host.showToast?.(error instanceof Error ? error.message : String(error), true);
+    });
   const reviews = pageReviews(port, scope, root, frame, grant.page_id, route, host, visible);
   // The page's framed areas share one trusted layer and the same visibility and press checks.
   const areas = pageFramedAreas(scope, root, frame, visible, uiText.text), owner = frame.title;
@@ -468,7 +583,6 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const updateSubscription = () => refresh.subscribe(childSubscribed || slotsSubscribed);
   const surfaceSlot = pageSurfaceSlots(port, scope, areas, grant.page_id, JSON.stringify([grant.storage_scope, mount ?? pack.id]), route, host, root,
     active => { slotsSubscribed = active; updateSubscription(); });
-  const taskGrants = pageTaskGrants(port, scope, areas, grant.page_id, route, uiText.text, () => frame.title);
   const returns = pageReturns(port, scope, root, pack, grant.storage_scope, visible), connectionNeed = pageConnectionNeed(port, scope, areas, grant.page_id, route, uiText.text, owner, returns.connection);
   // 原处的安装单: the sheet's 「打开」 reloads the project on the installed plugin's place (it is not in this document yet), and
   // 「管理权限」 opens 设置 › 插件 as a link of this page does.
@@ -477,6 +591,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const state = () => {
     const shown = visible(); reviews.sync(shown);
     environment.publishState(shown);
+    refresh.setVisible(shown);
   };
   environment.observeState(state);
   scope.whenVisible(() => { state(); navigation.focus(); return state; });
@@ -486,10 +601,13 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     readyReject(error);
   };
   const connectionSlot = pageConnectionSlot(port, scope, frame, root, grant.page_id, route, uiText.text);
-  const pickFile = pageFilePicker(port, scope, frame, grant.page_id, route, uiText.text);
-  const pickMaterials = pageMaterialsPicker(port, scope, grant.page_id, route, text => host.showToast?.(text, true));
-  const pickSkill = pageSkillPicks(port, scope, frame, grant.page_id);
+  const pickFile = pageFilePicker(port, scope, frame, grant.page_id, route, uiText.text, interactionGate.consume);
+  const pickMaterials = pageMaterialsPicker(port, scope, grant.page_id, route, text => host.showToast?.(text, true), interactionGate.consume);
+  const pickSkill = pageSkillPicks(port, scope, frame, grant.page_id, interactionGate.consume);
   const composer = task ? () => {} : pageComposer(port, scope, root, frame, pack, visible, () => ownItemTab(root, pack)?.tabId ?? null);
+  const openRecord = pageOpenRecords(port, scope, root, pack, visible, ready);
+  const frameAssetsConsumer = pageFrameAssetsConsumer(port, scope, grant.page_id, route, visible);
+  const projectReview = pageProjectReview(port, scope, root, frame, pack.plugin_id, grant.page_id, route, visible, interactionGate.consume);
   const tasks = taskMessages(root, frame, host, pack, scope, port,
     grant.page_id, route, task);
   port.onmessage = (event: MessageEvent<FrameUp>) => {
@@ -506,7 +624,38 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     // Preserve the last already-submitted unsaved declaration before the child's FIFO flush acknowledgement.
     if (transition.preparing && !draftsPrepared && message.type === "context-report") { void contextMessage(message); return; }
     if (transition.preparing && !["draft", "storage", "fetch", "abort", "pull", "ready"].includes(message.type)) return;
+    if (message.type === "interaction-claim") { interactionGate.onClaim(message.secret); return; }
+    if (message.type === "shelf-settings-invoke") {
+      if (pack.plugin_id === "system.shelf" && settingsSlot && (message.name === "shelf_hotkey_status" || message.name === "shelf_setup_status")) {
+        const invoke = (globalThis as typeof globalThis & { __TAURI__?: { core?: { invoke?: (name: string, payload?: unknown) => Promise<unknown> } } }).__TAURI__?.core?.invoke;
+        void (typeof invoke === "function" ? invoke(message.name) : Promise.resolve(null))
+          .catch(() => null)
+          .then(value => { if (scope.alive) port.postMessage({ type: "shelf-settings-result", id: message.id, value } satisfies FrameDown); });
+      }
+      return;
+    }
+    if (message.type === "shelf-settings-refresh-prefs") {
+      if (pack.plugin_id === "system.shelf" && settingsSlot) {
+        void Promise.resolve(globalThis.molisWorkRefreshShelfPreferences?.())
+          .catch(() => undefined)
+          .then(() => { if (scope.alive) port.postMessage({ type: "shelf-settings-result", id: message.id, value: true } satisfies FrameDown); });
+      }
+      return;
+    }
+    if (message.type === "shelf-settings-notify") {
+      if (pack.plugin_id === "system.shelf" && settingsSlot) window.dispatchEvent(new CustomEvent("molis:shelf-refresh"));
+      return;
+    }
     if (message.type === "document-cancel") { documentReads.get(message.id)?.abort(); documentReads.delete(message.id); return; }
+    if (message.type === "page-fragment-cancel") { fragmentReads.get(message.id)?.abort(); fragmentReads.delete(message.id); return; }
+    if (message.type === "frame-assets-list" || message.type === "frame-assets-resolve" || message.type === "frame-assets-drag" || message.type === "frame-assets-read-block" || message.type === "frame-assets-cancel") {
+      void frameAssetsConsumer(message);
+      return;
+    }
+    if (message.type === "project-review-request" || message.type === "project-review-decide") {
+      void projectReview(message);
+      return;
+    }
     if (message.type === "frame-asset-layout") { assetLayout(message); return; }
     if (message.type === "connection-slot-cancel") { connectionSlot.cancel(message.id); return; }
     if (message.type === "connection-slot") { void connectionSlot(message); return; }
@@ -530,7 +679,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       catch { /* A cyclic registration is not a closing action. */ }
       return;
     }
-    if (message.type === "placement-slots" || message.type === "placement-open") { placement(message); return; }
+    if (message.type === "placement-slots" || message.type === "placement-open" || message.type === "placement-materials-sync" || message.type === "placement-material-act") { placement(message); return; }
     if (message.type === "surface-slot-open" || message.type === "surface-slot-layout" || message.type === "surface-slot-close") { surfaceSlot(message); return; }
     if (message.type === "review-show" || message.type === "review-layout" || message.type === "review-close") { void reviews(message); return; }
     if (message.type === "open-behind") {
@@ -542,8 +691,8 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       return;
     }
     if (message.type === "workspace") { void workspaces(message); return; }
+    if (message.type === "open-record-result" || message.type === "locate-text-result") { openRecord(message); return; }
     if (message.type === "embed-open" || message.type === "embed-layout" || message.type === "embed-close") { void embed(message); return; }
-    if (message.type === "task-grants-open" || message.type === "task-grants-layout" || message.type === "task-grants-close") { taskGrants(message); return; }
     if (message.type === "connection-need-open" || message.type === "connection-need-layout" || message.type === "connection-need-close") { connectionNeed(message); return; }
     if (message.type === "package-install-open" || message.type === "package-install-layout" || message.type === "package-install-close") {
       packageInstall(message);
@@ -598,12 +747,91 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       })();
       return;
     }
-    if (message.type === "native-files") { void handoffPageFiles(port, scope, grant.page_id, route, message); return; }
+    if (message.type === "native-files") { void handoffPageFiles(port, scope, grant.page_id, route, message, interactionGate.consume); return; }
     if (message.type === "native-file-pick") { void pickFile(message); return; } else if (message.type.startsWith("composer-")) { composer(message as Extract<FrameUp, { type: `composer-${string}` }>); return; }
     if (message.type === "knowledge-pick") { pickMaterials(message); return; }
     if (message.type === "skill-pick") { pickSkill(message); return; }
-    if (["ui", "link", "refresh-shell", "print", "download"].includes(message.type) && (!root.isConnected || !visible())) return;
+    if (["ui", "link", "refresh-shell", "navigate-own", "replace-own-url", "print", "download"].includes(message.type) && (!root.isConnected || !visible())) return;
+    if (message.type === "navigate-own") {
+      if (navigatedOwn || host.side) return;
+      const target = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), pack.pageRoutes) : null;
+      if (!target) return;
+      navigatedOwn = true;
+      const dest = target.pathname + target.search + target.hash;
+      if (message.replace) location.replace(dest);
+      else location.assign(dest);
+      return;
+    }
+    if (message.type === "replace-own-url") {
+      if (host.side || document.body.hasAttribute("data-pane-embedded") || document.querySelectorAll("[data-tab-pane]").length > 1) return;
+      const target = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), pack.pageRoutes) : null;
+      if (!target) return;
+      const dest = target.pathname + target.search + target.hash;
+      if (message.push) history.pushState(history.state, "", dest);
+      else history.replaceState(history.state, "", dest);
+      return;
+    }
+    if (message.type === "read-page-fragment") {
+      const id = message.id;
+      if (!Number.isSafeInteger(id) || id <= 0 || fragmentReads.has(id)) return;
+      const fragmentTarget = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), pack.fragmentRoutes) : null;
+      const pageTarget = !fragmentTarget && typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), pack.pageRoutes) : null;
+      const target = fragmentTarget ?? pageTarget;
+      if (!target) {
+        if (scope.alive) port.postMessage({ type: "page-fragment-result", id, error: "View unavailable" } satisfies FrameDown);
+        return;
+      }
+      const controller = new AbortController();
+      fragmentReads.set(id, controller);
+      void (async () => {
+        try {
+          const signal = AbortSignal.any([scope.signal, controller.signal]);
+          await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, signal, headers: { "x-molis-plugin-page": grant.page_id } });
+          scope.assertCurrent(signal);
+          const response = await molisWorkRequest<Response>(target.pathname + target.search, { as: "response", scope, signal });
+          const rawText = await response.text();
+          let body: unknown = null;
+          if (!response.ok) { try { body = rawText ? JSON.parse(rawText) : null; } catch { body = null; } }
+          await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, signal, headers: { "x-molis-plugin-page": grant.page_id } });
+          scope.assertCurrent(signal);
+          let ok = response.ok;
+          let status = response.status;
+          let text = rawText;
+          if (pageTarget) {
+            if (response.ok) {
+              const extracted = extractOwnPluginDocument(rawText, pack.id);
+              if (extracted === null) {
+                ok = false;
+                status = 404;
+                text = "";
+                body = null;
+              } else {
+                text = extracted;
+              }
+            } else {
+              text = "";
+            }
+          } else if (hasShellSessionMeta(rawText)) {
+            ok = false;
+            status = 403;
+            text = "";
+            body = null;
+          }
+          if (scope.alive && !controller.signal.aborted) {
+            port.postMessage({ type: "page-fragment-result", id, result: { ok, status, text, body } } satisfies FrameDown);
+          }
+        } catch (error) {
+          if (scope.alive && !controller.signal.aborted) {
+            port.postMessage({ type: "page-fragment-result", id, error: error instanceof Error ? error.message : "View unavailable" } satisfies FrameDown);
+          }
+        } finally {
+          if (fragmentReads.get(id) === controller) fragmentReads.delete(id);
+        }
+      })();
+      return;
+    }
     if (message.type === "refresh-shell") {
+      // Kept: `UiPageView.refreshShell()` is a public contract whose whole-shell reload and S-47 once-per-frame cooldown are asserted (D0124).
       if (claimReload()) location.reload();
       return;
     }
@@ -614,7 +842,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
         .finally(() => { if (documentReads.get(message.id) === controller) documentReads.delete(message.id); });
       return;
     }
-    if (message.type === "copy") { void copyFromPage(port, message); return; }
+    if (message.type === "copy") { void copyFromPage(port, message, interactionGate.consume); return; }
     // A plugin's words are said by this page's one announcer, and only while its view is in sight (S-47); an empty line says
     // nothing, and how often is held by the announcer's own queue.
     if (message.type === "announce") {
@@ -625,11 +853,11 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     try {
       if (message.type === "page-message") receiveMessage(message.message);
       else if (message.type === "download" && message.bytes instanceof ArrayBuffer && typeof message.filename === "string" && typeof message.mime === "string") {
-        if (!scope.visible || frame.hidden || !navigator.userActivation?.isActive) return;
+        if (!scope.visible || frame.hidden || !interactionGate.consume(message.credential)) return;
         downloadPageBlob(new Blob([message.bytes], { type: message.mime }), message.filename, scope);
       }
       else if (message.type === "print" && typeof message.html === "string") {
-        if (!scope.visible || frame.hidden || !navigator.userActivation?.isActive) return;
+        if (!scope.visible || frame.hidden || !interactionGate.consume(message.credential)) return;
         printPageDocument(message.html, scope);
       }
       else if (message.type === "ready") {
@@ -645,10 +873,10 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       }
       else if (message.type === "failed") fail(new Error(message.message));
       else if (message.type === "ui") {
-        frameUi(host, pack, message, route(""), ownItemTab(root, pack)?.tabId, root, claimReload, port, scope);
+        frameUi(host, pack, message, route(""), ownItemTab(root, pack)?.tabId, root, claimReload, port, scope, interactionGate.consume);
       } else if (message.type === "link") {
         if (message.download) void downloadFrameFile(new URL(message.url), grant.page_id, scope).catch(error => host.showToast?.(String(error.message), true));
-        else navigate(root, message, route(""), returns.link, text => host.showToast?.(text));
+        else navigate(root, message, route(""), returns.link, text => host.showToast?.(text), interactionGate.consume, pack.pageRoutes);
       }
       else if (message.type === "context") {
         if (typeof message.value === "string" && message.value.length < 32000) {
@@ -657,24 +885,63 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
         if (message.expanded === "true" || message.expanded === "false") { childExpanded = message.expanded; root.setAttribute("data-expanded", message.expanded); }
       } else if (message.type === "storage" && ["localStorage", "sessionStorage"].includes(message.area) && typeof message.key === "string" && message.key.length < 512) {
         if (transition.preparing && draftsPrepared) return;
-        if (message.value === null) window[message.area].removeItem(storagePrefix + message.key);
-        else if (typeof message.value === "string" && message.value.length <= 1024 * 1024) window[message.area].setItem(storagePrefix + message.key, message.value);
+        let written = false;
+        if (message.value === null) { window[message.area].removeItem(storagePrefix + message.key); written = true; }
+        else if (typeof message.value === "string" && message.value.length <= 1024 * 1024) { window[message.area].setItem(storagePrefix + message.key, message.value); written = true; }
+        if (written && !staticFrame) {
+          for (const peer of storagePeers.get(storagePrefix) ?? []) {
+            if (peer.port !== port) peer.port.postMessage({ type: "storage-sync", area: message.area, key: message.key, newValue: message.value } satisfies FrameDown);
+          }
+        }
       }
     } catch (error) { host.showToast?.(error instanceof Error ? error.message : String(error), true); }
   };
-  scope.listen(root, "molis-work:select-item", event => { const detail = (event as CustomEvent).detail; port.postMessage({ type: "select", detail, itemTab: ownItemTab(root, pack) }); });
+  if (!staticFrame) {
+    const peer = { port };
+    let peers = storagePeers.get(storagePrefix);
+    if (!peers) { peers = new Set(); storagePeers.set(storagePrefix, peers); }
+    peers.add(peer);
+    scope.own(() => {
+      peers?.delete(peer);
+      if (peers && !peers.size) storagePeers.delete(storagePrefix);
+    });
+    scope.listen(window, "storage", event => {
+      const storageEvent = event as StorageEvent;
+      if (storageEvent.storageArea !== window.localStorage || typeof storageEvent.key !== "string" || !storageEvent.key.startsWith(storagePrefix)) return;
+      port.postMessage({ type: "storage-sync", area: "localStorage", key: storageEvent.key.slice(storagePrefix.length), newValue: storageEvent.newValue } satisfies FrameDown);
+    });
+  }
+  scope.listen(root, "molis-work:select-item", event => {
+    const detail = (event as CustomEvent<{ intent?: string; panel?: string } | undefined>).detail;
+    const active = document.activeElement;
+    // Never steal focus from an open popover/dialog or active shell chrome (tab strip, tab menu, directory pane, assistant, side panel) when a deferred frame finishes mounting.
+    const busyShell = Boolean(document.querySelector(":popover-open, dialog[open]"))
+      || Boolean(active && active !== document.body && active !== document.documentElement && !root.contains(active)
+        && active.closest(".tab-item, [data-tab-strip], [data-titlebar-tabs], [data-workspace-tab-menu], [data-plugin-picker-popover], #shell-directory-pane, [data-directory-panel], [data-assistant-island], [data-side-panel]"));
+    const ownPane = root.closest<HTMLElement>("[data-tab-pane]");
+    if ((detail?.intent === "open" || detail?.panel) && visible() && frame.isConnected && !busyShell && (!ownPane || ownPane.classList.contains("is-focused"))) {
+      frame.focus({ preventScroll: true });
+      try { frame.contentWindow?.focus(); } catch { /* Ignore cross-origin focus handoff refusal. */ }
+    }
+    port.postMessage({ type: "select", detail, itemTab: ownItemTab(root, pack) });
+  });
   scope.observe(new MutationObserver(() => {
     if (root.dataset.expanded === "false" && childExpanded !== "false") port.postMessage({ type: "collapse" });
   }), root, { attributes: true, attributeFilter: ["data-expanded"] });
   scope.listen(document, "molis-work:model-ready", () => { state(); port.postMessage({ type: "model-ready" }); });
-  bindFrameDocument(frame, businessScope, challenge => frameDocument(root, pack, challenge, environment.initial, clientModule), channel.port2, async () => ({
-    mount: clientMount, subjectSurfaces: surfaces, search: root.dataset.paneSearch || location.search, origin: location.origin,
+  bindFrameDocument(frame, businessScope, challenge => frameDocument(root, effectivePack, challenge, environment.initial, clientModule), channel.port2, async () => ({
+    ...(staticFrame ? { static: true } : {}),
+    interactionClaimSecret: interactionGate.claimSecret,
+    mount: clientMount, subjectSurfaces: surfaces, pluginTitles: readShellPluginTitles(), search: root.dataset.paneSearch || location.search, origin: location.origin,
     pluginId: pack.plugin_id, bundle: pack.bundle, assets: pack.assets, surface: pack.id, ...(clientModule ? { module: clientModule } : {}),
     searchRow: pack.searchRow, recordRow: pack.recordRow, itemTab: ownItemTab(root, pack),
-    nativeFiles: Boolean(nativeFileInvoke()), shortcuts: navigation.shortcuts, bar: task ? false : barTakes(Boolean(host.side), mount?.target_slot_id), ...(task ? { task: task.input() } : {}), appearance: environment.initial, text: await openingFrameLanguage(route(""), grant, pack.plugin_id, businessScope),
+    nativeFiles: Boolean(nativeFileInvoke()), shortcuts: navigation.shortcuts, bar: task || settingsSlot ? false : barTakes(Boolean(host.side), mount?.target_slot_id), ...(task ? { task: task.input() } : {}), appearance: environment.initial, text: staticFrame
+      ? { language: { tag: (pageLanguage() || "zh") as import("@molis-ai/molis-work-contracts/platform/ui").UiLanguageTag, html_lang: document.documentElement.lang || "zh-CN", intl: document.documentElement.lang || "zh-CN", direction: "ltr" }, owner: pack.plugin_id, packs: [] }
+      : await openingFrameLanguage(route(""), grant, pack.plugin_id, businessScope),
     stage: frameStageWords(root, pack.id),
     projectId: host.projectId?.() ?? "", projectTitle: host.projectTitle?.() ?? "", routePrefix: route(""), side: Boolean(host.side),
-    sideHelp: !host.side && (Boolean(document.querySelector('[data-side-tab="help"]')) || document.body.hasAttribute("data-pane-embedded")),
+    ownPathname: ownLocalPath(), ownHash: ownLocalPath() ? location.hash : "",
+    sideHelp: !host.side && !settingsSlot && (Boolean(document.querySelector('[data-side-tab="help"]')) || document.body.hasAttribute("data-pane-embedded")),
     page: page ?? host.page?.() ?? null,
     storage,
   }), fail, () => { childConnected = true; });

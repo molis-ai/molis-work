@@ -46,7 +46,7 @@ Runtime 里的装配方式见 [src/plugin.ts](src/plugin.ts)（平台服务做�
 
 连同本地历史删除来源时，同一次删除还清理拉取留在 Home 里的东西：先在事务内记下来源的 Material 与拉取收据所指的加密正文和各次拉取的 SEL 记录，提交后由 Host 注入的 `history` 端口删掉 SEL 记录，再把证据账本里已经没有任何持有的正文删掉；仍被别的来源或别的分区持有的正文保留。每次拉取在运行收据的 `content_refs` 里记下它的 SEL 记录持有的正文（含没有留下 Item 的和中断的拉取），这是「SEL 记录引用什么」的 Molis 侧凭据。保留历史的删除不动它们。结果记在事件 `feed_source.history_released`。
 
-Feed 在每个启用它的分区一个实例（`createFeedPlugin`），第 109 批起没有 Home 那一半。证据正文按内容哈希存在 Home，几个分区的来源可以共用同一份；谁持有哪份正文记在平台证据账本（`horizontal/evidence`，经 `services.evidence`，S-98），分区与安装由宿主盖章，持有键是来源 id，只记引用，不存内容，也读不到任何分区库。账总是引用的超集：拉取要写正文之前先 `hold`（返回后才写文件），来源的行从分区库删除、事务提交之后才 `release`；崩溃只会多留一行（正文晚一点释放），不会少一行（误删仍被指着的正文）。`release` 与 `reclaim`（收回一次失败、取消或中断的拉取多登记的）在账本的一个写事务里先删本来源的持有，再只删此刻没有任何持有的候选正文；一次最多 5000 条引用（`FEED_CONTENT_LEDGER_BATCH`，超出的分批），读不全就一律保留。只有本存储的正文引用（`molis-work-evidence/sha256/<hash>`）进账，研究库素材之类的引用由 `isFeedBodyRef` 挑出去。收回与释放只在 Feed 自己正在执行、声明了 `evidence:collect` 的动作里才行（`feed.sources.delete`）。分区实例每次启动由保留的后台作业 `feed-reconcile`（`src/runtime-reconcile.ts`）把自己库里所有正文的引用幂等 `hold` 一遍，并按本人绑定的账号核对账号来源的状态（连接变化时平台发 `host.connection.changed@1`，实例订阅它，事件不入库，漏掉的由启动对账补上），所以从外面带进来的库（恢复、导入、拷贝）不会让账少于引用。
+Feed 在每个启用它的分区一个实例（`createFeedPlugin`），第 109 批起没有 Home 那一半。证据正文按内容哈希存在 Home，几个分区的来源可以共用同一份；谁持有哪份正文记在平台证据账本（`packages/storage` `home/home.db` `evidence_holds`，经 `services.evidence`，S-98），分区与安装由宿主盖章，持有键是来源 id，只记引用，不存内容，也读不到任何分区库。账总是引用的超集：拉取要写正文之前先 `hold`（返回后才写文件），来源的行从分区库删除、事务提交之后才 `release`；崩溃只会多留一行（正文晚一点释放），不会少一行（误删仍被指着的正文）。`release` 与 `reclaim`（收回一次失败、取消或中断的拉取多登记的）在账本的一个写事务里先删本来源的持有，再只删此刻没有任何持有的候选正文；一次最多 5000 条引用（`FEED_CONTENT_LEDGER_BATCH`，超出的分批），读不全就一律保留。只有本存储的正文引用（`molis-work-evidence/sha256/<hash>`）进账，研究库素材之类的引用由 `isFeedBodyRef` 挑出去。收回与释放只在 Feed 自己正在执行、声明了 `evidence:collect` 的动作里才行（`feed.sources.delete`）。分区实例每次启动由保留的后台作业 `feed-reconcile`（`src/runtime-reconcile.ts`）把自己库里所有正文的引用幂等 `hold` 一遍，并按本人绑定的账号核对账号来源的状态（连接变化时平台发 `host.connection.changed@1`，实例订阅它，事件不入库，漏掉的由启动对账补上），所以从外面带进来的库（恢复、导入、拷贝）不会让账少于引用。
 
 来源拉取和规则判断在项目队列外等待。Host 为同一数据库/项目/来源提供共享活动租约；不同幂等键也不能并发拉取同一来源。来源配置改变或原调用取消/撤权后，旧响应不提交结果和失败状态，原运行可在新调用中恢复。账号链路把相同执行检查传到 Listener 的每个异步提交点。
 
@@ -54,7 +54,9 @@ Feed 在每个启用它的分区一个实例（`createFeedPlugin`），第 109 �
 
 ## 有界读取
 
-页面列表经 `feed.snapshot` / `feed.stage.read` 每页最多 200 条，只读元数据；`offset` 为十进制字符串，`filter` 为筛选字段的 JSON 字符串（`item_id`、`source_id`、`search`、`status`、`unread`、`since`、`provider`、`source_label`、`sort`）。按 `next_offset` 取后页，`null` 表示结束。来源汇总与筛选选项覆盖整个集合，不随当前页截断。舞台的 `source_messages` 按来源单独读取最近三条标题，不继承消息列表的筛选或页码。阅读器的 `material_offset` 单独控制材料页；明确请求一项完整内容的动作仍保持完整内容语义。完整材料在存储层按每批最多200条读取，返回集合保持完整，最终结果仍占用与材料数量成正比的内存。
+消息列表默认读取 200 条元数据。`feed.snapshot` 返回 `items` 和 `next_cursor`，`feed.stage.read` 在 `snapshot` 中返回同一页。调用方按需指定 `page_size`，将上页的 `next_cursor` 原样传给下页的 `cursor`，直到收到 `null`。筛选条件放在 `filter` JSON 字符串中（`item_id`、`source_id`、`search`、`status`、`unread`、`since`、`provider`、`source_label`、`sort`）。来源计数和筛选选项覆盖整个集合，每个来源单独预览最近三条消息。阅读器 `feed.items.reader` 在 `materials` 中给出独立的材料页。工作台和阅读器的「显示更多」追加到现有列表。来源设置读完全部拉取历史，完整内容动作也读完全部材料。
+
+`feed.rules.list`、`feed.rules.recommendations`、`feed.rules.judgments` 使用同一分页合同。规则编辑器的 HTTP 目录读完所有页。后台拉取、连接状态和页面命令在 Feed 的事务提交后按变化对象通知页面及相应聚合面。页面在重新可见或连接变化时重读，收到带对象的失效时更新对应消息、来源或规则。刷新保留阅读深度、滚动位置和编辑中的输入。
 
 来源管理直接调用来源 owner；后台保留引用和历史清理通过 Feed 自己的数据库分页去重，单次返回最多 200 个引用或操作编号，不聚合项目快照。公开搜索与工作流列表仍返回合同要求的完整元数据，不读取无关正文或材料。
 
@@ -91,12 +93,11 @@ node scripts/run-tests.mjs tests/feed-native-plugin.test.ts tests/feed-goal-prom
   - 连同本地历史删除来源时，只删没有任何项目的 Material 或拉取收据引用的加密正文；数不清引用（有项目库读不出来）就一律保留。
   - 停用、改绑、内容变化或撤权后撤下建议，历史保留；外部内容是不可信输入。
 - 改动后必跑：`node scripts/run-tests.mjs tests/feed-contract.test.ts tests/feed-item-actions.test.ts tests/feed-capture-scenes.test.ts tests/feed-connectors.test.ts tests/feed-goal-promotion.test.ts tests/feed-goal-promotion-authority.test.ts tests/feed-promote-mcp.test.ts tests/feed-promote-reader.test.ts tests/feed-native-plugin.test.ts tests/mcp-action-settings.test.ts tests/feed-inbox-lifecycle.test.ts tests/feed-local-history-delete.test.ts tests/feed-inbox-pages-loop.test.ts tests/local-web-actions.test.ts tests/feed-source-actions.test.ts tests/feed-inbox-scene-runtime.test.ts tests/feed-inbox-schedule-error-model.test.ts`
-- 界面改动加跑（需要本机 Chrome）：`node scripts/run-tests.mjs tests/feed-capture.e2e.test.ts`
 - 相关手册：[docs/modules/feed.md](../../../docs/modules/feed.md)、[skills/molis-plugin-dev/integrations.md](../../../skills/molis-plugin-dev/integrations.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
 ## 存储层（`src/store/`）
 
-四块，原来是四个包（FI-5 并进来），表由本包的 `FEED_PROJECT_DATABASE` 声明，不在项目库基线里：
+四块，原来是四个包（FI-5 并进来），表由本包的 `FEED_DATABASE`（分区独立 WAL 库）声明，不在项目库基线里：
 
 | 文件 | 内容 | 表 |
 | --- | --- | --- |
@@ -106,7 +107,7 @@ node scripts/run-tests.mjs tests/feed-native-plugin.test.ts tests/feed-goal-prom
 | `store/listener.ts` | `ListenerHost`：持久游标、租约、重试、隔离、原始事件投递与运行收据 | `listener_instances`、`listener_deliveries`、`feed_source_runs` |
 
 - 存取只经 `FeedSql`（`store/sql.ts`：`get`/`all`/`run`/`transaction`，同步，和项目连接与平台的 `PluginDatabaseTransaction` 的交集）。存储层不 import 数据库驱动或 `@molis-ai/molis-work-storage` 的连接；`fromProjectConnection(db)` 从项目连接取得 `FeedSql`（有 `transaction` 的连接给整套接口，事务立即加锁；只读连接只给语句），现在只给测试用；Runtime 里的 Feed 在 `runtime-ports.ts` 用 `fromPluginReader(services.database)`（只读，写和事务都直接拒绝）和 `fromPluginTransaction(transaction)`（平台已开的写事务）包平台给的库。
-- 构造器只存引用：不执行建表语句、不缓存语句或连接、不读 `sqlite_master`。表由声明建（`FEED_PROJECT_DATABASE` 的 `schema` 是 `out-rules.ts` 与 `store/` 下四份建表语句的拼接，与本插件现行结构一致），所以每次调用现建一个 Module 是安全的（FI-6 的 `fromPluginTransaction` 依赖这一点）。测试要自己造库时，先执行对应的 `*_SCHEMA_SQL`。
+- 构造器只存引用：不执行建表语句、不缓存语句或连接、不读 `sqlite_master`。表由声明建（`FEED_DATABASE` 的 `schema` 是 `out-rules.ts`、`store/` 下四份建表语句以及 `ATTENTION_TABLE_SQL`/`OVERVIEW_TABLE_SQL` 的拼接，与本插件现行结构一致），所以每次调用现建一个 Module 是安全的（FI-6 的 `fromPluginTransaction` 依赖这一点）。测试要自己造库时，先执行对应的 `*_SCHEMA_SQL`。
 - 不变量：
   - `FeedModule` 是 `feed_items`、`feed_materials`、处置与 Feed 事件的唯一写入者；入口不导出 Repository 或 Store，也不转出 Storage 的证据正文库（RAC-170）。别的包不读写 `feed_materials`（`scripts/gates/table-owners.mjs`）。
   - 凭据正文不进 Source 记录，只存引用；来源想怎样被听（Sources）与实际游标、租约（Listener）是不同事实，不混。
@@ -127,10 +128,10 @@ node scripts/run-tests.mjs tests/feed-native-plugin.test.ts tests/feed-goal-prom
 
 项目首页的 Feed 卡片从项目 Runtime 读取近期材料和真实来源故障的行。条目命令（已读、入箱、保存或忽略、恢复、升格）同时失效本插件视图和首页切片（`invalidates: ["self", "home"]`），首页只重读 Feed 的那一片。项目或个人归属来自原来源的 `project_id`，来源缺失或已退休时省略归属，Gmail 与 RSS 使用同一规则。同步材料不算已接工作；条目打开原消息，来源打开原来源工作区。`feed.events` 继续服务仍使用事项窗口的调用方。
 
-来源用哪个账号是本人在平台上按来源绑定的（`connectors.plugin_slot.record.bind@1`，槽即服务、记录即来源；T-121），Feed 不在来源配置里写连接 id、凭据引用或 token 引用；换账号是先断开（`feed.sources.disconnect`，清游标并释放绑定）再选。账号来源由 `feed.sources.add_account@1` 新建（GitHub、Gmail），新建时不带账号。连接的使用位置由平台的 `connectors.plugin_slot.usages@1` 报，Feed 不另报。
+来源用哪个账号是本人在平台上按来源绑定的（`connectors.plugin_slot.record.bind`，槽即服务、记录即来源；T-121），Feed 不在来源配置里写连接 id、凭据引用或 token 引用；换账号是先断开（`feed.sources.disconnect`，清游标并释放绑定）再选。账号来源由 `feed.sources.add_account` 新建（GitHub、Gmail），新建时不带账号。连接的使用位置由平台的 `connectors.plugin_slot.usages` 报，Feed 不另报。
 
 Feed 主区声明通用 `data-frame-assets-input` / `data-frame-assets-next-input`，使冷启动内容选择器经 owner 的分页舞台读取全部元数据（包含归档），而普通列表继续使用当前筛选；不把完整正文、材料或全量元数据塞回页面快照。
 
-公开来源同步通过平台 `services.sourcePull.plan/pull/forget`：平台拥有计划、预算、网络策略与指纹，Feed拥有来源配置、运行、游标与引用。拉取前先计划并复核来源；正文引用先写运行、再在平台证据账本登记持有，等待后复核来源再允许平台落正文。终态同键重放不再抓取；非终态恢复继承原引用，暂停/改配置/删除/取消后不追加结果。Feed 不另设墙钟：一次拉取由平台那一层结束。公开订阅与网页查询到搜索层每次拉取的期限就结束，本人离开页面、插件停用或定时任务被停时，调用者的信号也会中止请求；研究库由 git 每条命令自己的超时结束，调用者的信号只在读快照前后各查一次。
+公开来源同步通过平台 `services.sourcePull.plan/pull/forget`：平台拥有计划、预算、网络策略与指纹，Feed拥有来源配置、运行、游标与引用。拉取前先计划并复核来源；正文引用先写运行、再在平台证据账本登记持有，等待后复核来源再允许平台落正文。终态同键重放不再抓取；非终态恢复继承原引用，暂停/改配置/删除/取消后不追加结果。Feed 不另设墙钟：一次拉取由平台那一层结束。公开订阅到搜索层每次拉取的期限就结束，网页查询由平台的网页搜索与读取链接各自的期限结束，本人离开页面、插件停用或定时任务被停时，调用者的信号也会中止请求；研究库由 git 每条命令自己的超时结束，调用者的信号只在读快照前后各查一次。
 
-网页查询因本机代理设置而中断时，Feed 记下这次中断，并将宿主给出的代理修正提示交给界面。改好设置后可用同一幂等键重试。
+网页查询经本人在设置「网页搜索」里选的默认来源搜，再由平台的公网读取器读前 3 条结果的网页正文；这个 3 是 Feed 在拉取请求里自己声明的（`read_pages`），平台不定条数。默认来源用不了时这次同步记为失败，并带上平台给的原因，不会改用别的来源。网页查询因本机代理设置而中断时，Feed 记下这次中断，并将宿主给出的代理修正提示交给界面。改好设置后可用同一幂等键重试。

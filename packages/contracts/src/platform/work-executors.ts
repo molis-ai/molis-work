@@ -6,8 +6,8 @@ import type { AgentMcpServerView } from "../services/agent-host-ports.js";
 import type { AgentMcpToolRef } from "../services/agent-host-start.js";
 import type { AgentRunView } from "../services/agent-host-run-view.js";
 import type { AgentAnswerControl } from "../services/agent-interaction.js";
-import type { SkillRef } from "../services/agent-definitions.js";
-import { SKILL_REFS_MAX, skillRefSchema } from "../services/skill-ref-schema.js";
+import type { SkillSelection } from "../services/agent-definitions.js";
+import { skillSelectionSchema } from "../services/skill-ref-schema.js";
 import { AGENT_INPUT_KEY_PATTERN, AGENT_INPUT_SOURCES, AGENT_STEER_MODES, type AgentInputSend, type AgentSteerReceipt } from "../services/agent-inputs.js";
 
 /**
@@ -62,11 +62,10 @@ export interface WorkExecutorRunStart {
   resume_answer?: import("../services/agent-host-start.js").AgentStartRequest["resume_answer"];
   /**
    * Skills the delegating round hands this one, as exact references from the shared catalog (`skills.catalog.list@1`). What to load,
-   * not who named them: a `manual` Skill here is read only if the Host bound it in `ActionCallContext.named_skills` for this call. At
-   * most `SKILL_BODY_READ_MAX_REFS`. The executor adds the session's own saved choice (specs/capability-pack/contract-design.md §2.3),
+   * not who named them: a `manual` Skill here is read only if the Host bound it in `ActionCallContext.named_skills` for this call. The executor adds the session's own saved choice (specs/capability-pack/contract-design.md §2.3),
    * freezes the union or refuses the round; it never drops one silently or reads another version.
    */
-  skills?: SkillRef[];
+  skills?: SkillSelection[];
 }
 export interface WorkExecutorRunStarted { run_id: string }
 type RoundRef = { session_id: string; run_id: string };
@@ -84,15 +83,15 @@ export interface WorkExecutorCalls {
   "run.control": { input: WorkExecutorRunControl; output: WorkExecutorRunControlResult };
 }
 
-const id = { type: "string", minLength: 1, maxLength: 200 } as const;
-const words = (maxLength: number) => ({ type: "string", minLength: 1, maxLength, pattern: "\\S" } as const);
+const id = { type: "string", minLength: 1 } as const;
+const words = { type: "string", minLength: 1, pattern: "\\S" } as const;
 const nullable = (schema: Record<string, unknown>) => ({ anyOf: [{ type: "null" }, schema] });
-const list = (items: Record<string, unknown>, maxItems = 200) => ({ type: "array", maxItems, items });
+const list = (items: Record<string, unknown>) => ({ type: "array", items });
 const MODE = { type: "string", minLength: 1, maxLength: 64, pattern: "^[a-z][a-z0-9_-]*$" } as const;
 const round = { session_id: id, run_id: id };
 const control = (kind: string, extra: Record<string, unknown> = {}, required: readonly string[] = Object.keys(extra)) =>
   closed<Record<string, unknown>, readonly string[]>({ ...round, kind: { const: kind }, ...extra }, ["session_id", "run_id", "kind", ...required]);
-const answer = { pending_id: words(200), pending_revision: { type: "integer", minimum: 1 } };
+const answer = { pending_id: words, pending_revision: { type: "integer", minimum: 1 } };
 
 /** The role's fixed half of a declaration: its operation, its two types and the schemas checked against them. */
 export interface WorkExecutorRoleContract {
@@ -120,26 +119,26 @@ const role = (name: WorkExecutorRole, operation: "query" | "command", input_sche
 
 /** Each role at its version above. */
 export const WORK_EXECUTOR_PROTOCOL: Readonly<Record<WorkExecutorRole, WorkExecutorRoleContract>> = {
-  state: role("state", "query", inputSchemaFor<WorkExecutorCalls["state"]["input"]>()(closed({})), closed({ modes: { ...list(closed({ id: MODE, title: words(40) }), 20), minItems: 1 }, default_mode: MODE, images: { type: "boolean" },
-    workspace_id: nullable(id), workspaces: list(closed({ workspace_id: id, name: words(200), path: words(4096) })), mcp: list({ type: "object" }) }, ["modes", "default_mode", "images"])),
-  "session.open": role("session.open", "command", inputSchemaFor<WorkExecutorSessionOpen>()(closed({ title: { type: "string", maxLength: 200 }, mode: MODE }, ["title"])), closed({ session_id: id })),
+  state: role("state", "query", inputSchemaFor<WorkExecutorCalls["state"]["input"]>()(closed({})), closed({ modes: { ...list(closed({ id: MODE, title: words })), minItems: 1 }, default_mode: MODE, images: { type: "boolean" },
+    workspace_id: nullable(id), workspaces: list(closed({ workspace_id: id, name: words, path: { ...words, maxLength: 4096 } })), mcp: list({ type: "object" }) }, ["modes", "default_mode", "images"])),
+  "session.open": role("session.open", "command", inputSchemaFor<WorkExecutorSessionOpen>()(closed({ title: { type: "string" }, mode: MODE }, ["title"])), closed({ session_id: id })),
   // A run is an `AgentRunView` (services/agent-host); its own fields are the Agent Host's contract, not this protocol's.
-  "session.read": role("session.read", "query", inputSchemaFor<WorkExecutorSessionReadInput>()(closed({ session_id: id, window: { type: "integer", minimum: 1, maximum: 50 } }, ["session_id"])),
-    closed({ session_id: id, title: { type: "string", maxLength: 200 }, mode: nullable(MODE), runs: list({ type: "object", required: ["ref", "phase", "turns"] }, 50),
-      runtime_session_id: nullable(id), recovery: nullable(closed({ message: words(2000) })), workspace_id: nullable(id),
+  "session.read": role("session.read", "query", inputSchemaFor<WorkExecutorSessionReadInput>()(closed({ session_id: id, window: { type: "integer", minimum: 1 } }, ["session_id"])),
+    closed({ session_id: id, title: { type: "string" }, mode: nullable(MODE), runs: list({ type: "object", required: ["ref", "phase", "turns"] }),
+      runtime_session_id: nullable(id), recovery: nullable(closed({ message: words })), workspace_id: nullable(id),
       queued_inputs: list({ type: "object", required: ["input_id", "text", "source"] }),
       mcp_tools: list({ type: "object", required: ["server", "tool", "version", "configuration_version"] }) }, ["session_id", "title", "mode", "runs", "runtime_session_id", "recovery"])),
   "session.update": role("session.update", "command", inputSchemaFor<WorkExecutorSessionUpdate>()(closed({ session_id: id, mode: MODE })), closed({ session_id: id, mode: MODE })),
-  "run.start": role("run.start", "command", inputSchemaFor<WorkExecutorRunStart>()(closed({ session_id: id, task: words(100_000),
+  "run.start": role("run.start", "command", inputSchemaFor<WorkExecutorRunStart>()(closed({ session_id: id, task: words,
     resume_answer: closed({ run_id: id, pending_id: id, queued_input_id: id }),
-    skills: { type: "array", maxItems: SKILL_REFS_MAX, items: skillRefSchema } }, ["session_id", "task"])), closed({ run_id: id })),
+    skills: { type: "array", items: skillSelectionSchema } }, ["session_id", "task"])), closed({ run_id: id })),
   // A questionnaire answer's items are the Agent Host's answer shape; the executor checks them against the question it asked.
   // So its input is not held to `WorkExecutorRunControl` yet: the interface says more than `{ type: "object" }` does (N22 S0, specs/action-input-contracts §5.1).
   "run.control": role("run.control", "command", { oneOf: [
-    control("answer", { ...answer, text: words(100_000), continue_after_answer: { const: false } }, [...Object.keys(answer), "text"]), control("answer", { ...answer, answers: { type: "array", minItems: 1, maxItems: 10, items: { type: "object" } }, continue_after_answer: { const: false } }, [...Object.keys(answer), "answers"]),
-    control("steer", { text: words(100_000), source: { enum: [...AGENT_INPUT_SOURCES] }, key: { type: "string", pattern: AGENT_INPUT_KEY_PATTERN },
-      mode: { enum: [...AGENT_STEER_MODES] }, require_running: { const: true }, about: words(200) }, ["text"]),
-    control("withdraw", { input_id: words(200) }), control("stop"), control("pause"), control("resume"),
+    control("answer", { ...answer, text: words, continue_after_answer: { const: false } }, [...Object.keys(answer), "text"]), control("answer", { ...answer, answers: { type: "array", minItems: 1, items: { type: "object" } }, continue_after_answer: { const: false } }, [...Object.keys(answer), "answers"]),
+    control("steer", { text: words, source: { enum: [...AGENT_INPUT_SOURCES] }, key: { type: "string", pattern: AGENT_INPUT_KEY_PATTERN },
+      mode: { enum: [...AGENT_STEER_MODES] }, require_running: { const: true }, about: words }, ["text"]),
+    control("withdraw", { input_id: words }), control("stop"), control("pause"), control("resume"),
   ] }, closed({ accepted: { type: "boolean" }, receipt: closed({ input_id: id, replayed: { type: "boolean" }, delivered: { enum: ["run", "queued"] } }) }, ["accepted"])),
 };
 
@@ -151,7 +150,6 @@ export function workExecutorRoleOf(action: { input_type?: string; output_type?: 
 /** What a provider says about one of its role actions; the role fixes the rest. */
 export interface WorkExecutorActionOptions {
   readonly capability_id: string;
-  readonly version: number;
   readonly title: string;
   readonly description: string;
   readonly permissions: readonly string[];
@@ -165,7 +163,7 @@ export interface WorkExecutorActionOptions {
 /** One role action, scoped to the project, with the role's operation, types and schemas filled in. */
 export function defineWorkExecutorAction<R extends WorkExecutorRole>(name: R, options: WorkExecutorActionOptions): ActionDefinition<WorkExecutorCalls[R]["input"], WorkExecutorCalls[R]["output"]> {
   const { operation, ...contract } = WORK_EXECUTOR_PROTOCOL[name];
-  return { capability_id: options.capability_id, version: options.version, operation, action: { title: options.title, description: options.description,
+  return { capability_id: options.capability_id, operation, action: { title: options.title, description: options.description,
     kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "project", audiences: [...new Set<ActionAudience>(["user", ...options.audiences ?? []])],
     permissions: [...options.permissions], subject_kinds: [...options.subject_kinds ?? []], ...(options.scheduling ? { scheduling: options.scheduling } : {}),
     ...(options.execution ? { execution: options.execution } : {}), ...contract } };

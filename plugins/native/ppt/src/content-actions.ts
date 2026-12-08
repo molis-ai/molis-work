@@ -1,11 +1,18 @@
+import { workflowStartPage } from "@molis-ai/molis-work-plugin-sdk";
+import { afterWrite, indexedTopics, notifyingWrite, refreshMetadata } from "./refresh.js";
 import { bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PPT_SUBJECT_KIND, type PptRecord, type PptSlideInput } from "./contract.js";
 import { pptErrors } from "./error.js";
 import type { PptStores } from "./store.js";
 
 /** A deck is a workflow content station: it hands its outline on as Markdown and turns Markdown it receives into slides. */
-export const pptContentActions = defineWorkflowContentActions({ id: "ppt", title: "演示稿", icon: "image", create: { title: "演示稿", title_text: { key: "ppt.create.kind-title" } }, subject_kind: PPT_SUBJECT_KIND,
+const station = defineWorkflowContentActions({ id: "ppt", title: "演示稿", icon: "image", create: { title: "演示稿", title_text: { key: "ppt.create.kind-title" } }, subject_kind: PPT_SUBJECT_KIND,
   read_permissions: ["ppt:read"], write_permissions: ["ppt:read", "ppt:write"] });
+export const pptContentActions = {
+  ...station,
+  receive: refreshMetadata(station.receive, afterWrite),
+  create: refreshMetadata(station.create!, { invalidates: indexedTopics, result_subject: { id: "subject.id" } }),
+};
 
 /** The deck as an outline: one `##` per slide, its bullets, notes as a quote. */
 export function pptMarkdown(record: PptRecord): string {
@@ -45,19 +52,20 @@ export function slidesFromMarkdown(markdown: string, fallbackTitle: string): { t
     const bullet = clean(line.replace(/^([-*+]|\d+[.)])\s+/u, "").replace(/^\[[ xX]\]\s+/u, ""));
     if (!bullet) continue;
     if (!current.headed && current.bullets.length >= 6) { current = { title: "", bullets: [], notes: [], headed: false }; slides.push(current); }
-    current.bullets.push([...bullet].slice(0, 200).join(""));
+    current.bullets.push(bullet);
   }
   const chosen = slides.filter(slide => slide.title || slide.bullets.length || slide.notes.length);
   if (!chosen.length) throw pptErrors.invalid("收到的内容里没有可以做成幻灯片的文字");
-  return { title: [...(title || fallbackTitle || "未命名演示稿")].slice(0, 80).join(""),
-    slides: chosen.map(slide => ({ title: [...slide.title].slice(0, 80).join(""), bullets: slide.bullets.slice(0, 12), notes: [...slide.notes.join("\n")].slice(0, 2000).join("") })) };
+  return { title: title || fallbackTitle || "未命名演示稿",
+    slides: chosen.map(slide => ({ title: slide.title, bullets: slide.bullets, notes: slide.notes.join("\n") })) };
 }
 
 export function createPptContentHandlers(stores: PptStores): ActionHandlerBinding[] {
+  const receive = notifyingWrite(stores);
   return bindWorkflowContentHandlers(pptContentActions, {
-    list: () => stores.read(store => store.list().map(deck => ({ item_id: deck.id, title: deck.title, caption: deck.slides.length + " 页", at: deck.updated_at }))),
+    list: (request, caller) => stores.read(store => workflowStartPage(store.list().map(deck => ({ item_id: deck.id, title: deck.title, caption: deck.slides.length + " 页", at: deck.updated_at })), request, 100, caller)),
     read: ({ item_id }) => stores.read(store => { const deck = store.get(item_id); return { title: deck.title, body: pptMarkdown(deck), source: "演示稿" }; }),
-    receive: ({ title, body, request_id }, caller) => stores.write(caller, store => {
+    receive: ({ title, body, request_id }, caller) => receive(caller, store => {
       const outline = slidesFromMarkdown(body, title);
       const deck = store.receive(request_id, outline.title, outline.slides);
       return { subject: { kind: PPT_SUBJECT_KIND, id: deck.id }, title: deck.title };

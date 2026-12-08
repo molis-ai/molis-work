@@ -9,24 +9,22 @@ import { PACKAGE_PLUGIN_ID, packageManifest } from "./fixtures/code-package.js";
 
 // PG-002, S-94 (docs/system/SECURITY-INVARIANTS.md), install means grant (user decision 2026-11-28): the one consent given at install allows every
 // permission the Manifest declares. RAC-946 there is no per-permission switch, for a project's plugin or the Home's own, behind any door or for any
-// audience; RAC-949 the installed list shows each permission the plugin asked for, with its reason and meaning, and no per-permission state. The
+// audience; RAC-949 the installed list shows each permission the plugin asked for, with its reason, and no per-permission state. The
 // route half is in security-invariants-plugin-permissions-http.test.ts.
 
 const AT = "2026-10-25T00:00:00.000Z";
 const NETWORK = "network:api.example.com";
 const record = (grants: string[]): PluginInstanceRecord => ({
-  install_id: "install-1", installation_generation: "g1", plugin_id: PACKAGE_PLUGIN_ID, version: "1.0.0", publisher_id: "example", publisher_signature: "ed25519:sha256:aa",
-  manifest_digest: "digest", deployment: "local", selected_entrypoint: "./plugin.mjs", grants, execution: "sandbox", publisher_trust: "pinned", state: "running",
+  install_id: "install-1", installation_generation: "g1", plugin_id: PACKAGE_PLUGIN_ID, publisher_id: "example", manifest_digest: "digest", deployment: "local", selected_entrypoint: "./plugin.mjs", grants, execution: "sandbox", state: "running",
   recovery_count: 0, last_error_code: null, installed_at: AT, updated_at: AT, uninstalled_at: null, retain_private_data: false });
 
 function fixture() {
   const manifest = packageManifest("ed25519:sha256:aa");
   manifest.permissions = [...manifest.permissions, { permission: NETWORK, reason: "查询天气" }];
   // An ordinary Host plugin declaring a permission of its own. The installed code package has its real-package tests.
-  const ordinary: PluginInstanceRecord = { ...record(["storage:private"]), execution: "host", publisher_trust: "host", publisher_signature: "host" };
-  manifest.publisher.signature = "host";
+  const ordinary: PluginInstanceRecord = { ...record(["storage:private"]), execution: "host" };
   const calls: unknown[][] = [];
-  const service = new PluginInstallService({ ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined,
+  const service = new PluginInstallService({ recordInstallConsent: async () => undefined, ledger: new MemoryPluginConsentLedger(), packages: new PluginPackageStore("/nonexistent"), now: () => AT, installInProject: async () => undefined,
     installed: async () => [{ record: ordinary, manifest }],
     control: async (...args) => { calls.push(args); return { state: "disabled" }; } });
   const actions = new ActionService();
@@ -46,7 +44,7 @@ test("RAC-946 S-94 install means grant: no per-permission switch exists for a pr
       for (const project_id of ["project-one", null]) {
         assert.deepEqual((await actions.discover(caller({ audience, project_id }))).filter(view => view.capability_id === capability_id), [], `${capability_id} is not listed for ${audience}`);
         for (const conversation_ref of doors) {
-          await assert.rejects(actions.invoke(caller({ audience, project_id, user_action: { source: "web", conversation_ref, message_ref: "web:request:1" } }), { capability_id, version: 1 }, input),
+          await assert.rejects(actions.invoke(caller({ audience, project_id, user_action: { source: "web", conversation_ref, message_ref: "web:request:1" } }), { capability_id }, input),
             error => error instanceof ActionError, `${capability_id} cannot be called by ${audience} through ${conversation_ref}`);
         }
       }
@@ -60,7 +58,7 @@ test("RAC-949 S-94 the installed list shows each permission the plugin asked for
   const [view] = await service.installed("project-one");
   assert.deepEqual(view!.permissions.map(item => item.permission), ["storage:private", NETWORK]);
   assert.equal(view!.permissions[1]!.reason, "查询天气");
-  for (const item of view!.permissions) assert.deepEqual(Object.keys(item).sort(), ["meaning", "permission", "reason"], `${item.permission} carries no switch state`);
+  for (const item of view!.permissions) assert.deepEqual(Object.keys(item).sort(), ["permission", "reason"], `${item.permission} carries no switch state`);
 });
 
 test("RAC-949 S-94 the helper the list uses shows every Manifest permission the same way, whatever the record's grants say", () => {

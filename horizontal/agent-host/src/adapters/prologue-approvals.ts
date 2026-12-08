@@ -39,8 +39,6 @@ export interface ProloguePending {
   why: string;
   effectRef?: { kind: "effect"; id: string; revision: number };
   origin?: { session?: string; run?: string; character?: string };
-  /** Wall-clock deadline projected using the SDK clock, never its monotonic timestamp; none when the pending waits until answered. */
-  expiresAtWallMs?: number;
 }
 
 export interface ProloguePendingPort {
@@ -75,8 +73,8 @@ export interface PrologueApprovalBridgeOptions {
   now?: () => Date;
   /** Persist the Host's decision before waking SDK execution; not an effect receipt. */
   recordDecision?(pending: ProloguePending, receipt: AgentReviewReceipt): Promise<void>;
-  /** The person allowed this run to act in the approved desktop action's app for the rest of the round (D06). */
-  allowAppForRound?(pending: ProloguePending, request: AgentReviewRequest, receipt: AgentReviewReceipt): void;
+  /** The person permanently allowed acting in the approved ordinary desktop app in UPS (Decision 70). */
+  rememberDesktopApp?(pending: ProloguePending, request: AgentReviewRequest, receipt: AgentReviewReceipt): Promise<void> | void;
   useRule?(request: AgentReviewRequest, source: Extract<ReviewDecisionSource, { kind: "policy" }>): { assertCurrent(): void; activate(): void; release(): void };
   /** Preserve the original presentation before a later restart projects it. */
   recordRequest?(pending: ProloguePending, request: AgentReviewRequest): Promise<void>;
@@ -97,7 +95,7 @@ export class PrologueApprovalBridge {
   readonly #pendings: ProloguePendingPort;
   readonly #now: () => Date;
   readonly #recordDecision: PrologueApprovalBridgeOptions["recordDecision"];
-  readonly #allowAppForRound: PrologueApprovalBridgeOptions["allowAppForRound"];
+  readonly #rememberDesktopApp: PrologueApprovalBridgeOptions["rememberDesktopApp"];
   readonly #useRule: PrologueApprovalBridgeOptions["useRule"];
   readonly #recordRequest: PrologueApprovalBridgeOptions["recordRequest"];
   readonly #pendingByReview = new Map<string, ProloguePendingRef>();
@@ -130,7 +128,7 @@ export class PrologueApprovalBridge {
     this.#pendings = options.pendings;
     this.#now = options.now ?? (() => new Date());
     this.#recordDecision = options.recordDecision;
-    this.#allowAppForRound = options.allowAppForRound;
+    this.#rememberDesktopApp = options.rememberDesktopApp;
     this.#useRule = options.useRule;
     this.#recordRequest = options.recordRequest;
   }
@@ -141,8 +139,7 @@ export class PrologueApprovalBridge {
    */
   mirror(input: MirrorPendingInput): AgentReviewRequest {
     this.#assertOpen();
-    const deadline = input.pending.expiresAtWallMs;
-    if (input.pending.state !== "open" || (deadline !== undefined && (!Number.isFinite(deadline) || deadline <= this.#now().getTime()))) {
+    if (input.pending.state !== "open") {
       throw agentErrors.pending_not_open("这笔待批已经结束，不能再放到审查面上");
     }
     if (input.pending.kind !== "effect-approval" || input.pending.origin?.session !== input.run.session_id
@@ -271,12 +268,13 @@ export class PrologueApprovalBridge {
       this.#queue.cancel(input.review_id, "执行已中断，原待批没有活动等待方；需核对后继续");
       throw agentErrors.pending_not_open("原执行已中断，不能通过批准旧待批恢复它");
     }
-    if (input.remember && approval?.workSelection) throw agentErrors.review_not_permitted("已明确选择工作的权限方式，单次确认不能添加本轮或会话规则");
-    if (input.remember === "app-this-round" && (input.decision !== "approve" || request.document.kind !== "tool-operation" || !request.document.round_allow)) {
-      throw agentErrors.review_not_permitted("这张审查卡没有提供本轮应用许可");
+    if (input.remember && approval?.workSelection) throw agentErrors.review_not_permitted("已明确选择工作的权限方式，单次确认不能添加长期规则");
+    if (input.remember === "permanent" && request.document.kind !== "command"
+      && (input.decision !== "approve" || request.document.kind !== "tool-operation" || !request.document.round_allow)) {
+      throw agentErrors.review_not_permitted("这张审查卡没有提供长期应用许可");
     }
     const source = commit.source;
-    const standing = source?.kind === "policy" && ["agent.session-rule", "agent.run-app"].includes(source.owner);
+    const standing = source?.kind === "policy" && ["agent.command-rule", "agent.desktop-app"].includes(source.owner);
     const hold = standing ? this.#useRule?.(request, source) : undefined;
     if (standing && !hold) throw agentErrors.review_not_permitted("原轮次不能继续使用这份许可");
     let receipt: AgentReviewReceipt;
@@ -307,16 +305,16 @@ export class PrologueApprovalBridge {
           }
         }
       }));
-      if (input.decision === "approve" && result.authorized && input.remember === "app-this-round" && receipt.source?.kind === "person") {
+      if (input.decision === "approve" && result.authorized && input.remember === "permanent" && request.document.kind === "tool-operation" && receipt.source?.kind === "person") {
         try {
-          if (!approval || !this.#allowAppForRound) throw agentErrors.review_not_permitted("原应用许可不可读取");
+          if (!approval || !this.#rememberDesktopApp) throw agentErrors.review_not_permitted("原应用许可不可读取");
           this.#assertOpen(); commit.assertCurrent();
           await approval.beforeEffect();
           this.#assertOpen(); commit.assertCurrent();
           approval.assertCurrent();
-          this.#allowAppForRound(pending, request, receipt);
+          await this.#rememberDesktopApp(pending, request, receipt);
         }
-        catch { this.#queue.rememberFailed(input.review_id, "原决定已送达，但本轮应用许可未设置；后续操作仍按当前授权确认"); }
+        catch { this.#queue.rememberFailed(input.review_id, "原决定已送达，但长期应用许可未设置；后续操作仍按当前授权确认"); }
       }
       for (const listener of this.#answered) {
         // A view observer cannot turn accepted delivery into a delivery error.

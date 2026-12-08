@@ -7,7 +7,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, emptyCapability
 import { roundSkillCatalog } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { AgentRunHandle, AgentRuntimeAdapter, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SKILLS_READ_PERMISSION, type SkillBodyReadResult, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
@@ -23,15 +23,15 @@ const PLUGIN = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 const DIRECTORY = "/Users/tester/code/project";
 const manifest: AgentManifest = { directory_input_port: "project", roles: [{ role_id: "reader", name: "Reader", host_tools: ["read-file"] }], prompts: [] };
 
-const ref = (n: number): SkillRef => ({ source: { kind: "plugin", plugin_id: "fa7e1fbf-0390-47e5-858a-02820dd16f03", plugin_version: "2.0.0", publisher_signature: "sig" },
-  skill_id: `skill-${n}`, version: 1, install_id: "writing-install", installation_generation: "g1" });
-const entry = (skill: SkillRef, tools: string[] = ["read-file"]): SkillCatalogEntry => ({ ref: skill, name: skill.skill_id, description: "", applies_to: "both",
+const ref = (n: number): SkillSelection => ({ source: { kind: "plugin", plugin_id: "fa7e1fbf-0390-47e5-858a-02820dd16f03" },
+  skill_id: `skill-${n}`, install_id: "writing-install" });
+const entry = (skill: SkillSelection, tools: string[] = ["read-file"]): SkillCatalogEntry => ({ ref: skill, name: skill.skill_id, description: "", applies_to: "both",
   user_invocable: true, tools, resources: [], connector_categories: [], runs_scripts: false, excerpt: "", state: "manual", settings_revision: 1,
-  pack: { plugin_id: skill.source.plugin_id, title: "Writing", version: "2.0.0", publisher_label: "Example", trust: "pinned", scope: "project" }, availability: { available: true } });
-const body = (skill: SkillRef): SkillBodyReadResult => ({ ok: true, ref: skill, name: skill.skill_id, body: `Body of ${skill.skill_id}` });
+  pack: { plugin_id: skill.source.plugin_id, title: "Writing", publisher_label: "Example", scope: "project" }, availability: { available: true } });
+const body = (skill: SkillSelection): SkillBodyReadResult => ({ ok: true, ref: skill, name: skill.skill_id, body: `Body of ${skill.skill_id}` });
 
 /** A catalog that counts what a round asks of it: one `list` and one `readBodies` per round, never one per reference (§3.4). */
-function countingCatalog(tools: (skill: SkillRef) => string[] = () => ["read-file"], read: (skill: SkillRef) => SkillBodyReadResult = body) {
+function countingCatalog(tools: (skill: SkillSelection) => string[] = () => ["read-file"], read: (skill: SkillSelection) => SkillBodyReadResult = body) {
   const calls = { list: 0, readBodies: 0, refs: [] as number[] };
   const catalog: AgentRoundSkillCatalog = {
     named: [],
@@ -64,7 +64,7 @@ function recordingAdapter() {
   return { adapter, seen };
 }
 
-const startRequest = (skills: SkillRef[]): AgentStartRequest => ({ session: { session_id: "session-1", runtime_id: "probe" }, project_id: "project", plugin_id: PLUGIN,
+const startRequest = (skills: SkillSelection[]): AgentStartRequest => ({ session: { session_id: "session-1", runtime_id: "probe" }, project_id: "project", plugin_id: PLUGIN,
   install_id: "install-1", actor_id: "tester", task: "读一下", role_id: "reader", directory: { canonical_path: DIRECTORY, realpath_verified: true }, skills });
 
 test("SKC-07: a round of twenty catalog Skills reads the catalog once and the bodies once; a round of none reads nothing", async () => {
@@ -87,7 +87,7 @@ test("SKC-07: five Skills the Host's delegation named and five the page chose ar
   const client: ActionClient = {
     discoverOne: async () => undefined, discover: () => [],
     async invoke(caller, action, input) {
-      const refs = (input as { refs?: SkillRef[] }).refs;
+      const refs = (input as { refs?: SkillSelection[] }).refs;
       seen.push({ actor: caller.actor_id, action: action.capability_id, ...(refs ? { refs: refs.length } : {}), named: caller.skill_round!.named.length });
       return refs ? { results: refs.map(body) } : { skills: Array.from({ length: 10 }, (_, n) => entry(ref(n))) };
     },
@@ -189,14 +189,14 @@ test("SKP-10: a coding round's tool calls carry its Skill consumer and the named
   const { adapter } = recordingAdapter();
   adapter.descriptor.supports_action_tools = true;
   const host = new AgentHost(); host.register(adapter);
-  const view: never = { capability_id: "demo.read", version: 1, provider: { provider_id: "demo", title: "示例", kind: "plugin" },
+  const view: never = { capability_id: "demo.read", provider: { provider_id: "demo", title: "示例", kind: "plugin" },
     operation: "query", availability: { available: true },
     action: { title: "读", description: "", kind: "query", audiences: ["agent"], effect: "read", subject_kinds: [], permissions: [],
       input_schema: { type: "object" }, output_schema: { type: "object" } } } as never;
   const authority = { manifest: { ...manifest, roles: [{ ...manifest.roles[0]!, workspace: "required" as const }] }, authorizedDirectories: [DIRECTORY],
     skillCatalog: { ...countingCatalog().catalog, workspaceConsumer: "coding" },
     actions: async (...args: unknown[]) => { seen.push(args); return { discover: async () => [view], invoke: async () => ({}) } as never; } };
-  await host.start("probe", { ...startRequest([]), action_tools: [{ capability_id: "demo.read", version: 1, provider_id: "demo" }] }, authority);
+  await host.start("probe", { ...startRequest([]), action_tools: [{ capability_id: "demo.read", provider_id: "demo" }] }, authority);
   const round = seen[0]?.[3] as { consumer: string; named: unknown[]; round?: string };
   assert.deepEqual({ consumer: round.consumer, named: round.named }, { consumer: "coding", named: [] }, "the round's tool calls read the catalog as that round");
   // SKL-02: the round's number is what the catalog counts its three automatic Skills against.

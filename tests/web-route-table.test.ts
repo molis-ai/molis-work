@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, recordShippedEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 // specs/archive/repository-anti-corruption W5-07: handleMolisWorkWebRequest became an ordered route table. What the table must keep is which
@@ -70,7 +70,6 @@ const HOME_PROBES: Probe[] = [
 /** Addresses inside one project, in roughly the order the table tries them. */
 const PROJECT_PROBES: Probe[] = [
   { method: "GET", path: "/", html: true },
-  { method: "GET", path: "/?desktop=1", html: true },
   { method: "GET", path: "/settings", html: true },
   { method: "GET", path: "/settings/connectors", html: true },
   { method: "GET", path: "/plugins/todo", html: true },
@@ -206,7 +205,7 @@ async function fingerprint(response: Response, scrub: (text: string) => string):
 }
 
 test("W5-07: every address reaches the same handler, in the same order, and the rest falls through to the same 404s", async t => {
-  const home = mkdtempSync(join(tmpdir(), "web-route-table-"));
+  const home = realpathSync(mkdtempSync(join(tmpdir(), "web-route-table-")));
   const token = "web-route-table-control-token-0123456789";
   const host = new MolisWorkLocalHost({ homeDirectory: home });
   const access = host.ensureWebCatalog(home, openMolisWorkProjectCatalog);
@@ -224,6 +223,9 @@ test("W5-07: every address reaches the same handler, in the same order, and the 
   catalog.addProjectPlugin({ project_id: "personal", plugin_id: "todo", actor_id: "test" });
   const missing = await catalog.createProject({ display_name: "没有库", actor_id: "test" });
   catalog.addProjectPlugin({ project_id: missing.project_id, plugin_id: "pages", actor_id: "test" });
+  for (const partitionId of [created.project_id, "personal", missing.project_id]) {
+    await recordShippedEnabledConsentAtHome(home, partitionId, catalog.listProjectPlugins(partitionId));
+  }
   catalog.addProjectPlugin({ project_id: missing.project_id, plugin_id: "ppt", actor_id: "test" });
   catalog.addProjectPlugin({ project_id: missing.project_id, plugin_id: "dataset", actor_id: "test" });
   catalog.addProjectPlugin({ project_id: missing.project_id, plugin_id: "lingguang", actor_id: "test" });

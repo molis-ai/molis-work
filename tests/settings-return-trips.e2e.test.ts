@@ -8,12 +8,14 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { saveFirstModel, standInKey } from "./fixtures/first-model-browser.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const chrome = sharedGoalChrome();
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 import { openWork, readWork, sendBrowser } from "./fixtures/assistant-send-journey.js";
-import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
+import { REVIEW_EVIDENCE, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
 const SURFACE = "schedule";
 /** Every Schedule document, and Shelf's side view (DRT-25's side cell), keeps the host it was given, so the test can call `host.returns` in it. */
@@ -28,6 +30,7 @@ type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
 
 /** A screenshot of the whole window into the ignored review folder (`draft-and-return/<name>.png`). */
 async function shoot(browser: Pick<Browser, "command" | "sessionId">, name: string): Promise<void> {
+  if (!shouldSaveReviewScreenshots()) return;
   const directory = join(process.cwd(), REVIEW_EVIDENCE, "draft-and-return");
   await mkdir(directory, { recursive: true });
   const shot = await browser.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, browser.sessionId);
@@ -38,7 +41,7 @@ const closeCover = "[...document.querySelectorAll('[data-cover-close]')].find(bu
 async function open(t: TestContext, layout: "single" | "split") {
   const standIn = await startModelStandIn(standInKey);
   t.after(() => standIn.close());
-  const browser = await openGoalBrowser(t, "seeded");
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return null;
   await browser.setViewport(1440, 960);
   await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
@@ -49,7 +52,7 @@ async function open(t: TestContext, layout: "single" | "split") {
   const side = await pluginFrameBrowser(t, browser, "shelf", `[data-side-body=${JSON.stringify(SHELF_TAB)}] iframe`);
   const other = await pluginFrameBrowser(t, browser, SURFACE, undefined, `[data-tab-pane]:nth-of-type(2) iframe[data-plugin-frame=${JSON.stringify(SURFACE)}]`);
   await pluginFrameInitScript(t, browser, CATCH_HOST);
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?desktop=1&openPlugin=${SURFACE}` }, browser.sessionId));
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${SURFACE}` }, browser.sessionId));
   await browser.surfaceReady(SURFACE);
   await main.waitFor("window.pageHost?.returns", 15_000);
   if (layout === "split") {
@@ -70,8 +73,8 @@ async function open(t: TestContext, layout: "single" | "split") {
       .then(outcome => { window.went = outcome; }, error => { window.went = { error: error.name === "AbortError" ? "AbortError" : error.message }; });
   })()`);
   const went = (frame: Frame) => frame.evaluate<unknown>("window.went ?? null");
-  /** `host.returns.arrived()` in a page; the answer once it comes, or "waiting" when none came within the time given. */
-  const arrived = (frame: Frame, waitMs = 0) => frame.evaluate<unknown>(`new Promise(resolve => { pageHost.returns.arrived().then(resolve, error => resolve({ error: error.message })); setTimeout(() => resolve("waiting"), ${waitMs || 5000}); })`, 15_000);
+  /** `host.returns.arrived()` in a page; settles directly to the carried trip, null, or an error object. */
+  const arrived = (frame: Frame) => frame.evaluate<unknown>("pageHost.returns.arrived().catch(error => ({ error: error.message }))", 15_000);
   return { browser, standIn, main, pane, other, side, source, settingsShown, trips, go, went, arrived };
 }
 
@@ -179,7 +182,7 @@ test("DRT-22 a page that ended its go gets nothing, nor does its next arrived();
   assert.equal(await browser.evaluate("document.body.dataset.desktopSurface"), "settings", "with no trip the settings stay where they are");
   await browser.evaluate("[...document.querySelectorAll('[data-cover-close]')].find(button => button.checkVisibility())?.click()");
   await browser.waitFor("document.body.dataset.desktopSurface !== 'settings'", 10_000);
-  assert.equal(await arrived(source, 1500), null, "the page that left gets nothing on its next arrived()");
+  assert.equal(await arrived(source), null, "the page that left gets nothing on its next arrived()");
 });
 
 test("DRT-25 two panes with the same page: the result goes to the pane that asked, the other pane's arrived() is null", { timeout: 150_000 }, async t => {
@@ -191,7 +194,7 @@ test("DRT-25 two panes with the same page: the result goes to the pane that aske
   await saveFirstModel(browser, standIn.baseUrl);
   await pane.waitFor("window.went !== undefined", 20_000);
   assert.deepEqual(await went(pane), { status: "ready", carry: CARRY }, "the pane that asked gets the result");
-  assert.equal(await arrived(other, 1500), null, "the same page in the other pane gets nothing");
+  assert.equal(await arrived(other), null, "the same page in the other pane gets nothing");
 });
 
 test("DRT-25 a page in the side cell: its go still waiting gets the result; it has no place, so a rebuilt one's arrived() gets nothing", { timeout: 150_000 }, async t => {
@@ -220,7 +223,7 @@ test("DRT-25 a page in the side cell: its go still waiting gets the result; it h
   await browser.click("[data-settings-return-bar] [data-return-bar-back]");
   await browser.waitFor("document.body.dataset.desktopSurface !== 'settings'", 15_000);
   await openShelf();
-  assert.equal(await arrived(side, 1500), null);
+  assert.equal(await arrived(side), null);
 });
 
 test("DRT-10 the Assistant's 继续接入 opens the connections page for the work shown; once connected the settings close onto that work", { timeout: 150_000 }, async t => {
@@ -232,7 +235,7 @@ test("DRT-10 the Assistant's 继续接入 opens the connections page for the wor
       card: { title: '接入工作服务', summary: '准备工作服务的接入', reference: { capability_id: 'connectors.setup.prepare', version: 1, provider_id: 'system.connectors' },
         input: { service_id: 'model-api', method: 'token', display_name: 'Work service' } } })
   }).then(async r => { const body = await r.json(); if (!r.ok) throw new Error(JSON.stringify(body)); return body; })`);
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?desktop=1` }, browser.sessionId));
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
   await openWork(browser, offered.work_id);
   const card = `[data-assistant-thread] > [data-card="${offered.card.card_id}"]`;
   await browser.click(`${card} [data-ix-action="run"]`);
@@ -313,8 +316,11 @@ test("DRT-23 and DRT-03 the person closes the settings themselves: read once, th
   await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'look'", 15_000);
   assert.match(await browser.evaluate<string>("document.querySelector('[data-settings-return-bar]').textContent"), /看完点「回去」/u);
   assert.equal(await browser.evaluate("document.querySelector('[data-return-bar-back] [data-slot=button-label]').textContent"), "回去");
-  await new Promise(resolve => setTimeout(resolve, 1500));
+  // Wait for model settings to finish hydrating and flush animation frames/microtasks — settings must stay open in look state.
+  await browser.waitFor("Boolean(document.querySelector('[data-model-settings]'))", 15_000);
+  await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
   assert.equal(await browser.evaluate("document.body.dataset.desktopSurface"), "settings", "a need met at the start never closes the settings on its own");
+  assert.deepEqual(await browser.evaluate("settledSeen"), [], "a need met at the start never settles on its own");
   // DRT-23: the person closes them: the need is read once and the page gets ready.
   await browser.evaluate(closeCover);
   await source.waitFor("window.went !== undefined", 15_000);
@@ -330,7 +336,7 @@ test("S-return-trip-source ④ a pane naming another pane is put on its own, and
   await browser.evaluate(`document.querySelector('[data-titlebar-tabs] .tab-item[aria-current]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 200, clientY: 20 }))`);
   await browser.waitFor("document.querySelector('[data-tab-menu-action=to-side]')?.checkVisibility()", 10_000);
   await browser.click("[data-tab-menu-action=to-side]");
-  await browser.waitFor(`document.querySelector('#side-panel iframe[data-pane-owner="side"]')?.contentDocument?.readyState === 'complete'`, 20_000);
+  await browser.waitFor(`(() => { const frame = document.querySelector('#side-panel iframe[data-pane-owner="side"]'); return frame?.contentDocument?.readyState === 'complete' && frame.contentWindow?.location?.href !== 'about:blank' && frame.contentWindow?.location?.origin === location.origin; })()`, 20_000);
   /** Runs in the side pane frame's own document (a world of its own there, so the message's source is that pane's window). */
   const inPane = async (expression: string) => {
     const object = await browser.command<{ result: { objectId?: string } }>("Runtime.evaluate", { expression: `document.querySelector('#side-panel iframe[data-pane-owner="side"]')` }, browser.sessionId);
@@ -342,15 +348,22 @@ test("S-return-trip-source ④ a pane naming another pane is put on its own, and
   const asked = (paneId: string) => ({ type: "workbench-open-settings", paneId, href: "/settings/models", need: { kind: "setup", authorization_id: "a-1" },
     from: { kind: "page", mount: "m-1", scope: "forged-scope", plugin: "4bf2ba62-9fbf-4992-afb8-a439d8224336", surface: SURFACE, place: { pane: "forged-pane", surface: SURFACE } } });
   // Neither the outer document itself nor a forged iframe[data-pane-owner] outside #side-panel may open settings.
-  await browser.evaluate(`(() => {
+  // Flush both postMessages behind a FIFO sentinel message + animation frame before removing the forged frame.
+  await browser.evaluate(`new Promise(resolve => {
+    const sentinel = 'return-trip-sentinel-' + Math.random();
+    const onMessage = event => {
+      if (event.data !== sentinel) return;
+      window.removeEventListener('message', onMessage);
+      requestAnimationFrame(() => { forged.remove(); requestAnimationFrame(resolve); });
+    };
+    window.addEventListener('message', onMessage);
     window.postMessage(${JSON.stringify(asked(own))}, location.origin);
     const forged = document.createElement('iframe'); forged.dataset.paneOwner = 'pane-1'; document.body.append(forged);
     const script = forged.contentDocument.createElement('script');
     script.textContent = 'parent.postMessage(' + ${JSON.stringify(JSON.stringify(asked("pane-1")))} + ', parent.location.origin)';
     forged.contentDocument.body.append(script);
-    setTimeout(() => forged.remove(), 400);
-  })()`);
-  await new Promise(resolve => setTimeout(resolve, 800));
+    window.postMessage(sentinel, location.origin);
+  })`);
   assert.equal(await settingsShown(), false, "a message from no trusted side pane frame opens nothing");
   // The real side pane's document names a forged pane and the platform's setup need: the trip is put on its own pane ("side"), and asks for what the address says.
   await inPane(`window.parent.postMessage(${JSON.stringify(asked("forged-pane"))}, location.origin)`);
@@ -368,7 +381,7 @@ test("DRT-10 going back from the connections page before connecting: back on the
       card: { title: '接入工作服务', summary: '准备工作服务的接入', reference: { capability_id: 'connectors.setup.prepare', version: 1, provider_id: 'system.connectors' },
         input: { service_id: 'model-api', method: 'token', display_name: 'Work service' } } })
   }).then(async r => { const body = await r.json(); if (!r.ok) throw new Error(JSON.stringify(body)); return body; })`);
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?desktop=1` }, browser.sessionId));
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
   await openWork(browser, offered.work_id);
   const card = `[data-assistant-thread] > [data-card="${offered.card.card_id}"]`;
   await browser.click(`${card} [data-ix-action="run"]`);
@@ -406,4 +419,101 @@ test("DRT-06 switching the language in settings reloads the page; the bar waits 
   assert.deepEqual(await arrived(source), { status: "ready", carry: CARRY }, "the page mounted again gets the trip it opened");
   assert.equal(await arrived(source), null, "the carried draft is delivered only once");
   assert.equal(await trips(), "");
+});
+
+// S-return-trip-source / S-return-trip-destination / S-return-trip-delivery browser refusals
+// (folded from tests/security-invariants-return-trips.e2e.test.ts):
+const RETURN_TRIPS_KEY = "molis-work:return-trips";
+
+async function openSecurityTrip(t: TestContext) {
+  const at = await open(t, "single");
+  if (!at) return null;
+  const { browser, standIn, source: page } = at;
+  const project = browser.projectId!;
+  const go = () => at.go(page, { kind: "model" }, CARRY);
+  const arrived = (waitMs = 3000) => page.evaluate<unknown>(`new Promise(resolve => { pageHost.returns.arrived().then(resolve, error => resolve({ error: error.message })); setTimeout(() => resolve("waiting"), ${waitMs}); })`, 15_000);
+  const stored = async () => JSON.parse(await browser.evaluate<string>(`sessionStorage.getItem(${JSON.stringify(RETURN_TRIPS_KEY)}) || "{}"`))[project] as Array<Record<string, unknown>> | undefined;
+  const store = (items: unknown[]) => browser.evaluate(`sessionStorage.setItem(${JSON.stringify(RETURN_TRIPS_KEY)}, ${JSON.stringify(JSON.stringify({ [project]: items }))})`);
+  const opened = async () => {
+    await go();
+    await browser.waitFor("document.querySelector('[data-settings-return-bar]')", 15_000);
+    const items = await stored();
+    assert.equal(items?.length, 1, JSON.stringify(items));
+    return items![0]!;
+  };
+  const settledAs = async (change: (trip: Record<string, unknown>) => Record<string, unknown>) => {
+    const trip = await opened(), now = await browser.evaluate<number>("Date.now()");
+    await store([change({ ...trip, outcome: { status: "ready", at: now }, expires_at: now + 60 * 60 * 1000 })]);
+    await browser.reloadPage();
+    await browser.evaluate(closeCover);
+    await browser.waitFor("document.body.dataset.desktopSurface !== 'settings'", 15_000);
+    await page.waitFor("window.pageHost?.returns", 20_000);
+    return arrived();
+  };
+  return { browser, standIn, page, go, arrived, stored, store, opened, settledAs };
+}
+
+test("S-return-trip-source a page's own storage never reaches the return trips: the same key lands under the page's prefix", { timeout: 120_000 }, async t => {
+  const at = await openSecurityTrip(t);
+  if (!at) return;
+  const { browser, page, arrived } = at;
+  const forged = JSON.stringify({ [browser.projectId!]: [{ v: 1, id: "forged", outcome: { status: "ready", at: 1 } }] });
+  await page.evaluate(`["molis-work:return-trips", "molis-work:return-window", "molis-work:return-window-handoff"].forEach(key => sessionStorage.setItem(key, ${JSON.stringify(forged)}))`);
+  await browser.waitFor(`Array.from({length:sessionStorage.length},(_,index)=>sessionStorage.key(index)).filter(key=>key!==null).some(key => key.startsWith("molis-plugin-page:") && key.endsWith(":molis-work:return-trips"))`, 10_000);
+  assert.equal(await browser.evaluate(`sessionStorage.getItem("molis-work:return-trips")`), null, "the outer key is untouched");
+  assert.notEqual(await browser.evaluate(`sessionStorage.getItem("molis-work:return-window")`), forged, "the window number is the outer document's own");
+  assert.equal(await arrived(), null, "nothing the page wrote is handed back to it");
+});
+
+test("S-return-trip-destination a settings address with return= opens no trip, and a stored trip given an address or a script surface is dropped whole", { timeout: 180_000 }, async t => {
+  const at = await openSecurityTrip(t);
+  if (!at) return;
+  const { browser, stored, settledAs } = at;
+  assert.equal(await settledAs(trip => ({ ...trip, href: "https://evil.example/" })), null, "a trip with an address is dropped");
+  assert.equal(await settledAs(trip => ({ ...trip, from: { ...trip.from as object, surface: "javascript:alert(1)" } })), null, "a trip with a script surface is dropped");
+  assert.deepEqual(await settledAs(trip => trip), { status: "ready", carry: CARRY }, "the same trip unchanged is handed back");
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?settingsPath=${encodeURIComponent("/settings/models?return=https://evil.example")}` }, browser.sessionId));
+  await browser.waitFor("document.body.dataset.desktopSurface === 'settings'", 15_000);
+  assert.equal(await browser.evaluate("document.querySelector('[data-settings-return-bar]')"), null, "an address opens no trip");
+  assert.equal(await stored(), undefined);
+  assert.equal(await browser.evaluate("location.origin"), browser.origin);
+});
+
+test("S-return-trip-delivery another window's trip is not handed over, and a save whose check fails settles nothing", { timeout: 180_000 }, async t => {
+  const at = await openSecurityTrip(t);
+  if (!at) return;
+  const { browser, standIn, page, go, settledAs } = at;
+  assert.equal(await settledAs(trip => ({ ...trip, window: "another-window" })), null, "a trip of another window is only read past");
+  await go();
+  await browser.waitFor("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState === 'waiting'", 15_000);
+  await browser.waitFor("document.querySelector('[data-model-settings] [data-model-template]')", 15_000);
+  await browser.click("[data-model-settings] [data-model-template=deepseek]");
+  await browser.waitFor("document.querySelector('[data-model-base-url]')?.value === 'https://api.deepseek.com'");
+  await browser.evaluate(`(() => { for (const [selector, value] of [["[data-model-base-url]", ${JSON.stringify(standIn.baseUrl)}], ["[data-model-api-key]", "stand-in-wrong-key-0123456789"]]) {
+    const field = document.querySelector(selector); field.value = value; field.dispatchEvent(new Event("input", { bubbles: true })); } })()`);
+  await browser.click("[data-model-save-check]");
+  await browser.waitFor("document.querySelector('[data-model-status]')?.hasAttribute('data-failed')", 20_000);
+  assert.equal(await browser.evaluate("document.body.dataset.desktopSurface"), "settings", "the settings stay open");
+  assert.equal(await browser.evaluate("document.querySelector('[data-settings-return-bar]')?.dataset.returnBarState"), "waiting");
+  assert.equal(await page.evaluate("window.went ?? null"), null, "the page is still waiting");
+  await browser.click("[data-settings-return-bar] [data-return-bar-back]");
+  await page.waitFor("window.went !== undefined", 15_000);
+  assert.deepEqual(await page.evaluate("window.went"), { status: "not_ready", carry: CARRY });
+});
+
+test("S-return-trip-delivery ⑯ a sign-in landing page starts as a new window: the trips it was handed are gone and none settles there", { timeout: 150_000 }, async t => {
+  const at = await openSecurityTrip(t);
+  if (!at) return;
+  const { browser, page, opened, stored } = at;
+  await opened();
+  const before = await browser.evaluate<string>("sessionStorage.getItem('molis-work:return-window')");
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${SURFACE}&settingsPath=${encodeURIComponent("/settings/connectors?setup=a-1")}` }, browser.sessionId));
+  await browser.waitFor("document.body.dataset.desktopSurface === 'settings'", 15_000);
+  assert.notEqual(await browser.evaluate("sessionStorage.getItem('molis-work:return-window')"), before, "a new window number");
+  assert.equal(await stored(), undefined, "the trips it was handed are removed");
+  assert.equal(await browser.evaluate("document.querySelector('[data-settings-return-bar]')"), null, "no bar");
+  await browser.evaluate(closeCover);
+  await browser.waitFor("document.body.dataset.desktopSurface !== 'settings'", 15_000);
+  await page.waitFor("window.pageHost?.returns", 20_000);
+  assert.equal(await at.arrived(1500), null, "nothing settled there reaches the page");
 });

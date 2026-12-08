@@ -18,18 +18,17 @@ const SPARK_BYTES = MATERIAL_BYTES;
 export const lingguangManifest: PluginManifest = {
   plugin_uuid: LINGGUANG_PLUGIN_ID,
   sync: lingguangSync,
-  version: "0.1.0",
   name: "灵光",
   name_text: { key: "lingguang.directory.name" },
   summary: "先记下想法，再决定留下或丢掉。", summary_text: { key: "lingguang.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-lingguang-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: localizeManifestPermissions([
     ...[...new Set([...LINGGUANG_ACTION_PERMISSIONS, ...Object.values(lingguangContentActions).flatMap(d => d.action.permissions)])].map(permission => ({ permission, reason: "读写交接内容" })),
     { permission: "storage:private", reason: "本机灵光库" },
   ], PERMISSION_REASONS),
-  capabilities: { provides: [], consumes: [] },
+  capabilities: { provides: [] },
   actions: localizeManifestActions([...LINGGUANG_ACTIONS, ...Object.values(lingguangContentActions)], ACTION_TEXT),
   databases: { partition: LINGGUANG_DATABASE },
   routes: [
@@ -61,6 +60,7 @@ export const lingguangManifest: PluginManifest = {
       }],
     },
     contributions: [LINGGUANG_UI_CONTRIBUTION_ID],
+    search_row: { selector: "[data-lingguang-id]", id_dataset: "lingguangId" },
     views: [
       { view_id: "workbench", refresh: { revalidate_on_visible: true }, slot: "stage", title: "灵光", title_text: { key: "lingguang.directory.view-workbench" }, contribution_id: LINGGUANG_UI_CONTRIBUTION_ID, icon: "idea", order: 10, accepts_objects: true },
       { view_id: "island", refresh: { revalidate_on_visible: true }, slot: "island", title: "灵光", title_text: { key: "lingguang.directory.view-island" }, contribution_id: LINGGUANG_UI_CONTRIBUTION_ID, icon: "idea", hue: "yellow", order: 10, group: "personal" },

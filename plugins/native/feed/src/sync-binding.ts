@@ -1,5 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginStartContext, PluginSyncBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PartitionSyncContext, PluginSyncBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SyncBlobReference } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { createSyncJsonContent, syncTupleLocation } from "@molis-ai/molis-work-plugin-sdk";
 import { FEED_CONTENT_REPLICA_ID } from "./contract/feed.js";
@@ -22,6 +22,8 @@ export interface FeedSyncHooks {
   holdSyncedBodies?(groups: readonly FeedSyncBodyGroup[]): Promise<void>;
   /** Wakes background reconciliation after synced message rows are applied or recovered. */
   onBodiesApplied?(): void;
+  /** Re-arms due registrations after synced source rows are applied or recovered. */
+  onSourcesApplied?(): void;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -197,7 +199,21 @@ function wrapMessagesBinding(base: PluginSyncBinding, hooks?: FeedSyncHooks): Pl
   };
 }
 
-export function syncBindings(context: PluginStartContext, hooks?: FeedSyncHooks): PluginSyncBinding[] {
+function wrapReplicaAfterApply(base: PluginSyncBinding, onApplied?: () => void): PluginSyncBinding {
+  if (!onApplied) return base;
+  const baseReplica = base.replica;
+  return {
+    ...base,
+    replica: {
+      ...baseReplica,
+      receive(event, options) { baseReplica.receive(event, options); onApplied(); },
+      resolve(key, choice, expectedRevision, expectedState) { baseReplica.resolve(key, choice, expectedRevision, expectedState); onApplied(); },
+      ...(baseReplica.restoreRecovery ? { restoreRecovery(id, choice, expectedRevision) { baseReplica.restoreRecovery!(id, choice, expectedRevision); onApplied(); } } : {}),
+    },
+  };
+}
+
+export function syncBindings(context: PartitionSyncContext, hooks?: FeedSyncHooks): PluginSyncBinding[] {
   const scope = context.sync;
   if (!scope) return [];
   const service = context.services?.sync;
@@ -205,7 +221,7 @@ export function syncBindings(context: PluginStartContext, hooks?: FeedSyncHooks)
     throw new ActionError("actions.unredeemed", "个人空间同步服务未提供");
   }
   return [
-    service.sections("source_descriptions", sourceSections),
+    wrapReplicaAfterApply(service.sections("source_descriptions", sourceSections), hooks?.onSourcesApplied),
     wrapMessagesBinding(service.sections("messages", messageSections), hooks),
     {
       collection_id: "capture_rules",

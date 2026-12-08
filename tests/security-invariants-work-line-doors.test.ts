@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { AcceptanceReadResult, AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import type { AcceptanceReadResult } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 import { SHELF_ADMIT_ACTION } from "@molis-ai/molis-work-module-shelf/contract";
@@ -35,10 +35,10 @@ test("S-work-line-person-doors WLN-39 PWA-144: a plugin's page gets nothing thro
   const opened = await post("/api/host/plugin-pages", { plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" });
   assert.equal(opened.status, 200, await opened.clone().text());
   const { page_id } = await opened.json() as { page_id: string };
-  const task = { source: { capability_id: "x.background.tasks", version: 1, provider_id: "efad7e9e-694e-4df7-9119-0321392b210c" }, subject: SUBJECT.subject };
+  const task = { source: { capability_id: "x.background.tasks", provider_id: "efad7e9e-694e-4df7-9119-0321392b210c" }, subject: SUBJECT.subject };
   const doors: Array<[string, unknown]> = [
     ["/api/mainline/line", window], ["/api/mainline/waiting", {}], ["/api/mainline/tasks", {}],
-    ["/api/mainline/tasks/command", { ...task, command: { capability_id: "x.stop", version: 1, provider_id: "efad7e9e-694e-4df7-9119-0321392b210c" } }],
+    ["/api/mainline/tasks/command", { ...task, command: { capability_id: "x.stop", provider_id: "efad7e9e-694e-4df7-9119-0321392b210c" } }],
     ["/api/mainline/tasks/decide", { ...task, decision: "q1", role: "approve" }],
     ["/api/mainline/place", { task: SUBJECT.subject, to: { kind: "none" } }],
     ["/api/mainline/open", { subject: SUBJECT.subject }],
@@ -73,10 +73,18 @@ test("S-work-line-person-doors PWA-144: the person's doors take who is asking fr
   const f = await serveHomeRuntime(t), project = await f.project("Person doors"), other = await f.project("Elsewhere");
   const post = (projectId: string, path: string, body: unknown) => f.request(`/projects/${projectId}${path}`, { method: "POST", body });
   assert.equal((await post(project.project_id, "/api/acceptance/requirements", { subject: SUBJECT, requirements: ASKED })).status, 200);
+  // SLIM-20-L1s / SLIM-20-L1-resource: the buffered reader counts UTF-8 bytes before dispatch.
+  const envelope = { subjects: [SUBJECT], padding: "界" };
+  envelope.padding += "a".repeat(256 * 1024 - Buffer.byteLength(JSON.stringify(envelope)));
+  assert.equal((await post(project.project_id, "/api/acceptance/read", envelope)).status, 200);
+  assert.equal((await post(project.project_id, "/api/acceptance/read", { ...envelope, padding: envelope.padding + "!" })).status, 413);
+  const oversized = [{ ...ASKED[0], statement: "界".repeat(90_000) }];
+  assert.equal((await post(project.project_id, "/api/acceptance/requirements", { subject: SUBJECT, requirements: oversized })).status, 413);
   // W1-b: extra fields that claim an identity are not part of the contract; they are dropped before the handler, so the read is the
   // person's plain one in this project, whatever the body claimed.
   const plain = await (await post(project.project_id, "/api/acceptance/read", { subjects: [SUBJECT] })).json() as AcceptanceReadResult;
   assert.notDeepEqual(plain.views[0]!.requirements, []);
+  assert.equal(plain.views[0]!.requirements[0]!.statement, ASKED[0]!.statement);
   for (const claim of [{ actor_id: "agent:assistant" }, { audience: "agent", principal: { kind: "assistant" } }, { project_id: other.project_id }, { person: true }]) {
     const claimed = await post(project.project_id, "/api/acceptance/read", { subjects: [SUBJECT], ...claim });
     assert.equal(claimed.status, 200, `a claim of ${Object.keys(claim)[0]} in the body is dropped`);

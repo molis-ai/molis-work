@@ -11,7 +11,9 @@ import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis
 import { callAs, callerPlugin, issuedCaller, registerProbe, startPlugin } from "./fixtures/plugin-callers.js";
 
 import { hostOwnCall } from "./fixtures/principals.js";
-const counter: ActionDefinition<{ amount: number }, number> = { capability_id: "host.counter.add", version: 1, operation: "command",
+import { hostPluginPermits } from "./fixtures/plugin-permits.js";
+import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+const counter: ActionDefinition<{ amount: number }, number> = { capability_id: "host.counter.add", operation: "command",
   action: { title: "累计", description: "累计项目值", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "mcp"],
     permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { amount: { type: "integer" } }, required: ["amount"] },
     output_schema: { type: "integer" } } };
@@ -20,7 +22,7 @@ const context = (id: string): ActionCallContext => ({ actor_id: "alice", project
 
 test("a Plugin action can await a nested Host action without waiting behind itself", { timeout: 2_000 }, async () => {
   const host = new LocalHost({ runtimeFactory: { open: () => ({ value: 0 }), close: () => {} } });
-  const read: ActionDefinition<undefined, number> = { capability_id: "nested.read", version: 1, operation: "query",
+  const read: ActionDefinition<undefined, number> = { capability_id: "nested.read", operation: "query",
     action: { ...counter.action, title: "读取", kind: "query", effect: "read", input_schema: {} } };
   host.registerAction(read, runtime => runtime.value);
   host.registerAction(counter, async (runtime, input) => {
@@ -56,7 +58,7 @@ test("the Host's project client and action callers use one registration, one que
     assert.equal(opens, 1);
     await assert.rejects(client.invoke(context("a"), counter, { amount: "invalid" }), { code: "actions.input_invalid" });
     await assert.rejects(client.invoke(context("b"), counter, { amount: 10 }), { code: "actions.scope_mismatch" });
-    await assert.rejects(client.invoke({ ...context("a"), allowed_capability_ids: [] }, counter, { amount: 10 }), { code: "actions.forbidden" });
+    await assert.rejects(client.invoke({ ...context("a"), allowed_actions: [] }, counter, { amount: 10 }), { code: "actions.forbidden" });
     assert.equal(await host.actionClient(ref("a")).invoke(hostOwnCall(ref("a")), counter, { amount: 0 }), 3);
   } finally { release(); await host.close(); }
   assert.equal(closes, 1);
@@ -163,7 +165,7 @@ test("existing project workspace capability is discoverable and executable throu
     const service = host.actionClient(project);
     const folders = await service.invoke(c, projectDirectoryActions.get, {}) as ProjectDirectories;
     assert.equal(folders.project_id, created.project_id);
-    assert.deepEqual(folders.directories.map(row => row.roles), [["output"]], "a new project has its one output");
+    assert.deepEqual(folders.directories.map(row => [row.default, row.access]), [[true, "read_write"]], "a new project has its one default directory");
     const ports = createActionMcpPorts({ service, context: () => c, serverInfo: { name: "local-host", version: "1" } });
     const name = actionMcpToolName(projectDirectoryActions.get);
     assert.ok((await ports.tools).some(tool => tool.name === name));
@@ -201,7 +203,7 @@ test("failed Runtime activation withdraws its actions before a fresh activation"
     open: reference => {
       attempts++;
       host.actionRegistry(reference).registerProvider({ provider: { provider_id: "activation", title: "Activation", kind: "plugin" },
-        definitions: [counter], handlers: [{ capability_id: counter.capability_id, version: 1, handle: () => attempts }] });
+        definitions: [counter], handlers: [{ capability_id: counter.capability_id, handle: () => attempts }] });
       if (attempts === 1) throw new Error("activation failed");
       return {};
     }, close: () => {},
@@ -320,27 +322,31 @@ function settlements() {
   const actionSettled: NonNullable<LocalHostOptions<object>["actionSettled"]> = (settledCaller, action, outcome) => {
     rows.push({ call_id: settledCaller.call_id, actor_id: settledCaller.actor_id, capability_id: action.capability_id, provider_id: action.provider_id, operation: action.operation,
       title: action.title, provider_title: action.provider_title, ok: outcome.ok, ...(outcome.ok ? {} : { code: outcome.code, ...(outcome.refused ? { refused: outcome.refused } : {}) }),
-      ...(action.path ? { path: action.path } : {}) });
+      ...("path" in action && typeof action.path === "string" ? { path: action.path } : {}) });
   };
   return { rows, actionSettled };
 }
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
-const note: ActionDefinition<{ text: string }, string> = { capability_id: "host.notes.record", version: 1, operation: "command",
+const note: ActionDefinition<{ text: string }, string> = { capability_id: "host.notes.record", operation: "command",
   action: { ...counter.action, title: "记录", input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] }, output_schema: { type: "string" } } };
-const broken: ActionDefinition<Record<string, never>, string> = { capability_id: "host.notes.broken", version: 1, operation: "command",
+const broken: ActionDefinition<Record<string, never>, string> = { capability_id: "host.notes.broken", operation: "command",
   action: { ...counter.action, title: "坏掉的", input_schema: { type: "object" }, output_schema: { type: "string" } } };
-const syncCounter: ActionDefinition<number, number> = { capability_id: "host.counter.sync", version: 1, operation: "command",
+const syncCounter: ActionDefinition<number, number> = { capability_id: "host.counter.sync", operation: "command",
   action: { ...counter.action, title: "同步累计", audiences: ["plugin"], input_schema: { type: "integer" } } };
 /** A plugin started in a bare Host's project, acting for alice: its synchronous calls present the caller the Host issued it. */
+/** The plugin `pluginCaller` starts. */
+const SYNC_PLUGIN = testPluginUuid("com.example.sync");
 async function pluginCaller(host: Parameters<typeof startPlugin>[0], project: ReturnType<typeof ref>, store: LocalProjectDatabase): Promise<ActionCallContext> {
-  const probe = registerProbe(host.actionRegistry(project), "project"), plugin = callerPlugin("sync", "project");
+  const probe = registerProbe(host.actionRegistry(project), "project"), plugin = callerPlugin("sync");
   await startPlugin(host, project, store, plugin, { actorId: "alice" });
   return callAs(await issuedCaller(probe, plugin, project.project_id), []);
 }
 
 test("every route into an action is settled exactly once, each operation with its own id", async () => {
   const { rows, actionSettled } = settlements();
-  const host = new LocalHost({ runtimeFactory: { open: () => ({ total: 0 }), close: () => {} }, actionSettled });
+  // A Home-less Host's own permission chain (batch 113 P 0a): the plugin `pluginCaller` starts is enabled in its space.
+  const permits = hostPluginPermits(SYNC_PLUGIN);
+  const host = new LocalHost({ runtimeFactory: { open: () => ({ total: 0 }), close: () => {} }, actionSettled, pluginPermits: permits.pluginPermits });
   const project = ref("routes"), caller = context("routes"), noted: Array<string | undefined> = [];
   const directory = await mkdtemp(join(tmpdir(), "host-actions-")), store = new LocalProjectDatabase(join(directory, "project.db"));
   const homeRead = { ...counter, capability_id: "host.home.read", action: { ...counter.action, title: "首页读取", scope: "home" as const } };
@@ -375,7 +381,7 @@ test("every route into an action is settled exactly once, each operation with it
     assert.equal(noted[0], rows.at(-1)!.call_id, "the handler of a Host action is given the id its settlement carries");
     await settledOnce(() => host.actionClient(project).invoke(hostOwnCall(project), broken, {}),
       { title: "坏掉的", ok: false, code: undefined, refused: undefined, path: undefined, operation: "command" });
-    await settledOnce(() => host.actionClient(project).invoke(caller, { capability_id: "host.nowhere", version: 1 }, {}),
+    await settledOnce(() => host.actionClient(project).invoke(caller, { capability_id: "host.nowhere" }, {}),
       { operation: "unknown", title: "host.nowhere", provider_title: "", ok: false, code: "actions.missing", refused: true });
     await settledOnce(() => host.actionClient(project).invoke(caller, counter, { amount: "x" }), { title: "累计", ok: false, code: "actions.input_invalid", refused: true });
     await settledOnce(() => host.actionClient(project).invoke(hostOwnCall(project), { ...counter, capability_id: "host.counter.unregistered" }, { amount: 1 }),
@@ -384,7 +390,7 @@ test("every route into an action is settled exactly once, each operation with it
     await assert.rejects(host.actionClient(project).invoke(hostOwnCall(project), lookalike, {}), error => error === ownerFailure);
     assert.deepEqual([rows.at(-1)!.code, rows.at(-1)!.refused], ["kernel.capability_missing", undefined]);
     assert.equal(new Set(rows.map(row => row.call_id)).size, rows.length, "operations do not share ids");
-  } finally { await host.close(); store.close(); await rm(directory, { recursive: true, force: true }); }
+  } finally { await host.close(); permits.close(); store.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
 test("a project-client call made while an action is handled belongs to the same operation", async () => {
@@ -407,7 +413,8 @@ test("a project-client call made while an action is handled belongs to the same 
 test("the host's availability policy refuses before dispatch on every route into an action, and each refusal is settled", async () => {
   const { rows, actionSettled } = settlements();
   let policy: ActionAvailability = { available: true }, ran = 0;
-  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, actionAvailability: () => policy, actionSettled });
+  const permits = hostPluginPermits(SYNC_PLUGIN);
+  const host = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, actionAvailability: () => policy, actionSettled, pluginPermits: permits.pluginPermits });
   const project = ref("policy"), homeRead = { ...counter, capability_id: "host.home.policy", action: { ...counter.action, scope: "home" as const } };
   const directory = await mkdtemp(join(tmpdir(), "host-actions-")), store = new LocalProjectDatabase(join(directory, "project.db"));
   host.registerAction(counter, () => ++ran);
@@ -425,7 +432,7 @@ test("the host's availability policy refuses before dispatch on every route into
     assert.equal(ran, 0, "no handler was entered");
     assert.deepEqual(rows.slice(setup).map(row => [row.title, row.ok, row.code, row.refused, row.actor_id]), [["累计", false, "actions.plugin_disabled", true, "alice"],
       ["累计", false, "actions.plugin_disabled", true, "local-host"], ["累计", false, "actions.plugin_disabled", true, "alice"], ["同步累计", false, "actions.plugin_disabled", true, "alice"]]);
-  } finally { await host.close(); store.close(); await rm(directory, { recursive: true, force: true }); }
+  } finally { await host.close(); permits.close(); store.close(); await rm(directory, { recursive: true, force: true }); }
 });
 
 test("an id registered only for another project is refused as missing and described by the caller's reference alone", async () => {

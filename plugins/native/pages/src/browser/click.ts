@@ -1,6 +1,6 @@
-import { blankLeaving, dropBlank } from "./blank.js";
+import { loadList, readDocuments } from "./library.js";
 import { clearPicked, togglePicked } from "./context.js";
-import { assertReadable, createPage, exportDocument, loadList, movePage, openDocument, openVersionDiff, persist, printDocument, publishPage, saveOpen, toggleStar } from "./document.js";
+import { assertReadable, createPage, exportDocument, movePage, openDocument, openVersionDiff, persist, printDocument, publishPage, saveOpen, toggleStar } from "./document.js";
 import { stop } from "./dom.js";
 import { closeEditor, draftOf, remember, storeDocument } from "./editor.js";
 import { toggleFolder } from "./list.js";
@@ -65,7 +65,7 @@ async function menuClick(page: PagesPage, event: MouseEvent, hit: Hit): Promise<
     if (!folder) return true;
     const title = await askName(page, uiText.text("pages.folder.name"), folder.title, (name) => page.api("POST", "/folders/" + encodeURIComponent(folder.id), { title: name }));
     if (title == null) return true;
-    await loadList(page);
+    await loadList(page, { subjects: [{ kind: "pages_folder", id: folder.id }] });
     return true;
   }
   const folderDelete = hit("[data-pages-folder-delete]");
@@ -137,9 +137,7 @@ async function documentClick(page: PagesPage, event: MouseEvent, hit: Hit): Prom
     if (page.saveTimer || page.dirty) await persist(page); else await page.saveQueue;
     if (seq !== page.selectionSeq) return;
     page.dirty = false;
-    const left = blankLeaving(page);
     closeEditor(page);
-    await dropBlank(page, left);
     await loadList(page);
     return;
   }
@@ -149,13 +147,13 @@ async function documentClick(page: PagesPage, event: MouseEvent, hit: Hit): Prom
     await persist(page);
     if (page.sel?.id !== id || page.editorEpoch !== epoch) return;
     const draft = draftOf(page);
-    const payload = await page.api<DocumentAnswer>("POST", pageTail(id, "/extract"), {});
+    const payload = await page.api<DocumentAnswer & { created: DocumentAnswer["document"][] }>("POST", pageTail(id, "/extract"), {});
     storeDocument(page, payload.document);
     if (page.sel?.id === id && page.editorEpoch === epoch) {
-      if (draft && page.editRev === draft.version && !page.dirty && !page.saveTimer) { remember(page, payload.document, true); page.editRev += 1; }
+      if (draft && page.editRev === draft.version && !page.dirty && !page.saveTimer) { remember(page, payload.document); page.editRev += 1; }
       else await persist(page);
     }
-    await loadList(page);
+    await readDocuments(page, [id, ...payload.created.map(document => document.id)]);
     return;
   }
   if (hit("[data-pages-promote]") && page.sel) {
@@ -184,7 +182,7 @@ async function documentClick(page: PagesPage, event: MouseEvent, hit: Hit): Prom
     const ok = await ask(page, uiText.text("pages.doc.delete-confirm"), uiText.text("pages.action.delete"), () => page.api("POST", pageTail(id, "/delete"), {}));
     if (!ok) return;
     closeEditor(page);
-    await loadList(page);
+    await readDocuments(page, [id]);
   }
 }
 

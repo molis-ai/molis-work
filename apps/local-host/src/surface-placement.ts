@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { ActionError, bindActionClient, findSubjectReader, isSubjectReader, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, READ_ONLY_EFFECTS, bindActionClient, findSubjectReader, isSubjectReader, narrowAllowedEffects, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { placementActions, PLACEMENT_PROVIDER_ID, type PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import type { SurfaceItem } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
@@ -34,7 +34,7 @@ export function bindSurfacePlacement(sample: HomeReadSample, route: Route, item:
   metadata: readonly Registered[]): SurfacePlacementTarget | undefined {
   if (item.form !== "card" || item.state !== "ok" || !item.actions.some(operation => operation.ref === kind) || !isSafeSurfaceReader(route.reader)) return undefined;
   const form = presentationFormFields(route.object, "card"), subject = item.subject;
-  const original = findSubjectReader(sample.directory.filter(view => view.action.scope === route.reader.action.scope), subject.kind);
+  const original = findSubjectReader(sample.directory.filter(view => view.action.scope === route.reader.action.scope), subject.kind, { provider_id: route.reader.provider.provider_id });
   if (!form || original.found !== "one" || original.view !== route.reader) return undefined;
   const available = kind === "hand_off" ? availableSurfaceReceivers(sample) : undefined;
   if (available && !available.length) return undefined;
@@ -89,7 +89,7 @@ export async function prepareSurfacePlacement(context: SurfaceProjectContext, bo
   const valid = checkDirectory(bound, context, () => { current(); source.current?.(); source.beforeWrite?.(); });
   const version = () => surfaceOfferOperation(context, valid).version(bound.object);
   await version();
-  const client = bindActionClient(context.client, () => ({ ...context.caller, query_only: true, read_only_effects: true }));
+  const client = bindActionClient(context.client, () => ({ ...context.caller, query_only: true, allowed_effects: narrowAllowedEffects(context.caller.allowed_effects, READ_ONLY_EFFECTS) }));
   const call: SurfacePlacementCall = protectedCall(context, bound, "describe");
   const description = await withSurfacePlacementCall(call, () => client.invoke(action("describe"), { object: bound.source }, controlFor(context, valid)));
   if (description.state !== "ok" || !call.checkedRevision || description.object.project_id !== bound.source.project_id) throw homeChanged();

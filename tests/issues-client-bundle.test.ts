@@ -36,7 +36,7 @@ test("RAC-138 every word the Issue page says has a stable key with both language
     addRef(permission.reason_text);
   }
   for (const action of issuesManifest.actions ?? []) {
-    if (["issues.create", "issues.delete"].includes(action.capability_id)) used.add(`issues.capability-library.${action.capability_id.replaceAll(".", "-")}-v${action.version}.title`);
+    if (["issues.create", "issues.delete"].includes(action.capability_id)) used.add(`issues.capability-library.${action.capability_id.replaceAll(".", "-")}-v1.title`);
     addRef(action.action.title_text);
     addRef(action.action.description_text);
   }

@@ -13,7 +13,7 @@ const kept = (letter: string, limit: number) => letter.repeat(limit - 1) + "😀
 
 const PROJECT = "project-whole-character-text";
 const STATIONS = [{ plugin: "feed" }, { plugin: "pages" }];
-const TICKET = { capability_id: "fixture.tickets.create", version: 1, provider_id: "prov-tickets" };
+const TICKET = { capability_id: "fixture.tickets.create", provider_id: "prov-tickets" };
 
 interface Texts { title_template: string; body_template: string; instructions: string }
 interface Flow { workflow_id: string; links: Texts[] }
@@ -26,9 +26,9 @@ async function setup(properties: Record<string, unknown> = {}) {
   const content = {
     stations: async () => ["feed", "pages"].map(plugin => ({ plugin, label: plugin, icon: "x", supported: true, can_start_blank: false, receives: true })),
     resolveStation: async (station: { plugin: string }) => ({ ...station, content: { provider_id: `prov-${station.plugin}`, actions: {
-      list: { capability_id: `${station.plugin}.l`, version: 1 }, read: { capability_id: `${station.plugin}.r`, version: 1 }, receive: { capability_id: `${station.plugin}.v`, version: 1 } } } }),
+      list: { capability_id: `${station.plugin}.l` }, read: { capability_id: `${station.plugin}.r` }, receive: { capability_id: `${station.plugin}.v` } } } }),
   };
-  const ticket = { capability_id: TICKET.capability_id, version: TICKET.version, provider: { provider_id: TICKET.provider_id, title: "工单" }, operation: "command", availability: { available: true },
+  const ticket = { capability_id: TICKET.capability_id, provider: { provider_id: TICKET.provider_id, title: "工单" }, operation: "command", availability: { available: true },
     action: { title: "新建工单", description: "建一张工单", kind: "operation", effect: "local_write", audiences: ["workflow"], input_schema: { type: "object", properties } } };
   const ports: WorkflowsActionPorts = {
     ...ownWorkflowsStores(run => run(store)), content: () => content, textModel: () => ({ available: false, code: "actions.connection_required", reason: "还没有可用的文字模型" }),
@@ -78,7 +78,7 @@ test("RAC-1966 the label of an action's input field is cut to 120 whole characte
     described: { type: "string", description: over("d", 120) },
   });
   try {
-    const { actions } = await call<{ actions: Choice[] }>(w.actionSteps, {});
+    const { items: actions } = await call<{ items: Choice[] }>(w.actionSteps, {});
     const titles = Object.fromEntries(actions[0]!.fields.map(field => [field.name, field.title]));
     assert.equal(titles.named, kept("t", 120));
     assert.equal(titles.described, kept("d", 120));
@@ -94,7 +94,7 @@ test("RAC-1967 a field label that fits is kept as it was, one character over is 
     bare: { type: "string" },
   });
   try {
-    const { actions } = await call<{ actions: Choice[] }>(w.actionSteps, {});
+    const { items: actions } = await call<{ items: Choice[] }>(w.actionSteps, {});
     const titles = Object.fromEntries(actions[0]!.fields.map(field => [field.name, field.title]));
     // 120 emoji is 240 UTF-16 units: it fits.
     assert.equal(titles.exact, "😀".repeat(120));

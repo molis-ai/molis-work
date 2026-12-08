@@ -64,7 +64,7 @@ export function riskPage(host: RiskHost, render: (page: RiskPage) => void): Risk
     async call<O>(capability: string, input: unknown): Promise<O> {
       const version = VERSIONS[capability];
       if (version === undefined) throw new Error(`unknown action ${capability}`);
-      try { return await host.invokeAction<O>({ capability_id: capability, version }, input); }
+      try { return await host.invokeAction<O>({ capability_id: capability }, input); }
       catch (error) {
         const failure = failureOf(error);
         const body = failure.body as { details?: Record<string, unknown> } | undefined;

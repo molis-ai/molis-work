@@ -1,14 +1,17 @@
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
-  PluginDatabaseDeclaration, PluginDefinition, PluginManifest, PluginProjectDatabaseTransaction,
+  PluginDatabaseDeclaration, PluginDatabaseTransaction, PluginDefinition, PluginManifest,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, partitionPluginScope, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
+import { partitionDatabasePath } from "@molis-ai/molis-work-module-projects";
+import { ensureStorageSpace, openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -27,24 +30,24 @@ interface ProbeInput { readonly name: string; readonly step: Step }
 /** A plugin that exists only for the test, with a table of its own in the project's library and the journal permission. */
 function probe() {
   const short = "savepointprobe", id = testPluginUuid(`com.example.${short}`), read = `${short}:read`, write = `${short}:write`;
-  const gate = { hook: () => {}, value: undefined as unknown, kept: undefined as PluginProjectDatabaseTransaction | undefined };
+  const gate = { hook: () => {}, value: undefined as unknown, kept: undefined as PluginDatabaseTransaction | undefined };
   const table: PluginDatabaseDeclaration = { version: 1, read_permission: read, write_permission: write,
     schema: `CREATE TABLE ${short}_notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL);` };
-  const act: ActionDefinition<ProbeInput, boolean> = { capability_id: `${id}.act`, version: 1, operation: "command", action: { scope: "project", audiences: ["user"],
+  const act: ActionDefinition<ProbeInput, boolean> = { capability_id: `${id}.act`, operation: "command", action: { scope: "project", audiences: ["user"],
     permissions: [write], subject_kinds: [], scheduling: "concurrent", title: "写几项并撤销一部分", description: "写几项并撤销一部分", kind: "operation", effect: "local_write",
     input_schema: { type: "object", required: ["name", "step"], properties: { name: { type: "string" }, step: { type: "string" } } },
     output_schema: { type: "boolean" } } };
-  const manifest: PluginManifest = { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
-    publisher: { publisher_id: "molis", signature: `probe-${short}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const manifest: PluginManifest = { plugin_uuid: id, name: id, kind: "app",
+    publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: ["storage:private", read, write, JOURNAL].map(permission => ({ permission, reason: "写自己的数据" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [act], databases: { project: table },
-    upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
-  const insert = (tx: PluginProjectDatabaseTransaction, text: string) => tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [text]);
-  const event = (tx: PluginProjectDatabaseTransaction, name: string) => tx.journal.appendEvent({ eventId: `ev-${name}`, actorId: OWNER, type: "probe.noted",
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [act], databases: { partition: table },
+ };
+  const insert = (tx: PluginDatabaseTransaction, text: string) => tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [text]);
+  const event = (tx: PluginDatabaseTransaction, name: string) => tx.journal!.appendEvent({ eventId: `ev-${name}`, actorId: OWNER, type: "probe.noted",
     objectType: "probe", objectId: name, reason: "测试", payload: { name }, at: AT });
-  const definition: PluginDefinition = { manifest, start(context) {
+  const definition: PluginDefinition = { manifest, async start(context) {
     return { kind: "app", views: [], actions: [{ ...act, handle: async (_caller, raw) => {
-      const { name, step } = raw as ProbeInput, database = context.services!.project_database!, none = async () => {};
+      const { name, step } = raw as ProbeInput, database = context.services!.database!, none = async () => {};
       await database.transaction(none, tx => {
         insert(tx, `${name}:outer`);
         switch (step) {
@@ -92,25 +95,33 @@ function probe() {
 }
 
 async function platform(t: TestContext) {
-  const home = mkdtempSync(join(tmpdir(), "plugin-savepoint-")), file = join(home, "project.db");
+  const home = mkdtempSync(join(tmpdir(), "plugin-savepoint-")), file = partitionDatabasePath(home, DEMO_PROJECT_ID);
+  mkdirSync(dirname(file), { recursive: true });
+  ensureStorageSpace(home);
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), actions = pluginActions(store, DEMO_PROJECT_ID);
   const ports = { db: store.db, appendEvent: (event: Parameters<LocalProjectDatabase["appendEvent"]>[0]) => store.appendEvent(event),
     eventCursor: (projectId: string) => store.eventCursor(projectId) };
+  const main = probe();
+  const scope = partitionPluginScope(home, DEMO_PROJECT_ID, main.id, main.id);
   const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: HOST_ACTOR, db: store.db, journal: store,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
-    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), home: null });
+    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
+    home: testPluginPlatformHome(home, () => null), partitionScope: scope });
   t.after(async () => {
     try {
       await running.closeCoordination();
       for (const instance of running.runtime.list()) if (instance.state === "running") await running.runtime.stop(instance.install_id);
     } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
   });
-  const main = probe();
-  assert.deepEqual((await running.start([{ definition: main.definition, bundled: true }])).running, [main.id]);
-  const notes = (name: string) => (store.db.prepare(`SELECT text FROM ${main.short}_notes WHERE text LIKE ? ORDER BY id`).all(`${name}:%`) as Array<{ text: string }>)
-    .map(row => row.text.slice(name.length + 1));
-  const event = (name: string) => store.db.prepare("SELECT 1 FROM events WHERE event_id = ?").get(`ev-${name}`) !== undefined;
+  assert.deepEqual((await running.start([{ definition: main.definition }])).running, [main.id]);
+  const readOwn = <T>(use: (db: ReturnType<typeof openSqliteConnection>) => T): T => {
+    const db = openSqliteConnection(scope.libraryPath(), { readonly: true });
+    try { return use(db); } finally { db.close(); }
+  };
+  const notes = (name: string) => readOwn(db => (db.prepare(`SELECT text FROM ${main.short}_notes WHERE text LIKE ? ORDER BY id`).all(`${name}:%`) as Array<{ text: string }>)
+    .map(row => row.text.slice(name.length + 1)));
+  const event = (name: string) => readOwn(db => db.prepare("SELECT 1 FROM events WHERE event_id = ?").get(`ev-${name}`) !== undefined);
   return { client: actions.client, main, notes, event };
 }
 

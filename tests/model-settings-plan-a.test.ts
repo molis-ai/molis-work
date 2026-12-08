@@ -59,7 +59,8 @@ test("ASC-60 a draft asks for one key and says where to get it; what its templat
   assert.doesNotMatch(filled, /class="mw-collapsible model-advanced"[^>]*open/, "高级 starts folded");
   assert.match(filled, /data-connection-progress data-state="running"/, "the first key shows its steps");
   assert.match(filled, /第 1 步，共 3 步：填密钥/);
-  assert.match(filled, /data-model-save=""[^>]*>[\s\S]*?保存并检查[\s\S]*?mw-btn__key/, "one primary action that checks before it saves, with its key");
+  assert.match(filled, /data-model-save=""[^>]*>[\s\S]*?保存[\s\S]*?mw-btn__key/, "one primary direct-save action with its key");
+  assert.match(filled, /data-model-save-check=""[^>]*>[\s\S]*?保存并检查/, "explicit secondary check-and-save button remains offered");
 
   const compatible = draft("beta");
   assert.match(before(compatible), /data-model-base-url/, "a template that cannot know the address asks for it on the default path");
@@ -75,7 +76,7 @@ test("ASC-61 a saved provider reads as four plain rows: its key, whether it answ
     providers: [provider({ models: [{ model_id: "a", enabled: true }, { model_id: "b", enabled: true }, { model_id: "c", enabled: true }] }), second],
     health: [{ ...providerHealth(provider(), true), ...(last ? { last_check: last } : {}) }, providerHealth(second, true)],
     selected_provider_id: selected,
-    connections: [{ connection_id: "conn-alpha", service_id: "model-api", display_name: "Alpha 密钥", auth_method: "token", source: "managed", state: "connected", account_label: null }],
+    connections: [{ connection_id: "conn-alpha", service_id: "model-api", display_name: "Alpha 密钥", auth_method: "token", source: "managed", enabled: true, state: "connected", account_label: null }],
     selected_connection_ids: { "alpha-1": "conn-alpha", "alpha-2": "conn-alpha" },
   });
   const never = page();

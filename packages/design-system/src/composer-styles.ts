@@ -1,4 +1,4 @@
-import { COMPOSER_PATTERN_STYLES } from "./primitives/catalog-patterns.js";
+import { COMPOSER_PATTERN_STYLES } from "./styles/patterns.js";
 
 // The attachment strip's picture layout (Coding A3): one row of 40px previews that scrolls sideways rather than growing the box;
 // each preview is the button that opens the picture (44px under a coarse pointer); a refusal wraps to a second line, never cut.

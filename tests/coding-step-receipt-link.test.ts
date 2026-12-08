@@ -7,7 +7,7 @@ import { pageText, pageTextScript } from "./fixtures/page-text.js";
 // specs/ai-input-receipts §4.5, stage 3d-2: a step report that names a supplement offers to open its receipt in the
 // conversation, only when the page drew that receipt. The shipped step dialog runs here on a small DOM port.
 class Element {
-  textContent = ""; children: Array<Element | string> = []; value = ""; disabled = false; open = false; events: string[] = [];
+  textContent = ""; children: Array<Element | string> = []; value = ""; disabled = false; open = false; events: string[] = []; click?: () => void;
   constructor(public tag: string) {}
   append(...nodes: Array<Element | string>) { this.children.push(...nodes); }
   replaceChildren() { this.children = []; }
@@ -33,7 +33,7 @@ test("RCPT-347, 3d-2: the step dialog links a report to the receipts this page d
   const [named, plain] = nodes.get("[data-coding-step-detail]")!.all("ol")[0]!.children as Element[];
   assert.deepEqual(named!.all("button").map(button => button.textContent), ["关于补充「改用新 fixture」"], "RCPT-347 one button, for the receipt Coding's conversation drew; none for the earlier one it did not");
   assert.equal(plain!.all("button").length, 0, "a report naming no supplement has none");
-  named!.all("button")[0]!.click();
+  named!.all("button")[0]!.click!();
   assert.deepEqual(opened, ["s1 after close"], "RCPT-347 the dialog closes first, so focus can land on the receipt");
   assert.equal(dialog.open, false);
 });

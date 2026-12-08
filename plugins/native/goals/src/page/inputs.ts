@@ -50,9 +50,9 @@ export function renderGoalInputsHtml(item: GoalInputsItem, { escapeHtml, renderR
       let subject: [string, string] | null = null;
       try { const value = JSON.parse(binding.source_ref); if (Array.isArray(value) && value.length === 2) subject = [String(value[0]), String(value[1])]; } catch { subject = null; }
       if (!subject) return "";
-      const { capability_id, version } = goalEntryActions.inputsReviewChange;
+      const { capability_id } = goalEntryActions.inputsReviewChange;
       const review = subject[0] === WORKSPACE_FILE_SUBJECT_KIND && binding.state === "confirmed" && binding.snapshot_digest
-        ? ` data-placement-source-review-action="${escapeHtml(JSON.stringify({ capability_id, version, provider_id: GOALS_PLUGIN_ID }))}" data-placement-source-review-draft="${escapeHtml(JSON.stringify({ goal_id: goalId }))}"` : "";
+        ? ` data-placement-source-review-action="${escapeHtml(JSON.stringify({ capability_id, provider_id: GOALS_PLUGIN_ID }))}" data-placement-source-review-draft="${escapeHtml(JSON.stringify({ goal_id: goalId }))}"` : "";
       return `<article class="placement-linked-material" data-placement-material data-placement-kind="${escapeHtml(subject[0])}" data-placement-id="${escapeHtml(subject[1])}" data-placement-target-kind="goal" data-placement-target-id="${goalId}" data-placement-input-binding="${escapeHtml(binding.binding_id)}" data-placement-input-digest="${escapeHtml(binding.snapshot_digest ?? "")}"${review} data-goal-id="${goalId}"><div><strong>${escapeHtml(binding.input_name)}</strong>${follows}<small data-placement-material-state>${escapeHtml(uiText.text("goals.inputs.loading"))}</small></div><span class="placement-linked-material-actions"></span></article>`;
     }
     const pending = binding.source_type === "feed_item" && binding.state === "proposed";

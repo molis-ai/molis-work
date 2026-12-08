@@ -182,11 +182,6 @@ export interface PluginAttentionClient {
    * the owner has written a later revision meanwhile, that is the one in effect, and the result shows it.
    */
   setStatus(entry: PluginAttentionEntryReference, status: AttentionStatus, seenRevision: number): Promise<PluginAttentionEntryRecord>;
-  /**
-   * An owner whose tables are in the shared project library (`databases.project`) writes its entries into the platform's table, inside
-   * its current project transaction. Present only for such an owner; deleted with the shared form by the Goals-move PR (batch 113 item 20).
-   */
-  readonly join?: <T>(transaction: PluginDatabaseTransaction, write: (writer: PluginAttentionEntriesWriter<AttentionEntryRecord>) => T) => T;
 }
 
 export interface PluginContextLedgerWriter {

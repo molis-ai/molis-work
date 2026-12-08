@@ -3,7 +3,6 @@ import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import {
   EXTERNAL_SESSION_NATIVE_ID_PATTERN,
   EXTERNAL_TOOLS,
@@ -14,11 +13,10 @@ import {
 import { fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { ExternalSessionConnectionChoice } from "@molis-ai/molis-work-contracts/services/sessions";
 import {
-  EXTERNAL_SESSION_SUGGESTION_REASON_MAX_CHARS,
   externalSessionConnectionRoute,
   sessionsErrors,
 } from "@molis-ai/molis-work-contracts/services/sessions";
-import type { PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { readKeptJson, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { hostSearchPath, LOCAL_SEARCH_PATH_SYNTAX, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import {
@@ -32,15 +30,16 @@ import {
   type SessionServiceRequest,
   type SessionServiceResponse,
   type SessionSuggestDraft,
+  type SessionSuggestDraftItem,
   type SessionSuggestInput,
   type SessionsPorts,
 } from "@molis-ai/molis-work-service-sessions";
 import { SESSIONS_SUGGEST } from "./agent-definitions/system-prompts.js";
 import { resolveModelPrompt } from "./agent-definitions/instructions.js";
-import { CONNECTOR_CLIS } from "./connector-cli.js";
-import { withConnectorConnections } from "./connector-connection-store.js";
-import { withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connector-protocol-store.js";
-import { refreshRefused } from "./connector-refresh-refusals.js";
+import { CONNECTOR_CLIS } from "./connectors/cli.js";
+import { withConnectorConnections } from "./connectors/store.js";
+import { withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connectors/store.js";
+import { refreshRefused } from "./connectors/store.js";
 import { hostTextGeneration, type HostTextGeneration } from "./host-complete-text.js";
 import { createHostCodexProtocolsPort } from "./sessions-codex-rpc.js";
 import { createHostSessionFilesPort } from "./sessions-file-roots.js";
@@ -348,13 +347,16 @@ function createHostConnectionsPort(
   };
 }
 
+/**
+ * What the suggestion is asked to look like. It names no count or length: how many items, alternatives and evidence lines, and how long a
+ * reason is, are the model's to say and the store's to show (decision 70, D-30). The indexes are bounded by the material it was given.
+ */
 function buildSuggestionOutputSchema(groupCount: number, projectCount: number) {
   return {
     type: "object",
     properties: {
       items: {
         type: "array",
-        maxItems: Math.max(1, groupCount),
         items: {
           type: "object",
           properties: {
@@ -367,18 +369,16 @@ function buildSuggestionOutputSchema(groupCount: number, projectCount: number) {
             },
             alternatives: {
               type: "array",
-              maxItems: 3,
               items: { type: "integer", minimum: 0, maximum: Math.max(0, projectCount - 1) },
             },
-            reason: { type: "string", maxLength: EXTERNAL_SESSION_SUGGESTION_REASON_MAX_CHARS },
+            reason: { type: "string" },
             evidence: {
               type: "array",
-              maxItems: 3,
               items: {
                 type: "object",
                 properties: {
                   kind: { type: "string", enum: ["directory", "title", "message"] },
-                  text: { type: "string", maxLength: 200 },
+                  text: { type: "string" },
                 },
                 required: ["kind", "text"],
               },
@@ -390,6 +390,23 @@ function buildSuggestionOutputSchema(groupCount: number, projectCount: number) {
     },
     required: ["items"],
   } satisfies NonNullable<PrologueStructuredRequest["schema"]>;
+}
+
+/**
+ * The suggestion as the model gave it, kept although it may not be all it was asked to be (decision 70): a structure that did not check
+ * out or a reply cut off is read as far as it goes, and each item that names a group is handed on; what an item's fields hold is checked
+ * where it is stored (`horizontal/sessions`). An answer in prose names no group: its words are kept as every group's reason, with no
+ * project chosen, so the person still reads what the model said and decides.
+ */
+function keptSuggestionDraft(result: { structured?: unknown; value: string }, groupCount: number): SessionSuggestDraft {
+  const read = result.structured === undefined ? readKeptJson(result.value) : { value: result.structured };
+  const value = read?.value;
+  const items: unknown[] | undefined = Array.isArray(value) ? value
+    : value && typeof value === "object" && Array.isArray((value as { items?: unknown }).items) ? (value as { items: unknown[] }).items : undefined;
+  if (items) return { items: items.filter((item): item is SessionSuggestDraftItem => Boolean(item) && typeof item === "object" && !Array.isArray(item)) };
+  if (read) return { items: [] };
+  const reason = result.value.trim();
+  return { items: Array.from({ length: groupCount }, (_, group) => ({ group, project: null, alternatives: [], reason, evidence: [] })) };
 }
 
 export function createHostSessionsSuggester(
@@ -406,16 +423,15 @@ export function createHostSessionsSuggester(
         const outputSchema = buildSuggestionOutputSchema(input.groups.length, input.projects.length);
         const wrapped = instructed(SESSIONS_SUGGEST, fencedMaterials(input, `MATERIALS_${randomUUID()}`));
         const prompt = resolveModelPrompt(homeDirectory, wrapped, SESSIONS_SUGGEST.prompt_id);
+        // The Host's clock ends only the wait for an answer; the reply is sized by the model's window, not by a number of ours (D-30).
         const result = await generate(prompt, {
           structured: { mode: "local", name: "session_attribution_suggestions", schema: outputSchema },
-          signal, timeoutMs: 30_000, maxOutputTokens: 1200, beforeDispatch,
+          signal, maxOutputTokens: "model-window", beforeDispatch,
         });
+        // A withdrawn model or connection, or the person's cancel, still drops the answer (C-09).
         result.validateResult();
         signal.throwIfAborted();
-        if (!compileActionSchema(outputSchema)(result.structured)) {
-          throw new Error("模型未返回合格式的外部会话归属建议");
-        }
-        return result.structured as SessionSuggestDraft;
+        return keptSuggestionDraft(result, input.groups.length);
       },
     };
   };

@@ -11,16 +11,16 @@ const ownerId = "system.project-runtime";
 
 export const runtimeSettingsActions = defineSettingsActions({
   scope: "project",
-  read: { capability_id: "projects.settings.read", version: 1,
+  read: { capability_id: "projects.settings.read", 
     title: "读取项目设置", description: "读取项目运行时、来源和修改版本", permissions: [] },
-  write: { capability_id: "projects.settings.write", version: 1, effect: "local_write",
+  write: { capability_id: "projects.settings.write", effect: "local_write",
     title: "修改项目设置", description: "根据已查看的版本选择或恢复项目运行时", permissions: ["projects:settings"] },
 });
 export const projectRuntimeDeclaration: SettingsDeclaration = {
   entries: [{ key: PROJECT_RUNTIME_KEY, title: { key: "workbench.project-settings-folds.agent-runtime" },
     layers: ["project"], schema: { type: "string", minLength: 1, maxLength: 200 }, consequence: ["reach"] }],
-  read: { capability_id: runtimeSettingsActions.read.capability_id, version: runtimeSettingsActions.read.version },
-  write: { capability_id: runtimeSettingsActions.write.capability_id, version: runtimeSettingsActions.write.version },
+  read: { capability_id: runtimeSettingsActions.read.capability_id },
+  write: { capability_id: runtimeSettingsActions.write.capability_id },
 };
 
 export const projectRuntimeSettingOwner = {
@@ -72,7 +72,7 @@ export function projectRuntimeSettingProvider(projectId: string, db: SqliteDatab
   const afterDirectoryReady = (binding: ActionHandlerBinding): ActionHandlerBinding => ({ ...binding,
     async handle(caller, input) {
       if (binding === handlers.write && (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.audience !== "user" ||
-        caller.actor_kind === "runtime" || caller.host_plugin || caller.delegated_by)) {
+        caller.principal.kind !== "human" || caller.host_plugin || caller.delegated_by)) {
         throw new ActionError("actions.forbidden", "只有本人能采用项目运行时设置");
       }
       await ready();

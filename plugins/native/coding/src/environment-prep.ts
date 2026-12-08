@@ -1,4 +1,5 @@
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { isRecord, parseJson } from "@molis-ai/molis-work-plugin-sdk";
 import { GIT_ACTIONS, gitAnswers } from "./git-actions.js";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { CodingBeforeWrite } from "./route-entry.js";
@@ -9,7 +10,7 @@ export type { CodingEnvironmentReadiness } from "./environment-state.js";
 /**
  * Environment readiness inspection for the authorized Coding workspace (`CHO-13`, `spec.md:188-200,334`):
  * - Inspects Git repository / branch / uncommitted state and parallel worktrees (including cleanup hints when idle).
- * - Checks dependency readiness (`package.json` / lockfile vs `node_modules`, Python `.venv`, Rust `Cargo.toml`) without executing code.
+ * - Checks dependency readiness (declared Node dependencies or lockfile vs `node_modules`, Python `.venv`, Rust `Cargo.toml`) without executing code.
  * - Extracts declared scripts and port hints (`package.json` scripts) and checks `.env.example` / `.env.sample` key names
  *   against directory presence of `.env` / `.env.local` **without ever reading `.env` or secret values**.
  * - Returns structured facts only; UI wording is rendered on the client via `buildEnvironmentChecklistHtml`.
@@ -98,17 +99,24 @@ async function inspectRootDirectory(
   found.hasLocalEnv = [...ENV_FILES].some(name => entryMap.get(name) === "file");
   const lockfile = LOCKFILES.find(name => entryMap.get(name) === "file");
   if (entryMap.get("package.json") === "file") {
-    found.depsManager = lockfile?.startsWith("pnpm") ? "pnpm" : lockfile?.startsWith("yarn") ? "yarn" : lockfile?.startsWith("bun") ? "bun" : "npm";
-    found.depsInstalled = entryMap.get("node_modules") === "directory";
     const pkgRead = await actions.invoke(workspaceReadActions.file, { workspace_id: workspaceId, path: ["package.json"], kind: "text" }, control);
     if (pkgRead.outcome !== "text") return null;
-    try {
-      const parsed = JSON.parse(pkgRead.text) as { scripts?: Record<string, unknown> };
-      const pkgScripts = parsed.scripts && typeof parsed.scripts === "object" ? parsed.scripts : {};
+    const pkg = parseJson<unknown>(pkgRead.text, null);
+    found.depsInstalled = entryMap.get("node_modules") === "directory";
+    let expectsPackages = true;
+    if (isRecord(pkg)) {
+      const pkgScripts = isRecord(pkg.scripts) ? pkg.scripts : {};
       found.scriptNames = ["test", "build", "typecheck", "lint", "dev", "start"].filter(key => typeof pkgScripts[key] === "string");
       found.ports = detectPortHints(pkgScripts);
-    } catch {
+      const workspaces = isRecord(pkg.workspaces) ? pkg.workspaces.packages : pkg.workspaces;
+      const dependencyGroups = [pkg.dependencies, pkg.devDependencies, pkg.optionalDependencies, pkg.peerDependencies];
+      expectsPackages = (Array.isArray(workspaces) && workspaces.length > 0)
+        || dependencyGroups.some(group => group !== undefined && (!isRecord(group) || Object.keys(group).length > 0));
+    } else {
       found.packageJsonInvalid = true;
+    }
+    if (expectsPackages || lockfile || entryMap.get("pnpm-workspace.yaml") === "file" || found.depsInstalled) {
+      found.depsManager = lockfile?.startsWith("pnpm") ? "pnpm" : lockfile?.startsWith("yarn") ? "yarn" : lockfile?.startsWith("bun") ? "bun" : "npm";
     }
   } else if (entryMap.get("Cargo.toml") === "file") {
     found.depsManager = "cargo";
@@ -141,10 +149,11 @@ export async function inspectCodingEnvironment(
   const identity = { workspace_id: workspaceId, canonical_path: canonicalPath, checked_at: new Date().toISOString() };
   const unavailable = (): CodingEnvironmentReadiness => ({ ...identity, status: "unavailable" });
   try {
-    const gitInfo = await inspectGitSummary(actions, workspaceId, control);
-    if (!gitInfo) return unavailable();
-    const root = await inspectRootDirectory(actions, workspaceId, control);
-    if (!root) return unavailable();
+    const [gitInfo, root] = await Promise.all([
+      inspectGitSummary(actions, workspaceId, control),
+      inspectRootDirectory(actions, workspaceId, control),
+    ]);
+    if (!gitInfo || !root) return unavailable();
 
     // A non-repository, a repository with no first commit, or a project without Git cannot have writers' worktrees.
     const listed = gitInfo.isGitRepo && gitInfo.headCommit && gitAnswers(actions, GIT_ACTIONS.writersList)

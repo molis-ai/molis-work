@@ -1,7 +1,7 @@
-import { defineSubjectContextAction, subjectContext, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, defineSubjectContextAction, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { COMPOSER_PICK_INPUT_SCHEMA, COMPOSER_PICK_INPUT_TYPE, COMPOSER_PICK_OUTPUT_SCHEMA, COMPOSER_PICK_OUTPUT_TYPE, type ComposerMaterial, type ComposerPickInput, type ComposerPickOutput } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
+import { subjectContextPage, bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { testPluginUuid } from "./plugin-uuids.js";
 
 /**
@@ -14,10 +14,10 @@ import { testPluginUuid } from "./plugin-uuids.js";
  *   `mountScript` is the page's browser code, run in the Workbench document the way a plugin's client pack runs.
  */
 
-const manifest = (id: string, name: string, actions: ActionDefinition[], routes: PluginManifest["routes"] = [], consumes: string[] = []): PluginManifest => ({
-  plugin_uuid: id, version: "1.0.0", name, kind: "app",
-  publisher: { publisher_id: "example", signature: `composer-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-  permissions: [], capabilities: { provides: [], consumes }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions, ...(routes?.length ? { routes } : {}),
+const manifest = (id: string, name: string, actions: ActionDefinition[], routes: PluginManifest["routes"] = []): PluginManifest => ({
+  plugin_uuid: id, name, kind: "app",
+  publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions, ...(routes?.length ? { routes } : {}),
 });
 
 export const NOTE_KIND = "composernotes.note";
@@ -25,8 +25,8 @@ export const NOTE_KIND = "composernotes.note";
 /** `words` gives the source's name and its plugin's name a line of the plugin's own language files each, as a released plugin declares them. */
 export function composerSourcePlugin(prefix = "composernotes", words?: { name_text: { key: string }; title_text: { key: string } }) {
   const id = testPluginUuid(`com.example.${prefix}`);
-  const reader = defineSubjectContextAction(`${prefix}.read`, 1, NOTE_KIND, "测试笔记", []);
-  const pick: ActionDefinition<ComposerPickInput, ComposerPickOutput> = { capability_id: `${prefix}.pick`, version: 1, operation: "query",
+  const reader = defineSubjectContextAction(`${prefix}.read`, NOTE_KIND, "测试笔记", []);
+  const pick: ActionDefinition<ComposerPickInput, ComposerPickOutput> = { capability_id: `${prefix}.pick`, operation: "query",
     action: { title: "选测试笔记", description: "按标题找这个项目的测试笔记", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [NOTE_KIND],
       input_type: COMPOSER_PICK_INPUT_TYPE, output_type: COMPOSER_PICK_OUTPUT_TYPE, input_schema: COMPOSER_PICK_INPUT_SCHEMA, output_schema: COMPOSER_PICK_OUTPUT_SCHEMA,
       composer_source: { title: "测试笔记", ...(words ? { title_text: words.title_text } : {}), layers: ["ai", "plain"] } } };
@@ -47,12 +47,12 @@ export function composerSourcePlugin(prefix = "composernotes", words?: { name_te
         return picked ?? { items: notes.filter((note) => note.title.includes(query)).slice(0, limit)
           .map((note) => ({ ref: { subject: { kind: NOTE_KIND, id: note.id }, pin: { mode: "current" as const, read_revision: "r1" } }, title: note.title, hint: "测试笔记" })) };
       } },
-      { ...reader, availability, handle: (_caller, input) => {
-        const { subject_id } = input as { subject_id: string };
+      bindActionHandler(reader, (input, caller) => {
+        const { subject_id } = input;
         const note = notes.find((one) => one.id === subject_id);
         if (!note || !readable) throw Object.assign(new Error("这条笔记已经不在了"), { code: "composernotes.not_found" });
-        return subjectContext({ subject: { kind: NOTE_KIND, id: note.id }, title: note.title, revision: "r1", content: note.title });
-      } },
+        return subjectContextPage({ subject: { kind: NOTE_KIND, id: note.id }, title: note.title, revision: "r1", content: note.title }, input, caller);
+      }, { availability }),
     ] };
   } };
   let release = () => {};
@@ -67,13 +67,13 @@ export function composerMountPlugin(reader: ActionDefinition) {
   const id = "58e97cd9-a439-40ef-8da4-ff36231fa339";
   const sent: MountSubmission[] = [];
   const submit: ActionDefinition<MountSubmission, { state: "sent" } | { state: "failed"; message: string; unreadable: { index: number; reason: string }[] }> = {
-    capability_id: "composermount.submit", version: 1, operation: "command",
+    capability_id: "composermount.submit", operation: "command",
     action: { title: "发出评论", description: "发出输入框里的评论与选中的资料", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
-      required_actions: [{ capability_id: reader.capability_id, version: reader.version }],
+      required_actions: [{ capability_id: reader.capability_id }],
       input_schema: { type: "object", additionalProperties: true, required: ["text", "materials", "controls", "request_id"], properties: {
         text: { type: "string" }, materials: { type: "array" }, controls: { type: "object" }, request_id: { type: "string" }, delivery: { type: "string" } } } },
   };
-  const definition: PluginDefinition = { manifest: manifest(id, "composermount", [submit], [{ route_id: "submit", method: "POST", path: "/submit" }], [reader.capability_id]),
+  const definition: PluginDefinition = { manifest: manifest(id, "composermount", [submit], [{ route_id: "submit", method: "POST", path: "/submit" }]),
     async start(context) {
       return { kind: "app", actions: [{ ...submit, async handle(caller, input) {
         const submission = input as MountSubmission;

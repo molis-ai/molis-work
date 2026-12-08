@@ -34,7 +34,7 @@ export interface FeedInformationPlan {
  * actions and took Feed's shapes; Feed owns those shapes, so the plan is Feed's. Inbox is read through its public action.
  */
 export const feedInformationPlanAction: ActionDefinition<PlanInput, FeedInformationPlan> = {
-  capability_id: "feed.information.plan", version: 1, operation: "query", action: {
+  capability_id: "feed.information.plan", operation: "query", action: {
     title: "起草信息处理方案", description: "根据当前项目的 Feed 与 Inbox 提出筛选或写作方案；不会执行方案中的操作",
     kind: "query", effect: "read", scope: "project", scheduling: "concurrent", execution: { cost: "metered" }, audiences: ["user"], permissions: ["feed:read", "inbox:read", "model:invoke"], subject_kinds: [],
     required_actions: [FEED_STAGE_INBOX_READ],
@@ -55,7 +55,7 @@ export interface FeedInformationPlanPorts {
 }
 
 /** The action a `draft_pages` proposal is run through when the person confirms it; the proposal is checked against its own input. */
-export const FEED_PLAN_DRAFT_TARGET: ActionReference = { capability_id: "inbox.pages.generate", version: 1 };
+export const FEED_PLAN_DRAFT_TARGET: ActionReference = { capability_id: "inbox.pages.generate" };
 /** A stand-in for the request id the page makes when it runs the proposal; only the rest of the input is being checked. */
 const DRAFT_CHECK_REQUEST_ID = "feed-information-plan-check";
 

@@ -39,8 +39,7 @@ export {
   SCHEDULE_TASK_WAKEUP_CAPABILITY,
   scheduleManifest,
 } from "./manifest.js";
-export { SCHEDULE_BRIEF_ROLE, SCHEDULE_READER_ROLE, scheduleAgentManifest, schedulePrompts } from "./roles.js";
-export { SCHEDULE_TASK_GRANT_ACTIONS, createScheduleTaskGrants, roundRole, scheduleTaskReads, type ScheduleTaskGrants, type ScheduleTaskReads } from "./task-grants.js";
+export { SCHEDULE_READER_ROLE, scheduleAgentManifest, schedulePrompts } from "./roles.js";
 export {
   nextDailyLocalDue,
   parseClockTime,
@@ -56,6 +55,7 @@ export {
   listScheduleConversationTasks,
   getScheduleConversationTask,
   createScheduleConversationTask,
+  deleteScheduleConversationTask,
   bindScheduleConversationJob,
   openScheduleConversationTask,
   toScheduleConversationTaskView,
@@ -76,6 +76,7 @@ export {
 export type { ScheduledTaskRunner, ScheduleJobPort } from "./wakeup.js";
 export { scheduledTaskRunner } from "./runtime-wakeups.js";
 
-export { SCHEDULE_PROJECT_DATABASE, SCHEDULE_TASKS_SCHEMA_SQL } from "./database.js";
-export { decideMissedRun, endExpiredOnce, missedRunId, noteMissedWakeup, scheduleRunsOverview, createScheduleRunsHandlers, writeScheduleRunRows } from "./missed-runs.js";
+export { SCHEDULE_DATABASE, SCHEDULE_JOBS_SCHEMA_SQL, SCHEDULE_PENDING_NOTIFICATIONS_SCHEMA_SQL, SCHEDULE_TASKS_SCHEMA_SQL } from "./database.js";
+export { createOwnScheduleJobs, syncAllScheduleDue, applyScheduleDueChanges, type OwnScheduleJobRecord, type OwnScheduleJobs, type ScheduleDueChange } from "./own-scheduler.js";
+export { decideMissedRun, endExpiredOnce, missedRunId, noteMissedWakeup, settleMissedScheduleJobs, scheduleRunsOverview, createScheduleRunsHandlers, writeScheduleRunRows } from "./missed-runs.js";
 export { scheduleRunsActions } from "./background-actions.js";

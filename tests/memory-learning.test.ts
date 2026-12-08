@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
@@ -266,7 +266,7 @@ async function reached<T>(read: () => Promise<T> | T): Promise<Exclude<T, false 
 
 /** Real source stores, Runtime queue and SDK writes; only the provider's answer is controlled. */
 async function queuedLearning(t: test.TestContext) {
-  const home = await mkdtemp(join(tmpdir(), "molis-memory-originals-"));
+  const home = await realpath(await mkdtemp(join(tmpdir(), "molis-memory-originals-")));
   const storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
   initializeMemoryForgetting({ homeDirectory: home, storageOwner, assertCurrent() {} });
   let roundGate: Promise<void> | null = null, modelCalls = 0, alive = true, completeEvidence = false;
@@ -352,7 +352,7 @@ async function queuedLearning(t: test.TestContext) {
     const original_input = { input_id: crypto.randomUUID(), text, written_by: written_by ? "host" as const : "person" as const, occurred_at: new Date().toISOString() };
     const handle = await adapter.start({ ...owner, session, workspace: "none", task: text, role_id: "assistant", original_input,
       role: { role_id: "assistant", workspace: "none", execution: "read-only", prompts: [], host_tools: [],
-        memory: await service.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "assistant" }, { query: text }) } });
+        memory: (await service.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "assistant" }, { query: text })) ?? undefined } });
     originals.addRound(work.work_id, { run_id: handle.ref.run_id, text, ...(written_by ? { written_by } : {}), materials: [], context: null, started_at: new Date().toISOString() });
     const task = { key: `memory-learn:${work.work_id}:${handle.ref.run_id}`, session_id: session.session_id,
       payload: { actor_id: owner.actor_id, work_id: work.work_id, session_id: session.session_id, run_id: handle.ref.run_id,
@@ -440,7 +440,7 @@ test("MEM-SOURCE-08: a completed supplementary source without its original time 
   const next = await fixture.adapter.start({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", plugin_id: ASSISTANT_PLUGIN_ID,
     install_id: ASSISTANT_INSTALL_ID, session, workspace: "none", task: "继续处理排队的输入", role_id: "assistant", queued: "carry",
     role: { role_id: "assistant", workspace: "none", execution: "read-only", prompts: [], host_tools: [],
-      memory: await fixture.service.forRun({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", consumer: "assistant" }, { query: "继续处理排队的输入" }) } });
+      memory: (await fixture.service.forRun({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", consumer: "assistant" }, { query: "继续处理排队的输入" })) ?? undefined } });
   fixture.originals.addRound(first.work.work_id, { run_id: next.ref.run_id, text: "继续处理排队的输入", written_by: "host",
     materials: [], context: null, started_at: new Date().toISOString() });
   const completed = await fixture.ended(next.ref), receipt = completed.turns.find(turn => turn.steer?.id === sent.input_id)?.steer;
@@ -514,7 +514,7 @@ for (const revoke of ["archive", "project-owner"] as const) test(`MEM-FORM recei
   assert.equal(committed[0]!.version, 1);
 });
 
-test("MEM-FORM receipt source check cannot register the old version after a real candidate decision", { timeout: 60_000 }, async t => {
+test("MEM-FORM receipt source check cannot register the old version after a real candidate decision; only that suggestion is passed over (113-6 ③ B7)", { timeout: 60_000 }, async t => {
   const fixture = await queuedLearning(t), first = await fixture.start(); await fixture.ended(first.ref);
   let closed: string | undefined;
   fixture.duringReceiptSourceCheck(async () => {
@@ -525,8 +525,10 @@ test("MEM-FORM receipt source check cannot register the old version after a real
     closed = pending.candidate_id;
   });
   fixture.attach(); await fixture.enqueue(first.task);
-  assert.equal((await fixture.settled(first.task.key)).state, "failed");
+  assert.equal((await fixture.settled(first.task.key)).state, "done", "the person's own decision is not a failure of the learning");
   assert.ok(closed);
+  assert.deepEqual(fixture.outcomes.map(item => item.learned.map(one => [one.outcome, one.candidate_id, one.reason])),
+    [[["skipped", closed, "这份建议在登记前已有变化，以现在的为准"]]]);
   assert.deepEqual(fixture.notes(), [], "the old pending version is never saved over the current canonical decision");
   assert.deepEqual(await fixture.adapter.memory!.withCaller({ ...person, current_scene: "common", purpose: "management" }).candidates.list("project", "project-q4"), [],
     "the person's decision stands: the suggestion is no longer pending");
@@ -631,7 +633,7 @@ test("MEM-SOURCE-06: a new input after the final async learning check prevents t
 
 test("MEM-V0-A4-L repeated source binding preserves the first business owner's check as well as canonical proofs", async t => {
   const f = await memoryServiceHome(t, { projects: ["binding-project"] }); await f.open();
-  const adapter = f.adapter(), actor = LOCAL_PERSON_ACTOR_ID, owner = { actor_id: actor, project_id: "binding-project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "binding-install", workspace: "none" as const, title: "Binding" };
+  const adapter = f.adapter(), actor = LOCAL_PERSON_ACTOR_ID, owner = { actor_id: actor, project_id: "binding-project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "binding-install", workspace: "none" as const, role_id: "assistant", title: "Binding" };
   const a = await adapter.createSession(owner), b = await adapter.createSession(owner);
   const ref = (session_id: string) => ({ event_id: "molis-input:1:" + JSON.stringify([actor, session_id, "original", "input"]), version: "1" });
   const blocked = new Set<string>(), checked = new Set<string>();
@@ -711,6 +713,64 @@ test("MEM-FORM BL-1073 the model sees one ID per destination and kind; drafts na
   assert.deepEqual(kept.drafts.map(draft => [draft.slot_id, draft.evidence.map(evidence => evidence.source.event_id)]), [["sdk-1", ["e1"]]]);
 });
 
+test("113-6 ③ B6 the drawing-out keeps what came: no platform cap on a draft's length or the round's count, and an answer cut off mid-list keeps its complete drafts (decision 70)", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-extractor-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const slot = (id: string) => ({ id, scope: "project", owner: "o", origin: "molis", meta: { kind: "convention" } });
+  const quote = "以后周报都把风险放最前面。";
+  const request = { operation_id: "op", trigger: "run-end" as const, signal: new AbortController().signal, before_dispatch: async () => {},
+    sources: [{ event_id: "e1", version: 1, text: quote }] as never, slots: [slot("sdk-1"), slot("sdk-2"), slot("sdk-3")],
+    context: { work_title: "周报", existing: [], pending: [] },
+    limits: { max_sources: 4, max_slots: 3, max_drafts: 1, max_source_chars: 2000, max_draft_chars: 1000, timeout_ms: 1000 } };
+  const draft = (text: string) => ({ slot_id: "d0", text, suggested_basis: "explicit", evidence: [{ source_id: "s0", quote }] });
+  let answer: { value: string; structured?: unknown } = { value: "{}" }, asked: Parameters<HostTextGeneration>[1];
+  const extractor = memoryExtractor(home, () => async (_text, options) => {
+    asked = options;
+    return { ...answer, run_ref: { kind: "run", id: "x", revision: 1 }, state: "completed", configuredModel: "fixture", reportedModels: [], usage: [], validateResult() {} } as never;
+  });
+  const long = `周报把风险放在最前面，${"并写明每项风险的负责人与下一步。".repeat(20)}`;
+  answer = { value: "{}", structured: { drafts: [draft(long), draft("周报先写结论")] } };
+  const whole = await extractor.extract({} as never, request as never);
+  assert.ok(long.length > 200);
+  assert.deepEqual(whole.drafts.map(one => [one.slot_id, one.text]), [["sdk-1", long], ["sdk-2", "周报先写结论"]],
+    "a long draft and one past max_drafts both go to the SDK, which owns those limits and reports what it cannot take");
+  assert.equal(asked?.maxOutputTokens, "model-window");
+  // Fenced and cut off inside the third draft: the structure did not decode, and the two complete drafts are kept.
+  const raw = JSON.stringify({ drafts: [draft("周报把风险放在最前面"), draft("周报先写结论"), draft("周报附上下周计划")] });
+  answer = { value: "```json\n" + raw.slice(0, raw.lastIndexOf("周报附上")) };
+  const cut = await extractor.extract({} as never, request as never);
+  assert.deepEqual(cut.drafts.map(one => one.text), ["周报把风险放在最前面", "周报先写结论"]);
+  answer = { value: "这次没有值得记住的内容" };
+  await assert.rejects(extractor.extract({} as never, request as never), { code: "memory.invalid" }, "an answer with no draft list at all forms nothing");
+});
+
+test("113-6 ③ B7 a memory the person edits while the model answers does not refuse the round: the suggestion is kept and waits with a note to check it (decision 70)", { timeout: 60_000 }, async t => {
+  const { service, sources, setGeneration, model } = await memoryHome(t);
+  const saved = (await service.write(person, { scope: "project", text: "汇报里的金额统一用万元做单位", kind: "convention" })).memory!;
+  const text = "以后周报都把风险放最前面";
+  model.set([{ ...riskFirst, text, quote: text }]);
+  let seen: string[] = [];
+  const answered = Promise.withResolvers<void>(), edited = Promise.withResolvers<void>();
+  setGeneration(async (prompt, options) => {
+    const answer = await model.generate(prompt, options);
+    seen = (parseFencedMaterials<{ existing?: Array<{ text: string }> }>(prompt).existing ?? []).map(one => one.text);
+    answered.resolve(); await edited.promise;
+    return answer;
+  });
+  const learning = service.learnFromWork(inWork("stale-1", "周报"), { said: [text], sources: [sources.add("stale-1", text)] });
+  // The model has answered; before its suggestion is proposed, the person edits the memory the round read.
+  await answered.promise;
+  await service.change(person, { action: "update", memory_id: saved.memory_id, expected_version: saved.version, text: "汇报里的金额统一用万元，保留两位小数" });
+  edited.resolve();
+  const outcome = await learning;
+  assert.deepEqual(seen, ["汇报里的金额统一用万元做单位"], "the round really read the memory the person then edited");
+  assert.equal(outcome.recording_error, undefined); assert.equal(outcome.formation.outcome, "completed");
+  const note = "提炼期间这里的记忆或建议有变化，请核对后再认可";
+  assert.deepEqual(outcome.learned.map(item => [item.outcome, item.reason]), [["candidate", note]]);
+  const [waiting] = await service.candidates(person, { scope: "project" });
+  assert.equal(waiting!.text, text); assert.equal(waiting!.state, "pending"); assert.equal(waiting!.hold_reason, note);
+});
+
 test("允许记住 off on the personal page forms nothing in a project whose own switch is on: no extraction, no candidate", { timeout: 60_000 }, async t => {
   const { service, learn } = await memoryHome(t);
   service.savePrefs(person, "personal", { form: false });
@@ -735,4 +795,32 @@ test("the same suggestion formed again in another work is not registered twice, 
   const second = await learn(inWork("twin-2", "周报 2"), { said: [message], proposals: [{ ...riskFirst, text, quote: text }] });
   assert.deepEqual(second.map(item => [item.outcome, item.candidate_id]), [["skipped", waiting!.candidate_id]]);
   assert.equal((await service.candidates(person, { scope: "project" })).length, 1, "still one suggestion waiting");
+});
+
+test("113-0b User 12-06 §5.2 real vendored SDK allows >16 drafts, >1000-char draft text, and >200-char quotes end-to-end", { timeout: 60_000 }, async t => {
+  const { service, learn } = await memoryHome(t);
+  const longText = `以后周报务必完整保留风险说明与复盘背景：${"包括具体依赖方、阻塞时长、应对方案与负责人。".repeat(70)}`;
+  const longQuote = `原话引用必须完整不截断：${"请每次评审都在开篇写明上线窗口、灰度范围与回滚方案。".repeat(25)}`;
+  assert.ok(longText.length > 1200, "draft text exceeds old 1000-char SDK cap");
+  assert.ok(longQuote.length > 600, "evidence quote exceeds old 200-char SDK cap");
+  const kinds = ["convention", "fact", "experience", "preference"] as const;
+  const scopes = ["project", "personal"] as const;
+  const proposals: MemoryProposal[] = [];
+  for (let i = 0; i < 18; i++) {
+    const scope = scopes[Math.floor(i / 9)]!;
+    const kind = kinds[Math.floor((i % 9) / 3)]!;
+    const text = i === 0 ? longText : `第 ${i + 1} 条长期习惯：保持编号 ${i + 1} 的完整记录`;
+    const quote = i === 0 ? longQuote : text;
+    proposals.push({ scope, kind, text, quote, basis: "explicit" });
+  }
+  const said = [longQuote, ...proposals.slice(1).map(p => p.text)];
+  const learned = await learn(inWork("caps-free-1", "长记忆测试"), { said, proposals });
+  assert.equal(learned.length, 18, "all 18 drafts exceed old 16-draft cap and are formed cleanly");
+  assert.ok(learned.every(item => item.outcome === "candidate"));
+  const allCandidates = await service.candidates(person, { scope: "all" });
+  assert.equal(allCandidates.length, 18);
+  const longCandidate = allCandidates.find(item => item.text === longText);
+  assert.ok(longCandidate, "1200+ char draft with 600+ char quote is stored intact");
+  const accepted = await service.accept(person, longCandidate!.candidate_id, { expected_version: longCandidate!.version });
+  assert.equal(accepted.memory!.text, longText);
 });

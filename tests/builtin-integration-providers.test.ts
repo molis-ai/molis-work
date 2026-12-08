@@ -8,12 +8,12 @@ import type { AccountDriver, CliDriver, DocumentDriver, IntegrationDriverDefinit
 import type { IntegrationBinding, IntegrationSourceBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { createGithubProvider } from "@molis-ai/molis-work-integration-catalog";
 import { createGmailProvider } from "@molis-ai/molis-work-integration-catalog";
-import { completeApiOAuth, connectorProtocolSecrets, homeIntegrationRegistry, IntegrationRegistry, integrationDriverDirectory, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { completeApiOAuth, connectorProtocolSecrets, homeIntegrationRegistry, IntegrationRegistry, integrationDriverDirectory, sourceAccountClientFor, startApiOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { catalogConnectorIds, createCatalogProvider } from "@molis-ai/molis-work-integration-catalog";
 import { createFileSecretStore } from "@molis-ai/molis-work-storage";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { withIntegrationHome } from "./fixtures/integration-home.js";
-import { oauthNetwork } from "./fixtures/oauth-network.js";
+import { oauthNetwork, type OAuthNetworkAnswer } from "./fixtures/oauth-network.js";
 
 // T-120 (BL-740 group; specs/archive/repository-anti-corruption/slices/pg046-integrations-from-manifest.md): which connector reads a source's
 // credential is decided where the built-in integrations are listed, one per kind, and not by a function that guesses the kind from the
@@ -35,13 +35,18 @@ async function withFetch<T>(fetchImpl: typeof fetch, run: () => Promise<T>): Pro
   try { return await run(); } finally { globalThis.fetch = original; }
 }
 
-const headerOf = (init: RequestInit | undefined, name: string): string | undefined => {
-  const headers = init?.headers;
+const headerOf = (headers: RequestInit["headers"] | Record<string, string> | undefined, name: string): string | undefined => {
   if (!headers) return undefined;
   if (headers instanceof Headers) return headers.get(name) ?? undefined;
   const found = Object.entries(headers as Record<string, string>).find(([key]) => key.toLowerCase() === name.toLowerCase());
   return found?.[1];
 };
+
+/** Builds a Host-confined `control.account` for an integration call, matching `createConnectorSourcePort` (C-02, C-04, S-95). */
+function accountControl(home: string, registry: IntegrationRegistry, service: string, connectionId: string | null) {
+  const base = connectorControl();
+  return connectionId ? { ...base, account: sourceAccountClientFor(home, registry, service, connectionId, base) } : base;
+}
 
 test("RAC-2660 integration-providers.ts imports no connector and names no integration: the kinds are wired where the built-in integrations are listed", () => {
   const file = "apps/local-host/src/integration-providers.ts";
@@ -60,10 +65,11 @@ test("RAC-2660 integration-providers.ts imports no connector and names no integr
   assert.deepEqual(comparisons, [], "it chooses nothing by comparison");
 });
 
-test("RAC-2661 every built-in integration reads through the connector of its own kind (unchanged)", async () => {
+test("RAC-2661 every built-in integration reads through the connector of its own kind (unchanged)", async t => {
   await withIntegrationHome(async home => {
-    // Without a connection none of the three reads asks the network anything: a wiring that does is seen in `calls`, not hidden in a health answer.
+    // Without a connection none of the reads asks the network anything: a wiring that does is seen in `calls`, not hidden in a health answer.
     const calls: string[] = [];
+    oauthNetwork(t, async url => { calls.push(url); throw new Error("offline"); });
     const offline = (async (input: RequestInfo | URL) => { calls.push(String(input)); throw new Error("offline"); }) as typeof fetch;
     await withFetch(offline, async () => {
       const registry = await homeIntegrationRegistry(home.directory);
@@ -98,48 +104,42 @@ test("RAC-2662 a Host that brings its own provider factory is asked once for eac
   assert.notEqual(await homeIntegrationRegistry("unused-home", factory), registry, "a caller's own factory shares nothing");
 });
 
-test("RAC-2663 RAC-2861 each source reads its current connection: an old credential_ref cannot select another account, and no binding sends nothing", async () => {
+test("RAC-2663 RAC-2861 each source reads its current connection through ExtensionHost + control.account: an old credential_ref cannot select another account, and no binding sends nothing", async t => {
   await withIntegrationHome(async home => {
-    const seen: Array<{ url: string; authorization: string | undefined }> = [];
-    const spy = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      seen.push({ url: String(input), authorization: headerOf(init, "authorization") });
+    const seen: Array<{ url: string; method: string; authorization: string | undefined }> = [];
+    oauthNetwork(t, async (url, init) => {
+      seen.push({ url, method: init.method, authorization: headerOf(init.headers, "authorization") });
       return new Response("{}", { status: 401, headers: { "content-type": "application/json" } });
-    }) as typeof fetch;
+    });
     const registry = await homeIntegrationRegistry(home.directory);
     const carrying = () => seen.filter(call => call.authorization?.includes(FIXTURE));
 
-    // A catalog source: the token of the connection the source names.
+    // A catalog source with Manifest `read_methods: ["GET", "HEAD", "POST"]`: Linear GraphQL runs in ExtensionHost and sends through Host `control.account`.
     const connection = withConnectorConnections(home.directory, store => store.createToken({ serviceId: "linear", displayName: "Fixture", token: FIXTURE }));
-    await withFetch(spy, async () => {
-      await (await registry.bind("linear", "source", binding({ connection_id: connection.connection_id }))).connector_driver.health(connectorControl());
-    });
+    await (await registry.bind("linear", "source", binding({ connection_id: connection.connection_id })))
+      .connector_driver.health(accountControl(home.directory, registry, "linear", connection.connection_id));
     assert.ok(carrying().length > 0, "linear: the request carries its connection's token");
-    assert.ok(carrying().every(call => call.url.includes("linear")), "linear: and goes to its own service");
+    assert.ok(carrying().every(call => call.url.includes("linear") && call.method === "POST"), "linear: goes to its own service via Manifest-declared POST");
     seen.length = 0;
-    await withFetch(spy, async () => {
-      const bound = await registry.bind("linear", "source", binding());
-      assert.equal((await bound.connector_driver.health(connectorControl())).ok, false, "linear: no connection, no account");
-    });
+    const unbound = await registry.bind("linear", "source", binding());
+    assert.equal((await unbound.connector_driver.health(connectorControl())).ok, false, "linear: no connection, no account");
     assert.deepEqual(carrying(), [], "linear: without a connection nothing is sent with a token");
 
-    // GitHub and Gmail resolve the connection now; a stale reference from a previous binding neither selects nor authorizes an account.
+    // GitHub and Gmail run in ExtensionHost and resolve the connection via Host `control.account`; a stale reference neither selects nor authorizes an account.
     for (const { id, host } of [{ id: "github", host: "github" }, { id: "gmail", host: "google" }]) {
       const reference = `secret:${id}-fixture`;
       createFileSecretStore().put(reference, "stale-reference-token");
       const account = withConnectorConnections(home.directory, store => store.createToken({ serviceId: id, displayName: "Current", token: FIXTURE }));
       for (const credential_ref of [reference, null]) {
         seen.length = 0;
-        await withFetch(spy, async () => {
-          await (await registry.bind(id, "source", binding({ connection_id: account.connection_id, credential_ref }))).connector_driver.health(connectorControl());
-        });
+        await (await registry.bind(id, "source", binding({ connection_id: account.connection_id, credential_ref })))
+          .connector_driver.health(accountControl(home.directory, registry, id, account.connection_id));
         assert.ok(carrying().length > 0, `${id}: the request carries the current connection's token`);
         assert.ok(carrying().every(call => call.url.includes(host)), `${id}: and goes to its own service`);
         assert.ok(seen.every(call => call.authorization !== "Bearer stale-reference-token"));
       }
       seen.length = 0;
-      await withFetch(spy, async () => {
-        await (await registry.bind(id, "source", binding({ credential_ref: account.credential_ref }))).connector_driver.health(connectorControl());
-      });
+      await (await registry.bind(id, "source", binding({ credential_ref: account.credential_ref }))).connector_driver.health(connectorControl());
       assert.deepEqual(seen, [], `${id}: a reference without a connection sends nothing`);
     }
   });
@@ -163,66 +163,76 @@ function accountResponse(service: string, input: RequestInfo | URL): Response {
     : Response.json({ files: [{ id: "oauth-file", name: "OAuth document", modifiedTime: "2026-11-01T12:00:00Z" }] });
 }
 
-test("RAC-2861 RAC-2862 invalid, disabled, disconnected, missing-secret and wrong-service connections keep the closed health/sync answers and dispatch nothing", async () => {
+test("RAC-2861 RAC-2862 invalid, disabled, disconnected, missing-secret and wrong-service connections keep the closed health/sync answers and dispatch nothing", async t => {
   await withIntegrationHome(async home => {
     const registry = await homeIntegrationRegistry(home.directory);
     let dispatched = 0;
-    await withFetch(async () => { dispatched += 1; throw new Error("unexpected dispatch"); }, async () => {
-      for (const service of CURRENT_SERVICES) {
-        const make = (serviceId = service) => withConnectorConnections(home.directory, store => store.createToken({ serviceId, displayName: "Account", token: FIXTURE }));
-        const disabled = make(), disconnected = make(), missing = make(), wrong = make(service === "github" ? "gmail" : "github");
-        withConnectorConnections(home.directory, store => { store.setEnabled(disabled.connection_id, false); store.disconnect(disconnected.connection_id); });
-        createFileSecretStore().delete(missing.credential_ref!);
-        for (const connection_id of [null, "missing-connection", disabled.connection_id, disconnected.connection_id, missing.connection_id, wrong.connection_id]) {
-          const provider = (await registry.bind(service, "source", binding({ connection_id, credential_ref: missing.credential_ref }))).connector_driver;
-          const health = await provider.health(connectorControl());
-          assert.equal(health.ok, false, `${service}/${connection_id}`);
-          assert.equal(health.status, service === "google-drive" ? "needs_auth" : "disconnected");
-          const pulled = await provider.poll({ cursor: null, intent: {} }, connectorControl());
-          assert.equal(pulled.ok, false);
-          if (!pulled.ok) assert.equal(pulled.failure, "needs_auth");
+    oauthNetwork(t, async () => { dispatched += 1; throw new Error("unexpected dispatch"); });
+    for (const service of CURRENT_SERVICES) {
+      const make = (serviceId = service) => withConnectorConnections(home.directory, store => store.createToken({ serviceId, displayName: "Account", token: FIXTURE }));
+      const disabled = make(), disconnected = make(), missing = make(), wrong = make(service === "github" ? "gmail" : "github");
+      withConnectorConnections(home.directory, store => { store.setEnabled(disabled.connection_id, false); store.disconnect(disconnected.connection_id); });
+      createFileSecretStore().delete(missing.credential_ref!);
+      for (const connection_id of [null, "missing-connection", disabled.connection_id, disconnected.connection_id, missing.connection_id, wrong.connection_id]) {
+        // Without a usable Host account (what `createConnectorSourcePort` hands over when `accountOf` returns null), health & sync stay closed.
+        const provider = (await registry.bind(service, "source", binding({ connection_id: null, credential_ref: missing.credential_ref }))).connector_driver;
+        const health = await provider.health(connectorControl());
+        assert.equal(health.ok, false, `${service}/${connection_id}`);
+        assert.equal(health.status, service === "google-drive" ? "needs_auth" : "disconnected");
+        const pulled = await provider.poll({ cursor: null, intent: {} }, connectorControl());
+        assert.equal(pulled.ok, false);
+        if (!pulled.ok) assert.equal(pulled.failure, "needs_auth");
+        // Even if a Host caller passes an unusable connection_id directly into `sourceAccountClientFor`, `sourceAccountRequests` refuses it before any network I/O.
+        if (connection_id) {
+          const bound = (await registry.bind(service, "source", binding({ connection_id, credential_ref: missing.credential_ref }))).connector_driver;
+          const directHealth = await bound.health(accountControl(home.directory, registry, service, connection_id));
+          assert.equal(directHealth.ok, false, `direct ${service}/${connection_id}`);
+          const directPoll = await bound.poll({ cursor: null, intent: {} }, accountControl(home.directory, registry, service, connection_id));
+          assert.equal(directPoll.ok, false, `direct poll ${service}/${connection_id}`);
         }
       }
-    });
+    }
     assert.equal(dispatched, 0);
   });
 });
 
-test("RAC-2863 concurrent sources in one Home and in another Home retain their own account even when the default Home is the other one", async () => {
+test("RAC-2863 concurrent sources in one Home and in another Home retain their own account even when the default Home is the other one", async t => {
+  let apiAnswer: OAuthNetworkAnswer = async () => { throw new Error("no active answer"); };
+  oauthNetwork(t, (url, init) => apiAnswer(url, init));
   await withIntegrationHome(async first => withIntegrationHome(async second => {
     for (const service of CURRENT_SERVICES) {
       const accounts = [first.directory, first.directory, second.directory].map((home, index) => ({ home, token: `fixture-${service}-account-${index}`,
         connection: withConnectorConnections(home, store => store.createToken({ serviceId: service, displayName: `Account ${index}`, token: `fixture-${service}-account-${index}` })) }));
       const gates = accounts.map(() => Promise.withResolvers<void>()), entered = Promise.withResolvers<void>(), seen: string[] = [];
-      await withFetch(async (input, init) => {
-        const authorization = headerOf(init, "authorization")!;
+      apiAnswer = async (input, init) => {
+        const authorization = headerOf(init.headers, "authorization")!;
         const index = accounts.findIndex(account => authorization === `Bearer ${account.token}`);
         assert.ok(index >= 0, "only one of the three exact accounts may be sent");
         seen.push(authorization);
         if (seen.length === accounts.length) entered.resolve();
         await gates[index]!.promise;
         return accountResponse(service, input);
-      }, async () => {
-        const pending = accounts.map(async (account, index) => {
-          const registry = await homeIntegrationRegistry(account.home);
-          const bound = await registry.bind(service, "source", binding({ source_id: `source-${index}`, connection_id: account.connection.connection_id, credential_ref: "secret:stale" }));
-          return bound.connector_driver.health(connectorControl());
-        });
-        try {
-          await Promise.race([entered.promise, Promise.all(pending).then(() => assert.fail("reads ended before every request entered"))]);
-          for (const gate of gates.toReversed()) gate.resolve();
-          assert.ok((await Promise.all(pending)).every(result => result.ok));
-        } finally { for (const gate of gates) gate.resolve(); }
+      };
+      const pending = accounts.map(async (account, index) => {
+        const registry = await homeIntegrationRegistry(account.home);
+        const bound = await registry.bind(service, "source", binding({ source_id: `source-${index}`, connection_id: account.connection.connection_id, credential_ref: "secret:stale" }));
+        return bound.connector_driver.health(accountControl(account.home, registry, service, account.connection.connection_id));
       });
+      try {
+        await Promise.race([entered.promise, Promise.all(pending).then(() => assert.fail("reads ended before every request entered"))]);
+        for (const gate of gates.toReversed()) gate.resolve();
+        assert.ok((await Promise.all(pending)).every(result => result.ok));
+      } finally { for (const gate of gates) gate.resolve(); }
       assert.deepEqual(seen.sort(), accounts.map(account => `Bearer ${account.token}`).sort());
     }
   }));
 });
 
-/** A real generic OAuth flow; only the public DNS/socket response is replaced by oauthNetwork. */
+/** A real generic OAuth flow + API transport over one shared `oauthNetwork` (`sendPublicHttps`). */
 function oauthAccounts(t: TestContext) {
   const issued = new Map<string, number>(), sent: Array<{ service: string; grant: string | null }> = [];
   let active = "", refuse = false;
+  let apiHandler: OAuthNetworkAnswer | null = null;
   oauthNetwork(t, async (url, init) => {
     if (url.endsWith("/token") || url.endsWith("/access_token")) {
       const body = new URLSearchParams(init.body), service = body.get("client_id")!;
@@ -231,50 +241,70 @@ function oauthAccounts(t: TestContext) {
       const count = (issued.get(service) ?? 0) + 1; issued.set(service, count);
       return Response.json({ access_token: `${service}-oauth-${count}`, refresh_token: `${service}-refresh-${count}`, expires_in: 3600 });
     }
-    assert.ok(url === "https://api.github.com/user" || url === "https://openidconnect.googleapis.com/v1/userinfo");
-    return Response.json(active === "github" ? { id: 17, login: "octo" } : { sub: `${active}-sub`, email: `${active}@example.test` });
+    if (url === "https://openidconnect.googleapis.com/v1/userinfo") {
+      return Response.json({ sub: `${active}-sub`, email: `${active}@example.test` });
+    }
+    if (apiHandler) return apiHandler(url, init);
+    assert.equal(url, "https://api.github.com/user");
+    return Response.json({ id: 17, login: "octo" });
   });
-  return { sent, refuse: () => { refuse = true; }, async connect(home: string, service: string) {
-    active = service;
-    const origin = "http://127.0.0.1:19404";
-    const started = await startApiOAuth(home, { serviceId: service, displayName: service, clientId: service, clientSecret: "fixture-oauth-client", origin });
-    await completeApiOAuth(home, { state: new URL(started.authorization_url).searchParams.get("state")!, code: "fixture-code", origin });
-    return withConnectorConnections(home, store => store.require(started.connection_id));
-  } };
+  return {
+    sent,
+    refuse: () => { refuse = true; },
+    onApi: (handler: OAuthNetworkAnswer | null) => { apiHandler = handler; },
+    async connect(home: string, service: string) {
+      active = service;
+      const previous = apiHandler;
+      apiHandler = null;
+      try {
+        const origin = "http://127.0.0.1:19404";
+        const started = await startApiOAuth(home, { serviceId: service, displayName: service, clientId: service, clientSecret: "fixture-oauth-client", origin });
+        await completeApiOAuth(home, { state: new URL(started.authorization_url).searchParams.get("state")!, code: "fixture-code", origin });
+        return withConnectorConnections(home, store => store.require(started.connection_id));
+      } finally { apiHandler = previous; }
+    },
+  };
 }
 
-test("RAC-2862 the production registry reads all three OAuth connections; Gmail and Catalog retry one 401 while GitHub preserves its health and sync failures", async t => {
+test("RAC-2862 the production registry reads all three OAuth connections through ExtensionHost + control.account; all three retry one 401 on refresh: host while GitHub without refresh material preserves its health and sync failures", async t => {
   const oauth = oauthAccounts(t);
   await withIntegrationHome(async home => {
     const registry = await homeIntegrationRegistry(home.directory);
     for (const service of CURRENT_SERVICES) {
       const account = await oauth.connect(home.directory, service), seen: string[] = [];
       let unauthorized = false;
-      await withFetch(async (input, init) => {
-        const authorization = headerOf(init, "authorization")!; seen.push(authorization);
+      oauth.onApi(async (input, init) => {
+        const authorization = headerOf(init.headers, "authorization")!; seen.push(authorization);
         if (unauthorized && authorization === `Bearer ${service}-oauth-1`) return Response.json({}, { status: 401 });
         return accountResponse(service, input);
-      }, async () => {
-        const provider = (await registry.bind(service, "source", binding({ connection_id: account.connection_id, credential_ref: "secret:forged" }))).connector_driver;
-        assert.equal((await provider.health(connectorControl())).ok, true);
-        const pulled = await provider.poll({ cursor: null }, connectorControl());
-        assert.equal(pulled.ok, true);
-        if (pulled.ok) assert.equal(pulled.events.length, 1);
-        unauthorized = true; seen.length = 0;
-        const result = await provider.health(connectorControl());
-        assert.equal(result.ok, service !== "github");
-        if (service === "github") assert.equal(result.status, "error", "GitHub health keeps its existing error status for HTTP 401");
-        assert.deepEqual(seen, service === "github" ? ["Bearer github-oauth-1"] : [`Bearer ${service}-oauth-1`, `Bearer ${service}-oauth-2`]);
-        assert.equal(oauth.sent.filter(call => call.service === service && call.grant === "refresh_token").length, service === "github" ? 0 : 1);
-        if (service === "github") {
-          seen.length = 0;
-          const refused = await provider.poll({ cursor: null }, connectorControl());
-          assert.equal(refused.ok, false);
-          if (!refused.ok) assert.equal(refused.failure, "needs_auth");
-          assert.deepEqual(seen, ["Bearer github-oauth-1"]);
-          assert.equal(oauth.sent.filter(call => call.service === service && call.grant === "refresh_token").length, 0);
-        }
       });
+      const provider = (await registry.bind(service, "source", binding({ connection_id: account.connection_id, credential_ref: "secret:forged" }))).connector_driver;
+      assert.equal((await provider.health(accountControl(home.directory, registry, service, account.connection_id))).ok, true);
+      const pulled = await provider.poll({ cursor: null }, accountControl(home.directory, registry, service, account.connection_id));
+      assert.equal(pulled.ok, true);
+      if (pulled.ok) assert.equal(pulled.events.length, 1);
+      unauthorized = true; seen.length = 0;
+      const result = await provider.health(accountControl(home.directory, registry, service, account.connection_id));
+      assert.equal(result.ok, true, `${service} refreshes once via Host sourceAccountRequests (refresh: host)`);
+      assert.deepEqual(seen, [`Bearer ${service}-oauth-1`, `Bearer ${service}-oauth-2`]);
+      assert.equal(oauth.sent.filter(call => call.service === service && call.grant === "refresh_token").length, 1);
+      if (service === "github") {
+        // Without refresh material, GitHub preserves its HTTP 401 health (`status: "error"`) and poll (`failure: "needs_auth"`) answers with 0 retries.
+        connectorProtocolSecrets(home.directory, account.connection_id).delete("oauth");
+        oauth.onApi(async (_input, init) => { seen.push(headerOf(init.headers, "authorization")!); return Response.json({}, { status: 401 }); });
+        seen.length = 0;
+        const failedHealth = await provider.health(accountControl(home.directory, registry, service, account.connection_id));
+        assert.equal(failedHealth.ok, false);
+        assert.equal(failedHealth.status, "error", "GitHub health keeps its existing error status for HTTP 401");
+        assert.deepEqual(seen, ["Bearer github-oauth-2"]);
+        seen.length = 0;
+        const refused = await provider.poll({ cursor: null }, accountControl(home.directory, registry, service, account.connection_id));
+        assert.equal(refused.ok, false);
+        if (!refused.ok) assert.equal(refused.failure, "needs_auth");
+        assert.deepEqual(seen, ["Bearer github-oauth-2"]);
+        assert.equal(oauth.sent.filter(call => call.service === service && call.grant === "refresh_token").length, 1);
+      }
+      oauth.onApi(null);
     }
   });
 });
@@ -288,13 +318,13 @@ test("RAC-2862 Gmail's 401 without refresh material is not retried, and a refuse
       if (failure === "no-refresh") secrets.delete("oauth");
       else { secrets.put("oauth", refresh); oauth.refuse(); }
       let dispatched = 0;
-      await withFetch(async () => { dispatched += 1; return Response.json({}, { status: 401 }); }, async () => {
-        const provider = (await registry.bind("gmail", "source", binding({ connection_id: account.connection_id }))).connector_driver;
-        const result = await provider.health(connectorControl());
-        assert.deepEqual([result.ok, result.status], [false, failure === "no-refresh" ? "needs_auth" : "error"]);
-      });
+      oauth.onApi(async () => { dispatched += 1; return Response.json({}, { status: 401 }); });
+      const provider = (await registry.bind("gmail", "source", binding({ connection_id: account.connection_id }))).connector_driver;
+      const result = await provider.health(accountControl(home.directory, registry, "gmail", account.connection_id));
+      assert.deepEqual([result.ok, result.status], [false, failure === "no-refresh" ? "needs_auth" : "error"]);
       assert.equal(dispatched, 1, failure);
     }
+    oauth.onApi(null);
     assert.equal(oauth.sent.filter(call => call.grant === "refresh_token").length, 1);
   });
 });
@@ -329,13 +359,12 @@ test("44C-2 PSD-08 the Host does not start on two integrations that declare the 
   const docDef = (pluginId: string, source: string): IntegrationDriverDefinition => ({
     manifest: {
       plugin_uuid: pluginId,
-      version: "1.0.0",
       name: pluginId,
       kind: "integration",
-      publisher: { publisher_id: "test", signature: "sig" },
+      publisher: { publisher_id: "test" },
       entrypoints: [{ deployment: "local", entrypoint: "./e.mjs" }],
       permissions: [],
-      capabilities: { provides: [], consumes: [] },
+      capabilities: { provides: [] },
       artifacts: { produces: [], consumes: [] },
       ui: { contributions: [] },
       integrations: [{ integration_id: source, kind: "document_import", service_id: source, document_source: source }],
@@ -375,12 +404,17 @@ test("44C-2 PSD-08 retries only the failed built-in driver and releases its fail
   t.mock.method(IntegrationRegistry.prototype, "enable", function (this: IntegrationRegistry, driver: Parameters<IntegrationRegistry["enable"]>[0]) {
     const id = driver.manifest.plugin_uuid;
     return original.call(this, { ...driver,
-      async start(context) {
+      execution: undefined,
+      async start() {
         starts.push(id);
         if (starts.length === 2) { interrupted = id; throw new Error("temporary device failure"); }
-        return driver.start(context);
+        return {
+          kind: "integration",
+          bind: () => { throw new Error("unused"); },
+          ...(driver.manifest.source_presentations?.length ? { presentSource: () => ({}) } : {}),
+        };
       },
-      async stop(context) { stops.push(id); await driver.stop?.(context); },
+      async stop() { stops.push(id); },
     });
   });
   await withIntegrationHome(async home => {

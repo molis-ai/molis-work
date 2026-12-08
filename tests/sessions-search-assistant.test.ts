@@ -60,7 +60,7 @@ test("SRB-02 SRB-06: search indexes only external_session metadata for the local
   const proj = await home.createProject("AlphaProj");
   const dirs0 = await home.web.get<{ revision: string }>(`/projects/${proj.project_id}/api/project-settings/directories`);
   await home.web.post(`/projects/${proj.project_id}/api/project-settings/directories`, {
-    change: "add_input",
+    change: "add",
     input: { workspace_path: linkedDir, expected_revision: dirs0.revision },
   });
 
@@ -365,7 +365,7 @@ test("S-sessions-person-decides S-sessions-untrusted-text: Assistant @ metadata-
           card: {
             title: "保存卡片",
             summary: "测试",
-            reference: { capability_id: "search.query", version: 1, provider_id: SEARCH_PROVIDER_ID },
+            reference: { capability_id: "search.query", provider_id: SEARCH_PROVIDER_ID },
             input: { query: "test" },
           },
         },

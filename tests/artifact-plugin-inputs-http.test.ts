@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { artifactPluginInputs, bindArtifactPluginInput, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openProjectVersionStores, releaseProjectPlugins, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { artifactPluginInputs, bindArtifactPluginInput, createPluginPlatform, DEMO_PROJECT_ID, LocalProjectDatabase, openProjectVersionStores, recordShippedEnabledConsentAtHome, releaseProjectPlugins, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -22,6 +22,9 @@ test("a Coding report's detail offers no Shelf input since Shelf lists the proje
   const project = await catalog.createProject({ display_name: "端口输入", actor_id: "web-user" });
   for (const plugin_id of ["coding"]) catalog.addProjectPlugin({ project_id: project.project_id, plugin_id, actor_id: "web-user" });
   catalog.close();
+  // The person turned Coding on (batch 113 P3): its vcs:run is agreed as that enable records it, which writing the catalog directly does
+  // not, or Coding does not start.
+  await recordShippedEnabledConsentAtHome(home, project.project_id, ["coding"]);
   const prefix = "/projects/" + project.project_id, token = "artifact-plugin-inputs-control-token-123456789";
   const store = new LocalProjectDatabase(project.database_path), app = openProjectVersionStores(store);
   const server = createMolisWorkWebServer({ homeDirectory: home, controlToken: token });
@@ -30,7 +33,7 @@ test("a Coding report's detail offers no Shelf input since Shelf lists the proje
   t.after(async () => { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, project.project_id); store.close(); rmSync(home, { recursive: true, force: true }); });
   const reference = { artifact_id: "coding-report:session:run", version: 1 };
   app.artifacts.commands.registerVersion({ ...pinnedArtifact("固定的执行报告"), project_id: project.project_id, actor_id: "web-user", ...reference,
-    artifact_type_id: "coding.report.v1", schema_version: 1, producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.50.0", binding_signature: "official-coding-binding" },
+    artifact_type_id: "coding.report.v1", schema_version: 1, producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
     content: { kind: "inline", payload: { title: "固定的执行报告", run_id: "run", source: { session_id: "session" }, body_markdown: "## 报告" } } });
   // Shelf lists the report among the project's results it can take in.
   const results = await fetch(origin + prefix + "/api/platform/shelf/project-results");
@@ -60,26 +63,26 @@ test("a plugin with a declared library input is offered a report's version, read
     store.close(); rmSync(directory, { recursive: true, force: true });
   });
   const report = { artifact_type_id: "coding.report.v1", schema_version: 1 }, PROBE = "23eb7bdc-d09a-4483-8776-0ebd78b99cb1";
-  const manifest: PluginManifest = { plugin_uuid: PROBE, version: "1.0.0", name: "报告输入", kind: "app",
-    publisher: { publisher_id: "molis", signature: "probe-report-input" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "artifact:read", reason: "读取固定的执行报告" }], capabilities: { provides: [], consumes: [] },
+  const manifest: PluginManifest = { plugin_uuid: PROBE, name: "报告输入", kind: "app",
+    publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [{ permission: "artifact:read", reason: "读取固定的执行报告" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [report] }, process_items: { produces: [], consumes: [report] }, ui: { contributions: [], views: [] },
     ports: { inputs: [{ port: "report", ...report, optional: true }], outputs: [] } };
   const started = await platform.start([{ definition: { manifest, async start() { return { kind: "app", views: [], onUpstreamReady: () => {} }; } }, grants: ["artifact:read"] }]);
   assert.deepEqual(started.failed, []); assert.deepEqual(started.blocked, []);
   const register = (version: number) => artifacts.commands.registerVersion({ ...pinnedArtifact("固定的执行报告"), project_id: DEMO_PROJECT_ID, actor_id: "web-user",
-    artifact_id: "coding-report:session:run", version, ...report, producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", plugin_version: "1.50.0", binding_signature: "official-coding-binding" },
+    artifact_id: "coding-report:session:run", version, ...report, producer: { plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", binding_signature: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" },
     content: { kind: "inline", payload: { title: "固定的执行报告", run_id: "run", source: { session_id: "session" }, body_markdown: `## 报告 ${version}` } } }).artifact;
   const first = register(1), second = register(2);
   const probeRows = (rows: ReturnType<typeof artifactPluginInputs>) => rows.filter(row => row.plugin_id === PROBE).map(row => [row.port, row.source]);
-  assert.deepEqual(probeRows(artifactPluginInputs(platform, first)), [["report", "none"]], "the detail offers the probe's input, reading nothing yet");
-  assert.deepEqual(probeRows(bindArtifactPluginInput(platform, first, { plugin_id: PROBE, port: "report", restore: false }, "web-user", DEMO_PROJECT_ID)), [["report", "this"]]);
+  assert.deepEqual(probeRows(artifactPluginInputs([platform], first)), [["report", "none"]], "the detail offers the probe's input, reading nothing yet");
+  assert.deepEqual(probeRows(bindArtifactPluginInput([platform], first, { plugin_id: PROBE, port: "report", restore: false }, "web-user", DEMO_PROJECT_ID)), [["report", "this"]]);
   assert.deepEqual(platform.wiring.view().plugins.find(plugin => plugin.plugin_id === PROBE)!.ports.find(port => port.port === "report")!.artifact,
     { artifact_id: first.artifact_id, version: 1 }, "the port reads exactly this version");
-  assert.deepEqual(probeRows(artifactPluginInputs(platform, second)), [["report", "another-version"]], "the newer version is not picked up by itself");
-  assert.deepEqual(probeRows(bindArtifactPluginInput(platform, second, { plugin_id: PROBE, port: "report", restore: true }, "web-user", DEMO_PROJECT_ID)), [["report", "another-version"]],
+  assert.deepEqual(probeRows(artifactPluginInputs([platform], second)), [["report", "another-version"]], "the newer version is not picked up by itself");
+  assert.deepEqual(probeRows(bindArtifactPluginInput([platform], second, { plugin_id: PROBE, port: "report", restore: true }, "web-user", DEMO_PROJECT_ID)), [["report", "another-version"]],
     "a page out of date does not put back a port that reads another version");
-  assert.deepEqual(probeRows(bindArtifactPluginInput(platform, first, { plugin_id: PROBE, port: "report", restore: true }, "web-user", DEMO_PROJECT_ID)), [["report", "none"]],
+  assert.deepEqual(probeRows(bindArtifactPluginInput([platform], first, { plugin_id: PROBE, port: "report", restore: true }, "web-user", DEMO_PROJECT_ID)), [["report", "none"]],
     "putting back leaves the port with its former source");
-  assert.throws(() => bindArtifactPluginInput(platform, first, { plugin_id: PROBE, port: "missing", restore: false }, "web-user", DEMO_PROJECT_ID), { code: "actions.input_invalid" });
+  assert.throws(() => bindArtifactPluginInput([platform], first, { plugin_id: PROBE, port: "missing", restore: false }, "web-user", DEMO_PROJECT_ID), { code: "actions.input_invalid" });
 });

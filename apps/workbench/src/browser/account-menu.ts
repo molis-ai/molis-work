@@ -51,7 +51,7 @@ function createAccountMenu() {
   // The menu's sync row says what the dot on the avatar says, in words, and goes to the details (sync-indicator.ts paints it).
   // Its address is set here, not in the markup: the settings page lists its own /settings links, and this is not one of them.
   const syncRow = requiredElement(menu, '.mw-account-sync'), syncDot = document.querySelector<HTMLElement>('[data-sync-indicator]');
-  syncRow.setAttribute('href', document.body.dataset.nativeDesktop === 'true' ? '/settings/sync?desktop=1' : '/settings/sync');
+  syncRow.setAttribute('href', '/settings/sync');
   if (syncDot?.dataset.syncPhase) {
     syncRow.hidden = syncDot.hidden; syncRow.dataset.syncPhase = syncDot.dataset.syncPhase; syncRow.title = syncDot.title;
     requiredElement(syncRow, '[data-sync-indicator-label]').textContent = syncDot.querySelector('[data-sync-indicator-label]')?.textContent ?? '';

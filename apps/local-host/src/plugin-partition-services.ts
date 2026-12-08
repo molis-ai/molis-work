@@ -1,10 +1,12 @@
+import { pageCaller } from "@molis-ai/molis-work-plugin-sdk";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { resolveConfiguredHome } from "./product-home.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDueClient, PluginDueEntry, PluginManifest, PluginPersonSettingsClient, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { currentPluginInvocation, inPluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { openDueRegistry, type DueEntryOwner } from "@molis-ai/molis-work-service-scheduler";
-import { openPersonSettings, type PersonSettingsCaller } from "@molis-ai/molis-work-service-person-settings";
+import { outlivesCall } from "./extension-host/handle-lifetimes.js";
+import { openPersonSettings, type PersonSettingsCaller } from "./person-settings/index.js";
 import type { PartitionPluginScope } from "./partition-plugin-assembly.js";
 import { registerPartitionDue, runningPartitionPlatformServices } from "./partition-platform-services.js";
 
@@ -23,7 +25,7 @@ type Instance = Pick<PluginStartContext, "install_id" | "installation_generation
 function settingsCaller(instance: Instance, pluginUuid: string): PersonSettingsCaller {
   const scope = currentPluginInvocation();
   // The plugin's own background is the plugin's call (113 W1-e), never the Host's.
-  if (scope === undefined) return { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: pluginUuid }, actor_kind: "runtime", plugin_install_id: instance.install_id };
+  if (scope === undefined) return { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "plugin", principal: { kind: "plugin", plugin_uuid: pluginUuid }, plugin_install_id: instance.install_id };
   if (!inPluginInstance(scope, instance)) throw new ActionError("actions.forbidden", "本人的设置只给本人和这个插件自己的后台工作");
   return scope.caller;
 }
@@ -56,6 +58,10 @@ export function pluginPersonSettingsFor(home: string | undefined, manifest: Plug
     const store = openPersonSettings(home);
     try { return run(store, caller); } finally { store.close(); }
   };
+  const lifetimeEnded = new Promise<void>(resolve => {
+    if (lifetime.aborted) resolve();
+    else lifetime.addEventListener("abort", () => resolve(), { once: true });
+  });
   return Object.freeze<PluginPersonSettingsClient>({
     get: key => use((store, caller) => store.get(caller, owner.install_id, declarations, key)),
     list: () => use((store, caller) => store.list(caller, owner.install_id)),
@@ -87,7 +93,7 @@ export function pluginPersonSettingsFor(home: string | undefined, manifest: Plug
       const records = read(store);
       const version = (rows: typeof records) => JSON.stringify(rows.map(row => [row.key, row.revision, row.updated_at, row.value]));
       const stamp = version(records);
-      return { records, current: () => use(source => version(read(source)) === stamp) };
+      return outlivesCall({ records, current: () => use(source => version(read(source)) === stamp) }, lifetimeEnded);
     }),
     setMany: changes => use((store, caller) => {
       const records = store.setMany(caller, owner, declarations, changes);
@@ -131,10 +137,14 @@ export function pluginDueFor(home: string | undefined, scope: PartitionPluginSco
       const services = runningPartitionPlatformServices(home);
       return services ? services.cancelDue(owner, entryKey) : withRegistry(registry => registry.cancel(owner, entryKey));
     },
-    list() {
+    list(request) {
       assertActive();
-      return withRegistry(registry => registry.entries(owner.partition_id)
-        .filter(record => record.install_id === owner.install_id && record.source === "plugin").map(entry));
+      return withRegistry(registry => {
+        const invocation = currentPluginInvocation();
+        const reader = invocation ? pageCaller(invocation.caller) : instance.install_id;
+        const page = registry.entries({ ...request, partition_id: owner.partition_id, install_id: owner.install_id, source: "plugin" }, reader);
+        return { ...page, items: page.items.map(entry) };
+      });
     },
   });
 }

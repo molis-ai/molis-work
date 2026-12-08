@@ -3,8 +3,8 @@ import test, { type TestContext } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { installHostUiText, openPluginDatabase, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
-import { IssueStore, IssueCaptures, ISSUES_DATABASE, ISSUES_NAME, ISSUES_PLUGIN_ID,
+import { installHostUiText, openPartitionPluginDatabase, partitionPluginScope, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { IssueStore, IssueCaptures, ISSUES_NAME, ISSUES_PLUGIN_ID,
   createIssuesPlugin, issueActionHandlers, issuesActions, issuesManifest, issuesSkills, ISSUE_BODY_BYTES, titleLanguage, type Issue, type IssueListResult } from "@molis-ai/molis-work-plugin-issues";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -41,7 +41,7 @@ function model(answer: (call: Call) => unknown, state: PluginModelAvailability =
 const data = (call: Call) => JSON.parse(/\nBEGIN_ISSUE_[0-9a-f]+\n(.*)\nEND_ISSUE_/s.exec(call.prompt.data)![1]!) as { description: string; page: string | null; title_language: "zh" | "en" | "ja"; screenshots: { count: number; attached: boolean } };
 
 async function issues(t: TestContext) {
-  const home = await mkdtemp(join(tmpdir(), "issue-naming-")), db = openPluginDatabase(home, ISSUES_PLUGIN_ID, ISSUES_DATABASE, () => {});
+  const home = await mkdtemp(join(tmpdir(), "issue-naming-")), db = openPartitionPluginDatabase(partitionPluginScope(home, "personal", ISSUES_PLUGIN_ID, "issues-test"), home, issuesManifest, () => {}, { install_id: "issues-test", installation_generation: "1" });
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
   const store = new IssueStore(db.client, "owner");
   return { store, drafts: new IssueCaptures(store), count: () => Number(db.client.get("SELECT count(*) AS n FROM issues")!.n) };
@@ -119,7 +119,7 @@ test("FSS-36 ISSUE-50 screenshots alone for a model marked as not reading images
   }
   // A model that is not there at all is still reported as that, not as the screenshots.
   const draft_id = crypto.randomUUID(); await drafts.prepare({ draft_id, description: "", images: shots }, caller);
-  const gone = model(() => assert.fail("an unavailable model is never asked"), { available: false, reason: "请先在「模型设置」里连接文字模型" });
+  const gone = model(() => assert.fail("an unavailable model is never asked"), { available: false, code: "actions.connection_required", reason: "请先在「模型设置」里连接文字模型" });
   await assert.rejects(drafts.name(draft_id, caller, gone.client), { code: "actions.connection_required" });
   assert.equal(count(), 0);
 });
@@ -145,17 +145,28 @@ test("ISSUE-50 ISSUE-51 the title's language is decided from the person's words 
   assert.ok(!ISSUES_NAME.body.includes("title 和 description 用同一种语言"), "the language is the data's, not a guess of the model's");
 });
 
-test("ISSUE-50 too little to go on, an unusable answer, no model, a refused write or a draft retired meanwhile write nothing", async t => {
+test("ISSUE-50 too little to go on, an answer with nothing usable, no model, a refused write or a draft retired meanwhile write nothing", async t => {
   const { drafts, count } = await issues(t), draft_id = crypto.randomUUID();
   await drafts.prepare({ draft_id, description: "111" }, caller);
   // Too little: the one question comes back and the draft is kept for the person to add to.
   const asks = model(() => ({ status: "needs_input", question: ISSUE_ASK }));
   assert.deepEqual(await drafts.name(draft_id, caller, asks.client), { status: "needs_input", question: ISSUE_ASK }); assert.equal(count(), 0);
-  for (const answer of [{ status: "named", title: "", type: "bug" }, { status: "named", title: "标题", type: "question" }, { status: "named", title: "两行\n标题", type: "bug" },
-    { status: "named", title: "长".repeat(201), type: "bug" }, { status: "needs_input" }, "保存按钮没反应", null]) {
+  // BP issues naming keeps reply: only an answer with neither a title nor a question is refused.
+  for (const answer of [{ status: "named", title: "", type: "bug" }, { status: "needs_input" }, { status: "named", title: " \n ", type: "bug" }, null]) {
     await assert.rejects(issueText("zh", () => drafts.name(draft_id, caller, model(() => answer).client)), { code: "issues.model_reply_invalid" }, JSON.stringify(answer));
   }
-  const off = model(() => assert.fail("an unavailable model is never asked"), { available: false, reason: "请先在「模型设置」里连接文字模型" });
+  // BP issues naming keeps reply: a type Issue does not know leaves the type to the person; the title comes back and nothing is saved.
+  assert.deepEqual(await drafts.name(draft_id, caller, model(() => ({ status: "named", title: "标题", type: "question" })).client), { status: "needs_type", title: "标题" });
+  assert.deepEqual(await drafts.name(draft_id, caller, model(() => "保存按钮没反应\n第二行").client), { status: "needs_type", title: "保存按钮没反应" }, "a bare line of text is a title");
+  // Real model-service.ts returns { text, json_invalid: true } (value omitted) when output: "json" receives plain text: naming keeps that paid line as the title.
+  const plainTextModel = {
+    choices: () => [],
+    availability: () => ({ available: true as const, vision: true }),
+    complete: async () => ({ text: "保存按钮没反应\n第二行", json_invalid: true as const, validateResult: () => {} }),
+  };
+  assert.deepEqual(await drafts.name(draft_id, caller, plainTextModel), { status: "needs_type", title: "保存按钮没反应" }, "non-JSON plain text reply from model-service is kept as title");
+  assert.equal(count(), 0);
+  const off = model(() => assert.fail("an unavailable model is never asked"), { available: false, code: "actions.connection_required", reason: "请先在「模型设置」里连接文字模型" });
   await assert.rejects(drafts.name(draft_id, caller, off.client), { code: "actions.connection_required", message: "请先在「模型设置」里连接文字模型" });
   await assert.rejects(issueText("zh", () => drafts.name(draft_id, caller, undefined)), { code: "actions.connection_required" });
   const named = () => model(() => ({ status: "named", title: "点保存没有反应", type: "bug" }));
@@ -194,8 +205,8 @@ test("ISSUE-51 suggesting a name for a saved record's edit writes nothing", asyn
   assert.deepEqual(data(fake.calls[0]!), { description: "补充后保存没反应", page: "Issue", title_language: "zh", screenshots: { count: 1, attached: true } });
   assert.deepEqual(store.read(original.id), original); assert.equal(count(), 1);
   // The words are checked as a capture's are, before the model is asked.
-  await assert.rejects(suggest.handle(caller, { description: "  " }), { code: "actions.input_invalid" });
-  await assert.rejects(suggest.handle(caller, { description: "x", images: [{ name: "a.gif", data_url: "data:image/gif;base64,R0lGOD" }] }), { code: "actions.input_invalid" });
+  await assert.rejects(suggest.handle(caller, { description: "  " }) as Promise<unknown>, { code: "actions.input_invalid" });
+  await assert.rejects(suggest.handle(caller, { description: "x", images: [{ name: "a.gif", data_url: "data:image/gif;base64,R0lGOD" }] }) as Promise<unknown>, { code: "actions.input_invalid" });
   assert.equal(fake.calls.length, 1);
 });
 
@@ -221,10 +232,10 @@ test("ISSUE-52 ISSUE-53 Issue's rules are written once: the naming instruction a
 
 test("ISSUE-50 ISSUE-51 only the person's page calls the naming actions, each one model call inside Issue's own action; the Assistant no longer saves page drafts", () => {
   const { nameDraft, suggestName, capture } = issuesActions;
-  assert.deepEqual([nameDraft.capability_id, nameDraft.version, nameDraft.action.effect, nameDraft.action.audiences, nameDraft.action.permissions, nameDraft.action.scheduling],
-    ["issues.name_draft", 1, "local_write", ["user"], ["issues:write", "model:invoke"], "concurrent"]);
-  assert.deepEqual([suggestName.capability_id, suggestName.version, suggestName.action.effect, suggestName.action.audiences, suggestName.action.permissions, suggestName.action.scheduling],
-    ["issues.suggest_name", 1, "read", ["user"], ["issues:read", "model:invoke"], "concurrent"]);
+  assert.deepEqual([nameDraft.capability_id, nameDraft.action.effect, nameDraft.action.audiences, nameDraft.action.permissions, nameDraft.action.scheduling],
+    ["issues.name_draft", "local_write", ["user"], ["issues:write", "model:invoke"], "concurrent"]);
+  assert.deepEqual([suggestName.capability_id, suggestName.action.effect, suggestName.action.audiences, suggestName.action.permissions, suggestName.action.scheduling],
+    ["issues.suggest_name", "read", ["user"], ["issues:read", "model:invoke"], "concurrent"]);
   // A metered model call is not a query that may be replayed: a command whose effect is read, as pages.ai is.
   assert.deepEqual([suggestName.operation, suggestName.action.kind, nameDraft.operation, nameDraft.action.kind], ["command", "operation", "command", "operation"]);
   assert.deepEqual(capture.action.audiences, ["user"], "only the page's manual save makes a record from a draft with a given name");
@@ -268,7 +279,7 @@ test("ISSUE-50 ISSUE-51 through the Host: the page's draft is named by the Host'
   assert.equal((await post("capture", { draft_id: unnamed, title: "点保存没有反应", type: "bug" })).status, 200);
 });
 
-test("RAC-1664 naming counts Unicode characters: a 200-character title or question from the model is taken and 201 are refused; 100000 characters of edited words go to the model and 100001 are refused before it is asked", async t => {
+test("RAC-1664 BP issues naming keeps reply: a title or question from the model is its first line, at most 200 Unicode characters; 100000 characters of edited words go to the model and 100001 are refused before it is asked", async t => {
   // suggest_name's schema (src/actions.ts) counts characters for the words and for the reply; one 🟢 is one character but two UTF-16 units.
   const { store } = await issues(t);
   const wide = (count: number) => "🟢".repeat(count);
@@ -277,6 +288,8 @@ test("RAC-1664 naming counts Unicode characters: a 200-character title or questi
     { status: "needs_input", question: wide(200) },
     { status: "named", title: wide(201), type: "bug" },
     { status: "needs_input", question: wide(201) },
+    { status: "named", title: " 两行\n标题 ", type: "feature" },
+    { status: "named", title: "保存没反应", type: "question" },
   ];
   const fake = model(() => answers.shift());
   const suggest = issueActionHandlers(store, fake.client).find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
@@ -284,14 +297,14 @@ test("RAC-1664 naming counts Unicode characters: a 200-character title or questi
     "100000 characters of words reach the model, and a 200-character title is taken");
   assert.equal(data(fake.calls[0]!).description, wide(100_000), "the words go to the model whole");
   assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "needs_input", question: wide(200) }, "a 200-character question is taken");
-  await assert.rejects(issueText("zh", () => suggest.handle(caller, { description: "保存没反应" })),
-    { code: "issues.model_reply_invalid", message: "模型没有给出可用的标题和类型，点开补全后保存" }, "a 201-character title is still past the limit");
-  await assert.rejects(issueText("zh", () => suggest.handle(caller, { description: "保存没反应" })),
-    { code: "issues.model_reply_invalid", message: "模型没有给出可用的标题和类型，点开补全后保存" }, "a 201-character question is still past the limit");
-  assert.equal(fake.calls.length, 4);
-  await assert.rejects(suggest.handle(caller, { description: wide(100_001) }),
+  assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "named", title: wide(200), type: "bug" }, "a 201-character title is kept, cut to 200");
+  assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "needs_input", question: wide(200) }, "a 201-character question is kept, cut to 200");
+  assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "named", title: "两行", type: "feature" }, "the first line is the title");
+  assert.deepEqual(await suggest.handle(caller, { description: "保存没反应" }), { status: "named", title: "保存没反应", type: null }, "an unknown type is left for the person");
+  assert.equal(fake.calls.length, 6);
+  await assert.rejects(suggest.handle(caller, { description: wide(100_001) }) as Promise<unknown>,
     { code: "actions.input_invalid", message: "请描述问题或添加图片" }, "100001 characters of words is still past the limit");
-  assert.equal(fake.calls.length, 4, "the refused words did not reach the model");
+  assert.equal(fake.calls.length, 6, "the refused words did not reach the model");
 });
 
 test("F-plugins-rest-w2-11: concurrent name calls share one model invocation and an active naming draft is not evicted by 8 newer drafts", async t => {

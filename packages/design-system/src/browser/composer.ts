@@ -135,7 +135,7 @@ function wire(c: Composer, { drafts, menus, sender }: Parts, files: HTMLInputEle
     if (data.composerPick && c.picking && Array.isArray(c.picking.found)) {
       const chosen = c.picking.found[Number(data.composerPick)]!, source = c.picking.source;
       c.items = [...c.items, { key: itemKey(), title: chosen.title, state: "attached", from: `${source.provider} · ${source.title}`,
-        material: { kind: "material", ref: chosen.ref, title: chosen.title, source: { capability_id: source.capability_id, version: source.version, provider_id: source.provider_id } } }];
+        material: { kind: "material", ref: chosen.ref, title: chosen.title, source: { capability_id: source.capability_id, provider_id: source.provider_id } } }];
       menus.untype(); c.requestId = ""; c.close(); field.focus(); return c.paint();
     }
     if (data.composerMention) {

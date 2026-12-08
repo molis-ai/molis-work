@@ -1,8 +1,12 @@
+import { dirname } from "node:path";
 import type { PluginDevelopmentInput, PluginDevelopmentResult } from "@molis-ai/molis-work-contracts/platform/tooling";
 import type { PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inspectLocaleSet } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { definitionOrigin, loadDevelopmentLocalePacks, loadDevelopmentPlugin, PluginRuntime, readDevelopmentManifest, refuseLocaleProblems, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { definitionOrigin, installIdentity, loadDevelopmentLocalePacks, loadDevelopmentPlugin, PluginRuntime, readDevelopmentManifest, refuseLocaleProblems, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
+import { pluginHomeFor } from "./home-side.js";
+import { partitionPluginScope } from "./partition-plugin-assembly.js";
 import { PluginHostExecutor, type PluginHostExecutorOptions } from "./plugin-executor.js";
 import { developmentDeclarationOwners } from "./declaration-owners.js";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
@@ -17,11 +21,11 @@ export async function runPluginDevelopment(input: PluginDevelopmentInput, option
   repository: PluginRuntimeRepository;
   /**
    * Lets the project's version stores ask this run what its installation declares (A3): a write is judged by the Manifest of an
-   * installation in effect in the project, and this run has no supervisor of its own. Returns the way to let go of it.
+   * installation in effect in the project, and this run has no supervisor of its own; `grants` is what its installation was granted while it
+   * runs, nothing otherwise. Returns the way to let go of it.
    */
-  bindInstallation?: (view: InstalledArtifactView) => () => void;
+  bindInstallation?: (view: InstalledArtifactView, grants: () => readonly string[] | undefined) => () => void;
 }): Promise<PluginDevelopmentResult> {
-  if (input.allow_unsigned_development !== true) throw new Error("需要明确授权运行未签名本地开发代码");
   const definition = await loadDevelopmentPlugin(input.directory);
   const { locale, words } = await developmentLanguages(input.directory, definition.manifest, input.locale);
   // A developer's run: the page renders in the chosen language, and a sentence anywhere with no language throws, so the mistake shows here (§5.2).
@@ -69,8 +73,15 @@ function refuseBrokenLocaleFiles(words: PluginLocaleReader, locale: string): voi
 
 async function developPlugin(input: PluginDevelopmentInput, options: Parameters<typeof runPluginDevelopment>[1], definition: Awaited<ReturnType<typeof loadDevelopmentPlugin>>,
   words: PluginLocaleReader | null, locale: string | null): Promise<PluginDevelopmentResult> {
-  const runtime = new PluginRuntime(options.repository, new PluginHostExecutor({ ...options, record: id => options.repository.get(id), localePacks: given => definitionOrigin(given) === definition ? words : null }), { declarationOwners: developmentDeclarationOwners(), actions: options.actions, owners: HOST_CODE_OWNERS, inProcess: { admit: new Set([definition]) } });
-  const installed = runtime.install({ definition, deployment: "local", grants: input.grants, retain_private_data: true });
+  const needsPartition = definition.manifest.databases?.partition !== undefined && !options.partitionScope;
+  const fallbackHome = needsPartition && !options.home && options.projectLibrary?.path ? dirname(options.projectLibrary.path) : undefined;
+  if (fallbackHome) ensureStorageSpace(fallbackHome);
+  const home = options.home ?? (fallbackHome ? pluginHomeFor(fallbackHome) : undefined);
+  const partitionScope = options.partitionScope ?? (needsPartition && home
+    ? partitionPluginScope(home.directory, options.project_id, definition.manifest.plugin_uuid, installIdentity(definition.manifest))
+    : undefined);
+  const runtime = new PluginRuntime(options.repository, new PluginHostExecutor({ ...options, ...(home ? { home } : {}), ...(partitionScope ? { partitionScope } : {}), record: id => options.repository.get(id), localePacks: given => definitionOrigin(given) === definition ? words : null }), { declarationOwners: developmentDeclarationOwners(), actions: options.actions, owners: HOST_CODE_OWNERS, inProcess: { admit: new Set([definition]) } });
+  const installed = runtime.install({ definition, deployment: "local", ...(input.grants === undefined ? {} : { grants: input.grants }), retain_private_data: true });
   const id = installed.install.install_id;
   const inEffect = () => { const state = runtime.get(id)?.state; return state === "installed" || state === "running"; };
   let release: (() => void) | undefined;
@@ -79,7 +90,9 @@ async function developPlugin(input: PluginDevelopmentInput, options: Parameters<
   const current = () => { ended.signal.throwIfAborted(); if (runtime.get(id)?.state !== "running") throw new Error("开发插件已停止"); };
   const control = { signal: ended.signal, current, beforeEffect: async () => current() };
   try {
-    release = options.bindInstallation?.({ alive: () => true, effectiveManifests: () => inEffect() ? [definition.manifest] : [], knownPluginIds: () => [definition.manifest.plugin_uuid] });
+    release = options.bindInstallation?.({ alive: () => true, effectiveManifests: () => inEffect() ? [definition.manifest] : [], knownPluginIds: () => [definition.manifest.plugin_uuid] },
+      // Its own start included: a held service the plugin reaches as it starts is answered by what this run was granted.
+      () => { const record = runtime.get(id); return record && ["installed", "starting", "running"].includes(record.state) ? record.grants : undefined; });
     await runtime.start(id);
     const contribution = runtime.contribution(id);
     if (!contribution) throw new Error("Plugin 启动后没有返回 contribution");
@@ -96,7 +109,7 @@ async function developPlugin(input: PluginDevelopmentInput, options: Parameters<
     // A personal 成果 belongs to the Home's person, so the run's own versions are told apart by who produced them, not by owner.
     result = { health, poll, rendered_ui, artifacts: options.artifacts.query.listArtifacts(options.project_id)
       .filter(value => value.producer_plugin_id === definition.manifest.plugin_uuid
-        && value.producer_binding_signature === definition.manifest.publisher.signature && value.created_by === options.actor_id) };
+        && value.producer_binding_signature === definition.manifest.plugin_uuid && value.created_by === options.actor_id) };
   } finally {
     ended.abort();
     try { await runtime.uninstall(id, { retain_private_data: true }); }

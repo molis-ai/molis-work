@@ -38,7 +38,7 @@ export interface ProjectLineHost {
   running(): boolean;
   assertProjectAvailable?(projectId: string): void;
   /** Whether the registered action runs beside the line (`runsBesideLine`): read from the registry, never from the caller. */
-  concurrent(capability: Pick<HostCapabilityDescriptor, "capability_id" | "version" | "action_provider">): boolean;
+  concurrent(capability: Pick<HostCapabilityDescriptor, "capability_id" | "action_provider">): boolean;
 }
 
 /**
@@ -235,7 +235,7 @@ export class ProjectLine<Runtime> {
 
   async enqueue<Output>(
     reference: LocalHostProjectReference,
-    capability: Pick<HostCapabilityDescriptor, "capability_id" | "version" | "action_provider">,
+    capability: Pick<HostCapabilityDescriptor, "capability_id" | "action_provider">,
     execute: () => Promise<Output>,
     step = false,
   ): Promise<Output> {
@@ -254,7 +254,7 @@ export class ProjectLine<Runtime> {
     // in the log (only its capability, never its input): a page that stops answering is otherwise a mystery.
     const heldInLine = async () => {
       const started = Date.now();
-      const watch = setInterval(() => hostLog.warn("actions", "project_queue_held", undefined, { capability: `${capability.capability_id}@${capability.version}`, project_id: reference.project_id, seconds: Math.round((Date.now() - started) / 1000) }), HELD_IN_LINE_WARN_MS);
+      const watch = setInterval(() => hostLog.warn("actions", "project_queue_held", undefined, { capability: `${capability.capability_id}`, project_id: reference.project_id, seconds: Math.round((Date.now() - started) / 1000) }), HELD_IN_LINE_WARN_MS);
       watch.unref?.();
       try { return await run(true); } finally { clearInterval(watch); }
     };

@@ -1,0 +1,16 @@
+/**
+ * Syntax highlighting token colours derived from the active theme's CSS tokens,
+ * shared by both the workbench shell (Assistant code blocks) and framed plugins (plugin-base sheet).
+ */
+export const CODE_TOKEN_STYLES = `
+.tok-comment { color:var(--faint); font-style:italic; }
+.tok-string, .tok-inserted { color:var(--green); }
+.tok-number, .tok-attribute { color:var(--amber); }
+.tok-keyword, .tok-tag { color:var(--blue-dark,var(--blue)); }
+.tok-keyword { font-weight:500; }
+.tok-type { color:color-mix(in srgb,var(--green) 55%,var(--blue)); }
+.tok-function { color:var(--blue); }
+.tok-property { color:color-mix(in srgb,var(--blue) 70%,var(--ink)); }
+.tok-operator, .tok-meta { color:var(--muted); }
+.tok-deleted { color:var(--red,#c0392b); }
+`;

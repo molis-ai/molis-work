@@ -1,3 +1,4 @@
+import type { Page, PageRequest } from "./refresh.js";
 import type { PersonSettingRecord } from "../services/person-settings.js";
 
 /** A plugin can reserve this due entry to rebuild its projection from current business rows after waking, even after a long shutdown. */
@@ -8,7 +9,7 @@ export const OVERVIEW_REFRESH_ENTRY_KEY = "overview:refresh";
  * registry, so the instance need not run until then; at the time the platform wakes only this plugin in this partition
  * (S-partition-wake-scope) and hands it the entry (`onDue`). Two kinds of entries reach a plugin: the ones it registers itself
  * (`services.due`), and the reminder times the platform read from its overview table (`source: "overview"`, keyed `<kind>:<row_id>`), which
- * it never registers itself. User reminders expire after seven days. The plugin's reserved projection refresh instead reconciles current rows without issuing a notice.
+ * it never registers itself. Missed user reminders are not backfilled (User 2026-12-06 §5.3). The plugin's reserved projection refresh instead reconciles current rows without issuing a notice.
  */
 export interface PluginDueEntry {
   readonly entry_key: string;
@@ -17,16 +18,17 @@ export interface PluginDueEntry {
 
 /** `services.due`: a per-partition instance's own entries. The owner (installation, plugin, partition) is the platform's stamp, never the plugin's word. */
 export interface PluginDueClient {
-  /** Registers or moves one entry; the same key again moves it. At most `DUE_ENTRY_LIMIT` per installation and partition. */
+  /** Registers or moves one entry; the same key again moves it. */
   register(entry: PluginDueEntry): PluginDueEntry;
   cancel(entryKey: string): boolean;
-  list(): PluginDueEntry[];
+  list(page?: PageRequest): Page<PluginDueEntry>;
 }
 
-/** One entry handed to the plugin when it falls due. `late`: it was reached well after its time (the Host was off or asleep). */
+/** One entry handed to the plugin when it falls due. `late`: it was reached well after its time (the Host was off or asleep). `delivered_at`: the Host clock instant when delivery began (ISO 8601 UTC). */
 export interface PluginDueDelivery extends PluginDueEntry {
   readonly source: "plugin" | "overview";
   readonly late: boolean;
+  readonly delivered_at?: string;
 }
 
 /** What `onDue` is given: the partition it runs in and the delivery's own authority, as an event handler is. */

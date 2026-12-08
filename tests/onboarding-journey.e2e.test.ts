@@ -11,11 +11,20 @@ import { PERSONAL_SPACE_PROJECT_ID, type ActionDefinition } from "@molis-ai/moli
 import type { OnboardingDraftBatch, OnboardingDraftInput } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { molisWorkHostProjectReference, onboardingTakers, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { addProjectPlugin } from "@molis-ai/molis-work-test-kit/local-host-http";
-import { withContextJourneys, type ContextJourney, type ContextReference } from "../apps/local-host/dist/context-onboarding-store.js";
+import { withContextJourneys, type ContextJourney, type ContextReference, type ImportFile } from "../apps/local-host/dist/context-onboarding-store.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 import { startContextJourney, waitContextJourney } from "@molis-ai/molis-work-app-local-host";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
+
+const chrome = sharedGoalChrome();
 import { assertLayoutClean } from "./fixtures/layout-audit.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
+import { NATIVE_WINDOW_MARK } from "./fixtures/native-window.js";
+
+/** The layout sweep treats windows from 760px up as the desktop app's window (what `desktop=1` used to say); the mark cannot be removed from a session, so it is applied per page by width. */
+const markWideWindowNative = (command: (method: string, params?: Record<string, unknown>, sessionId?: string) => Promise<unknown>, sessionId: string) =>
+  command("Page.addScriptToEvaluateOnNewDocument", { source: `if (innerWidth >= 760) {${NATIVE_WINDOW_MARK}}` }, sessionId);
 
 // The way in for a new person and for a new project, in a real browser (specs/archive/project-arrival-flow): the opening, the
 // two Welcome questions, and the journey from existing materials to a named project. The first test follows a person
@@ -50,7 +59,7 @@ const fileMeta = (count: number) => Array.from({ length: count }, (_, index) => 
 
 /** An isolated Home with a stub model: a Todo batch can be organized, so a journey can already be reviewing drafts. */
 async function openJourneyBrowser(t: TestContext, mode: true | "empty") {
-  const browser = await openGoalBrowser(t, mode, undefined, async () => TODOS);
+  const browser = await openGoalBrowser(t, mode, undefined, async () => TODOS, undefined, undefined, { chrome });
   if (!browser) return null;
   const { command, sessionId, evaluate, waitFor, navigate, origin, homeDirectory, localHost } = browser;
   const view = (width: number, height = 900, scheme: "light" | "dark" = "light") => Promise.all([
@@ -84,7 +93,7 @@ async function openJourneyBrowser(t: TestContext, mode: true | "empty") {
       const space = await localHost!.ensureWebCatalog(homeDirectory, openMolisWorkProjectCatalog).withCatalog({ homeDirectory }, catalog => catalog.getProject(PERSONAL_SPACE_PROJECT_ID));
       personal = localHost!.actionClient(molisWorkHostProjectReference({ databasePath: space.database_path, projectId: PERSONAL_SPACE_PROJECT_ID }));
     }
-    const { batch: made } = await personal.invoke({ actor_id: "web-user", project_id: PERSONAL_SPACE_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...drafter.take.action.permissions] },
+    const { batch: made } = await typedActionClient(personal).invoke({ actor_id: "web-user", project_id: PERSONAL_SPACE_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...drafter.take.action.permissions] },
       drafter.take as ActionDefinition<OnboardingDraftInput, { batch: OnboardingDraftBatch }>,
       { title: "开始使用时整理的待办", origin: "onboarding", request_id: `onboarding:e2e:${++drafted}`, materials: [{ title: "张总：新版方案", text: MAIL }] });
     return { plugin_id: drafter.plugin_id, surface: drafter.project_plugin_id, batch: made };
@@ -105,6 +114,7 @@ const resetIntro = "try { sessionStorage.clear(); localStorage.removeItem('molis
 
 /** Ignored review evidence from the actual page; no tracked screenshot group is added. */
 async function reviewShot(journey: NonNullable<Awaited<ReturnType<typeof openJourneyBrowser>>>, name: string) {
+  if (!shouldSaveReviewScreenshots()) return;
   const directory = join(process.cwd(), ".impeccable", "qa", "review", "onboarding-review-fixes");
   await mkdir(directory, { recursive: true });
   const { data } = await journey.command<{ data: string }>("Page.captureScreenshot", { format: "png" }, journey.sessionId);
@@ -324,13 +334,13 @@ test("ONB-MODEL-01 connecting a text model is its own journey step and returns t
   if (!journey) return;
   const { go, evaluate, waitFor, click, seed } = journey;
   const id = seed(item => {
-    item.sources = [{ kind: "files", selected: true, files: [{ path: "笔记.md", size: 120, modified_ms: 1 }], metadata: { files: [{ path: "笔记.md", size: 120, modified_ms: 1, identity: "upload" }], skipped: 0, truncated: false } }];
+    item.sources = [{ kind: "files", selected: true, files: [{ path: "笔记.md", size: 120, modified_ms: 1 } as unknown as ImportFile], metadata: { files: [{ path: "笔记.md", size: 120, modified_ms: 1, identity: "upload" }], skipped: 0, truncated: false } }];
     item.previewed = true;
   });
   await go("/onboarding");
   await waitFor("!!document.querySelector('.arrival')");
   await evaluate("localStorage.setItem('molis-work:onboarding-intro','done')");
-  await go(`/onboarding?desktop=1&journey=${id}`);
+  await go(`/onboarding?journey=${id}`);
   await waitFor(`${obView("model")} && location.pathname === '/onboarding' && location.search.includes(${JSON.stringify(id)}) && !!document.querySelector('[data-ob-template=deepseek]')`, 20_000);
   const step = await evaluate<{ settings: boolean; files: boolean; title: string; back: string; choices: string }>(`(() => ({
     settings: !!document.querySelector('.settings-navigation, .project-preferences-chrome, [data-model-settings]'),
@@ -364,18 +374,18 @@ test("ONB-FIX-01 connected provider and model text stays literal in the real jou
   const model = '<svg data-ob-injected="model" onload="globalThis.__obXss = 2"></svg> <model>&\'';
   await seedConfiguredModels(journey.homeDirectory, [{ provider_id: "literal-provider", display_name: provider, model_id: model }], undefined, journey.localHost!.configurePersonalPlanning(journey.homeDirectory, withMolisWorkProjectCatalog));
   const id = journey.seed(item => {
-    item.sources = [{ kind: "files", selected: true, files: [{ path: "笔记.md", size: 120, modified_ms: 1 }], metadata: { files: [{ path: "笔记.md", size: 120, modified_ms: 1, identity: "upload" }], skipped: 0, truncated: false } }];
+    item.sources = [{ kind: "files", selected: true, files: [{ path: "笔记.md", size: 120, modified_ms: 1 } as unknown as ImportFile], metadata: { files: [{ path: "笔记.md", size: 120, modified_ms: 1, identity: "upload" }], skipped: 0, truncated: false } }];
     item.previewed = true;
   });
   await journey.go("/onboarding");
   await journey.evaluate("localStorage.setItem('molis-work:onboarding-intro','done')");
   for (const [width, scheme] of [[1440, "light"], [390, "dark"]] as const) {
     await journey.view(width, width === 390 ? 844 : 900, scheme);
-    await journey.go(`/onboarding?desktop=1&journey=${id}`);
+    await journey.go(`/onboarding?journey=${id}`);
     await journey.waitFor(`${obView("model")} && !!document.querySelector('.ob-stage-head span') && !!document.querySelector('[data-ob-template=deepseek]')`, 20_000);
-    const configuration = await journey.evaluate<{ model: string }>("(async () => (await fetch('/api/onboarding/context')).json())()");
+    const configuration: { model: string } = await journey.evaluate<{ model: string }>("(async () => (await fetch('/api/onboarding/context')).json())()");
     assert.ok(configuration.model.includes(provider)); assert.ok(configuration.model.includes(model));
-    const state = await journey.evaluate<{ text: string; elements: number; injected: number; executed: number }>(`(async () => {
+    const state: { text: string; elements: number; injected: number; executed: number } = await journey.evaluate<{ text: string; elements: number; injected: number; executed: number }>(`(async () => {
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
       const label = document.querySelector('.ob-stage-head span');
       return { text: label?.textContent || '', elements: label?.childElementCount ?? -1,
@@ -579,7 +589,7 @@ async function seededScreens(journey: NonNullable<Awaited<ReturnType<typeof open
     item.drafts = { plugin_id: drafts.plugin_id, surface: drafts.surface, status: "failed", key: "e2e", batches: [], total: 1, error: "模型暂时没有响应", timing: { ms: 0, calls: 0 } };
   });
   const interrupted = seed(item => {
-    item.sources = [{ kind: "browser", selected: true, references: [reference(1)] }, { kind: "directory", selected: true, error: "读取 会议纪要/第1次产品评审会议纪要与后续跟进事项的完整记录（含各方意见）.md 失败：文件已移动", files: [{ path: "a.md", data: "" }] }];
+    item.sources = [{ kind: "browser", selected: true, references: [reference(1)] }, { kind: "directory", selected: true, error: "读取 会议纪要/第1次产品评审会议纪要与后续跟进事项的完整记录（含各方意见）.md 失败：文件已移动", files: [{ path: "a.md", data: "" } as unknown as ImportFile] }];
     item.phase = "failed";
     item.error = "上次整理已中断，已读取的材料仍在。可以继续。";
   });
@@ -631,13 +641,14 @@ async function seededScreens(journey: NonNullable<Awaited<ReturnType<typeof open
 test("every screen of the journey lays out cleanly at every width, in light and dark — including a long name, long files and drafts", { timeout: 600_000 }, async t => {
   const journey = await openJourneyBrowser(t, true);
   if (!journey) return;
-  const { view, go, evaluate, waitFor, click } = journey;
+  const { view, go, evaluate, waitFor, click, command, sessionId } = journey;
+  await markWideWindowNative(command, sessionId);
   const states = await seededScreens(journey);
   for (const scheme of ["light", "dark"] as const) {
     for (const { name, width, height } of SCREENS) {
       await view(width, height ?? 900, scheme);
       for (const [state, path, ready] of states) {
-        await go(path + (width >= 760 ? "&desktop=1" : ""));
+        await go(path);
         await waitFor(ready, 10_000);
         if (state === "scope, long names") {
           await click("[data-action=model-back]");
@@ -668,13 +679,14 @@ test("in English every screen of the journey lays out cleanly too: longer words,
   const journey = await openJourneyBrowser(t, true);
   if (!journey) return;
   const { view, go, evaluate, waitFor, click, command, sessionId, origin } = journey;
+  await markWideWindowNative(command, sessionId);
   await command("Network.enable", {}, sessionId);
   await command("Network.setCookie", { name: "molis_work_locale", value: "en", url: origin }, sessionId);
   const states = await seededScreens(journey, "en");
   for (const { name, width, height } of SCREENS.filter(screen => ["1440", "768", "390 phone", "320 phone"].includes(screen.name))) {
     await view(width, height ?? 900, "light");
     for (const [state, path, ready] of states) {
-      await go(path + (width >= 760 ? "&desktop=1" : ""));
+      await go(path);
       await waitFor(ready, 10_000);
       if (state === "scope, long names") {
         await click("[data-action=model-back]");
@@ -751,7 +763,7 @@ test("the update page says what is new, offers one way on, and goes on to the ch
 const wide = "🟢".repeat(120);
 
 test("RAC-2251 the onboarding's two project-name fields take 120 two-unit characters and cap the 121st", { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, true);
+  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, click, origin, homeDirectory } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 950, deviceScaleFactor: 1, mobile: false }, sessionId);

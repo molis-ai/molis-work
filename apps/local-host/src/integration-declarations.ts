@@ -1,15 +1,119 @@
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type {
-  IntegrationKind,
-  PluginConnectionServiceDeclaration,
-  PluginIntegrationDeclaration,
+import {
+  connectorRequestServiceFrom,
+  type ConnectorRequestService,
+  type IntegrationKind,
+  type PluginConnectionLink,
+  type PluginConnectionServiceDeclaration,
+  type PluginConnectionWord,
+  type PluginIntegrationDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { connectorWords, platformConnectorWords, type ConnectorGuide, type ConnectorTextSource, type ConnectorWordReader } from "./connector-words.js";
-import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { ConnectorMethodOption } from "@molis-ai/molis-work-contracts/services/connector-host";
+import type { PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
+import {
+  type PluginLocaleRead,
+  type TextOwner,
+  UI_TEXT_UNAVAILABLE,
+  WORKBENCH_TEXT_OWNER,
+  directoryPackProblems,
+  localeMessageArguments,
+  pluginLocaleReader,
+  pluginTextOwner,
+  tryOwnedTextRef,
+} from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
+import { directoryWordResolver, workbenchPlatformText } from "./ui-text-provider.js";
+import { WORKBENCH_LANGUAGES } from "./web-locale.js";
+
+export type ConnectorGuide = Pick<ConnectorMethodOption, "kind" | "support"> & {
+  readonly note: PluginConnectionWord;
+  readonly connected_note?: PluginConnectionWord;
+  readonly links: readonly PluginConnectionLink[];
+};
+export type ConnectorWordReader = (word: PluginConnectionWord) => string;
+export const literalConnectorWord: ConnectorWordReader = word => typeof word === "string" ? word : "literal" in word ? word.literal : UI_TEXT_UNAVAILABLE;
+
+export interface ConnectorTextSource {
+  readonly reader: PluginLocaleReader | null;
+  readonly guides?: Readonly<Record<string, readonly ConnectorGuide[]>>;
+  current?(): boolean;
+}
+
+export interface BuiltinConnectorText {
+  readonly readLocale: PluginLocaleRead;
+  readonly guides: Readonly<Record<string, readonly ConnectorGuide[]>>;
+}
+
+export function builtinConnectorText(manifest: PluginManifest, source?: BuiltinConnectorText): ConnectorTextSource | undefined {
+  return source ? { reader: pluginLocaleReader(manifest, source.readLocale), guides: source.guides } : undefined;
+}
+
+/** Project the declaration's actual words while keeping every machine value, URL and setting in the source declaration. */
+export function connectorWords(owner: TextOwner, reader: PluginTextReader | null, current?: () => boolean): ConnectorWordReader {
+  const resolve = directoryWordResolver(reader);
+  return word => {
+    if (typeof word === "string") return word;
+    const ref = tryOwnedTextRef(word, owner);
+    return ref === null ? UI_TEXT_UNAVAILABLE : "literal" in ref ? ref.literal
+      : current?.() === false ? UI_TEXT_UNAVAILABLE : resolve(ref, UI_TEXT_UNAVAILABLE);
+  };
+}
+
+export const platformConnectorWords = connectorWords(WORKBENCH_TEXT_OWNER, workbenchPlatformText);
+export const connectorLinks = (links: readonly PluginConnectionLink[], word: ConnectorWordReader) => links.map(({ label, url }) => ({ label: word(label), url }));
+
+/** Built-ins add guide words alongside their actual declaration. Installed data has already passed the same file validator. */
+export function assertConnectorText(manifest: PluginManifest, source?: ConnectorTextSource): void {
+  const reader = source?.reader, declared = manifest.ui.locales;
+  if (declared && (!reader || reader.owner !== manifest.plugin_uuid || reader.default !== declared.default
+    || reader.available.length !== declared.available.length || declared.available.some(locale => !reader.pack(locale)))) {
+    throw pluginErrors.declaration_invalid(`集成 ${manifest.plugin_uuid} 的语言文件与声明不符`);
+  }
+  const common = WORKBENCH_LANGUAGES.languages.flatMap(({ tag }) => workbenchPlatformText.pack(tag) ?? []);
+  const shared = common.flatMap(pack => directoryPackProblems(manifest, pack, "locales/" + pack.locale + ".json", workbenchPlatformText.default));
+  if (shared.length) throw pluginErrors.declaration_invalid(shared.map(item => item.reason).join("；"));
+  for (const [service, methods] of Object.entries(source?.guides ?? {})) {
+    if (!manifest.connection_services?.some(item => item.service_id === service)) throw pluginErrors.declaration_invalid(`集成没有声明连接服务 ${service}`);
+    for (const method of methods) for (const word of [method.note, method.connected_note, ...method.links.map(link => link.label)]) {
+      if (word === undefined || typeof word === "string") continue;
+      const ref = tryOwnedTextRef(word, pluginTextOwner(manifest));
+      if (ref && "literal" in ref) continue;
+      const shared = ref?.key.startsWith("common.") ? workbenchPlatformText : null;
+      const packs = shared ? common : (reader?.available ?? []).map(locale => reader?.pack(locale));
+      const exact = shared ?? reader;
+      const baseline = exact?.pack(exact.default);
+      const value = ref && baseline?.messages[ref.key];
+      if (!ref || ref.args !== undefined || ref.fallback !== undefined || typeof value !== "string" || packs.some(pack => {
+        const message = pack?.messages[ref.key]; return message !== undefined && (typeof message !== "string" || localeMessageArguments(message).length > 0);
+      })) throw pluginErrors.declaration_invalid(`连接服务 ${service} 的指南文字没有可用的无参默认词`);
+    }
+  }
+}
 
 /** Who holds a service or an integration when the platform itself declared it. */
 export const PLATFORM_OWNER = "platform";
+
+const liveCapability = (key: string) => ({ label: { key }, fulfillment: "live" as const });
+
+/**
+ * The two platform infrastructure key services (`model-api` for unified ModelProviderRecord keys — text, image, TypeSafe — and
+ * `mcp-bearer` for generic remote MCP endpoints; SLIM-11 removed plugin-specific `image-api` and `typesafe` platform entries).
+ */
+export const HOST_CORE_CONNECTION_SERVICES: readonly PluginConnectionServiceDeclaration[] = [
+  {
+    service_id: "model-api", title: { key: "workbench.connection-service.model-api.title" }, group_id: "work", auth_kind: "token",
+    summary: { key: "workbench.connection-service.model-api.summary" },
+    auth: { methods: [{ kind: "token", label: { key: "workbench.connection-service.model-api.token" }, placeholder: "sk-…" }] },
+    capabilities: [liveCapability("workbench.connection-service.model-api.inference"), liveCapability("workbench.connection-service.model-api.choose")],
+  },
+  {
+    service_id: "mcp-bearer", title: { key: "workbench.connection-service.mcp-bearer.title" }, group_id: "code", auth_kind: "token",
+    summary: { key: "workbench.connection-service.mcp-bearer.summary" },
+    auth: { methods: [{ kind: "token", label: "Bearer Token" }] },
+    capabilities: [liveCapability("workbench.connection-service.mcp-bearer.tools"), { label: "Coding Agent", fulfillment: "live" }],
+  },
+];
 
 export interface RegisteredConnectionService {
   readonly declaration: PluginConnectionServiceDeclaration;
@@ -116,6 +220,22 @@ export class IntegrationDeclarations {
     return [...this.services.values()];
   }
 
+  /** One registered service by id, or undefined when undeclared. */
+  connectionService(serviceId: string): RegisteredConnectionService | undefined {
+    return this.services.get(serviceId);
+  }
+
+  /** Manifest-declared outbound HTTP request profile (`origins`/`tenant`/`request_credential`/`refresh`), or undefined. */
+  requestService(serviceId: string): ConnectorRequestService | undefined {
+    const declaration = this.services.get(serviceId)?.declaration;
+    return declaration ? connectorRequestServiceFrom(declaration) : undefined;
+  }
+
+  /** Manifest-declared OAuth identity/context origins (`{account}`), kept strictly separate from plugin request origins (S-69). */
+  accountOrigins(serviceId: string): readonly string[] {
+    return this.services.get(serviceId)?.declaration.account_origins ?? [];
+  }
+
   /** Whether a Feed can pull from this service's account. */
   hasSource(serviceId: string): boolean {
     return this.listIntegrations("source").some(entry => entry.declaration.service_id === serviceId);
@@ -133,6 +253,12 @@ export class IntegrationDeclarations {
     return [...this.integrations.values()].filter(entry => kind === undefined || entry.declaration.kind === kind);
   }
 }
+
+/** What a reader of the declarations may do: look, never declare. */
+export type IntegrationDeclarationsView = Pick<
+  IntegrationDeclarations,
+  "connectionServices" | "connectionService" | "requestService" | "accountOrigins" | "hasSource" | "integration" | "listIntegrations" | "pluginName"
+>;
 
 function conflict(what: string, id: string, holder: string): Error {
   return pluginErrors.integration_declaration_conflict(`${what} ${id} 已由 ${holder} 登记；后来的插件不能取代它，请换一个 id`);

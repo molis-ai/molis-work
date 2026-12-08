@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { createConnectorSourcePort, createPluginPlatform, homeIntegrationRegistry, withConnectorConnections, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -13,9 +14,8 @@ import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform
 import type { ConnectorPullReceipt, ConnectorSignalDraft } from "@molis-ai/molis-work-contracts/platform/plugin-source-pull";
 import type { ConnectorRawEvent } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { assertPluginActionCurrent, createPluginConnectorSourceClient, runInPluginAction, type PluginConnectorPort } from "@molis-ai/molis-work-plugin-runtime";
-import { pluginBindingScope } from "@molis-ai/molis-work-service-connector-host";
+import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath, resolveMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { openTestHome } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
@@ -31,9 +31,9 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 
 const manifest = {
   plugin_uuid: PLUGIN, version: "1.0.0", name: "Connector source", kind: "app",
-  publisher: { publisher_id: "example", signature: "connector-source" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [{ permission: CONNECTIONS, reason: "连接服务测试声明" }, { permission: CONNECTOR, reason: "账号来源测试声明" }],
-  capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+  capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   connections: { slots: [{ slot_id: "github", service_id: "github", reason: "按来源取", binding: "per_record" }, { slot_id: "account", service_id: "github", reason: "读取账号" }] },
 } as PluginManifest;
 
@@ -67,15 +67,17 @@ function rig(port: PluginConnectorPort, instance: { project_id?: string; plugin_
   const client = createPluginConnectorSourceClient({ ...manifest, plugin_uuid: instance.plugin_id ?? PLUGIN }, port, { install_id, installation_generation: "g1",
     ...(instance.project_id ? { project_id: instance.project_id } : {}),
     assertActive: () => { if (!state.active) throw new ActionError("actions.forbidden", "实例已停止"); },
-    requireGrant: () => { if (!state.granted) throw new ActionError("actions.forbidden", "授权已撤销"); } });
+    requireGrant: () => { if (!state.granted) throw new ActionError("actions.forbidden", "授权已撤销"); },
+    // The Host asks a pure read as a read (总规范 §5.9 统筹口径二十四); here `granted` stands for the person's switch either way.
+    requireRead: () => { if (!state.granted) throw new ActionError("actions.forbidden", "授权已撤销"); } });
   const inAction = <T>(run: () => T, shape: Shape = {}): T => {
     const declared = shape.declared ?? [CONNECTIONS, CONNECTOR], held = shape.held ?? declared, kind = shape.kind ?? "command";
-    const definition: ActionDefinition = { capability_id: "example.connector.pull", version: 1, operation: kind, action: {
+    const definition: ActionDefinition = { capability_id: "example.connector.pull", operation: kind, action: {
       title: "pull", description: "probe", scope: "project", kind: kind === "query" ? "query" : "operation", effect: kind === "query" ? "read" : "local_write", subject_kinds: [], audiences: ["user"],
       permissions: declared, ...(shape.concurrent === false ? {} : { scheduling: "concurrent" as const }), input_schema: { type: "object" } } };
     const project_id = shape.project_id === undefined ? "p-1" : shape.project_id;
     return runInPluginAction({ install_id, installation_generation: "g1", definition, caller: { permissions: held, project_id, signal: state.abort.signal,
-      beforeEffect: () => state.beforeEffect(), query_only: kind === "query" ? true : undefined } as ActionExecutionContext }, run);
+      beforeEffect: () => state.beforeEffect(), query_only: kind === "query" ? true : undefined } as unknown as ActionExecutionContext }, run);
   };
   return { client, inAction, state };
 }
@@ -83,7 +85,7 @@ const pullRequest = { slot_id: "github", integration_id: "github", record_key: "
 const adaptRequest = { slot_id: "github", integration_id: "github", record_key: "src-1", event: EVENT };
 
 test("S-97 RAC-1020: connector pulls exist only inside the plugin's own concurrent call that declares and holds both permissions", async () => {
-  const calls = fresh(), { client, inAction } = rig(stub(calls), { project_id: "p-1" });
+  const calls = fresh(), { client, inAction, state } = rig(stub(calls), { project_id: "p-1" });
   // Outside every call: `start`, a timer.
   await assert.rejects(client.pull(pullRequest), code("plugin.source_pull_connector_call_required"));
   await assert.rejects(client.open("github", "github"), code("plugin.source_pull_connector_call_required"));
@@ -95,9 +97,16 @@ test("S-97 RAC-1020: connector pulls exist only inside the plugin's own concurre
     await assert.rejects(inAction(() => client.open("github", "github"), { declared: [...declared], held: [...held] }), code("plugin.source_pull_connector_permission_undeclared"), `${declared} / ${held}`);
     await assert.rejects(inAction(() => client.adapt(adaptRequest), { declared: [...declared], held: [...held] }), code("plugin.source_pull_connector_permission_undeclared"), `${declared} / ${held}`);
   }
-  // Which accounts exist needs only the connector permission: it names no record, and nothing of the account.
-  await assert.rejects(inAction(() => client.accounts(["github"]), { declared: [CONNECTIONS], held: [CONNECTIONS] }), code("plugin.source_pull_connector_permission_undeclared"));
-  await assert.rejects(inAction(() => client.accounts(["github"]), { declared: [CONNECTOR], held: [] }), code("plugin.source_pull_connector_permission_undeclared"));
+  // Which accounts exist names no record and nothing of the account: a pure read (batch 113 P3, 总规范 §5.9 统筹口径二十四). Any call of this
+  // installation may ask, its action naming the permissions or not; the person turning the connector permission off refuses it before the Host.
+  const none = { github: { bound: false, pullable: true, title: "GitHub" } };
+  assert.deepEqual(await inAction(() => client.accounts(["github"]), { declared: [CONNECTIONS], held: [CONNECTIONS] }), none);
+  assert.deepEqual(await inAction(() => client.accounts(["github"]), { declared: [], held: [] }), none);
+  state.granted = false;
+  const asked = calls.accounts;
+  await assert.rejects(inAction(() => client.accounts(["github"]), { declared: [CONNECTOR], held: [CONNECTOR] }), code("actions.forbidden"));
+  assert.equal(calls.accounts, asked, "turned off: the Host is not asked");
+  state.granted = true;
   assert.deepEqual(await inAction(() => client.accounts(["github"]), { declared: [CONNECTOR], held: [CONNECTOR] }), { github: { bound: false, pullable: true, title: "GitHub" } });
   const reached = calls.accounts;
   // A pull is concurrent and may write: a serial action and a read-only call are refused; adapting and asking are pure, so a read-only call may.
@@ -157,7 +166,7 @@ test("S-97 RAC-1020: what the Host's side returns is rebuilt, so no connection, 
   const receipt = { ...RECEIPT, connection_id: "c1", credential_ref: "ref", token_refs: { access: "a" } };
   const accounts = { github: { bound: true, pullable: true, title: "GitHub", connection_id: "c1", display_name: "Work", credential_ref: "ref" } };
   const { client, inAction } = rig(stub(fresh(), { open: async () => adapter, pull: async () => receipt, accounts: async () => accounts }), { project_id: "p-1" });
-  assert.deepEqual(await inAction(() => client.open("github", "github")), { adapter: { plugin_id: "07f1ab23-3499-4e60-b804-8c6150d9c277", version: "1.3.0" } });
+  assert.deepEqual(await inAction(() => client.open("github", "github")), { adapter: { plugin_id: "07f1ab23-3499-4e60-b804-8c6150d9c277" } });
   assert.deepEqual(Object.keys(await inAction(() => client.pull(pullRequest))).sort(), ["completed_at", "driver_id", "receipt_id", "result", "started_at"]);
   assert.deepEqual(await inAction(() => client.accounts(["github"]), { declared: [CONNECTOR] }), { github: { bound: true, pullable: true, title: "GitHub" } });
   // What it gets is a copy: changing it changes nothing the Host's side holds.
@@ -273,6 +282,10 @@ test("S-97 RAC-1022: a Home that never saved an account answers needs_auth witho
   assert.equal(needsAuth(await f.port.pull(f.target, f.request, f.run)), true);
   assert.deepEqual(await f.port.accounts(["github", "gmail"]), { github: { bound: false, pullable: true, title: "github" }, gmail: { bound: false, pullable: true, title: "gmail" } });
   assert.equal(existsSync(homeSqlitePath(f.home, "connectors")), false);
+  if (existsSync(homeSqlitePath(f.home, "home"))) {
+    const db = new DatabaseSync(homeSqlitePath(f.home, "home"), { readOnly: true });
+    try { assert.equal(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'connector_connections'").get(), undefined); } finally { db.close(); }
+  }
 });
 
 test("S-97 RAC-1022: the integration must be a registered source of the slot's service, and settings cannot carry the account", { timeout: 60_000 }, async t => {
@@ -415,7 +428,7 @@ test("S-97 FI-C-01: ABA never revives an old pull and does not cancel another re
 test("S-97 RAC-1022: adapting uses the registry's adapter with no account, and accounts answers only whether the Home has one", { timeout: 60_000 }, async t => {
   const f = await hostRig(t);
   // The installed adapter as its Manifest says it now: the version moves with the package (1.4.0 since W5-11 slice 4), the assertion does not.
-  assert.deepEqual(await f.port.open("github", "github"), { plugin_id: "07f1ab23-3499-4e60-b804-8c6150d9c277", version: githubIntegrationManifest.version });
+  assert.deepEqual(await f.port.open("github", "github"), { plugin_id: "07f1ab23-3499-4e60-b804-8c6150d9c277" });
   const draft = await f.port.adapt(f.target, "github", { ...EVENT, payload: { externalId: "n1", title: "Review requested", summary: "s" } });
   assert.equal(typeof draft.kind, "string");
   assert.equal(f.bindings.at(-1)!.connection_id, null, "adapting touched no account");
@@ -454,14 +467,14 @@ test("S-97 RAC-1023: through the platform, a plugin pulls with the person's bind
   const start = async (name: string, permissions: string[]) => {
     const id = testPluginUuid(`com.example.${name}`);
     owned.add(id);
-    const run: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${name}.run`, version: 1, operation: "command", action: { title: "run", description: "Pulls an account source",
+    const run: ActionDefinition<Record<string, never>, unknown> = { capability_id: `${name}.run`, operation: "command", action: { title: "run", description: "Pulls an account source",
       scope: "project", kind: "operation", effect: "local_write", subject_kinds: [], audiences: ["user"], permissions, scheduling: "concurrent", input_schema: { type: "object" }, output_schema: {} } };
     const contexts: Array<{ services: PluginHostServices | undefined }> = [];
     let work: (services: PluginHostServices, caller: ActionExecutionContext) => Promise<unknown> = async () => null;
-    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, version: "1.0.0", kind: "app",
-      publisher: { publisher_id: "example", signature: `fixture-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
+      publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: permissions.map(permission => ({ permission, reason: "Pull an account source" })),
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run],
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run],
       connections: { slots: [{ slot_id: "github", service_id: "github", reason: "按来源取", binding: "per_record" }] } },
     async start(value) { contexts.push({ services: value.services }); return { kind: "app", actions: [{ ...run, handle: (caller: ActionExecutionContext) => work(value.services!, caller) }] }; } };
     const report = await platform.start([{ definition: registerHostCode(definition) }]); assert.deepEqual(report.failed, []);

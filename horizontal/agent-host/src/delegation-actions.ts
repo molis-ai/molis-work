@@ -2,8 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { requireSynchronous, type ActionView, type ActionDelegationExtraction } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionReviewAuthority, AgentDelegationSubject, AgentDelegationTargetOwner, ReviewDecisionSource } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { canonicalJsonText, extractActionDelegation } from "@molis-ai/molis-work-plugin-sdk";
-import { actionDigest } from "./action-digest.js";
-import { actionDelegationMatches } from "./delegation-scopes.js";
+import { actionDelegationMatches, exactDelegationScopeMatches } from "./delegation-scopes.js";
 import type { WorkDelegationPermission } from "./delegation-permissions.js";
 import { reviewProposalVersion, type ReviewDecisionControl } from "./review-decisions.js";
 import { agentErrors } from "./errors.js";
@@ -13,7 +12,6 @@ export interface WorkActionProposal {
   readonly work_epoch: string;
   readonly view: ActionView;
   readonly input: unknown;
-  readonly provider_installation_generation: string | null;
   readonly mcp_scope?: Awaited<ReturnType<NonNullable<AgentActionReviewAuthority["resolveDelegation"]>>>["mcp_scope"];
   /** Includes explicit human-review policy and the person's current confirm-always setting. */
   readonly confirmation_required: boolean;
@@ -37,7 +35,7 @@ function exactJson(input: unknown): string {
 /** Freeze before the first await. Display labels never resolve an owner or grant a scope. */
 export function prepareActionDelegation(proposal: WorkActionProposal, control: ReviewDecisionControl) {
   const inputJson = exactJson(proposal.input), input = JSON.parse(inputJson) as unknown;
-  const { work_epoch: workEpoch, provider_installation_generation: generation, confirmation_required: required } = proposal;
+  const { work_epoch: workEpoch, confirmation_required: required } = proposal;
   const mcpScope = proposal.mcp_scope && structuredClone(proposal.mcp_scope);
   if (!workEpoch || typeof required !== "boolean") throw agentErrors.delegation_invalid("动作判定缺少原工作版本或确认规则");
   const view = structuredClone(proposal.view), extracted = extractActionDelegation(view.action, input);
@@ -55,9 +53,9 @@ export function prepareActionDelegation(proposal: WorkActionProposal, control: R
   const originalCheck = control.assertCurrent.bind(control), before = control.beforeEffect.bind(control);
   const assertCurrent = () => { requireSynchronous(originalCheck()); };
   const beforeEffect = async () => { assertCurrent(); await before(); assertCurrent(); };
-  const reference = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+  const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
   const owners = Object.fromEntries(ownerEntries);
-  const digest = actionDigest(view), inputVersion = reviewProposalVersion(input);
+  const inputVersion = reviewProposalVersion(input);
   return { beforeEffect, decide(permission: WorkDelegationPermission) {
     let matchedObject = false;
     const current = () => {
@@ -73,17 +71,16 @@ export function prepareActionDelegation(proposal: WorkActionProposal, control: R
     else if (isRead) decision = { state: "read" };
     else if (permission.mode === "original") decision = { state: "original" };
     else if (permission.mode === "confirm") decision = { state: "confirm", reason: "mode" };
-    else if (!mcpScope && (!generation || view.provider.kind === "mcp")) decision = { state: "confirm", reason: "identity" };
+    else if (view.provider.kind === "mcp" && !mcpScope) decision = { state: "confirm", reason: "identity" };
     else {
       const automatic = permission.automatic;
-      const identity = { action: reference, declaration_digest: digest, provider_installation_generation: generation };
       const matched = automatic?.selection.scopes.some(scope => {
         if (mcpScope) return extracted.state === "confirmation-required" && extracted.reason === "undeclared"
-          && scope.kind === "mcp-exact" && isDeepStrictEqual(scope, { ...mcpScope, input_json: inputJson });
-        if (!generation || view.provider.kind === "mcp") return false;
+          && exactDelegationScopeMatches(scope, { ...mcpScope, input_json: inputJson });
+        if (view.provider.kind === "mcp") return false;
         if (extracted.state === "resolved") return scope.kind === "action-objects"
-          && actionDelegationMatches(scope, { kind: "action-objects", ...identity, provider_installation_generation: generation, operations: extracted.operations, target_owners: owners });
-        return extracted.reason === "undeclared" && scope.kind === "action-exact" && isDeepStrictEqual(scope, { kind: "action-exact", ...identity, input_json: inputJson });
+          && actionDelegationMatches(scope, { kind: "action-objects", action: reference, operations: extracted.operations, target_owners: owners });
+        return extracted.reason === "undeclared" && exactDelegationScopeMatches(scope, { kind: "action-exact", action: reference, input_json: inputJson });
       });
       matchedObject = Boolean(matched && !mcpScope && extracted.state === "resolved");
       decision = matched && automatic ? { state: "delegation", subject: structuredClone(automatic.state.subject), source: { kind: "delegation", delegation: {

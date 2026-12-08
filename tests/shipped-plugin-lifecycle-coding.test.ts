@@ -12,7 +12,7 @@ import { join } from "node:path";
 import test, { after, before } from "node:test";
 import { promisify } from "node:util";
 import { walk, type Shipped, type Web } from "./fixtures/shipped-lifecycle.js";
-import { projectOutputOf, readProjectDirectories, setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { projectDefaultOf, readProjectDirectories, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 
 const exec = promisify(execFile);
 let directory = "";
@@ -31,9 +31,9 @@ after(() => rm(directory, { recursive: true, force: true }));
 async function workspaceOf(web: Web, routes: string): Promise<string> {
   const project = decodeURIComponent(routes.split("/")[2] ?? "");
   const canonical = await realpath(directory);
-  const output = projectOutputOf(await readProjectDirectories(web, project));
+  const output = projectDefaultOf(await readProjectDirectories(web, project));
   if (output.canonical_path === canonical) return output.workspace_id;
-  return (await setProjectOutputFolder(web, project, directory)).workspace_id;
+  return (await setProjectDefaultFolder(web, project, directory)).workspace_id;
 }
 const phase = async (web: Web, routes: string) => [(await web.get<{ view: { phase: string } }>(`${routes}/state`)).view.phase];
 
@@ -47,8 +47,8 @@ const CODING: Record<string, Shipped> = {
       const { selected } = await web.get<{ selected: { path: readonly string[] } | null }>(`${routes}/state`);
       return selected ? [selected.path.join("/")] : [];
     } },
-  // Stateless: no other plugin of the project embeds it, and the permission it needs is the one that reads the project's results.
-  diff: { key: "diff", plugin_id: "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb", scope: "project", joins: true, stops_when_removed: true, revoke: "artifact:read", kept: ["waiting"],
+  // Stateless: no other plugin of the project embeds it.
+  diff: { key: "diff", plugin_id: "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb", scope: "project", joins: true, stops_when_removed: true, kept: ["waiting"],
     write: async () => undefined, titles: phase },
 };
 

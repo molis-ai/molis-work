@@ -2,9 +2,9 @@ import { pluginInstallRecords } from "./plugin-install-records.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { CONNECTOR_REQUEST_SERVICES } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
-import { connectorPluginSlotActions } from "./connector-plugin-slot-actions.js";
+import { declaredRequestService } from "./integration-registry.js";
+import { connectorPluginSlotActions } from "./connectors/actions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -56,7 +56,7 @@ export function trustedPluginPage(context: WebRequestContext, project: LocalHost
  * `press` stamps the calls as one press of the person in a trusted Host control (S-58); the fence stays the page's either way.
  */
 export async function pageOwnerClient(context: WebRequestContext, project: LocalHostProjectReference | undefined, page: TrustedPage,
-  press?: Pick<ActionCallContext, "actor_kind" | "user_action">) {
+  press?: Pick<ActionCallContext, "user_action">) {
   const original = await localWebActionContext(context.localHost, project, LOCAL_OWNER_PERMISSIONS, page.signal);
   const caller: ActionCallContext = { ...original, ...press,
     validate_authority: async (...args) => { await original.validate_authority?.(...args); await page.beforeEffect(); },
@@ -99,22 +99,22 @@ export function connectionChoice(connection: import("@molis-ai/molis-work-contra
 
 /** The installations the person sees here: the Home's, then the project's; one install id once (a plugin with two instances). */
 async function installationsHere(host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined) {
-  const home = (host.homePlugins?.installations() ?? []).filter(record => record.state !== "uninstalled")
-    .flatMap(record => { const manifest = host.homePlugins?.manifest(record.plugin_id); return manifest ? [{ record, manifest }] : []; });
+  const home = (host.shelf?.records() ?? []).filter(record => record.state !== "uninstalled")
+    .flatMap(record => { const manifest = host.shelf?.manifestOf(record.plugin_id); return manifest ? [{ record, manifest }] : []; });
   const project = reference ? await host.withProject(reference, runtime => pluginInstallRecords(runtime.store.db).list()
     .filter(record => record.state !== "uninstalled").flatMap(record => installedPluginManifest(runtime.store.db, record.install_id) ?? [])) : [];
   const seen = new Set<string>();
   return [...home, ...project].filter(({ record }) => !seen.has(record.install_id) && Boolean(seen.add(record.install_id))) as Array<{ record: PluginInstanceRecord; manifest: PluginManifest }>;
 }
 
-export async function pluginSlotRows(host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined): Promise<PluginSlotRow[]> {
+export async function pluginSlotRows(host: MolisWorkLocalHost, reference: LocalHostProjectReference | undefined, home?: string): Promise<PluginSlotRow[]> {
   const actions = bindLocalWebActions(host, reference, LOCAL_OWNER_PERMISSIONS), rows: PluginSlotRow[] = [];
   for (const { record, manifest } of await installationsHere(host, reference)) {
     for (const slot of manifest.connections?.slots ?? []) {
       if ((slot.binding ?? "installation") !== "installation") continue;
       const { connection } = await actions.invoke(connectorPluginSlotActions.read, { install_id: record.install_id, plugin_id: record.plugin_id, slot_id: slot.slot_id });
       rows.push({ install_id: record.install_id, plugin_id: record.plugin_id, plugin_name: manifest.name, slot_id: slot.slot_id, service_id: slot.service_id,
-        reason: slot.reason, connection_id: connection?.connection_id ?? null, tenant: Boolean(CONNECTOR_REQUEST_SERVICES[slot.service_id]?.tenant) });
+        reason: slot.reason, connection_id: connection?.connection_id ?? null, tenant: Boolean(declaredRequestService(slot.service_id, home)?.tenant) });
     }
   }
   return rows;

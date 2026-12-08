@@ -19,9 +19,7 @@ test("APR-19 rule saves atomically preserve history, resist stale retries and re
   await assert.rejects(rules.change(first), { code: "actions.conflict" });
   assert.deepEqual(await rules.read(), saved);
   const second = { ...first, requires_person: false, reason: "The current task can finish without an extra rule", expected_revision: saved.revision };
-  for (const invalid of [{ ...second, requires_person: "false" }, { ...second, reason: " " }]) {
-    await assert.rejects(rules.change(invalid), { code: "actions.input_invalid" });
-  }
+  await assert.rejects(rules.change({ ...second, requires_person: "false" }), { code: "actions.input_invalid" });
   const refused = await fetch(`${host.origin}/api/settings/authorizations/project-rules?project=${encodeURIComponent(project.project_id)}`, {
     method: "POST", headers: { origin: host.origin, "content-type": "application/json", "x-molis-work-idempotency-key": crypto.randomUUID() },
     body: JSON.stringify(second),
@@ -37,4 +35,11 @@ test("APR-19 rule saves atomically preserve history, resist stale retries and re
   assert.equal(changed.rules.find(rule => rule.id === original.id)?.state, "replaced");
   assert.equal(changed.rules.find(rule => rule.id === original.id)?.change_reason, second.reason);
   assert.deepEqual(await rules.read(), changed);
+  // User 2026-12-06: a rule saves without a reason; it keeps an empty reason and the rule it replaced an empty change reason.
+  const { reason: _omitted, ...unexplained } = { ...second, requires_person: true, expected_revision: changed.revision };
+  const plain = await rules.change(unexplained);
+  assert.equal(plain.rules[0]?.requires_person, true);
+  assert.equal(plain.rules[0]?.reason, "");
+  assert.equal(plain.rules.find(rule => rule.id === changed.rules[0]?.id)?.state, "replaced");
+  assert.equal(plain.rules.find(rule => rule.id === changed.rules[0]?.id)?.change_reason, "");
 });

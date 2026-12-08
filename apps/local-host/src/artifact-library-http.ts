@@ -26,6 +26,7 @@ import { responseAbortSignal } from "./web-entry-actions.js";
 import { answerPluginRouteStream } from "./plugin-route-stream.js";
 import { executorProviders, unavailableReason } from "./assistant/assistant-executor.js";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
+import { pluginPageRequest } from "./plugin-page-authority.js";
 import { PLACEMENT_PROVIDER_ID, placementActions as placementContract } from "@molis-ai/molis-work-contracts/services/placement";
 
 // The library's own calls name their owners (batch 113 W1-f): a same-named plugin action neither takes them nor makes them ambiguous.
@@ -49,7 +50,6 @@ export interface ArtifactHttpContext {
   readonly typeFor: (version: ArtifactVersionRecord) => ArtifactTypeDeclaration | undefined;
   readonly readArtifactDisplay: ReadArtifactDisplay;
   readonly controlToken: string;
-  readonly desktopShell: boolean;
   readonly pageCsp: string;
 }
 
@@ -149,12 +149,12 @@ async function readReferenceSources(actions: LocalWebActionClient, reference: Ar
   const owners = async (): Promise<ReferenceSource[]> => {
     // This request's registrations already carry the project's running installations and the person's grants.
     // The exact provider can be an installation ID, including when another installation declares the same capability.
-    const sourceKey = (provider: string, capability: string, version: number) => encodeURIComponent(JSON.stringify([provider, capability, version]));
+    const sourceKey = (provider: string, capability: string) => encodeURIComponent(JSON.stringify([provider, capability]));
     try {
       const declared = await actions.declaredMatching((definition, provider) => definition.operation === "query" && isArtifactReferrersAction(definition.action)
-        && (!only || only === "owners" || only === sourceKey(provider.provider_id, definition.capability_id, definition.version)));
+        && (!only || only === "owners" || only === sourceKey(provider.provider_id, definition.capability_id)));
       return (await Promise.all(declared.map(async (view): Promise<ReferenceSource[]> => {
-        const provider = view.provider.provider_id, key = sourceKey(provider, view.capability_id, view.version), title = view.provider.title;
+        const provider = view.provider.provider_id, key = sourceKey(provider, view.capability_id), title = view.provider.title;
         const action = { ...view, provider_id: provider };
         try {
           const result = await actions.invoke(action, { reference }) as ArtifactReferrersResult;
@@ -271,6 +271,8 @@ export function createLocalArtifactHttp() {
       if (request.method !== "GET") return false;
       if (pathname === "/api/artifacts/versions") {
         // What a Goal can hand in (A5): the latest available version of each 成果, named as its owner declares the type.
+        const page = pluginPageRequest(request);
+        page?.assertCurrent();
         const view = await context.actions.invoke(artifactsActions.browser, { reference: null });
         const latest = new Map<string, ArtifactVersionRecord>();
         for (const version of view.versions) {
@@ -279,12 +281,18 @@ export function createLocalArtifactHttp() {
           if (!current || version.version > current.version) latest.set(version.artifact_id, version);
         }
         const versions = [...latest.values()], words = await context.readArtifactDisplay(versions);
+        page?.assertCurrent();
         sendLocalWebJson(response, 200, { versions: versions.map(version => ({ reference: { artifact_id: version.artifact_id, version: version.version },
           title: version.title, type_title: words(version)?.title ?? version.artifact_type_id, created_at: version.created_at })) });
         return true;
       }
       const route = matchArtifactBrowserRoute(pathname);
       if (!route) return false;
+      const page = pluginPageRequest(request);
+      if (page && (route.kind !== "detail" || requestHeader(request, "x-molis-work-fragment") !== "frame-block")) {
+        throw new ActionError("actions.forbidden", "插件页面无权读取此成果视图");
+      }
+      page?.assertCurrent();
       if (route.kind === "file") {
         // A download (S7 exception list): an imported version's original file, or the text it was read into (A3).
         const view = await context.actions.invoke(artifactsActions.browser, { reference: route.reference,
@@ -356,6 +364,7 @@ export function createLocalArtifactHttp() {
           .filter(provider => unavailableReason(provider) === null)
           .map(provider => ({ id: builtinPluginByManifestId(provider.plugin_id)?.project_plugin_id ?? provider.plugin_id, plugin_id: provider.plugin_id, title: provider.title }))
         : [];
+      page?.assertCurrent();
       response.writeHead(view.requested && !view.selected ? 404 : 200, {
         "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "vary": "x-molis-work-fragment",
         "content-security-policy": LOCAL_PAGE_CSP, "x-content-type-options": "nosniff",

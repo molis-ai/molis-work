@@ -28,27 +28,26 @@ test("official stdio MCP client queries, imports, edits and generates with actua
     try { await client.connect(transport); } catch (error) { throw new Error(`${String(error)}\n${errors}`); }
     return client;
   };
-  const tool = (name: string, version = 1) => molisWorkActionToolName({ capability_id: name, version });
-  const call = async (client: Client, name: string, args: Record<string, unknown>, version = 1) => {
-    const result = await client.callTool({ name: tool(name, version), arguments: args });
+  const tool = (name: string) => molisWorkActionToolName({ capability_id: name });
+  const call = async (client: Client, name: string, args: Record<string, unknown>) => {
+    const result = await client.callTool({ name: tool(name), arguments: args });
     assert.equal(result.isError, false, JSON.stringify(result)); return result.structuredContent as any;
   };
   try {
     const a = await connect("a"), b = await connect("b"), reader = await connect("a", "read");
     const available = (await a.listTools()).tools.map(row => row.name);
     for (const name of ["list", "get", "update", "delete", "templates", "folders.create", "folders.update", "folders.delete", "import.preview", "import", "ai", "extract", "promote", "documents.import", "generations.list", "generations.get", "generate"]) assert.ok(available.includes(tool(`pages.${name}`)));
-    // W4-2-12 N26: the strict output is current at version 1; retired version 2 has no alias.
-    assert.ok(available.includes(tool("pages.create", 1)));
-    assert.equal(available.includes(tool("pages.create", 2)), false);
-    assert.equal((await a.callTool({ name: tool("pages.create", 2), arguments: { title: "Old binding" } })).isError, true);
+    assert.ok(available.includes(tool("pages.create")));
+    assert.equal(available.includes(`${tool("pages.create")}__v2`), false);
+    assert.equal((await a.callTool({ name: `${tool("pages.create")}__v2`, arguments: { title: "Old binding" } })).isError, true);
     // A project named in the arguments is dropped before the handler (W1-b): the document is made in A, the connection's own project, never in B.
-    const { document } = await call(a, "pages.create", { title: "External", project_id: "b", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "MCP content" }] }] } }, 1);
+    const { document } = await call(a, "pages.create", { title: "External", project_id: "b", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "MCP content" }] }] } });
     assert.deepEqual((await call(reader, "pages.get", { id: document.id })).document.body, document.body);
-    assert.deepEqual((await call(b, "pages.list", {})).documents, []);
+    assert.deepEqual((await call(b, "pages.list", {})).items, []);
     assert.equal((await b.callTool({ name: tool("pages.get"), arguments: { id: document.id } })).isError, true);
-    assert.equal((await reader.callTool({ name: tool("pages.create", 1), arguments: { title: "Denied" } })).isError, true);
-    assert.deepEqual((await call(a, "pages.list", {})).documents.map((page: { id: string }) => page.id), [document.id], "refused calls created nothing");
-    assert.deepEqual((await call(b, "pages.list", {})).documents, []);
+    assert.equal((await reader.callTool({ name: tool("pages.create"), arguments: { title: "Denied" } })).isError, true);
+    assert.deepEqual((await call(a, "pages.list", {})).items.map((page: { id: string }) => page.id), [document.id], "refused calls created nothing");
+    assert.deepEqual((await call(b, "pages.list", {})).items, []);
     // An AI source (here MCP) sends the version it read when it rewrites a document. A write on an older read is no longer
     // refused (roadmap item 75): it lands on the latest version, its title written and the body merged by block.
     const updated = (await call(a, "pages.update", { id: document.id, title: "Updated", read_version: document.version })).document;
@@ -76,14 +75,14 @@ test("official stdio MCP client queries, imports, edits and generates with actua
     const record = (await call(reader, "pages.generations.get", { request_id: generationInput.request_id })).record;
     assert.equal(record.document_id, generated.document.id); assert.equal(record.status, "completed");
     assert.deepEqual(record.inputs, generationInput.inputs);
-    assert.equal((await call(reader, "pages.generations.list", {})).records[0].document_id, generated.document.id);
+    assert.equal((await call(reader, "pages.generations.list", {})).items[0].document_id, generated.document.id);
     assert.equal((await call(b, "pages.generations.get", { request_id: generationInput.request_id })).record, null);
     await call(a, "pages.update", { id: generated.document.id, title: "Generated then edited", read_version: generated.document.version });
     await a.close();
     const restarted = await connect("a");
     const store = openPagesStore(home, projects.a.project_id);
     try {
-      const persisted = (await call(restarted, "pages.list", {})).documents;
+      const persisted = (await call(restarted, "pages.list", {})).items;
       assert.deepEqual(persisted, store.list());
       assert.equal(persisted.length, 4);
       assert.equal(store.get(document.id).title, "Later", "the later write is the one that persists");
@@ -115,6 +114,6 @@ test("official stdio MCP client queries, imports, edits and generates with actua
     const saved = openPagesStore(home, projects.a.project_id);
     try { assert.deepEqual(recovered.document, saved.get(document.id)); } finally { saved.close(); }
     await call(recovering, "pages.delete", { id: document.id });
-    assert.equal((await call(reader, "pages.list", {})).documents.length, 3);
+    assert.equal((await call(reader, "pages.list", {})).items.length, 3);
   } finally { await Promise.all(clients.map(client => client.close())); }
 });

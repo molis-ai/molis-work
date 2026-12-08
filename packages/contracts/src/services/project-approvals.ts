@@ -62,8 +62,8 @@ export const TRUSTED_REVIEW_COMMAND_SCHEMA = { type: "object", properties: {
   choice_id: id, request_key: id, note: { type: "string", maxLength: 2000 },
 }, required: ["reference", "choice_id", "request_key"] } as const;
 export const TRUSTED_REVIEW_LOOKUP_SCHEMA = { type: "object", properties: {
-  action: { type: "object", properties: { capability_id: id, version: { type: "integer", minimum: 1 }, provider_id: id },
-    required: ["capability_id", "version", "provider_id"] }, request_id: id, draft: { type: "object" },
+  action: { type: "object", properties: { capability_id: id, provider_id: id },
+    required: ["capability_id", "provider_id"] }, request_id: id, draft: { type: "object" },
 }, required: ["action", "request_id"] } as const;
 export const TRUSTED_REVIEW_READ_SCHEMA = { type: "object", properties: { ...TRUSTED_REVIEW_LOOKUP_SCHEMA.properties, reference },
   oneOf: [
@@ -78,14 +78,14 @@ export const TRUSTED_REVIEW_OWNER_DRAFT_INPUT_SCHEMA = { ...TRUSTED_REVIEW_OWNER
 } } as const;
 
 export const trustedReviewActions = {
-  read: { capability_id: "project.approvals.request.read", version: 1 },
-  decide: { capability_id: "project.approvals.request.decide", version: 1 },
+  read: { capability_id: "project.approvals.request.read" },
+  decide: { capability_id: "project.approvals.request.decide" },
 } as const;
 
 /** A historical rule follows the object owner's publisher, across reinstall by that same publisher. */
 export type ApprovalRuleOwner =
   | { readonly kind: "system"; readonly provider_id: string }
-  | { readonly kind: "plugin"; readonly plugin_id: string; readonly publisher_signature: string };
+  | { readonly kind: "plugin"; readonly plugin_id: string };
 
 export type ProjectApprovalRuleScope = { readonly kind: "project_default"; readonly owner?: ApprovalRuleOwner } | {
   readonly kind: "ancestor_minimum" | "object";
@@ -121,7 +121,8 @@ export interface ProjectApprovalRulePage extends ProjectApprovalRules {
   readonly next_cursor: { readonly order: number; readonly id: string } | null;
 }
 
-export type ProjectApprovalRuleChange = { readonly expected_revision: string; readonly reason: string } & (
+/** The reason is optional: saving a rule never asks the person to explain it (user 2026-12-06; AGENTS 不强迫填原因说明). */
+export type ProjectApprovalRuleChange = { readonly expected_revision: string; readonly reason?: string } & (
   | { readonly kind: "set"; readonly scope: { readonly kind: "project_default" }; readonly requires_person: boolean }
   | { readonly kind: "withdraw"; readonly id: string }
 );
@@ -129,14 +130,14 @@ export type ProjectApprovalRuleChange = { readonly expected_revision: string; re
 export const PROJECT_APPROVAL_RULE_FILTER_SCHEMA = { type: "object", properties: {
   cursor: { type: "object", properties: { order: { type: "integer", minimum: 1 }, id }, required: ["order", "id"] },
 } } as const;
-const ruleReason = { type: "string", minLength: 1, maxLength: 2000, pattern: "\\S" } as const;
+const ruleReason = { type: "string", maxLength: 2000 } as const;
 export const PROJECT_APPROVAL_RULE_CHANGE_SCHEMA = {
   type: "object", properties: {
     expected_revision: id, reason: ruleReason, kind: { enum: ["set", "withdraw"] }, id,
     requires_person: { type: "boolean" },
     scope: { type: "object", properties: { kind: { const: "project_default" } }, required: ["kind"] },
   },
-  required: ["expected_revision", "reason", "kind"],
+  required: ["expected_revision", "kind"],
   oneOf: [
     { properties: { kind: { const: "set" } }, required: ["scope", "requires_person"], not: { required: ["id"] } },
     { properties: { kind: { const: "withdraw" } }, required: ["id"], not: { anyOf: [{ required: ["scope"] }, { required: ["requires_person"] }] } },
@@ -144,8 +145,8 @@ export const PROJECT_APPROVAL_RULE_CHANGE_SCHEMA = {
 } as const;
 
 export const projectApprovalRuleActions = {
-  read: { capability_id: "project.approvals.rules.read", version: 1 },
-  change: { capability_id: "project.approvals.rules.change", version: 1 },
+  read: { capability_id: "project.approvals.rules.read" },
+  change: { capability_id: "project.approvals.rules.change" },
 } as const;
 
 export type ProjectTrustedDecision = TrustedReviewDecisionRecord & {
@@ -153,7 +154,6 @@ export type ProjectTrustedDecision = TrustedReviewDecisionRecord & {
   readonly choice_fingerprint: string;
   /** Digest of the original owner's applied facts, when its sync stream carries them separately. */
   readonly outcome_digest?: string;
-  readonly publisher_signature: string;
   readonly review: ProjectReviewCoverage;
   /** The reviewed facts and labels the person saw, for reopening the exact decision after the owner's current state moves. */
   readonly presentation?: TrustedReviewOffer["request"];

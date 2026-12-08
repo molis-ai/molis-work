@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import test, { type TestContext } from "node:test";
 import { isHostEndpointPort, readMaterialLocalPage, trackHostChildEndpoint, trackHostPort } from "@molis-ai/molis-work-app-local-host";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { grantPartitionFixture, person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { createExtractablePdf } from "@molis-ai/molis-work-module-shelf";
 import { grantLocalOriginal, localOriginalProbe } from "./fixtures/materials-local-original.js";
 
@@ -33,15 +33,17 @@ async function listen(t: TestContext, route: (path: string) => { status?: number
   return { hits, port: (server.address() as AddressInfo).port };
 }
 
-test("S-44 a plugin that did not declare materials:fetch_local has no local-page method, and one that declared only materials:fetch still reads public addresses only", { timeout: 60_000 }, async t => {
+test("S-44 a plugin that did not declare materials:fetch_local has the local-page method but reads no local page, and one that declared only materials:fetch still reads public addresses only", { timeout: 60_000 }, async t => {
   const none = localOriginalProbe("localnone", { permissions: [] }), fetchOnly = localOriginalProbe("localfetchonly", { permissions: ["materials:fetch"] });
   const { host, space, client, as } = await serve(t, [none.definition, fetchOnly.definition]);
   await grantLocalOriginal(host, space, none); await grantLocalOriginal(host, space, fetchOnly);
   const page = await listen(t);
-  assert.equal(none.contexts.at(-1)!.services!.materials, undefined);
-  const service = fetchOnly.contexts.at(-1)!.services!.materials!;
-  assert.equal(service.readLocalPage, undefined);
-  assert.deepEqual(Object.keys(service), ["readSource"]);
+  // Batch 113 P3 (统筹 12-05 裁定 5): the material methods are given to every enabled plugin (was: none without a declaration, and only
+  // `readSource` to a plugin that declared only `materials:fetch`); each call is held to what its action names, so neither reads a page here.
+  for (const probe of [none, fetchOnly]) {
+    assert.equal(typeof probe.contexts.at(-1)!.services!.materials!.readLocalPage, "function");
+    await assert.rejects(client.invoke(as(probe.permissions), probe.local, { url: `http://127.0.0.1:${page.port}/page` }), { code: "plugin.materials_permission_undeclared" }, probe.name);
+  }
   // The public reader, which the plugin did declare, is as before: this machine's address is not public.
   for (const [url, code] of [["http://127.0.0.1/", "material.source.private_address"], [`http://127.0.0.1:${page.port}/page`, "material.source.invalid_url"], [`http://localhost:${page.port}/page`, "material.source.invalid_url"]] as const) {
     await assert.rejects(client.invoke(as(fetchOnly.permissions), fetchOnly.source, { url }), { code }, url);
@@ -51,13 +53,12 @@ test("S-44 a plugin that did not declare materials:fetch_local has no local-page
 
 test("S-44 a plugin that declared materials:fetch_local but was not granted it is refused before any request", { timeout: 60_000 }, async t => {
   const probe = localOriginalProbe("localungranted"), { host, space, client, as } = await serve(t, [probe.definition]);
-  const { platform, install } = await grantLocalOriginal(host, space, probe), page = await listen(t);
-  const url = `http://127.0.0.1:${page.port}/page`;
+  await grantLocalOriginal(host, space, probe);
+  const page = await listen(t), url = `http://127.0.0.1:${page.port}/page`;
   assert.equal(((await client.invoke(as(probe.permissions), probe.local, { url })) as { text: string }).text.includes("只在本机提供"), true, "granted: the page is read");
   assert.equal(page.hits.length, 1);
-  await platform.runtime.stop(install.install_id);
-  platform.runtime.grant(install.install_id, ["storage:private", "materials:fetch"]);
-  await platform.supervisor.restart(probe.id);
+  // The person turns reading local pages off (batch 113 P3: a held service, answered by the permission service's stored allow).
+  await grantPartitionFixture(host, space, probe.id, ["storage:private", "materials:fetch"]);
   await assert.rejects(client.invoke(as(probe.permissions), probe.local, { url }), { code: "actions.plugin_permission" });
   assert.equal(page.hits.length, 1, "revoked: no second request");
 });

@@ -2,8 +2,6 @@ import { boundRescheduleTime, detailOf } from "./dom.js";
 import type { SchedulePage } from "./page.js";
 import type { RowKind } from "./types.js";
 import { post } from "./request.js";
-import { readTaskReads, showCreated } from "./reads.js";
-import { closeArea, placeArea } from "./area.js";
 
 const uiText = globalThis.t;
 
@@ -22,10 +20,9 @@ function publishContext(page: SchedulePage, taskId: string | null): void {
   workbench.setAttribute("data-assistant-context", JSON.stringify(context));
 }
 
-/** No row is selected and no detail shown; the new/edit form is put away too, and the open task's reads area closes. */
+/** No row is selected and no detail shown; the new/edit form is put away too. */
 function clearSelection(page: SchedulePage): void {
   const { workbench, list } = page;
-  closeArea(page);
   list.querySelectorAll<HTMLElement>("[data-schedule-row]").forEach(row => {
     row.classList.remove("is-selected"); row.setAttribute("aria-selected", "false"); row.tabIndex = -1;
   });
@@ -68,10 +65,7 @@ export function select(page: SchedulePage, id: string | null | undefined, kind: 
   const empty = workbench.querySelector<HTMLElement>("[data-schedule-detail-empty]");
   if (empty) empty.hidden = true;
   page.pane.hidden = true;
-  if (kind === "task") showCreated(page, id);
   expand(true);
-  // The detail is on show before the area is placed on it: the place it reports is where the person sees it.
-  placeArea(page, kind === "task" ? id : null);
   publishContext(page, kind === "task" ? id : null);
   // Marking a task read is a courtesy: when it does not go through, nothing the person did is lost.
   if (kind === "task" && markRead) void post(host, "/tasks/" + encodeURIComponent(id) + "/open", {}, "").catch(() => undefined);
@@ -94,9 +88,9 @@ export function openNow(page: SchedulePage): { readonly id?: string; readonly ki
  * Reads are numbered: one started later (the person's change while a background read was under way, or the other way round) is
  * newer than any answer of an earlier one, so an earlier read that answers after it draws nothing and ends as the later one does.
  */
-export function refreshStage(page: SchedulePage, openId?: string, kind: RowKind = "task", preserveConfirmation = false, markRead = true, signal?: AbortSignal): Promise<boolean> {
+export function refreshStage(page: SchedulePage, openId?: string, kind: RowKind = "task", preserveConfirmation = false, markRead = true, signal?: AbortSignal, defer?: () => boolean): Promise<boolean> {
   const turn = ++page.refreshing;
-  const next = drawStage(page, turn, openId, kind, preserveConfirmation, markRead, signal);
+  const next = drawStage(page, turn, openId, kind, preserveConfirmation, markRead, signal, defer);
   page.latestRefresh = next;
   return next;
 }
@@ -108,7 +102,7 @@ async function superseded(page: SchedulePage, preserveConfirmation: boolean): Pr
   return drawn;
 }
 
-async function drawStage(page: SchedulePage, turn: number, openId: string | undefined, kind: RowKind, preserveConfirmation: boolean, markRead: boolean, signal?: AbortSignal): Promise<boolean> {
+async function drawStage(page: SchedulePage, turn: number, openId: string | undefined, kind: RowKind, preserveConfirmation: boolean, markRead: boolean, signal?: AbortSignal, defer?: () => boolean): Promise<boolean> {
   const { list, workbench, host } = page;
   try {
     const scrollTop = list.scrollTop, template = document.createElement("template"), asked = openNow(page);
@@ -117,7 +111,7 @@ async function drawStage(page: SchedulePage, turn: number, openId: string | unde
     const query = { ...shown ? { input: { page_size: String(shown) } } : {}, ...signal ? { signal } : {} };
     const html = await host.view.readDocument(Object.keys(query).length ? query : undefined);
     if (turn !== page.refreshing) return superseded(page, preserveConfirmation);
-    if (signal?.aborted) return false;
+    if (signal?.aborted || defer?.()) return false;
     template.innerHTML = html.trim();
     const now = openNow(page), moved = now.kind !== asked.kind || now.id !== asked.id;
     const nextList = template.content.querySelector("[data-schedule-list]"), nextWorkspace = template.content.querySelector("[data-schedule-stage-workspace]");
@@ -130,19 +124,13 @@ async function drawStage(page: SchedulePage, turn: number, openId: string | unde
     list.replaceChildren(...(chrome ? [chrome, ...incoming] : incoming));
     const empty = workspace.querySelector("[data-schedule-detail-empty]");
     const target = moved ? now : { id: openId, kind: openId ? kind : "none" as const };
-    // The open task's reads section, where the platform's area is placed, moves into its new detail: the area stays as it is.
-    const kept = page.area?.element.closest<HTMLElement>("[data-schedule-reads]");
-    const keptFor = kept?.closest<HTMLElement>("[data-schedule-detail]")?.dataset.scheduleDetail;
     workspace.querySelectorAll("[data-schedule-detail]").forEach(detail => detail.remove());
     nextWorkspace.querySelectorAll("[data-schedule-detail]").forEach(detail => { if (empty) workspace.insertBefore(detail, empty); else workspace.append(detail); });
-    if (kept && keptFor && target.kind === "task" && keptFor === target.id) detailOf(workspace, keptFor)?.querySelector("[data-schedule-reads]")?.replaceWith(kept);
     list.scrollTop = scrollTop;
-    // What was to be opened may be gone from the new page (archived meanwhile, while a later read took an earlier one's place): nothing is open then.
+    // What was to be opened may be gone from the new page (deleted meanwhile, while a later read took an earlier one's place): nothing is open then.
     if ((target.kind === "task" || target.kind === "job") && target.id && detailOf(workspace, target.id)) select(page, target.id, target.kind, markRead);
     else if (target.kind === "task" || target.kind === "job") collapse(page);
     else if (target.kind === "none") collapse(page);
-    // The rows and details are new: what each task reads is said on them again (one read for the whole list).
-    void readTaskReads(page);
     return true;
   } catch {
     if (signal?.aborted) return false;

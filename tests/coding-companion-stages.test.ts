@@ -41,7 +41,7 @@ async function withProject<T>(run: (store: LocalProjectDatabase, state: State) =
     const store = new LocalProjectDatabase(file);
     try {
       const state = await ensureProjectPlugins({ store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, homeDirectory: directory, membersWithoutCatalog: "every shipped plugin",
-        actions: fakeGoalDirectory(pluginActions(store, DEMO_PROJECT_ID), () => ({})), actorId: "web-user", translate: (value: string) => value });
+        actions: fakeGoalDirectory(pluginActions(store, DEMO_PROJECT_ID), () => ({})), actorId: "web-user" });
       return await run(store, state);
     } finally {
       await releaseProjectPlugins(store, DEMO_PROJECT_ID);
@@ -60,10 +60,10 @@ function overriding<T extends object>(target: T, override: Record<string, unknow
   } });
 }
 
-type Platform = NonNullable<State["platform"]>;
+type Platform = NonNullable<ReturnType<NonNullable<State["partitions"]>["platform"]>>;
 /**
  * The state with `contribution(pluginId)` answered by `change`, which gets the real answer; everything else is the real one. Every platform the
- * state answers is decorated alike: the group's and each plugin's own instance in the partition (Coding's).
+ * state answers is decorated alike: each plugin's own instance in the partition.
  */
 function withContribution(state: State, change: (pluginId: string, real: unknown) => unknown): State {
   const decorated = new Map<string, { real: unknown; value: unknown }>(), platforms = new Map<Platform, Platform>();
@@ -84,11 +84,15 @@ function withContribution(state: State, change: (pluginId: string, real: unknown
     return wrapped;
   };
   const partitions = state.partitions;
-  return overriding(state, { platform: of(state.platform), ...partitions ? { partitions: overriding(partitions, {
+  return overriding(state, { ...partitions ? { partitions: overriding(partitions, {
     platform: (pluginId: string) => of(partitions.platform(pluginId)), platforms: () => partitions.platforms().map(platform => of(platform)!) }) } : {} });
 }
 
 const stageOf = (html: readonly string[], surface: string) => html.find(item => item.includes(`data-work-surface="${surface}"`)) ?? "";
+const stageDocumentOf = (stage: string): string => {
+  const match = /<script type="application\/json" data-plugin-document>([\s\S]*?)<\/script>/u.exec(stage);
+  return match ? JSON.parse(match[1]!) as string : stage;
+};
 
 test("RAC-433 Coding's stage is its running instance's page through the generic channel, with the embedded plugins' directories and readers in the slots in Manifest order", async () => {
   await withProject(async (store, state) => {
@@ -115,18 +119,20 @@ test("RAC-434 each companion's own stage keeps the markup the Coding client fill
     const { html } = renderProjectRuntimeStages(state, store, { shown: SHOWN, drawn: [], model: model() });
     for (const [surface, label] of Object.entries({ git: "查看工作区的改动", diff: "打开资料" })) {
       const stage = stageOf(html, surface);
-      assert.match(stage, new RegExp(`data-coding-companion="workbench"[^>]*data-companion="${surface}"`), `${surface} keeps its companion hooks`);
+      assert.match(stage, /data-plugin-document/, `${surface} renders inside an opaque plugin frame`);
+      const doc = stageDocumentOf(stage);
+      assert.match(doc, new RegExp(`data-coding-companion="workbench"[^>]*data-companion="${surface}"`), `${surface} keeps its companion hooks`);
       assert.match(stage, /hidden/, `${surface} starts hidden until the client shows it`);
-      assert.ok(stage.includes(label), `${surface} draws its own stage words: ${label}`);
-      assert.doesNotMatch(stage, new RegExp(`>${surface}\\.stage\\.`));
+      assert.ok(doc.includes(label), `${surface} draws its own stage words: ${label}`);
+      assert.doesNotMatch(doc, new RegExp(`>${surface}\\.stage\\.`));
     }
-    const git = stageOf(html, "git");
+    const git = stageDocumentOf(stageOf(html, "git"));
     assert.match(git, /data-git-browser/); assert.match(git, /data-git-results/);
     // A list companion reaches the files it compares through the platform's 资料, which every project page has, so the
     // way is the same whichever plugins the project shows (Files, the plugin it used to name, retired in batch 06).
-    assert.match(stageOf(html, "diff"), /data-companion-open="materials"/);
+    assert.match(stageDocumentOf(stageOf(html, "diff")), /data-companion-open="materials"/);
     const without = renderProjectRuntimeStages(state, store, { shown: ["coding", "diff"], drawn: [], model: model(["coding", "diff"]) }).html;
-    assert.match(stageOf(without, "diff"), /data-companion-open="materials"/);
+    assert.match(stageDocumentOf(stageOf(without, "diff")), /data-companion-open="materials"/);
     assert.equal(stageOf(without, "git"), "", "a plugin the project does not show draws no stage");
   });
 });
@@ -221,10 +227,10 @@ test("RAC-438 the Host has no file of its own for Coding: coding-surface.ts is g
     const reached = host.some(([file, text]) => file === REGISTRY && text.includes(`"@molis-ai/molis-work-plugin-${name}/registration"`));
     assert.equal(reached, name !== "files", name === "files" ? "the registry no longer reaches the retired Files" : `the registry reaches ${name}`);
   }
-  assert.match(readFileSync(join(dir, "project-plugins.ts"), "utf8"), /projectRuntimeDeclarations\(\)[^;]*registeredNativePlugin\(entry\)/s,
+  assert.match(readFileSync(join(dir, "project-plugins.ts"), "utf8"), /projectRuntimeDeclarations\(\)[^;]*registeredNativePlugin\(entry,\s*homeDirectory\)/s,
     "the supervisor starts the companions from their registrations' project_runtime");
-  // The supervisor's definition is the registration's own `create()`, registered as code the Host owns (X-1a).
-  assert.match(readFileSync(join(dir, "native-plugin-release-artifact.ts"), "utf8"), /function registeredNativePlugin[\s\S]+const definition = registerHostCode\(entry\.create\(\)\)/u);
+  // The supervisor's definition runs the bundled built-in in the single ExtensionHost, registered as code the Host owns (X-1a, 113-5 ②).
+  assert.match(readFileSync(join(dir, "native-plugin-release-artifact.ts"), "utf8"), /function registeredNativePlugin[\s\S]+const definition = registerHostCode\(builtinCodeDefinition\(/u);
   // The one stage module draws any plugin's page from its declarations: it names no plugin. The Plugin Runtime and the plugin
   // SDK are the platform, not plugins, so their package names are not a plugin's name (#1274 reads the supervisor's state type).
   assert.doesNotMatch(readFileSync(join(dir, "project-plugin-stages.ts"), "utf8"), /molis-work-plugin-(?!runtime"|sdk["/])|["'`](coding|files|git|diff)["'`]/);

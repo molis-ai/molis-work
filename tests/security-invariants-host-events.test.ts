@@ -34,10 +34,10 @@ const OWNER: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_I
 
 function manifestFor(pluginId: string, subscribes: PluginEventSubscribeDeclaration[], actions: ActionDefinition[] = [],
   permissions: PluginPermissionDeclaration[] = []): PluginManifest {
-  return { plugin_uuid: pluginId, version: "1.0.0", name: pluginId, kind: "app",
-    publisher: { publisher_id: "molis", signature: `probe-${pluginId.split(".").at(-1)}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions, capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-    events: { publishes: [{ event_type_id: `${pluginId}.noted`, type_version: 1 }], subscribes }, actions, upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } };
+  return { plugin_uuid: pluginId, name: pluginId, kind: "app",
+    publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions, capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    events: { publishes: [{ event_type_id: `${pluginId}.noted`, type_version: 1 }], subscribes }, actions };
 }
 
 /**
@@ -45,7 +45,7 @@ function manifestFor(pluginId: string, subscribes: PluginEventSubscribeDeclarati
  * activation asked with (PG-009), so an authority taken from it stops holding once it stops, is disabled or reinstalled.
  */
 function probe(pluginId: string, subscribes: PluginEventSubscribeDeclaration[], permissions: PluginPermissionDeclaration[] = []) {
-  const settleNow: ActionDefinition<{ review_id: string }, boolean> = { capability_id: `${pluginId}.settle-now`, version: 1, operation: "command",
+  const settleNow: ActionDefinition<{ review_id: string }, boolean> = { capability_id: `${pluginId}.settle-now`, operation: "command",
     action: { scope: "project", audiences: ["user"], permissions: [], subject_kinds: [], title: "结算一项审查", description: "结算一项审查",
       kind: "operation", effect: "local_write", input_schema: { type: "object", required: ["review_id"], properties: { review_id: { type: "string" } } },
       output_schema: { type: "boolean" } } };
@@ -458,7 +458,7 @@ test("X6-08 S-54 a workspace change queued while its subscriber held workspace:r
     manifest: () => ({ ...manifest, permissions: subscriber.permissions }),
     contract: () => ({ plugin_id: W, publishes: new Map(), subscribes: [{ ...CHANGED, from_plugin_ids: new Set<string>() }] }),
     generation: () => 1,
-    installation: () => ({ install_id: "install-w", installation_generation: "generation-1", version: "1.0.0", running: true, grants: subscriber.grants }),
+    installation: () => ({ install_id: "install-w", installation_generation: "generation-1", manifest_digest: "digest-1", running: true, grants: subscriber.grants }),
     enabledPluginIds: () => [W],
     ensureStarted: async () => undefined,
     contribution: () => contribution,

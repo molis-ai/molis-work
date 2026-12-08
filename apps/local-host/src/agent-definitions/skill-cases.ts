@@ -15,15 +15,14 @@ CREATE TABLE skill_cases (
 );
 CREATE INDEX skill_cases_by_owner ON skill_cases(owner_ref, created_at);
 CREATE TABLE skill_lineage (
-  scope_ref TEXT NOT NULL, skill_id TEXT NOT NULL, source TEXT NOT NULL, replacements TEXT NOT NULL, seen_version INTEGER NOT NULL, updated_at TEXT NOT NULL,
+  scope_ref TEXT NOT NULL, skill_id TEXT NOT NULL, source TEXT NOT NULL, replacements TEXT NOT NULL, updated_at TEXT NOT NULL,
   PRIMARY KEY (scope_ref, skill_id)
 );`;
 
-/** A copy's source, the placeholders it replaced, and the source's version the person last looked at and left. */
+/** A copy's source and the placeholders it replaced. */
 export interface StoredSkillLineage extends SkillLineage {
   scope_ref: string;
   skill_id: string;
-  seen_version: number;
 }
 
 /** The known answers of one of the person's own Skills in one scope. */
@@ -41,11 +40,11 @@ export class SkillCaseStore {
     try { const result = work(); this.db.exec("COMMIT"); return result; } catch (error) { rollbackPreservingError(error, () => this.db.exec("ROLLBACK")); throw error; }
   }
 
-  /** Records where a saved Skill came from, or updates it when the source's newer version was brought in; the person has seen that version. */
+  /** Records where a saved Skill came from and the placeholders it replaced. */
   recordLineage(scopeRef: string, skillId: string, lineage: SkillLineage): void {
-    this.db.prepare(`INSERT INTO skill_lineage(scope_ref,skill_id,source,replacements,seen_version,updated_at) VALUES (?,?,?,?,?,?)
-      ON CONFLICT(scope_ref,skill_id) DO UPDATE SET source=excluded.source, replacements=excluded.replacements, seen_version=excluded.seen_version, updated_at=excluded.updated_at`)
-      .run(scopeRef, skillId, JSON.stringify(lineage.source), JSON.stringify(lineage.replacements), lineage.source.version, this.now().toISOString());
+    this.db.prepare(`INSERT INTO skill_lineage(scope_ref,skill_id,source,replacements,updated_at) VALUES (?,?,?,?,?)
+      ON CONFLICT(scope_ref,skill_id) DO UPDATE SET source=excluded.source, replacements=excluded.replacements, updated_at=excluded.updated_at`)
+      .run(scopeRef, skillId, JSON.stringify(lineage.source), JSON.stringify(lineage.replacements), this.now().toISOString());
   }
 
   /** A Skill of one's own that is taken away leaves no known answers and no source behind. */
@@ -86,19 +85,10 @@ export class SkillCaseStore {
 
   lineage(scopeRef: string): StoredSkillLineage[] {
     return (this.db.prepare("SELECT * FROM skill_lineage WHERE scope_ref = ?").all(scopeRef) as Row[]).map(row => ({ scope_ref: row.scope_ref as string, skill_id: row.skill_id as string,
-      source: JSON.parse(row.source as string), replacements: JSON.parse(row.replacements as string), seen_version: Number(row.seen_version) }));
+      source: JSON.parse(row.source as string), replacements: JSON.parse(row.replacements as string) }));
   }
 
   lineageOf(scopeRef: string, skillId: string): StoredSkillLineage | undefined {
     return this.lineage(scopeRef).find(row => row.skill_id === skillId);
-  }
-
-  /** Records the source's version the person looked at and left; never lowers it. `missing` for a Skill that is no copy. */
-  dismiss(scopeRef: string, skillId: string, version: number): number | "missing" {
-    const current = this.lineageOf(scopeRef, skillId);
-    if (!current) return "missing";
-    const seen = Math.max(current.seen_version, version);
-    this.db.prepare("UPDATE skill_lineage SET seen_version = ?, updated_at = ? WHERE scope_ref = ? AND skill_id = ?").run(seen, this.now().toISOString(), scopeRef, skillId);
-    return seen;
   }
 }

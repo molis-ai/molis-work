@@ -59,7 +59,6 @@ const PLUGIN_SDK_PACKAGE_NAME = "@molis-ai/molis-work-plugin-sdk";
  */
 const PRIVATE_UI_PACKAGE_NAMES = new Set([
   "@molis-ai/molis-work-design-system",
-  "@molis-ai/molis-work-im-ui",
   "@molis-ai/molis-work-ui-host",
 ]);
 

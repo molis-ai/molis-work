@@ -296,6 +296,8 @@ start?: {
 | `projects.guidance.read@1`（查询） | `goals.guidance.read@1` | `user`、`agent`、`mcp`、`workflow`、`plugin` | `projects:guidance-read`（不设权限的平台动作对连接的客户端默认开放；原来要 `goals:read`、需本人授权，照旧要授权，用户 2026-11-18） |
 | `projects.guidance.add@1`、`projects.guidance.update@1`（命令） | `goals.guidance.add/update@1` | `user`、`agent`、`mcp`、`workflow` | `projects:guidance`；照旧 `authorship: "session"`，外部客户端没有会话身份就拒写 |
 
+> **2026-12-06 第 113 批 A 线 ⑤ 改：** `add`、`update` 只开给 `user`，`user_confirmed` 删去；新增 `projects.guidance.propose@1`（`agent`、`workflow`，提议不生效）与 `projects.guidance.decide@1`（`user`，采用或不要）。MCP 只读。依据用户 2026-12-06「AI 只能提议，你点一下才写入」与 C-05。下段「写入照旧要 `user_confirmed`」是第 44 批当时的口径。
+
 写入照旧要 `user_confirmed: true`、确认摘要与理由，按 `idempotency_key` 重放；错误码从 `goals.project_guidance.*` 改为 `projects.guidance.*`。MCP 与 Agent 照旧逐个动作授权（`mcp-action-grants`），本人经宿主的提供方表拿到这两个权限；宿主替 Agent Run、助理回合读项目层时带读权限。Goals 的三个动作、HTTP 路由、快照与 Goal 事实里的 `project_guidance` 字段删掉。
 
 **存储。** 平台项目库的基线建 `guidance_entries`、`guidance_revisions`（`modules/projects` 的 `PROJECT_GUIDANCE_SCHEMA_SQL`），列与约束照 Goals 的 `project_guidance_*`，外键从 Goals 的 `boards` 改到 `project_root`。不沿用原表名：Goals 冻结的 v5 声明仍建原表，同名就是两个包建同一张表（表主人门禁）。日志与收据本来就在平台的 `events`、`idempotency_records` 里，带 Goals 的前缀（`io.molis.work.goals:project.guidance_added` 等）；升级时原地去掉前缀，成为平台的 `project.guidance_*`、对象类型 `project_guidance`、收据 `add_project_guidance`／`update_project_guidance`。请求哈希照旧是规范 JSON 的 sha256，升级前发出的请求带同一幂等键重放仍得原结果。

@@ -28,14 +28,14 @@ function artifactAuthor(name: string, schemaVersion = 1) {
   const pluginId = testPluginUuid(`com.example.${name}`);
   const preview = artifactPreview(pluginId);
   const manifest: PluginManifest = {
-    plugin_uuid: pluginId, version: "1.0.0", name, kind: "app",
-    publisher: { publisher_id: "fixture", signature: "artifact-author" },
+    plugin_uuid: pluginId, name, kind: "app",
+    publisher: { publisher_id: "fixture" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [
       { permission: "artifact:write", reason: "Publish notes" },
       { permission: "artifact:read", reason: "Read notes" },
     ],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     actions: [preview.definition],
     artifacts: { produces: [preview.type], consumes: [{ artifact_type_id: "example.note", schema_version: schemaVersion }] },
     ui: { contributions: [] },
@@ -68,7 +68,7 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
           actor_id: options.actor ?? "author", plugin_caller: sessionCaller(manifest, context, options.actor ?? "author"), assertCallerCurrent: () => assertPluginActionCurrent(context) });
         client = hosted.client; dispose = hosted.dispose;
         return { kind: "app", actions: [handler] };
-      }, stop() { dispose(); } };
+      }, async stop() { dispose(); } };
       const installed = runtime.install({ definition, deployment: "local", grants: [
         "artifact:write", ...(options.read === false ? [] : ["artifact:read"]),
       ] });
@@ -80,7 +80,7 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
     const value = { ...pinnedArtifact("First", { kind: "note", id: "plugin-note" }), artifact_id: "plugin-note", version: 1, artifact_type_id: "example.note", schema_version: 1,
       content: { kind: "inline" as const, payload: { title: "First", custom: [1, "opaque", null] } },
       project_id: "forged-board", actor_id: "forged-user", scope: "team_project", team_share_authorized: true,
-      producer: { plugin_id: "forged", plugin_version: "9.0.0", binding_signature: "forged" } };
+      producer: { plugin_id: "forged", binding_signature: "forged" } };
     const first = producer.client.publish(value);
     assert.equal(first.artifact.project_id, DEMO_PROJECT_ID);
     assert.equal(first.artifact.owner_actor_id, "author");
@@ -115,7 +115,7 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
       && error.code === "plugin.grant_denied");
     await runtime.recover(consumer.installId);
     assert.deepEqual(consumer.client.read(value), first.artifact);
-    assert.throws(() => oldConsumerClient.read(value), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_kind_invalid","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing","plugin.upgrade_validation_failed","plugin.upgrade_rollback_failed"].includes(error.code) && error.kind === "invalid"),
+    assert.throws(() => oldConsumerClient.read(value), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_kind_invalid","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing","plugin.upgrade_validation_failed"].includes(error.code) && error.kind === "invalid"),
       "recovery must not restore authority to stale pre-crash clients");
 
     const noRead = await author("denied", { read: false });
@@ -168,7 +168,7 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
         hosted = createPluginArtifactClient({ assertInput: assertActionInput, api, process: processItems, context, manifest, actions: pluginActions(store, DEMO_PROJECT_ID), project_id: DEMO_PROJECT_ID, actor_id: actor,
           plugin_caller: sessionCaller(manifest, context, actor), assertCallerCurrent: () => assertPluginActionCurrent(context) });
         return { kind: "app", actions: [author.handler] };
-      }, stop() { hosted.dispose(); } };
+      }, async stop() { hosted.dispose(); } };
       const installed = runtime.install({ definition, deployment: "local", grants: ["artifact:write", ...(read ? ["artifact:read"] : [])] });
       await runtime.start(installed.install.install_id);
       return { ...hosted, installId: installed.install.install_id };
@@ -178,8 +178,9 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
     // ARTACC-01/ARTACC-02: A process item belongs to the actor whose installation recorded it: the ownership decision (2026-10-07) is about personal 成果 only.
     const item = { artifact_id: "item-1", version: 1, artifact_type_id: "example.item", schema_version: 1,
       content: { kind: "inline" as const, payload: { step: "draft" } } };
-    const recorded = producer.process.record({ ...item, project_id: "forged-project", actor_id: "forged-actor", owner_actor_id: "forged-owner",
-      producer: { plugin_id: "forged", plugin_version: "999", binding_signature: "forged" }, scope: "team_project" });
+    const forgedItem = { ...item, project_id: "forged-project", actor_id: "forged-actor", owner_actor_id: "forged-owner",
+      producer: { plugin_id: "forged", binding_signature: "forged" }, scope: "team_project" };
+    const recorded = producer.process.record(forgedItem);
     assert.equal(recorded.artifact.owner_actor_id, "author");
     assert.deepEqual(sameActor.client.read(item), recorded.artifact);
     assert.throws(() => otherActor.client.read(item), (error: unknown) => error instanceof ActionError && error.code === "artifacts.plugin_denied" && error.kind === "forbidden");
@@ -206,7 +207,6 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
     for (const operation of Object.keys(expected) as (keyof typeof expected)[]) {
       const row = sdk.find(value => value.capability_id === `${prefix}.${operation}`);
       assert.ok(row);
-      assert.equal(row.version, 1);
       assert.equal(row.operation, operation === "publish" || operation === "record" ? "command" : "query");
       assert.equal(row.action.scope, "project");
       assert.deepEqual(row.action.audiences, ["plugin"]);
@@ -278,7 +278,7 @@ function sdkContracts() {
   const array = (items: unknown) => ({ type: "array", items });
   const reference = object({ artifact_id: id, version });
   const fields = { artifact_id: id, version, project_id: id, artifact_type_id: id, schema_version: version,
-    producer_plugin_id: id, producer_plugin_version: id, producer_binding_signature: id, owner_actor_id: id,
+    producer_plugin_id: id, producer_binding_signature: id, owner_actor_id: id,
     content_kind: { enum: ["inline", "reference"] }, payload: {}, content_ref: nullable(text), content_digest: text,
     size_bytes: { type: "integer", minimum: 0 }, metadata: { type: "object" }, scope: { enum: ["personal", "team_project"] },
     availability: { enum: ["available", "unavailable"] }, unavailable_reason: nullable(text), lifecycle_state: { enum: ["active", "archived"] },

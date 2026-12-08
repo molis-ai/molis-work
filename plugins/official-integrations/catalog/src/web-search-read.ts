@@ -1,7 +1,6 @@
 import { createCatalogHttp, CatalogLiveError, tokenContext } from "./http.js";
 import { getCatalogSpec } from "./catalog.js";
 import type { CatalogFetch, CatalogWebResult } from "./types.js";
-import { WEB_SEARCH_MAX_RESULTS } from "@molis-ai/molis-work-contracts/services/web-search";
 
 /**
  * One web search through a connected search service with the person's key: one request to the service's own API, its answer read into
@@ -21,7 +20,8 @@ export async function searchCatalogWeb(connectorId: string, input: {
   if (!input.token) throw new CatalogLiveError("needs_auth", undefined, "先连上这个服务的账号");
   const fetchImpl = input.fetch ?? globalThis.fetch.bind(globalThis);
   const http = createCatalogHttp(fetchImpl, () => new Date(), input.signal);
-  const count = Math.max(1, Math.min(WEB_SEARCH_MAX_RESULTS, Math.trunc(input.count)));
+  // The service's own limit, when its API has one; otherwise the count asked. What it answers is returned as it is.
+  const asked = Math.max(1, Math.trunc(input.count)), count = search.max_results === undefined ? asked : Math.min(search.max_results, asked);
   const request = search.request(tokenContext(input.token), { q: input.query, count });
   const result = await http.json(request);
   return search.read(result.json).slice(0, count);

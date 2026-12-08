@@ -16,7 +16,7 @@ import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems } from "./
 type Part = Record<string, unknown>;
 
 const routesOf = (page_routes: unknown): Record<string, unknown> => declarationManifest({ ui: { contributions: [], page_routes } });
-const readAction = () => ({ capability_id: "notes.snapshot", version: 1, operation: "query", action: {
+const readAction = () => ({ capability_id: "notes.snapshot", operation: "query", action: {
   title: "读取", description: "读取舞台的数据", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [], subject_kinds: [],
   input_schema: { type: "object" }, output_schema: { type: "object" } } });
 const stageManifest = (input: unknown, page_routes: unknown = [{ route_id: "note", path: "/notes/:note_id", query: ["tab"] }]): Record<string, unknown> =>
@@ -140,7 +140,7 @@ test("RAC-2681 the Host gives a stage only the request parameters it names, from
   // A path no route declares, a plugin the page does not show and another plugin's route give nothing.
   assert.deepEqual(requests("/elsewhere"), {});
   assert.deepEqual(requests("/tasks/t1", ["feed"]), {});
-  assert.deepEqual(declaredStageRequests(["schedule"], { plugin_id: "f64208a8-629a-4b23-84e8-8ac6d9331bfc", route_id: "task-page", params: { task_id: "t1" } }, [registration]), {});
+  assert.deepEqual(declaredStageRequests(["schedule"], { kind: "page", plugin_id: "f64208a8-629a-4b23-84e8-8ac6d9331bfc", route_id: "task-page", params: { task_id: "t1" } }, [registration]), {});
   assert.deepEqual(declaredStageRequests(["schedule"], null, [registration]), {});
   // A stage that names no input is given nothing even when its plugin's route matched.
   assert.deepEqual(declaredStageRequests(["schedule"], ask("/tasks/t1"), [registrationNaming().registration]), {});
@@ -156,13 +156,13 @@ const baseView = JSON.parse(readFileSync(new URL("fixtures/goals-page-golden/vie
 test("RAC-2681 the stage model carries `request` only when the view has one for that plugin, and leaves a stage that names none as it was", () => {
   const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);
   const view: MolisWorkWebView = { ...baseView, shown_plugins: ["schedule"], stage_data: { schedule: { tasks: [] } } };
-  const plain = renderer.declaredStageModel("schedule", view) as Part;
+  const plain = renderer.declaredStageModel("schedule", view) as unknown as Part;
   assert.equal("request" in plain, false, "no request without a declared input");
   assert.deepEqual(plain.data, { tasks: [] });
-  const asked = renderer.declaredStageModel("schedule", { ...view, stage_request: { schedule: { task_id: "t1" }, feed: { x: "y" } } }) as Part;
+  const asked = renderer.declaredStageModel("schedule", { ...view, stage_request: { schedule: { task_id: "t1" }, feed: { x: "y" } } }) as unknown as Part;
   assert.deepEqual(asked.request, { task_id: "t1" }, "only this plugin's own request");
   assert.deepEqual(asked.data, { tasks: [] });
-  assert.equal("request" in (renderer.declaredStageModel("schedule", { ...view, stage_request: { feed: { x: "y" } } }) as Part), false);
+  assert.equal("request" in (renderer.declaredStageModel("schedule", { ...view, stage_request: { feed: { x: "y" } } }) as unknown as Part), false);
 });
 
 // RAC-2681: explicit declarations cannot turn identity or transport fields into page data.
@@ -205,7 +205,7 @@ test("RAC-2681 ordinary declared parameters reach the real stage model through t
   assert.deepEqual(stage_request, { schedule: { task_id: "t1", tab: "files" } });
   const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);
   const model = renderer.declaredStageModel("schedule", { ...baseView, shown_plugins: ["schedule"],
-    stage_data: { schedule: { tasks: [] } }, stage_request }) as Part;
+    stage_data: { schedule: { tasks: [] } }, stage_request }) as unknown as Part;
   assert.deepEqual(model.request, { task_id: "t1", tab: "files" });
   assert.deepEqual(model.data, { tasks: [] });
 });

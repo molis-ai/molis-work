@@ -4,19 +4,24 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { datasetActions as actions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv, toCsv, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
+import vm from "node:vm";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
+import { createUiRequest } from "@molis-ai/molis-work-ui-host";
+import { DATASET_CLIENT_FACTORY_SCRIPT, datasetActions as actions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv, renderDatasetWorkbench, toCsv, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import { datasetContent } from "@molis-ai/molis-work-plugin-dataset/contract";
 import { openDatasetStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
-import type { HostCompleteText, MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
+import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks } from "./fixtures/page-text-packs.js";
 
 import { openTestHome } from "./fixtures/test-home.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null) {
   const { home, host, createProject } = await openTestHome(t, { host: { completeText }, catalogPolicy: true });
   const { reference: ref } = await createProject("Dataset actions", ["dataset"]);
   const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: DATASET_ACTION_PERMISSIONS };
-  const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
+  const client = typedActionClient(host.actionClient(ref)), bound = bindActionClient(client, () => caller);
   const invoke = (key: keyof typeof actions, args: object = {}): Promise<any> => bound.invoke(actions[key] as never, args as never);
   return { home, host, ref, caller, client, bound, invoke };
 }
@@ -91,7 +96,7 @@ test("W5-01-DATASET-01: Dataset registers all business actions; snapshots, CSV a
   });
   const store = openDatasetStore(f.home, f.ref.project_id), elsewhere = openDatasetStore(f.home, "b"); let foreign: string;
   try { foreign = elsewhere.create({ title: "Private" }).id; assert.equal(store.get(dataset.id).artifact_version, 1); } finally { store.close(); elsewhere.close(); }
-  for (const definition of [actions.get, actions.versions, actions.export, actions.delete]) await assert.rejects(f.bound.invoke(definition, { id: foreign }), { code: "dataset.not_found" });
+  for (const definition of [actions.get, actions.versions, actions.export, actions.delete]) await assert.rejects(f.bound.invoke(definition as never, { id: foreign } as never), { code: "dataset.not_found" });
   const another = await fixture(t);
   assert.deepEqual((await another.bound.invoke(actions.list, {})).items, []);
   await f.host.closeProject(f.ref);
@@ -226,9 +231,10 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
 
 test("Dataset AI availability follows all required grants and the caller capability allowlist", async t => {
   const f = await fixture(t, async () => "列名");
+  const listed = (await f.client.discover(f.caller)).find((view: ActionView) => view.capability_id === actions.list.capability_id)!;
   for (const caller of [
     { ...f.caller, permissions: ["dataset:read", "model:invoke"] },
-    { ...f.caller, allowed_capability_ids: [actions.list.capability_id] },
+    { ...f.caller, allowed_actions: [{ capability_id: listed.capability_id, provider_id: listed.provider.provider_id }] },
   ]) {
     const result = await f.client.invoke(caller, actions.list, {});
     assert.equal(result.ai_available, false); assert.match(result.ai_unavailable_reason!, /权限/);
@@ -301,4 +307,525 @@ test("B2-G5-M1: a CSV that fits the import but whose table would not fit its sav
     { status: 413, code: "dataset.too_large" });
   const after = await web.get<{ dataset: { version: number; columns: unknown[]; rows: unknown[] } }>(`${base}/${encodeURIComponent(created.dataset.id)}`);
   assert.deepEqual(after.dataset, before.dataset);
+});
+
+// --- Non-Chrome harness for shipped DATASET_CLIENT_FACTORY_SCRIPT (F-plugins-rest-w2-13, W2-18-DATASET-01/02) ---
+
+const DATASET_VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
+const kebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
+const decodeHtml = (text: string) => text.replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&quot;/gu, '"').replace(/&#39;/gu, "'").replace(/&amp;/gu, "&");
+
+function splitSelectorTop(input: string, sep: string): string[] {
+  const parts: string[] = [];
+  let depth = 0, quote = "", start = 0;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i]!;
+    if (quote) { if (ch === quote) quote = ""; continue; }
+    if (ch === '"' || ch === "'") quote = ch;
+    else if (ch === "(" || ch === "[") depth++;
+    else if (ch === ")" || ch === "]") depth--;
+    else if (depth === 0 && ch === sep) { parts.push(input.slice(start, i).trim()); start = i + 1; }
+  }
+  parts.push(input.slice(start).trim());
+  return parts.filter(Boolean);
+}
+
+function datasetMatchSimple(el: DatasetDomNode, simple: string): boolean {
+  let rest = simple.trim();
+  while (rest) {
+    if (rest.startsWith(":not(")) {
+      let depth = 0, end = -1;
+      for (let i = 4; i < rest.length; i++) {
+        if (rest[i] === "(") depth++;
+        else if (rest[i] === ")") { depth--; if (depth === 0) { end = i; break; } }
+      }
+      if (datasetMatchSelector(el, rest.slice(5, end))) return false;
+      rest = rest.slice(end + 1);
+    } else if (rest.startsWith("[")) {
+      const end = rest.indexOf("]"), expr = rest.slice(1, end), eq = expr.indexOf("=");
+      if (eq < 0) { if (!el.hasAttribute(expr.trim())) return false; }
+      else {
+        const key = expr.slice(0, eq).trim();
+        let val = expr.slice(eq + 1).trim();
+        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) val = val.slice(1, -1);
+        if (el.getAttribute(key) !== val) return false;
+      }
+      rest = rest.slice(end + 1);
+    } else if (rest.startsWith(".")) {
+      const m = /^\.([a-zA-Z0-9_-]+)/u.exec(rest)!;
+      if (!el.classList.contains(m[1]!)) return false;
+      rest = rest.slice(m[0].length);
+    } else if (rest.startsWith("#")) {
+      const m = /^#([a-zA-Z0-9_-]+)/u.exec(rest)!;
+      if (el.getAttribute("id") !== m[1]) return false;
+      rest = rest.slice(m[0].length);
+    } else if (rest.startsWith("*")) { rest = rest.slice(1); }
+    else {
+      const m = /^([a-zA-Z0-9_-]+)/u.exec(rest);
+      if (!m || el.tagName !== m[1]!.toUpperCase()) return false;
+      rest = rest.slice(m[0].length);
+    }
+  }
+  return true;
+}
+
+function datasetMatchSelector(el: DatasetDomNode, selector: string): boolean {
+  for (const branch of splitSelectorTop(selector, ",")) {
+    const tokens: Array<{ rel: " " | ">"; part: string }> = [];
+    let cur = "", rel: " " | ">" = " ", depth = 0, quote = "";
+    for (let i = 0; i < branch.length; i++) {
+      const ch = branch[i]!;
+      if (quote) { cur += ch; if (ch === quote) quote = ""; continue; }
+      if (ch === '"' || ch === "'") { quote = ch; cur += ch; continue; }
+      if (ch === "(" || ch === "[") { depth++; cur += ch; continue; }
+      if (ch === ")" || ch === "]") { depth--; cur += ch; continue; }
+      if (depth === 0 && (ch === " " || ch === ">")) {
+        if (cur) { tokens.push({ rel, part: cur }); cur = ""; rel = " "; }
+        if (ch === ">") rel = ">";
+        continue;
+      }
+      cur += ch;
+    }
+    if (cur) tokens.push({ rel, part: cur });
+    const check = (node: DatasetDomNode, idx: number): boolean => {
+      if (!datasetMatchSimple(node, tokens[idx]!.part)) return false;
+      if (idx === 0) return true;
+      if (tokens[idx]!.rel === ">") return node.parentElement ? check(node.parentElement, idx - 1) : false;
+      for (let up = node.parentElement; up; up = up.parentElement) if (check(up, idx - 1)) return true;
+      return false;
+    };
+    if (tokens.length && check(el, tokens.length - 1)) return true;
+  }
+  return false;
+}
+
+class DatasetDomNode {
+  readonly tagName: string;
+  parentNode: DatasetDomNode | null = null;
+  readonly childNodes: DatasetDomNode[] = [];
+  readonly attrs = new Map<string, string>();
+  readonly listeners = new Map<string, Array<(event: Record<string, unknown>) => void>>();
+  value = "";
+  type = "";
+  href = "";
+  title = "";
+  rows = 1;
+  colSpan = 1;
+  scrollTop = 0;
+  offsetWidth = 100;
+  inert = false;
+  open = false;
+  returnValue = "";
+  files: Array<{ size: number; text: () => Promise<string> }> | null = null;
+  private _text = "";
+  readonly dataset: Record<string, string>;
+  readonly classList = {
+    add: (...names: string[]) => {
+      const set = new Set(this.className.split(/\s+/u).filter(Boolean));
+      for (const n of names) if (n) set.add(n);
+      this.className = [...set].join(" ");
+    },
+    remove: (...names: string[]) => {
+      const set = new Set(this.className.split(/\s+/u).filter(Boolean));
+      for (const n of names) set.delete(n);
+      this.className = [...set].join(" ");
+    },
+    toggle: (name: string, force?: boolean) => {
+      const next = force ?? !this.classList.contains(name);
+      if (next) this.classList.add(name); else this.classList.remove(name);
+      return next;
+    },
+    contains: (name: string) => this.className.split(/\s+/u).includes(name),
+  };
+
+  constructor(tag: string) {
+    this.tagName = tag.toUpperCase();
+    this.dataset = new Proxy<Record<string, string>>({}, {
+      get: (_t, prop) => typeof prop === "string" ? this.attrs.get("data-" + kebab(prop)) : undefined,
+      set: (_t, prop, val) => { if (typeof prop === "string") this.setAttribute("data-" + kebab(prop), String(val)); return true; },
+      deleteProperty: (_t, prop) => { if (typeof prop === "string") this.removeAttribute("data-" + kebab(prop)); return true; },
+    });
+  }
+  get parentElement(): DatasetDomNode | null { return this.parentNode && !this.parentNode.tagName.startsWith("#") ? this.parentNode : null; }
+  get children(): DatasetDomNode[] { return this.childNodes.filter(c => !c.tagName.startsWith("#")); }
+  get className(): string { return this.attrs.get("class") ?? ""; }
+  set className(v: string) { this.attrs.set("class", v); }
+  get hidden(): boolean { return this.attrs.has("hidden"); }
+  set hidden(v: boolean) { if (v) this.setAttribute("hidden", ""); else this.removeAttribute("hidden"); }
+  get disabled(): boolean { return this.attrs.has("disabled"); }
+  set disabled(v: boolean) { if (v) this.setAttribute("disabled", ""); else this.removeAttribute("disabled"); }
+  get textContent(): string {
+    if (this.tagName === "#TEXT") return this._text;
+    return this.childNodes.length ? this.childNodes.map(c => c.textContent).join("") : this._text;
+  }
+  set textContent(v: string) {
+    for (const c of this.childNodes) c.parentNode = null;
+    this.childNodes.length = 0;
+    this._text = String(v ?? "");
+  }
+  get innerHTML(): string { return ""; }
+  set innerHTML(html: string) { this.replaceChildren(...parseDatasetHtml(html)); }
+  setAttribute(name: string, value: string) {
+    this.attrs.set(name.toLowerCase(), String(value));
+    if (name === "value") this.value = String(value);
+  }
+  getAttribute(name: string): string | null { return this.attrs.get(name.toLowerCase()) ?? null; }
+  hasAttribute(name: string): boolean { return this.attrs.has(name.toLowerCase()); }
+  removeAttribute(name: string) { this.attrs.delete(name.toLowerCase()); }
+  toggleAttribute(name: string, force?: boolean): boolean {
+    const next = force ?? !this.hasAttribute(name);
+    if (next) this.setAttribute(name, ""); else this.removeAttribute(name);
+    return next;
+  }
+  append(...nodes: Array<DatasetDomNode | string>) {
+    for (const raw of nodes) {
+      if (typeof raw === "string") {
+        const text = new DatasetDomNode("#TEXT"); text._text = raw; text.parentNode = this; this.childNodes.push(text);
+      } else {
+        raw.remove(); raw.parentNode = this; this.childNodes.push(raw);
+      }
+    }
+  }
+  replaceChildren(...nodes: Array<DatasetDomNode | string>) {
+    for (const c of this.childNodes) c.parentNode = null;
+    this.childNodes.length = 0; this._text = "";
+    this.append(...nodes);
+  }
+  remove() {
+    if (!this.parentNode) return;
+    const idx = this.parentNode.childNodes.indexOf(this);
+    if (idx >= 0) this.parentNode.childNodes.splice(idx, 1);
+    this.parentNode = null;
+  }
+  scrollIntoView() {}
+  focus() {}
+  showModal() { this.open = true; }
+  close(value?: string) {
+    if (value !== undefined) this.returnValue = value;
+    this.open = false;
+    this.dispatchEvent({ type: "close", target: this });
+  }
+  matches(selector: string): boolean { return datasetMatchSelector(this, selector); }
+  closest(selector: string): DatasetDomNode | null {
+    for (let cur: DatasetDomNode | null = this; cur; cur = cur.parentElement) if (cur.matches(selector)) return cur;
+    return null;
+  }
+  querySelectorAll(selector: string): DatasetDomNode[] {
+    const found: DatasetDomNode[] = [];
+    const walk = (n: DatasetDomNode) => { for (const c of n.children) { if (c.matches(selector)) found.push(c); walk(c); } };
+    walk(this);
+    return found;
+  }
+  querySelector(selector: string): DatasetDomNode | null { return this.querySelectorAll(selector)[0] ?? null; }
+  addEventListener(type: string, listener: (e: Record<string, unknown>) => void, options?: { signal?: AbortSignal }) {
+    if (options?.signal?.aborted) return;
+    this.listeners.set(type, [...this.listeners.get(type) ?? [], listener]);
+    options?.signal?.addEventListener("abort", () => this.removeEventListener(type, listener), { once: true });
+  }
+  removeEventListener(type: string, listener: (e: Record<string, unknown>) => void) {
+    this.listeners.set(type, (this.listeners.get(type) ?? []).filter(l => l !== listener));
+  }
+  dispatchEvent(event: { type: string; detail?: unknown; target?: DatasetDomNode; preventDefault?: () => void }) {
+    const target = event.target ?? this;
+    for (let cur: DatasetDomNode | null = this; cur; cur = cur.parentElement) {
+      for (const l of [...cur.listeners.get(event.type) ?? []]) l({ preventDefault() {}, ...event, target, currentTarget: cur });
+    }
+    return true;
+  }
+  click() { if (!this.disabled && !this.inert) this.dispatchEvent({ type: "click", target: this }); }
+}
+
+function parseDatasetHtml(html: string): DatasetDomNode[] {
+  const root = new DatasetDomNode("#FRAGMENT"), stack = [root];
+  const token = /<!--[\s\S]*?-->|<\/([a-zA-Z0-9-]+)\s*>|<([a-zA-Z0-9-]+)((?:\s+[^\s=/>]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s/>]+))?)*)\s*(\/?)>|([^<]+)/gu;
+  for (const m of html.matchAll(token)) {
+    const parent = stack.at(-1)!;
+    if (m[1]) {
+      const closing = m[1].toUpperCase();
+      for (let i = stack.length - 1; i > 0; i--) if (stack[i]!.tagName === closing) { stack.length = i; break; }
+    } else if (m[2]) {
+      const tag = m[2].toLowerCase(), el = new DatasetDomNode(tag);
+      for (const attr of (m[3] ?? "").matchAll(/([^\s=/>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s/>]+)))?/gu)) {
+        el.setAttribute(attr[1]!, decodeHtml(attr[2] ?? attr[3] ?? attr[4] ?? ""));
+      }
+      parent.append(el);
+      if (!m[4] && !DATASET_VOID.has(tag)) stack.push(el);
+    } else if (m[5]) parent.append(decodeHtml(m[5]));
+  }
+  return root.childNodes;
+}
+
+async function mountDatasetClient(
+  t: test.TestContext,
+  options: {
+    intercept?: (url: string, init: Record<string, unknown>, next: () => Promise<unknown>) => Promise<unknown>;
+  } = {},
+) {
+  const testHome = await openTestHome(t, { host: { completeText: null }, catalogPolicy: true });
+  const project = await testHome.createProject("Dataset client state", ["dataset"]);
+  const store = openDatasetStore(testHome.home, project.project_id);
+  const a = store.importCsv(store.create({ title: "表 A" }).id, "名称\nA 原内容");
+  const b = store.importCsv(store.create({ title: "表 B" }).id, "名称\nB 原内容");
+  store.close();
+  const readStored = (id: string) => {
+    const db = openDatasetStore(testHome.home, project.project_id);
+    try { return db.get(id)!; } finally { db.close(); }
+  };
+
+  const body = new DatasetDomNode("body");
+  installHostUiText();
+  const datasetWords = registeredBuiltinText(datasetManifest)!;
+  const html = runWithLocale("zh", () => runWithRegisteredText(datasetWords, () => renderDatasetWorkbench({ primitives: { escape: String, text: String } })));
+  body.append(...parseDatasetHtml(html));
+  const bench = body.querySelector("[data-dataset=workbench]")!;
+  assert.ok(bench);
+
+  const winListeners = new Map<string, Array<(e: Record<string, unknown>) => void>>();
+  const docListeners = new Map<string, Array<(e: Record<string, unknown>) => void>>();
+  const addTarget = (map: Map<string, Array<(e: Record<string, unknown>) => void>>) => ({
+    addEventListener(type: string, listener: (e: Record<string, unknown>) => void, opts?: { signal?: AbortSignal }) {
+      if (opts?.signal?.aborted) return;
+      map.set(type, [...map.get(type) ?? [], listener]);
+      opts?.signal?.addEventListener("abort", () => map.set(type, (map.get(type) ?? []).filter(l => l !== listener)), { once: true });
+    },
+    dispatchEvent(event: { type: string; detail?: unknown }) {
+      for (const l of [...map.get(event.type) ?? []]) l(event);
+      return true;
+    },
+  });
+  const winTarget = addTarget(winListeners), docTarget = addTarget(docListeners);
+
+  const life = new AbortController();
+  let alive = true;
+  const cleanups: Array<() => void> = [];
+  t.after(() => { alive = false; life.abort(); for (const c of cleanups.splice(0)) c(); });
+
+  const authedFetch = (url: string, init?: RequestInit) => {
+    const headers = new Headers(init?.headers);
+    headers.delete("x-molis-work-page-session");
+    headers.set("origin", testHome.origin);
+    headers.set("x-molis-work-control-token", testHome.controlToken);
+    return fetch(url, { ...init, headers });
+  };
+  const uiRequest = createUiRequest({
+    fetch: (url, init) => authedFetch(url, init as RequestInit),
+    origin: testHome.origin,
+    token: () => testHome.controlToken,
+    newKey: () => `k-${Date.now()}-${Math.random()}`,
+    readText: pageTextForPacks("zh", chinesePagePacks("dataset")),
+  }, UI_HOST_CLIENT_CODES);
+  const molisWorkRequest = Object.assign(
+    async (url: string, init: Record<string, unknown> = {}) => {
+      const run = () => uiRequest(url, init as never);
+      return options.intercept ? options.intercept(url, init, run) : run();
+    },
+    uiRequest,
+  );
+
+  const fakeDocument = {
+    body, documentElement: { lang: "zh" }, activeElement: null,
+    createElement: (tag: string) => new DatasetDomNode(tag),
+    createTextNode: (text: string) => Object.assign(new DatasetDomNode("#TEXT"), { textContent: text }),
+    querySelector: (sel: string) => body.querySelector(sel),
+    querySelectorAll: (sel: string) => body.querySelectorAll(sel),
+    ...docTarget,
+  };
+  const timers = new Map<number, () => void>();
+  let timerSeq = 0;
+  const fakeWindow: Record<string, unknown> = {
+    document: fakeDocument,
+    ...winTarget,
+    molisWorkRequest,
+    CustomEvent: class { constructor(public type: string, init?: { detail?: unknown }) { this.detail = init?.detail; } detail: unknown; },
+    Event: class { constructor(public type: string) {} },
+    CSS: { escape: (v: string) => v },
+    IntersectionObserver: class { observe() {} disconnect() {} },
+    URL, URLSearchParams, AbortController, AbortSignal, DOMException, TextEncoder,
+    Promise, Map, Set, JSON, Error, Object, Array, String, Number, Boolean, Math, Date,
+    // Keep autosave debounce fast without any >=500ms sleep.
+    setTimeout: (fn: () => void, ms?: number) => {
+      const id = ++timerSeq;
+      const run = () => { if (timers.delete(id)) fn(); };
+      timers.set(id, run);
+      globalThis.setTimeout(run, Math.min(ms ?? 0, 10));
+      return id;
+    },
+    clearTimeout: (id: number) => { timers.delete(id); },
+    queueMicrotask,
+  };
+  fakeWindow.window = fakeWindow;
+  fakeWindow.globalThis = fakeWindow;
+  const ctx = vm.createContext(fakeWindow);
+  vm.runInContext(pageTextScriptForPacks("zh", chinesePagePacks("dataset")), ctx);
+  const factory = vm.runInContext(`(${DATASET_CLIENT_FACTORY_SCRIPT})`, ctx) as (host: unknown) => void;
+  const prefix = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/${DATASET_PLUGIN_ID}`;
+  factory({
+    pluginId: DATASET_PLUGIN_ID,
+    projectId: () => project.project_id,
+    pluginRoute: (path: string) => prefix + path,
+    route: (path: string) => path,
+    readRefusal: () => null,
+    download: () => undefined,
+    onRefresh: () => () => undefined,
+    mountPluginClient: () => ({
+      get alive() { return alive; },
+      signal: life.signal,
+      fetch: (url: string, init?: RequestInit) => authedFetch(url, init),
+      assertCurrent(sig?: AbortSignal) { if (!alive || sig?.aborted) throw new DOMException("Aborted", "AbortError"); },
+      own(fn: () => void) { cleanups.push(fn); return fn; },
+    }),
+  });
+
+  const wait = async (predicate: () => boolean, what: string) => {
+    for (let i = 0; i < 400; i++) {
+      if (predicate()) return;
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.ok(predicate(), `timed out waiting for ${what}`);
+  };
+  await wait(() => Boolean(bench.querySelector(`[data-dataset-id="${a.id}"]`)), "initial dataset list");
+  return { testHome, project, prefix, bench, a, b, readStored, wait, winTarget, docTarget };
+}
+
+test("F-plugins-rest-w2-13: a delayed autosave response after placement move does not resurrect the moved dataset", { timeout: 45_000 }, async t => {
+  let heldAutosave = false;
+  const releaseAutosave = Promise.withResolvers<void>();
+  const autosaveEntered = Promise.withResolvers<void>();
+  t.after(() => releaseAutosave.resolve());
+
+  let targetId = "";
+  const f = await mountDatasetClient(t, {
+    intercept: async (url, init, next) => {
+      const result = await next();
+      if (init.method === "POST" && targetId && new URL(url, "http://localhost").pathname.endsWith(`/datasets/${targetId}`) && !heldAutosave) {
+        heldAutosave = true;
+        autosaveEntered.resolve();
+        await releaseAutosave.promise;
+      }
+      return result;
+    },
+  });
+  targetId = f.a.id;
+
+  // Open dataset A and edit its title to trigger autosave.
+  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && f.bench.querySelector("[data-dataset-title]")!.value === "表 A", "open A");
+  const titleInput = f.bench.querySelector("[data-dataset-title]")!;
+  titleInput.value = "移走前编辑";
+  titleInput.dispatchEvent({ type: "input" });
+  await autosaveEntered.promise;
+
+  // Placement moves A out while the autosave response is still in flight.
+  f.winTarget.dispatchEvent({ type: "molis:placement-changed", detail: { mode: "move", from: { kind: "dataset", id: f.a.id }, to: { kind: "dataset" } } });
+  const workspace = f.bench.querySelector("[data-dataset-stage-workspace]")!;
+  assert.equal(workspace.hidden, true, "placement move immediately closes the moved dataset editor");
+
+  // Release the delayed autosave response and verify A is not resurrected or re-selected.
+  releaseAutosave.resolve();
+  for (let i = 0; i < 6; i++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(workspace.hidden, true, "delayed autosave response must not reopen the moved dataset");
+  assert.equal(f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)?.classList.contains("is-selected") ?? false, false);
+
+  // Selecting B opens B cleanly.
+  f.bench.querySelector(`[data-dataset-id="${f.b.id}"]`)!.click();
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && titleInput.value === "表 B", "open B after move");
+  assert.equal(titleInput.value, "表 B");
+});
+
+test("W2-18-DATASET-01/02: file import barrier rejects competing selection, respects placement invalidation, and replaces table cleanly despite external write", { timeout: 45_000 }, async t => {
+  const csv = "名称,说明\n导入行,来自真实文件";
+  const importCalls: Array<{ path: string; csv: string }> = [];
+  let holdImportResponse = false;
+  let importResponseHeld = Promise.withResolvers<void>();
+  let releaseImportResponse = Promise.withResolvers<void>();
+  t.after(() => releaseImportResponse.resolve());
+
+  const f = await mountDatasetClient(t, {
+    intercept: async (url, init, next) => {
+      if (init.method === "POST" && new URL(url, "http://localhost").pathname.endsWith("/import-csv")) {
+        importCalls.push({ path: url, csv: String((init.body as { csv?: string })?.csv ?? "") });
+        const result = await next();
+        if (holdImportResponse) {
+          holdImportResponse = false;
+          importResponseHeld.resolve();
+          await releaseImportResponse.promise;
+        }
+        return result;
+      }
+      return next();
+    },
+  });
+  const values = (id: string) => f.readStored(id).rows.map(row => Object.values(row.cells));
+  const titleInput = f.bench.querySelector("[data-dataset-title]")!;
+  const descInput = f.bench.querySelector("[data-dataset-description]")!;
+  const importInput = f.bench.querySelector("[data-dataset-import-input]")!;
+  const confirmBox = f.bench.querySelector("[data-dataset-confirm]")!;
+  const workspace = f.bench.querySelector("[data-dataset-stage-workspace]")!;
+
+  // Open A.
+  f.bench.querySelector(`[data-dataset-id="${f.a.id}"]`)!.click();
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && titleInput.value === "表 A", "open A");
+
+  // 1. Cancelled confirmation reads nothing and sends no import request.
+  let reads = 0;
+  importInput.files = [{ size: csv.length, text: async () => { reads++; return csv; } }];
+  importInput.dispatchEvent({ type: "change" });
+  await f.wait(() => confirmBox.open, "confirm dialog opens");
+  confirmBox.close("cancel");
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false", "cancel settles");
+  assert.equal(reads, 0);
+  assert.equal(importCalls.length, 0);
+
+  // 2. Failed file read preserves unsaved edits and allows retry.
+  descInput.value = "保留我的说明";
+  descInput.dispatchEvent({ type: "input" });
+  importInput.files = [{ size: csv.length, text: async () => { reads++; throw new Error("fixture file unreadable"); } }];
+  importInput.dispatchEvent({ type: "change" });
+  await f.wait(() => confirmBox.open, "confirm opens for failing read");
+  confirmBox.close("ok");
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false", "failed read settles");
+  assert.match(f.bench.querySelector("[data-dataset-note]")!.textContent, /fixture file unreadable/u);
+  assert.equal(descInput.value, "保留我的说明");
+  assert.equal(importCalls.length, 0);
+
+  // 3. During file read: busy barrier blocks switching to B, external concurrent write lands on A, and confirmed whole-table import replaces A while B stays untouched.
+  const readEntered = Promise.withResolvers<void>();
+  const releaseRead = Promise.withResolvers<void>();
+  t.after(() => releaseRead.resolve());
+  importInput.files = [{ size: csv.length, text: async () => { readEntered.resolve(); await releaseRead.promise; return csv; } }];
+  importInput.dispatchEvent({ type: "change" });
+  await f.wait(() => confirmBox.open, "confirm opens for held read");
+  confirmBox.close("ok");
+  await readEntered.promise;
+  assert.equal(workspace.inert, true, "editor is inert while confirmed file import is in progress");
+  // Attempting to switch to B while busy is ignored.
+  f.bench.querySelector("[data-dataset-back]")!.click();
+  assert.equal(workspace.hidden, false);
+  assert.equal(titleInput.value, "表 A");
+  // Concurrent external write updates A while the file is still being read.
+  const external = openDatasetStore(f.testHome.home, f.project.project_id);
+  try { external.importCsv(f.a.id, "名称\n其他客户端内容"); } finally { external.close(); }
+  releaseRead.resolve();
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false" && importInput.value === "", "import completes after external write");
+  assert.deepEqual(values(f.a.id), [["导入行", "来自真实文件"]], "explicit whole-table import replaces the latest table");
+  assert.equal(f.readStored(f.a.id).description, "保留我的说明", "unsaved description saved before import stays intact");
+  assert.deepEqual(f.readStored(f.b.id), f.b, "sibling table B stays untouched");
+  assert.equal(importCalls.length, 1);
+  assert.ok(new URL(importCalls[0]!.path, "http://localhost").pathname.endsWith(`/datasets/${f.a.id}/import-csv`));
+
+  // 4. Placement move during held import response does not reopen the closed editor.
+  holdImportResponse = true;
+  importResponseHeld = Promise.withResolvers<void>();
+  releaseImportResponse = Promise.withResolvers<void>();
+  importInput.files = [{ size: csv.length, text: async () => csv }];
+  importInput.dispatchEvent({ type: "change" });
+  await f.wait(() => confirmBox.open, "confirm opens for held response");
+  confirmBox.close("ok");
+  await importResponseHeld.promise;
+  f.winTarget.dispatchEvent({ type: "molis:placement-changed", detail: { mode: "move", from: { kind: "dataset", id: f.a.id }, to: { kind: "dataset" } } });
+  assert.equal(workspace.hidden, true);
+  releaseImportResponse.resolve();
+  await f.wait(() => f.bench.getAttribute("aria-busy") === "false", "held response finishes");
+  assert.equal(workspace.hidden, true, "editor invalidation during import response must not reopen stale table");
+  assert.deepEqual(f.readStored(f.b.id), f.b);
 });

@@ -121,7 +121,7 @@ test("WLN-RETURN-02: each sub-task that finishes hands back once: the work goes 
 // PWA-128 PWA-133: the person's own round runs while sub-tasks are out; results arriving together are one round, each named.
 test("PA-08: two sub-task results and the person's own round arriving together start one parent Run; the continuation is taken up once and the Host coming back starts nothing", { timeout: 90_000 }, async t => {
   const { service, open, hooks, adapter, store, parentId, release, later, rounds, root, nodes } = await fixture(t, "together", ["开头", "结尾"]);
-  const parentSession = { session_id: store.get("web-user", parentId).session_id! };
+  const parentSession = { session_id: store.get("web-user", parentId).session_id!, runtime_id: adapter.descriptor.runtime_id };
   const runs = async () => (await adapter.readSession(parentSession)).runs.length;
   assert.equal(await runs(), 1);
   const entered = Promise.withResolvers<void>(), held = Promise.withResolvers<void>();
@@ -269,10 +269,10 @@ test("W2-18-HANDBACK-RESTART-01: a part's round that ended just before the Host 
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "08cc60c4-83a1-4a7e-86f1-3f8418845fc1", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
-  const store = new AssistantStore(new DatabaseSync(database));
+  const db = new DatabaseSync(database), store = new AssistantStore(db);
   const service: AssistantService = new AssistantService(store, { pages: async () => ["home"], host: async () => host,
     authority: async work => assistantAuthority(local, work, () => new Set(), undefined, undefined, service.delegation(work)), projectTitle: async () => "项目" }, "web-user");
-  t.after(async () => { service.continuations.close(); await adapter.close(); await local.close(); store.db.close(); });
+  t.after(async () => { service.continuations.close(); await adapter.close(); await local.close(); db.close(); });
   const parent = store.get("web-user", said.parent!), graph = () => adapter.collaboration!.boards!.read(parent.taskboard_id!);
   const part = await until(async () => (await graph()).find(node => node.parent === "work" && node.state === "succeeded"), "the part's step ended after the restart");
   assert.ok(part.ended_at);

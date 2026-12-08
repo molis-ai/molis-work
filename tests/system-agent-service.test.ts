@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { MolisWorkLocalHost, LocalMcpServer, ensureSystemAgentService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, LocalMcpServer, ensureSystemAgentService, molisWorkHostProjectReference, recordShippedEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
@@ -48,19 +48,21 @@ test("MCP composes a lazy Host-owned review service before Web; later Web approv
     const project = await c.createProject({ display_name: "Headless Git", actor_id: "web-user" });
     c.addProjectPlugin({ project_id: project.project_id, plugin_id: "coding", actor_id: "web-user" });
     // The repository is the project's output: Git reads the output when no folder is named (batch 05).
-    c.changeDirectories({ project_id: project.project_id, actor_id: "web-user", change: { kind: "set_output", target: { workspace_path: directory } },
+    c.changeDirectories({ project_id: project.project_id, actor_id: "web-user", change: { kind: "set_default", target: { workspace_path: directory } },
       expected_revision: c.projectDirectories(project.project_id).revision });
+    // The person turned Coding (and the Git it brings) on, as the product's enable records it (决定 70 行为即授权; batch 113 P3).
+    await recordShippedEnabledConsentAtHome(home, project.project_id, c.listProjectPlugins(project.project_id));
     return project;
   });
-  const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null,
+  const host: MolisWorkLocalHost = new MolisWorkLocalHost({ homeDirectory: home, completeText: null,
     workspacesFor: id => withCatalog({ homeDirectory: home }, c => c.listWorkspaceDirectory(id)) });
-  const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
+  const withCatalog: typeof catalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
   const mcp = new LocalMcpServer(withCatalog, "runtime", { projectId: project.project_id,
     databasePath: project.database_path, webBaseUrl: "http://127.0.0.1:4173" },
     { homeDirectory: home, runtimeContext: { runtime_id: "fixture", stable_work_context_id: null, host_declares_stable: false } }, host);
   const service = ensureSystemAgentService(host, home, withCatalog);
   const reference = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
-  const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private", "workspace:read"] };
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["artifact:read", "artifact:write", "storage:private", "workspace:read", "vcs:run"] };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
   const token = "system-agent-fixture-control-token-0123456789";
   let server: ReturnType<typeof createMolisWorkWebServer> | undefined;

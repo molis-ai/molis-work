@@ -15,63 +15,73 @@ import { lstatSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { isAbsolute, join, relative, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { assertNoPendingHomeRestore } from "./home-restore-guard.js";
 import { inspectMemoryForgetting, openMemoryForgetting } from "./memory-forgetting.js";
 import { readSnapshotFile, snapshotFileStat } from "../snapshot-files.js";
-import { checkSqliteBaselineVersion, describeSqliteBaseline, describeSqliteSchema } from "../sqlite-baseline.js";
-import { snapshotProgramsMatch } from "../sqlite-baseline-inspection.js";
-import { readDatabaseSpace, readStorageSpace, STORAGE_SPACE_SCHEMA_SQL } from "../space.js";
+import { openHomeBlockDatabase, type HomeTables } from "../home-database.js";
+import { readDatabaseSpace, readStorageSpace } from "../space.js";
 import { homeSqlitePath } from "../home-sqlite.js";
 import { isDeepStrictEqual } from "node:util";
 import { createMemoryLedgerRetention } from "./memory-ledger-retention.js";
 import type { HomeStoreDeclaration } from "../home-stores.js";
-import { openBaselineHomeSqlite, type SqliteBaseline } from "../sqlite-baseline.js";
+import type { SqliteBaseline } from "../sqlite-baseline.js";
 
 /**
  * The Host's memory ledger (specs/archive/memory-system §5.1): what the platform knows around Prologue memory entries —
  * revision change attribution, notes on candidates, recent changes, switches, interface-signal counts, uses, owners, pairs and per-person
- * markers. The text, versions and bounded revision history live on the Prologue entry; the ledger keeps only the lightweight change attribution
- * (`{ version, change, by, at }`) per revision, and forgets it with the entry.
+ * markers. Stored in the unified `home` block (`<Home>/home/home.db`, SLIM-05).
  */
-export const MEMORY_LEDGER_STORE = "memory";
+export const MEMORY_LEDGER_STORE = "home";
 
-/** The memory ledger's one current schema (repository-anti-corruption §4.1). */
-export const MEMORY_LEDGER_BASELINE: SqliteBaseline = { version: 1, schema: `
-CREATE TABLE memory_revisions (
+const MEMORY_LEDGER_SCHEMA = `
+CREATE TABLE IF NOT EXISTS memory_revisions (
   memory_id TEXT NOT NULL, version INTEGER NOT NULL, body TEXT NOT NULL, PRIMARY KEY (memory_id, version)
 );
-CREATE TABLE memory_candidates (
+CREATE TABLE IF NOT EXISTS memory_candidates (
   candidate_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, state TEXT NOT NULL, body TEXT NOT NULL
 );
-CREATE INDEX memory_candidates_actor ON memory_candidates(actor_id);
-CREATE TABLE memory_changes (
+CREATE INDEX IF NOT EXISTS memory_candidates_actor ON memory_candidates(actor_id);
+CREATE TABLE IF NOT EXISTS memory_changes (
   change_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, memory_id TEXT, at TEXT NOT NULL, body TEXT NOT NULL
 );
-CREATE INDEX memory_changes_actor ON memory_changes(actor_id, at);
-CREATE INDEX memory_changes_memory ON memory_changes(memory_id);
-CREATE TABLE memory_prefs (
+CREATE INDEX IF NOT EXISTS memory_changes_actor ON memory_changes(actor_id, at);
+CREATE INDEX IF NOT EXISTS memory_changes_memory ON memory_changes(memory_id);
+CREATE TABLE IF NOT EXISTS memory_prefs (
   actor_id TEXT NOT NULL, key TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (actor_id, key)
 );
-CREATE TABLE memory_signal_events (
+CREATE TABLE IF NOT EXISTS memory_signal_events (
   event_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, key TEXT NOT NULL, occurrence TEXT NOT NULL, at TEXT NOT NULL
 );
-CREATE INDEX memory_signal_key ON memory_signal_events(actor_id, key);
-CREATE TABLE memory_uses (
+CREATE INDEX IF NOT EXISTS memory_signal_key ON memory_signal_events(actor_id, key);
+CREATE TABLE IF NOT EXISTS memory_uses (
   memory_id TEXT NOT NULL, receipt_id TEXT NOT NULL, at TEXT NOT NULL, work_id TEXT, state TEXT NOT NULL, body TEXT NOT NULL,
   PRIMARY KEY (memory_id, receipt_id)
 );
-CREATE INDEX memory_uses_receipt ON memory_uses(receipt_id);
-CREATE INDEX memory_uses_work ON memory_uses(work_id);
-CREATE TABLE memory_owners (
+CREATE INDEX IF NOT EXISTS memory_uses_receipt ON memory_uses(receipt_id);
+CREATE INDEX IF NOT EXISTS memory_uses_work ON memory_uses(work_id);
+CREATE TABLE IF NOT EXISTS memory_owners (
   scope TEXT NOT NULL, owner TEXT NOT NULL, project_id TEXT, title TEXT NOT NULL, subject TEXT, PRIMARY KEY (scope, owner)
 );
-CREATE TABLE memory_pairs (
+CREATE TABLE IF NOT EXISTS memory_pairs (
   pair_id TEXT PRIMARY KEY, actor_id TEXT NOT NULL, state TEXT NOT NULL, body TEXT NOT NULL
 );
-CREATE TABLE memory_markers (
+CREATE TABLE IF NOT EXISTS memory_markers (
   actor_id TEXT NOT NULL, key TEXT NOT NULL, at TEXT NOT NULL, body TEXT NOT NULL, PRIMARY KEY (actor_id, key)
 );
-`, upgrades: [] };
+`;
+
+/** The memory ledger's one current schema (repository-anti-corruption §4.1). */
+export const MEMORY_LEDGER_BASELINE: SqliteBaseline = { version: 1, schema: MEMORY_LEDGER_SCHEMA };
+
+export const MEMORY_LEDGER_HOME_TABLES: HomeTables = {
+  block: "home",
+  owner: "packages/storage",
+  schema: MEMORY_LEDGER_SCHEMA,
+  forgetProject: {
+    id: "memory",
+    label: { key: "workbench.project-deletion.memory" },
+    forget: (db, projectId) => { db.prepare("DELETE FROM memory_owners WHERE project_id = ?").run(projectId); },
+  },
+};
 
 const parse = <T>(row: Record<string, unknown> | undefined): T | null => row ? JSON.parse(String(row.body)) as T : null;
 
@@ -123,17 +133,21 @@ export function inspectMemoryLedgerSnapshot<T>(homeDirectory: string, read: (db:
     });
     if (!unchanged()) throw inspectionErrors.changed("只读检查期间记忆账本已变化");
     db = new DatabaseSync(join(stage, "memory.db"), { readOnly: true });
-    const current = checkSqliteBaselineVersion(db, file, MEMORY_LEDGER_BASELINE, homeDirectory);
     const databaseSpace = readDatabaseSpace(db), homeSpace = readStorageSpace(homeDirectory);
     if (homeSpace && !isDeepStrictEqual(databaseSpace, homeSpace)) throw inspectionErrors.invalid("记忆账本的空间归属与 Home 不同");
-    const expected = databaseSpace ? { ...MEMORY_LEDGER_BASELINE, schema: STORAGE_SPACE_SCHEMA_SQL + MEMORY_LEDGER_BASELINE.schema } : MEMORY_LEDGER_BASELINE;
-    if (!current || !snapshotProgramsMatch(db,expected.schema,false) || !isDeepStrictEqual(describeSqliteSchema(db), describeSqliteBaseline(expected))
-      || db.prepare("PRAGMA integrity_check").all().some(row => Object.values(row).some(value => value !== "ok"))
-      || db.prepare("PRAGMA foreign_key_check").all().length) throw inspectionErrors.invalid("记忆账本不是完整的现行结构");
+    if (db.prepare("PRAGMA integrity_check").all().some(row => Object.values(row).some(value => value !== "ok"))
+      || db.prepare("PRAGMA foreign_key_check").all().length) throw inspectionErrors.invalid("记忆账本已损坏");
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'memory_prefs'").get()) return undefined;
     const result = read(db);
     if (!unchanged()) throw inspectionErrors.changed("只读检查期间记忆账本已变化");
     return result;
   } finally { try { db?.close(); } finally { rmSync(stage, { recursive: true, force: true }); } }
+}
+
+/** Whether this Home already has a memory ledger (`memory_prefs` table present in `home/home.db`) without mutating any file. */
+export function hasMemoryLedger(homeDirectory: string): boolean {
+  try { return inspectMemoryLedgerSnapshot(homeDirectory, () => true) === true; }
+  catch { return lstatSync(homeSqlitePath(homeDirectory, MEMORY_LEDGER_STORE), { throwIfNoEntry: false }) !== undefined; }
 }
 
 /** No SQLite connection touches the source: even WAL read marks belong only to a private disposable copy. */
@@ -165,8 +179,7 @@ function preferenceRecords(db: DatabaseSync): Pick<MemoryLedgerPort, "prefs" | "
 }
 
 export function openMemoryLedger(options: { homeDirectory: string; storageOwner?: import("./storage-owner.js").StorageOwner }): MemoryLedgerPort {
-  assertNoPendingHomeRestore(join(options.homeDirectory, "agent-runtime"));
-  const db = openBaselineHomeSqlite(options.homeDirectory, MEMORY_LEDGER_STORE, MEMORY_LEDGER_BASELINE);
+  const db = openHomeBlockDatabase(options.homeDirectory, MEMORY_LEDGER_HOME_TABLES);
   let depth = 0, closed = false;
   // Only receipt batches in the current transaction; cleared on either commit or rollback.
   let receiptFacts: MemoryForgettingFacts[] = [];
@@ -305,8 +318,8 @@ export function openMemoryLedger(options: { homeDirectory: string; storageOwner?
       if (filter.receipt_id) { where.push("receipt_id=?"); values.push(filter.receipt_id); }
       if (filter.work_id) { where.push("work_id=?"); values.push(filter.work_id); }
       if (filter.memory_id) { where.push("memory_id=?"); values.push(filter.memory_id); }
-      return db.prepare(`SELECT body FROM memory_uses ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY at DESC, rowid DESC LIMIT ${Math.max(1, Math.min(500, filter.limit ?? 100))}`)
-        .all(...values).map(row => JSON.parse(String(row.body)) as MemoryUseRecord).filter(one => !retention.isForgotten(one.memory_id));
+      return db.prepare(`SELECT body FROM memory_uses ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY at DESC, rowid DESC LIMIT ?`)
+        .all(...values, filter.limit ?? -1).map(row => JSON.parse(String(row.body)) as MemoryUseRecord).filter(one => !retention.isForgotten(one.memory_id));
     },
     owners: projectId => db.prepare("SELECT scope, owner, title, subject FROM memory_owners WHERE project_id=? ORDER BY rowid").all(projectId)
       .map(row => ({ scope: String(row.scope) as never, owner: String(row.owner), title: String(row.title), subject: row.subject === null || row.subject === undefined ? null : String(row.subject) })),

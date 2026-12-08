@@ -112,7 +112,7 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
       assert.ok([cost.directory_entries, cost.directory_enumerations, cost.metadata_reads, cost.body_reads, cost.records_scanned].every(Number.isInteger),
         "physical storage costs are plain counts");
       assert.equal(cost.directory_traversal, "bounded");
-      assert.ok(cost.candidates_exposed >= 1); assert.ok(Number.isFinite(cost.elapsed_ms) && cost.elapsed_ms >= 0);
+      assert.ok(cost.candidates_exposed >= 1); assert.ok(cost.elapsed_ms !== undefined && Number.isFinite(cost.elapsed_ms) && cost.elapsed_ms >= 0);
       assert.equal(typeof cost.complete, "boolean");
       assert.ok(!JSON.stringify(retrievals).includes(home) && !JSON.stringify(retrievals).includes(expected.text), "retrieval facts contain neither paths nor memory bodies");
       const contexts = view.memory_recalled?.contexts; assert.equal(contexts?.length, 1);
@@ -131,12 +131,12 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
     const recovered = await adapter.read(first.ref);
     // The measured recall time belongs to the live run on this machine only: a saved Run does not keep it (Prologue
     // serializeEvents), so the replay is the live view less elapsed_ms, everything else exactly as it was.
-    const unmeasured = first.memory_recalled?.retrievals.map(({ cost, ...rest }) => {
+    const unmeasured = first.memory_recalled?.retrievals?.map(({ cost, ...rest }) => {
       if (!cost) return rest;
       const { elapsed_ms: _measured, ...kept } = cost;
       return { ...rest, cost: kept };
     });
-    assert.ok(recovered.memory_recalled?.retrievals.every(item => item.cost?.elapsed_ms === undefined), "a replayed Run carries no measured time");
+    assert.ok(recovered.memory_recalled?.retrievals?.every(item => item.cost?.elapsed_ms === undefined), "a replayed Run carries no measured time");
     assert.deepEqual(recovered.memory_recalled?.retrievals, unmeasured, "Run replay preserves the exact attempts and cost without rerunning retrieval");
     assert.equal(requests.length, 1, "restoring the original receipt does not dispatch another model request");
     assert.equal(recovered.memory_recalled?.recording_error, undefined);
@@ -267,7 +267,7 @@ test("MEM-32 skip Runs carry no memory in the final HTTP Context, explicit recal
     const quiet = await rig.start(skipped);
     assert.equal(rig.requests.length, 1); assert.doesNotMatch(rig.requests[0]!, markers);
     assert.deepEqual(quiet.memory_recalled?.injected ?? [], []);
-    assert.deepEqual(quiet.memory_recalled?.retrievals.map(({ receipt_id: _id, ...rest }) => rest), [{ outcome: "skip" }],
+    assert.deepEqual(quiet.memory_recalled?.retrievals?.map(({ receipt_id: _id, ...rest }) => rest), [{ outcome: "skip" }],
       "a skip Run attempts no algorithm and scans nothing");
     assert.deepEqual(quiet.memory_recalled?.selected, []);
     assert.deepEqual(quiet.memory_recalled?.contexts?.map(context => [context.status, context.tokens, context.references.length]), [["response-observed", 0, 0]],

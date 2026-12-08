@@ -1,3 +1,5 @@
+import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { readPages } from "./request.js";
 import type { WorkflowLink } from "../model.js";
 import { ruleKey } from "./chain.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
@@ -48,6 +50,6 @@ export function readyState(page: WorkflowsPage, link: WorkflowLink): Ready {
 export async function loadRules(page: WorkflowsPage, force?: boolean): Promise<JudgmentChoice[]> {
   const { ui } = page;
   if (ui.judgments && !force) return ui.judgments;
-  try { ui.judgments = (await page.api<{ judgments: JudgmentChoice[] }>("/judgments")).judgments; } catch (error) { ui.judgments = []; toast(page, messageOf(error), "error"); }
+  try { ui.judgments = (await readPages("/judgments", path => page.api<Page<JudgmentChoice>>(path))).items; } catch (error) { ui.judgments = []; toast(page, messageOf(error), "error"); }
   return ui.judgments;
 }

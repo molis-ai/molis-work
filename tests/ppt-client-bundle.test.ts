@@ -21,7 +21,7 @@ test("RAC-152 every word the PPT page says has a stable key with both languages"
   assert.deepEqual(scan.dynamicCalls.filter(call => owns(call.file)), [], "raw outline text is never looked up as a key");
   const used = new Set<string>(calls.map(call => call.key));
   assertPageWords("ppt", used);
-  const html = withPageText("en", ["ppt"], () => renderPptWorkbench({ primitives: { escape: String } }));
+  const html = withPageText("en", ["ppt"], () => renderPptWorkbench({ primitives: { escape: String, text: pageText("en", "ppt") } }));
   assert.ok(html.includes(pageText("en", "ppt")("ppt.action.new")), "the server-drawn page speaks through the translator");
   assert.doesNotMatch(html, /[一-鿿]/u, "no Chinese is drawn into the page directly");
 });
@@ -44,7 +44,7 @@ test("RAC-153 the PPT page's client is typed browser code bundled by esbuild, as
   assert.equal(pkg.devDependencies?.esbuild, root.devDependencies.esbuild, "esbuild is the package's own dev dependency, at the root's version");
   assert.doesNotThrow(() => new Function(`return ${PPT_CLIENT_FACTORY_SCRIPT}`), "the bundle is a function expression");
   assert.match(PPT_CLIENT_FACTORY_SCRIPT, /^\(host\) => \{/u);
-  for (const mark of ["data-assistant-context", "molis:placement-result", "molis:placement-changed", "molis-work:model-ready", "ppt.save.saved", "ppt.conflict"]) {
+  for (const mark of ["data-assistant-context", "molis:placement-result", "molis-work:model-ready", "ppt.save.saved", "ppt.conflict"]) {
     assert.ok(PPT_CLIENT_FACTORY_SCRIPT.includes(mark), `the bundle carries ${mark}`);
   }
   assert.doesNotMatch(PPT_CLIENT_FACTORY_SCRIPT, /molisWorkControlHeaders|a1be8c16-c50b-45ea-9235-3bc9a4df9e89/u, "requests go through molisWorkRequest and the plugin id comes from the host");

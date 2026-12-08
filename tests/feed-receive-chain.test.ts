@@ -20,6 +20,13 @@ import type { RawEventAdapter } from "@molis-ai/molis-work-contracts/platform/pl
 
 import { DEMO_PROJECT_ID, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { feedDatabaseOf } from "./fixtures/feed-assembly.js";
+
+function openFeedStore(databasePath: string): LocalProjectDatabase {
+  const store = new LocalProjectDatabase(databasePath);
+  feedDatabaseOf(store.db, DEMO_PROJECT_ID);
+  return store;
+}
 
 function rawEvent(id: string, cursorAfter?: unknown): ConnectorRawEvent {
   return {
@@ -35,7 +42,7 @@ function rawEvent(id: string, cursorAfter?: unknown): ConnectorRawEvent {
 function adapter(failOnceFor?: string): RawEventAdapter {
   let failed = false;
   return {
-    adapter: { plugin_id: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e", version: "1.0.0" },
+    adapter: { plugin_id: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e", },
     toSignalDraft(event) {
       if (!failed && event.provider_dedupe_id === failOnceFor) {
         failed = true;
@@ -86,12 +93,12 @@ test("FAS-01: rejected Signal drafts leave records, revisions and events unchang
   const directory = mkdtempSync(join(tmpdir(), "molis-work-signal-refusal-"));
   const databasePath = join(directory, "molis-work.sqlite");
   seedDemoBoard(databasePath);
-  const store = new LocalProjectDatabase(databasePath);
+  const store = openFeedStore(databasePath);
   try {
     const signals = new SignalsModule(fromProjectConnection(store.db));
     const draft = { project_id: DEMO_PROJECT_ID, source_id: "fas-source", provider_dedupe_id: "fas-event", kind: "update",
       occurred_at: "2026-09-02T08:00:00.000Z", observed_at: "2026-09-02T08:00:01.000Z", payload: { title: "Accepted event" },
-      raw_event_id: "fas-raw-event", adapter: { plugin_id: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e", version: "1.0.0" }, provenance: {} };
+      raw_event_id: "fas-raw-event", adapter: { plugin_id: "3a8ac5b5-fb2c-4c8b-b3ca-e6249182eb2e" }, provenance: {} };
     const accepted = signals.commands.submitDraft(draft);
     const records = signals.query.list(DEMO_PROJECT_ID), events = signals.events.list(DEMO_PROJECT_ID);
     const revisions = store.db.prepare("SELECT * FROM signal_revisions ORDER BY signal_id, revision").all();
@@ -109,7 +116,7 @@ test("FAS-01: rejected Signal drafts leave records, revisions and events unchang
 test("J3A-01: Sources owner refusals leave both the source and its durable events unchanged", () => {
   const directory = mkdtempSync(join(tmpdir(), "sources-owner-refusal-")), databasePath = join(directory, "project.sqlite");
   seedDemoBoard(databasePath);
-  const store = new LocalProjectDatabase(databasePath);
+  const store = openFeedStore(databasePath);
   try {
     const sourceId = createSource(store), sources = new SourcesModule(fromProjectConnection(store.db));
     const before = sources.query.get(DEMO_PROJECT_ID, sourceId), events = sources.events.list(DEMO_PROJECT_ID, sourceId);
@@ -129,7 +136,7 @@ test("J3A-01: Sources owner refusals leave both the source and its durable event
 test("Listener persists a failed provider pull, retains the cursor and replays without polling", async () => {
   const directory = mkdtempSync(join(tmpdir(), "listener-provider-owner-")), databasePath = join(directory, "project.sqlite");
   seedDemoBoard(databasePath);
-  const store = new LocalProjectDatabase(databasePath);
+  const store = openFeedStore(databasePath);
   try {
     const sourceId = createSource(store), signals = new SignalsModule(fromProjectConnection(store.db));
     let polls = 0, failure: ConnectorFailureKind = "needs_auth";
@@ -170,7 +177,7 @@ test("Listener persists a failed provider pull, retains the cursor and replays w
 test("RAC-129-LISTENER: refusal after accepting a Signal preserves the receipt and options receivers; restart dedupes without premature cursor or failure writes", async () => {
   const directory = mkdtempSync(join(tmpdir(), "listener-effect-authority-")), databasePath = join(directory, "project.sqlite");
   seedDemoBoard(databasePath);
-  const store = new LocalProjectDatabase(databasePath), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const store = openFeedStore(databasePath), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   try {
     const sourceId = createSource(store), signals = new SignalsModule(fromProjectConnection(store.db));
     const event = rawEvent("accepted-before-revocation", { page: 1 });
@@ -208,7 +215,7 @@ test("Raw Event becomes one durable Signal and resumes after adapter failure wit
   try {
     const databasePath = join(directory, "molis-work.sqlite");
     seedDemoBoard(databasePath);
-    const store = new LocalProjectDatabase(databasePath);
+    const store = openFeedStore(databasePath);
     try {
       const sourceId = createSource(store);
       assert.equal(new SourcesModule(fromProjectConnection(store.db)).events.list(DEMO_PROJECT_ID, sourceId).at(-1)?.type, "source.created");
@@ -325,7 +332,7 @@ test("Listener lease prevents two callers from consuming one Source concurrently
   try {
     const databasePath = join(directory, "molis-work.sqlite");
     seedDemoBoard(databasePath);
-    const store = new LocalProjectDatabase(databasePath);
+    const store = openFeedStore(databasePath);
     let releasePoll: (() => void) | undefined;
     try {
       const sourceId = createSource(store);
@@ -389,7 +396,7 @@ test("repeated Adapter failure quarantines the Raw Event without polling past it
   try {
     const databasePath = join(directory, "molis-work.sqlite");
     seedDemoBoard(databasePath);
-    const store = new LocalProjectDatabase(databasePath);
+    const store = openFeedStore(databasePath);
     try {
       const sourceId = createSource(store);
       let polls = 0;
@@ -413,7 +420,7 @@ test("repeated Adapter failure quarantines the Raw Event without polling past it
         { maxDeliveryAttempts: 2 },
       );
       const failingAdapter: RawEventAdapter = {
-        adapter: { plugin_id: "1b5668e8-9149-497e-8583-b11106759740", version: "1.0.0" },
+        adapter: { plugin_id: "1b5668e8-9149-497e-8583-b11106759740", },
         toSignalDraft() { throw new Error("poison event"); },
       };
       const run = () => listener.run({
@@ -444,7 +451,7 @@ test("repeated Adapter failure quarantines the Raw Event without polling past it
 for (const fail of [false, true]) test(`Listener revocation during a provider ${fail ? "failure" : "response"} prevents durable delivery and failure bookkeeping`, async () => {
   const directory = mkdtempSync(join(tmpdir(), "listener-revocation-"));
   const databasePath = join(directory, "project.sqlite"); seedDemoBoard(databasePath);
-  const store = new LocalProjectDatabase(databasePath);
+  const store = openFeedStore(databasePath);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   let allowed = true, pause = true;
   try {

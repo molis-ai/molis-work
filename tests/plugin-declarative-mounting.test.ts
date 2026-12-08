@@ -42,16 +42,15 @@ function manifestFor(input: {
 }): PluginManifest {
   return {
     plugin_uuid: input.id,
-    version: "1.0.0",
     name: input.name,
     kind: "app",
-    publisher: { publisher_id: "molis", signature: `${input.id}-binding` },
+    publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: (input.permissions ?? []).map((permission) => ({
       permission,
       reason: "测试权限",
     })),
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] },
     ui: {
       contributions: input.views.map((item) => `${input.id}.${item.view_id}`),

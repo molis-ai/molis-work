@@ -5,8 +5,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { inspectStateMachineDeclarations } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import { PLUGIN_LIFECYCLE_MACHINE } from "./lifecycle-machine.js";
-import { readPluginReleaseManifest } from "./release-artifacts.js";
-import { readPluginRuntimeRecords, type PluginRuntimeDatabase } from "./repository.js";
+import { readInstalledManifest, readPluginRuntimeRecords, type PluginRuntimeDatabase } from "./repository.js";
 
 /** One installation library in the caller's scope, opened for reading. */
 export interface StateMachineRegistryStore {
@@ -33,7 +32,7 @@ export interface StateMachineRegistrySources {
 }
 
 const PLATFORM_ENTRIES: readonly StateMachineRegistryEntry[] = Object.freeze([Object.freeze({
-  owner: "platform", owner_id: "platform.plugin-runtime", version: null, scope: "platform", source: "platform",
+  owner: "platform", owner_id: "platform.plugin-runtime", scope: "platform", source: "platform",
   install_id: null, installation_state: null, machines: Object.freeze([PLUGIN_LIFECYCLE_MACHINE.describe()]),
 } satisfies StateMachineRegistryEntry)]);
 
@@ -58,21 +57,21 @@ export function projectStateMachines(sources: StateMachineRegistrySources): Stat
   for (const manifest of sources.builtin) {
     const scope = manifest.runtime?.scope === "home" ? "home" : "project";
     const installed = live.find(({ record, scope: at }) => record.plugin_id === manifest.plugin_uuid && at === scope)?.record;
-    entries.push({ owner: "plugin", owner_id: manifest.plugin_uuid, version: manifest.version, scope, source: "builtin",
+    entries.push({ owner: "plugin", owner_id: manifest.plugin_uuid, scope, source: "builtin",
       install_id: installed?.install_id ?? null, installation_state: installed?.state ?? null, ...declaredMachines(manifest) });
   }
   for (const { scope, record, manifest } of live) {
     if (builtin.has(record.plugin_id)) continue; // an install can never hold a shipped id it does not own (S-75.2)
-    const base = { owner: "plugin", owner_id: record.plugin_id, version: record.version, scope, source: "installed",
+    const base = { owner: "plugin", owner_id: record.plugin_id, scope, source: "installed",
       install_id: record.install_id, installation_state: record.state } as const;
-    entries.push(manifest && manifest.plugin_uuid === record.plugin_id && manifest.version === record.version
+    entries.push(manifest && manifest.plugin_uuid === record.plugin_id
       ? { ...base, ...declaredMachines(manifest) } : { ...base, machines: [], unknown: "manifest_unavailable" });
   }
   return entries;
 }
 
 function storedManifest(store: StateMachineRegistryStore, record: PluginInstanceRecord, ports: StateMachineRegistryPorts): PluginManifest | undefined {
-  try { return readPluginReleaseManifest(store.db, record) ?? ports.manifest?.(store, record); }
+  try { return readInstalledManifest(store.db, record) ?? ports.manifest?.(store, record); }
   catch { return undefined; }
 }
 

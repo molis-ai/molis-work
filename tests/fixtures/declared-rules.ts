@@ -1,5 +1,7 @@
-import type { FunctionsHostOptions } from "@molis-ai/molis-work-app-local-host";
+import type { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import type { ActionProviderRegistration, ActionSceneDefaultRule, ActionSceneDefinition, ActionSceneHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+
+type FunctionsHostOptions = NonNullable<NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["functions"]>;
 
 export const DECLARED_RULE_OPTIONS: FunctionsHostOptions = { env: {}, credential: () => null };
 

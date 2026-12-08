@@ -1,9 +1,5 @@
 # 安全不变量：每一条的代码位置和拒绝它的测试
 
-> **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
-> 核心收口：只守 `C-01..C-12` 硬安全底线与【不干涉原则】，全员插件统一为唯一 UUID、独立分区库、单扩展进程与按需懒加载 `srcdoc` iframe（零运行期签名与插件版本号），权限与跨能力同域默认放行收口至统一轻量权限服务（默认长期有效、卸载重装不清理），Plugin Studio 重塑为特化 Coding Agent。
-> 本文中涉及旧 Ed25519 发布者签名与 `plugin_publishers`、Seatbelt 双轨宿主、`databases.project` / `databases.home`、休眠升级引擎、`tooling/versions.json` 及 380 条 `studio:replay` 的条款仅为过渡期现役记录，将于 `113-2`～`113-8` 随代码同步删改。
-
 本机的安全边界写成一张表：每条不变量写清**被拒绝的是什么**、**守住它的代码在哪**、**断言拒绝本身的测试是哪几个**。设计来源：[specs/archive/repository-anti-corruption](../../specs/archive/repository-anti-corruption/spec.md) §6（初稿）与 §4.18（W2-19）。
 
 - 一条不变量的测试必须断言**拒绝**（状态码、错误码、没有被写的记录），不能只证明正常路径能走通。
@@ -18,7 +14,7 @@
 
 ## 1. 独立记录
 
-子任务重启接续的授权边界见 [S-subtask-resume-original-directory](security-invariants/S-subtask-resume-original-directory.md)；受保护安全门控提示词防覆盖及未登记提示词拒绝边界见 [S-protected-prompt-override](security-invariants/S-protected-prompt-override.md)。统一工作分区的保留分区与分区隔离见 [S-personal-partition-reserved](security-invariants/S-personal-partition-reserved.md)、[S-partition-isolation](security-invariants/S-partition-isolation.md)（含同一分区各实例之间的事件与端口只在本分区内互通，`PluginEventBus.offer` 拒收别分区和不在本日志的记录），跨分区读与提醒不叫醒不相干的分区见 [S-partition-wake-scope](security-invariants/S-partition-wake-scope.md)，随本人设置不出本机见 [S-person-settings-private](security-invariants/S-person-settings-private.md)。非本人调用方（外部工具、内置 Agent、工作流）在「执行前先问」接上前到不了删除类与对外发送动作，见 [S-irreversible-callers](security-invariants/S-irreversible-callers.md)。平台身份（项目级平台动作的名称与版本）从宿主启动起就是平台的，插件不能在平台懒登记前抢注，见 [S-platform-identities](security-invariants/S-platform-identities.md)。
+子任务重启接续的授权边界见 [S-subtask-resume-original-directory](security-invariants/S-subtask-resume-original-directory.md)；受保护安全门控提示词防覆盖及未登记提示词拒绝边界见 [S-protected-prompt-override](security-invariants/S-protected-prompt-override.md)。统一工作分区的保留分区与分区隔离见 [S-personal-partition-reserved](security-invariants/S-personal-partition-reserved.md)、[S-partition-isolation](security-invariants/S-partition-isolation.md)（含同一分区各实例之间的事件与端口只在本分区内互通，`PluginEventBus.offer` 拒收别分区和不在本日志的记录），跨分区读与提醒不叫醒不相干的分区见 [S-partition-wake-scope](security-invariants/S-partition-wake-scope.md)，随本人设置不出本机见 [S-person-settings-private](security-invariants/S-person-settings-private.md)。非本人调用方（外部工具、内置 Agent、工作流）在「执行前先问」接上前到不了删除类与对外发送动作，见 [S-irreversible-callers](security-invariants/S-irreversible-callers.md)。平台身份（项目级平台动作的名称）从宿主启动起就是平台的，插件不能在平台懒登记前抢注，见 [S-platform-identities](security-invariants/S-platform-identities.md)。
 
 Manifest 的 Agent 声明忽略未知字段并在开发期提醒，`databases`、`owner_files` 等安全块继续拒绝未知字段。依据为用户 12-05：忽略，开发时提醒（总规范 §5.9 第 126 条）。[S-105](security-invariants/S-105.md)
 
@@ -33,7 +29,7 @@ Manifest 的 Agent 声明忽略未知字段并在开发期提醒，`databases`�
 
 ### 刷新总线和插件页面
 
-C-01 and C-10 require loopback, same-origin access and the Home credential for `/api/events`. Plugin pages and generated home pages receive 403. The Host checks bounded subject lists once at publication through the publishing installation’s own read action. Only verified IDs enter the stream and replay history. If any ID cannot be verified, the Host also signals the affected topics within that installation and partition, omitting `subjects`. This whole-topic hint is the sole notice when all reads fail, the reader is absent, the list is empty or the metadata exceeds its budget. Before every live or replay write, the Host synchronously checks the receiving session, account, source activation and partition access. A late aggregate result also requires its original session and requesting partition. These checks enforce C-09 and C-11 while independent frames continue during a slow read.
+C-01 and C-10 require loopback, same-origin access and the Home credential for `/api/events`. Plugin pages receive 403. The Host checks bounded subject lists once at publication through the publishing installation’s own read action. Only verified IDs enter the stream and replay history. If any ID cannot be verified, the Host also signals the affected topics within that installation and partition, omitting `subjects`. This whole-topic hint is the sole notice when all reads fail, the reader is absent, the list is empty or the metadata exceeds its budget. Before every live or replay write, the Host synchronously checks the receiving session, account, source activation and partition access. A late aggregate result also requires its original session and requesting partition. These checks enforce C-09 and C-11 while independent frames continue during a slow read.
 
 D-13 binds forwarded topics to the granted view, installation and partition. Embedded sources require the actual selected mount. The shell rechecks the page grant before and after reading its document. A restart UUID mismatch or an expired replay cursor returns a content-free reset. The owner tests are `tests/attention-route.test.ts`, `tests/security-invariants-plugin-pages.test.ts`, `tests/plugin-ui-invalidate.test.ts` and `tests/plugin-frame-browser-diagnostics.test.ts`.
 
@@ -49,9 +45,9 @@ D-13 binds forwarded topics to the granted view, installation and partition. Emb
 
 S-15 原章节入口：[调用者](security-invariants/S-15.md#调用者)、[权限交集](security-invariants/S-15.md#权限交集)、[随宿主发布的代码](security-invariants/S-15.md#随宿主发布的代码)、[代码包](security-invariants/S-15.md#代码包)、[代码位置](security-invariants/S-15.md#s-15-代码位置)。
 
-### 内容包签名与安装
+### 内容包检查与安装
 
-本人签名、预览的有效期和确认安装见 [S-84](security-invariants/S-84.md)。本机账号环境切换与测试打包隔离（ENV-12/13）见 [S-account-environment-isolation](security-invariants/S-account-environment-isolation.md)。
+包结构、预览的有效期和本人确认安装见 [S-84](security-invariants/S-84.md)；声明 `supersedes` 的新 UUID 插件读取同分区前代只读数据与可选权限求交继承见 [S-predecessor-read](security-invariants/S-predecessor-read.md)。本机账号环境切换与测试打包隔离（ENV-12/13）见 [S-account-environment-isolation](security-invariants/S-account-environment-isolation.md)。
 
 ## 2. 怎么跑
 

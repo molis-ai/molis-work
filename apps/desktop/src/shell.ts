@@ -1,20 +1,16 @@
-import type { IncomingMessage } from "node:http";
-
 import { PLATFORM_RECEIVE_STATION } from "@molis-ai/molis-work-contracts/platform/ui";
 
+/**
+ * The page half of the desktop shell. The app marks its own window once, before any page script runs (the Tauri
+ * `initialization_script` sets `molisWorkNativeDesktop`); addresses carry no desktop flag. In that window the page takes
+ * the native layout (`html[data-native-desktop]`) and, with the Tauri bridge present, the native account, links and shelf.
+ */
 export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
-  const native=Boolean(globalThis.__TAURI_INTERNALS__||globalThis.__TAURI__);
-  globalThis.molisWorkNavigationUrl=(value)=>{
-    const input=String(value);
-    if(!native)return input;
-    try{
-      const next=new URL(input,location.href);
-      if(next.origin!==location.origin)return input;
-      next.searchParams.set("desktop","1");
-      return next.href;
-    }catch{return input}
-  };
-  if(!native)return;
+  if(globalThis.molisWorkNativeDesktop!==true)return;
+  const root=document.documentElement;
+  root.dataset.nativeDesktop="true";
+  root.style.setProperty("--desktop-window-safe-inline-start","88px");
+  if(!globalThis.__TAURI__)return;
   globalThis.molisWorkPersonalAccountFetch=async(path,options={})=>{
     const result=await globalThis.__TAURI__.core.invoke("personal_account_request",{path,method:options.method||"GET"});
     return new Response(JSON.stringify(result.body),{status:result.status,headers:{"Content-Type":"application/json"}});
@@ -104,9 +100,6 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
   };
   if(document.body)watchShelfSurface();
   else if(typeof document.addEventListener==="function")document.addEventListener("DOMContentLoaded",watchShelfSurface);
-  document.documentElement.dataset.nativeDesktop="true";
-  const root=document.documentElement;
-  root.style.setProperty("--desktop-window-safe-inline-start","88px");
   const nativeWindow=globalThis.__TAURI__?.window?.getCurrentWindow();
   if(nativeWindow?.label==="main" && window.top===window){
     const startShelfPreferences=()=>{
@@ -154,28 +147,7 @@ export const NATIVE_DESKTOP_BOOTSTRAP_SCRIPT = `(()=>{
       console.warn("Molis Work could not observe native window resize",error);
     });
   }
-  const normalized=globalThis.molisWorkNavigationUrl(location.href);
-  if(normalized!==location.href)location.replace(normalized);
 })();`;
-
-export function isDesktopShellRequest(request: IncomingMessage, url: URL): boolean {
-  const header = request.headers["x-molis-work-desktop"];
-  if (header === "1" || (Array.isArray(header) && header.includes("1"))) return true;
-  return url.searchParams.get("desktop") === "1";
-}
-
-export function withDesktopQuery(href: string): string {
-  if (!href.startsWith("/") || href.startsWith("//") || href.startsWith("/assets/")) return href;
-  if (/(?:[?&])desktop=1(?:&|#|$)/.test(href)) return href;
-  const hashIndex = href.indexOf("#");
-  const beforeHash = hashIndex >= 0 ? href.slice(0, hashIndex) : href;
-  const hash = hashIndex >= 0 ? href.slice(hashIndex) : "";
-  return `${beforeHash}${beforeHash.includes("?") ? "&" : "?"}desktop=1${hash}`;
-}
-
-export function appendDesktopQueryToLocalHrefs(html: string): string {
-  return html.replace(/href="(\/[^\"]*)"/g, (_match, href: string) => `href="${withDesktopQuery(href)}"`);
-}
 
 /**
  * Stable `workbench.desktop-shelf.*` keys resolved by `molisWorkShelfNotice` when native Rust
@@ -210,7 +182,5 @@ export const DESKTOP_SHELF_NOTICE_KEYS = [
 
 /** Shell ports consumed by the Host's Workbench renderer for both browser and native pages. */
 export const desktopWorkbenchRendererPorts = {
-  appendDesktopQueryToLocalHrefs,
-  withDesktopQuery,
   bootstrapScript: NATIVE_DESKTOP_BOOTSTRAP_SCRIPT,
 };

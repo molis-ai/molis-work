@@ -1,9 +1,9 @@
 import type { ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineConnectorUsagesAction, type ConnectorUsagesInput } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { modelCredentialMetadata, openConfiguredModels } from "./configured-models.js";
-import { withConnectorConnections } from "./connector-connection-store.js";
+import { withConnectorConnections } from "./connectors/store.js";
 
-export const modelConnectionUsages = defineConnectorUsagesAction("models.connection.usages", 1, "模型配置使用的连接", ["connectors:management:read"], "home");
+export const modelConnectionUsages = defineConnectorUsagesAction("models.connection.usages", "模型配置使用的连接", ["connectors:management:read"], "home");
 export function modelConnectionUsagesHandler(home: string): ActionHandlerBinding {
   return { ...modelConnectionUsages, handle: (_caller, value) => {
     const id = (value as ConnectorUsagesInput).connection_id;

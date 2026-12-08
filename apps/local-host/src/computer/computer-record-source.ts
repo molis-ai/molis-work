@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { bindFileEntriesHandler, defineFileContentAction, defineFileEntriesAction, fileContentOf, FILE_ENTRIES_PAGE_LIMIT, LOCAL_PERSON_ACTOR_ID,
+import { defineFileContentAction, defineFileEntriesAction, fileContentOf, LOCAL_PERSON_ACTOR_ID,
   type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type FileEntry, type FileContentInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { bindFileEntriesHandler, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { writeNativePluginJsonResponse } from "../native-plugin-http.js";
 import { computerErrors } from "./computer-errors.js";
@@ -28,8 +28,8 @@ export function recordsOwnedBy(records: readonly ComputerRecord[], projectId: st
 const kinds = [{ kind: COMPUTER_RECORD_KIND, title: "电脑操作记录", surface: "computer" }];
 
 export const computerRecordActions = {
-  entries: defineFileEntriesAction("computer.records.entries", 1, kinds, "电脑操作记录", [], "home"),
-  content: defineFileContentAction("computer.records.content", 1, kinds, "电脑操作记录", [], "home"),
+  entries: defineFileEntriesAction("computer.records.entries", kinds, "电脑操作记录", [], "home"),
+  content: defineFileContentAction("computer.records.content", kinds, "电脑操作记录", [], "home"),
 } as const;
 
 const STEP_LABEL: Record<string, string> = { look: "workbench.computer-record.look", act: "workbench.computer-record.act", asked: "workbench.computer-record.ask", allowed: "workbench.computer-record.allowed", declined: "workbench.computer-record.declined", refused: "workbench.computer-record.refused", failed: "workbench.computer-record.failed", note: "workbench.computer-record.note" };
@@ -90,7 +90,7 @@ export function computerRecordFileSource(homeDirectory: string): { definitions: 
   }));
   const handlers: ActionHandlerBinding[] = [
     bindFileEntriesHandler(computerRecordActions.entries, entries),
-    { capability_id: computerRecordActions.content.capability_id, version: computerRecordActions.content.version, handle: async (caller, input) => {
+    { capability_id: computerRecordActions.content.capability_id, handle: async (caller, input) => {
       const subject = (input as FileContentInput).subject;
       const record = records.get(subject.id);
       if (!record || record.project_id !== caller.project_id) throw computerErrors.not_found(uiText.text("workbench.computer-record.not-found"));
@@ -115,7 +115,7 @@ export async function handleUnscopedComputerFiles(request: IncomingMessage, resp
     const entries = source.handlers.find(handler => handler.capability_id === computerRecordActions.entries.capability_id);
     const read = source.handlers.find(handler => handler.capability_id === computerRecordActions.content.capability_id);
     if (route === "entries") {
-      const page = await entries!.handle(caller, { cursor: url.searchParams.get("cursor") || null, limit: FILE_ENTRIES_PAGE_LIMIT });
+      const page = await entries!.handle(caller, { cursor: url.searchParams.get("cursor") || null, limit: 500 });
       json(200, { page });
       return true;
     }

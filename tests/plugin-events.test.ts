@@ -58,13 +58,12 @@ function eventPlugin(input: {
   const subscribes = input.subscribes ?? [];
   const manifest: PluginManifest = {
     plugin_uuid: input.id,
-    version: "1.0.0",
     name: input.id,
     kind: "app",
-    publisher: { publisher_id: "molis", signature: `${input.id}-binding` },
+    publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] },
     ui: {
       contributions: [`${input.id}.main`],
@@ -377,11 +376,6 @@ test("publishing is refused outside the Plugin's own declared contract", async (
     ["别人的命名空间", () => rig.publish(CODING, `${FILES}.refreshed`, 1, {}), "plugin.event_type_not_owned"],
     ["宿主保留前缀", () => rig.publish(CODING, "host.shutdown", 1, {}), "plugin.event_type_reserved"],
     ["校验器拒绝", () => rig.publish(CODING, CHANGED, 1, { path: 42 }), "plugin.event_payload_invalid"],
-    [
-      "超过正文上限",
-      () => rig.publish(CODING, CHANGED, 1, { path: "x".repeat(20_000) }),
-      "plugin.event_payload_too_large",
-    ],
   ];
   for (const [label, run, code] of cases) {
     assert.throws(
@@ -391,6 +385,10 @@ test("publishing is refused outside the Plugin's own declared contract", async (
     );
   }
   assert.equal(rig.bus.log(BOARD).length, 0, "被拒绝的发布不应进入日志");
+  // SLIM-20-L1r: the registered publisher owns this payload, including its final characters.
+  const payload = { path: "x".repeat(20_000) + "末尾" };
+  rig.publish(CODING, CHANGED, 1, payload);
+  assert.deepEqual(rig.bus.log(BOARD).map(record => record.payload), [payload]);
 });
 
 test("a Plugin whose event validators disagree with its Manifest never runs", async () => {

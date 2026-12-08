@@ -16,7 +16,7 @@ const MOVED_ON = [
   [attentionErrors.revision_conflict("这条 Inbox Entry 已经变化"), "attention.revision_conflict"],
 ] as const;
 
-const reference = { capability_id: "fixture.items.update", version: 1, provider_id: "98ad8919-eae1-4129-8894-3bfc9dcdb860" };
+const reference = { capability_id: "fixture.items.update", provider_id: "98ad8919-eae1-4129-8894-3bfc9dcdb860" };
 const view = { ...reference, operation: "command", provider: { provider_id: reference.provider_id, title: "Fixture" },
   action: { title: "改一项", description: "", subject_kinds: [], permissions: [], audiences: ["agent"], input_schema: { type: "object", properties: { title: { type: "string" } } } },
   availability: { available: true } } as never as ActionView;

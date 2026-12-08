@@ -1,5 +1,5 @@
 import {
-  ActionError, defineErrorCodes, isObjectCopier, isObjectExporter, isObjectMover, isObjectPutter, isObjectRemover, isPlacementRelationPart, PERSONAL_SPACE_PROJECT_ID, PLACEMENT_RELATION_LIMITS, platformErrorKind,
+  ActionError, defineErrorCodes, isObjectCopier, isObjectExporter, isObjectMover, isObjectPutter, isObjectRemover, isPlacementRelationPart, PERSONAL_SPACE_PROJECT_ID, platformErrorKind,
   type ActionCallContext, type ActionClient, type ActionReference, type ActionSubject, type ActionView, type PlacementRelationCandidates, type PlacementRelationResult,
   type PlacementExport, type PlacementRelationRole, type PlacementRemoved, type PlacementResult,
   type WorkflowItemRef,
@@ -7,7 +7,7 @@ import {
 import { CONTEXT_RELATION_TYPES, type ContextAccess, type ContextEdge, type ContextLedgerApi, type ContextLedgerRelationReader, type ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type {
-  PlacedObject, PlacementAssociation, PlacedObject as AttachedObject, PlacementAttachKindView, PlacementConvertRequest, PlacementConvertResponse, PlacementCreateRequest, PlacementDescription,
+  PlacedObject, PlacementAssociation, PlacedObject as AttachedObject, PlacementAttachKindView, PlacementTargetPage, PlacementConvertRequest, PlacementConvertResponse, PlacementCreateRequest, PlacementDescription,
   PlacementLocation, PlacementMoveResponse, PlacementOpen, PlacementRelatedItem, PlacementSpaceView,
 } from "@molis-ai/molis-work-contracts/services/placement";
 
@@ -136,8 +136,8 @@ export class PlacementService {
   }
 
   /** What can be attached to in one location (Goals still open, any plugin's targets), by kind, for choosing one. */
-  attachTargets(projectId: string, input: PlacedObject): Promise<PlacementAttachKindView[]> {
-    return placementAttachTargets(this.ports, this.access(), projectId, this.locate(input).object);
+  attachTargets(projectId: string, input: PlacedObject, page: PlacementTargetPage = {}): Promise<PlacementAttachKindView[]> {
+    return placementAttachTargets(this.ports, this.access(), projectId, this.locate(input).object, page);
   }
 
   /**
@@ -153,10 +153,10 @@ export class PlacementService {
     const relation = (await attachRelationsOf(this.ports, scope)).of(target.kind);
     if (!relation?.bind) throw new ActionError("placement.target_unavailable", placementText(this.ports, "workbench.index.attach-target-unavailable"));
     // What the person saw when they took it goes with it: the owner may keep its revision so it can say later whether the original changed.
-    const title = (read.context!.title || placementText(this.ports, "workbench.index.untitled")).slice(0, PLACEMENT_RELATION_LIMITS.title);
+    const title = (read.context!.title || placementText(this.ports, "workbench.index.untitled"));
     const subject = { kind: object.kind, id: object.id };
     const after = await scope.client.invoke(scope.caller, relation.bind, { subject, target: { kind: target.kind, id: target.id },
-      read: { title, ...(readRevision ? { revision: readRevision.slice(0, PLACEMENT_RELATION_LIMITS.revision) } : {}) },
+      read: { title, ...(readRevision ? { revision: readRevision } : {}) },
       ...(options?.mode ? { mode: options.mode } : {}), ...(options?.material_ref ? { material_ref: options.material_ref } : {}) }) as PlacementRelationResult;
     if (!after.targets.some(one => one.kind === target.kind && one.id === target.id)) throw new ActionError("placement.result_mismatch", placementText(this.ports, "workbench.index.plugin-returned-copy-that-doesn-t-match-request"));
     // A fixed version (an artifact version or captured snapshot) stands on its own; only a live-followed attachment records `placement.attached_in`.
@@ -364,7 +364,7 @@ export class PlacementService {
   }
 }
 
-const ref = (view: ActionView): ActionReference => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+const ref = (view: ActionView): ActionReference => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
 function writeProjectLocation(ports: PlacementPorts, object: PlacedObject, from: string, to: string): void {
   ports.ledger.commands.put(ACCESS, { key: key("location", object.kind, object.id), type: TYPES.location,
@@ -911,15 +911,27 @@ function placementOpenProject(object: PlacedObject, read: Read): string | null {
  * What can be attached to in one location, by kind: each relation that offers its candidates. Its owner names them by reference only;
  * their titles are read from them like any object's.
  */
-async function placementAttachTargets(ports: PlacementPorts, access: PlacementInstanceAccess, projectId: string, object: PlacedObject): Promise<PlacementAttachKindView[]> {
+async function placementAttachTargets(ports: PlacementPorts, access: PlacementInstanceAccess, projectId: string, object: PlacedObject, page: PlacementTargetPage): Promise<PlacementAttachKindView[]> {
   const scope = await ports.scope(projectId);
   const kinds: PlacementAttachKindView[] = [];
   for (const relation of (await attachRelationsOf(ports, scope)).all) {
     if (!relation.candidates || !relation.bind || !relation.relates(object.kind)) continue;
-    const result = await scope.client.invoke(scope.caller, relation.candidates, { subject: { kind: object.kind, id: object.id } }) as PlacementRelationCandidates;
-    const offered = result.targets.filter(target => target.subject.kind === relation.target_kind);
-    const titles = await Promise.all(offered.map(target => access.targetTitle(projectId, target.subject.kind, target.subject.id)));
-    kinds.push({ kind: relation.target_kind, noun: relation.noun, ...(relation.open_view ? { open_view: relation.open_view } : {}), targets: offered.map((target, index) => ({ id: target.subject.id, title: titles[index] ?? "", current: target.current })) });
+    const reference = relation.candidates;
+    const subject = { kind: object.kind, id: object.id };
+    if (page.target_kind !== undefined && page.target_kind !== relation.target_kind) continue;
+    scope.caller.signal?.throwIfAborted();
+    const candidates = await scope.client.invoke(scope.caller, reference, { subject, ...(page.cursor != null ? { cursor: page.cursor } : {}),
+      ...(page.page_size !== undefined ? { page_size: page.page_size } : {}) }) as PlacementRelationCandidates;
+    const targets: PlacementAttachKindView["targets"] = [];
+    for (const target of candidates.items) {
+      if (target.subject.kind !== relation.target_kind) continue;
+      scope.caller.signal?.throwIfAborted();
+      const title = await access.targetTitle(projectId, target.subject.kind, target.subject.id);
+      targets.push({ id: target.subject.id, title: title ?? "", current: target.current });
+    }
+    scope.caller.signal?.throwIfAborted();
+    kinds.push({ kind: relation.target_kind, noun: relation.noun, ...(relation.open_view ? { open_view: relation.open_view } : {}),
+      ...(candidates.next_cursor != null ? { next_cursor: candidates.next_cursor } : {}), targets });
   }
   return kinds;
 }
@@ -972,10 +984,10 @@ async function convertPlacement(ports: PlacementPorts, access: PlacementInstance
     const relation = (await attachRelationsOf(ports, scope)).of(request.to.attach_kind);
     if (!relation?.create) throw new ActionError("placement.target_unavailable", placementText(ports, "workbench.index.attach-create-unavailable"));
     // The owner makes a target named so and attaches the source to it; it returns what the source is attached to, the new one first.
-    const result = await scope.client.invoke(scope.caller, relation.create, { subject: { kind: source.kind, id: source.id }, name: [...title].slice(0, PLACEMENT_RELATION_LIMITS.name).join(""),
-      request_id: `placement:${request.request_id}`.slice(0, PLACEMENT_RELATION_LIMITS.request_id),
-      read: { title: [...sourceTitle].slice(0, PLACEMENT_RELATION_LIMITS.title).join(""), ...(read.context?.revision ? { revision: read.context.revision.slice(0, PLACEMENT_RELATION_LIMITS.revision) } : {}),
-        excerpt: [...body].slice(0, PLACEMENT_RELATION_LIMITS.excerpt).join("") } }) as PlacementRelationResult;
+    const result = await scope.client.invoke(scope.caller, relation.create, { subject: { kind: source.kind, id: source.id }, name: title,
+      request_id: `placement:${request.request_id}`,
+      read: { title: sourceTitle, ...(read.context?.revision ? { revision: read.context.revision } : {}),
+        excerpt: body } }) as PlacementRelationResult;
     const made = result.targets[0];
     if (!made || made.kind !== relation.target_kind) throw new ActionError("placement.result_mismatch", placementText(ports, "workbench.index.plugin-returned-copy-that-doesn-t-match-request"));
     created = { kind: made.kind, id: made.id, project_id: request.to_project_id };

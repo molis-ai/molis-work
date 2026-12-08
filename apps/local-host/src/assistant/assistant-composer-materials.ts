@@ -1,4 +1,4 @@
-import { findSubjectReader, isSubjectReader, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { findSubjectReader, type ActionSubjectContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantMaterial, AssistantScope, AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
 import { WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { assistantErrors } from "./assistant-errors.js";
@@ -28,7 +28,7 @@ export async function readComposerMaterials(materials: AssistantMaterial[], scop
       if (ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || ref.pin.mode === "snapshot") {
         if (!ports.readMaterial || !scope.project_ref) throw assistantErrors.scope("这项工作的范围读不到所选资料");
         const read = await ports.readMaterial(scope.project_ref, ref);
-        if (read.state !== "ok") throw assistantErrors.conflict("资料已更新，请重新选择后再发");
+        // Decision 70: a single-user "current" pin reads the latest content/revision directly instead of failing with CAS conflict.
         const text = read.text ?? "", part = Boolean(read.window?.next_cursor || read.window?.start || text.length > 12_000);
         const { reference: _reference, ...resolved } = material;
         result.push({ ...resolved, object: { ...ref.subject, version: read.read_revision, title: read.title },
@@ -36,13 +36,30 @@ export async function readComposerMaterials(materials: AssistantMaterial[], scop
         continue;
       }
       if (ref.pin.mode !== "current" || ref.range) throw assistantErrors.unsupported("这里暂不支持固定版本、快照或片段，请重新选择当前正文");
-      const owners = new Set(views.filter(view => isSubjectReader(view.action) && view.action.subject_kinds.includes(ref.subject.kind)).map(view => view.provider.provider_id));
-      const reader = findSubjectReader(views, ref.subject.kind);
-      if (!actions || owners.size !== 1 || reader.found !== "one") throw assistantErrors.invalid("来源现在不可读或没有唯一主人，请重新选择");
-      const view = reader.view;
-      const context = await actions.invoke({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, { subject_id: ref.subject.id }) as ActionSubjectContext;
-      if (context.subject.kind !== ref.subject.kind || context.subject.id !== ref.subject.id || belongsElsewhere(scope, context)) throw assistantErrors.scope("这项工作的范围读不到所选资料");
-      if (context.revision !== ref.pin.read_revision) throw assistantErrors.conflict("资料已更新，请重新选择后再发");
+      const ownerFilter = material.source?.plugin_id ? { plugin_id: material.source.plugin_id } : undefined;
+      const reader = findSubjectReader(views, ref.subject.kind, ownerFilter);
+      if (!actions || (reader.found !== "one" && reader.found !== "ambiguous")) throw assistantErrors.invalid("来源现在不可读，请重新选择");
+      const candidates = reader.found === "one" ? [reader.view] : reader.views;
+      const resolvedContexts: ActionSubjectContext[] = [];
+      let lastError: unknown = null;
+      for (const view of candidates) {
+        try {
+          const item = await actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, { subject_id: ref.subject.id }) as ActionSubjectContext;
+          if (item.subject.kind !== ref.subject.kind || item.subject.id !== ref.subject.id || belongsElsewhere(scope, item)) {
+            if (candidates.length === 1) throw assistantErrors.scope("这项工作的范围读不到所选资料");
+            continue;
+          }
+          resolvedContexts.push(item);
+        } catch (error) {
+          if (candidates.length === 1) throw error;
+          lastError = error;
+        }
+      }
+      if (resolvedContexts.length !== 1) {
+        if (resolvedContexts.length === 0 && lastError) throw lastError;
+        throw assistantErrors.invalid("来源现在不可读或存在多个同名提供方，请重新选择");
+      }
+      const context = resolvedContexts[0]!;
       const { reference: _reference, ...resolved } = material;
       result.push({ ...resolved, title: context.title, object: { ...context.subject, version: context.revision, title: context.title },
         text: `用户明确选择的资料，已向原主人读取（版本 ${context.revision}${context.truncated ? "，正文为节选" : ""}）。\n${cutHead(context.content, 12_000)}` });

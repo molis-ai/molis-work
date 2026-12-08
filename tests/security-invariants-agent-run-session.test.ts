@@ -23,13 +23,13 @@ import { revokeMcpAction } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { grantGoalsMcp } from "./fixtures/goals-mcp-grants.js";
 import { serveTestHost, type TestHostServer } from "./fixtures/test-home.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
-import { changeProjectDirectories, setProjectOutputFolder } from "./fixtures/project-directories-http.js";
+import { changeProjectDirectories, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 
 const RUNTIME = "probe";
 /** The grant's client id: what the Host calls the Runtime. Constant across rounds and sessions; the session is a separate fact. */
 const CLIENT = `agent:${RUNTIME}`;
 
-const note: ActionDefinition = { capability_id: "fixture.agent.note", version: 1, operation: "command", action: { title: "Note", description: "Records who called it",
+const note: ActionDefinition = { capability_id: "fixture.agent.note", operation: "command", action: { title: "Note", description: "Records who called it",
   kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: {} } } };
 
 /** An item id is unique across the project's proposals, so the same idempotency key in another session carries an item of its own. */
@@ -45,11 +45,11 @@ type Proposals = { proposals: Array<{ proposal_id: string }> };
  */
 function sessionKeeper() {
   const contexts: PluginStartContext[] = [];
-  const definition: PluginDefinition = { manifest: { plugin_uuid: "1de31119-d2a9-4268-92ac-e409894cf685", version: "1.0.0",
-    name: "Round sessions", kind: "app", publisher: { publisher_id: "example", signature: "round-sessions" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [agentHostCapabilities.startRun.capability_id, agentHostCapabilities.listActions.capability_id, agentOfferActions.run.capability_id] },
+  const definition: PluginDefinition = { manifest: { plugin_uuid: "1de31119-d2a9-4268-92ac-e409894cf685",
+    name: "Round sessions", kind: "app", publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions: [], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-    agent: { roles: [{ role_id: "builder", execution: "workspace-write", prompts: ["builder"], host_tools: [] }], prompts: [{ prompt_id: "builder", version: 1 }] } },
+    agent: { roles: [{ role_id: "builder", name: "Builder", execution: "workspace-write", prompts: ["builder"], host_tools: [] }], prompts: [{ prompt_id: "builder", version: 1 }] } },
     agent_prompts: [{ prompt_id: "builder", version: 1, body: "Work in the project's workspace.", layer: "role" }],
     async start(context) { contexts.push(context); return { kind: "app" }; } };
   return { definition, contexts };
@@ -78,7 +78,7 @@ async function world(t: TestContext) {
   served = await serveTestHost(null, { home, host: localHost });
   const project = await served.createProject("Round sessions", ["goals"]);
   // The directory a round may write in is the project's output, as a person sets it in the project's settings; the Host holds no other.
-  await setProjectOutputFolder(served.web, project.project_id, home);
+  await setProjectDefaultFolder(served.web, project.project_id, home);
   const handled: Array<{ actor_id: string; runtime_session_id: string | undefined; audit_actor_id: string | undefined }> = [];
   const rounds: Array<{ session_id: string; tools: AgentActionClient }> = [];
   /** Whether the Host told each round the project's instruction files may be read (`role.instructions_trusted`). */
@@ -103,7 +103,7 @@ async function world(t: TestContext) {
     async read(run) {
       const round = held.find(entry => entry.ref.session_id === run.session_id && entry.ref.run_id === run.run_id);
       if (!round) throw new Error("Not used by this fixture");
-      return { ref: round.ref, frozen: round.frozen, offers: round.offers } as AgentRunView;
+      return { ref: round.ref, frozen: round.frozen, offers: round.offers } as unknown as AgentRunView;
     },
     observe() { throw new Error("Not used by this fixture"); },
     async control() { throw new Error("Not used by this fixture"); },
@@ -128,7 +128,7 @@ async function world(t: TestContext) {
   const reference = (capability_id: string): ExactActionReference => {
     const row = grants.find(item => item.capability_id === capability_id);
     assert.ok(row, `${capability_id} was granted to ${CLIENT}`);
-    return { capability_id, version: row.version, provider_id: row.provider_id };
+    return { capability_id, provider_id: row.provider_id };
   };
   /** `agent.run.start` as the plugin's page sends it, in the given session of that plugin; `extra` is whatever else a body could carry. */
   const start = (sessionId: string, tools: readonly string[], extra: Record<string, unknown> = {}) => actions.invoke(agentHostCapabilities.startRun, [RUNTIME, {
@@ -144,7 +144,7 @@ async function world(t: TestContext) {
   const suggest = async (offer_id: string, capability_id: string) => {
     const round = held[held.length - 1]!, ref = reference(capability_id);
     const view = (await actions.invoke(agentHostCapabilities.listActions, [RUNTIME], control)).find(row =>
-      row.capability_id === ref.capability_id && row.version === ref.version && row.provider.provider_id === ref.provider_id);
+      row.capability_id === ref.capability_id && row.provider.provider_id === ref.provider_id);
     assert.ok(view, `${capability_id} is offered to the round`);
     round.offers.push({ offer_id, offered_at: "2026-10-20T08:00:00.000Z", title: view.action.title, summary: view.action.description, reference: ref, input: {}, action_digest: actionDigest(view) });
     return { run: round.ref, offer_id, reference: ref };

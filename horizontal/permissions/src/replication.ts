@@ -18,15 +18,14 @@ const fields = (value: Record<string, unknown>, columns: readonly string[]) =>
   Object.keys(value).length === columns.length && columns.every(column => Object.hasOwn(value, column));
 const canonical = (value: unknown) => canonicalJsonText(value, "null");
 
-function decisionOwner(owner: unknown, projectId: string, publisherSignature: string) {
+function decisionOwner(owner: unknown, projectId: string) {
   if (!isRecord(owner) || owner.kind !== "trusted-decision" || owner.scope !== "project" || owner.project_id !== projectId) throw invalid();
   if (fields(owner, ["kind", "project_id", "scope", "plugin_id", "install_id", "installation_generation"])
     && idText(owner.plugin_id) && idText(owner.install_id) && idText(owner.installation_generation)) {
     return { kind: "trusted-decision" as const, scope: "project" as const, project_id: projectId,
       plugin_id: owner.plugin_id, install_id: owner.install_id, installation_generation: owner.installation_generation };
   }
-  if (fields(owner, ["kind", "project_id", "scope", "provider_id"]) && idText(owner.provider_id)
-    && publisherSignature === `system:${owner.provider_id}`) {
+  if (fields(owner, ["kind", "project_id", "scope", "provider_id"]) && idText(owner.provider_id)) {
     return { kind: "trusted-decision" as const, scope: "project" as const, project_id: projectId, provider_id: owner.provider_id };
   }
   throw invalid();
@@ -49,8 +48,8 @@ function validateDecision(row: ApprovalRow) {
     || !isRecord(ref) || ref.id !== row.request_id || !idText(ref.version) || !isRecord(source) || source.kind !== "person"
     || !text(value.actor_id) || source.actor_id !== value.actor_id || !isRecord(source.entry)
     || (source.entry.source !== "management" && source.entry.source !== "web")
-    || !text(source.entry.conversation_ref) || !text(source.entry.message_ref) || !text(value.publisher_signature)) throw invalid();
-  const owner = decisionOwner(ref.owner, row.project_id, value.publisher_signature);
+    || !text(source.entry.conversation_ref) || !text(source.entry.message_ref)) throw invalid();
+  const owner = decisionOwner(ref.owner, row.project_id );
   const coverage = assertProjectReviewCoverage(value.review, owner);
   assertFrozenProjectReview(value.presentation, coverage, value.decision, value.actor_id);
 }

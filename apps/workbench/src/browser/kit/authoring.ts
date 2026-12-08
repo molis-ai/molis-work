@@ -26,9 +26,9 @@ const writingPath = (project: string, path: string) => `/projects/${encodeURICom
 export const readSource = (project: string, skill: SkillCatalogEntry) => page.molisWorkRequest<SkillAuthoredSource>(settingsPath(project, "source"), { body: { ref: skill.ref } });
 /** A Skill's state is kept per place it is used in: `scope` is that place (by default where its pack is installed). */
 export const setState = (project: string, skill: SkillCatalogEntry, state: SkillCatalogEntry["state"], scope: SkillCatalogEntry["pack"]["scope"] = skill.pack.scope) =>
-  page.molisWorkRequest<SkillCatalogEntry>(settingsPath(project, "set"), { body: { scope, install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state, expected_revision: skill.settings_revision } });
+  page.molisWorkRequest<SkillCatalogEntry>(settingsPath(project, "set"), { body: { scope, install_id: skill.ref.install_id, skill_id: skill.ref.skill_id, state } });
 export const removeSkill = (project: string, skill: SkillCatalogEntry) =>
-  page.molisWorkRequest<{ remaining: number }>(writingPath(project, "remove"), { body: { scope: skill.pack.scope, skill_id: skill.ref.skill_id, expected_version: skill.ref.version } });
+  page.molisWorkRequest<{ remaining: number }>(writingPath(project, "remove"), { body: { scope: skill.pack.scope, skill_id: skill.ref.skill_id } });
 /** One sentence into a form's fields: the assistant's first draft, which the person edits from there. */
 export const draftFromSentence = (project: string, intent: string) => page.molisWorkRequest<SkillAuthoredFields>(writingPath(project, "draft"), { body: { intent: intent.trim() } });
 
@@ -36,12 +36,11 @@ export const draftFromSentence = (project: string, intent: string) => page.molis
 export const fieldsOfSource = (source: SkillAuthoredSource): SkillAuthoredFields => ({ name: source.name, description: source.description, applies_to: source.applies_to, body: source.body,
   ...(source.when_not_to_use ? { when_not_to_use: source.when_not_to_use } : {}), ...(source.argument_hint ? { argument_hint: source.argument_hint } : {}) });
 
-/** What the form itself can tell before saving; `taken` are the names of the person's other Skills in the scope. */
-export function check(fields: Fields, limits: SkillWritingLimits, taken: ReadonlySet<string>): Partial<Record<Field, string>> {
+/** What the form itself can tell before saving (same-name Skills are allowed, identified by unique UUID). */
+export function check(fields: Fields, limits: SkillWritingLimits): Partial<Record<Field, string>> {
   const { name, description, when_not_to_use, argument_hint, body } = fields, errors: Partial<Record<Field, string>> = {};
   if (!name.trim()) errors.name = say("error-name");
   else if (name.trim().length > limits.name) errors.name = say("error-long", { n: limits.name });
-  else if (taken.has(name.trim())) errors.name = say("error-name-taken");
   if (!description.trim()) errors.description = say("error-description");
   else if (description.trim().length > limits.description) errors.description = say("error-long", { n: limits.description });
   if (when_not_to_use.trim().length > limits.when) errors.when_not_to_use = say("error-long", { n: limits.when });

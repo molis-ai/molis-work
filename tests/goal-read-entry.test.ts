@@ -59,22 +59,22 @@ test("management and MCP active Goal capabilities preserve rejection, canonical 
     const request ={ database_path: databasePath, project_id: projectId,
       payload: { ...input, project_id: "forged-board", idempotency_key: "active-mcp", legacy_note: "preserved" } };
     const beforeUnbound = await snapshot();
-    await assert.rejects(management.callTool("molis_work_v1_action_goals.active.set__v1", request));
+    await assert.rejects(management.callTool("molis_work_v1_action_goals.active.set", request));
     assert.deepEqual(await snapshot(), beforeUnbound);
     await grantGoalsMcp(served, project);
     const active = { goal_id: input.goal_id, reason: input.reason, idempotency_key: "active-mcp" };
-    const mcpSelected = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.active.set__v1", active));
+    const mcpSelected = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.active.set", active));
     const afterMcp = await snapshot();
-    assert.deepEqual(JSON.parse(await runtime.callTool("molis_work_v1_action_goals.active.set__v1", active)), { ...mcpSelected, replayed: true });
+    assert.deepEqual(JSON.parse(await runtime.callTool("molis_work_v1_action_goals.active.set", active)), { ...mcpSelected, replayed: true });
     assert.deepEqual(await snapshot(), afterMcp);
-    await assert.rejects(runtime.callTool("molis_work_v1_action_goals.active.set__v1", { ...active, reason: "different reason" }));
+    await assert.rejects(runtime.callTool("molis_work_v1_action_goals.active.set", { ...active, reason: "different reason" }));
     // Undeclared fields are dropped before the handler (W1-b): what is left is the same request, so it replays rather than selecting anew.
     for (const extra of [{ legacy_note: "unregistered field" }, { project_id: "foreign" }]) {
-      assert.deepEqual(JSON.parse(await runtime.callTool("molis_work_v1_action_goals.active.set__v1", { ...active, ...extra })), { ...mcpSelected, replayed: true });
+      assert.deepEqual(JSON.parse(await runtime.callTool("molis_work_v1_action_goals.active.set", { ...active, ...extra })), { ...mcpSelected, replayed: true });
     }
     assert.deepEqual(await snapshot(), afterMcp);
     const publicState = await managementGoals(host.actionClient(reference), projectId).invoke(goalsActions.state, { goal_id: "working" });
-    const mcpState = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.state.read__v1", { goal_id: "working" })) as GoalEventStateView;
+    const mcpState = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.state.read", { goal_id: "working" })) as GoalEventStateView;
     assert.equal(publicState.work_status, "open");
     assert.equal(mcpState.work_status, publicState.work_status);
     assert.equal(mcpState.owner?.kind, publicState.owner?.kind);

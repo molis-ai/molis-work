@@ -21,6 +21,10 @@
     "./surface": {
       "types": "./dist/surface/index.d.ts",
       "import": "./dist/surface/index.js"
+    },
+    "./board-specimens": {
+      "types": "./dist/surface/board-specimens.d.ts",
+      "import": "./dist/surface/board-specimens.js"
     }
   },
   "files": [
@@ -31,7 +35,7 @@
   ],
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist',{recursive:true,force:true})\"",
-    "build": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json && esbuild src/surface/browser/factory.ts --bundle --format=iife --platform=browser --minify --charset=utf8 '--banner:js=(host) => {' --footer:js=} --outfile=dist/surface/shelf-client.js && node ../../scripts/client-literals.mjs --factory dist/surface/shelf-client.js && esbuild src/surface/browser/settings/factory.ts --bundle --format=iife --platform=browser --minify --charset=utf8 --outfile=dist/surface/shelf-settings-client.js && node ../../packages/plugin-sdk/tooling/build-native-markdown.mjs prompts",
+    "build": "tsc -p tsconfig.json && tsc -p tsconfig.browser.json && esbuild src/surface/browser/factory.ts --bundle --format=iife --platform=browser --minify --charset=utf8 '--banner:js=(host) => {' --footer:js=} --outfile=dist/surface/shelf-client.js && node ../../scripts/client-literals.mjs --factory dist/surface/shelf-client.js && node ../../packages/plugin-sdk/tooling/build-native-markdown.mjs prompts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p tsconfig.browser.json"
   },
   "dependencies": {

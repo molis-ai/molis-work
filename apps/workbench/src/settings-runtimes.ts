@@ -21,13 +21,13 @@ function runtimeStatePresentation(state: RuntimeIntegrationDetection["connection
  * the row. What stops every tool at once — Molis Work's own install — is said once at the top with the way out beside it, and
  * no row shows a button that cannot be pressed (POLISH-32).
  */
-export function renderRuntimeSettings(view: MolisWorkSettingsView, primitives: RuntimePrimitives, desktopShell = false): string {
+export function renderRuntimeSettings(view: MolisWorkSettingsView, primitives: RuntimePrimitives): string {
   const { escapeHtml, settingsContextHref } = primitives;
   const plan = (runtime: RuntimeIntegrationDetection, action: "connect" | "remove", label: string) => renderButton({
     label, variant: "secondary", size: "sm", attrs: { "data-runtime-plan": runtime.runtime_id, "data-runtime-action": action },
   });
   const path = (value: string | null) => value ? `<code>${escapeHtml(value)}</code>` : escapeHtml(uiText.text("workbench.settings-runtimes.executable-not-found"));
-  const diagnostics = `<a class="mw-btn mw-btn--secondary mw-btn--sm" href="${escapeHtml(settingsContextHref("/settings/diagnostics", view.context_project ?? null, desktopShell))}">${uiText("workbench.settings-runtimes.open-diagnostics")}</a>`;
+  const diagnostics = `<a class="mw-btn mw-btn--secondary mw-btn--sm" href="${escapeHtml(settingsContextHref("/settings/diagnostics", view.context_project ?? null))}">${uiText("workbench.settings-runtimes.open-diagnostics")}</a>`;
   const row = (runtime: RuntimeIntegrationDetection) => {
     const state = runtimeStatePresentation(runtime.connection_state);
     const connected = runtime.connection_state === "connected";
@@ -66,7 +66,7 @@ export function renderRuntimeSettings(view: MolisWorkSettingsView, primitives: R
     <header class="settings-heading"><h1 id="settings-title">${uiText("workbench.settings-sections.external-ai-tools")}</h1><p>${uiText("workbench.settings-runtimes.lead")}</p></header>
     <section class="settings-connection-section" aria-labelledby="runtimes-here-title"><header><div><h2 id="runtimes-here-title">${uiText("workbench.settings-runtimes.use-them-here")}</h2><p>${uiText("workbench.settings-runtimes.goal-tree-decisions-records-work-without-any-connection")}</p></div></header>${here}</section>
     <section class="settings-connection-section" aria-labelledby="runtimes-access-title" data-mcp-settings><header><div><h2 id="runtimes-access-title">${uiText("workbench.settings-runtimes.let-them-use-molis-work")}</h2><p>${uiText("workbench.settings-runtimes.select-client-choose-what-can-read-do")}</p></div></header>
-      ${view.mcp_access ? renderMcpAccess(view.mcp_access, view.projects, desktopShell, primitives) : ""}
+      ${view.mcp_access ? renderMcpAccess(view.mcp_access, view.projects, primitives) : ""}
       <p class="settings-form-error" data-mcp-settings-error role="alert" hidden></p>
     </section>
   </section>`;

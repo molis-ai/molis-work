@@ -15,18 +15,17 @@ const TODO_BODY_BYTES = 1_000_000;
 
 export const todoManifest: PluginManifest = {
   plugin_uuid: TODO_PLUGIN_ID,
-  version: "0.1.0",
   name: "待办",
   name_text: { key: "todo.directory.name" },
   summary: "记下要做的事，分清今天、在等谁。", summary_text: { key: "todo.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-todo-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
     { permission: "storage:private", reason: "在本机保存待办事项和修改记录", reason_text: { key: "todo.permission.storage-private.reason" } },
     ...TODO_ACTION_PERMISSIONS.map(permission => ({ permission, reason: "按你的权限读取、新建或整理待办", reason_text: { key: "todo.permission.action.reason" } })),
   ],
-  capabilities: { provides: [], consumes: ["assistant.works.related"] },
+  capabilities: { provides: [] },
   // The open todo lists the Assistant's works related to it: they change outside Todo, and the Host says so for Todo's own objects.
   events: { publishes: [], subscribes: [{ event_type_id: HOST_ASSISTANT_WORK_CHANGED_EVENT, type_version: 1 }] },
   artifacts: { produces: [], consumes: [] },
@@ -76,6 +75,7 @@ export const todoManifest: PluginManifest = {
       }],
     },
     contributions: [TODO_UI_CONTRIBUTION_ID],
+    search_row: { selector: "[data-todo-id]", id_dataset: "todoId" },
     views: [
       { view_id: "todo", slot: "navigator", refresh: { revalidate_on_visible: true, triggers: [HOST_ASSISTANT_WORK_CHANGED_EVENT] }, title: "待办", title_text: { key: "todo.directory.view-todo" }, contribution_id: TODO_UI_CONTRIBUTION_ID, icon: "list", hue: "green", order: 25, group: "personal" },
     ],

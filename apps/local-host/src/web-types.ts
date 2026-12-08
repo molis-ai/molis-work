@@ -1,5 +1,4 @@
 import type { WebProjectNavigation, WebInstallationDiagnostics } from "@molis-ai/molis-work-app-workbench";
-import type { ScheduleService } from "@molis-ai/molis-work-service-scheduler";
 import type { RuntimeIntegrationService } from "./installer/runtime-integration.js";
 import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
@@ -58,11 +57,6 @@ export interface ResolvedWebBoardOptions {
   projects: WebProjectNavigation[];
   routePrefix: string;
   homeDirectory?: string;
-}
-
-/** What the Host keeps running for one project besides its plugins: the Scheduler service's clock. Feed's source clock is Feed's own (its wakeup job). */
-export interface ProjectScheduleRuntime {
-  schedule: ScheduleService;
 }
 
 export type ResolvedWebRequest =

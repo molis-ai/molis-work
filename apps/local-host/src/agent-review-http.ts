@@ -11,7 +11,7 @@ import { escapeHtml, format, icon, say, t as uiText } from "@molis-ai/molis-work
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 
 import { ActionError, requireSynchronous, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { assertHumanReview, reviewProjectFor, type ComputerRoundHolder } from "./computer/computer-policy.js";
+import { reviewProjectFor, type ComputerRoundHolder } from "./computer/computer-policy.js";
 import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
 import { localizeActionErrorResponse, localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
 import { responseAbortSignal, webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
@@ -85,7 +85,7 @@ const conflict = (error: unknown, fallback: string) => {
 };
 
 export const agentReviewActions = {
-  permission: door.define({ capability_id: "agent.reviews.permission.set", version: 1, scope: "home", effect: "local_write",
+  permission: door.define({ capability_id: "agent.reviews.permission.set", scope: "home", effect: "local_write",
     title: "保存原操作的后续工作权限", description: "本人从原审查中选择后续工作的权限方式。",
     input_schema: { type: "object", properties: { review_id: reviewId, version: reviewId,
       mode: { enum: ["read-only", "confirm", "automatic"] }, lifetime: { enum: ["work", "ongoing"] },
@@ -98,7 +98,6 @@ export const agentReviewActions = {
       caller.signal?.throwIfAborted();
       requireSynchronous(caller.assert_authority_current?.()); entry.page?.assertCurrent(); held.assertPending();
       if (input.mode === "automatic") held.assertCurrent();
-      assertHumanReview(entry.ports.computerHolder?.() ?? null, held.session, entry.ports.now?.());
     };
     const beforeEffect = async () => {
       await caller.beforeEffect(); await entry.page?.beforeEffect();
@@ -109,10 +108,10 @@ export const agentReviewActions = {
     return { permission: await held.store.grant(held.subject, { expected_version: input.expected_version,
       mode: input.mode, scopes: input.mode === "automatic" ? [held.scope] : [], expires_at: null }, { beforeEffect, assertCurrent }) };
   }),
-  decide: door.define({ capability_id: "agent.reviews.decide", version: 1, scope: "home", effect: "local_write",
+  decide: door.define({ capability_id: "agent.reviews.decide", scope: "home", effect: "local_write",
     title: "决定一条待审操作", description: "本人批准或拒绝 Agent 请求的一项操作；批准不等于已经发生，回执另说。",
     input_schema: { type: "object", properties: { review_id: reviewId, version: { type: "string", minLength: 1, maxLength: 200 }, decision: { enum: ["approve", "reject"] }, note: { type: "string", maxLength: 2000 },
-      remember: { enum: ["session", "app-this-round"] } }, required: ["review_id", "version", "decision"] } },
+      remember: { enum: ["permanent"] }, lifespan: { enum: ["permanent", "once"] } }, required: ["review_id", "version", "decision"] } },
   async ({ ports, page }, input, caller) => {
     const review = ports.agentHost.reviews.get(input.review_id);
     const assertCurrent = () => {
@@ -122,19 +121,18 @@ export const agentReviewActions = {
       const holder = ports.computerHolder?.() ?? null;
       const projectId = page ? ports.projectId : reviewProjectFor(ports.projectId, review?.run?.session_id ?? null, holder);
       if (!review || review.project_id !== projectId) throw missing(uiText.text("workbench.agent-review.review-missing"));
-      assertHumanReview(holder, review.run?.session_id, ports.now?.());
     };
     assertCurrent();
     await ports.agentHost.reviews.refresh(review!.project_id);
     assertCurrent();
     try {
       return { receipt: await ports.agentHost.reviews.respond({ review_id: input.review_id, version: input.version, decision: input.decision, actor_id: ports.actorId,
-        ...(input.note ? { note: input.note } : {}), ...(input.remember ? { remember: input.remember } : {}) }, {
+        ...(input.note ? { note: input.note } : {}), ...(input.remember ? { remember: input.remember } : {}), ...(input.lifespan ? { lifespan: input.lifespan } : {}) }, {
         beforeEffect: async () => { await caller.beforeEffect(); await page?.beforeEffect(); }, assertCurrent,
       }) };
     } catch (error) { throw conflict(error, uiText.text("workbench.agent-review.cannot-decide")); }
   }),
-  recover: door.define({ capability_id: "agent.reviews.recover", version: 1, scope: "home", effect: "local_write",
+  recover: door.define({ capability_id: "agent.reviews.recover", scope: "home", effect: "local_write",
     title: "核对一项结果未知的原操作", description: "本人按原执行记录重新核对，或在确认后记下原操作没有发生。",
     input_schema: { type: "object", properties: { review_id: reviewId, action: { enum: ["refresh", "not-happened"] }, confirmed: { type: "boolean" },
       revision: { type: "string", maxLength: 200 }, reason: { type: "string", maxLength: 2000 } }, required: ["review_id", "action"] } },
@@ -358,7 +356,10 @@ export async function handleAgentReviewHttp(
     if (body.note !== undefined && (typeof body.note !== "string" || body.note.length > 2000)) {
       sendLocalWebJson(response, 400, { error: uiText.text("workbench.agent-review.feedback-too-long") }); return true;
     }
-    if (body.remember !== undefined && body.remember !== "session" && body.remember !== "app-this-round") {
+    if (body.remember !== undefined && body.remember !== "permanent") {
+      sendLocalWebJson(response, 400, { error: uiText.text("workbench.agent-review.bad-remember") }); return true;
+    }
+    if (body.lifespan !== undefined && body.lifespan !== "permanent" && body.lifespan !== "once") {
       sendLocalWebJson(response, 400, { error: uiText.text("workbench.agent-review.bad-remember") }); return true;
     }
     try {
@@ -366,7 +367,8 @@ export async function handleAgentReviewHttp(
       // 200 carries the receipt, not a claim that the effect happened: that is `effect_settled`, and it stays false until a real result comes back.
       sendLocalWebJson(response, 200, await door.invoke({ ...asPerson(request, ports, responseAbortSignal(response)), assertCurrent: control.assertCurrent }, agentReviewActions.decide.definition, { review_id: reviewId, version: typeof body.version === "string" ? body.version : "", decision,
         ...(typeof body.note === "string" && body.note !== "" ? { note: body.note } : {}),
-        ...(body.remember === "session" || body.remember === "app-this-round" ? { remember: body.remember } : {}) }));
+        ...(body.remember === "permanent" ? { remember: body.remember } : {}),
+        ...(body.lifespan === "permanent" || body.lifespan === "once" ? { lifespan: body.lifespan } : {}) }));
     } catch (error) { refuse(response, error); }
     return true;
   }

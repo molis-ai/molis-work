@@ -29,11 +29,17 @@ test("a plan becomes steps by clause; several selected parts become one step eac
   assert.deepEqual(planSteps(fragment({ targets: [{ kind: "text_range", text: "2026 年完成迁移" }] }, "r")), ["2026 年完成迁移"]);
 });
 
+test("BP goals short steps kept: a step shorter than four characters is a step, only empty clauses are dropped", () => {
+  assert.deepEqual(planSteps(fragment({ granularity: "blocks", targets: [{ kind: "text_range", text: "1. 买菜" }, { kind: "text_range", text: "2. 洗碗；" }] }, "r")),
+    ["买菜", "洗碗"]);
+  assert.deepEqual(planSteps(fragment({ targets: [{ kind: "text_range", text: "买菜；；洗碗。" }] }, "r")), ["买菜", "洗碗"]);
+});
+
 test("W4-2-07: 拆成目标步骤 is declared by goals.tree.submit as a proposal; the fragment choices keep only progress, and the same query still prepares the proposal", () => {
   const { intake, undo, result_view } = goalsActions.treeSubmit.action;
   const person = intake as PersonIntake | undefined;
   assert.deepEqual([person?.intake_id, person?.verb, person?.effect, person?.multiple, person?.prepare, undo],
-    ["breakdown", "拆成目标步骤", "proposes", undefined, { capability_id: "goals.fragment.offers", version: 1 }, undefined], "a proposal has no undo: withdrawing it is the approval decision");
+    ["breakdown", "拆成目标步骤", "proposes", undefined, { capability_id: "goals.fragment.offers" }, undefined], "a proposal has no undo: withdrawing it is the approval decision");
   assert.deepEqual(result_view?.link, { label: "去 Goals 确认", href_template: "/projects/{project_id}/?openPlugin=goals#{/proposal/proposal_id}" });
   assert.match(result_view!.summary, /要在 Goals 里确认才生效/u);
   assert.deepEqual(goalsActions.fragmentOffers.action.fragment_offer_choices?.map(choice => choice.offer_id), ["progress"]);
@@ -49,11 +55,11 @@ test("Goals fragment offers: prepared inputs run through the real actions and do
   const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "Offers", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
-  const caller: ActionCallContext = { actor_id: "web-user", actor_kind: "user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
+  const caller: ActionCallContext = { actor_id: "web-user", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" },
     permissions: ["goals:read", "goals:write", "attention:write"] };
   const client = host.actionClient(ref);
   const bound = bindActionClient(client, () => caller);
-  const invoke = <O>(reference: { capability_id: string; version: number; provider_id?: string }, input: unknown) => client.invoke(caller, reference, input) as Promise<O>;
+  const invoke = <O>(reference: { capability_id: string; provider_id?: string }, input: unknown) => client.invoke(caller, reference, input) as Promise<O>;
   try {
     const parent = "GOAL-RETENTION";
     await bound.invoke(goalsActions.create, { goal_id: parent, title: "提升新用户留存", idempotency_key: "create-parent" });
@@ -65,10 +71,10 @@ test("Goals fragment offers: prepared inputs run through the real actions and do
     const titles = candidates.filter(item => item.available).map(item => item.title);
     // 记下灵光, 记成待办 (W4-1) and 拆成目标步骤 (W4-2-07) are creation entries: their offers queries only prepare, and tests/contextual-create.test.ts runs them.
     assert.ok(!titles.includes("拆成目标步骤") && !titles.includes("记录进展"), "the proposal is a creation entry, progress needs a ticked task: " + titles.join(" / "));
-    assert.deepEqual((directory.find(item => item.capability_id === "goals.tree.submit")?.action.intake as PersonIntake | undefined)?.prepare, { capability_id: "goals.fragment.offers", version: 1 });
+    assert.deepEqual((directory.find(item => item.capability_id === "goals.tree.submit")?.action.intake as PersonIntake | undefined)?.prepare, { capability_id: "goals.fragment.offers" });
 
     // 拆成目标步骤: a proposal under the document's Goal; nothing is created until the person approves it in Goals.
-    const breakdown = { source: { capability_id: "goals.fragment.offers", version: 1 } };
+    const breakdown = { source: { capability_id: "goals.fragment.offers" } };
     const offered = await invoke<{ offers: FragmentActionOffer[] }>(breakdown.source, fragment({ belongs_to: { plugin_id: GOALS_PLUGIN_ID, kind: "goal", id: parent, title: "提升新用户留存" } }, "req-breakdown"));
     const plan = offered.offers.find(offer => offer.offer_id === "breakdown")!;
     assert.match(plan.summary!, /新建 2 个步骤，放在「提升新用户留存」下/);

@@ -10,9 +10,9 @@ import type {
 /** 执行终态归运行时，验收判断归插件——两者不能混。 */
 
 const children: AgentSubagentView[] = [
-  { subagent_id: "c1", parent_run: { run_id: "r", session_id: "s" }, role_id: "reader", task: "归类错误码", state: "completed", result: "三种", workspace_path: null },
-  { subagent_id: "c2", parent_run: { run_id: "r", session_id: "s" }, role_id: "reader", task: "比对反馈", state: "running", result: null, workspace_path: null },
-  { subagent_id: "c3", parent_run: { run_id: "r", session_id: "s" }, role_id: "reader", task: "查日志", state: "failed", result: null, workspace_path: null },
+  { subagent_id: "c1", parent_run: { run_id: "r", session_id: "s" }, role_id: "reader", execution: "read-only", task: "归类错误码", state: "completed", result: "三种", workspace_path: null },
+  { subagent_id: "c2", parent_run: { run_id: "r", session_id: "s" }, role_id: "reader", execution: "read-only", task: "比对反馈", state: "running", result: null, workspace_path: null },
+  { subagent_id: "c3", parent_run: { run_id: "r", session_id: "s" }, role_id: "reader", execution: "read-only", task: "查日志", state: "failed", result: null, workspace_path: null },
 ];
 
 test("跑完 ≠ 验收通过：完成但没人判过的会被数出来", () => {

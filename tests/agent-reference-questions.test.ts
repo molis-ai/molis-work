@@ -98,7 +98,7 @@ async function rounds(t: TestContext, referenceKindsFor: ReferenceKindsFor | und
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const handles = [];
   for (let n = 0; n < count; n++) {
-    const session = await adapter.createSession({ ...owner, workspace: "business", title: `Round ${n}` });
+    const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: `Round ${n}` });
     const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role: helper, task: "把复盘挂到笔记下" });
     for (const deadline = Date.now() + 20_000; bodies.length <= n;) { assert.ok(Date.now() < deadline, "the model was not called"); await new Promise(resolve => setTimeout(resolve, 10)); }
     handles.push(handle);

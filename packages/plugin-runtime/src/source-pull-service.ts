@@ -9,7 +9,7 @@ import { checkedSourcePresentation, checkedSourcePresentationInput } from "@moli
 
 /** The account-source client lives in its own file and is offered with this service (`services.sourcePull.connector`). */
 export { createPluginConnectorSourceClient, type PluginConnectorPort };
-import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationReadOnly, type PluginInstance } from "./action-scope.js";
+import { assertCapturedPluginActionCurrent, currentPluginInvocation, enterPluginRead, inPluginInstance, pluginInvocationReadOnly, type PluginInstance } from "./action-scope.js";
 
 type InvocationScope = NonNullable<ReturnType<typeof currentPluginInvocation>>;
 
@@ -23,7 +23,7 @@ const EVIDENCE_REF = /^molis-work-evidence\/sha256\/[0-9a-f]{64}$/u;
 /** The fields each kind of request may carry, and no others: where a pull goes is the platform's to decide, never an argument. */
 const REQUEST_FIELDS: Readonly<Record<SourcePullKind, readonly string[]>> = Object.freeze({
   public_feed: ["kind", "operation_id", "source_name", "definition_id", "address", "cursor"],
-  web_query: ["kind", "operation_id", "source_name", "query"],
+  web_query: ["kind", "operation_id", "source_name", "query", "read_pages"],
 });
 const TEXT_FIELD: Readonly<Record<SourcePullKind, { readonly name: string; readonly max: number }>> = Object.freeze({
   public_feed: { name: "definition_id", max: 200 }, web_query: { name: "query", max: 2_000 },
@@ -63,7 +63,13 @@ export interface PluginSourcePullGate extends PluginInstance {
   readonly project_id?: string;
   assertActive(): void;
   requireGrant(permission: string): void;
+  /**
+   * A pure read of a held service (whether an account is connected, the public-feed vocabulary), asked as a read: the space's default serves
+   * an enabled plugin and the person's refusal refuses (总规范 §5.9 统筹口径二十四). Absent, `requireGrant` answers.
+   */
+  requireRead?(permission: string): void;
 }
+
 
 /**
  * The client a plugin's `services.sourcePull` is. Authority comes from the call the plugin's code is running in, never from an
@@ -129,11 +135,12 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
     };
   }
   if (declared(PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION)) {
-    // Pure and read-only, so any call of this installation that holds the permission may ask; each answer is a copy of plain data.
+    // Pure and read-only: any call of this installation may ask, its action declaring the permission or not, and the permission service is
+    // asked as for a read (总规范 §5.9 统筹口径二十四); the person turning the permission off refuses it. Each answer is a copy of plain data.
     const vocabulary = port.vocabulary;
+    const reading = () => enterPluginRead(gate, PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION, message => errors.source_pull_call_required(message));
     const answer = <T>(use: () => T): T => {
-      const { scope, permission } = enter([PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION], false, false);
-      currentFor(scope, permission, scope.signal)();
+      reading();
       return structuredClone(use());
     };
     const word = (value: unknown, max = 2_048): string => {
@@ -146,9 +153,7 @@ export function createPluginSourcePullClient(manifest: PluginManifest, port: Plu
     client.vocabulary = Object.freeze<PluginSourceVocabulary>({
       presentation: async (id, input) => {
         const checked = checkedSourcePresentationInput(input), name = word(id, 64);
-        const { scope, permission } = enter([PLUGIN_SOURCE_PULL_PUBLIC_FEED_PERMISSION], false, false);
-        const current = currentFor(scope, permission, scope.signal);
-        current();
+        const current = reading();
         const result = await vocabulary.presentation(name, checked);
         current();
         return checkedSourcePresentation(result);
@@ -214,7 +219,10 @@ function checkedRequest(request: unknown): SourcePullRequest {
   const field = TEXT_FIELD[kind as SourcePullKind], text = value[field.name];
   if (typeof text !== "string" || text.length === 0 || text.length > field.max) throw errors.source_pull_request_invalid(`${field.name} 必须是 1 到 ${field.max} 个字符`);
   const base = { operation_id: value.operation_id, source_name: value.source_name };
-  if (kind === "web_query") return { kind, ...base, query: text };
+  if (kind === "web_query") {
+    if (!Number.isSafeInteger(value.read_pages) || (value.read_pages as number) < 1) throw errors.source_pull_request_invalid("read_pages 必须是正整数");
+    return { kind, ...base, query: text, read_pages: value.read_pages as number };
+  }
   const address = value.address;
   if (address !== undefined && (typeof address !== "string" || address.length === 0 || address.length > 2_048)) throw errors.source_pull_request_invalid("address 必须是 1 到 2048 个字符");
   const cursor = value.cursor === undefined ? {} : { cursor: structuredClone(value.cursor) };

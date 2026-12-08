@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { ActionError, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ActionCallContext, type ActionSceneDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isReadOnlyEffects, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ActionCallContext, type ActionSceneDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /**
  * One running instance of a Plugin: a service compares both `install_id` and `installation_generation`, so a handle an earlier activation
@@ -270,7 +270,7 @@ export function currentPluginInvocation(): PluginInvocationScope | undefined {
 
 /** Only the captured Runtime context and declared callback purpose determine this narrowing. */
 export function pluginInvocationReadOnly(scope: PluginInvocationScope | undefined): true | undefined {
-  return scope && (scope.caller.query_only || scope.caller.read_only_effects || ("scene" in scope && scope.read_only)
+  return scope && (scope.caller.query_only || isReadOnlyEffects(scope.caller.allowed_effects) || ("scene" in scope && scope.read_only)
     || ("definition" in scope && scope.definition.operation === "query")) ? true : undefined;
 }
 
@@ -488,4 +488,14 @@ export function markPluginActionChecked(scope: PluginInvocationScope | undefined
 /** Whether this call passed a final authority check (`PluginActionScope.checked`). */
 export function pluginActionChecked(scope: PluginActionScope): boolean {
   return scope.checked?.passed === true;
+}
+
+/** Inside one of this installation's own calls or kept jobs, for a pure read: no Manifest list on the calling action stands in front of it. */
+export function enterPluginRead(gate: PluginInstance & { assertActive(): void; requireGrant(permission: string): void; requireRead?(permission: string): void },
+  permission: string, refused: (message: string) => Error): () => void {
+  const scope = currentPluginInvocation();
+  if (!scope || !inPluginInstance(scope, gate) || "scene" in scope) throw refused("只能在本插件自己的动作或后台作业里读");
+  const current = () => { gate.assertActive(); if (gate.requireRead) gate.requireRead(permission); else gate.requireGrant(permission); assertCapturedPluginActionCurrent(scope, gate); };
+  current();
+  return current;
 }

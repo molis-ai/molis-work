@@ -1,4 +1,4 @@
-import { PLUGIN_LOCALE_LIMITS, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { LOCALE_TAG } from "@molis-ai/molis-work-contracts/platform/ui";
 import { keyOwnerProblem, textPrefixProblem } from "./ui/text-keys.js";
 import { pluginTextOwner, type TextOwner } from "./ui/text-owner.js";
@@ -11,12 +11,15 @@ const TAG_PROBLEM = "不是语言标记（如 zh、en、zh-Hant、pt-BR，大小
 const isLocaleTag = (value: unknown): value is string => typeof value === "string" && LOCALE_TAG.test(value);
 
 function availableProblems(available: readonly unknown[]): string[] {
-  if (available.length > PLUGIN_LOCALE_LIMITS.available) return [`ui.locales.available 最多 ${PLUGIN_LOCALE_LIMITS.available} 种语言`];
   const tags = available.filter(isLocaleTag);
-  const repeated = [...new Set(tags.filter((tag, index) => tags.indexOf(tag) !== index))];
+  const seen = new Set<string>(), repeated = new Set<string>();
+  for (const tag of tags) {
+    if (seen.has(tag)) repeated.add(tag);
+    seen.add(tag);
+  }
   return [
     ...available.flatMap((tag, index) => isLocaleTag(tag) ? [] : [`ui.locales.available[${index}] ${TAG_PROBLEM}`]),
-    ...(repeated.length > 0 ? [`ui.locales.available 里有重复的语言：${repeated.join("、")}`] : []),
+    ...(repeated.size > 0 ? [`ui.locales.available 里有重复的语言：${[...repeated].join("、")}`] : []),
   ];
 }
 

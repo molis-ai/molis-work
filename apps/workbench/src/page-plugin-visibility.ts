@@ -1,8 +1,8 @@
 import { shippedDefaultPlugins } from "./plugin-catalog.js";
 
 /**
- * Default plugins when a page has no project selection: derived from the built-in catalog's `default_enabled` entries rather
- * than a hardcoded plugin list (H9, PEQ-12).
+ * Default plugins when a page has no project selection: derived from the projects module's initial plugin preset data
+ * rather than a hardcoded plugin list or built-in registration flag (H9, PEQ-12, D-01).
  */
 export function defaultPagePlugins(): string[] {
   return shippedDefaultPlugins();

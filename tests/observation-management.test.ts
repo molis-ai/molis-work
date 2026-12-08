@@ -20,6 +20,8 @@ import {
 } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
 import { observationBlock } from "./fixtures/observation-block.js";
+import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 function memorySecrets() {
   const values = new Map<string, string>();
@@ -47,16 +49,17 @@ function createFixture(
   const env: ObservationEnvironment = {
     get platformVersion() { return currentVersion; },
     now: () => currentNow(),
-    projectClass: id => (demoProjects.has(id) ? "regenerable_demo" : projects.has(id) ? "user" : undefined),
+    projectClass: id => (demoProjects.has(id) || projects.has(id) ? "user" : undefined),
     readableProjects: options.readableProjects ?? (async () => [...projects, ...demoProjects]),
   } as ObservationEnvironment;
 
   let layer: ObservationLayer | undefined;
-  let service = new ActionService(undefined, { observed: (caller, action, value) => layer?.observed(caller, action, value) });
+  // the Host's permission service as it answers inside one space (113 P 0a PW-6)
+  let service = typedActionClient(new ActionService(undefined, { pluginPermits: permitsInOneSpace, observed: (caller, action, value) => layer?.observed(caller, action, value) }));
   const mount = () => {
     layer = new ObservationLayer({ home, env, keys: has => observationKeys(secrets, has), flushDelayMs: options.flushDelayMs ?? 5 });
     const bound = layer.actions(() => {});
-    service = new ActionService(undefined, { observed: (caller, action, value) => layer?.observed(caller, action, value) });
+    service = typedActionClient(new ActionService(undefined, { pluginPermits: permitsInOneSpace, observed: (caller, action, value) => layer?.observed(caller, action, value) }));
     service.registerProvider({
       provider: { provider_id: "system.observation", title: "工作记录", kind: "system" },
       definitions: bound.definitions,
@@ -96,7 +99,6 @@ function createFixture(
 
 const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({
   actor_id: LOCAL_PERSON_ACTOR_ID,
-  actor_kind: "user",
   audience: "user", principal: { kind: "human", entry: "workbench" },
   project_id: "p1",
   permissions: [],
@@ -105,22 +107,20 @@ const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({
 
 const agent = (extra: Partial<ActionCallContext> = {}): ActionCallContext => person({
   actor_id: "agent:worker",
-  actor_kind: "runtime",
   audience: "agent", principal: { kind: "assistant" },
   ...extra,
 });
 
 const pluginCaller = (plugin_id: string, install_id: string, extra: Partial<ActionCallContext> = {}): ActionCallContext => person({
   actor_id: `plugin:${plugin_id}`,
-  actor_kind: "runtime",
   audience: "plugin", principal: { kind: "plugin", plugin_uuid: { plugin_id, install_id, actor_id: `plugin:${plugin_id}`, project_id: "p1", declaration: { manifest: {} as never }, assertActive: () => {} }.plugin_id },
   host_plugin: { plugin_id, install_id, actor_id: `plugin:${plugin_id}`, project_id: "p1", declaration: { manifest: {} as never }, assertActive: () => {} },
   ...extra,
 });
 
-const writeAction: ExitAction = { capability_id: "notes.save", version: 1, provider_id: "notes-install", operation: "command" };
-const systemWriteAction: ExitAction = { capability_id: "mcp.grant", version: 1, provider_id: "system.mcp", operation: "command" };
-const readAction: ExitAction = { capability_id: "notes.list", version: 1, provider_id: "notes-install", operation: "query" };
+const writeAction: ExitAction = { capability_id: "notes.save", provider_id: "notes-install", operation: "command" };
+const systemWriteAction: ExitAction = { capability_id: "mcp.grant", provider_id: "system.mcp", operation: "command" };
+const readAction: ExitAction = { capability_id: "notes.list", provider_id: "notes-install", operation: "query" };
 const exitDone = (startedAt: number, endedAt: number, input: unknown, result: unknown, extra: Partial<ExitObservation> = {}): ExitObservation => ({
   invocation_id: `inv-${Math.random().toString(36).slice(2)}`,
   started_at: startedAt,
@@ -310,10 +310,9 @@ test("OCL-01 OCL-02 OCL-04 OCL-06 OCL-14: records.query filters by work, subject
 test("OCL-05: real Host resolves live, rewritten and deleted subjects on records.query and owner refs on evidence.get without copying plugin tables", { timeout: 120_000 }, async t => {
   const served = await openTestHome(t, { catalogPolicy: false });
   const project = await served.createProject("Subject resolution", ["todo"]);
-  const client = served.host.actionClient(project.reference);
+  const client = typedActionClient(served.host.actionClient(project.reference));
   const personCaller: ActionCallContext = {
     actor_id: LOCAL_PERSON_ACTOR_ID,
-    actor_kind: "user",
     audience: "user", principal: { kind: "human", entry: "workbench" },
     project_id: project.project_id,
     permissions: ["todo:read", "todo:write"],
@@ -343,7 +342,6 @@ test("OCL-05: real Host resolves live, rewritten and deleted subjects on records
   // An Agent caller without `todo:read` permission gets `unverified` (never fabricated `resolved` or `missing`).
   const unprivilegedAgent: ActionCallContext = {
     actor_id: "agent:no-todo-read",
-    actor_kind: "runtime",
     audience: "agent", principal: { kind: "assistant" },
     project_id: project.project_id,
     permissions: [],
@@ -365,7 +363,7 @@ test("OCL-05: real Host resolves live, rewritten and deleted subjects on records
 
   // Rewrite the Todo item: the recorded version is no longer the current revision. The owner reader cannot read the old version,
   // so neither call may report the current object as `"resolved"`; it must say it cannot verify it.
-  const updated = await client.invoke(personCaller, todoActions.update, { id: todoId, expected_revision: created.item.revision, title: "改写后的标题" });
+  const updated = await client.invoke(personCaller, todoActions.update, { id: todoId, expected_revision: created.item.revision, title: "改写后的标题" }) as { item: { revision: number } };
   assert.ok(updated.item.revision > created.item.revision, "the business object was rewritten");
   const resolvedAfterRewrite = await client.invoke(personCaller, observationActions.recordsQuery, {
     use: "lookback",
@@ -409,7 +407,7 @@ test("OCL-13: simulated, demo and replay records are excluded by default from as
     await withObservationSource(sourceClass, () => f.layer.observed(agent({ call_id: `call-${sourceClass}` }), writeAction, exitDone(at - 5, at, { body: sourceClass }, { ok: true })));
   }
   f.layer.observed(agent({ call_id: "call-real" }), writeAction, exitDone(at - 5, at, { body: "real" }, { ok: true }));
-  f.layer.observed(agent({ call_id: "call-demo", project_id: "demo-p1" }), writeAction, exitDone(at - 5, at, { body: "demo" }, { ok: true }));
+  await withObservationSource("demo" as never, () => f.layer.observed(agent({ call_id: "call-demo", project_id: "demo-p1" }), writeAction, exitDone(at - 5, at, { body: "demo" }, { ok: true })));
   f.layer.flush();
   await f.service.invoke(person(), observationActions.settingsSet, { uses: { export: true } });
 
@@ -503,7 +501,7 @@ test("OCL-09: pausing flushes prior records, drops new records without consuming
   const duringPauseQuery = await f.service.invoke(person(), observationActions.recordsQuery, { use: "lookback" });
   assert.equal(duringPauseQuery.recording.state, "paused");
   assert.equal(duringPauseQuery.recording.paused_at, "2026-11-14T12:00:00.000Z");
-  assert.ok(duringPauseQuery.records.some(r => r.fact === "action.call" && r.detail.action === "notes.save@1"));
+  assert.ok(duringPauseQuery.records.some(r => r.fact === "action.call" && r.detail.action === "notes.save"));
   const duringPauseCov = await f.service.invoke(person(), observationActions.coverageGet, { use: "lookback" });
   assert.equal(duringPauseCov.recording.paused_at, "2026-11-14T12:00:00.000Z");
 
@@ -520,7 +518,7 @@ test("OCL-09: pausing flushes prior records, drops new records without consuming
 
   const quotaRows = f.db().prepare("SELECT COUNT(*) AS n FROM report_quota WHERE reporter = ?").get("install:notes-install") as { n: number };
   assert.equal(quotaRows.n, 0, "short-circuited before admit(): report_quota untouched while paused");
-  assert.ok(!readRecords(f.db(), { include_synthetic: true }).some(r => r.fact === "notes.while_paused" || r.fact === "agent.run"));
+  assert.ok(!readRecords(f.db(), { include_synthetic: true } as never).some(r => r.fact === "notes.while_paused" || r.fact === "agent.run"));
   assert.ok(!readCoverageGaps(f.db()).some(gap => gap.state === "lost"), "paused period never counts as lost");
 
   // Resume 30 minutes later: writes a single `by_rule` (`recording_paused`) gap and re-opens recording.
@@ -635,9 +633,9 @@ test("OCL-12 PWA-111 PWA-112: retention shortfalls are reported without silent e
   // Real Host verification: cleaning up all work records in a project leaves the Todo business item intact!
   const served = await openTestHome(t, { catalogPolicy: false });
   const project = await served.createProject("Cleanup keeps business", ["todo"]);
-  const client = served.host.actionClient(project.reference);
+  const client = typedActionClient(served.host.actionClient(project.reference));
   const caller: ActionCallContext = {
-    actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" },
+    actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
     project_id: project.project_id, permissions: ["todo:read", "todo:write"],
   };
   const todo = await client.invoke(caller, todoActions.create, { title: "不能被清掉的业务待办" });

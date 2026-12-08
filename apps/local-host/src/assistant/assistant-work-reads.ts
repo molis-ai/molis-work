@@ -1,8 +1,8 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantMethodSelection } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
+import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillCatalogEntry, SkillPick } from "@molis-ai/molis-work-contracts/services/skills";
-import { namedSkillsRefused, skillRefKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
+import { namedSkillsRefused, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { pickScopedRole, pluginTitleOf, type ScopedRole } from "../plugin-role-offers.js";
 import type { MethodHandoff, ReadRoleMaterial } from "./assistant-method-materials.js";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -123,10 +123,21 @@ export class AssistantWorkReads {
     return Promise.all(relations.slice(-40).map(async relation => {
       const base = { relation: relation.relation, subject: { kind: relation.object.kind, id: relation.object.id }, recorded_revision: relation.object.revision, recorded_at: relation.recorded_at };
       const lookup = findSubjectReader(views, relation.object.kind);
-      if (!actions || lookup.found !== "one") return { ...base, title: nameOf(relation.object), current_revision: null, state: "unavailable" as const };
-      const reader = lookup.view;
-      try {
-        const context = await actions.invoke({ capability_id: reader.capability_id, version: reader.version, provider_id: reader.provider.provider_id }, { subject_id: relation.object.id }) as ActionSubjectContext;
+      if (!actions || (lookup.found !== "one" && lookup.found !== "ambiguous")) return { ...base, title: nameOf(relation.object), current_revision: null, state: "unavailable" as const };
+      const candidates = lookup.found === "one" ? [lookup.view] : lookup.views;
+      const matched: ActionSubjectContext[] = [];
+      let allMissing = true;
+      for (const reader of candidates) {
+        try {
+          const item = await actions.invoke({ capability_id: reader.capability_id, provider_id: reader.provider.provider_id }, { subject_id: relation.object.id }) as ActionSubjectContext;
+          if (item.subject.kind === relation.object.kind && item.subject.id === relation.object.id) matched.push(item);
+        } catch (error) {
+          const code = (error as { code?: string }).code ?? "";
+          if (!/not_found|missing|deleted/.test(code)) allMissing = false;
+        }
+      }
+      if (matched.length === 1) {
+        const context = matched[0]!;
         if (belongsElsewhere(work, context)) {
           const moved = await whereNow(work, actions, relation.object);
           return { ...base, title: moved?.title ?? context.title ?? nameOf(relation.object), current_revision: null, state: "moved" as const, ...(moved ? { moved_to: moved.to } : {}) };
@@ -135,16 +146,14 @@ export class AssistantWorkReads {
         if (context.title) this.link.rememberTitle(relation.object, context.title);
         return { ...base, title: context.title || nameOf(relation.object), current_revision: context.revision, state: changed ? "changed" as const : "current" as const,
           ...(context.open ? { open: context.open } : {}) };
-      } catch (error) {
-        const code = (error as { code?: string }).code ?? "";
-        if (/not_found|missing|deleted/.test(code)) {
-          // Not here any more may mean moved: the placement service says where, and the work names it without reading it.
-          const moved = await whereNow(work, actions, relation.object);
-          if (moved) return { ...base, title: moved.title, current_revision: null, state: "moved" as const, moved_to: moved.to };
-          return { ...base, title: nameOf(relation.object), current_revision: null, state: "missing" as const };
-        }
-        return { ...base, title: nameOf(relation.object), current_revision: null, state: "unavailable" as const };
       }
+      if (matched.length === 0 && allMissing) {
+        // Not here any more may mean moved: the placement service says where, and the work names it without reading it.
+        const moved = await whereNow(work, actions, relation.object);
+        if (moved) return { ...base, title: moved.title, current_revision: null, state: "moved" as const, moved_to: moved.to };
+        return { ...base, title: nameOf(relation.object), current_revision: null, state: "missing" as const };
+      }
+      return { ...base, title: nameOf(relation.object), current_revision: null, state: "unavailable" as const };
     }));
   }
 
@@ -195,14 +204,14 @@ export class AssistantWorkReads {
 
   /**
    * The bodies of the Skills the person chose for one round, in one catalog read with them named (§2.3); a refused one refuses the
-   * round, never swapped for another version. Each is recorded as used once the round accepts it.
+   * round, never swapped for another Skill. Each is recorded as used once the round accepts it.
    */
-  async readSkills(work: StoredWork, refs: readonly SkillRef[], names: ReadonlyMap<string, string>, categories: Set<string>): Promise<{ skills: Array<{ ref: SkillRef; name: string; body: string }>; handoff: MethodHandoff }> {
+  async readSkills(work: StoredWork, refs: readonly SkillSelection[], names: ReadonlyMap<string, string>, categories: Set<string>): Promise<{ skills: Array<{ ref: SkillSelection; name: string; body: string }>; handoff: MethodHandoff }> {
     const port = this.ports.methods;
     if (!port) throw assistantErrors.invalid("技能目录未装配");
     const results = await port.readSkills(work, refs, categories);
     // SKL-16: every named Skill that cannot be read is said at once, with its own reason; the round does not start on the rest.
-    const refused = results.flatMap(result => result.ok ? [] : [{ name: names.get(skillRefKey(result.ref)) ?? result.ref.skill_id, reason: result.reason, ...(result.detail ? { detail: result.detail } : {}) }]);
+    const refused = results.flatMap(result => result.ok ? [] : [{ name: names.get(skillSelectionKey(result.ref)) ?? result.ref.skill_id, reason: result.reason, ...(result.detail ? { detail: result.detail } : {}) }]);
     if (refused.length) throw assistantErrors.invalid(namedSkillsRefused(refused));
     const skills = results.flatMap(result => result.ok ? [{ ref: result.ref, name: result.name, body: result.body }] : []);
     const scope_ref = work.project_ref?.project_id ?? "home";
@@ -366,6 +375,6 @@ export class AssistantWorkReads {
  */
 export function roundSkillPicks(round: Pick<StoredRound, "materials">, view: Pick<AgentRunView, "skill_reads">): SkillPick[] {
   const named = new Map(round.materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill"
-    ? [[skillRefKey(item.method.ref), { ref: item.method.ref, name: (item.method as { name?: string }).name ?? item.title, picked: "named" as const }] as const] : []));
-  return [...named.values(), ...(view.skill_reads ?? []).filter(read => !named.has(skillRefKey(read.ref))).map(read => ({ ...read, picked: "auto" as const }))];
+    ? [[skillSelectionKey(item.method.ref), { ref: item.method.ref, name: (item.method as { name?: string }).name ?? item.title, picked: "named" as const }] as const] : []));
+  return [...named.values(), ...(view.skill_reads ?? []).filter(read => !named.has(skillSelectionKey(read.ref))).map(read => ({ ...read, picked: "auto" as const }))];
 }

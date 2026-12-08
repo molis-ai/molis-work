@@ -2,9 +2,12 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { CHART_STYLES, COMPOSITION_BUDGET, COMPOSITION_STYLES, CRAFT_FINISH_CLIENT_SCRIPT, CRAFT_FINISH_STYLES, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-system";
+import { CHART_STYLES, COMPOSITION_STYLES, CRAFT_FINISH_CLIENT_SCRIPT, CRAFT_FINISH_STYLES } from "@molis-ai/molis-work-design-system";
+import { COMPOSITION_BUDGET, renderPrimitiveCatalog } from "@molis-ai/molis-work-design-board";
 import { presentationOwnerHue, renderColumnChart, renderRails, renderShareBar, renderSparkline } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPageText } from "./fixtures/page-text.js";
+// The board's words (`resources/locales/catalog/`) are registered by the board's own entry, as when the Host loads it in developer mode.
+import "@molis-ai/molis-work-app-workbench/board";
 
 // The design language the board opens with (specs/workbench-experience-upgrade/spec.md「第一轮：全局设计语言」; DESIGN「Colors → Pairing」,
 // 「Layout → Zones」,「Motion」): what each colour means, which change gets which motion, and a board whose index is read by chapter.
@@ -99,7 +102,7 @@ test("CBC-05 a stage carries the budget it is read against, and the budget is th
   for (const read of limits) assert.deepEqual(read, COMPOSITION_BUDGET);
   assert.deepEqual(COMPOSITION_BUDGET, { boxes: 4, shadows: 10, buttons: 12, chars: 420, colors: 5, sizes: 4 }, "DESIGN「Composition → Budget」");
   for (const limit of Object.values(COMPOSITION_BUDGET)) assert.ok(budget.includes(`<td>≤ ${limit}</td>`), `the table shows ${limit}`);
-  assert.match(source("packages/design-system/src/browser/catalog-budget.ts"), /data-over/u, "a count over its limit is marked");
+  assert.match(source("tooling/design-board/src/browser/catalog-budget.ts"), /data-over/u, "a count over its limit is marked");
 });
 
 test("CBC-06 charts and composed parts are flat and in one ink: no gradient, no glow, no colour of their own", () => {

@@ -138,7 +138,7 @@ test("a picture the person brings is kept by the platform's attachments and show
     assert.deepEqual(await service.materialAccess.materialImage(sent.work.work_id, material.material_id), { media_type: "image/png", data: bytes });
     // The platform keeps it: after a restart the work still shows it, and it is the same picture.
     const restarted = new AssistantService(store, ports, "web-user");
-    assert.equal((await restarted.read(sent.work.work_id)).rounds[0]!.materials[0]!.expired, undefined);
+    assert.equal(((await restarted.read(sent.work.work_id)).rounds[0]!.materials[0]! as Record<string, unknown>).expired, undefined);
     assert.deepEqual(await restarted.materialAccess.materialImage(sent.work.work_id, material.material_id), { media_type: "image/png", data: bytes });
 
     // The next round of the same work does not carry it again.
@@ -219,7 +219,7 @@ test("a picture the person brings is kept by the platform's attachments and show
       image: { ...material.image!, attachment: { subject: { kind: "conversation_attachment", id: `ca_${forged}` }, pin: { mode: "current", read_revision: forged } } } }] }, {}), /已不在了/);
     // Bytes gone from the store: the work says so, and asking for it gives the way out instead of a picture.
     await rm(join(home, "conversation-attachments", "blobs", createHash("sha256").update(image).digest("hex")));
-    assert.equal((await service.read(sent.work.work_id)).rounds[0]!.materials[0]!.expired, true);
+    assert.equal(((await service.read(sent.work.work_id)).rounds[0]!.materials[0]! as Record<string, unknown>).expired, true);
     await assert.rejects(service.materialAccess.materialImage(sent.work.work_id, material.material_id), (error: unknown) => error instanceof ActionError && error.code === "assistant.expired" && error.kind === "not_found" && /重新添加/.test(error.message));
 
     // P2: a blank document rejected for empty text cleans up its unreferenced orphan blob immediately.
@@ -291,13 +291,21 @@ test("a picture the person brings is kept by the platform's attachments and show
     bothFail.mock.restore();
     assert.deepEqual(failures.map(one => one.status), ["rejected", "rejected"]);
     assert.equal(existsSync(neitherBlob), false, "two offers that both let go leave no orphan blob on disk");
-    // LH4C-3 text cut to the bound when a Send reads it again says so, as when it was first read.
-    const long = await service.materialAccess.readAttachment({ name: "long.txt", data: Buffer.from("长".repeat(60_001), "utf8").toString("base64") });
-    assert.equal(long.truncated, true);
-    const [again] = await service.materialAccess.documentInputs([long]);
-    assert.equal(again!.text!.length, 60_000);
-    assert.equal(again!.truncated, true, "the Send's own read of a cut document carries the same mark");
+    // BLIND-20: a long text attachment (past material_text_chars) is kept whole and expanded into readable chunks instead of silently cut to the beginning.
+    const longBody = "开".repeat(20_000) + "中".repeat(40_000) + "TAIL_MARKER_END";
+    const long = await service.materialAccess.readAttachment({ name: "long.txt", data: Buffer.from(longBody, "utf8").toString("base64") });
+    assert.equal(long.truncated, undefined);
+    assert.equal(long.total_chars, longBody.length);
+    assert.ok((long.chunks ?? 0) >= 4, "long text reports multiple readable chunks");
+    assert.equal(long.text, longBody, "readAttachment keeps the full extracted text without silently cutting the tail");
+    const chunkedInputs = await service.materialAccess.documentInputs([long]);
+    assert.equal(chunkedInputs.length, long.chunks, "documentInputs expands a long attachment into ordered readable chunks");
+    assert.equal(chunkedInputs.map(part => part.text ?? "").join(""), longBody, "joining chunks reproduces the entire attachment including the tail");
+    assert.ok(chunkedInputs.at(-1)!.text!.endsWith("TAIL_MARKER_END"));
+    const readChunk = await service.materialAccess.readAttachmentChunks(long.file_attachment!, { index: chunkedInputs.length });
+    assert.equal(readChunk.chunk?.text, chunkedInputs.at(-1)!.text);
     const [short] = await service.materialAccess.documentInputs([await service.materialAccess.readAttachment({ name: "short.txt", data: Buffer.from("短短一句", "utf8").toString("base64") })]);
     assert.equal(short!.truncated, undefined);
+    assert.equal(short!.text, "短短一句");
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });

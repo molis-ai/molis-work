@@ -81,7 +81,13 @@ export function renderSideViewDocument(input: SideViewDocumentInput): string | n
   };
   const client = surfaceClient
     ? `const __sideCfg = JSON.parse(document.querySelector('script[data-side-view-config]')?.textContent || '{}');
-      void molisPluginFrames.mount(document.querySelector('[data-deferred-surface]'), {mountPluginClient, projectId:()=>__sideCfg.projectId, projectTitle:()=>"", route:path=>__sideCfg.routePrefix+path, side:true, page:(${SIDE_PAGE_SCRIPT}), status:status=>parent.postMessage({type:'molis:side-status',status},location.origin), openItem:(plugin,itemId,title)=>parent.postMessage({type:'molis:side-main-open', plugin, itemId, title, from:__sideCfg.surfaceClient.id}, location.origin)}, __sideCfg.surfaceClient).then(()=>{const root=document.querySelector('[data-side-view-root]');if(root?.isConnected){root.inert=false;root.removeAttribute('aria-busy');}}).catch(error=>{const root=document.querySelector('[data-side-view-root]');if(!root?.isConnected)return;root.inert=false;root.removeAttribute('aria-busy');molisWorkRequest.show(root,error);const retry=document.createElement('button');retry.type='button';retry.className='mw-btn mw-btn--secondary';retry.textContent=globalThis.t.text("common.control.retry");retry.addEventListener('click',()=>location.reload());root.append(retry);});`
+      // The view's frame; when it cannot open, the reason and 「重试」 stand in its place, and 「重试」 opens the frame again here.
+      const sideRoot=document.querySelector('[data-side-view-root]'), sideSurface=document.querySelector('[data-deferred-surface]');
+      const mountSide=()=>{
+        sideRoot.querySelector('[data-side-view-failure]')?.remove();sideSurface.hidden=false;sideRoot.inert=true;sideRoot.setAttribute('aria-busy','true');
+        void molisPluginFrames.mount(sideSurface, {mountPluginClient, projectId:()=>__sideCfg.projectId, projectTitle:()=>"", route:path=>__sideCfg.routePrefix+path, side:true, page:(${SIDE_PAGE_SCRIPT}), status:status=>parent.postMessage({type:'molis:side-status',status},location.origin), openItem:(plugin,itemId,title)=>parent.postMessage({type:'molis:side-main-open', plugin, itemId, title, from:__sideCfg.surfaceClient.id}, location.origin)}, __sideCfg.surfaceClient).then(()=>{if(sideRoot.isConnected){sideRoot.inert=false;sideRoot.removeAttribute('aria-busy');}}).catch(error=>{if(!sideRoot.isConnected)return;sideRoot.inert=false;sideRoot.removeAttribute('aria-busy');sideSurface.hidden=true;const failure=document.createElement('div');failure.className='mw-empty mw-empty--error';failure.setAttribute('role','alert');failure.dataset.sideViewFailure='';const words=document.createElement('p');molisWorkRequest.show(words,error);const retry=document.createElement('button');retry.type='button';retry.className='mw-btn mw-btn--secondary';retry.textContent=globalThis.t.text("common.control.retry");retry.addEventListener('click',mountSide);failure.append(words,retry);sideRoot.append(failure);});
+      };
+      mountSide();`
     : "";
   return renderWorkbenchDocument({
     lang: input.lang,
@@ -121,12 +127,15 @@ ${FEEDBACK_CLIENT_SCRIPT}
 }
 
 /**
- * A chord-summoned partition plugin (`project_runtime.keys`, Issues) the personal space has not enabled yet: its tab offers to enable it
+ * A chord-summoned partition plugin (`ui.views[].keys`, e.g. Issues) the personal space has not enabled yet: its tab offers to enable it
  * there in one step, then shows the view (R14, batch 108). The enabling is the market's request, so the person's own catalog decides.
+ * This document only stands in for the view's address until then; once enabled, the tab opens the address again and gets the view's
+ * own document (a navigation, not a refresh of this one).
  */
 function renderSideEnableDocument(input: SideViewDocumentInput): string | null {
   if (input.projectId !== PERSONAL_SPACE_PROJECT_ID) return null;
-  const entry = SHIPPED_WORKBENCH_PARTS.find(part => part.project_plugin_id === input.projectPluginId && part.project_runtime?.keys);
+  const entry = SHIPPED_WORKBENCH_PARTS.find(part => part.project_plugin_id === input.projectPluginId
+    && part.manifest.ui.views?.some(candidate => candidate.slot === "side" && candidate.view_id === input.viewId && Boolean(candidate.keys)));
   const view = entry && sideEntries([entry.project_plugin_id as ProjectPluginId]).find(side => side.view_id === input.viewId);
   if (!entry || !view) return null;
   const id = JSON.stringify(entry.project_plugin_id), space = JSON.stringify(PERSONAL_SPACE_PROJECT_ID);
@@ -149,7 +158,7 @@ function renderSideEnableDocument(input: SideViewDocumentInput): string | null {
             const revision = projects.find(project => project.project_id === ${space})?.revision;
             await molisWorkRequest('/api/settings/projects/' + encodeURIComponent(${space}) + '/plugins', { method: 'POST', body: { plugin_id: ${id}, expected_revision: revision },
               fallback: globalThis.t.text("workbench.plugin-membership.could-not-add-plugin") });
-            location.reload();
+            location.replace(location.pathname + location.search);
           } catch (error) {
             problem.textContent = molisWorkRequest.text(error, globalThis.t.text("workbench.plugin-membership.could-not-add-plugin"));
             problem.hidden = false; button.disabled = false;

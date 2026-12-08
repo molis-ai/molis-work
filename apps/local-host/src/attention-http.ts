@@ -1,12 +1,14 @@
+import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { resolveActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import { READ_ONLY_EFFECTS, narrowAllowedEffects } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isSurfaceFallbackReader } from "@molis-ai/molis-work-service-surfaces";
+import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { sendLocalWebJson } from "./web-http.js";
+import { matchingActions } from "./local-host-types.js";
 import { readErrorWord } from "./ui-error-words.js";
-import { homePageRequestBound } from "./home-page-authority.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { repeatingFailure } from "./host-log.js";
 
@@ -77,16 +79,25 @@ export async function handleAttentionHttp(request: IncomingMessage, response: Se
   return true;
 }
 
-/** Resolve subjects once under the publishing Home’s local person and the installation’s own read action. */
+/**
+ * Resolve subjects once under the publishing Home’s local person and the installation’s own read action. The proof is the platform
+ * checking who may hear a change, not the person’s work: its reads are recorded as a system check, apart from real work.
+ */
 export function shellSubjectReader(host: MolisWorkLocalHost): CheckSubjects {
-  return async (frame, signal) => {
+  return (frame, signal) => withObservationSource("system_check", async () => {
     const partition = frame.partition_id;
     const project = partition === null ? undefined : host.projects().find(item => item.project_id === partition && item.state === "ready");
     if (partition !== null && !project) return [];
-    const caller = { ...await host.localPersonContext(project, signal), query_only: true as const, read_only_effects: true as const };
+    const base = await host.localPersonContext(project, signal);
+    const caller = { ...base, query_only: true as const, allowed_effects: narrowAllowedEffects(base.allowed_effects, READ_ONLY_EFFECTS) };
     const client = project ? host.actionClient(project, false) : host.homeActionClient();
-    const directory = (await client.discover(caller)).filter(view => view.provider.plugin_id === frame.plugin_uuid
-      && (view.provider.project_id ?? null) === partition && isSurfaceFallbackReader(view));
+    const directory = (await matchingActions(client, caller, (definition, provider) =>
+      provider.plugin_id === frame.plugin_uuid
+      && (provider.project_id ?? null) === partition
+      && definition.operation === "query"
+      && definition.action.kind === "query"
+      && definition.action.effect === "read"
+      && !definition.action.external)).filter(isSurfaceFallbackReader);
     const answers = await Promise.all((frame.subjects ?? []).map(async subject => {
       try {
         const { reader } = await resolveActionSubject(client, caller, subject, directory);
@@ -97,13 +108,13 @@ export function shellSubjectReader(host: MolisWorkLocalHost): CheckSubjects {
       if (!answer) return [];
       try { caller.assert_authority_current?.(answer.reader); return [answer.subject]; } catch { return []; }
     });
-  };
+  });
 }
 
 /** Every delivery checks the Home session again, including history replay. The cursor is host transport metadata. */
 export function serveShellEvents(request: IncomingMessage, response: ServerResponse, events: Pick<ShellEvents, "subscribe">,
   canReadPartition: (id: string) => boolean, assertAccountCurrent?: () => void): void {
-  if (pluginPageRequest(request) || homePageRequestBound(request) || request.headers["x-molis-plugin-page"] !== undefined || request.headers["x-molis-context-page"] !== undefined) {
+  if (pluginPageRequest(request) || request.headers["x-molis-plugin-page"] !== undefined || request.headers["x-molis-context-page"] !== undefined) {
     sendLocalWebJson(response, 403, { error: readErrorWord("common.error.forbidden"), code: "actions.forbidden" }); return;
   }
   const sessionCurrent = captureWebSessionAuthority(), session = webSurfaceSession();

@@ -1,6 +1,6 @@
-import { ACCEPTANCE_READ_MAX, acceptanceActions, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
+import { acceptanceActions, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginActionClient, PluginExecutionControl, PluginProjectDatabase } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginActionClient, PluginDatabase, PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { GoalHungRequirement } from "./contract/goals.js";
 import { GOALS_ACCEPTANCE_READERS } from "./event-command-actions.js";
 import { goalAcceptanceSubject } from "./goal-event-application.js";
@@ -25,7 +25,7 @@ export function goalsAcceptanceWiring(deps: {
   actions: Pick<PluginActionClient, "invoke">;
   control: (caller: ActionExecutionContext) => PluginExecutionControl;
   sqlite: PluginSqlite;
-  database: PluginProjectDatabase;
+  database: PluginDatabase;
   goalIds: () => string[];
 }): { requirementsHung: (goal: { goal_id: string }, requirements: GoalHungRequirement[]) => void; window: GoalsProjectWindow; before: ReadonlyMap<string, Prepare>;
   read: (caller: ActionExecutionContext, goalIds: readonly string[]) => Promise<Map<string, AcceptanceView> | undefined> } {
@@ -33,11 +33,9 @@ export function goalsAcceptanceWiring(deps: {
   const hanging: Array<{ goal_id: string; requirements: GoalHungRequirement[] }> = [];
   const readAcceptance = async (caller: ActionExecutionContext, goalIds: readonly string[]): Promise<Map<string, AcceptanceView>> => {
     const views = new Map<string, AcceptanceView>();
-    for (let at = 0; at < goalIds.length; at += ACCEPTANCE_READ_MAX) {
-      const chunk = goalIds.slice(at, at + ACCEPTANCE_READ_MAX);
-      const read = await actions.invoke(acceptanceActions.read, { subjects: chunk.map(goalAcceptanceSubject) }, control(caller));
-      chunk.forEach((goalId, index) => { const view = read.views[index]; if (view) views.set(goalId, view); });
-    }
+    if (!goalIds.length) return views;
+    const read = await actions.invoke(acceptanceActions.read, { subjects: goalIds.map(goalAcceptanceSubject) }, control(caller));
+    goalIds.forEach((goalId, index) => { const view = read.views[index]; if (view) views.set(goalId, view); });
     return views;
   };
   /**
@@ -60,7 +58,7 @@ export function goalsAcceptanceWiring(deps: {
     } catch { /* The Goal stands; what is not hung shows on its page. */ }
   };
   const window: GoalsProjectWindow = {
-    read: body => sqlite.read(database, body, database.journal),
+    read: body => sqlite.read(database, body, database.journal ?? null),
     write: async (caller, body) => {
       let hung: typeof hanging = [];
       const result = await database.transaction(() => caller.beforeEffect(), transaction => sqlite.write(transaction, () => {

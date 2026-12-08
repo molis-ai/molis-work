@@ -5,10 +5,10 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import type { ContextAccess, ContextLedgerApi, ObjectRef } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import { createContextLedger, relationEdgesReplicationDefinition } from "@molis-ai/molis-work-module-context-ledger";
-import { feedOwnedAttention } from "@molis-ai/molis-work-plugin-feed";
+import { ATTENTION_TABLE_SQL } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { FEED_ITEMS_SCHEMA_SQL, fromProjectConnection, FeedModule } from "@molis-ai/molis-work-plugin-feed/store";
-import { ATTENTION_SCHEMA_SQL, AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
 import { feedLedgerKey, feedLedgerPort } from "./fixtures/feed-ledger.js";
+import { ownedFeedPartitionAttention } from "./fixtures/feed-assembly.js";
 
 const access: ContextAccess = { actor_id: "alice", scope: { kind: "personal", id: "project-a" } };
 const reference = (module: ObjectRef["module"], id: string, version: number | null = null): ObjectRef =>
@@ -105,14 +105,14 @@ function feedHarness() {
   const ledger = createContextLedger(db, { authorize: (request) => request.scope.kind === "personal" });
   let feed: FeedModule;
   let fail = false;
-  db.exec(ATTENTION_SCHEMA_SQL);
-  const attention = new AttentionModule(db, { exists: (_projectId, _type, itemId) => feed.query.exists(itemId) });
+  db.exec(ATTENTION_TABLE_SQL);
+  const attention = ownedFeedPartitionAttention(db);
   const open = (api: ContextLedgerApi = ledger, observe?: (sql: string, count: number) => void) => {
     const sql = fromProjectConnection(db);
     const measured = { ...sql, all: <Row = Record<string, unknown>>(query: string, ...params: unknown[]): Row[] => {
       const rows = sql.all<Row>(query, ...params); observe?.(query, rows.length); return rows;
     } };
-    feed = new FeedModule(measured, feedOwnedAttention(attention), { ledger: feedLedgerPort(api), eventSink: () => { if (fail) throw new Error("event failed"); } });
+    feed = new FeedModule(measured, attention, { ledger: feedLedgerPort(api), eventSink: () => { if (fail) throw new Error("event failed"); } });
     return feed;
   };
   const ingest = (id: string) => feed.commands.ingest({ project_id: "project-a", source_id: "source-a",
@@ -209,7 +209,16 @@ test("D0195: Feed pages fetch only the materials they show and one exact-key led
     assert.deepEqual(reads.filter(read => read.sql.includes("FROM feed_items")).map(read => read.count), [200, 200, 5]);
     assert.deepEqual(reads.filter(read => read.sql.includes("FROM feed_materials")), [], "FBR-02 list queries never load materials");
     reads.length = 0; batches.length = 0;
-    assert.equal(feed.query.list("project-a", { limit: 10_000, offset: 0 }).length, 200, "oversized requests cannot bypass the page cap");
+    assert.equal(feed.query.list("project-a", { limit: 10_000, offset: 0 }).length, 405, "the caller's page size is kept: nothing cuts a read at 200");
+    const walkedItems: string[] = [];
+    for (let cursor: string | null = null;;) {
+      const page = feed.query.list("project-a", { limit: 200, offset: 0, sort: "id", cursor });
+      walkedItems.push(...page.map(item => item.item_id));
+      if (page.length < 200) break;
+      const tail = page.at(-1)!.item_id;
+      cursor = JSON.stringify([tail, tail]);
+    }
+    assert.equal(new Set(walkedItems).size, 405, "a cursor walk reads past 200 and reaches every item once");
     reads.length = 0; batches.length = 0;
     assert.deepEqual(feed.query.list("project-a", { limit: 200, offset: 405 }), []);
     assert.deepEqual(batches, [], "empty pages do not scan the relationship ledger");
@@ -223,8 +232,15 @@ test("D0195: Feed pages fetch only the materials they show and one exact-key led
     assert.equal(reads.filter(read => read.sql.includes("FROM feed_materials")).length, 0);
     assert.ok(reads.filter(read => read.sql.includes("FROM feed_items")).every(read => !read.sql.includes("SELECT *")));
     // FBR-03: every material remains accessible through bounded pages and the exact detail reader.
-    assert.deepEqual([0, 200, 400].map(offset => feed.query.materials("project-a", target.item_id, offset, 200).length), [200, 200, 6]);
-    assert.equal(feed.query.get("project-a", target.item_id, { offset: 400, limit: 200 }).materials.length, 6);
+    const walkedMaterials: string[][] = [];
+    for (let cursor: string | null = null;;) {
+      const batch = feed.query.materials("project-a", target.item_id, cursor, 200);
+      if (!batch.length) break;
+      walkedMaterials.push(batch.map(material => material.material_id));
+      cursor = batch.at(-1)!.material_id;
+    }
+    assert.deepEqual(walkedMaterials.map(batch => batch.length), [200, 200, 6]);
+    assert.equal(feed.query.get("project-a", target.item_id, { cursor: walkedMaterials[1]!.at(-1)!, limit: 200 }).materials.length, 6);
     // D0195: full-content callers keep every material; no SQL result exceeds the page bound.
     reads.length = 0;
     assert.equal(feed.query.get("project-a", target.item_id).materials.length, 406);

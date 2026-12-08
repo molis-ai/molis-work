@@ -1,4 +1,4 @@
-import { PRESENTATION_ATTENTION_STATES, PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, PRESENTATION_LIMITS, PRESENTATION_OVERVIEW_INPUT_SCHEMA,
+import { PRESENTATION_ATTENTION_STATES, PRESENTATION_FIELD_ROLES, PRESENTATION_FORM_KINDS, PRESENTATION_OVERVIEW_INPUT_SCHEMA,
   PRESENTATION_OVERVIEW_OUTPUT_SCHEMA, PRESENTATION_OVERVIEW_OUTPUT_TYPE, PRESENTATION_VALUES_INPUT_SCHEMA, PRESENTATION_VALUES_INPUT_TYPE,
   PRESENTATION_VALUES_OUTPUT_SCHEMA, PRESENTATION_VALUES_OUTPUT_TYPE, SURFACE_SLOT_KINDS } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { STATE_RING_FAMILIES, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -13,23 +13,23 @@ import { draftTextOwner, type TextOwner } from "./ui/text-owner.js";
 
 /** What the directory says of one action reference: it is there, it is not, or this check cannot tell (another provider's action). */
 export type PresentationCatalogAnswer = "present" | "absent" | "unknown";
-export type PresentationCatalog = (capabilityId: string, version: number) => PresentationCatalogAnswer;
+export type PresentationCatalog = (capabilityId: string) => PresentationCatalogAnswer;
 
 /**
  * A catalog over a list of action definitions. `parsePluginManifest` passes this Manifest's own: a reference to one of its own actions has to
- * name a version it declares, and one to another provider is 「不知道」 and passes; the install-time check against the whole directory is
+ * match one it declares, and one to another provider is 「不知道」 and passes; the install-time check against the whole directory is
  * the composition service's (batch 15 S-1). `complete` says the list is the whole directory, so whatever is not in it is absent.
  */
 export function presentationCatalog(actions: unknown, complete = false): PresentationCatalog {
-  const versions = new Map<string, Set<unknown>>();
+  const known = new Set<string>();
   for (const action of Array.isArray(actions) ? actions : []) {
-    if (isRecord(action) && typeof action.capability_id === "string") versions.set(action.capability_id, (versions.get(action.capability_id) ?? new Set()).add(action.version));
+    if (isRecord(action) && typeof action.capability_id === "string") known.add(action.capability_id);
   }
-  return (capabilityId, version) => versions.get(capabilityId)?.has(version) ? "present" : complete || versions.has(capabilityId) ? "absent" : "unknown";
+  return capabilityId => known.has(capabilityId) ? "present" : complete ? "absent" : "unknown";
 }
 
 const FIELD_KEY = /^[a-z][a-z0-9_]*$/u;
-const ACTION_REF = /^([^@\s]+)@([1-9]\d*)$/u;
+const ACTION_REF = /^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u;
 const ROLES: ReadonlySet<string> = new Set(PRESENTATION_FIELD_ROLES);
 const RING_STATES: ReadonlySet<string> = new Set(STATE_RING_FAMILIES.flatMap(family => [...family.states]));
 const ATTENTION: ReadonlySet<string> = new Set(PRESENTATION_ATTENTION_STATES);
@@ -37,7 +37,7 @@ const SLOTS: ReadonlySet<string> = new Set(SURFACE_SLOT_KINDS);
 
 const member = (set: ReadonlySet<string>, value: unknown): value is string => typeof value === "string" && set.has(value);
 const metadataOf = (action: Record<string, unknown>) => isRecord(action.action) ? action.action : {};
-const isFieldKey = (value: unknown): value is string => typeof value === "string" && value.length <= PRESENTATION_LIMITS.field_key && FIELD_KEY.test(value);
+const isFieldKey = (value: unknown): value is string => typeof value === "string" && FIELD_KEY.test(value);
 
 function extraKeys(value: Record<string, unknown>, allowed: readonly string[], at: string): string[] {
   const extra = Object.keys(value).filter(key => !allowed.includes(key));
@@ -74,8 +74,8 @@ function presentationProblems(manifest: { readonly presentation?: unknown; reado
   if (!isRecord(declaration)) return ["presentation 必须是对象"];
   const actions = Array.isArray(manifest.actions) ? manifest.actions.filter(isRecord) : [];
   const problems = [...extraKeys(declaration, ["objects", "overview"], "presentation"), ...valuesActionProblems(actions)];
-  if (!Array.isArray(declaration.objects) || declaration.objects.length > PRESENTATION_LIMITS.objects) {
-    problems.push(`presentation.objects 必须是数组，至多 ${PRESENTATION_LIMITS.objects} 个对象`);
+  if (!Array.isArray(declaration.objects)) {
+    problems.push(`presentation.objects 必须是数组`);
   } else {
     const context: ObjectContext = { kinds: declaredKinds(actions), valued: valuedKinds(actions), seen: new Set(), catalog, actions };
     declaration.objects.forEach((object, index) => problems.push(...objectProblems(object, `presentation.objects[${index}]`, context)));
@@ -143,6 +143,12 @@ function readerSchemaFits(schema: unknown, protocol: { properties: Readonly<Reco
     const field = isRecord(properties) ? properties[key] : undefined;
     if (!isRecord(field) || (direction === "output" && !required.includes(key))) return false;
     const type = protocol.properties[key].type;
+    // A directory or installed manifest holds its own copy of the nullable cursor schema.
+    if (Array.isArray(type)) {
+      const declared = field.type;
+      return Array.isArray(declared) && type.every(member => declared.includes(member))
+        && (direction === "input" || declared.every(member => type.includes(member)));
+    }
     return field.type === type || (Array.isArray(field.type) && field.type.includes(type) && (direction === "input" || field.type.length === 1));
   });
 }
@@ -191,7 +197,7 @@ function objectProblems(object: unknown, at: string, context: ObjectContext): st
   problems.push(...objectActionProblems(object.actions, `${at}.actions`, { fields, states, catalog: context.catalog }));
   if (object.text !== undefined) {
     if (!isRecord(object.text)) problems.push(`${at}.text 必须是对象`);
-    else problems.push(...extraKeys(object.text, ["lines"], `${at}.text`), ...keyListProblems(object.text.lines, `${at}.text.lines`, fields, PRESENTATION_LIMITS.text_lines));
+    else problems.push(...extraKeys(object.text, ["lines"], `${at}.text`), ...keyListProblems(object.text.lines, `${at}.text.lines`, fields));
   }
   if (object.item !== undefined) problems.push(...itemSourceProblems(object.item, `${at}.item`, typeof kind === "string" ? kind : "", context.actions));
   return problems;
@@ -207,8 +213,8 @@ function itemSourceProblems(value: unknown, at: string, kind: string, actions: r
   for (const part of Object.keys(WORK_ITEM_PARTS) as WorkItemPart[]) {
     if (value[part] === undefined) continue;
     const ref = parseItemPartReference(value[part]), path = `${at}.${part}`;
-    const action = ref && actions.find(candidate => candidate.capability_id === ref.capability_id && candidate.version === ref.version);
-    if (!ref) problems.push(`${path} 要写成 capability_id@version`);
+    const action = ref && actions.find(candidate => candidate.capability_id === ref.capability_id);
+    if (!ref) problems.push(`${path} 要写成有效的 capability_id`);
     else if (!action) problems.push(`${path} 要是本插件自己声明的动作`);
     else if (!isItemPart(action, part, kind)) problems.push(`${path} 要用 platform/work-items 的定义器定义（${part}），并以 ${kind} 为对象种类`);
   }
@@ -223,8 +229,8 @@ export function isItemPart(action: unknown, part: WorkItemPart, kind: string): b
 /** The declared fields by key, with their role. A field whose key is wrong is reported and left out, so it is not reported again where it is used. */
 function declaredFields(value: unknown, at: string, problems: string[]): ReadonlyMap<string, string> {
   const fields = new Map<string, string>();
-  if (!Array.isArray(value) || value.length === 0 || value.length > PRESENTATION_LIMITS.fields) {
-    problems.push(`${at} 要写 1 到 ${PRESENTATION_LIMITS.fields} 个字段`);
+  if (!Array.isArray(value) || value.length === 0) {
+    problems.push(`${at} 要写 至少一个字段`);
     return fields;
   }
   value.forEach((field, index) => {
@@ -233,7 +239,7 @@ function declaredFields(value: unknown, at: string, problems: string[]): Readonl
     problems.push(...extraKeys(field, ["key", "role", "label"], path));
     if (!member(ROLES, field.role)) problems.push(`${path}.role 不是平台的字段角色`);
     if (field.label !== undefined) problems.push(...textProblems(field.label, `${path}.label`));
-    if (!isFieldKey(field.key)) problems.push(`${path}.key 要以小写字母开头，只用 a-z、0-9 和 _，至多 ${PRESENTATION_LIMITS.field_key} 个字符`);
+    if (!isFieldKey(field.key)) problems.push(`${path}.key 要以小写字母开头，只用 a-z、0-9 和 _`);
     else if (fields.has(field.key)) problems.push(`${path}.key ${field.key} 重复`);
     else fields.set(field.key, String(field.role));
   });
@@ -247,10 +253,10 @@ function statusStates(value: unknown, at: string, fields: ReadonlyMap<string, st
   problems.push(...extraKeys(value, ["field", "map"], at));
   if (typeof value.field !== "string" || fields.get(value.field) !== "status") problems.push(`${at}.field 要是本对象一个角色为 status 的字段`);
   const entries = isRecord(value.map) ? Object.entries(value.map) : [];
-  if (entries.length === 0 || entries.length > PRESENTATION_LIMITS.status_values) problems.push(`${at}.map 要写 1 到 ${PRESENTATION_LIMITS.status_values} 个状态`);
+  if (entries.length === 0) problems.push(`${at}.map 要写 至少一个状态`);
   for (const [state, mapping] of entries) {
     const path = `${at}.map.${state}`;
-    if (state.length === 0 || state.length > PRESENTATION_LIMITS.field_key) problems.push(`${at}.map 的状态名要写 1 到 ${PRESENTATION_LIMITS.field_key} 个字符`);
+    if (state.length === 0) problems.push(`${at}.map 的状态名不能为空`);
     if (!isRecord(mapping)) { problems.push(`${path} 必须是对象`); continue; }
     problems.push(...extraKeys(mapping, ["ring", "attention"], path));
     if (!member(RING_STATES, mapping.ring)) problems.push(`${path}.ring 不是状态环的状态`);
@@ -265,14 +271,14 @@ function formProblems(forms: Record<string, unknown>, at: string, fields: Readon
     const form = forms[kind];
     if (form === undefined) continue;
     if (!isRecord(form)) problems.push(`${at}.${kind} 必须是对象`);
-    else problems.push(...extraKeys(form, ["fields"], `${at}.${kind}`), ...keyListProblems(form.fields, `${at}.${kind}.fields`, fields, PRESENTATION_LIMITS.fields));
+    else problems.push(...extraKeys(form, ["fields"], `${at}.${kind}`), ...keyListProblems(form.fields, `${at}.${kind}.fields`, fields));
   }
   return problems;
 }
 
 /** A list of this object's field keys, each declared and listed once. */
-function keyListProblems(value: unknown, at: string, fields: ReadonlyMap<string, string>, max: number): string[] {
-  if (!Array.isArray(value) || value.length === 0 || value.length > max) return [`${at} 要列 1 到 ${max} 个字段键`];
+function keyListProblems(value: unknown, at: string, fields: ReadonlyMap<string, string>): string[] {
+  if (!Array.isArray(value) || value.length === 0) return [`${at} 要列至少一个字段键`];
   const undeclared = value.filter(key => typeof key !== "string" || !fields.has(key)).map(String);
   return [...(undeclared.length > 0 ? [`${at} 列了没有声明的字段：${undeclared.join("、")}`] : []), ...(new Set(value).size < value.length ? [`${at} 有重复的字段`] : [])];
 }
@@ -281,7 +287,7 @@ interface ActionContext { readonly fields: ReadonlyMap<string, string>; readonly
 
 function objectActionProblems(value: unknown, at: string, context: ActionContext): string[] {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > PRESENTATION_LIMITS.actions) return [`${at} 必须是数组，至多 ${PRESENTATION_LIMITS.actions} 个动作`];
+  if (!Array.isArray(value)) return [`${at} 必须是数组`];
   const refs = new Set<unknown>();
   return value.flatMap((action, index) => {
     const path = `${at}[${index}]`;
@@ -296,9 +302,8 @@ function objectActionProblems(value: unknown, at: string, context: ActionContext
 }
 
 function refProblems(value: unknown, at: string, catalog: PresentationCatalog): string[] {
-  const match = typeof value === "string" && value.length <= PRESENTATION_LIMITS.action_ref ? ACTION_REF.exec(value) : null;
-  if (!match) return [`${at} 要写成 capability_id@version`];
-  return catalog(match[1], Number(match[2])) === "absent" ? [`${at} ${String(value)} 不在动作目录里（本插件的动作要写声明过的版本）`] : [];
+  if (typeof value !== "string" || !ACTION_REF.test(value)) return [`${at} 要写成有效的 capability_id`];
+  return catalog(value) === "absent" ? [`${at} ${String(value)} 不在动作目录里`] : [];
 }
 
 function whenProblems(value: unknown, at: string, states: ReadonlySet<string>): string[] {
@@ -340,40 +345,40 @@ function inputFromProblems(value: unknown, at: string, fields: ReadonlyMap<strin
   return Object.entries(value).flatMap(([input, field]) => input.length > 0 && typeof field === "string" && fields.has(field) ? [] : [`${at}.${input} 要指向本对象声明的字段`]);
 }
 
-const ownAction = (actions: readonly Record<string, unknown>[], capabilityId: unknown, version: unknown) =>
-  actions.find(action => typeof capabilityId === "string" && action.capability_id === capabilityId && action.version === version);
+const ownAction = (actions: readonly Record<string, unknown>[], capabilityId: unknown) =>
+  actions.find(action => typeof capabilityId === "string" && action.capability_id === capabilityId);
 
 /** The overview names a free read declared by this Manifest (SSC-18). */
 function overviewProblems(value: unknown, actions: readonly Record<string, unknown>[], ui: unknown): string[] {
   const at = "presentation.overview";
   if (!isRecord(value)) return [`${at} 必须是对象`];
-  const problems = [...extraKeys(value, ["capability_id", "version", "note", "start"], at)];
-  const action = ownAction(actions, value.capability_id, value.version);
-  if (!action) problems.push(`${at} 要指向本 Manifest 自己的一个动作（capability_id 和 version 都要对上）`);
+  const problems = [...extraKeys(value, ["capability_id", "note", "start"], at)];
+  const action = ownAction(actions, value.capability_id);
+  if (!action) problems.push(`${at} 要指向本 Manifest 自己的一个动作（capability_id 要对上）`);
   else if (!isPresentationOverviewReader(action)) {
-    problems.push(`${at} 指向的动作 ${String(value.capability_id)} 要符合 definePresentationOverviewAction 的读取合同，接受空输入，返回 summary、subjects 和 start，不调用模型、不外发或计费`);
+    problems.push(`${at} 指向的动作 ${String(value.capability_id)} 要符合 definePresentationOverviewAction 的读取合同，接受空输入，返回 summary、items、next_cursor 和 start，不调用模型、不外发或计费`);
   }
   if (value.note !== undefined) problems.push(...textProblems(value.note, `${at}.note`));
   return [...problems, ...startProblems(value.start, `${at}.start`, actions, ui)];
 }
 
 /**
- * Where the person may start from: at most 3, each one of this Manifest's own actions with an `intake.start`, listed once (SSC-18, install
+ * Where the person may start from: each one of this Manifest's own actions with an `intake.start`, listed once (SSC-18, install
  * half; contract-design §2.4). A form to open is the intake's `start.open`, checked here against this Manifest's stage views.
  */
 function startProblems(value: unknown, at: string, actions: readonly Record<string, unknown>[], ui: unknown): string[] {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length === 0 || value.length > PRESENTATION_LIMITS.overview_start) return [`${at} 要列 1 到 ${PRESENTATION_LIMITS.overview_start} 个入口`];
+  if (!Array.isArray(value) || value.length === 0) return [`${at} 要列 至少一个入口`];
   const seen = new Set<string>();
   return value.flatMap((entry, index) => {
     const path = `${at}[${index}]`;
-    if (!isRecord(entry) || extraKeys(entry, ["capability_id", "version"], path).length > 0 || !ownAction(actions, entry.capability_id, entry.version)) {
-      return [`${path} 要是本 Manifest 自己的一个动作（capability_id 和 version 都要对上）`];
+    if (!isRecord(entry) || extraKeys(entry, ["capability_id"], path).length > 0 || !ownAction(actions, entry.capability_id)) {
+      return [`${path} 要是本 Manifest 自己的一个动作（capability_id 要对上）`];
     }
-    const key = `${String(entry.capability_id)}@${String(entry.version)}`;
+    const key = String(entry.capability_id);
     if (seen.has(key)) return [`${path} 重复`];
     seen.add(key);
-    const target = actions.find(action => action.capability_id === entry.capability_id && action.version === entry.version);
+    const target = actions.find(action => action.capability_id === entry.capability_id);
     const body = target && isRecord(target.action) ? target.action : undefined;
     const start = body && isRecord(body.intake) && isRecord(body.intake.start) ? body.intake.start : undefined;
     if (!start) return [`${path} 指向的动作要有创建入口的起点（intake.start）`];
@@ -382,10 +387,10 @@ function startProblems(value: unknown, at: string, actions: readonly Record<stri
 }
 
 function startFormProblems(value: unknown, at: string, ui: unknown): string[] {
-  const bounded = (id: unknown, max: number) => typeof id === "string" && id.trim().length > 0 && id.length <= max;
+  const named = (id: unknown) => typeof id === "string" && id.trim().length > 0;
   if (!isRecord(value) || extraKeys(value, ["view_id", "panel"], at).length
-    || !bounded(value.view_id, PRESENTATION_LIMITS.start_view_id) || !bounded(value.panel, PRESENTATION_LIMITS.start_panel)) {
-    return [`${at} 只接受有界的 view_id 和 panel`];
+    || !named(value.view_id) || !named(value.panel)) {
+    return [`${at} 只接受非空的 view_id 和 panel`];
   }
   const views = isRecord(ui) && Array.isArray(ui.views) ? ui.views : [];
   return views.some(view => isRecord(view) && view.slot === "stage" && view.view_id === value.view_id) ? [] : [`${at}.view_id 要指向本 Manifest 的 stage 视图`];

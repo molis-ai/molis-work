@@ -6,7 +6,7 @@ import {mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setImmediate} from 'node:timers/promises';
-import {PersonalSync,SYNC_STORE_BASELINE,syncNamespace,type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
+import {PersonalSync,syncNamespace,type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
 import {ensureStorageSpace,homeSqlitePath,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import {DatabaseSync} from 'node:sqlite';
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -111,7 +111,7 @@ test('PCSYNC-02 a copied or malformed preference is rejected instead of enabling
 // V7 (batch 106, user 2026-11-24): sync.db's one step was reset; its v1 structure has the retry columns, so the event is written into it directly.
 test('PCSYNC-OPT-13 a stored deferred event survives reopening the store and retry deadlines survive it too',async t=>{
   const f=fixture(t),{home,sync}=f.create();
-  const selection={plugin_id:'4aaae2a6-e23f-4228-87c0-ec7c67f1546d',publisher_id:'example',publisher_signature:'example-key',collection_id:'docs',schema_version:1};
+  const selection={plugin_uuid:'4aaae2a6-e23f-4228-87c0-ec7c67f1546d',collection_id:'docs'};
   const namespace=syncNamespace(selection),spaceId=sync.policy().spaceId;
   const path=homeSqlitePath(home,'sync');
   sync.close();
@@ -120,7 +120,8 @@ test('PCSYNC-OPT-13 a stored deferred event survives reopening the store and ret
   try{
     db.prepare('INSERT INTO sync_failures VALUES (?,?,?,?,?,?,?,0,0)').run(namespace,event.key,'download',JSON.stringify(event),'waiting',event.revision,1);
     db.prepare('INSERT INTO sync_stream_cursors VALUES (?,?)').run(namespace,event.revision);
-    assert.equal(db.prepare('PRAGMA user_version').get()!.user_version,SYNC_STORE_BASELINE.version);
+    const columns = (db.prepare('PRAGMA table_info(sync_failures)').all() as Array<{ name: string }>).map(row => row.name);
+    assert.ok(columns.includes('attempts') && columns.includes('next_retry_at'), 'sync.db declares retry columns idempotently (SLIM-05)');
   }finally{db.close();}
   let attempts=0,dependencyReady=false;
   const coordinator=new PersonalSync({home,spaceId,endpoint:'http://127.0.0.1:8788',
@@ -148,7 +149,7 @@ test('PCSYNC-OPT-07 independent collections sync in bounded parallel layers whil
   t.after(()=>rmSync(root,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example.test','work','alice');
   ensureStorageSpace(root,space);
-  const selections=Array.from({length:7},(_,i)=>({plugin_id:i===0?'io.molis.work.module.projects.v1':`687eeabf-a8af-4715-b95b-3a24d7cc3cb4${i}`,publisher_id:i===0?'molis':'example',publisher_signature:i===0?'official-project-catalog-binding':'example-key',collection_id:i===0?'projects':`items-${i}`,schema_version:1}));
+  const selections=Array.from({length:7},(_,i)=>({plugin_uuid:i===0?'io.molis.work.module.projects.v1':`687eeabf-a8af-4715-b95b-3a24d7cc3cb4${i}`,collection_id:i===0?'projects':`items-${i}`}));
   const completed=new Set<string>(), waves:string[][]=[];
   let pending:Promise<void>|null=null, active=0, peak=0;
   // Every request started in this turn can finish in one network round trip.
@@ -160,7 +161,7 @@ test('PCSYNC-OPT-07 independent collections sync in bounded parallel layers whil
     waves.at(-1)!.push(ns);
     return pending;
   };
-  const registrations=selections.map((selection,i)=>({
+  const registrations: SyncRegistration[] = selections.map((selection,i)=>({
     selection,title:`Col ${i}`,
     ...(i===0?{restoreTier:'catalog' as const}:{}),
     ...(i===6?{dependencies:[selections[1]!]}:{}),
@@ -196,18 +197,18 @@ test('CORE-13 declarative restoreTier orders catalog -> version-store -> referen
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
   ensureStorageSpace(root, space);
-  const makeSel = (id: string) => ({ plugin_id: testPluginUuid(`com.example.${id}`), publisher_id: 'example', publisher_signature: 'sig', collection_id: 'items', schema_version: 1 });
+  const makeSel = (id: string) => ({ plugin_uuid: testPluginUuid(`com.example.${id}`), collection_id: 'items' });
   const sDefault = makeSel('consumer');
   const sRef = makeSel('owner');
   const sVersion = makeSel('versions');
   const sCatalog = makeSel('directory');
   const order: string[] = [];
   const makeReg = (selection: ReturnType<typeof makeSel>, extra: Partial<SyncRegistration> = {}): SyncRegistration => ({
-    selection, title: selection.plugin_id, ...extra,
+    selection, title: selection.plugin_uuid, ...extra,
     async refresh() {}, async prepare() {},
     withReplica: run => run({
       cursor: () => 0, next: () => null, acknowledge() {}, counts: () => ({ pending: 0, conflicts: 0 }), conflicts: () => [], resolve() {},
-      receive() { order.push(selection.plugin_id); },
+      receive() { order.push(selection.plugin_uuid); },
     }),
   });
   const selections = [sDefault, sRef, sVersion, sCatalog];
@@ -239,7 +240,7 @@ test('CORE-13 declarative restoreTier orders catalog -> version-store -> referen
 test('PCSYNC-OPT-09 indicatorStatus reflects local edits when automatic sync is off without refreshCatalog scans',async t=>{
   const f=fixture(t),{home,sync}=f.create();
   let pending=0,refreshes=0;
-  const selection={plugin_id:'a59f6114-72ee-4acb-98aa-e5a4cace1ed8',publisher_id:'example',publisher_signature:'example-key',collection_id:'docs',schema_version:1};
+  const selection={plugin_uuid:'a59f6114-72ee-4acb-98aa-e5a4cace1ed8',collection_id:'docs'};
   const spaceId=sync.policy().spaceId;
   sync.close();
   const client=new PersonalSync({home,spaceId,endpoint:'http://127.0.0.1:8788',
@@ -272,11 +273,8 @@ test('PCSYNC-OPT-07 transport_backoff aborts concurrent sibling requests in the 
   const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
   ensureStorageSpace(root, space);
   const selections = Array.from({ length: 5 }, (_, i) => ({
-    plugin_id: `a691bd97-d31a-4ac1-bbf7-b0e7b037a035${i}`,
-    publisher_id: 'example',
-    publisher_signature: 'example-key',
+    plugin_uuid: `a691bd97-d31a-4ac1-bbf7-b0e7b037a035${i}`,
     collection_id: i === 0 ? 'projects' : `items-${i}`,
-    schema_version: 1,
   }));
   const registrations = selections.map((selection, i) => ({
     selection,
@@ -345,11 +343,8 @@ test('P2-9 transport_backoff immediately aborts concurrent blob chunks within a 
   const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
   ensureStorageSpace(root, space);
   const selection = {
-    plugin_id: '76674255-a051-42da-ac99-903fb411066d',
-    publisher_id: 'example',
-    publisher_signature: 'example-key',
+    plugin_uuid: '76674255-a051-42da-ac99-903fb411066d',
     collection_id: 'files',
-    schema_version: 1,
   };
   // > 4 MiB so blob-transfer splits into 2 concurrent chunks uploaded together in transferParts().
   const payload = Buffer.alloc(4 * 1024 * 1024 + 1024, 0x42);
@@ -464,8 +459,8 @@ test('F-modules-server-20 revoked setDevice does not persist device.json and ret
   assert.equal(persisted.automatic, true, 'revoked setDevice must not dirty device.json before draining and re-authenticating');
 
   // retryItem must enforce declared sync dependencies before retrying a download.
-  const dep = { plugin_id: 'c6dcb00f-7498-4d19-91e4-18d43d1b683c', publisher_id: 'example', publisher_signature: 'sig', collection_id: 'base', schema_version: 1 };
-  const child = { plugin_id: 'c736532b-cf53-402b-bc66-b0f6ca08da68', publisher_id: 'example', publisher_signature: 'sig', collection_id: 'items', schema_version: 1 };
+  const dep = { plugin_uuid: 'c6dcb00f-7498-4d19-91e4-18d43d1b683c', collection_id: 'base'};
+  const child = { plugin_uuid: 'c736532b-cf53-402b-bc66-b0f6ca08da68', collection_id: 'items'};
   const childNs = syncNamespace(child);
   const home2 = join(root, 'retry-dep');
   ensureStorageSpace(home2, space);

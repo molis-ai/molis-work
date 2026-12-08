@@ -6,17 +6,13 @@ import { createPagesPlugin, PAGES_PROJECT_PLUGIN_ID, pagesManifest, PAGES_CLIENT
  * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
  */
 export const registration: PluginRegistration = {
-  project_plugin_id: PAGES_PROJECT_PLUGIN_ID, catalog_order: 15,
+  project_plugin_id: PAGES_PROJECT_PLUGIN_ID,
   manifest: pagesManifest,
   project_runtime: { create: createPagesPlugin, package_name: "@molis-ai/molis-work-plugin-pages", factory_export: "createPagesPlugin" },
   workbench: {
     order: 9,
     contributions: [pagesUiContribution],
     stylesheet: PAGES_STYLES,
-    frameStyleFeatures: ["context-toolbar"],
     clientFactory: PAGES_CLIENT_FACTORY_SCRIPT,
-    clientAssets: ["/assets/molis-work-pages-editor.js"],
-    clientAssetSpecifiers: { "/assets/molis-work-pages-editor.js": "@molis-ai/molis-work-plugin-pages/editor" },
-    searchRow: { selector: "button[data-page-id]", idDataset: "pageId" },
   },
 };

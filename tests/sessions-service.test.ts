@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ExternalToolPath } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { sessionsActions, type ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
 import { MolisWorkLocalHost, createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host";
 import {
@@ -267,11 +266,15 @@ test("SRB-14 SRB-15 nine attribution levels, later_suggestion, tool_reported_oth
       const otherReportAttr = byNative.get("sess-other-report")?.attribution;
       assert.equal(otherReportAttr?.state, "automatic");
       assert.equal(otherReportAttr?.state === "automatic" ? otherReportAttr.tool_reported_other?.project.project_id : undefined, "proj-b");
-      assert.equal(byNative.get("sess-ambig")?.attribution.state === "unfiled" ? byNative.get("sess-ambig")?.attribution.reason : undefined, "ambiguous");
+      const unfiledReason = (id: string) => {
+        const attr = byNative.get(id)?.attribution;
+        return attr?.state === "unfiled" ? attr.reason : undefined;
+      };
+      assert.equal(unfiledReason("sess-ambig"), "ambiguous");
       assert.equal(byNative.get("sess-reported")?.attribution.state, "reported");
-      assert.equal(byNative.get("sess-tool-linked")?.attribution.state === "unfiled" ? byNative.get("sess-tool-linked")?.attribution.reason : undefined, "tool_linked");
-      assert.equal(byNative.get("sess-rel-gone")?.attribution.state === "unfiled" ? byNative.get("sess-rel-gone")?.attribution.reason : undefined, "relation_gone");
-      assert.equal(byNative.get("sess-none")?.attribution.state === "unfiled" ? byNative.get("sess-none")?.attribution.reason : undefined, "no_relation");
+      assert.equal(unfiledReason("sess-tool-linked"), "tool_linked");
+      assert.equal(unfiledReason("sess-rel-gone"), "relation_gone");
+      assert.equal(unfiledReason("sess-none"), "no_relation");
 
       const targetRow = byNative.get("sess-none")!;
       assert.equal(targetRow.attribution_revision, 0);
@@ -385,6 +388,16 @@ test("SRB-12 SRB-15 SRB-16 scope counts, project AI read CAS, suggestion caching
         PERSON_CALLER,
       );
       await svc.waitForDiscoveryIdle();
+
+      // SLIM-20-L1-cursor: a continuation belongs to both the reader and the session selection.
+      const first = await svc.list({ view: "all", limit: 1 }, PERSON_CALLER);
+      assert.ok(first.next_cursor);
+      const resume = { view: "all" as const, limit: 1, cursor: first.next_cursor };
+      const following = await svc.list(resume, PERSON_CALLER);
+      assert.equal(following.sessions.length, 1);
+      assert.notEqual(following.sessions[0]!.session_key, first.sessions[0]!.session_key);
+      await assert.rejects(svc.list({ ...resume, view: "unfiled" }, PERSON_CALLER), { code: "sessions.cursor_invalid" });
+      await assert.rejects(svc.list(resume, { ...PERSON_CALLER, audit_actor_id: "other-reader" }), { code: "sessions.cursor_invalid" });
 
       const countsOpen = (await svc.scopeRead({ include_counts: true }, personInProject("proj-1"))).project_ai_reads[0]!;
       assert.equal(countsOpen.current, true);
@@ -612,3 +625,49 @@ for (const trigger of ["narrow", "directoriesChanged"] as const) {
     });
   });
 }
+
+test("Decision 70: attribution suggestions keep >120-char reason, >4 evidence items, and >200-char evidence text while redacting secrets", async () => {
+  await withTempDir("molis-sessions-suggest-uncapped-", async root => {
+    const homeDir = path.join(root, "home"), userHome = path.join(root, "user"), unlinked = path.join(root, "unlinked");
+    for (const dir of [homeDir, userHome, unlinked]) await mkdir(dir, { recursive: true });
+    await writeClaudeSession(userHome, "fixture", "uncapped-1", unlinked, "Long suggestion check", "2026-11-10T10:00:00Z");
+    const longReason = `这条会话与项目完全匹配：${"包含多个模块重构与验收记录说明。".repeat(12)}`;
+    const longEvidenceText = `完整证据引文：${"用户多次提到同一发布计划与架构边界。".repeat(16)}`;
+    const syntheticKeyShape = ["sk", "ant", "api03", "fixturevalue1234567890abcdef"].join("-");
+    assert.ok(longReason.length > 180);
+    assert.ok(longEvidenceText.length > 260);
+    const snapshot: SessionProjectSnapshot = { projects: [{ project_id: "p1", display_name: "Alpha" }], directories: [], bindings: [] };
+    const suggester: SessionAttributionSuggester = {
+      promptVersion: () => 1,
+      suggest: async () => ({
+        items: [{
+          group: 0, project: 0, alternatives: [],
+          reason: `${longReason} ${syntheticKeyShape}`,
+          evidence: Array.from({ length: 6 }, (_, i) => ({
+            kind: "message" as const,
+            text: i === 0 ? longEvidenceText : `证据条目 ${i + 1}`,
+          })),
+        }],
+      }),
+    };
+    const svc = new SessionsService(homeDir, createHostSessionsPorts(homeDir, () => undefined, () => {}, {
+      homeRoot: userHome,
+      ports: { projects: { read: async op => op(snapshot) }, suggester: () => suggester },
+    }));
+    try {
+      const initial = await svc.scopeRead({}, PERSON_CALLER);
+      await svc.scopeSet({ expected_revision: initial.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
+      await svc.waitForDiscoveryIdle();
+      const key = (await svc.list({ view: "unfiled" }, PERSON_CALLER)).sessions[0]!.session_key;
+      const result = await svc.attributionSuggest({ session_keys: [key] }, PERSON_CALLER);
+      const suggestion = result.suggestions[0]!.suggestion;
+      assert.equal(suggestion.status, "ready");
+      assert.ok(suggestion.reason.startsWith(longReason), "reason >120 chars is preserved intact");
+      assert.ok(!suggestion.reason.includes(syntheticKeyShape), "secrets are still redacted");
+      assert.equal(suggestion.evidence.length, 6, ">4 evidence items are preserved intact");
+      assert.equal(suggestion.evidence[0]!.text, longEvidenceText, ">200-char evidence text is preserved intact");
+    } finally {
+      svc.close();
+    }
+  });
+});

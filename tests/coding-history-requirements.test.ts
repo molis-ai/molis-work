@@ -30,23 +30,30 @@ function shortenProductionDeadline(t: TestContext): DeadlineCall[] & { firedAt: 
   const calls: DeadlineCall[] = [];
   let firedAt = 0, lifetimeAt = 0;
   const realSetTimeout = globalThis.setTimeout, realAbortTimeout = AbortSignal.timeout;
-  // The first production frames that made the call, past this test's own mock wrapper.
-  const frames = () => (new Error().stack ?? "").split("\n").slice(1).map(line => line.trim().replace(/^at /, ""))
-    .filter(line => !line.includes("coding-history-requirements.test.ts") && !line.includes("node:internal/test_runner"))
-    .slice(0, 3).join(" | ");
+  // The production frames that made the call, past this test's own mock wrapper.
+  const rawStack = () => (new Error().stack ?? "").split("\n").slice(1).map(line => line.trim().replace(/^at /, ""))
+    .filter(line => !line.includes("coding-history-requirements.test.ts") && !line.includes("node:internal/test_runner"));
+  const frames = () => rawStack().slice(0, 3).join(" | ");
   t.mock.method(globalThis, "setTimeout", (callback: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => {
-    const made = { call: "setTimeout" as const, delay: delay ?? 0, frames: frames() };
-    calls.push(made);
-    if (delay !== 120_000) return realSetTimeout(callback, delay, ...args);
-    // The lifetime's own deadline is the production one that fires first: the deadline window starts at its creation,
-    // not at the moment this test installed the mock; remember both ends.
-    const lifetime = made.frames.includes("createExecutionLifetime");
-    if (lifetime) lifetimeAt = Date.now();
-    return realSetTimeout(() => { if (lifetime) firedAt = Date.now(); callback(...args); }, DEADLINE_DUE_MS);
+    calls.push({ call: "setTimeout", delay: delay ?? 0, frames: frames() });
+    return realSetTimeout(callback, delay === 120_000 ? DEADLINE_DUE_MS : delay, ...args);
   });
   t.mock.method(AbortSignal, "timeout", (milliseconds: number) => {
-    calls.push({ call: "AbortSignal.timeout", delay: milliseconds, frames: frames() });
-    return realAbortTimeout(milliseconds === 120_000 ? DEADLINE_DUE_MS : milliseconds);
+    const stack = rawStack();
+    const made = { call: "AbortSignal.timeout" as const, delay: milliseconds, frames: stack.slice(0, 3).join(" | ") };
+    calls.push(made);
+    // Only the summary's own `draftText` -> `completeTextRequest` clock belongs to this test; background Home text calls
+    // (such as `knowledge.organize` or `memory-upkeep`) also use 120 000 ms and must not hijack `lifetimeAt` / `firedAt`.
+    const isDraftSummary = milliseconds === 120_000 && made.frames.includes("completeTextRequest") && stack.some(line => line.includes("draftText"));
+    const signal = realAbortTimeout(isDraftSummary ? DEADLINE_DUE_MS : milliseconds);
+    // The draft's one clock is the text generation's own deadline (the draft sets none of its own, decision 70): the deadline
+    // window starts at its creation, not at the moment this test installed the mock; remember both ends of the first one (the
+    // summary's; a later call, such as the ending review, does not move them).
+    if (isDraftSummary && !lifetimeAt) {
+      lifetimeAt = Date.now();
+      signal.addEventListener("abort", () => { firedAt = Date.now(); }, { once: true });
+    }
+    return signal;
   });
   return Object.assign(calls, { firedAt: () => firedAt, lifetimeAt: () => lifetimeAt });
 }
@@ -160,23 +167,21 @@ for (const summary of ["error", "empty"] as const) {
 
 test("RAC-1340 a summary still pending at the production deadline is replaced by the record-based digest, and round two starts from it", { timeout: 60_000 }, async t => {
   const { steers, later, summaries, roundTwo, reviews, second, summaryArrivedAt, deadlineCalls, deadlineFiredAt, lifetimeCreatedAt, lateReturnedAt } = await twoRounds(t, "timeout");
-  // The shortened calls are exactly the production deadline ones: execution-lifetime's setTimeout and host-complete-text's
-  // AbortSignal.timeout, both made with 120 000 ms.
-  assert.deepEqual([...new Set(deadlineCalls.filter(call => call.delay === 120_000).map(call => call.call))].sort(), ["AbortSignal.timeout", "setTimeout"],
-    "both production deadline timers were the shortened ones: " + JSON.stringify(deadlineCalls.filter(call => call.delay === 120_000)));
-  // The production limit is the lifetime's own `setTimeout` made with 120 000: if the product changes that number this assertion explains the red.
-  assert.ok(deadlineCalls.some(call => call.call === "setTimeout" && call.delay === 120_000 && call.frames.includes("createExecutionLifetime")),
-    "the shortened deadline is the lifetime's own 120 000 ms setTimeout: " + JSON.stringify(deadlineCalls.filter(call => call.delay === 120_000)));
-  assert.ok(lifetimeCreatedAt() > 0, "the lifetime's own timer was created");
+  // The shortened deadline is the text generation's own 120 000 ms clock; the draft adds no clock of its own (decision 70).
+  // If the product changes that number this assertion explains the red.
+  assert.ok(deadlineCalls.some(call => call.call === "AbortSignal.timeout" && call.delay === 120_000 && call.frames.includes("completeTextRequest")),
+    "the shortened deadline is the text generation's 120 000 ms clock: " + JSON.stringify(deadlineCalls.filter(call => call.delay === 120_000)));
+  assert.ok(!deadlineCalls.some(call => call.frames.includes("createExecutionLifetime") && call.delay === 120_000), "the draft sets no clock of its own");
+  assert.ok(lifetimeCreatedAt() > 0, "the text generation's own clock was created");
   assert.ok(deadlineFiredAt() > 0, "the shortened deadline actually fired");
-  // The window starts where production starts its own deadline — when the lifetime created it — not when the mock was installed.
-  assert.ok(summaryArrivedAt > lifetimeCreatedAt(), `the summary request came after the lifetime created its deadline (${summaryArrivedAt} > ${lifetimeCreatedAt()})`);
+  // The window starts where production starts its own deadline — when the text generation created it — not when the mock was installed.
+  assert.ok(summaryArrivedAt > lifetimeCreatedAt(), `the summary request came after the deadline was created (${summaryArrivedAt} > ${lifetimeCreatedAt()})`);
   assert.ok(summaryArrivedAt < deadlineFiredAt(), `the summary request reached the provider stub before the deadline fired (${summaryArrivedAt} < ${deadlineFiredAt()})`);
-  assert.ok(summaryArrivedAt - lifetimeCreatedAt() < DEADLINE_DUE_MS, `the summary request reached the stub within the deadline window from the lifetime creation (${summaryArrivedAt - lifetimeCreatedAt()} ms)`);
+  assert.ok(summaryArrivedAt - lifetimeCreatedAt() < DEADLINE_DUE_MS, `the summary request reached the stub within the deadline window from the deadline creation (${summaryArrivedAt - lifetimeCreatedAt()} ms)`);
   assert.equal(summaries.length, 1, "exactly one summary attempt, no second one");
   assert.equal(later.length, 2, "one summary attempt plus the round's own call, nothing more");
   assert.equal(reviews.length, 1, "round two called nothing: its ending is reviewed once, and nothing more");
-  assert.deepEqual(second.body.digest, { source: "records", problem: "起草超过两分钟，已停止，可重试" }, "the production deadline's own sentence, not the fetch signal's");
+  assert.deepEqual(second.body.digest, { source: "records", problem: "模型在时限内没有答完，材料已保留，可重试" }, "the production deadline's own sentence, not the fetch signal's");
   assert.match(textOf(roundTwo[0]!), /的记录由宿主根据执行记录整理/, "the record-based digest stood in");
   assertCarried(roundTwo[0]!, steers);
   // Let the late responder finish before the test ends, so it cannot leak into another test's observations.

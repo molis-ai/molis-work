@@ -1,7 +1,6 @@
-import { PLUGIN_OFFERS } from "@molis-ai/molis-work-ui-host";
 import { stageOpeningView } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { UI_VIEW_GROUPS, UI_VIEW_HUES, UI_VIEW_RAILS, UI_VIEW_SLOTS } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { DirectoryView, PluginDirectory, PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
+import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, UI_VIEW_GROUPS, UI_VIEW_HUES, UI_VIEW_RAILS, UI_VIEW_SLOTS, type PluginFrameStyleFeature, type UiRecordRowDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
+import { platformSurface, type DirectoryView, type PluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { registeredIconNames } from "@molis-ai/molis-work-design-system";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PLATFORM_NAVIGATION } from "./platform-surfaces.js";
@@ -9,6 +8,7 @@ import { PLATFORM_NAVIGATION } from "./platform-surfaces.js";
 export type { PluginDirectory, PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 
 const KEY = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u;
+const SIDE_KEYS = /^Mod\+(?:Shift\+|Alt\+)*[A-Za-z0-9]+$/u;
 const CONTROL = /[\u0000-\u001f\u007f]/gu;
 const icons = new Set<string>(registeredIconNames());
 
@@ -20,6 +20,16 @@ function line(value: unknown): string | null {
 const key = (value: unknown): string | null => typeof value === "string" && KEY.test(value) ? value : null;
 const knownIcon = (name: unknown): name is PluginIconName => typeof name === "string" && icons.has(name);
 
+function recordKinds(value: unknown): { record_kinds?: string[] } {
+  const kinds = Array.isArray(value) ? [...new Set(value.flatMap(kind => { const clean = key(kind); return clean ? [clean] : []; }))] : [];
+  return kinds.length ? { record_kinds: kinds } : {};
+}
+
+function deepLinkAliases(value: unknown): { deep_link_aliases?: string[] } {
+  const aliases = Array.isArray(value) ? [...new Set(value.flatMap(alias => { const clean = key(alias); return clean ? [clean] : []; }))] : [];
+  return aliases.length ? { deep_link_aliases: aliases } : {};
+}
+
 function sanitizeView(view: DirectoryView, chosen: boolean): DirectoryView | null {
   const viewId = key(view.view_id), title = line(view.title);
   if (!viewId || !title || !(UI_VIEW_SLOTS as readonly string[]).includes(view.slot)) return null;
@@ -30,6 +40,9 @@ function sanitizeView(view: DirectoryView, chosen: boolean): DirectoryView | nul
     ...(knownIcon(view.icon) ? { icon: view.icon } : {}),
     ...(view.keep_alive === true ? { keep_alive: true } : {}),
     ...(view.accepts_objects === true ? { accepts_objects: true } : {}),
+    ...deepLinkAliases(view.deep_link_aliases),
+    ...recordKinds(view.record_kinds),
+    ...(view.slot === "side" && typeof view.keys === "string" && SIDE_KEYS.test(view.keys) ? { keys: view.keys } : {}),
     ...(view.slot === "side" && view.context_binding === "focused-object" ? { context_binding: view.context_binding } : {}),
     ...(view.slot === "side" && view.opens_items === true ? { opens_items: true } : {}),
     ...(typeof view.order === "number" && Number.isFinite(view.order) ? { order: view.order } : {}),
@@ -58,9 +71,18 @@ export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirec
     seen.add(id);
     const chosen = entry.chosen === true;
     const views = (entry.ui.views ?? []).flatMap(view => { const clean = sanitizeView(view, chosen); return clean ? [clean] : []; });
-    const offers = PLUGIN_OFFERS.filter(offer => Array.isArray(entry.offers) && entry.offers.includes(offer));
-    entries.push({ id, plugin_id: pluginId, name, ...(summary ? { summary } : {}), ...(offers.length ? { offers } : {}), chosen,
-      ...(chosen ? trustedMarks(entry) : homeMarks(entry)), ui: { views } });
+    const search_row = sanitizeUiRecordRow(entry.ui.search_row);
+    const record_row = sanitizeUiRecordRow(entry.ui.record_row);
+    const style_features = sanitizePluginFrameStyleFeatures(entry.ui.style_features);
+    const uses = [...new Set((Array.isArray(entry.uses) ? entry.uses : []).flatMap(value => { const clean = key(value); return clean ? [clean] : []; }))];
+    entries.push({ id, plugin_id: pluginId, name, ...(summary ? { summary } : {}), ...(uses.length ? { uses } : {}), chosen,
+      ...(chosen ? trustedMarks(entry) : homeMarks(entry)),
+      ui: {
+        views,
+        ...(search_row ? { search_row } : {}),
+        ...(record_row ? { record_row } : {}),
+        ...(style_features ? { style_features } : {}),
+      } });
   }
   return entries;
 }
@@ -106,6 +128,11 @@ export function scriptJson(value: unknown): string {
  */
 export interface ClientDirectoryEntry {
   readonly id: string;
+  /**
+   * The plugin's UUID (`plugin_uuid`), for a plugin's entry; the platform's own places have none. A link made where the key is not known
+   * (a row read across projects) names the plugin by it, and the page opens the entry it belongs to.
+   */
+  readonly uuid?: string;
   /** The icon for a tab opening this surface. */
   readonly icon: PluginIconName;
   /** The Manifest view shown when the tab has no explicit view. */
@@ -113,12 +140,22 @@ export interface ClientDirectoryEntry {
   /** Manifest view IDs that request retention while hidden. */
   readonly keep_alive_views: readonly string[];
   readonly accepts_objects: boolean;
+  /** Record kind → the view that opens it in place and answers `open-record` (its `record_kinds`; the first view listing a kind). */
+  readonly record_views?: Readonly<Record<string, string>>;
+  /** Other deep-link surface aliases declared by this plugin's views (`deep_link_aliases`). */
+  readonly deep_link_aliases?: readonly string[];
   readonly hue: string | null;
   readonly order?: number;
   /** The side tab (`plugin:<id>/<view>`) opening this plugin lands in, when its only place is a side view. */
   readonly side?: string;
   /** The side tab an open naming one of its items lands in first, when it also has a work-area place (`opens_items`). */
   readonly side_item?: string;
+  /** Row selector & dataset key a search hit or placement jump opens on this surface (`manifest.ui.search_row`). */
+  readonly search_row?: UiRecordRowDeclaration;
+  /** Row selector & dataset key a record tab opens from (`manifest.ui.record_row`; falls back to `search_row`). */
+  readonly record_row?: UiRecordRowDeclaration;
+  /** Specialized platform feature stylesheets declared in `manifest.ui.style_features`. */
+  readonly style_features?: readonly PluginFrameStyleFeature[];
 }
 
 /** Where opening a plugin lands in the side panel, keyed by plugin (`sidePlaces` in the catalog works it out from the same directory). */
@@ -136,17 +173,33 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
   return [
     { id: "home", icon: "home", keep_alive_views: [], accepts_objects: false, hue: null, ...place("home") },
     { id: "market", icon: "grid", keep_alive_views: [], accepts_objects: false, hue: null, ...place("market") },
-    ...PLATFORM_NAVIGATION.map(({ id, glyph, accepts_objects, hue }) => ({ id, icon: glyph, keep_alive_views: [], accepts_objects, hue, ...place(id) })),
+    ...PLATFORM_NAVIGATION.map(({ id, glyph, accepts_objects, hue }): ClientDirectoryEntry => {
+      const row = platformSurface(id)?.search_row;
+      return {
+        id, icon: glyph, keep_alive_views: [], accepts_objects, hue,
+        ...(row ? { search_row: { selector: row.selector, id_dataset: row.attribute } } : {}),
+        ...place(id),
+      };
+    }),
     ...directory.map((entry): ClientDirectoryEntry => {
       const views = entry.ui.views;
       const opening = stageOpeningView(entry);
       const navigator = views.find(view => view.slot === "navigator");
+      const records: Record<string, string> = {};
+      for (const view of views) for (const kind of recordKinds(view.record_kinds).record_kinds ?? []) if (!Object.hasOwn(records, kind)) records[kind] = view.view_id;
+      const aliases = [...new Set(views.flatMap(view => deepLinkAliases(view.deep_link_aliases).deep_link_aliases ?? []))];
       return {
         id: entry.id,
+        uuid: entry.plugin_id,
         icon: [opening?.icon, navigator?.icon].find(knownIcon) ?? "package",
         ...(opening ? { opening_view: opening.view_id } : {}),
         keep_alive_views: views.filter(view => view.keep_alive === true).map(view => view.view_id),
         accepts_objects: views.some(view => view.accepts_objects === true),
+        ...(Object.keys(records).length ? { record_views: records } : {}),
+        ...(aliases.length ? { deep_link_aliases: aliases } : {}),
+        ...(entry.ui.search_row ? { search_row: entry.ui.search_row } : {}),
+        ...(entry.ui.record_row ? { record_row: entry.ui.record_row } : {}),
+        ...(entry.ui.style_features?.length ? { style_features: entry.ui.style_features } : {}),
         hue: views.find(view => view.hue !== undefined)?.hue ?? null,
         ...place(entry.id),
         ...side(entry.id),

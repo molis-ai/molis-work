@@ -10,6 +10,7 @@ import ts from "typescript";
 // until ac-artifacts' A3 derives them from the installed Manifests, the artifact types' five (and their type).
 
 const WORKBENCH = "@molis-ai/molis-work-app-workbench";
+const WORKBENCH_BOARD = `${WORKBENCH}/board`;
 const CATALOG_MODULES = ["./plugin-catalog.js", "./builtin-plugins.js"];
 /** Shell rendering the Host still calls: `sideOpenedPlugins` takes the Host's own entries, `pluginTabTitles` only titles tabs. */
 const RENDERING = ["sideOpenedPlugins", "pluginTabTitles"];
@@ -73,10 +74,11 @@ function assertHostImports(sources: Iterable<readonly [string, string]>, index: 
   for (const [file, text] of sources) {
     const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
     const checkName = (name: string) => assert.ok(!catalogNames.has(name) || allowed.has(name), `${file}: ${name}: the platform decides from apps/local-host/src/plugin-registry.ts`);
+    const isBoardLazy = (specifier: string) => file === "apps/local-host/src/web-catalog-board.ts" && specifier === WORKBENCH_BOARD;
     const isWorkbench = (specifier: string): boolean => {
       const target = posix.normalize(posix.join(posix.dirname(file), specifier));
       assert.ok(!specifier.startsWith(".") || !(target === "apps/workbench" || target.startsWith("apps/workbench/")), `${file} does not reach into the workbench's files`);
-      return specifier === WORKBENCH || specifier.startsWith(`${WORKBENCH}/`);
+      return !isBoardLazy(specifier) && (specifier === WORKBENCH || specifier.startsWith(`${WORKBENCH}/`));
     };
     const visit = (node: ts.Node): void => {
       if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteralLike(node.moduleSpecifier) && isWorkbench(node.moduleSpecifier.text)) {
@@ -114,6 +116,13 @@ function sourceFiles(directory: string): string[] {
 
 test("RAC-564 the Host takes no catalog or platform fact from the workbench: only shell rendering and the artifact types' five (A3 删)", () => {
   const index = readFileSync(join(root, "apps/workbench/src/index.ts"), "utf8");
+  const boardIndex = readFileSync(join(root, "apps/workbench/src/board/index.ts"), "utf8");
+  const boardSource = ts.createSourceFile("board/index.ts", boardIndex, ts.ScriptTarget.Latest, true);
+  for (const node of boardSource.statements) {
+    if (!ts.isExportDeclaration(node) || !node.moduleSpecifier || !ts.isStringLiteralLike(node.moduleSpecifier)) continue;
+    assert.ok(node.exportClause && ts.isNamedExports(node.exportClause), "board entry exports only named members");
+    assert.ok(!/(?:plugin-catalog|builtin-plugins)\.js$/u.test(node.moduleSpecifier.text), "board entry exports no catalog facts");
+  }
   assertHostImports(sourceFiles(join(root, "apps/local-host/src")).map(file => [file.slice(root.length), readFileSync(file, "utf8")] as const), index);
 });
 

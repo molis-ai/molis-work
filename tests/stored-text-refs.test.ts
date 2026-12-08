@@ -18,7 +18,7 @@ const reader = (locale: "zh" | "en", ...plugins: string[]) => createTextReader({
   ...plugins.flatMap(plugin => [pagePack(plugin, "zh"), pagePack(plugin, "en")])] }).text;
 const zh = reader("zh"), en = reader("en");
 
-const reference = { capability_id: "todo.items.update", version: 1, provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" };
+const reference = { capability_id: "todo.items.update", provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" };
 const view = (extra: Partial<ActionView> = {}): ActionView => ({ ...reference, operation: "command", provider: { provider_id: reference.provider_id, title: "Todo" },
   action: { title: "改待办", description: "", subject_kinds: ["todo_item"], permissions: [], audiences: ["agent"],
     input_schema: { type: "object", properties: { todo_item_id: { type: "string" }, title: { type: "string" }, due: { type: "string", format: "date" }, at: { type: "string", format: "date-time" } } } },
@@ -101,12 +101,12 @@ test("BL-work-brief-source-name-text: a source's name is kept as its Manifest's 
   assert.equal(added.status, 200, await added.clone().text());
   // A plugin source whose Manifest declares `name_text`, as the Plugin Runtime registers it (the title is the Manifest's `name` as written).
   const todo = pluginIdOf("todo"), named: OwnedTextRef = { owner: todo, key: "todo.directory.name", fallback: "待办" };
-  const overview = definePresentationOverviewAction("todo.presentation.overview", 1, "概况", []);
+  const overview = definePresentationOverviewAction("todo.presentation.overview", "概况", []);
   const remove = f.host.actionRegistry(here.reference).registerProvider({ provider: { provider_id: todo, plugin_id: todo, title: "待办", title_text: named, kind: "plugin", project_id: here.project_id },
     definitions: [overview], handlers: [{ ...overview, handle: () => ({ summary: { literal: "两件事" }, subjects: [] }) }] });
   t.after(remove);
   const caller = person(["work-brief:read", "work-brief:write"], here.project_id);
-  const refreshed = await f.host.actionClient(here.reference).invoke(caller, { capability_id: workBriefActions.refresh.capability_id, version: workBriefActions.refresh.version }, {}) as BriefRefreshed;
+  const refreshed = await f.host.actionClient(here.reference).invoke(caller, { capability_id: workBriefActions.refresh.capability_id }, {}) as BriefRefreshed;
   const row = refreshed.version.sources.find(entry => entry.plugin_id === todo)!;
   assert.deepEqual(row.name, named, "the name is kept as the reference, not the words of the day");
   const [inChinese, inEnglish] = [reader("zh", "todo")(row.name), reader("en", "todo")(row.name)];

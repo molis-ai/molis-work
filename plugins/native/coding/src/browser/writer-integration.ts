@@ -2,6 +2,7 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { el, errorMessage } from "./dom.js";
 import type { PagePorts } from "./types.js";
+import { hunks, take, type Side } from "./conflict-hunks.js";
 
 /** One file a writer directory changed, as `GET …/integration` lists it. */
 interface IntegrationFile {
@@ -60,16 +61,6 @@ interface Integration {
   draft: string;
 }
 
-const MARKER = /^(<{7}|={7}|>{7}|\|{7})( |$)/m;
-const markers = (text: string) => (text.match(/^<{7}( |$)/gm) || []).length;
-// One conflict block: main's lines, the original base, then the subtask's. Taking a side rewrites only that block, like accept current/incoming/both.
-const HUNKS = /^<{7}[^\n]*\n([\s\S]*?)(?:^\|{7}[^\n]*\n[\s\S]*?)?^={7}[^\n]*\n([\s\S]*?)^>{7}[^\n]*(?:\n|$)/gm;
-const hunks = (text: string) => [...text.matchAll(HUNKS)].map(match => ({ ours: match[1], theirs: match[2] }));
-type Side = "ours" | "theirs" | "both";
-const take = (text: string, index: number, how: Side) => {
-  let at = 0;
-  return text.replace(HUNKS, (all, ours: string, theirs: string) => at++ !== index ? all : how === "ours" ? ours : how === "theirs" ? theirs : ours + theirs);
-};
 const lines = (text: string) => text ? text.replace(/\n$/, "").split("\n").length : 0;
 
 const remember = (state: Integration) => {
@@ -122,7 +113,7 @@ function drawPicks(state: Integration, picks: HTMLElement, editor: HTMLTextAreaE
   });
 }
 
-/** The editor a person finishes a conflicted file in; unresolved markers keep the file out of the hand-over. */
+/** The editor a person finishes a conflicted file in; a conflict block still in it keeps the file out of the hand-over. */
 function openMerge(state: Integration, key: string, file: IntegrationFile, conflict: NonNullable<IntegrationFile["conflict"]>, merge: HTMLElement) {
   const { lifetime } = state.ports;
   const editor = el("textarea", "", "mw-textarea coding-merge-editor"), status = el("p"), use = el("label", "", "mw-check-row"), useCheck = el("input");
@@ -135,9 +126,9 @@ function openMerge(state: Integration, key: string, file: IntegrationFile, confl
   use.append(useCheck, el("span", uiText.text("coding.integration.merge-use")));
   const picks = el("div", "", "coding-merge-picks");
   const sync = () => {
-    const blocked = MARKER.test(editor.value);
+    const left = hunks(editor.value).length, blocked = left > 0;
     drawPicks(state, picks, editor, sync);
-    status.textContent = blocked ? uiText.text("coding.integration.unresolved", { count: Math.max(markers(editor.value), 1) }) : conflict.clean && editor.value === conflict.merged_text ? uiText.text("coding.integration.clean") : uiText.text("coding.integration.resolved");
+    status.textContent = blocked ? uiText.text("coding.integration.unresolved", { count: left }) : conflict.clean && editor.value === conflict.merged_text ? uiText.text("coding.integration.clean") : uiText.text("coding.integration.resolved");
     status.dataset.tone = blocked ? "attention" : "done";
     useCheck.disabled = blocked;
     if (blocked) {

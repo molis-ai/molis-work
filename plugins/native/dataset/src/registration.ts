@@ -6,7 +6,7 @@ import { createDatasetPlugin, DATASET_PROJECT_PLUGIN_ID, datasetManifest, DATASE
  * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
  */
 export const registration: PluginRegistration = {
-  project_plugin_id: DATASET_PROJECT_PLUGIN_ID, catalog_order: 17,
+  project_plugin_id: DATASET_PROJECT_PLUGIN_ID,
   manifest: datasetManifest,
   project_runtime: { create: createDatasetPlugin, package_name: "@molis-ai/molis-work-plugin-dataset", factory_export: "createDatasetPlugin" },
   workbench: {
@@ -14,6 +14,5 @@ export const registration: PluginRegistration = {
     contributions: [datasetUiContribution],
     stylesheet: DATASET_STYLES,
     clientFactory: DATASET_CLIENT_FACTORY_SCRIPT,
-    searchRow: { selector: "[data-dataset-id]", idDataset: "datasetId" },
   },
 };

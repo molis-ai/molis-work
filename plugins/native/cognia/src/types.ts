@@ -7,12 +7,15 @@ export interface Domain { id: string; name: string }
 export interface Source { id: string; name: string; kind: SourceKind; locator: string; domain_id: string | null }
 export interface ImportFile { path: string; data?: string; reason?: string }
 export interface Metadata { title: string; tags: string[]; aliases: string[]; frontmatter: string }
-export interface Material extends Metadata { id: string; source_id: string; path: string; domain_id: string | null; role: "material" | "wiki" | "index" | "log" | "attachment"; revision: number; hash: string; bytes: number; updated_at: string; mime: string; body: string }
+/** `edited`: an imported material the person changed here; importing its source again keeps their version. */
+export interface Material extends Metadata { id: string; source_id: string; path: string; domain_id: string | null; role: "material" | "wiki" | "index" | "log" | "attachment"; revision: number; hash: string; bytes: number; updated_at: string; mime: string; body: string; edited?: true }
 export interface Reference { label: string; material_id: string; revision: number; title: string; path: string; body: string }
-export interface Draft { id: string; title: string; body: string; domain_id: string | null; references: Reference[]; mode: "synthesize" | "query"; saved_id: string | null; created_at: string }
-export interface ImportEntry { path: string; status: "new" | "update" | "unchanged" | "skipped"; reason?: string; role?: Material["role"]; bytes?: number }
+/** `uncited`: the model's answer cites none of its sources; kept for the person to review, and shown as not citing any. */
+export interface Draft { id: string; title: string; body: string; domain_id: string | null; references: Reference[]; mode: "synthesize" | "query"; saved_id: string | null; created_at: string; uncited?: true }
+/** `kept`: the material was changed here, so the source's version did not replace it. */
+export interface ImportEntry { path: string; status: "new" | "update" | "unchanged" | "kept" | "skipped"; reason?: string; role?: Material["role"]; bytes?: number }
 export interface Preview { id: string; source: Source; entries: ImportEntry[]; expires_at: number }
-export interface Receipt { id: string; source_id: string; added: number; updated: number; unchanged: number; skipped: number; material_ids: string[]; entries: ImportEntry[] }
+export interface Receipt { id: string; source_id: string; added: number; updated: number; unchanged: number; kept: number; skipped: number; material_ids: string[]; entries: ImportEntry[] }
 export interface Link { target: string; label: string; status: "resolved" | "missing" | "ambiguous" | "external" | "unsafe"; material_id?: string }
 /**
  * Cognia's own error codes, every one `cognia.<reason>`. The kind is the sort of failure; the Host's edge turns it into the status (plugin SDK

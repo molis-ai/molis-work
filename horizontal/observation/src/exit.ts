@@ -7,7 +7,6 @@ import { pendingRecord, type ObservationEnvironment, type PendingEvidence, type 
 /** The action as the kernel described it to its exit: identity, provider and operation (the kernel's `CallDescription`). */
 export interface ExitAction {
   readonly capability_id: string;
-  readonly version: number;
   readonly provider_id?: string;
   readonly operation: string;
   /** An unsent draft's input: when the person saves it, its words are not kept, by rule (OCL-11). */
@@ -63,7 +62,7 @@ const content = (role: string, value: unknown, digestOnly = false): PendingEvide
  * repeats the same read: the key joins the operation, the runtime session, the actor and the action here, the digests in the write batch.
  */
 export function exitRecord(env: ObservationEnvironment, context: ActionCallContext, action: ExitAction, observation: ExitObservation): PendingRecord {
-  const outcome = outcomeOf(observation), reference = `${action.capability_id}@${action.version}`;
+  const outcome = outcomeOf(observation), reference = `${action.capability_id}`;
   const detail: Record<string, string | number | boolean> = { action: reference, operation: action.operation };
   if (!observation.outcome.ok && observation.outcome.code) detail.code = observation.outcome.code;
   if (observation.handler_started) detail.duration_ms = Math.max(0, Math.round(observation.ended_at - observation.started_at));

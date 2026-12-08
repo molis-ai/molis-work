@@ -55,10 +55,10 @@ test("S-07 W3-07-7-02 management HTTP keeps its body closed, trusts the catalog 
     [{ ...base, database_path: other.database_path }, "actions.scope_mismatch"],
     [{ ...base, project_id: other.project_id }, "actions.scope_mismatch"],
     [{ ...base, capability: { ...base.capability, provider_id: "forged" } }, "actions.input_invalid"],
-    // Only the platform's review operations at their current version (44B: no plugin declares management actions).
-    [{ ...base, capability: { ...base.capability, version: 2 } }, "actions.missing"],
-    [{ ...base, capability: { ...base.capability, version: 3 } }, "actions.missing"],
-    [{ ...base, capability: { capability_id: "goals.progress.record", version: 1 } }, "actions.missing"],
+    // Only the platform's review operations with closed capability shape (44B: no plugin declares management actions; SLIM-08: no action version).
+    [{ ...base, capability: { ...base.capability, version: 2 } }, "actions.input_invalid"],
+    [{ ...base, capability: { ...base.capability, version: 3 } }, "actions.input_invalid"],
+    [{ ...base, capability: { capability_id: "goals.progress.record" } }, "actions.missing"],
   ];
   for (const [body, code] of cases) {
     const reply = await env.post(body); assert.ok(reply.status >= 400); assert.equal(reply.body.code, code);

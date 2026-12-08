@@ -2,8 +2,8 @@ import { connectionNeedHtml, type ConnectionNeedView } from "@molis-ai/molis-wor
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantCard } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { MolisWorkLocalHost } from "../project-host.js";
-import { connectorManagementActions } from "../connector-management-actions.js";
-import { listConnectorSettingsCards } from "../connector-directory.js";
+import { connectorManagementActions } from "../connectors/actions.js";
+import { listConnectorSettingsCards } from "../connectors/directory.js";
 import { localWebActionContext } from "../local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "../local-owner-permissions.js";
 import { assistantErrors } from "./assistant-errors.js";
@@ -28,7 +28,7 @@ export async function assistantConnectionCard(host: MolisWorkLocalHost, home: st
   const reference = work.project_ref;
   const caller = { ...await localWebActionContext(host, reference, LOCAL_OWNER_PERMISSIONS), ...(work.session_id ? { runtime_session_id: work.session_id } : {}) };
   const client = reference ? host.actionClient(reference) : host.homeActionClient();
-  const call = async (definition: ActionDefinition) => await client.invoke(caller, { capability_id: definition.capability_id, version: definition.version, provider_id: "system.connectors" }, { authorization_id: id }) as { status: string; setup?: Setup };
+  const call = async (definition: ActionDefinition) => await client.invoke(caller, { capability_id: definition.capability_id, provider_id: "system.connectors" }, { authorization_id: id }) as { status: string; setup?: Setup };
   let status: Awaited<ReturnType<typeof call>>;
   // Cancelling someone else's request is refused as it is (the caller hears why); reading one only falls back to the link.
   if (step === "cancel") status = await call(connectorManagementActions.cancel);

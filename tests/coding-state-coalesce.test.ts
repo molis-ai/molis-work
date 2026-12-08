@@ -5,7 +5,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
+import { LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, recordShippedEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { agentHostCapabilities as agent, type AgentSessionMessage } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions, projectSettingsCapabilities } from "@molis-ai/molis-work-contracts/modules/projects";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
@@ -13,14 +14,42 @@ import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 
 test("however many pages poll the Coding directory at once, one read runs and at most one waits; a request mid-read gets the next read", { timeout: 30_000 }, async () => {
-  const root = mkdtempSync(join(tmpdir(), "coding-state-coalesce-")), dbPath = join(root, "board.db");
-  await seedConfiguredModels(root); seedDemoBoard(dbPath); const store = new LocalProjectDatabase(dbPath);
-  const sessions = codingSessions(root, DEMO_PROJECT_ID);
+  const root = mkdtempSync(join(tmpdir(), "coding-state-coalesce-"));
+  const catalog = await openMolisWorkProjectCatalog({ homeDirectory: root });
+  const project = await catalog.createProject({ display_name: "Coding state coalesce", actor_id: "web-user" });
+  catalog.addProjectPlugin({ project_id: project.project_id, plugin_id: "coding", actor_id: "web-user" });
+  const enabledPlugins = catalog.listProjectPlugins(project.project_id);
+  catalog.close();
+  await recordShippedEnabledConsentAtHome(root, project.project_id, enabledPlugins);
+  const projectId = project.project_id, dbPath = project.database_path;
+  await seedConfiguredModels(root); seedDemoBoard(dbPath, projectId); const store = new LocalProjectDatabase(dbPath);
+  const sessions = codingSessions(root, projectId);
   for (const id of ["a", "b", "c"]) {
-    await sessions.create(noEffect, { project_id: DEMO_PROJECT_ID, session_id: id, title: `会话 ${id}`, runtime_id: "prologue", at: new Date().toISOString() });
-    await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, id, `sdk-${id}`, new Date().toISOString());
+    await sessions.create(noEffect, { project_id: projectId, session_id: id, title: `会话 ${id}`, runtime_id: "prologue", at: new Date().toISOString() });
+    await sessions.setRuntimeSession(noEffect, projectId, id, `sdk-${id}`, new Date().toISOString());
   }
   let reads = 0, inFlight = 0, most = 0; const batches: string[][] = [];
+  const actions = pluginActions(store, projectId);
+  actions.registry.registerProvider({
+    provider: { provider_id: "agent-host-status-fixture", title: "Agent 宿主", kind: "system" },
+    definitions: [agent.readSessionStatuses],
+    handlers: [{ ...agent.readSessionStatuses, handle: async (caller, input) => {
+      // Keep the activation's 5s background `observe` job (a writable background job with `query_only: undefined`)
+      // from racing this polling-only test on slow CI hosts; HTTP `/state` polls run inside the read-only `coding.state`
+      // query (`query_only: true`) and still execute every status read and projection assertion in full.
+      if (!caller.query_only) {
+        await new Promise<never>((_resolve, reject) => {
+          if (caller.signal?.aborted) { reject(caller.signal.reason); return; }
+          caller.signal?.addEventListener("abort", () => reject(caller.signal!.reason), { once: true });
+        });
+      }
+      const ids = (input as [string, string[]])[1];
+      batches.push([...ids]);
+      // One session is mid-review, one has never run, and one cannot be read.
+      return ids.map(session_id => session_id === "sdk-a" ? { session_id, latest_phase: "awaiting-review", recovery: false, checkpoint_busy: false, steps: { mine: 1, subtasks: 1, unowned: 0 } }
+        : session_id === "sdk-b" ? { session_id, latest_phase: null, recovery: false, checkpoint_busy: true } : { session_id, error: "读不到" });
+    } }],
+  });
   const agentHost = { async invoke<Input, Output>(definition: { capability_id: string }, _args: Input): Promise<Output> {
     if (definition.capability_id === projectSettingsCapabilities.runtime.capability_id) return null as Output;
     if (definition.capability_id === agent.listRuntimes.capability_id) {
@@ -30,21 +59,15 @@ test("however many pages poll the Coding directory at once, one read runs and at
       inFlight--;
       return [{ runtime_id: "prologue", capabilities: { mcp: "unsupported" } }] as Output;
     }
-    if (definition.capability_id === agent.readSessionStatuses.capability_id) {
-      batches.push([...(_args as unknown as [string, string[]])[1]]);
-      // One session is mid-review, one has never run, and one cannot be read.
-      return (_args as unknown as [string, string[]])[1].map(session_id => session_id === "sdk-a" ? { session_id, latest_phase: "awaiting-review", recovery: false, checkpoint_busy: false, steps: { mine: 1, subtasks: 1, unowned: 0 } }
-        : session_id === "sdk-b" ? { session_id, latest_phase: null, recovery: false, checkpoint_busy: true } : { session_id, error: "读不到" }) as Output;
-    }
     if (definition.capability_id === projectDirectoryActions.get.capability_id) return [] as Output;
     if (definition.capability_id === agent.availableRoles.capability_id) return [{ role_id: "builder", available: true }] as Output;
     if (definition.capability_id === agent.listActions.capability_id) return [] as Output;
     throw new Error(`Unexpected capability ${definition.capability_id}`);
   } };
-  const host = () => withFakeAgentHost({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions: pluginActions(store, DEMO_PROJECT_ID), actorId: "web-user",
+  const host = () => withFakeAgentHost({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId, actions, actorId: "web-user",
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
     agentHost,
-  }, [], PROJECT_SETTINGS_READS);
+  }, [agent.readSessionStatuses], PROJECT_SETTINGS_READS);
   const server = createServer((request, response) => { void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), host()).catch(error => { response.writeHead(500); response.end(String(error)); }); });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
@@ -76,7 +99,7 @@ test("however many pages poll the Coding directory at once, one read runs and at
     await state();
     assert.equal(reads, 3);
     assert.equal(sessions.stepsOf("a"), null, "polling never persists the projected steps");
-  } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
+  } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, projectId); store.close(); rmSync(root, { recursive: true, force: true }); }
 });
 
 // PG-054 (specs/archive/repository-anti-corruption/privileges.md): Coding names no Runtime. A new session, and the methods and MCP servers the

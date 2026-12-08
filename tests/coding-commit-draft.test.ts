@@ -11,6 +11,7 @@ import { draftText, homeAgentDefinitions, rememberUiLocale } from "@molis-ai/mol
 import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 
 const run = (task: string, answer: string) => ({ turns: [{ turn_id: "u", kind: "user", text: task, at: null }, { turn_id: "a", kind: "assistant", text: answer, at: null }] }) as unknown as AgentRunView;
 const change = (path: string, before: string | null, after: string, execution = "applied", kind?: "added" | "modified" | "deleted") => ({ files: [{ path, kind: kind ?? (before === null ? "added" : "modified"), added_lines: kind === "deleted" ? 0 : 1, removed_lines: before === null ? 0 : 1, diff: "",
@@ -36,7 +37,7 @@ test("提交说明的材料：计划标题、每轮的要求与结论、实际�
   assert.match(CODING_COMMIT_DRAFT.body, /本轮的回复语言说明/);
 });
 
-test("packed SDK: drafts share their owning Runtime, have no tools and leave no draft workspace", { timeout: 30_000 }, async () => {
+test("packed SDK: drafts share their owning Runtime, have no tools and leave no draft workspace", { timeout: 30_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-draft-")); const bodies: any[] = [];
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
@@ -51,11 +52,11 @@ test("packed SDK: drafts share their owning Runtime, have no tools and leave no 
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "d1cf6e7b-0b18-4d2d-8011-b58cf2e8dc41", appVersion: "1.0.0" }, storageRoot: join(home, "owner-runtime") });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "d1cf6e7b-0b18-4d2d-8011-b58cf2e8dc41", appVersion: "1.0.0" }, storageRoot: join(home, "owner-runtime"), modelConfiguration: async () => null });
   const options = { homeDirectory: home, env: { MOLIS_WORK_TEXT_API_KEY: "test-only", MOLIS_WORK_TEXT_BASE_URL: `http://127.0.0.1:${address.port}`,
     MOLIS_WORK_TEXT_API_FORMAT: "anthropic-messages", MOLIS_WORK_TEXT_MODEL: "fixture" }, resolveInference: async () => adapter.inference };
   // A draft's instruction is always one its plugin registered, while it runs (PG-051): here Form's, so Coding's own prompts stay unused below.
-  const running = (directory: string) => { for (const definition of [createFormPlugin(), createCodingPlugin()]) registerPluginAgentDefinitions({ directory, completeText: () => undefined }, definition, `${definition.manifest.plugin_uuid}-install`); };
+  const running = (directory: string) => { for (const definition of [createFormPlugin(), createCodingPlugin()]) registerPluginAgentDefinitions(testPluginPlatformHome(directory, () => undefined), definition, `${definition.manifest.plugin_uuid}-install`); };
   running(home);
   const fixturePlugin = "320281a5-951e-4d88-8059-982a0578e75e", fixturePrompt = "form.draft-questions";
   const rules = homeAgentDefinitions(home).prompt(`${fixturePlugin}/${fixturePrompt}`).default_body.split("\n")[0]!.slice(0, 20);
@@ -139,6 +140,41 @@ test("packed SDK: drafts share their owning Runtime, have no tools and leave no 
     assert.match(digest, /用和材料相同的语言/, "the digest's Chinese content is still present");
     assert.match(digest, /本轮回复语言：简体中文。给用户的回复/);
     assert.equal(fresh.uses.list(`${pluginId}/coding.history-summary`)[0]!.version, 2);
+
+    // Decision 70: the clock ends only the wait for an answer. A draft that has come back is kept even when every 120 s clock runs
+    // out while its last authority check is still pending; the caller's cancellation at that same point still drops it (C-09).
+    const clocks: Array<() => void> = [], realAbortTimeout = AbortSignal.timeout, realSetTimeout = globalThis.setTimeout;
+    t.mock.method(AbortSignal, "timeout", (milliseconds: number) => {
+      if (milliseconds !== 120_000) return realAbortTimeout(milliseconds);
+      const clock = new AbortController(); clocks.push(() => clock.abort(new DOMException("clock", "TimeoutError"))); return clock.signal;
+    });
+    t.mock.method(globalThis, "setTimeout", (callback: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => {
+      if (delay !== 120_000 || !(new Error().stack ?? "").includes("createExecutionLifetime")) return realSetTimeout(callback, delay, ...args);
+      clocks.push(() => callback(...args)); return realSetTimeout(() => {}, 0);
+    });
+    // The last authority check of a draft is the Host's own once the reply is in hand (`answered`); earlier ones, Prologue's included,
+    // still count as waiting. A plain draft says how many checks there are, so the clock fires at exactly that last one.
+    let checks = 0;
+    await draftText(options, named, { pluginId, beforeDispatch: () => { checks++; } });
+    for (const stop of ["clock", "cancel"] as const) {
+      const sent: number = bodies.length, usesBefore = definitions.uses.list(key).length, controller = new AbortController();
+      let check = 0;
+      const pending = draftText(options, named, { pluginId, signal: controller.signal, beforeDispatch: async () => {
+        if (++check < checks) return;
+        assert.equal(bodies.length, sent + 1, "the last check comes after the model answered");
+        if (stop === "clock") for (const fire of clocks.splice(0)) fire(); else controller.abort();
+        await new Promise(resolve => setImmediate(resolve));
+      } });
+      if (stop === "clock") {
+        assert.equal((await pending).text, "feat: 裸名字也能用 @ 引用\n\n- 放行不带 . 和 / 的名字", "an arrived draft outlives the clock");
+        assert.equal(definitions.uses.list(key).length, usesBefore + 1);
+      } else {
+        await assert.rejects(pending, { name: "AbortError" });
+        assert.equal(definitions.uses.list(key).length, usesBefore, "a draft cancelled after its answer records nothing");
+      }
+      assert.equal(bodies.length, sent + 1);
+    }
+    t.mock.restoreAll();
   } finally {
     await adapter.close(); server.closeAllConnections();
     await new Promise<void>(resolve => server.close(() => resolve())); await rm(home, { recursive: true, force: true });

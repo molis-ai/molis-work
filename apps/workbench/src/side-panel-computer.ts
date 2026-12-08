@@ -122,7 +122,6 @@ export const SIDE_COMPUTER_SCRIPT = String.raw`(() => {
     if(!state.enabled){
       const qs=new URLSearchParams();
       if(projectId)qs.set('project',projectId);
-      if(document.body.dataset.nativeDesktop==='true'||new URLSearchParams(location.search).get('desktop')==='1')qs.set('desktop','1');
       const settingsHref='/settings/assistant'+(qs.size?'?'+qs.toString():'')+'#assistant-computer-title';
       statusHtml=box("workbench.side-panel-computer.assistants-use-computer-off",globalThis.t.text("workbench.side-panel-computer.needs-system-permissions-affects-whole-computer-so-off"))
         +'<p><a class="mw-btn mw-btn--secondary mw-btn--sm" href="'+esc(settingsHref)+'">'+esc(globalThis.t.text("workbench.side-panel-computer.open-assistant-settings"))+'</a></p>';
@@ -183,19 +182,19 @@ export const SIDE_COMPUTER_SCRIPT = String.raw`(() => {
     const doc=row.request.document||{},fields=doc.fields||[],roundAllow=doc.round_allow;
     const canApprove=!held&&row.decisions.approve.available;
     const note=held?globalThis.t.text("workbench.side-panel-computer.while-have-paused-taken-over-step-will-not"):!row.decisions.approve.available?globalThis.say.text(row.decisions.approve.reason):'';
-    const choices=(canApprove?btn('approve',globalThis.t.text("workbench.side-panel-computer.allow-once"),'primary'):'')+(row.decisions.reject.available?btn('reject',globalThis.t.text("workbench.side-panel-computer.dont-allow"),''):'');
+    const choices=!canApprove?(row.decisions.reject.available?btn('reject',globalThis.t.text("workbench.side-panel-computer.dont-allow"),''):''):roundAllow?(btn('approve-permanent',globalThis.t.text("workbench.side-panel-computer.allow-permanent"),'primary')+btn('approve',globalThis.t.text("workbench.side-panel-computer.allow-once"),'')+(row.decisions.reject.available?btn('reject',globalThis.t.text("workbench.side-panel-computer.dont-allow"),'ghost'):'')):(btn('approve',globalThis.t.text("workbench.side-panel-computer.allow-once"),'primary')+(row.decisions.reject.available?btn('reject',globalThis.t.text("workbench.side-panel-computer.dont-allow"),''):''));
     approval.innerHTML='<h2 tabindex="-1">'+esc(globalThis.t.text("workbench.side-panel-computer.assistant-asks-confirm"))+'</h2><p>'+esc(doc.summary||'')+'</p><dl>'+fields.map(f=>'<dt>'+esc(f.label)+'</dt><dd>'+esc(f.value)+'</dd>').join('')+'</dl>'+(note?'<p>'+esc(note)+'</p>':'')
-      +'<div class="side-computer-approval-row">'+choices+'</div>'+(canApprove&&roundAllow?'<div class="side-computer-approval-row">'+btn('approve-round',globalThis.t.text("workbench.side-panel-computer.allow-acting-app-turn",{app:roundAllow.label}),'ghost')+'</div>':'');
+      +'<div class="side-computer-approval-row">'+choices+'</div>';
     approval.hidden=false;
     for(const b of approval.querySelectorAll('[data-computer-review]'))b.disabled=deciding.has(reviewing);
     if(same&&focused)(approval.querySelector('[data-computer-review="'+focused.dataset.computerReview+'"]')||approval.querySelector('h2')).focus({preventScroll:true});
     if(!visible())document.dispatchEvent(new CustomEvent('molis:side-open',{detail:{tab:'computer'}}));
   };
   const btn=(action,label,cls)=>'<button type="button" data-computer-review="'+action+'" class="'+(cls||'')+'">'+esc(label)+'</button>';
-  const decide=async(decision,remember)=>{
+  const decide=async(decision,opts)=>{
     const id=reviewing;if(!id||deciding.has(id))return;
     deciding.add(id);for(const b of approval.querySelectorAll('[data-computer-review]'))b.disabled=true;
-    const body={review_id:id,version:reviewVersion,decision};if(remember)body.remember=remember;
+    const body={review_id:id,version:reviewVersion,decision,...(opts||{})};
     try{
       await molisWorkRequest(routePrefix+'/api/agent/reviews/decide',{body,fallback:globalThis.t.text("workbench.side-panel-computer.answer-was-not-sent")});
       if(reviewing===id){approval.hidden=true;approval.innerHTML='';reviewing=null;reviewMode=null;reviewRow=null;}
@@ -237,7 +236,7 @@ export const SIDE_COMPUTER_SCRIPT = String.raw`(() => {
   const putOnShelf=()=>putComputerRecordOnShelf({request:molisWorkRequest,routePrefix,say,sayError,readText,state});
   root.addEventListener('click',event=>{
     const review=event.target.closest('[data-computer-review]');
-    if(review){if(review.dataset.computerReview==='approve')void decide('approve');else if(review.dataset.computerReview==='approve-round')void decide('approve','app-this-round');else void decide('reject');return;}
+    if(review){if(review.dataset.computerReview==='approve')void decide('approve',{lifespan:'once'});else if(review.dataset.computerReview==='approve-permanent')void decide('approve',{remember:'permanent'});else void decide('reject');return;}
     const act=event.target.closest('[data-computer-action]');if(act){void control(act.dataset.computerAction);return;}
     const grant=event.target.closest('[data-computer-grant]');
     if(grant){void molisWorkRequest(routePrefix+'/api/computer/permissions',{body:{kind:grant.dataset.computerGrant}}).then(()=>say(globalThis.t.text("workbench.side-panel-computer.opened-system-settings-grant-there-come-back-here"))).catch(sayError);return;}

@@ -6,10 +6,10 @@ import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/b
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LOCAL_OWNER_PERMISSIONS, MolisWorkLocalHost, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { NOTES_CLIENT, PACKAGE_CODE, PACKAGE_PLUGIN_ID, newPublisher, signedPackage, withActionNamespace, withStage } from "./fixtures/code-package.js";
+import { NOTES_CLIENT, PACKAGE_CODE, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, withActionNamespace, withStage } from "./fixtures/code-package.js";
 import { SECOND_PLUGIN_ID, mac, person, ref } from "./fixtures/home-sandbox.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
-import { projectInstallation } from "./fixtures/signed-package-host.js";
+import { projectInstallation } from "./fixtures/installed-package-host.js";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 
@@ -32,7 +32,7 @@ async function navHome(t: TestContext) {
   const client = home.host.actionClient(project.reference);
   /** `code`, when given, is the package's code in place of the fixture's. */
   const install = async (pluginId = PACKAGE_PLUGIN_ID, glyph?: string, code?: string) => {
-    const bundle = signedPackage(newPublisher(), (files, manifest) => {
+    const bundle = codeBundle(packageAuthor(), (files, manifest) => {
       if (code !== undefined) files[PLUGIN_PACKAGE_FILES.entry] = code;
       withStage(files, manifest);
       files[PLUGIN_PACKAGE_FILES.client] = NOTES_CLIENT;
@@ -193,7 +193,7 @@ test("RAC-2626 the tool bar's entries are the person's page only: no action view
     assert.ok(!view.includes("home_plugin_nav") && !view.includes("data-home-plugin-open") && !view.includes("data-work-surface-open"), "no navigation data in an action view");
   }
   // A plugin is shown nothing unless the Host issued it its caller (S-15); a context it writes itself is refused before any directory is read.
-  await assert.rejects(h.client.discover({ actor_id: "someone-else", audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, project_id: h.project.project_id, permissions: [] }), (error: unknown) => (error as { code?: string }).code === "host.plugin_caller_invalid");
+  await assert.rejects(async () => h.client.discover({ actor_id: "someone-else", audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, project_id: h.project.project_id, permissions: [] }), (error: unknown) => (error as { code?: string }).code === "host.plugin_caller_invalid");
 });
 
 test("RAC-2621.1 the first request after a start can be a package's page: the project registers its packages once it has started", mac, async t => {
@@ -250,7 +250,7 @@ test("RAC-2621.3 the framed page carries the project page's policy and a project
       const page = await browser.page();
       await page.viewport(1440, 900);
       const child = await pluginFrameBrowser(check, { sessionId: page.sessionId, command: browser.command.bind(browser),
-        on: browser.on.bind(browser), evaluate: page.evaluate.bind(page) }, stage.surface);
+        on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) }, stage.surface);
       await page.command("Page.navigate", { url: `${h.home.origin}${h.projectPath}?openSurface=${encodeURIComponent(stage.surface)}` });
       await child.waitFor("!!document.querySelector('[type=submit]')");
       assert.equal(await child.evaluate(`document.querySelector('[data-field=text]')?.form.querySelector('[type=submit]').textContent.trim()`), "添加");

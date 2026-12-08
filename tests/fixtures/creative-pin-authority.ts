@@ -26,12 +26,12 @@ export async function checkCreativePinAuthority(t: TestContext, owner: PinOwner)
   const archive = () => h.host.withProject(project.reference, ({ artifacts, store }) => [
     artifacts.query.listArtifactVersions(project.project_id, artifactId),
     store.eventCursor(project.project_id),
-    store.db.prepare<[], { n: number }>("SELECT count(*) AS n FROM artifacts_replica_changes").get()?.n,
+    (store.db.prepare("SELECT count(*) AS n FROM artifacts_replica_changes").get() as { n: number } | undefined)?.n,
   ]);
   const changes = () => {
     const library = openSqliteConnection(partitionLibraryFile(h.home, project.project_id, owner.manifest.plugin_uuid), { readonly: true });
     const namespace = pluginSyncNamespace(owner.manifest, owner.manifest.sync!.collections[0]!.id);
-    try { return library.prepare(`SELECT count(*) AS n FROM ${namespace}_replica_changes`).get()?.n; }
+    try { return (library.prepare(`SELECT count(*) AS n FROM ${namespace}_replica_changes`).get() as { n: number } | undefined)?.n; }
     finally { library.close(); }
   };
   const before = await read(id), artifactsBefore = await archive(), homeChanges = changes();
@@ -46,7 +46,7 @@ export async function checkCreativePinAuthority(t: TestContext, owner: PinOwner)
     return result;
   });
 
-  const stageSql = { pinned: /^\s*INSERT INTO library_artifact_versions\b/iu, associated: /^UPDATE OR ABORT molis_home\./iu };
+  const stageSql = { pinned: /^\s*INSERT INTO artifact_versions\b/iu, associated: /^\s*UPDATE\b/iu };
   // Refuse through the original caller guard. A separate Host test replaces the installation generation.
   for (const [stage, sql] of Object.entries(stageSql)) for (const change of ["cancel", "revoke", "replace"] as const) {
     const controller = new AbortController(), label = stage + " " + change;
@@ -56,7 +56,7 @@ export async function checkCreativePinAuthority(t: TestContext, owner: PinOwner)
       if (stale) throw new ActionError(change === "replace" ? "actions.provider_changed" : "actions.forbidden", label);
     } };
     afterWrite = statement => {
-      if (!sql.test(statement) || stage === "associated" && !statement.includes(`"${owner.table}"`)) return;
+      if (!sql.test(statement) || stage === "associated" && !statement.includes(owner.table)) return;
       afterWrite = undefined;
       if (change === "cancel") controller.abort();
       else stale = true;

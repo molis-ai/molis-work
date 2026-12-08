@@ -9,7 +9,8 @@ import test, { type TestContext } from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { rollbackPreservingError, sqliteErrorName, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { openTestSqlite as open } from "@molis-ai/molis-work-test-kit/sqlite";
-import { openPluginDatabase } from "@molis-ai/molis-work-app-local-host";
+import { openPartitionPluginDatabase, partitionPluginScope } from "@molis-ai/molis-work-app-local-host";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 const OFFICIAL_LOCKED_NODE = process.release.sourceUrl?.startsWith("https://nodejs.org/") && process.version === `v${readFileSync(".nvmrc", "utf8").trim()}`;
 
@@ -380,15 +381,21 @@ test("SQLD-02 BL-home-library-second-statement a plugin's library in the Home is
   assert.deepEqual((raw.prepare("SELECT v FROM t").all() as { v: string }[]).map(row => row.v), ["kept", "first"], "the driver compiles only the first and says nothing");
   const home = directory(t);
   const pluginUuid = "5d0f4b52-8f8e-4c1a-9a43-1f0c2a7e6b31";
-  const library = openPluginDatabase(home, pluginUuid, { version: 1, read_permission: "probe:read", write_permission: "probe:write", schema: "CREATE TABLE t (v TEXT NOT NULL);" },
-    () => {}, { install_id: "conformance-probe", installation_generation: "1" });
+  const scope = partitionPluginScope(home, "personal", pluginUuid, "conformance-probe");
+  const manifest: PluginManifest = {
+    plugin_uuid: pluginUuid, name: "Probe", kind: "app", publisher: { publisher_id: "test" },
+    entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, routes: [],
+    databases: { partition: { version: 1, read_permission: "probe:read", write_permission: "probe:write", schema: "CREATE TABLE t (v TEXT NOT NULL);" } },
+  };
+  const library = openPartitionPluginDatabase(scope, home, manifest, () => {}, { install_id: "conformance-probe", installation_generation: "1" });
   t.after(() => library.close());
   const { client } = library, TWO = /more than one statement/u;
   await client.transaction(async () => {}, tx => tx.run("INSERT INTO t (v) VALUES ('kept')"));
   await assert.rejects(client.transaction(async () => {}, tx => tx.run("INSERT INTO t (v) VALUES ('first'); DELETE FROM t")), TWO);
   assert.throws(() => client.all("SELECT v FROM t; DELETE FROM t"), TWO);
   await client.transaction(async () => {}, tx => tx.run("INSERT INTO t (v) VALUES ('one'); -- 尾注\n"));
-  const file = new DatabaseSync(join(home, "libraries", `${pluginUuid}.db`), { readOnly: true });
+  const file = new DatabaseSync(scope.libraryPath(), { readOnly: true });
   try { assert.deepEqual(file.prepare("SELECT v FROM t ORDER BY rowid").all().map(row => row.v), ["kept", "one"]); } finally { file.close(); }
 });
 
@@ -399,7 +406,7 @@ test("D0056 D0294 rollback failure preserves the transaction error and its cause
   const exec = driver.exec.bind(driver);
   t.mock.method(driver, "exec", (sql: string) => { if (sql === "ROLLBACK") throw rollback; return exec(sql); });
   assert.throws(() => db.transaction(() => { throw original; })(), error => error === original);
-  assert.equal(original.cause?.message, "original cause");
+  assert.equal((original.cause as Error | undefined)?.message, "original cause");
   assert.equal(Reflect.get(original, "rollbackError"), rollback);
   assert.equal(Object.keys(original).includes("rollbackError"), false, "cleanup diagnostic is not serialized as response data");
   for (const error of ["primitive", null, Object.freeze(new Error("frozen"))]) {

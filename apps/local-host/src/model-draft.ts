@@ -25,7 +25,9 @@ export async function draftText(options: HostTextOptions, input: AgentDraftTextR
   }
   if (typeof input.prompt !== "string" || !/^[a-z0-9][a-z0-9.-]*$/u.test(input.prompt)) throw new ActionError("actions.input_invalid", "起草需要一份已登记的指令");
   if (!execution.pluginId) throw new ActionError("actions.host_context_missing", "登记指令需要原插件调用身份");
-  const lifetime = createExecutionLifetime({ signal: execution.signal, timeout: { milliseconds: 120_000, reason: new ActionError("actions.timeout", "起草超过两分钟，已停止，可重试") } });
+  // Only the caller's cancellation or revocation ends this lifetime. The clock lives in `hostTextGeneration` (`timeoutMs`), where it ends
+  // only the wait for an answer: a draft that has come back is kept, however late (decision 70).
+  const lifetime = createExecutionLifetime({ signal: execution.signal });
   try {
     lifetime.assertActive();
     const home = options.homeDirectory ?? resolveConfiguredHome(), locale = modelRoundLocale(home);

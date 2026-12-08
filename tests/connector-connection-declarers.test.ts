@@ -64,7 +64,7 @@ test("RAC-2520 removing a connection keeps its pin with the record, and the tabl
     store.remove(connection.connection_id);
     return connection;
   });
-  const db = new DatabaseSync(homeSqlitePath(directory, "connectors"));
+  const db = new DatabaseSync(homeSqlitePath(directory, "home"));
   t.after(() => { if (db.isOpen) db.close(); });
   const rows = db.prepare("SELECT connection_id, plugin_id, install_id, plugin_title FROM connector_connection_declarers").all();
   assert.deepEqual(rows.map(row => ({ ...row })), [{ connection_id: made.connection_id, ...declarer }], "the soft-deleted record keeps its pin");
@@ -82,7 +82,7 @@ test("RAC-2520 a connection and its pin are written in one transaction: when the
   assert.ok(before.sealed);
   assert.equal(before.value, sentinelValue);
   withConnectorConnections(directory, () => undefined);
-  const db = new DatabaseSync(homeSqlitePath(directory, "connectors"));
+  const db = new DatabaseSync(homeSqlitePath(directory, "home"));
   t.after(() => { if (db.isOpen) db.close(); });
   // The connection row goes in first; a refusal on the pin's insert must take it back out.
   db.exec("CREATE TRIGGER refuse_pin BEFORE INSERT ON connector_connection_declarers BEGIN SELECT RAISE(ABORT, 'pin refused'); END");

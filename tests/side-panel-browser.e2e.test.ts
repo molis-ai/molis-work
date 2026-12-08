@@ -12,7 +12,9 @@ import { BrowserHost, type BrowserListener, type BrowserPage } from "../apps/loc
 import { createBrowserSurfaceDriver } from "../apps/local-host/dist/browser/surface-driver.js";
 import { locateBrowser } from "../apps/local-host/dist/browser/locate.js";
 import { BROWSER_SOCKET_PATH, type BrowserClientMessage, type BrowserPageState, type BrowserServerMessage } from "@molis-ai/molis-work-contracts/services/browser";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+
+const sharedUiChrome = sharedGoalChrome();
 import { locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -61,7 +63,7 @@ const centre = async (page: BrowserPage, selector: string) => {
 };
 
 test("RAC-115: a real input protocol refusal reaches the existing socket, stays private and permits the next explicit input", { timeout: 120_000 }, async t => {
-  const ui = await openGoalBrowser(t, true, undefined, null); if (!ui) return;
+  const ui = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome: sharedUiChrome }); if (!ui) return;
   const chrome = locateTestChrome(); assert.ok(chrome); assert.ok(ui.projectId);
   const home = await mkdtemp(join(tmpdir(), "browser-input-owner-"));
   const site = await serve("<!doctype html><title>RAC115 input</title><input id='probe' autofocus>");
@@ -159,7 +161,7 @@ test("RAC-115: a real input protocol refusal reaches the existing socket, stays 
 // arrived meanwhile used to find no page and be dropped (07-S1 full run 42266539848). A refused scheme answers without starting a
 // browser, so the answer shows the navigate reached the page.
 test("PFG-22: a navigate sent in the same tick as the watch that binds the page reaches that page", { timeout: 60_000 }, async t => {
-  const ui = await openGoalBrowser(t, true, undefined, null); if (!ui) return;
+  const ui = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome: sharedUiChrome }); if (!ui) return;
   assert.ok(ui.projectId);
   const messages: BrowserServerMessage[] = [];
   const socket = new WebSocket(ui.origin.replace(/^http/u, "ws") + BROWSER_SOCKET_PATH, { headers: { Origin: ui.origin } });
@@ -178,7 +180,7 @@ test("PFG-22: a navigate sent in the same tick as the watch that binds the page 
 });
 
 test("R5B-01/03: real page and browser process crashes retain their distinct recovery controls", { timeout: 120_000 }, async t => {
-  const ui = await openGoalBrowser(t, true, undefined, null); if (!ui) return;
+  const ui = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome: sharedUiChrome }); if (!ui) return;
   await ui.command("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
     const Native=window.WebSocket;window.browserRecoveryMessages=[];
     window.WebSocket=class extends Native {constructor(...args){super(...args);if(String(args[0]).endsWith('/browser'))window.browserRecoverySocket=this;}
@@ -512,7 +514,7 @@ test("the side panel browser shows and drives a real page, and the Assistant's d
     const alertButton = await centre(page, "#alert");
     await page.input({ type: "mouse", event: "down", x: alertButton.x, y: alertButton.y, button: "left", buttons: 1, click_count: 1, modifiers: 0 });
     void page.input({ type: "mouse", event: "up", x: alertButton.x, y: alertButton.y, button: "left", buttons: 0, click_count: 1, modifiers: 0 });
-    const dialog = (await until(() => state, value => !!value?.dialog, "the dialog")).dialog!;
+    const dialog = (await until(() => state, value => !!value?.dialog, "the dialog"))!.dialog!;
     assert.equal(dialog.message, "确认一下");
     await page.answerDialog(dialog.id, true);
     await until(() => state, value => !value?.dialog, "the dialog to close");

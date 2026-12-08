@@ -1,7 +1,6 @@
-import { mkdirSync, chmodSync, existsSync } from "node:fs";
+import { mkdirSync, chmodSync } from "node:fs";
 import { join } from "node:path";
-import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import { applySqliteBaseline, checkSqliteBaselineVersion, LocalSqliteStorage, type SqliteBaseline, type SqliteDatabase, describeSqliteSchema, describeSqliteBaseline } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, LocalSqliteStorage, type SqliteBaseline, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { IM_SCHEMA_SQL } from "./im/schema.js";
 export type ServerDatabase = SqliteDatabase;
 const SERVER_SCHEMA_SQL = `
@@ -27,27 +26,11 @@ const SERVER_SCHEMA_SQL = `
  * A new database gets it with the version; one at another version is refused, never upgraded in place.
  */
 export const SERVER_DATABASE_BASELINE: SqliteBaseline = { version: 1, schema: SERVER_SCHEMA_SQL + IM_SCHEMA_SQL };
-const databaseErrors = defineErrorCodes("im.database", { structure_invalid: "invalid" });
-let baselineShape: string | undefined;
-const expectedShape = () => baselineShape ??= JSON.stringify(describeSqliteBaseline(SERVER_DATABASE_BASELINE));
-
-/** Refuse an existing wrong version/shape before a writable connection can change its journal mode or identity. */
-function inspectServerFile(file: string): string {
-  if (!existsSync(file)) return file;
-  const inspection = new LocalSqliteStorage(file, { readonly: true });
-  try {
-    // Unlike a project library, the server's file holds nothing beyond its baseline: the shape must match exactly.
-    if (checkSqliteBaselineVersion(inspection.db, file, SERVER_DATABASE_BASELINE) && JSON.stringify(describeSqliteSchema(inspection.db)) !== expectedShape()) {
-      throw databaseErrors.structure_invalid("讨论库结构不符合当前完整基线，不会打开或修补");
-    }
-    return file;
-  } finally { inspection.close(); }
-}
 
 /** Public identity and transport facts only; never a replica of a private Home. */
 export function openServerDatabase(directory: string): LocalSqliteStorage {
   mkdirSync(directory, { recursive: true, mode: 0o700 });
-  const storage = new LocalSqliteStorage(inspectServerFile(join(directory, "server.sqlite")));
+  const storage = new LocalSqliteStorage(join(directory, "server.sqlite"));
   try {
     chmodSync(storage.path, 0o600);
     applySqliteBaseline(storage.db, storage.path, SERVER_DATABASE_BASELINE);

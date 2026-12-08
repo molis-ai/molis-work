@@ -2,25 +2,28 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { ensureSystemAgentService, readMcpToolPreference } from "@molis-ai/molis-work-app-local-host";
+import { ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PAGES_PLUGIN_ID, pagesActions } from "@molis-ai/molis-work-plugin-pages";
-import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { openWork, putInput, seedWork, waitWork } from "./fixtures/assistant-send-journey.js";
 import { assistantTextModel } from "./fixtures/assistant-text-model.js";
-import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 import { openTestHome } from "./fixtures/test-home.js";
-import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
+import { clientGrants } from "./fixtures/mcp-client-grants.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
+import { shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
+
+const chrome = sharedGoalChrome();
 
 test("H1/APR-12: the authorization manager shows the original source, revokes the original grant, and fits at all agreed sizes", { timeout: 110_000 }, async t => {
   const f = await openTestHome(t), project = await f.createProject("Permission browser project", ["todo"]);
-  const capability = await f.web.get<{ capabilities: Array<{ capability_id: string; version: number; provider_id: string; expected: string }> }>(
+  const capability = await f.web.get<{ capabilities: Array<{ capability_id: string; provider_id: string; expected: string }> }>(
     `/projects/${project.project_id}/api/assistant/capabilities`);
-  const { capability_id, version, provider_id } = capability.capabilities.find(row => row.capability_id === "todo.items.create")!;
-  // Todo runs in each space it is enabled in (batch 108), so its action is granted for that project, not across the Home.
-  await f.web.post("/api/settings/mcp/actions", { capability_id, version, provider_id, client_id: "runtime:browser-authorization",
-    project_id: project.project_id, enabled: true, expected: { expected_absent: true } });
+  const { capability_id, provider_id } = capability.capabilities.find(row => row.capability_id === "todo.items.create")!;
+  // Todo runs in each space it is enabled in (batch 108), so its action is allowed for that project, not across the Home: one grant of the
+  // permission service, the one row the manager lists for this client.
+  await f.web.post("/api/settings/mcp/actions", { capability_id, provider_id, client_id: "runtime:browser-authorization",
+    project_id: project.project_id, enabled: true });
   const { agentHost } = ensureSystemAgentService(f.host, f.home);
   await ensureSystemAgentService(f.host, f.home).mcpLibrary();
   const queue = agentHost.reviews, reviewId = "authorization-manager-browser-review";
@@ -32,11 +35,13 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
   queue.registerDecisionHandler(reviewId, async (_input, commit) => commit(), async () => () => true);
   await queue.respond({ review_id: reviewId, version: review.reference.version, decision: "approve", actor_id: LOCAL_PERSON_ACTOR_ID });
 
-  const profile = join(f.home, "authorization-browser"); await mkdir(profile);
-  const browser = await ChromeHarness.start(profile, { executable: requiredHeadlessTestBrowser() });
-  t.after(() => browser.close());
-  const page = await browser.page(), pagePath = "/settings/authorizations";
-  const list = "[data-authorization-list]", detail = "[data-authorization-detail]", rows = list + " .authorization-row";
+  const harness = await chrome.harness();
+  assert.ok(harness, "Chrome is required for authorization settings E2E");
+  const context = await harness.context();
+  t.after(() => context.close());
+  const page = await context.page(), pagePath = "/settings/authorizations";
+  const list = "[data-authorization-list]", rows = list + " .authorization-row";
+  const reviewsDisclosure = "[data-authorization-reviews-disclosure]", reviewsBody = "[data-authorization-reviews-body]";
   const go = async (path: string) => {
     await page.evaluate("globalThis.previousAuthorizationPage = true");
     await page.command("Page.navigate", { url: f.origin + path });
@@ -47,9 +52,11 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
       select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
   };
   const shots = join(process.cwd(), ".impeccable", "qa", "review", "authorization-manager");
-  await mkdir(shots, { recursive: true });
+  const saveShots = shouldSaveReviewScreenshots();
+  if (saveShots) await mkdir(shots, { recursive: true });
   const capture = async (name: string) => {
     assert.equal(await page.evaluate("document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1"), true, name);
+    if (!saveShots) return;
     const shot = await page.command<{ data: string }>("Page.captureScreenshot", { format: "png" });
     await writeFile(join(shots, name + ".png"), Buffer.from(shot.data, "base64"));
   };
@@ -60,10 +67,6 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
       await page.command("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: false });
       await page.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
       await page.wait(`getComputedStyle(document.body).colorScheme.includes(${JSON.stringify(theme)})`);
-      await page.click(rows);
-      await page.wait(`!!document.querySelector(${JSON.stringify(detail + " h2")})`);
-      assert.equal(await page.evaluate(`document.querySelector(${JSON.stringify(rows)})?.getAttribute("aria-current")`), "true");
-      assert.equal(await page.evaluate("document.querySelectorAll('.authorization-tools [data-mw-select-picker]').length"), 3);
       assert.doesNotMatch(await page.evaluate<string>(`document.querySelector(${JSON.stringify(rows + " strong")})?.textContent ?? ""`), /^todo\.items\.create$/);
       if (width === 1440) {
         const spread = await page.evaluate<number>(`(() => {
@@ -73,36 +76,31 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
         })()`);
         assert.ok(spread < 8, `toolbar controls sit on one row at 1440px (got delta ${spread})`);
       }
-      if (width === 390) assert.equal(await page.evaluate(`document.activeElement.matches(${JSON.stringify(detail)})`), true);
       await capture(`grants-${locale}-${width}-${theme}`);
-      await page.click('[data-authorization-view="reviews"]');
-      assert.equal(await page.evaluate("document.querySelector('.authorization-owner-select')?.getClientRects().length ?? 0"), 0);
-      await page.wait(`!document.querySelector('[data-authorization-list][aria-busy]') && document.querySelector(${JSON.stringify(list)})?.textContent.includes('Review a note title')`);
+      // Draft B: bottom expandable read-only "过去的审批" disclosure (no top tabs).
+      await page.evaluate(`(() => { const d = document.querySelector(${JSON.stringify(reviewsDisclosure)}); if (!d.open) d.open = true; })()`);
+      await page.wait(`!document.querySelector(${JSON.stringify(reviewsBody + "[aria-busy]")}) && document.querySelector(${JSON.stringify(reviewsBody)})?.textContent.includes('Review a note title')`);
       await selectProject();
-      await page.wait(`!document.querySelector('[data-authorization-list][aria-busy]') && document.querySelector(${JSON.stringify(list)})?.textContent.includes('Review a note title')`);
-      await page.click(rows);
-      const reviewDetailText = await page.evaluate<string>(`document.querySelector(${JSON.stringify(detail)})?.innerText ?? ""`);
-      assert.match(reviewDetailText, locale === "en" ? /person|human/i : /本人|人工/);
+      await page.wait(`!document.querySelector('[data-authorization-list][aria-busy]') && !document.querySelector(${JSON.stringify(reviewsBody + "[aria-busy]")}) && document.querySelector(${JSON.stringify(reviewsBody)})?.textContent.includes('Review a note title')`);
+      const reviewDetailText = await page.evaluate<string>(`document.querySelector(${JSON.stringify(reviewsBody)})?.innerText ?? ""`);
+      assert.match(reviewDetailText, locale === "en" ? /person|human|You/i : /本人|人工/);
       assert.doesNotMatch(reviewDetailText, /local:person|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/);
       await capture(`source-${locale}-${width}-${theme}`);
-      await page.evaluate("(() => { const select = document.querySelector('[data-authorization-project]'); select.value = ''; })()");
-      await page.click('[data-authorization-view="grants"]');
+      await page.evaluate("(() => { const select = document.querySelector('[data-authorization-project]'); select.value = ''; select.dispatchEvent(new Event('change', { bubbles: true })); })()");
       await page.wait(`!document.querySelector('[data-authorization-list][aria-busy]') && !!document.querySelector(${JSON.stringify(rows)})`);
     }
   }
 
-  await page.click(rows);
-  await page.wait(`!!document.querySelector(${JSON.stringify(detail + " button.mw-btn--danger-outline")})`);
-  await page.click(detail + " button.mw-btn--danger-outline");
-  await page.wait(`[...document.querySelectorAll(${JSON.stringify(detail + " button.mw-btn--danger-outline")})].some(button => !button.hidden)`);
-  await page.click(detail + " button.mw-btn--danger-outline:not([hidden])");
-  await page.wait(`/revoked|withdrawn/i.test(document.querySelector(${JSON.stringify(detail)})?.textContent ?? "")`);
-  assert.equal((await readMcpToolPreference(f.home)).action_grants.find(row => row.client_id === "runtime:browser-authorization")?.enabled, false);
+  await page.click(rows + " [data-authorization-revoke]");
+  await page.wait(`!!document.querySelector('[data-authorization-toast]:not([hidden])')`);
+  assert.deepEqual((await clientGrants(f.host, "runtime:browser-authorization")).filter(row => row.capability === `action:${capability_id}`), [],
+    "the original grant is taken back from the permission service");
 });
 
 test("H1/APR-11: choose Pages permissions, narrow them in the manager, and revoke the remaining scope", { timeout: 240_000 }, async t => {
   let model!: Awaited<ReturnType<typeof assistantTextModel>>;
   const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, {
+    chrome,
     projectPlugins: ["pages"],
     prepareHome: async home => { model = await assistantTextModel(t, home, "准备好了。"); model.finish(); },
   });
@@ -124,7 +122,7 @@ test("H1/APR-11: choose Pages permissions, narrow them in the manager, and revok
   await go(`/locale?lang=zh&next=${encodeURIComponent(projectPath)}`);
   const workId = await seedWork(browser, "按有限权限整理项目文档");
   await openWork(browser, workId);
-  const action = { capability_id: pagesActions.update.capability_id, version: pagesActions.update.version, provider_id: PAGES_PLUGIN_ID };
+  const action = { capability_id: pagesActions.update.capability_id, provider_id: PAGES_PLUGIN_ID };
   const send = async (text: string, fields: Record<string, unknown>) => {
     model.change(action, { id: document.id, ...fields });
     await putInput(browser, text);
@@ -164,17 +162,15 @@ test("H1/APR-11: choose Pages permissions, narrow them in the manager, and revok
     await go(language ? `/locale?lang=${language}&next=${encodeURIComponent(path)}` : path);
     await waitFor(`!!document.querySelector(${JSON.stringify(row)})`);
     assert.equal(await evaluate("document.querySelector('[data-authorization-project]')?.value"), projectId);
-    await click(row);
+    await click(row + " .up-grant-actions button:first-of-type");
   };
   await openManager("en");
   await waitFor(`document.querySelectorAll('${operationCheckboxes}').length === 2`);
   assert.deepEqual(await labels(), ["Edit documents", "Move documents"]);
-  assert.match(await evaluate<string>(`document.querySelector('${detail}')?.innerText ?? ""`), /Assistant/);
   assert.doesNotMatch(await evaluate<string>(`document.querySelector('${detail}')?.innerText ?? ""`), /助理|local:person|[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}/);
   await openManager("zh");
   await waitFor(`document.querySelectorAll('${operationCheckboxes}').length === 2`);
   assert.deepEqual(await labels(), ["编辑文档", "移动文档"]);
-  assert.match(await evaluate<string>(`document.querySelector('${detail}')?.innerText ?? ""`), /助理/);
   const narrow = detail + " .authorization-actions > button:first-of-type";
   assert.equal(await evaluate(`document.querySelector('${narrow}').disabled`), true);
   await click(detail + " .authorization-operation:nth-of-type(2) > label > input");
@@ -201,8 +197,7 @@ test("H1/APR-11: choose Pages permissions, narrow them in the manager, and revok
 
   await openManager();
   await waitFor(`document.querySelectorAll('${operationCheckboxes}').length === 1`);
-  await click(detail + " .authorization-actions > button.mw-btn--danger-outline");
-  await click(detail + " .authorization-confirm button.mw-btn--danger-outline");
+  await click(row + " [data-authorization-revoke]");
   await waitFor(`document.querySelector(${JSON.stringify(row)})?.textContent.includes('已撤销')`);
   await go(projectPath);
   await openWork(browser, workId);

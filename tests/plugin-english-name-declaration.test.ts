@@ -18,9 +18,9 @@ const view = (pluginId: string, id: string, slot: string, title: string, extra: 
   ({ view_id: id, slot, title, contribution_id: `${pluginId}.${id}`, icon: "list", ...extra });
 const manifestOf = (id: string, name: string, views: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}, locales = true) => ({
   plugin_uuid: id, version: "1.0.0", name, kind: "app",
-  publisher: { publisher_id: "example", signature: "example-signature" },
+  publisher: { publisher_id: "example" },
   entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-  permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+  permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
   ...extra, ui: { contributions: views.map(item => item.contribution_id), views, ...(locales ? { locales: { default: "zh", available: ["zh", "en"], text_prefix: PREFIXES[id] ?? "images" } } : {}) },
 });
 
@@ -28,12 +28,14 @@ test("FSS-36 RAC-1720 only fixed owner-bound display references replace the old 
   const withName = (name_text: unknown, locales = true) => manifestOf(LEDGER, "账本", [view(LEDGER, "nav", "navigator", "记账")], { name_text }, locales);
   assert.equal(parsePluginManifest(withName({ key: "ledger.directory.name" })).name, "账本");
   assert.equal(parsePluginManifest(withName({ literal: "😀".repeat(80) }, false)).name, "账本");
+  const longName = { literal: "😀".repeat(81) };
+  assert.deepEqual(parsePluginManifest(withName(longName, false)).name_text, longName);
   for (const [word, locales] of [
     [{ key: "other.directory.name" }, true], [{ key: "ledger.directory.name" }, false],
     [{ key: "ledger.directory.name", args: [{ name: "count", kind: "number", number: 1 }] }, true],
     [{ key: "ledger.directory.name", fallback: "Some different source" }, true],
     [{ literal: " " }, false], [{ literal: " Ledger" }, false], [{ literal: "Line\nbreak" }, false],
-    [{ literal: "😀".repeat(81) }, false], ["Not a reference", true],
+    ["Not a reference", true],
   ] as const) assert.throws(() => parsePluginManifest(withName(word, locales)), /name_text/u);
   assert.doesNotThrow(() => parsePluginManifest(withName({ key: "common.control.open" }, false)));
   assert.throws(() => parsePluginManifest(manifestOf(LEDGER, "账本", [], { name_en: "Ledger" })), /name_en/u);
@@ -125,7 +127,6 @@ test("RAC-1726 RAC-1729 RAC-2733 no name table lives in the Workbench and all sh
   }
   for (const entry of BUILTIN_PLUGIN_CATALOG) {
     const roundTrip = parsePluginManifest(JSON.parse(JSON.stringify(entry.manifest)));
-    assert.equal(roundTrip.version, entry.manifest.version, entry.project_plugin_id);
     if (entry.project_plugin_id in en) assert.ok(roundTrip.name_text, entry.project_plugin_id);
   }
 });

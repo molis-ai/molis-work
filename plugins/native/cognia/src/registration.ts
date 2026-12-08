@@ -6,7 +6,7 @@ import { COGNIA_PROJECT_PLUGIN_ID, cogniaManifest, COGNIA_CLIENT_FACTORY_SCRIPT,
  * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
  */
 export const registration: PluginRegistration = {
-  project_plugin_id: COGNIA_PROJECT_PLUGIN_ID, catalog_order: 2,
+  project_plugin_id: COGNIA_PROJECT_PLUGIN_ID,
   project_runtime: { create: createCogniaPlugin, package_name: "@molis-ai/molis-work-plugin-cognia", factory_export: "createCogniaPlugin" },
   manifest: cogniaManifest,
   workbench: {
@@ -14,6 +14,5 @@ export const registration: PluginRegistration = {
     contributions: [cogniaUiContribution],
     stylesheet: COGNIA_STYLES,
     clientFactory: COGNIA_CLIENT_FACTORY_SCRIPT,
-    searchRow: { selector: "[data-cognia-id]", idDataset: "cogniaId" },
   },
 };

@@ -34,8 +34,7 @@ const value=(key:string,plugins=['goals'])=>({format:1,spaceId,project:{id:key,t
 test('PCSYNC-17/20 retained project lifecycle journals tombstone and explicit restore without allowing ordinary content to revive it', t => {
   const f=moduleFixture(t),p=f.create('project-recycle');
   const first=f.replica.next()!;f.replica.acknowledge(first.key,first.operationId,1);
-  const before=f.projects.recycle.inspect(p.project_id);
-  const input={project_id:p.project_id,actor_id:'alice',operation_id:'recycle',expected_state:before.state,recycled:true,confirmed:true};
+  const input={project_id:p.project_id,actor_id:'alice',operation_id:'recycle',recycled:true};
   const archived=f.projects.recycle.change(input,f.options.authorize);
   const tombstone=f.replica.next()!;
   assert.equal(tombstone.key,p.project_id);assert.equal(tombstone.base,1);assert.equal(tombstone.value,null);
@@ -47,7 +46,7 @@ test('PCSYNC-17/20 retained project lifecycle journals tombstone and explicit re
   assert.equal(f.replica.inspectConflict!(p.project_id)!.remote!==null,true);
   assert.deepEqual(f.projects.recycle.change(input,f.options.authorize),archived);
   assert.equal(f.replica.counts().pending,0,'receipt replay creates no new mutation');
-  f.projects.recycle.change({...input,operation_id:'restore',expected_state:archived.state,recycled:false},f.options.authorize);
+  f.projects.recycle.change({...input,operation_id:'restore',recycled:false},f.options.authorize);
   assert.equal(f.projects.query.getProject(p.project_id).display_name,p.display_name);
   assert.equal(f.replica.counts().pending,1);
   assert.equal(f.replica.next(),null,'an unresolved conflict still blocks the restored item upload');
@@ -138,14 +137,14 @@ function homes(t:TestContext){const root=mkdtempSync(join(tmpdir(),'project-meta
 test('PCSYNC-01 local-space Project edits remain local and cannot register for personal sync',async t=>{
   const f=homes(t),home=join(f.root,'local');
   await withMolisWorkProjectCatalog({homeDirectory:home},async c=>{const p=await c.createProject({display_name:'本机项目',actor_id:'local'});c.addProjectPlugin({project_id:p.project_id,plugin_id:'feed',actor_id:'local'});c.renameProject(p.project_id,'本机改名','local','本机项目');});
-  const db=openTestSqlite(join(home,'projects','catalog.db'),{readonly:true});try{assert.equal(db.prepare('SELECT COUNT(*) AS n FROM project_catalog_replica_changes').get()!.n,0);}finally{db.close();}
-  assert.throws(()=>createPersonalCatalogRegistration(home,f.space.spaceId,'alice',()=>{},withMolisWorkProjectCatalog,'molis'),/不属于当前个人空间/);
+  const db=openTestSqlite(join(home,'projects','catalog.db'),{readonly:true});try{assert.equal((db.prepare('SELECT COUNT(*) AS n FROM project_catalog_replica_changes').get() as { n: number }).n,0);}finally{db.close();}
+  assert.throws(()=>createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, withMolisWorkProjectCatalog),/不属于当前个人空间/);
 });
 
 for(const [label,sql] of [['journal state','DELETE FROM project_catalog_replica_state'],['owner table','DROP TABLE project_portable_plugins']] as const)test(`PCSYNC-20 current catalog missing ${label} is unavailable, never rebuilt or a successful empty collection`,async t=>{
   const f=homes(t),home=f.make('corrupt');await withMolisWorkProjectCatalog({homeDirectory:home},()=>{});const file=join(home,'projects','catalog.db');
   const db=openTestSqlite(file);db.exec(sql);db.close();const bytes=readFileSync(file);
-  const registration=createPersonalCatalogRegistration(home,f.space.spaceId,'alice',()=>{},withMolisWorkProjectCatalog,'molis');await registration.refresh();
+  const registration=createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, withMolisWorkProjectCatalog);await registration.refresh();
   assert.equal(registration.available!(),false);assert.throws(()=>registration.withReplica(r=>r.counts()),/暂不可用/);assert.deepEqual(readFileSync(file),bytes,'no owner table or device identity is regenerated');
 });
 
@@ -195,7 +194,7 @@ test('PCSYNC-MCP-RECONNECT-02 readonly inspection cannot release another connect
 test('PCSYNC-20 actual Host passive creation and fresh catalog journal round-trip rename without source paths or automatic activation',async t=>{
   const f=homes(t),a=f.make('a'),b=f.make('b');
   const project=await withMolisWorkProjectCatalog({homeDirectory:a},async c=>{const p=await c.createProject({display_name:'源项目',actor_id:'alice'});c.addProjectPlugin({project_id:p.project_id,plugin_id:'feed',actor_id:'alice'});return p;});
-  const registration=(home:string)=>createPersonalCatalogRegistration(home,f.space.spaceId,'alice',()=>{},withMolisWorkProjectCatalog,'molis');
+  const registration=(home:string)=>createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, withMolisWorkProjectCatalog);
   const ar=registration(a),br=registration(b);await ar.refresh();await br.refresh();
   const mutation=ar.withReplica(r=>r.next())!;assert.equal(mutation.key,project.project_id);const event={...mutation,revision:1};
   await br.prepare(event);br.withReplica(r=>r.receive(event));ar.withReplica(r=>r.acknowledge(mutation.key,mutation.operationId,1));
@@ -217,7 +216,7 @@ for(const mode of ['DELETE','WAL'])test(`PCSYNC-20 frozen v22 ${mode} catalog is
   mkdirSync(directory,{recursive:true});const file=join(directory,'catalog.db');
   const db=openTestSqlite(file);db.pragma('journal_mode='+mode);db.exec("CREATE TABLE catalog_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL); INSERT INTO catalog_meta VALUES('owner','molis-work-project-catalog-v1'),('schema_version','22'); CREATE TABLE original_fact(value TEXT); INSERT INTO original_fact VALUES('retain');");db.close();
   const bytes=readFileSync(file),files=readdirSync(directory);assert.ok(CATALOG_SCHEMA_VERSION<22,'the frozen v22 catalog is newer than this program');
-  await assert.rejects(openMolisWorkProjectCatalog({homeDirectory:home}),{code:'storage.store_too_new'});assert.deepEqual(readFileSync(file),bytes);assert.deepEqual(readdirSync(directory),files);
+  await assert.rejects(openMolisWorkProjectCatalog({homeDirectory:home}),{code:'storage.schema_version_mismatch'});assert.deepEqual(readFileSync(file),bytes);assert.deepEqual(readdirSync(directory),files);
 });
 
 test('PCSYNC-20 SQLD-04 a busy catalog is a retry, not an unavailable one, by the error SQLite raised: refresh passes busy on and keeps the catalog available, and only another failure takes it away',async t=>{
@@ -229,18 +228,18 @@ test('PCSYNC-20 SQLD-04 a busy catalog is a retry, not an unavailable one, by th
   assert.equal(sqliteErrorName(failure),'SQLITE_BUSY');
   holder.exec('ROLLBACK');
   const failing=async():Promise<never>=>{throw failure;};
-  const busy=createPersonalCatalogRegistration(home,f.space.spaceId,'alice',()=>{},failing,'molis');
+  const busy=createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, failing);
   await assert.rejects(busy.refresh(),(error:unknown)=>error===failure);
-  assert.equal(busy.available(),true);
+  assert.equal(busy.available!(),true);
   const unreadable=async():Promise<never>=>{throw Object.assign(new Error('file is not a database'),{code:'ERR_SQLITE_ERROR',errcode:26});};
-  const gone=createPersonalCatalogRegistration(home,f.space.spaceId,'alice',()=>{},unreadable,'molis');
+  const gone=createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, unreadable);
   await gone.refresh();
-  assert.equal(gone.available(),false);
+  assert.equal(gone.available!(),false);
 });
 
 test('PCSYNC-20 stale project events cannot provision ghosts before receive; explicit deferred retry can prepare a missing project',async t=>{
   const f=homes(t),home=f.make('stale-prepare');
-  const registration=createPersonalCatalogRegistration(home,f.space.spaceId,'alice',()=>{},withMolisWorkProjectCatalog,'molis');await registration.refresh();
+  const registration=createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, withMolisWorkProjectCatalog);await registration.refresh();
   const event={key:'project-11111111-1111-1111-1111-111111111111',operationId:'remote:old',base:0,revision:1,value:{...value('project-11111111-1111-1111-1111-111111111111'),spaceId:f.space.spaceId}};
   // A later unrelated event has already advanced this collection. Its owner rejection is retained as a conflict.
   registration.withReplica(r=>r.receive({key:'later-project',operationId:'remote:new',base:0,revision:2,value:null}));
@@ -259,7 +258,7 @@ test('PCSYNC-20 actual project registration admits delete and restore through th
  const service=new ProjectDeletionService(withMolisWorkProjectCatalog,{isPanelAlive:()=>false,isProjectBusy:()=>false,async releaseProject(){releases++;}});
  const p=await withMolisWorkProjectCatalog({homeDirectory:home},c=>c.createProject({display_name:'Keep bytes',actor_id:'alice'}));
  const bytes=readFileSync(p.database_path);
- const registration=createPersonalCatalogRegistration(home,f.space.spaceId,'alice',()=>{},withMolisWorkProjectCatalog,'molis',{service,assertChildrenSettled(){if(dirty)throw new Error('CHILD_DIRTY');}});
+ const registration=createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, withMolisWorkProjectCatalog, {service,assertChildrenSettled(){if(dirty)throw new Error('CHILD_DIRTY');}});
  await registration.refresh();const initial=registration.withReplica(r=>r.next())!;registration.withReplica(r=>r.acknowledge(initial.key,initial.operationId,1));
  const deletion={key:p.project_id,operationId:'remote-delete',base:1,revision:2,value:null};
  await registration.prepare(deletion);dirty=true;
@@ -302,9 +301,9 @@ test('PCSYNC-20 personal recycle HTTP rejects foreign space and request actor wh
  const server=createServer((req,res)=>{void handleProjectRecycleHttp(req,res,new URL(req.url!,'http://localhost'),home,withMolisWorkProjectCatalog,ports).then(handled=>{if(!handled){res.statusCode=404;res.end();}});});
  server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>new Promise<void>((resolve,reject)=>{server.close(error=>error?reject(error):resolve());server.closeAllConnections();}));
  const address=server.address();assert.ok(address&&typeof address!=='string');const origin='http://127.0.0.1:'+address.port,path='/api/settings/projects/'+p.project_id+'/recycle';
- const list=await (await fetch(origin+'/api/settings/projects/recycle')).json() as {items:{project_id:string;state:string}[]};assert.equal(list.items.length,1);assert.equal(JSON.stringify(list).includes(p.database_path),false);
+ const list=await (await fetch(origin+'/api/settings/projects/recycle')).json() as {items:{project_id:string}[]};assert.equal(list.items.length,1);assert.equal(JSON.stringify(list).includes(p.database_path),false);
  const post=(body:object,space=f.space.spaceId)=>fetch(origin+path,{method:'POST',headers:{'Content-Type':'application/json','x-molis-sync-space':space},body:JSON.stringify(body)});
- const input={operation_id:'http-recycle',expected_state:list.items[0]!.state,recycled:true,confirmed:true};
+ const input={operation_id:'http-recycle',recycled:true};
  assert.equal((await post(input,'another-space')).status,403);assert.equal((await post({...input,actor_id:'forged'})).status,400);assert.equal(releases,0);
  const response=await post(input);assert.equal(response.status,200);assert.equal(releases,1);
  await withMolisWorkProjectCatalog({homeDirectory:home},c=>assert.equal(c.recycle.isRecycled(p.project_id),true));
@@ -316,7 +315,7 @@ test('PCSYNC-20 composed personal sync checks all static owners and receives pro
  const f=homes(t),home=f.make('composed-lifecycle'),p=await withMolisWorkProjectCatalog({homeDirectory:home},c=>c.createProject({display_name:'All owner lifecycle',actor_id:'alice'}));
  const oldOrigin=process.env.MOLIS_WORK_SYNC_ORIGIN,oldLocal=process.env.MOLIS_WORK_SYNC_LOCAL;process.env.MOLIS_WORK_SYNC_ORIGIN='https://sync.example.test';delete process.env.MOLIS_WORK_SYNC_LOCAL;
  t.after(()=>{if(oldOrigin===undefined)delete process.env.MOLIS_WORK_SYNC_ORIGIN;else process.env.MOLIS_WORK_SYNC_ORIGIN=oldOrigin;if(oldLocal!==undefined)process.env.MOLIS_WORK_SYNC_LOCAL=oldLocal;});
- let policy={spaceId:f.space.spaceId,revision:0,selections:[] as import('@molis-ai/molis-work-contracts/modules/sync-replication').SyncSelection[]},releases=0;
+ let policy={spaceId:f.space.spaceId,revision:0,selections:[] as Array<Parameters<typeof syncNamespace>[0]>},releases=0;
  const streams=new Map<string,SyncEvent[]>(),events=(ns:string)=>{if(!streams.has(ns))streams.set(ns,[]);return streams.get(ns)!;};
  t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL,init?:RequestInit)=>{
   const url=new URL(String(input));

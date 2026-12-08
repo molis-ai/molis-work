@@ -12,6 +12,7 @@ import {
   type AgentManifest,
   type AgentPromptText,
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import type { AgentFrozenRole, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest, codingPrompts, projectCodingIdentity, renderCodingIdentity as drawCodingIdentity } from "@molis-ai/molis-work-plugin-coding";
 
@@ -135,7 +136,7 @@ test("项目那一层由宿主补，而且被强制标成 project —— 不管�
       return { session, owner: { project_id: "board-1", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install-1", actor_id: "tester" },
         title: "probe", runs: [], latest_run: null };
     },
-    async start(request) {
+    async start(request: AgentStartRequest & { role: AgentFrozenRole }) {
       for (const prompt of request.role.prompts) {
         captured.push({ prompt_id: prompt.prompt_id, layer: prompt.layer });
       }

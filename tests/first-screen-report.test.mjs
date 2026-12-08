@@ -29,9 +29,8 @@ function fixture(t, mode) {
   put("apps/desktop/dist/index.js", `
 export async function openMolisWorkProjectCatalog() {
   return {
-    createProject: input => input,
+    createProject: input => ({ project_id: input.project_id ?? "molis-work-v1-demo", ...input }),
     addProjectPlugin() {},
-    ensureDemoProject: () => ({ project: { project_id: "molis-work-v1-demo" } }),
     close() {},
   };
 }

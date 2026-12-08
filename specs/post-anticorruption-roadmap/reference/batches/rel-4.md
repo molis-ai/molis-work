@@ -19,7 +19,7 @@ M1 一旦对外发出，后续发 `1.1`、`1.2` 新版时既不能引入沉重�
 ## 交付与前置
 
 - **阶段／类型**：发行；底层与架构（轻量数据安全与极简 `C-12` 防损坏）
-- **需求来源**：[合同变更流程][CC]、[决定 70](../decisions.md#decision-70)（`D-57`、`C-12` 极简底线；重型休眠 `specs/upgrade-continuity/` 升级与回滚日志引擎已随 `113-2`/`113-8` 退役）
+- **需求来源**：[合同变更流程][CC]、[决定 70](../decisions.md#decision-70)（`D-57`、`C-12` 极简底线；重型休眠 `specs/archive/upgrade-continuity/` 升级与回滚日志引擎已随 `113-2`/`113-8` 退役）
 - **前置／待决**：开工由用户定；`REL-4-A` 前置等 [`90`](90.md) Clean v1 封板核验（含 [`111`](111.md)、[`112`](112.md)、[`113`](113.md)）；`REL-4-B` 前置等 [`111`](111.md)（`listPartitions()` + `partitionRoot()`）、[`113`](113.md)（`113-4` 全插件独立分区库 `<partition>/libraries/<uuid>.db` WAL 与 `113-5`/`113-6` 拆除重型升级连续性引擎后的轻量 `D-57` APFS 快照与极简 `C-12` 锁）与 **[`73-B`](73.md#batch-73-item-3)（[决定 84](../decisions.md#decision-84) R-19：复用唯一快照原语 `apps/local-host/src/home-backup.ts`）**
 - **可并行项**：`REL-4-B` 紧接 `73-B` 尽早启动（pre-`90`，叶子文件 `home-backup.ts`/`rollback.rs`/`permissions/rollback.toml` 可与 `REL-2-PREP`/`REL-3-A` 并行；凡涉及 `main.rs`/manifest 接线均归入[发行批总则](../release-batch.md#release-batch)唯一桌面主线顺序排队）；`REL-4-A` → `REL-4-C` 排在 [`90`](90.md) 与 `REL-4-B` 之后顺序推进；`REL-4-D` 排在唯一桌面主线最后（等 `REL-2-FINAL`、`REL-4-B`、`REL-4-C`、`125-3` 与 `REL-1-1`）
 - **UI 要求**：复用：升级失败、失败项一键重试、原处重选提示与退回上一版沿 [runtime-and-recovery](../../../../docs/design/runtime-and-recovery/README.md) 已定样（回退默认先另存一份，严守 `D-40` B 桌面更新确认页，同步支持 `zh`/`en`/`ja` 中英日三语）

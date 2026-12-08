@@ -4,7 +4,7 @@ import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, inputSchemaFor,
 import { defineErrorCodes } from "../platform/action-errors.js";
 import { blueprintDraftSourceSchema } from "../platform/blueprint-source.js";
 import {
-  ADOPTION_OUTCOMES, ADOPTION_REVISION_SCHEMA, BLUEPRINT_LIMITS, BLUEPRINT_PART_ORIGIN_SCHEMA, BLUEPRINT_SOURCE_SCHEMA,
+  ADOPTION_OUTCOMES, ADOPTION_REVISION_SCHEMA, BLUEPRINT_PART_ORIGIN_SCHEMA, BLUEPRINT_SOURCE_SCHEMA,
   type AdoptionOutcome, type AdoptionRevision, type Blueprint, type BlueprintPartOrigin, type BlueprintProposal, type BlueprintSource,
 } from "../platform/blueprints.js";
 import { objectSchema } from "../platform/object-schema.js";
@@ -13,7 +13,7 @@ import type { JsonValue } from "../platform/json.js";
 import { SETTINGS_CONSEQUENCES, SETTINGS_LAYERS, SETTINGS_SOURCES, type SettingConsequence, type SettingLayer, type SettingSource } from "../platform/settings.js";
 import { LOCALE_TAG, OWNED_TEXT_REF_SCHEMA, TEXT_REF_SCHEMA, type OwnedTextRef, type TextRef } from "../platform/ui-text.js";
 
-/** Public drafts and adoption records. Signed scene packages and three-way upgrades belong to batch 45. */
+/** Public drafts and adoption records. Scene packages and three-way upgrades belong to batch 45. */
 export const servicesBlueprintsContract = {
   contractId: "io.molis.work.service.blueprints.v1",
   kind: "service",
@@ -178,13 +178,12 @@ const locale = { type: "string", pattern: LOCALE_TAG.source } as const;
 const nullValue = { type: "null" } as const;
 const boolean = { type: "boolean" } as const;
 const version = blueprintDraftSourceSchema.properties.revision;
-const items = <const S extends ActionSchema>(schema: S, maxItems: number = BLUEPRINT_LIMITS.parts) =>
-  ({ type: "array", maxItems, items: schema } as const);
+const items = <const S extends ActionSchema>(schema: S) =>
+  ({ type: "array", items: schema } as const);
 const partIds = { ...items(token), uniqueItems: true } as const;
 const exactAction = {
   ...ACTION_REFERENCE_SCHEMA,
-  properties: { ...ACTION_REFERENCE_SCHEMA.properties, version },
-  required: ["capability_id", "version", "provider_id"],
+  required: ["capability_id", "provider_id"],
 } as const;
 
 // The service validates a draft and the accepted replacement suggestions with the existing Blueprint inspector.
@@ -261,7 +260,7 @@ const upgradePart = { oneOf: [
 ] };
 const previewResult = objectSchema({
   preview_id: token, source: BLUEPRINT_SOURCE_SCHEMA, target: previewTarget, locale, parts: items(previewPart),
-  upgrade: objectSchema({ adoption_id: token, locale, parts: items(upgradePart, 2 * BLUEPRINT_LIMITS.parts) }),
+  upgrade: objectSchema({ adoption_id: token, locale, parts: items(upgradePart) }),
 }, ["preview_id", "source", "target", "locale", "parts"]);
 
 const part = { part_id: token };
@@ -301,8 +300,8 @@ const libraryInput = inputSchemaFor<BlueprintLibraryInput>()({ oneOf: [
   objectSchema({}), objectSchema({ adoption_id: token }), objectSchema({ preview_id: token }),
 ] });
 const libraryOutput = objectSchema({
-  drafts: items(objectSchema({ source: blueprintDraftSourceSchema, title: TEXT_REF_SCHEMA }), 50),
-  adoptions: items(objectSchema({ adoption_id: token, title: TEXT_REF_SCHEMA, target: adoptedTarget, request: applyInput }), 50),
+  drafts: items(objectSchema({ source: blueprintDraftSourceSchema, title: TEXT_REF_SCHEMA })),
+  adoptions: items(objectSchema({ adoption_id: token, title: TEXT_REF_SCHEMA, target: adoptedTarget, request: applyInput })),
   preview: previewResult, target_created: boolean,
 }, ["drafts", "adoptions"]);
 
@@ -318,21 +317,21 @@ export const blueprintActions: {
   remove: ActionDefinition<BlueprintAdoptionUndoInput, BlueprintAdoptionUndoResult<"remove">>;
   packSave: ActionDefinition<BlueprintPackSaveInput, BlueprintPackSaveResult>;
 } = {
-  library: blueprintAction("blueprints.library.read", 1, "查看场景草稿和采用记录", "在当前范围继续本人之前的场景采用", "query", person, libraryInput, libraryOutput, false),
-  draftSave: blueprintAction("blueprints.drafts.save", 1, "保存场景草稿", "保存场景正文的新稿或按修订保存现有草稿", "command", drafting, saveDraftInput, draftResult, false),
-  draftRead: blueprintAction("blueprints.drafts.read", 1, "读取场景草稿", "读取草稿正文和固定的当前修订", "query", drafting, draftReadInput, draftResult, false),
-  preview: blueprintAction("blueprints.adoption.preview", 1, "预览场景采用", "核对选中部分和各主人，返回短期预览及影响", "command", person, previewInput, previewResult),
-  apply: blueprintAction("blueprints.adoption.apply", 1, "采用场景", "按本人确认的预览采用选中部分，回读各主人结果", "command", person, applyInput, applyResult),
-  read: blueprintAction("blueprints.adoption.read", 1, "读取场景采用", "回读采用历史与最近一次撤销或移除的结果", "query", person, readInput, readResult),
-  revert: blueprintAction("blueprints.adoption.revert", 1, "撤销场景采用", "按各主人当前凭据尝试恢复本次采用改过的部分", "command", person, undoInput, undoOutput("revert")),
-  remove: blueprintAction("blueprints.adoption.remove", 1, "移除已采用场景", "解除本次场景绑定并回报各部分实际结果", "command", person, undoInput, undoOutput("remove")),
-  packSave: blueprintAction("blueprints.packs.save", 1, "另存个人场景包", "将固定草稿或采用的快照另存为个人场景包并返回安装预览", "command", person, packInput, packResult),
+  library: blueprintAction("blueprints.library.read", "查看场景草稿和采用记录", "在当前范围继续本人之前的场景采用", "query", person, libraryInput, libraryOutput, false),
+  draftSave: blueprintAction("blueprints.drafts.save", "保存场景草稿", "保存场景正文的新稿或按修订保存现有草稿", "command", drafting, saveDraftInput, draftResult, false),
+  draftRead: blueprintAction("blueprints.drafts.read", "读取场景草稿", "读取草稿正文和固定的当前修订", "query", drafting, draftReadInput, draftResult, false),
+  preview: blueprintAction("blueprints.adoption.preview", "预览场景采用", "核对选中部分和各主人，返回短期预览及影响", "command", person, previewInput, previewResult),
+  apply: blueprintAction("blueprints.adoption.apply", "采用场景", "按本人确认的预览采用选中部分，回读各主人结果", "command", person, applyInput, applyResult),
+  read: blueprintAction("blueprints.adoption.read", "读取场景采用", "回读采用历史与最近一次撤销或移除的结果", "query", person, readInput, readResult),
+  revert: blueprintAction("blueprints.adoption.revert", "撤销场景采用", "按各主人当前凭据尝试恢复本次采用改过的部分", "command", person, undoInput, undoOutput("revert")),
+  remove: blueprintAction("blueprints.adoption.remove", "移除已采用场景", "解除本次场景绑定并回报各部分实际结果", "command", person, undoInput, undoOutput("remove")),
+  packSave: blueprintAction("blueprints.packs.save", "另存个人场景包", "将固定草稿或采用的快照另存为个人场景包并返回安装预览", "command", person, packInput, packResult),
 };
 
-function blueprintAction<Input, Output>(capability_id: string, actionVersion: number, title: string, description: string,
+function blueprintAction<Input, Output>(capability_id: string, title: string, description: string,
   operation: "query" | "command", audiences: readonly ActionAudience[], input_schema: ActionSchema, output_schema: ActionSchema, concurrent = true,
 ): ActionDefinition<Input, Output> {
-  return { capability_id, version: actionVersion, operation, action: {
+  return { capability_id, operation, action: {
     title, description, audiences, input_schema, output_schema, scope: "home", permissions: [], subject_kinds: [],
     kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write",
     ...(audiences.includes("agent") && !audiences.includes("plugin") ? { plugin: false as const } : {}),

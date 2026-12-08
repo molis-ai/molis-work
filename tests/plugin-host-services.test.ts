@@ -1,6 +1,6 @@
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pluginActions } from "./fixtures/plugin-actions.js";
+import { denyToPlugins, pluginActions } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,7 +31,7 @@ const TYPE = "demo.payload";
 const EVENT = `${PRODUCER}.updated`;
 
 function demoAction(capability_id: string): ActionDefinition<{ value: string }, string> {
-  return { capability_id, version: 1, operation: "query", action: { title: capability_id, description: "Demo read", kind: "query", effect: "read", scope: "project",
+  return { capability_id, operation: "query", action: { title: capability_id, description: "Demo read", kind: "query", effect: "read", scope: "project",
     audiences: ["plugin"], permissions: [], subject_kinds: [],
     input_schema: { type: "object", properties: { value: { type: "string" } }, required: ["value"] }, output_schema: { type: "string" } } };
 }
@@ -56,7 +56,6 @@ function manifestFor(input: {
   outputs?: string[];
   publishes?: boolean;
   subscribes?: boolean;
-  consumes?: string[];
 }): PluginManifest {
   const events = input.publishes === true || input.subscribes === true
     ? {
@@ -70,10 +69,9 @@ function manifestFor(input: {
     : {};
   return {
     plugin_uuid: input.id,
-    version: "1.0.0",
     name: input.id,
     kind: "app",
-    publisher: { publisher_id: "molis", signature: `${input.id}-binding` },
+    publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [
       { permission: "ui:register", reason: "注册视图" },
@@ -84,7 +82,7 @@ function manifestFor(input: {
         ? [{ permission: "artifact:read", reason: "读取输入" }]
         : []),
     ],
-    capabilities: { provides: [], consumes: input.consumes ?? [] },
+    capabilities: { provides: []},
     artifacts: { produces: [], consumes: [] },
     // Port values are process items: exchange data kept out of the 成果库 (artifact-positioning A2).
     process_items: {
@@ -241,7 +239,6 @@ test("a Plugin receives exactly the services its Manifest declared", async () =>
       id: PRODUCER,
       outputs: ["payload"],
       publishes: true,
-      consumes: ["demo.read.v1"],
     });
     const consumer = manifestFor({ id: CONSUMER, inputs: ["payload"], subscribes: true });
     await rig.supervisor.start([
@@ -266,26 +263,31 @@ test("a Plugin receives exactly the services its Manifest declared", async () =>
   }
 });
 
-test("an action the Manifest never listed is refused before the Host is asked", async () => {
+test("113 P 0a PW-6 PW-4 an action the Manifest never listed reaches the Host in the same space; once the person denies it, it is refused before the Host is asked", async () => {
   const rig = harness(() => []);
   try {
     await rig.supervisor.start([{
-      definition: definitionFor(rig, manifestFor({ id: PRODUCER, consumes: ["demo.read.v1"] })),
+      definition: definitionFor(rig, manifestFor({ id: PRODUCER })),
     }]);
     const actions = rig.services[PRODUCER]?.actions;
     assert.ok(actions);
     const control = { beforeEffect: async () => {} };
 
-    assert.deepEqual(actions.availability(FORBIDDEN), { available: false, code: "plugin.capability_denied", reason: "插件未声明消费此动作", kind: "invalid" });
-    await assert.rejects(
-      () => actions.invoke(FORBIDDEN, { value: "x" }, control),
-      (error: unknown) => (error instanceof ActionError && error.code === "actions.forbidden"),
-    );
-    assert.deepEqual(rig.invoked, [], "被拒绝的调用不该到达宿主");
-
+    // PW-6: what the Manifest lists does not decide; the Host's permission service does, and in one space a read passes.
+    assert.deepEqual(actions.availability(FORBIDDEN), { available: true });
+    assert.equal(await actions.invoke(FORBIDDEN, { value: "x" }, control), "ok");
     assert.deepEqual(actions.availability(CAPABILITY), { available: true });
     assert.equal(await actions.invoke(CAPABILITY, { value: "x" }, control), "ok");
-    assert.deepEqual(rig.invoked, ["demo.read.v1"]);
+    assert.deepEqual(rig.invoked, ["demo.secret.v1", "demo.read.v1"]);
+
+    // PW-4: the person denies it; the call is refused before the Host's handler runs. (`availability` is the dependency's state, which the
+    // deny does not change; the permission is asked on admission and before the effect.)
+    denyToPlugins(rig.actions, FORBIDDEN.capability_id);
+    await assert.rejects(
+      () => actions.invoke(FORBIDDEN, { value: "x" }, control),
+      (error: unknown) => (error instanceof ActionError && error.code === "actions.plugin_permission"),
+    );
+    assert.deepEqual(rig.invoked, ["demo.secret.v1", "demo.read.v1"], "被拒绝的调用不该到达宿主");
   } finally {
     rig.close();
   }
@@ -412,19 +414,19 @@ test("a 成果 port carries a pinned version by selection: exact identity, no co
     rig.wiring.bind({ project_id: DEMO_PROJECT_ID, target_plugin_id: CONSUMER, target_port: "report", source_plugin_id: PRODUCER, source_port: "report", origin: "user", actor_id: "tester" });
     const services = rig.services[PRODUCER]!, outputs = services.outputs!;
     const fixed = { artifact_id: "fixed-report-one", version: 1 };
-    const original = services.artifacts.publish({ ...fixed, artifact_type_id: REPORT, schema_version: 1, content: { kind: "inline", payload: { note: "不可改写的原报告" } }, ...pinnedArtifact("原报告") });
+    const original = services.artifacts!.publish({ ...fixed, artifact_type_id: REPORT, schema_version: 1, content: { kind: "inline", payload: { note: "不可改写的原报告" } }, ...pinnedArtifact("原报告") });
     const count = rig.artifacts.query.listArtifacts(DEMO_PROJECT_ID).length;
     assert.deepEqual(outputs.select({ port: "report", reference: fixed, expected_reference: null }), fixed);
     await rig.wiring.drain();
     assert.deepEqual(rig.services[CONSUMER]!.inputs!.reference("report"), fixed);
-    assert.deepEqual(rig.services[CONSUMER]!.artifacts.read(fixed), original.artifact);
+    assert.deepEqual(rig.services[CONSUMER]!.artifacts!.read(fixed), original.artifact);
     assert.equal(rig.artifacts.query.listArtifacts(DEMO_PROJECT_ID).length, count, "selection does not copy the report");
     assert.deepEqual(outputs.select({ port: "report", reference: fixed, expected_reference: null }), fixed, "lost-response retry is harmless");
     assert.throws(() => outputs.publish({ port: "report", content: { kind: "inline", payload: { note: "直接写进端口" } } }), /请先固定再选择/,
       "a 成果 reaches a port only after it is pinned");
-    const foreign = rig.services[CONSUMER]!.artifacts.publish({ artifact_id: "foreign-report", version: 1, artifact_type_id: REPORT, schema_version: 1, content: { kind: "inline", payload: { note: "另一个生产者" } }, ...pinnedArtifact("另一个生产者") }).artifact;
+    const foreign = rig.services[CONSUMER]!.artifacts!.publish({ artifact_id: "foreign-report", version: 1, artifact_type_id: REPORT, schema_version: 1, content: { kind: "inline", payload: { note: "另一个生产者" } }, ...pinnedArtifact("另一个生产者") }).artifact;
     assert.throws(() => outputs.select({ port: "report", reference: foreign, expected_reference: fixed }), /自己的/);
-    const wrong = services.artifacts.publish({ artifact_id: "other-kind", version: 1, artifact_type_id: "other.type", schema_version: 1, content: { kind: "inline", payload: {} }, ...pinnedArtifact("另一种成果") }).artifact;
+    const wrong = services.artifacts!.publish({ artifact_id: "other-kind", version: 1, artifact_type_id: "other.type", schema_version: 1, content: { kind: "inline", payload: {} }, ...pinnedArtifact("另一种成果") }).artifact;
     assert.throws(() => outputs.select({ port: "report", reference: wrong, expected_reference: fixed }), /类型/);
     rig.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, actor_id: "tester", ...fixed });
     // The person reads why in words; the reason stays machine-readable in the details.
@@ -444,7 +446,7 @@ test("W4-04-01 a plugin reads the head of its own line of 成果; another produc
     reader.actions = [readerPreview.definition]; reader.artifacts.produces.push(readerPreview.type);
     writer.actions = [writerPreview.definition]; writer.artifacts.produces.push(writerPreview.type);
     await rig.supervisor.start([{ definition: definitionFor(rig, writer, [writerPreview.handler]) }, { definition: definitionFor(rig, reader, [readerPreview.handler]) }]);
-    const own = rig.services[CONSUMER]!.artifacts, other = rig.services[PRODUCER]!.artifacts;
+    const own = rig.services[CONSUMER]!.artifacts!, other = rig.services[PRODUCER]!.artifacts!;
     const pin = (artifacts: typeof own, artifact_id: string, version: number, revision: string) => artifacts.publish({ artifact_id, version,
       artifact_type_id: REPORT, schema_version: 1, content: { kind: "inline", payload: { version } }, supersedes_version: version > 1 ? version - 1 : null,
       ...pinnedArtifact("报告", { kind: "report", id: artifact_id }, revision) });
@@ -467,7 +469,7 @@ test("W4-04-02 a plugin reads back a version it pinned itself, archived and not 
     reader.actions = [readerPreview.definition]; reader.artifacts.produces.push(readerPreview.type);
     writer.actions = [writerPreview.definition]; writer.artifacts.produces.push(writerPreview.type);
     await rig.supervisor.start([{ definition: definitionFor(rig, writer, [writerPreview.handler]) }, { definition: definitionFor(rig, reader, [readerPreview.handler]) }]);
-    const own = rig.services[CONSUMER]!.artifacts, other = rig.services[PRODUCER]!.artifacts;
+    const own = rig.services[CONSUMER]!.artifacts!, other = rig.services[PRODUCER]!.artifacts!;
     const pin = (artifacts: typeof own, artifact_id: string) => artifacts.publish({ artifact_id, version: 1,
       artifact_type_id: REPORT, schema_version: 1, content: { kind: "inline", payload: { note: artifact_id } }, supersedes_version: null,
       ...pinnedArtifact("报告", { kind: "report", id: artifact_id }, "1") });
@@ -535,7 +537,7 @@ test("W5-01-D1-04 W5-01-D1-06: Host services retain the current action author an
   try {
     const producer = manifestFor({ id: PRODUCER, inputs: ["input"], outputs: ["payload"] });
     const preview = artifactPreview(PRODUCER, "example.note");
-    const record: ActionDefinition = { capability_id: `${PRODUCER}.record`, version: 1, operation: "command", action: {
+    const record: ActionDefinition = { capability_id: `${PRODUCER}.record`, operation: "command", action: {
       title: "记下当前调用者", description: "用宿主绑定的身份固定结果", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"],
       permissions: ["artifact:write"], subject_kinds: [], input_schema: { type: "object", properties: {}, required: [] },
       output_schema: { type: "null" },

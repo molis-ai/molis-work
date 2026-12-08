@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { goalsActions, GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
+import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { initializeBoard } from "./fixtures/goals-board.js";
@@ -15,12 +15,12 @@ const caller: ActionCallContext = { actor_id: "web-user", project_id: PROJECT, a
 test("PG094-08 Goals settles a decision reminder when it writes and catches up once when the project opens, not on each read", { timeout: 30_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "goals-decision-attention-open-"));
   const reference = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: PROJECT });
-  // Goal-decision reminders are Goals' own entries (Inbox lists the unassigned ones), so they are read where Attention keeps them. The
+  // Goal-decision reminders are Goals' own entries in its partition library (`molis_attention_entries`), merged by the Inbox reader. The
   // catch-up is the installation's own job after the project opens; a Goals call waits for it, so the first read of a reopened project is one.
   const decisions = async (host: MolisWorkLocalHost) => {
     await bindActionClient(host.actionClient(reference), () => ({ ...caller, permissions: ["goals:read"] })).invoke(goalsActions.list, {});
-    return host.withProject(reference, runtime => runtime.store.db.prepare(
-      "SELECT subject_id, status FROM attention_entries WHERE project_id = ? AND owner_plugin_uuid = ? AND subject_type = 'goal_decision' ORDER BY subject_id").all(PROJECT, GOALS_PLUGIN_ID)
+    return host.withProject(reference, runtime => goalApplicationOf(runtime).goalsStore.db.prepare(
+      "SELECT subject_id, status FROM molis_attention_entries WHERE subject_type = 'goal_decision' ORDER BY subject_id").all()
       .map(row => ({ ...(row as { subject_id: string; status: string }) })));
   };
   const first = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
@@ -38,7 +38,7 @@ test("PG094-08 Goals settles a decision reminder when it writes and catches up o
     // The submission itself opened the reminder.
     assert.deepEqual(await decisions(first), [{ subject_id: "root", status: "open" }]);
     // A reminder lost outside Goals' writes stays lost while the project is open: reading Inbox does not reconcile.
-    await first.withProject(reference, runtime => runtime.store.db.prepare("DELETE FROM attention_entries WHERE project_id = ? AND subject_type = 'goal_decision'").run(PROJECT));
+    await first.withProject(reference, runtime => goalApplicationOf(runtime).goalsStore.db.prepare("DELETE FROM molis_attention_entries WHERE subject_type = 'goal_decision'").run());
     assert.deepEqual(await decisions(first), []);
     await first.close();
     // The next time the project opens, Goals catches it up once.

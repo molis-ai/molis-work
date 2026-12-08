@@ -1,8 +1,9 @@
-import type { PluginInstanceRecord, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { cloneRecord } from "./runtime-rules.js";
 
 export class MemoryPluginRuntimeRepository implements PluginRuntimeRepository {
   private readonly records = new Map<string, PluginInstanceRecord>();
+  private readonly manifests = new Map<string, PluginManifest>();
 
   get(installId: string): PluginInstanceRecord | null {
     const record = this.records.get(installId);
@@ -16,7 +17,8 @@ export class MemoryPluginRuntimeRepository implements PluginRuntimeRepository {
         || left.install_id.localeCompare(right.install_id));
   }
 
-  save(record: PluginInstanceRecord): void {
+  save(record: PluginInstanceRecord, manifest?: PluginManifest): void {
     this.records.set(record.install_id, cloneRecord(record));
+    if (manifest) this.manifests.set(record.install_id, structuredClone(manifest));
   }
 }

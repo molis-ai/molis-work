@@ -8,7 +8,7 @@
 import { randomUUID } from "node:crypto";
 import { projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
-import { homeAgentDefinitions, MolisWorkLocalHost, molisWorkHostProjectReference, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { homeAgentDefinitions, MolisWorkLocalHost, molisWorkHostProjectReference, pluginInstallRecords, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 
 const [phase, home, givenProject] = process.argv.slice(2);
 const PLUGIN_ID = "5e20f0a3-18e4-472d-bdea-d804c0e6c437", KEY = "probe";
@@ -46,10 +46,11 @@ try {
   const discovered = async () => (await host.actionClient(ref).discover(await owner()))
     .filter(view => view.provider.plugin_id === PLUGIN_ID).map(view => view.capability_id).sort();
   const methods = () => homeAgentDefinitions(home).methods().filter(method => method.owner_id === PLUGIN_ID).map(method => `${method.skill_id}@${method.version}`);
-  const platform = () => host.withProject(ref, runtime => runningProjectPlatform(runtime.store, projectId));
+  const platform = () => host.withProject(ref, runtime => runningPluginPlatform(runtime.store, projectId, PLUGIN_ID));
   const installation = async () => {
-    const record = (await platform()).runtime.list().find(item => item.plugin_id === PLUGIN_ID);
-    return record ? { install_id: record.install_id, state: record.state, error: record.last_error_code, version: record.version, trust: typeof record.publisher_trust === "string" ? record.publisher_trust : record.publisher_trust?.level ?? null } : null;
+    const record = (await platform())?.runtime.list().find(item => item.plugin_id === PLUGIN_ID)
+      ?? await host.withProject(ref, runtime => pluginInstallRecords(runtime.store.db).list().find(item => item.plugin_id === PLUGIN_ID));
+    return record ? { install_id: record.install_id, state: record.state, error: record.last_error_code, manifest_digest: record.manifest_digest, execution: record.execution } : null;
   };
 
   if (phase === "first") {
@@ -62,7 +63,7 @@ try {
     out.list_route = (await request(`${routes}/notes`)).body.notes?.map(note => note.title);
     // The undo the create declares: its output mapped onto the remove command's input.
     const note = first.body.note;
-    const undone = await host.actionClient(ref).invoke(await owner(), { capability_id: "probe.notes.remove", version: 1 }, { id: note.id, expected_updated_at: note.updated_at });
+    const undone = await host.actionClient(ref).invoke(await owner(), { capability_id: "probe.notes.remove" }, { id: note.id, expected_updated_at: note.updated_at });
     out.undo = { result: undone, left: (await request(`${routes}/notes`)).body.notes?.length };
     out.kept = (await request(`${routes}/notes`, "POST", { title: "kept probe note" })).status;
     let search = null;

@@ -42,6 +42,7 @@ test("RAC-484 a Home no scene has been registered into has no rule, and a starte
   const keys = withFunctionsService(home.home, service => service.list().map(record => record.function_key), OPTIONS);
   assert.deepEqual([...keys].sort(), [SYSTEM_HOME_DOCK_FUNCTION_KEY, SYSTEM_INBOX_ADMIT_FUNCTION_KEY, SYSTEM_INBOX_NEXT_FUNCTION_KEY].sort());
   const dock = withFunctionsService(home.home, service => service.getByKey(SYSTEM_HOME_DOCK_FUNCTION_KEY), OPTIONS)!;
+  assert.ok(Array.isArray(dock.criteria));
   assert.deepEqual(dock.criteria.map(option => option.key), [INBOX_DONE_OPTION_ID, INBOX_DISMISS_OPTION_ID]);
   for (const record of withFunctionsService(home.home, service => service.list(), OPTIONS)) {
     assert.ok(isReadyToEvaluate(record), record.function_key);
@@ -59,6 +60,7 @@ test("RAC-485 a rule an installed plugin's scene declares is written like a ship
     assert.equal(written.scene_id, "example.pick");
     assert.ok(isReadyToEvaluate(written));
     assert.equal(written.name, "挑下一步");
+    assert.ok(Array.isArray(written.criteria));
     assert.deepEqual(written.criteria.map(option => [option.key, option.description]), [["fixture.first", "第一个"], ["fixture.second", "第二个"]]);
     assert.deepEqual([...written.subject_kinds], ["fixture_item"]);
   } finally { dispose(); }
@@ -100,14 +102,10 @@ test("RAC-501 the keys the Host's own scenes declare are reserved: any other plu
   const repository = new MemoryPluginRuntimeRepository();
   const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
   const base = ownerFilesProbe("reservedkeys", "project").withoutFiles();
-  const declaring = (key: string, uuid = base.manifest.plugin_uuid, signature = base.manifest.publisher.signature): PluginDefinition => ({ ...base, manifest: { ...base.manifest, plugin_uuid: uuid,
-    publisher: { ...base.manifest.publisher, signature },
+  const declaring = (key: string, uuid = base.manifest.plugin_uuid): PluginDefinition => ({ ...base, manifest: { ...base.manifest, plugin_uuid: uuid,
     permissions: [...base.manifest.permissions, ...["fixture:read", "fixture:write"].map(permission => ({ permission, reason: "Scene fixture" }))], action_scenes: [scene("reservedkeys.pick", rule(key))] } });
-  // Whatever the Manifest says of its publisher, a key another owns is refused: only the owner's own code declares it.
-  for (const signature of [undefined, `ed25519:sha256:${"a".repeat(64)}`]) {
-    assert.throws(() => runtime.install({ definition: declaring(reserved[0]!, undefined, signature), deployment: "local", grants: [] }),
-      (error: { code?: string }) => error.code === "plugin.rule_key_reserved", signature ?? "unsigned");
-  }
+  assert.throws(() => runtime.install({ definition: declaring(reserved[0]!), deployment: "local", grants: [] }),
+    (error: { code?: string }) => error.code === "plugin.rule_key_reserved");
   assert.deepEqual(repository.list(), [], "a refused install leaves no record");
   runtime.install({ definition: declaring("example_not_reserved"), deployment: "local" });
   assert.equal(repository.list().length, 1, "a key nobody owns installs");

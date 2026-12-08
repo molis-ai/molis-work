@@ -1,16 +1,8 @@
-import type { HomeStoreDeclaration, SqliteBaseline } from "@molis-ai/molis-work-storage";
+import type { HomeStoreDeclaration, HomeTables, SqliteBaseline } from "@molis-ai/molis-work-storage";
 import { judgmentConfigJournal } from './replication.js';
 
-/**
- * The Functions baseline registered as `FUNCTIONS_HOME_STORE` defines the schema for new stores and the expected
- * version and column order for existing stores.
- * Current schema (PG-032 P2, S-90): `function_judgments.install_id` names the plugin installation that recorded a judgment through
- * `services.judgments` and is empty for a judgment the Host recorded itself; a plugin reads and loses only its own.
- * A rule is one row, live once saved (batch 113 A, D-16). Bindings and judgments name a rule by its key, so a deleted rule saved again under
- * the same key picks them up; nothing is kept about the deletion.
- */
-export const FUNCTIONS_STORE_BASELINE: SqliteBaseline = { version: 1, schema: `
-  CREATE TABLE functions (
+const FUNCTIONS_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS functions (
     id TEXT PRIMARY KEY,
     name TEXT NOT NULL,
     function_key TEXT NOT NULL UNIQUE,
@@ -30,7 +22,7 @@ export const FUNCTIONS_STORE_BASELINE: SqliteBaseline = { version: 1, schema: `
     scene_provider_id TEXT,
     action_map_json TEXT NOT NULL DEFAULT '{}'
   );
-  CREATE TABLE function_judgments (
+  CREATE TABLE IF NOT EXISTS function_judgments (
     judgment_id TEXT PRIMARY KEY,
     function_key TEXT NOT NULL,
     function_config_hash TEXT,
@@ -46,9 +38,9 @@ export const FUNCTIONS_STORE_BASELINE: SqliteBaseline = { version: 1, schema: `
     recommended_actions_json TEXT,
     install_id TEXT
   );
-  CREATE INDEX function_judgments_subject_idx
+  CREATE INDEX IF NOT EXISTS function_judgments_subject_idx
     ON function_judgments(subject_kind, subject_id, project_id, created_at);
-  CREATE TABLE function_scene_bindings (
+  CREATE TABLE IF NOT EXISTS function_scene_bindings (
     scene_id TEXT NOT NULL,
     project_id TEXT NOT NULL,
     action_binding_json TEXT NOT NULL,
@@ -56,6 +48,23 @@ export const FUNCTIONS_STORE_BASELINE: SqliteBaseline = { version: 1, schema: `
     updated_at TEXT NOT NULL,
     PRIMARY KEY (scene_id, project_id)
   );
-` + judgmentConfigJournal.schema };
+` + judgmentConfigJournal.schema;
 
-export const FUNCTIONS_HOME_STORE: HomeStoreDeclaration = { path: "functions", library: { baseline: FUNCTIONS_STORE_BASELINE } };
+/** Judgment rules, scene bindings, judgments, and config sync journal in `home/home.db` (`SLIM-05`). */
+export const FUNCTIONS_STORE_BASELINE: SqliteBaseline = { version: 1, schema: FUNCTIONS_SCHEMA };
+
+export const FUNCTIONS_HOME_TABLES: HomeTables = {
+  block: "home",
+  owner: "modules/judgment-rules",
+  schema: FUNCTIONS_SCHEMA,
+  forgetProject: {
+    id: "functions",
+    label: { key: "workbench.project-deletion.judgment-rules" },
+    forget(db, projectId) {
+      db.prepare("DELETE FROM function_scene_bindings WHERE project_id = ?").run(projectId);
+      db.prepare("DELETE FROM function_judgments WHERE project_id = ?").run(projectId);
+    },
+  },
+};
+
+export const FUNCTIONS_HOME_STORE: HomeStoreDeclaration = { path: "home", library: { baseline: FUNCTIONS_STORE_BASELINE } };

@@ -4,7 +4,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog, desktopWorkbenchRendererPorts,
-  isDesktopShellRequest, NATIVE_DESKTOP_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-app-desktop";
+  NATIVE_DESKTOP_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-app-desktop";
 import { createLocalWebCoreFactory } from "@molis-ai/molis-work-app-local-host";
 import { LocalHostHttpClient, createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
@@ -45,7 +45,7 @@ test("permanent catalog refusal is not retried, and closing cancels a queued tra
   const home = await mkdtemp(join(tmpdir(), "molis-web-retry-lifecycle-"));
   try {
     // Busy as node:sqlite raises it: every failure is ERR_SQLITE_ERROR, SQLite's own code (5) beside it.
-    for (const failure of [{ code: "storage.store_too_new" }, { code: "catalog.unknown_database" }, { code: "ERR_SQLITE_ERROR", errcode: 5 }]) {
+    for (const failure of [{ code: "storage.schema_version_mismatch" }, { code: "catalog.unknown_database" }, { code: "ERR_SQLITE_ERROR", errcode: 5 }]) {
       const { code } = failure;
       let opens = 0;
       const access = createWebCatalogAccess(home, async () => { opens++; throw Object.assign(new Error(code), failure); });
@@ -115,7 +115,7 @@ test("RAC-2918: a Web factory without openCatalog reuses its actual Host owner f
   // This exercises the already selected Home's real Catalog owner, without an installation login wrapper.
   const create = createLocalWebCoreFactory({
     withCatalog: withMolisWorkProjectCatalog, desktopRenderer: desktopWorkbenchRendererPorts,
-    cliAvailability: async () => ({}), isDesktopShellRequest, nativeDesktopBootstrapScript: NATIVE_DESKTOP_BOOTSTRAP_SCRIPT,
+    cliAvailability: async () => ({}), nativeDesktopBootstrapScript: NATIVE_DESKTOP_BOOTSTRAP_SCRIPT,
     ptyClientFilePath: () => "unused.js",
   });
   const server = create({ homeDirectory: home, controlToken: token });

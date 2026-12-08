@@ -1,5 +1,5 @@
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDatabaseReader, PluginDatabaseTransaction, PluginJournalReader, PluginJournalWriter, PluginProjectDatabaseTransaction, PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDatabaseReader, PluginDatabaseTransaction, PluginJournalReader, PluginJournalWriter, PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 const storageErrors = defineErrorCodes("goals.storage", {
   no_window: "internal",
@@ -66,7 +66,7 @@ export class PluginSqlite implements PluginSqliteDatabase {
   }
 
   currentDecision() {
-    return (this.writer("本人决定") as Partial<PluginProjectDatabaseTransaction>).decision;
+    return this.writer("本人决定").decision;
   }
 
   /** The project's journal for a read; the window must have been given one. */

@@ -22,7 +22,7 @@ function integrationChoice(body: Record<string, unknown>) {
 }
 
 /** Git's writer action, refused calmly when Git does not answer in this project: parallel writers need it, serial rounds do not. */
-function needGit<T extends { readonly capability_id: string; readonly version: number }>(a: CodingActivation, action: T): T {
+function needGit<T extends { readonly capability_id: string }>(a: CodingActivation, action: T): T {
   if (!gitAnswers(a.context.services?.actions, action)) throw codingFailure("coding.server.writers-need-git");
   return action;
 }

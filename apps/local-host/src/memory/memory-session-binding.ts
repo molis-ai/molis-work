@@ -32,7 +32,7 @@ function validateSessionSelector(input: {
   caller: ActionCallContext; kind: string; id: string; pluginId?: string; providerId?: string; projectRef?: LocalHostProjectReference;
 }): { kind: MemorySessionTarget["kind"]; project_id: string | null } {
   const { caller } = input;
-  if (caller.audience !== "user" || caller.actor_kind === "runtime" || caller.actor_id !== LOCAL_PERSON_ACTOR_ID)
+  if (caller.audience !== "user" || caller.principal.kind !== "human" || caller.actor_id !== LOCAL_PERSON_ACTOR_ID)
     throw memoryErrors.forbidden("只有本人业务入口可以管理会话记忆");
   if (!isMemorySessionScene(input.kind) || !validSelectorId(input.id))
     throw memoryErrors.invalid("会话记忆需要明确的业务会话");
@@ -89,13 +89,12 @@ export async function bindMemorySession(input: {
     caller.signal?.throwIfAborted();
     if (closed) throw memoryErrors.unavailable("原会话记忆调用已经结束");
     if (pinned) {
-      const current = input.localHost.inspectActionMetadata(caller, input.projectRef).find(view => view.capability_id === pinned!.capability_id
-        && view.version === pinned!.version && view.provider.provider_id === pinned!.provider.provider_id);
+      const current = input.localHost.inspectActionMetadata(caller, input.projectRef).find(view => view.capability_id === pinned!.capability_id && view.provider.provider_id === pinned!.provider.provider_id);
       // The original live registration must remain, including removal/re-registration with the same public names.
       if (!current || current.provider !== pinned.provider)
         throw memoryErrors.forbidden("原业务会话提供方已变化，请重新进入");
       if (!caller.assert_authority_current) throw memoryErrors.unavailable("原业务会话权限无法同步核验");
-      requireSynchronous(caller.assert_authority_current({ capability_id: pinned.capability_id, version: pinned.version,
+      requireSynchronous(caller.assert_authority_current({ capability_id: pinned.capability_id, 
         provider_id: pinned.provider.provider_id }, pinned.action.permissions), "原业务会话权限检查必须同步完成");
     }
     observation?.assert_current();
@@ -108,7 +107,7 @@ export async function bindMemorySession(input: {
         localHost: input.localHost, projectRef: input.projectRef, caller, kind, pluginId: input.pluginId!,
         ...(input.providerId !== undefined ? { providerId: input.providerId } : {}),
       });
-      const value = await client.invoke(caller, { capability_id: pinned.capability_id, version: pinned.version, provider_id: pinned.provider.provider_id }, { session_id: input.id }) as {
+      const value = await client.invoke(caller, { capability_id: pinned.capability_id, provider_id: pinned.provider.provider_id }, { session_id: input.id }) as {
         session_id: string; project_id: string; runtime: { runtime_id: string; session_id: string } | null; archived: boolean;
       };
       assertCurrent();

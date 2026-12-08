@@ -35,13 +35,12 @@ export async function bindRuntimeSyncCollection(lifecycle: PluginHostLifecycle, 
     if (!instance.active()) throw new ActionError('actions.forbidden', '同步插件实例已停止或已替换');
     const current = authority.record(instance.install_id), currentManifest = lifecycle.manifest(pluginId);
     if (!installed || !current || current.state !== 'running' || current.install_id !== instance.install_id || current.plugin_id !== manifest.plugin_uuid || current.installation_generation !== installed.installation_generation
-      || current.version !== installed.version || current.publisher_id !== manifest.publisher.publisher_id
-      || current.publisher_signature !== manifest.publisher.signature || !current.grants.includes('storage:private')
+      || current.package_digest !== installed.package_digest
+      || !current.grants.includes('storage:private')
       || !currentManifest || pluginManifestDigest(currentManifest) !== digest) throw new ActionError('actions.forbidden', '同步安装、授权或数据格式已变化');
   };
   check();
-  return Object.freeze({ plugin_id: manifest.plugin_uuid, publisher_id: manifest.publisher.publisher_id, publisher_signature: manifest.publisher.signature,
-    collection: frozenCollection(collection), dependencies: Object.freeze(manifest.sync!.collections.filter(row => collection.requires.includes(row.id)).map(frozenCollection)),
+  return Object.freeze({ plugin_uuid: manifest.plugin_uuid, collection: frozenCollection(collection), dependencies: Object.freeze(manifest.sync!.collections.filter(row => collection.requires.includes(row.id)).map(frozenCollection)),
     available() { try { check(); return true; } catch { return false; /* Directory state, never a replacement authorization. */ } }, ...guardBinding(binding, check, () => {
       check();
       const record = authority.record(instance.install_id);

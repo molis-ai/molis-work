@@ -4,13 +4,11 @@ import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contrac
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { bindLocalWebActions } from "./local-web-actions.js";
-import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
+import { LOCAL_JSON_CONTROL_BYTES, dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { withProtectedHostAction } from "./plugin-consent-settings-entry.js";
-import { homePageRequestBound } from "./home-page-authority.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 
-const MAX_BODY_BYTES = 256 * 1024;
 
 /** Invoke an action from a workbench-owned request after its route has excluded plugin pages. */
 export function invokePersonPageAction<Input, Output>(host: MolisWorkLocalHost, project: LocalHostProjectReference,
@@ -31,11 +29,11 @@ export async function handlePersonActionRoutes(request: IncomingMessage, respons
   const controller = new AbortController(), cancel = () => controller.abort(new ActionError("actions.cancelled", "请求已经结束"));
   const disconnected = () => { if (!response.writableEnded) cancel(); };
   request.once("aborted", cancel); response.once("close", disconnected);
-  try { return await dispatchNativePluginJsonHttp(request, response, url, { prefix: doors.prefix, maxBodyBytes: MAX_BODY_BYTES,
+  try { return await dispatchNativePluginJsonHttp(request, response, url, { prefix: doors.prefix, maxBodyBytes: LOCAL_JSON_CONTROL_BYTES,
     async handle({ method, pathname, body }) {
       const definition = doors.routes.get(pathname.slice(doors.prefix.length + 1));
       if (!definition || method !== "POST") return null;
-      if (pluginPageRequest(request) || homePageRequestBound(request)) throw new ActionError("actions.forbidden", doors.refusal);
+      if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", doors.refusal);
       return { status: 200, body: await invokePersonPageAction(host, project, definition, body, controller.signal) as object };
     } });
   } finally { request.off("aborted", cancel); response.off("close", disconnected); }

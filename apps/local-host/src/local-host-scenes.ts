@@ -41,7 +41,7 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
   const needsOffers = (scene: ActionSceneView) => scene.compatible && scene.definition.recommendation_source === "subject-offers";
   const withPolicy = async (caller: ActionCallContext, rows: readonly ActionSceneView[], loadDirectory: () => Promise<ActionView[]>, judgment?: ActionReference) => {
     const directory = judgment && rows.some(needsOffers) ? await loadDirectory() : [];
-    const fn = judgment ? directory.find(action => action.capability_id === judgment.capability_id && action.version === judgment.version) : undefined;
+    const fn = judgment ? directory.find(action => action.capability_id === judgment.capability_id) : undefined;
     return Promise.all(rows.map(async scene => {
       const mismatch = fn && needsOffers(scene)
         ? subjectOfferMismatch(fn, directory) : undefined;
@@ -51,8 +51,8 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
         availability: scene.availability.available ? policy ?? scene.availability : scene.availability };
     }));
   };
-  const scenes = (caller: ActionCallContext, judgment?: ActionReference, loadDirectory = () => host.discoverActions(caller), sceneRef?: SceneRef) =>
-    withPolicy(caller, host.actionService.discoverScenes(caller, judgment, sceneRef), loadDirectory, judgment);
+  const scenes = async (caller: ActionCallContext, judgment?: ActionReference, loadDirectory = () => host.discoverActions(caller), sceneRef?: SceneRef) =>
+    withPolicy(caller, await host.actionService.discoverScenesAsync(caller, judgment, sceneRef), loadDirectory, judgment);
   /**
    * `use: { run: binding_id }` checks a saved binding about to run and refuses it as the kernel's usages, describe and `runScene` do:
    * a missing judgment takes the binding's own usage answer (the one place that asks the rule's owner whether it was deleted,
@@ -64,7 +64,7 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
     judgment?: ActionReference,
     use: "bind" | "configure" | { readonly run: string } = "bind",
   ) => {
-    const raw = host.actionService.sceneViewOne(caller, sceneRef, judgment);
+    const raw = await host.actionService.sceneViewOneAsync(caller, sceneRef, judgment);
     const scene = raw ? (await withPolicy(caller, [raw], () => host.discoverActions(caller), judgment))[0] : undefined;
     if (!scene) throw new ActionError("actions.scene_missing", "场景不存在或不可访问");
     const availability = use === "configure" ? scene.configuration_availability : scene.availability;
@@ -83,18 +83,18 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
       const bound = await prepare(caller);
       let directory: Promise<ActionView[]> | undefined;
       const loadDirectory = () => directory ??= host.discoverActions(bound);
-      return Promise.all(host.actionService.discoverScenesFor(bound, judgments, selection)
+      return Promise.all((await host.actionService.discoverScenesForAsync(bound, judgments, selection))
         .map((rows, index) => withPolicy(bound, rows, loadDirectory, judgments[index])));
     },
     usages: async (caller, judgment) => {
       const bound = await prepare(caller);
       const [uses, availableScenes] = await Promise.all([host.actionService.usages(bound, judgment), scenes(bound)]);
       const needsDirectory = uses.some(use => availableScenes.some(scene => scene.definition.scene_id === use.scene_id && scene.definition.version === use.scene_version && scene.definition.recommendation_source === "subject-offers"));
-      const actions = await host.discoverActions(bound, needsDirectory ? undefined : action => uses.some(use => use.function.capability_id === action.capability_id && use.function.version === action.version));
+      const actions = await host.discoverActions(bound, needsDirectory ? undefined : action => uses.some(use => use.function.capability_id === action.capability_id));
       return uses.map(use => {
         const source = availableScenes.find(scene => scene.definition.scene_id === use.scene_id && scene.definition.version === use.scene_version
           && scene.provider.provider_id === use.scene_provider_id);
-        const fn = actions.find(action => action.capability_id === use.function.capability_id && action.version === use.function.version);
+        const fn = actions.find(action => action.capability_id === use.function.capability_id);
         const mismatch = fn && source?.definition.recommendation_source === "subject-offers" ? subjectOfferMismatch(fn, actions) : undefined;
         return { ...use, availability: !use.availability.available ? use.availability
           : source && !source.availability.available ? source.availability
@@ -106,12 +106,11 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
       let directory: Promise<ActionView[]> | undefined;
       const loadDirectory = () => directory ??= host.discoverActions(bound);
       const [targets, availableScenes, actions] = await Promise.all([host.actionService.targets(bound, judgment, selection), scenes(bound, judgment, loadDirectory), loadDirectory()]);
-      const fn = judgment ? actions.find(action => action.capability_id === judgment.capability_id && action.version === judgment.version && (!judgment.provider_id || judgment.provider_id === action.provider.provider_id)) : undefined;
+      const fn = judgment ? actions.find(action => action.capability_id === judgment.capability_id && (!judgment.provider_id || judgment.provider_id === action.provider.provider_id)) : undefined;
       return targets.map(target => {
         const source = availableScenes.find(scene => scene.definition.scene_id === target.scene_id && scene.definition.version === target.scene_version && scene.provider.provider_id === target.provider_id);
         const management = source ? sceneConfigurationActions(source.definition) : undefined;
-        const managed = (definition: ActionDefinition | undefined) => actions.find(action => action.capability_id === definition?.capability_id
-          && action.version === definition.version && action.provider.provider_id === target.provider_id)?.availability
+        const managed = (definition: ActionDefinition | undefined) => actions.find(action => action.capability_id === definition?.capability_id && action.provider.provider_id === target.provider_id)?.availability
           ?? { available: false as const, code: "actions.forbidden", reason: "当前调用者未获此场景操作的授权" };
         const disable = managed(management?.disable), enable = managed(management?.enable);
         const configurationAvailability = !target.configuration_availability.available ? target.configuration_availability

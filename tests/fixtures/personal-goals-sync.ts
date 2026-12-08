@@ -5,11 +5,11 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
-import { createProjectApprovalSyncRegistration, LocalProjectDatabase, projectApprovalSyncSelection } from '@molis-ai/molis-work-app-local-host';
+import { createProjectApprovalSyncRegistration, LocalProjectDatabase, partitionPluginScope, projectApprovalSyncSelection } from '@molis-ai/molis-work-app-local-host';
 import { GoalProjectApplication } from './goal-application.js';
 import { runtimeGoalSync, goalSyncSelection as selection } from './runtime-goal-sync.js';
 import { PersonalSync, syncNamespace } from '@molis-ai/molis-work-module-sync-replication';
-import { ensureStorageSpace, personalStorageSpace, mapReplicaSequences } from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, LocalSqliteStorage, personalStorageSpace, mapReplicaSequences } from '@molis-ai/molis-work-storage';
 import type { SyncMutation, SyncEvent } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type { SpaceSyncPolicy } from '@molis-ai/molis-work-contracts/modules/sync-replication';
 
@@ -27,7 +27,6 @@ export async function fixture(t: TestContext) {
     c.addProjectPlugin({ project_id: created.project_id, plugin_id: 'goals', actor_id: 'alice' });
     return created;
   });
-  const initialStore=new LocalProjectDatabase(project.database_path);try{new GoalProjectApplication(initialStore).initializeBoard({project_id:project.project_id,actor_id:'alice',idempotency_key:'fixture-board'});}finally{initialStore.close();}
   let active = true, online = true, drop = false, deferGoalsDelivery = false;
   const check = () => { if (!active) throw new Error('host.test_revoked'); };
   const targetProject=await withMolisWorkProjectCatalog({homeDirectory:homes[1]},async c=>{
@@ -39,6 +38,11 @@ export async function fixture(t: TestContext) {
   t.after(async()=>{try{await Promise.all(runtimes.map(runtime=>runtime.close()));}finally{rmSync(root,{recursive:true,force:true});}});
   const registrations=runtimes.map(runtime=>runtime.registration);
   await Promise.all(registrations.map(registration=>registration.refresh()));
+  // Wait for Goals' startup catch-up job (which creates the empty board idempotently) before editing or inspecting counts.
+  const initialStore = new LocalProjectDatabase(project.database_path);
+  const initialGoals = new LocalSqliteStorage(partitionPluginScope(homes[0]!, project.project_id, selection.plugin_uuid, selection.plugin_uuid).libraryPath());
+  try { new GoalProjectApplication(initialStore, undefined, true, initialGoals).projectOpened(project.project_id); }
+  finally { initialGoals.close(); initialStore.close(); }
   assert.deepEqual(registrations[1]!.withReplica(replica=>replica.counts()),{pending:0,conflicts:0},'automatic empty board initialization is not a local user edit');
   let policy: SpaceSyncPolicy = { spaceId: space.spaceId, revision: 0, selections: [] };
   const journal = new Map<string, SyncEvent[]>();
@@ -98,9 +102,12 @@ export async function fixture(t: TestContext) {
   const clients = peers.map(peer => peer.client);
   runtimes.forEach((runtime,index)=>runtime.setPolicy(()=>clients[index]!.policy()));
   const paths = [project.database_path, targetProject.database_path];
-  const edit = <T>(i: number, operation: (app: GoalProjectApplication, store: LocalProjectDatabase) => T): T => {
+  const edit = <T>(i: number, operation: (app: GoalProjectApplication, store: LocalProjectDatabase, goalsStore: LocalSqliteStorage) => T): T => {
     const store = new LocalProjectDatabase(paths[i]!);
-    try { return operation(new GoalProjectApplication(store), store); } finally { store.close(); }
+    const goalsPath = partitionPluginScope(homes[i]!, project.project_id, selection.plugin_uuid, selection.plugin_uuid).libraryPath();
+    const goalsStore = new LocalSqliteStorage(goalsPath);
+    try { return operation(new GoalProjectApplication(store, undefined, true, goalsStore), store, goalsStore); }
+    finally { goalsStore.close(); store.close(); }
   };
   const run = async () => {
     await clients[0]!.run(); await clients[1]!.run();

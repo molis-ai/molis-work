@@ -1,39 +1,28 @@
 import type { AgentMcpServerView as McpServer } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { el } from "../dom.js";
-import { codeOf, codingRequest, errorMessage, type Workspace } from "./page.js";
-import type { VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
+import { codingRequest, errorMessage, type Workspace } from "./page.js";
 
 const uiText = globalThis.t;
-
-/** A connection the person made in Connectors that an MCP server may sign in with. */
-interface AuthConnection {
-  readonly connection_id: string;
-  readonly service_id: string;
-  readonly auth_method: string;
-  readonly agent_available?: boolean;
-  readonly state: string;
-  readonly display_name: string;
-  readonly mcp_endpoint?: string;
-}
 
 type Control = "connect" | "disconnect" | "cancel" | "remove";
 type Field = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
-/** What the section holds while the page is open. */
+export type CodingSettingsHost = Pick<UiPluginClientHost, "onRefresh" | "invalidate" | "pluginRoute" | "scope"> & {
+  readonly root: Element;
+};
+
+/** What the section holds while the settings frame is open. */
 interface Mcp {
+  readonly host: CodingSettingsHost;
   readonly root: HTMLElement;
   readonly form: HTMLFormElement;
   readonly q: <Found extends HTMLElement = HTMLElement>(selector: string) => Found;
-  /** The form's field of that name. */
   readonly field: <Kind extends Field = HTMLInputElement>(name: string) => Kind;
   servers: McpServer[];
   workspaces: Workspace[];
-  authConnections: AuthConnection[];
   editing: { id: string; version: number } | null;
-  /** What each server is being asked to do right now. */
   readonly pending: Map<string, Control>;
-  poll: ReturnType<typeof setInterval> | null;
   inFlight: boolean;
 }
 
@@ -43,7 +32,8 @@ const isHidden = (state: Mcp) => document.hidden || Boolean(state.root.closest("
 const status = (state: Mcp, text: string) => {
   state.q("[data-mcp-status]").textContent = text;
 };
-const api = <Answer>(state: Mcp, path: string, body?: unknown) => codingRequest<Answer>(state.root, path, body, uiText.text("coding.mcp-config.failed"));
+const api = <Answer>(state: Mcp, path: string, body?: unknown) =>
+  codingRequest<Answer>(state.host.pluginRoute, path, body, uiText.text("coding.mcp-config.failed"));
 
 const transport = (state: Mcp) => {
   const kind = state.field("transport").value;
@@ -137,39 +127,14 @@ function render(state: Mcp) {
   if (!state.servers.length) list.textContent = uiText.text("coding.mcp-config.none");
 }
 
-function drawConnections(state: Mcp) {
-  const select = state.field<HTMLSelectElement>("auth_connection_id");
-  const connected = state.authConnections.filter(item => item.state === "connected");
-  const key = JSON.stringify([currentLocale(), connected.map(item => [item.connection_id, item.display_name])]);
-  if (select.dataset.options === key) return;
-  const current = select.value, none = el("option", uiText.text("coding.mcp-config.choose-connection"));
-  none.value = "";
-  select.replaceChildren(none, ...connected.map(item => {
-    const option = el("option", item.display_name);
-    option.value = item.connection_id;
-    return option;
-  }));
-  select.dataset.options = key;
-  select.value = current;
-}
-
-/** The connections the section offers in its sign-in list. A failed read leaves the list as it is. */
-async function readConnections(state: Mcp) {
-  const response = await molisWorkRequest<Response>("/api/settings/connectors/connections", { as: "response" });
-  if (!response.ok) return;
-  const data: { connections?: AuthConnection[] } = await response.json();
-  state.authConnections = (data.connections || []).filter(item => item.service_id === "mcp-bearer" || (item.auth_method === "mcp" && item.agent_available !== false));
-  drawConnections(state);
-}
-
-/** Reads the servers, the project's directories and the connections again, and draws them. */
+/** Reads the servers and the project's directories through Coding's own route and draws them. */
 async function refresh(state: Mcp) {
+  if (state.inFlight) return;
   state.inFlight = true;
   try {
     const result = await api<{ mcp?: McpServer[]; workspaces: Workspace[] }>(state, "/state");
     state.servers = result.mcp || [];
     state.workspaces = result.workspaces;
-    await readConnections(state);
     const select = state.field<HTMLSelectElement>("workspace"), key = JSON.stringify(state.workspaces), previous = select.value;
     if (select.dataset.options !== key) {
       select.replaceChildren(...state.workspaces.map(item => {
@@ -195,6 +160,7 @@ async function control(state: Mcp, server: McpServer, action: Control) {
   status(state, doing[action]);
   try {
     await api(state, "/mcp/" + encodeURIComponent(server.id) + "/control", { action });
+    state.host.invalidate?.();
     status(state, action === "connect" ? uiText.text("coding.mcp-config.connected") : action === "remove" ? uiText.text("coding.mcp-config.removed") : uiText.text("coding.mcp-config.confirmed"));
   } catch (error) {
     status(state, errorMessage(error));
@@ -228,6 +194,7 @@ async function submit(state: Mcp, event: Event) {
   button.disabled = true;
   try {
     await api(state, "/mcp", formBody(state));
+    state.host.invalidate?.();
     reset(state);
     await refresh(state);
     status(state, uiText.text("coding.mcp-config.saved"));
@@ -238,75 +205,10 @@ async function submit(state: Mcp, event: Event) {
   }
 }
 
-/** Turns Coding on for the project the section belongs to, then reads its servers in place. */
-async function enable(state: Mcp, button: HTMLButtonElement, project: string, expectedRevision: string) {
-  button.disabled = true;
-  try {
-    await molisWorkRequest("/api/settings/projects/" + encodeURIComponent(project) + "/plugins", {
-      method: "POST", body: { plugin_id: "coding", expected_revision: expectedRevision }, fallback: uiText.text("coding.mcp-config.enable-failed"),
-    });
-    // The section's status line takes the button with it once the servers are read.
-    resume(state);
-  } catch (error) {
-    const body = (error as UiRequestFailure).body as { details?: { committed?: boolean } } | undefined;
-    if (body?.details?.committed === true) status(state, errorMessage(error));
-    else await unavailable(state, error, true);
-  }
-}
-
-/** Says why the servers cannot be read; when Coding is not enabled in the project, stops polling and offers to enable it. */
-async function unavailable(state: Mcp, error: unknown, retry = false) {
-  status(state, uiText.text("coding.mcp-config.unreadable", { reason: errorMessage(error) }));
-  if (!retry && codeOf(error) !== "actions.plugin_disabled") return;
-  if (state.poll !== null) {
-    clearInterval(state.poll);
-    state.poll = null;
-  }
-  const prefix = state.root.dataset.prefix;
-  try {
-    const segment = new URL(prefix ?? "", location.origin).pathname.split("/").filter(Boolean)[1];
-    if (!segment) throw new Error(uiText.text("coding.mcp-config.choose-project"));
-    const project = decodeURIComponent(segment);
-    const { projects } = await molisWorkRequest<{ projects: Array<VersionedProjectPluginMembership & { project_id: string }> }>("/api/settings/project-plugins", {
-      fallback: uiText.text("coding.mcp-config.enable-failed"),
-    });
-    if (!state.root.isConnected || state.root.dataset.prefix !== prefix) return;
-    const observed = projects.find(row => row.project_id === project);
-    if (!observed?.revision || observed.plugins.includes("coding")) return;
-    status(state, retry ? errorMessage(error) : uiText.text("coding.mcp-config.not-enabled"));
-    const button = el("button", uiText.text("coding.mcp-config.enable"), "mw-btn mw-btn--secondary");
-    button.type = "button";
-    button.addEventListener("click", () => enable(state, button, project, observed.revision));
-    state.q("[data-mcp-status]").append(" ", button);
-  } catch (failure) { status(state, errorMessage(failure)); }
-}
-
-/** Reads now, and keeps reading every few seconds while the section is on the page. */
-function resume(state: Mcp) {
-  void refresh(state).then(() => status(state, uiText.text("coding.mcp-config.read"))).catch(error => unavailable(state, error));
-  if (state.poll !== null) return;
-  state.poll = setInterval(() => {
-    if (!state.root.isConnected) {
-      if (state.poll !== null) clearInterval(state.poll);
-      state.poll = null;
-      return;
-    }
-    if (isHidden(state) || state.inFlight) return;
-    void refresh(state).catch(error => unavailable(state, error));
-  }, 3000);
-}
-
-const sections = new WeakMap<HTMLElement, () => void>();
-
-/** Binds the MCP section of a settings page (standalone or embedded); bound again, it reads again. */
-export function bindMcp(scope: ParentNode) {
-  const root = scope.querySelector<HTMLElement>("[data-coding-mcp-settings]");
+/** Mounts the Coding MCP settings section inside its opaque srcdoc settings frame. */
+export function mountCodingSettings(host: CodingSettingsHost, settingsRoot: HTMLElement): void {
+  const root = settingsRoot.querySelector<HTMLElement>("[data-coding-mcp-settings]");
   if (!root) return;
-  const known = sections.get(root);
-  if (known) {
-    known();
-    return;
-  }
   const q = <Found extends HTMLElement = HTMLElement>(selector: string) => {
     const found = root.querySelector<Found>(selector);
     if (!found) throw new Error("mcp settings: " + selector);
@@ -318,28 +220,32 @@ export function bindMcp(scope: ParentNode) {
     if (!found) throw new Error("mcp settings: " + name);
     return found as Kind;
   };
-  const state: Mcp = { root, form, q, field, servers: [], workspaces: [], authConnections: [], editing: null, pending: new Map(), poll: null, inFlight: false };
+  const state: Mcp = { host, root, form, q, field, servers: [], workspaces: [], editing: null, pending: new Map(), inFlight: false };
   form.addEventListener("submit", event => void submit(state, event));
-  field("auth_connection_id").addEventListener("change", () => {
-    const selected = state.authConnections.find(item => item.connection_id === field<HTMLSelectElement>("auth_connection_id").value);
-    if (!selected?.mcp_endpoint) return;
-    field("endpoint").value = selected.mcp_endpoint;
+  field<HTMLSelectElement>("auth_connection_id").addEventListener("change", () => {
+    const select = field<HTMLSelectElement>("auth_connection_id");
+    const option = select.selectedOptions[0];
+    const endpoint = option?.dataset.mcpEndpoint;
+    if (!endpoint) return;
+    field("endpoint").value = endpoint;
     field<HTMLSelectElement>("auth").value = "connection";
-    if (!field("label").value.trim()) field("label").value = selected.display_name;
+    if (!field("label").value.trim() && option.textContent) field("label").value = option.textContent;
   });
   field("transport").addEventListener("change", () => transport(state));
   q("[data-mcp-reset]").addEventListener("click", () => reset(state));
+  const read = () => refresh(state)
+    .then(() => status(state, uiText.text("coding.mcp-config.read")))
+    .catch(error => status(state, uiText.text("coding.mcp-config.unreadable", { reason: errorMessage(error) })));
+  host.onRefresh(async () => { await refresh(state).catch(error => status(state, uiText.text("coding.mcp-config.unreadable", { reason: errorMessage(error) }))); });
   const onVisibilityChanged = () => {
-    if (!state.root.isConnected) {
+    if (!state.root.isConnected || host.scope.signal.aborted) {
       document.removeEventListener("visibilitychange", onVisibilityChanged);
       return;
     }
-    if (!isHidden(state) && !state.inFlight && state.poll !== null) {
-      void refresh(state).catch(error => unavailable(state, error));
-    }
+    if (!isHidden(state) && !state.inFlight) void refresh(state).catch(error => status(state, uiText.text("coding.mcp-config.unreadable", { reason: errorMessage(error) })));
   };
   document.addEventListener("visibilitychange", onVisibilityChanged);
+  host.scope.own(() => document.removeEventListener("visibilitychange", onVisibilityChanged));
   transport(state);
-  sections.set(root, () => resume(state));
-  resume(state);
+  void read();
 }

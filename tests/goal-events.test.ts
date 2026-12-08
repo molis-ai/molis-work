@@ -5,15 +5,14 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 
 import {
   GoalsModule,
 } from "./fixtures/goals-modules.js";
 import { createGoalsApplication } from "@molis-ai/molis-work-plugin-goals";
-import { AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
+import { ownedPartitionAttention } from "./fixtures/goal-application.js";
 
 import type {
   GoalEventFieldDefinition,
@@ -25,22 +24,8 @@ import { pluginLegalSql } from "./fixtures/plugin-legal-sql.js";
 const BOARD = "board-events";
 const GOAL = "goal-events";
 
-function hooks(store: LocalProjectDatabase) {
-  // W5-08-MOD-02: Goal events use the Module's business records, not its storage implementation.
-  const { records } = new GovernanceCollaborationModule({ db: pluginLegalSql(store).governance, journal: store });
-  return {
-    supersedePendingContractProposals: (...args: Parameters<typeof records.supersedePendingContractProposals>) =>
-      records.supersedePendingContractProposals(...args),
-    currentActionToken: () => "unused",
-    authorizeRiskUpdate: () => undefined,
-    authorizeRiskState: () => undefined,
-    transitionRevisionDependents: () => undefined,
-    reconcileLifecycle: () => undefined,
-  };
-}
-
 function openModule(store: LocalProjectDatabase) {
-  return new GoalsModule(pluginLegalSql(store).db, store, hooks(store));
+  return new GoalsModule(pluginLegalSql(store).db, store, {});
 }
 
 function fixture(options: { human?: boolean } = {}) {
@@ -129,10 +114,6 @@ function storyObservation(): GoalEventTypeDefinitionInput {
   };
 }
 
-function count(store: LocalProjectDatabase, sql: string, ...params: unknown[]): number {
-  return Number((store.db.prepare(sql).get(...params) as { count: number }).count);
-}
-
 function ownText(record: Record<string, unknown>, key: string): string | undefined {
   return Object.getOwnPropertyDescriptor(record, key)?.value as string | undefined;
 }
@@ -186,8 +167,9 @@ test("registers fields, reports work, and reopens the same facts from SQLite", (
       const page = events.listEvents(BOARD, GOAL);
       assert.deepEqual(page.events.map((item) => item.kind), ["system", "configuration", "report"]);
       const report = events.readEvent(BOARD, GOAL, reported.events[0]!.event_id);
-      assert.equal(report.payload.piece, "开场洞穴，玩家可以选择帮助旅人");
-      assert.equal(report.payload.limits, "还没有第二幕；注释含 <b>HTML</b> & 原文");
+      const reportPayload = report.payload as Record<string, string>;
+      assert.equal(reportPayload.piece, "开场洞穴，玩家可以选择帮助旅人");
+      assert.equal(reportPayload.limits, "还没有第二幕；注释含 <b>HTML</b> & 原文");
       assert.equal(report.type?.version, 1);
       assert.equal(report.actor_id, "runtime-1");
       assert.equal(report.journal_seq, reported.events[0]?.journal_seq);
@@ -234,10 +216,10 @@ test("old and new type versions keep their own field definitions after a second 
       const newReport = events.readEvent(BOARD, GOAL, second.events[0]!.event_id);
       assert.equal(oldReport.type?.version, 1);
       assert.deepEqual(oldReport.type?.fields.map((field) => field.field_id), ["piece", "limits"]);
-      assert.equal(oldReport.payload.entry, undefined);
+      assert.equal((oldReport.payload as Record<string, string>).entry, undefined);
       assert.equal(newReport.type?.version, 2);
       assert.deepEqual(newReport.type?.fields.map((field) => field.field_id), ["piece", "limits", "entry"]);
-      assert.equal(newReport.payload.entry, "从洞穴门口开始");
+      assert.equal((newReport.payload as Record<string, string>).entry, "从洞穴门口开始");
       assert.equal(events.readConfig(BOARD, GOAL).version, 2);
     } finally {
       reopened.close();
@@ -258,9 +240,9 @@ test("invalid structure, missing required fields and a later batch item roll bac
     });
 
     const before = data.module.events.listEvents(BOARD, GOAL).events.length;
-    const beforeJournal = Number(data.store.db.prepare(
+    const beforeJournal = Number((data.store.db.prepare(
       "SELECT COUNT(*) AS count FROM events WHERE project_id = ?",
-    ).get(BOARD)?.count);
+    ).get(BOARD) as { count: number } | undefined)?.count);
 
     assert.throws(
       () => data.module.events.report({
@@ -321,9 +303,9 @@ test("invalid structure, missing required fields and a later batch item roll bac
     );
 
     assert.equal(data.module.events.listEvents(BOARD, GOAL).events.length, before);
-    assert.equal(Number(data.store.db.prepare("SELECT COUNT(*) AS count FROM events WHERE project_id = ?").get(BOARD)?.count), beforeJournal);
+    assert.equal(Number((data.store.db.prepare("SELECT COUNT(*) AS count FROM events WHERE project_id = ?").get(BOARD) as { count: number } | undefined)?.count), beforeJournal);
     assert.equal(data.module.events.readConfig(BOARD, GOAL).version, 1);
-    assert.equal(data.store.db.prepare("SELECT COUNT(*) AS count FROM goal_work_events WHERE kind = 'report'").get()?.count, 0);
+    assert.equal((data.store.db.prepare("SELECT COUNT(*) AS count FROM goal_work_events WHERE kind = 'report'").get() as { count: number } | undefined)?.count, 0);
 
     data.module.lifecycle.setTrashed(BOARD, { goal_id: GOAL, trashed: true, reason: "先放回收站" }, {
       actor_id: "user-1", idempotency_key: "trash-goal",
@@ -334,6 +316,38 @@ test("invalid structure, missing required fields and a later batch item roll bac
         events: [reportDelivery({ fields: { piece: "不该写入" } })],
       }),
       (error: unknown) => error instanceof ActionError && error.code === "goals.goal.trashed",
+    );
+  } finally {
+    close(data);
+  }
+});
+
+test("BP goals on= narrowed: plain text such as \"once = 1\" saves, an event handler inside an HTML tag is still refused", () => {
+  const data = fixture();
+  try {
+    const typed = (type_id: string, purpose: string): GoalEventTypeDefinitionInput => ({
+      type_id, version: 1, name: "计数说明", purpose,
+      fields: [{ field_id: "body", name: "正文", purpose: "说明", format: "text", required: true }],
+    });
+    data.module.events.configure({
+      project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", idempotency_key: "plain-on",
+      types: [typed("plain-on", "once = 1，表示只跑一次；the option = 2")],
+    });
+    assert.equal(data.module.events.readConfig(BOARD, GOAL).types.find((type) => type.type_id === "plain-on")?.purpose,
+      "once = 1，表示只跑一次；the option = 2");
+    assert.throws(
+      () => data.module.events.configure({
+        project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", idempotency_key: "img-onerror",
+        types: [typed("img-onerror", "<img src=x onerror=alert(1)>")],
+      }),
+      (error: unknown) => error instanceof ActionError && error.code === "goals.event_config.executable_content",
+    );
+    assert.throws(
+      () => data.module.events.configure({
+        project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", idempotency_key: "svg-slash-onload",
+        types: [typed("svg-slash-onload", "<svg/onload=alert(1)>")],
+      }),
+      (error: unknown) => error instanceof ActionError && error.code === "goals.event_config.executable_content",
     );
   } finally {
     close(data);
@@ -354,7 +368,7 @@ test("retries replay without duplicates, reused keys conflict, and a stale local
     assert.equal(replayedConfig.replayed, true);
     assert.equal(replayedConfig.event_id, first.event_id);
     assert.equal(data.module.events.readConfig(BOARD, GOAL).version, 1);
-    assert.equal(data.store.db.prepare("SELECT COUNT(*) AS count FROM events WHERE type = 'goal.event_config.updated' AND project_id = ?").get(BOARD)?.count, 1);
+    assert.equal((data.store.db.prepare("SELECT COUNT(*) AS count FROM events WHERE type = 'goal.event_config.updated' AND project_id = ?").get(BOARD) as { count: number } | undefined)?.count, 1);
 
     assert.throws(
       () => data.module.events.configure({
@@ -374,7 +388,7 @@ test("retries replay without duplicates, reused keys conflict, and a stale local
     });
     assert.equal(replayedReport.replayed, true);
     assert.equal(replayedReport.events[0]?.event_id, reported.events[0]?.event_id);
-    assert.equal(data.store.db.prepare("SELECT COUNT(*) AS count FROM goal_work_events WHERE kind = 'report'").get()?.count, 1);
+    assert.equal((data.store.db.prepare("SELECT COUNT(*) AS count FROM goal_work_events WHERE kind = 'report'").get() as { count: number } | undefined)?.count, 1);
     assert.throws(
       () => data.module.events.report({
         project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", idempotency_key: "report-1",
@@ -422,8 +436,8 @@ test("a project keeps its Goals and journal across reopening, and a fresh projec
     const originalGoal = data.module.query.getGoal(BOARD, GOAL);
     const originalJournal = data.store.db.prepare(
       "SELECT event_id, type, seq FROM events WHERE project_id = ? ORDER BY seq",
-    ).all(BOARD);
-    const originalGoalCount = Number(data.store.db.prepare("SELECT COUNT(*) AS count FROM goals").get()?.count);
+    ).all(BOARD) as Array<{ event_id: string; type: string; seq: number }>;
+    const originalGoalCount = Number((data.store.db.prepare("SELECT COUNT(*) AS count FROM goals").get() as { count: number } | undefined)?.count);
     data.store.close();
 
     const upgraded = new LocalProjectDatabase(data.databasePath);
@@ -435,7 +449,7 @@ test("a project keeps its Goals and journal across reopening, and a fresh projec
         upgraded.db.prepare("SELECT event_id, type, seq FROM events WHERE project_id = ? ORDER BY seq").all(BOARD),
         originalJournal,
       );
-      assert.equal(Number(upgraded.db.prepare("SELECT COUNT(*) AS count FROM goals").get()?.count), originalGoalCount);
+      assert.equal(Number((upgraded.db.prepare("SELECT COUNT(*) AS count FROM goals").get() as { count: number } | undefined)?.count), originalGoalCount);
       const configured = module.events.configure({
         project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", idempotency_key: "after-upgrade",
         types: [storyDelivery(1)],
@@ -466,8 +480,8 @@ test("a project keeps its Goals and journal across reopening, and a fresh projec
     const freshPath = join(freshDir, "fresh.db");
     const fresh = new LocalProjectDatabase(freshPath);
     try {
-      assert.ok(fresh.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'goal_work_events'").get());
       const module = openModule(fresh);
+      assert.ok(fresh.db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'goal_work_events'").get());
       writeProjectRoot(fresh.db, BOARD, "2026-10-20T00:00:00.000Z");
       module.commands.initializeBoard({
         project_id: BOARD, actor_id: "user-1", idempotency_key: "fresh-board",
@@ -536,8 +550,8 @@ test("constructor and __proto__ field ids keep own text through save and reopen"
     const reopened = new LocalProjectDatabase(data.databasePath);
     try {
       const event = openModule(reopened).events.readEvent(BOARD, GOAL, reported.events[0]!.event_id);
-      assert.equal(ownText(event.payload, "constructor"), "工厂方法");
-      assert.equal(ownText(event.payload, "__proto__"), "原文 <b>仍保留</b>");
+      assert.equal(ownText(event.payload as Record<string, unknown>, "constructor"), "工厂方法");
+      assert.equal(ownText(event.payload as Record<string, unknown>, "__proto__"), "原文 <b>仍保留</b>");
       assert.equal(event.payload.constructor, "工厂方法");
     } finally {
       reopened.close();
@@ -639,13 +653,13 @@ test("event pages keep server order without gaps or duplicates; bad cursor, limi
 });
 
 /** Goals composes its event application itself (PG094-07); these tests drive it over this fixture's library. */
-function eventApp({ module, store }: { module: GoalsModule<unknown>; store: LocalProjectDatabase }) {
+function eventApp({ module, store }: { module: GoalsModule; store: LocalProjectDatabase }) {
   const governance = new GovernanceCollaborationModule({ db: pluginLegalSql(store).governance, journal: store });
   return createGoalsApplication({
     goals: { commands: module.commands, lifecycle: module.lifecycle, planning: module.planning, query: module.query, events: module.events },
     governance: { provenance: governance.provenance, query: governance.query, records: governance.records, decisions: governance.decisions,
       eventDecisions: governance.eventDecisions },
-    attention: new AttentionModule(store.db, { exists: () => false }),
+    attention: ownedPartitionAttention(store),
     clock: () => new Date(),
   }).goalEvents;
 }
@@ -728,11 +742,11 @@ test("type v2 can rename and drop fields while old events stay on v1", () => {
     const newReport = data.module.events.readEvent(BOARD, GOAL, second.events[0]!.event_id);
     assert.equal(oldReport.type?.version, 1);
     assert.equal(oldReport.type?.fields.find((field) => field.field_id === "piece")?.name, "交付了什么片段");
-    assert.equal(oldReport.payload.limits, "当时缺口");
+    assert.equal((oldReport.payload as Record<string, string>).limits, "当时缺口");
     assert.equal(newReport.type?.version, 2);
     assert.equal(newReport.type?.fields.length, 1);
     assert.equal(newReport.type?.fields[0]?.name, "交付内容");
-    assert.equal(newReport.payload.limits, undefined);
+    assert.equal((newReport.payload as Record<string, string>).limits, undefined);
     assert.throws(
       () => data.module.events.configure({
         project_id: BOARD, goal_id: GOAL, actor_id: "runtime-1", actor_kind: "runtime",

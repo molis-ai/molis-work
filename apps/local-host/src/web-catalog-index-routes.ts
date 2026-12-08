@@ -21,6 +21,7 @@ import type { LocalWebComposition } from "./web-composition.js";
 import type { WebProjectNavigation } from "@molis-ai/molis-work-app-workbench";
 import type { WebRequestContext, WebRoute } from "./web-route-table.js";
 import { handleAuthorizationManagementHttp } from "./authorization-management-http.js";
+import { handlePersonalCrossSpaceHttp } from "./personal-cross-space-http.js";
 
 /** A request outside any project: the chooser, the global settings, and what the Home shows there. */
 interface CatalogIndexContext extends WebRequestContext {
@@ -36,6 +37,7 @@ export const CATALOG_INDEX_ROUTES: readonly WebRoute<CatalogIndexContext>[] = [
   { id: "plugin-consents", handle: handlePluginConsentSettingsHttp },
   { id: "plugin-permissions", handle: handlePluginPermissionSettingsHttp },
   { id: "authorization-management", handle: handleAuthorizationManagementHttp },
+  { id: "personal-cross-space", handle: handlePersonalCrossSpaceHttp },
   // Personal memories are managed from the global settings, outside any project.
   { id: "memory", handle: async ({ request, response, url, serverOptions, localHost, assistant }) =>
     Boolean(serverOptions.homeDirectory) && url.pathname.startsWith("/api/memory/") && await handleMemoryHttp(request, response, url,
@@ -49,9 +51,9 @@ export const CATALOG_INDEX_ROUTES: readonly WebRoute<CatalogIndexContext>[] = [
   { id: "agent-reviews", handle: ({ request, response, url, serverOptions, agentHost, localHost, agentReady }) => handleUnscopedAgentReviews(request, response, url,
     { host: localHost, agentHost, actorId: LOCAL_PERSON_ACTOR_ID, computerHolder: () => computerHolderFor(localHost)?.() ?? null, assertAccountCurrent: serverOptions.assertAccountCurrent, ready: agentReady }) },
   { id: "catalog", handle: async context => {
-    const { request, response, url, serverOptions, runtimeIntegrations, webService, controlToken, localHost, projects, projectCount, composition, ptyHost, projectSchedules, webViewCache, agentReady, agentHost } = context;
+    const { request, response, url, serverOptions, runtimeIntegrations, webService, controlToken, localHost, projects, projectCount, composition, ptyHost, webViewCache, agentReady, agentHost } = context;
     await handleLocalCatalogWebRequest(request, response, url, serverOptions, runtimeIntegrations, webService, controlToken, localHost, projects, projectCount, composition,
-      webProjectDeletionPorts({ isPanelAlive: panelId => ptyHost.alive(panelId), projectSchedules, webViewCache, localHost }),
+      webProjectDeletionPorts({ isPanelAlive: panelId => ptyHost.alive(panelId), webViewCache, localHost }),
       async () => { await agentReady(); return agentHost.descriptors(); });
     return true;
   } },

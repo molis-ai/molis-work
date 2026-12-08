@@ -27,8 +27,8 @@ const reuseProject = {
 } satisfies CharacterTemplateAdoptionInput;
 
 test("SPC-C06: the public write admits only creation and the two observed reuse paths", () => {
-  assert.deepEqual([fromTemplate.capability_id, fromTemplate.version, fromTemplate.operation, fromTemplate.action.scope, fromTemplate.action.audiences],
-    ["characters.from_template", 1, "command", "project", ["user"]]);
+  assert.deepEqual([fromTemplate.capability_id, fromTemplate.operation, fromTemplate.action.scope, fromTemplate.action.audiences],
+    ["characters.from_template", "command", "project", ["user"]]);
   const schema = fromTemplate.action.input_schema;
   for (const input of [create, { ...create, layer: "personal" }, reusePersonal, reuseProject]) assertActionInput(schema, input);
 
@@ -54,13 +54,13 @@ test("SPC-C06: creation reuses template semantics after localization and checks 
     { ...create.template, title: { literal: " " } },
     { ...create.template, title: { literal: "𠮷".repeat(61) } },
   ]) assert.equal(inspectCharacterTemplateAdoption({ ...create, template })[0]?.path, "$.template.title");
-  const action = { capability_id: "notes.list", version: 1, provider_id: "system.connectors#mcp:notes" };
+  const action = { capability_id: "notes.list", provider_id: "system.connectors#mcp:notes" };
   assert.equal(inspectCharacterTemplateAdoption({ ...create, template: { ...create.template, action_tools: [action, action] } })[0]?.path, "$.template.action_tools");
 });
 
 test("SPC-C06: batch reads retain the fixed original and the old receipt when its member is detached", () => {
-  assert.deepEqual([read.capability_id, read.version, read.operation, read.action.scope, read.action.audiences],
-    ["characters.roles.read", 1, "query", "project", ["user"]]);
+  assert.deepEqual([read.capability_id, read.operation, read.action.scope, read.action.audiences],
+    ["characters.roles.read", "query", "project", ["user"]]);
   const input: CharacterRoleReadInput = {
     queries: [{ by: "role", role: member }, { by: "request", layer: "project", request_id: request.request_id }],
   };

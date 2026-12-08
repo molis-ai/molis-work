@@ -1,10 +1,8 @@
 import { createHash } from "node:crypto";
 import { ActionError, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { EXTERNAL_TOOLS } from "@molis-ai/molis-work-contracts/platform/external-tools";
-import { MODEL_DATA_MAX_CHARS } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import {
   EXTERNAL_SESSION_SUGGEST_MAX_GROUPS,
-  EXTERNAL_SESSION_SUGGESTION_REASON_MAX_CHARS,
   sessionsErrors,
   type ExternalSessionAttributionSuggestInput,
   type ExternalSessionAttributionSuggestOutput,
@@ -32,9 +30,7 @@ import { materializeSuggestion, type SessionsStore, type StoredExternalSessionRo
 const OPENING_MAX_MESSAGES = 3;
 const OPENING_MESSAGE_MAX_CHARS = 300;
 const TITLES_MAX_PER_GROUP = 5;
-const EVIDENCE_MAX_ITEMS = 4;
-const EVIDENCE_TEXT_MAX_CHARS = 200;
-const SUGGEST_INPUT_BUDGET_CHARS = Math.min(MODEL_DATA_MAX_CHARS - 8_000, 160_000);
+const SUGGEST_INPUT_BUDGET_CHARS = 160_000;
 
 interface PreparedGroup {
   group_id: string;
@@ -270,12 +266,12 @@ function sanitizeDraftItem(
     }
   }
   if (typeof rawItem.reason === "string") {
-    reason = cutCharacters(redactSecrets(rawItem.reason.replace(/\s+/gu, " ").trim()), EXTERNAL_SESSION_SUGGESTION_REASON_MAX_CHARS);
+    reason = redactSecrets(rawItem.reason.replace(/\s+/gu, " ").trim());
   }
   if (Array.isArray(rawItem.evidence)) {
-    for (const ev of rawItem.evidence.slice(0, EVIDENCE_MAX_ITEMS)) {
+    for (const ev of rawItem.evidence) {
       if (ev && (ev.kind === "directory" || ev.kind === "title" || ev.kind === "message") && typeof ev.text === "string" && ev.text.trim()) {
-        evidence.push({ kind: ev.kind, text: cutCharacters(redactSecrets(ev.text.replace(/\s+/gu, " ").trim()), EVIDENCE_TEXT_MAX_CHARS) });
+        evidence.push({ kind: ev.kind, text: redactSecrets(ev.text.replace(/\s+/gu, " ").trim()) });
       }
     }
   }

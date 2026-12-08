@@ -1,16 +1,20 @@
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
-import { AttentionModule } from "@molis-ai/molis-work-module-attention-resumption";
-import { listProjectRoots, writeProjectRoot } from "@molis-ai/molis-work-module-projects";
+import { listProjectRoots, partitionOfDatabasePath, writeProjectRoot } from "@molis-ai/molis-work-module-projects";
+import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { ContextLedgerApi } from "@molis-ai/molis-work-contracts/modules/context-ledger";
 import type { GovernanceApplicationApi } from "@molis-ai/molis-work-plugin-goals/contract";
 import type { GoalEventAcknowledgementsApi, GoalInputBindingsApi, GoalsApplicationApi } from "@molis-ai/molis-work-plugin-goals/contract";
 import type { GoalEventTrustedAuthority, GoalTreeProposalDecisionAuthority, RecordGoalUserDecisionInput } from "@molis-ai/molis-work-plugin-goals/contract";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, bindPluginSyncProject, openPartitionPluginLibrary, partitionPluginScope, pluginSyncDatabaseDeclaration, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { approvalOutcomeCollection, projectApprovalRules, projectReviewDecisions, readApprovalOutcome } from "@molis-ai/molis-work-service-permissions";
-import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
+import { GOALS_DATABASE, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
+import { attentionEntries } from "@molis-ai/molis-work-plugin-sdk";
+import { LocalSqliteStorage, PLUGIN_JOURNAL_SCHEMA_SQL } from "@molis-ai/molis-work-storage";
 import { openAcceptance, type AcceptanceService } from "@molis-ai/molis-work-module-acceptance";
 import { ACCEPTANCE_PROVIDER_ID, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import type { GoalAcceptanceReading, GoalHungRequirement } from "@molis-ai/molis-work-plugin-goals/contract";
@@ -20,11 +24,11 @@ import {
 } from "./goals-modules.js";
 import { goalsSqlite, governanceSqlite, withLibraryPartition } from "./governance-sqlite.js";
 
-const approvalOwner = { kind: "plugin", plugin_id: GOALS_PLUGIN_ID, publisher_signature: goalsManifest.publisher.signature } as const;
+const approvalOwner = { kind: "plugin", plugin_id: GOALS_PLUGIN_ID } as const;
 type TestDecisionSubject = { kind: "goal" | "goal-tree-proposal"; id: string };
 
 /** Unit fixtures compose the owners directly. The Web and management tests exercise the real protected dispatch. */
-export function fixtureApprovals(store: LocalProjectDatabase, clock: () => Date) {
+export function fixtureApprovals(store: LocalProjectDatabase, clock: () => Date, goalsStore: LocalSqliteStorage = store) {
   let current: ProjectTrustedDecision | undefined;
   const history = (project: string) => projectReviewDecisions(store.db, project);
   const commit = (project: string, subject: TestDecisionSubject, identity: GoalEventTrustedAuthority, key: string,
@@ -33,24 +37,28 @@ export function fixtureApprovals(store: LocalProjectDatabase, clock: () => Date)
     const owner = { scope: "project", project_id: project, plugin_id: GOALS_PLUGIN_ID,
       install_id: "fixture-goals", installation_generation: "fixture-generation" } as const;
     const receiptKey = JSON.stringify([subject.kind, subject.id, actor_id, key]);
-    return history(project).commit({ reference: { owner: { kind: "trusted-decision", ...owner },
+    const run = () => history(project).commit({ reference: { owner: { kind: "trusted-decision", ...owner },
       id: receiptKey, version: key }, choice_id: "apply", request_key: receiptKey },
     { actor_id, source: { kind: "person", actor_id, entry: { source: authority_source, conversation_ref, message_ref } } },
-    choice, { publisher_signature: approvalOwner.publisher_signature,
+    choice, {
       review: { target: { owner: { kind: "plugin", ...owner, provider_id: GOALS_PLUGIN_ID }, subject, version: key }, requirements } },
     clock().toISOString(), () => undefined).record;
+    return store.db.inTransaction ? run() : store.db.transaction(run).immediate();
   };
   const provenance = new GovernanceProvenance();
   const finish = (project: string, id: string, kind: TestDecisionSubject["kind"]) => {
     const decisions = history(project), record = decisions.findCommitted(id);
     // The platform reads the result where Goals' Manifest declares it (44B).
     const outcome = record && record.review.target.subject.kind === kind
-      ? readApprovalOutcome(store.db, approvalOutcomeCollection(goalsManifest.sync?.collections)!, project, id, record.review.target.subject) : null;
-    if (record && !record.outcome_digest && outcome) decisions.freezeOutcome(record, outcome.digest);
+      ? readApprovalOutcome(goalsStore.db, approvalOutcomeCollection(goalsManifest.sync?.collections)!, project, id, record.review.target.subject) : null;
+    if (record && !record.outcome_digest && outcome) {
+      if (store.db.inTransaction) decisions.freezeOutcome(record, outcome.digest);
+      else store.db.transaction(() => decisions.freezeOutcome(record, outcome.digest)).immediate();
+    }
   };
   return {
     event<T extends { decision: { governance_decision_id: string } }>(project: string, run: () => T): T {
-      return store.db.transaction(() => {
+      return goalsStore.db.transaction(() => {
         const result = run();
         finish(project, result.decision.governance_decision_id, "goal");
         return result;
@@ -66,7 +74,7 @@ export function fixtureApprovals(store: LocalProjectDatabase, clock: () => Date)
     },
     tree<T>(project: string, id: string, key: string, raw: GoalTreeProposalDecisionAuthority, input: unknown, run: () => T): T {
       if (raw?.authority_source !== "web" && raw?.authority_source !== "management") return run();
-      return store.db.transaction(() => {
+      const execute = () => goalsStore.db.transaction(() => {
         const authority = provenance.validateEventDecisionAuthority({ ...raw, authority_source: raw.authority_source as "web" | "management" });
         current = commit(project, { kind: "goal-tree-proposal", id }, authority, key, input);
         try {
@@ -75,6 +83,7 @@ export function fixtureApprovals(store: LocalProjectDatabase, clock: () => Date)
           return result;
         } finally { current = undefined; }
       }).immediate();
+      return goalsStore === store ? execute() : store.db.transaction(execute).immediate();
     },
   };
 }
@@ -157,7 +166,7 @@ export class GoalProjectApplication {
       const owner = { scope: "project", project_id: projectId, provider_id: ACCEPTANCE_PROVIDER_ID } as const, key = `fixture-acceptance:${decisionId}`;
       projectReviewDecisions(this.store.db, projectId).commit({ reference: { owner: { kind: "trusted-decision", ...owner }, id: key, version: input.version }, choice_id: "apply", request_key: key },
         { actor_id: "web-user", source: { kind: "person", actor_id: "web-user", entry: { source: "web", conversation_ref: "fixture", message_ref: key } } },
-        input, { publisher_signature: `system:${ACCEPTANCE_PROVIDER_ID}`, review: { target: { owner: { kind: "system", ...owner }, subject: goalSubject(goalId).subject, version: input.version }, requirements: [] } },
+        input, { review: { target: { owner: { kind: "system", ...owner }, subject: goalSubject(goalId).subject, version: input.version }, requirements: [] } },
         at, () => undefined, decisionId);
     })).immediate();
   }
@@ -172,17 +181,22 @@ export class GoalProjectApplication {
     private readonly clock: () => Date = () => new Date(),
     /** Writes the way the plugin does (events, receipts and ledger edges under Goals' own names), so a Host that runs the plugin over this library reads them. */
     readonly owned = true,
+    readonly goalsStore: LocalSqliteStorage = partitionGoalsStoreFor(store) ?? store,
   ) {
-    const journal = owned ? ownedJournal(this.store) : this.store;
-    const approvals = fixtureApprovals(store, this.clock);
-    const governanceModule = new GovernanceCollaborationModule({ db: withLibraryPartition(governanceSqlite(this.store.db), this.store.db), journal, ...approvals });
+    if (!this.goalsStore.db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='boards'").get()) {
+      this.goalsStore.db.exec(GOALS_DATABASE.schema.replace(/CREATE (TABLE|INDEX) (?!IF NOT EXISTS)/g, "CREATE $1 IF NOT EXISTS "));
+      if (this.goalsStore !== this.store) this.goalsStore.db.exec(PLUGIN_JOURNAL_SCHEMA_SQL);
+    }
+    const journal = owned ? ownedJournal(this.goalsStore) : this.goalsStore;
+    const approvals = fixtureApprovals(store, this.clock, this.goalsStore);
+    const governanceModule = new GovernanceCollaborationModule({ db: withLibraryPartition(governanceSqlite(this.goalsStore.db), this.store.db), journal, ...approvals });
     this.governanceQuery = governanceModule.query;
     this.governance = { provenance: governanceModule.provenance, query: governanceModule.query, records: governanceModule.records,
       decisions: governanceModule.decisions, eventDecisions: governanceModule.eventDecisions };
-    const ledger = createContextLedger(this.store.db, { authorize: access => access.scope.kind === "personal", now: () => this.clock() });
-    this.goalInputs = new GoalInputBindings(this.store.db, owned ? ownedLedger(ledger) : ledger);
+    const ledger = createContextLedger(this.goalsStore.db, { authorize: access => access.scope.kind === "personal", now: () => this.clock() });
+    this.goalInputs = new GoalInputBindings(withLibraryPartition(this.goalsStore.db, this.store.db), owned ? ownedLedger(ledger) : ledger);
     let goalsModule!: GoalsModule;
-    goalsModule = new GoalsModule(withLibraryPartition(goalsSqlite(this.store.db), this.store.db), journal,
+    goalsModule = new GoalsModule(withLibraryPartition(goalsSqlite(this.goalsStore.db), this.store.db), journal,
       { validateRelationGraph: (projectId, input) => goalsModule.planning.validateRelationAddition(projectId, input) },
       { now: this.clock,
         approvalRules: (project, history) => projectApprovalRules(store.db, project).read(history, approvalOwner).rules,
@@ -190,10 +204,7 @@ export class GoalProjectApplication {
     this.goalsModule = goalsModule;
     this.goalAcknowledgements = goalsModule.acknowledgements;
     this.goals = { commands: goalsModule.commands, lifecycle: goalsModule.lifecycle, planning: goalsModule.planning };
-    const attention = new AttentionModule(this.store.db,
-      { exists: (projectId, subjectType, subjectId) => subjectType === "goal_decision" && this.goalsModule.query.getGoal(projectId, subjectId) !== null },
-      { eventSink: event => { this.store.appendEvent({ eventId: `event-${randomUUID()}`, projectId: event.project_id, actorId: LOCAL_PERSON_ACTOR_ID,
-        objectType: "inbox_entry", objectId: event.entry_id, type: event.type, reason: event.reason, payload: event.payload, at: event.at }); } });
+    const attention = ownedPartitionAttention(this.goalsStore);
     const application = createGoalsApplication({ goals: { ...this.goals, query: goalsModule.query, events: goalsModule.events }, governance: this.governance, attention, clock: this.clock,
       requirementsHung: (goal, requirements) => { this.hanging.push({ project_id: goal.project_id, goal_id: goal.goal_id, requirements }); } });
     this.goalEvents = application.goalEvents;
@@ -252,12 +263,15 @@ export class GoalProjectApplication {
     this.initializeBoard({ project_id: projectId, actor_id: LOCAL_PERSON_ACTOR_ID, idempotency_key: `project-catalog-create-${projectId}` });
   }
 
-  /** The library's root row, then Goals' board, in one transaction; a project that has its root row keeps it. */
+  /** The library's root row, then Goals' board; a project that has its root row keeps it. */
   initializeBoard(input: { project_id: string; actor_id: string; idempotency_key: string }): { project_id: string; replayed: boolean; observed_event_cursor: number } {
-    return this.store.db.transaction(() => {
+    const run = () => {
       writeProjectRoot(this.store.db, input.project_id, this.clock().toISOString());
       return this.goals.commands.initializeBoard(input);
-    }).immediate();
+    };
+    if (this.goalsStore === this.store) return this.store.db.transaction(run).immediate();
+    this.store.db.transaction(() => writeProjectRoot(this.store.db, input.project_id, this.clock().toISOString())).immediate();
+    return this.goalsStore.db.transaction(() => this.goals.commands.initializeBoard(input)).immediate();
   }
 
   /** Goals' own reads over this library: what `LocalProjectDatabase.goalsQuery` was before the library stopped carrying Goals' modules. */
@@ -267,12 +281,11 @@ export class GoalProjectApplication {
 
   /** The events Goals wrote in this library, newest first, under the names its modules use (what the plugin's own reader gives). */
   ownedEvents(projectId: string) {
-    if (!this.owned) return this.store.readEventsDescending(projectId);
+    if (!this.owned) return this.goalsStore.readEventsDescending(projectId);
     const namespace = `${GOALS_PLUGIN_ID}:`;
-    return this.store.readOwnedEventsDescending(projectId, namespace).map(event => ({ ...event, type: event.type.slice(namespace.length), object_type: event.object_type.slice(namespace.length) }));
+    return this.goalsStore.readOwnedEventsDescending(projectId, namespace).map(event => ({ ...event, type: event.type.slice(namespace.length), object_type: event.object_type.slice(namespace.length) }));
   }
 
-  readProjectGuidance(projectId: string) { return this.goalQueries.readProjectGuidance(projectId); }
   saveProjectApproval(project: string, actor: string, requiresPerson: boolean, reason: string) {
     return fixtureProjectRule(this.store, project, actor, requiresPerson, reason);
   }
@@ -294,14 +307,89 @@ export const personCaller = (projectId: string) => ({ project_id: projectId, act
 const NO_EVIDENCE = { artifactReadable: async () => false, checkRun: async () => "none" as const, stopped: () => false };
 
 const applications = new WeakMap<LocalProjectDatabase, GoalProjectApplication>();
+export function ownedPartitionAttention(goalsStore: Pick<LocalSqliteStorage, "db">) {
+  const sql = {
+    get: (statement: string, parameters: readonly unknown[] = []) => goalsStore.db.prepare(statement).get(...(parameters as never[])),
+    all: (statement: string, parameters: readonly unknown[] = []) => goalsStore.db.prepare(statement).all(...(parameters as never[])),
+    run: (statement: string, parameters: readonly unknown[] = []) => goalsStore.db.prepare(statement).run(...(parameters as never[])),
+  };
+  const entries = attentionEntries(sql as never, goalsManifest.attention);
+  const toRecord = (projectId: string, entry: Omit<AttentionEntryRecord, "project_id" | "owner_plugin_uuid">): AttentionEntryRecord => ({
+    ...entry, project_id: projectId, owner_plugin_uuid: GOALS_PLUGIN_ID,
+  });
+  const mapRow = (projectId: string, row: Record<string, unknown>): AttentionEntryRecord => ({
+    entry_id: String(row.entry_id), project_id: projectId, owner_plugin_uuid: GOALS_PLUGIN_ID,
+    subject_type: String(row.subject_type) as AttentionEntryRecord["subject_type"], subject_id: String(row.subject_id),
+    status: String(row.status) as AttentionEntryRecord["status"], reason: String(row.reason),
+    detail: JSON.parse(String(row.detail_json)) as Record<string, unknown>, revision: Number(row.revision),
+    created_at: String(row.created_at), updated_at: String(row.updated_at),
+    completed_at: row.completed_at == null ? null : String(row.completed_at),
+    incarnation: String(row.incarnation ?? "1"),
+  });
+  return {
+    query: {
+      list: (projectId: string) =>
+        (goalsStore.db.prepare("SELECT * FROM molis_attention_entries ORDER BY updated_at DESC, entry_id").all() as Array<Record<string, unknown>>).map(row => mapRow(projectId, row)),
+      findForSubject: (projectId: string, subjectType: string, subjectId: string) =>
+        (goalsStore.db.prepare("SELECT * FROM molis_attention_entries WHERE subject_type = ? AND subject_id = ? ORDER BY updated_at DESC, entry_id").all(subjectType, subjectId) as Array<Record<string, unknown>>).map(row => mapRow(projectId, row)),
+    },
+    commands: {
+      create: (input: { project_id: string; owner_plugin_uuid: string; subject_type: string; subject_id: string; reason: string; detail?: Record<string, unknown>; entry_id?: string }) => {
+        const result = entries.create({
+          subject_type: input.subject_type as never, subject_id: input.subject_id, reason: input.reason,
+          ...(input.detail ? { detail: input.detail } : {}), ...(input.entry_id ? { entry_id: input.entry_id } : {}),
+        });
+        return { entry: toRecord(input.project_id, result.entry), created: result.created };
+      },
+      setStatus: (projectId: string, entryId: string, status: AttentionEntryRecord["status"], expectedRevision?: number) =>
+        toRecord(projectId, entries.setStatus(entryId, status, expectedRevision)),
+    },
+  };
+}
+function partitionGoalsStorePath(store: LocalProjectDatabase, projectId?: string): string | null {
+  const file = store.db.name;
+  if (!file || file === ":memory:") return null;
+  const dir = path.dirname(file);
+  const sibling = path.join(dir, "libraries", `${GOALS_PLUGIN_ID}.db`);
+  if (existsSync(sibling)) return sibling;
+  if (projectId) {
+    const direct = path.join(dir, "projects", projectId, "libraries", `${GOALS_PLUGIN_ID}.db`);
+    if (existsSync(direct)) return direct;
+  }
+  for (const root of listProjectRoots(store.db)) {
+    const nested = path.join(dir, "projects", root.project_id, "libraries", `${GOALS_PLUGIN_ID}.db`);
+    if (existsSync(nested)) return nested;
+  }
+  return null;
+}
+export function partitionGoalsStoreFor(store: LocalProjectDatabase, projectId?: string): LocalSqliteStorage | null {
+  let candidate = partitionGoalsStorePath(store, projectId);
+  if (!candidate) {
+    const file = store.db.name;
+    if (file && file !== ":memory:") {
+      const partition = partitionOfDatabasePath(path.resolve(file));
+      if (partition && existsSync(path.join(partition.homeDirectory, "storage-space.json"))) {
+        const scope = partitionPluginScope(partition.homeDirectory, partition.partitionId, GOALS_PLUGIN_ID, `${GOALS_PLUGIN_ID}-test`);
+        const lib = openPartitionPluginLibrary(scope, partition.homeDirectory, pluginSyncDatabaseDeclaration(goalsManifest, GOALS_DATABASE));
+        try { bindPluginSyncProject(lib.writer, goalsManifest, partition.partitionId); } finally { lib.close(); }
+        candidate = scope.libraryPath();
+      }
+    }
+  }
+  if (!candidate) return null;
+  const opened = new LocalSqliteStorage(candidate);
+  const originalClose = store.close.bind(store);
+  store.close = () => { try { opened.close(); } finally { originalClose(); } };
+  return opened;
+}
 /** The project's journal as Goals writes it in a plugin: this plugin's names on its events and receipts, and its own events' cursor (the platform's `projectJournalBinding`). */
-function ownedJournal(store: LocalProjectDatabase) {
+function ownedJournal(store: LocalSqliteStorage) {
   const namespace = `${GOALS_PLUGIN_ID}:`;
   return {
     eventCursor: (projectId: string) => store.ownedEventCursor(projectId, namespace),
-    appendEvent: (input: Parameters<LocalProjectDatabase["appendEvent"]>[0]) => store.appendEvent({ ...input, type: namespace + input.type, objectType: namespace + input.objectType }),
+    appendEvent: (input: Parameters<LocalSqliteStorage["appendEvent"]>[0]) => store.appendEvent({ ...input, type: namespace + input.type, objectType: namespace + input.objectType }),
     getIdempotency: (projectId: string, actorId: string, operation: string, key: string) => store.getIdempotency(projectId, actorId, namespace + operation, key),
-    putIdempotency: (input: Parameters<LocalProjectDatabase["putIdempotency"]>[0]) => store.putIdempotency({ ...input, operation: namespace + input.operation }),
+    putIdempotency: (input: Parameters<LocalSqliteStorage["putIdempotency"]>[0]) => store.putIdempotency({ ...input, operation: namespace + input.operation }),
   };
 }
 
@@ -325,12 +413,14 @@ function ownedLedger(ledger: ContextLedgerApi): ContextLedgerApi {
 }
 
 /** The Goals facts of a project the Host has open, as a test reads or writes them: one composition over the open library (the Host holds none). */
-export function goalApplicationOf(runtime: { readonly store: LocalProjectDatabase }): GoalProjectApplication {
-  return goalApplicationFor(runtime.store);
+export function goalApplicationOf(runtime: { readonly store: LocalProjectDatabase; readonly project_id?: string }): GoalProjectApplication {
+  return goalApplicationFor(runtime.store, runtime.project_id);
 }
-export function goalApplicationFor(store: LocalProjectDatabase): GoalProjectApplication {
+export function goalApplicationFor(store: LocalProjectDatabase, projectId?: string): GoalProjectApplication {
   let application = applications.get(store);
-  if (!application) applications.set(store, application = new GoalProjectApplication(store));
+  if (!application || (application.goalsStore === store && partitionGoalsStorePath(store, projectId) !== null)) {
+    applications.set(store, application = new GoalProjectApplication(store, undefined, true, partitionGoalsStoreFor(store, projectId) ?? store));
+  }
   return application;
 }
 /** The board of a project as one snapshot, read from a library the test opened. */

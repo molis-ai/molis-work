@@ -14,7 +14,7 @@ for (const width of [1440, 390]) {
     const library = openProjectVersionStores(store);
     library.artifacts.commands.registerVersion({ project_id: projectId!, actor_id: "web-user", artifact_id: "pages-brief", version: 1,
       artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
-      producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", plugin_version: "1.0.0", binding_signature: "official-pages-binding" },
+      producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
       content: { kind: "inline", payload: { title: "需求说明", body: { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "范围与验收" }] }] } } },
       ...pinnedArtifact("需求说明", { kind: "pages_document", id: "brief" }, "1") });
     const scope = { kind: "personal" as const, id: projectId! };
@@ -36,7 +36,7 @@ for (const width of [1440, 390]) {
     assert.match(groups, /文档/);
 
     // The Goal page's card names the type as Pages declares it, and does not claim no plugin can read it.
-    const goal = await evaluate<string>(`fetch(${JSON.stringify(`/projects/${projectId}/goals/V1`)}, { headers: { "x-molis-work-fragment": "goal-document" } }).then(r => r.text())`);
+    const goal = await evaluate<string>(`fetch(${JSON.stringify(`/projects/${projectId}/api/goals/V1/document`)}).then(r => r.text())`);
     const card = goal.slice(goal.indexOf("<h3>交付物</h3>"));
     assert.match(card, /需求说明/);
     assert.doesNotMatch(card.slice(0, 2000), /没有兼容插件/);

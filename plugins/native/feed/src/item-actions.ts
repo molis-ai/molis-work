@@ -11,32 +11,32 @@ const item = { type: "object", properties: { item_id: { type: "string" }, revisi
 const itemResult: ActionSchema = { type: "object", properties: { item }, required: ["item"] };
 /** What an item action declares beyond the common shape: that it may run beside the queue, the actions it depends on, and that its records are a Session's. */
 interface ItemActionExtras { scheduling?: "concurrent"; required_actions?: ActionReference[]; required_roles?: readonly { readonly input_type: string; readonly output_type: string }[]; authorship?: "session" }
-function define<Input, Output>(suffix: string, version: number, title: string, description: string, input: ActionSchema, output: ActionSchema, permissions: string[], extras: ItemActionExtras = {}): ActionDefinition<Input, Output> {
+function define<Input, Output>(suffix: string, title: string, description: string, input: ActionSchema, output: ActionSchema, permissions: string[], extras: ItemActionExtras = {}): ActionDefinition<Input, Output> {
   // An item's state also shows in its row on the project's Home, so the Home rereads Feed's slice after each item command.
   return createActionDefinition<Input, Output>(`feed.items.${suffix}`, "local_write", { title, description, ...extras,
     invalidates: ["self", "home"], audiences: ["user", "agent", "workflow", "mcp"], permissions,
-    subject_kinds: ["feed_item"], input_schema: input, output_schema: output }, version);
+    subject_kinds: ["feed_item"], input_schema: input, output_schema: output });
 }
 
 export interface FeedItemResult { item: FeedItemRecord }
 export interface FeedPromoteResult { item: FeedItemRecord; goal_id: string; created: boolean }
 /** Each command acts on the item as it is now: on this machine the last action wins (spec slimming §5.8). */
 export const feedItemActions = {
-  offers: defineSubjectOffersAction("feed.items.offers", 1, ["feed_item"], "Feed 可用动作", ["feed:read"], [
-    { offer_id: "feed.inbox", title: "加入 Inbox", action: { capability_id: "feed.items.inbox", version: 1 } },
-    { offer_id: "feed.save", title: "保存为资料", action: { capability_id: "feed.items.disposition", version: 1 } },
-    { offer_id: "feed.promote", title: "转为目标", action: { capability_id: "feed.items.promote", version: 1 } },
-    { offer_id: "feed.archive", title: "忽略", action: { capability_id: "feed.items.disposition", version: 1 } },
-    { offer_id: "feed.restore", title: "恢复到 Feed", action: { capability_id: "feed.items.restore", version: 1 } },
+  offers: defineSubjectOffersAction("feed.items.offers", ["feed_item"], "Feed 可用动作", ["feed:read"], [
+    { offer_id: "feed.inbox", title: "加入 Inbox", action: { capability_id: "feed.items.inbox" } },
+    { offer_id: "feed.save", title: "保存为资料", action: { capability_id: "feed.items.disposition" } },
+    { offer_id: "feed.promote", title: "转为目标", action: { capability_id: "feed.items.promote" } },
+    { offer_id: "feed.archive", title: "忽略", action: { capability_id: "feed.items.disposition" } },
+    { offer_id: "feed.restore", title: "恢复到 Feed", action: { capability_id: "feed.items.restore" } },
   ]),
-  read: define<{ item_id: string }, FeedItemResult>("read", 1, "标为已读", "把一条 Feed 消息标为已读；不改变它的去向", closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write"]),
-  inbox: define<{ item_id: string }, FeedItemResult>("inbox", 1, "加入 Inbox", "把这条消息加入 Inbox，并按当前 Inbox 规则判断下一步",
+  read: define<{ item_id: string }, FeedItemResult>("read", "标为已读", "把一条 Feed 消息标为已读；不改变它的去向", closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write"]),
+  inbox: define<{ item_id: string }, FeedItemResult>("inbox", "加入 Inbox", "把这条消息加入 Inbox，并按当前 Inbox 规则判断下一步",
     closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write", "inbox:write"], { scheduling: "concurrent" }),
-  disposition: define<{ item_id: string; disposition: "saved" | "archived" }, FeedItemResult>("disposition", 1, "保存或忽略", "把消息保存为资料（saved）或忽略（archived），以最后一次操作为准",
+  disposition: define<{ item_id: string; disposition: "saved" | "archived" }, FeedItemResult>("disposition", "保存或忽略", "把消息保存为资料（saved）或忽略（archived），以最后一次操作为准",
     closed({ item_id: id, disposition: { enum: ["saved", "archived"] } }, ["item_id", "disposition"]), itemResult, ["feed:read", "feed:write"]),
-  restore: define<{ item_id: string }, FeedItemResult>("restore", 1, "恢复到 Feed", "把已忽略或已处理的消息放回 Feed",
+  restore: define<{ item_id: string }, FeedItemResult>("restore", "恢复到 Feed", "把已忽略或已处理的消息放回 Feed",
     closed({ item_id: id }, ["item_id"]), itemResult, ["feed:read", "feed:write"]),
-  promote: define<{ item_id: string }, FeedPromoteResult>("promote", 1, "转为目标", "用这条消息新建一个目标并作为它的参考输入（由你本人操作时直接确认，由助理、AI、自动流程或外部工具操作时记为待你确认）；若已有有效关联目标则直接复用",
+  promote: define<{ item_id: string }, FeedPromoteResult>("promote", "转为目标", "用这条消息新建一个目标并作为它的参考输入（由你本人操作时直接确认，由助理、AI、自动流程或外部工具操作时记为待你确认）；若已有有效关联目标则直接复用",
     closed({ item_id: id }, ["item_id"]),
     { type: "object", properties: { item, goal_id: { type: "string" }, created: { type: "boolean" } }, required: ["item", "goal_id", "created"] },
     ["feed:read", "feed:write", "goals:read", "goals:write"], { authorship: "session", required_roles: Object.values(WORK_ITEM_PROMOTION_PROTOCOL) }),
@@ -45,7 +45,7 @@ export const FEED_ITEM_ACTIONS: readonly ActionDefinition[] = Object.values(feed
 
 /** Whether a directory listing offers Feed's promotion as runnable now (requires both Feed's promote action and an available goal-promotion provider, Audit #10, PEQ-01). */
 export function promoteOffered(views: readonly ActionView[]): boolean {
-  return views.some(view => view.capability_id === feedItemActions.promote.capability_id && view.version === feedItemActions.promote.version
+  return views.some(view => view.capability_id === feedItemActions.promote.capability_id
     && view.provider.plugin_id === FEED_PLUGIN_ID && view.availability.available) && findGoalPromotionProvider(views) !== null;
 }
 
@@ -59,11 +59,11 @@ export interface FeedItemActionPorts {
 
 export function createFeedItemHandlers(feed: FeedApplication, board: string, ports: FeedItemActionPorts): ActionHandlerBinding[] {
   const bind = <Input, Output>(definition: ActionDefinition<Input, Output>, handle: (input: Input, caller: ActionExecutionContext) => Output | Promise<Output>, enabled = true): ActionHandlerBinding => ({
-    capability_id: definition.capability_id, version: definition.version,
-    availability: () => enabled ? { available: true } : { available: false, code: "actions.connection_required", reason: "此项目尚未接通 Goal 服务" },
+    capability_id: definition.capability_id, 
+    ...(enabled ? {} : { availability: () => ({ available: false as const, code: "actions.connection_required", reason: "此项目尚未接通 Goal 服务" }) }),
     handle: (caller, input) => handle(input as Input, caller),
   });
-  const ref = (definition: ActionDefinition) => ({ capability_id: definition.capability_id, version: definition.version });
+  const ref = (definition: ActionDefinition) => ({ capability_id: definition.capability_id });
   return [
     bind(feedItemActions.offers, async (input, caller) => {
       if (input.subject.kind !== "feed_item") throw new ActionError("actions.subject_mismatch", "此查询只接受 Feed 消息");

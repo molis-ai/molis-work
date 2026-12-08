@@ -83,7 +83,7 @@ function page(script: string, mode: "frame" | "full") {
   };
   class PageElement {}
   // One write on the bar: the page turns it into a card for the Assistant (candidate.apply "record").
-  const action = { capability_id: "pages.docs.update", version: 1, provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" };
+  const action = { capability_id: "pages.docs.update", provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" };
   const plan = { context_id: "ctx-1", primary: ["k"], more: [], candidates: [{ key: "k", title: "记下这段", hint: "", available: true, apply: "record", action, source: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" } }] };
   const context = vm.createContext({
     window: top, document, location: { origin: ORIGIN, href: ORIGIN + "/projects/p/" }, innerWidth: 1440, innerHeight: 900, Node: { DOCUMENT_POSITION_FOLLOWING: 4 },
@@ -250,8 +250,8 @@ const TITLES = [
   { name: "a title whose emoji sits across unit 200 of the material's title", title: "题".repeat(191) + PAIR + "题".repeat(5) },
 ];
 const PANE_SELECTOR = '#side-panel iframe[data-pane-owner="side"]';
-const pagesAction = { capability_id: "pages.docs.update", version: 1, provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" };
-const pagesDefinition: ActionDefinition = { capability_id: pagesAction.capability_id, version: 1, operation: "command", action: {
+const pagesAction = { capability_id: "pages.docs.update", provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" };
+const pagesDefinition: ActionDefinition = { capability_id: pagesAction.capability_id, operation: "command", action: {
   title: "Update document", description: "Write into a document", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: ["pages:write"], subject_kinds: [],
   input_schema: { type: "object", properties: { text: { type: "string" } } },
   output_schema: { type: "object", properties: { saved: { type: "boolean" } }, required: ["saved"] } } };
@@ -284,8 +284,8 @@ function assistantStrip() {
   // The brought-text rule reads the page's own words (globalThis.t), as the island does in a browser.
   const run = new Function("document", "files", "begun", "globalThis", `let works=[],curId=null,curEvent=null,nextChar,talkDraft="",sel=null,background=null,view=null;
     const crypto={randomUUID:()=>"u"},paintMats=()=>{},setPanel=()=>{},input={focus(){}},loadWorks=async()=>{},switchTo=async()=>{},
-      reload=async()=>{},poll=()=>{},stepRow=null,api=async()=>({}),aboutObject=async()=>{},ensureExecutors=async()=>{},
-      askAssistant=()=>{},showWork=()=>{ begun.push("left the work in front"); },drawHead=()=>{},render=()=>{ begun.push("a new conversation"); };
+      reload=async()=>{},poll=()=>{},stepRow=null,detailsPane=null,api=async()=>({}),aboutObject=async()=>{},ensureExecutors=async()=>{},
+      askAssistant=()=>{},leaveDiscussion=()=>{},showWork=()=>{ begun.push("left the work in front"); },drawHead=()=>{},render=()=>{ begun.push("a new conversation"); };
     ${ISLAND.slice(fresh, freshEnd)}
     ${ISLAND.slice(begin, end)}`);
   run({ addEventListener: (type: string, fn: (event: unknown) => Promise<void>) => { listeners[type] = fn; } }, files, begun, { t: { text: pageText("zh") } });
@@ -483,10 +483,11 @@ test("U-LIM the composer says which of one Send's limits a file is past: how man
     assert.equal(added.state, "attached", `picture ${index + 1} goes`);
     pictures.push(added.ref!);
   }
-  // A spreadsheet is not read yet and says to save it as CSV or PDF, slides and documents as PDF or plain text; a picture over 5 MB that cannot be drawn smaller here
-  // (no canvas in this stub) says this one is too large, and one of a kind the model is not shown says which kinds go.
-  assert.deepEqual(await upload.upload(new File([new Uint8Array(4)], "plan.xlsx", { type: "" })), { state: "failed", reason: "workbench.assistant-attachments.sheet-save-as-csv-or-pdf" });
-  assert.deepEqual(await upload.upload(new File([new Uint8Array(4)], "deck.pptx", { type: "" })), { state: "failed", reason: "workbench.assistant-attachments.document-save-as-pdf-or-text" });
+  // BLIND-20: OOXML spreadsheets (.xlsx) and presentations (.pptx) go through the Host attachment reader; legacy binary sheets/slides and RTF still guide the user to export.
+  assert.equal((await upload.upload(new File([new Uint8Array(4)], "plan.xlsx", { type: "" }))).state, "attached");
+  assert.equal((await upload.upload(new File([new Uint8Array(4)], "deck.pptx", { type: "" }))).state, "attached");
+  assert.deepEqual(await upload.upload(new File([new Uint8Array(4)], "plan.xls", { type: "" })), { state: "failed", reason: "workbench.assistant-attachments.sheet-save-as-csv-or-pdf" });
+  assert.deepEqual(await upload.upload(new File([new Uint8Array(4)], "deck.ppt", { type: "" })), { state: "failed", reason: "workbench.assistant-attachments.document-save-as-pdf-or-text" });
   assert.deepEqual(await upload.upload(new File([new Uint8Array(4)], "notes.rtf", { type: "" })), { state: "failed", reason: "workbench.assistant-attachments.document-save-as-pdf-or-text" });
   assert.deepEqual(await upload.upload(new File([new Uint8Array(limits.image_bytes + 1)], "big.png", { type: "image/png" })), { state: "failed", reason: "workbench.assistant-attachments.image-still-over-5-mb" });
   assert.deepEqual(await upload.upload(new File([new Uint8Array(4)], "photo.heic", { type: "" })), { state: "failed", reason: "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can" });

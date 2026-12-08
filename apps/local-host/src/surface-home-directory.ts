@@ -8,9 +8,8 @@ import { presentationOwnerHue } from "@molis-ai/molis-work-design-system";
 import type { SurfaceInstallationRef } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { SurfaceHomePlugin, SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import { currentReadCheckGeneration, currentTurn, installIdentity, pluginManifestDigest, resolveActionProviderId } from "@molis-ai/molis-work-plugin-runtime";
-import { currentHomeStageHalves } from "./home-plugin-http.js";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
-import type { HomePluginHost } from "./home-plugins.js";
+import { hasStoredPackage } from "./installed-release.js";
 import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { installedManifestMatches, installedStageIdentity, installedStageReleaseMatches, sameInstalledRelease } from "./installed-stage-identity.js";
 import { installedStageSurface } from "./installed-stage-section.js";
@@ -28,7 +27,6 @@ interface DirectoryPorts {
   readonly store: LocalProjectDatabase;
   readonly reference: LocalHostProjectReference;
   readonly homeDirectory: string;
-  readonly home?: HomePluginHost;
   readonly readCatalog: SurfaceHomeCatalogReader;
 }
 
@@ -46,8 +44,8 @@ export interface HomeDirectoryEntry {
 /** Locate the reader's own stage, or the actual stage of its registered dual native owner. */
 export function objectStageLocation(entries: readonly HomeDirectoryEntry[], entry: HomeDirectoryEntry, open: ActionSubjectContext["open"]) {
   if (!open) return undefined;
-  const stage = entry.route ? entry : entries.find(item => item.route?.kind === "native" && entry.record.execution !== "sandbox"
-    && item.plugin.plugin_id === entry.plugin.plugin_id && item.record.publisher_signature === entry.record.publisher_signature);
+  const stage = entry.route ? entry : entries.find(item => item.route?.kind === "native" && !hasStoredPackage(entry.record)
+    && item.plugin.plugin_id === entry.plugin.plugin_id);
   const route = stage?.route;
   if (!stage || !route || stage.record.state !== "running") return undefined;
   const main = open.surface === route.shell || open.surface === route.surface;
@@ -57,9 +55,9 @@ export function objectStageLocation(entries: readonly HomeDirectoryEntry[], entr
 }
 
 const projectEnable = { kind: "project_installation", action: { capability_id: pluginControlActions.enable.capability_id,
-  version: pluginControlActions.enable.version, provider_id: PLUGIN_INSTALL_PROVIDER_ID } } as const;
+  provider_id: PLUGIN_INSTALL_PROVIDER_ID } } as const;
 /** A removed native plugin comes back through Projects' own membership write (batch 20), not through its installation. */
-const MEMBERSHIP_ENABLE = { capability_id: projectPluginActions.set.capability_id, version: projectPluginActions.set.version,
+const MEMBERSHIP_ENABLE = { capability_id: projectPluginActions.set.capability_id, 
   provider_id: PROJECT_WORKSPACE_PROVIDER_ID } as const;
 
 function homeMembership(ports: DirectoryPorts) {
@@ -86,14 +84,14 @@ function formsFor(record: PluginInstanceRecord, scope: SurfaceInstallationRef["s
   stage: Route | undefined) {
   const forms = (manifest?.presentation?.overview?.start ?? []).flatMap(declaration => {
     // The form a starting point opens is its action's own (contract-design §2.4): the overview names the action, the intake says how it starts.
-    const intake = manifest?.actions?.find(item => item.capability_id === declaration.capability_id && item.version === declaration.version)?.action.intake;
+    const intake = manifest?.actions?.find(item => item.capability_id === declaration.capability_id)?.action.intake;
     const open = intake && "start" in intake ? intake.start?.open : undefined;
     if (!open || !stage || stage.view_id !== open.view_id) return [];
     let action: ExactActionReference | undefined;
     if (stage.kind !== "package" && stage.owner.view.descriptor.surfaces?.some(surface => surface.surface_id === open.panel
       && surface.target_slot_id === "workbench.overlay" && surface.format === "declarative-html")) {
-      const target = manifest?.actions?.find(item => item.capability_id === declaration.capability_id && item.version === declaration.version && item.action.scope === scope);
-      if (target) action = { capability_id: target.capability_id, version: target.version,
+      const target = manifest?.actions?.find(item => item.capability_id === declaration.capability_id && item.action.scope === scope);
+      if (target) action = { capability_id: target.capability_id, 
         provider_id: resolveActionProviderId(record) };
     }
     return action ? [{ ...open, action }] : [];
@@ -116,21 +114,17 @@ export const UNSTARTED_GENERATION = "unstarted";
  * user 2026-11-29): its 「加回」 card is drawn from the build's own Manifest, switched off, as the row it would have had.
  */
 function unstartedBuiltinRecord(manifest: PluginManifest): PluginInstanceRecord {
-  return { install_id: installIdentity(manifest), installation_generation: UNSTARTED_GENERATION, plugin_id: manifest.plugin_uuid, version: manifest.version,
-    publisher_id: manifest.publisher.publisher_id, publisher_signature: manifest.publisher.signature, manifest_digest: pluginManifestDigest(manifest),
-    deployment: "local", selected_entrypoint: "", grants: [], execution: "host", publisher_trust: "host", state: "disabled", recovery_count: 0,
+  return { install_id: installIdentity(manifest), installation_generation: UNSTARTED_GENERATION, plugin_id: manifest.plugin_uuid,
+    publisher_id: manifest.publisher?.publisher_id ?? "", manifest_digest: pluginManifestDigest(manifest),
+    deployment: "local", selected_entrypoint: "", grants: [], execution: "sandbox", state: "disabled", recovery_count: 0,
     last_error_code: null, installed_at: "", updated_at: "", uninstalled_at: null, retain_private_data: true };
 }
 
 /** One synchronous sample of the existing Catalog, both installation owners and the workbench's own stage choice. */
 function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
-  const { store, reference: { project_id }, home } = ports;
+  const { store, reference: { project_id } } = ports;
   const membership = homeMembership(ports);
   const project = currentProjectPluginState(store, project_id), installed = currentInstalledPluginHost(store, project_id);
-  const halves = currentHomeStageHalves(home);
-  // The Home's one install table lists every installation (batch 109), but since 109-3 the Home runs only its own surfaces: a package
-  // installed for projects is this partition's entry alone, never a second Home card over it (a partition's 「停用」 keeps its enable).
-  const homeOwn = new Set((home?.registered() ?? []).map(entry => entry.manifest.plugin_uuid));
   const installedHere = installedPluginEntries(store.db);
   const entries = [
     ...installedHere.map(item => ({ ...item, scope: "project" as const })),
@@ -138,44 +132,40 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
     ...(membership.removed.size ? PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => entry.project_runtime && membership.removed.has(entry.project_plugin_id)
       && !installedHere.some(item => item.record.plugin_id === entry.manifest.plugin_uuid)) : [])
       .map(entry => ({ record: unstartedBuiltinRecord(entry.manifest), manifest: entry.manifest, scope: "project" as const })),
-    ...(home?.installations(false, true) ?? []).filter(record => record.state !== "uninstalled" && homeOwn.has(record.plugin_id)).map(record =>
-      ({ record, manifest: home?.manifest(record.plugin_id), scope: "home" as const })),
   ];
   const rows = entries.flatMap(({ record, manifest, scope }) => {
     const id = record.plugin_id;
-    const builtin = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_uuid === id && item.manifest.publisher.signature === record.publisher_signature
-      && record.execution !== "sandbox");
-    const fromHome = halves?.entries.find(item => item.manifest.plugin_uuid === id && item.manifest.publisher.signature === record.publisher_signature);
-    const sandbox = record.execution === "sandbox";
+    const packaged = hasStoredPackage(record);
+    const builtin = PLATFORM_PLUGIN_REGISTRATIONS.find(item => item.manifest.plugin_uuid === id
+      && !packaged);
     // A plugin outside the build's catalog that the partition's platform runs in its process is a Host's test fixture, enabled where it runs
     // (`partitionPluginMembers`): its stage is the one its running Manifest declares.
-    const fixture = !builtin && !fromHome && !sandbox && scope === "project" && !HOST_CODE_OWNERS.ids.has(id) && project
+    const fixture = !builtin && !packaged && !HOST_CODE_OWNERS.ids.has(id) && project
       ? projectPluginPlatform(project, id)?.supervisor.manifest(id) : undefined;
-    const stage = builtin ?? fromHome ?? (fixture ? { project_plugin_id: id, manifest: fixture } : undefined);
+    const stage = builtin ?? (fixture ? { project_plugin_id: id, manifest: fixture } : undefined);
     const key = stage?.project_plugin_id ?? id;
-    if (!stage && !sandbox) return [];
+    if (!stage && !packaged) return [];
     const wanted = membership.shown.has(key);
     // Taking a plugin out of a partition is the partition's membership (`partition_plugins`); its Home installation stays as it was (batch 109-3,
     // WBR-23), so what is left of it here is that Home row while nothing of it runs in this partition, drawn as the card that adds it back.
-    const removed = !!builtin?.project_runtime && scope === "project" && !wanted && membership.removed.has(key) && record.state !== "running";
-    if (builtin && !wanted && !removed || !builtin && !fromHome && !fixture && !sandbox) return [];
+    const removed = !!builtin?.project_runtime && !wanted && membership.removed.has(key) && record.state !== "running";
+    if (builtin && !wanted && !removed || !builtin && !fixture && !packaged) return [];
     const exact = installedManifestMatches(record, manifest) ? manifest : undefined;
     if (exact && exact.kind !== "app" && exact.kind !== "native") return [];
-    const platform = scope === "home" ? home?.surfacePlatform() : sandbox ? installed?.platform : project && projectPluginPlatform(project, id);
+    const platform = packaged ? installed?.platformFor(id) : project && projectPluginPlatform(project, id);
     const activation = platform?.supervisor.state(id);
     const active = record.state === "running" && activation?.status === "running" && activation.install_id === record.install_id && !!exact;
-    const owner = active && stage && !sandbox ? runtimeStageOwner(project ?? { platform: null }, stage, halves).owner : undefined;
-    const route = active && exact ? sandbox
-      ? scope === "project" ? projectPackageRoute(record, exact, installed)
-        : undefined
-      : owner?.scope === scope && sameInstalledRelease(owner.installation, record) ? nativeRoute(owner, exact) : undefined
+    const owner = active && stage && !packaged ? runtimeStageOwner(project ?? {}, stage).owner : undefined;
+    const route = active && exact ? packaged
+      ? projectPackageRoute(record, exact, installed)
+      : owner && owner.scope === scope && sameInstalledRelease(owner.installation, record) ? nativeRoute(owner, exact) : undefined
       : undefined;
     const forms = formsFor(record, scope, exact, route);
     // The member revision read in this same Catalog sample goes into the card and back, unchanged, to the setter.
     const enable = removed ? { kind: "project_membership" as const, action: MEMBERSHIP_ENABLE, expected_revision: membership.revision }
-      : record.state !== "disabled" || !sandbox ? undefined
-        : scope === "project" && installedStageReleaseMatches(record, installed?.releaseFor(id), exact) ? projectEnable : undefined;
-    const unavailable = record.state === "running" ? !active : record.state === "disabled" && !!builtin?.project_runtime && scope === "project" && !removed;
+      : record.state !== "disabled" || !packaged ? undefined
+        : installedStageReleaseMatches(record, installed?.releaseFor(id), exact) ? projectEnable : undefined;
+    const unavailable = record.state === "running" ? !active : record.state === "disabled" && !!builtin?.project_runtime && !removed;
     const installation = installedStageIdentity(scope, record);
     const contribution = active ? platform?.supervisor.contribution(id) : undefined;
     const slots = contribution?.kind === "app" ? contribution.views?.flatMap(view => view.descriptor.slots) ?? [] : [];
@@ -189,9 +179,9 @@ function sample(ports: DirectoryPorts): HomeDirectoryEntry[] {
   return rows.map(({ record, installation, route, directory: entry, presentation, slots, words, forms, enable, unavailable }) => ({
     record, installation, route, display: { name: entry.name, hue: presentationOwnerHue(record.plugin_id), icon: PLUGIN_ICON_NAMES.find(icon => icon === (entry.ui.views?.find(view => view.slot === "navigator")?.icon ?? entry.ui.views?.find(view => view.slot === "stage")?.icon)) },
     plugin: { plugin_id: record.plugin_id, text_owner: words, install_id: record.install_id, scope: installation.scope,
-      revision: JSON.stringify([installation, record.publisher_signature, record.execution]), state: record.state, presentation, slots,
+      revision: JSON.stringify([installation, record.execution]), state: record.state, presentation, slots,
       home: { order: ordered.get(entry.id) ?? ordered.size, installation_generation: installation.installation_generation,
-        version: installation.version, manifest_digest: installation.manifest_digest, ...(route ? { stage_view_id: route.view_id } : {}),
+        manifest_digest: installation.manifest_digest, ...(route ? { stage_view_id: route.view_id } : {}),
         ...(forms.length ? { forms } : {}), ...(enable ? { enable } : {}), ...(unavailable ? { unavailable: true } : {}) } },
   }));
 }

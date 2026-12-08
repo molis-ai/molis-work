@@ -1,10 +1,11 @@
+import { subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { molisWorkHostProjectReference, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { ActionError, defineItemCreateAction, defineItemNextAction, defineItemRelatedAction, defineSubjectContextAction, type ActionExecutionContext, type ActionSubject,
+import { ActionError, bindActionHandler, defineItemCreateAction, defineItemNextAction, defineItemRelatedAction, defineSubjectContextAction, type ActionExecutionContext, type ActionSubject,
   type WorkItemNextStep } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { definePresentationValuesAction, type PresentationDeclaration } from "@molis-ai/molis-work-contracts/platform/presentation";
@@ -34,36 +35,36 @@ export function notesPlugin() {
     /** Hold the reply after the source has written so another action can change the arrangement. */
     afterCreate: undefined as (() => Promise<void>) | undefined,
   };
-  const reader = defineSubjectContextAction("notes.subject.read", 1, "note", "笔记", [READ]);
-  const memoReader = defineSubjectContextAction("notes.memo.read", 1, "memo", "便签", [READ]);
-  const values = definePresentationValuesAction("notes.presentation.values", 1, ["note"], "笔记显示字段", [READ]);
-  const create = defineItemCreateAction("notes.items.create", 1, { kind: "note", title: "建成笔记", description: "新建一条笔记。", permissions: [WRITE] });
-  const related = defineItemRelatedAction("notes.items.related", 1, { kind: "note", title: "笔记的相关", description: "读取和笔记相关的对象。", permissions: [READ] });
-  const next = defineItemNextAction("notes.items.next", 1, { kind: "note", title: "笔记的下一步", description: "读取笔记的下一步。", permissions: [READ] });
+  const reader = defineSubjectContextAction("notes.subject.read", "note", "笔记", [READ]);
+  const memoReader = defineSubjectContextAction("notes.memo.read", "memo", "便签", [READ]);
+  const values = definePresentationValuesAction("notes.presentation.values", ["note"], "笔记显示字段", [READ]);
+  const create = defineItemCreateAction("notes.items.create", { kind: "note", title: "建成笔记", description: "新建一条笔记。", permissions: [WRITE] });
+  const related = defineItemRelatedAction("notes.items.related", { kind: "note", title: "笔记的相关", description: "读取和笔记相关的对象。", permissions: [READ] });
+  const next = defineItemNextAction("notes.items.next", { kind: "note", title: "笔记的下一步", description: "读取笔记的下一步。", permissions: [READ] });
   const presentation = { objects: [{
     kind: "note",
     fields: [{ key: "title", role: "title" }, { key: "status", role: "status" }, { key: "due_at", role: "due_at" }, { key: "happened_at", role: "happened_at" }],
     status: { field: "status", map: { open: { ring: "running" }, review: { ring: "answer", attention: "needs_acceptance" }, done: { ring: "done" } } },
     forms: { chip: { fields: ["title"] }, row: { fields: ["title", "status"] } },
-    item: { create: "notes.items.create@1", related: "notes.items.related@1", next: "notes.items.next@1" },
+    item: { create: "notes.items.create", related: "notes.items.related", next: "notes.items.next" },
   }] } as const satisfies PresentationDeclaration;
-  const definition: PluginDefinition = { manifest: { plugin_uuid: NOTES_PLUGIN_ID, version: "1.0.0", name: "notes", kind: "app",
-    publisher: { publisher_id: "example", signature: "notes" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const definition: PluginDefinition = { manifest: { plugin_uuid: NOTES_PLUGIN_ID, name: "notes", kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: READ, reason: "读笔记" }, { permission: WRITE, reason: "写笔记" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
     actions: [reader, memoReader, values, create, related, next], presentation },
   async start() {
     const note = (id: string) => { const found = state.notes.get(id); if (!found) throw new ActionError("notes.missing", "没有这条笔记", { kind: "not_found" }); return found; };
     return { kind: "app", views: [], actions: [
-      { ...reader, handle: (_caller: ActionExecutionContext, input: unknown) => {
-        const found = note((input as { subject_id: string }).subject_id);
-        return { subject: { kind: "note", id: found.id }, revision: found.revision ?? "1", title: found.title, content: `正文：${found.title}`, truncated: false };
-      } },
-      { ...memoReader, handle: (_caller: ActionExecutionContext, input: unknown) => {
-        const id = (input as { subject_id: string }).subject_id;
+      bindActionHandler(reader, (input, caller) => {
+        const found = note(input.subject_id);
+        return subjectContextPage({ subject: { kind: "note", id: found.id }, revision: found.revision ?? "1", title: found.title, content: `正文：${found.title}` }, input, caller);
+      }),
+      bindActionHandler(memoReader, (input, caller) => {
+        const id = input.subject_id;
         if (!state.memos.has(id)) throw new ActionError("notes.missing", "没有这条便签", { kind: "not_found" });
-        return { subject: { kind: "memo", id }, revision: "1", title: `便签 ${id}`, content: "", truncated: false };
-      } },
+        return subjectContextPage({ subject: { kind: "memo", id }, revision: "1", title: `便签 ${id}`, content: "" }, input, caller);
+      }),
       { ...values, handle: (_caller: ActionExecutionContext, input: unknown) => {
         state.valuesCalls++;
         const { subjects, fields } = input as { subjects: ActionSubject[]; fields: string[] };

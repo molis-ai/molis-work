@@ -1,3 +1,4 @@
+import type { UiPageFragmentResponse } from "@molis-ai/molis-work-contracts/platform/ui";
 import { elementOf, failureOf } from "./dom.js";
 import { type CanvasView, momentumViewport } from "./momentum-viewport.js";
 import type { GoalCollection, Route, SetWorkspaceMode } from "./types.js";
@@ -6,6 +7,7 @@ export interface MomentumHost {
   readonly workspace: HTMLElement;
   readonly documentCollection: GoalCollection;
   readonly route: Route;
+  readonly readPageFragment?: (path: string, options?: { readonly signal?: AbortSignal }) => Promise<UiPageFragmentResponse>;
   readonly getSelected: () => string;
   readonly queueSave: () => void;
   readonly setWorkspaceMode: SetWorkspaceMode;
@@ -18,7 +20,7 @@ export interface MomentumHost {
 
 /** The Goal graph (momentum), its canvas and board views. */
 export function momentumClient(host: MomentumHost) {
-  const { workspace, documentCollection, route, getSelected, queueSave, setWorkspaceMode, selectGoal } = host;
+  const { workspace, documentCollection, route, readPageFragment, getSelected, queueSave, setWorkspaceMode, selectGoal } = host;
   const shell = workspace.querySelector<HTMLElement>("[data-goal-canvas-shell]");
   const frame = workspace.querySelector<HTMLElement>("[data-goal-node-workspace]");
   const graphElement = () => workspace.querySelector<HTMLElement>("[data-goal-momentum]");
@@ -100,22 +102,12 @@ export function momentumClient(host: MomentumHost) {
     if (host.openFrame) host.openFrame(id);
     else void selectGoal(id);
   };
-  let boardGestureTimer: ReturnType<typeof setTimeout> | null = null;
   const openBoardWorkspace = (id: string | undefined) => { if (id) void selectGoal(id); };
+  // A single click opens the Goal at once; the second click of a double click also opens it in a split (BP goals no click wait).
   const openBoardGoal = (id: string | undefined, detail: unknown) => {
     if (!id) return;
-    if (boardGestureTimer) {
-      clearTimeout(boardGestureTimer);
-      boardGestureTimer = null;
-    }
-    if (Number(detail) > 1) {
-      openGoalFrame(id);
-      return;
-    }
-    boardGestureTimer = setTimeout(() => {
-      boardGestureTimer = null;
-      openBoardWorkspace(id);
-    }, 220);
+    if (Number(detail) > 1) openGoalFrame(id);
+    else openBoardWorkspace(id);
   };
   const view = momentumViewport({ graphElement, getSelected: () => expanded ? getSelected() : graphSelected, isExpanded: () => expanded, queueSave, openGoal: (id) => selectGoal(id), openFrame: (id) => openGoalFrame(id), selectNode: selectGraphNode });
   const syncGoalWorkspace = (mode: string, active: boolean) => {
@@ -192,10 +184,23 @@ export function momentumClient(host: MomentumHost) {
     }
     if (retry) retry.hidden = true;
     goalGraphRequest = (async () => {
+      let staleSelection = false;
       try {
         const selected = getSelected();
-        const html = await molisWorkRequest<string>(route("/api/board/momentum?view=" + documentCollection + (selected ? "&goal_id=" + encodeURIComponent(selected) : "")), { signal, as: "text", fallback: globalThis.t.text("goals.momentum-client.could-not-load-goal-relationships-please-retry") });
-        if (signal?.aborted || selected !== getSelected()) return false;
+        const path = route("/api/board/momentum?view=" + documentCollection + (selected ? "&goal_id=" + encodeURIComponent(selected) : ""));
+        let html: string;
+        if (readPageFragment) {
+          const res = await readPageFragment(path, { signal });
+          if (!res.ok) throw Object.assign(new Error(globalThis.t.text("goals.momentum-client.could-not-load-goal-relationships-please-retry")), { status: res.status });
+          html = res.text;
+        } else {
+          html = await molisWorkRequest<string>(path, { signal, as: "text", fallback: globalThis.t.text("goals.momentum-client.could-not-load-goal-relationships-please-retry") });
+        }
+        if (signal?.aborted) return false;
+        if (selected !== getSelected()) {
+          staleSelection = true;
+          return false;
+        }
         const template = document.createElement("template");
         template.innerHTML = html;
         const next = template.content.querySelector<HTMLElement>("[data-goal-momentum]");
@@ -235,6 +240,7 @@ export function momentumClient(host: MomentumHost) {
       } finally {
         if (!signal?.aborted) graph.removeAttribute("aria-busy");
         goalGraphRequest = null;
+        if (staleSelection && !signal?.aborted) void loadGoalGraph(force, signal);
       }
     })();
     return goalGraphRequest;

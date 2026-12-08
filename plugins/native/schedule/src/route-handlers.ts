@@ -2,8 +2,6 @@ import { type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-w
 import type { SchedulePluginRouteHandler, SchedulePluginRouteResponse } from "./routes.js";
 import { scheduleActions, type ScheduleTaskInput } from "./actions.js";
 import { scheduleErrors } from "./error.js";
-import { agentTaskGrantActions } from "@molis-ai/molis-work-contracts/services/agent-task-grants";
-import { scheduleTaskReads } from "./task-grants.js";
 
 export interface ScheduleRouteHandlerPorts {
   readonly actions: BoundActionClient;
@@ -23,26 +21,23 @@ export function createScheduleRouteHandlers(options: ScheduleRouteHandlerPorts):
   return {
     "schedule.list": () => run(scheduleActions.list, {}),
     "schedule.readiness": () => run(scheduleActions.readiness, {}),
-    // One read of the platform's grants for the whole list; the page shows each task's kind and what needs the person again.
-    "schedule.grants": async () => ({ status: 200, body: { tasks: scheduleTaskReads(await options.actions.invoke(agentTaskGrantActions.list, {})) } }),
     "schedule.job.enabled": ({ params, request }) => {
       const value = enabled(request.body);
       if (value === null) throw scheduleErrors.job_invalid("请指定是否启用", undefined, { key: "schedule.error.enabled-missing" });
       if (!params.job_id) throw scheduleErrors.job_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
       return run(scheduleActions.setJobEnabled, { job_id: params.job_id, enabled: value });
     },
-    "schedule.reminder.recover": ({ params }) => run(scheduleActions.recoverReminder, { job_id: params.job_id ?? "" }),
     "schedule.reminder.reschedule": ({ params, request }) => run(scheduleActions.rescheduleReminder, {
       job_id: params.job_id ?? "", at: typeof request.body.at === "string" ? request.body.at : "",
     }),
     "schedule.reminder.delete": ({ params }) => run(scheduleActions.deleteReminder, { job_id: params.job_id ?? "" }),
     "schedule.operation.recover": ({ params, request }) => run(scheduleActions.recoverOperation, {
-      operation_id: params.operation_id ?? "", decision: request.body.decision as "resume" | "retry" | "skip",
+      operation_id: params.operation_id ?? "", decision: request.body.decision as "retry" | "skip",
       ...typeof request.body.occurrence_due_at === "string" ? { occurrence_due_at: request.body.occurrence_due_at } : {},
     }),
     "schedule.task.create": ({ request }) => run(scheduleActions.createTask, task(request.body), 201),
     "schedule.task.update": ({ params, request }) => run(scheduleActions.updateTask, { ...task(request.body), task_id: params.task_id ?? "" }),
-    "schedule.task.archive": ({ params }) => run(scheduleActions.archiveTask, { task_id: params.task_id ?? "" }),
+    "schedule.task.delete": ({ params }) => run(scheduleActions.deleteTask, { task_id: params.task_id ?? "" }),
     "schedule.task.enabled": ({ params, request }) => {
       const value = enabled(request.body);
       if (value === null) throw scheduleErrors.task_invalid("请指定是否启用", undefined, { key: "schedule.error.enabled-missing" });

@@ -1,3 +1,4 @@
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
@@ -8,7 +9,7 @@ import { defineArtifactPreviewAction, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/mo
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
-import { createPluginRuntimeReleaseArtifact, PluginRuntime, SqlitePluginRuntimeReleaseArtifactRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginManifestDigest, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -26,19 +27,18 @@ import { installDatabaseFor, installRecordsOf } from "./fixtures/plugin-installa
 
 const PRODUCER = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", OTHER = "ec816a07-64a6-4a90-a5d1-0df59fc85458";
 
-/** An installed app Plugin of another publisher, declaring `types` and link `kinds`. */
-function plugin(id: string, version: string, types: string[], kinds: string[] = []): PluginDefinition {
-  const previews = types.map(type => defineArtifactPreviewAction(`${type}.preview`, 1, "笔记", []));
-  return { manifest: { plugin_uuid: id, version, name: id, kind: "app",
-    publisher: { publisher_id: "example", signature: `sig-${id}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
-    permissions: [], capabilities: { provides: [], consumes: [] }, ui: { contributions: [], views: [] }, actions: previews,
-    artifacts: { produces: types.map(type => ({ artifact_type_id: type, schema_version: 1, title: type, preview: { capability_id: `${type}.preview`, version: 1 } })), consumes: [],
-      ...kinds.length ? { links: kinds.map(kind => ({ kind, role: "output" as const })) } : {} },
-    ...version === "2.0.0" ? { upgrade_compatibility: { compatible_from_versions: ["1.0.0"] } } : {} },
+/** An installed app Plugin of another publisher, declaring `types` and link `kinds`. `build` is a label that makes other content under the same UUID (there are no versions). */
+function plugin(id: string, build: string, types: string[], kinds: string[] = []): PluginDefinition {
+  const previews = types.map(type => defineArtifactPreviewAction(`${type}.preview`, "笔记", []));
+  return { manifest: { plugin_uuid: id, name: build === "1.0.0" ? id : `${id} (${build})`, kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions: [], capabilities: { provides: [] }, ui: { contributions: [], views: [] }, actions: previews,
+    artifacts: { produces: types.map(type => ({ artifact_type_id: type, schema_version: 1, title: type, preview: { capability_id: `${type}.preview` } })), consumes: [],
+      ...kinds.length ? { links: kinds.map(kind => ({ kind, role: "output" as const })) } : {} } },
   async start() { return { kind: "app", views: [], actions: previews.map(preview => ({ ...preview, async handle() { return { media_type: "text/plain", text: "" }; } })) }; } } as PluginDefinition;
 }
-/** The entry a project's start list gives: the definition, and the release row that keeps its Manifest on disk. */
-const entry = (definition: PluginDefinition) => ({ definition, releaseArtifact: { capture: () => "export {}", restore: () => definition } });
+/** The entry a project's start list gives: the definition (its Manifest is persisted in `plugin_runtime_installs.manifest_json`). */
+const entry = (definition: PluginDefinition) => ({ definition });
 
 /** A project of a Home with the real platform, and version stores that ask it before they write. */
 function project(t: TestContext, home: string, existing?: { file: string; projectId: string }) {
@@ -46,7 +46,7 @@ function project(t: TestContext, home: string, existing?: { file: string; projec
   if (!existing) seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), actions = pluginActions(store, projectId), versions = openProjectVersionStores(store);
   const platform = createPluginPlatform({ actions, project_id: projectId, actor_id: "tester", db: store.db, journal: store, ...versions, ui: new UiHost(),
-    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), home: { directory: home, completeText: () => null } });
+    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), home: testPluginPlatformHome(home, () => null) });
   const rig = { platform, store, versions, projectId, file, runtime: platform.runtime, supervisor: platform.supervisor,
     write: (producerId: string, type: string, artifactId: string) => write(versions, projectId, producerId, type, artifactId),
     install: (definition: PluginDefinition) => platform.runtime.install({ definition, deployment: "local", grants: [] }),
@@ -61,12 +61,12 @@ function project(t: TestContext, home: string, existing?: { file: string; projec
 }
 const write = (versions: ReturnType<typeof openProjectVersionStores>, projectId: string, producerId: string, type: string, artifactId: string) => versions.artifacts.commands.registerVersion({
   project_id: projectId, actor_id: "web-user", artifact_id: artifactId, version: 1, artifact_type_id: type, schema_version: 1,
-  producer: { plugin_id: producerId, plugin_version: "1.0.0", binding_signature: "sig" }, content: { kind: "inline", payload: { title: "笔记" } },
+  producer: { plugin_id: producerId, binding_signature: "sig" }, content: { kind: "inline", payload: { title: "笔记" } },
   origin: { kind: "pinned", subject: { kind: "item", id: artifactId }, revision: "1" }, title: "笔记", media_type: "application/json" });
 /** A version as a bundle records it. */
 const restored = (projectId: string, producerId: string, type: string, artifactId: string) => ({
   artifact_id: artifactId, version: 1, artifact_type_id: type, schema_version: 1,
-  producer: { plugin_id: producerId, plugin_version: "1.0.0", binding_signature: "sig" }, content: { kind: "inline" as const, payload: { title: "笔记", for: projectId } },
+  producer: { plugin_id: producerId, binding_signature: "sig" }, content: { kind: "inline" as const, payload: { title: "笔记", for: projectId } },
   origin: { kind: "pinned" as const, subject: { kind: "item", id: artifactId }, revision: "1" }, title: "笔记", media_type: "application/json" });
 /** Every product source file under `directory` (tests, builds and dependencies left out). */
 function productSources(directory: string, found: string[] = []): string[] {
@@ -154,10 +154,6 @@ for (const disabled of [false, true]) test(`RAC-416-R1 S-81 production restore c
   let starts = 0;
   const start = definition.start;
   definition.start = async context => { starts += 1; return start(context); };
-  const releases = new SqlitePluginRuntimeReleaseArtifactRepository(installDatabaseFor(r.p.store.db));
-  releases.save(createPluginRuntimeReleaseArtifact(definition.manifest, "export {}"));
-  // Another release declares the forbidden type; the target still has v1, so v2 must not authorize it.
-  releases.save(createPluginRuntimeReleaseArtifact(plugin(PRODUCER, "2.0.0", ["example.note", "example.secret"]).manifest, "export {}"));
   const install = r.p.install(definition).install;
   if (disabled) { await r.p.runtime.start(install.install_id); await r.p.runtime.stop(install.install_id); }
   const startsBeforeRestore = starts;
@@ -179,7 +175,7 @@ test("RAC-416-R2 S-81 production restore preserves genuinely uninstalled history
   const r = await restoreTarget(t), asset = r.asset(OTHER, "example.old", "history");
   const result = await restoreWorkAssets({ ...r.bundle, artifacts: [asset] }, r.home);
   assert.equal(result.restored, 1);
-  assert.ok(result.warnings.some(warning => warning.includes(`${OTHER}@1.0.0`)));
+  assert.ok(result.warnings.some(warning => warning.includes(OTHER)));
   const read = await readRestoredAssets(r.home, r.bundle.source_project_id);
   assert.equal(read.artifacts[0]?.producer_plugin_id, OTHER);
   assert.equal(read.artifacts[0]?.artifact_type_id, "example.old");
@@ -196,18 +192,19 @@ test("RAC-416-R2 S-81 production restore preserves genuinely uninstalled history
 
 test("RAC-416-R2 S-81 production restore refuses a missing exact release and an unreadable installation table without writes", async t => {
   const r = await restoreTarget(t), definition = plugin(PRODUCER, "1.0.0", ["example.note"]);
-  r.p.install(definition); // A real persisted install with no corresponding captured release.
-  new SqlitePluginRuntimeReleaseArtifactRepository(installDatabaseFor(r.p.store.db)).save(createPluginRuntimeReleaseArtifact(plugin(PRODUCER, "2.0.0", ["example.note"]).manifest, "export {}"));
+  const install = r.p.install(definition).install;
+  // Simulate a persisted install whose stored manifest_json was wiped (unreadable declaration).
+  installDatabaseFor(r.p.store.db).prepare("UPDATE plugin_runtime_installs SET manifest_json = NULL WHERE install_id = ?").run(install.install_id);
   const before = r.state(), asset = r.asset(PRODUCER, "example.note", "unreadable-release");
   await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [asset] }, r.home), { ...undeclared, message: /Manifest|查不到/ });
   assert.deepEqual(r.state(), before);
-  // Break and restore the real install table (the Home's, batch 109) in the isolated test Home; the restore's new connection must observe the refusal.
-  installDatabaseFor(r.p.store.db).exec("ALTER TABLE plugin_runtime_installs RENAME TO unavailable_test_installs");
+  // Corrupt a row in the Home's install table; the restore's new connection must observe the refusal without writing.
+  installDatabaseFor(r.p.store.db).prepare("INSERT INTO plugin_runtime_installs (install_id, record_json) VALUES (?, ?)").run("corrupt-install", "{not-json");
   try {
     await assert.rejects(() => restoreWorkAssets({ ...r.bundle, artifacts: [r.asset(OTHER, "example.old", "unreadable-installs")] }, r.home),
       { ...undeclared, message: /查不到/ });
     assert.deepEqual(r.state(), before);
-  } finally { installDatabaseFor(r.p.store.db).exec("ALTER TABLE unavailable_test_installs RENAME TO plugin_runtime_installs"); }
+  } finally { installDatabaseFor(r.p.store.db).prepare("DELETE FROM plugin_runtime_installs WHERE install_id = ?").run("corrupt-install"); }
 });
 
 test("RAC-417-R1 S-82 a missing catalog project's library does not make ownership uncertain: the Home's install table answers, and the last cleanup releases the rule", async t => {
@@ -236,7 +233,7 @@ test("RAC-417-R1 S-82 a missing catalog project's library does not make ownershi
       assert.deepEqual(rule(), before, "a project's disable keeps the exact rule, declarer and sample");
       await pa.runtime.uninstall(ia, { retain_private_data: true });
       assert.deepEqual(rule(), before, "retained data continues to hold its rule");
-      pa.runtime.install({ definition: plugin(PRODUCER, "1.0.0", ["example.note"]), deployment: "local", grants: [], discard_kept_data: true });
+      pa.runtime.install({ definition: plugin(PRODUCER, "1.0.0", ["example.note"]), deployment: "local", grants: [], });
       await pa.runtime.uninstall(ia, { retain_private_data: false });
       assert.equal(rule(), null, "the Home's last uninstall without its data releases the rule: B's missing library holds nothing back, so nothing is left orphaned");
     });
@@ -273,7 +270,7 @@ test("RAC-415 a built-in Plugin that is not in effect declares nothing, and Goal
   // Goals' declarations (its link kinds, its actions) with the pages and routes it serves left out, so a bare start redeems all it declares.
   // Its presentation goes too (batch 15): its overview opens a stage view, and with no views the Runtime rightly refuses that declaration.
   // Goals is the Host's own build, so the Host registers it as its own, as the Host starts it.
-  const { presentation: _shown, ...declared } = structuredClone(goalsManifest);
+  const { presentation: _shown, databases: _databases, sync: _sync, ...declared } = structuredClone(goalsManifest);
   const manifest = { ...declared, ui: { locales: goalsManifest.ui.locales, contributions: [], views: [] }, routes: [] } as typeof goalsManifest;
   const report = await p.platform.start([entry(registerHostCode({ manifest, async start() { return { kind: "app", views: [], actions: (manifest.actions ?? []).map(action => ({ ...action, async handle() { return {}; } })) }; } } as PluginDefinition))]);
   assert.deepEqual(report.failed, []);
@@ -296,7 +293,7 @@ test("RAC-415 a supervisor whose project closed no longer answers; any other fai
   } finally { unwatch(); }
 });
 
-test("RAC-416 S-81 a project's writes are judged by its own installation: undeclared, disabled, uninstalled, another version, another project", { timeout: 180_000 }, async t => {
+test("RAC-416 S-81 a project's writes are judged by its own installation: undeclared, disabled, uninstalled, another content, another project", { timeout: 180_000 }, async t => {
   const { pa, pb } = await twoProjects(t);
   await pa.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
   await pb.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
@@ -319,9 +316,9 @@ test("RAC-416 S-81 a project's writes are judged by its own installation: undecl
   assert.deepEqual(homeRows(), installed, "B's disable leaves the Home's installation row as it was");
   await pb.supervisor.enable(PRODUCER);
 
-  // A version change is the Home's one installation's: B's upgrade moves the row, and A keeps judging by the Manifest it started with until it restarts.
+  // A replacement is the Home's one installation's: B's upgrade moves the row, and A keeps judging by the Manifest it started with until it restarts.
   await pb.platform.upgrade(PRODUCER, plugin(PRODUCER, "2.0.0", ["example.note", "example.sheet"]));
-  assert.equal(homeRows()[0]?.version, "2.0.0", "the upgrade moves the Home's one installation");
+  assert.equal(homeRows()[0]?.manifest_digest, pluginManifestDigest(plugin(PRODUCER, "2.0.0", ["example.note", "example.sheet"]).manifest), "the upgrade moves the Home's one installation");
   assert.doesNotThrow(() => pb.write(PRODUCER, "example.sheet", "v2-in-b"), "B runs v2, which declares the sheet");
   assert.throws(() => pa.write(PRODUCER, "example.sheet", "v2-in-a"), { ...undeclared, message: /没有在 artifacts\.produces 声明 example\.sheet@1/ }, "A still runs v1, judged by v1's Manifest");
 
@@ -387,7 +384,7 @@ test("RAC-417 S-82 a name has one owner in the whole Home: a disabled owner stil
   assert.throws(take(plugin(OTHER, "1.0.0", ["example.note"])), refusal, "disabling the owner does not give the name up");
   await pb.runtime.uninstall(installId, { retain_private_data: true });
   assert.throws(take(plugin(OTHER, "1.0.0", ["example.note"])), refusal, "an uninstall that keeps the data still holds it");
-  pb.runtime.install({ definition: plugin(PRODUCER, "1.0.0", ["example.note"], ["example.note.ref"]), deployment: "local", grants: [], discard_kept_data: true });
+  pb.runtime.install({ definition: plugin(PRODUCER, "1.0.0", ["example.note"], ["example.note.ref"]), deployment: "local", grants: [], });
   await pb.runtime.uninstall(installId, { retain_private_data: false });
   assert.doesNotThrow(take(plugin(OTHER, "1.0.0", ["example.note"])), "the last holder gone without its data lets the name go");
 });
@@ -419,7 +416,6 @@ test("RAC-417 S-82 an enable asks too: a second owner that got in cannot be swit
   pa.supervisor.revoke(PRODUCER);
   // A second owner of the name, put into B by a Runtime that was not asked (a record from before the rule, or a hand-made one).
   const y = plugin(OTHER, "1.0.0", ["example.note"]);
-  new SqlitePluginRuntimeReleaseArtifactRepository(installDatabaseFor(pb.store.db)).save(createPluginRuntimeReleaseArtifact(y.manifest, "export {}"));
   new PluginRuntime(installRecordsOf(pb.store.db), undefined, { owners: ISOLATED_OWNERS }).install({ definition: y, deployment: "local", grants: [] });
   const state = await pa.supervisor.enable(PRODUCER);
   assert.equal(state.status, "failed", "the enable is refused");
@@ -429,7 +425,8 @@ test("RAC-417 S-82 an enable asks too: a second owner that got in cannot be swit
 
   // An installation whose Manifest was never kept cannot be read for its names, so it holds every name.
   const z = plugin("221c15dc-3acb-43a4-991e-a4a17e83a154", "1.0.0", ["example.unkept"]);
-  new PluginRuntime(installRecordsOf(pb.store.db), undefined, { owners: ISOLATED_OWNERS }).install({ definition: z, deployment: "local", grants: [] });
+  const zInstall = new PluginRuntime(installRecordsOf(pb.store.db), undefined, { owners: ISOLATED_OWNERS }).install({ definition: z, deployment: "local", grants: [] }).install;
+  installDatabaseFor(pb.store.db).prepare("UPDATE plugin_runtime_installs SET manifest_json = NULL WHERE install_id = ?").run(zInstall.install_id);
   assert.throws(() => pa.install(plugin("c8d11398-b6c7-44fa-a1d4-c0d4b80bb60f", "1.0.0", ["example.third"])), { ...refusal, message: /读不到已装插件 221c15dc-3acb-43a4-991e-a4a17e83a154 的 Manifest/ });
   assert.equal(heldInstalls(home).some(held => held.record.plugin_id === z.manifest.plugin_uuid && held.manifest === null), true);
 });
@@ -466,18 +463,20 @@ test("RAC-417 S-82 development installations start again after a restart over th
   assert.deepEqual([PRODUCER, OTHER].map(id => again.supervisor.state(id)?.status), ["running", "running"], "a new supervisor over the same records starts both");
 });
 
-test("RAC-417 S-82 a development installation stands in only by the version its record is at", { timeout: 180_000 }, async t => {
+test("RAC-417 S-82 a development installation stands in only by the content its record is at", { timeout: 180_000 }, async t => {
   const home = bareHome(t), p = project(t, home);
   await p.supervisor.start([bare(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
+  installDatabaseFor(p.store.db).prepare("UPDATE plugin_runtime_installs SET manifest_json = NULL WHERE json_extract(record_json, '$.plugin_id') = ?").run(PRODUCER);
   const owners = (version: string) => declarationOwnersFor(home, { db: installDatabaseFor(p.store.db), scope: { kind: "project", project_id: p.projectId } },
     id => id === PRODUCER ? plugin(PRODUCER, version, ["example.note"]).manifest : undefined)(plugin(OTHER, "1.0.0", ["example.other"]).manifest);
-  assert.deepEqual(owners("1.0.0").filter(owner => owner.plugin_id === PRODUCER).map(owner => owner.plugin_id), [PRODUCER], "the running Manifest at the record's version holds its names");
-  assert.throws(() => owners("2.0.0"), { ...refusal, message: /读不到已装插件 a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9 的 Manifest/ }, "a Manifest of another version is not the record's");
+  assert.deepEqual(owners("1.0.0").filter(owner => owner.plugin_id === PRODUCER).map(owner => owner.plugin_id), [PRODUCER], "the running Manifest of the record's content holds its names");
+  assert.throws(() => owners("2.0.0"), { ...refusal, message: /读不到已装插件 a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9 的 Manifest/ }, "a Manifest of other content is not the record's");
 });
 
 test("RAC-417 S-82 a development installation in another project that cannot be read still refuses, never passes", { timeout: 180_000 }, async t => {
   const { pa, pb } = await twoProjects(t);
   await pb.supervisor.start([bare(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
+  installDatabaseFor(pb.store.db).prepare("UPDATE plugin_runtime_installs SET manifest_json = NULL WHERE json_extract(record_json, '$.plugin_id') = ?").run(PRODUCER);
   assert.throws(() => pa.install(plugin(OTHER, "1.0.0", ["example.other"])), { ...refusal, message: /读不到已装插件 a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9 的 Manifest/ }, "only the project that runs it can say what it declares");
 });
 
@@ -486,7 +485,7 @@ test("RAC-417 S-82 two Homes in one process do not share names", { timeout: 120_
   await one.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
   assert.throws(() => one.install(plugin(OTHER, "1.0.0", ["example.note"])), refusal, "in the Home that holds the name");
   assert.doesNotThrow(() => two.install(plugin(OTHER, "1.0.0", ["example.note"])), "another Home's installation does not hold it");
-  assert.doesNotThrow(() => one.install(plugin(PRODUCER, "2.0.0", ["example.note", "example.sheet"])), "the owner's own version change is not another owner");
+  assert.equal((await one.supervisor.upgrade(PRODUCER, plugin(PRODUCER, "2.0.0", ["example.note", "example.sheet"]))).status, "running", "the owner's own replacement is not another owner");
 });
 
 test("F-hc-14: artifactProducerSources isolates project views and artifactActionProvider resolves link kinds dynamically", async t => {

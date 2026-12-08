@@ -1,16 +1,19 @@
+import { lstatSync } from "node:fs";
 import { LOCAL_PERSON_ACTOR_ID, type ActionClient, type ActionDefinition, type ActionProviderRegistration, type ArtifactLinkSubjectsResult, type FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { logLinkSubjectsFailure, logPreviewFailure } from "./host-log.js";
 import { ARTIFACTS_PLUGIN_ID, ARTIFACTS_PROVIDER_ID, ARTIFACTS_PROVIDER_TITLE, ARTIFACT_ACTIONS, createArtifactActionHandlers, openArtifactProjectReference, type ArtifactActionPorts, type ArtifactLinkKinds } from "@molis-ai/molis-work-module-artifacts";
-import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
+import { createContextLedger, type ContextLedgerDatabase } from "@molis-ai/molis-work-module-context-ledger";
 import { artifactLinkKinds, artifactLinkSubjectActions, artifactProducerSources } from "./artifact-type-registry.js";
 import { projectArtifactDeclaration } from "./declared-types.js";
 import { readProjectReference } from "./project-file-reference.js";
 import { hostErrors } from "./host-errors.js";
-import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { openHomeSqliteFile, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
+import { assertOwnPartitionFile } from "./partition-platform-services.js";
+import { partitionPluginScope } from "./partition-plugin-assembly.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { documentImportConnections, documentImportConnectionStatus, documentImportOffers, importLocalArtifactDocument } from "./artifact-document-import.js";
 import { artifactPluginInputs, bindArtifactPluginInput } from "./artifact-plugin-inputs.js";
-import { runningProjectPlatform } from "./project-plugins.js";
+import { runningProjectPluginPlatforms } from "./project-plugins.js";
 import type { MolisWorkProjectRuntime, MolisWorkLocalHostOptions } from "./project-host.js";
 
 /**
@@ -18,12 +21,12 @@ import type { MolisWorkProjectRuntime, MolisWorkLocalHostOptions } from "./proje
  * provider; only the ids asked are kept. A plugin that cannot answer leaves its objects shown by id: a refusal (the caller may not read
  * them) is that answer, anything else is written to the Host log first.
  */
-export function artifactLinkSubjectsPort(client: ActionClient | undefined, declarers: () => ReadonlyMap<string, Pick<ActionDefinition, "capability_id" | "version">> = artifactLinkSubjectActions): NonNullable<ArtifactActionPorts["linkSubjects"]> {
+export function artifactLinkSubjectsPort(client: ActionClient | undefined, declarers: () => ReadonlyMap<string, Pick<ActionDefinition, "capability_id">> = artifactLinkSubjectActions): NonNullable<ArtifactActionPorts["linkSubjects"]> {
   return async (pluginId, ids, caller) => {
     const action = declarers().get(pluginId);
     if (!client || !action) return new Map();
     try {
-      const answer = await client.invoke(caller, { capability_id: action.capability_id, version: action.version, provider_id: pluginId }, { ids: [...ids] }) as ArtifactLinkSubjectsResult;
+      const answer = await client.invoke(caller, { capability_id: action.capability_id, provider_id: pluginId }, { ids: [...ids] }) as ArtifactLinkSubjectsResult;
       const asked = new Set(ids);
       return new Map(answer.objects.filter(item => asked.has(item.id)).map(item => [item.id, { title: item.title, open: item.open }]));
     } catch (error) { logLinkSubjectsFailure(error, pluginId); return new Map(); }
@@ -44,6 +47,46 @@ function dynamicArtifactLinkKinds(projectId: string): ArtifactLinkKinds {
   };
 }
 
+function mergedArtifactLedgerQuery(runtime: MolisWorkProjectRuntime, home: string): ArtifactActionPorts["ledger"] {
+  const authorize = (access: { readonly scope: { readonly kind: string; readonly id: string } }, operation: string) =>
+    operation === "read" && access.scope.kind === "personal" && access.scope.id === runtime.project_id;
+  const main = createContextLedger(runtime.store.db, { authorize }).query;
+  const readPartitionLedgers = <T>(read: (query: ReturnType<typeof createContextLedger>["query"]) => T[]): T[] => {
+    const out: T[] = [];
+    const seen = new Set<string>();
+    for (const source of artifactProducerSources(runtime.project_id)) {
+      if (!(source.artifacts?.links?.length)) continue;
+      if (seen.has(source.plugin_id)) continue;
+      seen.add(source.plugin_id);
+      let file: string;
+      try {
+        const scope = partitionPluginScope(home, runtime.project_id, source.plugin_id, source.plugin_id);
+        file = assertOwnPartitionFile(home, runtime.project_id, scope.assertOwnPath(scope.libraryPath()));
+      } catch { continue; }
+      let stat: ReturnType<typeof lstatSync>;
+      try { stat = lstatSync(file); } catch { continue; }
+      if (stat.isSymbolicLink() || !stat.isFile()) continue;
+      let db: ReturnType<typeof openHomeSqliteFile>;
+      try { db = openHomeSqliteFile(file, { readOnly: true }); } catch { continue; }
+      try {
+        if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='context_edges'").get()) continue;
+        const adapter: ContextLedgerDatabase = {
+          exec: sql => db.exec(sql),
+          prepare: sql => db.prepare(sql) as ReturnType<ContextLedgerDatabase["prepare"]>,
+          transaction: <V>(op: () => V) => Object.assign(() => op(), { immediate: () => op() }),
+        };
+        out.push(...read(createContextLedger(adapter, { authorize, initializeSchema: false }).query));
+      } catch { /* unreadable partition library is skipped cleanly */ } finally { db.close(); }
+    }
+    return out;
+  };
+  return {
+    get: (access, key) => main.get(access, key) ?? readPartitionLedgers(ledger => { const found = ledger.get(access, key); return found ? [found] : []; })[0] ?? null,
+    list: (access, query) => [...main.list(access, query), ...readPartitionLedgers(ledger => ledger.list(access, query))],
+    history: (access, key) => [...main.history(access, key), ...readPartitionLedgers(ledger => ledger.history(access, key))],
+  };
+}
+
 export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options: Pick<MolisWorkLocalHostOptions, "homeDirectory" | "workspaceFor" | "prepareDirectory">, client?: ActionClient): ActionProviderRegistration {
   const home = options.homeDirectory ?? resolveConfiguredHome();
   const sources = () => artifactProducerSources(runtime.project_id);
@@ -54,7 +97,7 @@ export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options
     definitions: ARTIFACT_ACTIONS,
     handlers: createArtifactActionHandlers({
       projectId: runtime.project_id, artifacts: runtime.artifacts,
-      ledger: createContextLedger(runtime.store.db, { authorize: (access, operation) => operation === "read" && access.scope.kind === "personal" && access.scope.id === runtime.project_id }).query,
+      ledger: mergedArtifactLedgerQuery(runtime, home),
       linkKinds: dynamicArtifactLinkKinds(runtime.project_id),
       linkSubjects: artifactLinkSubjectsPort(client, () => artifactLinkSubjectActions(sources())),
       typeTitle: (_, record) => projectArtifactDeclaration(runtime.store.db, record)?.title ?? null,
@@ -70,11 +113,11 @@ export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options
         } catch (error) { logPreviewFailure(error, artifact.artifact_type_id); return null; }
       },
       // Plugin input ports that take a version's type (artifact-positioning, 2026-10-04); only a project whose plugins run has them.
-      pluginInputs: async artifact => artifactPluginInputs(await runningProjectPlatform(runtime.store, runtime.project_id), artifact),
+      pluginInputs: async artifact => artifactPluginInputs(await runningProjectPluginPlatforms(runtime.store, runtime.project_id), artifact),
       bindPluginInput: async (artifact, input, caller) => {
-        const platform = await runningProjectPlatform(runtime.store, runtime.project_id);
+        const platforms = await runningProjectPluginPlatforms(runtime.store, runtime.project_id);
         await caller.beforeEffect();
-        return bindArtifactPluginInput(platform, artifact, input, caller.actor_id, runtime.project_id);
+        return bindArtifactPluginInput(platforms, artifact, input, caller.actor_id, runtime.project_id);
       },
       importSources: () => runWithMolisWorkHome(home, documentImportConnectionStatus),
       importOffered: () => runWithMolisWorkHome(home, documentImportOffers),
@@ -89,7 +132,7 @@ export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options
       })),
       openProjectReference: async input => {
         const workspace = await options.workspaceFor?.(runtime.project_id);
-        // A default output directory not made yet holds no file to open; nothing makes it (§3 「碰磁盘的调用方」).
+        // A default location not made yet holds no file to open; nothing makes it (§3 「碰磁盘的调用方」).
         if (workspace && options.prepareDirectory && !(await options.prepareDirectory(runtime.project_id, workspace.workspace_id, "read")).exists) {
           throw hostErrors.project_reference_not_found("项目内引用文件不存在");
         }

@@ -1,6 +1,6 @@
 export { functionsErrors, assertFunctionKey, assertOptionKey, isPinnedJevModel, suggestFunctionKey } from "./keys.js";
 export { hashChoiceConfig, hashFunctionConfig } from "./hash.js";
-export { FUNCTIONS_STORE_BASELINE, FUNCTIONS_HOME_STORE } from "./store-schema.js";
+export { FUNCTIONS_STORE_BASELINE, FUNCTIONS_HOME_STORE, FUNCTIONS_HOME_TABLES } from "./store-schema.js";
 export { judgmentConfigReplica } from './replication.js';
 export { assertReadyToEvaluate, isReadyToEvaluate } from "./record-rules.js";
 export type { RecordJudgmentInput } from "./judgments.js";

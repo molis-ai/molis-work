@@ -1,9 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { connectorManagementActions } from "./connector-management-actions.js";
-import { connectorUsagesAction } from "./connector-usage-actions.js";
-import { connectorUsagesSwitchAction } from "./connector-usage-switch.js";
+import { connectorManagementActions } from "./connectors/actions.js";
+import { connectorUsagesAction } from "./connectors/actions.js";
+import { connectorUsagesSwitchAction } from "./connectors/actions.js";
 import { readLocalWebBody, sendLocalWebJson as json } from "./web-http.js";
 
 /**

@@ -1,4 +1,5 @@
 import { LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
   type ObservationCoverageEntryView,
   type ObservationCoverageGapView,
@@ -48,7 +49,7 @@ interface StoredRecordRow {
   readonly stage: string | null;
   readonly outcome: ObservationOutcome;
   readonly actor_id: string;
-  readonly actor_kind: "user" | "runtime" | null;
+  readonly principal_kind: CallPrincipal["kind"] | null;
   readonly audience: string;
   readonly delegated_by: string | null;
   readonly entry: ObservationEntry;
@@ -96,7 +97,7 @@ function toObservationRecord(row: StoredRecordRow): ObservationRecord {
     outcome: row.outcome,
     actor: {
       actor_id: row.actor_id,
-      actor_kind: row.actor_kind,
+      principal_kind: row.principal_kind,
       audience: row.audience,
       ...optional("delegated_by", row.delegated_by),
     },
@@ -216,7 +217,7 @@ export async function handleRecordsQuery(
     baseParams.push(...subParams);
   }
 
-  const limit = Math.min(Math.max(input.limit ?? 100, 1), 500);
+  const limit = Math.max(input.limit ?? 100, 1);
   const kindFilter = input.kinds && input.kinds.length > 0 ? new Set(input.kinds) : undefined;
   const emptyKinds = input.kinds !== undefined && input.kinds.length === 0;
 

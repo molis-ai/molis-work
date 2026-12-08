@@ -29,10 +29,13 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
   const typeOf = (file) => file.type || NAMED_TYPES[(/\.([a-z0-9]+)$/i.exec(file.name || "") || [])[1]?.toLowerCase()] || "";
   const readBase64 = (file) => new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(",")[1] || ""); reader.onerror = () => reject(reader.error); reader.readAsDataURL(file); });
   const isImage = (file) => /^image\//.test(typeOf(file)) || /\.(png|jpe?g|gif|webp|heic|heif|bmp|tiff?|svg)$/i.test(file.name);
-  const isDocument = (file) => typeOf(file) === "application/pdf" || /\.(pdf|docx)$/i.test(file.name);
-  // Office files are not read yet: a sheet keeps its table as CSV, slides and documents keep their words as PDF or plain text.
-  const isSheet = (file) => /\.(xlsx?|xlsm|ods|numbers)$/i.test(file.name);
-  const isOffice = (file) => /\.(pptx?|odp|key|docm?|odt|rtf|pages)$/i.test(file.name);
+  const isDocument = (file) => typeOf(file) === "application/pdf"
+    || typeOf(file) === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    || typeOf(file) === "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    || /\.(pdf|docx|xlsx|pptx)$/i.test(file.name);
+  // Legacy / non-OOXML office files are not read yet: a legacy sheet keeps its table as CSV, legacy slides and documents keep their words as PDF or plain text.
+  const isSheet = (file) => /\.(xls|xlsm|ods|numbers)$/i.test(file.name);
+  const isOffice = (file) => /\.(ppt|odp|key|docm?|odt|rtf|pages)$/i.test(file.name);
   const isText = (file) => /^text\//.test(file.type) || /\.(txt|md|markdown|csv|tsv|json|jsonl|ya?ml|xml|html?|css|js|mjs|ts|tsx|jsx|py|rb|go|rs|java|kt|swift|c|h|cpp|sql|sh|log|ini|toml)$/i.test(file.name);
   const refused = (file) => {
     if (isImage(file)) return "";
@@ -79,7 +82,10 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
   // One Send's tally: a material that fits is counted, one past a limit says which and is not.
   const number = (count) => ({ kind: "number", number: count, style: "decimal" });
   const fits = (sum, material) => {
-    const next = { count: sum.count + 1, text: sum.text + (material.kind === "image" || material.reference ? 0 : (material.text || "").length) };
+    const carried = material.kind === "image" || material.reference ? 0
+      : material.file_attachment ? Math.min((material.text || "").length, limits.material_text_chars)
+      : (material.text || "").length;
+    const next = { count: sum.count + 1, text: sum.text + carried };
     if (next.count > limits.round_materials) return readText("workbench.assistant-attachments.most-materials-time", { count: number(limits.round_materials) });
     if (next.text > limits.round_text_chars) return readText("workbench.assistant-attachments.text-over-total-bring-only-part-need", { count: number(limits.round_text_chars) });
     Object.assign(sum, next);
@@ -103,7 +109,8 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
     if (isDocument(file)) {
       // The Host keeps a document only if its text fits what this Send has room for; one that does not is let go there, not kept.
       const { material } = await api("/attachments", "POST", { name: file.name, data: await readBase64(file), room });
-      return { material_id: material.material_id, kind: "file", title: material.title, text: material.text, explicit: true };
+      return { material_id: material.material_id, kind: "file", title: material.title, text: material.text,
+        ...(material.file_attachment ? { file_attachment: material.file_attachment } : {}), explicit: true };
     }
     // Only as much is read as one file may bring: a character is at most four bytes.
     let head;
@@ -115,7 +122,7 @@ export const ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT = String.raw`({ readText, api 
     return { material_id: "file-" + crypto.randomUUID(), kind: "file", ...bringText(file.name, head, limits.material_text_chars, part), explicit: true };
   };
   return {
-    accept: ".txt,.md,.markdown,.csv,.tsv,.json,.log,.xml,.yaml,.yml,.html,.htm,.pdf,application/pdf,.docx,text/*,image/png,image/jpeg,image/gif,image/webp",
+    accept: ".txt,.md,.markdown,.csv,.tsv,.json,.log,.xml,.yaml,.yml,.html,.htm,.pdf,application/pdf,.docx,.xlsx,.pptx,text/*,image/png,image/jpeg,image/gif,image/webp",
     /** One file onto the strip, beside what the strip already carries: a file past one Send's limits says so now. */
     async upload(file, beside = []) {
       let one = named(file);

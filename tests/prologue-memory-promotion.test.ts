@@ -111,7 +111,8 @@ test("revoking the original invocation after candidate reservation prevents the 
   const f = await fixture(t), candidate = await f.propose("invocation-revoked");
   let current = true, reserved = false;
   const check = f.memory.sources!.check;
-  t.mock.method(f.memory.sources!, "check", async (who, request) => {
+  t.mock.method(f.memory.sources!, "check", async (...args: Parameters<typeof check>) => {
+    const [who, request] = args;
     const result = await check(who, request);
     if (reserved) current = false;
     return result;

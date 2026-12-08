@@ -5,7 +5,7 @@ import path from "node:path";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOriginalFileKey } from "@molis-ai/molis-work-plugin-runtime";
 import { activationPartition } from "./activation-partition.js";
-import { homeSqlitePath, openBaselineHomeSqlite, type HomeStoreDeclaration, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath, openHomeBlockDatabase, type HomeStoreDeclaration, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 
 /**
  * The original files plugins may read again: for each plugin installation, the project its activation runs in and its own record key,
@@ -17,13 +17,26 @@ import { homeSqlitePath, openBaselineHomeSqlite, type HomeStoreDeclaration, type
  * Reading is read-only and re-resolves the path first: a path that now leads somewhere else (a symlink put in its place, a directory
  * swapped) is refused, a directory is never listed, and nothing here writes to the file or its folder.
  */
-const ORIGINAL_FILES_BASELINE: SqliteBaseline = { version: 1, schema: `
-  CREATE TABLE plugin_original_files (
+const ORIGINAL_FILES_SCHEMA = `
+  CREATE TABLE IF NOT EXISTS plugin_original_files (
     plugin_id TEXT NOT NULL, install_id TEXT NOT NULL, project_id TEXT NOT NULL, record_key TEXT NOT NULL,
     real_path TEXT NOT NULL, registered_at TEXT NOT NULL,
     PRIMARY KEY (plugin_id, install_id, project_id, record_key));
-` };
-export const ORIGINAL_FILES_HOME_STORE: HomeStoreDeclaration = { path: "plugin-originals", library: { baseline: ORIGINAL_FILES_BASELINE } };
+`;
+const ORIGINAL_FILES_BASELINE: SqliteBaseline = { version: 1, schema: ORIGINAL_FILES_SCHEMA };
+export const ORIGINAL_FILES_HOME_TABLES: HomeTables = {
+  block: "home",
+  owner: "apps/local-host",
+  schema: ORIGINAL_FILES_SCHEMA,
+  forgetProject: {
+    id: "plugin-originals",
+    label: null,
+    forget(db, projectId) {
+      if (projectId) db.prepare("DELETE FROM plugin_original_files WHERE project_id = ?").run(projectId);
+    },
+  },
+};
+export const ORIGINAL_FILES_HOME_STORE: HomeStoreDeclaration = { path: "home", library: { baseline: ORIGINAL_FILES_BASELINE } };
 
 /** The most one read returns, the same bound the Shelf has kept for one file; a request may only lower it. */
 export const ORIGINAL_FILE_MAX_BYTES = 32 * 1024 * 1024;
@@ -43,8 +56,8 @@ const materialOriginalErrors = defineErrorCodes("material.original", {
   unreadable: "unavailable",
 });
 
-function withStore<T>(home: string, use: (db: ReturnType<typeof openBaselineHomeSqlite>) => T): T {
-  const db = openBaselineHomeSqlite(home, ORIGINAL_FILES_HOME_STORE.path, ORIGINAL_FILES_BASELINE);
+function withStore<T>(home: string, use: (db: ReturnType<typeof openHomeBlockDatabase>) => T): T {
+  const db = openHomeBlockDatabase(home, ORIGINAL_FILES_HOME_TABLES);
   try { return use(db); } finally { db.close(); }
 }
 const identity = (key: PluginOriginalFileKey) => [key.plugin_id, key.install_id, activationPartition(key.project_id), key.record_key];
@@ -71,13 +84,13 @@ export async function releaseOriginalFile(home: string, key: PluginOriginalFileK
 
 /** A deleted project's registrations, whatever plugin made them; the files themselves are the person's and stay where they are. */
 export function forgetProjectOriginalFiles(home: string, projectId: string): void {
-  if (!projectId || !existsSync(homeSqlitePath(home, ORIGINAL_FILES_HOME_STORE.path))) return;
+  if (!projectId || !existsSync(homeSqlitePath(home, ORIGINAL_FILES_HOME_TABLES.block))) return;
   withStore(home, db => db.prepare("DELETE FROM plugin_original_files WHERE project_id = ?").run(projectId));
 }
 
 /** One installation's registrations in one partition (`personal` for its Home-level activation), when it is uninstalled or its data dropped (BL-356). */
 export function forgetInstallationOriginalFiles(home: string, pluginId: string, installId: string, projectId: string | null): void {
-  if (!existsSync(homeSqlitePath(home, ORIGINAL_FILES_HOME_STORE.path))) return;
+  if (!existsSync(homeSqlitePath(home, ORIGINAL_FILES_HOME_TABLES.block))) return;
   withStore(home, db => db.prepare("DELETE FROM plugin_original_files WHERE plugin_id = ? AND install_id = ? AND project_id = ?").run(pluginId, installId, activationPartition(projectId)));
 }
 

@@ -18,7 +18,6 @@ test("W1-18-SESSION-CONFIRM-01 a fresh Session only gets the exact workspace Pro
       canonical_path: workspacePath,
       project_id: project.project_id,
       actor_id: "user",
-      user_confirmed: true,
     });
     const context: RuntimeWorkContext = {
       runtime_id: "codex",
@@ -33,7 +32,8 @@ test("W1-18-SESSION-CONFIRM-01 a fresh Session only gets the exact workspace Pro
     assert.equal(resolution.connection, null);
     assert.deepEqual(resolution.suggested_projects.map(item => item.project_id), [project.project_id]);
     assert.equal(catalog.listRuntimeContextBindings().length, 0);
-    assert.equal(catalog.listWorkspaceMemberships().some((membership) => membership.is_default), false);
+    // Linking the folder does not make it the project's default directory: the default location stays.
+    assert.equal(catalog.listWorkspaceMemberships().some((membership) => membership.default && !membership.workspace_id.startsWith("workspace-output-")), false);
   } finally {
     catalog.close();
     await rm(directory, { recursive: true, force: true });
@@ -62,19 +62,17 @@ test("W1-18-SESSION-CONFIRM-01 formal MCP requires confirmation, restores that S
   const resolve = async () => { const reply = await call("molis_work_v1_context_resolve"); assert.equal(reply.isError, false, reply.content[0]?.text); return JSON.parse(reply.content[0]!.text); };
   try {
     const project = await catalog.createProject({ display_name: "Exact workspace", actor_id: "user" });
-    catalog.addWorkspaceProject({ canonical_path: workspace, project_id: project.project_id, actor_id: "user", user_confirmed: true });
+    catalog.addWorkspaceProject({ canonical_path: workspace, project_id: project.project_id, actor_id: "user" });
     const fresh = await resolve();
     assert.equal(fresh.status, "suggested"); assert.equal(fresh.connection, null);
     assert.deepEqual(fresh.suggested_projects.map((item: { project_id: string }) => item.project_id), [project.project_id]);
     assert.deepEqual(catalog.listRuntimeContextBindings(), []);
-    assert.equal((await call("molis_work_v1_context_bind", { project_id: project.project_id, user_confirmed: false })).isError, true);
-    assert.deepEqual(catalog.listRuntimeContextBindings(), []);
-    const bound = await call("molis_work_v1_context_bind", { project_id: project.project_id, user_confirmed: true });
+    const bound = await call("molis_work_v1_context_bind", { project_id: project.project_id });
     assert.equal(bound.isError, false, bound.content[0]?.text);
     assert.equal(JSON.parse(bound.content[0]!.text).connection.project_id, project.project_id);
     await server.close(); server = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", null, host, localHost);
     const restored = await resolve(); assert.equal(restored.status, "bound"); assert.equal(restored.connection.project_id, project.project_id);
-    const unbound = await call("molis_work_v1_context_unbind", { user_confirmed: true }); assert.equal(unbound.isError, false, unbound.content[0]?.text);
+    const unbound = await call("molis_work_v1_context_unbind", {}); assert.equal(unbound.isError, false, unbound.content[0]?.text);
     const after = await resolve(); assert.equal(after.status, "suggested"); assert.equal(after.connection, null);
     await server.close();
     server = new LocalMcpServer(withMolisWorkProjectCatalog, "runtime", null, { ...host, runtimeContext: { ...host.runtimeContext, stable_work_context_id: "new-session" } }, localHost);

@@ -9,8 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { CONNECTOR_REQUEST_SERVICES } from "@molis-ai/molis-work-contracts/services/connector-host";
-import { ASSISTANT_STORE_NAME, AssistantStore, checkConnectorConnection, completeApiOAuth, connectorAccountActionProvider, createPluginConnectionsPort, listConnectorConnectionViews, pluginSlotScope, pollDeviceOAuth, resolveApiConnection, startApiOAuth, startDeviceOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_NAME, AssistantStore, checkConnectorConnection, completeApiOAuth, connectorAccountActionProvider, createPluginConnectionsPort, declaredRequestService, listConnectorConnectionViews, pluginSlotScope, pollDeviceOAuth, resolveApiConnection, startApiOAuth, startDeviceOAuth, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { runInPluginAction, type PluginConnectionDispatch } from "@molis-ai/molis-work-plugin-runtime";
 import { createFileSecretStore, homeSqlitePath, openHomeSqliteDatabase, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { DatabaseSync } from "node:sqlite";
@@ -122,7 +121,7 @@ test("S-70 RAC-349 a call that ends before the resend sends nothing more, though
   const ended = dispatch({ beforeEffect: async () => { if (access() === "fresh-access") throw cancelled; } });
   // The original cancellation identity/code is preserved rather than classified as authentication or transport failure.
   await assert.rejects(createPluginConnectionsPort(home, options).request(target, ended),
-    (error: unknown) => error === cancelled && error.code === "actions.cancelled" && !/stale-access|fresh-access/u.test(error.message));
+    (error: unknown) => error === cancelled && cancelled.code === "actions.cancelled" && !/stale-access|fresh-access/u.test(cancelled.message));
   assert.equal(access(), "fresh-access", "the lawful refresh committed before this later cancellation");
   assert.deepEqual(seen, ["Bearer stale-access"], "the server got no second request");
 });
@@ -199,13 +198,13 @@ for (const missing of ["not-issued", "deleted"] as const) test(`S-70 RAC-349 API
 
 test("S-70 RAC-349 refresh none returns the first 401 even with real OAuth refresh material", { timeout: 30_000 }, async t => {
   const home = await connected(t);
-  // One declaration only, in this isolated process. Exercise the production branch without changing any registered service.
-  const original = Object.getOwnPropertyDescriptor(CONNECTOR_REQUEST_SERVICES, "asana")!;
-  Object.defineProperty(CONNECTOR_REQUEST_SERVICES, "asana", { ...original, value: { ...CONNECTOR_REQUEST_SERVICES.asana, refresh: "none" } });
-  t.after(() => Object.defineProperty(CONNECTOR_REQUEST_SERVICES, "asana", original));
   const refreshes = tokenEndpoint(t, () => assert.fail("refresh none must not reach the token endpoint"));
   const { seen, options } = await asana(t, ["stale-access"]);
-  const answer = await createPluginConnectionsPort(home, options).request(target, dispatch());
+  const asanaProfile = declaredRequestService("asana", home)!;
+  const answer = await createPluginConnectionsPort(home, {
+    ...options,
+    resolveService: id => (id === "asana" ? { ...asanaProfile, refresh: "none" } : declaredRequestService(id, home)),
+  }).request(target, dispatch());
   assert.deepEqual([answer.status, answer.authenticated, answer.body], [401, true, '{"errors":[{"message":"Not Authorized"}]}']);
   assert.deepEqual([seen, refreshes.length], [["Bearer stale-access"], 0]);
   assert.equal(listConnectorConnectionViews(home, "asana")[0]?.state, "connected");
@@ -223,7 +222,7 @@ test("S-70 RAC-349 a refresh the token endpoint refuses marks the account for re
   await assert.rejects(port.request(target, dispatch()), code("connector.plugin_requests.connection_unavailable"));
   assert.deepEqual([seen.length, refreshes.length], [1, 1]);
   // The mark is the connection's remembered last check, not something this process holds: a restarted Host reads it the same way.
-  const db = new DatabaseSync(homeSqlitePath(home, "connectors"));
+  const db = new DatabaseSync(homeSqlitePath(home, "home"));
   const stored = db.prepare("SELECT check_json FROM connector_observations WHERE connection_id = ?").get(account!.connection_id) as { check_json: string } | undefined;
   db.close();
   assert.equal(JSON.parse(stored?.check_json ?? "{}").code, "connector.refresh_refused", "stored with the connection, not held in memory");
@@ -254,10 +253,10 @@ test("S-70 ASC-58 a refresh refused during a plugin's request tells the person o
   tokenEndpoint(t, () => json({ error: "invalid_grant" }, 400));
   const { options } = await asana(t, ["stale-access"]);
   const port = createPluginConnectionsPort(home, options), [account] = listConnectorConnectionViews(home, "asana");
-  const definition = { capability_id: "example.refresh.sync", version: 1, operation: "command", action: { title: "sync", description: "probe", scope: "home", kind: "operation", effect: "local_write",
+  const definition = { capability_id: "example.refresh.sync", operation: "command", action: { title: "sync", description: "probe", scope: "home", kind: "operation", effect: "local_write",
     subject_kinds: [], audiences: ["user"], permissions: ["connections:use"], scheduling: "concurrent", input_schema: { type: "object" } } } as ActionDefinition;
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["connections:use"], beforeEffect: async () => {},
-    current_action: { capability_id: definition.capability_id, version: 1, provider_id: target.plugin_id } } as ActionExecutionContext;
+    current_action: { capability_id: definition.capability_id, provider_id: target.plugin_id } } as ActionExecutionContext;
   const send = () => runInPluginAction({ install_id: target.install_id, installation_generation: "g1", definition, caller }, () => port.request(target, dispatch()));
   const notices = () => {
     const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME);

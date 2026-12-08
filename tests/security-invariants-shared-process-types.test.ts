@@ -1,3 +1,4 @@
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,13 +23,13 @@ interface Shape { records?: string[]; reads?: string[]; pins?: string[] }
 
 /** An installed app plugin of its own publisher: the process item types it records and reads, and the 成果 types it pins. */
 function plugin(id: string, shape: Shape, started: Map<string, PluginHostServices>): PluginDefinition {
-  const previews = (shape.pins ?? []).map(type => defineArtifactPreviewAction(`${type}.preview`, 1, "笔记", []));
+  const previews = (shape.pins ?? []).map(type => defineArtifactPreviewAction(`${type}.preview`, "笔记", []));
   const types = (list: string[] = []) => list.map(artifact_type_id => ({ artifact_type_id, schema_version: 1 }));
   return { manifest: { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
-    publisher: { publisher_id: id, signature: `sig-${id}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    publisher: { publisher_id: id }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "artifact:write", reason: "记下材料" }, { permission: "artifact:read", reason: "读材料" }],
-    capabilities: { provides: [], consumes: [] }, ui: { contributions: [], views: [] }, actions: previews,
-    artifacts: { produces: (shape.pins ?? []).map(type => ({ artifact_type_id: type, schema_version: 1, title: type, preview: { capability_id: `${type}.preview`, version: 1 } })), consumes: [] },
+    capabilities: { provides: [] }, ui: { contributions: [], views: [] }, actions: previews,
+    artifacts: { produces: (shape.pins ?? []).map(type => ({ artifact_type_id: type, schema_version: 1, title: type, preview: { capability_id: `${type}.preview` } })), consumes: [] },
     process_items: { produces: types(shape.records), consumes: types(shape.reads) } },
   async start(context) {
     started.set(id, context.services!);
@@ -36,7 +37,7 @@ function plugin(id: string, shape: Shape, started: Map<string, PluginHostService
   } } as PluginDefinition;
 }
 /** The entry a project's start list gives: the definition, and the release row that keeps its Manifest on disk. */
-const entry = (definition: PluginDefinition) => ({ definition, releaseArtifact: { capture: () => "export {}", restore: () => definition } });
+const entry = (definition: PluginDefinition) => ({ definition });
 
 /** A project of a fresh Home with the real platform; the version stores ask its own supervisor's installs before they write. */
 function project(t: TestContext) {
@@ -45,7 +46,7 @@ function project(t: TestContext) {
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), versions = openProjectVersionStores(store);
   const platform = createPluginPlatform({ actions: pluginActions(store, DEMO_PROJECT_ID), project_id: DEMO_PROJECT_ID, actor_id: ACTOR, db: store.db, journal: store, ...versions, ui: new UiHost(),
-    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), home: { directory: home, completeText: () => null } });
+    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), home: testPluginPlatformHome(home, () => null) });
   t.after(async () => {
     try { await platform.closeCoordination(); for (const instance of platform.runtime.list()) if (instance.state === "running") await platform.runtime.stop(instance.install_id); }
     finally { store.close(); rmSync(home, { recursive: true, force: true }); }
@@ -78,11 +79,11 @@ for (const order of [[RESEARCH, WRITING], [WRITING, RESEARCH]] as const) {
     const research = started.get(RESEARCH)!.processItems!.record({ ...excerpt("research:1", "研究摘录"), ...forged } as Parameters<NonNullable<PluginHostServices["processItems"]>["record"]>[0]);
     const writing = started.get(WRITING)!.processItems!.record({ ...excerpt("writing:1", "写作摘录"), ...forged } as Parameters<NonNullable<PluginHostServices["processItems"]>["record"]>[0]);
     assert.deepEqual([research.artifact.producer_plugin_id, writing.artifact.producer_plugin_id], [RESEARCH, WRITING]);
-    assert.deepEqual([research.artifact.producer_binding_signature, writing.artifact.producer_binding_signature], [`sig-${RESEARCH}`, `sig-${WRITING}`]);
+    assert.deepEqual([research.artifact.producer_binding_signature, writing.artifact.producer_binding_signature], [RESEARCH, WRITING]);
     assert.deepEqual([research.artifact.project_id, research.artifact.owner_actor_id], [DEMO_PROJECT_ID, ACTOR]);
     // A version another user recorded under the research plugin is personal to that user.
     p.versions.processItems.commands.registerVersion({ ...excerpt("research:other-person", "别人的摘录"), project_id: DEMO_PROJECT_ID, actor_id: "someone-else",
-      producer: { plugin_id: RESEARCH, plugin_version: "1.0.0", binding_signature: `sig-${RESEARCH}` } });
+      producer: { plugin_id: RESEARCH, binding_signature: RESEARCH } });
 
     const reader = started.get(READER)!.artifacts!;
     // BL375-02: no filter is everything the reader may read, from both producers, each named by the platform.

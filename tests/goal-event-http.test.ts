@@ -14,6 +14,7 @@ import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { prepareWebReview, webGoalReviews } from "./fixtures/project-review-entry.js";
+import { pluginDocument } from "./fixtures/plugin-documents.js";
 
 test("HTTP event APIs persist intent, blank planning, typed reports, decisions and closure through SQLite restart", async t => {
   const served = await openTestHome(t);
@@ -623,13 +624,12 @@ test("HTTP Goal page keeps accepted legacy constraints, inputs and outputs reada
   app.goals.commands.createGoal(BOARD, goal, { actor_id: "definition-fixture", idempotency_key: "legacy-definition-http-create", reason: "隔离验收原字段读取" });
   const before = boardSnapshot(store, BOARD);
   const origin = served.origin;
-  const TOKEN = served.controlToken;
   // Every request this test makes belongs to the project: its pages and its Runtime plugin routes are served under the project prefix
   // now that the old `/api` rewrite is gone. (The Host/Origin checks still see the plain origin.)
   const projectOrigin = `${origin}/projects/${encodeURIComponent(BOARD)}`;
   const fetchProject = (path: string, init?: RequestInit) => globalThis.fetch(path.startsWith(origin) ? projectOrigin + path.slice(origin.length) : path, init);
   try {
-    const page = await (await fetchProject(`${origin}/goals/${encodeURIComponent(goal.goal_id)}`)).text();
+    const page = pluginDocument(await (await fetchProject(`${origin}/goals/${encodeURIComponent(goal.goal_id)}`)).text(), "goals");
     const start = page.indexOf('data-event-panel="description"');
     const end = page.indexOf('data-event-panel="requirements"');
     assert.ok(start >= 0 && end > start, "description panel must be in the Goal document");
@@ -663,7 +663,7 @@ test("HTTP Goal page keeps accepted legacy constraints, inputs and outputs reada
   }
 });
 
-test("HTTP event-agree rejects unknown fields and omitted agreement version with no write", async t => {
+test("HTTP event-agree rejects unknown fields with no write; a closure that leaves out the agreement version is taken (BP goals closure versions optional)", async t => {
   const served = await openTestHome(t);
   const withHostCatalog = served.host.configurePersonalPlanning(served.home, withCatalog);
   const project = await withHostCatalog({ homeDirectory: served.home }, async catalog => { const created = await catalog.createProject({ display_name: "HTTP 事件", actor_id: "test" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "test" }); return created; });
@@ -699,17 +699,19 @@ test("HTTP event-agree rejects unknown fields and omitted agreement version with
     assert.equal(unknown.status, 400);
     const unknownBody = await unknown.json() as { code?: string };
     assert.equal(unknownBody.code, "goals.event_http.unexpected_field");
+    const after = app.goalEvents.readState(BOARD, goalId);
+    assert.equal(after.agreement.outcome, before.agreement.outcome);
+    assert.equal(after.observed_event_cursor, before.observed_event_cursor);
+    // Left out, the closure stands on the versions as they are now: the later write wins.
     const omitted = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-close`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": "omit-agreement" },
       body: JSON.stringify({
-        kind: "complete", reason: "漏掉约定版本", expected_config_version: before.config.version,
+        kind: "complete", reason: "没带约定版本", expected_config_version: before.config.version,
       }),
     });
-    assert.equal(omitted.status, 400);
-    const after = app.goalEvents.readState(BOARD, goalId);
-    assert.equal(after.agreement.outcome, before.agreement.outcome);
-    assert.equal(after.observed_event_cursor, before.observed_event_cursor);
+    assert.equal(omitted.status, 200);
+    assert.equal(app.goalEvents.readState(BOARD, goalId).agreement.outcome, before.agreement.outcome);
   } finally {
     store.close();
   }
@@ -797,7 +799,7 @@ test("HTTP outcome replacement leaves the person's acceptance and the completion
     });
     // The request commits to the outcome it would replace, and to nothing on the platform's requirement list (§10.9 question 3).
     assert.deepEqual(staleRequest.decision_request.commitment, { outcome: "展示购买按钮即可", requirements: [] });
-    const freshPage = await (await fetchProject(`${origin}/goals/${encodeURIComponent(goalId)}`)).text();
+    const freshPage = pluginDocument(await (await fetchProject(`${origin}/goals/${encodeURIComponent(goalId)}`)).text(), "goals");
     assert.match(freshPage, /name="agreement_change_decision" value="authorize"/);
     assert.match(freshPage, /name="agreement_change_decision" value="deny"/);
     assert.doesNotMatch(freshPage, /name="agreement_change_decision"[^>]*checked/);
@@ -815,7 +817,7 @@ test("HTTP outcome replacement leaves the person's acceptance and the completion
       body: JSON.stringify({ ...versions(), outcome: "只展示价格", idempotency_key: "http-outcome-again" }),
     });
     assert.equal(again.status, 200, await again.clone().text());
-    const stalePage = await (await fetchProject(`${origin}/goals/${encodeURIComponent(goalId)}`)).text();
+    const stalePage = pluginDocument(await (await fetchProject(`${origin}/goals/${encodeURIComponent(goalId)}`)).text(), "goals");
     assert.match(stalePage, /已经变化/);
     assert.match(stalePage, /刷新或重新请求/);
     const beforeStale = app.goalEvents.readState(BOARD, goalId);
@@ -888,7 +890,7 @@ test("HTTP create receipt has no retired state aliases and covers requirements a
     for (const field of ["definition_state", "decomposition_state", "fulfillment_state"]) {
       assert.equal(Object.hasOwn(created.goal, field), false);
     }
-    const finalCursor = Number(store.db.prepare("SELECT MAX(seq) AS n FROM events WHERE project_id=?").get(BOARD)?.n);
+    const finalCursor = Number((app.goalsStore.db.prepare("SELECT MAX(seq) AS n FROM events WHERE project_id=?").get(BOARD) as { n?: number } | undefined)?.n);
     assert.equal(created.observed_event_cursor, finalCursor);
     const replayResponse = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals`, {
       method: "POST",
@@ -1002,7 +1004,7 @@ test("HTTP goal-tree decisions replay the original result with a stable business
     const post = (path: string, body: object) => fetchProject(`${origin}${path}`, { method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": randomUUID() }, body: JSON.stringify(body) });
     const reviewed = new Map<string, ReviewRequest>();
-    const decide = async (proposalId: string, body: { idempotency_key: string }, _key: string) => {
+    const decide = async (proposalId: string, body: Record<string, unknown> & { idempotency_key: string }, _key: string) => {
       const draft = { ...body, proposal_id: proposalId };
       const identity = JSON.stringify(draft);
       let review = reviewed.get(identity);
@@ -1145,34 +1147,21 @@ test("HTTP goal-tree reject prefills displayed relation conflict and keeps the s
   const fetchProject = (path: string, init?: RequestInit) => globalThis.fetch(path.startsWith(origin) ? projectOrigin + path.slice(origin.length) : path, init);
   const headers = { "content-type": "application/json", origin, "x-molis-work-control-token": TOKEN };
   try {
-    const page = await (await fetchProject(`${origin}/goals/${encodeURIComponent(child.goal.goal_id)}`)).text();
+    const page = pluginDocument(await (await fetchProject(`${origin}/goals/${encodeURIComponent(child.goal.goal_id)}`)).text(), "goals");
     assert.match(page, /已帮你填好退回原因，可直接发送或补充修改意见/);
     assert.match(page, /已按下方问题预填，可以直接采用，也可以改写/);
     assert.doesNotMatch(page, /Molis Work 会自动附上上方问题/);
     const decisionForm = page.match(/<form\b[^>]*data-goal-tree-decision-form[^>]*>[\s\S]*?<\/form>/)?.[0];
     assert.ok(decisionForm, "必须实际渲染方案决定表单");
-    assert.match(decisionForm, /决定理由或修改意见[\s\S]*必填/);
+    // BP goals proposal decision reason optional.
+    assert.match(decisionForm, /决定理由或修改意见[\s\S]*可选/);
+    assert.doesNotMatch(decisionForm, /<textarea name="reason"[^>]*required/);
     assert.doesNotMatch(decisionForm, /补充说明[\s\S]*可选/);
     const prefilled = decisionForm.match(/<textarea name="reason"[^>]*>([\s\S]*?)<\/textarea>/)?.[1] ?? "";
     assert.match(prefilled, /不能安全写入|不一致/);
     const path = "/api/project-approvals/decide";
     const post = (route: string, body: object) => fetchProject(`${origin}${route}`, { method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": randomUUID() }, body: JSON.stringify(body) });
-    const emptyDraft = {
-        decisions: [{ item_id: "item-rel-deactivate", decision: "reject", reason: "" }],
-        reason: "",
-        idempotency_key: "rel-conflict-empty",
-        proposal_id: submitted.proposal.proposal_id,
-    };
-    const emptyRead = await prepareWebReview(goalsActions.treeDecide, emptyDraft, post);
-    const emptyReject = emptyRead.ok ? await post(path, { reference: (await emptyRead.json() as ReviewRequest).reference,
-      choice_id: "apply", request_key: emptyDraft.idempotency_key }) : emptyRead;
-    assert.equal(emptyReject.status, 400, await emptyReject.clone().text());
-    assert.match((await emptyReject.json() as { error: string }).error, /理由|修改意见/);
-    const afterEmpty = app.goalTree.listGoalTreeProposals({
-      project_id: BOARD, proposal_id: submitted.proposal.proposal_id, include_legacy: false,
-    }).proposals[0];
-    assert.equal(afterEmpty?.items[0]?.decision, null);
     const rewritten = "用户改写后的退回：关系已经在提案外解除，请按当前 Goal Tree 重提。";
     const rejectBody = {
       decisions: [{ item_id: "item-rel-deactivate", decision: "reject", reason: rewritten }],
@@ -1189,14 +1178,14 @@ test("HTTP goal-tree reject prefills displayed relation conflict and keeps the s
     assert.equal(rejectedBody.replayed, false);
     assert.deepEqual(rejectedBody.result.rejected_item_ids, ["item-rel-deactivate"]);
     const stored = app.goalTree.listGoalTreeProposals({
-      project_id: BOARD, proposal_id: submitted.proposal.proposal_id, include_legacy: false,
+      project_id: BOARD, proposal_id: submitted.proposal.proposal_id,
     }).proposals[0];
     assert.equal(stored?.items[0]?.decision?.reason, rewritten);
     const replay = await post(path, command);
     assert.equal(replay.status, 200, await replay.clone().text());
     assert.deepEqual(await replay.json(), { replayed: true, record: rejectedBody.record });
     const replayedStored = app.goalTree.listGoalTreeProposals({
-      project_id: BOARD, proposal_id: submitted.proposal.proposal_id, include_legacy: false,
+      project_id: BOARD, proposal_id: submitted.proposal.proposal_id,
     }).proposals[0];
     assert.equal(replayedStored?.items[0]?.decision?.reason, rewritten);
   } finally {
@@ -1213,7 +1202,7 @@ test("W3-02-H-02 Goals HTTP saves stale configuration edits and leaves facts int
   const path = "/projects/" + encodeURIComponent(project.project_id) + "/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals";
   const created = await served.web.post<{ goal: { goal_id: string } }>(path, { title: "保存原事实", idempotency_key: "create" });
   const goalId = created.goal.goal_id;
-  const facts = () => host.withProject(project.reference, runtime => ({ events: runtime.store.readEventsDescending(project.project_id),
+  const facts = () => host.withProject(project.reference, runtime => ({ events: goalApplicationOf(runtime).goalsStore.readEventsDescending(project.project_id),
     state: goalApplicationOf(runtime).goalEvents.readState(project.project_id, goalId) }));
   const before = await facts();
   const post = (suffix: string, body: string) => fetch(served.origin + path + suffix, { method: "POST",
@@ -1248,7 +1237,7 @@ test("W3-02-H-02 Goals HTTP saves stale configuration edits and leaves facts int
   // An internal failure of the owner is made the way storage makes one: the journal refuses the write Goals' command ends with, so the
   // plugin's own transaction fails and rolls back (PG-094 S12: the Host holds no Goals object to swap a method on). The Home is thrown away.
   await host.withProject(project.reference, runtime => {
-    runtime.store.db.exec("CREATE TRIGGER forced_owner_failure BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'forced owner failure'); END");
+    goalApplicationOf(runtime).goalsStore.db.exec("CREATE TRIGGER forced_owner_failure BEFORE INSERT ON events BEGIN SELECT RAISE(ABORT, 'forced owner failure'); END");
   });
   const failed = await post(configure, JSON.stringify({ idempotency_key: "internal", types: [{ ...note, version: 3, name: "不会写入" }] }));
   assert.equal(failed.status, 500, await failed.clone().text()); assert.equal((await failed.json()).code, "actions.execution_failed");

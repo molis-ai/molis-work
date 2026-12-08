@@ -47,14 +47,14 @@ test("APR-07/08: Pages declares real effects; a content grant cannot acquire mov
   assert.deepEqual(effects({ id: "doc", markdown: "Second", folder_id: "", goal_id: "" }), { state: "resolved", operations: [
     { key: "edit", targets: { document: "doc" } }, { key: "move", targets: { document: "doc", folder: "" } }, { key: "associate", targets: { document: "doc", goal: "" } },
   ] });
-  const reference = { provider_id: pagesManifest.plugin_uuid, capability_id: "pages.update", version: 1 };
+  const reference = { provider_id: pagesManifest.plugin_uuid, capability_id: "pages.update" };
   const owner = { provider_id: pagesManifest.plugin_uuid, installation_generation: "install-1", kind: PAGES_SUBJECT_KIND };
-  const scope: AgentActionDelegationScope = { kind: "action-objects", action: reference, declaration_digest: "decl-1", provider_installation_generation: "install-1",
+  const scope: AgentActionDelegationScope = { kind: "action-objects", action: reference,
     operations: [{ key: "edit", targets: { document: { owner, ids: ["doc"] } } }] };
   const matches = (input: unknown) => {
     const extracted = effects(input); assert.equal(extracted.state, "resolved");
     if (extracted.state !== "resolved") throw new Error("unresolved fixture");
-    return actionDelegationMatches(scope, { kind: "action-objects", action: reference, declaration_digest: "decl-1", provider_installation_generation: "install-1", operations: extracted.operations, target_owners: { document: owner, folder: null, goal: null } });
+    return actionDelegationMatches(scope, { kind: "action-objects", action: reference, operations: extracted.operations, target_owners: { document: owner, folder: null, goal: null } });
   };
   assert.equal(matches({ id: "doc", markdown: "Another body" }), true);
   assert.equal(matches({ id: "doc", markdown: "Changed", folder_id: "" }), false);

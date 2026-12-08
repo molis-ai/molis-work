@@ -5,7 +5,7 @@ import type { JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/func
 
 export function feedCaptureFixture(evaluate: (content: string) => { status: "ok" | "needs_review"; suggested_behavior_ids: string[] }) {
   const service = new ActionService();
-  const reference = { capability_id: "fixture.feed-judgment", version: 1, provider_id: "0803111e-18ea-497f-a431-55f2222aa5ff" };
+  const reference = { capability_id: "fixture.feed-judgment", provider_id: "0803111e-18ea-497f-a431-55f2222aa5ff" };
   const definition: ActionDefinition = { ...reference, operation: "command", action: { title: "Fixture judgment", description: "Fixture model response", kind: "judgment", effect: "local_write",
     scope: "project", audiences: ["user", "workflow"], permissions: [], subject_kinds: ["feed_item"], input_schema: feedCaptureScene.input_schema,
     output_schema: feedCaptureScene.result_schema, output_type: feedCaptureScene.result_type } };

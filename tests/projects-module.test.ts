@@ -19,7 +19,6 @@ function createModule(db: SqliteDatabase, directory: string): ProjectsModule {
     db,
     projects_directory: directory,
     outputs_directory: join(directory, "outputs"),
-    plugins: { has: id => id === "goals", companions: () => [] },
     now: () => `2026-09-02T00:00:${String(sequence).padStart(2, "0")}.000Z`,
     id: (prefix) => `${prefix}-${++sequence}`,
     plugins: { has: id => id === "pages", companions: () => [] },
@@ -72,37 +71,18 @@ test("Projects Module owns canonical project identity and workspace membership",
       canonical_path: workspacePath,
       project_id: first.project_id,
       actor_id: "user-1",
-      user_confirmed: true,
     });
     assert.deepEqual(workspace.project_ids, [first.project_id]);
-    // A linked folder is an input; what names no folder goes to the project's output, its default output directory (SSC-17, SSC-20).
-    assert.deepEqual(projects.query.projectDirectories(first.project_id).directories.map(item => [item.canonical_path, item.roles]),
-      [[join(directory, "outputs", first.project_id), ["output"]], [workspacePath, ["input"]]]);
-    assert.equal(projects.query.outputDirectory(first.project_id).canonical_path, join(directory, "outputs", first.project_id));
+    // A folder linked by an actor that is not the person reads as read-only until the person says otherwise (only the person's id counts,
+    // SRB-14); what names no folder goes to the default working directory, the default location (SSC-17, SSC-20).
+    assert.deepEqual(projects.query.projectDirectories(first.project_id).directories.map(item => [item.canonical_path, item.default, item.access]),
+      [[join(directory, "outputs", first.project_id), true, "read_write"], [workspacePath, false, "read"]]);
+    assert.equal(projects.query.defaultDirectory(first.project_id).canonical_path, join(directory, "outputs", first.project_id));
     assert.deepEqual(
       projects.query.workspaceProjectSelections(workspace.workspace_id),
       [{ project_id: first.project_id, display_name: first.display_name }],
     );
 
-    assert.throws(
-      () => projects.commands.addWorkspaceProject({
-        canonical_path: workspacePath,
-        project_id: second.project_id,
-        actor_id: "user-1",
-        user_confirmed: false,
-      }),
-      // R4A2-01: project membership owns this separate confirmation refusal.
-      (error: unknown) => {
-        // I4-01: a missing user confirmation stays a Catalog input refusal, before facts change.
-        assert.ok(error instanceof ActionError);
-        assert.equal(error.code, "catalog.context.user_confirmation_required");
-        assert.equal(error.message, "只有用户明确确认后才能关联工作目录");
-        assert.equal(error.kind, "invalid");
-        assert.equal(actionHttpStatus(error), 400);
-        assert.equal(Object.hasOwn(error, "details"), false);
-        return true;
-      },
-    );
     assert.deepEqual(projects.query.workspaceProjectSelections(workspace.workspace_id),
       [{ project_id: first.project_id, display_name: first.display_name }]);
     assert.throws(
@@ -140,10 +120,10 @@ function withTwoProjects(run: (env: { db: SqliteDatabase; projects: ProjectsModu
     const link = (projectId: string, path: string) => {
       mkdirSync(join(directory, path), { recursive: true });
       return projects.commands.addWorkspaceProject({
-        canonical_path: join(directory, path), project_id: projectId, actor_id: "user-1", user_confirmed: true,
+        canonical_path: join(directory, path), project_id: projectId, actor_id: "user-1",
       }).workspace_id;
     };
-    const output = (projectId: string) => projects.query.outputDirectory(projectId).workspace_id;
+    const output = (projectId: string) => projects.query.defaultDirectory(projectId).workspace_id;
     run({ db, projects, first: ids[0]!, second: ids[1]!, link, output });
   } finally {
     db.close();
@@ -226,7 +206,7 @@ function withSourceProjects(run: (env: { db: SqliteDatabase; projects: ProjectsM
   }
 }
 const personLinks = (projects: ProjectsModule, projectId: string, canonicalPath: string) => projects.commands.addWorkspaceProject({
-  canonical_path: canonicalPath, project_id: projectId, actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true }).workspace_id;
+  canonical_path: canonicalPath, project_id: projectId, actor_id: LOCAL_PERSON_ACTOR_ID }).workspace_id;
 const toolBinds = (projects: ProjectsModule, projectId: string, canonicalPath: string, actorId: string, realpathVerified = false) =>
   projects.lifecycle.upsertWorkspaceMembership({ canonical_path: canonicalPath, realpath_verified: realpathVerified }, projectId, actorId);
 const directoryAt = (projects: ProjectsModule, canonicalPath: string) =>
@@ -265,13 +245,13 @@ test("SRB-14 only the person's id makes a relation the person's: a tool's, an em
 
 test("SRB-14 both roles are judged the same: an output the person chose is theirs, a project's default output follows who registered it", () => {
   withSourceProjects(({ projects, first, folder }) => {
-    // The default output was written when a non-person registered the project: not the person's.
-    const defaultOutput = projects.query.outputDirectory(first);
+    // The default location was written when a non-person registered the project: not the person's.
+    const defaultOutput = projects.query.defaultDirectory(first);
     assert.deepEqual(projects.query.listWorkspaceDirectory().find(record => record.workspace_id === defaultOutput.workspace_id)?.person_project_ids, []);
-    // The person choosing a new folder as the output links it as theirs: a relation in the output role alone counts like an input.
+    // The person choosing a new folder as the default working directory links it as theirs.
     const path = folder("chosen-output");
-    changeDirectories(projects, first, { kind: "set_output", target: { workspace_path: path } });
-    assert.deepEqual(projects.query.projectDirectories(first).directories.find(item => item.canonical_path === path)?.roles, ["output"]);
+    changeDirectories(projects, first, { kind: "set_default", target: { workspace_path: path } });
+    assert.deepEqual(projects.query.projectDirectories(first).directories.find(item => item.canonical_path === path)?.default, true);
     assert.deepEqual(directoryAt(projects, path)?.person_project_ids, [first]);
   });
 });
@@ -298,7 +278,7 @@ test("SRB-14 writing a relation again never takes it from the person; the person
     const kept = personLinks(projects, first, keptPath);
     toolBinds(projects, first, keptPath, "codex:session-1");
     assert.equal(boundBy(db, kept, first), LOCAL_PERSON_ACTOR_ID, "a tool does not overwrite the person's value");
-    projects.commands.addWorkspaceProject({ canonical_path: keptPath, project_id: first, actor_id: "user-1", user_confirmed: true });
+    projects.commands.addWorkspaceProject({ canonical_path: keptPath, project_id: first, actor_id: "user-1" });
     assert.equal(boundBy(db, kept, first), LOCAL_PERSON_ACTOR_ID, "nor does any other actor");
 
     // A tool's relation, in the current mark and in the shape older rows have, becomes the person's once they link it.
@@ -308,20 +288,20 @@ test("SRB-14 writing a relation again never takes it from the person; the person
     assert.deepEqual(directoryAt(projects, broughtPath)?.person_project_ids, []);
     toolBinds(projects, second, broughtPath, "claude:session-2");
     assert.equal(boundBy(db, brought, second), "binding:codex:session-1", "an existing link is left as it is by a tool");
-    const relationOf = () => db.prepare("SELECT membership_id, role_input, role_output, created_at, updated_at FROM workspace_project_memberships WHERE workspace_id = ? AND project_id = ?").get(brought, second);
+    const relationOf = () => db.prepare("SELECT membership_id, is_default, created_at, updated_at FROM workspace_project_memberships WHERE workspace_id = ? AND project_id = ?").get(brought, second);
     const beforeClaim = relationOf();
     personLinks(projects, second, broughtPath);
     assert.deepEqual(directoryAt(projects, broughtPath)?.person_project_ids, [second]);
-    assert.deepEqual(relationOf(), beforeClaim, "claiming changes who made it and nothing else: the id, roles and times stay");
+    assert.deepEqual(relationOf(), beforeClaim, "claiming changes who made it and nothing else: the id, default and times stay");
     const olderPath = folder("older");
     toolBinds(projects, first, olderPath, "codex:session-1");
     setBoundBy(db, projects.query.workspaceIdAt(olderPath)!, first, "codex:session-1");
-    changeDirectories(projects, first, { kind: "add_input", workspace_path: olderPath });
-    assert.deepEqual(directoryAt(projects, olderPath)?.person_project_ids, [first], "the person's add_input claims it too");
+    changeDirectories(projects, first, { kind: "add", workspace_path: olderPath });
+    assert.deepEqual(directoryAt(projects, olderPath)?.person_project_ids, [first], "the person's add claims it too");
     const pickedPath = folder("picked");
     toolBinds(projects, first, pickedPath, "codex:session-1");
-    changeDirectories(projects, first, { kind: "set_output", target: { workspace_id: projects.query.workspaceIdAt(pickedPath)! } });
-    assert.deepEqual(directoryAt(projects, pickedPath)?.person_project_ids, [first], "so does the person picking it as the output");
+    changeDirectories(projects, first, { kind: "set_default", target: { workspace_id: projects.query.workspaceIdAt(pickedPath)! } });
+    assert.deepEqual(directoryAt(projects, pickedPath)?.person_project_ids, [first], "so does the person picking it as the default");
   });
 });
 
@@ -335,7 +315,7 @@ test("SRB-16 a tool's unlink is refused on the person's relation and takes back 
     assert.deepEqual(directoryAt(projects, ownPath)?.person_project_ids, [first]);
     assert.deepEqual(eventActors(db, first, "project.workspace_unlinked"), [], "nothing happened, so nothing is recorded");
     // The output stays for its own reason, whoever made it (SSC-17).
-    assert.equal(projects.lifecycle.unlinkWorkspaceMembership(projects.query.outputDirectory(first).workspace_id, first, "codex:session-1"), "output_kept");
+    assert.equal(projects.lifecycle.unlinkWorkspaceMembership(projects.query.defaultDirectory(first).workspace_id, first, "codex:session-1"), "default_kept");
 
     const broughtPath = folder("brought");
     toolBinds(projects, second, broughtPath, "codex:session-1");
@@ -352,7 +332,7 @@ test("SRB-16 a tool's unlink is refused on the person's relation and takes back 
     assert.equal(projects.lifecycle.unlinkWorkspaceMembership(older, second, "codex:session-1"), "absent", "nothing left to remove");
 
     // Control: the person's own command does remove it.
-    changeDirectories(projects, first, { kind: "remove_input", workspace_id: own });
+    changeDirectories(projects, first, { kind: "remove", workspace_id: own });
     assert.equal(directoryAt(projects, ownPath), undefined);
   });
 });
@@ -398,4 +378,13 @@ test("Host Catalog reaches Projects only through the public module entrypoint", 
     /\b(?:SELECT\b[^;`]*\bFROM|INSERT\s+INTO|UPDATE|DELETE\s+FROM|CREATE\s+TABLE(?:\s+IF\s+NOT\s+EXISTS)?)\s+(?:projects|project_events|workspaces|workspace_project_memberships|project_deletions)\b/iu,
     "Project-owned tables must not be queried or mutated by the Host Catalog",
   );
+});
+
+test("113-B1 D-01 default initial project plugins come from modules/projects preset data rather than built-in registration flags", () => {
+  assert.ok(projectsExports.DEFAULT_INITIAL_PROJECT_PLUGIN_UUIDS.length > 0, "preset data declares initial plugin UUIDs");
+  const resolved = projectsExports.defaultInitialProjectPluginIds([
+    { project_plugin_id: "other", manifest: { plugin_uuid: "00000000-0000-4000-8000-000000000001" } },
+    { project_plugin_id: "schedule", manifest: { plugin_uuid: projectsExports.DEFAULT_INITIAL_PROJECT_PLUGIN_UUIDS[0]! } },
+  ]);
+  assert.deepEqual(resolved, ["schedule"]);
 });

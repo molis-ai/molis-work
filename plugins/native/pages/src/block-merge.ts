@@ -1,5 +1,6 @@
 import { compareTexts, mergeUnseenItems, stampItems, type StampedItem } from "@molis-ai/molis-work-plugin-sdk";
 import type { PagesBody } from "./contract.js";
+import { isDeepStrictEqual } from "node:util";
 import { pagesSchema } from "./schema.js";
 
 /**
@@ -111,6 +112,12 @@ function meet(sent: readonly BlockNode[], stored: readonly Block[]): ({ readonly
   }
   pair();
   return met;
+}
+
+/** Two bodies are one document once read through the editor's schema: an attribute left at its default and one written out read alike, block ids included. */
+export function sameBody(a: PagesBody, b: PagesBody): boolean {
+  try { return pagesSchema.nodeFromJSON(a).eq(pagesSchema.nodeFromJSON(b)); }
+  catch { return isDeepStrictEqual(a, b); }
 }
 
 /** Stamps as stored: a body written before any stamp (none, after a clean rebuild) counts every block as added at 0. */

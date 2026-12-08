@@ -16,10 +16,14 @@ function isClientRequest(value: FakeRequest): value is FakeRequest & http.Client
 /** The proxy variables `resolveModelHostname` consults (`hasProxy` in node-model-dns.ts). */
 const PROXY_VARIABLES = ["https_proxy", "HTTPS_PROXY", "all_proxy", "ALL_PROXY", "no_proxy", "NO_PROXY"] as const;
 
-/** Script only DNS and the TLS socket; the real Host transport, AnySearch protocol and SEL execution run. */
-/** `hold`: the request is sent and not answered until `seen.answer(status)` or the caller ends it; `sent` settles once a request has gone out.
- *  `status`: AnySearch answers with this HTTP status; `reset`: the connection drops after the request is sent. */
-export function scriptAnysearchNetwork(t: test.TestContext, input: { system: string; dnsRecord?: string; proxy: boolean; hold?: boolean; status?: number; reset?: boolean }) {
+/** Script only DNS and the TLS socket; the real Host transport, AnySearch protocol and public link reader run. AnySearch finds one result,
+ *  `https://research.example/interviews`, whose page the reader fetches (`seen.calls` records it as `page`).
+ *  `hold`: the AnySearch request is sent and not answered until `seen.answer(status)` or the caller ends it; `sent` settles once a request has gone out.
+ *  `status`: AnySearch answers with this HTTP status; `reset`: the connection drops after the request is sent.
+ *  `result`: `private` makes the one result an address on a private network (`intranet.example`, 10.0.0.5); `redirect-private` keeps the
+ *  public result and has its page redirect there. Nothing answers on the private address: a connection to it fails the test. */
+export function scriptAnysearchNetwork(t: test.TestContext, input: { system: string; dnsRecord?: string; proxy: boolean; hold?: boolean; status?: number; reset?: boolean;
+  result?: "private" | "redirect-private" }) {
   let markSent!: () => void;
   const seen = { connections: 0, calls: [] as string[], recordQueries: 0, systemLookups: 0, destroyed: 0, sent: new Promise<void>(resolve => { markSent = resolve; }),
     answer: (_status?: number): void => { throw new Error("no held request to answer"); } };
@@ -28,6 +32,8 @@ export function scriptAnysearchNetwork(t: test.TestContext, input: { system: str
   for (const name of PROXY_VARIABLES) delete process.env[name];
   if (input.proxy) process.env.HTTPS_PROXY = "http://explicit-test-proxy.invalid";
   t.mock.method(dns, "lookup", async (host: string) => {
+    if (host === RESEARCH_HOST) return [{ address: RESEARCH_ADDRESS, family: 4 }];
+    if (host === INTRANET_HOST) return [{ address: INTRANET_ADDRESS, family: 4 }];
     assert.equal(host, "api.anysearch.com");
     seen.systemLookups++;
     return [{ address: input.system, family: 4 }];
@@ -37,7 +43,9 @@ export function scriptAnysearchNetwork(t: test.TestContext, input: { system: str
   });
   t.mock.method(dns, "resolve6", async (name: string) => { assert.equal(name, "api.anysearch.com"); seen.recordQueries++; return []; });
   t.mock.method(globalThis, "fetch", async () => assert.fail("no external resolver or connectivity probe"));
-  t.mock.method(https, "request", (options: https.RequestOptions) => {
+  t.mock.method(https, "request", (first: URL | https.RequestOptions, second?: https.RequestOptions, receive?: (response: http.IncomingMessage) => void) => {
+    if (first instanceof URL) return researchPage(seen, first, second ?? {}, receive, input.result === "redirect-private");
+    const options = first;
     assert.equal(options.hostname, input.proxy ? input.dnsRecord ?? input.system : "api.anysearch.com");
     assert.equal(options.servername, "api.anysearch.com");
     assert.equal(options.agent === false, !input.proxy);
@@ -50,7 +58,7 @@ export function scriptAnysearchNetwork(t: test.TestContext, input: { system: str
       const respond = (status = 200) => {
         const payload = rpc.params.name === "extract"
           ? { markdown: "# Research source\n\nUsers review interviews by linking each conclusion to the original words." }
-          : { results: [{ url: "https://research.example/interviews", title: "Interview research", snippet: "Original evidence" }] };
+          : { results: [{ url: input.result === "private" ? INTRANET_PAGE : "https://research.example/interviews", title: "Interview research", snippet: "Original evidence" }] };
         const bytes = Buffer.from(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { content: [{ type: "text", text: JSON.stringify(payload) }] } }));
         const response = Object.assign(Readable.from([bytes]), { statusCode: status, complete: true, rawHeaders: [],
           headers: { "content-length": String(bytes.length) } });
@@ -77,6 +85,29 @@ export function scriptAnysearchNetwork(t: test.TestContext, input: { system: str
   return seen;
 }
 
+
+const RESEARCH_HOST = "research.example", RESEARCH_ADDRESS = "1.1.1.2";
+const INTRANET_HOST = "intranet.example", INTRANET_ADDRESS = "10.0.0.5", INTRANET_PAGE = "https://intranet.example/notes";
+const RESEARCH_PAGE = "<html><head><title>Interview research</title></head><body><article><h1>Research source</h1>"
+  + "<p>Users review interviews by linking each conclusion to the original words.</p></article></body></html>";
+
+/** The page of the one search result, as the public link reader fetches it: pinned to the public address it resolved, over verified TLS. */
+function researchPage(seen: { calls: string[]; connections: number }, url: URL, options: https.RequestOptions, receive?: (response: http.IncomingMessage) => void,
+  redirectPrivate = false) {
+  assert.equal(url.hostname, RESEARCH_HOST, "only the public result page is ever connected to");
+  assert.equal(options.servername ?? url.hostname, RESEARCH_HOST, "the pinned request still names the site it reads");
+  seen.connections++; seen.calls.push("page");
+  const request: FakeRequest = Object.assign(new EventEmitter(), { end() {
+    const bytes = Buffer.from(redirectPrivate ? "" : RESEARCH_PAGE);
+    const response = Object.assign(Readable.from([bytes]), redirectPrivate
+      ? { statusCode: 302, headers: { location: INTRANET_PAGE, "content-length": "0" } }
+      : { statusCode: 200, headers: { "content-type": "text/html; charset=utf-8", "content-length": String(bytes.length) } });
+    response.once("end", () => setImmediate(() => request.emit("close")));
+    receive?.(response as http.IncomingMessage);
+  }, destroy() { queueMicrotask(() => request.emit("close")); } });
+  if (!isClientRequest(request)) throw new Error("the scripted request must stand in for a ClientRequest");
+  return request;
+}
 
 /** Script custom RSS at the DNS/HTTPS boundary; the production pinned request, parser, plan and persistence still run. */
 export function scriptRssNetwork(t: test.TestContext, bodies: ReadonlyMap<string, string>, fetched: string[]): void {

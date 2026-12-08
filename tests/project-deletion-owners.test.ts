@@ -7,7 +7,7 @@ import { basename, join } from "node:path";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { DEMO_PROJECT_ID, installHostUiText, ownerLabel, projectDeletedHooksFor, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, ownerLabel, projectDeletedHooksFor, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { applySqliteBaseline, homeSqlitePath, openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { openFormStore, openPagesStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { DatabaseSync } from "node:sqlite";
@@ -78,7 +78,7 @@ function seed(home: string, projectId: string): void {
   const lingguang = openLingguangStore(home, projectId);
   const spark = lingguang.create({ title: "想法", body: "私密想法" });
   const talk = lingguang.openConversation([spark.id]);
-  lingguang.addReply(talk.conversation.id, "聊聊", "好", lingguang.conversation(talk.conversation.id));
+  lingguang.addReply(talk.conversation.id, "聊聊", "好");
   lingguang.close();
 
   const images = openImagesDatabase(home, projectId);
@@ -94,8 +94,8 @@ function seed(home: string, projectId: string): void {
   risk.close();
 
   createFunctionsService({ home, credential: () => null }).close();
-  const functions = openHomeSqliteDatabase(home, "functions");
-  applySqliteBaseline(functions, homeSqlitePath(home, "functions"), FUNCTIONS_STORE_BASELINE);
+  const functions = openHomeSqliteDatabase(home, "home");
+  applySqliteBaseline(functions, homeSqlitePath(home, "home"), FUNCTIONS_STORE_BASELINE);
   functions.prepare("INSERT INTO function_scene_bindings (scene_id, project_id, action_binding_json, binding_revision, updated_at) VALUES (?,?,?,?,?)")
     .run("scene-1", projectId, "{}", "r1", new Date().toISOString());
   functions.prepare(`INSERT INTO function_judgments (judgment_id, function_key, function_config_hash, subject_kind, subject_id, project_id, scene_id, outcome, suggested_json, error_code, created_at)
@@ -121,8 +121,8 @@ function held(home: string, projectId: string): Record<string, number> {
     imageJobs: countIn(home, projectId, "images", "SELECT COUNT(*) n FROM jobs"),
     risks: countIn(home, projectId, "risk", "SELECT COUNT(*) n FROM risk_items"),
     riskHistory: countIn(home, projectId, "risk", "SELECT COUNT(*) n FROM risk_events"),
-    bindings: count(home, "functions", "SELECT COUNT(*) n FROM function_scene_bindings WHERE project_id = ?", projectId),
-    judgments: count(home, "functions", "SELECT COUNT(*) n FROM function_judgments WHERE project_id = ?", projectId),
+    bindings: count(home, "home", "SELECT COUNT(*) n FROM function_scene_bindings WHERE project_id = ?", projectId),
+    judgments: count(home, "home", "SELECT COUNT(*) n FROM function_judgments WHERE project_id = ?", projectId),
   };
 }
 const nothing = (left: Record<string, number>) => Object.fromEntries(Object.keys(left).map(key => [key, 0]));
@@ -151,32 +151,6 @@ test("deleting a project clears what every Home library keeps for it and leaves 
   });
 });
 
-test("the fixed-id demo never starts on what an earlier demo left, however it was removed or reset", async () => {
-  await withHome(async ({ home, catalog }) => {
-    const input = { actor_id: "test-user", user_confirmed: true };
-    const sparks = () => { const store = openLingguangStore(home, DEMO_PROJECT_ID); try { return store.list().map(spark => spark.title); } finally { store.close(); } };
-    const addSpark = (title: string) => { const store = openLingguangStore(home, DEMO_PROJECT_ID); store.create({ title, body: "私密" }); store.close(); };
-
-    await catalog.ensureDemoProject(input);
-    addSpark("删除前的想法");
-    assert.deepEqual(sparks(), ["删除前的想法"]);
-    await catalog.removeDemoProject({ project_id: DEMO_PROJECT_ID, actor_id: "test-user", delete_confirmed: true, idempotency_key: "demo-remove-1" });
-    assert.deepEqual(sparks(), [], "removing the demo clears its sparks");
-    await catalog.ensureDemoProject(input);
-    assert.deepEqual(sparks(), [], "the demo made again starts empty");
-
-    addSpark("重建前的想法");
-    await catalog.resetDemoProject(input);
-    assert.deepEqual(sparks(), [], "rebuilding the demo clears what the owners kept for it");
-
-    // Left by a version that did not clear it: no receipt remembers it, and the demo still must not show it.
-    await catalog.removeDemoProject({ project_id: DEMO_PROJECT_ID, actor_id: "test-user", delete_confirmed: true, idempotency_key: "demo-remove-2" });
-    addSpark("旧版本留下的想法");
-    await catalog.ensureDemoProject(input);
-    assert.deepEqual(sparks(), []);
-  });
-});
-
 test("FSS-36 the delete dialog lists the library owners' data in the person's language", async () => {
   installHostUiText();
   await withHome(async ({ home }) => {
@@ -201,7 +175,7 @@ test("RAC-2457 deleting a project through the catalog removes the directory reco
     mkdirSync(shared, { recursive: true });
     const bind = (projectId: string, workspace: string, thread: string) => catalog.bindRuntimeContext({
       context: { runtime_id: "codex", stable_work_context_id: thread, host_declares_stable: true, workspace: { canonical_path: workspace, realpath_verified: false } },
-      project_id: projectId, actor_id: "test-user", user_confirmed: true,
+      project_id: projectId, actor_id: "test-user",
     });
     bind(gone, alone, "thread-alone");
     bind(gone, shared, "thread-shared-1");
@@ -210,15 +184,15 @@ test("RAC-2457 deleting a project through the catalog removes the directory reco
       const db = openTestSqlite(catalog.databasePath, { readonly: true });
       try { return (db.prepare("SELECT canonical_path FROM workspaces ORDER BY canonical_path").all() as Array<{ canonical_path: string }>).map(row => row.canonical_path); } finally { db.close(); }
     };
-    // Each project also has its own default output directory, a row that stores no path (SSC-20).
+    // Each project also has its own default location, a row that stores no path (SSC-20).
     const named = () => directories().map(directory => directory.startsWith("project-output:") ? directory : basename(directory));
-    // Rows come back by path; the two project ids are random, so their output rows are compared as a set. The personal space is made at Home
-    // initialization with its own output row (UPP-01), and deleting a project never touches it.
+    // Rows come back by path; the two project ids are random, so their default-location rows are compared as a set. The personal space is made at
+    // Home initialization with its own default location (UPP-01), and deleting a project never touches it.
     assert.deepEqual(named().sort(), ["alone", "shared", "project-output:personal", `project-output:${gone}`, `project-output:${kept}`].sort());
 
     await catalog.deleteProject(deletion(gone));
 
-    assert.deepEqual(named(), ["shared", "project-output:personal", `project-output:${kept}`], "the directory only the deleted project was in is gone with its own output row, the shared one stays");
-    assert.deepEqual(catalog.listWorkspaceMemberships().map(membership => [membership.project_id, membership.roles.join()]).sort(), [["personal", "output"], [kept, "input"], [kept, "output"]]);
+    assert.deepEqual(named(), ["shared", "project-output:personal", `project-output:${kept}`], "the directory only the deleted project was in is gone with its own default location, the shared one stays");
+    assert.deepEqual(catalog.listWorkspaceMemberships().map(membership => [membership.project_id, membership.default]).sort(), [["personal", true], [kept, false], [kept, true]]);
   });
 });

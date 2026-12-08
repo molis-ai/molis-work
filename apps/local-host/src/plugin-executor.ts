@@ -5,7 +5,7 @@ import type { PluginExecutionControl } from "@molis-ai/molis-work-contracts/plat
 import { outsidePluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { attentionSyncBindings } from "./attention-sync.js";
 import type { ArtifactsApplicationApi, ProcessItemsApplicationApi } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import type { PluginDatabaseDeclaration, PluginDatabaseVersionSwitch, PluginDefinition, PluginExecutor, PluginInstallationCleanup, PluginInstanceRecord, PluginManifest, PluginPrivateStorage, PluginStartContext, PluginUpgradeContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDefinition, PluginExecutor, PluginInstallationCleanup, PluginInstanceRecord, PluginManifest, PluginPrivateStorage, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiHostApi } from "@molis-ai/molis-work-contracts/platform/ui";
 import { StoppedServiceCalls, type PluginEventBus, type PluginHostEvents, type PluginInputGraph, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
@@ -17,10 +17,15 @@ import { removePluginOwnerFiles } from "./plugin-sandbox-owner-files.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
 import { discardInstallationOwnerData, forgetInstallationRecords, forgetLeftoverInstallationBindings, forgetHomeChoicesOf } from "./plugin-installation-cleanup.js";
 import { readHolders, type InstallHolders } from "./plugin-holders.js";
-import { directoryForHome } from "./plugin-directory-service.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 import { awaitPluginStopHook, type PluginStopExecution } from "./plugin-stop-hook.js";
-import { forgetMainOverviewRows } from "./plugin-overview-service.js";
+
+/** The partition's main SQLite library, used for platform services (approvals, notifications, source pull). */
+export interface ProjectLibrary {
+  readonly db: import("./plugin-database-client.js").PluginDatabaseConnection & { readonly inTransaction?: boolean; readonly open?: boolean };
+  readonly path: string;
+  readonly journal?: { readonly project_id: string; readonly actor_id: string; readonly writer: import("@molis-ai/molis-work-storage").LocalSqliteJournal };
+}
 
 export interface PluginHostExecutorOptions {
   project_id: string;
@@ -48,25 +53,12 @@ export interface PluginHostExecutorOptions {
    */
   reviewPorts?: () => import("./plugin-reviews-service.js").PluginReviewsHostPorts | undefined;
   /**
-   * The Host's own declaration of a definition's library in the Home (`databases.home`): given only for a definition object the
-   * Host's start list holds (`pluginEntryIdentity`), `undefined` for any other (a developed plugin that carries a built-in plugin's
-   * id, a generated one, a copy). It decides how the library is opened, not whether there is one (`homeLibraryFor`): with a
-   * declaration here, a definition the Host runs gets the library the registry holds as its own. Without one, or for a sandboxed
-   * definition even with one, the library its Manifest declares is opened under the ledger, with the owner and publisher taken
-   * from its install record (`record`). Only a missing install record or one for another plugin id is refused there. A sandboxed definition that declares a library in the Home is
-   * refused in a project's platform before this is asked. Needs `home`.
-   */
-  databaseFor?(definition: PluginDefinition): PluginDatabaseDeclaration | undefined;
-  /**
    * The (plugin, partition) instance this executor runs for the per-partition assembly: a plugin that declares `databases.partition` gets its
    * library at the scope's `<partition root>/libraries/<plugin_uuid>.db` and nowhere else (S-partition-isolation). Absent: such a plugin does not start.
    */
   partitionScope?: import("./partition-plugin-assembly.js").PartitionPluginScope;
-  /**
-   * The project's library, where a plugin whose Manifest declares `databases.project` gets its own tables
-   * (`services.project_database`); absent or `null`: none, and such a plugin does not start.
-   */
-  projectLibrary?: import("./plugin-project-library.js").ProjectLibrary | null;
+  /** The partition's main SQLite library, used for platform services. */
+  projectLibrary?: ProjectLibrary | null;
   installations?: Pick<import("@molis-ai/molis-work-contracts/platform/plugin").PluginInstallationClient, "list" | "get">;
   /** Stands in for the Home's project catalog behind `services.projects` (S-96); absent: the catalog of `home` is read. */
   projects?: import("@molis-ai/molis-work-plugin-runtime").PluginProjectsPort;
@@ -76,23 +68,14 @@ export interface PluginHostExecutorOptions {
   sourcePullGit?: import("./builtin-drivers.js").ResearchGit;
   /** Test seam for `services.sourcePull.connector`: the Home's integration registry, with providers of the test's own. Production never passes it. */
   sourcePullIntegrations?: () => Promise<import("./integration-registry.js").IntegrationRegistry>;
-  scheduler?: import("@molis-ai/molis-work-service-scheduler").ScheduleService;
   /**
    * The installation's record as the Runtime's repository holds it now. An activation's jobs read it before every write
    * (`services.background.keep`, PG-038); without it a job is refused, never trusted.
    */
   record?(installId: string): PluginInstanceRecord | null;
-  /**
-   * Writes a confirmed version switch's new edition (`change.next`) into the Home's one install table, after the package's partition libraries moved (ruling (a), batch 109-3). It refuses when the stored row is no longer
-   * `change.current`. Absent: a partition library's version switch is refused. A project library's switch writes the row while the SQL
-   * Worker holds its transaction at the commit gate, and calls the returned function when that transaction is known not to have committed.
-   */
-  commitInstall?(change: Omit<PluginDatabaseVersionSwitch, "assertCurrent">): () => void;
-  privateStorageFor(context: PluginUpgradeContext, manifest: PluginManifest): PluginPrivateStorage;
+  privateStorageFor(context: Omit<PluginStartContext, "services">, manifest: PluginManifest): PluginPrivateStorage;
   /** The private KV owner's synchronous deletion port; required to reinstall a non-retaining uninstalled record. */
   deleteInstallationData?(installId: string): void;
-  capturePrivateData?(installId: string): Promise<unknown> | unknown;
-  restorePrivateData?(installId: string, snapshot: unknown): Promise<void> | void;
   /**
    * Coordination services, attached after construction.
    *
@@ -105,7 +88,7 @@ export interface PluginHostExecutorOptions {
   /** What the Host itself tells one installation (X-6). Never handed to a Plugin: only `stop` reaches it. */
   hostEvents?: PluginHostEvents;
   wiring?: PluginInputGraph;
-  /** Whether an action a plugin consumes is registered and ready in this project: what `services.actions.availability` asks. */
+  /** Whether an action a plugin calls is registered and ready in this project: what `services.actions.availability` asks. */
   dependencyCheck?: PluginDependencyCheck;
   /**
    * Opaque scope key stamped on this Plugin's outputs, so the Host can tell two
@@ -126,24 +109,12 @@ export class PluginHostExecutor implements PluginExecutor {
     this.options = options;
   }
 
-  capturePrivateData(installId: string): Promise<unknown> | unknown {
-    return this.options.capturePrivateData?.(installId);
-  }
-
-  restorePrivateData(installId: string, snapshot: unknown): Promise<void> | void {
-    return this.options.restorePrivateData?.(installId, snapshot);
-  }
-
   uninstalled(record: PluginInstanceRecord, cleanup: PluginInstallationCleanup): void {
     // One read of who still has it installed, for every decision this uninstall makes: what it kept, it said, and nothing later takes it (B27-UN-02).
     const holders = this.holders(record.install_id);
     forgetPluginAgentDefinitions(this.options.home, record.install_id);
-    // The local directories the person granted it in this project go with it (PG-049); kept data does not keep them.
-    if (this.options.home) directoryForHome(this.options.home.directory).forgetInstallation(record.install_id, this.options.project_id);
-    // An installation that keeps no data keeps no files either (S-64), and only the folder named for its UUID when this installation is its owner
-    // (`cleanup.owner_files`, the install row's `holds_owner_files`): then at once, in the Home and every partition it may have written in, whoever
-    // else is installed under the UUID, and never for another publisher's package that runs beside it declaring none. One that keeps its data stays
-    // the folder's owner: a package of another publisher that declares files, at install or at a version change, is refused while it is.
+    // Local directory grants live in UPS keyed by `plugin_uuid` and survive uninstall/reinstall (Decision 70).
+    // The installation owns its files by UUID across partitions. A data-discarding uninstall clears those roots (S-64).
     if (!record.retain_private_data) {
       if (this.options.home && cleanup.owner_files) removePluginOwnerFiles(this.options.home.directory, record.plugin_id);
       // Its image slots are the plugin's, in the Home: they go once no project has it installed (RAC-2631).
@@ -151,8 +122,6 @@ export class PluginHostExecutor implements PluginExecutor {
     }
     // File registrations and record bindings are authorization, removed on every uninstall even when private data is kept (BL-356).
     forgetInstallationRecords({ home: this.options.home, project_id: this.options.project_id }, record, holders);
-    // Its rows in the partition's overview summary table are the platform's, like an authorization: they go on every uninstall (V17).
-    if (this.options.projectLibrary?.db) forgetMainOverviewRows(this.options.projectLibrary.db, record.install_id);
   }
 
   prepareReinstall(record: PluginInstanceRecord): void {
@@ -202,7 +171,7 @@ export class PluginHostExecutor implements PluginExecutor {
   async invokeOwnedAction<Input, Output>(expected: { actor_id: string; project_id: string; plugin_id: string; install_id: string; installation_generation: string },
     reference: ExactActionReference, input: Input, control: PluginExecutionControl): Promise<Output> {
     const held = this.sessions.get(expected.install_id);
-    const definition = held?.definition.manifest.actions?.find(action => action.capability_id === reference.capability_id && action.version === reference.version);
+    const definition = held?.definition.manifest.actions?.find(action => action.capability_id === reference.capability_id);
     const check = () => {
       control.signal?.throwIfAborted();
       requireSynchronous(control.assert_authority_current?.());
@@ -234,7 +203,7 @@ export class PluginHostExecutor implements PluginExecutor {
       const contribution = attention.length ? { ...started, sync: [...("sync" in started ? started.sync ?? [] : []), ...attention] } : started;
       this.sessions.set(context.install_id, { session, definition });
       this.executions.set(context.install_id, execution);
-      return { contribution: pluginTextViews(refreshOnDelivery(contribution, definition.manifest, session.context, this.options.project_id, this.options.home ? pluginPagesFor(this.options.home.directory) : undefined), context) };
+      return { actor_id: this.options.actor_id, contribution: pluginTextViews(refreshOnDelivery(contribution, definition.manifest, session.context, this.options.project_id, this.options.home ? pluginPagesFor(this.options.home.directory) : undefined), context) };
     } catch (error) {
       await session.dispose();
       throw error;
@@ -272,17 +241,11 @@ export class PluginHostExecutor implements PluginExecutor {
     return count;
   }
 
-  async validateUpgrade(definition: PluginDefinition, context: PluginUpgradeContext, from: PluginInstanceRecord): Promise<void> {
-    if (!definition.validateUpgrade) return;
-    const manifest = definition.manifest;
-    const services = manifest.permissions.some(item => item.permission === "storage:private")
-      ? { storage: Object.freeze({ get: (key: string) => this.options.privateStorageFor(context, manifest).get(key) }) }
-      : {};
-    const hostedContext: PluginUpgradeContext = Object.freeze({
-      ...context,
-      project_id: this.options.project_id,
-      services: Object.freeze(services),
-    });
-    await definition.validateUpgrade({ from, context: hostedContext });
+  /** Sum of domain journal cursors across active sessions' own partition libraries. */
+  journalCursor(): number {
+    let total = 0;
+    for (const held of this.sessions.values()) total += held.session.journalCursor();
+    return total;
   }
+
 }

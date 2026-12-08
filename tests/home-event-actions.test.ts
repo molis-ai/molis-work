@@ -5,7 +5,7 @@ import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginRuntimeRepository, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { definePlugin, defineWorkEventsAction } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, type ActionCallContext, type ActionDefinition, type WorkEvent, type WorkEventCollection } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, type ActionDefinition, type WorkEvent } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createHomeEventHandlers, homeEventActions, type HomeEventsResult } from "../apps/local-host/dist/home-event-actions.js";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 import { captureHostLog, installHostUiText, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
@@ -23,12 +23,12 @@ const original: WorkEvent = { event_id: "feed:collision", subject: { kind: "unkn
 
 test("formal unknown plugins supply namespaced events and checked navigation through Home and MCP", async () => {
   const service = new ActionService();
-  service.registerProvider({ provider: { provider_id: "system.home", title: "Home", kind: "system", project_id: caller.project_id! }, definitions: Object.values(homeEventActions), handlers: createHomeEventHandlers(service, { capability_id: "unavailable.recommendations", version: 1 }) });
-  const query = defineWorkEventsAction("unknown.notes.events", 1, ["unknown-note"], "笔记事项", ["notes:read"]);
+  service.registerProvider({ provider: { provider_id: "system.home", title: "Home", kind: "system", project_id: caller.project_id! }, definitions: Object.values(homeEventActions), handlers: createHomeEventHandlers(service, { capability_id: "unavailable.recommendations" }) });
+  const query = defineWorkEventsAction("unknown.notes.events", ["unknown-note"], "笔记事项", ["notes:read"]);
   let events = [original]; let duringRead: (() => void) | undefined;
-  const plugin = definePlugin({ manifest: { plugin_uuid: "d845e593-6878-4c40-86ea-a4ea1a0d4882", version: "1.0.0", name: "Notes", kind: "app",
-    publisher: { publisher_id: "example", signature: "events" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "notes:read", reason: "读取原笔记" }], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [query] },
+  const plugin = definePlugin({ manifest: { plugin_uuid: "d845e593-6878-4c40-86ea-a4ea1a0d4882", name: "Notes", kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [{ permission: "notes:read", reason: "读取原笔记" }], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [query] },
     async start() { return { kind: "app", actions: [{ ...query, handle: async () => { await Promise.resolve(); duringRead?.(); return { source: { surface: "notes", title: "我的笔记", icon: "note" }, events }; } }] }; } });
   const repository = new MemoryPluginRuntimeRepository();
   const runtime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS, actions: { registry: service, project_id: caller.project_id! } });
@@ -78,9 +78,10 @@ test("native event providers project original Feed, Inbox and source state", asy
   const { MolisWorkLocalHost, molisWorkHostProjectReference } = await import("@molis-ai/molis-work-app-local-host");
   const { seedDemoGoals } = await import("./fixtures/demo-seed.js");
   const { createEvidenceContentStore, runWithMolisWorkHome } = await import("@molis-ai/molis-work-storage");
+  const { partitionDatabasePath } = await import("@molis-ai/molis-work-module-projects");
   const home = await mkdtemp(join(tmpdir(), "native-home-events-"));
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
-  const databasePath = join(home, "project.db"); await seedDemoGoals(databasePath, caller.project_id!);
+  const databasePath = partitionDatabasePath(home, caller.project_id!); await seedDemoGoals(databasePath, caller.project_id!);
   const reference = molisWorkHostProjectReference({ databasePath, projectId: caller.project_id! });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
   const owner = { ...caller, permissions: ["home:read", "feed:read", "evidence:read", "inbox:read", "goals:read"] };
@@ -104,7 +105,7 @@ test("native event providers project original Feed, Inbox and source state", asy
     feed.sources.upsert({ ...source, status: "error", last_outcome: "failed", last_error_code: "rate_limited", updated_at: now.toISOString() });
     const client = host.actionClient(reference);
     for (const capability_id of ["feed.events", "inbox.events"]) {
-      await assert.rejects(client.invoke(owner, { capability_id, version: 1 }, { ...range, to: range.from }), { code: "actions.input_invalid" });
+      await assert.rejects(client.invoke(owner, { capability_id }, { ...range, to: range.from }), { code: "actions.input_invalid" });
     }
     const result = await client.invoke(owner, homeEventActions.events, range) as HomeEventsResult;
     assert.deepEqual(result.issues, []);
@@ -139,9 +140,9 @@ test("native event providers project original Feed, Inbox and source state", asy
 test("Home says nothing about plugins turned off in the project, but still reports sources that cannot answer", async () => {
   const service = new ActionService();
   service.registerProvider({ provider: { provider_id: "system.home", title: "Home", kind: "system", project_id: caller.project_id! }, definitions: Object.values(homeEventActions),
-    handlers: createHomeEventHandlers(service, { capability_id: "home.recommendations.missing", version: 1 }) });
+    handlers: createHomeEventHandlers(service, { capability_id: "home.recommendations.missing" }) });
   const source = (id: string, title: string, availability: { available: false; code: string; reason: string }) => {
-    const query = defineWorkEventsAction(id, 1, ["unknown-note"], title, ["notes:read"]);
+    const query = defineWorkEventsAction(id, ["unknown-note"], title, ["notes:read"]);
     service.registerProvider({ provider: { provider_id: id, title, kind: "plugin", plugin_id: id, project_id: caller.project_id! }, availability: () => availability,
       definitions: [query], handlers: [{ ...query, handle: () => ({ source: { surface: "notes", title, icon: "note" }, events: [original] }) }] });
   };
@@ -154,14 +155,14 @@ test("Home says nothing about plugins turned off in the project, but still repor
 
 test("a recommendation read that fails never hides the events and leaves its code, not its content, in the Host log (D4-a)", async () => {
   const service = new ActionService();
-  const recommendations = { capability_id: "test.home.recommendations", version: 1, operation: "query", action: { title: "首页建议", description: "读取首页建议",
+  const recommendations = { capability_id: "test.home.recommendations", operation: "query", action: { title: "首页建议", description: "读取首页建议",
     kind: "query", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user"], permissions: ["home:read"], subject_kinds: [],
     input_schema: { type: "object", properties: {} }, output_schema: { type: "object" } } } as ActionDefinition<Record<string, never>, unknown>;
   service.registerProvider({ provider: { provider_id: "system.home", title: "Home", kind: "system", project_id: caller.project_id! }, definitions: Object.values(homeEventActions),
     handlers: createHomeEventHandlers(service, recommendations) });
   service.registerProvider({ provider: { provider_id: "7bf2559c-5c7c-404e-a808-13dfb56d4652", title: "Recommender", kind: "system", project_id: caller.project_id! }, definitions: [recommendations],
     handlers: [{ ...recommendations, handle: () => { throw new ActionError("test.judgment_down", "判断服务没有回应：用户的笔记正文"); } }] });
-  const query = defineWorkEventsAction("test.notes.events", 1, ["unknown-note"], "笔记事项", ["notes:read"]);
+  const query = defineWorkEventsAction("test.notes.events", ["unknown-note"], "笔记事项", ["notes:read"]);
   service.registerProvider({ provider: { provider_id: "134a3c2e-ed1f-404a-9a16-36eddd71144d", title: "Notes", kind: "plugin", plugin_id: "134a3c2e-ed1f-404a-9a16-36eddd71144d", project_id: caller.project_id! },
     definitions: [query], handlers: [{ ...query, handle: () => ({ source: { surface: "notes", title: "我的笔记", icon: "note" }, events: [original] }) }] });
   const log: HostLogEntry[] = [], restore = captureHostLog(log);
@@ -170,7 +171,7 @@ test("a recommendation read that fails never hides the events and leaves its cod
   assert.deepEqual(result.events.map(event => [event.event_id, event.suggested_behavior_ids]), [[original.event_id, []]], "the event is shown, with no suggestions");
   assert.deepEqual(result.issues, [], "an optional judgment is not a source problem for the person");
   assert.deepEqual(log.map(entry => [entry.level, entry.area, entry.event, entry.error, entry.fields]),
-    [["warn", "home", "recommendations_failed", { name: "ActionError", code: "test.judgment_down" }, { capability: "test.home.recommendations@1" }]]);
+    [["warn", "home", "recommendations_failed", { name: "ActionError", code: "test.judgment_down" }, { capability: "test.home.recommendations" }]]);
   assert.ok(!JSON.stringify(log).includes("笔记正文"), "the failure's message stays out of the log");
 });
 
@@ -181,8 +182,8 @@ test("RAC-2438 an unavailable source the project's plugin manifest lists is repo
   const read = async (projectId: string, lookup: () => Promise<(pluginId: string) => boolean | undefined>): Promise<HomeEventsResult> => {
     const service = new ActionService();
     service.registerProvider({ provider: { provider_id: "system.home", title: "Home", kind: "system", project_id: projectId }, definitions: Object.values(homeEventActions),
-      handlers: createHomeEventHandlers(service, { capability_id: "unavailable.recommendations", version: 1 }, lookup) });
-    const query = defineWorkEventsAction(`${projectId}.off.notes.events`, 1, ["unknown-note"], "停用插件事项", ["notes:read"]);
+      handlers: createHomeEventHandlers(service, { capability_id: "unavailable.recommendations" }, lookup) });
+    const query = defineWorkEventsAction(`${projectId}.off.notes.events`, ["unknown-note"], "停用插件事项", ["notes:read"]);
     service.registerProvider({ provider: { provider_id: `${projectId}.off.plugin`, title: "停用插件事项", kind: "plugin", plugin_id: "4e235245-16f5-4e4b-9dbe-0ca6d648f999", project_id: projectId },
       availability: () => ({ available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件" }),
       definitions: [query], handlers: [{ ...query, handle: () => ({ source: { surface: "notes", title: "停用插件事项", icon: "note" }, events: [original] }) }] });
@@ -222,7 +223,7 @@ test("RAC-2783/RAC-2784 real Host event reads use the project's actual plugin ca
       const reference = ref(project);
       await host.withProject(reference, async () => {});
       calls[project.project_id] = 0;
-      const query = defineWorkEventsAction(`fixture.t374.${project.project_id}.events`, 1, ["unknown-note"], title, ["notes:read"]);
+      const query = defineWorkEventsAction(`fixture.t374.${project.project_id}.events`, ["unknown-note"], title, ["notes:read"]);
       stops.push(host.actionRegistry(reference).registerProvider({
         provider: { provider_id: `t374.${project.project_id}`, title, kind: "plugin", plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", project_id: project.project_id },
         availability: () => ({ available: false, code: "actions.plugin_disabled", reason: "测试策略拒绝" }),

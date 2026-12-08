@@ -21,16 +21,22 @@ test('passive owner reference checks see current facts and lose access with the 
  let account=true;const ids=new Set(['original']),project='project';
  const unused=()=>{throw new Error('CONTENT_NOT_REQUESTED');};
  const replica:SyncReplicaAdapter={next:unused,receive:unused,acknowledge:unused,cursor:unused,counts:unused,conflicts:unused,resolve:unused};
- const definition:PluginDefinition={manifest:{plugin_uuid:'c4971744-ce8f-4ef0-bfd8-2219f143b020',name:'References',version:'1.0.0',kind:'app',publisher:{publisher_id:'example',signature:'signed-owner'},entrypoints:[{deployment:'local',entrypoint:'./index.js'}],permissions:[{permission:'storage:private',reason:'Own data'}],capabilities:{provides:[],consumes:[]},artifacts:{produces:[],consumes:[]},ui:{contributions:[]},sync:{protocol_version:1,collections:[{id:'items',title:'Items',schema_version:1,requires:[]}]}},
+ const definition:PluginDefinition={manifest:{plugin_uuid:'c4971744-ce8f-4ef0-bfd8-2219f143b020',name:'References',kind:'app',publisher:{publisher_id:'example'},entrypoints:[{deployment:'local',entrypoint:'./index.js'}],permissions:[{permission:'storage:private',reason:'Own data'}],capabilities:{provides:[]},artifacts:{produces:[],consumes:[]},ui:{contributions:[]},sync:{protocol_version:1,collections:[{id:'items',title:'Items',schema_version:1,requires:[]}]}},
   async start(){return {kind:'app',sync:[{collection_id:'items',replica,hasReference(projectId,id,version){return projectId===project&&version===undefined&&ids.has(id);}}]};}};
  const runtime=new PluginRuntime(undefined,undefined,{owners:ownersOf([definition]),actions:{registry:new ActionService()}}),supervisor=new PluginSupervisor(runtime);
  await supervisor.start([{definition,grants:['storage:private']}]);
  t.after(async()=>{for(const record of runtime.list())if(record.state==='running')await runtime.stop(record.install_id);});
- const binding=await bindRuntimeSyncCollection(supervisor,definition.manifest.plugin_uuid,'items',{authorize(){if(!account)throw new Error('ACCOUNT_CHANGED');},record:id=>runtime.get(id)});assert.ok(binding?.hasReference,JSON.stringify(supervisor.states()));
+ const initialDigest='a'.repeat(64);let approvedDigest=initialDigest;
+ const binding=await bindRuntimeSyncCollection(supervisor,definition.manifest.plugin_uuid,'items',{authorize(){if(!account)throw new Error('ACCOUNT_CHANGED');},record:id=>({...runtime.get(id),package_digest:approvedDigest})});assert.ok(binding?.hasReference,JSON.stringify(supervisor.states()));
  assert.equal(binding.hasReference(project,'original'),true);assert.equal(binding.hasReference('foreign','original'),false);
  assert.equal(binding.hasReference(project,'new'),false);ids.add('new');assert.equal(binding.hasReference(project,'new'),true,'same-round restored facts are visible without a stale snapshot');
  assert.throws(()=>binding.hasReference!(project,'original',-1));
  account=false;assert.throws(()=>binding.hasReference!(project,'original'),/ACCOUNT_CHANGED/);account=true;
+ // UUID-03. Replacing only the entry bytes invalidates the old handle even if the Manifest and display version are unchanged.
+ approvedDigest='b'.repeat(64);
+ assert.equal(binding.available(),false);
+ assert.throws(()=>binding.hasReference!(project,'original'),{code:'actions.forbidden'});
+ approvedDigest=initialDigest;
  supervisor.revoke(definition.manifest.plugin_uuid);assert.throws(()=>binding.hasReference!(project,'original'),{code:'actions.forbidden'});
 });
 
@@ -74,8 +80,8 @@ test('BCDR-01 rows synced into an installation that lists into search reach the 
   };
   const { spark } = await client(source).invoke(lingguangActions.create, { title: 'Harbor survey', body: 'Tides and moorings' });
   await source.sync.run();
-  await source.sync.save({ ...source.sync.policy(), selections: lingguangManifest.sync!.collections.map(collection => ({ plugin_id: lingguangManifest.plugin_uuid,
-    publisher_id: lingguangManifest.publisher.publisher_id, publisher_signature: lingguangManifest.publisher.signature, collection_id: collection.id, schema_version: collection.schema_version })) });
+  await source.sync.save({ ...source.sync.policy(), selections: lingguangManifest.sync!.collections.map(collection => ({ plugin_uuid: lingguangManifest.plugin_uuid,
+    collection_id: collection.id })) });
   await round();
   assert.deepEqual(await titles('Harbor'), ['Harbor survey']);
 

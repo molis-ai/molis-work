@@ -5,7 +5,7 @@ import { actionMcpToolName, createActionMcpPorts, handleMcpMessage, molisWorkAct
 import { ActionError, type ActionCallContext, type ActionClient, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 
 const context: ActionCallContext = { actor_id: "alice", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["read"] };
-const definition: ActionDefinition = { capability_id: "test:words", version: 2, operation: "query",
+const definition: ActionDefinition = { capability_id: "test:words", operation: "query",
   action: { title: "分词", description: "返回文本中的单词", kind: "query", effect: "read", scope: "project", audiences: ["mcp"],
     permissions: ["read"], subject_kinds: [], input_schema: { type: "string", minLength: 1 },
     output_schema: { type: "array", items: { type: "string" } } } };
@@ -40,10 +40,10 @@ test("MCP adapts scalar and array contracts without inventing a session or accep
 });
 
 test("MCP names are stable, distinguish normalized identities, and a custom alias two actions share lists neither without failing", async () => {
-  const reference = { capability_id: "x".repeat(150), version: 1 };
+  const reference = { capability_id: "x".repeat(150) };
   assert.ok(actionMcpToolName(reference).length <= 128);
   assert.equal(actionMcpToolName(reference), actionMcpToolName({ ...reference }));
-  assert.notEqual(actionMcpToolName({ capability_id: "test:a", version: 1 }), actionMcpToolName({ capability_id: "test_a", version: 1 }));
+  assert.notEqual(actionMcpToolName({ capability_id: "test:a" }), actionMcpToolName({ capability_id: "test_a" }));
   const service = new ActionService();
   const second = { ...definition, capability_id: "test:second" };
   service.registerProvider({ provider: { provider_id: "words", title: "Words", kind: "system" }, definitions: [definition, second],
@@ -53,18 +53,18 @@ test("MCP names are stable, distinguish normalized identities, and a custom alia
   assert.deepEqual(await ports.tools, []);
 });
 
-test("the public action tool name is molis_work_v1_action_<action>__v<version>, with the long-name rule of every MCP tool name", () => {
+test("the public action tool name is molis_work_v1_action_<action>, with the long-name rule of every MCP tool name", () => {
   // The example in docs/mcp.md.
-  assert.equal(molisWorkActionToolName({ capability_id: "goals.list", version: 1 }), "molis_work_v1_action_goals.list__v1");
+  assert.equal(molisWorkActionToolName({ capability_id: "goals.list" }), "molis_work_v1_action_goals.list");
   assert.equal(MOLIS_WORK_ACTION_TOOL_PREFIX, "molis_work_v1_action_");
   // The prefix is part of the identity that is normalized and capped, so a long action id still gives a legal, stable, distinct name.
-  const long = { capability_id: "x".repeat(150), version: 2 };
+  const long = { capability_id: "x".repeat(150) };
   assert.ok(molisWorkActionToolName(long).length <= 128);
   assert.match(molisWorkActionToolName(long), /^molis_work_v1_action_x+_[0-9a-f]{16}$/u);
   assert.equal(molisWorkActionToolName(long), molisWorkActionToolName({ ...long }));
-  assert.notEqual(molisWorkActionToolName({ capability_id: "test:a", version: 1 }), molisWorkActionToolName({ capability_id: "test_a", version: 1 }));
+  assert.notEqual(molisWorkActionToolName({ capability_id: "test:a" }), molisWorkActionToolName({ capability_id: "test_a" }));
   // The name that a client asks for is the one the generic rule gives to the prefixed id, and differs from the unprefixed tool name.
-  const reference = { capability_id: "test:words", version: 2 };
+  const reference = { capability_id: "test:words" };
   assert.equal(molisWorkActionToolName(reference), actionMcpToolName({ ...reference, capability_id: "molis_work_v1_action_test:words" }));
   assert.notEqual(molisWorkActionToolName(reference), actionMcpToolName(reference));
 });
@@ -74,7 +74,7 @@ test("W3-09-2-01: the public MCP adapter hides an unavailable granted action whi
   const service = new ActionService();
   service.registerProvider({ provider: { provider_id: "words", title: "Words", kind: "system" }, definitions: [definition],
     handlers: [{ ...definition, availability: () => ({ available: false, code: "actions.plugin_disabled", reason: "插件已停用" }), handle: () => { ran++; return []; } }] });
-  const ports = createActionMcpPorts({ service, context: () => ({ ...context, allowed_actions: [{ capability_id: definition.capability_id, version: definition.version, provider_id: "words" }] }), serverInfo: { name: "actions", version: "1" } });
+  const ports = createActionMcpPorts({ service, context: () => ({ ...context, allowed_actions: [{ capability_id: definition.capability_id, provider_id: "words" }] }), serverInfo: { name: "actions", version: "1" } });
   assert.deepEqual(await ports.tools, []);
   await assert.rejects(ports.callTool(actionMcpToolName(definition), { input: "原文" }, { runtimeSessionId: null, runtimeSessionIdSource: null }),
     error => error instanceof ActionError && error.code === "actions.plugin_disabled" && error.message === "插件已停用");
@@ -121,7 +121,7 @@ test("createActionMcpPorts with known uses O(1) discoverOne on standard names, r
     context: () => caller,
     serverInfo: { name: "actions", version: "1" },
     toolName: molisWorkActionToolName,
-    known: wanted => wanted === name ? { capability_id: definition.capability_id, version: definition.version, provider_id: "words" } : undefined,
+    known: wanted => wanted === name ? { capability_id: definition.capability_id, provider_id: "words" } : undefined,
   });
   const ok = await ports.callTool(name, { input: "one two" }, { runtimeSessionId: null, runtimeSessionIdSource: null });
   assert.ok(typeof ok !== "string");
@@ -145,7 +145,7 @@ test("createActionMcpPorts with known uses O(1) discoverOne on standard names, r
     context: () => caller,
     serverInfo: { name: "actions", version: "1" },
     toolName: molisWorkActionToolName,
-    known: wanted => wanted === name ? { capability_id: definition.capability_id, version: definition.version, provider_id: "words" } : undefined,
+    known: wanted => wanted === name ? { capability_id: definition.capability_id, provider_id: "words" } : undefined,
   });
   await assert.rejects(ambiguousPorts.callTool(name, { input: "conflict" }, { runtimeSessionId: null, runtimeSessionIdSource: null }), { code: "actions.provider_ambiguous" });
 
@@ -154,7 +154,7 @@ test("createActionMcpPorts with known uses O(1) discoverOne on standard names, r
     context: () => caller,
     serverInfo: { name: "actions", version: "1" },
     toolName: () => "collision",
-    known: wanted => wanted === "collision" ? { capability_id: definition.capability_id, version: definition.version, provider_id: "words" } : undefined,
+    known: wanted => wanted === "collision" ? { capability_id: definition.capability_id, provider_id: "words" } : undefined,
   });
   // A naming function that names both actions (and their provider-qualified names) alike can tell them apart by no name: neither gets it.
   await assert.rejects(customAliasPorts.callTool("collision", { input: "conflict" }, { runtimeSessionId: null, runtimeSessionIdSource: null }), { code: "actions.mcp_unavailable" });
@@ -175,7 +175,7 @@ test("W1-f: two providers' same-named actions list as two tools named with their
   const ports = createActionMcpPorts({ service, context: () => ({ ...context, locale: "en" }), serverInfo: { name: "actions", version: "1" }, toolName: molisWorkActionToolName });
   const listed = await handleMcpMessage({ id: 1, method: "tools/list", params: {} }, ports);
   const tools = (listed!.result as { tools: Array<{ name: string; description: string }> }).tools;
-  const qualified = (provider: string) => molisWorkActionToolName({ capability_id: `${provider}.${definition.capability_id}`, version: definition.version });
+  const qualified = (provider: string) => molisWorkActionToolName({ capability_id: `${provider}.${definition.capability_id}` });
   assert.deepEqual(tools.map(tool => tool.name).sort(), [qualified("words-a"), qualified("words-b"), molisWorkActionToolName(other)].sort());
   assert.ok(!tools.some(tool => tool.name === molisWorkActionToolName(definition)), "the shared plain name goes to neither provider");
   assert.match(tools.find(tool => tool.name === qualified("words-b"))!.description, /Provider: Words B$/);

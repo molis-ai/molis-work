@@ -59,27 +59,27 @@ test("Runtime state tools record progress and close without applying user identi
     };
     runtime = new MolisWorkServer("runtime", connection, runtimeHost, host);
     const project_id = project.project_id;
-    const created = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.create__v1", { title: "内部试用故事", outcome: "玩家能走完开场", idempotency_key: "intent-state",
+    const created = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.create", { title: "内部试用故事", outcome: "玩家能走完开场", idempotency_key: "intent-state",
     }));
     const goal_id = created.goal.goal_id as string;
-    await runtime.callTool("molis_work_v1_action_goals.events.configure__v1", { goal_id, idempotency_key: "cfg-state",
+    await runtime.callTool("molis_work_v1_action_goals.events.configure", { goal_id, idempotency_key: "cfg-state",
       types: [localType()],
     });
     // The requirement is the platform's (contract-design §10).
     const projectRef = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
     await host.withProject(projectRef, open => goalApplicationOf(open).setRequirements(project_id, goal_id, [{ requirement_id: "playable", statement: "有一段能走完的开场" }]));
-    const reported = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.events.report__v1", { goal_id, idempotency_key: "report-state",
+    const reported = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.events.report", { goal_id, idempotency_key: "report-state",
       events: [{
         type_id: "story-delivery", type_version: 1, title: "做出了开场",
         fields: { piece: "洞穴开场" },
       }],
     }));
-    const progress = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.progress.record__v1", { goal_id, idempotency_key: "progress-1",
+    const progress = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.progress.record", { goal_id, idempotency_key: "progress-1",
       based_on_cursor: reported.events[0].journal_seq,
       summary: "开场可玩", next_step: "等用户确认",
     }));
     assert.equal(progress.progress_summary.stale, false);
-    const asked = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.decisions.request__v1", { goal_id, idempotency_key: "ask-1",
+    const asked = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.decisions.request", { goal_id, idempotency_key: "ask-1",
       question: "开场是否可以内部试用？",
       options: [
         { option_id: "yes", label: "可以", impact: "进入收尾" },
@@ -93,7 +93,7 @@ test("Runtime state tools record progress and close without applying user identi
       (error: unknown) => error instanceof ActionError && error.code === "mcp.authority_denied",
     );
     // Identity is not an input of any action: a kind named in the arguments is dropped before Goals sees the call, and the report is the Runtime's own.
-    const faked = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.progress.record__v1", { goal_id, idempotency_key: "fake-user", actor_kind: "user",
+    const faked = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.progress.record", { goal_id, idempotency_key: "fake-user", actor_kind: "user",
       based_on_cursor: reported.events[0].journal_seq, summary: "伪造用户",
     }));
     assert.doesNotMatch(JSON.stringify(faked), /"actor_kind":"user"/u);
@@ -114,8 +114,8 @@ test("Runtime state tools record progress and close without applying user identi
     // The person accepts the requirement on the platform (contract-design §10).
     await host.withProject(projectRef, open => goalApplicationOf(open).decide(project_id, goal_id, ["playable"]));
 
-    const ready = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.state.read__v1", { goal_id })) as GoalEventStateView;
-    const closed = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.closure.submit__v1", { goal_id, idempotency_key: "close-1", kind: "complete",
+    const ready = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.state.read", { goal_id })) as GoalEventStateView;
+    const closed = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.closure.submit", { goal_id, idempotency_key: "close-1", kind: "complete",
       reason: "开场已支持且用户已确认", result: "可内部试用",
       expected_config_version: ready.config.version,
       expected_agreement_version: ready.agreement.version,
@@ -125,7 +125,7 @@ test("Runtime state tools record progress and close without applying user identi
 
     await runtime.close();
     runtime = new MolisWorkServer("runtime", connection, runtimeHost, host);
-    const reopened = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.state.read__v1", { goal_id })) as GoalEventStateView;
+    const reopened = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.state.read", { goal_id })) as GoalEventStateView;
     assert.equal(reopened.owner?.kind, "event_work");
     assert.equal(reopened.completion_effect, true);
     assert.equal(reopened.work_status, "completed");
@@ -136,20 +136,20 @@ test("Runtime state tools record progress and close without applying user identi
     }), false), project_id).invoke(goalsActions.snapshot, {});
     assert.equal("claims" in persisted, false, "the retired claim protocol has no state");
 
-    const progressEvent = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.events.read__v1", { goal_id, event_id: progress.event_id,
+    const progressEvent = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.events.read", { goal_id, event_id: progress.event_id,
     }));
     assert.equal(progressEvent.payload.operation, "progress_summary");
     assert.equal(progressEvent.payload.summary, "开场可玩");
 
-    const beforeClose = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.events.list__v1", { goal_id, limit: 100 }));
+    const beforeClose = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.events.list", { goal_id, limit: 100 }));
     await assert.rejects(
-      () => runtime!.callTool("molis_work_v1_action_goals.closure.submit__v1", { goal_id, idempotency_key: "close-invalid", kind: "not-a-valid-kind",
+      () => runtime!.callTool("molis_work_v1_action_goals.closure.submit", { goal_id, idempotency_key: "close-invalid", kind: "not-a-valid-kind",
         reason: "非法枚举必须拒绝", expected_config_version: ready.config.version,
         expected_agreement_version: ready.agreement.version,
       }),
       { code: "actions.input_invalid" },
     );
-    const afterInvalid = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.events.list__v1", { goal_id, limit: 100 }));
+    const afterInvalid = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.events.list", { goal_id, limit: 100 }));
     assert.equal(afterInvalid.events.length, beforeClose.events.length);
   } finally {
     await runtime?.close();
@@ -160,7 +160,7 @@ test("Runtime state tools record progress and close without applying user identi
   }
 });
 
-test("Runtime agree with an unknown field and close with an omitted version are refused with no write", async () => {
+test("Runtime agree with an unknown field and close with an omitted kind are refused with no write", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-mcp-goal-events-unknown-"));
   const homeDirectory = join(directory, "home");
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory });
@@ -181,15 +181,14 @@ test("Runtime agree with an unknown field and close with an omitted version are 
       homeDirectory,
       runtimeContext: { runtime_id: "codex", stable_work_context_id: "thread-unknown", host_declares_stable: true },
     }, host);
-    const project_id = project.project_id;
-    const created = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.create__v1", { title: "未知字段", outcome: "原结果", idempotency_key: "intent-unknown",
+    const created = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.create", { title: "未知字段", outcome: "原结果", idempotency_key: "intent-unknown",
     }));
     const goal_id = created.goal.goal_id as string;
-    await runtime.callTool("molis_work_v1_action_goals.events.configure__v1", { goal_id, idempotency_key: "cfg-unknown", types: [localType()],
+    await runtime.callTool("molis_work_v1_action_goals.events.configure", { goal_id, idempotency_key: "cfg-unknown", types: [localType()],
     });
-    const state = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.state.read__v1", { goal_id })) as GoalEventStateView;
+    const state = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.state.read", { goal_id })) as GoalEventStateView;
     await assert.rejects(
-      () => runtime!.callTool("molis_work_v1_action_goals.agreement.set__v1", { goal_id, idempotency_key: "agree-unknown",
+      () => runtime!.callTool("molis_work_v1_action_goals.agreement.set", { goal_id, idempotency_key: "agree-unknown",
         expected_config_version: state.config.version,
         expected_agreement_version: state.agreement.version,
         outcome: "新结果",
@@ -199,14 +198,19 @@ test("Runtime agree with an unknown field and close with an omitted version are 
       { code: "goals.event_agreement.unauthorized_change" },
     );
     await assert.rejects(
-      () => runtime!.callTool("molis_work_v1_action_goals.closure.submit__v1", { goal_id, idempotency_key: "close-omit", kind: "complete",
-        reason: "漏掉约定版本", expected_config_version: state.config.version,
+      () => runtime!.callTool("molis_work_v1_action_goals.closure.submit", { goal_id, idempotency_key: "close-omit-kind",
+        reason: "缺少收尾类型", expected_config_version: state.config.version,
       }),
       { code: "actions.input_invalid" },
     );
-    const after = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.state.read__v1", { goal_id })) as GoalEventStateView;
+    const after = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.state.read", { goal_id })) as GoalEventStateView;
     assert.equal(after.agreement.outcome, "原结果");
     assert.equal(after.observed_event_cursor, state.observed_event_cursor);
+    // Decision 70 (b2-bp-goals dc212537ec): expected_agreement_version is optional on closure submit (last-write-wins when omitted).
+    const closedWithoutVersion = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.closure.submit", { goal_id, idempotency_key: "close-omit-version", kind: "complete",
+      reason: "省略约定版本仍可提交", expected_config_version: state.config.version,
+    })) as GoalEventClosureResult;
+    assert.equal(closedWithoutVersion.recorded, true);
   } finally {
     await runtime?.close();
     await served?.close();
@@ -240,15 +244,15 @@ test("MCP agreement_change request keeps request-time commitment; later related 
     }, host);
     management = new MolisWorkServer("management", connection, null, host);
     const project_id = project.project_id;
-    const created = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.create__v1", { title: "精确授权", outcome: "用户能完成真实购买", idempotency_key: "intent-stale-mcp",
+    const created = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.create", { title: "精确授权", outcome: "用户能完成真实购买", idempotency_key: "intent-stale-mcp",
     }));
     const goal_id = created.goal.goal_id as string;
-    await runtime.callTool("molis_work_v1_action_goals.events.configure__v1", { goal_id, idempotency_key: "cfg-stale-mcp", types: [localType()],
+    await runtime.callTool("molis_work_v1_action_goals.events.configure", { goal_id, idempotency_key: "cfg-stale-mcp", types: [localType()],
     });
     // The requirement is the platform's (contract-design §10); the request below proposes a new outcome only.
     const projectRef = molisWorkHostProjectReference({ projectId: project_id, databasePath: project.database_path });
     await host.withProject(projectRef, open => goalApplicationOf(open).setRequirements(project_id, goal_id, [{ requirement_id: "r-five", statement: "真实购买" }]));
-    const asked = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.decisions.request__v1", { goal_id, idempotency_key: "ask-change-mcp",
+    const asked = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.decisions.request", { goal_id, idempotency_key: "ask-change-mcp",
       question: "把结果改成也能退货",
       options: [
         { option_id: "yes", label: "同意", impact: "按所展示内容应用" },
@@ -259,13 +263,13 @@ test("MCP agreement_change request keeps request-time commitment; later related 
     }));
     // It commits to the outcome it would replace, and to nothing on the platform's requirement list (§10.9 question 3).
     assert.deepEqual(asked.decision_request.commitment, { outcome: "用户能完成真实购买", requirements: [] });
-    const beforeChange = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.state.read__v1", { goal_id })) as GoalEventStateView;
+    const beforeChange = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.state.read", { goal_id })) as GoalEventStateView;
     const reviews = mcpGoalReviews(management, project_id, project.database_path);
     const original = await reviews.prepare(goalsActions.decide, { goal_id, idempotency_key: "approve-stale-mcp",
       request_id: asked.decision_request.request_id, selected_option_id: "yes", conclusion: "批准之前展示的结果变化",
       effects: [{ kind: "authorize_agreement_change" }] });
     // The management entry lists no Goals actions; it decides through its own tools only.
-    await assert.rejects(management.callTool("molis_work_v1_action_goals.agreement.set__v1", { goal_id }), { code: "mcp.tool_unknown" });
+    await assert.rejects(management.callTool("molis_work_v1_action_goals.agreement.set", { goal_id }), { code: "mcp.tool_unknown" });
     // This trusted user change is fixture setup: the outcome the approval was shown replacing no longer stands.
     await managementGoals(host.actionClient(projectRef), project_id).invoke(goalsActions.agree, {
       goal_id, idempotency_key: "change-stale-mcp",
@@ -273,11 +277,11 @@ test("MCP agreement_change request keeps request-time commitment; later related 
       expected_agreement_version: beforeChange.agreement.version,
       outcome: "用户能完成真实购买并看到收据",
     });
-    const beforeApprove = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.state.read__v1", { goal_id })) as GoalEventStateView;
+    const beforeApprove = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.state.read", { goal_id })) as GoalEventStateView;
     await assert.rejects(
       () => reviews.submit(original), { code: "actions.conflict" },
     );
-    const afterApprove = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.state.read__v1", { goal_id })) as GoalEventStateView;
+    const afterApprove = JSON.parse(await runtime.callTool("molis_work_v1_action_goals.state.read", { goal_id })) as GoalEventStateView;
     assert.equal(afterApprove.goal_event_cursor, beforeApprove.goal_event_cursor);
     assert.equal(afterApprove.agreement.outcome, "用户能完成真实购买并看到收据");
     assert.equal(afterApprove.applied_decisions.length, beforeApprove.applied_decisions.length);

@@ -15,7 +15,7 @@ export function findGoalPromotionProvider(views: readonly ActionView[]): GoalPro
     const role = workItemPromotionRoleOf(view.action);
     if (!role || !view.availability.available) continue;
     const group = byProvider.get(view.provider.provider_id) ?? {};
-    group[role] = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+    group[role] = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
     byProvider.set(view.provider.provider_id, group);
   }
   for (const group of byProvider.values()) {

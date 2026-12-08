@@ -7,6 +7,11 @@
  * Bundled into the worker: nothing but this directory.
  */
 import type { ExtensionHostDatabaseBridge, ExtensionHostTransaction } from "./database-bridge-types.js";
+import { sendHandlesAs } from "./marshal.js";
+
+/** Maps frozen worker-side transaction / row handle objects back to their opaque Host-issued tokens without adding enumerable keys. */
+const handleTokens = new WeakMap<object, string>();
+sendHandlesAs(value => handleTokens.get(value));
 
 const thenable = (value: unknown): value is PromiseLike<unknown> => !!value && (typeof value === "object" || typeof value === "function")
   && typeof (value as { then?: unknown }).then === "function";
@@ -19,7 +24,15 @@ function asyncRequired(value: PromiseLike<unknown>, message: string): Error {
 
 export function adaptFromHost(tag: string, bridged: Record<string, unknown>): unknown {
   if (tag === "database") return database(bridged as ExtensionHostDatabaseBridge);
+  if (tag === "route_control") return routeControlHandle(bridged);
   throw new Error(`The ExtensionHost does not know the bridged service ${tag}`);
+}
+
+function routeControlHandle(bridged: Record<string, unknown>) {
+  const { token, ...members } = bridged;
+  const control = Object.freeze(members);
+  if (typeof token === "string") handleTokens.set(control, token);
+  return control;
 }
 
 function database(bridge: ExtensionHostDatabaseBridge) {
@@ -57,7 +70,7 @@ function ownErrors(host: (call: <R>(code: () => R) => R) => void): void {
 }
 
 function transactionHandle(transaction: ExtensionHostTransaction) {
-  return Object.freeze({
+  const handle = Object.freeze({
     get: transaction.get, all: transaction.all, run: transaction.run,
     ...(transaction.journal ? { journal: transaction.journal } : {}),
     get decision() { return transaction.decision(); },
@@ -72,4 +85,6 @@ function transactionHandle(transaction: ExtensionHostTransaction) {
       return value;
     },
   });
+  handleTokens.set(handle, transaction.token);
+  return handle;
 }

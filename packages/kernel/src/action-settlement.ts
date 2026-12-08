@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
+import { isDeepStrictEqual } from "node:util";
 import { requireSynchronous, type ActionCallContext, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { currentCallId, insideHandler, newCallId, withCallId, withCallIdSync } from "./call-scope.js";
@@ -25,6 +26,8 @@ export interface CallDescription extends ActionReference {
 export type CallOutcome = ({ readonly ok: true } | { readonly ok: false; readonly code?: string; readonly message: string; readonly refused?: true }) & {
   /** The input's fields the action does not declare, dropped before its handler (batch 113 W1-b): names only, for a developer's diagnostic. */
   readonly undeclared_fields?: readonly string[];
+  /** A command's result did not fit its `output_schema` and was handed over as it is (decision 70): paths and constraints only, for a developer's diagnostic. */
+  readonly output_mismatch?: readonly string[];
 };
 /** What the caller passed, as the exits are told it: once the action is known, its declared fields only, and the names of those dropped. */
 export interface CallInput { value: unknown; undeclared_fields?: readonly string[] }
@@ -69,7 +72,7 @@ export function effectGuard(context: ActionCallContext, reference: ActionReferen
   const assertAuthority = (target?: ActionReference, requiredPermissions?: readonly string[]) => outsideDirectoryPass(() => {
     assertCurrent();
     assertCurrentAuthority(context, reference, requiredPermissions ? [...new Set([...permissions, ...requiredPermissions])] : permissions);
-    if (target && (target.capability_id !== reference.capability_id || target.version !== reference.version || target.provider_id !== reference.provider_id)) assertCurrentAuthority(context, target, requiredPermissions);
+    if (target && (target.capability_id !== reference.capability_id || target.provider_id !== reference.provider_id)) assertCurrentAuthority(context, target, requiredPermissions);
     assertCurrent();
   });
   return { assert_authority_current: assertAuthority, beforeEffect: async () => {
@@ -89,6 +92,14 @@ const started = new WeakSet<object>();
  */
 export function startHandler<R>(call: object, enter: () => R): R { started.add(call); return insideHandler(enter); }
 
+/** Commands whose result did not fit their `output_schema`, keyed like `started`: where it did not fit, for the diagnostic call log. */
+const outputMismatches = new WeakMap<object, readonly string[]>();
+/**
+ * A command's result that does not fit its declared shape is still its result: its work is done and may have been paid for (decision 70),
+ * so it is handed over as it is and only noted here, as paths and constraints, never values, for the developer who wrote it.
+ */
+export function noteOutputMismatch(call: object, where: readonly string[]): void { outputMismatches.set(call, where); }
+
 interface HandlerOrigin {
   readonly execution: ActionExecutionContext;
   readonly active: () => boolean;
@@ -100,7 +111,7 @@ export function isActiveNestedAction(context: ActionCallContext): boolean {
   const origin = handlers.getStore();
   return !!origin && origin.active() && !origin.execution.signal?.aborted
     && context.actor_id === origin.execution.actor_id && context.audience === origin.execution.audience
-    && context.project_id === origin.execution.project_id && context.actor_kind === origin.execution.actor_kind
+    && context.project_id === origin.execution.project_id && isDeepStrictEqual(context.principal, origin.execution.principal)
     && context.runtime_session_id === origin.execution.runtime_session_id && context.plugin_install_id === origin.execution.plugin_install_id
     && context.host_plugin === origin.execution.host_plugin && "beforeEffect" in context
     && context.beforeEffect === origin.execution.beforeEffect;
@@ -160,8 +171,8 @@ interface Settling {
 
 function report(settling: Settling, told: CallOutcome, result?: unknown): void {
   const { reports, call } = settling;
-  const dropped = settling.input?.undeclared_fields;
-  const outcome: CallOutcome = dropped?.length ? { ...told, undeclared_fields: dropped } : told;
+  const dropped = settling.input?.undeclared_fields, mismatch = told.ok ? outputMismatches.get(call) : undefined;
+  const outcome: CallOutcome = { ...told, ...(dropped?.length ? { undeclared_fields: dropped } : {}), ...(mismatch?.length ? { output_mismatch: mismatch } : {}) };
   if (!reports?.settled && !reports?.observed) return;
   let action: CallDescription;
   try { action = settling.describe(call); } catch { return; /* A failed record never changes the call. */ }

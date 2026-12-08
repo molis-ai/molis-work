@@ -13,7 +13,7 @@ const draft = { source: "draft" } as const;
 const pack = { source: "package", owner: pluginTextOwner({ plugin_uuid: "fb449477-ade9-4b56-8de1-4e04587b3059", ui: { locales: { text_prefix: "weekly" } } }) } as const;
 const draftRole: RoleTemplate = { title: { literal: "Draft role" }, instructions: "" };
 const packageRole: RoleTemplate = { title: { key: "weekly.role.editor" }, instructions: "" };
-const action = { capability_id: "notes.list", version: 1, provider_id: "system.connectors#mcp:notes" };
+const action = { capability_id: "notes.list", provider_id: "system.connectors#mcp:notes" };
 const skill = { pack: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", skill_id: "draft-summary" };
 
 function assertProblem(value: unknown, path: string, reason: RegExp, options: RoleTemplateInspectionOptions = draft): void {
@@ -50,12 +50,12 @@ test("SPC-C06: the caller selects the text mode and package owner for every refe
   assertProblem({ ...packageRole, title: { key: "weekly.role.editor", owner: pack.owner.owner } }, "$.title", /不能写 owner/u, pack);
 });
 
-test("SPC-C06: TextRef keeps its shared exclusivity, argument and length rules", () => {
+test("SPC-C06: TextRef keeps its shared exclusivity and argument rules and accepts long literals", () => {
   assertProblem({ ...packageRole, title: { key: "weekly.role.editor", literal: "Both" } }, "$.title", /只能写一个/u, pack);
   assertProblem({ ...packageRole, materials: { key: "weekly.role.materials", args: [{ name: "count", kind: "number" }] } }, "$.materials", /有限的数字/u, pack);
   const count = { name: "count", kind: "number", number: 1 };
   assertProblem({ ...packageRole, outputs: { key: "weekly.role.outputs", args: [count, count] } }, "$.outputs", /重复的 name/u, pack);
-  assertProblem({ ...draftRole, title: { literal: "🧪".repeat(1001) } }, "$.title", /2000/u);
+  assert.deepEqual(inspectRoleTemplate({ ...draftRole, title: { literal: "🧪".repeat(1001) } }, draft), []);
   assert.deepEqual(inspectRoleTemplate({ ...packageRole, title: { key: "weekly.role.editor", literal: undefined } }, pack), []);
 });
 
@@ -74,7 +74,7 @@ test("SPC-C06: tool lists preserve inheritance, explicit emptiness and Host name
   }
   const hostTools = Array.from({ length: 100 }, (_, index) => `tool-${index}`);
   assert.deepEqual(inspectRoleTemplate({ ...draftRole, host_tools: hostTools }, draft), []);
-  assertProblem({ ...draftRole, host_tools: [...hostTools, "extra"] }, "$.host_tools", /工具范围/u);
+  assert.deepEqual(inspectRoleTemplate({ ...draftRole, host_tools: [...hostTools, "extra"] }, draft), []);
   assertProblem({ ...draftRole, host_tools: ["ask-user", "ask-user"] }, "$.host_tools", /重复/u);
   assertProblem({ ...draftRole, host_tools: ["Ask_User"] }, "$.host_tools", /工具范围/u);
   assertProblem({ ...draftRole, host_tools: new Array<string>(1) }, "$.host_tools", /bounded JSON/u);
@@ -82,20 +82,20 @@ test("SPC-C06: tool lists preserve inheritance, explicit emptiness and Host name
 
 test("SPC-C06: action tools reuse exact parser rules and refuse extra fields", () => {
   const maxProvider = "🧪".repeat(256);
-  const actions = Array.from({ length: 100 }, (_, index) => ({ ...action, version: index + 1 }));
+  const actions = Array.from({ length: 100 }, (_, index) => ({ ...action, capability_id: `notes.list.${index + 1}` }));
   assert.deepEqual(inspectRoleTemplate({ ...draftRole, action_tools: actions }, draft), []);
   assert.deepEqual(inspectRoleTemplate({ ...draftRole, action_tools: [{ ...action, provider_id: maxProvider }] }, draft), []);
-  assertProblem({ ...draftRole, action_tools: [...actions, { ...action, version: 101 }] }, "$.action_tools", /100/u);
+  assert.deepEqual(inspectRoleTemplate({ ...draftRole, action_tools: [...actions, { ...action, capability_id: "notes.list.101" }] }, draft), []);
   assertProblem({ ...draftRole, action_tools: [action, action] }, "$.action_tools", /Duplicate/u);
   for (const reference of [
-    { capability_id: action.capability_id, version: action.version },
+    { capability_id: action.capability_id },
     { ...action, capability_id: "bad capability" },
-    { ...action, version: Number.MAX_SAFE_INTEGER + 1 },
     { ...action, provider_id: `${maxProvider}x` },
     { ...action, provider_id: "system.connectors\u0000" },
   ]) {
     assertProblem({ ...draftRole, action_tools: [reference] }, "$.action_tools", /exact identity/u);
   }
+  assertProblem({ ...draftRole, action_tools: [{ ...action, version: 1 }] }, "$.action_tools[0].version", /不认识字段/u);
   assertProblem({ ...draftRole, action_tools: [{ ...action, approval: true }] }, "$.action_tools[0].approval", /不认识字段/u);
 });
 

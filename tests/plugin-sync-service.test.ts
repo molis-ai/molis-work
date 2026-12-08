@@ -6,9 +6,9 @@ import type { SyncAggregateDefinition } from '@molis-ai/molis-work-contracts/pla
 import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plugin';
 
 const manifest: PluginManifest = {
-  plugin_uuid: '275d656c-e3bd-47e0-9c40-d293ac8da8d2', version: '1', name: 'Sync', kind: 'app',
-  publisher: { publisher_id: 'example', signature: 'example' },
-  entrypoints: [], permissions: [], capabilities: {provides: [], consumes: []},
+  plugin_uuid: '275d656c-e3bd-47e0-9c40-d293ac8da8d2', name: 'Sync', kind: 'app',
+  publisher: { publisher_id: 'example' },
+  entrypoints: [], permissions: [], capabilities: {provides: []},
   artifacts: {produces: [], consumes: []}, ui: {contributions: []},
   sync: {protocol_version: 1, collections: [{id: 'records', title: 'Records', schema_version: 1, requires: [], aggregates:[{kind:'record',table:'records',columns:['id','project_id','body'],children:[]}]}]},
 };
@@ -46,7 +46,7 @@ test('sync admission freezes accepted owner declarations and rejects a stopped a
 
 test('custom trackers cannot join across project partitions or read platform metadata', () => {
   const {client, calls} = setup();
-  const create = () => ({read: () => null, apply() {}});
+  const create = () => ({read: () => null, apply() {}, authorizeKey() {}});
   assert.throws(() => client.collection('records', {create, tracking: [{table: 'molis_storage_space', key:[{column:'space_id'}]}]}));
   assert.throws(() => client.collection('records', {create, tracking: [{table: 'records',key:[{column:'id'}],lookup:{table:'records',match:[{column:'id',rowColumn:'id'}]}}]}));
   assert.equal(calls(), 0);

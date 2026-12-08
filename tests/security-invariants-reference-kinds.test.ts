@@ -60,12 +60,12 @@ test("S-32 RAC-650 at most the SDK's limit of kinds reach the schema, each insta
 });
 
 const view = (provider: Partial<ActionView["provider"]>, action: Partial<ActionView["action"]>, available = true): ActionView => ({
-  capability_id: `${provider.provider_id}.${action.title}`, version: 1, operation: "query", availability: available ? { available: true } : { available: false, code: "actions.plugin_disabled", reason: "停用" },
+  capability_id: `${provider.provider_id}.${action.title}`, operation: "query", availability: available ? { available: true } : { available: false, code: "actions.plugin_disabled", reason: "停用" },
   provider: { provider_id: "p", title: "插件", kind: "plugin", ...provider },
   action: { title: "a", description: "a", kind: "query", effect: "read", scope: "project", audiences: ["user", "agent"], permissions: [], subject_kinds: [], input_schema: { type: "object" }, ...action } as ActionView["action"] });
 const offering = (provider: Partial<ActionView["provider"]>, kind: string, title: string, read = true, available = true): ActionView[] => {
-  const search = defineSearchEntriesAction(`${provider.provider_id}.search`, 1, [{ kind, title, surface: "s" }], title, []).action;
-  const reader = defineSubjectContextAction(`${provider.provider_id}.subject.read`, 1, kind, title, []).action;
+  const search = defineSearchEntriesAction(`${provider.provider_id}.search`, [{ kind, title, surface: "s" }], title, []).action;
+  const reader = defineSubjectContextAction(`${provider.provider_id}.subject.read`, kind, title, []).action;
   return [view(provider, search, available), ...(read ? [view(provider, reader, available)] : [])];
 };
 
@@ -104,8 +104,8 @@ test("S-32 another project's plugin is not in this project's round, and only the
     const b = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "B", actor_id: "user" }));
     const refA = molisWorkHostProjectReference({ projectId: a.project_id, databasePath: a.database_path });
     const refB = molisWorkHostProjectReference({ projectId: b.project_id, databasePath: b.database_path });
-    const search = defineSearchEntriesAction("example.notes.search", 1, [{ kind: "x_note", title: "笔记", surface: "notes" }], "笔记", []);
-    const reader = defineSubjectContextAction("example.notes.subject.read", 1, "x_note", "笔记", []);
+    const search = defineSearchEntriesAction("example.notes.search", [{ kind: "x_note", title: "笔记", surface: "notes" }], "笔记", []);
+    const reader = defineSubjectContextAction("example.notes.subject.read", "x_note", "笔记", []);
     await host.withProject(refA, () => {
       host.actionRegistry(refA).registerProvider({ provider: { provider_id: "example-notes", title: "Notes", kind: "plugin", project_id: refA.project_id, plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" },
         definitions: [search, reader], handlers: [{ ...search, handle: () => ({ entries: [], next_cursor: null, collection_revision: "1" }) }, { ...reader, handle: () => null }] });
@@ -143,7 +143,7 @@ test("S-32 the round's list reaches the model bounded; the Host asks for it as t
   });
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const owner = { project_id: "questions", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-  const session = await adapter.createSession({ ...owner, workspace: "business", title: "Questions" });
+  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Questions" });
   const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
   const smuggled = { askUserReferenceKinds: [{ kind: "smuggled", title: "夹带的" }], reference_kinds: [{ kind: "smuggled", title: "夹带的" }] };
   const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, task: "看看", ...smuggled } as never);

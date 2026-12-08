@@ -6,7 +6,7 @@
 
 ## 一次典型调用
 
-根 apps/desktop/launchers/cli/main.ts 提供启动环境，Local Host 注入项目与安装操作，dispatchCli 分发命令；项目命令拿到 Host 造的受保护审阅管理调用者（`CliManagementActions`：本机这个人、出处 `management`，仅放行平台审批动作 `project.approvals.request.read@1` 与 `project.approvals.request.decide@1`；原写死的 7 个 Goals 命令已于第 44 批删除，PEQ-15）。JSON/file 输入解析与错误呈现留在 CLI，状态改变由实际 owner 完成。
+根 apps/desktop/launchers/cli/main.ts 提供启动环境，Local Host 注入项目与安装操作，dispatchCli 分发命令；项目命令拿到 Host 造的受保护审阅管理调用者（`CliManagementActions`：本机这个人、出处 `management`，仅放行平台审批动作 `project.approvals.request.read` 与 `project.approvals.request.decide`；原写死的 7 个 Goals 命令已于第 44 批删除，PEQ-15）。JSON/file 输入解析与错误呈现留在 CLI，状态改变由实际 owner 完成。
 
 所有命令端口（含 `plugin`）的同步抛错与异步拒绝都由 dispatchCli 输出一次现有错误文本并返回 1；成功时保留端口的返回码和输出。
 
@@ -56,10 +56,10 @@ node scripts/run-tests.mjs tests/cli-protocol.test.ts
 - 公开入口：`@molis-ai/molis-work-app-cli`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/app-host`。
 - 依赖：`@molis-ai/molis-work-contracts`。方向：apps → 组合根 → 公开合同（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
-  - 不是数据库入口：命令只调平台受保护审阅动作（`project.approvals.request.read@1`、`project.approvals.request.decide@1`），不在处理器里直接打开 Store；不自己构造调用者（身份与出处由 Host 的受保护管理端口定，`platform-plugin-imports` 守着 CLI 不 import 任何插件包；越权与绕路由 `tests/cli-goals-actions.test.ts` 的拒绝用例证明）。
+  - 不是数据库入口：命令只调平台受保护审阅动作（`project.approvals.request.read`、`project.approvals.request.decide`），不在处理器里直接打开 Store；不自己构造调用者（身份与出处由 Host 的受保护管理端口定，`platform-plugin-imports` 守着 CLI 不 import 任何插件包；越权与绕路由 `tests/cli-goals-actions.test.ts` 的拒绝用例证明）。
   - JSON 与文件输入的解析、错误呈现留在 CLI；状态变化由实际 owner 完成。
   - 参数优先级、输出格式与退出码按 `src/protocol.ts`，改动同步更新协议测试。
-  - 项目命令必须有明确的 `--db PATH`，没有默认路径：不按当前目录猜库，没给（缺值、空白，或后面紧跟另一个 `--` 旗标）就在打开任何东西之前报错。
+  - 项目命令必须明确指出项目：`--project <项目 ID 或名称>` 从这个 Home 的目录库里找项目库（ID 优先；同名的多个项目一律拒绝，并列出各自的 ID），或 `--db PATH` 直接给库的路径；两个都给时必须指同一个库。没有默认路径：不按当前目录猜库，都没给（缺值、空白，或后面紧跟另一个 `--` 旗标）就在打开任何东西之前报错（BLIND-15）。
 项目管理命令的 Local Host 接线会只读匹配当前 Home 目录；登记数据库借常驻 Host（`MOLIS_WORK_WEB_URL`）执行，别名使用目录路径。未连接或独立数据库保留进程内执行；明确拒绝、取消、送出后结果未知不回退。`--db`、JSON 与成功 stdout 格式保持。
 
 只有实际进入本地后备时，Home 内（含路径别名）或本 Home 登记的数据库才取得同一 Home owner，并随该 Host 关闭而释放；快照或恢复占用 Home 期间在打开运行环境前拒绝。外部独立数据库不绑定无关 Home。管理入口门禁要求准确的 Home 分类、owner 前置和原唯一受保护动作端口，不能删掉 guard 或改回无 owner 的后备。

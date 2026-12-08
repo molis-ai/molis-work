@@ -50,7 +50,7 @@ interface Mainline {
 - **事项只是容器（MLN-22）。** 合同里只有名字、由哪个对象变成、装了什么、排在哪；没有状态流、负责人、截止、评论。已完成只是排列的一部分（收进「已完成」折叠区），不是事项的状态：由插件对象变成的事项是否「完成」向主人读，用户确认后才收进去。
 - **每人每项目一条主线**，本人、项目从调用上下文取；第一次读时给出默认三组、空事项。
 - **一个对象只变成一件事项**：同一 `source` 再「设为事项」返回已有那件。
-- 名字最多 120 字；分组最多 20 个；一条主线最多 500 件**未完成**事项；一件事项最多装 500 个对象。超出时拒绝并说明（`mainline.limit`）。已完成的不计入上限，读取只给最近 100 件和总数。
+- 每件事项可以继续装入调用方可读的对象。挂载按加入时间、对象种类和 ID 稳定分页，调用方可选择页长。
 - **当前事项按人与项目各一件**，不按窗口；每个窗口自己的工作台状态归第 37 批。最近切过的列表后写为准。
 
 ## 3. 动作（`system.mainline`，项目范围）
@@ -76,7 +76,7 @@ interface Mainline {
 | `mainline.items.remove@1` | `{ item_id }` | 从主线移出：删容器和它的「装进」关联，不删装的对象、不删来源对象（MLN-10） |
 | `mainline.groups.edit@1` | `{ op: "add" \| "rename" \| "delete" \| "move", ... }` | 删组时组里的事项并到相邻的组（前一组，没有前一组就后一组），一件不丢（MLN-04） |
 | `mainline.switch@1` | `{ item_id: string \| null }` | 切换当前事项；`null` 是不选事项；更新最近切过 |
-| `mainline.items.contents@1`（查询） | `{ item_id }` → `{ held: ActionSubject[], related: [{ source, subjects }], issues }` | 「这件事的东西」：装进的对象，加上来源插件声明的自家关联（以调用方身份调一次）；只给引用，标题与形态由组合服务取 |
+| `mainline.items.contents@1`（查询） | `{ item_id, page_size?, cursor? }` → `{ held: ActionSubject[], next_cursor, related: [{ source, subjects }], issues }` | 每页给出装入的对象引用，末页的游标为 `null`。首页以调用方身份读取来源插件的关联和问题。标题与形态由组合服务取 |
 
 **「装进事项」的 placement 关联**（批次文件：用 placement 已有的 `placement_relation` 声明写，声明方是主线服务）。主线服务在自己的提供方上声明关联 `holds` 的五步，输入输出照 `defineTaskServesAction` 的写法在合同里固定：
 
@@ -167,7 +167,7 @@ CREATE INDEX mainline_holds_subject ON mainline_holds (owner_actor_id, project_i
 | 10 升级与数据 | 新库版本 1；金样随升级回放重生 |
 | 11 成果与过程项 | 不涉及 |
 | 12 页面、外壳与文字 | 本批不出界面；默认分组名存 `default` 键，不存译文 |
-| 13 错误 | `mainlineErrors` 加 `conflict`、`limit`、`item_missing`、`subject_unreadable`、`source_unavailable` |
+| 13 错误 | `mainlineErrors` 加 `conflict`、`item_missing`、`subject_unreadable`、`source_unavailable` |
 | 14 冲突面 | `horizontal/mainline`、`services/mainline`、呈现声明、Goals 与 Coding 的呈现声明；第 39 批分支也改 Goals Manifest，按依赖顺序合并 |
 | 15 全局最优 | 插件：一份声明三种可选动作；平台：主线、placement、组合服务各管一段；助理：同一组动作即可安放到另一件事项；后续：第 37 批只接界面与工作台状态，第 44 批去掉 Goal 一等概念时不用改事项（关联不按 Goal 形状写） |
 

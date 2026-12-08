@@ -10,7 +10,7 @@ import type { ImageJob } from "./contract.js";
  * goes the next time Images writes a row. A stopped one is not news and has no row. The step words and the stop command are read on the page.
  */
 export function imagesOverviewRow(job: ImageJob, now = Date.now()): OverviewBackgroundTaskRow | null {
-  const open = { surface: "images", id: job.id }, title = [...(job.prompt.trim() || job.model)].slice(0, 500).join("");
+  const open = { surface: "images", id: job.id }, title = job.prompt.trim() || job.model;
   if (job.status === "running") return { row_id: job.id, title, state: "generating", waiting: false, started_at: job.created_at, updated_at: job.created_at, reports_to: "assistant", open };
   if (job.finished_at === null || now - Date.parse(job.finished_at) > ENDED_SHOWN_MS) return null;
   if (job.status === "succeeded") return { row_id: job.id, title, state: "done", waiting: false, started_at: job.created_at, updated_at: job.finished_at, reports_to: "assistant", open };

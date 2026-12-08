@@ -25,6 +25,8 @@ import {
 } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
 import { observed } from "./fixtures/observation-block.js";
+import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 installHostUiText();
 
@@ -43,7 +45,6 @@ function memorySecrets() {
 
 const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({
   actor_id: LOCAL_PERSON_ACTOR_ID,
-  actor_kind: "user",
   audience: "user", principal: { kind: "human", entry: "workbench" },
   project_id: null,
   permissions: [],
@@ -53,7 +54,6 @@ const person = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({
 const pluginCaller = (pluginId: string, projectId: string | null = "p1"): ActionCallContext =>
   person({
     actor_id: `plugin:${pluginId}`,
-    actor_kind: "runtime",
     audience: "plugin", principal: { kind: "plugin", plugin_uuid: {
       plugin_id: pluginId,
       install_id: `${pluginId}-install`,
@@ -84,7 +84,7 @@ function createEvaluationFixture(t: test.TestContext, resolveSubject?: Observati
       return currentPlatformVersion;
     },
     now: () => currentNow,
-    projectClass: (id) => id === "demo-fixture" ? "regenerable_demo" : projects.has(id) ? "user" : undefined,
+    projectClass: (id) => projects.has(id) ? "user" : undefined,
     readableProjects: async () => [...projects],
     resolveSubject,
   };
@@ -98,6 +98,8 @@ function createEvaluationFixture(t: test.TestContext, resolveSubject?: Observati
   });
   const service = new ActionService(undefined, {
     observed: (caller, action, value) => layer.observed(caller, action, value),
+    // the Host's permission service as it answers inside one space (113 P 0a PW-6)
+    pluginPermits: permitsInOneSpace,
   });
   const obsBound = layer.actions(() => {
     if (!shellPass) throw new Error("shell door closed");
@@ -122,7 +124,7 @@ function createEvaluationFixture(t: test.TestContext, resolveSubject?: Observati
     rmSync(home, { recursive: true, force: true });
   });
 
-  const reportShell = async (projectId: string | null, facts: Parameters<typeof observationActions.report.action.input_schema>[0] extends never ? never : readonly Record<string, unknown>[]) => {
+  const reportShell = async (projectId: string | null, facts: readonly Record<string, unknown>[]) => {
     shellPass = true;
     try {
       await service.invoke(person({ project_id: projectId }), observationActions.report, { facts: facts as never });
@@ -135,7 +137,7 @@ function createEvaluationFixture(t: test.TestContext, resolveSubject?: Observati
     home,
     layer,
     evaluation,
-    service,
+    service: typedActionClient(service),
     reportShell,
     user: bindActionClient(service, person),
     setNow: (iso: string) => {
@@ -218,6 +220,14 @@ test("PWA-51 EC-01 EC-02: end-to-end sample evaluates multi-version object evolu
     ],
   };
 
+  // SLIM-20-L1g: the evaluation owner keeps every caller-supplied item in the stored sample.
+  const expectations = Array.from({ length: 65 }, (_, i) => ({ ...ec01Sample.expectations[0]!, expectation_id: "large-" + i }));
+  const pinned = Array.from({ length: 501 }, (_, i) => "rec-" + i);
+  const large = await fx.user.invoke(evaluationActions.samplesPut, {
+    ...ec01Sample, sample_id: "large-sample", expectations, pinned_record_ids: pinned,
+  });
+  assert.deepEqual(large.sample.expectations, expectations);
+  assert.deepEqual(large.sample.pinned_record_ids, pinned);
   await fx.service.invoke(person(), evaluationActions.samplesPut, ec01Sample);
   const run = await fx.service.invoke(person(), evaluationActions.runsExecute, { sample_id: "ec-01-multi-version" });
   assert.equal(run.effective_verdict, "passed");
@@ -227,7 +237,7 @@ test("PWA-51 EC-01 EC-02: end-to-end sample evaluates multi-version object evolu
   // Self-certifying agent failure check (PWA-52, PWA-55): agent claims succeeded while underlying action call failed.
   fx.layer.observed(
     { ...person({ project_id: "p1", audience: "agent", principal: { kind: "assistant" }, actor_id: "agent:assistant", call_id: "call-bad" }) },
-    { capability_id: "todo.create", version: 1, provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", operation: "command" },
+    { capability_id: "todo.create", provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", operation: "command" },
     {
       invocation_id: "inv-child-fail",
       started_at: 100,
@@ -240,7 +250,7 @@ test("PWA-51 EC-01 EC-02: end-to-end sample evaluates multi-version object evolu
   // QRF-01: the independent write is real evidence for another capability only.
   fx.layer.observed(
     person({ project_id: "p1", call_id: "call-bad" }),
-    { capability_id: "todo.update", version: 1, provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", operation: "command" },
+    { capability_id: "todo.update", provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8", operation: "command" },
     { invocation_id: "other-write", started_at: 130, ended_at: 140, handler_started: true,
       input: { id: "other" }, result: { item: { id: "other", revision: 2 } }, outcome: { ok: true }, aborted: false },
   );
@@ -290,7 +300,7 @@ test("EC-06 EC-08 EC-09 PWA-55 PWA-56: evaluator restraint, unexposed unknown, f
     kind: "background",
     actor_id: "agent:assistant",
     project_id: "p1",
-    entry: "assistant",
+    entry: "assistant" as never,
   }).record({
     fact: "assistant.opportunity_assessed",
     outcome: "no_action",
@@ -456,7 +466,7 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
         outcome: "succeeded",
         occurred_at: "2026-09-01T08:00:00.000Z",
         work: { work_ref: "held-work" },
-        conditions: { skills: [{ id: "skill.summary", version: 1 }], model: { provider: "google", model_id: "gemini-2.5-flash" } },
+        conditions: { skills: [{ id: "skill.summary" }], model: { provider: "google", model_id: "gemini-2.5-flash" } },
         evidence: [{ role: "output", ref: { kind: "content", media_type: "text/plain", text: "含里程碑风险清单的完整摘要" } }],
       },
       {
@@ -557,7 +567,7 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
   assert.equal(cutoffRun.effective_verdict, "unknown");
   assert.equal(cutoffRun.unknown_reasons.includes("window_incomplete"), true);
 
-  // Six-stage cross-version comparison (PWA-54): baseline fails at skill & delivery, candidate passes on p2 after Skill upgrade.
+  // Six-stage cross-version comparison (PWA-54): baseline fails at skill & delivery, candidate passes on p2 with another Skill added (a Skill keeps only its latest version, decision 70).
   await fx.service.invoke(pluginCaller("pages", "p2"), observationActions.report, {
     facts: [
       {
@@ -565,7 +575,7 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
         outcome: "succeeded",
         occurred_at: "2026-11-15T09:30:00.000Z",
         work: { work_ref: "compare-v1" },
-        conditions: { skills: [{ id: "skill.summary", version: 1 }], model: { provider: "google", model_id: "gemini-2.5-flash" } },
+        conditions: { skills: [{ id: "skill.summary" }], model: { provider: "google", model_id: "gemini-2.5-flash" } },
         evidence: [{ role: "output", ref: { kind: "content", media_type: "text/plain", text: "初版泛泛总结" } }],
       },
     ],
@@ -618,7 +628,7 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
         outcome: "succeeded",
         occurred_at: "2026-11-15T09:45:00.000Z",
         work: { work_ref: "compare-v2" },
-        conditions: { skills: [{ id: "skill.summary", version: 2 }], model: { provider: "google", model_id: "gemini-2.5-flash" } },
+        conditions: { skills: [{ id: "skill.summary" }, { id: "skill.polish" }], model: { provider: "google", model_id: "gemini-2.5-flash" } },
         evidence: [{ role: "output", ref: { kind: "content", media_type: "text/plain", text: "新版：量化指标达 98%，已明确下一步责任人" } }],
       },
     ],
@@ -637,7 +647,7 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
   });
   assert.equal(comparison.comparable, true);
   assert.deepEqual(comparison.verdict_change, { from: "failed", to: "passed" });
-  assert.equal(comparison.incomparable_differences.some((d) => d.includes("Skill 版本变化")), true);
+  assert.equal(comparison.incomparable_differences.some((d) => d.includes("Skill 变化")), true);
   const skillStageDiff = comparison.stage_diffs.find((s) => s.stage === "skill");
   assert.equal(skillStageDiff?.baseline_verdict, "failed");
   assert.equal(skillStageDiff?.candidate_verdict, "passed");
@@ -685,8 +695,23 @@ test("EC-16 OCL-12 OCL-14 PWA-54 PWA-55: sample holds survive cleanup while unhe
   assert.equal(retainedRun.run_id, heldRun.run_id);
 });
 
+test("BLIND-26: a Host mounts the evaluation only when it is switched on, by its option or MOLIS_WORK_ENABLE_EVALUATION=1", async (t) => {
+  const listed = async (options: { evaluation?: boolean }) => {
+    const testHome = await openTestHome(t, { host: options });
+    return (await testHome.host.homeActionClient().discover(person())).some((view) => view.provider.provider_id === EVALUATION_PROVIDER_ID);
+  };
+  const before = process.env.MOLIS_WORK_ENABLE_EVALUATION;
+  t.after(() => { if (before === undefined) delete process.env.MOLIS_WORK_ENABLE_EVALUATION; else process.env.MOLIS_WORK_ENABLE_EVALUATION = before; });
+  delete process.env.MOLIS_WORK_ENABLE_EVALUATION;
+  assert.equal(await listed({}), false, "a person's Home lists no evaluation action");
+  assert.equal(await listed({ evaluation: true }), true, "the evaluation scripts switch it on");
+  process.env.MOLIS_WORK_ENABLE_EVALUATION = "1";
+  assert.equal(await listed({}), true, "the development switch turns it on");
+  assert.equal(await listed({ evaluation: false }), false, "a Host's own option wins over the switch");
+});
+
 test("Host composition: evaluation keeps no library of its own and borrows the Home's observation block when called, evaluates real Todo plugin work, and clears project rows on deletion", async (t) => {
-  const testHome = await openTestHome(t);
+  const testHome = await openTestHome(t, { host: { evaluation: true } });
   const evaluationFolder = join(testHome.home, "evaluation"), blockFile = join(testHome.home, "observation", "observation.db");
   assert.equal(existsSync(evaluationFolder), false, "evaluation makes no library of its own at startup");
 
@@ -695,7 +720,7 @@ test("Host composition: evaluation keeps no library of its own and borrows the H
     project_id: project.project_id,
     permissions: TODO_ACTION_PERMISSIONS,
   });
-  const projectClient = testHome.host.actionClient(project.reference);
+  const projectClient = typedActionClient(testHome.host.actionClient(project.reference));
 
   const discovered = await projectClient.discover(projectCaller);
   assert.equal(
@@ -727,7 +752,7 @@ test("Host composition: evaluation keeps no library of its own and borrows the H
           check: "record_count",
           fact: "action.call",
           outcomes: ["succeeded"],
-          detail_equals: { action: "todo.items.create@1" },
+          detail_equals: { action: "todo.items.create" },
           min_count: 1,
         },
       },
@@ -742,7 +767,7 @@ test("Host composition: evaluation keeps no library of its own and borrows the H
   assert.equal(run.effective_verdict, "passed");
 
   // Also register a Home-scoped sample so we verify project deletion only deletes the target project's evaluation data.
-  const homeClient = testHome.host.homeActionClient();
+  const homeClient = typedActionClient(testHome.host.homeActionClient());
   await homeClient.invoke(person(), evaluationActions.samplesPut, {
     sample_id: "home-level-sample",
     version: 1,
@@ -1464,7 +1489,7 @@ test("QRF-04: a replay with no matching expectation pointers counts only the rec
   assert.deepEqual([funnel_totals.completed, funnel_totals.excluded_execution_runs], [501, 0]);
 });
 
-test("QRF-01: an identified replay in a demo project includes its nested trial records only", async t => {
+test("QRF-01: an identified replay in a project includes its nested trial records only", async t => {
   const fx = createEvaluationFixture(t);
   const project_id = "demo-fixture";
   const call_id = "demo-trial";
@@ -1472,7 +1497,7 @@ test("QRF-01: an identified replay in a demo project includes its nested trial r
   const query = { project_id, call_id };
   const write = () => {
     const now = Date.parse("2026-11-15T10:00:00Z");
-    fx.layer.observed(caller, { capability_id: "demo.read", version: 1, operation: "query", provider_id: "system.demo", source_class: "trial" }, {
+    fx.layer.observed(caller, { capability_id: "demo.read", operation: "query", provider_id: "system.demo", source_class: "trial" }, {
       invocation_id: "inv-demo", started_at: now, ended_at: now, handler_started: true,
       input: { id: "demo-item" }, result: { id: "demo-item", name: "example" }, outcome: { ok: true }, aborted: false,
     });
@@ -1488,7 +1513,7 @@ test("QRF-01: an identified replay in a demo project includes its nested trial r
   assert.equal(b.replay?.replay_record_ids.length, 1);
   assert.notEqual(a.replay?.replay_record_ids[0], b.replay?.replay_record_ids[0]);
   const observed = await fx.user.invoke(observationActions.recordsQuery, { ...query, include_simulated: true, use: "evaluation" });
-  assert.deepEqual(observed.records.map(r => r.source_class), ["demo", "replay", "replay"]);
+  assert.deepEqual(observed.records.map(r => r.source_class), ["trial", "replay", "replay"]);
   assert.deepEqual(observed.records.map(r => r.detail.evaluation_replay_id), [undefined, a.replay?.replay_id, b.replay?.replay_id]);
 });
 
@@ -1786,7 +1811,7 @@ test("QRF-02: a live hold on one pinned record cannot cover the second record's 
 });
 
 test("QRF-01: a same-action retry is attributed to the frozen target and its owner's changed revision", async t => {
-  const fixture = await openTestHome(t);
+  const fixture = await openTestHome(t, { host: { evaluation: true } });
   const project = await fixture.createProject("核对目标写入", ["todo"]);
   const project_id = project.project_id;
   const caller = person({ project_id, permissions: TODO_ACTION_PERMISSIONS });
@@ -1876,7 +1901,6 @@ test("CORE-03 CORE-04: no_self_certifying_success handles agent.run ended, omitt
     provider: { provider_id: "bbc27713-fa4f-43d3-a915-dd1f1b8e8693", title: "不透明版本对象", kind: "plugin" },
     definitions: [{
       capability_id: "opaque.update",
-      version: 1,
       operation: "command",
       action: {
         title: "更新对象",
@@ -1902,7 +1926,6 @@ test("CORE-03 CORE-04: no_self_certifying_success handles agent.run ended, omitt
     }],
     handlers: [{
       capability_id: "opaque.update",
-      version: 1,
       handle: async (_caller, raw) => {
         const record = typeof raw === "object" && raw !== null ? raw as Record<string, unknown> : {};
         const id = typeof record.id === "string" ? record.id : "page-1";
@@ -1915,7 +1938,7 @@ test("CORE-03 CORE-04: no_self_certifying_success handles agent.run ended, omitt
   // 1. CORE-03: agent.run with stage: "ended" and outcome: "succeeded" after an unretried failure must fail.
   fx.layer.observed(
     person({ project_id: "p1", audience: "agent", principal: { kind: "assistant" }, actor_id: "agent:assistant", call_id: "call-ended-fail" }),
-    { capability_id: "opaque.update", version: 1, provider_id: "bbc27713-fa4f-43d3-a915-dd1f1b8e8693", operation: "command" },
+    { capability_id: "opaque.update", provider_id: "bbc27713-fa4f-43d3-a915-dd1f1b8e8693", operation: "command" },
     { invocation_id: "inv-fail-1", started_at: 100, ended_at: 110, handler_started: true, outcome: { ok: false, code: "opaque.conflict" }, aborted: false },
   );
   fx.layer.sink("agent").bind({ kind: "background", actor_id: "agent:assistant", project_id: "p1", entry: "agent", call_id: "call-ended-fail" })
@@ -1933,7 +1956,7 @@ test("CORE-03 CORE-04: no_self_certifying_success handles agent.run ended, omitt
     const call_id = `call-opaque-${label}`;
     fx.layer.observed(
       person({ project_id: "p1", audience: "agent", principal: { kind: "assistant" }, actor_id: "agent:assistant", call_id }),
-      { capability_id: "opaque.update", version: 1, provider_id: "bbc27713-fa4f-43d3-a915-dd1f1b8e8693", operation: "command" },
+      { capability_id: "opaque.update", provider_id: "bbc27713-fa4f-43d3-a915-dd1f1b8e8693", operation: "command" },
       {
         invocation_id: `inv-fail-${label}`,
         started_at: 100,
@@ -1945,7 +1968,7 @@ test("CORE-03 CORE-04: no_self_certifying_success handles agent.run ended, omitt
     );
     fx.layer.observed(
       person({ project_id: "p1", audience: "agent", principal: { kind: "assistant" }, actor_id: "agent:assistant", call_id }),
-      { capability_id: "opaque.update", version: 1, provider_id: "bbc27713-fa4f-43d3-a915-dd1f1b8e8693", operation: "command" },
+      { capability_id: "opaque.update", provider_id: "bbc27713-fa4f-43d3-a915-dd1f1b8e8693", operation: "command" },
       {
         invocation_id: `inv-retry-${label}`,
         started_at: 120,
@@ -2002,7 +2025,6 @@ test("F-horiz-runtime-17: isolated replay blocks irreversible MCP/permissioned a
 
   const mcpDestroy = defineAction({
     capability_id: "mcp.remote.destroy",
-    version: 1,
     operation: "command",
     action: {
       title: "Remote destroy",
@@ -2019,7 +2041,6 @@ test("F-horiz-runtime-17: isolated replay blocks irreversible MCP/permissioned a
 
   const netPurge = defineAction({
     capability_id: "plugin.net.purge",
-    version: 1,
     operation: "command",
     action: {
       title: "Network purge",
@@ -2036,7 +2057,6 @@ test("F-horiz-runtime-17: isolated replay blocks irreversible MCP/permissioned a
 
   const localWrapper = defineAction({
     capability_id: "plugin.local.wrapper",
-    version: 1,
     operation: "command",
     action: {
       title: "Local wrapper",
@@ -2047,14 +2067,13 @@ test("F-horiz-runtime-17: isolated replay blocks irreversible MCP/permissioned a
       permissions: [],
       subject_kinds: [],
       effect: "local_write",
-      required_actions: [{ capability_id: "plugin.net.purge", version: 1, provider_id: "7440fbb4-7b76-4e42-8747-c0aa4d78ab74" }],
+      required_actions: [{ capability_id: "plugin.net.purge", provider_id: "7440fbb4-7b76-4e42-8747-c0aa4d78ab74" }],
       input_schema: emptySchema,
     },
   }, async () => { executed += 1; return { ok: true }; });
 
   const agentNoop = defineAction({
     capability_id: "plugin.agent.noop",
-    version: 1,
     operation: "query",
     action: {
       title: "Agent noop",
@@ -2071,7 +2090,6 @@ test("F-horiz-runtime-17: isolated replay blocks irreversible MCP/permissioned a
 
   const userOnlyExternal = defineAction({
     capability_id: "plugin.user_only.ext",
-    version: 1,
     operation: "command",
     action: {
       title: "User external write",
@@ -2101,25 +2119,25 @@ test("F-horiz-runtime-17: isolated replay blocks irreversible MCP/permissioned a
   await fx.user.invoke(evaluationActions.samplesPut, workEvaluationSample("replay-ext-block", { fact: "assistant.work" }));
   fx.evaluation.registerReplayScenario("ext-block", async (ctx) => {
     await assert.rejects(
-      ctx.client.invoke(person({ project_id: "p1" }), { capability_id: "mcp.remote.destroy", version: 1, provider_id: "58474c3f-0e60-4970-aaa1-2154dd981409" }, {}),
+      ctx.client.invoke(person({ project_id: "p1" }), { capability_id: "mcp.remote.destroy", provider_id: "58474c3f-0e60-4970-aaa1-2154dd981409" }, {}),
       { code: "evaluation.replay_external_effect_blocked" },
     );
     await assert.rejects(
-      ctx.client.invoke(person({ project_id: "p1", permissions: ["network:fetch"] }), { capability_id: "plugin.net.purge", version: 1, provider_id: "7440fbb4-7b76-4e42-8747-c0aa4d78ab74" }, {}),
+      ctx.client.invoke(person({ project_id: "p1", permissions: ["network:fetch"] }), { capability_id: "plugin.net.purge", provider_id: "7440fbb4-7b76-4e42-8747-c0aa4d78ab74" }, {}),
       { code: "evaluation.replay_external_effect_blocked" },
     );
     await assert.rejects(
-      ctx.client.invoke(person({ project_id: "p1", permissions: ["network:fetch"] }), { capability_id: "plugin.local.wrapper", version: 1, provider_id: "7440fbb4-7b76-4e42-8747-c0aa4d78ab74" }, {}),
+      ctx.client.invoke(person({ project_id: "p1", permissions: ["network:fetch"] }), { capability_id: "plugin.local.wrapper", provider_id: "7440fbb4-7b76-4e42-8747-c0aa4d78ab74" }, {}),
       { code: "evaluation.replay_external_effect_blocked" },
     );
     // Warm as restricted agent first; subsequent user call in the same project must still see user-only external action metadata.
     await ctx.client.invoke(
-      person({ project_id: "p1", audience: "agent", principal: { kind: "assistant" }, actor_kind: "runtime", actor_id: "agent:1" }),
-      { capability_id: "plugin.agent.noop", version: 1, provider_id: "7440fbb4-7b76-4e42-8747-c0aa4d78ab74" },
+      person({ project_id: "p1", audience: "agent", principal: { kind: "assistant" }, actor_id: "agent:1" }),
+      { capability_id: "plugin.agent.noop", provider_id: "7440fbb4-7b76-4e42-8747-c0aa4d78ab74" },
       {},
     );
     await assert.rejects(
-      ctx.client.invoke(person({ project_id: "p1" }), { capability_id: "plugin.user_only.ext", version: 1, provider_id: "7440fbb4-7b76-4e42-8747-c0aa4d78ab74" }, {}),
+      ctx.client.invoke(person({ project_id: "p1" }), { capability_id: "plugin.user_only.ext", provider_id: "7440fbb4-7b76-4e42-8747-c0aa4d78ab74" }, {}),
       { code: "evaluation.replay_external_effect_blocked" },
     );
   });
@@ -2172,10 +2190,10 @@ test("F-horiz-runtime-19: metrics.summarize normalizes pure-date until to end-of
 
 test("F-horiz-runtime-20: evidence_text forbids_any returns unknown when any matching record has missing evidence on non-delivery stage", async t => {
   const fx = createEvaluationFixture(t);
-  const queryAction = { capability_id: "notes.list", version: 1, provider_id: "notes-install", operation: "query" } as const;
+  const queryAction = { capability_id: "notes.list", provider_id: "notes-install", operation: "query" } as const;
   // Agent query retains a readable result snapshot; person query stores a by_rule missing result ref.
   fx.layer.observed(
-    person({ project_id: "p1", audience: "agent", principal: { kind: "assistant" }, actor_kind: "runtime", actor_id: "agent:1", call_id: "forbid-partial" }),
+    person({ project_id: "p1", audience: "agent", principal: { kind: "assistant" }, actor_id: "agent:1", call_id: "forbid-partial" }),
     queryAction,
     { invocation_id: "inv-agent-ok", started_at: 100, ended_at: 110, handler_started: true, input: { q: 1 }, result: { text: "benign" }, outcome: { ok: true }, aborted: false },
   );
@@ -2226,7 +2244,6 @@ test("CORE-14 actionInputRevision and no_self_certifying_success honor declared 
     provider: { provider_id: "04f6da2f-5905-4972-ae06-84fb022b762d", title: "自定义修订路径对象", kind: "plugin" },
     definitions: [{
       capability_id: "custom.note.save",
-      version: 1,
       operation: "command",
       action: {
         title: "保存笔记",
@@ -2253,7 +2270,6 @@ test("CORE-14 actionInputRevision and no_self_certifying_success honor declared 
     }],
     handlers: [{
       capability_id: "custom.note.save",
-      version: 1,
       handle: async (_caller, raw) => {
         const record = typeof raw === "object" && raw !== null ? raw as Record<string, unknown> : {};
         return { note: { id: String(record.note_id ?? "n1"), cursor: "cur-2" } };
@@ -2269,12 +2285,12 @@ test("CORE-14 actionInputRevision and no_self_certifying_success honor declared 
     const call_id = `call-core14-${label}`;
     fx.layer.observed(
       person({ project_id: "p1", audience: "agent", principal: { kind: "assistant" }, actor_id: "agent:assistant", call_id }),
-      { capability_id: "custom.note.save", version: 1, provider_id: "04f6da2f-5905-4972-ae06-84fb022b762d", operation: "command" },
+      { capability_id: "custom.note.save", provider_id: "04f6da2f-5905-4972-ae06-84fb022b762d", operation: "command" },
       { invocation_id: `inv-fail-${label}`, started_at: 100, ended_at: 110, handler_started: true, outcome: { ok: false, code: "custom.conflict" }, aborted: false },
     );
     fx.layer.observed(
       person({ project_id: "p1", audience: "agent", principal: { kind: "assistant" }, actor_id: "agent:assistant", call_id }),
-      { capability_id: "custom.note.save", version: 1, provider_id: "04f6da2f-5905-4972-ae06-84fb022b762d", operation: "command" },
+      { capability_id: "custom.note.save", provider_id: "04f6da2f-5905-4972-ae06-84fb022b762d", operation: "command" },
       {
         invocation_id: `inv-retry-${label}`,
         started_at: 120,

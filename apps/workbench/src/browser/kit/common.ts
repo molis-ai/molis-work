@@ -42,15 +42,11 @@ export const note = (text: string) => `<p class="kit-note">${esc(text)}</p>`;
 /** What the page knows after one `kit.catalog.list`: the answer, each entry by key, and the derived facts every view uses. */
 export interface Kit { catalog: KitCatalog; byKey: Map<string, KitEntry> }
 export const kitOf = (catalog: KitCatalog): Kit => ({ catalog, byKey: new Map(catalog.entries.map(entry => [entry.key, entry])) });
-/**
- * A Skill link identifies the installed revision the person was shown, not a newer item with the same name; a role link names the
- * Plugin (its `plugin_uuid`) and the role.
- */
+/** A Skill link names the installation and the Skill as they are now; a role link names the Plugin (its `plugin_uuid`) and the role. */
 export function linkedKitEntry(catalog: KitCatalog, link: URLSearchParams): KitEntry | undefined {
   const install = link.get("install");
   return catalog.entries.find(entry => entry.source.kind === "plugin"
     && (entry.kind === "skill" && entry.source.install_id === install && entry.skill.ref.skill_id === link.get("skill")
-      && entry.skill.ref.installation_generation === link.get("generation") && String(entry.skill.ref.version) === link.get("version")
       || entry.kind === "role" && entry.ref.kind === "plugin" && entry.ref.owner_id === link.get("owner") && entry.ref.role_id === link.get("role")));
 }
 

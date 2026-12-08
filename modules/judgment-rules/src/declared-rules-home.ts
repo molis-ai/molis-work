@@ -1,13 +1,25 @@
-import { clearInExistingHomeSqlite } from "@molis-ai/molis-work-storage";
+import { existsSync } from "node:fs";
+import { homeSqlitePath, openExistingHomeBlockDatabase, openHomeBlockDatabase, rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import { admitDeclaredRules, forgetDeclaredRules, type DeclaredSceneRule, type ForgottenDeclaredRules } from "./declared-rules.js";
-import { FUNCTIONS_STORE_BASELINE } from "./store-schema.js";
+import { FUNCTIONS_HOME_TABLES } from "./store-schema.js";
 
-// What the Host asks of the Home's Functions library about declared rules without opening a service: they work on the library's file,
-// so any process on the Home can run them, and create none (no library means nothing is declared yet).
+function withExistingFunctions<T>(homeDirectory: string, run: (db: ReturnType<typeof openHomeBlockDatabase>) => T): T | undefined {
+  if (!existsSync(homeSqlitePath(homeDirectory, FUNCTIONS_HOME_TABLES.block))) return undefined;
+  const db = openHomeBlockDatabase(homeDirectory, FUNCTIONS_HOME_TABLES);
+  try {
+    db.exec("BEGIN IMMEDIATE");
+    try { const result = run(db); db.exec("COMMIT"); return result; }
+    catch (error) { rollbackPreservingError(error, () => db.exec("ROLLBACK")); throw error; }
+  } finally { db.close(); }
+}
 
 /** Throws `functions.rule_key_taken` when another declarer already holds one of the rules' keys; nothing is written. */
 export function admitDeclaredRulesIn(homeDirectory: string, rules: readonly DeclaredSceneRule[]): void {
-  clearInExistingHomeSqlite(homeDirectory, "functions", FUNCTIONS_STORE_BASELINE, (db) => admitDeclaredRules(db, rules));
+  const db = openExistingHomeBlockDatabase(homeDirectory, FUNCTIONS_HOME_TABLES);
+  if (!db) return;
+  try {
+    if (db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'functions'").get()) admitDeclaredRules(db, rules);
+  } finally { db.close(); }
 }
 
 /**
@@ -15,5 +27,5 @@ export function admitDeclaredRulesIn(homeDirectory: string, rules: readonly Decl
  * rules with them unless `keepRules` (another installation still holds the plugin; `forgetDeclaredRules`). Undefined when there is no library.
  */
 export function forgetDeclaredRulesIn(homeDirectory: string, declarer: string, projectId: string | null, keepRules = false): ForgottenDeclaredRules | undefined {
-  return clearInExistingHomeSqlite(homeDirectory, "functions", FUNCTIONS_STORE_BASELINE, (db) => forgetDeclaredRules(db, declarer, projectId, keepRules));
+  return withExistingFunctions(homeDirectory, db => forgetDeclaredRules(db, declarer, projectId, keepRules));
 }

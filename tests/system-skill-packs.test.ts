@@ -9,19 +9,19 @@ import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillBodyReadResult, type
 import { completeContentPackagePayload } from "@molis-ai/molis-work-plugin-sdk";
 import { contentDraftFromFolder, readBundledPackOptions } from "@molis-ai/molis-work-plugin-cli";
 import { DEMO_PROJECT_ID, MolisWorkLocalHost, molisWorkHostProjectReference, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { caller, mac } from "./fixtures/signed-package-host.js";
+import { caller, mac } from "./fixtures/installed-package-host.js";
 
 // Batch 41, 41-2 (用户 2026-11-14 定, specs/prologue-strategies/skill.md §10): the planning and breakdown methods are a Skill pack
-// that comes with the system — `packages/system-skills/planning-methods`, whose pack-content.json writes `system` — not a library of the
+// that comes with the system — `plugins/content/planning-methods`, whose pack-content.json writes `system` — not a library of the
 // Goals plugin. Every Home has its Skills in the catalog with no install, each `auto` until the person changes it; switching one off
 // is kept. A Skill's body may be written in more than one language (`SKILL.<locale>.md`, declared in `locales`) and is read in the
 // caller's.
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const PACK = join(root, "packages/system-skills/planning-methods");
+const PACK = join(root, "plugins/content/planning-methods");
 const PLUGIN_ID = "475194e3-663f-4855-87af-a64ff4b4b3d0";
-const ref = (action: { capability_id: string; version: number }) => ({ capability_id: action.capability_id, version: action.version });
-const publisher = { publisher_id: "molis-work", signature: "ed25519:sha256:" + "0".repeat(64) };
+const ref = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
+const publisher = { publisher_id: "molis-work" };
 
 test("SKL-41-2 the planning and breakdown pack: 37 Skills, each for the Assistant, each with an English body, none carrying a Goals-only section", () => {
   const skills = readdirSync(join(PACK, "skills")).sort();
@@ -63,7 +63,7 @@ test("SKL-41-2 in a new Home the pack's Skills are in the catalog with no instal
     const ours = async (locale: string) => (await client.invoke({ ...person, locale }, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills.filter(skill => skill.pack.plugin_id === PLUGIN_ID);
     const zh = await ours("zh"), en = await ours("en");
     assert.equal(zh.length, 37);
-    assert.ok(zh.every(skill => skill.state === "auto" && skill.settings_revision === 0 && skill.pack.trust === "host" && skill.availability.available && skill.applies_to === "assistant" && !skill.enabled));
+    assert.ok(zh.every(skill => skill.state === "auto" && skill.settings_revision === 0 && skill.pack.plugin_id === PLUGIN_ID && !skill.pack.authored_here && skill.availability.available && skill.applies_to === "assistant" && !skill.enabled));
     const pick = (list: SkillCatalogEntry[]) => list.find(skill => skill.ref.skill_id === "work-analyze-decide")!;
     assert.deepEqual([pick(zh).pack.title, pick(zh).name, pick(en).pack.title, pick(en).name], ["规划与拆解", "分析与决策", "Planning and breakdown", "Analyze and decide"]);
     const body = async (locale: string) => ((await client.invoke({ ...person, locale }, ref(skillCatalogActions.readBodies), { refs: [pick(zh).ref] }) as { results: SkillBodyReadResult[] }).results[0]!);
@@ -71,7 +71,7 @@ test("SKL-41-2 in a new Home the pack's Skills are in the catalog with no instal
     assert.match(text(await body("zh")), /## 怎样用这份方法/);
     assert.match(text(await body("en")), /^# Analyze and decide\n[\s\S]*## How to use this method/);
 
-    const agent = { ...person, audience: "agent" as const, skill_round: { consumer: "assistant" as const, named: [], auto: true } };
+    const agent = { ...person, audience: "agent" as const, skill_round: { consumer: "assistant" as const, named: [] } };
     const seen = async () => (await client.invoke(agent, ref(skillCatalogActions.list), {}) as { skills: SkillCatalogEntry[] }).skills.some(skill => skill.ref.skill_id === "work-analyze-decide" && skill.pack.plugin_id === PLUGIN_ID);
     assert.equal(await seen(), true, "an Agent sees it without anyone having enabled it");
     const set = (state: "off" | "auto" | "manual", expected_revision: number) => client.invoke(person, ref(skillCatalogActions.setState),

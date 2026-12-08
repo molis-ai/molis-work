@@ -153,6 +153,7 @@ export class MolisWorkPtyHost {
   private readonly sessions = new Map<string, PtyProcess>();
   private readonly replay = new Map<string, string>();
   private readonly dying = new Map<PtyProcess, ReturnType<typeof setTimeout>>();
+  private readonly goneWatchers = new Map<string, Set<() => void>>();
 
   /** The Host starts its terminals here, so the login shell environment is read now, in the background, before the first one opens. */
   constructor(private readonly handlers: PtyHostHandlers) {
@@ -161,6 +162,37 @@ export class MolisWorkPtyHost {
 
   alive(panelId: string): boolean {
     return this.sessions.has(panelId);
+  }
+
+  /**
+   * `listener` is called once when this panel's running process is gone: it exited on its own or was killed. A panel with no running
+   * process is gone already, so it is called at once. The returned function stops listening; calling it more than once is harmless.
+   */
+  whenGone(panelId: string, listener: () => void): () => void {
+    if (!this.sessions.has(panelId)) {
+      listener();
+      return () => {};
+    }
+    const watchers = this.goneWatchers.get(panelId) ?? new Set<() => void>();
+    watchers.add(listener);
+    this.goneWatchers.set(panelId, watchers);
+    return () => {
+      watchers.delete(listener);
+      if (watchers.size === 0 && this.goneWatchers.get(panelId) === watchers) this.goneWatchers.delete(panelId);
+    };
+  }
+
+  private gone(panelId: string): void {
+    const watchers = this.goneWatchers.get(panelId);
+    if (!watchers) return;
+    this.goneWatchers.delete(panelId);
+    for (const listener of watchers) {
+      try {
+        listener();
+      } catch {
+        // One listener's failure does not keep the others from hearing it.
+      }
+    }
   }
 
   spawn(request: PtySpawnRequest): PtySpawnResult {
@@ -206,6 +238,7 @@ export class MolisWorkPtyHost {
       if (this.sessions.get(request.panelId) !== proc) return;
       this.sessions.delete(request.panelId);
       this.replay.delete(request.panelId);
+      this.gone(request.panelId);
       this.handlers.onExit(request.panelId, { exitCode: exitCode ?? -1, signal: signal ?? 0 });
     });
     this.sessions.set(request.panelId, proc);
@@ -228,6 +261,7 @@ export class MolisWorkPtyHost {
     this.sessions.delete(panelId);
     this.replay.delete(panelId);
     if (!session) return;
+    this.gone(panelId);
     terminatePtyProcess(session);
     const existingTimer = this.dying.get(session);
     if (existingTimer !== undefined) clearTimeout(existingTimer);

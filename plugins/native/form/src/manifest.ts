@@ -13,6 +13,7 @@ import { ACTION_TEXT, PERMISSION_REASONS } from "./action-text.js";
 import { formContentActions } from "./content-actions.js";
 import { FORM_DATABASE } from "./database.js";
 
+
 export { FORM_PLUGIN_ID, FORM_PROJECT_PLUGIN_ID };
 
 /** What the page sends a route reads up to 1 MB (kept by B2 Q3). Titles, questions, answers and answer files have no bound of their
@@ -22,11 +23,10 @@ const FORM_BODY_BYTES = 1_000_000;
 export const formManifest: PluginManifest = {
   plugin_uuid: FORM_PLUGIN_ID,
   sync: formSync,
-  version: "0.1.0",
   name: "Forms",
   summary: "建问卷，收答卷，看逐题汇总。", summary_text: { key: "form.directory.summary" },
   kind: "native",
-  publisher: { publisher_id: "molis", signature: "official-form-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: localizeManifestPermissions([
     { permission: "storage:private", reason: "本机问卷库" },
@@ -35,7 +35,7 @@ export const formManifest: PluginManifest = {
     ...FORM_ACTION_PERMISSIONS.filter(permission => permission !== "artifact:write" && permission !== "artifact:read").map(permission => ({ permission, reason: "问卷动作读取、编辑、填写或显式模型调用" })),
   ], PERMISSION_REASONS),
   actions: localizeManifestActions([...Object.values(formActions), ...Object.values(formContentActions)], ACTION_TEXT),
-  capabilities: { provides: [], consumes: [] },
+  capabilities: { provides: [] },
   // Served under /api/plugins/320281a5-951e-4d88-8059-982a0578e75e in the project (a route needs a path below the plugin's own); each one only maps
   // the request to its action (plugin.ts).
   databases: { partition: FORM_DATABASE },
@@ -58,8 +58,8 @@ export const formManifest: PluginManifest = {
   ],
   artifacts: {
     produces: [{ artifact_type_id: FORM_ARTIFACT_TYPE_ID, schema_version: FORM_ARTIFACT_SCHEMA_VERSION, title: "问卷", title_text: { key: "form.artifacts.type-title" },
-      preview: { capability_id: "form.artifacts.preview", version: 1 }, pin: { capability_id: "form.artifacts.pin", version: 1 },
-      compare: { capability_id: "form.artifacts.compare", version: 1 } }],
+      preview: { capability_id: "form.artifacts.preview" }, pin: { capability_id: "form.artifacts.pin" },
+      compare: { capability_id: "form.artifacts.compare" } }],
     consumes: [],
   },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "form" },
@@ -77,8 +77,9 @@ export const formManifest: PluginManifest = {
       }],
     },
     contributions: [FORM_UI_CONTRIBUTION_ID],
+    search_row: { selector: "[data-form-id]", id_dataset: "formId" },
     views: [
-      { view_id: "directory", slot: "navigator", title: "Forms", contribution_id: FORM_UI_CONTRIBUTION_ID, icon: "clipboard", hue: "orange", order: 55, group: "make" },
+      { view_id: "directory", slot: "navigator", refresh: { revalidate_on_visible: true }, title: "Forms", contribution_id: FORM_UI_CONTRIBUTION_ID, icon: "clipboard", hue: "orange", order: 55, group: "make" },
     ],
   },
 };

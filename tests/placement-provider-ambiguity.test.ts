@@ -13,7 +13,7 @@ const NOTE = { kind: "note", id: "n1", project_id: "q4" };
 const FIVE: readonly PlacementRelationRole[] = ["list", "bind", "release", "candidates", "create"];
 const ATTACHED = JSON.stringify(["attached", "q4", "topic", "t1", "note", "n1"]);
 const TOPIC = { kind: "topic", id: "t1" };
-const READ = defineSubjectContextAction("notes.subject.read", 1, "note", "笔记", ["notes:read"]);
+const READ = defineSubjectContextAction("notes.subject.read", "note", "笔记", ["notes:read"]);
 /** A plugin keeping the relation `topic` onto `topic`, with the parts it offers (`unavailable` ones present but refused). */
 interface RelationOwner { provider: string; prefix: string; parts?: readonly PlacementRelationRole[]; unavailable?: readonly PlacementRelationRole[]; disabled?: boolean; project?: string }
 interface ToolOwner { provider: string; prefix: string; kind: "move" | "copy"; disabled?: boolean; home?: boolean; project?: string }
@@ -30,7 +30,7 @@ function database(db: DatabaseSync): ContextLedgerDatabase {
 }
 
 function relationDefinitions(owner: RelationOwner): (ActionDefinition & { part: PlacementRelationRole })[] {
-  return (owner.parts ?? FIVE).map(part => ({ ...definePlacementRelationAction("topic", part, `${owner.prefix}.${part}`, 1, { kinds: [], title: "话题", description: "管理对象和话题的关联",
+  return (owner.parts ?? FIVE).map(part => ({ ...definePlacementRelationAction("topic", part, `${owner.prefix}.${part}`, { kinds: [], title: "话题", description: "管理对象和话题的关联",
     permissions: [part === "list" || part === "candidates" ? "topics:read" : "topics:write"], audiences: ["user"], ...(part === "list" ? { target: { kind: "topic", noun: "话题" } } : {}) }), part }));
 }
 
@@ -62,7 +62,7 @@ function fixture(t: TestContext, options: { relations?: RelationOwner[]; tools?:
           if (part === "list") return { targets: [TOPIC] };
           if (part === "bind") return { targets: [TOPIC, (input as { target: ActionSubject }).target] };
           if (part === "release") return { targets: [] };
-          if (part === "candidates") return { targets: [{ subject: TOPIC, current: true }] };
+          if (part === "candidates") return { items: [{ subject: TOPIC, current: true }], next_cursor: null };
           if (options.createFailure) throw options.createFailure;
           return { targets: [{ kind: "topic", id: "t2" }, TOPIC] };
         },
@@ -70,8 +70,8 @@ function fixture(t: TestContext, options: { relations?: RelationOwner[]; tools?:
     });
   }
   for (const owner of options.tools ?? []) {
-    const move = defineObjectMoveAction(`${owner.prefix}.move`, 1, ["note"], "笔记", ["notes:write"], owner.home ? "home" : "project");
-    const copy = defineObjectCopyAction(`${owner.prefix}.copy`, 1, ["note"], "笔记", ["notes:write"]);
+    const move = defineObjectMoveAction(`${owner.prefix}.move`, ["note"], "笔记", ["notes:write"], owner.home ? "home" : "project");
+    const copy = defineObjectCopyAction(`${owner.prefix}.copy`, ["note"], "笔记", ["notes:write"]);
     const moveNote = (input: { subject: { kind: string; id: string }; to_project_id: string }) => {
       effects.push(`${owner.provider}:move`);
       notes.get(input.subject.id)!.project = input.to_project_id;
@@ -148,7 +148,7 @@ for (const reverse of [false, true]) {
         assert.equal(failure.details?.subject_kind, "note");
         const actions = failure.details?.actions as ActionReference[];
         assert.deepEqual(new Set(actions.map(action => JSON.stringify(action))),
-          new Set(tools.map(owner => JSON.stringify({ capability_id: `${owner.prefix}.${kind}`, version: 1, provider_id: owner.provider }))));
+          new Set(tools.map(owner => JSON.stringify({ capability_id: `${owner.prefix}.${kind}`, provider_id: owner.provider }))));
       });
     });
   }

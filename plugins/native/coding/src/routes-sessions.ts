@@ -17,15 +17,15 @@ import { codingSkillChoices } from "./skill-choices.js";
 import { codingInputPatch } from "./inputs.js";
 import { modelUnavailableMessage } from "./models.js";
 import { codingWriterAssignments } from "./writers.js";
-import { configurationIn, writeConfigurationIn, type CodingSessionRecord } from "./store.js";
+import { configurationIn, nextUpdatedAt, writeConfigurationIn, type CodingSessionRecord } from "./store.js";
 import { sessionState, type CodingSessionState } from "./projection.js";
 import { projectDirectories, projectFolders } from "./project-folders.js";
 import { inspectCodingEnvironment } from "./environment-prep.js";
-import { ActionError, defineErrorCodes, parseExactActionReferences, searchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes, parseExactActionReferences } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, agentTextMaterialContent, isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
+import { searchEntriesPage, QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
 
 /** A control for a round this session does not have, or for one that has ended (a second tab answering after the first, AC-08). */
 const codingRunErrors = defineErrorCodes("coding", { run_not_found: "not_found", round_ended: "conflict" });
@@ -58,30 +58,44 @@ const codingSessionErrors = defineErrorCodes("coding", {
 const executionState = async (actions: ReturnType<typeof codingActions>, record: CodingSessionRecord) => record.runtime_session_id
   ? actions.invoke(agent.readSessionLifecycle, [{ runtime_id: record.runtime_id, session_id: record.runtime_session_id }]).then(view => view.state, () => null) : null;
 
+/** Wait for every sibling Host call to finish before rethrowing, so an early rejection never leaves in-flight worker promises calling released Host handles. */
+async function allSettledOrThrow<T extends readonly unknown[]>(promises: { readonly [K in keyof T]: Promise<T[K]> }): Promise<T> {
+  const settled = await Promise.allSettled(promises);
+  for (const outcome of settled) if (outcome.status === "rejected") throw outcome.reason;
+  return settled.map(outcome => (outcome as PromiseFulfilledResult<unknown>).value) as unknown as T;
+}
+
 // The directory reads current facts without changing any persistent record or starting background execution.
 const readState = async (a: CodingActivation, api: Capabilities, execution: CodingExecution, beforeWrite: CodingBeforeWrite) => {
   const { context } = a, actions = codingActions(context, beforeWrite);
-  const directory = await runtimeDirectory(actions, api), { runtimes } = directory;
-  const sessions = await readCodingSessions(a, execution, beforeWrite);
+  const [directory, sessions, folders, skills] = await allSettledOrThrow([
+    runtimeDirectory(actions, api),
+    readCodingSessions(a, execution, beforeWrite),
+    unlessMissing(projectDirectories(api), null),
+    codingSkillChoices(a, actions),
+  ]);
+  const { runtimes } = directory;
   // The MCP servers are the project's Runtime's, and only what its own capability matrix offers (PG-054).
   const { runtime: library } = projectRuntime(directory);
-  const mcp = library && supports(library, "mcp") ? await actions.invoke(agent.listMcp, [library.runtime_id]) : [];
-  const folders = await unlessMissing(projectDirectories(api), null);
-  const shown = await Promise.all(sessions.map(async record => ({ ...record, execution_state: await executionState(actions, record) })));
-  const outputWorkspace = folders?.directories.find(folder => folder.roles.includes("output")) ?? null;
-  return { sessions: shown, skills: await codingSkillChoices(a, actions), mcp, models: execution.models.list(),
-    // The Runtime a new session runs on; the page reads the role matrix of the open session's Runtime, or this one when none is open.
-    project_runtime_id: library?.runtime_id ?? null,
-    // Where the page's new rounds run unless the person picks another folder on the page: the project's output (SSC-17). Which folder
-    // the page shows is the page's own state, never a setting (specs/shared-sources-and-surfaces §4).
-    // A host without workspace settings offers none of these: sessions still list and open, and a round asks for a directory.
-    workspace: outputWorkspace,
-    workspaces: folders?.directories ?? [],
-    // Whether the next round reads the output's instruction files, and if not why (batch12-design §3.7): the rules menu's buttons.
-    ...(folders ? { instructions: folders.instructions } : {}),
-    runtimes: await Promise.all(runtimes.map(async (runtime) => ({ ...runtime,
+  const [mcp, shown, runtimesWithRoles] = await allSettledOrThrow([
+    library && supports(library, "mcp") ? actions.invoke(agent.listMcp, [library.runtime_id]) : Promise.resolve([]),
+    allSettledOrThrow(sessions.map(async record => ({ ...record, execution_state: await executionState(actions, record) }))),
+    allSettledOrThrow(runtimes.map(async (runtime) => ({ ...runtime,
       roles: await actions.invoke(agent.availableRoles, [runtime.runtime_id]),
     }))),
+  ]);
+  const defaultWorkspace = folders?.directories.find(folder => folder.default) ?? null;
+  return { sessions: shown, skills, mcp, models: execution.models.list(),
+    // The Runtime a new session runs on; the page reads the role matrix of the open session's Runtime, or this one when none is open.
+    project_runtime_id: library?.runtime_id ?? null,
+    // Where the page's new rounds run unless the person picks another folder on the page: the project's default directory (SSC-17). Which folder
+    // the page shows is the page's own state, never a setting (specs/shared-sources-and-surfaces §4).
+    // A host without workspace settings offers none of these: sessions still list and open, and a round asks for a directory.
+    workspace: defaultWorkspace,
+    workspaces: folders?.directories ?? [],
+    // Whether the next round reads the default directory's instruction files, and if not why (batch12-design §3.7): the rules menu's buttons.
+    ...(folders ? { instructions: folders.instructions } : {}),
+    runtimes: runtimesWithRoles,
   };
 };
 
@@ -177,11 +191,11 @@ const ROUTES: RouteMaker[] = [
   // in another plugin). Its revision moves with every round, so a holder can tell the session went on since.
   (a) => {
     const { projectId, route } = a;
-    return route("coding.search-entries", async (request, _api, execution, beforeWrite) => {
+    return route("coding.search-entries", async (request, _api, execution, beforeWrite, control) => {
       const records = execution.sessions.list(projectId).filter(record => !record.archived);
       await execution.goalTitles.read(records.flatMap(record => record.goal_id ? [record.goal_id] : []), beforeWrite);
       return searchEntriesPage(records.map(record => codingSessionEntry(record, record.goal_id ? execution.goalTitles.known(record.goal_id) : undefined)), { cursor: typeof request.query.cursor === "string" && request.query.cursor ? request.query.cursor : null,
-        limit: Math.min(500, Math.max(1, Number(request.query.limit ?? 500) || 500)) });
+        limit: Number(request.query.limit ?? 500) }, control.reader);
     });
   },
   (a) => {
@@ -203,7 +217,7 @@ const ROUTES: RouteMaker[] = [
       return { subject, state };
     });
   },
-  (a) => a.route("coding.subject", (request, _api, execution, beforeWrite) => codingSessionSubject(a, request, execution, beforeWrite)),
+  (a) => a.route("coding.subject", (request, _api, execution, beforeWrite, control) => codingSessionSubject(a, request, execution, beforeWrite, control.reader)),
   // Like /compact: the next round starts from the digest of earlier rounds instead of replaying them verbatim.
   (a) => {
     const { context, route } = a;
@@ -330,7 +344,8 @@ const ROUTES: RouteMaker[] = [
           if (!item.wait_id) throw codingError(codingSessionErrors.wait_target_gone, "coding.server.wait-target-gone");
           a.waits.keepQueued(item.wait_id, rest);
           const cleared_input_revision = !plan && savedInput.draft === body.task && await execution.sessions.inputs.clearIfUnchanged(beforeWrite, record.session_id, savedInput.revision) ? savedInput.revision + 1 : undefined;
-          await execution.sessions.setState(beforeWrite, projectId, record.session_id, "queued", new Date().toISOString());
+          const latest = execution.sessions.get(projectId, record.session_id);
+          await execution.sessions.setState(beforeWrite, projectId, record.session_id, "queued", nextUpdatedAt(latest.updated_at));
           a.waits.wakeLoop(api!, execution, record.runtime_id);
           return { queued: { wait_id: item.wait_id, after: target }, ...(cleared_input_revision === undefined ? {} : { cleared_input_revision }) };
         }
@@ -370,7 +385,8 @@ const ROUTES: RouteMaker[] = [
                 ? sessionState({ phase: status.latest_phase })
                 : "idle";
         }
-        await execution.sessions.setState(beforeWrite, projectId, record.session_id, nextState, new Date().toISOString());
+        const latest = execution.sessions.get(projectId, record.session_id);
+        await execution.sessions.setState(beforeWrite, projectId, record.session_id, nextState, nextUpdatedAt(latest.updated_at));
         return { cancelled: true };
       }
       if (action !== "start") throw codingError(codingSessionErrors.wait_choose, "coding.server.wait-choose");
@@ -417,9 +433,14 @@ const ROUTES: RouteMaker[] = [
       const view = await codingActions(context, beforeWrite).invoke(agent.readRun, [session, run]);
       if (isTerminalAgentPhase(view.phase)) throw codingError(codingRunErrors.round_ended, "coding.server.round-ended");
       const question = control.kind === "answer" ? view.awaiting_input.find(item => item.pending_id === control.pending_id) : undefined;
-      await codingActions(context, beforeWrite).invoke(agent.controlRun, [session, run, control]).catch((error: { code?: string }) => {
-        // A refused answer goes back with the questions it answered, so each field's line can name the limit it crossed.
-        throw error?.code === "agent.answer_invalid" && question?.questions ? Object.assign(error, { questions: question.questions }) : error;
+      await codingActions(context, beforeWrite).invoke(agent.controlRun, [session, run, control]).catch((error: { code?: string; message?: string; details?: unknown; problems?: unknown }) => {
+        // A refused answer carries the questions it answered inside `details` so they survive ExtensionHost IPC and each field's line names the limit it crossed.
+        if (error?.code === "agent.answer_invalid" && question?.questions) {
+          const base = error.details && typeof error.details === "object" && !Array.isArray(error.details) ? error.details as Record<string, unknown> : {};
+          const problems = Array.isArray(error.problems) ? error.problems : Array.isArray(base.problems) ? base.problems : undefined;
+          throw new ActionError("agent.answer_invalid", error.message || "", { kind: "invalid", details: { ...base, ...(problems ? { problems } : {}), questions: question.questions } });
+        }
+        throw error;
       });
       if (control.kind !== "answer") return { accepted: true };
       // The answer's receipt, in the words the page shows. A round parked at a restart ended with the answer; the next round

@@ -13,8 +13,8 @@ import { agentBodyIn } from "@molis-ai/molis-work-contracts/platform/model-promp
 import { homeAgentDefinitions } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openTestHome, createPackageProject } from "./fixtures/test-home.js";
-import { newPublisher } from "./fixtures/code-package.js";
-import { CONTENT_PLUGIN_ID, signedContentPackage } from "./fixtures/content-package.js";
+import { packageAuthor } from "./fixtures/code-package.js";
+import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 
@@ -46,7 +46,7 @@ const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
 /** The built-in plugins' definitions, each carrying its own instructions and Agent prompts, which the Host registers while it runs (PG-051). */
 const DEFINITIONS = BUILTIN_DEFINITIONS;
 /** Every prompt that reaches the register: the Host's own at start, and what each definition carries while it runs. */
-const registeredPrompts = () => new Map([
+const registeredPrompts = () => new Map<string, { readonly version: number; readonly body: string; readonly body_by_locale?: Readonly<Record<string, string>>; readonly override_policy?: string }>([
   ...builtinRegistrations().flatMap(owner => owner.prompts.map(prompt => [`${owner.owner_id}/${prompt.prompt_id}`, prompt] as const)),
   ...DEFINITIONS.flatMap(definition => [...definition.instructions ?? [], ...definition.agent_prompts ?? []]
     .map(prompt => [`${definition.manifest.plugin_uuid}/${prompt.prompt_id}`, prompt] as const)),
@@ -192,29 +192,29 @@ test("RAC-194 a Plugin's instructions reach the register through its own definit
 // partition's instance of it, so no project keeps offering the earlier version; a person's 停用 stays the partition's own.
 test("BL-b47-prompt-register-newest-fallback a content package held in two projects follows its one installation on upgrade, and 停用 stays per project", async t => {
   const h = await openTestHome(t), a = await createPackageProject(h, "Content A"), b = await createPackageProject(h, "Content B");
-  const publisher = newPublisher(), v1 = signedContentPackage(publisher);
+  const publisher = packageAuthor(), v1 = contentBundle(publisher);
   const listed = () => homeAgentDefinitions(h.home).methods().filter(row => row.owner_id === CONTENT_PLUGIN_ID).map(row => row.skill_id).sort();
   const row = async (project: typeof a) => (await project.overview()).find(item => item.plugin_id === CONTENT_PLUGIN_ID);
   await a.install(v1);
   await b.install(v1);
   assert.deepEqual(listed(), ["meeting-notes"]);
-  await b.install(signedContentPackage(publisher, { version: "2.0.0", compatibleFrom: ["1.0.0"], skills: [{ id: "new-only" }] }));
+  await b.install(contentBundle(publisher, { version: "2.0.0", skills: [{ id: "new-only" }] }));
   assert.deepEqual(listed(), ["new-only"], "the upgrade from B moved A's instance too: version 1's Skill is offered nowhere");
   const upgraded = await row(a);
-  assert.deepEqual([upgraded?.version, upgraded?.state], ["2.0.0", "running"]);
+  assert.equal(upgraded?.state, "running");
   await a.disable(CONTENT_PLUGIN_ID);
   assert.deepEqual(listed(), ["new-only"], "A's 停用 is A's own: B still runs the installation");
-  await b.install(signedContentPackage(publisher, { version: "3.0.0", compatibleFrom: ["2.0.0"], skills: [{ id: "third-only" }] }));
+  await b.install(contentBundle(publisher, { version: "3.0.0", skills: [{ id: "third-only" }] }));
   assert.deepEqual(listed(), ["third-only"]);
   const followed = await row(a);
-  assert.deepEqual([followed?.version, followed?.state], ["3.0.0", "disabled"], "A follows the upgrade and stays off as the person left it");
+  assert.equal(followed?.state, "disabled", "A follows the upgrade and stays off as the person left it");
   await b.disable(CONTENT_PLUGIN_ID);
   assert.deepEqual(listed(), [], "a stopped content package offers no method");
 });
 
 test("BL-b47-prompt-register-newest-fallback uninstalling a content package from one project takes it off in every project that runs it", async t => {
   const h = await openTestHome(t), a = await createPackageProject(h, "Content A"), b = await createPackageProject(h, "Content B");
-  const publisher = newPublisher(), v1 = signedContentPackage(publisher);
+  const publisher = packageAuthor(), v1 = contentBundle(publisher);
   const listed = () => homeAgentDefinitions(h.home).methods().filter(row => row.owner_id === CONTENT_PLUGIN_ID).map(row => row.skill_id).sort();
   await a.install(v1);
   await b.install(v1);
@@ -229,22 +229,22 @@ test("BL-b47-prompt-register-newest-fallback uninstalling a content package from
 // Skill packs have no versions (user decision 2026-11-28): installing the same plugin id again replaces the installed pack, scope included.
 test("BL-b47-prompt-register-newest-fallback the person's own Skill pack replaced by a project's pack is in that project alone, and back again in every project", async t => {
   const h = await openTestHome(t), a = await createPackageProject(h, "Content A"), b = await createPackageProject(h, "Content B");
-  const publisher = newPublisher();
+  const publisher = packageAuthor();
   const listed = () => homeAgentDefinitions(h.home).methods().filter(row => row.owner_id === CONTENT_PLUGIN_ID).map(row => row.skill_id).sort();
-  const versions = async () => Promise.all([a, b].map(async project => (await project.overview()).find(item => item.plugin_id === CONTENT_PLUGIN_ID)?.version));
-  await a.install(signedContentPackage(publisher, { scope: "home" }));
-  assert.deepEqual(await versions(), ["1.0.0", "1.0.0"], "the person's own pack is in every project");
-  await b.install(signedContentPackage(publisher, { version: "0.5.0", skills: [{ id: "project-only" }] }));
-  assert.deepEqual(await versions(), [undefined, "0.5.0"], "replaced by B's project pack, an earlier version and no compatibility declared: in B alone");
+  const held = async () => Promise.all([a, b].map(async project => (await project.overview()).find(item => item.plugin_id === CONTENT_PLUGIN_ID)?.plugin_id));
+  await a.install(contentBundle(publisher, { scope: "home" }));
+  assert.deepEqual(await held(), [CONTENT_PLUGIN_ID, CONTENT_PLUGIN_ID], "the person's own pack is in every project");
+  await b.install(contentBundle(publisher, { version: "0.5.0", skills: [{ id: "project-only" }] }));
+  assert.deepEqual(await held(), [undefined, CONTENT_PLUGIN_ID], "replaced by B's project pack: in B alone");
   assert.deepEqual(listed(), ["project-only"], "the replaced pack's Skills are offered nowhere");
-  await a.install(signedContentPackage(publisher, { scope: "home", version: "1.1.0", skills: [{ id: "personal-again" }] }));
-  assert.deepEqual(await versions(), ["1.1.0", "1.1.0"], "replaced from A by the person's own pack: in every project again");
+  await a.install(contentBundle(publisher, { scope: "home", version: "1.1.0", skills: [{ id: "personal-again" }] }));
+  assert.deepEqual(await held(), [CONTENT_PLUGIN_ID, CONTENT_PLUGIN_ID], "replaced from A by the person's own pack: in every project again");
   assert.deepEqual(listed(), ["personal-again"]);
 });
 
 test("the person's own Skill pack switched off in a project it has no member row in is kept off there, so it stays off after a restart, and only there", async t => {
   const h = await openTestHome(t), a = await createPackageProject(h, "Content A"), b = await createPackageProject(h, "Content B");
-  await a.install(signedContentPackage(newPublisher(), { scope: "home" }));
+  await a.install(contentBundle(packageAuthor(), { scope: "home" }));
   await b.disable(CONTENT_PLUGIN_ID);
   // What a restart reads back: the 「停用」 kept in the project catalog, never only the running instance's memory.
   let kept: boolean[] = [];

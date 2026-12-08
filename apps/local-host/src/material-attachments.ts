@@ -10,10 +10,11 @@ import {
 } from "@molis-ai/molis-work-contracts/services/materials";
 import { supportsMaterialExtension } from "@molis-ai/molis-work-plugin-sdk";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { homeSqlitePath, openBaselineHomeSqlite, type HomeStoreDeclaration, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { homeSqlitePath, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { extractHomeMaterial } from "./material-home.js";
 import { runMaterialWorker } from "./material-worker.js";
 import { activationPartition } from "./activation-partition.js";
+import { extractOoxmlText, OoxmlExtractionError } from "./assistant/ooxml-extract.js";
 
 /**
  * Conversation attachments (platform capability audit 2026-11-14 §6): what the person brings into a conversation, kept by the
@@ -22,15 +23,9 @@ import { activationPartition } from "./activation-partition.js";
  * changed, and dropped when no row names them any more. A document's text is read once, when it is attached, by the same readers
  * material import uses (PDF, Office, a picture's words, text). Audio and video are not read (batch 112).
  */
-const ATTACHMENTS_BASELINE: SqliteBaseline = { version: 1, schema: `
-  CREATE TABLE attachments (
-    plugin_id TEXT NOT NULL, install_id TEXT NOT NULL, project_id TEXT NOT NULL, sha256 TEXT NOT NULL,
-    title TEXT NOT NULL, kind TEXT NOT NULL, media_type TEXT NOT NULL, byte_length INTEGER NOT NULL,
-    text TEXT, text_meta TEXT, attached_at TEXT NOT NULL,
-    PRIMARY KEY (plugin_id, install_id, project_id, sha256));
-  CREATE INDEX attachments_by_content ON attachments (sha256);
-` };
-export const CONVERSATION_ATTACHMENTS_HOME_STORE: HomeStoreDeclaration = { path: "conversation-attachments", library: { baseline: ATTACHMENTS_BASELINE } };
+import { CONVERSATION_ATTACHMENTS_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_TABLES } from "./home-table-schemas.js";
+
+export { CONVERSATION_ATTACHMENTS_HOME_STORE, CONVERSATION_ATTACHMENTS_HOME_TABLES };
 
 /** Whose attachment it is: the caller's own installation, and its project, or null for the Home (kept in the personal space's rows). */
 export interface AttachmentOwner { plugin_id: string; install_id: string; project_id: string | null }
@@ -50,8 +45,8 @@ const subjectId = (sha256: string) => `ca_${sha256}`;
 const blobsOf = (home: string) => path.join(home, CONVERSATION_ATTACHMENTS_HOME_STORE.path, "blobs");
 const ownerKey = (owner: AttachmentOwner) => [owner.plugin_id, owner.install_id, activationPartition(owner.project_id)] as const;
 
-function withStore<T>(home: string, use: (db: ReturnType<typeof openBaselineHomeSqlite>) => T): T {
-  const db = openBaselineHomeSqlite(home, CONVERSATION_ATTACHMENTS_HOME_STORE.path, ATTACHMENTS_BASELINE);
+function withStore<T>(home: string, use: (db: ReturnType<typeof openHomeBlockDatabase>) => T): T {
+  const db = openHomeBlockDatabase(home, CONVERSATION_ATTACHMENTS_HOME_TABLES);
   try { return use(db); } finally { db.close(); }
 }
 
@@ -102,7 +97,33 @@ async function documentText(name: string, bytes: Buffer, signal: AbortSignal | u
       },
     };
   }
-  if (!supportsMaterialExtension(extension)) throw attachmentErrors.unsupported("这种文件还读不了：可以带图片、PDF、Word 或文字；音视频不转写");
+  if (extension === ".xlsx" || extension === ".pptx") {
+    let body: string;
+    try {
+      body = extractOoxmlText(bytes, extension === ".xlsx" ? "xlsx" : "pptx", { ...(signal ? { signal } : {}) });
+    } catch (error) {
+      if (error instanceof OoxmlExtractionError) {
+        if (error.reason === "compression_bomb" || error.reason === "expanded_too_large" || error.reason === "too_many_entries") {
+          throw attachmentErrors.too_large(error.message);
+        }
+        throw attachmentErrors.invalid_data(error.message);
+      }
+      throw error;
+    }
+    const text = cutHead(body, max);
+    const truncated = text.length < body.length;
+    return {
+      text,
+      meta: {
+        chars: text.length,
+        truncated,
+        pages: null,
+        coverage: text.trim() ? (truncated ? "partial" : "sufficient") : "insufficient",
+        issues: [],
+      },
+    };
+  }
+  if (!supportsMaterialExtension(extension)) throw attachmentErrors.unsupported("这种文件还读不了：可以带图片、PDF、Word、Excel、PowerPoint 或文字；音视频不转写");
   const read = await extractHomeMaterial({ file_name: name, bytes }, { ...(signal ? { signal } : {}), textFormat: "markdown", limits: { maxCharacters: max } });
   return { text: read.text, meta: { chars: read.text.length, truncated: read.coverage.truncated === true, pages: read.pages.length ? read.coverage.total_pages : null, coverage: read.coverage.status, issues: read.coverage.issues.slice(0, 20) } };
 }
@@ -242,11 +263,11 @@ function digestOf(ref: MaterialRef): string | null {
   return SHA256.test(sha256) && ref!.subject.id === subjectId(sha256) && ref!.pin?.mode === "current" && ref!.pin.read_revision === sha256 ? sha256 : null;
 }
 
-function ownedRow(home: string, owner: AttachmentOwner, sha256: string, db?: ReturnType<typeof openBaselineHomeSqlite>): AttachmentRow | undefined {
-  const find = (store: ReturnType<typeof openBaselineHomeSqlite>) => store.prepare("SELECT sha256, title, kind, media_type, byte_length, text, text_meta FROM attachments WHERE plugin_id = ? AND install_id = ? AND project_id = ? AND sha256 = ?")
+function ownedRow(home: string, owner: AttachmentOwner, sha256: string, db?: ReturnType<typeof openHomeBlockDatabase>): AttachmentRow | undefined {
+  const find = (store: ReturnType<typeof openHomeBlockDatabase>) => store.prepare("SELECT sha256, title, kind, media_type, byte_length, text, text_meta FROM attachments WHERE plugin_id = ? AND install_id = ? AND project_id = ? AND sha256 = ?")
     .get(...ownerKey(owner), sha256) as AttachmentRow | undefined;
   if (db) return find(db);
-  if (!existsSync(homeSqlitePath(home, CONVERSATION_ATTACHMENTS_HOME_STORE.path))) return undefined;
+  if (!existsSync(homeSqlitePath(home, CONVERSATION_ATTACHMENTS_HOME_TABLES.block))) return undefined;
   return withStore(home, find);
 }
 
@@ -299,7 +320,7 @@ export async function forgetOwnedAttachments(home: string, owner: AttachmentOwne
 }
 
 async function forget(home: string, where: string, values: string[]): Promise<void> {
-  if (!existsSync(homeSqlitePath(home, CONVERSATION_ATTACHMENTS_HOME_STORE.path))) return;
+  if (!existsSync(homeSqlitePath(home, CONVERSATION_ATTACHMENTS_HOME_TABLES.block))) return;
   withStore(home, db => {
     const shas = (db.prepare(`SELECT DISTINCT sha256 FROM attachments WHERE ${where}`).all(...values) as Array<{ sha256: string }>).map(row => row.sha256);
     db.prepare(`DELETE FROM attachments WHERE ${where}`).run(...values);
@@ -310,7 +331,13 @@ async function forget(home: string, where: string, values: string[]): Promise<vo
 
 /** What a document is, by its name, for the person and for the record; its text is what the model reads. */
 function mediaTypeOf(name: string): string {
-  const types: Record<string, string> = { ".pdf": "application/pdf", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document", ".md": "text/markdown", ".markdown": "text/markdown",
-    ".txt": "text/plain", ".csv": "text/csv", ".json": "application/json", ".html": "text/html", ".htm": "text/html", ".log": "text/plain" };
+  const types: Record<string, string> = {
+    ".pdf": "application/pdf",
+    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+    ".md": "text/markdown", ".markdown": "text/markdown",
+    ".txt": "text/plain", ".csv": "text/csv", ".json": "application/json", ".html": "text/html", ".htm": "text/html", ".log": "text/plain",
+  };
   return types[path.extname(name).toLowerCase()] ?? "application/octet-stream";
 }

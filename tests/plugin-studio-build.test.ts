@@ -10,6 +10,7 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { simulatedPrincipal } from "./fixtures/principals.js";
+import { packageManifest } from "./fixtures/code-package.js";
 import { buildDraft, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type StudioBuildResult, type StudioDraft } from "@molis-ai/molis-work-plugin-studio";
 
 // The Host registers these at load (apps/local-host/src/home-stores.ts); this file opens bare Homes, so it registers them itself.
@@ -42,6 +43,18 @@ test("a minimal draft builds into index.mjs with its manifest and locales", asyn
   } finally { d.done(); }
 });
 
+// Batch 113 X-3: a code package carries its Agent prompts as `prompts/<prompt_id>.md` (S-105), so the build copies them as written; a link is not.
+test("a draft's Agent prompt bodies go into the build as written, and a link among them does not", async () => {
+  const d = draft({ ...MINIMAL, "prompts/reviewer.md": "逐条审阅。", "prompts/reviewer.en.md": "Review each item.", "prompts/notes.txt": "not a prompt" });
+  try {
+    symlinkSync(join(d.root, "prompts/reviewer.md"), join(d.root, "prompts/linked.md"));
+    const result = await buildDraft({ root: d.root, out: d.out });
+    assert.deepEqual(result.errors, []);
+    assert.deepEqual(result.outputs.sort(), ["index.mjs", "locales/en.json", "manifest.json", "prompts/reviewer.en.md", "prompts/reviewer.md"]);
+    assert.equal(readFileSync(join(d.out, "prompts/reviewer.md"), "utf8"), "逐条审阅。");
+  } finally { d.done(); }
+});
+
 test("SLIM-20 K1 the Studio build action returns localized warnings and persists their locations and text references", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-studio-home-"));
   const partition = () => join(realpathSync(home), "personal-space");
@@ -63,7 +76,7 @@ test("SLIM-20 K1 the Studio build action returns localized warnings and persists
     const service = new ActionService();
     service.registerProvider(pluginStudioActionProvider(home, partition));
     const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [], locale: "ja" };
-    const result = await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.build", version: 1 }, { build_uuid }) as StudioBuildResult;
+    const result = await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.build" }, { build_uuid }) as StudioBuildResult;
     assert.equal(result.ok, true);
     assert.deepEqual(result.errors, []);
     const saved: StudioBuildResult = JSON.parse(readFileSync(join(folders.build, "build-result.json"), "utf8"));
@@ -80,6 +93,44 @@ test("SLIM-20 K1 the Studio build action returns localized warnings and persists
     writeFileSync(join(folders.draft, "manifest.json"), "{");
     assert.equal((await drafts.build(build_uuid, {})).ok, true);
   } finally { restore(); rmSync(home, { recursive: true, force: true }); }
+});
+
+test("3b one-click install: the latest build packages as a standard code package under the draft's own UUID; nothing built is refused", async () => {
+  const { readCodePackage } = await import("../apps/local-host/src/code-package.js");
+  const home = mkdtempSync(join(tmpdir(), "molis-work-studio-package-"));
+  const partition = () => join(realpathSync(home), "personal-space");
+  try {
+    const drafts = new StudioDrafts(home, partition);
+    const service = new ActionService();
+    service.registerProvider(pluginStudioActionProvider(home, partition));
+    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
+    const pack = (build_uuid: string) => service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.package" }, { build_uuid }) as
+      Promise<{ bundle: { payload: { manifest: { plugin_uuid: string }; files: { path: string; content_base64: string }[] } }; build_ok: boolean }>;
+    const draft = await drafts.create("Notes"), folders = drafts.folders(draft.build_uuid);
+    await assert.rejects(pack(draft.build_uuid), { code: "plugin_builder.package_unbuilt" });
+    // A finished Manifest, where the author typed another UUID: the package still carries the draft's, so installing the draft again
+    // replaces the same plugin (decision 71).
+    writeFileSync(join(folders.draft, "manifest.json"), JSON.stringify({ ...packageManifest("studio-author"), actions: [], plugin_uuid: "00000000-0000-4000-8000-0000000000aa" }));
+    rmSync(join(folders.draft, "locales"), { recursive: true });
+    assert.equal((await drafts.build(draft.build_uuid, {})).ok, true);
+    const first = await pack(draft.build_uuid);
+    assert.equal(first.build_ok, true);
+    assert.equal(first.bundle.payload.manifest.plugin_uuid, draft.plugin_uuid);
+    const files = new Map(first.bundle.payload.files.map(file => [file.path, Buffer.from(file.content_base64, "base64").toString("utf8")]));
+    assert.deepEqual([...files.keys()].sort(), ["index.mjs", "manifest.json"]);
+    assert.equal(JSON.parse(files.get("manifest.json")!).plugin_uuid, draft.plugin_uuid);
+    assert.equal(files.has("build-result.json"), false, "the build's report is not part of the package");
+    // The same reader every installed package goes through takes it as it is.
+    const read = readCodePackage(first.bundle.payload as never);
+    assert.equal(read.manifest.plugin_uuid, draft.plugin_uuid);
+    // A build with errors is still packaged when it has a Manifest and an entry; the person's install sheet decides, the Studio says how the build went.
+    writeFileSync(join(folders.draft, "src/client.ts"), "this is not typescript(");
+    const broken = await drafts.build(draft.build_uuid, {});
+    assert.equal(broken.ok, false);
+    const again = await pack(draft.build_uuid);
+    assert.equal(again.build_ok, false);
+    assert.equal(again.bundle.payload.manifest.plugin_uuid, draft.plugin_uuid);
+  } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
 test("C-10: scripts a draft declares are never run and never reach the built output; the build only points them out", async () => {
@@ -256,12 +307,12 @@ test("only the person deletes a draft today: an Agent, a workflow step and an ex
   try {
     const service = new ActionService();
     service.registerProvider(pluginStudioActionProvider(home, () => partition));
-    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
-    const reference = (capability_id: string) => ({ provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id, version: 1 });
+    const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
+    const reference = (capability_id: string) => ({ provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id });
     const { draft: created } = await service.invoke(person, reference("plugin_builder.drafts.create"), { title: "Counter" }) as { draft: StudioDraft };
     const source = join(partition, "plugin-files", "plugin-studio", "drafts", created.build_uuid, "manifest.json");
     for (const audience of ["agent", "workflow", "mcp"] as const) {
-      await assert.rejects(service.invoke({ ...person, actor_id: audience === "mcp" ? "runtime:some-tool" : person.actor_id, actor_kind: "runtime", audience, principal: simulatedPrincipal(audience, "runtime:some-tool") },
+      await assert.rejects(service.invoke({ ...person, actor_id: audience === "mcp" ? "runtime:some-tool" : person.actor_id, audience, principal: simulatedPrincipal(audience, "runtime:some-tool") },
         reference("plugin_builder.drafts.delete"), { build_uuid: created.build_uuid }), (error: { code?: string }) => error.code === "actions.missing" || error.code === "actions.forbidden", audience);
       assert.deepEqual(new StudioDrafts(home, () => partition).list().map(row => row.build_uuid), [created.build_uuid], audience);
       assert.equal(existsSync(source), true, audience);

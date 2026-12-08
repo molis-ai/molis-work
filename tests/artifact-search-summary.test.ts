@@ -14,6 +14,7 @@ import { createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-
 import { artifactsActions, createArtifactActionHandlers } from "@molis-ai/molis-work-module-artifacts";
 import { artifactTypeDeclarations } from "@molis-ai/molis-work-app-local-host";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 // The summary a version offers the system search is what the person reads under the hit: its title and body text,
 // never the ids and encodings a producer keeps in the same payload (plugin-conclusions E-4).
@@ -28,9 +29,10 @@ function fixture() {
   createArtifactsSchema(db);
   createContextLedgerSchema(db);
   const artifacts = new ArtifactsModule({ db, now: () => "2026-10-09T00:00:00.000Z",
-    appendEvent: event => Number(db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid) });
+    appendEvent: event => Number(db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid),
+    eventCursor: id => Number((db.prepare("SELECT COALESCE(MAX(seq), 0) AS cursor FROM events WHERE project_id = ?").get(id) as { cursor: number }).cursor) });
   const ledger = createContextLedger(db, { authorize: () => true });
-  const actions = new ActionService();
+  const actions = typedActionClient(new ActionService());
   // What a later build of the allow-list would read out of a version that is stored the same way: the stored record is rewritten on its way
   // to the source (same version, same digest), as the source itself is the only thing that changes between builds.
   let rewrite: ((record: ArtifactVersionRecord) => ArtifactVersionRecord) | null = null;
@@ -47,7 +49,7 @@ function fixture() {
   });
   const publish = (artifactId: string, title: string, artifactTypeId: string, payload: unknown) => artifacts.commands.registerVersion({
     project_id: projectId, actor_id: person.actor_id, artifact_id: artifactId, version: 1, artifact_type_id: artifactTypeId, schema_version: 1,
-    producer: { plugin_id: "6585578e-2fe1-4d62-923e-0d5a179a6f5a", plugin_version: "1.0.0", binding_signature: "binding" },
+    producer: { plugin_id: "6585578e-2fe1-4d62-923e-0d5a179a6f5a", binding_signature: "binding" },
     content: { kind: "inline", payload: JSON.parse(JSON.stringify(payload)) }, ...pinnedArtifact(title),
   }).artifact;
   const summaries = async () => (await actions.invoke(person, artifactsActions.searchEntries, { cursor: null, limit: 50 })).entries
@@ -117,9 +119,9 @@ test("a character is searchable by the instructions its owner supplies to system
   const handlers = createCharactersActionHandlers({ actorId: person.actor_id, open: () => store }, { projectId });
   t.after(() => { handlers.dispose(); rmSync(home, { recursive: true, force: true }); });
   const role = store.service.create({ title: "严格的评审员", instructions: "逐条核对验收标准，缺证据就退回", host_tools: null });
-  const [entry] = handlers.searchEntries({ cursor: null, limit: 10 }).entries;
+  const [entry] = handlers.searchEntries({ cursor: null, limit: 10 }, person).entries;
   assert.ok(entry); assert.deepEqual(entry.subject, { kind: "character", id: role.character_id }); assert.equal(entry.content, "context");
-  const { content } = handlers.subject({ subject_id: entry.subject.id });
+  const { content } = handlers.subject({ subject_id: entry.subject.id }, person);
   assert.match(content, /逐条核对验收标准，缺证据就退回/);
   assert.ok(!content.includes(role.character_id) && !content.includes(person.actor_id));
 });

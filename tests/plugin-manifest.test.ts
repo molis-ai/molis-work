@@ -41,14 +41,14 @@ function currentManifest(): Record<string, unknown> {
     version: "0.1.0",
     name: "Coding",
     kind: "app",
-    publisher: { publisher_id: "molis", signature: "official-coding-binding" },
+    publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [
       { permission: "artifact:write", reason: "保存修改集与报告" },
       { permission: "artifact:read", reason: "读取项目与文件输入" },
       { permission: "agent:run", reason: "执行编码任务" },
     ],
-    capabilities: { provides: [], consumes: ["projects.read.v1"] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] },
     // Port values are process items: exchange data kept out of the 成果库 (artifact-positioning A2).
     process_items: {
@@ -80,7 +80,7 @@ function currentManifest(): Record<string, unknown> {
       { route_id: "coding.sessions", method: "GET", path: "/sessions" },
       { route_id: "coding.submit", method: "POST", path: "/sessions/:session_id/submit", permission: "agent:run" },
     ],
-    requires: [{ capability_id: "projects.read.v1", version: 1, reason: "读取当前项目身份" }],
+    requires: [{ capability_id: "projects.read.v1", reason: "读取当前项目身份" }],
     agent: {
       directory_input_port: "project",
       roles: [
@@ -130,7 +130,7 @@ test("a Manifest keeps author declarations for ports, events, views, routes and 
 });
 
 test("malformed action permissions fail as manifest errors instead of escaping validation", () => {
-  rejects(m => { m.actions = [{ capability_id: "test.read", version: 1, action: { effect: "read", permissions: 42 } }]; }, "不完整");
+  rejects(m => { m.actions = [{ capability_id: "test.read", action: { effect: "read", permissions: 42 } }]; }, "不完整");
   rejects(m => { m.action_scenes = [{ scene_id: "test.received", version: 1, permissions: 42 }]; }, "不完整");
 });
 
@@ -187,12 +187,6 @@ test("routes reject duplicate paths and permissions the Manifest never declared"
     const routes = manifest.routes as Array<{ permission?: string }>;
     routes[1]!.permission = "storage:private";
   }, "未声明的权限");
-});
-
-test("capability requirements must also appear in capabilities.consumes", () => {
-  rejects((manifest) => {
-    manifest.capabilities = { provides: [], consumes: [] };
-  }, "未列入 capabilities.consumes");
 });
 
 test("agent block is checked against the Plugin's own ports, prompts and subagent parents", () => {
@@ -264,26 +258,15 @@ test("embedded plugin dependencies are explicit IDs, not implicit grants or self
   }
 });
 
-test("D0041: demo_seed refuses missing, query, wrong audience and nonempty input actions", () => {
-  const base = currentManifest();
-  const command = { capability_id: "sample.demo.seed", version: 1, operation: "command", action: { kind: "operation", effect: "local_write", scope: "project", subject_kinds: ["project"], title: "Seed", description: "Sample", audiences: ["workflow"], permissions: [], input_schema: { type: "object", properties: {} }, output_schema: { type: "object", properties: {} } } };
-  const declaration = { capability_id: command.capability_id, version: 1 };
-  assert.throws(() => parsePluginManifest({ ...base, demo_seed: declaration }), /demo_seed/);
-  for (const action of [ { ...command, action: { ...command.action, scope: "home" } }, { ...command, operation: "query" }, { ...command, action: { ...command.action, audiences: ["user"] } }, { ...command, action: { ...command.action, input_schema: { type: "object", properties: { text: { type: "string" } } } } } ]) {
-    assert.throws(() => parsePluginManifest({ ...base, actions: [action], demo_seed: declaration }), /demo_seed/);
-  }
-  assert.deepEqual(parsePluginManifest({ ...base, actions: [command], demo_seed: declaration }).demo_seed, declaration);
-});
-
 test("BCD-15: a code-root intake refuses a query, Home-scoped, shared or reshaped action, a second one in the Manifest, and the retired onboarding field", () => {
   // contract-design §2.5: a plugin says it takes the person's code folder by its take action's intake, not a Manifest `onboarding` list.
   const base = currentManifest();
-  const command = { capability_id: "sample.onboarding.take", version: 1, operation: "command", action: { kind: "operation", effect: "local_write", scope: "project", subject_kinds: ["project"], title: "Take", description: "Sample", audiences: ["user"], permissions: [], input_schema: ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, output_schema: ONBOARDING_TAKE_RESULT_SCHEMA } };
+  const command = { capability_id: "sample.onboarding.take", operation: "command", action: { kind: "operation", effect: "local_write", scope: "project", subject_kinds: ["project"], title: "Take", description: "Sample", audiences: ["user"], permissions: [], input_schema: ONBOARDING_CODE_ROOT_TAKE_INPUT_SCHEMA, output_schema: ONBOARDING_TAKE_RESULT_SCHEMA } };
   const intake = { intake_id: "onboarding.code-root", item_kind: "sample_session", accepts: [{ kind: "code_root" }] };
   const taking = { ...command, action: { ...command.action, intake } };
   const refuses = (run: () => unknown) => assert.throws(run, (error: { code?: string }) => error.code === "plugin.declaration_invalid");
   assert.equal(parsePluginManifest({ ...base, actions: [taking] }).actions?.[0]?.action.intake?.accepts?.[0]?.kind, "code_root");
-  refuses(() => parsePluginManifest({ ...base, actions: [taking], onboarding: { takes: [{ kind: "code_root", capability_id: command.capability_id, version: 1 }] } }));
+  refuses(() => parsePluginManifest({ ...base, actions: [taking], onboarding: { takes: [{ kind: "code_root", capability_id: command.capability_id }] } }));
   for (const action of [{ ...taking, action: { ...taking.action, scope: "home" } }, { ...taking, operation: "query", action: { ...taking.action, kind: "query" } },
     { ...taking, action: { ...taking.action, audiences: ["user", "agent"] } }, { ...taking, action: { ...taking.action, audiences: ["workflow"] } },
     { ...taking, action: { ...taking.action, input_schema: { type: "object", properties: {} } } },
@@ -305,10 +288,10 @@ test("V16 a plugin_uuid is a lowercase UUID: a reverse-domain name, capitals and
     version: "1.0.0",
     name: "Notes",
     kind: "integration",
-    publisher: { publisher_id: "local-developer", signature: "local-development-identity" },
+    publisher: { publisher_id: "local-developer" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "artifact:write", reason: "share notes" }],
-    capabilities: { provides: [], consumes: [] },
+    capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] },
     ui: { contributions: [] },
   };
@@ -320,4 +303,11 @@ test("V16 a plugin_uuid is a lowercase UUID: a reverse-domain name, capitals and
     );
   }
   for (const plugin_uuid of ["a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", "294ae82b-b3fe-8dd6-8e65-28613de2a18e"]) assert.equal(parsePluginManifest({ ...manifest, plugin_uuid }).plugin_uuid, plugin_uuid);
+  // SLIM-08 / Decision 70: manifest.publisher is optional display-only metadata; identity is plugin_uuid alone.
+  const { publisher: _omitted, ...withoutPublisher } = manifest;
+  assert.equal(parsePluginManifest(withoutPublisher).publisher, undefined);
+  assert.throws(
+    () => parsePluginManifest({ ...withoutPublisher, publisher: { publisher_id: "  " } }),
+    (error: unknown) => (error as { code?: string }).code === "plugin.manifest_invalid",
+  );
 });

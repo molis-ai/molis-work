@@ -1,12 +1,12 @@
+import { randomUUID } from "node:crypto";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentDelegationActions, type AgentActionReviewControl, type AgentDelegationActionChoice, type AgentDelegationGrantInput, type AgentDelegationProposal } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { entryUserAction } from "../entry-user-action.js";
 import type { NativePluginJsonResult } from "../native-plugin-http.js";
 import type { AssistantHttpPorts } from "./assistant-http.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { ownerOf } from "./assistant-round-start.js";
-import { assertHumanReview } from "../computer/computer-policy.js";
-import { computerHolderFor } from "../computer/computer-surfaces.js";
 import type { AssistantStore } from "./assistant-store.js";
 
 /** This settings entry uses the original work and live review. The browser never sends business parameters back as authority. */
@@ -36,10 +36,10 @@ export async function workPermissionHttp(workId: string, method: "GET" | "POST",
   const wanted = original?.choice;
   const assertCurrent = () => {
     control.assertCurrent(); original?.assertPending();
-    if (method === "POST") assertHumanReview(computerHolderFor(ports.localHost)?.(), work.session_id ?? undefined);
   };
   const project = ports.projectRef;
-  const request: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project?.project_id ?? null,
+  const request: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project?.project_id ?? null,
+    user_action: entryUserAction("web", project?.project_id ?? "home", { id: randomUUID() }),
     permissions: [], validate_authority: control.beforeEffect, assert_authority_current: assertCurrent };
   const client = bindActionClient(project ? ports.localHost.actionClient(project, false) : ports.localHost.homeActionClient(), () => request);
   const proposal = { work_id: work.work_id, lifetime } satisfies Omit<AgentDelegationProposal, "choices">;

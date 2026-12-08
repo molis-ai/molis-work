@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -6,7 +7,7 @@ import { setTimeout } from "node:timers/promises";
 import test, { type TestContext } from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { MolisWorkLocalHost, runningProjectPlatform } from "@molis-ai/molis-work-app-local-host";
+import { MolisWorkLocalHost, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { jobProbe } from "./fixtures/plugin-jobs.js";
@@ -46,13 +47,13 @@ async function partitionJobs(t: TestContext, probe: ReturnType<typeof jobProbe>,
     await f.host.inspectActions(person(probe.permissions, space(name).project_id), space(name).reference);
     return stored(key, name);
   };
-  const platformOf = async (name: string) => (await f.host.withProject(space(name).reference, runtime => runningProjectPlatform(runtime.store, space(name).project_id)))!;
+  const platformOf = async (name: string) => (await f.host.withProject(space(name).reference, runtime => runningPluginPlatform(runtime.store, space(name).project_id, probe.id)))!;
   return { f, home: f.home, host: f.host, actions, caller, space, stored, reopenedStored, remove, platform, platformOf, install_id: install.install_id };
 }
 
 /** Changes the installation's record over a connection of its own, as another process would. */
 function changeRecord(home: string, installId: string, change: (record: PluginInstanceRecord) => PluginInstanceRecord) {
-  const db = new DatabaseSync(join(home, "plugin-runtime", "plugin-runtime.db"));
+  const db = new DatabaseSync(join(home, "home", "home.db"));
   try { const records = new SqlitePluginRuntimeRepository(db); records.save(change(records.get(installId)!)); } finally { db.close(); }
 }
 
@@ -190,18 +191,23 @@ test("S-52 PG-038 stopping the plugin stops its jobs, and the platform refuses a
   assert.equal(probe.stored("result.stopped"), null);
 });
 
-test("S-52 PG-038 a record that no longer grants the job's permissions stops it on the shared check, and its beforeEffect refuses", async t => {
+test("S-52 PG-038 the person turning the job's permission off stops it on the shared check, and its beforeEffect refuses", async t => {
   const probe = jobProbe("jobprobe", "project"), entered = deferred(), { release, finished } = held(probe, () => entered.resolve());
-  const { home, actions, caller, install_id } = await partitionJobs(t, probe);
+  const { host, actions, caller, space } = await partitionJobs(t, probe);
   await actions.invoke(caller(), probe.keep, { id: "revoked" }); await entered.promise;
-  const stopped = assert.rejects(probe.kept[0]!.done, { code: "actions.forbidden" }), since = Date.now();
-  changeRecord(home, install_id, record => ({ ...record, grants: record.grants.filter(item => item !== "storage:private") }));
+  // Batch 113 P3 (统筹 12-05): storage:private is the Host's one permission service's to answer, not the installation record's; the person's
+  // switch there is what stops the waiting job (C-09).
+  const partitionId = space().project_id, theirs = { principal: { kind: "human", entry: "workbench" }, project_id: partitionId } as const;
+  const toggle = (enabled: boolean) => host.permissions!.service.patchToggle(theirs,
+    { scope: { kind: "partition", partitionId }, subjectKey: `plugin:${probe.id}`, capability: capability.service("storage:private"), enabled });
+  const stopped = assert.rejects(probe.kept[0]!.done, { code: "plugin.grant_denied" }), since = Date.now();
+  await toggle(false);
   await stopped;
-  assert.ok(Date.now() - since < 2_000, "the activation's timer heard of it while the job was still waiting");
+  assert.ok(Date.now() - since < 2_000, "the job heard of it while it was still waiting");
   assert.throws(() => probe.controls[0]!.assert_authority_current());
-  changeRecord(home, install_id, record => ({ ...record, grants: [...record.grants, "storage:private"] }));
+  await toggle(true);
   release.resolve(); await finished.promise;
-  assert.equal(probe.stored("result.revoked"), null, "granting it again does not bring the stopped job back");
+  assert.equal(probe.stored("result.revoked"), null, "turning it on again does not bring the stopped job back");
 });
 
 test("S-52 PG-038 a job of another installation generation or an earlier activation writes nothing, and the next start() keeps its own", async t => {

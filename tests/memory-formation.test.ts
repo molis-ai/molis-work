@@ -65,15 +65,17 @@ test("MEM-FORM independent full originals form once then use v3 promotion and or
 // Anthropic-style protocols report uncached input with cache reads and writes apart; OpenAI-compatible ones report the whole prompt
 // as input with cache reads inside it. Either way the SDK gets the whole prompt once, with the cache reads inside it.
 const reported = (tokens: number) => ({ source: "reported" as const, tokens });
+const unknownTokens = { source: "unknown" as const, tokens: undefined };
+const unknownCost = { source: "unknown" as const, amount: undefined, currency: undefined };
 for (const shape of [
   // The shape MiniMax returned in the BL-1073 run: 169 uncached input tokens, 640 read from cache, and "applies_when": { "task": "" }.
-  { name: "Anthropic-style", includes: false, input: 169, cacheWrite: { source: "unknown" as const }, expected: 809 },
+  { name: "Anthropic-style", includes: false, input: 169, cacheWrite: unknownTokens, expected: 809 },
   { name: "Anthropic-style with a cache write", includes: false, input: 169, cacheWrite: reported(20), expected: 829 },
-  { name: "OpenAI-compatible", includes: true, input: 809, cacheWrite: { source: "unknown" as const }, expected: 809 },
+  { name: "OpenAI-compatible", includes: true, input: 809, cacheWrite: unknownTokens, expected: 809 },
 ] as const) test(`MEM-FORM BL-1073 a cache-hit reply (${shape.name}) and a blank condition still form a candidate, with each cached token counted once inside input`, { timeout: 30_000 }, async t => {
   const env = await fixture(t), text = "以后 Prism 恢复依赖统一用 uv sync --locked";
   env.extraction.reply({ blankTask: true, promptIncludesCache: shape.includes, usage: [{ input: reported(shape.input), output: reported(75), cacheRead: reported(640),
-    cacheWrite: shape.cacheWrite, cost: { source: "unknown" as const } }] });
+    cacheWrite: shape.cacheWrite, cost: unknownCost }] });
   env.extraction.set([proposal(text)]);
   const result = await env.memory.learnFromWork(caller("cache-hit-blank-task"), { said: [text], sources: [env.originals.add("cache-hit", text)] });
   assert.equal(result.formation.outcome, "completed");
@@ -86,7 +88,7 @@ for (const shape of [
 
 test("MEM-FORM BL-1073 without the Host's rule for its protocol, a formation reports no input rather than a guess", { timeout: 30_000 }, async t => {
   const env = await fixture(t), text = "以后 Prism 恢复依赖统一用 uv sync --locked";
-  env.extraction.reply({ usage: [{ input: reported(169), output: reported(75), cacheRead: reported(640), cacheWrite: { source: "unknown" as const }, cost: { source: "unknown" as const } }] });
+  env.extraction.reply({ usage: [{ input: reported(169), output: reported(75), cacheRead: reported(640), cacheWrite: unknownTokens, cost: unknownCost }] });
   env.extraction.set([proposal(text)]);
   const result = await env.memory.learnFromWork(caller("no-protocol-rule"), { said: [text], sources: [env.originals.add("no-rule", text)] });
   assert.equal(result.formation.outcome, "completed");
@@ -150,7 +152,7 @@ for (const changed of ["task-permission", "formal-version", "pending-version"] a
     const resolve = originals.port.resolve.bind(originals.port);
     let enter!: () => void, release!: () => void, waiting = true;
     const entered = new Promise<void>(done => { enter = done; }), held = new Promise<void>(done => { release = done; });
-    t.mock.method(originals.port, "resolve", async (bound, request) => {
+    t.mock.method(originals.port, "resolve", async (bound: Parameters<typeof resolve>[0], request: Parameters<typeof resolve>[1]) => {
       if (waiting) { waiting = false; enter(); await held; }
       return resolve(bound, request);
     });
@@ -210,7 +212,7 @@ test("MEM-FORM App registration failure retains SDK receipt and reopens the same
   const source = env.originals.add("registration-source", text);
   const save = env.ledger().saveCandidate.bind(env.ledger());
   let fails = true;
-  t.mock.method(env.ledger(), "saveCandidate", note => { if (fails) { fails = false; throw new Error("ledger unavailable"); } save(note); });
+  t.mock.method(env.ledger(), "saveCandidate", (note: Parameters<typeof save>[0]) => { if (fails) { fails = false; throw new Error("ledger unavailable"); } save(note); });
   const result = await env.memory.learnFromWork(caller("registration-op"), { said: [text], sources: [source] });
   assert.equal(result.formation.outcome, "completed");
   assert.equal(result.formation.items.length, 1);
@@ -245,7 +247,7 @@ test("MEM-FORM a later source failure preserves partial candidates and usage for
   const a = originals.add("partial-a", "以后先写风险"), b = originals.add("partial-b", "以后再写建议");
   let extracted = false, refuseSecond = true;
   const resolve = originals.port.resolve.bind(originals.port);
-  t.mock.method(originals.port, "resolve", async (caller, request) => {
+  t.mock.method(originals.port, "resolve", async (caller: Parameters<typeof resolve>[0], request: Parameters<typeof resolve>[1]) => {
     if (extracted && refuseSecond && request.refs.length === 1 && request.refs[0]!.event_id === b.event_id) throw new Error("source owner unavailable");
     return resolve(caller, request);
   });

@@ -49,8 +49,8 @@ export interface PluginActionDirectory {
 /** Query delegation uses the active Runtime action's caller, never a caller supplied by the plugin. */
 export interface PluginActionClient extends BoundActionClient {
   /**
-   * Whether an action this Manifest consumes is registered and ready, without calling it; synchronous, so an action's own
-   * availability can depend on it. Not consumed, a stopped instance, or a Host with no check answer unavailable. A call still
+   * Whether an action is registered and ready, without calling it; synchronous, so an action's own availability can depend
+   * on it. A stopped instance or a Host with no check answers unavailable. A call still
    * checks its caller, input and authority.
    */
   availability(reference: import("./actions.js").ActionReference): import("./actions.js").ActionAvailability;
@@ -59,6 +59,19 @@ export interface PluginActionClient extends BoundActionClient {
   readonly dependencies?: PluginActionDirectory;
   /** Present only when the Manifest declares `actions:delegate`; every call also needs the installation's grant. */
   readonly directory?: PluginActionDirectory;
+}
+
+/**
+ * Read-only access to a superseded plugin's library and owner files in this same partition (S14, S-predecessor-read). Present only when
+ * `manifest.supersedes` is declared and the person holds an active lasting `plugin:read-predecessor:<uuid>` grant in this scope; every
+ * handle invalidates immediately on revocation or disablement (C-09).
+ */
+export interface PluginPredecessorClient {
+  readonly plugin_uuid: string;
+  /** Opens `<partition>/libraries/<predecessor_uuid>.db` read-only (`null` if absent); never creates a file or writes (C-10/C-12). */
+  database(): import("./plugin-database.js").PluginDatabaseReader | null;
+  /** Read-only reader for `<partition>/plugin-files/<predecessor_uuid>/` (`null` if absent); refuses symlinks and escapes (C-03/C-10). */
+  readonly files: import("./plugin-owner-files.js").PluginOwnerFilesReader | null;
 }
 
 export interface PluginHostServices {
@@ -75,11 +88,9 @@ export interface PluginHostServices {
   readonly installations?: import("./plugin-installations.js").PluginInstallationClient;
   /** Whether project ids the plugin holds still exist (BL-680); present with `projects:exist`, answers yes or no per id passed and nothing else. */
   readonly projects?: import("./plugin-projects.js").PluginProjectsClient;
-  /** The project's Attention entries (the Inbox's); present with `attention:read` or `attention:write`. Writes join the plugin's project transaction (PG-087, PG-094 S9-0b). */
+  /** The project's Attention entries (the Inbox's); present with `attention:read` or `attention:write` (PG-087, PG-094 S9-0b). */
   readonly attention?: import("./plugin-attention.js").PluginAttentionClient;
-  /** The overview rows of a plugin that keeps its data in the partition's main database and declares `overview_projection` (V17, batch 108). */
-  readonly overview?: import("./plugin-overview.js").PluginOverviewClient;
-  /** The project's Context Ledger edges; present with `context-ledger:read` or `context-ledger:write`. Writes join the plugin's project transaction (PG-087, PG-094 S9-0b). */
+  /** The project's Context Ledger edges; present with `context-ledger:read` or `context-ledger:write`. Writes join the plugin's own library transaction (PG-087, PG-094 S9-0b). */
   readonly contextLedger?: import("./plugin-attention.js").PluginContextLedgerClient;
   /** The consumption scenes this plugin's Manifest declares (`action_scenes`); present with `scenes:use`, only inside the plugin's own running action (S-89). */
   readonly scenes?: import("./plugin-scenes.js").PluginSceneClient;
@@ -91,27 +102,20 @@ export interface PluginHostServices {
   readonly background?: import("./plugin-background.js").PluginBackgroundClient;
   /** Host-bound entry to this Plugin's declared public actions; no arbitrary capability access. */
   readonly actions?: PluginActionClient;
-  /** Present only when the Manifest declares private storage. Actual grant is checked on each operation. */
+  /** This installation's private key-value storage; every operation asks the permission service for `storage:private` (batch 113 P3). */
   readonly storage?: PluginPrivateStorage;
   /**
    * Plugin-owned SQLite, for a plugin the Host runs itself that declares a library: with `databases.partition`, the library of the partition
    * the (plugin, partition) instance runs in (S-partition-isolation). By Manifest declaration (PG-022).
    */
   readonly database?: import("./plugin-database.js").PluginDatabase;
-  /**
-   * The plugin's own tables in this project's library, present when its Manifest declares `databases.project`. Every statement is
-   * checked against the tables the platform made for it (and the project's root row, which it may read); a statement that reaches
-   * any other table, a schema step or a pragma is refused (specs/archive/plugin-project-database). `journal` is the project's event log and
-   * idempotency records, for a plugin granted `PROJECT_JOURNAL_PERMISSION` (PG-094 S9-0).
-   */
-  readonly project_database?: import("./plugin-database.js").PluginProjectDatabase;
   /** The keys the Manifest declares in `person_settings`, for the person and this plugin's own background (S-person-settings-private). */
   readonly personSettings?: import("./plugin-due.js").PluginPersonSettingsClient;
   /** A per-partition instance's own due entries (`databases.partition`): handed back to `onDue` at their time, waking only this instance. */
   readonly due?: import("./plugin-due.js").PluginDueClient;
-  /** Project wakeups, scoped to this plugin. Writes join its current project database transaction. */
-  readonly scheduler?: import("./plugin-scheduler.js").PluginScheduleClient;
   readonly ownerFiles?: import("./plugin-owner-files.js").PluginOwnerFilesClient;
+  /** Read-only access to the superseded plugin's partition library and owner files, only when `supersedes` is declared and granted (S14). */
+  readonly predecessor?: PluginPredecessorClient;
   /** Present when the Manifest declares terminal:run and the Host runs the plugin itself (S-103). */
   readonly terminal?: PluginTerminalClient;
   /** Present when the Manifest declares `vcs` and `vcs:run` and the Host runs the plugin itself (S-git-plugin-command-scope); reading only. */
@@ -119,23 +123,23 @@ export interface PluginHostServices {
   /** Present when the Manifest declares `reviews.kinds` and the Host runs the plugin itself: person-reviewed operations of its own kinds. */
   readonly reviews?: import("./plugin-reviews.js").PluginReviewsClient;
   /**
-   * The Host's text model, for a plugin the Host runs itself that declares `model:read` (the list and availability only) or
-   * `model:invoke`; requests only from its own concurrent actions that declare `model:invoke`.
+   * The Host's text model, for a plugin the Host runs itself; each call asks the permission service for `model:read` (the list and
+   * availability) or `model:invoke` (batch 113 P3); requests only from its own concurrent actions that declare `model:invoke`.
    */
   readonly model?: PluginModelClient;
   /** Image inference and connection binding, only for a trusted Home entry declaring this consumer. 2026-10-18 改: by Manifest declaration (PG-102). */
   readonly imageGeneration?: import("./plugin-image-generation.js").PluginImageGenerationClient;
   /** Which of the Manifest's `local_tools` this machine has (PG-112); only for a plugin the Host runs itself that declares them, with `local-tools:read`. */
   readonly localTools?: import("./plugin-local-tools.js").PluginLocalToolsClient;
-  /** Host material readers, each declared on its own: materials:read, materials:fetch, materials:fetch_local, materials:original. */
+  /** Host material readers; each call asks the permission service for its service: materials:read, materials:original on the space's default, materials:fetch and materials:fetch_local only on a stored allow (batch 113 P3). */
   readonly materials?: PluginMaterialsClient;
   /** Requests through the accounts the person bound to the Manifest's connection slots, when it declares `connections:use` (S-57). */
   readonly connections?: import("./plugin-connections.js").PluginConnectionsClient;
   /** Pulling public sources and reading evidence bodies through the platform, when the Manifest declares `sources:pull_public_feed`, `sources:pull_query` or `evidence:read` (S-97, provisional). */
   readonly sourcePull?: import("./plugin-source-pull.js").PluginSourcePullClient;
-  /** This instance's holds in the platform's evidence ledger, and deleting the bodies nobody holds, when the Manifest declares `evidence:collect` (S-98). */
+  /** This instance's holds in the platform's evidence ledger, and deleting the bodies nobody holds; each call asks the permission service for `evidence:collect` (S-98, batch 113 P3). */
   readonly evidence?: import("./plugin-source-pull.js").PluginEvidenceClient;
-  /** A person-authorized directory, only when the Manifest declares directory:read; the Host never lets the Plugin name an absolute path. */
+  /** A person-authorized directory; each call asks the permission service for `directory:read` (batch 113 P3); the Host never lets the Plugin name an absolute path. */
   readonly directory?: import("./plugin-directory.js").PluginDirectoryService;
   /** A Home activation that consumes 成果 reads those of the project each of its actions is called for; it publishes none. */
   readonly artifacts?: PluginArtifactClient;

@@ -10,8 +10,6 @@ export const skillErrors = defineErrorCodes("skills", {
   read_refused: "forbidden",
   /** The path is not one the Skill's declaration lists. */
   resource_undeclared: "not_found",
-  /** `expected_revision` is not the current settings revision. */
-  settings_conflict: "conflict",
   /** The Skill is unavailable for a reason in `SKILL_SETTINGS_LOCKED_REASONS` (`details.reason`). */
   settings_locked: "conflict",
   /** `home` named for a Skill installed in a project: it can only be enabled in that project. */
@@ -26,16 +24,10 @@ export const skillErrors = defineErrorCodes("skills", {
   import_applies_to_invalid: "invalid",
   /** `skill_id` is not one of the person's own Skills in this scope, or the reference is not in the catalog. */
   authored_unknown: "not_found",
-  /** `expected_version` is not the Skill's current version (`details.version`). */
-  authored_conflict: "conflict",
-  /** Another of the person's own Skills in this scope has this name. */
-  authored_name_taken: "conflict",
-  /** A field is empty or over its limit, or `skill_id` came without `expected_version` (`details.field`). */
+  /** A field is empty or over its limit (`details.field`). */
   authored_invalid: "invalid",
   /** This scope's package is full (`SKILL_LIMITS.skillsPerPackage`). */
   authored_full: "conflict",
-  /** The model answered with something that is not a Skill's fields (a first proposal from one sentence, or 「告诉助理怎么改」). */
-  draft_unreadable: "upstream",
   /** A known answer is empty or over its limit, the Skill has `SKILL_CASES_MAX` already, or `case_id` is not the Skill's (`details.field`). */
   case_invalid: "invalid",
 });

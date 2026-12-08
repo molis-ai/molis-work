@@ -1,13 +1,11 @@
 import { syncBindings } from "./sync-binding.js";
 import { MATERIALS_PROVIDER_ID, materialsActions, type MaterialsPinnedResult, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { setTimeout } from "node:timers/promises";
-import { acceptanceActions } from "@molis-ai/molis-work-contracts/modules/acceptance";
-import { ActionError, bindActionHandler, pinActionSubject, pinnableSubjectKinds, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDefinition, PluginExecutionControl, PluginProjectDatabase } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ActionError, pinActionSubject, pinnableSubjectKinds, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginDatabase, PluginDefinition, PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { goalEntryActions } from "./contract/goal-actions.js";
 import { createGoalItemHandlers, createGoalsPresentationHandlers } from "./presentation.js";
 import { createGoalsActionHandlers } from "./actions.js";
-import { DEMO_ACTOR, goalsDemoSeedAction, seedGoalsDemo, type GoalsDemoAct } from "./demo-seed.js";
 import { createGoalSourceReviewHandlers, type GoalsInputPorts } from "./input-actions.js";
 import { createGoalsAttachActionHandlers } from "./attach-actions.js";
 import { confirmedGoalDeliverables } from "./deliverable-actions.js";
@@ -24,14 +22,15 @@ import { createGoalsApplication } from "./goals-application.js";
 import { PluginSqlite } from "./plugin-sqlite.js";
 import { eventDecisionVersion, goalsDecisionOfferHandlers, treeDecisionVersion } from "./decision-offers.js";
 import { goalForDecisionRequest } from "./module/event-state-decision-records.js";
+import { createGoalsPresentationBatchReader } from "./module/presentation-read.js";
 import { attentionOver, journalOver, ledgerOver } from "./runtime-ports.js";
 import { acceptanceReading } from "./acceptance-summary.js";
 import { goalsAcceptanceWiring, type GoalsProjectWindow } from "./plugin-acceptance.js";
 
-const READ_ARTIFACT = { capability_id: "artifacts.read", version: 1 } as const;
+const READ_ARTIFACT = { capability_id: "artifacts.read" } as const;
 /** The platform's materials service: a reference read back (head), and what fixed versions stand for. */
-const READ_MATERIAL = { capability_id: materialsActions.read.capability_id, version: materialsActions.read.version, provider_id: MATERIALS_PROVIDER_ID } as const;
-const READ_PINNED = { capability_id: materialsActions.pinned.capability_id, version: materialsActions.pinned.version } as const;
+const READ_MATERIAL = { capability_id: materialsActions.read.capability_id, provider_id: MATERIALS_PROVIDER_ID } as const;
+const READ_PINNED = { capability_id: materialsActions.pinned.capability_id } as const;
 /** Their own windows: the artifact and the object's owner are asked outside any database window, and the rows written after. */
 const SELF_WINDOWED = new Set<string>(["goals.deliverables.add", "goals.deliverables.remove", "goals.deliverables.list", "goals.deliverables.pin", "goals.deliverables.candidates",
   "goals.artifact_inputs.add", "goals.artifact_inputs.remove", "goals.artifact_inputs.list", "goals.artifact_inputs.pin", "goals.inputs.bind", "goals.inputs.list", goalEntryActions.inputsReviewSource.capability_id, goalEntryActions.inputsReviewChange.capability_id]);
@@ -47,7 +46,7 @@ function controlOf(caller: ActionExecutionContext): PluginExecutionControl {
 
 /** Goals receives the platform's own decision in this project. */
 function projectGovernance(sqlite: PluginSqlite, projectId: string, journal: ReturnType<typeof journalOver>,
-  approvalHistory: NonNullable<PluginProjectDatabase["approvalHistory"]>): GovernanceCollaborationModule {
+  approvalHistory: NonNullable<PluginDatabase["approvalHistory"]>): GovernanceCollaborationModule {
   const eventDecisions = new GovernanceEventDecisions(() => {
     const decision = sqlite.currentDecision();
     if (!decision) throw new ActionError("actions.forbidden", "需要平台记录的本人决定");
@@ -65,7 +64,7 @@ function projectGovernance(sqlite: PluginSqlite, projectId: string, journal: Ret
 function bindProjectWindows(window: GoalsProjectWindow, before: ReadonlyMap<string, (caller: ActionExecutionContext, input: unknown) => Promise<unknown>>, ready: Promise<void>, assertReviewCurrent: () => void) {
   return (binding: ActionHandlerBinding): ActionHandlerBinding => {
     if (SELF_WINDOWED.has(binding.capability_id)) return { ...binding, handle: async (caller, input) => { await ready; return binding.handle(caller, input); } };
-    const definition = goalsManifest.actions!.find(entry => entry.capability_id === binding.capability_id && entry.version === binding.version);
+    const definition = goalsManifest.actions!.find(entry => entry.capability_id === binding.capability_id);
     if (!definition) throw new ActionError("actions.unredeemed", `${binding.capability_id} 不在 Goals 的 Manifest 里`);
     // Only a call with something prepared before its window gets a third argument; every other handler is called as the platform calls it.
     const handle = (caller: ActionExecutionContext, input: unknown, prepared: unknown) => prepared === undefined
@@ -90,13 +89,13 @@ function bindProjectWindows(window: GoalsProjectWindow, before: ReadonlyMap<stri
  */
 export function createGoalsPlugin(): PluginDefinition {
   let problem: string | null = null;
-  return { manifest: goalsManifest, async start(context) {
+  return { manifest: goalsManifest, partitionSync: syncBindings, async start(context) {
     for (const permission of goalsManifest.permissions) context.requireGrant(permission.permission);
     const projectId = context.project_id, services = context.services;
-    const database = services?.project_database, attention = services?.attention, ledger = services?.contextLedger, actions = services?.actions, background = services?.background;
+    const database = services?.database, attention = services?.attention, ledger = services?.contextLedger, actions = services?.actions, background = services?.background;
     const approvalRules = database?.approvalRules, approvalHistory = database?.approvalHistory;
-    if (!projectId || !services || !database || !approvalRules || !approvalHistory || !attention || !ledger || !actions?.directory || !background) {
-      throw new ActionError("actions.unredeemed", "Goals 需要项目库、项目审批规则、提醒、引用账本、动作目录与后台服务");
+    if (!projectId || !services || !database?.journal || !approvalRules || !approvalHistory || !attention || !ledger || !actions?.directory || !background) {
+      throw new ActionError("actions.unredeemed", "Goals 需要分区独立库、项目审批规则、提醒、引用账本、动作目录与后台服务");
     }
     const directory = actions.directory;
     const sqlite = new PluginSqlite(), clock = () => new Date();
@@ -139,9 +138,12 @@ export function createGoalsPlugin(): PluginDefinition {
       readMaterial: (caller, ref) => directory.invoke<MaterialsReadResult>(READ_MATERIAL, { ref, mode: "head" }, controlOf(caller)),
       pinned: (caller, versions) => directory.invoke<MaterialsPinnedResult>(READ_PINNED, { versions }, controlOf(caller)),
     };
+    const batchReader = createGoalsPresentationBatchReader(sqlite);
     const handlers = createGoalsActionHandlers({ events: application.goalEvents, acknowledgements: goals.acknowledgements, projectId,
       board: { initializeBoard },
-      collection: { snapshot, events, goals: application.goalQueries, inputs, eventWork: application.goalEvents },
+      collection: { snapshot, events, goals: application.goalQueries, inputs, eventWork: application.goalEvents, batchReader,
+        listActivePolicyBindings: targetProjectId => goals.query.listActivePolicyBindings(targetProjectId) },
+      batchReader,
       readSearchHeaders: goals.query.searchHeaders,
       readGoal: goalId => application.goalQueries.getGoal(projectId, goalId),
       readContract: goalId => application.goalQueries.readGoalContract(projectId, goalId),
@@ -210,37 +212,13 @@ export function createGoalsPlugin(): PluginDefinition {
     });
 
     const running = handlers.map(windowed);
-    const byKey = new Map(running.map(binding => [`${binding.capability_id}@${binding.version}`, binding]));
-    const demoSeedBinding = bindActionHandler(goalsDemoSeedAction, async (_input, caller) => {
-      await ready;
-      const demoCaller: ActionExecutionContext = { ...caller, actor_id: DEMO_ACTOR, actor_kind: "user", audience: "user" };
-      const act: GoalsDemoAct = async (capability, version, input) => {
-        if (capability === acceptanceActions.deliver.capability_id && version === acceptanceActions.deliver.version) {
-          return await directory.invoke(acceptanceActions.deliver, input, controlOf(caller)) as never;
-        }
-        const target = byKey.get(`${capability}@${version}`);
-        if (!target) throw new ActionError("actions.unredeemed", `演示初始化找不到动作 ${capability}@${version}`);
-        return await target.handle(demoCaller, input) as never;
-      };
-      const result = await seedGoalsDemo({
-        act,
-        providerId: context.provider_id ?? context.plugin_id,
-        storage: services?.storage,
-        hasExistingDemoGoal: () => window.read(() => goals.query.listGoals(projectId).some(goal => goal.goal_id === "V1")),
-      });
-      if (result.seeded) {
-        caller.signal?.throwIfAborted();
-        caller.assert_authority_current?.();
-        services.ui.invalidate({ topics: ["self", "home", "search", "mainline"] });
-      }
-      return result;
-    });
     return { kind: "app", sync: syncBindings(context), views: [goalsTreeUiContribution, goalsStageUiContribution],
       // 「挂到…」 (batch 44 C1): the platform-shaped parts, each over Goals' own handlers in their own windows.
-      actions: [...running, demoSeedBinding, ...createGoalsAttachActionHandlers(running), ...createGoalsPresentationHandlers(projectId, goals.query, application.goalEvents, window.read, ready, acceptance.read),
+      actions: [...running, ...createGoalsAttachActionHandlers(running, () => window.read(() => goals.query.listGoals(projectId,
+        { include_archived: false, include_trashed: false }).map(goal => goal.goal_id))), ...createGoalsPresentationHandlers(projectId, goals.query, application.goalEvents, window.read, ready, acceptance.read, batchReader),
         // 「建成目标」 is Goals' own create, in its own write window; the next step is a read like the presentation values.
         ...createGoalItemHandlers(projectId, windowed(handlers.find(binding => binding.capability_id === goalEntryActions.create.capability_id)!), goals.query, application.goalEvents,
-          window.read, ready)],
+          window.read, ready, batchReader)],
       routes: goalsRoutes({ actions: request => ({ discover: async () => [], discoverOne: async () => undefined, invoke: (definition, input) => actions.invoke(definition, input, request.execution) }) }) };
   }, async health() { return problem ? { ok: false, message: problem } : { ok: true, message: "Goals 已接通" }; } };
 }

@@ -1,11 +1,12 @@
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
+import { workflowChoices } from "./fixtures/workflows-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { createPluginRuntimeReleaseArtifact, PluginRuntime, SqlitePluginRuntimeReleaseArtifactRepository } from "@molis-ai/molis-work-plugin-runtime";
+import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { WORKFLOWS_ACTION_PERMISSIONS, WORKFLOWS_PLUGIN_ID, workflowsActions as w } from "@molis-ai/molis-work-plugin-workflows";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
@@ -15,7 +16,7 @@ import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { NATIVE_CONTENT_PERMISSIONS } from "../apps/local-host/dist/native-content-permissions.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
-import { installDatabaseFor, installRecordsOf } from "./fixtures/plugin-installations.js";
+import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 test("a workflow step runs any registered action — even one the Host never heard of — by mapping handed-over fields", { timeout: 120_000 }, async t => {
   const home = mkdtempSync(join(tmpdir(), "workflows-action-steps-"));
@@ -40,13 +41,13 @@ test("a workflow step runs any registered action — even one the Host never hea
   let pauseDiscard: (() => Promise<void>) | undefined;
   let afterDiscard: (() => void) | undefined;
   const notes: string[] = [];
-  const create = defineAction<{ title: string; detail?: string; priority: "low" | "high" }, { ticket_id: number; note?: string; trace?: string }>({ capability_id: "fixture.tickets.create", version: 1, operation: "command",
+  const create = defineAction<{ title: string; detail?: string; priority: "low" | "high" }, { ticket_id: number; note?: string; trace?: string }>({ capability_id: "fixture.tickets.create", operation: "command",
     action: { title: "新建工单", description: "在工单插件里建一张工单", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: ["tickets:write"],
       subject_kinds: ["ticket"], result_view: { summary: "工单已创建", title_pointer: "/missing_title", text_pointer: "/note",
         link: { label: "打开工单", href_template: "/projects/{project_id}/?openPlugin=tickets&openItem={/ticket_id}" } }, input_schema: { type: "object", properties: { title: { type: "string", minLength: 1, description: "工单标题" }, detail: { type: "string" },
         priority: { type: "string", enum: ["low", "high"] } }, required: ["title", "priority"] },
       output_schema: { type: "object", properties: { ticket_id: { type: "integer" }, note: { type: "string" }, trace: { type: "string" } }, required: ["ticket_id"] },
-      undo: { capability_id: "fixture.tickets.discard", version: 1, input: { ticket_id: "ticket_id" } } } },
+      undo: { capability_id: "fixture.tickets.discard", input: { ticket_id: "ticket_id" } } } },
     async (_context, input) => {
       await pauseTicket?.();
       if (failNext) { failNext = false; throw new Error("工单系统超时"); }
@@ -54,7 +55,7 @@ test("a workflow step runs any registered action — even one the Host never hea
       if (failAfterWrite) { const code = failAfterWrite; failAfterWrite = undefined; throw new ActionError(code, "工单已写入，后续步骤失败"); }
       return { ticket_id: tickets.length, ...(tickets.length === 1 ? { note: "工单正文".repeat(1500), trace: "内部诊断".repeat(6000) } : {}) };
     });
-  const discard = defineAction<{ ticket_id: number }, { ok: true }>({ capability_id: "fixture.tickets.discard", version: 1, operation: "command",
+  const discard = defineAction<{ ticket_id: number }, { ok: true }>({ capability_id: "fixture.tickets.discard", operation: "command",
     action: { title: "撤回工单", description: "撤回刚建的工单", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: ["tickets:write"],
       subject_kinds: ["ticket"], input_schema: { type: "object", properties: { ticket_id: { type: "integer" } }, required: ["ticket_id"] },
       output_schema: { type: "object", properties: { ok: { const: true } }, required: ["ok"] } } },
@@ -67,28 +68,27 @@ test("a workflow step runs any registered action — even one the Host never hea
       return { ok: true as const };
     });
   // An undo a workflow cannot reach: its command is not offered to the workflow audience, so the step keeps no undo.
-  const note = defineAction<{ title: string }, { note_id: number }>({ capability_id: "fixture.tickets.note", version: 1, operation: "command",
+  const note = defineAction<{ title: string }, { note_id: number }>({ capability_id: "fixture.tickets.note", operation: "command",
     action: { title: "记一笔", description: "在工单插件里记一笔", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: ["tickets:write"],
       subject_kinds: ["ticket"], input_schema: { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"] },
       output_schema: { type: "object", properties: { note_id: { type: "integer" } }, required: ["note_id"] },
-      undo: { capability_id: "fixture.tickets.unnote", version: 1, input: { note_id: "note_id" } } } },
+      undo: { capability_id: "fixture.tickets.unnote", input: { note_id: "note_id" } } } },
     async (_context, input) => { notes.push(input.title); return { note_id: notes.length }; });
-  const unnote = defineAction<{ note_id: number }, { ok: true }>({ capability_id: "fixture.tickets.unnote", version: 1, operation: "command",
+  const unnote = defineAction<{ note_id: number }, { ok: true }>({ capability_id: "fixture.tickets.unnote", operation: "command",
     action: { title: "撤回记录", description: "撤回刚记的一笔", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: ["tickets:write"],
       subject_kinds: ["ticket"], input_schema: { type: "object", properties: { note_id: { type: "integer" } }, required: ["note_id"] },
       output_schema: { type: "object", properties: { ok: { const: true } }, required: ["ok"] } } },
     async () => ({ ok: true as const }));
-  const plugin = definePlugin({ manifest: { plugin_uuid: "3d929e86-b096-4214-b2d1-5ff786680be5", version: "1.0.0", name: "工单", kind: "app",
-    publisher: { publisher_id: "test", signature: "test" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
-    permissions: [{ permission: "tickets:write", reason: "建工单" }], capabilities: { provides: [], consumes: [] },
+  const plugin = definePlugin({ manifest: { plugin_uuid: "3d929e86-b096-4214-b2d1-5ff786680be5", name: "工单", kind: "app",
+    publisher: { publisher_id: "test" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
+    permissions: [{ permission: "tickets:write", reason: "建工单" }], capabilities: { provides: [] },
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [create.definition, discard.definition, note.definition, unnote.definition] },
     async start() { return { kind: "app", actions: [create.handler, discard.handler, note.handler, unnote.handler] }; } });
   // Its release is archived as a real install keeps one: a presentation check reads every installed plugin's declared actions and
   // refuses an installation whose Manifest it cannot read, which would keep Feed (it declares a presentation) from starting.
-  const runtime = await host.withProject(reference, project => {
-    new SqlitePluginRuntimeReleaseArtifactRepository(installDatabaseFor(project.store.db)).save(createPluginRuntimeReleaseArtifact(plugin.manifest, "export {};"));
-    return new PluginRuntime(installRecordsOf(project.store.db), undefined, { owners: ISOLATED_OWNERS, actions: { registry: host.actionRegistry(reference), project_id: PROJECT } });
-  });
+  const runtime = await host.withProject(reference, project =>
+    new PluginRuntime(installRecordsOf(project.store.db), undefined, { owners: ISOLATED_OWNERS, actions: { registry: host.actionRegistry(reference), project_id: PROJECT } }),
+  );
   const installed = runtime.install({ definition: plugin, deployment: "local", grants: ["tickets:write"] }).install;
   await runtime.start(installed.install_id);
 
@@ -96,7 +96,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     permissions: [...WORKFLOWS_ACTION_PERMISSIONS, ...NATIVE_CONTENT_PERMISSIONS, ...SCHEDULE_ACTION_PERMISSIONS, "tickets:write"] };
   const actions = bindActionClient(host.actionClient(reference), () => caller);
   try {
-    const { actions: offered } = await actions.invoke(w.actionSteps, {});
+    const offered = await workflowChoices(cursor => actions.invoke(w.actionSteps, { cursor }));
     const ticketStep = offered.find(row => row.ref.capability_id === "fixture.tickets.create")!;
     const scheduleStep = offered.find(row => row.ref.capability_id === scheduleActions.createTask.capability_id)!;
     assert.ok(ticketStep && scheduleStep, "the directory decides which steps exist");
@@ -120,7 +120,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     assert.deepEqual(tickets, [{ title: "工单：导出失败", detail: "客户的周报导出一直失败。", priority: "high" }]);
     // B-1: a step keeps the whole result it was given, however long (no 20 KB cut-off); the next step and the run page read all of it.
     assert.deepEqual(afterTicket.steps[1]!.result, { ticket_id: 1, note: "工单正文".repeat(1500), trace: "内部诊断".repeat(6000) });
-    assert.deepEqual(afterTicket.steps[1]!.result_presentation, { summary: "工单已创建", text: "工单正文".repeat(1000), text_truncated: true, link: { label: "打开工单", href: `/projects/${PROJECT}/?openPlugin=tickets&openItem=1` } });
+    assert.deepEqual(afterTicket.steps[1]!.result_presentation, { summary: "工单已创建", text: "工单正文".repeat(1500), link: { label: "打开工单", href: `/projects/${PROJECT}/?openPlugin=tickets&openItem=1` } });
     const reopened = openWorkflowsStore(home, PROJECT);
     try {
       const stored = reopened.instance(run.instance_id).steps[1]!;
@@ -194,7 +194,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     assert.deepEqual(discarded, [1, secondTicket, secondTicket]);
 
     // An undo command this caller cannot reach through the workflow is not kept, so the run page offers nothing.
-    const noteStep = (await actions.invoke(w.actionSteps, {})).actions.find(row => row.ref.capability_id === "fixture.tickets.note")!;
+    const noteStep = (await workflowChoices(cursor => actions.invoke(w.actionSteps, { cursor }))).find(row => row.ref.capability_id === "fixture.tickets.note")!;
     const { workflow: noting } = await actions.invoke(w.create, { title: "记一笔", chain: { stations: [{ plugin: "feed" }, station(noteStep, { title: { from: "title" } })], links: [pass] } });
     const noted = (await actions.invoke(w.continue, { id: (await actions.invoke(w.start, { id: noting.workflow_id, item_id: item.item_id })).instance.instance_id })).instance;
     assert.deepEqual(noted.steps[1]!.result, { note_id: 1 });
@@ -253,7 +253,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     // Directory-like errors can come from downstream after the original handler already wrote.
     // Neither authorization nor validation codes are proof that an ordinary continue is safe.
     for (const code of ["actions.forbidden", "actions.input_invalid"]) {
-      const before = tickets.length;
+      const before: number = tickets.length;
       failAfterWrite = code;
       const partial = (await actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id })).instance;
       await assert.rejects(actions.invoke(w.continue, { id: partial.instance_id }), { code });
@@ -352,7 +352,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     await runtime.stop(installed.install_id);
     assert.deepEqual((await actions.invoke(w.instance, { id: run.instance_id })).instance.steps[1]!.result_presentation, afterTicket.steps[1]!.result_presentation, "removing the provider does not rewrite the historical return");
     const described = (await actions.invoke(w.get, { id: workflow.workflow_id })).workflow;
-    assert.equal(described.stations[1]!.availability?.available, false);
+    assert.equal((described.stations[1]! as { availability?: { available: boolean } }).availability?.available, false);
     assert.equal(described.stations[1]!.action?.ref.capability_id, "fixture.tickets.create");
     await assert.rejects(actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id }), { code: "workflows.unavailable" });
     await assert.rejects(actions.invoke(w.continue, { id: third.instance_id }), { code: "workflows.unavailable" });

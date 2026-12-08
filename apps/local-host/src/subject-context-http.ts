@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { isUiSubjectContextKind, SUBJECT_CONTEXT_PATH, UI_SUBJECT_CONTEXT_PLUGINS, type SubjectContextAnswer, type UiSubjectContextKind } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { isUiSubjectContextKind, SUBJECT_CONTEXT_PATH, type SubjectContextAnswer, type UiSubjectContextKind } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { actionErrorResponse, subjectContextAction, subjectContextInput, subjectContextText } from "@molis-ai/molis-work-plugin-sdk";
 import { pinOwnerRead, type RuntimeStageOwner } from "./project-plugin-stages.js";
 import { sendLocalWebJson } from "./web-http.js";
@@ -47,7 +47,7 @@ async function ownerText(owner: RuntimeStageOwner, kind: UiSubjectContextKind, i
  * The text each plugin the project shows keeps about one object (GAS-01), from the read its Manifest declares in `ui.subject_context`,
  * called as the person in the project with only that action's permissions and with exactly the object's id. No plugin is named here, and
  * nothing is delegated: the reads keep the person's own `user` audience, so an Agent, workflow, MCP client or plugin page never gets the
- * text this way (plugin pages are refused this path by `PluginPageAuthority.bind`). At most `UI_SUBJECT_CONTEXT_PLUGINS` answers.
+ * text this way (plugin pages are refused this path by `PluginPageAuthority.bind`).
  */
 export async function handleSubjectContextHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: SubjectContextPorts): Promise<boolean> {
   if (request.method !== "GET" || url.pathname !== SUBJECT_CONTEXT_PATH) return false;
@@ -58,7 +58,6 @@ export async function handleSubjectContextHttp(request: IncomingMessage, respons
     const { kind, id } = requested(url);
     const contexts: Array<SubjectContextAnswer["contexts"][number]> = [];
     for (const owner of await ports.owners()) {
-      if (contexts.length >= UI_SUBJECT_CONTEXT_PLUGINS) break;
       abort.signal.throwIfAborted();
       const text = await ownerText(owner, kind, id, ports, abort.signal);
       if (text) contexts.push({ plugin_id: owner.entry.manifest.plugin_uuid, source_context: text });

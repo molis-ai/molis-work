@@ -165,26 +165,16 @@ export function readStrictJson(source: string, file: string, maxBytes: number | 
   return sink.problems.length > 0 ? { ok: false, problems: sink.problems } : { ok: true, value: JSON.parse(source), sink };
 }
 
-/** The fields a file's object may have: an unknown one is refused, never ignored. Gives the object when it is one. */
-export function readObject(sink: ProblemSink, value: unknown, path: string, required: readonly string[], optional: readonly string[] = []): Record<string, unknown> | null {
+/** Checks that `value` is an object holding every required field; unknown extension fields are ignored (decision 70). */
+export function readObject(sink: ProblemSink, value: unknown, path: string, required: readonly string[], _optional: readonly string[] = []): Record<string, unknown> | null {
   if (!isRecord(value)) {
     sink.add(path, "ui.file_wrong_type", "这里必须是对象", `写成 { ${required.join(", ")} }`);
     return null;
-  }
-  const known = new Set([...required, ...optional]);
-  for (const name of Object.keys(value)) {
-    if (!known.has(name)) sink.add(childPath(path, name), "ui.file_unknown_field", `不认识 ${name.slice(0, 60)}`, `这里只能写 ${[...known].join("、") || "空对象"}，删掉它`);
   }
   for (const name of required) {
     if (value[name] === undefined) sink.add(path, "ui.file_missing_field", `缺少 ${name}`, `加上 ${name}`);
   }
   return value;
-}
-
-export function checkFormatVersion(sink: ProblemSink, value: Record<string, unknown>, current: number): void {
-  if (value.format_version !== undefined && value.format_version !== current) {
-    sink.add("$.format_version", "ui.file_format_version", `format_version 是 ${JSON.stringify(value.format_version)}，这个版本的程序只读 ${current}`, `按第 ${current} 版的格式改，再写 "format_version": ${current}`);
-  }
 }
 
 export function finishFile<T>(sink: ProblemSink, value: unknown): UiFileResult<T> {

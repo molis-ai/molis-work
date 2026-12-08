@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionService } from "@molis-ai/molis-work-kernel";
+import { ActionService, compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
 import { LocalProjectDatabase, MolisWorkLocalHost, composeAgentHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -37,7 +37,7 @@ const run = (): AgentRunView => ({
   turn_changes: [{ turn: 0, sequence: 1, at: null, files: [{ path: "a.ts", byte_length: 10, digest: "d", checkpoint_id: "cp1" }] }],
   retry_wait: { until: "2026-10-25T10:01:00.000Z", reason: "rate-limited", attempt: 2 }, model_switch: { requested: "model-b" },
   offers: [{ offer_id: "o1", title: "加入计划", summary: "Adds one step", offered_at: "2026-10-25T10:00:02.000Z", action_digest: "x",
-    reference: { capability_id: "todo.add", version: 1, provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }, input: { title: "Read" }, missing: [{ field: "due", question: "When?" }] }],
+    reference: { capability_id: "todo.add", provider_id: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }, input: { title: "Read" }, missing: [{ field: "due", question: "When?" }] }],
 });
 const session = (latest: AgentRunView | null): AgentSessionView => ({
   owner: { project_id: "project-one", plugin_id: "coding", install_id: "coding", actor_id: "alice" }, session: { session_id: "session-1", runtime_id: "prologue" },
@@ -45,13 +45,20 @@ const session = (latest: AgentRunView | null): AgentSessionView => ({
   queued_inputs: [{ input_id: "q1", text: "Also b.ts", source: "peer", left_by: { run_id: "run-0", applied: false } }],
 });
 
-function serviceAnswering(answer: () => unknown): ActionService {
-  const service = new ActionService();
+function serviceAnswering(answer: () => unknown): { service: ActionService; settled: Array<{ ok: boolean; output_mismatch?: readonly string[] }> } {
+  const settled: Array<{ ok: boolean; output_mismatch?: readonly string[] }> = [];
+  const service = new ActionService(undefined, { settled: (_call, _described, outcome) => { settled.push(outcome); } });
   service.registerProvider({ provider, definitions: [readRun, readSession], handlers: [
     { ...readRun, handle: () => answer() as AgentRunView },
     { ...readSession, handle: () => answer() as AgentSessionView },
   ] });
-  return service;
+  return { service, settled };
+}
+async function assertOutputMismatch(answer: () => unknown, definition: ActionDefinition, input: unknown, message: string): Promise<void> {
+  const { service, settled } = serviceAnswering(answer);
+  const value = await service.invoke(caller, definition, input);
+  assert.deepEqual(value, answer(), `${message}: query answer handed over`);
+  assert.ok((settled.at(-1)?.output_mismatch?.length ?? 0) > 0, `${message}: output_mismatch recorded`);
 }
 const ref = [{ session_id: "session-1", runtime_id: "prologue" }, { run_id: "run-1", session_id: "session-1" }] as const;
 
@@ -60,10 +67,10 @@ test("RAC-667 BL-470 a full run view and its session pass, fields the schema doe
   // The runtime's own record carries more than callers read; an open nested object lets it through.
   Object.assign(view.activity[0]!, { runtime_extra: { nested: true } });
   Object.assign(view.usage, { provider_receipt: "r-1" });
-  assert.deepEqual(await serviceAnswering(() => view).invoke(caller, readRun, [...ref]), view);
+  assert.deepEqual(await serviceAnswering(() => view).service.invoke(caller, readRun, [...ref]), view);
   const whole = session(view);
-  assert.deepEqual(await serviceAnswering(() => whole).invoke(caller, readSession, [ref[0]]), whole);
-  assert.deepEqual(await serviceAnswering(() => session(null)).invoke(caller, readSession, [ref[0]]), session(null));
+  assert.deepEqual(await serviceAnswering(() => whole).service.invoke(caller, readSession, [ref[0]]), whole);
+  assert.deepEqual(await serviceAnswering(() => session(null)).service.invoke(caller, readSession, [ref[0]]), session(null));
 });
 
 test("RAC-667 BL-470 a nested field of the wrong shape is refused, in the run view and in the session's latest run", async () => {
@@ -84,12 +91,12 @@ test("RAC-667 BL-470 a nested field of the wrong shape is refused, in the run vi
   ];
   for (const [rule, change] of broken) {
     const view = run(); change(view);
-    await assert.rejects(serviceAnswering(() => view).invoke(caller, readRun, [...ref]), { code: "actions.output_invalid" }, rule);
-    await assert.rejects(serviceAnswering(() => session(view)).invoke(caller, readSession, [ref[0]]), { code: "actions.output_invalid" }, `${rule} (session)`);
+    await assertOutputMismatch(() => view, readRun, [...ref], rule);
+    await assertOutputMismatch(() => session(view), readSession, [ref[0]], `${rule} (session)`);
   }
   const waiting = session(run());
   (waiting.queued_inputs![0] as { source: string }).source = "stranger";
-  await assert.rejects(serviceAnswering(() => waiting).invoke(caller, readSession, [ref[0]]), { code: "actions.output_invalid" }, "a waiting input's source is one of three");
+  await assertOutputMismatch(() => waiting, readSession, [ref[0]], "a waiting input's source is one of three");
 });
 
 test("RAC-2922 real AgentHost registration accepts ordinary/fixed starts and refuses malformed sources before adapter.start; read/session/wait validate mixed frozen materials", async t => {
@@ -97,11 +104,10 @@ test("RAC-2922 real AgentHost registration accepts ordinary/fixed starts and ref
   const localHost = new MolisWorkLocalHost({ completeText: null });
   const directory = { canonical_path: root, realpath_verified: true };
   const reference = molisWorkHostProjectReference({ databasePath: join(root, "project.db"), projectId: "project-one" });
-  const composition = composeAgentHost({ localHost, workspaceFor: () => ({ ...directory, workspace_id: "work" }) });
+  const composition = composeAgentHost({ localHost, workspaceFor: () => ({ ...directory, workspace_id: "work", display_name: "work" }) });
   const store = new LocalProjectDatabase(join(root, "plugins.sqlite"));
   t.after(async () => { composition.dispose(); await localHost.close(); store.close(); await rm(root, { recursive: true, force: true }); });
-  const definitions = [agentHostCapabilities.createSession, agentHostCapabilities.startRun, agentHostCapabilities.readRun, agentHostCapabilities.readSession, agentHostCapabilities.waitRun];
-  const consumer = withReaderRole(callerPlugin("material-schema", "project", {}, definitions.map(definition => definition.capability_id)));
+  const consumer = withReaderRole(callerPlugin("material-schema", {}));
   const starts: AgentStartRequest[] = [];
   const capabilities = emptyCapabilityMatrix();
   for (const name of Object.keys(capabilities) as Array<keyof typeof capabilities>) capabilities[name] = "supported";
@@ -117,13 +123,15 @@ test("RAC-2922 real AgentHost registration accepts ordinary/fixed starts and ref
     async start(request) {
       starts.push(structuredClone(request));
       view = run(); view.phase = "completed"; view.ended_at = view.started_at;
-      view.frozen = { ...view.frozen, directory, role_id: request.role_id, execution: request.role!.execution,
+      const baseFrozen = view.frozen as Extract<AgentRunView["frozen"], { directory: unknown }>;
+      view.frozen = { ...baseFrozen, directory, role_id: request.role_id, execution: request.role!.execution,
         text_materials: (request.text_materials ?? []).map(({ text: _text, ...metadata }) => metadata), ...(request.role!.reply_locale ? { reply_locale: request.role!.reply_locale } : {}) };
       whole.runs = [view.ref]; whole.latest_run = view;
       return { ref: view.ref, frozen: view.frozen };
     },
     async readSession() { return whole; }, async read() { return view; },
     observe(_ref, listener) { listener(view); return () => {}; }, async control() {},
+    async readCommandOutput() { throw new Error("unused"); },
   };
   composition.agentHost.register(runtime);
   await startPlugin(localHost, reference, store, consumer, { actorId: "alice" });
@@ -133,7 +141,7 @@ test("RAC-2922 real AgentHost registration accepts ordinary/fixed starts and ref
   const input = { session: own, directory, role_id: "reader", task: "Read the attached material" };
   const plain = { material_id: "ordinary", title: "Ordinary", text: "An ordinary note" };
   const fixed = { material_id: "fixed", title: "Fixed", text: "An immutable version", source_artifact_id: "actual-fixed", source_version: 7 };
-  assert.deepEqual([agent.startRun.version, agent.readRun.version, agent.readSession.version, agent.waitRun.version], [1, 1, 1, 1]);
+  assert.deepEqual([agent.startRun.capability_id, agent.readRun.capability_id, agent.readSession.capability_id, agent.waitRun.capability_id], ["agent.run.start", "agent.run.read", "agent.session.read", "agent.run.wait"]);
   for (const materials of [[plain], [fixed], [plain, fixed]]) {
     await actions.invoke(agent.startRun, [runtimeId, { ...input, text_materials: materials }]);
     assert.deepEqual(starts.at(-1)!.text_materials, materials, "each legal shape actually reached adapter.start");
@@ -155,11 +163,17 @@ test("RAC-2922 real AgentHost registration accepts ordinary/fixed starts and ref
     (await actions.invoke(agent.waitRun, [own, view.ref, null, 0])).view.frozen.text_materials,
   ];
   for (const materials of await readAll()) assert.deepEqual(materials, expected);
+  const readRunSchema = compileActionSchema(agent.readRun.action.output_schema!);
+  const readSessionSchema = compileActionSchema(agent.readSession.action.output_schema!);
+  const waitRunSchema = compileActionSchema(agent.waitRun.action.output_schema!);
   for (const fields of invalid) {
     view.frozen.text_materials = [{ material_id: "bad", ...fields }] as AgentRunView["frozen"]["text_materials"];
-    await assert.rejects(actions.invoke(agent.readRun, [own, view.ref]), { code: "actions.output_invalid" });
-    await assert.rejects(actions.invoke(agent.readSession, [own]), { code: "actions.output_invalid" });
-    await assert.rejects(actions.invoke(agent.waitRun, [own, view.ref, null, 0]), { code: "actions.output_invalid" });
+    const runResult = await actions.invoke(agent.readRun, [own, view.ref]);
+    assert.equal(readRunSchema(runResult), false, "readRun output_schema still flags malformed frozen materials");
+    const sessionResult = await actions.invoke(agent.readSession, [own]);
+    assert.equal(readSessionSchema(sessionResult), false, "readSession output_schema still flags malformed frozen materials");
+    const waitResult = await actions.invoke(agent.waitRun, [own, view.ref, null, 0]);
+    assert.equal(waitRunSchema(waitResult), false, "waitRun output_schema still flags malformed frozen materials");
   }
 });
 
@@ -167,18 +181,18 @@ test("F-cf-09 F-TEST-11 frozenOutput.reply_locale accepts ja and BCP-47 locale t
   for (const locale of ["zh", "en", "ja", "ja-JP", "zh-Hans-CN", "en-US"]) {
     const view = run();
     view.frozen = { ...view.frozen, reply_locale: locale };
-    assert.deepEqual(await serviceAnswering(() => view).invoke(caller, readRun, [...ref]), view, locale);
+    assert.deepEqual(await serviceAnswering(() => view).service.invoke(caller, readRun, [...ref]), view, locale);
     const whole = session(view);
-    assert.deepEqual(await serviceAnswering(() => whole).invoke(caller, readSession, [ref[0]]), whole, `${locale} (session)`);
+    assert.deepEqual(await serviceAnswering(() => whole).service.invoke(caller, readSession, [ref[0]]), whole, `${locale} (session)`);
   }
   for (const badLocale of ["", "123", "ja_JP", "japanese", "zh-hans"]) {
     const view = run();
     (view.frozen as { reply_locale?: unknown }).reply_locale = badLocale;
-    await assert.rejects(serviceAnswering(() => view).invoke(caller, readRun, [...ref]), { code: "actions.output_invalid" }, badLocale);
+    await assertOutputMismatch(() => view, readRun, [...ref], badLocale);
   }
 });
 
-test("F-cf-08 prepareRewind output schema accepts reference and install_id and rejects missing reference", async () => {
+test("F-cf-08 prepareRewind output schema accepts reference and install_id; an answer missing reference is handed over as it is (decision 70)", async () => {
   const prepareRewind = forUser(agentHostCapabilities.prepareRewind);
   const validReview = {
     review_id: "rev-1",
@@ -211,5 +225,6 @@ test("F-cf-08 prepareRewind output schema accepts reference and install_id and r
   const missingReference = { ...validReview };
   delete (missingReference as { reference?: unknown }).reference;
   response = missingReference;
-  await assert.rejects(service.invoke(caller, prepareRewind, [ref[0], "cp-1", "role-1"]), { code: "actions.output_invalid_after_effect" });
+  // A command's result outside its declared shape is still its result (decision 70, D-34): handed over, noted in the call log.
+  assert.deepEqual(await service.invoke(caller, prepareRewind, [ref[0], "cp-1", "role-1"]), missingReference);
 });

@@ -9,10 +9,8 @@ import type { ShelfHotKeySlot, ShelfPanelKeySlot, ShelfSettingsPatch } from "../
 
 const uiText = globalThis.t;
 
-export const invoke = (name: string, payload?: unknown): Promise<unknown> => {
-  const fn = globalThis.__TAURI__?.core?.invoke;
-  return typeof fn === "function" ? fn(name, payload) : Promise.resolve(null);
-};
+export const invoke = (name: "shelf_hotkey_status" | "shelf_setup_status"): Promise<unknown> =>
+  globalThis.molisShelfSettingsBridge?.invoke(name) ?? Promise.resolve(null);
 
 export function say(scope: ParentNode, selector: string, message: string): void {
   const node = scope.querySelector<HTMLElement>(selector);
@@ -108,7 +106,7 @@ export async function savePatch(page: SettingsPage, root: ParentNode, patch: She
   const body = applyDeviceValues(page.settings!, { values: [saved] });
   page.settings = body;
   paintHotkeys(page, root, body.hotkeys);
-  if (patch.hotkeys || patch.drop_wheel_enabled !== undefined) await globalThis.molisWorkRefreshShelfPreferences?.();
+  if (patch.hotkeys || patch.drop_wheel_enabled !== undefined) await globalThis.molisShelfSettingsBridge?.refreshPreferences();
   markOccupied(page, root);
   return body;
 }

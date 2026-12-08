@@ -26,19 +26,19 @@ const IMAGE = { read_permission: "image:read", write_permission: "image:write", 
 /** A Manifest that declares image generation, with `permissions` declared (all four by default). */
 function imageManifest(pluginId: string, options: { permissions?: readonly string[] } = {}): PluginManifest {
   const permissions = options.permissions ?? [IMAGE.read_permission, IMAGE.write_permission, IMAGE.generate_permission, "model:invoke"];
-  return { plugin_uuid: pluginId, version: "1.0.0", name: "image port", kind: "app", publisher: { publisher_id: "example", signature: "probe-image" },
+  return { plugin_uuid: pluginId, version: "1.0.0", name: "image port", kind: "app", publisher: { publisher_id: "example" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], permissions: permissions.map(permission => ({ permission, reason: "probe" })),
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [],
     image_generation: IMAGE } as PluginManifest;
 }
 
 function platformHome(directory: string): Parameters<typeof pluginImageGenerationFor>[0] {
   return { directory, completeText: () => undefined, consents: new MemoryPluginConsentLedger(),
-    assertStorageOwner: () => { throw new Error("no step here takes the Home's storage owner"); } };
+    assertStorageOwner: () => { throw new Error("no step here takes the Home's storage owner"); }, storedServiceAllows: () => undefined };
 }
 
 function startContext(pluginId: string, grants: readonly string[]): PluginStartContext {
-  return { install_id: "image-port", installation_generation: "1", provider_id: "image-port", plugin_id: pluginId, version: "1.0.0", deployment: "local",
+  return { install_id: "image-port", installation_generation: "1", provider_id: "image-port", plugin_id: pluginId, deployment: "local",
     grants: [...grants], requireGrant: () => {} };
 }
 
@@ -82,8 +82,8 @@ async function rig(t: test.TestContext) {
   const client = pluginImageGenerationFor(platformHome(home), definition, context, manifest.image_generation, () => {});
   assert.ok(client, "a plugin that declared image generation is given the client");
   const account = (name: string, pinned?: string) => {
-    const created = withConnectorConnections(home, store => store.createToken({ serviceId: "image-api", displayName: name, token: `image-${name}` }));
-    if (pinned) withConnectorConnections(home, store => store.assertTarget(created.connection_id, "image-api", pinned));
+    const created = withConnectorConnections(home, store => store.createToken({ serviceId: "model-api", displayName: name, token: `image-${name}` }));
+    if (pinned) withConnectorConnections(home, store => store.assertTarget(created.connection_id, "model-api", pinned));
     return created.connection_id;
   };
   const targetOf = (id: string) => withConnectorConnections(home, store => store.targetOrigin(id));
@@ -93,7 +93,7 @@ async function rig(t: test.TestContext) {
   const inAction = <T>(work: (image: PluginImageGenerationClient) => Promise<T>, permissions: readonly string[] = grants,
     shape: { operation?: "command" | "query"; scheduling?: "serial" } = {}): Promise<T> => {
     const operation = shape.operation ?? "command";
-    const action: ActionDefinition<null, null> = { capability_id: "generated.imageport.draw", version: 1, operation, action: { title: "draw", description: "probe",
+    const action: ActionDefinition<null, null> = { capability_id: "generated.imageport.draw", operation, action: { title: "draw", description: "probe",
       kind: operation === "query" ? "query" : "operation", effect: operation === "query" ? "read" : "local_write", scope: "home",
       ...(shape.scheduling === "serial" ? {} : { scheduling: "concurrent" as const }), audiences: ["user"], permissions: [...permissions], subject_kinds: [], input_schema: { type: "null" }, output_schema: { type: "null" } } };
     const caller: ActionExecutionContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...permissions], signal: new AbortController().signal, beforeEffect: async () => {} };
@@ -113,7 +113,7 @@ test("BL-491 RAC-2632 the Host's client binds and generates only through a conne
   assert.equal(tables(), before);
   // Bound by something other than the plugin (the person's own use of the namespace), a generate still needs the pin to match the call's origin.
   const namespace = pluginImageNamespace(PLUGIN);
-  withConnectorConnections(r.home, store => store.bind({ scopeId: "home", pluginId: namespace, slotId: "main", serviceId: "image-api", connectionId: elsewhere }));
+  withConnectorConnections(r.home, store => store.bind({ scopeId: "home", pluginId: namespace, slotId: "main", serviceId: "model-api", connectionId: elsewhere }));
   // Each generate carries the revision the connection really has (asked first), so the only thing that can refuse it is the pin rule.
   const generate = async () => r.inAction(async image => {
     const state = await image.inspect({ slot_id: "main", base_url: r.url });
@@ -122,7 +122,7 @@ test("BL-491 RAC-2632 the Host's client binds and generates only through a conne
   await assert.rejects(generate(), unavailable, "generate: pinned elsewhere");
   // Bound by the person's own use of the namespace to a connection nobody has used yet: generate must not be the first use, whatever address it names.
   withConnectorConnections(r.home, store => store.unbind("home", namespace, "main"));
-  withConnectorConnections(r.home, store => store.bind({ scopeId: "home", pluginId: namespace, slotId: "main", serviceId: "image-api", connectionId: never }));
+  withConnectorConnections(r.home, store => store.bind({ scopeId: "home", pluginId: namespace, slotId: "main", serviceId: "model-api", connectionId: never }));
   await assert.rejects(generate(), unavailable, "generate: bound to a connection that was never pinned");
   assert.equal(r.targetOf(never), null, "generate did not pin it");
   withConnectorConnections(r.home, store => store.unbind("home", namespace, "main"));
@@ -171,7 +171,7 @@ test("BL-491 RAC-2635 forgetting a plugin's image slots unbinds them all and kee
   const pinned = r.account("pinned", r.origin);
   await r.inAction(image => image.bind({ slot_id: "main", base_url: r.url }, pinned));
   await r.inAction(image => image.bind({ slot_id: "second", base_url: r.url }, pinned));
-  withConnectorConnections(r.home, store => store.bind({ scopeId: "home", pluginId: pluginImageNamespace(OTHER), slotId: "main", serviceId: "image-api", connectionId: pinned }));
+  withConnectorConnections(r.home, store => store.bind({ scopeId: "home", pluginId: pluginImageNamespace(OTHER), slotId: "main", serviceId: "model-api", connectionId: pinned }));
   forgetPluginImageBindings(r.home, PLUGIN);
   assert.equal(r.bound(), null);
   assert.equal(r.bound("second"), null);
@@ -181,4 +181,5 @@ test("BL-491 RAC-2635 forgetting a plugin's image slots unbinds them all and kee
   t.after(() => rm(empty, { recursive: true, force: true }));
   forgetPluginImageBindings(empty, PLUGIN);
   assert.equal(existsSync(join(empty, "connectors")), false, "a Home that never had connectors gets none made");
+  assert.equal(existsSync(join(empty, "home")), false, "a Home that never had connectors gets no home.db made");
 });

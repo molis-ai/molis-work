@@ -3,7 +3,9 @@ import type { PluginManifest } from '@molis-ai/molis-work-contracts/platform/plu
 import type { PluginSyncBinding, SyncSectionsDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 import type { ProjectReplicaDefinition, ProjectReplicaRows, SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { relationEdgesReplicationDefinition, relationEdgesTriggerCondition, CONTEXT_LEDGER_SCHEMA } from '@molis-ai/molis-work-module-context-ledger';
-import { LOCAL_JOURNAL_SCHEMA_SQL, PROJECT_SECTIONS_INLINE_ENCODING, createProjectReplicaSection, createProjectReplicaJournal, emptyProjectReplicaRows, mapReplicaSequences, createSqliteReplica, readReplicaExtras, receiveProjectSections, replicaMarkSql, withProjectSectionsExtras, writeReplicaExtras, type ProjectSectionsExtras } from '@molis-ai/molis-work-storage';
+import { existsSync } from 'node:fs';
+import { partitionDatabasePath } from '@molis-ai/molis-work-module-projects';
+import { LOCAL_JOURNAL_SCHEMA_SQL, PROJECT_SECTIONS_INLINE_ENCODING, createProjectReplicaSection, createProjectReplicaJournal, emptyProjectReplicaRows, mapReplicaSequences, createSqliteReplica, openHomeSqliteFile, readReplicaExtras, receiveProjectSections, replicaMarkSql, withProjectSectionsExtras, writeReplicaExtras, type ProjectSectionsExtras } from '@molis-ai/molis-work-storage';
 import { createProjectChunkedContent } from './project-chunked-content.js';
 import { pluginSyncAuthority } from './plugin-sync-authority.js';
 import { createProjectEvidenceContent } from './project-replication-content.js';
@@ -14,7 +16,7 @@ import { hasApprovalOutcomes, verifyPluginApprovalLinks } from './project-approv
 /** The project the open library is bound to (`bindPluginSyncProject`); the namespaced database names its own `sync_context`. */
 const LIBRARY_PROJECT_SQL='(SELECT project_id FROM sync_context WHERE id=1)';
 type Context = ReturnType<typeof pluginSyncAuthority>;
-interface Port { readonly home: string; readonly manifest: PluginManifest; projectId(): string; assertActive(): void; authorize(permission: string): void }
+interface Port { readonly home: string; readonly manifest: PluginManifest; readonly approvalDb?: ReplicaDatabase; projectId(): string; assertActive(): void; authorize(permission: string): void }
 type Adapter = (id: string, create: (db: ReplicaDatabase, context: Context) => SyncReplicaAdapter) => SyncReplicaAdapter;
 
 /** Only structural owner relations are compiled. The shared journal is always the installation's namespace. */
@@ -85,8 +87,7 @@ function owner(db:ReplicaDatabase,context:Context,projectId:string,definition:Sy
 export function createPluginSectionsBinding(port:Port,collectionId:string,definition:SyncSectionsDefinition,adapter:Adapter):PluginSyncBinding{
   const parts=definitions(port.manifest,definition);
   const collection = port.manifest.sync!.collections.find(row => row.id === collectionId)!;
-  const identity = { plugin_id: port.manifest.plugin_uuid, publisher_id: port.manifest.publisher.publisher_id,
-    publisher_signature: port.manifest.publisher.signature, collection_id: collectionId, schema_version: collection.schema_version };
+  const identity = { plugin_uuid: port.manifest.plugin_uuid, collection_id: collectionId };
   const grants=()=>{
     port.assertActive();
     if(definition.journal)port.authorize('journal:project');
@@ -104,7 +105,21 @@ export function createPluginSectionsBinding(port:Port,collectionId:string,defini
       if (!hasApprovalOutcomes(collection)) return;
       const approvals = pluginSyncAuthority(port.home, projectApprovalSyncSelection);
       approvals.project(projectId);
-      verifyPluginApprovalLinks(db, projectId, identity, collection, facts, previous?.());
+      const hasLocalDecisions = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='project_review_decisions'").get() !== undefined;
+      if (hasLocalDecisions) {
+        verifyPluginApprovalLinks(db, projectId, identity, collection, facts, previous?.());
+      } else if (port.approvalDb) {
+        verifyPluginApprovalLinks(port.approvalDb, projectId, identity, collection, facts, previous?.());
+      } else {
+        const projectDbPath = partitionDatabasePath(port.home, projectId);
+        if (!existsSync(projectDbPath)) {
+          verifyPluginApprovalLinks(db, projectId, identity, collection, facts, previous?.());
+        } else {
+          const opened = openHomeSqliteFile(projectDbPath, { readOnly: true });
+          try { verifyPluginApprovalLinks(opened as unknown as ReplicaDatabase, projectId, identity, collection, facts, previous?.()); }
+          finally { opened.close(); }
+        }
+      }
       approvals.authorize();
     };
     return createSqliteReplica(db,owner(db,guarded,projectId,definition,parts,validateLinked));}),
@@ -124,8 +139,9 @@ export function createPluginSectionsBinding(port:Port,collectionId:string,defini
 /** Trusted platform tables exist only in the reference scratch; they are never plugin-owned objects. */
 export function sectionsPlatformPrelude(manifest:PluginManifest):string{
   const selected=(manifest.sync?.collections??[]).filter(c=>c.sections);
-  return (selected.some(c=>c.sections!.platform.includes('relation-edges'))?CONTEXT_LEDGER_SCHEMA:'') +
-    (selected.some(c=>c.sections!.journal)?LOCAL_JOURNAL_SCHEMA_SQL:'');
+  const isPartition = manifest.databases?.partition !== undefined;
+  return (!isPartition && selected.some(c=>c.sections!.platform.includes('relation-edges'))?CONTEXT_LEDGER_SCHEMA:'') +
+    (!isPartition && selected.some(c=>c.sections!.journal)?LOCAL_JOURNAL_SCHEMA_SQL:'');
 }
 /** Changes to the explicitly joined platform slice participate in the same current baseline. */
 export function sectionsPlatformSchema(manifest:PluginManifest,collectionId:string,namespace:string):string{

@@ -13,31 +13,26 @@ import type { PluginPlatform } from "./plugin-platform.js";
  * partition), has no such output, or offers another type is left unbound, as the person would find it; the source's instance joining the
  * partition binds it then.
  *
- * A default applies only on a standing agreement in the Home's consent ledger (PG-005, ac-trust T4, S-76): the plugin's own publisher
- * agreed to this port reading that source, for the publisher the source runs under now, so a plugin that took over the source's
- * `plugin_id` later is not read by default; the Host agrees on its own build's behalf for the plugins it ships, and a person agrees
- * to the rest when installing. No agreement, no default: a platform without a ledger binds none. A default that was bound
- * (`origin: "default"`) and has lost its agreement (revoked, or the source is now another publisher's, or it runs here no more) is taken
- * off, and a port the person chose is not touched. A default group is selected the same way; a selection records no origin, so one already
- * selected stays selected after its agreement is revoked.
+ * Apply an agreed default to its declared source UUID and port (S-76). Revocation removes an automatic binding.
+ * The person's own port choice and an already selected input group keep their existing behavior.
  */
 export function bindDeclaredDefaults(platform: PluginPlatform, projectId: string, actorId: string): void {
   const rows = new Map<string, readonly PluginConsentRecord[]>();
   const agreed = (manifest: PluginManifest, kind: PluginConsentKind, subject: string): boolean => {
     if (!rows.has(manifest.plugin_uuid)) rows.set(manifest.plugin_uuid, platform.consents?.consents(manifest.plugin_uuid) ?? []);
-    return consentStands(rows.get(manifest.plugin_uuid)!, manifest.publisher.signature, kind, subject);
+    return consentStands(rows.get(manifest.plugin_uuid)!, kind, subject);
   };
-  // A source is a running plugin or one of the platform's producers (`system.materials`), each under the signature it holds now.
+  // A running plugin or a platform producer can supply the declared output.
   const sourceOf = (pluginId: string) => {
     const system = systemOutputSource(pluginId);
-    if (system) return { signature: system.signature, outputs: system.outputs };
+    if (system) return { outputs: system.outputs };
     // A plugin of this platform, or one another instance of the same partition runs (`PartitionPeers`).
     const manifest = platform.wiring.sourceManifest(pluginId);
-    return manifest ? { signature: manifest.publisher.signature, outputs: manifest.ports?.outputs ?? [] } : undefined;
+    return manifest ? { outputs: manifest.ports?.outputs ?? [] } : undefined;
   };
   const wiring = (target: PluginManifest, port: string, source: { plugin_id: string; port: string }): boolean => {
-    const signature = sourceOf(source.plugin_id)?.signature;
-    return signature !== undefined && agreed(target, "default_wiring", consentSubject.defaultWiring(port, source, signature));
+    const available = sourceOf(source.plugin_id);
+    return available !== undefined && agreed(target, "default_wiring", consentSubject.defaultWiring(port, source));
   };
   for (const target of platform.wiring.view().plugins) {
     const manifest = platform.supervisor.manifest(target.plugin_id);

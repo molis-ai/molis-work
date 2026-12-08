@@ -93,10 +93,9 @@ export function renderScopeTab(S: WorkRecordsState): string {
 
 export function renderCleanTab(S: WorkRecordsState): string {
   const settings = S.settings!;
-  const savedMode = settings.retention.mode;
-  const curMode = S.draftPeriod ?? savedMode;
+  const curMode = settings.retention.mode;
   const days = periodDays(curMode);
-  // The server owns the retention needs. Recompute only `kept` for the unsaved draft mode; never keep a second copy of the day counts here.
+  // The server owns the retention needs; never keep a second copy of the day counts here.
   const reqs = settings.retention.requirements.map((requirement) => ({
     id: requirement.consumer,
     days: requirement.need_days,
@@ -106,7 +105,6 @@ export function renderCleanTab(S: WorkRecordsState): string {
         ? readText("workbench.settings-work-records.need-compare")
         : readText("workbench.settings-work-records.need-eval"),
   }));
-  const lose = reqs.some((r) => days < r.days);
   const top = S.cleanupDone
     ? alertHtml(
         "success",
@@ -143,17 +141,8 @@ export function renderCleanTab(S: WorkRecordsState): string {
           statusHtml(ok ? readText("workbench.settings-work-records.st-kept") : readText("workbench.settings-work-records.st-will-lose"), ok ? "done" : "attention"),
         );
       }).join("")}</ul>`;
-  const warnHtml = lose && S.draftPeriod && S.draftPeriod !== savedMode
-    ? alertHtml(
-        "warning",
-        esc(readText("workbench.settings-work-records.short-warn-title")),
-        esc(readText("workbench.settings-work-records.short-warn-body")),
-        btnHtml(readText("workbench.settings-work-records.short-use-anyway", { period: periodLabel(curMode) }), { v: "primary", attrs: { "data-wr-act": "savePeriod" }, disabled: S.busy })
-          + btnHtml(readText("workbench.settings-work-records.short-keep-instead"), { attrs: { "data-wr-act": "keepPeriod" }, disabled: S.busy }),
-      )
-    : "";
   const holds = settings.evaluation_holds;
-  return `${top}<section><h2>${esc(readText("workbench.settings-work-records.auto-clean-heading"))}</h2>${settingsHtml(periodRow)}${needsHtml}${warnHtml}</section><section><h2>${esc(readText("workbench.settings-work-records.manual-clean-heading"))}</h2>${settingsHtml(settingHtml("wr-manual", readText("workbench.settings-work-records.manual-row-title"), readText("workbench.settings-work-records.manual-row-note"), btnHtml(readText("workbench.settings-work-records.choose-btn"), { icon: "trash", attrs: { "data-wr-act": "openDlg" }, disabled: S.busy })))}</section><section><h2>${esc(readText("workbench.settings-work-records.samples-heading"))}</h2>${settingsHtml(settingHtml("wr-samples", readText("workbench.settings-work-records.samples-row-title"), readText("workbench.settings-work-records.samples-row-note", { days: fmtNum(holds.retention_days) }), badgeHtml(readText("workbench.settings-work-records.samples-badge", { count: fmtNum(holds.count) }))))}</section>`;
+  return `${top}<section><h2>${esc(readText("workbench.settings-work-records.auto-clean-heading"))}</h2>${settingsHtml(periodRow)}${needsHtml}</section><section><h2>${esc(readText("workbench.settings-work-records.manual-clean-heading"))}</h2>${settingsHtml(settingHtml("wr-manual", readText("workbench.settings-work-records.manual-row-title"), readText("workbench.settings-work-records.manual-row-note"), btnHtml(readText("workbench.settings-work-records.choose-btn"), { icon: "trash", attrs: { "data-wr-act": "openDlg" }, disabled: S.busy })))}</section><section><h2>${esc(readText("workbench.settings-work-records.samples-heading"))}</h2>${settingsHtml(settingHtml("wr-samples", readText("workbench.settings-work-records.samples-row-title"), readText("workbench.settings-work-records.samples-row-note", { days: fmtNum(holds.retention_days) }), badgeHtml(readText("workbench.settings-work-records.samples-badge", { count: fmtNum(holds.count) }))))}</section>`;
 }
 
 export function renderSpaceTab(S: WorkRecordsState, projects: readonly WorkRecordsProject[]): string {

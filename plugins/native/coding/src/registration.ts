@@ -1,14 +1,12 @@
 import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { createCodingPlugin, CODING_PROJECT_PLUGIN_ID, CODING_STYLES, CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT, codingManifest, codingSettingsContribution, codingUiView } from "./index.js";
-import { CODING_SETTINGS_CLIENT_SCRIPT } from "./settings-client.js";
-import { codingBoardSpecimens } from "./board-specimens.js";
 
 /**
  * This plugin's entry in the built-in catalog (W5-02). `node scripts/generate-plugin-registry.mjs` lists it in
  * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
  */
 export const registration: PluginRegistration = {
-  project_plugin_id: CODING_PROJECT_PLUGIN_ID, catalog_order: 22,
+  project_plugin_id: CODING_PROJECT_PLUGIN_ID,
   manifest: codingManifest,
   project_runtime: { create: createCodingPlugin, package_name: "@molis-ai/molis-work-plugin-coding", factory_export: "createCodingPlugin" },
   workbench: {
@@ -18,11 +16,5 @@ export const registration: PluginRegistration = {
     clientFactory: CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT,
     clientMounts: "surfaces",
     stylesheet: CODING_STYLES,
-    frameStyleFeatures: ["composer", "coding-basics", "coding-companions", "settings-document", "input-receipts", "interaction"],
-    settingsClient: CODING_SETTINGS_CLIENT_SCRIPT,
-    // The attributes the Characters import page and the shared diff view read or set.
-    stylesheetShared: ["data-coding-line"],
-    clientUses: ["git"],
-    specimens: codingBoardSpecimens,
   },
 };

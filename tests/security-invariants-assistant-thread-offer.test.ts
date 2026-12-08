@@ -133,7 +133,8 @@ async function commentSide() {
   const threads: Array<{ thread_id: string; anchor: { kind: string; excerpt: string }; messages: SavedComment[] }> = [];
   let receive = (_message: Record<string, unknown>) => {}, sequence = 0, saves = 0, draftReads = 0, snapshot = "";
   const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
-  const context = vm.createContext({ JSON, Date, Map, Error, clearTimeout,
+  // The comment side reads its thread pages with URLSearchParams, as a browser page has it.
+  const context = vm.createContext({ JSON, Date, Map, Error, clearTimeout, URLSearchParams,
     crypto: { randomUUID: () => `00000000-0000-4000-8000-${String(++sequence).padStart(12, "0")}` },
     localStorage: { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value) },
     document: { documentElement: {}, querySelector: () => ({ querySelector: (selector: string) => node(selector.slice(14, -1)), querySelectorAll: () => [] }), createElement: () => new CommentNode() },
@@ -143,7 +144,8 @@ async function commentSide() {
       for (const detail of framed.sent.slice(before)) assistant.offer(detail);return true;
     } },
     molisWorkRequest: async (_path: string, options: { body?: Record<string, string> }) => {
-      if (!options.body) return { threads: copy(threads) };
+      // The thread list is a page (113-6); the comment side reads it to its last cursor.
+      if (!options.body) return { items: copy(threads), next_cursor: null };
       saves++;const body = options.body;
       let thread = threads.find(item => item.thread_id === body.thread_id);
       if (!thread) { thread = { thread_id: body.thread_id!, anchor: { kind: "document", excerpt: "" }, messages: [] }; threads.push(thread); }

@@ -1,4 +1,5 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { FeedChange } from "../refresh.js";
 import type { PluginDatabaseReader, PluginDatabaseTransaction, PluginSqlValue } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 /**
@@ -7,6 +8,8 @@ import type { PluginDatabaseReader, PluginDatabaseTransaction, PluginSqlValue } 
  * prepared statement or a connection in a field; a Module built over a `FeedSql` holds the reference and does no I/O when it is made.
  */
 export interface FeedSql {
+  /** Mark a visible change inside the owning write. The runtime publishes only after commit. */
+  changed?: FeedChange;
   get<Row = Record<string, unknown>>(sql: string, ...params: unknown[]): Row | undefined;
   all<Row = Record<string, unknown>>(sql: string, ...params: unknown[]): Row[];
   run(sql: string, ...params: unknown[]): { changes: number };

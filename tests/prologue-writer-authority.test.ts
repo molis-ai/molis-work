@@ -92,7 +92,7 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
   let queue = new AgentReviewQueue();
   if (decision === "bridge-failure") {
     const original = queue.request.bind(queue);
-    t.mock.method(queue, "request", input => {
+    t.mock.method(queue, "request", (input: Parameters<typeof original>[0]) => {
       if (input.kind === "text-edit") throw new Error("fixture review surface unavailable");
       return original(input);
     });
@@ -191,9 +191,9 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
     assert.equal(before[0]!.workspace_path, childPath); assert.match(before[0]!.task, /CHILD_WRITE/u);
     assert.equal(before[0]!.state, ["stop", "bridge-failure", "restart-pending"].includes(decision) ? "cancelled" : "completed");
     if (decision === "bridge-failure") assert.match(before[0]!.error!, /宿主审查或归属记录失败/u);
-    if (escaped) assert.ok(before[0]!.activity.some(item => item.name === "write" && item.state === "failed"));
+    if (escaped) assert.ok(before[0]!.activity!.some(item => item.name === "write" && item.state === "failed"));
     if (decision === "approve" || decision === "command") assert.equal(queue.receipt(writeReview!)?.effect_settled, true);
-    const commandResult = decision === "command" ? await adapter.readCommandOutput({ runtime_id: "prologue", session_id: before[0]!.child_run.session_id }, { run_id: before[0]!.child_run.run_id, call_id: "fixture-run-command" }) : undefined;
+    const commandResult = decision === "command" ? await adapter.readCommandOutput({ runtime_id: "prologue", session_id: before[0]!.child_run!.session_id }, { run_id: before[0]!.child_run!.run_id, call_id: "fixture-run-command" }) : undefined;
     if (commandResult) assert.ok(JSON.stringify(commandResult).includes(childPath), "command result identifies the actual child cwd");
     const originalReviews = queue.list("b").map(request => ({ request, receipt: queue.receipt(request.review_id) }));
     const count = calls; await adapter.close(); queue = new AgentReviewQueue(); adapter = await make();
@@ -213,7 +213,7 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
     assert.equal(calls, count, "restoring children never replays model or file operations");
     if (writeReview) assert.equal(queue.get(writeReview)?.document.kind, decision === "command" ? "command" : "text-edit");
     if (decision === "approve" || decision === "command") assert.equal(queue.receipt(writeReview!)?.effect_settled, true);
-    if (commandResult) assert.deepEqual(await adapter.readCommandOutput({ runtime_id: "prologue", session_id: before[0]!.child_run.session_id }, { run_id: before[0]!.child_run.run_id, call_id: "fixture-run-command" }), commandResult);
+    if (commandResult) assert.deepEqual(await adapter.readCommandOutput({ runtime_id: "prologue", session_id: before[0]!.child_run!.session_id }, { run_id: before[0]!.child_run!.run_id, call_id: "fixture-run-command" }), commandResult);
     if (writeReview) await assert.rejects(queue.respond({ review_id: writeReview, version: restoredReviews.find(row => row.request.review_id === writeReview)!.request.reference.version, decision: "approve", actor_id: "user" }));
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
@@ -296,7 +296,7 @@ test("production writers role runs two isolated children concurrently with indep
         for (const path of [parent, ...childPaths]) assert.equal(await readFile(join(path, "sample.txt"), "utf8"), "ORIGINAL\n");
         for (const review of writes) {
           if (review.document.kind !== "text-edit") throw new Error("wrong review");
-          assert.ok(childPaths.includes(review.document.workspace_path));
+          assert.ok(typeof review.document.workspace_path === "string" && childPaths.includes(review.document.workspace_path));
           decided.add(review.review_id);
           const response = await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: review.document.workspace_path === childPaths[0] ? "approve" : "reject", actor_id: "user" });
           assert.equal(response.delivery_error, undefined);

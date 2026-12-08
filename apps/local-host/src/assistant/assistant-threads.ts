@@ -18,7 +18,7 @@ interface ThreadPorts {
   caller(project: LocalHostProjectReference): Promise<ActionCallContext>;
   alive(): boolean;
 }
-const reference = (view: ActionView): ActionReference => ({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id });
+const reference = (view: ActionView): ActionReference => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 const identity = (input: StartThreadReply["target"]): string => JSON.stringify([input.provider_id, input.subject_kind, input.subject_id, input.thread_id]);
 
 /** Fixed destinations, retries and delivery. Runtime execution stays in the existing Assistant service. */
@@ -27,6 +27,7 @@ export class AssistantThreads {
   private readonly guards = new Map<string, RetainedActionAuthority>();
   private readonly failures = new Map<string, string>();
   private readonly delivering = new Map<string, AbortController>();
+  private readonly stopping = new Map<string, Promise<void>>();
   constructor(private readonly store: AssistantStore, private readonly service: AssistantService, private readonly ports: ThreadPorts) {}
 
   async start(input: StartThreadReply, caller: ActionExecutionContext): Promise<ThreadReplyStatus> {
@@ -112,8 +113,13 @@ export class AssistantThreads {
     this.delivering.get(workId)?.abort();
     clearTimeout(this.timers.get(workId));this.timers.delete(workId);
     this.store.update(this.ports.actorId, workId, work.revision, { thread_round: { ...work.thread_round!, state: "stopped" } });
-    const run = await this.run(work);
-    if (run && !isTerminalAgentPhase(run.phase)) await this.service.control(workId, { kind: "stop" });
+    const stopRun = this.stopActiveRun(work);
+    this.stopping.set(workId, stopRun);
+    try {
+      await stopRun;
+    } finally {
+      if (this.stopping.get(workId) === stopRun) this.stopping.delete(workId);
+    }
     return this.status(workId, caller.project_id!);
   }
 
@@ -125,6 +131,9 @@ export class AssistantThreads {
     const value = await this.ports.client(work.project_ref!).invoke(caller, work.thread_round!.reader,
       { subject_id: work.reply_target!.subject_id, thread_id: work.reply_target!.thread_id, message_id: work.thread_round!.message_id });
     this.context(value);
+    // If an explicit stop landed while the context read was in flight, let its runtime cancel request register before
+    // this fence rejects so Prologue records an explicit stop ("cancelled") rather than a dispatch failure ("failed").
+    await this.stopping.get(work.work_id)?.catch(() => undefined);
     const fence = () => {
       this.assertRoundCurrent(work, restarting);
       if (this.guards.get(work.work_id) !== guard) throw new ActionError("actions.forbidden", "原评论回复授权已被替换");
@@ -168,7 +177,10 @@ export class AssistantThreads {
         this.store.update(this.ports.actorId, work.work_id, current.revision, { thread_round: { ...round,
           run_id: started ? run.ref.run_id : null, state: started ? "running" : session === undefined ? "needs-check" : "failed" } });
         if (started) this.watch(work.work_id);
-      } else if (current.thread_round?.state === "stopped") await this.service.control(work.work_id, { kind: "stop" });
+      } else if (current.thread_round?.state === "stopped") {
+        await this.stopping.get(work.work_id)?.catch(() => undefined);
+        await this.stopActiveRun(current);
+      }
       this.failures.set(work.work_id, error instanceof Error ? error.message : "助理未能开始");
       throw error;
     }
@@ -230,6 +242,22 @@ export class AssistantThreads {
   }
   private async run(work: StoredWork): Promise<AgentRunView | null> {
     return work.session_id && work.thread_round?.run_id ? (await this.ports.host()).adapter("prologue").read({ session_id: work.session_id, run_id: work.thread_round.run_id }) : null;
+  }
+  private async activeRun(work: StoredWork): Promise<AgentRunView | null> {
+    const known = await this.run(work);
+    if (known) return known;
+    if (!work.session_id) return null;
+    const session = await (await this.ports.host()).adapter("prologue").readSession({ runtime_id: "prologue", session_id: work.session_id }).catch(() => null);
+    return session?.latest_run ?? null;
+  }
+  private async stopActiveRun(work: StoredWork): Promise<void> {
+    const active = await this.activeRun(work);
+    if (!active || isTerminalAgentPhase(active.phase)) return;
+    try {
+      await this.service.control(work.work_id, { kind: "stop" });
+    } catch (error) {
+      if (!(error instanceof ActionError && error.code === "assistant.state")) throw error;
+    }
   }
   private owned(workId: string, projectId: string): StoredWork {
     const work = this.store.get(this.ports.actorId, workId);

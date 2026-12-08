@@ -20,7 +20,7 @@ test("W3-07-8-02 Goal progress refuses a plugin caller the Host did not issue an
   const project = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "Identity", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null }), goal_id = "IDENTITY-GOAL";
-  const caller = { actor_id: "web-user", actor_kind: "user" as const, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: project.project_id, permissions: ["goals:read", "goals:write"] };
+  const caller = { actor_id: "web-user", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: project.project_id, permissions: ["goals:read", "goals:write"] };
   const person = bindActionClient(host.actionClient(ref), () => caller);
   try {
     await person.invoke(goalsActions.create, { goal_id, title: "实际身份", idempotency_key: "create" });
@@ -51,18 +51,18 @@ test("W3-07-8-02 Goal progress refuses a plugin caller the Host did not issue an
 });
 
 test("a plugin reaches an action as the plugin audience, so an action not offered to plugins stays out of its reach", async t => {
-  const plugin = callerPlugin("typedport", "project");
+  const plugin = callerPlugin("typedport");
   const home = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [plugin.definition] } } });
   const { host } = home, { reference, project_id } = await home.createProject("Typed port");
   await host.withProject(reference, () => undefined);
   const probe = registerProbe(host.actionRegistry(reference), "project");
   await startProjectPlugins(host, reference);
   let deletes = 0;
-  const remove = { capability_id: "fixture.items.delete", version: 1, operation: "command" as const, action: { title: "Delete", description: "Delete an item permanently", kind: "operation" as const, effect: "destructive" as const,
+  const remove = { capability_id: "fixture.items.delete", operation: "command" as const, action: { title: "Delete", description: "Delete an item permanently", kind: "operation" as const, effect: "destructive" as const,
     scope: "project" as const, audiences: ["user" as const, "agent" as const], permissions: [], subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" } } };
   const offered = { ...remove, capability_id: "fixture.items.list", action: { ...remove.action, title: "List", kind: "query" as const, effect: "read" as const, audiences: ["user" as const, "plugin" as const] }, operation: "query" as const };
   host.actionRegistry(reference).registerProvider({ provider: { provider_id: "fixture", title: "Fixture", kind: "system" }, definitions: [remove, offered],
-    handlers: [{ capability_id: remove.capability_id, version: 1, handle: () => { deletes++; return { ok: true }; } }, { capability_id: offered.capability_id, version: 1, handle: () => ({ items: [] }) }] });
+    handlers: [{ capability_id: remove.capability_id, handle: () => { deletes++; return { ok: true }; } }, { capability_id: offered.capability_id, handle: () => ({ items: [] }) }] });
   const issued = await issuedCaller(probe, plugin, project_id);
   // A command leaves one row in the Home's call log however it ended; a read leaves one only when it failed.
   const settled = async (run: () => Promise<unknown>) => {

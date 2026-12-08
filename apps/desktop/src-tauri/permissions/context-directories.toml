@@ -1,6 +1,6 @@
 [[permission]]
 identifier = "allow-context-directories"
-description = "Let the local main onboarding page manage explicitly selected directory bookmarks, preview metadata, and send selected files to the Host's onboarding staging."
+description = "Let local pages in the main window manage explicitly selected directory bookmarks, preview metadata, and send selected files to the Host's staging."
 commands.allow = [
   "context_directory_status",
   "context_directory_authorize",

@@ -13,6 +13,7 @@ const PAGE_STYLES = `
 .kit-settings .mw-check-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 32px; }
 .kit-settings .mw-check-row small { flex: 1 1 100%; padding-left: 24px; }
 .skill-full-text { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+.sk-ask-answer p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .kit-settings [data-kit-local-import] > select { margin-right: 8px; }
 .skill-import-row { padding-block: 12px; border-bottom: 1px solid var(--line); }
 .au-ask { display: grid; gap: 16px; min-width: 0; max-width: 680px; }
@@ -122,7 +123,6 @@ const PAGE_STYLES = `
 .sk-diff { max-height: 520px; overflow: auto; border-radius: var(--r-card, 12px); }
 /* The settings content keeps 48px under its last line (styles/project-settings-page.ts); the bar sits over it, flush with the edge. */
 .sk-work__bar { position: sticky; bottom: -48px; z-index: 2; display: grid; gap: 10px; padding-bottom: 12px; background: var(--paper); }
-.sk-upstream { display: grid; gap: 10px; min-width: 0; }
 .kit-prompt-form { display: grid; gap: 10px; }
 @container sk-work (max-width: 860px) {
   .sk-narrow-tabs { display: block; }

@@ -14,7 +14,7 @@ const errors = defineErrorCodes("plugin", {
 });
 
 const METHODS: readonly PluginConnectionMethod[] = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"];
-const MAX_URL = 8 * 1024, MAX_HEADERS = 32, MAX_HEADER_VALUE = 8 * 1024, MAX_BODY = 256 * 1024;
+const MAX_URL = 8 * 1024, MAX_HEADERS = 32, MAX_HEADER_VALUE = 8 * 1024;
 /**
  * The person's credential is the Host's to add; a plugin cannot write one of its own beside or instead of it, in any header a service
  * takes it in (`ConnectorRequestCredential`).
@@ -224,7 +224,7 @@ function connectionRequest(request: PluginConnectionRequest): Omit<PluginConnect
   }
   if (request.body !== undefined) {
     if (method === "GET" || method === "HEAD") throw errors.connections_request_invalid(`${method} 请求不能带内容`);
-    if (typeof request.body !== "string" || Buffer.byteLength(request.body) > MAX_BODY) throw errors.connections_request_invalid("请求内容必须是 256 KB 以内的文字");
+    if (typeof request.body !== "string") throw errors.connections_request_invalid("请求内容必须是文字");
   }
   return { url, method, headers, ...(request.body === undefined ? {} : { body: request.body }) };
 }

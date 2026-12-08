@@ -49,6 +49,13 @@ function exportedSubpaths(manifest) {
   return Object.keys(manifest.exports ?? {});
 }
 
+const DEV_ONLY_BOARD_PACKAGE = "@molis-ai/molis-work-design-board";
+
+function isDevOnlyBoardSource(relativeSource) {
+  const normalized = relativeSource.split(path.sep).join("/");
+  return normalized === "apps/local-host/src/web-catalog-board.ts" || normalized.startsWith("apps/workbench/src/board/");
+}
+
 function packageInfos(repositoryRoot) {
   return WORKSPACE_PACKAGES.map((item) => {
     const manifest = readJson(path.join(repositoryRoot, item.path, "package.json"));
@@ -58,6 +65,7 @@ function packageInfos(repositoryRoot) {
       kind: item.kind,
       exportedSubpaths: exportedSubpaths(manifest),
       declaredDependencies: Object.keys(manifest.dependencies ?? {}),
+      declaredDevDependencies: Object.keys(manifest.devDependencies ?? {}),
       root: path.join(repositoryRoot, item.path),
       manifest,
     };
@@ -113,8 +121,13 @@ function checkSourceImports(repositoryRoot, packages) {
         }
         if (target && target.path !== importer.path) edges.add(`${importer.path} -> ${target.path}`);
 
+        const effectiveImporter = target?.name === DEV_ONLY_BOARD_PACKAGE
+          && isDevOnlyBoardSource(relativeSource)
+          && importer.declaredDevDependencies?.includes(DEV_ONLY_BOARD_PACKAGE)
+          ? { ...importer, declaredDependencies: [...importer.declaredDependencies, DEV_ONLY_BOARD_PACKAGE] }
+          : importer;
         for (const violation of evaluateImportBoundary({
-          importer,
+          importer: effectiveImporter,
           target,
           specifier,
           sourceFile: relativeSource,
@@ -177,7 +190,6 @@ function checkNoRootSource(repositoryRoot) {
 }
 
 const HOST_INTEGRATION_FREE_DIRECTORIES = ["apps/local-host/src", "apps/workbench/src"];
-const GENERATED_DRIVER_REGISTRY = "apps/local-host/src/plugin-registry.generated.ts";
 const INTEGRATION_PACKAGE_PREFIX = "@molis-ai/molis-work-integration-";
 
 export function checkMigratedIntegrationOwnership(repositoryRoot) {
@@ -222,14 +234,14 @@ export function checkMigratedIntegrationOwnership(repositoryRoot) {
       }
     }
   }
-  // 44C (user 2026-11-25): the Host and the Workbench take an integration only through the generated registry of drivers. No other
-  // file names an integration package, in code, a comment or a string, and none writes a provider's mail endpoint.
+  // Wave B2 (Decision 70): ZERO files in the Host or Workbench may name an integration package or compile-time `INTEGRATION_DRIVERS`
+  // (integrations load dynamically from bundled Manifests and run inside confined ExtensionHost), and none writes a provider's mail endpoint.
   for (const directory of HOST_INTEGRATION_FREE_DIRECTORIES) {
     for (const filePath of filesUnder(path.join(repositoryRoot, directory), candidate => /\.(?:[cm]?ts|[cm]?js)$/u.test(candidate))) {
       const relative = path.relative(repositoryRoot, filePath).split(path.sep).join("/");
-      if (relative === GENERATED_DRIVER_REGISTRY) continue;
       const source = fs.readFileSync(filePath, "utf8");
-      if (source.includes(INTEGRATION_PACKAGE_PREFIX)) errors.push(`${relative}: the Host names an integration package outside ${GENERATED_DRIVER_REGISTRY}`);
+      if (source.includes(INTEGRATION_PACKAGE_PREFIX)) errors.push(`${relative}: the Host names an integration package (integrations load from Manifests in ExtensionHost)`);
+      if (/\bINTEGRATION_DRIVERS\b/u.test(source)) errors.push(`${relative}: compile-time INTEGRATION_DRIVERS hook is retired`);
       if (source.includes("gmail.googleapis.com")) errors.push(`${relative}: the Host writes a provider's endpoint that belongs to its integration`);
     }
   }

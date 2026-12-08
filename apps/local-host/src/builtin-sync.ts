@@ -15,4 +15,4 @@ export function builtinSyncBindings(catalog:readonly BuiltinPluginEntry[]=[...PL
   return [{entry,collection,binding,selection,dependencies}];
  }));
 }
-function identity(entry:BuiltinPluginEntry,collection:PluginSyncCollection){return {plugin_id:entry.manifest.plugin_uuid,publisher_id:entry.manifest.publisher.publisher_id,publisher_signature:entry.manifest.publisher.signature,collection_id:collection.id,schema_version:collection.schema_version};}
+function identity(entry:BuiltinPluginEntry,collection:PluginSyncCollection){return {plugin_uuid:entry.manifest.plugin_uuid,collection_id:collection.id};}

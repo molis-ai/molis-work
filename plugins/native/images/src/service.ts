@@ -105,8 +105,10 @@ export class ImagesService {
   /**
    * The service's protocol, address and model. The account is not Images' to choose: the person connects one on the platform's connection
    * card, which pins it to this service's address (`host.connectionNeed`); a service saved without one is unavailable until then.
+   * Changing a saved service's address is the person's own act only (user decision 108): without `changesAddress` it is refused before
+   * anything is written. The services are the person's settings, so another caller is already refused at their first read (S-person-settings-private).
    */
-  async saveConnection(input: ImageConnectionInput, control: ImagesControl): Promise<ImageConnection> {
+  async saveConnection(input: ImageConnectionInput, control: ImagesControl, may: { readonly changesAddress: boolean } = { changesAddress: false }): Promise<ImageConnection> {
     this.assertOpen();
     if (input.id && input.create_id) throw imagesErrors.invalid("请选择新建或编辑服务");
     const id = textField(input.id ?? input.create_id ?? randomUUID(), "服务 ID", 128);
@@ -124,6 +126,7 @@ export class ImagesService {
           || previous.api_format !== connection.api_format) throw imagesErrors.request_conflict("同一个新建请求已用于其他服务设置。");
         return this.publicConnection(previous);
       }
+      if (previous && !may.changesAddress && previous.base_url !== connection.base_url) throw imagesErrors.address_person_only("只有本人能在设置页修改生图服务的地址。");
       await this.settle(control, connections => connections.save(connection));
       return this.publicConnection(connection);
     });

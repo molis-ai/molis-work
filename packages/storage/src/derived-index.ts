@@ -1,7 +1,7 @@
 import type { LibraryTransactionHooks } from "./library-commit.js";
 
 /** What deriving one owner did: read and replaced, or failed (what the index held of it stays, and it stays stale). */
-export type DerivedResult = "derived" | "failed";
+export type DerivedResult = "derived" | "failed" | "pending";
 
 /**
  * How one derived index reads its owners. The index is a cache of facts each owner keeps in its own library: it only ever reads them.
@@ -15,7 +15,7 @@ export interface DerivedIndexRegistration<Owner> {
   /** Writes the owner's mark where the index keeps it; runs inside the owner's transaction, right before its `COMMIT`. */
   mark(owner: Owner): void;
   /** Reads the owner and replaces what the index holds of it; false when it cannot be read now. */
-  derive(owner: Owner): boolean;
+  derive(owner: Owner): boolean | Generator<void, boolean>;
 }
 
 export interface DerivedIndexOptions {
@@ -34,6 +34,8 @@ export interface DerivedIndex<Owner> {
   join(hooks: Pick<LibraryTransactionHooks, "beforeCommit" | "afterCommit">, owner: Owner): void;
   /** Derives one owner now. */
   derive(owner: Owner): DerivedResult;
+  /** The outcome of already scheduled work, including all its pages. */
+  settled(owner: Owner): Promise<DerivedResult>;
   /**
    * For a reader: the stale ones among `owners`. One, with no backlog, is derived now; more go to the backlog, derived one per turn of the
    * event loop. `pending` are those not derived yet, `unavailable` those that failed (now or within `retryAfterMs`).
@@ -70,10 +72,40 @@ export function derivedIndex<Owner>(registration: DerivedIndexRegistration<Owner
     if (suspect.has(key)) return true;
     try { return registration.stale(owner); } catch { return true; }
   };
+  type Job = { owner: Owner; steps: Generator<void, boolean>; done: Promise<DerivedResult>; finish(result: DerivedResult): void };
+  const jobs = new Map<string, Job>();
+  const cancel = (key: string) => {
+    const job = jobs.get(key);
+    if (job) {
+      jobs.delete(key);
+      backlog.delete(key);
+      try { job.steps.return(false); } finally { job.finish("failed"); }
+    }
+  };
   const derive = (owner: Owner): DerivedResult => {
     const key = registration.key(owner);
-    let read = false;
-    try { read = registration.derive(owner); } catch { /* failed below */ }
+    let read = false, job = jobs.get(key);
+    try {
+      const work = job?.steps ?? registration.derive(owner);
+      if (typeof work === "boolean") read = work;
+      else {
+        const next = work.next();
+        if (!next.done) {
+          if (!job) {
+            let finish!: (result: DerivedResult) => void;
+            const done = new Promise<DerivedResult>(resolve => { finish = resolve; });
+            job = { owner, steps: work, done, finish };
+            jobs.set(key, job);
+          }
+          backlog.set(key, owner);
+          if (!turn) drainOne();
+          return "pending";
+        }
+        read = next.value;
+      }
+    } catch { /* failed below */ }
+    jobs.delete(key);
+    job?.finish(read ? "derived" : "failed");
     if (!read) {
       failed.set(key, { owner, at: now() });
       return "failed";
@@ -85,17 +117,17 @@ export function derivedIndex<Owner>(registration: DerivedIndexRegistration<Owner
   };
   const drainOne = () => {
     turn = setImmediate(() => {
-      turn = undefined;
-      // `drop` may have emptied the backlog since this turn was scheduled.
       const next = backlog.entries().next();
       if (!next.done) {
         const [key, owner] = next.value;
         backlog.delete(key);
-        if (stale(key, owner)) {
-          if (derive(owner) === "failed") failedCount++;
-          else derivedCount++;
+        if (jobs.has(key) || stale(key, owner)) {
+          const result = derive(owner);
+          if (result === "failed") failedCount++;
+          if (result === "derived") derivedCount++;
         }
       }
+      turn = undefined;
       if (backlog.size) drainOne();
       else {
         const counts = [derivedCount, failedCount] as const;
@@ -103,7 +135,7 @@ export function derivedIndex<Owner>(registration: DerivedIndexRegistration<Owner
         options.drained?.(...counts);
       }
     });
-    turn.unref();
+    if (!jobs.size) turn.unref();
   };
 
   return {
@@ -114,6 +146,7 @@ export function derivedIndex<Owner>(registration: DerivedIndexRegistration<Owner
         const made = {
           owner,
           mark: () => {
+            cancel(key);
             failed.delete(key);
             // Already marked, or known stale here after a mark that did not go in: the write does not wait on the index again.
             if (marked.has(key) || suspect.has(key)) return;
@@ -131,7 +164,8 @@ export function derivedIndex<Owner>(registration: DerivedIndexRegistration<Owner
       hooks.beforeCommit(entry.mark, true);
       hooks.afterCommit(entry.derive, true);
     },
-    derive,
+    derive: owner => jobs.has(registration.key(owner)) ? "pending" : derive(owner),
+    settled: owner => jobs.get(registration.key(owner))?.done ?? Promise.resolve(failed.has(registration.key(owner)) ? "failed" : "derived"),
     refresh(owners) {
       const unavailable: Owner[] = [], due: Owner[] = [];
       for (const owner of owners) {
@@ -142,7 +176,9 @@ export function derivedIndex<Owner>(registration: DerivedIndexRegistration<Owner
         else due.push(owner);
       }
       if (due.length === 1 && !turn) {
-        if (derive(due[0]!) === "failed") unavailable.push(due[0]!);
+        const result = derive(due[0]!);
+        if (result === "pending") return { pending: due, unavailable };
+        if (result === "failed") unavailable.push(due[0]!);
         return { pending: [], unavailable };
       }
       for (const owner of due) backlog.set(registration.key(owner), owner);
@@ -150,9 +186,11 @@ export function derivedIndex<Owner>(registration: DerivedIndexRegistration<Owner
       return { pending: due, unavailable };
     },
     retry(match) {
+      for (const [key, job] of jobs) if (match(job.owner)) cancel(key);
       for (const [key, { owner }] of failed) if (match(owner)) failed.delete(key);
     },
     drop(match) {
+      for (const [key, job] of jobs) if (match(job.owner)) cancel(key);
       for (const [key, { owner }] of failed) if (match(owner)) failed.delete(key);
       for (const [key, owner] of [...backlog, ...suspect]) {
         if (!match(owner)) continue;
@@ -168,6 +206,7 @@ export function derivedIndex<Owner>(registration: DerivedIndexRegistration<Owner
     close() {
       if (turn) clearImmediate(turn);
       turn = undefined;
+      for (const key of jobs.keys()) cancel(key);
       for (const held of [backlog, failed, suspect, joined, marked]) held.clear();
     },
   };

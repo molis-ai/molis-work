@@ -23,11 +23,11 @@ registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
 
 const NOTES_SQL = "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY, text TEXT NOT NULL)";
 const manifest = (pluginUuid: string) => ({
-  plugin_uuid: pluginUuid, version: "0.1.0", name: "Notes", kind: "app", publisher: { publisher_id: "studio", signature: "studio-draft" },
+  plugin_uuid: pluginUuid, name: "Notes", kind: "app", publisher: { publisher_id: "studio" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
   permissions: [{ permission: "storage:private", reason: "notes" }, { permission: "notes:read", reason: "notes" }, { permission: "notes:write", reason: "notes" },
     { permission: "ui:register", reason: "views" }],
-  capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+  capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
   databases: { partition: { version: 1, schema: NOTES_SQL, read_permission: "notes:read", write_permission: "notes:write" } },
 });
 const NOTES_PLUGIN = `
@@ -79,7 +79,7 @@ test("SLIM-17 a draft's build runs in the sandbox with its own empty library; it
   const service = new ActionService();
   service.registerProvider(pluginStudioActionProvider(home, partition, { sandbox: () => sandbox }));
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: simulatedPrincipal("user"), permissions: [] };
-  const call = <T>(capability: string, input: Record<string, unknown>) => service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: capability, version: 1 }, input) as Promise<T>;
+  const call = <T>(capability: string, input: Record<string, unknown>) => service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: capability }, input) as Promise<T>;
 
   const drafts = new StudioDrafts(home, partition);
   const draft = await drafts.create("Notes");
@@ -123,7 +123,8 @@ test("SLIM-17 a draft's build runs in the sandbox with its own empty library; it
   assert.ok(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid)).some(path => path.endsWith("/index.mjs")));
   writeFileSync(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, "bundle.json"), "{}");
   assert.deepEqual(new PluginPackageStore(home).releasesOf(draft.plugin_uuid), []);
-  assert.equal(new PluginPackageStore(home).scopeOf(draft.plugin_uuid, "studio-draft"), undefined);
+  assert.equal(new PluginPackageStore(home).record(draft.plugin_uuid), null);
+  assert.throws(() => new PluginPackageStore(home).load(draft.plugin_uuid), { code: "plugin.package_missing" });
 
   // Reset stops it and empties it: the next start begins with an empty library.
   await call("plugin_builder.sandbox.reset", { build_uuid: draft.build_uuid });
@@ -167,7 +168,7 @@ test("SLIM-17 a call that never returns holds up neither reset nor deleting the 
   // And deleting the draft returns while another call hangs.
   const again = sandbox.invoke(where, { capability_id: "notes.hang", input: {} });
   await new Promise(resolve => setTimeout(resolve, 50));
-  assert.deepEqual(await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.drafts.delete", version: 1 },
+  assert.deepEqual(await service.invoke(person, { provider_id: PLUGIN_STUDIO_PROVIDER_ID, capability_id: "plugin_builder.drafts.delete" },
     { build_uuid: draft.build_uuid }), { removed: true });
   assert.equal((await again).ok, false);
   assert.deepEqual(files(join(home, "plugin-packages", STUDIO_SANDBOX_DIRECTORY, draft.build_uuid)), []);

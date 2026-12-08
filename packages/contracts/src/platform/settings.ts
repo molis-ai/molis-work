@@ -15,8 +15,8 @@ export type SettingLayerRevisions = Partial<Record<SettingLayer, string>>;
 
 export interface SettingsDeclaration {
   entries: SettingEntryDeclaration[];
-  read: Pick<ActionReference, "capability_id" | "version">;
-  write: Pick<ActionReference, "capability_id" | "version">;
+  read: Pick<ActionReference, "capability_id">;
+  write: Pick<ActionReference, "capability_id">;
 }
 
 export const SETTINGS_READ_INPUT_TYPE = "molis.settings.read.request.v1";

@@ -12,9 +12,9 @@ const provider = { provider_id: "authorship-fixture", title: "作者检查", kin
 const shape = { type: "object", properties: { text: { type: "string" } }, required: ["text"] };
 const base: ActionDefinition["action"] = { title: "t", description: "d", kind: "operation", effect: "local_write", scope: "project",
   audiences: ["user", "workflow", "mcp", "agent"], permissions: [], subject_kinds: ["text"], input_schema: shape };
-const recorded: ActionDefinition = { capability_id: "fixture.recorded.write", version: 1, operation: "command", action: { ...base, authorship: "session" } };
-const plain: ActionDefinition = { capability_id: "fixture.plain.write", version: 1, operation: "command", action: base };
-const wrapper: ActionDefinition = { capability_id: "fixture.wrapper.run", version: 1, operation: "command",
+const recorded: ActionDefinition = { capability_id: "fixture.recorded.write", operation: "command", action: { ...base, authorship: "session" } };
+const plain: ActionDefinition = { capability_id: "fixture.plain.write", operation: "command", action: base };
+const wrapper: ActionDefinition = { capability_id: "fixture.wrapper.run", operation: "command",
   action: { ...base, input_schema: { type: "object", properties: { text: { type: "string" }, target: { type: "string" } }, required: ["text", "target"] } } };
 
 function fixture() {
@@ -48,7 +48,7 @@ test("only the declaration is refused: other actions, and a Session-bound or non
   const sessionless = runtime({ runtime_session_missing: true });
   await service.invoke(sessionless, plain, { text: "plain" });
   await service.invoke(sessionless, wrapper, { text: "wrapped-plain", target: "plain" });
-  const bound = runtime({ audit_actor_id: "runtime:codex:s1", actor_kind: "runtime", runtime_session_id: "s1" });
+  const bound = runtime({ audit_actor_id: "runtime:codex:s1", runtime_session_id: "s1" });
   await service.invoke(bound, recorded, { text: "bound" });
   await service.invoke(bound, wrapper, { text: "bound-wrapped", target: "recorded" });
   await service.invoke({ actor_id: "person", project_id: "project-one", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, recorded, { text: "person" });

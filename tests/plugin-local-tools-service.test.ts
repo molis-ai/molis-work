@@ -1,3 +1,4 @@
+import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,6 +7,9 @@ import test, { type TestContext } from "node:test";
 import { grantPartitionFixture, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { withPartitionLibrary } from "./fixtures/partition-plugin-fixture-b.js";
 import { grantLocalTools, localToolsProbe } from "./fixtures/plugin-local-tools.js";
+import { capability, permissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { PLUGIN_LOCAL_TOOLS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 // specs/archive/repository-anti-corruption/slices/platform-local-tools-home-scope.md, PG-112: the Host looks for the tools a Manifest declares,
 // with file-system queries only, and gives the answer to a plugin that holds the permission and is still running.
@@ -25,7 +29,7 @@ function pinned(t: TestContext, ...names: string[]) {
 
 /**
  * The probe runs in a project's partition (batch 109-3: no Home runtime runs an ordinary plugin), as a per-partition plugin, the only project
- * plugin this machine's tools are told to (with the Host's build, S-79); its actions are called as the person there.
+ * plugin this machine's tools are told to, whoever built it (S-79); its actions are called as the person there.
  */
 async function served(t: TestContext, probe: ReturnType<typeof localToolsProbe>) {
   withPartitionLibrary(probe, { read: "storage:private", write: "storage:private" });
@@ -93,6 +97,20 @@ test("RAC-732 a plugin the person did not grant local-tools:read is refused", as
   // A partition instance's runtime refuses a service it holds no grant for as it refuses any (`plugin.grant_denied`, batch 109-3).
   await assert.rejects(probe.client().find(), { code: "plugin.grant_denied" });
   await assert.rejects(probe.client().isExecutable("/bin/sh"), { code: "plugin.grant_denied" });
+});
+
+test("RAC-732 local-tools:read looks at this computer and runs nothing, yet only the person's agreement lets it through: the space's default does not, and turning it off refuses", async t => {
+  pinned(t, "alpha-cli");
+  const f = await started(t), service = f.host.permissions!.service, subjectKey = pluginSubjectKey(f.probe.id), item = capability.service(PLUGIN_LOCAL_TOOLS_PERMISSION);
+  assert.equal((await f.probe.client().find()).length, 2, "the agreement the install recorded lets it look");
+  const kept = await service.listGrants({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] }, { scopeKey: permissionScopeKey({ kind: "home" }), subjectKey, capabilityPrefix: item }, { page_size: 10 });
+  assert.ok(kept.items.some(row => row.capability === item), "kept in the Home scope, like every service that reaches this computer itself");
+  for (const row of kept.items) await service.revoke({ principal: { kind: "human", entry: "workbench" }, project_id: null }, row.grantId);
+  await assert.rejects(f.probe.client().find(), { code: "plugin.grant_denied" }, "with the agreement gone, being asked as a read is no scope default");
+  await service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: null }, { scope: { kind: "home" }, subjectKey, capability: item, enabled: true });
+  assert.equal((await f.probe.client().find()).length, 2, "the person turning it back on lets it look again");
+  await service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: null }, { scope: { kind: "home" }, subjectKey, capability: item, enabled: false });
+  await assert.rejects(f.probe.client().isExecutable("/bin/sh"), { code: "plugin.grant_denied" }, "turned off is refused");
 });
 
 test("RAC-733 the answer is kept for a while and asked again after refresh or when the pinned directory changes; concurrent asks share one search", async t => {

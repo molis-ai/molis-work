@@ -1,11 +1,11 @@
-import {existsSync, realpathSync} from "node:fs";
+import {existsSync} from "node:fs";
 import { DatabaseSync } from 'node:sqlite';
-import { pluginLibraryFile, readStorageSpace, ensureStorageSpace } from '@molis-ai/molis-work-storage';
+import { readStorageSpace, ensureStorageSpace } from '@molis-ai/molis-work-storage';
 import type { AggregateReplicaContext, AggregateCopyContext } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import type { PluginManifest, PluginStartContext, PluginSyncBinding } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SyncReplicaAdapter } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type { ProjectCopyOwner } from '@molis-ai/molis-work-contracts/services/placement';
-import { openPartitionPluginDatabase, openPluginDatabase, partitionPluginScope, pluginSyncDatabaseDeclaration, pluginSyncNamespace, withPluginSyncAuthority } from '@molis-ai/molis-work-app-local-host';
+import { openPartitionPluginDatabase, partitionPluginScope, pluginSyncNamespace, withPluginSyncAuthority } from '@molis-ai/molis-work-app-local-host';
 import { TodoStore, todoManifest } from '@molis-ai/molis-work-plugin-todo';
 import { FormStore, formManifest } from '@molis-ai/molis-work-plugin-form';
 import { DatasetStore, datasetManifest } from '@molis-ai/molis-work-plugin-dataset';
@@ -32,20 +32,19 @@ import { createIssuesSyncBindings as issueBindings } from '@molis-ai/molis-work-
  * `partition` opens a plugin that keeps a library in each partition (`databases.partition`) in that one partition, the way the Host opens it for
  * that partition's instance; a plugin with one Home library (`databases.home`) takes none.
  */
-export function ownerSyncFixture(home:string,manifest:PluginManifest,bindings:(context:PluginStartContext)=>PluginSyncBinding[],partition?:string) {
+export function ownerSyncFixture(home:string,manifest:PluginManifest,bindings:(context:PluginStartContext)=>PluginSyncBinding[],partition="personal") {
  const space=readStorageSpace(home)??ensureStorageSpace(home);
  let closed=false;const check=()=>{if(closed)throw new Error('原复制接口已关闭');};
  const instance={install_id:manifest.plugin_uuid+'-test',installation_generation:'one'};
- const scope=partition===undefined?undefined:partitionPluginScope(home,partition,manifest.plugin_uuid,instance.install_id);
- const declaration=scope?manifest.databases!.partition!:manifest.databases!.home!;
- const connection=scope?openPartitionPluginDatabase(scope,home,manifest,check,instance):openPluginDatabase(home,manifest.plugin_uuid,pluginSyncDatabaseDeclaration(manifest,declaration),check,instance,manifest);
- const db=new DatabaseSync(scope?scope.libraryPath():pluginLibraryFile(realpathSync(home),manifest.plugin_uuid));db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=1000;');
+ const scope=partitionPluginScope(home,partition,manifest.plugin_uuid,instance.install_id);
+ const connection=openPartitionPluginDatabase(scope,home,manifest,check,instance);
+ const db=new DatabaseSync(scope.libraryPath());db.exec('PRAGMA foreign_keys=ON; PRAGMA busy_timeout=1000;');
  const sql={get:(query:string,parameters:readonly unknown[]=[])=>db.prepare(query).get(...parameters as never[]),all:(query:string,parameters:readonly unknown[]=[])=>db.prepare(query).all(...parameters as never[]),run:(query:string,parameters:readonly unknown[]=[])=>db.prepare(query).run(...parameters as never[])};
  const atomically=<T>(run:()=>T):T=>{check();if(db.isTransaction)return run();db.exec('BEGIN IMMEDIATE');try{const result=run();db.exec('COMMIT');return result;}catch(error){db.exec('ROLLBACK');throw error;}};
- const context={...instance,...(partition===undefined?{}:{project_id:partition}),plugin_id:manifest.plugin_uuid,version:manifest.version,deployment:'local',grants:manifest.permissions.map(p=>p.permission),actor_id:space.ownerUserId??'local-person',
-  sync:space.kind==='personal'?{spaceId:space.spaceId,assertActive:check}:undefined,copy:{spaceId:space.spaceId,assertActive:check},services:{database:connection.client,sync:connection.sync},requireGrant:check} as PluginStartContext;
+ const context={...instance,...(partition===undefined?{}:{project_id:partition}),plugin_id:manifest.plugin_uuid,deployment:'local',grants:manifest.permissions.map(p=>p.permission),actor_id:space.ownerUserId??'local-person',
+  sync:space.kind==='personal'?{spaceId:space.spaceId,assertActive:check}:undefined,copy:{spaceId:space.spaceId,assertActive:check},services:{database:connection.client,sync:connection.sync},requireGrant:check} as unknown as PluginStartContext;
  const binding=bindings(context)[0];
- const run=<T>(scope:AggregateReplicaContext,operation:()=>T):T=>{check();if(scope.spaceId!==space.spaceId)throw new Error('同步空间不匹配');return withPluginSyncAuthority({home,context:scope,assertCollection(identity){check();const collection=manifest.sync!.collections.find(c=>c.id===identity.collection_id);if(identity.plugin_id!==manifest.plugin_uuid||identity.publisher_signature!==manifest.publisher.signature||identity.schema_version!==collection?.schema_version)throw new Error('TEST_COLLECTION_SCOPE');}},operation);};
+ const run=<T>(scope:AggregateReplicaContext,operation:()=>T):T=>{check();if(scope.spaceId!==space.spaceId)throw new Error('同步空间不匹配');return withPluginSyncAuthority({home,context:scope,assertCollection(identity){check();if(identity.plugin_uuid!==manifest.plugin_uuid||!manifest.sync!.collections.some(c=>c.id===identity.collection_id))throw new Error('TEST_COLLECTION_SCOPE');}},operation);};
  const guarded=<T extends object>(value:T,scope:AggregateReplicaContext):T=>new Proxy(value,{get(target,key){const method=Reflect.get(target,key);return typeof method==='function'? (...args:unknown[])=>run(scope,()=>Reflect.apply(method,target,args)):method;}});
  return {db,sql,atomically,client:connection.client,binding,manifest,namespace:pluginSyncNamespace(manifest,manifest.sync!.collections[0]!.id),
   replica(scope:AggregateReplicaContext):SyncReplicaAdapter {if(!binding||space.kind!=="personal")throw new Error('同步空间不匹配');run(scope,()=>{});return guarded(binding.replica,scope);},

@@ -108,7 +108,7 @@ async function connectionFixture(t: TestContext) {
   const row = withConnectorConnections(home.home, connections => connections.createToken({ serviceId: "github", displayName: "Editable label is not identity", token: "fixture-connection-ready-secret" }));
   const scope = { actor_id: LOCAL_PERSON_ACTOR_ID, plugin_id: ASSISTANT_PLUGIN_ID, project_id: ASSISTANT_PERSONAL_OWNER, install_id: "assistant", session_id: "connection-wait" };
   const params = { connection_id: row.connection_id, expected_account: { login: "chosen-account", account_id: "42" },
-    required_actions: [{ capability_id: "connectors.records.read", version: 1, provider_id: "system.connectors" }] };
+    required_actions: [{ capability_id: "connectors.records.read", provider_id: "system.connectors" }] };
   const checker = assistantConnectionCheckers(home.home, home.host).find(value => value.id === "molis.connection-ready")!;
   return { home, store, work, row, scope, params, checker, read: () => checker.read(scope, params, new AbortController().signal) };
 }
@@ -149,7 +149,7 @@ test("S-27 ASC-10 ASC-33: settings repair satisfies only the selected identity a
   assert.equal(identities, 1);
   assert.equal((await f.read()).status, "satisfied"); assert.equal((await f.read()).status, "satisfied");
   assert.equal(identities, 1, "the waiting checker only reads persisted facts, never a remote API or business tool");
-  const key = JSON.stringify(["connectors.records.read", 1, "system.connectors"]);
+  const key = JSON.stringify(["connectors.records.read", "system.connectors"]);
   f.store.setActionEnabled(LOCAL_PERSON_ACTOR_ID, key, false);
   assert.equal((await f.read()).status, "pending");
   f.store.setActionEnabled(LOCAL_PERSON_ACTOR_ID, key, true);
@@ -185,7 +185,7 @@ test("S-27 ASC-25 ASC-33: connection waits reject foreign/stopped work, project 
     expected_version: 0, timeout_ms: 3000, label: "Project connection", enabled: false, transport: "http", endpoint: "https://example.com/mcp", auth: { kind: "none" },
   });
   await assert.rejects(f.checker.authorize(f.scope, { ...f.params, connection_id: server.id }), { code: "actions.forbidden" });
-  const management = JSON.stringify(["connectors.connections.read", 1, "system.connectors"]);
+  const management = JSON.stringify(["connectors.connections.read", "system.connectors"]);
   f.store.setActionEnabled(LOCAL_PERSON_ACTOR_ID, management, false);
   await assert.rejects(f.checker.authorize(f.scope, f.params), { code: "actions.forbidden" });
   f.store.setActionEnabled(LOCAL_PERSON_ACTOR_ID, management, true);
@@ -208,7 +208,7 @@ test("S-27 ASC-25 ASC-34: revoking a business grant or changing work during the 
       } };
     });
     const reading = f.read(); await entered.promise;
-    if (change === "grant") f.store.setActionEnabled(LOCAL_PERSON_ACTOR_ID, JSON.stringify(["connectors.records.read", 1, "system.connectors"]), false);
+    if (change === "grant") f.store.setActionEnabled(LOCAL_PERSON_ACTOR_ID, JSON.stringify(["connectors.records.read", "system.connectors"]), false);
     else f.store.update(LOCAL_PERSON_ACTOR_ID, f.work.work_id, null, { continuation_hold: "paused" });
     release.resolve();
     try { await assert.rejects(reading, { code: "actions.forbidden" }); }
@@ -224,9 +224,13 @@ test("S-27 assistantConnectionCheckers authorize and read use O(1) discoverOne w
 
   let discoverCalls = 0, inspectActionsCalls = 0;
   const origDiscover = ActionService.prototype.discover;
+  const origDiscoverAsync = ActionService.prototype.discoverAsync;
   const origInspectActions = LocalHost.prototype.inspectActions;
   t.mock.method(ActionService.prototype, "discover", function (this: ActionService, ...args: Parameters<ActionService["discover"]>) {
     discoverCalls++; return origDiscover.apply(this, args);
+  });
+  t.mock.method(ActionService.prototype, "discoverAsync", function (this: ActionService, ...args: Parameters<ActionService["discoverAsync"]>) {
+    discoverCalls++; return origDiscoverAsync.apply(this, args);
   });
   t.mock.method(LocalHost.prototype, "inspectActions", function (this: LocalHost<unknown>, ...args: Parameters<LocalHost<unknown>["inspectActions"]>) {
     inspectActionsCalls++; return origInspectActions.apply(this, args);
@@ -242,7 +246,7 @@ test("S-27 assistantConnectionCheckers authorize and read use O(1) discoverOne w
   assert.equal((await f.read()).status, "satisfied");
   assert.equal(discoverCalls, 0, "connection-ready checker uses O(1) discoverOne instead of ActionService.discover");
 
-  const key = JSON.stringify(["connectors.records.read", 1, "system.connectors"]);
+  const key = JSON.stringify(["connectors.records.read", "system.connectors"]);
   f.store.setActionEnabled(LOCAL_PERSON_ACTOR_ID, key, false);
   assert.equal((await f.read()).status, "pending", "revocation still takes effect immediately on the O(1) path");
   assert.equal(discoverCalls, 0);

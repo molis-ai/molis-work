@@ -6,7 +6,7 @@ import { ActionError, bindActionClient, retainActionAuthority, type ActionCallCo
 
 const caller: ActionCallContext = { actor_id: "owner", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["fixture:write", "fixture:consume", "fixture:configure"] };
 const empty = { type: "object" };
-const effect: ActionDefinition = { capability_id: "fixture.tail.effect", version: 1, operation: "command", action: {
+const effect: ActionDefinition = { capability_id: "fixture.tail.effect", operation: "command", action: {
   title: "Commit", description: "A real dispatcher effect", kind: "operation", effect: "local_write", scope: "project", audiences: ["user"], permissions: ["fixture:write"],
   subject_kinds: [], input_schema: empty, output_schema: { type: "integer" },
 } };
@@ -79,10 +79,10 @@ test("W3-09-AUTH-03 a bound child uses its own caller's exact grant while contro
     if (held && target.capability_id === child.capability_id) { entered.resolve(); await release.promise; }
   } });
   const principal = (actor: string, action: ActionDefinition, provider: string, active: () => boolean): ActionCallContext => {
-    const reference = { capability_id: action.capability_id, version: action.version, provider_id: provider };
+    const reference = { capability_id: action.capability_id, provider_id: provider };
     const check = (target?: ActionReference, permissions: readonly string[] = []) => {
       if (!active()) throw new ActionError("fixture.parent_revoked", "The original parent's grant was revoked");
-      if (target && (target.capability_id !== reference.capability_id || target.version !== reference.version || target.provider_id !== reference.provider_id)) {
+      if (target && (target.capability_id !== reference.capability_id || target.provider_id !== reference.provider_id)) {
         throw new ActionError("actions.forbidden", "This caller has no grant for another caller's target");
       }
       if (!permissions.every(permission => action.action.permissions.includes(permission))) throw new ActionError("actions.forbidden", "This caller has no other permissions");
@@ -234,7 +234,6 @@ test("MEM-V0-C2 bound nested calls intersect both live source checks and reject 
 
 const reviewDefinition: ActionDefinition = {
   capability_id: "fixture.review.write",
-  version: 1,
   operation: "command",
   action: {
     title: "Write",

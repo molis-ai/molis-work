@@ -24,6 +24,7 @@ import {
 import type { GoalDisplayStatus, GoalPresentationState } from "./tree-order.js";
 import type { AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { goalAcceptanceSummary, type GoalAcceptanceSummary } from "./acceptance-summary.js";
+import type { GoalCollectionStateRow } from "./module/presentation-read.js";
 
 const TIMELINE_PAGE = 40;
 
@@ -194,26 +195,38 @@ function transferFor(owned: boolean, workStatus: GoalEventStateView["work_status
   return { available: false, kind: null };
 }
 
-export function eventDirectoryPresentation(state: GoalEventStateView, _goal?: Pick<GoalRecord, "fulfillment_state">): {
+type EventDirectorySummary = {
   event_work: boolean;
   status: GoalPresentationState;
   display_status: GoalDisplayStatus;
   status_label: string;
   main_action_label: string;
   action_summary: string;
-} | null {
-  if (!state.owner) return null;
-  if (state.work_status === "completed") {
+};
+
+function buildEventDirectoryPresentation(input: {
+  hasOwner: boolean;
+  workStatus: GoalEventStateView["work_status"];
+  closureResult: string | null;
+  agreementOutcome: string;
+  pendingDecisionQuestion: string | null;
+  blockingConcernTitle: string | null;
+  nextStep: string | null;
+  hasReportOrProgress: boolean;
+  progressSummary: string | null;
+}): EventDirectorySummary | null {
+  if (!input.hasOwner) return null;
+  if (input.workStatus === "completed") {
     return {
       event_work: true,
       status: "satisfied",
       display_status: "completed",
       status_label: uiText.text(WORK_STATE_COPY.satisfied.label),
       main_action_label: uiText.text("goals.event-document-model.continue-explicitly"),
-      action_summary: state.closure?.result || state.agreement.outcome || uiText.text("goals.event-document-model.a-completion-result-is-recorded-to-start"),
+      action_summary: input.closureResult || input.agreementOutcome || uiText.text("goals.event-document-model.a-completion-result-is-recorded-to-start"),
     };
   }
-  if (state.work_status === "cancelled") {
+  if (input.workStatus === "cancelled") {
     return {
       event_work: true,
       status: "invalidated",
@@ -223,28 +236,27 @@ export function eventDirectoryPresentation(state: GoalEventStateView, _goal?: Pi
       action_summary: uiText.text("goals.event-document-model.continue-a-cancelled-goal-explicitly-adding-a"),
     };
   }
-  if (state.pending_decisions.length) {
+  if (input.pendingDecisionQuestion !== null) {
     return {
       event_work: true,
       status: "waiting_for_human",
       display_status: "waiting_user",
       status_label: uiText.text(WORK_STATE_COPY.waiting_for_human.label),
       main_action_label: uiText.text("goals.event-document-model.make-a-decision"),
-      action_summary: state.pending_decisions[0]!.question,
+      action_summary: input.pendingDecisionQuestion,
     };
   }
-  const blocking = state.concerns.filter((item) => item.status === "open" && item.blocks_closure);
-  if (blocking.length) {
+  if (input.blockingConcernTitle !== null) {
     return {
       event_work: true,
       status: "execution_blocked",
       display_status: "blocked",
       status_label: uiText.text(WORK_STATE_COPY.execution_blocked.label),
       main_action_label: uiText.text("goals.event-document-model.handle-issue"),
-      action_summary: blocking[0]!.title,
+      action_summary: input.blockingConcernTitle,
     };
   }
-  const next = state.progress_summary?.next_step?.trim();
+  const next = input.nextStep?.trim();
   if (next) {
     return {
       event_work: true,
@@ -260,9 +272,38 @@ export function eventDirectoryPresentation(state: GoalEventStateView, _goal?: Pi
     status: "execution_pending",
     display_status: "continue",
     status_label: uiText.text(WORK_STATE_COPY.execution_pending.label),
-    main_action_label: state.latest_reports.length || state.progress_summary ? uiText.text("goals.event-document-model.continue-work") : uiText.text("goals.event-document-model.start-work"),
-    action_summary: state.progress_summary?.summary || uiText.text("goals.event-document-model.add-a-record-to-start-work"),
+    main_action_label: input.hasReportOrProgress ? uiText.text("goals.event-document-model.continue-work") : uiText.text("goals.event-document-model.start-work"),
+    action_summary: input.progressSummary || uiText.text("goals.event-document-model.add-a-record-to-start-work"),
   };
+}
+
+export function eventDirectoryPresentation(state: GoalEventStateView, _goal?: Pick<GoalRecord, "fulfillment_state">): EventDirectorySummary | null {
+  const blocking = state.concerns.find((item) => item.status === "open" && item.blocks_closure);
+  return buildEventDirectoryPresentation({
+    hasOwner: Boolean(state.owner),
+    workStatus: state.work_status,
+    closureResult: state.closure?.result ?? null,
+    agreementOutcome: state.agreement.outcome,
+    pendingDecisionQuestion: state.pending_decisions[0]?.question ?? null,
+    blockingConcernTitle: blocking?.title ?? null,
+    nextStep: state.progress_summary?.next_step ?? null,
+    hasReportOrProgress: Boolean(state.latest_reports.length || state.progress_summary),
+    progressSummary: state.progress_summary?.summary ?? null,
+  });
+}
+
+export function eventDirectoryPresentationFromBatch(row: GoalCollectionStateRow, goal: Pick<GoalRecord, "outcome">): EventDirectorySummary | null {
+  return buildEventDirectoryPresentation({
+    hasOwner: row.has_owner,
+    workStatus: row.work_status,
+    closureResult: row.latest_closure_result,
+    agreementOutcome: row.agreement_outcome?.trim() || goal.outcome.trim(),
+    pendingDecisionQuestion: row.pending_decision_question,
+    blockingConcernTitle: row.blocking_concern_title,
+    nextStep: row.progress_next_step,
+    hasReportOrProgress: row.has_report || row.has_progress,
+    progressSummary: row.progress_summary,
+  });
 }
 
 

@@ -1,4 +1,4 @@
-import type { PluginDeclarationProblem, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDeclarationProblem, PluginManifest, PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { refuseDeclarations } from "./declaration-problems.js";
 import { parsePluginManifest } from "./manifest.js";
 import { skillBodyPath } from "./skill-declarations.js";
@@ -14,9 +14,9 @@ function packageMethodProblems(manifest: PluginManifest): PluginDeclarationProbl
 
 /**
  * Validate a package's `manifest.json` as every plugin's Manifest (`parsePluginManifest`, its `agent` the standard Agent
- * declaration), without replacing any signed field with a projection: the original validated object is returned.
+ * declaration), preserving the authored data for the manifest mirror and package digest.
  */
-export function parsePluginPackageManifest(input: unknown): PluginManifest {
+export function parsePluginPackageManifest(input: unknown): PluginPackagePayload["manifest"] {
   if (!input || typeof input !== "object" || Array.isArray(input)) return parsePluginManifest(input);
   const raw = input as Record<string, unknown>;
   if (raw.kind === "integration" && raw.settings_entries !== undefined) {

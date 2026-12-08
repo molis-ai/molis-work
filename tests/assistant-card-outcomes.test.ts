@@ -13,7 +13,7 @@ import { pagePack } from "./fixtures/page-text.js";
 /** A stored outcome as the Chinese page reads it. */
 const chinese = createTextReader({ locale: "zh", packs: [pagePack("workbench", "zh")] }).text;
 
-const definition: ActionDefinition = { capability_id: "fixture.receipt.write", version: 1, operation: "command", action: {
+const definition: ActionDefinition = { capability_id: "fixture.receipt.write", operation: "command", action: {
   title: "Save receipt", description: "Persist a receipt", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"],
   permissions: ["receipts:write"], subject_kinds: [], input_schema: { type: "object", properties: {} },
   output_schema: { type: "object", properties: { saved: { type: "boolean" } }, required: ["saved"] } } };
@@ -34,7 +34,7 @@ test("ASC-08 ASC-24: the Assistant preserves the original result link across a d
     authority: async work => assistantAuthority(local, work, () => new Set()), projectTitle: async () => "Project" }, "web-user");
   let assistant = service();
   const placed = await assistant.offers.offerFromPage({ message_id: "result-page-0001", source: { surface: "fixture", title: "Receipts" },
-    card: { title: "Prepare request", summary: "Prepare one request", reference: { capability_id: definition.capability_id, version: 1, provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895" }, input: {} } }, { project_ref: project });
+    card: { title: "Prepare request", summary: "Prepare one request", reference: { capability_id: definition.capability_id, provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895" }, input: {} } }, { project_ref: project });
   const first = await assistant.offers.runCard(placed.work_id, placed.card.card_id, { revision: placed.card.revision });
   assert.equal(first.status, "done");
   assert.equal(first.presentation?.link?.href, "/projects/trusted-project/requests/request%2F1");
@@ -64,7 +64,7 @@ for (const outcome of ["invalid-output", "unknown", "before-effect"] as const) {
         await context.beforeEffect();
         receipts.prepare("INSERT INTO receipts VALUES (?)").run("committed");
         if (outcome === "unknown") throw new ActionError("actions.outcome_unknown", "The owner has no confirmed receipt");
-        // ActionService itself detects this invalid return after the write, producing output_invalid_after_effect.
+        // A return that does not fit the declared shape after the write is still the write's result (decision 70, D-34).
         return { saved: "invalid" };
       } }] });
     const host = new AgentHost();
@@ -75,12 +75,13 @@ for (const outcome of ["invalid-output", "unknown", "before-effect"] as const) {
     };
     let assistant = service();
     const placed = await assistant.offers.offerFromPage({ message_id: "receipt-page-0001", source: { surface: "fixture", title: "Receipts" },
-      card: { title: "Save receipt", summary: "Save this receipt", reference: { capability_id: definition.capability_id, version: 1,
+      card: { title: "Save receipt", summary: "Save this receipt", reference: { capability_id: definition.capability_id, 
         provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895" }, input: {} } }, { project_ref: project });
     const first = await assistant.offers.runCard(placed.work_id, placed.card.card_id, { revision: placed.card.revision });
-    assert.equal(first.status, outcome === "before-effect" ? "failed" : "unknown");
+    const expected = { "invalid-output": "done", unknown: "unknown", "before-effect": "failed" }[outcome];
+    assert.equal(first.status, expected);
     assert.equal(receipts.prepare("SELECT COUNT(*) AS count FROM receipts").get()!.count, outcome === "before-effect" ? 0 : 1);
-    if (outcome !== "before-effect") assert.match(chinese(first.outcome!), /结果未确认.*不会自动重试/, "kept as the platform's key, read here in Chinese");
+    if (outcome === "unknown") assert.match(chinese(first.outcome!), /结果未确认.*不会自动重试/, "kept as the platform's key, read here in Chinese");
     db.close(); db = new DatabaseSync(file); assistant = service();
     const second = await assistant.offers.runCard(placed.work_id, placed.card.card_id, { revision: first.revision });
     assert.equal(second.status, first.status);
@@ -89,6 +90,7 @@ for (const outcome of ["invalid-output", "unknown", "before-effect"] as const) {
   });
 }
 
+// "invalid-output": the write's result does not fit its declared shape; it is still the write's result, kept like a success (decision 70, D-34).
 for (const outcome of ["success", "invalid-output", "unknown"] as const) test(`ASC-08 ASC-24: a directly executed setup ${outcome} exposes only its confirmed entry and never runs again from the result card`, async t => {
   const directory = await mkdtemp(join(tmpdir(), "molis-direct-result-")), file = join(directory, "assistant.sqlite");
   let db = new DatabaseSync(file), store = new AssistantStore(db);
@@ -112,8 +114,8 @@ for (const outcome of ["success", "invalid-output", "unknown"] as const) test(`A
   const work = store.create({ actor_id: "web-user", title: "Connect a service", scope: { kind: "project", project_id: project.project_id }, project_ref: project, origin: null });
   const authority = assistantAuthority(local, work, () => new Set(), undefined, (view, input, output) => assistant.outcomes.recordResult(work, view, input, output));
   const client = await authority.actions!("prologue");
-  const reference = { capability_id: action.capability_id, version: 1, provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895" };
-  if (outcome !== "success") {
+  const reference = { capability_id: action.capability_id, provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895" };
+  if (outcome === "unknown") {
     await assert.rejects(client.invoke(reference, {}));
     assert.deepEqual(store.cards(work.work_id), [], "failed and unconfirmed calls have no successful entry");
     return;
@@ -177,7 +179,7 @@ test("F-host-subsystems-01 runCard enforces decision cancellation/signal on assi
   const placed = await assistant.offers.offerFromPage({
     message_id: "cancel-card-0001",
     source: { surface: "fixture", title: "Receipts" },
-    card: { title: "Save receipt", summary: "Save one receipt", reference: { capability_id: userAndAgent.capability_id, version: 1, provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895" }, input: {} },
+    card: { title: "Save receipt", summary: "Save one receipt", reference: { capability_id: userAndAgent.capability_id, provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895" }, input: {} },
   }, { project_ref: project });
   const revoked = new AbortController();
   const revokedError = new Error("session revoked mid-check");
@@ -217,7 +219,7 @@ test("F-host-subsystems-01 runCard enforces decision cancellation/signal on assi
     work_title: "Person card",
     scope: { kind: "project", project_id: project.project_id },
     source: { surface: "fixture", title: "Receipts" },
-    card: { title: "Person receipt", summary: "Run as person", reference: { capability_id: userAndAgent.capability_id, version: 1, provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895" }, input: {} },
+    card: { title: "Person receipt", summary: "Run as person", reference: { capability_id: userAndAgent.capability_id, provider_id: "7b43c1cd-f99d-497e-880a-2bf35f5f7895" }, input: {} },
   }, { project_ref: project });
   const personAbort = new AbortController();
   const personRevoked = new Error("person card revoked");

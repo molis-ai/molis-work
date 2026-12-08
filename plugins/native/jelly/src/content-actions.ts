@@ -1,5 +1,7 @@
+import { pageSize } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { workflowListCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
-import { bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionHandlerBinding, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindWorkflowContentHandlers, defineWorkflowContentActions, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { jellyErrors } from "./error.js";
 import { jellyNoteTitle } from "./search.js";
@@ -13,16 +15,13 @@ export const jellyContentActions = { ...station, receive: { ...station.receive, 
 
 export function createJellyContentHandlers(stores: JellyStores, ui: JellyRefreshUi): ActionHandlerBinding[] {
   return bindWorkflowContentHandlers(jellyContentActions, {
-    list: () => stores.read(store => {
+    list: (request, caller) => stores.read(store => {
       const caption = tryUiText("jelly.content.caption") ?? "Jelly 随手记";
-      const choices: WorkflowStartItem[] = [];
-      let cursor: string | null = null;
-      do {
-        const page = store.notesPage({ cursor });
-        for (const note of page.items) choices.push({ item_id: note.id, title: jellyNoteTitle(note), caption, at: note.updated_at });
-        cursor = page.next_cursor;
-      } while (cursor !== null);
-      return choices;
+      const size = pageSize(request.page_size, 100);
+      const cursor = workflowListCursor(caller), after = cursor.decode(request.cursor);
+      const rows = store.notes({ after: after ? { at: after[0], item_id: after[1] } : undefined, limit: size + 1 });
+      const items = rows.slice(0, size).map(note => ({ item_id: note.id, title: jellyNoteTitle(note), caption, at: note.updated_at }));
+      return { items, next_cursor: rows.length > size ? cursor.encode(items[items.length - 1]!.at, items[items.length - 1]!.item_id) : null };
     }),
     read: ({ item_id }) => stores.read(store => {
       const note = store.get("note", item_id);

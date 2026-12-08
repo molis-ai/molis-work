@@ -13,13 +13,16 @@ const ANSWER_MS = 30_000;
 
 /**
  * What a plugin that declares `local_tools` is given (PG-112): the Host looks for the declared file names in `PATH` and the declared
- * directories, with file-system queries only. It starts no process and reads no file. An installed code package is not given it (S-79).
+ * directories, with file-system queries only. It starts no process and reads no file. An installed code package is given it
+ * the same way (总规范 §5.9 item 69): its Manifest declares it, and installing grants `local-tools:read` (with the person's stored
+ * allow, `service:local-tools:read`, which they can turn off).
  */
 export function pluginLocalToolsFor(definition: PluginDefinition, context: PluginStartContext, assertActive: () => void): PluginLocalToolsClient | undefined {
   const declaration = definition.manifest.local_tools;
-  if (!declaration || definition.execution === "sandbox") return undefined;
-  return createPluginLocalToolsClient(definition.manifest, createPluginLocalToolsPort(),
-    { assertActive, requireGrant: permission => context.requireGrant(permission) }, declaration);
+  if (!declaration) return undefined;
+  // `local-tools:read` is asked of the Host's one permission service at every call (`requireGrant`, batch 113 P3): it passes only on the
+  // person's stored allow, so turning it off refuses the very next call (C-09) and a plugin that never had the agreement is refused (C-11).
+  return createPluginLocalToolsClient(definition.manifest, createPluginLocalToolsPort(), { assertActive, requireGrant: permission => context.requireGrant(permission) }, declaration);
 }
 
 type Found = readonly { readonly tool_id: string; readonly executable: string | null }[];

@@ -27,6 +27,10 @@ const PAGES_SCHEMA = `
     updated_at TEXT NOT NULL
   );
   CREATE TABLE page_generations (request_id TEXT PRIMARY KEY, updated_at TEXT NOT NULL, record_json TEXT NOT NULL);
+  CREATE INDEX pages_directory_order ON pages(-starred, -unixepoch(updated_at), lower(title), id);
+  CREATE INDEX pages_folder_order ON folders(lower(title), id);
+  CREATE INDEX pages_comment_order ON page_comments(page_id, created_at, thread_id);
+  CREATE INDEX pages_generation_order ON page_generations(updated_at, request_id);
   -- What an edit by an agent or a workflow replaced, kept a while so the person can take that edit back (single use).
   CREATE TABLE page_changes (change_id TEXT PRIMARY KEY, page_id TEXT NOT NULL, to_version INTEGER NOT NULL, before_json TEXT NOT NULL, created_at TEXT NOT NULL);
   CREATE TABLE page_imports (request_id TEXT PRIMARY KEY, request_hash TEXT NOT NULL, document_ids_json TEXT NOT NULL, created_at TEXT NOT NULL);
@@ -37,6 +41,4 @@ const PAGES_SCHEMA = `
  * row in the same commit as the 成果 itself (`pinned_rows`).
  */
 export const PAGES_DATABASE: PartitionPluginDatabaseDeclaration = { deletion: { label: { key: "pages.project-deletion.data" }, order: 10 }, version: 1,
-  read_permission: "pages:read", write_permission: "pages:write", schema: PAGES_SCHEMA,
-  pinned_rows: { table: "pages", id_column: "id", version_column: "version", artifact_id_column: "artifact_id",
-    artifact_version_column: "artifact_version", write_columns: ["updated_at", "goal_id"], pending_column: "publication_pending_json" } };
+  read_permission: "pages:read", write_permission: "pages:write", schema: PAGES_SCHEMA };

@@ -5,11 +5,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import test, { type TestContext } from "node:test";
-import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
+import test from "node:test";
+import type { PluginDefinition, PluginLifecycleState } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute, type ActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, handleProjectPluginHttp, openProjectVersionStores, hostDependencyCheck } from "@molis-ai/molis-work-app-local-host";
-import { ensureProjectPlugins, releaseProjectPlugins, runningPluginPlatform, runningProjectPlatform } from "../apps/local-host/dist/project-plugins.js";
+import { ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, releaseProjectPlugins, runningPluginPlatform } from "../apps/local-host/dist/project-plugins.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
@@ -113,8 +113,7 @@ for (const invalidation of ["disconnect", "stop", "revoke", "upgrade"] as const)
       finally { finished.resolve(); }
     };
     // BL-588: the upgrade candidate is a definition this test installs by hand, so the Host is told of it.
-    const upgraded: PluginDefinition = { ...probe.definition, manifest: { ...probe.definition.manifest, version: "1.1.0",
-      upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } } };
+    const upgraded: PluginDefinition = { ...probe.definition, manifest: { ...probe.definition.manifest, summary: "upgraded" } };
     const { host, request, project } = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.definition], installed: new Set([upgraded]) } });
     const current = await project("Cancel a streamed action");
     const path = `/projects/${current.project_id}/api/plugins/${probe.id}/run`;
@@ -122,7 +121,7 @@ for (const invalidation of ["disconnect", "stop", "revoke", "upgrade"] as const)
     try {
       const response = await request(path, { method: "POST", body: {}, signal: abort.signal });
       await entered.promise;
-      const platform = await host.withProject(current.reference, runtime => runningProjectPlatform(runtime.store, current.project_id));
+      const platform = await host.withProject(current.reference, runtime => runningPluginPlatform(runtime.store, current.project_id, probe.id));
       assert.ok(platform);
       const text = response.text();
       const closed = invalidation === "disconnect" ? assert.rejects(text) : text;
@@ -149,6 +148,7 @@ for (const invalidation of ["disconnect", "stop", "revoke", "upgrade"] as const)
 
 test("formal Runtime HTTP entry discovers a new registered plugin without a Host ID list", async () => {
   const home = mkdtempSync(join(tmpdir(), "runtime-http-discovery-"));
+  await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   const database = join(home, "project.db");
   seedDemoBoard(database);
   const store = new LocalProjectDatabase(database);
@@ -156,12 +156,12 @@ test("formal Runtime HTTP entry discovers a new registered plugin without a Host
   const shared = pluginActions(store, DEMO_PROJECT_ID);
   let dependencyCalls = 0;
   const installedByHand = new Set<PluginDefinition>();
-  const ports = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", actions: shared, installedByHand,
+  const ports = { store, ...openProjectVersionStores(store), projectId: DEMO_PROJECT_ID, actorId: "web-user", homeDirectory: home, membersWithoutCatalog: "every shipped plugin" as const, actions: shared, installedByHand,
     escapeHtml: String, translate: (value: string) => value,
     capabilities: { availability: () => ({ available: true as const }), invoke: async () => { dependencyCalls++; return null as never; } } };
   const pluginId = randomUUID();
   const action: ActionDefinition<{ value: number }, { doubled: number; report: { title: string; body_markdown: string; run_id: string } }> = {
-    capability_id: "unfamiliar.persist", version: 1, operation: "command", action: {
+    capability_id: "unfamiliar.persist", operation: "command", action: {
       title: "Save doubled value", description: "Persist the result", kind: "operation", effect: "local_write", scope: "project",
       audiences: ["user", "workflow", "mcp"], permissions: [], subject_kinds: [],
       input_schema: { type: "object", properties: { value: { type: "integer" } }, required: ["value"] },
@@ -173,10 +173,10 @@ test("formal Runtime HTTP entry discovers a new registered plugin without a Host
   const result = (value: number) => ({ doubled: value * 2, report: { title: "Opaque data", body_markdown: "**unchanged**", run_id: "unrelated" } });
   let starts = 0;
   const definition: PluginDefinition = {
-    manifest: { plugin_uuid: pluginId, version: "1.0.0", name: "Unfamiliar",
-      kind: "app", publisher: { publisher_id: "example", signature: "runtime-http-discovery" },
+    manifest: { plugin_uuid: pluginId, name: "Unfamiliar",
+      kind: "app", publisher: { publisher_id: "example" },
       entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
       actions: [action], routes: [{ route_id: action.capability_id, method: "POST", path: "/persist" }] },
     async start(context) {
       starts++;
@@ -194,11 +194,12 @@ test("formal Runtime HTTP entry discovers a new registered plugin without a Host
   });
   installedByHand.add(definition); // BL-588: an unsigned in-process definition the test starts by hand
   try {
-    const { platform } = await ensureProjectPlugins(ports);
+    const state = await ensureProjectPlugins(ports);
+    const platform = projectPluginPlatform(state, "920e5488-c8d1-41dc-a336-5bcfd3581a69");
     assert.ok(platform);
     const report = await platform.start([{ definition }]);
     assert.ok(report.running.includes(pluginId));
-    // A route the project platform registered before (Git's; Coding keeps a library in each partition and runs on its own platform).
+    // A route the Git instance registered before stays matched after adding a plugin on that platform.
     assert.ok(platform.router().match("GET", "/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/state"), "adding a plugin must preserve previously registered routes");
     await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
     const address = server.address(); assert.ok(address && typeof address === "object");
@@ -245,9 +246,10 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
   const other = await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "Other", actor_id: "user" }));
   const reference = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+  host.configurePersonalPlanning(home, withCatalog);
   const pluginId = randomUUID();
   const action: ActionDefinition<{ text: string }, { count: number }> = {
-    capability_id: "unfamiliar.web.save", version: 1, operation: "command", action: {
+    capability_id: "unfamiliar.web.save", operation: "command", action: {
       title: "Save", description: "Save a project note", kind: "operation", effect: "local_write", scope: "project",
       audiences: ["user"], permissions: [], subject_kinds: [],
       input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
@@ -262,12 +264,13 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
       homeDirectory: home, installedByHand, dependencyCheck: hostDependencyCheck(host.client(reference)),
       // The ports the Host gives a project's platform, scenes included: Feed and the Inbox, Runtime plugins since FI-6, start only with them.
       actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: project.project_id } });
-    assert.ok(started.platform);
+    const hostPlatform = projectPluginPlatforms(started)[0];
+    assert.ok(hostPlatform);
     const definition: PluginDefinition = {
-      manifest: { plugin_uuid: pluginId, version: "1.0.0", name: "Web Note",
-        kind: "app", publisher: { publisher_id: "example", signature: "web-note-example" },
+      manifest: { plugin_uuid: pluginId, name: "Web Note",
+        kind: "app", publisher: { publisher_id: "example" },
         entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
-        capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
+        capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
         actions: [action], routes: [{ route_id: action.capability_id, method: "POST", path: "/notes" }] },
       async start(context) { return { kind: "app", actions: [{ ...action, handle: (_caller, input) => {
         handled.push(Object.keys(input as object));
@@ -276,8 +279,8 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
       } }], routes: [bindPluginActionRoute(context, action, request => request.body as { text: string })] }; },
     };
     installedByHand.add(definition);
-    await started.platform.start([{ definition }]);
-    return started.platform;
+    await hostPlatform.start([{ definition }]);
+    return hostPlatform;
   });
   const token = "runtime-http-discovery-control-token-0123456789";
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
@@ -329,7 +332,7 @@ test("S-18 RAC-52 RAC-54 project revokes accepted work before awaiting stop and 
   const project = await f.project("Stop a background action");
   // First activate project fixtures, then grant through the lifecycle API while stopped.
   await f.host.inspectActions(person(probe.permissions, project.project_id), project.reference);
-  const platform = await f.host.withProject(project.reference, runtime => runningProjectPlatform(runtime.store, project.project_id));
+  const platform = await f.host.withProject(project.reference, runtime => runningPluginPlatform(runtime.store, project.project_id, probe.id));
   assert.ok(platform);
   const installId = platform.supervisor.state(probe.id)!.install_id!;
   await platform.runtime.stop(installId);
@@ -392,7 +395,7 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
     assert.doesNotMatch(unavailable, /data-form-new/u, "a stopped instance's stage is not drawn from the build catalog");
   }
   assert.equal((await platform.supervisor.restart(FORM_PLUGIN_ID)).status, "running");
-  assert.equal((await (await request(`/projects/${one.project_id}/api/plugins/${FORM_PLUGIN_ID}/forms`)).json()).forms.length, 0);
+  assert.equal((await (await request(`/projects/${one.project_id}/api/plugins/${FORM_PLUGIN_ID}/forms`)).json()).items.length, 0);
   const back = await page();
   assert.match(back, /data-form-new/u);
   assert.doesNotMatch(back, formUnavailable);
@@ -407,7 +410,7 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
     [{ ...form, views: form.views?.map(view => ({ ...view, render() { throw new Error("page render failed"); } })) },
       "插件页面读取失败", "The plugin page could not be loaded"],
   ] as const) {
-    const fault = t.mock.method(platform.supervisor, "contribution", id => id === FORM_PLUGIN_ID ? contribution : original(id));
+    const fault = t.mock.method(platform.supervisor, "contribution", (id: string) => id === FORM_PLUGIN_ID ? contribution : original(id));
     try {
       assert.equal(platform.runtime.get(platform.supervisor.state(FORM_PLUGIN_ID)!.install_id!).state, "running");
       for (const [locale, reason] of [["zh", zh], ["en", en]]) {
@@ -448,13 +451,13 @@ test("RAC-612 RAC-613 RAC-614 a failed or crashed project plugin's placeholder s
   assert.equal(await placeholder(), null, "after the restart the stage is drawn again");
 
   const state = platform.supervisor.state.bind(platform.supervisor), contribution = platform.supervisor.contribution.bind(platform.supervisor), get = platform.runtime.get.bind(platform.runtime);
-  const fault = (supervisor: Record<string, unknown> | null, instance?: string) => {
-    const mocks = [t.mock.method(platform.supervisor, "contribution", id => id === FORM_PLUGIN_ID ? null : contribution(id))];
-    if (supervisor) mocks.push(t.mock.method(platform.supervisor, "state", id => id === FORM_PLUGIN_ID ? { plugin_id: FORM_PLUGIN_ID, install_id: installId, code: null, message: null, ...supervisor } : state(id)));
-    if (instance) mocks.push(t.mock.method(platform.runtime, "get", id => id === installId ? { ...get(id), state: instance } : get(id)));
+  const fault = (supervisor: Partial<NonNullable<ReturnType<typeof state>>> | null, instance?: PluginLifecycleState) => {
+    const mocks: Array<{ mock: { restore(): void } }> = [t.mock.method(platform.supervisor, "contribution", (id: string) => id === FORM_PLUGIN_ID ? null : contribution(id))];
+    if (supervisor) mocks.push(t.mock.method(platform.supervisor, "state", (id: string) => id === FORM_PLUGIN_ID ? { plugin_id: FORM_PLUGIN_ID, install_id: installId, status: "running" as const, code: null, message: null, ...supervisor } : state(id)));
+    if (instance) mocks.push(t.mock.method(platform.runtime, "get", (id: string) => id === installId ? { ...get(id), state: instance } : get(id)));
     return () => mocks.forEach(mock => mock.mock.restore());
   };
-  const failed = { status: "failed", code: "plugin.start_failed", message: "启动时出错" };
+  const failed = { status: "failed" as const, code: "plugin.start_failed", message: "启动时出错" };
 
   // RAC-612: the supervisor's failure shows as a status line with its code and reason, and a restart. The reason is the platform's own
   // words in the page's language, never the message the start threw (113 B1 security review).
@@ -546,8 +549,8 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   // The existing Host route returns { state } on 409. Its actual reason must reach the placeholder as text.
   const restart = platform.supervisor.restart.bind(platform.supervisor), reason = "重启被拒：<b>依赖仍不可用</b>";
   let refuse = true;
-  t.mock.method(platform.supervisor, "restart", async (id, options) => refuse && id === FORM_PLUGIN_ID
-    ? { ...platform.supervisor.state(id)!, status: "failed", code: "plugin.start_failed", message: reason }
+  t.mock.method(platform.supervisor, "restart", async (id: string, options?: Parameters<typeof restart>[1]) => refuse && id === FORM_PLUGIN_ID
+    ? { ...platform.supervisor.state(id)!, status: "failed" as const, code: "plugin.start_failed", message: reason }
     : restart(id, options));
   await click(button);
   await waitFor(`document.querySelector(${JSON.stringify(note)})?.textContent === ${JSON.stringify(reason)} && !document.querySelector(${JSON.stringify(button)}).disabled`);
@@ -573,8 +576,10 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   }
 
   refuse = false;
-  await navigate(() => click(button)); // The production listener, not the test, calls location.reload().
+  await evaluate("window.__samePage = true");
+  await click(button); // The stage becomes the one the server draws now, in place.
   await waitFor(`!document.querySelector(${JSON.stringify(stage)}) && !!document.querySelector('[data-work-surface="form"]')`);
+  assert.equal(await evaluate("window.__samePage"), true, "restarted in place, not reloaded");
   assert.equal(platform.runtime.get(installId).state, "running");
   const form = await pluginFrameBrowser(t, browser, "form");
   await form.waitFor("!!document.querySelector('[data-form-new]')");
@@ -588,17 +593,11 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   await reloadPage();
   await click('[data-plugin-strip] [data-plugin-id="form"]');
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(button)}).dataset.projectPluginRestart`), "release-quarantine");
-  await navigate(() => click(button));
+  await click(button);
   await waitFor(`!document.querySelector(${JSON.stringify(stage)})`);
   assert.equal(platform.runtime.get(installId).state, "running");
   assert.deepEqual(requests.at(-1), { url: `/projects/${projectId}/api/plugins/${encodeURIComponent(FORM_PLUGIN_ID)}/release-quarantine`, method: "POST", token: pageProof });
 });
-
-/** How many times the fixture's own stage fragment is drawn. Batch 15: its root carries the owner's mount (`data-plugin-owner` …), so the
- * composition can find it; the fragment's text is still exactly the plugin's. */
-function drawnStages(page: string, pluginId: string, name: string): number {
-  return [...page.matchAll(new RegExp(`<section\\b[^>]*\\bdata-plugin-owner="${pluginId.replaceAll(".", "\\.")}"[^>]*\\bdata-plugin-slot="workbench\\.main"[^>]*>${name}</section>`, "gu"))].length;
-}
 
 // PG094-STAGE-01: a Home instance without a declared stage adds no Host placeholder; the opaque frame boundary remains enforced.
 test("S-47 RAC-79 W5-06-STAGE-01 the real Form frame stays usable after a stopped stage placeholder and restart; forged unavailable markers stay isolated", { timeout: 90_000 }, async t => {
@@ -619,7 +618,7 @@ test("S-47 RAC-79 W5-06-STAGE-01 the real Form frame stays usable after a stoppe
   const forged = { ...form, views: form.views?.map(view => ({ ...view, render(request: Parameters<typeof view.render>[0]) {
     return view.render(request).replace('data-form="workbench"', 'data-form="workbench" data-project-plugin-unavailable="workbench" data-home-plugin-unavailable="workbench"');
   } })) };
-  const spoof = t.mock.method(platform.supervisor, "contribution", id => id === FORM_PLUGIN_ID ? forged : original(id));
+  const spoof = t.mock.method(platform.supervisor, "contribution", (id: string) => id === FORM_PLUGIN_ID ? forged : original(id));
   try {
     await reloadPage(); await frame.waitFor(loaded);
     assert.equal(await frame.evaluate("Boolean(document.querySelector('[data-project-plugin-unavailable][data-home-plugin-unavailable]'))"), true);
@@ -640,6 +639,6 @@ test("S-47 RAC-79 W5-06-STAGE-01 the real Form frame stays usable after a stoppe
   assert.equal(await frame.evaluate("document.querySelectorAll('[data-project-plugin-unavailable]').length"), 0);
   await frame.click("[data-form-new]");
   await frame.waitFor("document.querySelector('[data-form-stage-workspace]')?.hidden === false && document.querySelector('[data-form=workbench]')?.getAttribute('aria-busy') === 'false'");
-  const created = await browser.web.get<{ forms: readonly unknown[] }>(`/projects/${projectId}/api/plugins/${FORM_PLUGIN_ID}/forms`);
-  assert.equal(created.forms.length, 1, "after recovery the real frame creates a persisted Form");
+  const created = await browser.web.get<{ items: readonly unknown[] }>(`/projects/${projectId}/api/plugins/${FORM_PLUGIN_ID}/forms`);
+  assert.equal(created.items.length, 1, "after recovery the real frame creates a persisted Form");
 });

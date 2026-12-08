@@ -1,15 +1,15 @@
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, readFile, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readdir, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import { catalogSchemaCompatibilityError, type MolisWorkProjectCatalog, type RuntimeWorkContext } from "@molis-ai/molis-work-app-local-host";
+import { type MolisWorkProjectCatalog, type RuntimeWorkContext } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { DEMO_PROJECT_ID } from "@molis-ai/molis-work-app-local-host";
+import { projectDatabases } from "@molis-ai/molis-work-app-local-host";
+import { readSqliteStore } from "@molis-ai/molis-work-storage";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { GoalProjectApplication, boardSnapshot } from "./fixtures/goal-application.js";
 
@@ -35,7 +35,7 @@ test("catalog session closes its catalog after successful work", async () => {
 
     assert.equal(result, 0);
     assert.ok(scopedCatalog);
-    assert.throws(() => scopedCatalog.listProjects(), /database connection is not open/i);
+    assert.throws(() => scopedCatalog!.listProjects(), /database connection is not open/i);
   });
 });
 
@@ -54,27 +54,24 @@ test("catalog session closes its catalog when work fails", async () => {
     );
 
     assert.ok(scopedCatalog);
-    assert.throws(() => scopedCatalog.listProjects(), /database connection is not open/i);
+    assert.throws(() => scopedCatalog!.listProjects(), /database connection is not open/i);
   });
 });
 
-test("a reader that is older than the catalog reports exact versions and a non-destructive recovery", () => {
-  const error = catalogSchemaCompatibilityError(9, 8);
-  assert.ok(error instanceof ActionError);
-  assert.equal(error.code, "storage.store_too_new");
-  assert.deepEqual(error.details, {
-    actual_schema_version: 9,
-    supported_schema_min: 8,
-    supported_schema_max: 8,
-    recovery: "upgrade_then_context_resolve",
+// C-12: listing a Home's project libraries runs before anything takes the Home to write (cross-library recovery, backups), so it reads with
+// no lock and must leave a closed catalog and library as they were: no `-wal` or `-shm` beside them for a later owner to find.
+test("listing a Home's project libraries with no lock leaves no side files beside a closed catalog or library", async () => {
+  await withTemporaryDirectory(async (directory) => {
+    const home = join(directory, ".molis-work");
+    const created = await withMolisWorkProjectCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "Listed", actor_id: "user" }));
+    const catalogDirectory = join(home, "projects"), libraryDirectory = dirname(created.database_path);
+    const sideFiles = (names: readonly string[]) => names.filter(name => name.endsWith("-wal") || name.endsWith("-shm"));
+    const before = { catalog: (await readdir(catalogDirectory)).sort(), library: (await readdir(libraryDirectory)).sort() };
+    assert.deepEqual(sideFiles([...before.catalog, ...before.library]), [], "the catalog and library are closed");
+    assert.ok(projectDatabases(home).includes(relative(home, created.database_path)), "the project's library is listed");
+    assert.equal(readSqliteStore(created.database_path, db => (db.prepare("SELECT count(*) AS n FROM project_root").get() as { n: number }).n), 1);
+    assert.deepEqual({ catalog: (await readdir(catalogDirectory)).sort(), library: (await readdir(libraryDirectory)).sort() }, before);
   });
-  assert.match(error.message, /catalog schema=9/);
-  assert.match(error.message, /只认 8/);
-  assert.match(error.message, /升级到能读它的版本/);
-  assert.match(error.message, /确认当前任务焦点/);
-  assert.match(error.message, /context_resolve/);
-  assert.match(error.message, /不要回滚 catalog\.db/);
-  assert.doesNotMatch(error.message, /版本无法识别/);
 });
 
 test("opening a future catalog fails without rewriting its schema or project facts", async () => {
@@ -98,9 +95,10 @@ test("opening a future catalog fails without rewriting its schema or project fac
       () => openMolisWorkProjectCatalog({ homeDirectory: home }),
       (error: unknown) =>
         error instanceof ActionError
-        && error.code === "storage.store_too_new"
-        && error.details?.actual_schema_version === futureVersion
-        && error.details?.supported_schema_max === supportedVersion,
+        && error.code === "storage.schema_version_mismatch"
+        && error.details?.found === futureVersion
+        && error.details?.expected === supportedVersion
+        && error.details?.path === join("projects", "catalog.db"),
     );
 
     const preserved = openTestSqlite(databasePath, { readonly: true });
@@ -202,125 +200,6 @@ test("managed projects have immutable identities, duplicate names, and isolated 
   });
 });
 
-test("demo data is classified, idempotently opened, reset, and removable without affecting user projects", async () => {
-  await withTemporaryDirectory(async (directory) => {
-    const home = join(directory, "home", ".molis-work");
-    const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
-    try {
-      const userProject = await catalog.createProject({ display_name: "用户项目", actor_id: "user" });
-      await assert.rejects(
-        () => catalog.ensureDemoProject({ actor_id: "user", user_confirmed: false }),
-        (error: unknown) => error instanceof ActionError
-          && error.code === "catalog.demo_confirmation_required",
-      );
-      const created = await catalog.ensureDemoProject({ actor_id: "user", user_confirmed: true });
-      assert.equal(created.status, "created");
-      assert.equal(created.project.data_class, "regenerable_demo");
-      assert.equal(created.project.project_id, DEMO_PROJECT_ID);
-      const demoId = created.project.project_id;
-      assert.deepEqual(
-        catalog.listProjectPlugins(created.project.project_id),
-        // Batches 107 and 108: the former personal plugins are project plugins now, so the demo turns them on like the rest. Git and Diff are
-        // not demo seeds (`demo_seed: false`); Git comes in with Coding, whose Manifest turns it on with it (109-2 `enable_with`).
-        ["coding", "cognia", "dataset", "feed", "form", "git", "goals", "images", "inbox", "issues", "jelly", "lingguang", "pages", "ppt", "risk", "schedule", "todo", "workflows"],
-      );
-      const existing = await catalog.ensureDemoProject({ actor_id: "user", user_confirmed: true });
-      assert.equal(existing.status, "existing");
-      assert.equal(existing.project.project_id, created.project.project_id);
-
-      const demoStore = new LocalProjectDatabase(created.project.database_path);
-      try {
-        const demoSnapshot = boardSnapshot(demoStore, demoId);
-        assert.equal(demoSnapshot.board.project_id, demoId);
-        assert.equal(
-          demoSnapshot.goals.find((goal) => goal.goal_id === "V1")?.title,
-          "让第一次使用的人顺利完成一轮目标协作",
-        );
-        assert.equal(
-          demoSnapshot.goals.find((goal) => goal.goal_id === "INTERFACES")?.title,
-          "让不同 AI 对话看到同一项目进度",
-        );
-        const demoApp = new GoalProjectApplication(demoStore);
-        assert.equal(demoApp.goalEvents.isEventStateOwner(demoId, "CORE"), true);
-        assert.match(
-          JSON.stringify(demoApp.goalEvents.listEvents(demoId, "INTERFACES", { limit: 20 })),
-          /升级前应先看到安全说明/,
-        );
-        assert.ok(demoSnapshot.goals.find((goal) => goal.goal_id === "AUTO-CONNECT")?.trashed_at);
-        assert.ok(demoSnapshot.goals.find((goal) => goal.goal_id === "GRAPH")?.archived_at);
-        assert.equal(demoSnapshot.goals.find((goal) => goal.goal_id === "WEB-SCAN-NEST")?.title, "再下一层仍能看出归属");
-        assert.ok(demoSnapshot.relations.some((relation) =>
-          relation.type === "part_of"
-          && relation.from_goal_id === "WEB-SCAN-NEST"
-          && relation.to_goal_id === "WEB-SCAN-ROW",
-        ));
-        const v1 = demoApp.goalEvents.readState(demoId, "V1");
-        const decide = demoApp.goalEvents.readState(demoId, "DECIDE");
-        const risk = demoApp.goalEvents.readState(demoId, "RISK");
-        const dropped = demoApp.goalEvents.readState(demoId, "DROPPED");
-        const graph = demoApp.goalEvents.readState(demoId, "GRAPH");
-        const core = demoApp.goalEvents.readState(demoId, "CORE");
-        const desktop = demoApp.goalEvents.readState(demoId, "DESKTOP");
-        assert.equal(core.work_status, "completed");
-        assert.equal(graph.work_status, "completed");
-        assert.equal(dropped.work_status, "cancelled");
-        assert.ok(v1.progress_summary?.next_step);
-        assert.ok(desktop.progress_summary?.next_step);
-        assert.ok(decide.pending_decisions.length > 0);
-        assert.ok(risk.concerns.some((concern) => concern.status === "open" && concern.blocks_closure));
-        assert.equal(demoSnapshot.goals.filter((goal) => goal.trashed_at).map((goal) => goal.goal_id).join(","), "AUTO-CONNECT");
-        new GoalProjectApplication(demoStore).goals.commands.createGoal(
-          demoId,
-          {
-            goal_id: "temporary-demo-change",
-            title: "临时演示改动",
-            outcome: "重置时被清除",
-            why: "验证 demo 可重建",
-            business_logic: "只改变演示数据。",
-            definition_state: "draft",
-            decomposition_state: "abstract",
-            acceptance_criteria: [],
-          },
-          { actor_id: "user", idempotency_key: "temporary-demo-change" },
-        );
-      } finally {
-        demoStore.close();
-      }
-      const reset = await catalog.resetDemoProject({ actor_id: "user", user_confirmed: true });
-      assert.equal(reset.status, "reset");
-      const resetStore = new LocalProjectDatabase(reset.project.database_path);
-      try {
-        const resetSnapshot = boardSnapshot(resetStore, demoId);
-        assert.equal(resetSnapshot.goals.some((goal) => goal.goal_id === "temporary-demo-change"), false);
-        assert.ok(resetSnapshot.goals.find((goal) => goal.goal_id === "AUTO-CONNECT")?.trashed_at);
-        assert.equal(new GoalProjectApplication(resetStore).goalEvents.isEventStateOwner(demoId, "CORE"), true);
-      } finally {
-        resetStore.close();
-      }
-
-      await assert.rejects(
-        () => catalog.removeDemoProject({
-          project_id: userProject.project_id,
-          actor_id: "user",
-          delete_confirmed: true,
-          idempotency_key: "never-delete-user-as-demo",
-        }),
-        (error: unknown) => error instanceof ActionError && error.code === "catalog.not_demo",
-      );
-      await catalog.removeDemoProject({
-        project_id: created.project.project_id,
-        actor_id: "user",
-        delete_confirmed: true,
-        idempotency_key: "remove-regenerable-demo",
-      });
-      assert.deepEqual(catalog.listProjects().map((project) => project.project_id), [userProject.project_id]);
-      assert.equal((await stat(userProject.database_path)).isFile(), true);
-    } finally {
-      catalog.close();
-    }
-  });
-});
-
 test("runtime Session/work-entry contexts reconnect only after an explicit binding and require a separate rebind confirmation", async () => {
   await withTemporaryDirectory(async (directory) => {
     const home = join(directory, "home", ".molis-work");
@@ -358,22 +237,10 @@ test("runtime Session/work-entry contexts reconnect only after an explicit bindi
       );
       assert.deepEqual(catalog.listRuntimeContextBindings(), []);
 
-      assert.throws(
-        () =>
-          catalog.bindRuntimeContext({
-            context: codexEntry,
-            project_id: first.project_id,
-            actor_id: "runtime",
-            user_confirmed: false,
-          }),
-        (error: unknown) =>
-          error instanceof ActionError && error.code === "work.context.user_confirmation_required",
-      );
       const initial = catalog.bindRuntimeContext({
         context: codexEntry,
         project_id: first.project_id,
         actor_id: "runtime",
-        user_confirmed: true,
       });
       assert.equal(initial.status, "bound");
       assert.equal(initial.connection?.project_id, first.project_id);
@@ -383,7 +250,6 @@ test("runtime Session/work-entry contexts reconnect only after an explicit bindi
         context: claudeEntry,
         project_id: first.project_id,
         actor_id: "runtime",
-        user_confirmed: true,
       });
       assert.equal(secondRuntime.connection?.project_id, initial.connection?.project_id);
       assert.equal(secondRuntime.connection?.database_path, initial.connection?.database_path);
@@ -399,38 +265,10 @@ test("runtime Session/work-entry contexts reconnect only after an explicit bindi
         ],
       );
 
-      const bindingsBeforeRefusal = catalog.listRuntimeContextBindings();
-      const eventsBeforeRefusal = catalog.listRuntimeContextBindingEvents(codexEntry);
-      assert.throws(
-        () =>
-          catalog.bindRuntimeContext({
-            context: codexEntry,
-            project_id: second.project_id,
-            actor_id: "runtime",
-            user_confirmed: true,
-          }),
-        (error: unknown) => {
-          // BIND-01: the current explicit rebind refusal keeps its common transport status.
-          assert.ok(error instanceof ActionError);
-          assert.equal(error.code, "work.context.rebind_confirmation_required");
-          assert.equal(error.message, "这个 Runtime 工作入口已绑定其他项目；请在当前对话明确确认后再切换");
-          assert.equal(error.kind, "invalid");
-          assert.equal(actionHttpStatus(error), 400);
-          assert.equal(Object.hasOwn(error, "details"), false);
-          return true;
-        },
-      );
-      assert.deepEqual(catalog.listRuntimeContextBindings(), bindingsBeforeRefusal);
-      assert.deepEqual(catalog.listRuntimeContextBindingEvents(codexEntry), eventsBeforeRefusal);
-      assert.equal(catalog.resolveRuntimeContext(codexEntry).connection?.project_id, first.project_id);
-      assert.equal(catalog.resolveRuntimeContext(claudeEntry).connection?.project_id, first.project_id);
-
       const rebound = catalog.bindRuntimeContext({
         context: codexEntry,
         project_id: second.project_id,
         actor_id: "runtime",
-        user_confirmed: true,
-        rebind_confirmed: true,
       });
       assert.equal(rebound.connection?.project_id, second.project_id);
       assert.equal(catalog.resolveRuntimeContext(claudeEntry).connection?.project_id, first.project_id);
@@ -492,16 +330,15 @@ test("canonical workspace routing supports symlinks, multiple project candidates
         context: noSession,
         project_id: first.project_id,
         actor_id: "runtime-codex",
-        user_confirmed: true,
       });
       assert.equal(initial.project?.project_id, first.project_id);
       assert.equal(catalog.listRuntimeContextBindings().length, 0);
-      // SSC-22: the context carries the folder's path; its row is found by that path. Each project also has its own output membership.
+      // SSC-22: the context carries the folder's path; its row is found by that path. Each project also has its own default location.
       const workspaceId = catalog.listWorkspaceDirectory().find(record => record.canonical_path === initial.context.workspace?.canonical_path)!.workspace_id;
       const atWorkspace = () => catalog.listWorkspaceMemberships().filter(membership => membership.workspace_id === workspaceId);
       const initialMembership = atWorkspace();
       assert.equal(initialMembership.length, 1);
-      assert.deepEqual(initialMembership[0]?.roles, ["input"]);
+      assert.equal(initialMembership[0]?.default, false);
       assert.equal(initialMembership[0]?.workspace_name, "ordinary-project-directory");
 
       const aliasResolved = catalog.resolveRuntimeContext(aliasSession);
@@ -517,19 +354,17 @@ test("canonical workspace routing supports symlinks, multiple project candidates
         context: firstSession,
         project_id: first.project_id,
         actor_id: "runtime-codex",
-        user_confirmed: true,
       });
 
       const sessionOverride = catalog.bindRuntimeContext({
         context: aliasSession,
         project_id: second.project_id,
         actor_id: "runtime-codex",
-        user_confirmed: true,
       });
       assert.equal(sessionOverride.project?.project_id, second.project_id);
-      // Both projects have the folder as an input; neither is its default (no default project is kept).
-      assert.deepEqual(atWorkspace().map(membership => [membership.project_id, membership.roles]).sort(),
-        [[first.project_id, ["input"]], [second.project_id, ["input"]]].sort());
+      // Both projects have the folder; in neither is it the default directory (no default project is kept).
+      assert.deepEqual(atWorkspace().map(membership => [membership.project_id, membership.default]).sort(),
+        [[first.project_id, false], [second.project_id, false]].sort());
       assert.equal(catalog.resolveRuntimeContext(firstSession).project?.project_id, first.project_id);
       assert.equal(catalog.resolveRuntimeContext(aliasSession).project?.project_id, second.project_id);
       assert.equal(catalog.resolveRuntimeContext(workspaceContext("codex", "thread-3", workspace)).status, "suggested");
@@ -539,7 +374,7 @@ test("canonical workspace routing supports symlinks, multiple project candidates
       catalog.changeDirectories({
         project_id: second.project_id,
         actor_id: "user",
-        change: { kind: "remove_input", workspace_id: workspaceId },
+        change: { kind: "remove", workspace_id: workspaceId },
         expected_revision: catalog.projectDirectories(second.project_id).revision,
       });
       const needsChoice = catalog.resolveRuntimeContext(workspaceContext("generic", null, workspace));
@@ -567,16 +402,16 @@ test("SSC-22 SSC-17 a Runtime in a project's default output directory is offered
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: join(directory, "home", ".molis-work") });
     try {
       const project = await catalog.createProject({ display_name: "产品规划", actor_id: "user" });
-      const outputId = catalog.outputDirectory(project.project_id).workspace_id;
+      const outputId = catalog.defaultDirectory(project.project_id).workspace_id;
       const place = catalog.prepareWorkspaceDirectory(project.project_id, outputId, "write").path;
       const there = workspaceContext("codex", null, place);
       const resolved = catalog.resolveRuntimeContext(there);
       assert.equal(resolved.status, "suggested");
       assert.deepEqual(resolved.suggested_projects.map(item => item.project_id), [project.project_id]);
-      const unlinked = catalog.unbindRuntimeContext({ context: there, actor_id: "runtime-codex", user_confirmed: true,
+      const unlinked = catalog.unbindRuntimeContext({ context: there, actor_id: "runtime-codex",
         binding_scope: "workspace", project_id: project.project_id });
       assert.deepEqual([unlinked.changed, unlinked.unbound_project], [false, null]);
-      assert.deepEqual(catalog.projectDirectories(project.project_id).directories.map(item => [item.workspace_id, item.roles]), [[outputId, ["output"]]]);
+      assert.deepEqual(catalog.projectDirectories(project.project_id).directories.map(item => [item.workspace_id, item.default]), [[outputId, true]]);
       assert.equal(catalog.resolveRuntimeContext(there).status, "suggested", "the folder still offers its project");
     } finally {
       catalog.close();
@@ -620,23 +455,10 @@ test("a fresh Runtime Session receives host suggestions but needs confirmation, 
       ].sort());
       assert.equal(catalog.listRuntimeContextBindingEvents(firstSession).length, 0);
 
-      assert.throws(
-        () =>
-          catalog.rejectRuntimeContextSuggestion({
-            context: firstSession,
-            project_id: primary.project_id,
-            actor_id: "runtime-codex",
-            user_confirmed: false,
-            suggestion_clues: clues,
-          }),
-        (error: unknown) =>
-          error instanceof ActionError && error.code === "work.context.user_confirmation_required",
-      );
       const rejected = catalog.rejectRuntimeContextSuggestion({
         context: firstSession,
         project_id: primary.project_id,
         actor_id: "runtime-codex",
-        user_confirmed: true,
         suggestion_clues: clues,
       });
       assert.equal(rejected.changed, true);
@@ -652,7 +474,6 @@ test("a fresh Runtime Session receives host suggestions but needs confirmation, 
         context: firstSession,
         project_id: primary.project_id,
         actor_id: "runtime-codex",
-        user_confirmed: true,
         suggestion_clues: clues,
       });
       assert.equal(replayedRejection.changed, false);
@@ -668,7 +489,6 @@ test("a fresh Runtime Session receives host suggestions but needs confirmation, 
         context: firstSession,
         project_id: related.project_id,
         actor_id: "runtime-codex",
-        user_confirmed: true,
       });
       assert.equal(bound.status, "bound");
       assert.equal(bound.connection?.project_id, related.project_id);
@@ -686,7 +506,7 @@ test("a fresh Runtime Session receives host suggestions but needs confirmation, 
   });
 });
 
-test("current Runtime can create and bind one new project without orphaning data on a rejected switch", async () => {
+test("current Runtime can create and bind one new project, replay it, and switch to another", async () => {
   await withTemporaryDirectory(async (directory) => {
     const home = join(directory, "home", ".molis-work");
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
@@ -696,7 +516,6 @@ test("current Runtime can create and bind one new project without orphaning data
         context,
         display_name: "当前 Runtime 项目",
         actor_id: "runtime-codex",
-        user_confirmed: true,
         idempotency_key: "create-current-runtime-project",
       });
       assert.equal(created.status, "bound");
@@ -709,7 +528,6 @@ test("current Runtime can create and bind one new project without orphaning data
         context,
         display_name: "当前 Runtime 项目",
         actor_id: "runtime-codex",
-        user_confirmed: true,
         idempotency_key: "create-current-runtime-project",
       });
       assert.equal(replay.connection?.project_id, created.connection?.project_id);
@@ -721,26 +539,21 @@ test("current Runtime can create and bind one new project without orphaning data
             context,
             display_name: "同一个请求却换了名称",
             actor_id: "runtime-codex",
-            user_confirmed: true,
             idempotency_key: "create-current-runtime-project",
           }),
         (error: unknown) =>
           error instanceof ActionError && error.code === "work.context.idempotency_conflict",
       );
 
-      await assert.rejects(
-        () =>
-          catalog.createProjectAndBindRuntimeContext({
-            context,
-            display_name: "未经确认的切换项目",
-            actor_id: "runtime-codex",
-            user_confirmed: true,
-            idempotency_key: "create-without-rebind-confirmation",
-          }),
-        (error: unknown) =>
-          error instanceof ActionError && error.code === "work.context.rebind_confirmation_required",
-      );
-      assert.equal(catalog.listProjects().length, 1);
+      // A bound entry switches to the project it creates; the person can switch back.
+      const switched = await catalog.createProjectAndBindRuntimeContext({
+        context,
+        display_name: "直接切换到的新项目",
+        actor_id: "runtime-codex",
+        idempotency_key: "create-and-switch",
+      });
+      assert.equal(catalog.resolveRuntimeContext(context).connection?.project_id, switched.connection?.project_id);
+      assert.equal(catalog.listProjects().length, 2);
 
       await assert.rejects(
         () =>
@@ -752,13 +565,12 @@ test("current Runtime can create and bind one new project without orphaning data
             },
             display_name: "没有稳定入口的项目",
             actor_id: "runtime-codex",
-            user_confirmed: true,
             idempotency_key: "create-without-stable-context",
           }),
         (error: unknown) =>
           error instanceof ActionError && error.code === "work.context.stable_identity_required",
       );
-      assert.equal(catalog.listProjects().length, 1);
+      assert.equal(catalog.listProjects().length, 2);
     } finally {
       catalog.close();
     }
@@ -776,12 +588,12 @@ test("SRB-14 no way a tool brings a directory into a project makes it the person
       const sessionBound = await folder("session-bound"), memberBound = await folder("member-bound"), created = await folder("created"), terminal = await folder("terminal");
       // context_bind, both places it writes a directory: with a Session, and as a workspace member.
       catalog.bindRuntimeContext({ context: { ...stableContext("codex", "bound-session"), workspace: sessionBound }, project_id: projectId,
-        actor_id: "codex:bound-session", user_confirmed: true });
+        actor_id: "codex:bound-session" });
       catalog.bindRuntimeContext({ context: { runtime_id: "codex", stable_work_context_id: null, host_declares_stable: false, workspace: memberBound },
-        project_id: projectId, actor_id: "codex:no-session", user_confirmed: true });
+        project_id: projectId, actor_id: "codex:no-session" });
       // context_create_and_bind goes through the same code: the person agreeing in the conversation does not make the directory theirs.
       const createdProject = await catalog.createProjectAndBindRuntimeContext({ context: { runtime_id: "codex", stable_work_context_id: null, host_declares_stable: false, workspace: created },
-        display_name: "工具新建", actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true, idempotency_key: "tool-created" });
+        display_name: "工具新建", actor_id: LOCAL_PERSON_ACTOR_ID, idempotency_key: "tool-created" });
       // The terminal panel binds with the person's id and its cwd: only the mark tells this from a relation the person made.
       await catalog.commit(() => catalog.terminalPanels.insert({ install_id: "fixture", project_id: projectId, actor_id: LOCAL_PERSON_ACTOR_ID, panel_id: "source-panel",
         key: "main", subject: null, runtime: "codex", launch_command: "codex", launch_args: [], title: "终端" }, terminal.canonical_path));
@@ -792,7 +604,7 @@ test("SRB-14 no way a tool brings a directory into a project makes it the person
       assert.deepEqual(record("created")?.project_ids, [createdProject.connection!.project_id]);
       assert.deepEqual(record("created")?.person_project_ids, []);
       // The tool's relation counts once the person links it, and a terminal opened there afterwards does not take it back.
-      catalog.addWorkspaceProject({ canonical_path: terminal.canonical_path, project_id: projectId, actor_id: LOCAL_PERSON_ACTOR_ID, user_confirmed: true });
+      catalog.addWorkspaceProject({ canonical_path: terminal.canonical_path, project_id: projectId, actor_id: LOCAL_PERSON_ACTOR_ID });
       assert.deepEqual(record("terminal")?.person_project_ids, [projectId]);
       await catalog.commit(() => catalog.terminalPanels.insert({ install_id: "fixture", project_id: projectId, actor_id: LOCAL_PERSON_ACTOR_ID, panel_id: "source-panel-2",
         key: "second", subject: null, runtime: "codex", launch_command: "codex", launch_args: [], title: "终端" }, terminal.canonical_path));
@@ -814,25 +626,11 @@ test("unbinding removes only the current Runtime entry and preserves the managed
         context,
         project_id: project.project_id,
         actor_id: "runtime-codex",
-        user_confirmed: true,
       });
-
-      assert.throws(
-        () =>
-          catalog.unbindRuntimeContext({
-            context,
-            actor_id: "runtime-codex",
-            user_confirmed: false,
-          }),
-        (error: unknown) =>
-          error instanceof ActionError && error.code === "work.context.user_confirmation_required",
-      );
-      assert.equal(catalog.resolveRuntimeContext(context).connection?.project_id, project.project_id);
 
       const unbound = catalog.unbindRuntimeContext({
         context,
         actor_id: "runtime-codex",
-        user_confirmed: true,
       });
       assert.equal(unbound.changed, true);
       assert.equal(unbound.unbound_project?.project_id, project.project_id);
@@ -844,7 +642,6 @@ test("unbinding removes only the current Runtime entry and preserves the managed
         context,
         project_id: project.project_id,
         actor_id: "runtime-codex",
-        user_confirmed: true,
       });
       assert.equal(rebound.connection?.project_id, project.project_id);
       assert.deepEqual(
@@ -868,7 +665,6 @@ test("project deletion needs separate confirmation and records an idempotent rec
         context,
         project_id: project.project_id,
         actor_id: "runtime-codex",
-        user_confirmed: true,
       });
       const deletionInput = {
         project_id: project.project_id,
@@ -959,7 +755,7 @@ test("RAC-2834 RAC-2836 S-103 invalid sessions leave no alias or binding, includ
         actor_id: "owner-b", panel_id: "invalid-session-panel", key: "main", subject: null, runtime: "codex",
         launch_command: "codex", launch_args: [], title: "B" }, workspace));
       await catalog.commit(() => catalog.bindRuntimeContext({ context: stableContext("codex", prebound),
-        project_id: projectA, actor_id: "owner-a", user_confirmed: true }));
+        project_id: projectA, actor_id: "owner-a" }));
       for (const session of [...invalid, prebound]) {
         const returned = await catalog.commit(() => catalog.terminalPanels.aliasSession({ panel_id: panel.panel_id,
           runtime_id: "codex", host_session_id: session }));
@@ -1040,33 +836,6 @@ test("RAC-2835 S-103 a legal same session rebinds B after A and preserves the pa
       assert.equal(reopened.terminalPanels.get("legal-panel-b")?.updated_at, savedAt);
       for (const suffix of ["a", "b"]) assert.equal(reopened.resolveRuntimeContext(stableContext("codex", "legal-panel-" + suffix)).status, "bound");
     } finally { reopened.close(); }
-  });
-});
-
-test("SSC-23 the demo's default output directory keeps its files through a reset and a removal that asks to delete them, and the next demo has them again", async () => {
-  await withTemporaryDirectory(async (directory) => {
-    const home = join(directory, "home");
-    const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
-    try {
-      const created = await catalog.ensureDemoProject({ actor_id: "user", user_confirmed: true });
-      const made = join(await realpath(home), "outputs", created.project.project_id, "made-in-the-demo.md");
-      await mkdir(join(made, ".."), { recursive: true });
-      await writeFile(made, "the person's file\n");
-      await catalog.resetDemoProject({ actor_id: "user", user_confirmed: true });
-      assert.equal(await readFile(made, "utf8"), "the person's file\n", "a reset rebuilds the demo, not the person's files");
-      const removed = await catalog.removeDemoProject({
-        project_id: created.project.project_id, actor_id: "user", delete_confirmed: true, idempotency_key: "remove-demo-asking-to-delete-output", output_files: "delete",
-      });
-      assert.equal(await readFile(made, "utf8"), "the person's file\n", "removing the demo never deletes them, even when the request asks to");
-      assert.equal(removed.kept_output_directory, join(made, ".."));
-      assert.equal(removed.deletion.owner_steps.some(step => step.owner_id === "project-output"), false);
-      const again = await catalog.ensureDemoProject({ actor_id: "user", user_confirmed: true });
-      assert.equal(again.status, "created");
-      assert.equal(catalog.projectDeletion.outputContents(again.project.project_id), "has_files", "the demo has the same id, so the same folder");
-      assert.equal(await readFile(made, "utf8"), "the person's file\n");
-    } finally {
-      catalog.close();
-    }
   });
 });
 

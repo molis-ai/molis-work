@@ -9,7 +9,7 @@ import { PLATFORM_SURFACES } from "@molis-ai/molis-work-ui-host";
 import { TAB_WORKSPACE_FILES, tabWorkspaceSource } from "./tab-workspace-files.js";
 import { AGENT_RUNTIME_CAPABILITIES, type AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SettingsPageModel } from "@molis-ai/molis-work-contracts/platform/ui";
-import { BUILTIN_PLUGIN_CATALOG, CLIENT_SCRIPT, HOST_FRAMED_SURFACES, extendPluginIds, findPluginSettingsNavItem, pluginSettingsDataAction, pluginWorkbenchPacks, renderPluginSettingsContribution, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
+import { BUILTIN_PLUGIN_CATALOG, CLIENT_SCRIPT, HOST_FRAMED_SURFACES, builtinPluginDirectory, clientPluginDirectory, extendPluginIds, findPluginSettingsNavItem, pluginSettingsDataAction, pluginWorkbenchPacks, renderPluginSettingsContribution, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
 import { CODING_SETTINGS_UI_CONTRIBUTION_ID, codingAgentManifest, renderCodingSettings } from "@molis-ai/molis-work-plugin-coding";
 import { SHELF_SETTINGS_UI_CONTRIBUTION_ID, renderShelfSettings } from "@molis-ai/molis-work-module-shelf/surface";
 import { defaultShelfDeviceSettings } from "@molis-ai/molis-work-module-shelf";
@@ -26,8 +26,8 @@ test("RAC-690 Pages finds its rows by its own attribute, not by a class that bel
   }
 });
 
-test("RAC-691 the page scripts list no search row by plugin; Feed declares its own searchRow while the platform's own pages declare theirs in their one registration", () => {
-  for (const file of [...TAB_WORKSPACE_FILES, "scripts/client/global-search.ts"]) {
+test("RAC-691 the page scripts list no search row by plugin; Feed declares its own manifest ui.search_row while the platform's own pages declare theirs in their one registration", () => {
+  for (const file of [...TAB_WORKSPACE_FILES, "scripts/client/global-search.ts", "scripts/client/placement.ts"]) {
     const text = source(file);
     assert.doesNotMatch(text, /"characters"|data-character-id|data-feed-task-toggle/u, `${file} lists a row by plugin`);
   }
@@ -35,17 +35,20 @@ test("RAC-691 the page scripts list no search row by plugin; Feed declares its o
   assert.doesNotMatch(named, /"(?:characters|sessions)"|data-character-id|data-session-key/u, "search-rows.ts names no page");
   assert.deepEqual(PLATFORM_SURFACES.flatMap(surface => "search_row" in surface ? [[surface.id, surface.search_row]] : []), [
     ["characters", { selector: "[data-character-id]", attribute: "characterId" }], ["sessions", { selector: "[data-session-key]", attribute: "sessionKey" }]]);
-  assert.doesNotMatch(named, /FEED_SOURCE_SEARCH_ROW|data-feed-task-toggle/u, "Feed's search row moved to Feed's own registration");
+  assert.doesNotMatch(named, /FEED_SOURCE_SEARCH_ROW|data-feed-task-toggle/u, "Feed's search row moved to Feed's own Manifest");
   assert.deepEqual(pack("feed")?.searchRow, { selector: "[data-feed-task-toggle]", idDataset: "feedTaskToggle" });
-  assert.ok(CLIENT_SCRIPT.includes("[data-character-id]") && CLIENT_SCRIPT.includes("[data-feed-task-toggle]"), "both rows are written into the page");
+  assert.ok(CLIENT_SCRIPT.includes("[data-character-id]"), "platform pages' search rows remain wired");
+  assert.equal(CLIENT_SCRIPT.includes("[data-feed-task-toggle]"), false, "113-B1: plugin search rows are no longer statically baked into CLIENT_SCRIPT");
+  const clientDir = clientPluginDirectory(builtinPluginDirectory());
+  assert.deepEqual(clientDir.find(entry => entry.id === "feed")?.search_row, { selector: "[data-feed-task-toggle]", id_dataset: "feedTaskToggle" }, "Feed's search_row flows dynamically through script[data-plugin-directory]");
 });
 
-test("RAC-692 a record's tab title is read from the row its plugin declared, not from Feed's and Inbox's selectors", () => {
+test("RAC-692 a record's tab title is read dynamically from the plugin directory's manifest record_row, not from static Feed/Inbox lists", () => {
   const text = tabWorkspaceSource();
   assert.doesNotMatch(text, /data-feed-entry-id|data-inbox-row|data-inbox-entry-key/u);
   assert.deepEqual(pack("feed")?.recordRow, { selector: "[data-feed-entry-id]", idDataset: "feedEntryId" });
   assert.deepEqual(pack("inbox")?.recordRow, { selector: "[data-inbox-row][data-inbox-entry-key]", idDataset: "inboxEntryKey" });
-  assert.match(text, /RECORD_ROWS\.find\(\(\[id\]\) => id === plugin\)/u);
+  assert.match(text, /recordRowOf\(plugin\)/u);
 });
 
 test("RAC-694 the rail and the Dock keep no table of plugin names; the Manifests' views carry the backbone and the extend entry", () => {
@@ -99,7 +102,7 @@ test("RAC-698 the Shelf and Coding settings pages come out as before when drawn 
   assert.equal(coding, renderCodingSettings({
     roles: codingAgentManifest.roles.map(role => ({ ...role, execution: role.execution ?? "read-only" })),
     runtimes: context.runtimes.map(item => ({ ...item, can_write: item.capabilities["text-edit"] !== "unsupported", can_command: item.capabilities.command !== "unsupported", methods: item.capabilities.skills })),
-    methods: codingAgentManifest.skills ?? [], projects: context.projects, project_name: "项目一", project_href: "/projects/p1/", primitives }));
+    projects: context.projects, project_name: "项目一", project_href: "/projects/p1/", primitives }));
   assert.match(coding, /data-coding-settings/);
   assert.ok(coding.includes("运行时 r-write") && coding.includes("/projects/p1/"));
 }));

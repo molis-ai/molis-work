@@ -3,7 +3,6 @@ export {syncDocumentFiles} from './sync-document-files.js';
 export { onboardingTakers, type OnboardingTaker } from "./onboarding-takers.js";
 export { openRuntimeProjectCopyDirectory, type RuntimeProjectCopyDirectory, type RuntimeProjectCopyInput } from "./runtime-project-copy.js";
 export { installMolisWorkHome } from "./installer/home.js";
-export { keepPreviousRelease, readRollbackHold, readRollbackPoint, rollbackErrors, rollbackHome, type RollbackPoint, type RollbackResult } from "./installer/home-rollback.js";
 export {openProjectCopyJournal} from './project-copy-journal.js';
 export {
   listCopyableLocalProjects,
@@ -29,36 +28,33 @@ export type { MolisWorkRuntimeContextHost } from "./runtime-context.js";
 export { prepareLocalProjectStorage } from "./project-storage.js";
 export { PluginHostExecutor } from "./plugin-executor.js";
 export { hostDependencyCheck, type PluginDependencyCheck } from "./plugin-actions-client.js";
-export { HomePluginHost, type HomePluginEntry, type HomePluginPlatform } from "./home-plugins.js";
+export { ShelfPart, SHELF_INSTALLATION_GENERATION } from "./shelf-part.js";
 export { handleCharactersHttp, type CharactersInvoke } from "./characters-http.js";
 export { charactersProvider, type CharactersProject } from "./characters-host.js";
-export { openPartitionPluginDatabase, openPluginDatabase } from "./plugin-home-database-client.js";
-export { openPluginProjectLibrary, type ProjectLibrary } from "./plugin-project-library.js";
-export { installedLibrarySnapshots } from "./installed-plugin-libraries.js";
+export { openPartitionPluginDatabase } from "./plugin-home-database-client.js";
+export { type ProjectLibrary } from "./plugin-executor.js";
 export { pluginImageGenerationFor } from "./plugin-image-generation-service.js";
 export { pluginModelFor } from "./plugin-model-service.js";
 export { forgetPluginImageBindings, pluginImageNamespace } from "./plugin-image-generation-service.js";
 // Only for tests (the installation-bindings invariants); goes with installed-* in wave 3.
 export { forgetHomeChoicesOf } from "./plugin-installation-cleanup.js";
-export { studioPublisherIdentity } from "./installed-plugin-publisher.js";
 export { createPluginPlatform } from "./plugin-platform.js";
-export { nativePluginReleaseArtifact, registerHostCode } from "./native-plugin-release-artifact.js";
+export { registerHostCode } from "./native-plugin-release-artifact.js";
 export { bindDeclaredDefaults } from "./plugin-default-bindings.js";
 export { HOME_DATABASE_TABLES, homeStores } from "./home-stores.js";
-export { createHostPermissions, hostEnabledPlugins, hostPermissionAnswers, type HostEnabledPlugins, type HostPermissions, type HostPluginSources } from "./permission-host.js";
+export { pluginReachesPersonalSpace } from "./personal-space.js";
+export { actionPermission, createHostPermissions, declaredPluginCapabilities, hasInheritablePredecessorGrants, hostEnabledPlugins, hostPermissionAnswers, inheritPredecessorGrants, recordInstallConsent, recordShippedEnabledConsentAtHome, servicePermission, type HostEnabledPlugins, type HostPermissions, type HostPluginSources } from "./permission-host.js";
+export { pluginPredecessorFor, type PluginPredecessorHandle, type PluginPredecessorOptions } from "./plugin-predecessor.js";
 export { hostBoardPermission } from "./board-permission.js";
 export { hostJudgmentRuleEditPermission } from "./judgment-rules-actions.js";
-export { BROWSER_SITES_FILE, BrowserSiteDecisions } from "./browser/browser-surfaces.js";
-export { ensureHomeUpgraded, pendingUpgradeUnits, runHomeUpgrade, type HomeUpgradeReport } from "./home-upgrade.js";
-export { planHomeUpgrade, runUpgradeMaintenance, upgradeHomesForMaintenance, type HomeUpgradePlan, type UpgradeMaintenanceMessage, type UpgradeMaintenanceOptions } from "./upgrade-maintenance.js";
+export { BrowserSiteDecisions } from "./browser/browser-surfaces.js";
 export { configuredModelChoices } from "./configured-models.js";
-export { describePluginTablesRefusal, describeUnavailable, diagnosticId, dismissUpgradeNotice, rollbackHrefFor, upgradeNoticeFor, upgradeRefusal, type UnavailableOwner, type UnavailableReason } from "./home-unavailable-owners.js";
-export { homeUpgradeDescriptors, registerHomeUpgradeDescriptors, upgradeFingerprint, upgradeTarget, type HomeUpgradeDescriptor, type UpgradeBlock, type HomeUpgradeDescriptorSource, type HomeUpgradeFileDescriptor, type HomeUpgradeStoreDescriptor, type HomeUpgradeTablesDescriptor } from "./home-upgrade-stores.js";
-export { pluginTablesDescriptor, projectDatabases, upgradePluginLibraryFile, type PluginTablesLibrary } from "./platform-upgrade-stores.js";
-export { acquireUpgradedHomeOwner } from "./home-storage-lifetime.js";
-export { bindStandaloneReviewActions, catalogManagementProject, reviewOnly, upgradeOlderCatalog } from "./management-action-client.js";
-export { HOME_MAINTENANCE_PATH, requestResidentHomeSnapshot } from "./home-maintenance-gateway.js";
-export { createHomeSnapshot, createOnlineHomeSnapshot, restoreHomeSnapshot, recoverHomeRestore, listRestoredOriginals, removeRestoredOriginals, type HomeRestoreOriginals, type HomeSnapshotOptions, type HomeSnapshotResult,
+export { describePluginTablesRefusal, describeUnavailable, diagnosticId, storeRefusal, type UnavailableBlock, type UnavailableOwner, type UnavailableReason } from "./home-unavailable-owners.js";
+export { projectDatabases } from "./project-database-paths.js";
+export { acquireHomeOwner } from "./home-storage-lifetime.js";
+export { bindStandaloneReviewActions, catalogManagementProject, reviewOnly } from "./management-action-client.js";
+export { requestResidentHomeSnapshot } from "./home-maintenance-gateway.js";
+export { createHomeSnapshot, createOnlineHomeSnapshot, restoreHomeSnapshot, listRestoredOriginals, removeRestoredOriginals, type HomeRestoreOriginals, type HomeSnapshotOptions, type HomeSnapshotResult,
   type HomeRestoreOptions, type HomeRestoreResult, type HomeSnapshotEntry, type HomeSnapshotManifest } from "./home-backup.js";
 export { readMaterialLocalPage } from "./material-local-page.js";
 export { readMaterialOrigins, MATERIAL_ORIGINS_DEADLINE_MS, type MaterialOriginPorts, type ProjectFolders } from "./material-origins.js";
@@ -98,9 +94,8 @@ export {createPersonalPluginRegistrations} from './personal-plugin-sync.js';
 export {createPersonalCatalogRegistration} from './personal-catalog-sync.js';
 export { discoverRuntimeSyncCollections } from './runtime-sync-discovery.js';
 export { createProjectApprovalSyncRegistration } from './personal-project-approval-sync.js';
-export { projectApprovalSyncSelection } from './platform-sync-catalog.js';
+export { projectApprovalSyncSelection, projectCatalogSyncSelection } from './platform-sync-catalog.js';
 export { personalConfigRegistrations, personSettingsObserved } from './personal-config-sync.js';
-export { isProjectPluginDatabaseRefusal, openProjectPluginDatabases, upgradePluginLibrary, upgradePluginTables } from "./project-plugin-databases.js";
 export { PROJECT_DATABASE_BASELINE } from "./project-database-schema.js";
 
 export { openProjectVersionStores, restoreArtifactVersions, assertRestorableArtifactVersions, WORK_ASSET_RESTORE_ACTOR_ID, type RestoredArtifactVersion, type ProjectVersionStores } from "./project-version-stores.js";
@@ -109,7 +104,7 @@ export * from "./web-locale.js";
 
 export { createLocalHostWorkbenchRenderer } from "./workbench-renderer.js";
 
-export { CATALOG_SCHEMA_VERSION, CATALOG_OWNER, CATALOG_UPGRADES, isOwnedCatalogOwner, catalogSchemaCompatibilityError } from "./project-catalog-contract.js";
+export { CATALOG_SCHEMA_VERSION, CATALOG_OWNER, isOwnedCatalogOwner } from "./project-catalog-contract.js";
 export { initializeProjectDatabase, validateManagedProject } from "./managed-project-database.js";
 // A model choice a plugin declares (a sandbox package's, or a test probe's), and the Prologue inference binding behind it.
 export { bindPrologueInference } from "./prologue-inference-host.js";
@@ -126,19 +121,15 @@ export {
   availableProjectPluginIds, catalogProblems, projectRuntimeDeclarations, requiredCompanions, type ProjectRuntimeDeclaration,
 } from "./plugin-registry.js";
 export { HOST_SURFACE_REGISTRATIONS } from "./host-surfaces.js";
-export { DemoProjectLifecycle, type DemoProjectSeedPort } from "./demo-project-lifecycle.js";
 export { exists } from "./file-reads.js";
-export type { CreateMolisWorkProjectInput, ManageMolisWorkDemoProjectInput, MolisWorkDemoProjectResult } from "./project-catalog-contract.js";
+export type { CreateMolisWorkProjectInput } from "./project-catalog-contract.js";
 
 export { CATALOG_BASELINE, initializeCatalog, assertOwnedCatalog, assertCurrentCatalog } from "./catalog-schema.js";
 
 export * from "./project-catalog.js";
-export { seedDemoBoard, seedDemoGoals, DEMO_PROJECT_ID } from "./demo-seed.js";
-export {
-  seedDemoHomeSamples,
-  enableDemoProjectPlugins,
-  DEMO_CORE_ARTIFACT_ID,
-} from "./demo-plugin-seed.js";
+export { seedDemoBoard, DEMO_PROJECT_ID } from "./demo-seed.js";
+export { readProjectReview, decideProjectReview } from "./project-review-commands.js";
+export { projectReviewPerson } from "./project-review-entry.js";
 
 export { createNotificationDelivery, declaredNotificationReceivers } from "./plugin-notification-delivery.js";
 export { HOST_ARTIFACT_PRODUCERS, artifactTypeDeclarations, copyOutTypes, declaredArtifactTypes, artifactContinuers, artifactReferrerActions, artifactLinkSubjectActions, continuerReadsFile, artifactProducerSources, artifactLinkKinds, linkKindProblems, installedArtifacts, supervisedArtifacts, type ArtifactProducerSource, type CopyOutTypes, type InstalledArtifactView } from "./artifact-type-registry.js";
@@ -149,19 +140,19 @@ export { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.j
 export { seedSceneRules, withFunctionsService } from "./judgment-rules-host.js";
 
 export { createSourcePullRuntime, type SourcePullRuntime } from "./source-pull-runtime.js";
+export { buildSourcePullIntent } from "./source-pull-intent.js";
 export { createIntelligenceCollectAdapter, type IntelligenceCollectRequest, type IntelligenceCollectResult, type IntelligenceCollectAdapter } from "./search-intelligence-client.js";
 
 
-export { withConnectorConnections } from "./connector-connection-store.js";
-export { connectLocalMcp } from "./connector-local-mcp-setup.js";
-export { callMcpConnectionTool, mcpSessionOwner } from "./connector-mcp.js";
-export type { McpSessionOwner } from "./connector-mcp-pool.js";
-export { retainConnectorSetupsForSession } from "./connector-setup-retain.js";
-export { connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE } from "./connector-management-actions.js";
-export { checkConnectorConnection } from "./connector-check-service.js";
-export { connectorUsagesAction } from "./connector-usage-actions.js";
-export { connectorPluginSlotActions, connectorPluginSlotSwitch, connectorPluginSlotUsages } from "./connector-plugin-slot-actions.js";
-export { connectorUsagesSwitchAction } from "./connector-usage-switch.js";
+export { withConnectorConnections } from "./connectors/store.js";
+export { connectLocalMcp } from "./connectors/mcp-transport.js";
+export { callMcpConnectionTool, mcpSessionOwner } from "./connectors/mcp-transport.js";
+export type { McpSessionOwner } from "./connectors/mcp-transport.js";
+export { connectionEffectGuard, connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, requireConnectionForCaller } from "./connectors/actions.js";
+export { checkConnectorConnection } from "./connectors/access.js";
+export { connectorUsagesAction } from "./connectors/actions.js";
+export { connectorPluginSlotActions, connectorPluginSlotSwitch, connectorPluginSlotUsages } from "./connectors/actions.js";
+export { connectorUsagesSwitchAction } from "./connectors/actions.js";
 export { modelProviderSwitch } from "./model-provider-switch.js";
 export { PLUGIN_CONSENT_PERMISSIONS, pluginConsentActions, pluginConsentProvider } from "./installed-plugin-consent-actions.js";
 export { PLUGIN_INSTALL_PERMISSIONS, pluginControlActions, pluginInstallActions } from "./plugin-install-actions.js";
@@ -181,40 +172,46 @@ export { readKeptPackage } from "./plugin-package.js";
 export { PluginPackageStore } from "./plugin-package-store.js";
 export { HomeConsentLedger } from "./home-plugin-store.js";
 export { installedStageSection } from "./workbench-renderer.js";
-export { createPluginConnectionsPort, mayUseInstallationSlot, pluginSlotScope, sourceAccountRequests, type SourceAccountCall } from "./connector-plugin-requests.js";
-export { createConnectorSourcePort } from "./connector-source-pull.js";
-export { activateConnectorConnection } from "./connector-activation.js";
+export { createPluginConnectionsPort, mayUseInstallationSlot, pluginSlotScope, sourceAccountRequests, type SourceAccountCall } from "./connectors/access.js";
+export { createConnectorSourcePort, sourceAccountClientFor } from "./connectors/access.js";
+export { activateConnectorConnection } from "./connectors/oauth.js";
 export { LOCAL_OWNER_PERMISSIONS, MATERIALS_OWNER_PERMISSIONS, localOwnerPermissionsOver } from "./local-owner-permissions.js";
 export { artifactActionProvider, artifactLinkSubjectsPort } from "./artifact-actions.js";
 export { artifactPluginInputs, bindArtifactPluginInput } from "./artifact-plugin-inputs.js";
 export { HOST_PLUGIN_IDS } from "./host-plugin-ids.js";
 export { HOST_CODE_OWNERS } from "./host-code-owners.js";
-export { connectorRecordActions, CONNECTOR_RECORDS_READ } from "./connector-record-actions.js";
-export { connectorSetupAction } from "./connector-setup.js";
-export { connectorSetupExecuteAction } from "./connector-setup-execute.js";
-export { connectorSetupIntentAction } from "./connector-setup-intent.js";
-export { connectorAuthorizationStatus, holdConnectorAuthorizationsForSession } from "./connector-authorization-status.js";
-export { startApiOAuth, completeApiOAuth, resolveApiOAuthToken, type OAuthOwners } from "./connector-api-oauth.js";
-export { resolveApiConnection } from "./connector-access.js";
+export { connectorRecordActions, CONNECTOR_RECORDS_READ } from "./connectors/actions.js";
+export { webSearchActions } from "./web-search-actions.js";
+export { connectorSetupAction } from "./connectors/actions.js";
+export { connectorSetupExecuteAction } from "./connectors/actions.js";
+export { connectorAuthorizationStatus } from "./connectors/oauth.js";
+export { startApiOAuth, completeApiOAuth, resolveApiOAuthToken, type OAuthOwners } from "./connectors/oauth.js";
+export { resolveApiConnection } from "./connectors/access.js";
 export { handleConnectorApiMethodsHttp } from "./web-connector-api-methods.js";
 export { handleLocalConnectorsSettingsHttp } from "./web-connectors-settings.js";
-export { startSharedRefresh } from "./connector-shared-refresh.js";
-export { publicOAuthFetch } from "./connector-oauth-send.js";
+export { startSharedRefresh } from "./connectors/oauth.js";
+export { publicOAuthFetch } from "./connectors/oauth.js";
 export { sendPublicHttps, sendPublicHttpsResponse, type PublicHttpsFailure, type PublicLookup } from "./public-https.js";
-export { connectorAccountActionProvider, readConnectorAccount } from "./connector-account-actions.js";
-export { connectorProtocolSecrets, withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connector-protocol-store.js";
-export { oauthAccount, oauthAccountRequest, oauthAuthorizationContext, oauthAuthorizationUrl, oauthClientAuth, oauthContextValue, oauthDeviceRequest, oauthEndpoint, oauthEndpointFingerprint, oauthExpiry, oauthKept, oauthMethodOption, oauthPinnedTenant, oauthScope, oauthSecretRequired, oauthTenantOrigin, oauthTokenRequest, resolveOAuthSettings } from "./connector-oauth-declarations.js";
-export { listConnectorConnectionViews } from "./connector-connection-views.js";
-export { startDeviceOAuth, pollDeviceOAuth, registerConnectorDevicePolling } from "./connector-device-oauth.js";
+export { connectorAccountActionProvider, readConnectorAccount } from "./connectors/actions.js";
+export { connectorProtocolSecrets, withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connectors/store.js";
+export {
+  ConnectorConnectionStore, CONNECTOR_CONNECTIONS_SCHEMA, ConnectorProtocolStore, CONNECTOR_PROTOCOLS_SCHEMA, CONNECTOR_AUTH_TTL_MS,
+  ConnectorObservationStore, CONNECTOR_OBSERVATIONS_SCHEMA, forgetPluginBindings, hasPluginBindings, normalizeConnectorTokenInput,
+  parsePluginBindingScope, pluginBindingErrors, pluginBindingScope,
+  type ConnectorBindingKey, type ConnectorConnectionDeclarer, type ConnectorConnectionSecrets, type ConnectorTokenInput, type PluginBindingTarget,
+} from "./connectors/index.js";
+export { oauthAccount, oauthAccountRequest, oauthAuthorizationContext, oauthAuthorizationUrl, oauthClientAuth, oauthContextValue, oauthDeviceRequest, oauthEndpoint, oauthEndpointFingerprint, oauthExpiry, oauthKept, oauthMethodOption, oauthPinnedTenant, oauthScope, oauthSecretRequired, oauthTenantOrigin, oauthTokenRequest, resolveOAuthSettings } from "./connectors/oauth.js";
+export { listConnectorConnectionViews } from "./connectors/access.js";
+export { startDeviceOAuth, pollDeviceOAuth, registerConnectorDevicePolling } from "./connectors/oauth.js";
 export { createPeriodicTasks } from "./periodic-tasks.js";
 
 
 export { stdioMcpLaunch } from "./stdio-mcp-launch.js";
-export { McpProcessGroupTransport } from "./connector-mcp-stdio.js";
-export { endLeftoverMcpProcessGroups } from "./connector-mcp-process-groups.js";
+export { McpProcessGroupTransport } from "./connectors/mcp-transport.js";
+export { endLeftoverMcpProcessGroups } from "./connectors/mcp-transport.js";
 export { IntegrationRegistry, type OAuthServiceOwner } from "./integration-registry.js";
-export { homeIntegrationRegistry } from "./builtin-integrations.js";
-export { connectorDirectory, connectorLoginReady, homeConnectorDirectory } from "./connector-directory.js";
+export { homeIntegrationRegistry, declaredRequestService } from "./integration-registry.js";
+export { connectorDirectory, connectorLoginReady, homeConnectorDirectory } from "./connectors/directory.js";
 export type { IntegrationProviderFactory } from "./integration-providers.js";
 
 export { handleHomeDockJudgmentHttp, type HomeDockHttpOptions } from "./home-dock-http.js";
@@ -243,9 +240,7 @@ export { createChosen, undoCreated, type ContextualCreated, type UndoOwner } fro
 export { intakeKey } from "./contextual/contextual-choice.js";
 export { draftIntake, type DraftInput, type DraftModel, type DraftPorts } from "./drafting/draft-service.js";
 export type { DraftTarget } from "./drafting/draft-data.js";
-export { scheduleServiceFor } from "./project-clock.js";
 /** For the Host's own call reports and its tests only: how a scheduled wakeup defers telling its pages until its receipt is checked. */
-export { refreshAfterScheduledAction } from "./plugin-scheduler-owner.js";
 
 export { sendLocalWebJson, sendUnhandledWebError, readLocalWebBody, authorizeLocalWebRequest, markMutationResponseFailed, finalizeLocalMutation, type LocalMutationState } from "./web-http.js";
 export { createLocalWebAssets } from "./web-assets.js";
@@ -258,8 +253,6 @@ export { createPresentationError } from "./mcp-v1-tool.js";
 export { assertMcpStartInput } from "./mcp-start-preflight.js";
 export { assertMcpToolAllowed, requireMcpRuntimeContextHost } from "./mcp-authority.js";
 export { runtimeConnectionIdentity } from "./mcp-event-identity.js";
-export { readMcpToolPreference, removeMcpActionGrants, writeMcpActionGrant } from "./mcp-settings-store.js";
-export { taskGrantActionProvider, type TaskGrantPorts } from "./task-grant-actions.js";
 export * from "./web-project-settings.js";
 export * from "./web-project-presentation.js";
 export * from "./project-host.js";
@@ -299,15 +292,16 @@ export { rereadSurfaceFallback } from "./surface-home-open.js";
 export { handleProjectPluginHttp, type ProjectPluginHttpPorts } from "./project-plugin-http.js";
 export { handlePluginTrustHttp } from "./plugin-trust-http.js";
 export { collectRetained } from "./uninstall-retained.js";
-export { ensureProjectPlugins, projectPluginPlatform, projectPluginProblem, refreshRunningProjectPlugins, releaseProjectPlugins, runningPluginPlatform, runningProjectPlatform, runningProjectPluginState, startPartitionPluginInstance } from "./project-plugins.js";
+export { currentProjectPluginState, ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, projectPluginProblem, refreshRunningProjectPlugins, releaseProjectPlugins, runningPluginPlatform, runningProjectPluginPlatforms, runningProjectPluginState, startPartitionPluginInstance } from "./project-plugins.js";
 export { existingPartitionPluginHost, partitionChanged, PartitionPeers, type PartitionPeer, type PartitionPluginInstance } from "./partition-plugin-host.js";
 export { homelessInstallDatabase, installDatabaseOf, pluginInstallRecords } from "./plugin-install-records.js";
-export { assembledPerPartition, openPartitionPluginLibrary, PARTITION_MAIN_GROUP, PARTITION_PLUGIN_IDLE_MS, PartitionPluginAssembly, partitionPluginScope, type PartitionPluginAssemblyOptions, type PartitionPluginHandle, type PartitionPluginLease, type PartitionPluginLifecycleEvent, type PartitionPluginScope, type PartitionStopReason, type PartitionWakeReason } from "./partition-plugin-assembly.js";
-export { forgetAttentionHandlingEverywhere, forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, mainOverviewLibrary, overviewWriteJoiner, PartitionPlatformServices, partitionOverviewLibraries, runningPartitionPlatformServices, personSettingsInstallations, type OverviewInstallation, type PartitionPlatformServicesOptions } from "./partition-platform-services.js";
+export { openPartitionPluginLibrary, PARTITION_PLUGIN_IDLE_MS, PartitionPluginAssembly, partitionPluginScope, standalonePartitionPluginScope, type PartitionPluginAssemblyOptions, type PartitionPluginHandle, type PartitionPluginLease, type PartitionPluginLifecycleEvent, type PartitionPluginScope, type PartitionStopReason, type PartitionWakeReason } from "./partition-plugin-assembly.js";
+export { PartitionPrivateStorage, readPartitionPrivateValues, type PartitionPrivateStorageOptions } from "./partition-private-storage.js";
+export { forgetAttentionHandlingEverywhere, forgetInstallationPlatformRecords, forgetPartitionPlatformRecords, overviewWriteJoiner, PartitionPlatformServices, partitionOverviewLibraries, runningPartitionPlatformServices, personSettingsInstallations, type OverviewInstallation, type PartitionPlatformServicesOptions } from "./partition-platform-services.js";
 export { onPartitionReminder, REMINDER_LATE_MS, tellPartitionReminder, type PartitionReminder } from "./partition-reminders.js";
 export { openHomePluginStore, readHomePluginInstallations } from "./home-plugin-store.js";
 export { announceConnectionChanged } from "./connection-change-events.js";
-export { builtinMarketDirectory, homePluginDirectory, mergePluginDirectories, runningPluginDirectory, type DirectorySource } from "./plugin-directory.js";
+export { builtinMarketDirectory, mergePluginDirectories, runningPluginDirectory, type DirectorySource } from "./plugin-directory.js";
 export { runningPluginText, type RunningPluginText, type RunningRelease } from "./running-plugin-text.js";
 export { observeReviewSettlements, reviewSettlementForwarder, type AgentWritePlaces, type ObserveReviewSettlements, type ReviewSettlement } from "./review-settlement-events.js";
 export { agentContinuationStarts, continuationForwarder, type AgentContinuationStarts, type ContinuationStartHost, type ObserveContinuations } from "./agent-continuation-starts.js";
@@ -316,13 +310,12 @@ export { folderBusyNotice, holdFolders, FOLDER_BUSY_TEXT } from "./folder-busy.j
 export { draftText } from "./model-draft.js";
 
 export { ensureSystemAgentService } from "./system-agent-service.js";
-export { LocalActionGatewayClient } from "./action-gateway.js";
+export { ACTION_GATEWAY_PATH, LocalActionGatewayClient } from "./action-gateway.js";
 export { changeMcpClientCredential, createMcpClientProof, hasMcpClientCredential, mcpClientCredentialPath } from "./mcp-client-credentials.js";
 
-export { createSearchEvidenceRuntime, type SearchEvidenceRuntime } from "./search-evidence-runtime.js";
 export { createAnySearchTransport } from "./anysearch-transport.js";
 // Home stores' one current schema each (repository-anti-corruption §4.1); compared with the stores' fixtures by tests/home-store-baselines.test.ts.
-export { CONNECTORS_BASELINE } from "./connectors-store.js";
+export { CONNECTORS_BASELINE } from "./connectors/store.js";
 export { CONTEXT_ONBOARDING_HOME_TABLES, withContextJourneys } from "./context-onboarding-store.js";
 // An onboarding round run with the caller's own ports (a stub model), for checking the page while it organizes.
 export { adoptContextJourney, readContextJourney, selectContextSources, startContextJourney, updateContextDraft, waitContextJourney } from "./context-onboarding-service.js";
@@ -394,8 +387,6 @@ export {
   recordsOwnedBy,
 } from "./computer/computer-record-source.js";
 export {
-  SELF_APPROVAL_QUIET_MS,
-  confirmArrivedTooSoon,
   refuseCapture,
   refuseDespiteWindowText,
   refuseLanding,
@@ -418,9 +409,9 @@ export { replyLanguage, replyLanguagePrompt } from "./reply-language.js";
 export { hostTextProblems, installHostUiText } from "./ui-text-provider.js";
 export { handleAttentionHttp, serveShellEvents, type AttentionSources } from "./attention-http.js";
 export { attentionChanged, onAttentionChange, onAttentionChangeOf } from "./attention-changes.js";
+export { onPlatformChange, platformChanged } from "./platform-changes.js";
 export { handleBrowserHttp } from "./browser/browser-http.js";
 export { attachMolisWorkBrowserSocket } from "./browser/browser-socket.js";
-export { forgetMainOverviewRows, pluginOverviewFor } from "./plugin-overview-service.js";
 export { attentionOwnersOf, attentionReader, attentionSurfaceEntries, type AttentionOwnerSource, type AttentionReader } from "./attention-reader.js";
 export { backgroundWorkUnderWay, homeBackgroundTaskOf, homeBackgroundTasks, homeOverviewRows, overviewRowsFor, homeScheduledRuns, hostBackgroundTasks, scheduledRunsOf, type HomeScheduledRuns, hostOverviewSource, REPORTED_ENDED_SHOWN_MS, type HomeOverviewPartition, type HomeOverviewSource, type HomeRun, type HomeRunsOwner } from "./home-overview.js";
 export type { HomeBackgroundTaskRow } from "@molis-ai/molis-work-contracts/services/mainline";
@@ -431,8 +422,8 @@ export { PLUGIN_STOP_HOOK_MS } from "./plugin-stop-hook.js";
 
 
 export { assistantConnectionCheckers } from "./assistant/assistant-connection-authority.js";
-export { connectorLocalActions } from "./connector-local-actions.js";
-export { connectorCliActions } from "./connector-cli-actions.js";
+export { connectorLocalActions } from "./connectors/cli.js";
+export { connectorCliActions } from "./connectors/cli.js";
 export { handleProjectRecycleHttp } from "./web-project-recycle.js";
 export { bindSavedHistory } from "./saved-history-host.js";
 
@@ -460,7 +451,7 @@ export { pluginSyncAuthority, withPluginSyncAuthority } from "./plugin-sync-auth
 export { createProjectChunkedContent } from "./project-chunked-content.js";
 
 // Trusted embedders compile declared baselines and bind their existing account/copy lease.
-export { pluginSyncDatabaseDeclaration, pluginSyncNamespace } from "./plugin-sync-database.js";
+export { bindPluginSyncProject, pluginSyncDatabaseDeclaration, pluginSyncNamespace, pluginSyncTriggers } from "./plugin-sync-database.js";
 export { attentionSyncBindings } from "./attention-sync.js";
 
 export type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -473,7 +464,7 @@ export { createWebCatalogAccess } from "./web-catalog-access.js";
 export { createSpaceWebServer, type SpaceWebSurface } from "./space-web-server.js";
 
 
-export {connectResidentAccount,ACCOUNT_CONNECT_PATH,type ResidentAccountConnection} from "./resident-account-connection.js";
+export {connectResidentAccount,type ResidentAccountConnection} from "./resident-account-connection.js";
 
 export { WebSessions, webPageToken, withWebSessionRequest } from "./web-sessions.js";
 export { handlePageLocales } from "./web-ui-locales.js";
@@ -482,8 +473,6 @@ export { registeredBuiltinText } from "./ui-text-provider.js";
 export { currentNamedSkills, roundSkillCatalog, type RoundSkillReaders } from "./agent-round-skills.js";
 export { SkillCatalog, type CatalogSkill, type SkillCatalogPorts } from "./agent-definitions/skill-catalog.js";
 
-export { gatewayFactory, hostContinuityActions } from "./continuity-gateway.js";
-export { configureMemberActions } from "./continuity-admin.js";
 export { restoreWorkAssets, readRestoredAssets } from "./work-assets.js";
 export { exportPluginData, pluginDataActionProvider, type PluginDataExportPorts } from "./plugin-data-export.js";
 export { runtimeOverview, decideRuntimeRun, runtimeExpiredSeenRequest, runtimeRunDecisionRequest, type RuntimeOverview, type RuntimeOverviewPorts, type RunsClient } from "./runtime-overview.js";
@@ -492,7 +481,7 @@ export { HostPresence, currentHostPresence, PRESENCE_HEARTBEAT_MS, PRESENCE_SLEE
 export { attachHostPresence, DEFAULT_HOST_PORT, homeHostUrl, HOST_CANDIDATE_PORTS, isLoopbackPortAvailable, readHostEndpoint, removeHostEndpoint, selectAvailableHostPort, SPARE_HOST_PORT_MAX, SPARE_HOST_PORT_MIN, writeHostEndpoint } from "./host-endpoint.js";
 export { residentHostAddress } from "./resident-host-request.js";
 export { webEntryDoor, webEntryProvider, type WebEntryDoor, type WebEntryCall } from "./web-entry-actions.js";
-export { createHostObservation, observationPluginDataCleared, scheduleWakeupRecords, type HostObservation } from "./observation-host.js";
+export { createHostObservation, observationPluginDataCleared, type HostObservation } from "./observation-host.js";
 export { dueWakeupRecord, partitionLifecycleRecords, pluginStartNotices } from "./partition-observation.js";
 export { registerEvaluationReplayScenario, type HostEvaluationOwner } from "./evaluation-host.js";
 export type { GrantChangedBy } from "./observation-grants.js";
@@ -503,21 +492,34 @@ export { assertReadOnlyToolArgv, createHostSessionsPorts, type HostSessionsOptio
 export { integrationDriverDirectory } from "./builtin-drivers.js";
 export { createSourcePullPort, type SourcePullPortOptions } from "./plugin-source-pull-service.js";
 export { offerProjectAutomation } from "./automation-proactive.js";
-// A project's installed signed packages as pages and calls (47-1: the platform's).
-export { handleInstalledPluginHttp, installedPluginStages, type InstalledPluginHttpOptions } from "./installed-plugin-http.js";
-export { HOME_PAGE_SESSION_HEADER, HomePageSessionRegistry } from "./home-page-authority.js";
+// A project's installed packages as pages and calls (47-1: the platform's).
+export { codeClientKey, codeClientRequest, handleInstalledPluginHttp, installedCodeClient, installedPluginStages, type InstalledPluginHttpOptions } from "./project-plugin-http.js";
 export { overviewReadProvider, type OverviewReadPorts } from "./overview-actions.js";
 export { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary } from "./partition-platform-services.js";
 export { assistantSettingActions, assistantSettingOwner } from "./assistant/assistant-settings-actions.js";
 export { HOME_PLATFORM_SURFACE_ROUTES } from "./platform-surface-routes.js";
 export { pluginDatabaseClient } from "./plugin-database-client.js";
+export { isRoutedControl, projectRouteControl } from "./plugin-actions-client.js";
+export { servicesUntilStopped } from "./plugin-stopped-services.js";
+export { joinPluginTransaction } from "./plugin-transaction.js";
 export { EXTENSION_HOST_SILENCE_MS, ExtensionHost, type ExtensionHostOptions } from "./extension-host/extension-host.js";
 export { homeExtensionHost, closeHomeExtensionHost } from "./extension-host/home-extension-host.js";
 export { pluginStudioAgentPort, type PluginStudioAgentPorts } from "./plugin-studio-agent.js";
-export { closePluginStudioSandbox, pluginStudioSandboxFor, stageStudioBuild, STUDIO_SANDBOX_PARTITION, studioSandboxLibraryScope, type StudioSandboxOptions } from "./plugin-studio-sandbox.js";
+export { closePluginStudioSandbox, pluginStudioSandboxFor, stageStudioBuild, STUDIO_SANDBOX_PARTITION, studioSandboxClientKey, studioSandboxLibraryScope, studioSandboxPreviewHandle, studioSandboxPreviewKey, type StudioSandboxOptions, type StudioSandboxPreviewHandle, type StudioSandboxPreviewMeta } from "./plugin-studio-sandbox.js";
+export { handlePluginStudioSandboxPreviewHttp } from "./plugin-studio-sandbox-http.js";
 export { STUDIO_SANDBOX_DIRECTORY } from "./plugin-studio-sandbox-folder.js";
 export { EXTENSION_HOST_LOG_LINE_CHARS, extensionHostStderrLines } from "./extension-host/stderr-lines.js";
 export { readCodePackage, type CodePackage } from "./code-package.js";
-export { codePackageDefinition, type CodeDefinitionPorts } from "./installed-code-definition.js";
-export { codeClientKey, codeClientRequest, installedCodeClient } from "./installed-plugin-page.js";
-export { assertCodeRoots, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, type ExtensionHostLaunch } from "./extension-host/launch.js";
+export { builtinCodeDefinition, codePackageDefinition, type CodeDefinitionPorts } from "./installed-code-definition.js";
+export { assertCodeRoots, BUILTIN_PLUGINS_DIRECTORY, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, type ExtensionHostLaunch } from "./extension-host/launch.js";
+export {
+  assertPersonSettingsCaller, openPersonSettings, personSettingsConfigReplica, PERSON_SETTINGS_BASELINE, PERSON_SETTINGS_HOME_STORE,
+  PERSON_SETTINGS_JOURNAL, PERSON_SETTINGS_STORE, PersonSettingsStore,
+  type PersonSettingRecord, type PersonSettingsCaller, type PersonSettingsInstallation, type PersonSettingsOwner,
+} from "./person-settings/index.js";
+export {
+  AUTOMATION_OFFERS_FILE, AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_FILE, AUTOMATION_PREFERENCES_PATH,
+  AutomationRecommender, changeOfferRecord, forgetAutomationOffers, forgetAutomationPreferences, hideAutomationSuggestions,
+  offersQuiet, readOfferRecord, setOffersQuiet,
+  type AdoptedSkill, type Adoption, type AutomationCandidate, type AutomationScanPorts, type OfferRecord, type OfferedItem, type ScanServiceHints,
+} from "./automation-recommender/index.js";

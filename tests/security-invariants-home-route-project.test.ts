@@ -134,13 +134,13 @@ test("S-31 a project that does not exist, or does not have the plugin, refuses t
 
 test("S-31 a plugin cannot name the project itself: a project on a control the Host did not issue is not read", { timeout: 60_000 }, async t => {
   const id = "18c35c3e-c800-4a03-baa5-46219a36b183";
-  const where: ActionDefinition<Record<string, never>, string | null> = { capability_id: "relay.where", version: 1, operation: "query",
+  const where: ActionDefinition<Record<string, never>, string | null> = { capability_id: "relay.where", operation: "query",
     action: { title: "在哪个项目", description: "说出这次调用所在的项目", scope: "home", permissions: ["relay:read"], kind: "query", effect: "read",
       audiences: ["user"], subject_kinds: [], input_schema: { type: "object" } } };
-  const relay: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name: "relay", kind: "app",
-    publisher: { publisher_id: "example", signature: "home-relay" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const relay: PluginDefinition = { manifest: { plugin_uuid: id, name: "relay", kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "探针" }, { permission: "relay:read", reason: "探针" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [where],
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [where],
     routes: ["own", "plain", "spread"].map(name => ({ route_id: name, method: "GET" as const, path: `/${name}`, permission: "relay:read" })) },
     async start(context) {
       const actions = context.services!.actions!;
@@ -215,7 +215,10 @@ test("S-03 a plugin route's own body limit refuses one byte more before the acti
   const over = await request(items, { method: "POST", raw: sized(1_000_001) });
   assert.equal(over.status, 413);
   assert.equal((await over.json()).code, "actions.input_too_large");
-  const at = await request(items, { method: "POST", raw: sized(1_000_000) });
+  assert.deepEqual((await (await request(`${items}?view=all`)).json() as { items: unknown[] }).items, [], "the over-limit request added no todo before the action ran");
+  const atLimit = `{"title":""${" ".repeat(1_000_000 - 12)}}`;
+  assert.equal(Buffer.byteLength(atLimit), 1_000_000);
+  const at = await request(items, { method: "POST", raw: atLimit });
   assert.notEqual(at.status, 413, "a body at the limit is read; the action then judges the input");
   assert.deepEqual((await (await request(`${items}?view=all`)).json() as { items: unknown[] }).items, [], "neither request added a todo");
 });

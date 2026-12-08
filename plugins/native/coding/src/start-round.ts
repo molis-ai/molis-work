@@ -3,13 +3,11 @@ import { tellSessionChanged } from "./session-notice.js";
 import { sessionState } from "./projection.js";
 import { memoryLearningActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { codingMemorySources } from "./memory-learning.js";
-import { parseExactActionReferences, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { parseExactActionReferences, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { GIT_ACTIONS, gitAnswers } from "./git-actions.js";
 import { projectFolders } from "./project-folders.js";
-import { isTerminalOrReconcilingAgentPhase, agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentSubagentWorkspace } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase, agentHostCapabilities as agent, type AgentRunView, type AgentSessionView, type AgentSubagentWorkspace } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { characterSelection, characterSkillSelection, saveCharacter, savedCharacter, savedCharacterSkills } from "./characters.js";
 import { CONTINUATION_MARKER } from "./continuation.js";
 import { codingDraft } from "./drafts.js";
@@ -36,7 +34,7 @@ import type { CodingExecution } from "./routes.js";
 import { startDelegation } from "./delegation-dispatch.js";
 import { roundImages, chosenEffort, text } from "./run-inputs.js";
 import { codingSessionTitleFrom, DEFAULT_SESSION_TITLE } from "./session-title.js";
-import type { CodingSessionRecord } from "./store.js";
+import { nextUpdatedAt, type CodingSessionRecord } from "./store.js";
 import { continuedBody } from "./waits.js";
 import { codingWriterAssignments } from "./writers.js";
 import { codingFailure, codingText } from "./words.js";
@@ -69,7 +67,13 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
       const drawn = [view.phase, view.activity.map(item => item.state).join(","), view.awaiting_input.length, view.step_board?.version ?? 0].join(":");
       if (drawn !== shape) { shape = drawn; tellSessionChanged(context, sessionId); }
       const record = execution.sessions.get(projectId, sessionId), next = sessionState(view);
-      if (next !== record.state) await execution.sessions.setState(control.beforeEffect, projectId, sessionId, next, record.updated_at);
+      if (next !== record.state) {
+        const terminal = isTerminalAgentPhase(view.phase);
+        await execution.sessions.setObservedState(control.beforeEffect, projectId, sessionId, next, current =>
+          following.get(sessionId) === job && !a.busy.has(sessionId)
+          && current.runtime_session_id === session.session_id && current.state !== "queued"
+          && (terminal || (!current.archived && current.updated_at === record.updated_at)));
+      }
       if (!isTerminalOrReconcilingAgentPhase(view.phase)) continue;
       // Notification only: terminal does not mean every tool succeeded or that a file changed.
       // The activation-owned events client rejects publication after stop/revocation.
@@ -78,7 +82,8 @@ const follow = (a: CodingActivation, execution: CodingExecution, sessionId: stri
       catch { /* A missed UI hint must never retry or reclassify an already executed Run. */ }
       // A round that ended parked (waiting for an answer or a command) shows as waiting from here on.
       if (view.phase !== "reconcile-required" && await a.waits.openWaitOf(execution.sessions.get(projectId, sessionId)).catch(() => undefined)) {
-        await execution.sessions.setState(control.beforeEffect, projectId, sessionId, "queued", new Date().toISOString());
+        const latest = execution.sessions.get(projectId, sessionId);
+        await execution.sessions.setState(control.beforeEffect, projectId, sessionId, "queued", nextUpdatedAt(latest.updated_at));
         // A call refused after its Run was accepted has that Run's result recorded, and nothing set off in its name: the loop that
         // would start the next round is not asked for here (§12.10).
         if (round.receipted) a.waits.wakeLoop(api, execution, session.runtime_id);
@@ -186,24 +191,11 @@ async function roundCharacter(context: PluginStartContext, record: CodingSession
   return { character, character_skill_ids, characterTools, pinCharacter };
 }
 
-/**
- * The round's action tools and the materials that explain them: the person's own picks plus project knowledge (as before), and SKP-10's
- * 「自动」 Skills — one catalog listing, their names/descriptions/exact references as one material, and `skills.body.read@1` added when there is
- * anything to read. Only metadata; the round reads a body when the model picks it, and the Host writes that call's `skill_round`.
- */
-async function roundActions(context: PluginStartContext, offered: readonly ActionView[], characterTools: readonly ExactActionReference[] | null | undefined,
-  chosen: readonly ExactActionReference[], selected: readonly SkillRef[], words: string, locale: CodingExecution["locale"], beforeWrite: CodingBeforeWrite,
-  /** False for 「这次不用技能」 (`auto_skills: false`): no automatic Skill is listed, and the catalog refuses one the round asks for anyway. */
-  autoSkills = true) {
-  const control = codingActionControl(beforeWrite);
-  const auto = autoSkills ? await autoSkillsOf(context.services?.actions, control) : [];
-  const action_tools = withSkillTools(withKnowledgeTools(chosen, offered, characterTools), offered, characterTools, auto.length > 0);
-  const materials: AgentTextMaterial[] = [];
-  const catalog = await knowledgeCatalogMaterial(context.services?.actions, action_tools, words, control);
-  if (catalog) materials.push(catalog);
-  const skills = autoSkillMaterial(auto, action_tools, selected, locale);
-  if (skills) materials.push(skills);
-  return { action_tools, materials };
+/** Wait for every sibling Host call to finish before rethrowing, so an early rejection never leaves in-flight worker promises calling released Host handles. */
+async function allSettledOrThrow<T extends readonly unknown[]>(promises: { readonly [K in keyof T]: Promise<T[K]> }): Promise<T> {
+  const settled = await Promise.allSettled(promises);
+  for (const outcome of settled) if (outcome.status === "rejected") throw outcome.reason;
+  return settled.map(outcome => (outcome as PromiseFulfilledResult<unknown>).value) as unknown as T;
 }
 
 /**
@@ -280,28 +272,53 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const chosenSkills = skillSelection(body.skills ?? []);
   const chosenMcpTools = mcpSelection(body.mcp_tools ?? []);
   const chosenMcpSources = mcpSources(body.mcp_sources ?? []);
-  const { action_tools, materials: roundMaterials } = await roundActions(context,
-    await codingActions(context, beforeWrite).invoke(agent.listActions, [record.runtime_id]), characterTools, chosenActions, chosenSkills,
-    `${record.title}\n${task}`, execution.locale, beforeWrite, body.auto_skills !== false);
-  const goal = await resolveGoalContext(context, record.session_id, record.goal_id ?? null, codingActionControl(beforeWrite));
-  const text_materials = await resolveMaterials(context, materialSelection(body.materials ?? savedMaterials(context, record.session_id)), codingActionControl(beforeWrite));
+  const selectedMaterials = materialSelection(body.materials ?? savedMaterials(context, record.session_id));
+  const control = codingActionControl(beforeWrite);
+  // Read the Runtime's offered actions, automatic Skills metadata (SKP-10) and repository HEAD revision before `knowledge.list`,
+  // so read-only Git inspection does not contend with background knowledge organizing triggered by listing.
+  const [offered, auto, codeRevision] = await allSettledOrThrow([
+    codingActions(context, beforeWrite).invoke(agent.listActions, [record.runtime_id]),
+    body.auto_skills !== false ? autoSkillsOf(context.services?.actions, control) : Promise.resolve([]),
+    roundCodeRevision(a, beforeWrite, workspace.workspace_id, tree),
+  ]);
+  const action_tools = withSkillTools(withKnowledgeTools(chosenActions, offered, characterTools), offered, characterTools, auto.length > 0);
+  // Validate the session's Goal, picked materials and reask source before listing project knowledge so unreadable picks fail fast.
+  const goal = await resolveGoalContext(context, record.session_id, record.goal_id ?? null, control);
+  const text_materials = await resolveMaterials(context, selectedMaterials, control);
   if (goal) text_materials.unshift(goal.material);
   if (plan) text_materials.unshift(planMaterial(plan));
   // 「请 AI 重新问」: the closed question and the person's draft, read here, never from the request.
   if (body.reask !== undefined) text_materials.push(await reaskMaterial(context, record, body.reask, codingActions(context, beforeWrite)));
-  text_materials.push(...roundMaterials);
+  const catalog = await knowledgeCatalogMaterial(context.services?.actions, action_tools, `${record.title}\n${task}`, control);
+  if (catalog) text_materials.push(catalog);
+  const skills = autoSkillMaterial(auto, action_tools, chosenSkills, execution.locale);
+  if (skills) text_materials.push(skills);
   await beforeWrite(); beforeWrite.assert_current();
   const session = record.runtime_session_id ? { runtime_id: record.runtime_id, session_id: record.runtime_session_id }
     : await codingActions(a.context, beforeWrite).invoke(agent.createSession, [record.runtime_id, { directory, title: record.title }]);
   if (!record.runtime_session_id) await execution.sessions.setRuntimeSession(beforeWrite, projectId, record.session_id, session.session_id, new Date().toISOString());
   // A long session carries its earlier rounds as a digest once replaying them verbatim would crowd out this round,
   // or when the person asked for it; if the runtime still finds the replay too large, the round starts from the digest.
+  // Only the latest run is needed to decide history mode; older runs are fetched lazily when a digest is actually built.
+  const sessionRuns = async () => (await priorSession() ?? await readSession(session)).runs;
+  let latest: AgentRunView | undefined;
   let earlier: AgentRunView[] | undefined;
-  const earlierRuns = async () => earlier ??= await Promise.all(((await priorSession() ?? await readSession(session)).runs)
-    .map(ref => codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref])));
-  let { history, reason: historyReason } = record.runtime_session_id ? nextHistoryMode((await earlierRuns()).at(-1), context.services?.storage?.get(`compact-next:${record.session_id}`) === "1") : { history: "session" as const, reason: undefined };
+  const latestRun = async () => {
+    const runs = await sessionRuns();
+    const last = runs.at(-1);
+    if (!last) return undefined;
+    return latest ??= await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, last]);
+  };
+  const earlierRuns = async () => {
+    if (earlier) return earlier;
+    const runs = await sessionRuns();
+    return earlier = await Promise.all(runs.map((ref, index) =>
+      index === runs.length - 1 && latest ? Promise.resolve(latest) : codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref])));
+  };
+  const priorRefs = record.runtime_session_id ? await sessionRuns() : [];
+  let { history, reason: historyReason } = record.runtime_session_id ? nextHistoryMode(await latestRun(), context.services?.storage?.get(`compact-next:${record.session_id}`) === "1") : { history: "session" as const, reason: undefined };
   // A session given its runtime session before it ran (a delegation's letters need one) still starts with its first round.
-  const firstRound = !record.runtime_session_id || !(await earlierRuns()).length;
+  const firstRound = !record.runtime_session_id || !priorRefs.length;
   // The digest is written by the round's own model from the rounds' records, building on the one the latest digest
   // round carried; the call runs beside the project's other operations. If it cannot be written, the Host's own
   // record-based digest carries the round and the page says why. Either way it is written once per round.
@@ -309,7 +326,6 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const digestFor = async () => digest ??= await writeHistoryDigest(await earlierRuns(), task,
     material => codingDraft(context, { purpose: "整理前面的对话", prompt: CODING_HISTORY_SUMMARY.prompt_id, material, model_selection: { provider_id: model.provider_id, model_id: model.model_id } }, beforeWrite), beforeWrite,
     usage => recordDigestUsage(context, record.session_id, usage));
-  const codeRevision = await roundCodeRevision(a, beforeWrite, workspace.workspace_id, tree);
   const start = async (mode: "session" | "digest") => codingActions(a.context, beforeWrite).invoke(agent.startRun, [record.runtime_id, { session, directory, task: mode === "digest" ? (await digestFor()).text : task, ...(original_input ? { original_input } : {}), ...(continued_from ? { continued_from } : {}), role_id: role, text_materials, ...(image_materials.length ? { image_materials } : {}), character, ...(character_skill_ids === undefined ? {} : {character_skill_ids}), ...(subagent_workspaces.length ? { subagent_workspaces } : {}),
     ...(plan ? { execution_plan: { source: plan.confirmed!, title: plan.content.title, steps: executionSteps(plan.content) } } : {}),
     ...(continueOf !== undefined ? { continue_plan_of: continueOf } : {}),
@@ -342,7 +358,8 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     const cleared_input_revision=!plan&&savedInput.draft===body.task&&await execution.sessions.inputs.clearIfUnchanged(beforeWrite,record.session_id,savedInput.revision)?savedInput.revision+1:undefined;
     // A session named by default takes its name from the first task, the way a person would label it.
     // The name and the running state are one write: the directory never shows the new name beside the old state.
-    await execution.sessions.roundStarted(beforeWrite, projectId, record.session_id, new Date().toISOString(), firstRound ? { from: DEFAULT_SESSION_TITLE, to: codingSessionTitleFrom(task) } : null);
+    const latest = execution.sessions.get(projectId, record.session_id);
+    await execution.sessions.roundStarted(beforeWrite, projectId, record.session_id, nextUpdatedAt(latest.updated_at), firstRound ? { from: DEFAULT_SESSION_TITLE, to: codingSessionTitleFrom(task) } : null);
     // How this round was started, so a round woken later (an answer arrived) starts the same way.
     // A round woken later is a plain round in the same way of working: without the plan it ran or the directory split.
     // A round continued from a breakpoint goes on with the task it continues, not the continuation's own wording.

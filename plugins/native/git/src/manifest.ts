@@ -1,7 +1,7 @@
 import { GIT_ACTIONS, gitActions } from "./action-definitions.js";
 import { HOST_REVIEW_SETTLED_EVENT, HOST_WORKSPACE_CHANGED_EVENT, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
-import { CODING_CHANGESET_TYPE, DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE, workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+
+import { CODING_CHANGESET_TYPE, DIFF_CHANGESET_SCHEMA_VERSION, DIFF_CHANGESET_TYPE } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./result.js";
 import { GIT_FILE_CHANGED_EVENT, GIT_OPERATION_UPDATED_EVENT } from "./events.js";
 import { GIT_UI_CONTRIBUTION_ID } from "./ui.js";
@@ -34,11 +34,10 @@ export const GIT_RESULT_OUTPUT_PORT = "result";
  */
 export const gitManifest: PluginManifest = {
   plugin_uuid: GIT_PLUGIN_ID,
-  version: "0.1.0",
   name: "Git",
   summary: "查看项目仓库的版本与变更。", summary_text: { key: "git.directory.summary" },
   kind: "app",
-  publisher: { publisher_id: "molis", signature: "official-git-binding" },
+  publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [
     { permission: "artifact:read", reason: "读取项目目录引用、已固定的 Git 差异与待确认的变更", reason_text: { key: "git.permission.artifact-read.reason" } },
@@ -58,7 +57,7 @@ export const gitManifest: PluginManifest = {
   // The person-reviewed operations Git starts, each with its permission above; the platform draws the card by its shape (batch 109-2).
   reviews: { kinds: [
     { kind: "git-index", document: "file-changes", title_text: { key: "git.review.git-index.title" }, writes_workspace: true,
-      reconcile_action: { capability_id: gitActions.reconcileIndex.capability_id, version: gitActions.reconcileIndex.version } },
+      reconcile_action: { capability_id: gitActions.reconcileIndex.capability_id } },
     { kind: "git-operation", document: "operation", title_text: { key: "git.review.git-operation.title" }, writes_workspace: true },
     // A worktree is made beside the output, never in it: other writers of the output are not told the folder is busy.
     { kind: "git-worktree", document: "operation", title_text: { key: "git.review.git-worktree.title" }, writes_workspace: false },
@@ -66,7 +65,6 @@ export const gitManifest: PluginManifest = {
   ] },
   capabilities: {
     provides: [],
-    consumes: [projectDirectoryActions.get.capability_id, workspaceReadActions.file.capability_id, "diff.state"],
   },
   actions: GIT_ACTIONS,
   artifacts: { produces: [], consumes: [] },
@@ -144,11 +142,13 @@ export const gitManifest: PluginManifest = {
       }],
     },
     embedded_plugins: ["b146d5da-fb05-4e3a-9e7a-1b1038f79ceb"],
+    style_features: ["coding-basics", "coding-companions"],
     contributions: [GIT_UI_CONTRIBUTION_ID],
     views: [
       {
         view_id: "changes",
         slot: "navigator",
+        embeddable: true,
         title: "Git",
         contribution_id: GIT_UI_CONTRIBUTION_ID,
         icon: "git-branch",

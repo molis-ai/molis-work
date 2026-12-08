@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionClient, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MAINLINE_ARRANGE_PERMISSION, MAINLINE_LIMITS, MAINLINE_PLACE_PERMISSION, MAINLINE_READ_PERMISSION, WORK_ITEM_KIND, mainlineActions, mainlineItemActions, type Mainline, type MainlineResult,
+import { MAINLINE_ARRANGE_PERMISSION, MAINLINE_PLACE_PERMISSION, MAINLINE_READ_PERMISSION, WORK_ITEM_KIND, mainlineActions, mainlineItemActions, type Mainline, type MainlineResult,
   type WorkLineEvent } from "@molis-ai/molis-work-contracts/services/mainline";
 import { MAINLINE_HOME_TABLES, MainlineStore } from "@molis-ai/molis-work-service-mainline";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
@@ -15,6 +15,7 @@ import { createLazyFileSecretStore, releaseHeldHomeSqlite, withHomeDatabase } fr
 import { backgroundPlugin, type BackgroundPlugin } from "./fixtures/home-background-plugin.js";
 import { mainlineRig, notesPlugin } from "./fixtures/mainline-items-plugin.js";
 import { observationBlock, observed } from "./fixtures/observation-block.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 /*
  * Work items on the mainline (specs/work-mainline/contract-design.md §9, MLC-01–MLC-14): one person's container of work in one
@@ -167,12 +168,12 @@ test("MLC-05 an object becomes an item read as the caller, once; 「建成」 as
   notes.state.notes.set("n1", { id: "n1", title: "笔记一", status: "open" });
   notes.state.memos.add("m1");
   const read = await me.invoke(mainlineItemActions.read, {});
-  // In the order the project lists its installations (by install key: the fixture's is its UUID, batch 113 W1-c).
-  assert.deepEqual(read.sources, [{ kind: "note", owner: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", create: true, next: true }, { kind: "goal", owner: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", create: true, next: true }],
+  // In the order the project lists its installations (by install key, which is every plugin's UUID since decision 70).
+  assert.deepEqual(read.sources, [{ kind: "goal", owner: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", create: true, next: true }, { kind: "note", owner: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", create: true, next: true }],
     "each declared kind, with what its source offers; Goals is one source among others");
   const reader = as(person(projectId, { permissions: [MAINLINE_READ_PERMISSION, MAINLINE_ARRANGE_PERMISSION, "notes:read"] }));
-  assert.deepEqual((await reader.invoke(mainlineItemActions.read, {})).sources, [{ kind: "note", owner: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", create: false, next: true },
-    { kind: "goal", owner: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", create: false, next: false }], "a part the caller cannot call is not offered; the kind still takes an existing object");
+  assert.deepEqual((await reader.invoke(mainlineItemActions.read, {})).sources, [{ kind: "goal", owner: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", create: false, next: false },
+    { kind: "note", owner: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", create: false, next: true }], "a part the caller cannot call is not offered; the kind still takes an existing object");
   const made = await me.invoke(mainlineItemActions.create, { from: { kind: "note", id: "n1" } });
   assert.deepEqual([made.item.source, made.item.name], [{ kind: "note", id: "n1" }, undefined], "an object's item has no name of its own");
   const again = await me.invoke(mainlineItemActions.create, { from: { kind: "note", id: "n1" }, group_id: "next" });
@@ -322,7 +323,7 @@ test("MLC-11 MLC-14 placing a task into an item, into another, or into none chan
   assert.deepEqual((await me.invoke(mainlineItemActions.contents, { item_id: one.item_id })).held, []);
   assert.deepEqual(await place({ kind: "none" }), { task: T1, serves: [N1], items: [] });
   assert.deepEqual([background.state.stops, background.state.servesCalls.filter(call => call.role !== "list")], [[], []], "the task was not stopped, redone or re-placed");
-  assert.deepEqual((await client.invoke(person(projectId), mainlineActions.tasks, {})).tasks.map(row => [row.subject.id, row.state]), [["t1", "running"]]);
+  assert.deepEqual((await typedActionClient(client).invoke(person(projectId), mainlineActions.tasks, {})).tasks.map(row => [row.subject.id, row.state]), [["t1", "running"]]);
   await assert.rejects(place({ kind: "item" }), code("actions.input_invalid"));
   await assert.rejects(place({ kind: "item", item_id: "nope" }), code("mainline.item_missing"));
   await assert.rejects(me.invoke(mainlineActions.place, { task: { kind: "homebg_task", id: "not-on-my-table" }, item: { kind: "none" } } as never), (error: unknown) => error instanceof ActionError);
@@ -337,16 +338,10 @@ test("B36F-06 S-mainline-own-line: failed or unauthorized task placement retains
   background.state.serves.set(T1.id, [N1]);
   const { me, as, home, projectId } = await rigged(t, background);
   const { item: from } = await me.invoke(mainlineItemActions.create, { name: "原事项" });
-  const { item: full } = await me.invoke(mainlineItemActions.create, { name: "已满" });
+  const { item: destination } = await me.invoke(mainlineItemActions.create, { name: "目标事项" });
   await me.invoke(mainlineActions.place, { task: T1, item: { kind: "item", item_id: from.item_id } });
-  withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer: db }) => {
-    const store = new MainlineStore(db, LOCAL_PERSON_ACTOR_ID, projectId);
-    for (let i = 0; i < MAINLINE_LIMITS.held; i++) store.hold(full.item_id, { kind: "note", id: `fixture-${i}` });
-  });
-
-  await assert.rejects(me.invoke(mainlineActions.place, { task: T1, item: { kind: "item", item_id: full.item_id } }), code("mainline.limit"));
-  // MR21-04: an event and a full item together are refused before the task's owner records the event.
-  await assert.rejects(me.invoke(mainlineActions.place, { task: T1, to: { kind: "none" }, item: { kind: "item", item_id: full.item_id } }), code("mainline.limit"));
+  // MR21-04: an unavailable destination is refused before the task's owner records the event.
+  await assert.rejects(me.invoke(mainlineActions.place, { task: T1, to: { kind: "none" }, item: { kind: "item", item_id: "missing" } }), code("mainline.item_missing"));
   assert.deepEqual(background.state.serves.get(T1.id), [N1], "a combined request the item refuses leaves the task's event as it was");
   const onlyEvent = as(person(projectId, { permissions: [MAINLINE_PLACE_PERMISSION, "homebg:read"] }));
   await assert.rejects(onlyEvent.invoke(mainlineActions.place, { task: T1, to: { kind: "none" }, item: { kind: "none" } }), code("actions.forbidden"));
@@ -368,6 +363,35 @@ test("B36F-06 S-mainline-own-line: failed or unauthorized task placement retains
   assert.deepEqual(background.state.serves.get(T1.id), [N1], "the original event is kept");
   assert.deepEqual(await me.invoke(mainlineItemActions.holdsList, { subject: T1 }), { targets: [{ kind: WORK_ITEM_KIND, id: from.item_id }] });
   assert.deepEqual(await onlyEvent.invoke(mainlineActions.place, { task: T1, to: { kind: "none" } }), { task: T1, serves: [] });
+
+  // SLIM-20-L1-held: both placement forms accept the 501st distinct object.
+  const seeded = Array.from({ length: 500 }, (_, i) => ({ kind: "note", id: `fixture-${String(i).padStart(3, "0")}` }));
+  withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer: db }) => {
+    const store = new MainlineStore(db, LOCAL_PERSON_ACTOR_ID, projectId, () => "2000-01-01T00:00:00.000Z");
+    for (const subject of seeded) store.hold(destination.item_id, subject);
+  });
+  const item = { kind: "item", item_id: destination.item_id } as const;
+  const target = { kind: WORK_ITEM_KIND, id: destination.item_id };
+  assert.deepEqual(await me.invoke(mainlineActions.place, { task: T1, item }), { task: T1, serves: [], items: [target] });
+  await me.invoke(mainlineActions.place, { task: T1, item: { kind: "item", item_id: from.item_id } });
+  const event = { kind: "homebg_item", id: `from-${T1.id}` };
+  assert.deepEqual(await me.invoke(mainlineActions.place, { task: T1, to: { kind: "new_event" }, item }), { task: T1, serves: [event], items: [target] });
+  assert.deepEqual(background.state.serves.get(T1.id), [event]);
+  assert.deepEqual(await me.invoke(mainlineItemActions.holdsList, { subject: T1 }), { targets: [target] });
+
+  const query = { item_id: destination.item_id, page_size: 250 };
+  const first = await me.invoke(mainlineItemActions.contents, query);
+  assert.deepEqual(first.held, seeded.slice(0, 250));
+  assert.ok(first.next_cursor);
+  const next = { ...query, cursor: first.next_cursor, page_size: 251 };
+  const other = as(person(projectId, { actor_id: "someone-else" }));
+  await assert.rejects(other.invoke(mainlineItemActions.contents, next), code("mainline.item_missing"));
+  const last = await me.invoke(mainlineItemActions.contents, next);
+  assert.deepEqual(last.held, [...seeded.slice(250), T1]);
+  assert.equal(last.next_cursor, null);
+  const whole = await me.invoke(mainlineItemActions.contents, { ...query, page_size: 501 });
+  assert.deepEqual(whole.held, [...seeded, T1]);
+  assert.equal(whole.next_cursor, null);
 });
 
 test("MLC-12 putting in, moving, switching and completing each leave one work record with the actor and the item, and no object's body; the contract has no status flow, assignee, due or comment", { timeout: 60_000 }, async t => {
@@ -381,11 +405,11 @@ test("MLC-12 putting in, moving, switching and completing each leave one work re
   assert.ok(moved);
   const layer = host.observation!.layer; layer.flush();
   const keys = observationKeys(createLazyFileSecretStore(home), () => true), db = observationBlock(t, home, () => layer)();
-  const kept = (record: { evidence: Array<{ role: string; ref: { kind: string; digest?: string } }> }) => record.evidence
+  const kept = (record: { evidence: readonly { role: string; ref: { kind: string; digest?: string } }[] }) => record.evidence
     .map(entry => entry.ref.kind === "snapshot" ? snapshotText(db, keys, entry.ref.digest!) ?? "" : "").join("\n");
   const records = observed(layer, db => readRecords(db, { limit: 5000 }))!.value.filter(record => record.fact === "action.call" && String(record.detail.action).startsWith("mainline.")
     && record.project_id === projectId);
-  for (const action of ["mainline.holds.bind@1", "mainline.items.move@1", "mainline.switch@1", "mainline.items.complete@1"]) {
+  for (const action of ["mainline.holds.bind", "mainline.items.move", "mainline.switch", "mainline.items.complete"]) {
     const mine = records.filter(record => record.detail.action === action);
     assert.equal(mine.length, 1, `one record for ${action}`);
     assert.equal(mine[0]!.actor.actor_id, LOCAL_PERSON_ACTOR_ID);
@@ -441,7 +465,7 @@ test("MLC-13 a 「建成」 retried under the same request makes one object; two
 
   // A next step whose `start` names another provider's action is not shown; the line says so.
   const n1 = (await me.invoke(mainlineItemActions.create, { from: N1 })).item;
-  notes.state.next.set("n1", { text: "去别处开工", start: { action: { capability_id: "goals.list", version: 1, provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" }, input: {} } });
+  notes.state.next.set("n1", { text: "去别处开工", start: { action: { capability_id: "goals.list", provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" }, input: {} } });
   const line = await me.invoke(mainlineActions.line, { ...WINDOW, item: n1.item_id });
   assert.deepEqual(line.events.filter(event => event.suggestion), []);
   assert.deepEqual(line.issues.map(issue => [issue.source.capability_id, issue.code]), [["notes.items.next", "mainline.owner_answer_invalid"]]);

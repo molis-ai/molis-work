@@ -10,7 +10,8 @@ import { type PluginDefinition, type PluginManifest, type PluginModelClient } fr
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { MemoryPluginConsentLedger, PLUGIN_PRIVATE_STORAGE_SCHEMA_SQL, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, seedDemoBoard, type HostCompleteText, type HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, createHostPermissions, createPluginPlatform, hostEnabledPlugins, seedDemoBoard, servicePermission, type HostCompleteText, type HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { codePackageServices, servicesCode, type StartedPackage } from "./fixtures/code-package-services.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { setInstallGrant } from "./fixtures/runtime-grants.js";
@@ -34,7 +35,7 @@ const freeform = { ...summarize, prompt_id: "freeform" };
 
 const shape = { scope: "project" as const, audiences: ["user" as const], subject_kinds: [], kind: "operation" as const, effect: "local_write" as const,
   input_schema: { type: "object" } as const, output_schema: { type: "string" } as const };
-const define = (id: string, concurrent: boolean, permissions: string[]): ActionDefinition => ({ capability_id: `${PLUGIN_ID}.${id}`, version: 1,
+const define = (id: string, concurrent: boolean, permissions: string[]): ActionDefinition => ({ capability_id: `${PLUGIN_ID}.${id}`, 
   operation: "command", action: { ...shape, title: id, description: `探针动作 ${id}`, permissions, ...(concurrent ? { scheduling: "concurrent" as const } : {}) } }) as ActionDefinition;
 const ASK = define("ask", true, [MODEL_INVOKE]), SERIAL = define("ask-serial", false, [MODEL_INVOKE]), PLAIN = define("ask-plain", true, []);
 
@@ -50,7 +51,7 @@ const handler = `
   let answer;
   try { answer = await services.model.complete(prompt, request); }
   catch (error) { services.probe.report({ error: error.code ?? error.name }); if (!input.after) return "done"; }
-  if (answer) services.probe.report({ ok: { text: answer.text, ...("value" in answer ? { value: answer.value } : {}), ...(answer.usage ? { usage: answer.usage } : {}) },
+  if (answer) services.probe.report({ ok: { text: answer.text, ...("value" in answer ? { value: answer.value } : {}), ...(answer.json_invalid ? { json_invalid: answer.json_invalid } : {}), ...(answer.usage ? { usage: answer.usage } : {}) },
     keys: Object.keys(answer).sort() });
   if (input.after) {
     if (answer) await services.probe.hold();
@@ -83,7 +84,7 @@ function standIn(reply: string | ((prompt: string, options: HostTextRequestOptio
  * for the installation (and a probe of the test's own); `invoke` calls through the platform's actions as a person does, `call` calls the
  * worker's handler in the installation's own action with a caller the test shapes (a guard of its own, a cancelled signal), or outside any.
  */
-async function rig(t: TestContext, model = standIn(), options: { instructions?: readonly InstructionPrompt[] } = {}) {
+async function rig(t: TestContext, model = standIn(), options: { instructions?: readonly InstructionPrompt[]; readonly permissionService?: true } = {}) {
   const ext = await codePackageServices(t);
   const directory = mkdtempSync(join(tmpdir(), "sandbox-model-")), file = join(mkdtempSync(join(directory, "board-")), "board.db");
   seedDemoBoard(file);
@@ -92,21 +93,30 @@ async function rig(t: TestContext, model = standIn(), options: { instructions?: 
   const privateStorage = new SqlitePluginPrivateStorage(store.db);
   /** What the plugin wrote to its private values: nothing may land once its call was cancelled or its grant revoked (C-09). */
   const written = () => store.db.prepare("SELECT item_key FROM plugin_private_values").all();
+  // With `permissionService`, the platform's services ask the Host's one permission service, as a Host's platform does (batch 113 P3), and this
+  // platform's supervisor is the partition's enabled set. Without it, a platform with no Home answers from its installation's grants.
+  let supervisor: ReturnType<typeof createPluginPlatform>["supervisor"] | undefined;
+  const permissions = options.permissionService
+    ? createHostPermissions(undefined, hostEnabledPlugins({ projects: { openRuntimes: () => [] }, shelf: () => undefined, beside: () => supervisor ? [supervisor] : [] }))
+    : undefined;
+  if (permissions) t.after(permissions.close);
   const platform = createPluginPlatform({ actions: shared, project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, journal: store,
+    ...permissions ? { servicePermits: servicePermission(() => permissions.service, DEMO_PROJECT_ID) } : {},
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     ui: new UiHost(), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
     home: { directory, completeText: () => model.complete, consents: new MemoryPluginConsentLedger(),
-      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); } } });
+      assertStorageOwner: () => { throw new Error("this platform holds no Home storage owner"); }, storedServiceAllows: () => undefined } });
+  supervisor = platform.supervisor;
   t.after(() => { store.close(); rmSync(directory, { recursive: true, force: true }); });
   const outcomes: Outcome[] = [], refused: string[][] = [];
   const answered = { resolve: () => {}, promise: Promise.resolve() }, held = Promise.withResolvers<void>();
   const probe = { report(outcome: Outcome) { outcomes.push(outcome); }, refused(list: string[]) { refused.push(list); },
     async hold() { answered.resolve(); await held.promise; } };
   const state: { install_id?: string; model?: PluginModelClient; started?: StartedPackage } = {};
-  const manifest: PluginManifest = { plugin_uuid: PLUGIN_ID, version: "1.0.0", name: "Model probe", kind: "app", publisher: { publisher_id: "molis", signature: "probe-sbxmodel" },
+  const manifest: PluginManifest = { plugin_uuid: PLUGIN_ID, name: "Model probe", kind: "app", publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], permissions: [{ permission: MODEL_INVOKE, reason: "让模型把材料压成一句话" }, { permission: "storage:private", reason: "记下结果" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ASK, SERIAL, PLAIN] };
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [ASK, SERIAL, PLAIN] };
   const definition = { manifest, execution: "sandbox", instructions: options.instructions ?? [summarize, tone],
     async start(context) {
       const model = context.services?.model ?? assert.fail("this start was given no services.model");
@@ -134,12 +144,15 @@ async function rig(t: TestContext, model = standIn(), options: { instructions?: 
     return outcomes.at(-1)!;
   }
   const waitAnswered = () => { const next = Promise.withResolvers<void>(); Object.assign(answered, next); return next.promise; };
-  return { directory, model, platform, started, state, outcomes, refused, written, invoke, call, waitAnswered, release: () => held.resolve() };
+  /** The person turns a platform service off for this plugin in the permission service (C-09). */
+  const turnOff = (permission: string) => permissions!.service.patchToggle({ principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID },
+    { scope: { kind: "partition", partitionId: DEMO_PROJECT_ID }, subjectKey: `plugin:${PLUGIN_ID}`, capability: capability.service(permission), enabled: false });
+  return { directory, model, platform, started, state, outcomes, refused, written, invoke, call, waitAnswered, turnOff, release: () => held.resolve() };
 }
 
 /** The person's own version of the plugin's `summarize` instruction, written where "Prompt 与 Character" keeps it. */
 function personsInstruction(directory: string, body: string) {
-  const db = new DatabaseSync(join(directory, "agent-definitions", "agent-definitions.db"));
+  const db = new DatabaseSync(join(directory, "home", "home.db"));
   try {
     db.prepare("INSERT INTO prompt_overrides(key, revision, base_version, body, updated_at, actor_id) VALUES (?,?,?,?,?,?)")
       .run(`${PLUGIN_ID}/summarize`, 1, 1, body, new Date().toISOString(), "person");
@@ -167,8 +180,13 @@ test("S-66 RAC-232 the Host's own client refuses a request outside the plugin's 
   assert.deepEqual(await r.invoke({}, SERIAL), { error: "plugin.model_action_not_concurrent" }, "an action that does not wait for the model");
   assert.deepEqual(await r.invoke({}, PLAIN), { error: "plugin.model_permission_undeclared" }, "an action that does not declare model:invoke");
   assert.deepEqual(await r.call({}, { outside: true }), { error: "plugin.model_action_required" }, "no action at all (the start, a route, a timer)");
-  assert.deepEqual(await r.call({}, { caller: { permissions: [] } }), { error: "actions.forbidden" }, "a call that does not carry model:invoke");
   assert.equal(r.model.calls.length, 0, "none of them reached the model");
+  // Batch 113 P3 (总规范 §5.9 统筹口径二十四, 统筹 12-05): what the call carries no longer stands in for the person's switch. The person turns
+  // model:invoke off for this plugin in the permission service: its request is refused and the model is not asked.
+  const off = await rig(t, standIn(), { permissionService: true });
+  await off.turnOff(MODEL_INVOKE);
+  assert.deepEqual(await off.call({}), { error: "plugin.grant_denied" }, "the person turned model:invoke off for this plugin");
+  assert.equal(off.model.calls.length, 0, "it did not reach the model");
 });
 
 test("S-66 RAC-232 a call cancelled or revoked before the model is asked, or while it answers, gets no answer", { timeout: 60_000 }, async t => {
@@ -180,8 +198,9 @@ test("S-66 RAC-232 a call cancelled or revoked before the model is asked, or whi
   let asks = 0;
   assert.deepEqual(await r.call({}, { caller: { beforeEffect: async () => { if (++asks > 2) await cancelled(); } } }), { error: "actions.cancelled" }, "authority gone while the model answered");
   assert.equal(r.model.calls.length, 1, "the model answered, and the answer was kept from the plugin");
+  // An answer that is not JSON is not a refusal: it was asked for and paid for, so it reaches the plugin as text (decision 70).
   const j = await rig(t, standIn("not json at all"));
-  assert.deepEqual(await j.invoke({ data: "x", output: "json" }), { error: "plugin.model_output_invalid" }, "the output is not JSON");
+  assert.deepEqual((await j.invoke({ data: "x", output: "json" }) as { ok: unknown }).ok, { text: "not json at all", json_invalid: true }, "the output is not JSON");
 });
 
 test("S-66 RAC-233 a request names an instruction the definition registered and carries no prompt: the person's version is what is sent, an unregistered or another owner's is refused", { timeout: 60_000 }, async t => {

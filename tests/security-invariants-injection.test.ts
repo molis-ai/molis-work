@@ -201,7 +201,7 @@ test("S-13 the contextual judgment reads the selection as declared one-line mate
 
   // 3. The material is never part of the questions: those are the host's own words and the candidates' declared titles.
   const candidates: ContextualCandidate[] = ["a", "b"].map(name => ({ key: `frag.${name}`, offer_id: name, title: `动作 ${name}`, intent: "understand", apply: "result", hint: `提示 ${name}`,
-    source: { capability_id: "pages.fragment.offers", version: 1, provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" }, action: { capability_id: "pages.ai", version: 1, provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
+    source: { capability_id: "pages.fragment.offers", provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" }, action: { capability_id: "pages.ai", provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
     provider_title: "Pages", available: true }));
   const unavailable: ContextualCandidate = { ...candidates[0]!, key: "frag.off", offer_id: "off", available: false, reason: "已停用" };
   const questions = JSON.stringify(judgmentQuestions([...candidates, unavailable], focus));
@@ -344,7 +344,7 @@ test("S-13 Todo organizer materials reach the model only as fenced JSON under th
 
 /** The person's own version of a registered instruction: a row in the Home's agent-definitions store, which every call reads. */
 function personEdits(home: string, owner: string, promptId: string, body: string) {
-  const db = new DatabaseSync(join(home, "agent-definitions", "agent-definitions.db"));
+  const db = new DatabaseSync(join(home, "home", "home.db"));
   try {
     db.prepare("INSERT INTO prompt_overrides(key, revision, base_version, body, updated_at, actor_id) VALUES (?,?,?,?,?,?)")
       .run(`${owner}/${promptId}`, 1, 1, body, new Date().toISOString(), "person");

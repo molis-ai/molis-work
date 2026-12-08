@@ -1,10 +1,10 @@
-import { isInstalledPackage, isPersonalSkillPack, type InstalledPackageRepair } from './installed-plugin-common.js';
+import { hasStoredPackage, isPersonalSkillPack, type InstalledPackageRepair } from './installed-release.js';
 import { PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { PluginPackageStore } from "./plugin-package-store.js";
 import { registeredInstallationManifest } from "./ui-text-provider.js";
 import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginErrors, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { observeReviewSettlements, type AgentWritePlaces } from "./review-settlement-events.js";
@@ -13,15 +13,17 @@ import { ensureInstalledPlugins, runningInstalledPlugins } from "./installed-plu
 import { installedPluginEntries, installedPluginManifest } from "./plugin-installation-directory.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import type { InstalledPluginEntry } from "./plugin-installed-view.js";
-import type { InstalledRelease, PackageInstallChoices } from "./installed-release.js";
+import type { InstalledRelease } from "./installed-release.js";
 import type { LocalHost } from "./local-host.js";
 import type { MolisWorkLocalHost, MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host.js";
-import { ensureProjectPlugins, refreshRunningProjectPlugins, runningProjectPlatform, type ProjectPluginState } from "./project-plugins.js";
+import { ensureProjectPlugins, refreshRunningProjectPlugins, runningProjectPluginState, type ProjectPluginState } from "./project-plugins.js";
 import { partitionMembersMoved } from "./project-workspace-actions.js";
 import { hostLog } from "./host-log.js";
-import { acceptDemoProjectRequirements } from "./plugin-demo-seed.js";
 import { hostDependencyCheck } from "./plugin-actions-client.js";
-import type { HomePluginHost } from "./home-plugins.js";
+import type { ShelfPart } from "./shelf-part.js";
+import { withReadOnlyHomePluginStore } from "./home-plugin-store.js";
+import { readPluginRuntimeRecords } from "@molis-ai/molis-work-plugin-runtime";
+import { perPartitionPlugins } from "./partition-plugin-host.js";
 import type { ProjectPackageControl } from "./plugin-install-service.js";
 import type { PartitionMembers } from "./installed-plugin-host.js";
 import type { SurfaceInstallCatalog } from "./surface-installation.js";
@@ -30,7 +32,7 @@ import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import { projectReachStamp } from "./project-action-availability.js";
 import { personalSpaceMembershipOf, readPartitionMembership, readPartitionPluginMembershipSet, type PartitionMembershipRead } from "./project-plugin-enablement.js";
 import { controlOutcome, type PackageControlOutcome } from "./uninstall-retained.js";
-import { isPendingUninstall } from "./installed-plugin-lifecycle.js";
+import { isPendingUninstall } from "./installed-release.js";
 import { runningPluginTextIn } from "./running-plugin-text.js";
 
 /**
@@ -43,13 +45,15 @@ export interface ProjectPluginHost {
   readonly options: MolisWorkLocalHostOptions;
   agents(): AgentHostComposition | undefined;
   ownerClosing?(): boolean;
-  /** The Home's plugin host, which runs a package that asks for the Home (BL-628); none when the Host has no Home. */
-  homePlugins(): HomePluginHost | undefined;
+  /** The Host's permission service for the platform services a partition's plugins use (batch 113 P3); required, so a partition never answers from the installation's grants. */
+  servicePermits(projectId: string): NonNullable<import("./project-plugins.js").ProjectPluginPorts["servicePermits"]>;
+  /** Shelf, the platform part the Host mounts in its Home (`ShelfPart`); none when the Host has no Home. */
+  shelf(): ShelfPart | undefined;
   /** The project catalog, which holds what each partition enables (`partition_plugins`); none before the Host bound its Home. */
   catalog?(): LocalWebCatalogRunner | undefined;
 }
 
-/** What a partition enables, read from the project catalog: where a signed package counts as installed (batch 109-3). */
+/** What a partition enables, read from the project catalog: where a package counts as installed (batch 109-3). */
 const catalogProject = (catalog: { listPartitions(): readonly { project_id: string }[] }, projectId: string) => catalog.listPartitions().some(row => row.project_id === projectId);
 
 /**
@@ -156,7 +160,8 @@ export async function withPreparedProject<Result>(source: ProjectPluginHost, ref
   operation: (runtime: MolisWorkProjectRuntime) => Result | Promise<Result>, activatePlugins = false): Promise<Result> {
   if (inLanguagePreview()) {
     const result = await source.host.withExistingRuntime(reference, async runtime => {
-      if (!await runningProjectPlatform(runtime.store, runtime.project_id)
+      const state = await runningProjectPluginState(runtime.store, runtime.project_id);
+      if (!state || state.error
         || source.options.homeDirectory && !await runningInstalledPlugins(runtime.store, runtime.project_id)) throw languagePreviewUnavailable();
       return { value: await operation(runtime) };
     });
@@ -175,7 +180,8 @@ export async function prepareInstalledPlugins(source: ProjectPluginHost, referen
   // The installed plugins run on the project's platform (47-1 B): one that did not start runs none of them, and its page says why.
   // Preparing reads never starts the project's plugins: only a caller that activates them (or a platform already running) brings them in,
   // so a page's several prepared reads do not each re-read the project's plugin list either.
-  const ready = opened ? !!opened.platform : !!await runningProjectPlatform(runtime.store, runtime.project_id);
+  const state = opened ?? await runningProjectPluginState(runtime.store, runtime.project_id);
+  const ready = !!state && !state.error;
   if (!ready) return;
   await (await installedPluginsOf(source, reference, runtime, true)).refreshPublicActions();
 }
@@ -198,7 +204,7 @@ async function installedPluginsOf(source: ProjectPluginHost, reference: LocalHos
   const membership = partitionMembership(source, runtime.project_id);
   return ensureInstalledPlugins({ store: runtime.store, projectId: runtime.project_id, homeDirectory: options.homeDirectory!, actorId: LOCAL_PERSON_ACTOR_ID, ...membership ? { membership } : {},
     routePrefix: options.projectRoutePrefix?.(reference.project_id) ?? `/projects/${encodeURIComponent(reference.project_id)}`,
-    dependencyCheck: hostDependencyCheck(host.client(reference)),
+    dependencyCheck: hostDependencyCheck(host.client(reference)), servicePermits: source.servicePermits(runtime.project_id),
     actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: reference.project_id,
       // This internal directory is already in a prepared Host; recursing through the public entry would wait on itself.
       inspect: caller => host.inspectActions(caller, reference) } });
@@ -207,8 +213,8 @@ async function installedPluginsOf(source: ProjectPluginHost, reference: LocalHos
 const projectScopeOpen = (source: ProjectPluginHost, projectId: string) => !source.ownerClosing?.() && source.host.lifecycle() === "running"
   && source.host.projects().some(row => row.project_id === projectId && row.state !== "closing");
 
-/** Installs a release read from a signed package in the project the person is in; the project's installed plugins are the ones that run it. */
-export async function installPackageInProject(source: ProjectPluginHost, projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, choices?: PackageInstallChoices): Promise<void> {
+/** Installs a release read from a package in the project the person is in; the project's installed plugins are the ones that run it. */
+export async function installPackageInProject(source: ProjectPluginHost, projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void): Promise<void> {
   const reference = source.host.projects().find(row => row.project_id === projectId);
   if (!reference || !source.options.homeDirectory) throw new ActionError("actions.scope_mismatch", "安装需要一个打开的项目");
   await source.host.withRuntime(reference, async runtime => {
@@ -217,10 +223,20 @@ export async function installPackageInProject(source: ProjectPluginHost, project
     const scopeOpen = () => projectScopeOpen(source, projectId);
     let companions = false;
     const enableHere = enableInPartition(source, projectId, members => { companions ||= members.builtins; }), onlyHere = leaveOtherPartitions(source, projectId);
-    await installed.installPackage(release, { consent: true, assertCurrent, scopeOpen, complete, ...choices, ...enableHere ? { enableHere } : {}, ...onlyHere ? { onlyHere } : {} });
+    await installed.installPackage(release, { consent: true, assertCurrent, scopeOpen, complete, ...enableHere ? { enableHere } : {}, ...onlyHere ? { onlyHere } : {} });
     // A built-in plugin it enabled with it starts now; one that does not start yet starts on the project's next request, the install stands.
     if (companions) await refreshRunningProjectPlugins(runtime.store, projectId)
       .catch(error => hostLog.warn("projects", "project_plugins_refresh_failed", error, { project_id: projectId }));
+  });
+}
+
+/** Reloads a newly installed package in an already-open project runtime so its live activation picks up post-commit grants (e.g. `services.predecessor`). */
+export async function reloadInstalledPackageInProject(source: ProjectPluginHost, projectId: string, pluginId: string): Promise<void> {
+  const reference = source.host.projects().find(row => row.project_id === projectId);
+  if (!reference || !source.options.homeDirectory) return;
+  await source.host.withExistingRuntime(reference, async runtime => {
+    const installed = await runningInstalledPlugins(runtime.store, runtime.project_id);
+    await installed?.reload(pluginId);
   });
 }
 
@@ -246,15 +262,15 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
         if (!record && expected.scope === "project" && installed.platform.runtime.list().some(item => item.plugin_id === pluginId
           && item.install_id === expected.install_id && item.installation_generation === expected.installation_generation && item.state === "uninstalled"))
           throw pluginErrors.state_invalid("这个插件已经卸载，不能再启用；可以重新安装");
-        if (expected.scope !== "project" || !record || record.execution !== "sandbox" || record.install_id !== expected.install_id
-          || record.installation_generation !== expected.installation_generation || record.version !== expected.version
+        if (expected.scope !== "project" || !record || !hasStoredPackage(record) || record.install_id !== expected.install_id
+          || record.installation_generation !== expected.installation_generation
           || record.manifest_digest !== expected.manifest_digest)
           throw new ActionError("actions.provider_replaced", "原项目插件安装已变化，请重新查看");
         return record;
       };
       await caller.beforeEffect();
       const installation = current(), release = installed.packageOf(pluginId);
-      if (!release) throw pluginErrors.state_invalid("这个项目里没有从签名的包装进来的这个插件");
+      if (!release) throw pluginErrors.state_invalid("这个项目里没有从包装进来的这个插件");
       await installed.lifecycle(action, release, { enable: { installation, beforeEffect: caller.beforeEffect, assertCurrent: current } });
       await caller.beforeEffect();
       if (current().state !== "running") throw new ActionError("actions.provider_replaced", "原插件已退出运行，请重新查看");
@@ -273,7 +289,7 @@ export async function controlPackageInProject(source: ProjectPluginHost, project
       return controlOutcome(read()?.state ?? "uninstalled", retained);
     }
     const release = installed.packageOf(pluginId);
-    if (!release) throw pluginErrors.state_invalid("这个项目里没有从签名的包装进来的这个插件");
+    if (!release) throw pluginErrors.state_invalid("这个项目里没有从包装进来的这个插件");
     input.assertCurrent?.();
     await installed.lifecycle(action, release, {});
     // The person's 「停用」 is kept in this partition's member row (user decision 2026-11-28): it stays off here after a Host restart until
@@ -292,8 +308,8 @@ export async function repairInstalledPackage(source: ProjectPluginHost, input: I
     caller.signal?.throwIfAborted();
     requireSynchronous(caller.assert_authority_current?.());
   };
-  // A signed package runs in a partition (batch 109-3): there is no Home installation to repair.
-  if (input.expected_installation.scope === "home") throw new ActionError("actions.scope_mismatch", "签名包只装在空间里");
+  // A package runs in a partition (batch 109-3): there is no Home installation to repair.
+  if (input.expected_installation.scope === "home") throw new ActionError("actions.scope_mismatch", "插件包只装在空间里");
   const reference = source.host.projects().find(row => row.project_id === caller.project_id);
   if (!reference || !source.options.homeDirectory) throw new ActionError("actions.scope_mismatch", "需要一个打开的项目");
   return source.host.withRuntime(reference, async runtime => {
@@ -309,8 +325,6 @@ export async function repairInstalledPackage(source: ProjectPluginHost, input: I
 
 /** A catalog only sees an open scope; this never starts its Runtime or asks what a caller may invoke. */
 export async function installationPresentationCatalog(source: ProjectPluginHost, projectId: string | null): Promise<SurfaceInstallCatalog> {
-  const home = source.homePlugins();
-  if (projectId === null && home) return home.installationScope.catalog();
   const reference = source.host.projects().find(row => row.project_id === projectId);
   const catalog = reference && await source.host.withExistingRuntime(reference, runtime => ({
     projectId: runtime.project_id, home: source.options.homeDirectory, db: runtime.store.db, registry: source.host.actionRegistry(reference),
@@ -339,53 +353,55 @@ export async function installedPluginsInProject(source: ProjectPluginHost, proje
     // Why a package of this project is not running, when its plugin host knows; a plugin of the Host's build has none here.
     // An uninstall whose clean-up did not finish stays listed, stopped, so the person can retry it with the same choice (BL-915).
     const pending = (installed?.pendingUninstalls() ?? []).map(record => ({ record, manifest: undefined }));
-    // A signed package is listed where it is installed (enabled in this partition, batch 109-3); the Home's row of one installed elsewhere is not this partition's.
+    // A package is listed where it is installed (enabled in this partition, batch 109-3); the Home's row of one installed elsewhere is not this partition's.
     const here = installed ? new Set(installed.records().map(record => record.plugin_id)) : undefined;
-    const elsewhere = (record: InstalledPluginEntry["record"]) => !!here && isInstalledPackage(record) && record.state !== "uninstalled" && !here.has(record.plugin_id);
+    const elsewhere = (record: InstalledPluginEntry["record"]) => !!here && hasStoredPackage(record) && record.state !== "uninstalled" && !here.has(record.plugin_id);
     return [...installedPluginEntries(runtime.store.db, keptFor).filter(entry => !isPendingUninstall(entry.record) && !elsewhere(entry.record)), ...pending].map(entry => ({ ...entry, recoveryCode: installed?.recoveryErrors.code(entry.record.plugin_id) }));
   });
   return entries;
 }
 
+/** Every row of the Home's one install table, read on the process's held read-only connection; none while the table is not there. */
+export function readHomeInstallRecords(home: string): PluginInstanceRecord[] {
+  return withReadOnlyHomePluginStore(home, db => readPluginRuntimeRecords(db)) ?? [];
+}
+
 /**
- * The plugins that run as the Home's own instance, each with the Manifest the Home runs it by (BL-700) and why it is not running when the Home
- * knows (BL-715).
+ * The Home install table's rows of plugins that do not run in the partitions (a personal Skill pack among them), as the Home reads them: no
+ * project is asked and nothing starts.
  */
-export async function installedHomePlugins(homePlugins: HomePluginHost | undefined, keptFor?: string): Promise<InstalledPluginEntry[]> {
-  if (!homePlugins) return [];
-  await homePlugins.ready();
-  return observedHomePlugins(homePlugins, keptFor);
+export function installedHomePlugins(home: string | undefined, keptFor?: string): InstalledPluginEntry[] {
+  if (!home) return [];
+  const partitioned = perPartitionPlugins(home);
+  return observedHomeRows(readHomeInstallRecords(home).filter(record => !partitioned.has(record.plugin_id)), keptFor);
 }
 
 /**
  * 「个人空间里的插件」 on the Host settings door (`plugins.home.installed.list@1`): the Home's one install table lists every partition's
- * installations. Its registered surfaces, personal partition members and personal Skill packs are selected by the same membership
- * check the Home kit and Skill catalog use.
+ * installations. Personal partition members and personal Skill packs are selected by the same membership check the Home kit and Skill
+ * catalog use. Shelf is a platform part, never one of them.
  */
 export async function personalSpacePlugins(source: ProjectPluginHost, keptFor?: string): Promise<InstalledPluginEntry[]> {
-  const homePlugins = source.homePlugins(), home = source.options.homeDirectory;
-  const rows = await personalSpacePluginRows(homePlugins, home, keptFor);
-  if (!homePlugins || !rows.length) return rows;
-  const homeOwn = new Set(homePlugins.registered().map(entry => entry.manifest.plugin_uuid));
+  const home = source.options.homeDirectory;
+  const rows = personalSpacePluginRows(home, keptFor);
+  if (!rows.length) return rows;
   const membership = await readPartitionPluginMembershipSet(home, PERSONAL_SPACE_PROJECT_ID);
-  return rows.filter(({ record, manifest }) => personalSpaceMembershipOf(record, {
-    homeOwn, membership, isPersonalSkill: isPersonalSkillPack(manifest),
-  }));
+  return rows.filter(({ record, manifest }) => personalSpaceMembershipOf(record, { membership, isPersonalSkill: isPersonalSkillPack(manifest) }));
 }
 
 /** A personal-space read includes installations with a library per partition. Their install record lives in the same Home table. */
-export async function personalSpacePluginRows(homePlugins: HomePluginHost | undefined, home?: string, keptFor?: string): Promise<InstalledPluginEntry[]> {
-  if (!homePlugins) return [];
-  const platform = await homePlugins.ready();
-  const packages = home ? new PluginPackageStore(home) : undefined;
-  return observedHomePlugins(homePlugins, keptFor, platform.runtime.list()).map(({ record, manifest }) => ({
-    record, manifest: manifest ?? registeredInstallationManifest(record) ?? packages?.installedManifest(record),
+export function personalSpacePluginRows(home?: string, keptFor?: string): InstalledPluginEntry[] {
+  if (!home) return [];
+  const packages = new PluginPackageStore(home);
+  return observedHomeRows(readHomeInstallRecords(home), keptFor).map(({ record }) => ({
+    record, manifest: registeredInstallationManifest(record) ?? packages.installedManifest(record),
   }));
 }
 
-export function observedHomePlugins(homePlugins: HomePluginHost, keptFor?: string, records = homePlugins.installations()): InstalledPluginEntry[] {
+/** The rows a Home read lists: what is installed, an uninstall still pending, and the one kept for `keptFor`. */
+function observedHomeRows(records: readonly PluginInstanceRecord[], keptFor?: string): InstalledPluginEntry[] {
   return records.filter(record => record.state !== "uninstalled" || isPendingUninstall(record) || (record.plugin_id === keptFor && record.retain_private_data))
-    .map(record => ({ record, manifest: homePlugins.manifest(record.plugin_id) }));
+    .map(record => ({ record, manifest: undefined }));
 }
 
 /** The project's built-in Runtime plugins (Coding, Files, Git, ...): started once per project, their actions registered. */
@@ -405,8 +421,9 @@ function projectPluginPorts(source: ProjectPluginHost, reference: LocalHostProje
   const agents = () => source.agents();
   return {
     store: runtime.store, artifacts: runtime.artifacts, processItems: runtime.processItems, projectId: runtime.project_id, actorId: LOCAL_PERSON_ACTOR_ID, homeDirectory: options.homeDirectory,
-    dependencyCheck: hostDependencyCheck(host.client(reference)),
-    ...(source.localHost ? { acceptDemoRequirements: items => acceptDemoProjectRequirements(source.localHost!, reference, items) } : {}),
+    dependencyCheck: hostDependencyCheck(host.client(reference)), servicePermits: source.servicePermits(runtime.project_id),
+    ...(source.localHost && options.membersWithoutCatalog === "every shipped plugin"
+      ? { consentEveryMember: (ids: readonly string[]) => source.localHost!.recordPersonEnabledConsent(runtime.project_id, ids) } : {}),
     actions: { registry: host.actionRegistry(reference), client: { ...host.actionClient(reference), ...host.syncActionClient(reference) }, scenes: host.sceneClient(reference), project_id: reference.project_id },
     ...(agents() ? { observeReviewSettlements: listener => observeReviewSettlements(agents()!.agentHost.reviews, runtime.project_id, listener,
       agentWritePlaces(source, runtime.project_id)), observeContinuations: listener => agentContinuationStarts(agents()!.agentHost).observeProject(runtime.project_id, listener) } : {}),

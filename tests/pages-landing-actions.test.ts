@@ -14,7 +14,7 @@ import { initializeBoard } from "./fixtures/goals-board.js";
 // specs/context-program §21.8 step 4 (W3-B1): Pages' three 「放进左边」 writes at the landing the page reported.
 const paragraph = (text: string) => ({ type: "paragraph", content: [{ type: "text", text }] });
 const doc = (...texts: string[]) => ({ type: "doc" as const, content: texts.map(paragraph) });
-const landing = (mode: "insert" | "replace" | "quote"): ActionReference => ({ capability_id: `pages.landing.${mode}`, version: 1 });
+const landing = (mode: "insert" | "replace" | "quote"): ActionReference => ({ capability_id: `pages.landing.${mode}` });
 type Block = { type: string; text?: string; content?: Block[] };
 const inline = (node: Block): string => node.text ?? (node.content ?? []).map(inline).join("");
 /** Each top-level block as its text; a quote as "> " and its paragraphs joined by " | ". */
@@ -42,7 +42,7 @@ test("Pages declares three attaches on its own documents, each taken back by pag
       ["pages.landing.quote", "quote", ["cursor", "end"], "pages_document", "pages.revert"],
       ["pages.landing.replace", "replace", ["selection"], "pages_document", "pages.revert"],
     ]);
-    assert.deepEqual(inspectActionDeclarations(pages.map(({ capability_id, version, operation, action }) => ({ capability_id, version, operation, action })), undefined), []);
+    assert.deepEqual(inspectActionDeclarations(pages.map(({ capability_id, operation, action }) => ({ capability_id, operation, action })), undefined), []);
   });
 });
 
@@ -102,7 +102,7 @@ test("W3-B1 step 6: /api/contextual/attach writes only once the landing object i
       object: { kind: "pages_document", id: document.id, title: "Notes" }, targets: [{ kind: "text_range", role: "paragraph", text: "", anchor: 6, head: 6 }] };
     const asked: unknown[] = [];
     const serve = async (confirm: ((picked: readonly { kind: string; id: string }[], kinds: readonly string[]) => Promise<boolean[]>) | undefined) => {
-      const ports = { scope: "a", actor_id: "user", actions: () => ({ discover: () => client.discover(caller), invoke: (reference: ActionReference, input: unknown) => client.invoke(caller, reference, input) }),
+      const ports = { scope: "a", actor_id: "user", actions: () => ({ discover: async () => client.discover(caller), invoke: (reference: ActionReference, input: unknown) => client.invoke(caller, reference, input) }),
         ...(confirm ? { confirmReferences: async (picked: readonly { kind: string; id: string }[], kinds: readonly string[]) => { asked.push([picked, kinds]); return confirm(picked, kinds); } } : {}) };
       const server = createServer((request, response) => { void handleContextualHttp(request, response, new URL(request.url!, "http://local"), ports); });
       await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));

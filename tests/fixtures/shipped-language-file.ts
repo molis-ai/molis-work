@@ -6,8 +6,8 @@ import type { UiFileResult, UiLocalePack, UiProjectedLocalePack } from "@molis-a
 import { parseLocalePack, platformTextOwner, pluginTextOwner, projectedLocalePack, type LocalePackOptions, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
-/** The platform's own owners of words, keyed by the last segment of their names (`workbench`, `im-ui`, `system.shelf`). */
-const PLATFORM_OWNERS = new Set(["workbench", "im-ui", "system.shelf"]);
+/** The platform's own owners of words, keyed by the last segment of their names (`workbench`, `system.shelf`). */
+const PLATFORM_OWNERS = new Set(["workbench", "system.shelf"]);
 
 /**
  * A built-in's Manifest beside its `locales/` (`src/manifest.ts`, or a Module's `src/surface/manifest.ts`), read from its source with the

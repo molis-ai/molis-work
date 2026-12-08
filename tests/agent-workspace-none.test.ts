@@ -25,7 +25,7 @@ function fixture(workspaceNone = true, selectModel?: () => Promise<void>) {
     stored.get(input.session_id)!.runs.push({ ref, frozen: input.provenance.frozen, started_at: input.provenance.started_at, task: input.task,
       events: [{ type: "text-delta", text: "A grounded finding" }, { type: "completed" }] });
     return { run: { ref: { id: ref.run_id }, subscribe(fn) { fn({ type: "text-delta", text: "A grounded finding" }); fn({ type: "completed" }); return () => {}; }, async cancel() {} },
-      control: { state: "completed", stop() {}, pause() {}, resume() {}, steer() {}, subscribe() { return () => {}; } } };
+      control: { state: "completed", stop() {}, pause() {}, resume() {}, async steer() { return { steerId: "s", replayed: false }; }, subscribe() { return () => {}; } } };
   }, async shutdown() {} };
   const make = () => { const adapter = new PrologueAgentAdapter({ runtime, async modelConfiguration() { await selectModel?.(); return { protocol: "anthropic-compatible", endpoint: "https://model.example/messages", model: "fixture", credential_ref: "fixture" }; } }); const host = new AgentHost(); host.register(adapter); return { host, adapter }; };
   return { ...make(), make, starts, stored };
@@ -123,7 +123,7 @@ test("no workspace is an immutable declared role and session contract, never a c
   await assert.rejects(f.host.createSession("prologue", { ...owner, workspace: "none", role_id: "analyst", directory, title: "Bad" } as never, authority), /不能携带目录/);
   const session = await f.host.createSession("prologue", { ...owner, workspace: "none", role_id: "analyst", title: "Analysis" }, authority);
   const request: AgentStartRequest = { ...owner, workspace: "none", session, role_id: "analyst", task: "Analyze" };
-  for (const extra of [{ directory }, { action_tools: [{ capability_id: "a", version: 1, provider_id: "p" }] }, { mcp_sources: [{}] }, { skills: [{}] }, { subagent_workspaces: [{}] }]) {
+  for (const extra of [{ directory }, { action_tools: [{ capability_id: "a", provider_id: "p" }] }, { mcp_sources: [{}] }, { skills: [{}] }, { subagent_workspaces: [{}] }]) {
     await assert.rejects(f.host.start("prologue", { ...request, ...extra } as never, authority), /不能选择/);
   }
   for (const field of ["project_id", "plugin_id", "install_id", "actor_id"] as const) await assert.rejects(f.host.start("prologue", { ...request, [field]: "foreign" }, authority), /原会话/);

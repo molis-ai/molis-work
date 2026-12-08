@@ -9,7 +9,7 @@ import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, typ
 import { placementActions, type PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import { ONBOARDING_DRAFT_PART_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 import { TODO_ORGANIZE_MATERIAL_CHARS, TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo/contract";
-import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openPagesStore, openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { todoOrganizeActions } from "@molis-ai/molis-work-plugin-todo";
 import { MolisWorkLocalHost, installHostUiText, molisWorkHostProjectReference, onboardingTakers, runWithLocale } from "@molis-ai/molis-work-app-local-host";
@@ -23,7 +23,7 @@ installHostUiText();
 type Body = (t: TestContext) => unknown;
 function test(name: string, options: { timeout?: number } | Body, body?: Body) {
   const [settings, run] = typeof options === "function" ? [{}, options] : [options, body!];
-  return nodeTest(name, settings, t => runWithLocale("zh", () => run(t)));
+  return nodeTest(name, settings, t => runWithLocale("zh", () => run(t)) as void | Promise<void>);
 }
 
 const MAIL = "小王你好，请周五前发新版方案，预算等小李确认。另外，下周的团建改到周四，大家知悉。";
@@ -123,7 +123,7 @@ test("when the drafts cannot be made, the overview still comes and the project i
 });
 
 // The kernel refuses an action it has not registered; the platform no longer discovers first, so the refusal is the kernel's own words.
-const MISSING_DRAFTER = /能力未注册或版本已失效/u;
+const MISSING_DRAFTER = /能力未注册或已失效/u;
 for (const mode of ["missing", "cancelled"] as const) {
   test(`PG031-F01 ${mode} Todo drafting stays visible beside the overview and writes no drafts or items`, async t => {
     let calls = 0;
@@ -188,7 +188,7 @@ test("ONB-LIM-05 todo drafts come in batches of 50 materials, a long one in part
     return fakeBoundActionClient({
       discover: () => client.discover(),
       invoke: (action, input, control) => {
-        assert.deepEqual([action.capability_id, action.version, action.provider_id], ["todo.onboarding.draft", 1, TODO_PLUGIN_ID]);
+        assert.deepEqual([action.capability_id, action.provider_id], ["todo.onboarding.draft", TODO_PLUGIN_ID]);
         titles.push((input as { title: string }).title);
         return client.invoke(action, input, control);
       },
@@ -199,9 +199,8 @@ test("ONB-LIM-05 todo drafts come in batches of 50 materials, a long one in part
   assert.equal(ready.phase, "review", ready.error ?? "");
   assert.equal(ready.drafts?.status, "ready", ready.drafts?.error ?? "");
   assert.equal(ready.drafts!.total, 3); assert.equal(ready.drafts!.batches.length, 3);
-  // PG031-F01: the original independent timeout/cancellation window for each real batch. (Before batch 44 the Host also discovered Todo's
-  // organizer once; the platform now calls the action the taker declares, so there is no discovery to count.)
-  assert.equal(signals.length, 3); assert.equal(new Set(signals).size, 3);
+  // Decision 70 (D-30): every batch receives the caller's cancellation signal with no artificial per-batch wall-clock cap.
+  assert.equal(signals.length, 3); assert.ok(signals.every(one => one === signals[0] && one instanceof AbortSignal));
   assert.equal(ready.drafts!.timing.calls, 3, "ONB-LIM-10 each todo batch's call is timed, so the page can say how long the rest may take");
   assert.ok(prompts.some(prompt => prompt.includes("Long · 第 3 / 3 部分")), "the long material goes in parts Todo reads whole");
   assert.deepEqual(titles, [1, 2, 3].map(k => `开始使用时整理的待办（第 ${k} / 3 批）`));

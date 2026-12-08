@@ -19,6 +19,7 @@ import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 const controlToken = "artifact-import-test-control-token-0123456789";
 const markdown = "# 导入验收\n\n保留中文正文和 **Markdown**。\n\n<script>importAttack()</script>\n";
@@ -55,7 +56,7 @@ async function fixture(t: test.TestContext, { pages = false } = {}) {
   };
   t.after(async () => { await stop(); store.close(); await rm(directory, { recursive: true, force: true }); });
   await start();
-  const headers = (key = randomUUID()) => ({
+  const headers = (key: string = randomUUID()) => ({
     "content-type": "application/json", origin, "accept-language": "zh",
     "x-molis-work-control-token": controlToken, "x-molis-work-idempotency-key": key,
   });
@@ -63,7 +64,7 @@ async function fixture(t: test.TestContext, { pages = false } = {}) {
     method: "POST", headers: headers(key), body: JSON.stringify(body),
   });
   const rawPost = (body: string | Buffer, requestHeaders: Record<string, string>) => fetch(origin + "/api/artifacts/import", {
-    method: "POST", headers: requestHeaders, body,
+    method: "POST", headers: requestHeaders, body: body as BodyInit,
   });
   // The 成果 surface as the workbench reads it; a person's direct visit is redirected into the workbench (checked below).
   const get = (path: string, extraHeaders: Record<string, string> = {}) => fetch(origin + path, { headers: { "accept-language": "zh", "x-molis-work-fragment": "artifact-workbench", ...extraHeaders } });
@@ -130,7 +131,7 @@ test("document file HTTP import registers, previews, exports, reuses and survive
   assert.equal(importedAgain.status, 200);
   assert.deepEqual(await importedAgain.json(), { ...imported, reused: true });
   const after = boardSnapshot(store, DEMO_PROJECT_ID);
-  for (const field of ["goals", "evidence", "runs", "reviews"] as const) assert.deepEqual(after[field], before[field]);
+  for (const field of ["goals", "evidence", "runs", "reviews"] as const) assert.deepEqual((after as unknown as Record<string, unknown>)[field], (before as unknown as Record<string, unknown>)[field]);
 });
 
 test("SLIM-20 file imports keep the full title on text and original-file versions", async t => {
@@ -391,7 +392,7 @@ test("external document snapshots preserve exact old versions and isolate the sa
     document = { ...document, source_id: sourceUrl, source_url: sourceUrl, content: "非 HTTP 来源仍可阅读正文" };
     const unsafe = await importArtifactDocument(input, ports);
     const unsafePath = `/artifacts/${encodeURIComponent(unsafe.artifact_id)}/versions/${unsafe.version}`;
-    for (const extraHeaders of [{}, { "x-molis-work-fragment": "frame-block" }]) {
+    for (const extraHeaders of [{}, { "x-molis-work-fragment": "frame-block" }] as Array<Record<string, string>>) {
       const response = await get(unsafePath, extraHeaders);
       assert.equal(response.status, 200);
       const html = await response.text();
@@ -443,7 +444,7 @@ test("catalog project HTTP imports keep independent snapshots and all read paths
   await mkdir(outputFolder, { recursive: true });
   await writeFile(join(outputFolder, "result.txt"), "Explicit configured workspace result");
   for (const project of [alpha, beta]) catalog.changeDirectories({ project_id: project.project_id, actor_id: "fixture-user",
-    change: { kind: "set_output", target: { workspace_path: outputFolder } }, expected_revision: catalog.projectDirectories(project.project_id).revision });
+    change: { kind: "set_default", target: { workspace_path: outputFolder } }, expected_revision: catalog.projectDirectories(project.project_id).revision });
   catalog.close();
   server = createMolisWorkWebServer({ homeDirectory: directory, projectRoot: directory, controlToken });
   await new Promise<void>(resolve => server!.listen(0, "127.0.0.1", resolve));
@@ -782,7 +783,7 @@ test("RAC-891 a document import takes only the ways of connecting its integratio
 // closed loop goes through the real `artifacts.import.sources` action in a project of the target Home, with a different default Home
 // standing in: a package attached in this Home that declares a document_import integration appears, its connection becomes a
 // candidate, and both leave when it is detached. The built-in sources stay either way.
-test("RAC-2426 the document import reads the Home registry's document_import integrations through the action, and a detached package leaves", async t => {
+test("RAC-2426 the document import reads the Home registry's document_import integrations through the action, and a detached package leaves", async _t => {
   const home = await mkdtemp(join(tmpdir(), "molis-work-document-registry-"));
   const otherHome = await mkdtemp(join(tmpdir(), "molis-work-document-registry-default-"));
   const before = process.env.MOLIS_WORK_HOME;
@@ -798,7 +799,7 @@ test("RAC-2426 the document import reads the Home registry's document_import int
     // PG-077: Artifacts is a platform provider; the project needs no plugin opt-in.
     catalog.close();
     host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
-    const client = host.actionClient(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id }));
+    const client = typedActionClient(host.actionClient(molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id })));
     const caller = { actor_id: "fixture-user", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: ["artifacts:read"] };
     const sources = async () => client.invoke(caller, artifactsActions.importSources, {});
     const beforeAttach = await sources();
@@ -806,14 +807,14 @@ test("RAC-2426 the document import reads the Home registry's document_import int
       "the built-in document sources are listed by the action");
     assert.equal(Object.hasOwn(beforeAttach.sources, "docimport"), false, "no package declares it before it is attached");
     const registry = await homeIntegrationRegistry(home);
-    const service = { service_id: "docimport-service", title: "Doc import fixture", group_id: "work", summary: "A document source a package declares",
+    const service = { service_id: "docimport-service", title: "Doc import fixture", group_id: "work" as const, summary: "A document source a package declares",
       auth_kind: "token" as const, auth: { methods: [{ kind: "token" as const, label: "Doc import token" }] }, capabilities: [{ label: "文档导入", fulfillment: "live" as const }] };
-    const manifest = { plugin_uuid: "57250966-d199-42e1-a09f-b72ec28a0062", version: "1.0.0", name: "Doc import fixture",
-      kind: "integration" as const, publisher: { publisher_id: "io.example", signature: "example-signature-v1" },
+    const manifest = { plugin_uuid: "57250966-d199-42e1-a09f-b72ec28a0062", name: "Doc import fixture",
+      kind: "integration" as const, publisher: { publisher_id: "io.example" },
       entrypoints: [{ deployment: "local" as const, entrypoint: "./plugin.mjs" }],
-      permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }], capabilities: { provides: [], consumes: [] },
+      permissions: [{ permission: "storage:private", reason: "保存这个插件自己的数据" }], capabilities: { provides: [] },
       artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, runtime: { scope: "home" as const }, connection_services: [service],
-      integrations: [{ integration_id: "docimport", kind: "document_import" as const, service_id: "docimport-service", document_source: "docimport", connection_methods: ["token"] }] };
+      integrations: [{ integration_id: "docimport", kind: "document_import" as const, service_id: "docimport-service", document_source: "docimport", connection_methods: ["token" as const] }] };
     assert.equal(await registry.attach(manifest, "fixture-docimport-install", () => null, () => true), true);
     const attached = await sources();
     assert.equal(attached.sources.docimport, false, "the attached package's source is listed by the action, with no connection yet");

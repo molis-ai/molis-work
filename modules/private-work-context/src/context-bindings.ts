@@ -13,6 +13,14 @@ export interface RuntimeContextSetupRequestRecord {
   project_id: string;
 }
 
+export interface RuntimeWorkspaceDefaultRecord {
+  canonical_path: string;
+  project_id: string;
+  bound_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export class RuntimeContextBindingRepository {
   private readonly references: RuntimeContextProjectReferences;
   constructor(private readonly db: SqliteDatabase, private readonly options: {
@@ -213,10 +221,55 @@ export class RuntimeContextBindingRepository {
     );
   }
 
+  findWorkspaceDefault(canonicalPath: string): RuntimeWorkspaceDefaultRecord | null {
+    const row = this.db.prepare(`
+      SELECT canonical_path, project_id, bound_by, created_at, updated_at
+      FROM runtime_workspace_defaults
+      WHERE canonical_path = ?
+    `).get(canonicalPath) as Record<string, unknown> | undefined;
+    return row ? {
+      canonical_path: String(row.canonical_path),
+      project_id: String(row.project_id),
+      bound_by: String(row.bound_by),
+      created_at: String(row.created_at),
+      updated_at: String(row.updated_at),
+    } : null;
+  }
+
+  upsertWorkspaceDefault(input: {
+    canonical_path: string;
+    project_id: string;
+    bound_by: string;
+    now: string;
+  }): { previous_project_id: string | null } {
+    return this.db.transaction(() => {
+      this.options.assertProject(input.project_id);
+      const existing = this.findWorkspaceDefault(input.canonical_path);
+      this.db.prepare(`
+        INSERT INTO runtime_workspace_defaults (
+          canonical_path, project_id, bound_by, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(canonical_path) DO UPDATE SET
+          project_id = excluded.project_id,
+          bound_by = excluded.bound_by,
+          updated_at = excluded.updated_at
+      `).run(input.canonical_path, input.project_id, input.bound_by, input.now, input.now);
+      return { previous_project_id: existing?.project_id ?? null };
+    }).immediate();
+  }
+
+  removeWorkspaceDefault(canonicalPath: string, projectId?: string): boolean {
+    const result = projectId === undefined
+      ? this.db.prepare("DELETE FROM runtime_workspace_defaults WHERE canonical_path = ?").run(canonicalPath)
+      : this.db.prepare("DELETE FROM runtime_workspace_defaults WHERE canonical_path = ? AND project_id = ?").run(canonicalPath, projectId);
+    return result.changes > 0;
+  }
+
   removeProjectFacts(projectId: string, actorId: string, at: string): number {
     return this.db.transaction(() => {
       const deletedBindings = this.references.forProject(projectId)
         .reduce((count, id) => count + this.remove(id, actorId, at), 0);
+      this.db.prepare("DELETE FROM runtime_workspace_defaults WHERE project_id = ?").run(projectId);
       this.db.prepare("DELETE FROM runtime_context_setup_requests WHERE project_id = ?").run(projectId);
       return deletedBindings;
     }).immediate();
@@ -243,6 +296,15 @@ export function createRuntimeContextBindingTables(db: SqliteDatabase): void {
     );
     CREATE INDEX runtime_context_binding_events_context_idx
       ON runtime_context_binding_events(runtime_id, stable_work_context_id, created_at, event_id);
+    CREATE TABLE IF NOT EXISTS runtime_workspace_defaults (
+      canonical_path TEXT PRIMARY KEY,
+      project_id TEXT NOT NULL REFERENCES projects(project_id) ON DELETE CASCADE,
+      bound_by TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS runtime_workspace_defaults_project_idx
+      ON runtime_workspace_defaults(project_id);
   `);
 }
 

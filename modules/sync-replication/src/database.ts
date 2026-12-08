@@ -1,27 +1,22 @@
-import {openBaselineHomeSqlite,type SqliteBaseline} from '@molis-ai/molis-work-storage';
-import {AsyncLocalStorage} from 'node:async_hooks';
-import type {DatabaseSync} from 'node:sqlite';
+import { openHomeBlockDatabase, type HomeTables, type SqliteBaseline } from '@molis-ai/molis-work-storage';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import type { DatabaseSync } from 'node:sqlite';
 
-export const SYNC_STORE_BASELINE:SqliteBaseline={version: 1,schema:`
-CREATE TABLE sync_policy(id INTEGER PRIMARY KEY CHECK(id=1),json TEXT NOT NULL);
-CREATE TABLE sync_partition_cursors(namespace TEXT PRIMARY KEY,cursor INTEGER NOT NULL);
-CREATE TABLE sync_blob_parts(namespace TEXT NOT NULL,digest TEXT NOT NULL,part INTEGER NOT NULL,checksum TEXT NOT NULL,bytes BLOB NOT NULL,PRIMARY KEY(namespace,digest,part));
-CREATE TABLE sync_payload_modes(namespace TEXT PRIMARY KEY,protected INTEGER NOT NULL CHECK(protected IN (0,1)));
-CREATE TABLE sync_blob_uploads(namespace TEXT NOT NULL,operation TEXT NOT NULL,digest TEXT NOT NULL,PRIMARY KEY(namespace,operation,digest));
-CREATE TABLE sync_stream_cursors(namespace TEXT PRIMARY KEY,cursor INTEGER NOT NULL);
-CREATE TABLE sync_failures(namespace TEXT NOT NULL,key TEXT NOT NULL,direction TEXT NOT NULL CHECK(direction IN ('upload','download')),event TEXT,reason TEXT NOT NULL,revision INTEGER NOT NULL,automatic INTEGER NOT NULL CHECK(automatic IN (0,1)),attempts INTEGER NOT NULL DEFAULT 0,next_retry_at INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(namespace,key,direction));
-`};
-export function openSyncDatabase(home:string){
-  const db=openBaselineHomeSqlite(home,'sync',SYNC_STORE_BASELINE);
-  try {
-    db.exec('PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL;');
-    return db;
-  } catch(error) {
-    db.close();
-    throw error;
-  }
+const SYNC_SCHEMA = `
+CREATE TABLE IF NOT EXISTS sync_policy(id INTEGER PRIMARY KEY CHECK(id=1),json TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS sync_partition_cursors(namespace TEXT PRIMARY KEY,cursor INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS sync_blob_parts(namespace TEXT NOT NULL,digest TEXT NOT NULL,part INTEGER NOT NULL,checksum TEXT NOT NULL,bytes BLOB NOT NULL,PRIMARY KEY(namespace,digest,part));
+CREATE TABLE IF NOT EXISTS sync_payload_modes(namespace TEXT PRIMARY KEY,protected INTEGER NOT NULL CHECK(protected IN (0,1)));
+CREATE TABLE IF NOT EXISTS sync_blob_uploads(namespace TEXT NOT NULL,operation TEXT NOT NULL,digest TEXT NOT NULL,PRIMARY KEY(namespace,operation,digest));
+CREATE TABLE IF NOT EXISTS sync_stream_cursors(namespace TEXT PRIMARY KEY,cursor INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS sync_failures(namespace TEXT NOT NULL,key TEXT NOT NULL,direction TEXT NOT NULL CHECK(direction IN ('upload','download')),event TEXT,reason TEXT NOT NULL,revision INTEGER NOT NULL,automatic INTEGER NOT NULL CHECK(automatic IN (0,1)),attempts INTEGER NOT NULL DEFAULT 0,next_retry_at INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(namespace,key,direction));
+`;
+export const SYNC_STORE_BASELINE: SqliteBaseline = { version: 1, schema: SYNC_SCHEMA };
+export const SYNC_HOME_TABLES: HomeTables = { block: 'sync', owner: 'modules/sync-replication', schema: SYNC_SCHEMA };
+export function openSyncDatabase(home: string) {
+  return openHomeBlockDatabase(home, SYNC_HOME_TABLES);
 }
-export const SYNC_HOME_STORE={path:'sync',library:{baseline:SYNC_STORE_BASELINE}} as const;
+export const SYNC_HOME_STORE = { path: 'sync', library: { baseline: SYNC_STORE_BASELINE } } as const;
 
 const cycleDatabase=new AsyncLocalStorage<{home:string;signal:AbortSignal;database:DatabaseSync|null}>();
 

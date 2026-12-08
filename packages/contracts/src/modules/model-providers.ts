@@ -16,8 +16,23 @@ export const modulesModelProvidersContract = {
  * be read, rendered and logged without ever touching the credential.
  */
 
-/** The two request shapes the product speaks. Both are verified against a real provider. */
-export type ModelApiFormat = "anthropic-messages" | "openai-chat-completions";
+/** The request shapes the product speaks (SLIM-11 unifies text, image, and TypeSafe providers under ModelProviderRecord). */
+export type ModelApiFormat =
+  | "anthropic-messages"
+  | "openai-chat-completions"
+  | "openai-images"
+  | "gemini-images"
+  | "typesafe";
+
+export const TEXT_MODEL_API_FORMATS: readonly ModelApiFormat[] = ["anthropic-messages", "openai-chat-completions"];
+export const IMAGE_MODEL_API_FORMATS: readonly ModelApiFormat[] = ["openai-images", "gemini-images"];
+export const ALL_MODEL_API_FORMATS: readonly ModelApiFormat[] = [
+  "anthropic-messages",
+  "openai-chat-completions",
+  "openai-images",
+  "gemini-images",
+  "typesafe",
+];
 
 export interface ModelRecord {
   /** Exactly what the provider expects in the request. Not a display name. */
@@ -43,11 +58,45 @@ export interface ModelRecord {
  */
 export type ModelPromptCacheMode = "off" | "best-effort" | "required";
 
+/** The cache mode a provider that names none gets (D-53): ask for a cached prefix where the protocol has one, never fail for want of it. */
+export const DEFAULT_PROMPT_CACHE_MODE: ModelPromptCacheMode = "best-effort";
+
 /**
- * Whether the model thinks before answering. `adaptive` lets the model decide how much; it costs more tokens and time,
- * so it is the user's choice per provider and is off unless they turn it on.
+ * How a provider is reached. `key`: with the API key its connection holds. `none`: with no key at all, as a model served on this
+ * machine (Ollama, LM Studio) is (D-30); the runtime sends no key to it, and reaches only a loopback address that way.
  */
-export type ModelThinkingMode = "off" | "adaptive";
+export type ModelAuthMode = "key" | "none";
+
+/**
+ * A fixed thinking budget (BLIND-19): the model may spend up to `budget_tokens` thinking before it answers. This is the shape
+ * Claude 3.7 / 4 and most Anthropic-compatible gateways accept; the protocol's own floor and the room left for the answer are
+ * reconciled by the model runtime, not refused here.
+ */
+export interface ModelThinkingBudget { type: "enabled"; budget_tokens: number }
+
+/** Thinking on: `adaptive` lets the model decide how much, a budget caps it. */
+export type ModelThinking = "adaptive" | ModelThinkingBudget;
+
+/**
+ * Whether the model thinks before answering. It costs more tokens and time, so it is the user's choice per provider and is off
+ * unless they turn it on.
+ */
+export type ModelThinkingMode = "off" | ModelThinking;
+
+/** A thinking choice as stored and compared: the word, or the budget object. Anything else is not one. */
+export function isModelThinkingMode(value: unknown): value is ModelThinkingMode {
+  if (value === "off" || value === "adaptive") return true;
+  if (typeof value !== "object" || value === null) return false;
+  const budget = value as Record<string, unknown>;
+  return Object.keys(budget).length === 2 && budget.type === "enabled"
+    && typeof budget.budget_tokens === "number" && Number.isSafeInteger(budget.budget_tokens) && budget.budget_tokens > 0;
+}
+
+/** Whether two thinking choices are the same (a budget compares by its size). */
+export function sameThinkingMode(a: ModelThinkingMode | undefined, b: ModelThinkingMode | undefined): boolean {
+  const left = a ?? "off", right = b ?? "off";
+  return typeof left === "object" && typeof right === "object" ? left.budget_tokens === right.budget_tokens : left === right;
+}
 
 export interface ModelProviderRecord {
   provider_id: string;
@@ -55,12 +104,14 @@ export interface ModelProviderRecord {
   /** Base URL as the user typed it, without a trailing slash. */
   base_url: string;
   api_format: ModelApiFormat;
-  /** Opaque handle into the secret store. Never the key itself. */
+  /** Opaque handle into the secret store. Never the key itself. Empty while no key was given, and always for `auth_mode: "none"`. */
   credential_ref: string;
+  /** Absent means `key`. */
+  auth_mode?: ModelAuthMode;
   enabled: boolean;
-  /** Absent means `off`, which behaves exactly as if caching did not exist. */
+  /** Absent means `DEFAULT_PROMPT_CACHE_MODE` (`best-effort`). `off` behaves exactly as if caching did not exist. */
   prompt_cache?: ModelPromptCacheMode;
-  /** Absent means `off`: no thinking field is sent at all. */
+  /** Absent means `off`: no thinking field is sent at all. `adaptive` or a budget (`{ type: "enabled", budget_tokens }`) turns it on. */
   thinking?: ModelThinkingMode;
   models: ModelRecord[];
   created_at: string;
@@ -90,7 +141,7 @@ export function promptCacheIsClientControlled(format: ModelApiFormat): boolean {
 export function inspectPromptCacheChoice(
   provider: Pick<ModelProviderRecord, "api_format" | "prompt_cache">,
 ): string | null {
-  if ((provider.prompt_cache ?? "off") !== "required") return null;
+  if ((provider.prompt_cache ?? DEFAULT_PROMPT_CACHE_MODE) !== "required") return null;
   if (promptCacheIsClientControlled(provider.api_format)) return null;
   return "这个 API 格式没有可以由我们打开的缓存断点，选不了「要求缓存支持」";
 }
@@ -151,10 +202,10 @@ export function providerHealth(
   if (!provider.enabled) {
     return { provider_id: provider.provider_id, status: "disabled", detail: "已关闭" };
   }
-  if (!hasCredential) {
+  if (!hasCredential && provider.auth_mode !== "none") {
     return { provider_id: provider.provider_id, status: "needs-credential", detail: "还没有填 API Key" };
   }
-  if (!provider.models.some((model) => model.enabled)) {
+  if (provider.api_format !== "typesafe" && !provider.models.some((model) => model.enabled)) {
     return { provider_id: provider.provider_id, status: "no-models", detail: "没有启用任何模型" };
   }
   return { provider_id: provider.provider_id, status: "ready", detail: "" };
@@ -198,6 +249,27 @@ export function modelRequestShape(
       url: anthropicMessagesUrl(base),
       headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
       reply_path: "content[].text",
+    };
+  }
+  if (provider.api_format === "openai-images") {
+    return {
+      url: /\/images\/generations$/iu.test(base) ? base : `${base}/images/generations`,
+      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+      reply_path: "data[].b64_json",
+    };
+  }
+  if (provider.api_format === "gemini-images") {
+    return {
+      url: base,
+      headers: { "content-type": "application/json", "x-goog-api-key": apiKey },
+      reply_path: "candidates[].content.parts[]",
+    };
+  }
+  if (provider.api_format === "typesafe") {
+    return {
+      url: base,
+      headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
+      reply_path: "results[]",
     };
   }
   return {

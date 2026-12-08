@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { KNOWLEDGE_CARD_STATES, KNOWLEDGE_CARDS_SUBJECTS_MAX, KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeManageActions, type KnowledgeCardsResponse, type KnowledgeCardState } from "@molis-ai/molis-work-contracts/services/knowledge";
+import { KNOWLEDGE_CARD_STATES, KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeManageActions, type KnowledgeCardsResponse, type KnowledgeCardState } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
@@ -26,8 +26,8 @@ export async function handleKnowledgeHttp(request: IncomingMessage, response: Se
       if (method === "GET" && route === "card" && !(query.get("kind") && query.get("id"))) return { status: 200, body: { card: null } };
       const client = ports.localHost.actionClient(ports.projectRef);
       const context = await localWebActionContext(ports.localHost, ports.projectRef, LOCAL_OWNER_PERMISSIONS);
-      const call = (definition: { capability_id: string; version: number }, input: unknown) =>
-        client.invoke(context, { capability_id: definition.capability_id, version: definition.version, provider_id: KNOWLEDGE_PROVIDER_ID }, input);
+      const call = (definition: { capability_id: string }, input: unknown) =>
+        client.invoke(context, { capability_id: definition.capability_id, provider_id: KNOWLEDGE_PROVIDER_ID }, input);
       const offset = Math.max(0, Number.parseInt(query.get("offset") ?? "0", 10) || 0);
       // One read for the page: a page of cards with today's allowance, and the latest receipts.
       if (method === "GET" && route === "overview") {
@@ -56,7 +56,8 @@ export async function handleKnowledgeHttp(request: IncomingMessage, response: Se
       if (method === "GET" && route === "search") return { status: 200, body: await call(knowledgeActions.search, { query: query.get("q") ?? "", limit: 30 }) };
       // Where the pieces a list shows stand, by their keys (materials-ui-contract §6): no catch-up and no scan of every card.
       if (route === "states") {
-        const named = await call(knowledgeManageActions.cards, { subjects: body?.subjects ?? [], limit: KNOWLEDGE_CARDS_SUBJECTS_MAX }) as KnowledgeCardsResponse;
+        const subjects = body?.subjects ?? [];
+        const named = await call(knowledgeManageActions.cards, { subjects, limit: Array.isArray(subjects) ? Math.max(1, subjects.length) : 1 }) as KnowledgeCardsResponse;
         return { status: 200, body: { states: named.cards.map(card => ({ kind: card.subject.kind, id: card.subject.id, state: card.state, excluded: card.excluded,
           changed: !!card.suggestion })), model_ready: named.model_ready } };
       }

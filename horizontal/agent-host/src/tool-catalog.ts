@@ -2,6 +2,7 @@ import { BUSINESS_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plu
 import type { KitToolOrigin } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { DELEGATION_TOOLS, DELIVERY_TOOLS, GATEWAY_TOOLS, MEMORY_TOOLS } from "./adapters/prologue-action-gateway.js";
 import { STEP_TOOLS } from "./execution-plan.js";
+import { FIND_SYMBOL_TOOL } from "./code-intelligence/symbol-tools.js";
 
 // Every tool an Agent round can be given, in one place (specs/capability-pack/contract-design.md §5): the names roles' `host_tools`
 // use, where each comes from, and the runtime's own name for it. Groups already named elsewhere (the capability gateway, the step
@@ -65,7 +66,7 @@ export const AGENT_TOOLS: readonly AgentToolEntry[] = [
   runtime("list-mcp-resources", false, "List the resources the round's MCP servers offer."),
   runtime("read-mcp-resource", false, "Read one resource of the round's MCP servers."),
   // 代码理解：官方编码包声明的工具，执行器由宿主按人配置的语言服务器提供（code-intelligence）。
-  runtime("find-symbol", false, "Find a symbol's definition and references, or list a file's top-level definitions.", { runtime_name: "coding.find-symbol" }),
+  runtime("find-symbol", false, "Find a symbol's definition and references, or list a file's top-level definitions.", { runtime_name: FIND_SYMBOL_TOOL }),
   ...Object.entries(BUSINESS).map(([name, { writes, description, ...more }]) => runtime(name, writes, description, { origin: "business", ...more })),
   ...Object.entries(SUBAGENT).map(([name, { writes, description, ...more }]) => runtime(name, writes, description, { origin: "subagent", ...more })),
   // board-open is already in the business set (any round may take up a cell); a plan round needs it too, so it is listed once.

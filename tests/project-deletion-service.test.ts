@@ -2,18 +2,15 @@ import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-stor
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { existsSync } from "node:fs";
-import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve as resolvePath } from "node:path";
 import test, { after, type TestContext } from "node:test";
-import { fileURLToPath } from "node:url";
-import { promisify } from "node:util";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { WebSocket } from "ws";
 import { createHash, randomUUID } from "node:crypto";
-import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalMcpServer, LocalProjectDatabase, ProjectDeletionService, createWebCatalogAccess, createMolisWorkLocalHost, installHostUiText, molisWorkHostProjectReference, runWithLocale, type ProjectDeletionPorts } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -31,7 +28,7 @@ const deletion = (id: string, key = `delete-${id}`) => ({ project_id: id, actor_
 const scratchDirectories: string[] = [];
 after(async () => { for (const directory of scratchDirectories) await rm(directory, { recursive: true, force: true }); });
 
-async function scratchHome(t: TestContext): Promise<{ directory: string; home: string }> {
+async function scratchHome(_t: TestContext): Promise<{ directory: string; home: string }> {
   const directory = await mkdtemp(join(tmpdir(), "molis-project-deletion-service-"));
   const home = join(directory, "home");
   await withMolisWorkProjectCatalog({ homeDirectory: home }, () => undefined);
@@ -129,7 +126,7 @@ test("the service lets go of the project's runtime before the directory moves, a
 });
 
 /** A running Web server (the resident Host) for the Home, with no terminal; `probe` runs in its projects when given. */
-async function residentHost(t: TestContext, home: string, probe?: ProjectTerminalProbe) {
+async function residentHost(_t: TestContext, home: string, probe?: ProjectTerminalProbe) {
   const localHost = createMolisWorkLocalHost({ homeDirectory: home, ...(probe ? { pluginFixtures: probe.fixtures } : {}) });
   // No injected token: the server writes the Home's own token file, which is where an MCP process finds it.
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost });
@@ -163,7 +160,7 @@ test('PCSYNC-20 recycle refuses active work and fences Runtime and PTY starts un
   const work=new Promise<void>(resolve=>{endWork=resolve;});
   const active=resident.localHost.withProject(reference,async()=>{started();await work;},{activatePlugins:false});
   await startedWork;
-  const input={project_id:project.project_id,actor_id:'test-user',operation_id:'recycle-live',expected_state:catalog.recycle.inspect(project.project_id).state,recycled:true,confirmed:true};
+  const input={project_id:project.project_id,actor_id:'test-user',operation_id:'recycle-live',recycled:true};
   let released=0,finishRelease!:()=>void,releaseStarted!:()=>void;
   const releasing=new Promise<void>(resolve=>{releaseStarted=resolve;});
   const releaseWait=new Promise<void>(resolve=>{finishRelease=resolve;});
@@ -198,7 +195,7 @@ test('PCSYNC-20 recycle refuses active work and fences Runtime and PTY starts un
   const blocked=await openPage();
   assert.notEqual(blocked.status,200);assert.match(await blocked.text(),/找不到.*项目|project_not_found/);
   assert.equal(existsSync(project.database_path),true);
-  const restored=await service.changeRecycled(home,{...input,operation_id:'restore-live',expected_state:archived.state,recycled:false},()=>{});
+  const restored=await service.changeRecycled(home,{...input,operation_id:'restore-live',recycled:false},()=>{});
   assert.equal(restored.recycled,false);assert.equal(released,1,'restoration never starts or stops execution');
   assert.equal((await service.changeRecycled(home,input,()=>{})).recycled,true,'old archive receipt cannot archive the restored project again');
   await resident.localHost.withProject(reference,()=>undefined,{activatePlugins:false});
@@ -396,37 +393,6 @@ test("RAC-105-A-09: without a resident the forwarding MCP refuses deletion and p
   assert.deepEqual((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions())), []);
 });
 
-test("removing the demo from the settings page is the same service: a live terminal stops it (409), then the Host lets go of the runtime and deletes", { timeout: 60_000 }, async t => {
-  const { directory, home } = await scratchHome(t);
-  let withCatalog = withMolisWorkProjectCatalog;
-  const demo = ((await withCatalog({ homeDirectory: home }, catalog => catalog.ensureDemoProject({ actor_id: "test-user", user_confirmed: true })))).project;
-  const { localHost, origin, token, closeTerminal } = await residentHostWithTerminal(t, home, demo, directory);
-  withCatalog = localHost.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog;
-  await localHost.withProject(molisWorkHostProjectReference({ databasePath: demo.database_path, projectId: demo.project_id }), () => undefined);
-  let sequence = 0;
-  const remove = () => fetch(`${origin}/api/settings/demo`, { method: "POST",
-    headers: { "content-type": "application/json", origin, "x-molis-work-control-token": token, "x-molis-work-idempotency-key": `demo-remove-${++sequence}` },
-    body: JSON.stringify({ action: "remove", user_confirmed: true }) });
-
-  const blocked = await remove();
-  assert.equal(blocked.status, 409);
-  const refusal = await blocked.json() as { code?: string; error: string };
-  assert.equal(refusal.code, "catalog.project_terminal_live");
-  assert.match(refusal.error, /关闭.*终端/);
-  assert.equal(existsSync(demo.database_path), true);
-  assert.equal(localHost.status().projects.some(row => row.project_id === demo.project_id), true, "a refused removal leaves the runtime open");
-  assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions())).length, 0, "no receipt is written");
-
-  await closeTerminal();
-  const removed = await remove();
-  assert.equal(removed.status, 200, JSON.stringify(await removed.clone().json()));
-  const receipt = await removed.json() as { replayed: boolean; deletion: { cleanup_state: string } };
-  assert.equal(receipt.deletion.cleanup_state, "complete");
-  assert.equal(existsSync(demo.database_path), false);
-  assert.equal(localHost.status().projects.some(row => row.project_id === demo.project_id), false, "the Host let go of the demo's runtime");
-  assert.equal((await remove()).status, 404, "a demo that is gone answers the settings page as it did");
-});
-
 // ---- When the resident Host does not answer, and when its answer is a failure ---------------------------------------------
 
 const freePort = (): Promise<number> => new Promise((resolve, reject) => {
@@ -474,9 +440,9 @@ test("W3-02-G1-01 RAC-105-A-GW-01 real context deletion HTTP and its forwarding 
   t.after(() => mcp.close());
   try {
     localHost.closeProject = async () => { throw new ActionError("example.runtime_busy", "运行环境尚未释放", { kind: "conflict", details }); };
-    const reply = await fetch(origin + "/api/internal/runtime-context", { method: "POST", headers: {
-      origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": randomUUID(),
-    }, body: JSON.stringify({ operation: "tool", home_id: createHash("sha256").update(resolvePath(home)).digest("hex"), instance_id: localHost.instanceId,
+    const reply = await fetch(origin + "/api/internal/action-service", { method: "POST", headers: {
+      origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": randomUUID(), "x-molis-work-operation": "context.tool",
+    }, body: JSON.stringify({ operation: "context.tool", home_id: createHash("sha256").update(resolvePath(home)).digest("hex"), instance_id: localHost.instanceId,
       metadata: { runtimeContext: { runtime_id: "codex", stable_work_context_id: null, host_declares_stable: false } },
       protocol: { runtimeSessionId: null, runtimeSessionIdSource: null }, call_id: randomUUID(),
       tool: { name: "molis_work_v1_project_delete", arguments: { project_id: project.project_id, delete_confirmed: true, idempotency_key: "owner-refusal-http" } } }) });
@@ -513,103 +479,6 @@ test("W3-02-G1-01 an uncoded resident deletion failure keeps its message through
   assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions())).length, 0, "nothing was recorded: the MCP process did not go on to delete in its own process");
 });
 
-// ---- `molis-work demo remove`: the resident Host's deletion when one answers, this process's when none does -----------------
-
-const root = resolvePath(dirname(fileURLToPath(import.meta.url)), "..");
-const execFileAsync = promisify(execFile);
-/** The public CLI as a child process, asynchronously: the resident Host under test runs in this process and must keep answering. */
-async function demoRemoveCli(home: string, hostUrl: string | null, ...flags: string[]): Promise<{ status: number; stdout: string; stderr: string }> {
-  const env = { ...process.env, MOLIS_WORK_SECRET_BACKEND: "file", ...(hostUrl === null ? {} : { MOLIS_WORK_WEB_URL: hostUrl }) };
-  try {
-    const { stdout, stderr } = await execFileAsync(process.execPath, [join(root, "dist", "cli", "main.js"), "demo", "remove", "--home", home, "--confirm", ...flags], { cwd: root, env });
-    return { status: 0, stdout, stderr };
-  } catch (error) {
-    const failed = error as { code?: number; stdout?: string; stderr?: string };
-    return { status: typeof failed.code === "number" ? failed.code : 1, stdout: failed.stdout ?? "", stderr: failed.stderr ?? "" };
-  }
-}
-
-test("the CLI's demo remove asks the resident Host: a live terminal stops it, and once it is closed the Host lets go of the runtime and deletes as the person on this machine", { timeout: 120_000 }, async t => {
-  const { directory, home } = await scratchHome(t);
-  let withCatalog = withMolisWorkProjectCatalog;
-  const demo = ((await withCatalog({ homeDirectory: home }, catalog => catalog.ensureDemoProject({ actor_id: "test-user", user_confirmed: true })))).project;
-  const { localHost, origin, closeTerminal } = await residentHostWithTerminal(t, home, demo, directory);
-  withCatalog = localHost.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog;
-  await localHost.withProject(molisWorkHostProjectReference({ databasePath: demo.database_path, projectId: demo.project_id }), () => undefined);
-
-  const blocked = await demoRemoveCli(home, origin);
-  assert.notEqual(blocked.status, 0, blocked.stdout);
-  assert.match(blocked.stderr, /关闭.*终端/, "it says what the Host said");
-  assert.equal(existsSync(demo.database_path), true, "the demo is still there");
-  assert.equal(localHost.status().projects.some(row => row.project_id === demo.project_id), true, "a refused removal leaves the Host's runtime open");
-  assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions())).length, 0, "no receipt is written");
-
-  await closeTerminal();
-  const removed = await demoRemoveCli(home, origin);
-  assert.equal(removed.status, 0, removed.stderr);
-  assert.match(removed.stdout, /可重建 demo 已删除/);
-  assert.equal(existsSync(demo.database_path), false);
-  assert.equal(localHost.status().projects.some(row => row.project_id === demo.project_id), false, "the Host let go of the demo's runtime");
-  const receipts = (await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions()));
-  assert.equal(receipts.length, 1);
-  assert.equal(receipts[0]!.actor_id, LOCAL_PERSON_ACTOR_ID, "the Host records the person on this machine, whoever typed the command");
-  assert.equal(receipts[0]!.cleanup_state, "complete");
-});
-
-test("the CLI's demo remove --json prints the Host's receipt as the in-process delete prints it", { timeout: 120_000 }, async t => {
-  const { home } = await scratchHome(t);
-  let withCatalog = withMolisWorkProjectCatalog;
-  const demo = ((await withCatalog({ homeDirectory: home }, catalog => catalog.ensureDemoProject({ actor_id: "test-user", user_confirmed: true })))).project;
-  const { origin, stop } = await residentHost(t, home);
-  t.after(stop);
-
-  const removed = await demoRemoveCli(home, origin, "--json");
-  assert.equal(removed.status, 0, removed.stderr);
-  const receipt = JSON.parse(removed.stdout) as { replayed: boolean; message?: string; deletion: { project_id: string; actor_id: string; cleanup_state: string } };
-  assert.deepEqual([receipt.replayed, receipt.deletion.project_id, receipt.deletion.actor_id, receipt.deletion.cleanup_state], [false, demo.project_id, LOCAL_PERSON_ACTOR_ID, "complete"]);
-  assert.equal(receipt.message, undefined, "the page's message is not part of the receipt");
-
-  // T405-FULL-06: an answering resident's no-demo 404 must not grant an offline Catalog fallback.
-  const missing = await demoRemoveCli(home, origin);
-  assert.equal(missing.status, 1, missing.stdout);
-  assert.match(missing.stderr, /示例项目已经不存在/, "the CLI prints the resident Host's 404 instead of opening an offline Catalog");
-});
-
-test("the CLI's demo remove deletes in its own process when no Host answers: no token, or the token of a Host that has stopped", { timeout: 120_000 }, async t => {
-  const { home } = await scratchHome(t);
-  let withCatalog = withMolisWorkProjectCatalog;
-  (await withCatalog({ homeDirectory: home }, catalog => catalog.ensureDemoProject({ actor_id: "test-user", user_confirmed: true })));
-  // No token file in the Home: there never was a Host.
-  const first = await demoRemoveCli(home, null);
-  assert.equal(first.status, 0, first.stderr);
-  assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjects())).some(project => project.data_class === "regenerable_demo"), false);
-  assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions()))[0]?.actor_id, "molis-work-cli", "an in-process delete records the CLI as it always did");
-
-  // The token stays behind when a Host stops; the address it had is closed now.
-  (await withCatalog({ homeDirectory: home }, catalog => catalog.ensureDemoProject({ actor_id: "test-user", user_confirmed: true })));
-  await leaveTokenBehind(home);
-  const second = await demoRemoveCli(home, `http://127.0.0.1:${await freePort()}`);
-  assert.equal(second.status, 0, second.stderr);
-  assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjects())).some(project => project.data_class === "regenerable_demo"), false);
-});
-
-test("the CLI's demo remove does not delete behind the back of a Host that refuses it: the answer of another Home's Host is an error", { timeout: 120_000 }, async t => {
-  const { directory, home } = await scratchHome(t);
-  let withCatalog = withMolisWorkProjectCatalog;
-  const demo = ((await withCatalog({ homeDirectory: home }, catalog => catalog.ensureDemoProject({ actor_id: "test-user", user_confirmed: true })))).project;
-  // A Host of another Home answers at the address; this Home's token means nothing to it.
-  const elsewhere = join(directory, "elsewhere");
-  const other = await residentHost(t, elsewhere);
-  t.after(other.stop);
-  await leaveTokenBehind(home);
-
-  const refused = await demoRemoveCli(home, other.origin);
-  assert.notEqual(refused.status, 0, refused.stdout);
-  assert.match(refused.stderr, /MOLIS_WORK_WEB_URL/, "it says how to point the command at the right Host");
-  assert.equal(existsSync(demo.database_path), true, "the demo is still there");
-  assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions())).length, 0);
-});
-
 // ---- How each door hears a refusal: documented in CALL-CHAINS chain 2 step 7 -----------------------------------------------
 
 test("a Host of another Home refuses the MCP tool at the control-token gate with the one opaque refusal code, which the client passes on before any deletion request, and nothing is deleted", { timeout: 60_000 }, async t => {
@@ -635,18 +504,18 @@ test("a Host of another Home refuses the MCP tool at the control-token gate with
   assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions())).length, 0, "the MCP process did not go on to delete in its own process");
 });
 
-test("RAC-1333 an unexpected failure of the demo removal answers the Host's generic 500 with a diagnostic id, and the CLI prints that sentence without leaking ENOENT or the local path", { timeout: 120_000 }, async t => {
+test("RAC-1333 an unexpected failure of project deletion answers the Host's generic 500 with a diagnostic id without leaking ENOENT or the local path", { timeout: 120_000 }, async t => {
   const { home } = await scratchHome(t);
   let withCatalog = withMolisWorkProjectCatalog;
-  const demo = ((await withCatalog({ homeDirectory: home }, catalog => catalog.ensureDemoProject({ actor_id: "test-user", user_confirmed: true })))).project;
+  const project = (await withCatalog({ homeDirectory: home }, catalog => catalog.createProject({ display_name: "删除异常测试", actor_id: "test-user" })));
   const { localHost, origin, token, stop } = await residentHost(t, home);
   withCatalog = localHost.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog;
   t.after(stop);
-  // The demo's directory was taken away from under the catalog, so moving it aside fails inside the Host.
-  await rm(dirname(demo.database_path), { recursive: true, force: true });
-  const remove = () => fetch(`${origin}/api/settings/demo`, { method: "POST",
-    headers: { "content-type": "application/json", origin, "x-molis-work-control-token": token, "x-molis-work-idempotency-key": `demo-remove-failure-${randomUUID()}` },
-    body: JSON.stringify({ action: "remove", user_confirmed: true }) });
+  // The project's directory was taken away from under the catalog, so moving it aside fails inside the Host.
+  await rm(dirname(project.database_path), { recursive: true, force: true });
+  const remove = () => fetch(`${origin}/api/settings/projects/${encodeURIComponent(project.project_id)}/delete`, { method: "POST",
+    headers: { "content-type": "application/json", origin, "x-molis-work-control-token": token, "x-molis-work-idempotency-key": `project-remove-failure-${randomUUID()}` },
+    body: JSON.stringify({ delete_confirmed: true, idempotency_key: `project-remove-failure-${randomUUID()}` }) });
 
   const failed = await remove();
   const raw = await failed.text();
@@ -657,16 +526,8 @@ test("RAC-1333 an unexpected failure of the demo removal answers the Host's gene
   assert.ok(body.diagnostic_id, "the answer carries a diagnostic id to look the failure up");
   assert.doesNotMatch(raw, /ENOENT/, "the internal failure's own text is not passed on, anywhere in the JSON body");
   assert.ok(!raw.includes(home), "the answer names no local path, anywhere in the JSON body");
-
-  const refused = await demoRemoveCli(home, origin);
-  assert.notEqual(refused.status, 0, refused.stdout);
-  assert.ok((body.error ?? "") !== "", "the Host's generic sentence is there for the CLI to print");
-  assert.ok(refused.stderr.includes(body.error!), "the CLI prints the message the Host gave");
-  assert.doesNotMatch(refused.stderr, /ENOENT/, "neither does the CLI pass on the internal text");
-  assert.ok(!refused.stderr.includes(home), "nor the local path");
-  assert.ok(!refused.stderr.includes(body.code ?? "actions.execution_failed"), "the CLI prints no code, including the one this answer carries");
-  assert.doesNotMatch(refused.stderr, /project_deletion\.failed/, "and none of the old code names");
-  assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions())).length, 0, "the CLI did not go on to delete in its own process");
+  assert.ok((body.error ?? "") !== "");
+  assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions())).length, 0);
 });
 
 test('PCSYNC-20 sync admission preserves owner state until receive and rechecks child writes after release',async t=>{
@@ -737,14 +598,10 @@ test("P2-6 finalizeExpiredPersonalProject replays committed deletion receipts by
   const ports: ProjectDeletionPorts = { isPanelAlive: () => false, isProjectBusy: () => false, async releaseProject() {} };
   const service = new ProjectDeletionService(withCatalog, ports);
 
-  const observed = catalog.recycle.inspect(project.project_id);
   await service.changeRecycled(home, {
     project_id: project.project_id,
     actor_id: "alice",
-    operation_id: "p2-6-recycle",
-    expected_state: observed.state,
-    recycled: true,
-    confirmed: true,
+    operation_id: "p2-6-recycle", recycled: true,
   }, () => {});
 
   // First finalization commits the DB deletion (clearing project_recycle), then we simulate interrupted post-commit cleanup

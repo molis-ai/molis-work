@@ -7,7 +7,6 @@ installHostUiText();
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionService } from "@molis-ai/molis-work-kernel";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { installHostUiText, ASSISTANT_STORE_NAME, AssistantService, AssistantStore, LocalHost, assistantAttachments, assistantAuthority, purgeAssistantProject } from "@molis-ai/molis-work-app-local-host";
@@ -93,6 +92,7 @@ test("a Home without an Assistant library has nothing to clear and gets none", a
   assert.equal(await purgeAssistantProject(home, "project-gone"), 0);
   const { existsSync } = await import("node:fs");
   assert.equal(existsSync(join(home, "assistant")), false);
+  assert.equal(existsSync(join(home, "home")), false);
 });
 
 function reply(text: string): Response {

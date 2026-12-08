@@ -383,7 +383,7 @@ test("packed release completes fresh install, Web setup, Runtime dialogue, resta
           }>;
         }).tools;
         const installedNames = installedTools.map((tool) => tool.name);
-        for (const name of ["molis_work_v1_action_goals.create__v1", "molis_work_v1_action_goals.note__v1", "molis_work_v1_action_goals.list__v1", "molis_work_v1_action_goals.state.read__v1", "molis_work_v1_action_goals.events.list__v1", "molis_work_v1_action_goals.events.read__v1", "molis_work_v1_action_goals.events.configure__v1", "molis_work_v1_action_goals.events.report__v1", "molis_work_v1_action_goals.progress.record__v1", "molis_work_v1_action_goals.concerns.apply__v1", "molis_work_v1_action_goals.decisions.request__v1", "molis_work_v1_action_goals.decisions.cite__v1", "molis_work_v1_action_goals.agreement.set__v1", "molis_work_v1_action_goals.closure.submit__v1", "molis_work_v1_action_goals.work.resume__v1"]) {
+        for (const name of ["molis_work_v1_action_goals.create", "molis_work_v1_action_goals.note", "molis_work_v1_action_goals.list", "molis_work_v1_action_goals.state.read", "molis_work_v1_action_goals.events.list", "molis_work_v1_action_goals.events.read", "molis_work_v1_action_goals.events.configure", "molis_work_v1_action_goals.events.report", "molis_work_v1_action_goals.progress.record", "molis_work_v1_action_goals.concerns.apply", "molis_work_v1_action_goals.decisions.request", "molis_work_v1_action_goals.decisions.cite", "molis_work_v1_action_goals.agreement.set", "molis_work_v1_action_goals.closure.submit", "molis_work_v1_action_goals.work.resume"]) {
           assert.equal(installedNames.includes(name), false, "project binding and explicit action grants are required");
         }
         for (const name of [
@@ -415,34 +415,36 @@ test("packed release completes fresh install, Web setup, Runtime dialogue, resta
         assert.equal(unresolved.context.workspace.canonical_path, await realpath(directory));
         const bound = await firstMcp.call("molis_work_v1_context_bind", {
           project_id: created.project.project_id,
-          user_confirmed: true,
         }) as { connection: { project_id: string } };
         assert.equal(bound.connection.project_id, created.project.project_id);
         assert.equal("board_id" in bound.connection, false, "a connection names the project once");
+        // The person turns the client on in the project first (batch 113 BLIND-14), then allows each action.
+        const switched = await post(origin, token, "/api/settings/mcp/actions", { client_id: "runtime:codex", project_id: created.project.project_id, client_switch: true });
+        assert.equal(switched.status, 200, await switched.clone().text());
         for (const capability_id of ["goals.create", "goals.note", "goals.list", "goals.resume.summary", "goals.state.read", "goals.events.list", "goals.events.read", "goals.events.configure", "goals.events.report", "goals.progress.record", "goals.concerns.apply", "goals.decisions.request", "goals.decisions.cite", "goals.agreement.set", "goals.closure.submit", "goals.work.resume"]) {
           const granted = await post(origin, token, "/api/settings/mcp/actions", {
             client_id: "runtime:codex", project_id: created.project.project_id, capability_id,
-            provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", version: 1, enabled: true, expected: { expected_absent: true },
+            provider_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", enabled: true,
           });
           assert.equal(granted.status, 200, await granted.clone().text());
         }
         const grantedTools = await firstMcp.request("tools/list", {});
         const grantedNames = (grantedTools.result as { tools: Array<{ name: string }> }).tools.map(tool => tool.name);
-        assert.ok(grantedNames.includes("molis_work_v1_action_goals.create__v1"));
-        assert.ok(grantedNames.includes("molis_work_v1_action_goals.note__v1"));
-        const started = await firstMcp.call("molis_work_v1_action_goals.create__v1", {
+        assert.ok(grantedNames.includes("molis_work_v1_action_goals.create"));
+        assert.ok(grantedNames.includes("molis_work_v1_action_goals.note"));
+        const started = await firstMcp.call("molis_work_v1_action_goals.create", {
           title: "让用户在当前 Runtime 中通过自然语言维护 Molis Work。",
           outcome: "当前 Runtime 负责继续对话并持久化工作结果。",
           idempotency_key: "fresh-install-intent",
         }) as { goal: { goal_id: string }; replayed: boolean };
         assert.equal(started.replayed, false);
-        const note = await firstMcp.call("molis_work_v1_action_goals.note__v1", {
+        const note = await firstMcp.call("molis_work_v1_action_goals.note", {
           goal_id: started.goal.goal_id,
           body: originalNoteBody,
           idempotency_key: "fresh-install-note",
         }) as { event_id: string; recorded: boolean; replayed?: boolean };
         assert.equal(note.recorded, true);
-        const state = await firstMcp.call("molis_work_v1_action_goals.state.read__v1", {
+        const state = await firstMcp.call("molis_work_v1_action_goals.state.read", {
           goal_id: started.goal.goal_id,
         }) as { work_status: string };
         assert.equal(state.work_status, "open");
@@ -469,21 +471,21 @@ test("packed release completes fresh install, Web setup, Runtime dialogue, resta
         };
         assert.equal(restored.status, "bound");
         assert.equal(restored.connection.project_id, created.project.project_id);
-        const replayedIntent = await restartedMcp.call("molis_work_v1_action_goals.create__v1", {
+        const replayedIntent = await restartedMcp.call("molis_work_v1_action_goals.create", {
           title: "让用户在当前 Runtime 中通过自然语言维护 Molis Work。",
           outcome: "当前 Runtime 负责继续对话并持久化工作结果。",
           idempotency_key: "fresh-install-intent",
         }) as { replayed: boolean; goal: { goal_id: string } };
         assert.equal(replayedIntent.replayed, true);
         assert.equal(replayedIntent.goal.goal_id, createdGoal.goalId);
-        const replayedNote = await restartedMcp.call("molis_work_v1_action_goals.note__v1", {
+        const replayedNote = await restartedMcp.call("molis_work_v1_action_goals.note", {
           goal_id: createdGoal.goalId,
           body: originalNoteBody,
           idempotency_key: "fresh-install-note",
         }) as { replayed: boolean; event_id: string };
         assert.equal(replayedNote.replayed, true);
         assert.equal(replayedNote.event_id, createdGoal.noteId);
-        const listed = await restartedMcp.call("molis_work_v1_action_goals.events.list__v1", {
+        const listed = await restartedMcp.call("molis_work_v1_action_goals.events.list", {
           goal_id: createdGoal.goalId,
           limit: 20,
         }) as { events: Array<{ event_id: string; kind: string; payload?: { operation?: string; body?: string } }> };
@@ -514,16 +516,15 @@ test("packed release completes fresh install, Web setup, Runtime dialogue, resta
         const genericSessionA = { sessionId: "generic-session-a" };
         // A new Session confirms even its only candidate (PRODUCT.md; W1-18-SESSION-CONFIRM): the directory's one project is a
         // suggestion until this Session binds it, and another new Session is asked again.
-        const genericSuggested = await genericMcp.call("molis_work_v1_context_resolve", {}, genericSessionA);
+        const genericSuggested = await genericMcp.call("molis_work_v1_context_resolve", {}, genericSessionA) as { status: string; connection: unknown; suggested_projects: Array<{ project_id: string }> };
         assert.equal(genericSuggested.status, "suggested");
         assert.equal(genericSuggested.connection, null);
         assert.deepEqual(genericSuggested.suggested_projects.map((project: { project_id: string }) => project.project_id), [created.project.project_id]);
         const genericBound = await genericMcp.call("molis_work_v1_context_bind", {
           project_id: created.project.project_id,
-          user_confirmed: true,
-        }, genericSessionA);
+        }, genericSessionA) as { connection: { project_id: string } };
         assert.equal(genericBound.connection.project_id, created.project.project_id);
-        const genericResolved = await genericMcp.call("molis_work_v1_context_resolve", {}, genericSessionA);
+        const genericResolved = await genericMcp.call("molis_work_v1_context_resolve", {}, genericSessionA) as { status: string; connection: { project_id: string } };
         assert.equal(genericResolved.status, "bound");
         assert.equal(genericResolved.connection.project_id, created.project.project_id);
         const freshGenericSession = await genericMcp.call(

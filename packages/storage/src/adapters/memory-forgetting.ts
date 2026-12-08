@@ -6,7 +6,6 @@ import type { HomeStoreDeclaration } from "../home-stores.js";
 import { readSnapshotFile, snapshotFileStat } from "../snapshot-files.js";
 import { atomicWriteFileSync } from "./atomic-write.js";
 import { assertStorageOwner, hasOnlyStorageOwnerFiles, type StorageOwner } from "./storage-owner.js";
-import { assertNoPendingHomeRestore } from "./home-restore-guard.js";
 import { readStorageSpace } from "../space.js";
 
 export const MEMORY_FORGETTING_HOME_STORE: HomeStoreDeclaration = { path: "memory-forgetting.json" };
@@ -53,8 +52,9 @@ function decision(value: unknown): MemoryForgettingDecision {
   return { selection_mode, operation_id, actor_id, scope: scope as MemoryScope, owner, accepted_at, memories, candidates, source_event_ids };
 }
 function facts(value: unknown): MemoryForgettingFacts {
-  const record = object(value, ["format_version", "decisions"]);
-  if (record.format_version !== 1) throw invalid();
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw invalid();
+  const record = value as Record<string, unknown>;
+  if (!Object.hasOwn(record, "decisions")) throw invalid();
   return { format_version: 1, decisions: list(record.decisions, decision, operationKey) };
 }
 
@@ -106,7 +106,6 @@ const sameFile = (left: Stats, right: Stats) => ["dev", "ino", "mode", "size", "
   .every(key => Reflect.get(left, key) === Reflect.get(right, key));
 function current(input: ForgettingOwner): void {
   assertStorageOwner(join(input.homeDirectory, "agent-runtime"), input.storageOwner);
-  assertNoPendingHomeRestore(join(input.homeDirectory, "agent-runtime"));
   input.assertCurrent();
 }
 

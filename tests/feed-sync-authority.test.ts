@@ -8,19 +8,18 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import type { IntegrationProviderPort } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IntegrationBinding } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { FEED_ACTION_PERMISSIONS, FEED_PLUGIN_ID, FEED_SOURCE_ACTIONS, createFeedSourceHandlers, feedQueryActions, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
+import { FEED_ACTION_PERMISSIONS, FEED_PLUGIN_ID, FEED_SOURCE_ACTIONS, createFeedSourceHandlers, feedManifest, feedSourceActions } from "@molis-ai/molis-work-plugin-feed";
 import { fromProjectConnection, SignalsModule } from "@molis-ai/molis-work-plugin-feed/store";
-import { DEMO_PROJECT_ID, seedDemoBoard, LocalProjectDatabase, scheduleServiceFor, startWebProjectSchedulers } from "@molis-ai/molis-work-app-local-host";
-import { nextScheduleDueAt } from "@molis-ai/molis-work-service-scheduler";
+import { DEMO_PROJECT_ID, seedDemoBoard, LocalProjectDatabase, partitionPluginScope, runningPartitionPlatformServices, startWebProjectSchedulers } from "@molis-ai/molis-work-app-local-host";
 import { sourceContentReplicationDefinition } from '@molis-ai/molis-work-plugin-feed/store';
-import {createProjectReplicaSection,replicaTransaction} from '@molis-ai/molis-work-storage';
-import { SINGLE_PROJECT_ROOT_SQL } from '@molis-ai/molis-work-module-projects';
+import { LocalSqliteStorage, createProjectReplicaSection, replicaTransaction } from '@molis-ai/molis-work-storage';
 import { accountSourceRecord } from "./fixtures/feed-account-source.js";
-import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { typedActionClient } from "./fixtures/typed-actions.js";
+import { MolisWorkLocalHost, molisWorkHostProjectReference, recordInstallConsent } from "@molis-ai/molis-work-app-local-host";
 import { authorizeMcpActions } from "../apps/local-host/dist/mcp-action-client.js";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { serveTestHost } from "./fixtures/test-home.js";
-import { bindLocalFeedSourceAccount, createLocalFeedSourceService, createLocalFeedApplication, createLocalFeedConnectorSync, seedLocalFeedSourceAccount } from "./fixtures/feed-library.js";
+import { bindLocalFeedSourceAccount, createLocalFeedSourceService, createLocalFeedApplication, createLocalFeedConnectorSync, feedDatabaseOf, seedLocalFeedSourceAccount } from "./fixtures/feed-library.js";
 import { withIntegrationHome } from "./fixtures/integration-home.js";
 
 const caller: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID, permissions: [...FEED_ACTION_PERMISSIONS] };
@@ -32,29 +31,42 @@ const enteredOrFailure = (entered: Promise<void>, pending: Promise<unknown>) => 
   entered, pending.then(() => { throw new Error("Sync returned before the external response gate"); }),
 ]);
 
-/** The project's clock, once Feed has asked it for its wakeup (it asks when the installation is recorded as running). */
-async function feedClock(host: MolisWorkLocalHost, reference: ReturnType<typeof molisWorkHostProjectReference>) {
+/**
+ * The person turned Feed on in the demo project, as the project's plugin switch records it (batch 113 P3): its pulls send out, so they pass
+ * only on the stored allow that switch writes. A Host with no catalog has no switch to press; this is that press.
+ */
+async function feedTurnedOn(host: MolisWorkLocalHost) {
+  const service = host.permissions?.service;
+  assert.ok(service, "the Host has its permission service");
+  await recordInstallConsent(service, feedManifest, DEMO_PROJECT_ID, { principal: { kind: "human", entry: "workbench" }, project_id: DEMO_PROJECT_ID });
+}
+
+/** The Home's due timer, once Feed has registered its wakeup entry on `services.due` (113-4). */
+async function feedDue(home: string, host: MolisWorkLocalHost, reference: ReturnType<typeof molisWorkHostProjectReference>) {
   await host.actionClient(reference).discover(caller);
-  const clock = await host.withProject(reference, runtime => scheduleServiceFor(runtime.store.db));
-  for (let waited = 0; !clock.list(FEED_PLUGIN_ID).some(job => job.capability_id === "feed.sources.wake" && job.enabled) && waited < 5_000; waited += 25) await new Promise(resolve => setTimeout(resolve, 25));
-  assert.ok(clock.list(FEED_PLUGIN_ID).some(job => job.capability_id === "feed.sources.wake" && job.enabled), "Feed asked the platform's clock for its wakeup");
-  return clock;
+  const services = runningPartitionPlatformServices(home);
+  assert.ok(services, "the Host runs PartitionPlatformServices for this Home");
+  const hasEntry = () => services.due.entries({ partition_id: DEMO_PROJECT_ID }).items.some(entry => entry.plugin_id === FEED_PLUGIN_ID && entry.entry_key === "sources");
+  for (let waited = 0; !hasEntry() && waited < 5_000; waited += 25) await new Promise(resolve => setTimeout(resolve, 25));
+  assert.ok(hasEntry(), "Feed registered its wakeup entry on services.due");
+  return services;
 }
 
 test("the platform's clock wakes Feed through its registered action, records refusal, and cannot commit an old response after plugin disablement", { timeout: 20_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "feed-web-schedule-")), database = join(home, "project.sqlite");
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   seedDemoBoard(database);
-  const store = new LocalProjectDatabase(database), sources = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, undefined, () => new Date(Date.now() - 360_000));
+  const store = new LocalProjectDatabase(database), sources = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, undefined, () => new Date(Date.now() - 240_000));
   const source = sources.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
   sources.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let enabled = true;
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", actionAvailability: (_, action) => !enabled && action.provider.plugin_id === "04e96c4f-993a-405f-8b01-d65d1b47ef51"
     ? { available: false, code: "actions.plugin_disabled", reason: "Disabled" } : { available: true } });
+  await feedTurnedOn(host);
   t.mock.method(globalThis, "fetch", async () => { entered.resolve(); await release.promise; return new Response(rss, { headers: { "content-type": "application/rss+xml" } }); });
   try {
-    const clock = await feedClock(host, molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID }));
-    const waking = clock.tick(new Date(Date.now() + 60_000));
+    const services = await feedDue(home, host, molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID }));
+    const waking = services.timer.fire(new Date(Date.now() + 120_000));
     await Promise.race([entered.promise, waking.then(() => { throw new Error("The wakeup returned before the external response gate"); })]);
     enabled = false;
     const before = sources.feed.snapshot(DEMO_PROJECT_ID);
@@ -72,22 +84,24 @@ test("W3-01 C every wakeup of the platform's clock is an operation of its own, n
   const home = await mkdtemp(join(tmpdir(), "feed-web-call-ids-")), database = join(home, "project.sqlite");
   await new MolisWorkLocalHost({ homeDirectory: home, completeText: null }).close();
   seedDemoBoard(database);
-  const store = new LocalProjectDatabase(database), sources = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, undefined, () => new Date(Date.now() - 360_000));
+  const store = new LocalProjectDatabase(database), sources = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, undefined, () => new Date(Date.now() - 240_000));
   const source = sources.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
   sources.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin" });
+  await feedTurnedOn(host);
   t.mock.method(globalThis, "fetch", async () => new Response(rss, { headers: { "content-type": "application/rss+xml" } }));
   try {
-    const clock = await feedClock(host, molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID }));
+    const services = await feedDue(home, host, molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID }));
     const wakeups = () => host.callLog!.list(DEMO_PROJECT_ID).filter(row => row.capability_id === "feed.sources.wake").flatMap(row => row.call_ids ?? [row.call_id]);
-    await clock.tick(new Date(Date.now() + 60_000));
+    await services.timer.fire(new Date(Date.now() + 120_000));
     assert.equal(wakeups().length, 1);
     // Before the source's next 5-minute interval arrives, the clock does not wake Feed again every 30 seconds.
-    assert.deepEqual(await clock.tick(new Date(Date.now() + 120_000)), { invoked: 0, failed: 0, skipped: 0 });
-    const nextDue = nextScheduleDueAt(store.db);
-    assert.ok(nextDue && Date.parse(nextDue) > Date.now() + 120_000, "the next wake is armed at the source's exact 5-minute interval");
+    await services.timer.fire(new Date(Date.now() + 180_000));
+    assert.equal(wakeups().length, 1);
+    const nextDue = services.due.next();
+    assert.ok(nextDue && Date.parse(nextDue) > Date.now() + 180_000, "the next wake is armed at the source's exact 5-minute interval");
     // Once the source's next interval arrives, the clock wakes Feed again as a distinct operation.
-    await clock.tick(new Date(Date.parse(nextDue) + 1));
+    await services.timer.fire(new Date(Date.parse(nextDue) + 1));
     const [first, second] = wakeups();
     assert.ok(first && second && first !== second, "a wakeup of the clock has a number of its own");
   } finally { await host.close(); store.close(); await rm(home, { recursive: true, force: true }); }
@@ -104,21 +118,28 @@ test("BL-feed-precise-wakeup a Feed project idles to sleep with manual or far-fu
     return new Response(rss, { headers: { "content-type": "application/rss+xml" } });
   });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
+  await feedTurnedOn(host);
+  const withCatalog = async <T>(_options: unknown, operation: (catalog: { listPartitions: () => Array<{ database_path: string; project_id: string }>; listProjects: () => Array<{ project_id: string; data_class: string }>; projectPluginMembership: () => { plugins: string[] }; disabledPartitionPlugins: () => string[] }) => Promise<T> | T) =>
+    operation({
+      listPartitions: () => [{ database_path: database, project_id: DEMO_PROJECT_ID }],
+      listProjects: () => [],
+      projectPluginMembership: () => ({ plugins: ["feed"] }),
+      disabledPartitionPlugins: () => [],
+    });
+  host.configurePersonalPlanning(home, withCatalog as never);
   let runRound: (() => Promise<void>) | undefined;
   const schedulers = startWebProjectSchedulers({
     localHost: host,
     homeDirectory: home,
-    withCatalog: async (_options, operation) => operation({ listPartitions: async () => [{ database_path: database, project_id: DEMO_PROJECT_ID }] } as never),
+    withCatalog: withCatalog as never,
     fixture: null,
     periodic: { every(task: { run(): Promise<void> }) { runRound = () => Promise.resolve(task.run()).then(() => undefined); return () => {}; }, list: () => [], stop: async () => {} } as never,
     changed() {},
     onError(error) { throw error; },
     idleMs: 0,
   });
-  const readDue = () => {
-    const db = new LocalProjectDatabase(database);
-    try { return nextScheduleDueAt(db.db); } finally { db.close(); }
-  };
+  const services = () => runningPartitionPlatformServices(home)!;
+  const readDue = () => services().due.next();
   const settleRound = async () => {
     await runRound!();
     for (let waited = 0; schedulers.activeCount() > 0 && waited < 5_000; waited += 25) {
@@ -127,10 +148,10 @@ test("BL-feed-precise-wakeup a Feed project idles to sleep with manual or far-fu
     assert.equal(schedulers.activeCount(), 0, "the scheduler round's ticks and idle-sleep offer settled");
   };
   try {
-    // 1) Open the project with only manual demo sources: no enabled wake job, so a scheduler round puts the project to sleep.
+    // 1) Open the project with only manual demo sources: no enabled wake entry, so a scheduler round puts the project to sleep.
     const client = host.actionClient(reference);
     await client.discover(caller);
-    assert.equal(readDue(), null, "a Feed project with no enabled auto-pull sources has no due wake job");
+    assert.equal(readDue(), null, "a Feed project with no enabled auto-pull sources has no due wake entry");
     await settleRound();
     assert.equal(host.projects().length, 0, "a Feed project without auto-pull sources idle-sleeps");
 
@@ -138,22 +159,17 @@ test("BL-feed-precise-wakeup a Feed project idles to sleep with manual or far-fu
     const { source } = await client.invoke(caller, feedSourceActions.register, { kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }) as { source: { source_id: string } };
     const scheduled = await client.invoke(caller, feedSourceActions.schedule, { source_id: source.source_id, mode: "interval", enabled: true, interval_minutes: 30 }) as { source: { schedule: { mode: string; next_pull_at?: string | null } } };
     const farDue = scheduled.source.schedule.mode === "interval" ? (scheduled.source.schedule.next_pull_at ?? null) : null;
-    assert.ok(farDue && Date.parse(farDue) > Date.now() + 2 * 30_000, "nextScheduleDueAt is > 2 rounds away");
+    assert.ok(farDue && Date.parse(farDue) > Date.now() + 2 * 30_000, "next due entry is > 2 rounds away");
     assert.equal(readDue(), farDue);
     await settleRound();
     assert.equal(host.projects().length, 0, "a Feed project with sources due far in the future idle-sleeps");
 
-    // 3) Once the source is due, the sleeping project opens on the next round, pulls the source, advances its wake time, and sleeps again.
-    const dueNowAt = new Date(Date.now() - 5_000).toISOString();
-    const db = new LocalProjectDatabase(database);
-    try {
-      db.db.prepare("UPDATE feed_sources SET schedule_json = json_set(schedule_json, '$.next_pull_at', ?) WHERE source_id = ?").run(dueNowAt, source.source_id);
-      db.db.prepare("UPDATE schedule_jobs SET next_due_at = ? WHERE plugin_id = ? AND enabled = 1").run(dueNowAt, FEED_PLUGIN_ID);
-    } finally { db.close(); }
-    await settleRound();
+    // 3) Once the source is due, the Home due timer wakes only Feed in the sleeping partition, pulls the source, advances its wake time, and the project sleeps again.
+    await services().timer.fire(new Date(Date.parse(farDue) + 1));
     assert.equal(fetches, 1, "the sleeping Feed project woke on time and pulled the due source");
     const nextDue = readDue();
-    assert.ok(nextDue && Date.parse(nextDue) > Date.now() + 2 * 30_000, "after pulling, the next wake time moves far into the future");
+    assert.ok(nextDue && Date.parse(nextDue) > Date.parse(farDue), "after pulling, the next wake time moves forward by the interval");
+    await settleRound();
     assert.equal(host.projects().length, 0, "after pulling and re-arming for +30m, the idle Feed project sleeps again");
   } finally {
     await schedulers.stop();
@@ -181,12 +197,12 @@ for (const mode of ["grant-revoked", "disabled", "paused", "reconfigured", "dele
     });
     t.signal.addEventListener("abort", () => { controller.abort(); release.resolve(); }, { once: true });
     try {
-      const { source } = await host.actionClient(reference).invoke(owner, feedSourceActions.register, { kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id });
+      const { source } = await typedActionClient(host.actionClient(reference)).invoke(owner, feedSourceActions.register, { kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id });
       const mcpCaller: ActionCallContext = { ...owner, actor_id: "rss-client", audience: "mcp", permissions: [] };
       const view = (await host.inspectActions(mcpCaller, reference)).find(row => row.capability_id === feedSourceActions.sync.capability_id)!;
       await served.grant(mcpCaller.actor_id, PROJECT, [view]);
-      const authorized = await authorizeMcpActions(host, mcpCaller, home, reference);
-      const input = { source_id: source.source_id, idempotency_key: "public-authority-1" };
+      const authorized = await authorizeMcpActions(host, mcpCaller, reference);
+      const input: { source_id: string; idempotency_key?: string; mode?: "normal" | "rebuild_cursor" } = { source_id: source.source_id, idempotency_key: "public-authority-1" };
       const pending = authorized.service.invoke({ ...authorized.context, signal: controller.signal }, feedSourceActions.sync, input);
       const error = mode === "cancelled" ? { name: "AbortError" } : code(mode === "disabled" ? "actions.plugin_disabled"
         : mode === "paused" ? "feed.source_paused" : mode === "reconfigured" ? "feed.source_configuration_changed"
@@ -200,12 +216,15 @@ for (const mode of ["grant-revoked", "disabled", "paused", "reconfigured", "dele
       if (mode === "deleted") sources.delete(source.source_id, "retain_history");
       if (mode === "cancelled") controller.abort();
       if(mode.startsWith('replica-restored')){
-        // Same visible description/configuration and numeric business state, but a newly adopted source branch.
-        // The owner restore invalidates the old read even when its provider subsequently fails.
-        // Feed's source tables hold only this library's project (batch 109-1); read them as the platform's sync sections do, by the library's one root.
-        const owner=sourceContentReplicationDefinition(),definition={...owner,tables:owner.tables.map(table=>({...table,where:`? = ${SINGLE_PROJECT_ROOT_SQL.id}`}))};
-        const section=createProjectReplicaSection(store.replicationDatabase,definition,PROJECT),wire=section.validate(section.read());
-        replicaTransaction(store.replicationDatabase,()=>{section.write(wire);});
+        // Same visible description/configuration and numeric business state, but a newly adopted source branch in Feed's own WAL partition DB.
+        const scope = partitionPluginScope(home, PROJECT, FEED_PLUGIN_ID, `${FEED_PLUGIN_ID}-test`);
+        const feedStorage = new LocalSqliteStorage(scope.libraryPath());
+        try {
+          const replicaDb = { exec: (sql: string) => feedStorage.db.exec(sql), prepare: (sql: string) => feedStorage.db.prepare(sql) as never };
+          const owner=sourceContentReplicationDefinition(),definition={...owner,tables:owner.tables.map(table=>({...table,where:`? IS NOT NULL`}))};
+          const section=createProjectReplicaSection(replicaDb,definition,PROJECT),wire=section.validate(section.read());
+          replicaTransaction(replicaDb,()=>{section.write(wire);});
+        } finally { feedStorage.close(); }
       }
       const before = sources.feed.snapshot(PROJECT);
       release.resolve(); await rejected;
@@ -215,13 +234,14 @@ for (const mode of ["grant-revoked", "disabled", "paused", "reconfigured", "dele
       enabled = true; upstreamFails = false;
       if (mode === "paused") sources.setEnabled(source.source_id, true);
       await served.grant(mcpCaller.actor_id, PROJECT, [view]);
-      const restored = await authorizeMcpActions(host, mcpCaller, home, reference);
+      const restored = await authorizeMcpActions(host, mcpCaller, reference);
+      const restoredService = typedActionClient(restored.service);
       // Intelligence retains cancellation/failure receipts. An explicit new pull uses a new key.
-      const retryInput = mode === "cancelled" || mode === "revoked-provider-failure"||mode.startsWith('replica-restored') ? { ...input, idempotency_key: "public-authority-recovered" } : input;
-      const recovered = await restored.service.invoke(restored.context, feedSourceActions.sync, retryInput);
+      const retryInput: typeof input = mode === "cancelled" || mode === "revoked-provider-failure"||mode.startsWith('replica-restored') ? { ...input, idempotency_key: "public-authority-recovered" } : input;
+      const recovered = await restoredService.invoke(restored.context, feedSourceActions.sync, retryInput);
       assert.equal(recovered.run.outcome, "completed", JSON.stringify(recovered.run));
       assert.equal(sources.feed.snapshot(PROJECT).feed_items.filter(item => item.source_id === source.source_id).length, 1);
-      const replay = await restored.service.invoke(restored.context, feedSourceActions.sync, retryInput);
+      const replay = await restoredService.invoke(restored.context, feedSourceActions.sync, retryInput);
       assert.equal(replay.replayed, true);
       assert.equal(sources.feed.snapshot(PROJECT).feed_items.filter(item => item.source_id === source.source_id).length, 1);
     } finally { release.resolve(); await served.close(); await host.close(); store.close(); await rm(home, { recursive: true, force: true }); }
@@ -236,15 +256,19 @@ for (const mode of ["disabled", "paused", "reconfigured"] as const) {
     const store = new LocalProjectDatabase(database), then = new Date(Date.now() - 360_000);
     const sources = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID, undefined, () => then);
     const source = sources.register({ kind: "rss", definition_id: listTestFeedSourceCatalog()[0]!.id }).source;
-    const original = sources.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     let enabled = true, requests = 0;
     const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", actionAvailability: () => enabled ? { available: true }
       : { available: false, code: "actions.plugin_disabled", reason: "Disabled" } });
+    await feedTurnedOn(host);
     const reference = molisWorkHostProjectReference({ databasePath: database, projectId: DEMO_PROJECT_ID });
     t.mock.method(globalThis, "fetch", async () => { requests++; entered.resolve(); await release.promise; return new Response(rss, { headers: { "content-type": "application/rss+xml" } }); });
     try {
-      const client = host.actionClient(reference), pending = client.invoke(caller, feedSourceActions.tick, {});
+      const client = typedActionClient(host.actionClient(reference));
+      // Boot Feed before arming a past-due schedule so `services.due` does not race this test's explicit `tick` invocation.
+      await client.discover(caller);
+      const original = sources.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
+      const pending = client.invoke(caller, feedSourceActions.tick, {});
       const rejected = assert.rejects(pending, code(mode === "disabled" ? "actions.plugin_disabled" : mode === "paused" ? "feed.source_paused" : "feed.source_configuration_changed"));
       await enteredOrFailure(entered.promise, pending);
       assert.equal((await client.invoke(caller, feedSourceActions.tick, {})).skipped, 1, "overlapping timer ticks share the original source guard");
@@ -310,17 +334,18 @@ for (const mode of ["revoked", "paused", "cancelled", "disconnected", "rebound",
       return replacement;
     };
     if (mode === "scheduled-revoked") sources.configureSchedule(source.source_id, { mode: "interval", enabled: true, interval_minutes: 5 });
-    const signals = new SignalsModule(fromProjectConnection(store.db)), actions = new ActionService();
+    const feedDb = feedDatabaseOf(store.db, DEMO_PROJECT_ID);
+    const signals = new SignalsModule(fromProjectConnection(feedDb)), actions = typedActionClient(new ActionService());
     const dispose = actions.registerProvider({ provider: { provider_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", title: "Feed", kind: "plugin", project_id: DEMO_PROJECT_ID }, definitions: FEED_SOURCE_ACTIONS,
       handlers: createFeedSourceHandlers(DEMO_PROJECT_ID, { feed: () => feed, sources: () => sources, connectorSync: () => connectorSync }) });
     const context: ActionCallContext = { ...caller, validate_authority: () => { if (!allowed) throw new ActionError("actions.revoked", "Revoked"); } };
     const snapshot = () => ({ feed: feed.snapshot(DEMO_PROJECT_ID), signals: signals.query.list(DEMO_PROJECT_ID, source.source_id),
-      checkpoint: store.db.prepare("SELECT cursor_json, state, attempt, retry_at, last_error_code, updated_at FROM listener_instances WHERE source_id = ?").get(source.source_id),
-      deliveries: store.db.prepare("SELECT * FROM listener_deliveries WHERE source_id = ?").all(source.source_id),
-      events: store.db.prepare("SELECT * FROM events WHERE project_id = ? AND object_id = ? ORDER BY event_id").all(DEMO_PROJECT_ID, source.source_id) });
+      checkpoint: feedDb.prepare("SELECT cursor_json, state, attempt, retry_at, last_error_code, updated_at FROM listener_instances WHERE source_id = ?").get(source.source_id),
+      deliveries: feedDb.prepare("SELECT * FROM listener_deliveries WHERE source_id = ?").all(source.source_id),
+      events: feedDb.prepare("SELECT * FROM events WHERE project_id = ? AND object_id = ? ORDER BY event_id").all(DEMO_PROJECT_ID, source.source_id) });
     t.signal.addEventListener("abort", () => { controller.abort(); release.resolve(); }, { once: true });
     try {
-      const input = { source_id: source.source_id, idempotency_key: "account-authority-1" };
+      const input: { source_id: string; idempotency_key?: string; mode?: "normal" | "rebuild_cursor" } = { source_id: source.source_id, idempotency_key: "account-authority-1" };
       const pending = mode === "scheduled-revoked" ? actions.invoke(context, feedSourceActions.tick, {}) : actions.invoke({ ...context, signal: controller.signal }, feedSourceActions.sync, input);
       const changesConnection = mode === "disconnected" || mode === "rebound";
       const rejected = assert.rejects(pending, mode === "cancelled" ? { name: "AbortError" } : code(mode === "paused" ? "feed.source_paused" : changesConnection ? "feed.source_connection_changed" : "actions.revoked"));
@@ -338,7 +363,7 @@ for (const mode of ["revoked", "paused", "cancelled", "disconnected", "rebound",
       const before = snapshot(); release.resolve(); await rejected;
       assert.deepEqual(snapshot(), before, "even interrupted-run and failure-Inbox bookkeeping may not write after refusal");
       assert.equal(requests, 1);
-      assert.equal((store.db.prepare("SELECT lease_owner FROM listener_instances WHERE source_id = ?").get(source.source_id) as { lease_owner: string | null }).lease_owner, null, "the owned lease is released even after refusal");
+      assert.equal((feedDb.prepare("SELECT lease_owner FROM listener_instances WHERE source_id = ?").get(source.source_id) as { lease_owner: string | null }).lease_owner, null, "the owned lease is released even after refusal");
       allowed = true; fails = false;
       if (mode === "paused") sources.setEnabled(source.source_id, true);
       if (mode === "disconnected") recoveryAccount = selectReplacement();

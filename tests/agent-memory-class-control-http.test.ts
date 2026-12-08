@@ -92,20 +92,21 @@ for (const readAction of [memoryActions.list, memoryActions.recall]) test(`produ
       credential_ref: connection.credential_ref!, models: [{ model_id: "fixture-model", enabled: true }],
     });
   } finally { database.close(); }
+  let withCatalog!: ReturnType<MolisWorkLocalHost["ensureWebCatalog"]>["withCatalog"];
   host = new MolisWorkLocalHost({ homeDirectory: home,
     workspacesFor: projectId => withCatalog({ homeDirectory: home }, catalog => catalog.listWorkspaceDirectory(projectId)),
     workspaceFor: projectId => withCatalog({ homeDirectory: home }, catalog => workspaceRefFor(catalog, projectId)),
   });
-  const withCatalog = host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog;
+  withCatalog = host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog;
   served = await serveTestHost(null, { home, host });
   const project = await served.createProject("Run memory action policy", ["coding"]);
-  // The run's folder is the project's output, set the way the settings page sets it.
-  type Directories = { directories: Array<{ workspace_id: string; roles: string[] }>; revision: string };
+  // The run's folder is the project's default working directory, set the way the settings page sets it.
+  type Directories = { directories: Array<{ workspace_id: string; default: boolean }>; revision: string };
   const folders = `/projects/${project.project_id}/api/project-settings/directories`, { revision } = await served.web.get<Directories>(folders);
-  const set = await served.web.post<Directories>(folders, { change: "set_output", input: { workspace_path: directory, expected_revision: revision } });
-  const output = set.directories.find(item => item.roles.includes("output"));
+  const set = await served.web.post<Directories>(folders, { change: "set_default", input: { workspace_path: directory, expected_revision: revision } });
+  const output = set.directories.find(item => item.default);
   assert.ok(output);
-  const action = { capability_id: readAction.capability_id, version: readAction.version, provider_id: MEMORY_PROVIDER_ID };
+  const action = { capability_id: readAction.capability_id, provider_id: MEMORY_PROVIDER_ID };
   await grantMcpAction(served.web, { clientId: "agent:prologue", projectId: null, action });
 
   const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: [...MEMORY_PERMISSIONS] };

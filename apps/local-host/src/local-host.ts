@@ -9,7 +9,7 @@ import type {
   LocalHostProjectReference,
   LocalHostStatus,
 } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ActionService, CapabilityRegistry, callerSees, refuseCall, providerReplaced, referenceError, registeredActionMetadata, registeredOneActionMetadata, resolutionAvailability, resolveAction, type CallReports, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
+import { ActionService, CapabilityRegistry, callerSees, inDirectoryPass, refuseCall, providerReplaced, referenceError, registeredActionMetadata, registeredOneActionMetadata, resolutionAvailability, resolveAction, type CallReports, type RetainedActionDirectory } from "@molis-ai/molis-work-kernel";
 import type { ActionSelection } from "@molis-ai/molis-work-kernel";
 import { ActionError, requireSynchronous, type SyncActionClient, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionReference,
   type ActionProviderRegistration, type ActionView, type ActionSceneDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -21,7 +21,7 @@ import { ProjectLine, normalizeReference, runsBesideLine } from "./local-host-pr
 import { createSceneClient, type SceneHost } from "./local-host-scenes.js";
 import { createSyncActionClient, type SyncClientHost } from "./local-host-sync-client.js";
 import type { HostActionClient, HostCapabilityHandler, HostSceneClient, LocalHostOptions } from "./local-host-types.js";
-import { isMcpToolCapability } from "./mcp-tool-actions.js";
+import { isMcpToolCapability } from "./connectors/outbound-mcp.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 
 export type { ActionAvailabilityPolicy, HostCapabilityHandler, LocalHostOptions, LocalHostRuntimeFactory } from "./local-host-types.js";
@@ -46,7 +46,8 @@ export class LocalHost<Runtime> {
   private readonly actionService = new ActionService(this.capabilities, { assertCurrent: () => {
     if (this.state !== "running" || this.line.scopeClosing()) throw new ActionError("actions.host_closed", "能力所在运行环境已关闭");
   }, beforeEffect: (caller, reference) => this.availability.check(caller, reference),
-    admit: (caller, reference) => this.availability.check(caller, reference), ...this.reports });
+    admit: (caller, reference) => this.availability.check(caller, reference),
+    pluginPermits: (caller, definition, provider) => this.options.pluginPermits?.(caller, definition, provider) === true, ...this.reports });
   private readonly line: ProjectLine<Runtime>;
   private readonly availability: HostAvailability;
   private readonly sceneHost: SceneHost;
@@ -74,8 +75,8 @@ export class LocalHost<Runtime> {
       withRuntime: (project, operation) => this.withRuntime(project, operation),
       discoverActions: (caller, select) => this.availability.discover(caller, select),
       checkActionAvailability: (caller, capability) => this.availability.check(caller, capability),
-      queueScene: (project, id, version, operation) => project
-        ? this.line.enqueue(project, { capability_id: `scene.${id}`, version }, operation, true)
+      queueScene: (project, id, _version, operation) => project
+        ? this.line.enqueue(project, { capability_id: `scene.${id}` }, operation, true)
         : this.homeLine.run(operation, "step"),
       stepClient: project => project ? this.actionClient(project, true) : this.homeActionClient(true),
     };
@@ -133,7 +134,7 @@ export class LocalHost<Runtime> {
     };
     return { registerProvider, presentationSystemActions: () => this.capabilities.descriptors(descriptor => descriptor.action?.scope === (project ? "project" : "home")
       && descriptor.action_provider?.kind === "system" && (!descriptor.action_provider.project_id || descriptor.action_provider.project_id === project?.project_id)
-      && !isMcpToolCapability(descriptor.capability_id)).map(({ capability_id, version }) => ({ capability_id, version })) };
+      && !isMcpToolCapability(descriptor.capability_id)).map(({ capability_id }) => ({ capability_id })) };
   }
 
   /** The same registration instance that permits dispatch without a project runtime. */
@@ -224,7 +225,11 @@ export class LocalHost<Runtime> {
     const bound = snapshotCaller(caller);
     if (project && prepareRuntime) await this.withRuntime(project, () => undefined);
     caller.signal?.throwIfAborted();
-    return this.availability.views(bound, this.actionService.inspect(bound));
+    const generation = this.actionService.directoryGeneration();
+    const rows = await this.actionService.inspectAsync(bound);
+    const sees = callerSees(bound);
+    const visible = inDirectoryPass(() => rows.filter(row => sees({ ...row, action_provider: row.provider })));
+    return this.availability.views(bound, rows, generation === this.actionService.directoryGeneration() ? visible : undefined);
   }
 
   /** `step`: composition-only. The calls a scene run makes are part of that run and take its place on the line. */
@@ -331,7 +336,7 @@ export class LocalHost<Runtime> {
             return { available: false, code: "actions.provider_changed", reason: "所需能力的提供方已变化" };
           }
           return resolution.kind === "refused" && resolution.code === "actions.missing"
-            ? { available: false, code: "actions.dependency_missing", reason: `所需宿主能力未注册：${capability.capability_id}@${capability.version}` }
+            ? { available: false, code: "actions.dependency_missing", reason: `所需宿主能力未注册：${capability.capability_id}` }
             : resolutionAvailability(resolution);
         }
         const definition = resolution.descriptor;

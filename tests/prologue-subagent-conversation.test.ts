@@ -11,6 +11,7 @@ import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-
 import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS, type AgentManifest, type AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentSubagentCommand, AgentSubagentControl, AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 
@@ -20,6 +21,9 @@ const owner = { project_id: "p", plugin_id: "98ad8919-eae1-4129-8894-3bfc9dcdb86
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
 const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
+
+/** The fixture model's window: each round's text budget for the Skills it picks comes from it (D-15). */
+const WINDOW = 64_000;
 
 async function fixture(script: (body: Wire) => Response | Promise<Response>, checks?: Parameters<typeof createPrologueNodeAdapter>[0]["checks"]) {
   const root = await mkdtemp(join(tmpdir(), "molis-sai-"));
@@ -40,7 +44,7 @@ async function fixture(script: (body: Wire) => Response | Promise<Response>, che
   let queue = new AgentReviewQueue();
   const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "447ce6ba-36b1-4820-9f7b-4935d04de356", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue, questionTypes: ["choice", "number", "reference"],
     ...(checks === undefined ? {} : { checks }),
-    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture", context_tokens: WINDOW }), resolveCredential: () => "test-only" });
   let adapter = await make(), host = new AgentHost({ reviews: queue }); host.register(adapter);
   const until = async (done: () => boolean | Promise<boolean>) => {
     for (const deadline = Date.now() + 25_000; !await done();) {
@@ -211,7 +215,7 @@ test("subtask original requests deliver once, continue the same child and surviv
     assert.equal(currentParent.turns.filter(turn => turn.text === "PARENT_READ_RESULTS_59").length, 1);
     assert.ok(currentParent.turns.some(turn => turn.kind === "notice" && turn.text === "Continued child completed."));
     assert.ok(currentParent.turns.some(turn => turn.kind === "notice" && turn.text === "Retried child completed."));
-    assert.ok(f.requests.slice(before).some(request => userTexts(request).some(body => body.includes(`run ${after.child_run.run_id}`))), `model report for ${after.child_run.run_id}`);
+    assert.ok(f.requests.slice(before).some(request => userTexts(request).some(body => body.includes(`run ${after.child_run!.run_id}`))), `model report for ${after.child_run!.run_id}`);
     assert.ok(f.requests.slice(before).some(request => userTexts(request).some(body => body.includes("SELF_WAIT_PROTOCOL"))), "self-injection stays in the model's original input");
     assert.ok(currentParent.turns.some(turn => turn.notice === "peer-update" && turn.text === ""));
     assert.ok(currentParent.turns.every(turn => !turn.text.includes("SELF_WAIT_PROTOCOL")));
@@ -226,8 +230,8 @@ test("subtask original requests deliver once, continue the same child and surviv
     for (const [id, text] of [[child.child_run!.run_id, legacyTask], [retried.child_run!.run_id, legacyRetry]]) {
       const ref = { kind: "run", id, revision: 1 } as const;
       const raw = await legacySession.replay(ref);
-      await legacySession.adoptRun(ref, raw.map(event => event.type === "prompt" && event.role === "user" && event.source === undefined && event.steerId === undefined && event.carried === undefined ? { ...event, text } : event));
-      assert.ok((await legacySession.replay(ref)).some(event => event.type === "prompt" && event.text === text), "raw history stays readable through the original SDK");
+      await legacySession.adoptRun(ref, raw.map((event: { type: string; role?: string; source?: unknown; steerId?: unknown; carried?: unknown; text?: string }) => event.type === "prompt" && event.role === "user" && event.source === undefined && event.steerId === undefined && event.carried === undefined ? { ...event, text } : event));
+      assert.ok((await legacySession.replay(ref)).some((event: { type: string; text?: string }) => event.type === "prompt" && event.text === text), "raw history stays readable through the original SDK");
     }
     await legacyRuntime.shutdown();
     const legacyBytes = await inspector.storage.readSecure({ kind, id: parent.ref.session_id });
@@ -250,14 +254,15 @@ test("subtask original requests deliver once, continue the same child and surviv
 });
 
 // SAI-01/03/06/08: a root-free business child uses the real action pack and original Host approval bridge.
-test("business subagent's first run binds its own action session and keeps writes under review", { timeout: 60_000 }, async () => {
+test("business subagent's first run binds its own action session and keeps writes under review; S-skill-catalog: each child round is held to a Skill budget", { timeout: 60_000 }, async () => {
   let childCalls = 0, parentCalls = 0, writes = 0;
   const actionSessions: string[] = [];
-  const action: ActionView = { capability_id: "fixture.save", version: 1, operation: "command", action: { title: "Save", description: "Save a note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
+  const budgets: Array<[string, number]> = [];
+  const action: ActionView = { capability_id: "fixture.save", operation: "command", action: { title: "Save", description: "Save a note", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"], permissions: [], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] } },
     provider: { provider_id: "fixture", kind: "plugin", title: "Fixture" }, availability: { available: true } };
   const client = (sessionId: string): AgentActionClient => ({ discover: async () => [action], invoke: async (_ref, input) => {
     actionSessions.push(sessionId); assert.deepEqual(input, { text: "saved by child" }); writes++; return { saved: true };
-  } });
+  }, budgetSkills: chars => { budgets.push([sessionId, chars]); } });
   const f = await fixture(body => {
     if (userTexts(body).some(one => one.startsWith("SAI_BUSINESS_CHILD"))) {
       childCalls++;
@@ -265,7 +270,7 @@ test("business subagent's first run binds its own action session and keeps write
       assert.ok(names.includes("change-capability"));
       for (const forbidden of ["read", "write", "run-command", "delegate-work", "remember", "report-delivery"]) assert.ok(!names.includes(forbidden), forbidden);
       if (childCalls % 3 === 1) return reply({ name: "find-capabilities", input: { query: "Save" } });
-      if (childCalls % 3 === 2) return reply({ name: "change-capability", input: { capability_id: "fixture.save", version: 1, provider_id: "fixture", input: { text: "saved by child" } } });
+      if (childCalls % 3 === 2) return reply({ name: "change-capability", input: { capability_id: "fixture.save", provider_id: "fixture", input: { text: "saved by child" } } });
       return reply(undefined, "The requested note was saved.");
     }
     if (++parentCalls === 1) {
@@ -278,7 +283,7 @@ test("business subagent's first run binds its own action session and keeps write
     const manifest: AgentManifest = { roles: [{ role_id: "parent", name: "Parent", workspace: "business", execution: "operate", host_tools: [...BUSINESS_HOST_TOOLS, ...BUSINESS_SUBAGENT_HOST_TOOLS], prompts: [] }],
       prompts: [{ prompt_id: "child", version: 1 }], subagents: { parent_role_ids: ["parent"], roles: [{ role_id: "child", name: "Child", execution: "operate", host_tools: [...BUSINESS_HOST_TOOLS] }] } };
     const prompts: AgentPromptText[] = [{ prompt_id: "child", version: 1, body: "Use the available business actions to finish the assigned task." }];
-    const session = await f.adapter.createSession({ ...owner, title: "Business", workspace: "business" });
+    const session = await f.adapter.createSession({ ...owner, title: "Business", workspace: "business", role_id: "parent" });
     const parent = await f.host.start("prologue", { ...owner, session, workspace: "business", role_id: "parent", task: "Delegate one business operation.", action_gateway: true },
       { manifest, prompts, authorizedDirectories: [], actions: async (_runtime, _validate, target) => { assert.ok(target); return client(target.session_id); } });
     await f.until(async () => (await f.adapter.subagents!.list(parent.ref))[0]?.state === "completed");
@@ -286,6 +291,9 @@ test("business subagent's first run binds its own action session and keeps write
     assert.equal(writes, 1); assert.deepEqual(actionSessions, [child.child_run.session_id]); assert.notEqual(actionSessions[0], session.session_id);
     const conversation = await f.adapter.subagents!.conversation!(parent.ref, child.subagent_id);
     assert.equal(conversation.child.workspace_path, null); assert.equal(conversation.approvals.length, 0);
+    // The child's round is a round of its own on the parent's model: its own budget from that window, set before its first dispatch.
+    const childBudgets = () => budgets.filter(([id]) => id === child.child_run!.session_id).map(([, chars]) => chars);
+    assert.deepEqual(childBudgets(), [skillAutoChars(WINDOW)]);
     await f.reopen();
     const admitted = Promise.withResolvers<void>(), releaseGateway = Promise.withResolvers<void>();
     let bindings = 0;
@@ -303,6 +311,7 @@ test("business subagent's first run binds its own action session and keeps write
     await f.until(async () => (await f.adapter.subagents!.list(parent.ref))[0]?.state === "completed");
     assert.equal(bindings, 1); assert.equal(writes, 2); assert.equal(childCalls, 6);
     assert.deepEqual(actionSessions, [child.child_run.session_id, child.child_run.session_id]);
+    assert.deepEqual(childBudgets(), [skillAutoChars(WINDOW), skillAutoChars(WINDOW)], "a continued child is budgeted again");
 
     assert.deepEqual(f.errors, []);
   } finally { await f.close(); }
@@ -499,9 +508,10 @@ test("stopping or failing to read one SDK child leaves its sibling able to recei
     const aSession = a.child_run.session_id, bSession = b.child_run.session_id;
     let holdNext = false, blocked = false;
     const fault = t.mock.method(prototype, "get", async function (this: typeof probe.storage, ref: Parameters<typeof readStorage>[0]) {
-      if (ref.kind.endsWith("~sessions")) {
-        if (ref.id === aSession) throw new Error("A's original session cannot be read");
-        if (ref.id === bSession && holdNext) {
+      const target = ref as { kind: string; id: string };
+      if (target.kind.endsWith("~sessions")) {
+        if (target.id === aSession) throw new Error("A's original session cannot be read");
+        if (target.id === bSession && holdNext) {
           holdNext = false;
           blocked = true;
           await releaseRead.promise;

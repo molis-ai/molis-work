@@ -2,7 +2,7 @@ import { SETTINGS_DIRECTORY_FACTORY_SCRIPT } from "@molis-ai/molis-work-app-work
 import vm from "node:vm";
 import { pageText } from "./page-text.js";
 
-type Event = { type: string; detail?: { href?: string } };
+type Event = { type: string; detail?: { href?: string }; [key: string]: unknown };
 type Listener = (event: Event) => void;
 export type SettingsAddressSection = string | { id: string; query?: string; hash?: string };
 
@@ -36,6 +36,8 @@ export function createSettingsAddressHarness(pluginSections: readonly SettingsAd
   vm.runInNewContext(`(${SETTINGS_DIRECTORY_FACTORY_SCRIPT})(host)`, {
     host, document, t: { text: pageText("zh") }, location: { origin: "http://127.0.0.1:4173", href: "http://127.0.0.1:4173/projects/p1/" }, URL, URLSearchParams,
     molisWorkRequest: () => new Promise(() => {}), requestAnimationFrame: () => {}, CSS: { escape: (text: string) => text },
+    // The settings shell reads the platform once for its keyboard shortcuts (⌘ or Ctrl).
+    navigator: { platform: "MacIntel" },
   });
   return {
     replaceNavigation(next: readonly SettingsAddressSection[]) { rows = next; },

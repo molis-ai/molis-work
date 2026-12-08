@@ -19,9 +19,10 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   const home = await mkdtemp(join(tmpdir(), "dataset-mcp-"));
   let host: MolisWorkLocalHost | undefined, web: TestHostServer | undefined;
   const start = async () => {
+    let withCatalog!: Parameters<typeof projectActionAvailability>[0];
     host = new MolisWorkLocalHost({ homeDirectory: home, actionAvailability: projectActionAvailability((options, operation) => withCatalog(options, operation), home),
       completeText: async () => "MCP 列名" });
-    const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
+    withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog);
     web = await serveTestHost(null, { home, host });
   };
   const stop = async () => { await web?.close(); await host?.close(); web = undefined; host = undefined; };
@@ -34,7 +35,9 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
   const readsOnly = (view: ActionView) => view.action.permissions.every(permission => permission === "dataset:read");
   await web!.grant("writer", a.project_id, await datasetViews("writer", a.project_id));
   await web!.grant("second-writer", a.project_id, await datasetViews("second-writer", a.project_id));
-  await web!.grant("reader", a.project_id, (await datasetViews("reader", a.project_id)).filter(readsOnly));
+  const readerViews = await datasetViews("reader", a.project_id);
+  await web!.grant("reader", a.project_id, readerViews.filter(readsOnly));
+  await web!.revoke("reader", a.project_id, readerViews.filter(view => !readsOnly(view)));
   await web!.grant("other", b.project_id, await datasetViews("other", b.project_id));
 
   type Tool = ReturnType<typeof createActionMcpPorts>;
@@ -42,7 +45,7 @@ test("W5-01-DATASET-02: Dataset standard MCP preserves tables and publications a
     service: new LocalActionGatewayClient({ url: web!.origin, homeDirectory: home, clientId, projectId, controlToken: web!.controlToken }),
     context: () => ({ actor_id: clientId, project_id: projectId, audience: "mcp", principal: { kind: "mcp_client", client_id: clientId }, permissions: [] }) });
   // W4-6-07 RAC-633-MIG-01 N26: the reset keeps every current tool at version 1.
-  const tool = (name: string) => `dataset.${name}__v1`;
+  const tool = (name: string) => `dataset.${name}`;
   const answer = async (client: Tool, name: string, args: Record<string, unknown>) =>
     (await handleMcpMessage({ id: 1, method: "tools/call", params: { name: tool(name), arguments: args } }, client))!.result as { isError: boolean; content: Array<{ text: string }>; structuredContent?: unknown };
   const call = async (client: Tool, name: string, args: Record<string, unknown> = {}): Promise<any> => {

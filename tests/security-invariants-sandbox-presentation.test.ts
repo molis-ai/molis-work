@@ -5,9 +5,9 @@ import { ActionError, bindActionClient, defineSubjectContextAction } from "@moli
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definePresentationOverviewAction, definePresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { surfaceCompositionActions, type SurfaceRequest } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { signPluginPackage, verifyPluginPackageSignature } from "@molis-ai/molis-work-plugin-runtime";
-import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, newPublisher, packageFiles, payloadOf, type PackageFiles } from "./fixtures/code-package.js";
-import { caller as visitor, installedPackageHost, mac } from "./fixtures/signed-package-host.js";
+import { parsePluginPackage } from "@molis-ai/molis-work-plugin-runtime";
+import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, packageAuthor, packageFiles, payloadOf, type PackageFiles } from "./fixtures/code-package.js";
+import { caller as visitor, installedPackageHost, mac } from "./fixtures/installed-package-host.js";
 
 // S-sandbox-presentation: an installed code package declares the platform's fixed read protocols in its Manifest like any plugin, and
 // `parsePluginManifest` holds every one of them to the platform's shape; the same package installs, composes and keeps corrections.
@@ -15,24 +15,24 @@ import { caller as visitor, installedPackageHost, mac } from "./fixtures/signed-
 // The person holds the permission the package's own add action declares, so its primary action is offered to them.
 const caller = { ...visitor, permissions: ["storage:private"] };
 const subject = { kind: "note", id: "note-1" };
-const contextResult = { subject, revision: "r1", title: "First note", content: "Private contents", truncated: false };
+const contextResult = { subject, revision: "r1", title: "First note", content: "Private contents", truncated: false, next_cursor: null };
 const valuesInput = { subjects: [subject], fields: ["title"] };
 const valuesResult = { items: [{ subject, revision: "r1", state: "ok", values: { title: "First note" } }] };
-const overviewResult = { summary: { literal: "One note" }, subjects: [subject], start: [] };
+const overviewResult = { summary: { literal: "One note" }, items: [subject], next_cursor: null, start: [] };
 const READS = { context: "fixture.notes.context", values: "fixture.notes.values", overview: "fixture.notes.overview" } as const;
 
 /** The fixture's Manifest with its add action marked external, the three fixed read protocols and a presentation over them. */
 function presentationManifest(manifest: PluginManifest): PluginManifest {
   // The context protocol leaves the cost to the plugin: this one says its read costs nothing, as the other two protocols must.
-  const context = defineSubjectContextAction(READS.context, 1, "note", "Context", []);
+  const context = defineSubjectContextAction(READS.context, "note", "Context", []);
   const read = { ...context, action: { ...context.action, execution: { cost: "none" as const } } };
-  const values = definePresentationValuesAction(READS.values, 1, ["note"], "Values", []);
-  const overview = definePresentationOverviewAction(READS.overview, 1, "Overview", []);
+  const values = definePresentationValuesAction(READS.values, ["note"], "Values", []);
+  const overview = definePresentationOverviewAction(READS.overview, "Overview", []);
   const own = (manifest.actions ?? []).map(definition => definition.capability_id === PACKAGE_ACTIONS.add
     ? { ...definition, action: { ...definition.action, external: true as const } } : definition);
   return { ...manifest, actions: [...own, read, values, overview],
     presentation: { objects: [{ kind: "note", fields: [{ key: "title", role: "title" }], forms: { chip: { fields: ["title"] }, card: { fields: ["title"] } },
-      actions: [{ ref: `${PACKAGE_ACTIONS.add}@1`, primary: true }] }], overview: { capability_id: READS.overview, version: 1 } } } as PluginManifest;
+      actions: [{ ref: PACKAGE_ACTIONS.add, primary: true }] }], overview: { capability_id: READS.overview } } } as PluginManifest;
 }
 
 const code = `const LIST = ${JSON.stringify(PACKAGE_ACTIONS.list)}, ADD = ${JSON.stringify(PACKAGE_ACTIONS.add)};
@@ -40,11 +40,11 @@ const READS = ${JSON.stringify(READS)};
 export default {
   start() {
     return { kind: "app", views: [], actions: [
-      { capability_id: LIST, version: 1, handle: () => [] },
-      { capability_id: ADD, version: 1, handle: () => true },
-      { capability_id: READS.context, version: 1, handle: () => (${JSON.stringify(contextResult)}) },
-      { capability_id: READS.overview, version: 1, handle: () => (${JSON.stringify(overviewResult)}) },
-      { capability_id: READS.values, version: 1, handle: (_caller, input) => {
+      { capability_id: LIST, handle: () => [] },
+      { capability_id: ADD, handle: () => true },
+      { capability_id: READS.context, handle: () => (${JSON.stringify(contextResult)}) },
+      { capability_id: READS.overview, handle: () => (${JSON.stringify(overviewResult)}) },
+      { capability_id: READS.values, handle: (_caller, input) => {
         const values = input.fields.includes("title") ? { title: "First note" } : {};
         return { items: input.subjects.map(subject => subject.id === "note-1"
           ? { subject, revision: "r1", state: "ok", values } : { subject, revision: "r1", state: "deleted" }) };
@@ -53,19 +53,19 @@ export default {
   },
 };\n`;
 
-function presentationPackage(publisher = newPublisher()) {
-  const built = packageFiles(publisher.identity, (files: PackageFiles, manifest) => {
+function presentationPackage(publisher = packageAuthor()) {
+  const built = packageFiles(publisher.label, (files: PackageFiles, manifest) => {
     files["index.mjs"] = code;
     return presentationManifest(manifest);
   });
-  const signed = signPluginPackage({ payload: payloadOf(built.manifest, built.files), signature: null, publisher_key: null }, publisher.signer);
-  return { ...built, publisher, bundle: verifyPluginPackageSignature(signed).bundle };
+  const signed = { payload: payloadOf(built.manifest, built.files) };
+  return { ...built, publisher, bundle: parsePluginPackage(signed) };
 }
 
 const refusedDeclaration = (pattern: RegExp) => (error: unknown) =>
   error instanceof ActionError && error.code === "plugin.declaration_invalid" && pattern.test(error.message);
 
-test("SCS-15 a code package action's external flag survives signature verification and Host reading, and anything but true is refused", () => {
+test("SCS-15 a code package action's external flag survives package validation and Host reading, and anything but true is refused", () => {
   const { bundle, manifest, files } = presentationPackage();
   const kept = readKeptPackage(bundle.payload);
   assert.equal(kept.manifest.actions?.find(action => action.capability_id === PACKAGE_ACTIONS.add)?.action.external, true);
@@ -95,7 +95,7 @@ test("SCS-11 the fixed presentation protocol refuses a values action that writes
   assert.doesNotThrow(() => readKeptPackage(payloadOf(wider, files)), "a values action whose output may carry more fields still reads");
 });
 
-test("SCS-11 one signed code package installs, answers its fixed read protocols, then composes and keeps corrections across Host restart", mac, async t => {
+test("SCS-11 one installed code package installs, answers its fixed read protocols, then composes and keeps corrections across Host restart", mac, async t => {
   const { bundle, manifest } = presentationPackage();
   assert.deepEqual(readKeptPackage(bundle.payload).manifest.presentation, manifest.presentation);
   const host = await installedPackageHost();
@@ -121,12 +121,12 @@ test("SCS-11 one signed code package installs, answers its fixed read protocols,
     ] as const) {
       const view = action(capabilityId);
       assert.equal(view.action.execution?.cost, "none");
-      const ref = { capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id };
+      const ref = { capability_id: view.capability_id, provider_id: view.provider.provider_id };
       assert.deepEqual(await host.client.invoke(caller, ref, input), output);
     }
     const add = action(PACKAGE_ACTIONS.add);
     assert.equal(add.action.external, true);
-    return { ref: add.capability_id + "@" + add.version, provider_id: add.provider.provider_id, primary: true, consequence: ["external"] };
+    return { ref: add.capability_id, provider_id: add.provider.provider_id, primary: true, consequence: ["external"] };
   };
   const add = await verifyInstalledActions();
   const before = await actions().invoke(surfaceCompositionActions.compose, request);

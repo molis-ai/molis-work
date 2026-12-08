@@ -51,9 +51,9 @@ export function consumeTrustedDecision(context: ActionCallContext, originalActio
   const held = pending.getStore();
   const authority = held?.authority;
   if (!held || held.used || !authority || runningHandlerContext() !== held.entryHandler || context.host_plugin || context.delegated_by
-    || context.actor_kind !== "user" || context.audience !== "user" || context.scene_binding
+    || context.principal.kind !== "human" || context.audience !== "user" || context.scene_binding
     || context.actor_id !== authority.actor_id || context.project_id !== authority.project_id || context.user_action !== authority.entry
-    || originalAction.capability_id !== authority.action.capability_id || originalAction.version !== authority.action.version
+    || originalAction.capability_id !== authority.action.capability_id
     || originalAction.provider_id !== authority.action.provider_id || !isDeepStrictEqual(input, authority.input)) throw refused();
   held.used = true;
   const check = () => { requireSynchronous(authority.assertCurrent()); };

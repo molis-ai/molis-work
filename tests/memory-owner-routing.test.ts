@@ -35,9 +35,10 @@ type ModelStep = (request: ModelRequest) => { name: string; input: unknown } | s
 const instructionText = (request: ModelRequest) => JSON.stringify(request.system ?? []);
 const materialText = (request: ModelRequest) => JSON.stringify(request.messages);
 const guidanceCall = (capability_id: string, input: unknown, write = false) => ({ name: write ? "change-capability" : "read-capability",
-  input: { capability_id, version: 1, provider_id: guidanceProvider, input } });
-const addInput = (key: string) => ({ kind: "constraint" as const, content: RULE, reason: "项目持续协作约定", confirmation_summary: RULE,
-  user_confirmed: true, idempotency_key: key });
+  input: { capability_id, provider_id: guidanceProvider, input } });
+/** Only the person writes project guidance; the Assistant proposes it, without a review in the conversation (user 2026-12-06). */
+const proposeCall = (input: unknown) => ({ name: "change-reversible", input: { capability_id: "projects.guidance.propose", provider_id: guidanceProvider, input } });
+const proposeInput = (key: string) => ({ action: "add" as const, kind: "constraint" as const, content: RULE, reason: "项目持续协作约定", idempotency_key: key });
 
 /** One real product Home and loopback Provider, shared by Assistant/Coding; reopening replaces the actual Host. */
 async function ownerFixture(t: TestContext) {
@@ -47,7 +48,7 @@ async function ownerFixture(t: TestContext) {
     if (review !== undefined) return cogniaScriptedResponse(undefined, review);
     // Automatic extraction has its own registered structured prompt; no incidental learning is scripted here.
     const last = request.messages.at(-1)?.content;
-    const text = typeof last === "string" ? last : JSON.stringify(last ?? "");
+    const text = typeof last === "string" ? last : Array.isArray(last) ? last.map(block => block.text ?? "").join("\n") : "";
     const fenced = extractFencedMaterials(text)?.data as { sources?: unknown; destinations?: unknown } | undefined;
     if (fenced && Array.isArray(fenced.sources) && Array.isArray(fenced.destinations)) return cogniaScriptedResponse(undefined, JSON.stringify({ drafts: [] }));
     seen.push(request);
@@ -64,7 +65,7 @@ async function ownerFixture(t: TestContext) {
   let host = f.host, web = f.web, closeReopened: (() => Promise<void>) | undefined;
   const reference = (project = f.project) => molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const person = (project = f.project) => bindActionClient(host.actionClient(reference(project)), () => ({ actor_id: LOCAL_PERSON_ACTOR_ID,
-    actor_kind: "user" as const, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: project.project_id, permissions: [...MEMORY_PERMISSIONS, "goals:read", "goals:write", "projects:guidance-read", "projects:guidance"],
+    audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: project.project_id, permissions: [...MEMORY_PERMISSIONS, "goals:read", "goals:write", "projects:guidance-read", "projects:guidance"],
     user_action: { source: "management" as const, conversation_ref: "test://owner-routing", message_ref: randomUUID() } }));
   const assistant = async (text: string, steps: ModelStep[], options: { work_id?: string; project?: typeof f.project | null; decisions?: Array<"approve" | "reject">; expected_failure?: "MEMORY_SCOPE_DENIED" } = {}) => {
     assert.equal(script.length, 0); const before = seen.length; script.push(...steps);
@@ -192,7 +193,7 @@ async function assertConsumption(f: Awaited<ReturnType<typeof ownerFixture>>, ex
 test("existing owners: mixed Assistant save keeps candidate/confirmation/unavailable separate; Coding can select the same Goals write; reopen preserves data layers and scope", { timeout: 120_000 }, async t => {
   const f = await ownerFixture(t);
   try {
-    const manager = f.person(), original = [PREF, RULE, ONCE, METHOD].join("\n"), input = addInput("owner-mixed-rule");
+    const manager = f.person(), original = [PREF, RULE, ONCE, METHOD].join("\n"), input = proposeInput("owner-mixed-rule");
     await manager.invoke(memoryActions.savePrefs, { scope: "personal", preset: "reviewed" });
     await manager.invoke(memoryActions.savePrefs, { scope: "project", preset: "reviewed" });
     await allowCodingFacts(f);
@@ -205,9 +206,9 @@ test("existing owners: mixed Assistant save keeps candidate/confirmation/unavail
       () => ({ name: "find-capabilities", input: { query: "Goals 长期说明" } }),
       () => guidanceCall("projects.guidance.read", {}),
       () => ({ name: "remember", input: { scope: "personal", text: PREF, said: original, kind: "preference" } }),
-      request => { assert.equal(toolField(request.messages, "memory_id"), ""); assert.equal(typeof toolField(request.messages, "candidate_id"), "string"); return guidanceCall("projects.guidance.add", input, true); },
+      request => { assert.equal(toolField(request.messages, "memory_id"), ""); assert.equal(typeof toolField(request.messages, "candidate_id"), "string"); return proposeCall(input); },
       request => {
-        assert.equal(toolField(request.messages, "created"), undefined, "rejected confirmation has no save receipt");
+        assert.equal(typeof toolField(request.messages, "proposal_id"), "string", "the rule waits as a proposal");
         return { name: "find-capabilities", input: { query: "Skill" } };
       },
       request => {
@@ -215,13 +216,15 @@ test("existing owners: mixed Assistant save keeps candidate/confirmation/unavail
         const capabilities = toolField(request.messages, "capabilities");
         // No Skill write may be found (S-skill-authoring).
         if (Array.isArray(capabilities)) assert.ok(capabilities.every(item => !skillWrite.test(String(item.capability_id))));
-        return "偏好待你认可；项目规则未保存（你拒绝了确认）；方法未保存（没有创作能力）；今天的要求只留本次会话。";
+        return "偏好待你认可；项目规则已提议，等你在项目说明页确认；方法未保存（没有创作能力）；今天的要求只留本次会话。";
       },
-    ], { decisions: ["reject"] });
-    const refusal = mixed.view.rounds[0]!.turns.find(turn => turn.steer?.source === "host" && turn.text.includes("用户拒绝了这次修改"))?.steer;
-    assert.ok(refusal, "the completed Work retains the refusal input the model read");
-    assert.equal(refusal.state, "read");
+    ]);
     assert.match(JSON.stringify(mixed.view.rounds), /偏好待你认可/);
+    const proposed = await manager.invoke(projectGuidanceActions.read, {});
+    assert.deepEqual(proposed.entries, [], "a proposal is not in force");
+    assert.equal(proposed.proposals.length, 1);
+    // The person dismisses it: nothing is written.
+    await manager.invoke(projectGuidanceActions.decide, { proposal_id: proposed.proposals[0]!.proposal_id, decision: "dismiss" });
     assert.deepEqual((await manager.invoke(projectGuidanceActions.read, {})).entries, []);
     assert.deepEqual((await manager.invoke(memoryActions.list, {})).items, []);
     const pending = (await manager.invoke(memoryActions.candidates, {})).candidates;
@@ -229,18 +232,22 @@ test("existing owners: mixed Assistant save keeps candidate/confirmation/unavail
     const accepted = await manager.invoke(memoryActions.accept, { candidate_id: pending[0]!.candidate_id, expected_version: pending[0]!.version });
     assert.equal(accepted.memory?.text, PREF);
     await f.assistant("确认将这条保存为本项目长期说明：" + RULE, [() => guidanceCall("projects.guidance.read", {}),
-      () => guidanceCall("projects.guidance.add", input, true), request => {
-        assert.equal(toolField(request.messages, "created"), true); return "已保存到 Goals 的本项目长期说明，可在项目设置查看和纠正。";
-      }], { decisions: ["approve"] });
-    const saved = await manager.invoke(projectGuidanceActions.read, {}); assert.equal(saved.entries.length, 1);
-    const write = { capability_id: projectGuidanceActions.add.capability_id, version: projectGuidanceActions.add.version, provider_id: guidanceProvider };
-    await f.codingRound([request => actionTool(request, projectGuidanceActions.add.action.title, input), request => {
-      // Assistant acts for the person; Coding has its own actor. The same text deduplicates across actors, not their idempotency receipts.
-      assert.equal(toolField(request.messages, "created"), false); assert.equal(toolField(request.messages, "replayed"), false);
-      assert.deepEqual(toolField(request.messages, "entry"), saved.entries[0]);
-      return "相同说明已在 Goals，没有重复新增。";
+      () => proposeCall(proposeInput("owner-mixed-rule-again")), request => {
+        assert.equal(typeof toolField(request.messages, "proposal_id"), "string"); return "已提议，请在项目说明页采用。";
+      }]);
+    const acceptedGuidance = await manager.invoke(projectGuidanceActions.decide, { proposal_id: (await manager.invoke(projectGuidanceActions.read, {})).proposals[0]!.proposal_id, decision: "accept" });
+    assert.equal(acceptedGuidance.applied, "add");
+    const saved = await manager.invoke(projectGuidanceActions.read, {}); assert.equal(saved.entries.length, 1); assert.equal(saved.proposals.length, 0);
+    // Coding has its own actor and cannot write the person's guidance either: it proposes, and the guidance in force stays as it was.
+    const write = { capability_id: projectGuidanceActions.propose.capability_id, provider_id: guidanceProvider };
+    await f.codingRound([request => actionTool(request, projectGuidanceActions.propose.action.title, proposeInput("coding-rule")), request => {
+      assert.equal(typeof toolField(request.messages, "proposal_id"), "string");
+      return "已提议同一条说明，等你确认。";
     }], [write], ["approve"]);
-    assert.deepEqual(await manager.invoke(projectGuidanceActions.read, {}), saved, "cross-actor text deduplication retains the original Goals entries, revisions and cursor");
+    const afterCoding = await manager.invoke(projectGuidanceActions.read, {});
+    assert.deepEqual([afterCoding.entries, afterCoding.revisions], [saved.entries, saved.revisions], "a proposal leaves the guidance in force as it was");
+    await manager.invoke(projectGuidanceActions.decide, { proposal_id: afterCoding.proposals[0]!.proposal_id, decision: "dismiss" });
+    assert.deepEqual(await manager.invoke(projectGuidanceActions.read, {}), saved);
     await manager.invoke(memoryActions.write, { scope: "project", kind: "fact", text: BACKGROUND, classification: { scenes: ["common"], lifecycle: "long-term" } });
     const all = (await manager.invoke(memoryActions.list, {})).items;
     assert.ok(all.every(item => ![RULE, ONCE, METHOD].includes(item.text)), "no fallback storage for rejected rules, methods or one-off choices");
@@ -263,7 +270,7 @@ test("existing owners: correction reports partial success, refuses revoked memor
     const background = await manager.invoke(memoryActions.write, { scope: "project", kind: "fact", text: OLD_BACKGROUND, classification });
     const mistake = await manager.invoke(memoryActions.write, { scope: "project", kind: "convention", text: RULE, classification });
     assert.ok(background.memory && mistake.memory);
-    const oldId = background.memory.memory_id, wrongId = mistake.memory.memory_id, input = addInput("owner-correction-original");
+    const oldId = background.memory.memory_id, wrongId = mistake.memory.memory_id, input = proposeInput("owner-correction-original");
     const prefs = (await manager.invoke(memoryActions.prefs, { scope: "project" })).prefs;
     let callsAtRevocation = 0;
     const assertRevokedWindow = () => {
@@ -288,15 +295,15 @@ test("existing owners: correction reports partial success, refuses revoked memor
         return { name: "remember", input: { scope: "project", text: BACKGROUND, said: "纠正背景为：" + BACKGROUND + "\n将旧规矩移到项目长期说明，并停用记忆副本。", kind: "fact", replaces: oldId } };
       },
       request => { assert.equal(typeof toolField(request.messages, "candidate_id"), "string"); return guidanceCall("projects.guidance.read", {}); },
-      () => guidanceCall("projects.guidance.add", input, true),
+      () => proposeCall(input),
       async request => {
-        assert.equal(toolField(request.messages, "created"), true);
+        assert.equal(typeof toolField(request.messages, "proposal_id"), "string");
         // The person withdraws actual Assistant access after list/write but before the next tool is dispatched.
         await manager.invoke(memoryActions.savePrefs, { scope: "project", prefs: { consumers: { ...prefs.consumers, assistant: false } } });
         callsAtRevocation = f.providerCalls;
         return { name: "forget-memory", input: { memory_id: wrongId } };
       },
-    ], { decisions: ["approve"], expected_failure: "MEMORY_SCOPE_DENIED" });
+    ], { expected_failure: "MEMORY_SCOPE_DENIED" });
     assertRevokedWindow();
     const raw = partial.failedRun; assert.ok(raw);
     const forget = raw.activity.filter(item => item.name === "forget-memory"), remember = raw.activity.filter(item => item.name === "remember");
@@ -309,6 +316,8 @@ test("existing owners: correction reports partial success, refuses revoked memor
     assert.ok(shown.some(item => item.verb === "memory-suggest" && item.state === "completed" && item.target === ""));
     assert.ok(shown.some(item => item.verb === "memory-forget" && item.state === "failed" && item.detail?.includes("没有停用")));
     assert.ok(!shown.some(item => item.verb === "memory-keep" && item.state === "completed"));
+    const waiting = (await manager.invoke(projectGuidanceActions.read, {})).proposals; assert.equal(waiting.length, 1);
+    await manager.invoke(projectGuidanceActions.decide, { proposal_id: waiting[0]!.proposal_id, decision: "accept" });
     const beforeRetry = await manager.invoke(projectGuidanceActions.read, {}); assert.equal(beforeRetry.entries.length, 1);
     assert.equal(beforeRetry.entries[0]!.content, RULE);
     const originals = (await manager.invoke(memoryActions.list, {})).items;
@@ -326,20 +335,16 @@ test("existing owners: correction reports partial success, refuses revoked memor
     assertRevokedWindow();
     const retried = await f.assistant("保留已保存的项目说明，继续原请求，停用那份旧记忆。", [
       () => ({ name: "list-memories", input: {} }), request => {
-        assert.ok(materialText(request).includes(wrongId) && materialText(request).includes(RULE)); return guidanceCall("projects.guidance.add", input, true);
+        assert.ok(materialText(request).includes(wrongId) && materialText(request).includes(RULE)); return proposeCall(input);
       },
       request => { assert.equal(toolField(request.messages, "replayed"), true); return { name: "forget-memory", input: { memory_id: wrongId } }; },
       request => { assert.equal(toolField(request.messages, "forgotten"), true); return "规矩保留在项目长期说明，旧记忆已停用；背景更正已由你认可。可分别在项目长期说明和记忆设置纠正。"; },
-    ], { decisions: ["approve"], work_id: partial.view.work.work_id });
+    ], { work_id: partial.view.work.work_id });
     assert.equal(retried.view.work.work_id, partial.view.work.work_id);
     assert.equal(retried.view.work.session_id, partial.view.work.session_id);
     assert.equal(retried.view.rounds.length, partial.view.rounds.length + 1);
     assert.ok(!partial.view.rounds.some(round => round.run_id === retried.view.rounds.at(-1)!.run_id), "continuing the original Work starts a new Run in its original Session");
-    assert.deepEqual(await manager.invoke(projectGuidanceActions.read, {}), beforeRetry, "same idempotency key retains the original event and receipt");
-    const entry = beforeRetry.entries[0]!;
-    await assert.rejects(manager.invoke(projectGuidanceActions.update, { guidance_id: entry.guidance_id, action: "edit", kind: "constraint", content: "不应保存的未确认修改",
-      reason: "确认拒绝", confirmation_summary: "尚未确认", user_confirmed: false, idempotency_key: "owner-refused-edit" }), { code: "projects.guidance.user_confirmation_required" });
-    assert.deepEqual(await manager.invoke(projectGuidanceActions.read, {}), beforeRetry);
+    assert.deepEqual(await manager.invoke(projectGuidanceActions.read, {}), beforeRetry, "the same idempotency key replays the original proposal and adds no new one");
     const items = (await manager.invoke(memoryActions.list, {})).items;
     assert.equal(items.find(item => item.memory_id === wrongId)?.state, "disabled");
     assert.equal(items.filter(item => item.state === "active" && item.text === BACKGROUND).length, 1);

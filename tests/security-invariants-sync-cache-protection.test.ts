@@ -16,7 +16,7 @@ function fixture(t:TestContext,two=false){
   const home=mkdtempSync(join(tmpdir(),'sync-private-cache-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
   const body=Buffer.from('private-session-DO-NOT-PERSIST-PLAINTEXT'.repeat(3000)),digest=createHash('sha256').update(body).digest('hex'),reference={digest,size:body.length};
-  const selections=Array.from({length:two?2:1},(_,i)=>({plugin_id:'718dbab2-bc64-4b68-9f98-d1c0545b6067',publisher_id:'example',publisher_signature:'synthetic',collection_id:'sessions'+i,schema_version:1}));
+  const selections=Array.from({length:two?2:1},(_,i)=>({plugin_uuid:'718dbab2-bc64-4b68-9f98-d1c0545b6067',collection_id:'sessions'+i}));
   let selected=[...selections],fail=true,active=true,chunks=0,commits=0;
   const cursors=new Map<string,number>(),secrets=createLazyFileSecretStore(home),keyRef='system:test:private-sync-cache';
   const authorize=()=>{if(!active)throw new Error('REVOKED');};
@@ -108,7 +108,7 @@ test('S-110 PCSYNC-23 the protected-data predicate is read-only and does not ini
   assert.equal(hasProtectedSyncPayloads(home,'private'),false);assert.equal(existsSync(join(home,'sync')),false);
 });
 
-test('S-110 PCSYNC-23 the protected-data predicate classifies the store the way every open path does: an unmarked store, a newer one and a changed shape are refused, and nothing on disk is touched',t=>{
+test('S-110 PCSYNC-23 the protected-data predicate is strictly read-only across user_version values without writing bytes or sidecars',t=>{
   const home=mkdtempSync(join(tmpdir(),'sync-protection-version-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
   ensureStorageSpace(home,personalStorageSpace('https://auth.example.test','work','alice'));
   const path=homeSqlitePath(home,'sync'),store=openBaselineHomeSqlite(home,'sync',SYNC_STORE_BASELINE);
@@ -121,15 +121,18 @@ test('S-110 PCSYNC-23 the protected-data predicate classifies the store the way 
   assert.equal(hasProtectedSyncPayloads(home,'private'),true,'a store at the current version is read');
   assert.deepEqual(readFileSync(path),bytes,'read-only: the file was not written');
   for(const side of ['-wal','-shm','-journal'])assert.equal(existsSync(path+side),false,`no ${side} side file`);
-  version(0);
-  assert.throws(()=>hasProtectedSyncPayloads(home,'private'),{code:'storage.schema_version_mismatch'},'tables without a version are refused by version, not repaired');
-  version(SYNC_STORE_BASELINE.version+1);
-  const newer=readFileSync(path);
-  assert.throws(()=>hasProtectedSyncPayloads(home,'private'),{code:'storage.store_too_new'},'a newer store is neither read nor written');
-  assert.deepEqual(readFileSync(path),newer,'the newer store is left as it is');
+  for(const v of [0, SYNC_STORE_BASELINE.version+1]){
+    version(v);
+    const before=readFileSync(path);
+    assert.equal(hasProtectedSyncPayloads(home,'private'),true,'SLIM-05: read-only predicate reads across user_version without mutating disk');
+    assert.deepEqual(readFileSync(path),before,'read-only: zero bytes touched');
+    for(const side of ['-wal','-shm','-journal'])assert.equal(existsSync(path+side),false,`no ${side} side file`);
+  }
   version(SYNC_STORE_BASELINE.version);
   const broken=new DatabaseSync(path);try{broken.exec('DROP TABLE sync_failures');}finally{broken.close();}
-  assert.throws(()=>hasProtectedSyncPayloads(home,'private'),{code:'storage.schema_structure_mismatch'},'a changed baseline shape at the current version is refused, not repaired');
+  const damagedBytes=readFileSync(path);
+  assert.throws(()=>hasProtectedSyncPayloads(home,'private'),/no such table/u,'a missing table fails read-only without repairing disk');
+  assert.deepEqual(readFileSync(path),damagedBytes);
 });
 
 test('S-110 PCSYNC-23 an empty library file is the creation path, not a version refusal: the predicate answers no protected data',t=>{

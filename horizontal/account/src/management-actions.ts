@@ -7,31 +7,31 @@ import schemas from "./upstream/schemas.json" with { type: "json" };
 
 /** Each management operation has one action and one frozen product route. No credential operations. */
 const declarations = [
-  ["getTenantCreationPolicy", "account.tenant-creation-policy.read", 1, "读取租户创建策略"],
-  ["createMyTenant", "account.tenant.create", 1, "创建租户"],
-  ["listMyTenants", "account.tenants.list", 1, "读取所属租户"],
-  ["getTenant", "account.tenant.read", 1, "读取租户资料"],
-  ["updateTenant", "account.tenant.update", 1, "修改租户资料"],
-  ["listMembers", "account.members.list", 1, "读取租户成员"],
-  ["updateMemberRole", "account.member.role", 1, "修改成员角色"],
-  ["removeMember", "account.member.remove", 1, "移除租户成员"],
-  ["leaveTenant", "account.tenant.leave", 1, "退出租户"],
-  ["createInvitation", "account.invitation.create", 1, "邀请租户成员"],
-  ["listTenantInvitations", "account.tenant-invitations.list", 1, "读取租户邀请"],
-  ["revokeInvitation", "account.invitation.revoke", 1, "撤销租户邀请"],
-  ["listMyInvitations", "account.invitations.list", 1, "读取收到的邀请"],
-  ["acceptInvitation", "account.invitation.accept", 1, "接受租户邀请"],
-  ["declineInvitation", "account.invitation.decline", 1, "拒绝租户邀请"],
-  ["createOwnershipTransfer", "account.ownership.create", 1, "发起所有权交接"],
-  ["listOwnershipTransfers", "account.ownership.list", 1, "读取所有权交接"],
-  ["acceptOwnershipTransfer", "account.ownership.accept", 1, "接受所有权交接"],
-  ["cancelOwnershipTransfer", "account.ownership.cancel", 1, "取消所有权交接"],
-  ["createTenant", "account.platform-tenant.create", 1, "平台创建租户"],
-  ["listPlatformTenants", "account.platform-tenants.list", 1, "平台读取租户列表"],
-  ["getPlatformTenant", "account.platform-tenant.read", 1, "平台读取租户资料"],
-  ["disableTenant", "account.platform-tenant.disable", 1, "平台停用租户"],
-  ["enableTenant", "account.platform-tenant.enable", 1, "平台恢复租户"],
-  ["listPlatformAudit", "account.platform-audit.list", 1, "平台读取操作记录"],
+  ["getTenantCreationPolicy", "account.tenant-creation-policy.read", "读取租户创建策略"],
+  ["createMyTenant", "account.tenant.create", "创建租户"],
+  ["listMyTenants", "account.tenants.list", "读取所属租户"],
+  ["getTenant", "account.tenant.read", "读取租户资料"],
+  ["updateTenant", "account.tenant.update", "修改租户资料"],
+  ["listMembers", "account.members.list", "读取租户成员"],
+  ["updateMemberRole", "account.member.role", "修改成员角色"],
+  ["removeMember", "account.member.remove", "移除租户成员"],
+  ["leaveTenant", "account.tenant.leave", "退出租户"],
+  ["createInvitation", "account.invitation.create", "邀请租户成员"],
+  ["listTenantInvitations", "account.tenant-invitations.list", "读取租户邀请"],
+  ["revokeInvitation", "account.invitation.revoke", "撤销租户邀请"],
+  ["listMyInvitations", "account.invitations.list", "读取收到的邀请"],
+  ["acceptInvitation", "account.invitation.accept", "接受租户邀请"],
+  ["declineInvitation", "account.invitation.decline", "拒绝租户邀请"],
+  ["createOwnershipTransfer", "account.ownership.create", "发起所有权交接"],
+  ["listOwnershipTransfers", "account.ownership.list", "读取所有权交接"],
+  ["acceptOwnershipTransfer", "account.ownership.accept", "接受所有权交接"],
+  ["cancelOwnershipTransfer", "account.ownership.cancel", "取消所有权交接"],
+  ["createTenant", "account.platform-tenant.create", "平台创建租户"],
+  ["listPlatformTenants", "account.platform-tenants.list", "平台读取租户列表"],
+  ["getPlatformTenant", "account.platform-tenant.read", "平台读取租户资料"],
+  ["disableTenant", "account.platform-tenant.disable", "平台停用租户"],
+  ["enableTenant", "account.platform-tenant.enable", "平台恢复租户"],
+  ["listPlatformAudit", "account.platform-audit.list", "平台读取操作记录"],
 ] as const;
 
 function expand(value: unknown): unknown {
@@ -42,7 +42,7 @@ function expand(value: unknown): unknown {
   return Object.fromEntries(Object.entries(record).map(([key, entry]) => [key, expand(entry)]));
 }
 const object = (properties: Record<string, unknown>, required: string[] = []) => ({ type: "object", properties, required });
-export const accountManagementActions = declarations.map(([operation, capability_id, version, title]) => {
+export const accountManagementActions = declarations.map(([operation, capability_id, title]) => {
   const central = accountOperation(operation), declaration = central.declaration, properties: Record<string, unknown> = {}, required: string[] = [];
   for (const [location, key] of [["path", "params"], ["query", "query"]] as const) {
     const parameters = declaration.parameters.filter(p => p.in === location);
@@ -56,7 +56,7 @@ export const accountManagementActions = declarations.map(([operation, capability
   if (idempotency) { properties.idempotencyKey = expand(idempotency.schema); required.push("idempotencyKey"); }
   const response = expand(declaration.responses["200"]!.content!["application/json"].schema) as { properties: { data: Record<string, unknown> } };
   const read = central.method === "GET";
-  const definition: ActionDefinition = { capability_id, version, operation: read ? "query" : "command", action: {
+  const definition: ActionDefinition = { capability_id, operation: read ? "query" : "command", action: {
     scope: "home", audiences: ["user"], subject_kinds: [], scheduling: "concurrent", title,
     description: title + "；以中央账号、当前租户权限和版本为准，不改变本地 Home。",
     kind: read ? "query" : "operation", effect: read ? "read" : "external_send", permissions: [read ? "account:read" : "account:write"],

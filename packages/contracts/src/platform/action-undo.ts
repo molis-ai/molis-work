@@ -28,5 +28,5 @@ export function declaredUndo(view: ActionView, output: unknown): DeclaredUndo | 
     if (value === undefined || value === null || value === "") return null;
     input[field] = Array.isArray(path) ? [value] : value;
   }
-  return { reference: { capability_id: undo.capability_id, version: undo.version, provider_id: view.provider.provider_id }, input };
+  return { reference: { capability_id: undo.capability_id, provider_id: view.provider.provider_id }, input };
 }

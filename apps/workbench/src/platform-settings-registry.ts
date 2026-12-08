@@ -51,9 +51,9 @@ const SECTIONS = [
   { id: "library", title: "workbench.kit.all-capabilities", help: "capabilities", query: "q kind action version", under: "kit" },
   // judgment-rules: the rules editor (apps/workbench/src/judgment-rules/client-events.ts) reads rule/key.
   { id: "judgment-rules", title: "workbench.ui.judgment-rule", query: "rule key", under: "kit" },
-  // connections (with 网页搜索 in it): web-connector-settings.ts:14 reads setup; scripts/connectors-settings.ts reads connector/connected/connection_error.
-  { id: "connections", page: "connectors", title: "workbench.settings-sections.service-connections", query: "setup connector connected connection_error",
-    moved: { connectors: {}, functions: { connector: "typesafe" } }, row: { label: "workbench.settings-sections.service-connections", icon: "link", group: "workbench.settings-sections.tools-and-access", order: 50 } },
+  // connections (with 网页搜索 in it): web-connector-settings.ts:14 reads setup; scripts/connectors-settings.ts reads connector.
+  { id: "connections", page: "connectors", title: "workbench.settings-sections.service-connections", query: "setup connector",
+    moved: { connectors: {}, functions: { connector: "model-api" } }, row: { label: "workbench.settings-sections.service-connections", icon: "link", group: "workbench.settings-sections.tools-and-access", order: 50 } },
   // runtimes: the tools on this machine, then what they may use here (mcp-action-access.ts reads client/client_custom, project and q/filter).
   { id: "runtimes", title: "workbench.settings-sections.external-ai-tools", query: "client client_custom q filter",
     row: { label: "workbench.settings-sections.external-ai-tools", icon: "terminal", group: "workbench.settings-sections.tools-and-access", order: 55 } },
@@ -130,8 +130,7 @@ export const PLATFORM_PROJECT_SETTINGS_REGISTRY = [
   { id: "plugins", row: { label: "workbench.settings-directory.plugins", icon: "package" } },
   { id: "kit", row: { label: "workbench.kit.title", icon: "sparkles" } },
   { id: "characters", row: { label: "workbench.settings-sections.characters", icon: "user" } },
-  { id: "grants", row: { label: "workbench.settings-sections.permissions-and-allowances", icon: "lock" } },
-  { id: "rules" },
+  { id: "rules", row: { label: "workbench.settings-sections.permissions-and-allowances", icon: "lock" } },
 ] as const satisfies readonly { readonly id: string; readonly row?: { readonly label: string; readonly icon: PluginIconName;
   /** Its name where the project is not beside it (the page outside the workbench). */ readonly standalone?: string } }[];
 export type ProjectSettingsPage = (typeof PLATFORM_PROJECT_SETTINGS_REGISTRY)[number]["id"];

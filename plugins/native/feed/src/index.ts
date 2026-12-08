@@ -33,6 +33,7 @@ export type { FeedArtifactProducer, FeedOutRuleWrite } from "./out-rules.js";
 
 export { FeedSourceService } from "./source-service.js";
 export { syncResearchLibrary, type ResearchLibraryEntry, type ResearchLibrarySyncPorts } from "./research-library-sync.js";
+export { FEED_ACCOUNT_SERVICES } from "./source-ports.js";
 export type * from "./source-ports.js";
 export { createFeedSourceSyncGuard, type FeedSourceSyncAuthority, type FeedSourceSyncGuard } from "./source-sync-guard.js";
 
@@ -76,7 +77,7 @@ export { FEED_CONTENT_LEDGER_BATCH, type FeedContentRelease } from "./content-le
 export { feedHomeJudgmentTrigger, HOME_JUDGMENT_EVALUATE, type FeedHomeJudgmentOptions } from "./home-judgment.js";
 export { feedInboxActions, FEED_INBOX_ACTIONS, createFeedInboxHandlers, type FeedInboxActionPorts, type FeedAdmission, type FeedMaterial, type FeedContent, type FeedBriefs, type FeedAdmitted } from "./inbox-actions.js";
 
-export { FEED_PROJECT_DATABASE } from "./database.js";
+export { FEED_DATABASE } from "./database.js";
 export { feedOwnedAttention } from "./attention-owner.js";
 export { createFeedPlugin } from "./plugin.js";
 export { createFeedWriter, type FeedWriter } from "./runtime-writes.js";

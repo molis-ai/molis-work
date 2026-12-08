@@ -59,7 +59,6 @@ export function missingProfileValues(name, profile = releaseProfile(name)) {
     ...(name !== "dev" ? { accountEnvironment: profile.accountEnvironment } : {}),
     signingIdentity: profile.signingIdentity,
     notarization: profile.notarization,
-    publisherKeyRef: profile.publisherKeyRef,
     ...(name === "release" ? {
       entitlements: profile.entitlements,
       "connectors.brokerOrigin": profile.connectors.brokerOrigin,
@@ -100,7 +99,7 @@ export function misplacedValues(repository = root) {
     ...accounts.flatMap(account => [account.authOrigin, account.applicationId, account.clientId]),
     ...Object.values(connectorApplications).flatMap(table => [table.secretPrefix, table.fallbackMapRef]),
     ...Object.values(configuration.profiles).flatMap(profile => [
-      profile.connectors.brokerOrigin, profile.publisherKeyRef, profile.entitlements, profile.updateChannel, profile.symbolUploadTarget,
+      profile.connectors.brokerOrigin, profile.entitlements, profile.updateChannel, profile.symbolUploadTarget,
       ...Object.values(profile.connectors.applicationRefs),
     ]),
   ].filter(Boolean));
@@ -137,7 +136,7 @@ function run(args) {
     case "--signing-identity": process.stdout.write(profile.signingIdentity ?? ""); return;
     case "--mach-o": process.stdout.write(releaseMacOS.machO.join("\n") + "\n"); return;
     case "--ci-outputs": {
-      const outputs = { ...releaseMacOS.secretRefs, profile: name, notarization: profile.notarization ?? "", publisherKey: profile.publisherKeyRef ?? "" };
+      const outputs = { ...releaseMacOS.secretRefs, profile: name, notarization: profile.notarization ?? "" };
       for (const [key, value] of Object.entries(outputs)) {
         if (value && !/^[A-Za-z][A-Za-z0-9_-]*$/u.test(value)) throw new Error(`Invalid CI reference for ${key}`);
         process.stdout.write(`${key}=${value}\n`);
@@ -146,10 +145,6 @@ function run(args) {
     }
     default: throw new Error(`Unknown release profile option: ${command}`);
   }
-}
-
-export function publisherKeyReference(name) {
-  return releaseProfile(name).publisherKeyRef;
 }
 
 export { releaseMacOS };

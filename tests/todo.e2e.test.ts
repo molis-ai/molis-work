@@ -263,6 +263,7 @@ test("Organizing results wait in Todo: the person ticks, edits, adds and ignores
   const browser = await openGoalBrowser(t, true, undefined, async () => answer, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory, localHost } = browser;
+  assert.ok(localHost);
   const child = await pluginFrameBrowser(t, browser, "todo");
   const { evaluate, waitFor, click } = child;
   const everything = { actor: "user" as const, actorId: "test" };
@@ -321,6 +322,7 @@ test("390px: opening an organize result by id keeps that batch in view", { timeo
   const browser = await openGoalBrowser(t, true, undefined, async () => answer, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, localHost } = browser;
+  assert.ok(localHost);
   const child = await pluginFrameBrowser(t, browser, "todo");
   const { evaluate, waitFor, click } = child;
   for (const name of ["张总", "李主管", "赵经理", "陈老师", "周女士"]) {

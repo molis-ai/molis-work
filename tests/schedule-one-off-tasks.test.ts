@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import { SCHEDULER_SCHEMA_SQL } from "@molis-ai/molis-work-service-scheduler";
+import { SCHEDULE_JOBS_SCHEMA_SQL as SCHEDULER_SCHEMA_SQL } from "@molis-ai/molis-work-plugin-schedule";
 import {
   SCHEDULE_PLUGIN_ID,
-  SCHEDULE_PROJECT_DATABASE,
+  SCHEDULE_DATABASE,
   SCHEDULE_TASK_WAKEUP_CAPABILITY,
   composeScheduledTaskPrompt,
   createScheduleActionPorts,
@@ -22,7 +22,7 @@ import { wakeupInstallation } from "./fixtures/scheduler-owner.js";
 function scheduleDatabase() {
   const db = openTestSqlite(":memory:");
   db.exec(SCHEDULER_SCHEMA_SQL);
-  db.exec(SCHEDULE_PROJECT_DATABASE.schema);
+  db.exec(SCHEDULE_DATABASE.schema);
   return db;
 }
 
@@ -34,9 +34,7 @@ function harness(run: (input: { subject?: { kind: string; id: string } | null })
   const installation = wakeupInstallation(SCHEDULE_PLUGIN_ID);
   const schedule = installation.scheduler(db, { now: () => clock.now });
   installation.action(SCHEDULE_TASK_WAKEUP_CAPABILITY, (input, control) => handleScheduleTaskWakeup(db, input.object_ref, { run }, () => clock.now, control));
-  const ports = createScheduleActionPorts({ db, schedule, now: () => clock.now,
-    taskReads: async () => [{ task_id: "sct_other", categories: 1, granted: 1, needs_confirmation: 0, unavailable: 0, removed: 0,
-      groups: [{ provider_id: "other", group_id: null, status: "granted" }] }] });
+  const ports = createScheduleActionPorts({ db, schedule, now: () => clock.now });
   return { db, clock, schedule, ports, actions: directScheduleActions(ports) };
 }
 
@@ -135,13 +133,13 @@ test("96-1 editing a task reads that one task by its id, never the list; a repea
     const actions = directScheduleActions(ports, "here");
     const edited = await actions.invoke(scheduleActions.updateTask, { task_id: once.task_id, title: "复查供应商", instructions: "看", time: once.clock_label });
     assert.deepEqual(reads, ["get:" + once.task_id], "the edit reads only the task it changes");
-    assert.ok(!statements.some(sql => /FROM schedule_conversation_tasks WHERE archived = 0/.test(sql)), "no statement lists the project's tasks");
+    assert.ok(!statements.some(sql => /FROM schedule_conversation_tasks(?:\s+WHERE\s+(?!task_id\s*=)|\s+ORDER\s+BY)/i.test(sql)), "no statement lists the project's tasks");
     assert.deepEqual([edited.task.repeat, edited.task.run_at], ["none", new Date(at).toISOString()], "the one-off rule the page left out is kept");
     // Another project's task id is not one of this project's tasks: it is not found, and that task is as it was.
     await assert.rejects(actions.invoke(scheduleActions.updateTask, { task_id: elsewhere.task_id, title: "改", instructions: "改", time: "10:00" }), { code: "schedule.task_not_found" });
     assert.deepEqual(there.ports.getTask(elsewhere.task_id)?.title, "别处");
-    // An archived task reads as gone before its fields are checked: a blank title would otherwise be the answer.
-    await actions.invoke(scheduleActions.archiveTask, { task_id: once.task_id });
+    // A deleted task reads as gone before its fields are checked: a blank title would otherwise be the answer.
+    await actions.invoke(scheduleActions.deleteTask, { task_id: once.task_id });
     await assert.rejects(actions.invoke(scheduleActions.updateTask, { task_id: once.task_id, title: " ", instructions: "看" }), { code: "schedule.task_not_found" });
   } finally { here.db.close(); there.db.close(); }
 });
@@ -164,24 +162,45 @@ test("RISK-07 a one-off time is checked as a reminder's: with a time zone, not p
   } finally { h.db.close(); }
 });
 
-test("RISK-07 a round whose one-off time changed while it ran saves nothing", async () => {
+// 113-6 ③ C3 (Decision 70): editing a one-off task's time while a round is already running keeps the paid answer and preserves the new future schedule;
+// only pausing or deleting stops the round from writing (C-09).
+test("RISK-07 C3 a round whose one-off time moved forward while it ran keeps the paid answer and stays enabled; deleting while running writes nothing (C-09)", async () => {
   const entered = Promise.withResolvers<void>(), gate = Promise.withResolvers<void>();
-  const h = harness(async () => { entered.resolve(); await gate.promise; return { text: "IMPORTANT: no\n迟到的结果", important: false }; });
+  const h = harness(async () => { entered.resolve(); await gate.promise; return { text: "IMPORTANT: no\n本轮付费结果", important: false }; });
   try {
     const at = inAnHour();
     const { task } = await h.actions.invoke(scheduleActions.createTask, { title: "复查", instructions: "看", repeat: "none", at, subject });
     h.clock.now = new Date(Date.parse(at) + 60_000);
     const running = h.schedule.tick();
     await entered.promise;
-    h.db.prepare("UPDATE schedule_conversation_tasks SET run_at = ? WHERE task_id = ?").run(new Date(Date.parse(at) + 86_400_000).toISOString(), task.task_id);
+    const tomorrow = new Date(Date.parse(at) + 86_400_000).toISOString();
+    h.db.prepare("UPDATE schedule_conversation_tasks SET run_at = ? WHERE task_id = ?").run(tomorrow, task.task_id);
     gate.resolve();
     await running;
     const stored = getScheduleConversationTask(h.db, task.task_id)!;
-    assert.equal(stored.turns.some(turn => turn.text === "迟到的结果"), false);
+    assert.equal(stored.turns.some(turn => turn.text === "本轮付费结果"), true, "C3 keeps the paid-for round result");
+    assert.equal(stored.run_at, tomorrow, "the rescheduled time stands");
+    assert.equal(stored.enabled, true, "the task stays enabled for its new future time");
   } finally { gate.resolve(); h.db.close(); }
+
+  const delEntered = Promise.withResolvers<void>(), delGate = Promise.withResolvers<void>();
+  const hDel = harness(async () => { delEntered.resolve(); await delGate.promise; return { text: "IMPORTANT: no\n删除后的迟到结果", important: false }; });
+  try {
+    const at = inAnHour();
+    const { task } = await hDel.actions.invoke(scheduleActions.createTask, { title: "将删除", instructions: "看", repeat: "none", at, subject });
+    hDel.clock.now = new Date(Date.parse(at) + 60_000);
+    const running = hDel.schedule.tick();
+    await delEntered.promise;
+    await hDel.actions.invoke(scheduleActions.deleteTask, { task_id: task.task_id });
+    delGate.resolve();
+    await running;
+    assert.equal(getScheduleConversationTask(hDel.db, task.task_id), null, "C-09 deleted task stays absent");
+    const turns = hDel.db.prepare("SELECT COUNT(*) AS n FROM schedule_conversation_turns WHERE task_id = ?").get(task.task_id) as { n: number };
+    assert.equal(turns.n, 0, "C-09 deleted task receives zero late turns");
+  } finally { delGate.resolve(); hDel.db.close(); }
 });
 
-test("RISK-07 tasks.list with a subject lists only that object's tasks and what each may read; without one it is unchanged", async () => {
+test("RISK-07 tasks.list with a subject lists only that object's tasks, whole; without one it is the paged list", async () => {
   const h = harness(async () => ({ text: "", important: false }));
   try {
     const mine = await h.actions.invoke(scheduleActions.createTask, { title: "复查", instructions: "看", repeat: "none", at: inAnHour(), subject });
@@ -189,14 +208,13 @@ test("RISK-07 tasks.list with a subject lists only that object's tasks and what 
     await h.actions.invoke(scheduleActions.createTask, { title: "每天", instructions: "看", time: "09:00" });
     const listed = await h.actions.invoke(scheduleActions.list, { subject });
     assert.deepEqual(listed.tasks.map(task => task.task_id), [mine.task.task_id]);
-    assert.deepEqual(listed.reads, [], "only the listed tasks' reads, and this one has none turned on");
+    assert.deepEqual([listed.next_cursor, listed.jobs, listed.operations], [null, [], []], "one object's tasks come whole, and only tasks");
     const all = await h.actions.invoke(scheduleActions.list, {});
     assert.equal(all.tasks.length, 3);
-    assert.equal(all.reads, undefined);
   } finally { h.db.close(); }
 });
 
-test("RISK-07 the round's words name the object; reading it still goes by the task's own grant", () => {
+test("RISK-07 the round's words name the object", () => {
   const prompt = composeScheduledTaskPrompt({ title: "复查", instructions: "看", history: [], subject });
   assert.match(prompt, /任务关心的对象：risk risk_1/);
   assert.doesNotMatch(composeScheduledTaskPrompt({ title: "每天", instructions: "看", history: [] }), /任务关心的对象/);

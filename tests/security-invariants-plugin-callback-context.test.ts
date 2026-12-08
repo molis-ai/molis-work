@@ -17,22 +17,22 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 const pluginId = "080f81e9-82e1-416f-854a-6129b37fd6da";
-const action: ActionDefinition = { capability_id: "callbackcontext.read", version: 1, operation: "query", action: {
+const action: ActionDefinition = { capability_id: "callbackcontext.read", operation: "query", action: {
   title: "Read", description: "Read through the installed action", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [],
   subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "boolean" },
 } };
 const scene: ActionSceneDefinition = { scene_id: "callbackcontext.scene", version: 1, title: "Scene", description: "Read and consume in the installed scene",
   trigger: "manual", scope: "project", subject_kinds: [], permissions: [], input_schema: { type: "object" }, result_schema: { type: "boolean" } };
 const binding: ActionSceneBinding = { binding_id: "one", scene_id: scene.scene_id, scene_version: scene.version, project_id: "sample",
-  function: { capability_id: "callbackcontext.judgment", version: 1, provider_id: "test-judgment" }, enabled: true, title: "One", revision: "1" };
+  function: { capability_id: "callbackcontext.judgment", provider_id: "test-judgment" }, enabled: true, title: "One", revision: "1" };
 
 test("BRC-01 BSH-12 · each Runtime callback copies references on its first read", async t => {
   const seen: ActionCallContext[] = [], registrations: ActionProviderRegistration[] = [];
   const capture = (view: ActionCallContext): true => { seen.push(view); return true; };
   const definition: PluginDefinition = {
-    manifest: { plugin_uuid: pluginId, version: "1.0.0", name: "Callback context", kind: "app",
-      publisher: { publisher_id: "callbackcontext", signature: "test-callbackcontext" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
-      permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+    manifest: { plugin_uuid: pluginId, name: "Callback context", kind: "app",
+      publisher: { publisher_id: "callbackcontext" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+      permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
       ui: { contributions: [] }, actions: [action], action_scenes: [scene] },
     start: async () => ({ kind: "app", views: [], actions: [{ ...action, handle: capture, availability: caller => ({ available: capture(caller) }) }],
       action_scenes: [{ ...scene, bindings: caller => { capture(caller); return [binding]; },
@@ -66,7 +66,7 @@ test("BRC-01 BSH-12 · each Runtime callback copies references on its first read
   // The symbol is not read by authorization or JSON. The original getter runs when a reference is copied by spread.
   const copied = Symbol("reference copy");
   const source = [action.capability_id, binding.function.capability_id].map(capability_id => ({
-    capability_id, version: 1,
+    capability_id, 
     get [copied]() { copies++; return true; },
   }));
   const scoped = { ...caller, allowed_actions: source };
@@ -99,7 +99,7 @@ test("BRC-01 BSH-12 · each Runtime callback copies references on its first read
     assert.deepEqual(source.map(reference => reference.capability_id), [action.capability_id, binding.function.capability_id]);
 
     const serialized = JSON.parse(JSON.stringify(second));
-    assert.deepEqual(serialized.allowed_actions, source.map(({ capability_id, version }) => ({ capability_id, version })));
+    assert.deepEqual(serialized.allowed_actions, source.map(({ capability_id }) => ({ capability_id })));
     const expanded = { ...second };
     assert.equal(expanded.allowed_actions, second.allowed_actions);
     assert.notEqual(expanded.allowed_actions, own);
@@ -125,9 +125,9 @@ async function waitingPlugin(t: TestContext, pluginUuid: string) {
   const registrations: ActionProviderRegistration[] = [], waiting: { signal: AbortSignal | undefined; release(): void }[] = [];
   let written = 0;
   const definition: PluginDefinition = {
-    manifest: { plugin_uuid: pluginUuid, version: "1.0.0", name: "Waiting", kind: "app",
-      publisher: { publisher_id: "callbackcontext", signature: "test-callbackcontext" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
-      permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+    manifest: { plugin_uuid: pluginUuid, name: "Waiting", kind: "app",
+      publisher: { publisher_id: "callbackcontext" }, entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }],
+      permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
       ui: { contributions: [] }, actions: [action] },
     start: async () => ({ kind: "app", views: [], actions: [{ ...action, handle: view => new Promise<true>((resolve, reject) => {
       const signal = view.signal;
@@ -181,7 +181,7 @@ test("113 N C-09 S-18 revoking a plugin's grant ends the calls it has under way 
   const plugin = await waitingPlugin(t, pluginUuid);
   const home = realpathSync(mkdtempSync(join(tmpdir(), "molis-callback-revoke-")));
   t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
-  const { service, close } = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [{ project_id: "sample", store: {} as never }] }, homePlugins: () => undefined }));
+  const { service, close } = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [{ project_id: "sample", store: {} as never }] }, shelf: () => undefined }));
   t.after(close);
   const me = { principal: { kind: "human", entry: "workbench" }, project_id: null } as const;
   const { grantId } = await service.recordGrant(me, { scope: { kind: "partition", partitionId: "sample" }, subjectKey: `plugin:${pluginUuid}`,
@@ -206,11 +206,11 @@ test("113 N C-09 S-18 switching off a plugin that delegated a call through its a
   /** A project plugin with one action, run by `handle`; both reachable by the person and, delegated, as a step of a flow. */
   const probe = (name: string, permissions: readonly string[], handle: (context: PluginStartContext, caller: ActionExecutionContext) => Promise<unknown>) => {
     const id = testPluginUuid(`com.example.nested-${name}`);
-    const action: ActionDefinition = { capability_id: `nested${name}.run`, version: 1, operation: "command", action: { title: name, description: "Wait for the nested call",
+    const action: ActionDefinition = { capability_id: `nested${name}.run`, operation: "command", action: { title: name, description: "Wait for the nested call",
       kind: "operation", effect: "read", scope: "project", scheduling: "concurrent", audiences: ["user", "workflow"], permissions: [], subject_kinds: [], input_schema: { type: "object" } } };
-    const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app", publisher: { publisher_id: "example", signature: `nested-${name}` },
+    const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app", publisher: { publisher_id: "example" },
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: permissions.map(permission => ({ permission, reason: "Delegate the call" })),
-      capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action] },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action] },
     async start(context) { return { kind: "app", actions: [{ ...action, handle: (caller: ActionExecutionContext) => handle(context, caller) }] }; } };
     return { id, action, definition };
   };

@@ -5,8 +5,8 @@ import { bindActionHandler, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-c
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { definePresentationOverviewAction } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
-import { pluginInstallRecords, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { partitionRoot } from "@molis-ai/molis-work-module-projects";
+import { PluginHostExecutor, pluginInstallRecords, readPartitionPrivateValues, runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
 import { join } from "node:path";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
 import { registration as inbox } from "@molis-ai/molis-work-plugin-inbox/registration";
@@ -70,10 +70,10 @@ async function fixture(t: TestContext) {
   // The overview's start is the project action, so it declares a starting point on its intake (contract-design §2.4); with no form it is called as it is.
   Object.assign(dual.actions.project.action, { intake: { intake_id: "surface-dual.project", item_kind: "surface-dual-item", title: "Item", verb: "Start",
     describe: "Start a blank item", accepts: [], examples: [], start: { title: "Start an item", hint: "Begin with a blank one." } } });
-  const overview = definePresentationOverviewAction("surface-dual.overview", 1, "Project overview", [dual.read]);
-  const start = { capability_id: dual.actions.project.capability_id, version: dual.actions.project.version };
+  const overview = definePresentationOverviewAction("surface-dual.overview", "Project overview", [dual.read]);
+  const start = { capability_id: dual.actions.project.capability_id };
   dual.manifest.actions = [...dual.manifest.actions ?? [], overview];
-  dual.manifest.presentation = { objects: [], overview: { capability_id: overview.capability_id, version: overview.version,
+  dual.manifest.presentation = { objects: [], overview: { capability_id: overview.capability_id, 
     note: { key: `${dual.id}.note` }, start: [start] } };
   let reads = 0, starts = 0, modelCalls = 0;
   let wait: { entered: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> } | undefined;
@@ -81,7 +81,7 @@ async function fixture(t: TestContext) {
     reads++;
     const paused = wait;
     if (paused) { paused.entered.resolve(); await paused.release.promise; }
-    return { summary: { key: `${dual.id}.project-summary`, args: [{ name: "project", kind: "text", text: caller.project_id! }] }, subjects: [], start: [start] };
+    return { summary: { key: `${dual.id}.project-summary`, args: [{ name: "project", kind: "text" as const, text: caller.project_id! }] }, items: [], next_cursor: null, start: [start] };
   })] }));
   const counted: PluginDefinition = { ...projectHalf, start(context) { starts++; return projectHalf.start(context); } };
   const crashing = probePlugin("surface-crashing");
@@ -112,14 +112,14 @@ test("S-surface-composition SCS-07 SCS-08 protected HTTP does not start a cold p
   await json(await f.post(route), 503);
   assert.equal(f.host.projects().some(project => project.project_id === f.project.project_id), false);
   await f.host.withProject(f.project.reference, () => undefined);
-  const cold = await f.read({ home_order: [f.dual.id] });
+  const cold = await f.read();
   assert.equal(findCard(cold, f.dual.id), undefined);
   assert.deepEqual(f.counts(), before, "even the already-open project read cannot prepare providers or call a model");
 
   await f.warm();
-  const result = await f.read({ home_order: ["9a903d36-2794-4606-886d-299f0c0e6422", f.dual.id] });
+  const result = await f.read();
   assert.equal(result.groups.filter(group => group.owner_plugin_id === f.dual.id).length, 1);
-  assert.equal(result.groups[1]?.owner_plugin_id, f.dual.id);
+  assert.equal(findCard(result, f.dual.id)?.state, "ok");
   assert.equal(findCard(result, "9a903d36-2794-4606-886d-299f0c0e6422"), undefined);
   const card = findCard(result, f.dual.id)?.plugin_card;
   assert.ok(card?.open);
@@ -139,10 +139,9 @@ test("S-surface-composition SCS-07 SCS-08 protected HTTP does not start a cold p
   await json(await f.post(route, {}, { "x-molis-plugin-page": page.page_id }), 403);
   await json(await f.click(f.dual.id, { ...card.open, installation: { ...card.open.installation, scope: "home" } }), 409);
   await json(await f.click(f.dual.id, { ...card.start![0], input: { call: "arbitrary" } }), 409);
-  assert.equal(await f.host.withProject(f.project.reference, runtime => {
-    const rows = new SqlitePluginPrivateStorage(runtime.store.db);
-    return rows.snapshotInstallationData(card.start![0]!.installation.install_id).length;
-  }), 0, "opening and rejected clicks leave plugin data alone");
+  assert.equal(await f.host.withProject(f.project.reference, () =>
+    readPartitionPrivateValues(partitionRoot(f.home, f.project.project_id), card.start![0]!.installation.install_id, f.home).length
+  ), 0, "opening and rejected clicks leave plugin data alone");
   f.dual.inside(async caller => { await caller.beforeEffect(); f.dual.services.project!.storage!.set("clicks", "one"); });
   const invoked = await json<{ kind: string; result: unknown }>(await f.click(f.dual.id, card.start![0]));
   assert.deepEqual(invoked, { kind: "invoked", result: { project_id: f.project.project_id } });
@@ -154,7 +153,8 @@ test("S-surface-composition SCS-08 SCS-09 a real overview suspended at the owner
   await f.warm();
   const records = await f.host.withProject(f.project.reference, runtime => pluginInstallRecords(runtime.store.db));
   const record = records.list().find(item => item.plugin_id === f.dual.id);
-  assert.ok(record?.grants.includes(f.dual.read));
+  assert.ok(record);
+  assert.ok(record.grants.includes(f.dual.read));
   const wait = f.holdOverview(), pending = f.post(route);
   try {
     await Promise.race([wait.entered.promise, pending.then(async answer => assert.fail("The overview did not wait: " + await answer.clone().text()))]);
@@ -198,14 +198,14 @@ test("SCS-07 SCS-08 Catalog hiding, actual member removal and an actual failed s
   await f.warm();
 
   await setMember(f, "inbox", false);
-  const next = await f.read({ home_order: ["e09bb1cc-e709-492a-a1f8-b27ed89514c8"] });
+  const next = await f.read();
   const disabled = findCard(next, "41df8c2c-f1c7-4cd6-8f20-e59848760bc1");
   assert.equal(disabled?.state, "disabled");
   const { enable, ...rest } = disabled.plugin_card ?? {};
   assert.deepEqual(rest, {}, "removal gives no stage or summary");
   assert.ok(enable?.kind === "project_membership");
   assert.equal(enable.expected_revision, (await members(f)).revision, "the restore card carries the revision of this same Catalog read");
-  assert.deepEqual(enable.action, { ref: projectPluginActions.set.capability_id + "@" + projectPluginActions.set.version, provider_id: PROJECT_WORKSPACE_PROVIDER_ID, primary: true });
+  assert.deepEqual(enable.action, { ref: projectPluginActions.set.capability_id, provider_id: PROJECT_WORKSPACE_PROVIDER_ID, primary: true });
   assert.equal(findCard(next, "e09bb1cc-e709-492a-a1f8-b27ed89514c8"), undefined);
   assert.equal(findCard(next, f.crashing.id)?.state, "unreadable");
   assert.equal(findCard(next, "4195638c-0ef3-4d89-9f95-e97baad5e8c8"), undefined);
@@ -216,11 +216,12 @@ test("SCS-11 a committed homepage command keeps its fact if the original authori
   await f.warm();
   const start = findCard(await f.read(), f.dual.id)?.plugin_card?.start?.[0];
   assert.ok(start?.kind === "invoke");
-  const { records, storage } = await f.host.withProject(f.project.reference, runtime => ({
-    records: pluginInstallRecords(runtime.store.db), storage: new SqlitePluginPrivateStorage(runtime.store.db),
+  const { records } = await f.host.withProject(f.project.reference, runtime => ({
+    records: pluginInstallRecords(runtime.store.db),
   }));
   const original = records.get(start.installation.install_id);
-  assert.ok(original?.grants.includes(f.dual.read));
+  assert.ok(original);
+  assert.ok(original.grants.includes(f.dual.read));
   f.dual.inside(async caller => {
     await caller.beforeEffect();
     f.dual.services.project!.storage!.set("committed-click", "once");
@@ -241,7 +242,7 @@ test("SCS-11 a committed homepage command keeps its fact if the original authori
     assert.equal(response.code, "actions.outcome_unknown");
     assert.equal(response.result, undefined);
     assert.equal(committed, 1);
-    assert.deepEqual(storage.snapshotInstallationData(original.install_id), [{ item_key: "committed-click", item_value: "once" }]);
+    assert.deepEqual(readPartitionPrivateValues(partitionRoot(f.home, f.project.project_id), original.install_id, f.home), [{ item_key: "committed-click", item_value: "once" }]);
     const executions = log.list(f.project.project_id).filter(call => call.capability_id === f.dual.actions.project.capability_id);
     assert.equal(executions.reduce((count, call) => count + (call.count ?? 1), 0), 1, "the entry never retries an already committed command");
   } finally { log.record = record; records.save(original); }
@@ -321,20 +322,24 @@ test("S-surface-composition SCS-12 a membership restore queued behind the Catalo
   assert.ok(status !== 200, `a revoked page could still restore (${status})`);
   assert.deepEqual(await members(f), before);
   assert.equal(memberEvents(f).length, events, "neither a replaced installation nor a revoked page left a membership event");
-  assert.equal(record().state, "disabled");
+  assert.equal(record().state, "installed");
 });
 
 test("S-surface-composition SCS-12 a restore saved before its Runtime switch failed answers Projects' 503, and the card is not retried", { timeout: 60_000 }, async t => {
   let fail = false;
-  const declaration = inbox.project_runtime!, create = declaration.create;
-  t.mock.method(declaration, "create", () => {
-    const definition = create();
-    return { ...definition, async start(context: Parameters<typeof definition.start>[0]) {
+  const origStart = PluginHostExecutor.prototype.start;
+  t.mock.method(PluginHostExecutor.prototype, "start", async function (this: PluginHostExecutor, definition: PluginDefinition, context: Parameters<PluginHostExecutor["start"]>[1]) {
+    if (definition.manifest.plugin_uuid !== inbox.manifest.plugin_uuid) return origStart.call(this, definition, context);
+    const inner = definition.start;
+    definition.start = async sessionContext => {
+      definition.start = inner;
       // Only the switch's own start fails. A cause that stays would also fail each pending event delivery's start, and the Runtime
       // rightly quarantines the plugin after three failed recoveries (maxRecoveryAttempts), which no page reopen undoes.
       if (fail) { fail = false; throw new Error("fixture Inbox start failed"); }
-      return definition.start(context);
-    } };
+      return inner.call(definition, sessionContext);
+    };
+    try { return await origStart.call(this, definition, context); }
+    finally { definition.start = inner; }
   });
   const f = await fixture(t);
   const card = await removedInbox(f), events = memberEvents(f).length;

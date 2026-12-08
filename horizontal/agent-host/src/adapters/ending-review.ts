@@ -29,7 +29,7 @@ export interface EndingRound {
  */
 export interface ReviewModel {
   readonly instructions: string;
-  readonly protocol: string; readonly endpoint: string; readonly model: string; readonly credentialRef: ExactRef<"credential">;
+  readonly protocol: string; readonly endpoint: string; readonly model: string; readonly credentialRef: ExactRef<"credential"> | undefined;
   readonly promptCache?: "best-effort" | "required";
   readonly dispatch: <T>(operation: () => Promise<T>) => Promise<T>;
 }

@@ -36,15 +36,15 @@ const instanceOf = (context: PluginStartContext) => ({ install_id: context.insta
 function stopProbe(name: string) {
   const id = testPluginUuid(`com.example.${name}`), write = `${name}:write`;
   const on: { touch?: (services: PluginHostServices, activation: number) => string | Promise<string> } = {};
-  const touch: ActionDefinition<Record<string, never>, string> = { capability_id: `${name}.touch`, version: 1, operation: "command",
+  const touch: ActionDefinition<Record<string, never>, string> = { capability_id: `${name}.touch`, operation: "command",
     action: { title: "改动", description: "处理器跑过就记下是哪一次启动", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "plugin"], permissions: [write],
       subject_kinds: [], input_schema: { type: "object" } } };
   const view = { contribution_id: `${id}.list`, kind: "embedded" as const, label: "列表", slots: [] };
   const contexts: PluginStartContext[] = [], ran: number[] = [], atStop: unknown[] = [];
-  const definition: PluginDefinition = { manifest: { plugin_uuid: id, version: "1.0.0", name, kind: "app",
-    publisher: { publisher_id: "example", signature: `stopped-${name}` }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+  const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
+    publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: write, reason: "改动自己的内容" }],
-    capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+    capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },
     ui: { contributions: [view.contribution_id], views: [{ view_id: "list", slot: "navigator", title: "列表" }] }, actions: [touch] },
   async start(context) {
     const activation = contexts.push(context);
@@ -67,7 +67,7 @@ function projectRig(t: TestContext, probe: ReturnType<typeof stopProbe>) {
   t.after(events.subscribe(events.cursor, frame => { if (frame.kind === "invalidate" && frame.topics.includes("self")) invalidated.push(frame.plugin_uuid); }));
   const executor = new PluginHostExecutor({ actions: pluginActions(store, DEMO_PROJECT_ID), project_id: DEMO_PROJECT_ID, actor_id: "user",
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
-    processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), ui: new UiHost(), home: { directory, completeText: () => null, consents: new HomeConsentLedger(directory), assertStorageOwner: () => { throw new Error("probe does not open a Home database"); } },
+    processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), ui: new UiHost(), home: { directory, completeText: () => null, consents: new HomeConsentLedger(directory), assertStorageOwner: () => { throw new Error("probe does not open a Home database"); }, storedServiceAllows: () => undefined },
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
   const runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS, actions: pluginActions(store, DEMO_PROJECT_ID) });
   const installs: string[] = [];

@@ -59,6 +59,11 @@ test("BRC-04 · one background search directory refreshes the two changed source
     if (measuring) counts.discover++;
     return discover.apply(this, args);
   });
+  const discoverAsync = ActionService.prototype.discoverAsync;
+  t.mock.method(ActionService.prototype, "discoverAsync", function (this: ActionService, ...args: Parameters<typeof discoverAsync>) {
+    if (measuring) counts.discover++;
+    return discoverAsync.apply(this, args);
+  });
   const invoke = ActionService.prototype.invoke;
   t.mock.method(ActionService.prototype, "invoke", function (this: ActionService, ...args: Parameters<typeof invoke>) {
     if (measuring) {

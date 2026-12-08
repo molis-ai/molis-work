@@ -1,6 +1,7 @@
+import type { TakeInteractionCredential } from "./interaction-credential.js";
 import type { FrameDown, FrameScope, FrameUp } from "./types.js";
 
-export function childFilePicker(port: MessagePort, scope: FrameScope) {
+export function childFilePicker(port: MessagePort, scope: FrameScope, takeCredential?: TakeInteractionCredential) {
   let sequence = 0;
   const pending = new Map<number, { resolve(files: File[]): void; reject(error: Error): void }>();
   scope.own(() => { for (const entry of pending.values()) entry.reject(new Error("View closed")); pending.clear(); });
@@ -13,6 +14,7 @@ export function childFilePicker(port: MessagePort, scope: FrameScope) {
   return (query: string) => new Promise<File[]>((resolve, reject) => {
     if (!scope.alive) { reject(new Error("View closed")); return; }
     const id = ++sequence; pending.set(id, { resolve, reject });
-    port.postMessage({ type: "native-file-pick", id, query } satisfies FrameUp);
+    const credential = takeCredential?.();
+    port.postMessage({ type: "native-file-pick", id, query, ...(credential ? { credential } : {}) } satisfies FrameUp);
   });
 }

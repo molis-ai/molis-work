@@ -23,7 +23,7 @@ const formSource = (file: string) => readFileSync(fileURLToPath(new URL(`../plug
 const scheduleSource = (file: string) => readFileSync(fileURLToPath(new URL(`../plugins/native/schedule/src/browser/${file}`, import.meta.url)), "utf8");
 const pptSource = (file: string) => readFileSync(fileURLToPath(new URL(`../plugins/native/ppt/src/browser/${file}`, import.meta.url)), "utf8");
 const feedSource = (file: string) => readFileSync(new URL(`../plugins/native/feed/src/browser/${file}`, import.meta.url), "utf8");
-const inboxSource = () => readFileSync(new URL("../plugins/native/inbox/src/browser/client.ts", import.meta.url), "utf8");
+const inboxSource = (file = "client.ts") => readFileSync(new URL(`../plugins/native/inbox/src/browser/${file}`, import.meta.url), "utf8");
 
 const csrClients = {
   functions: FUNCTIONS_CLIENT_FACTORY_SCRIPT,
@@ -109,16 +109,17 @@ test("Feed / Inbox 成功路径由当前 owner 刷新，宿主只投递失效通
   assert.doesNotMatch(script, /refreshFeedStage|refreshInboxStage/);
   assert.doesNotThrow(() => new Function(script));
   assert.match(feed + inbox, /host\.onRefresh/);
-  const feedRefresh = sliceFn(feed, "page.refresh =", "\n  page.select =");
-  assert.match(feedRefresh, /const refresh = async \(\) => \{[\s\S]*?await host\.view\.readDocument\(/);
-  assert.match(feedRefresh, /if \(sequence !== refreshSequence\) \{ await activeRefresh; check\(\); return; \}/);
-  assert.match(feedRefresh, /activeRefresh = refresh\(\);\s*return activeRefresh;\s*\};\s*$/);
-  assert.match(feed, /await host\.view\.readDocument\(/);
-  assert.match(inbox, /const refresh = async/);
-  assert.match(inbox, /await host\.view\.readDocument\(/);
-  assert.match(feedSource("sources.ts"), /host\.invalidate\?\.\(\); await page\.refresh\(\)/);
+  // 113-6: each owner reads its own document through the Host view port and runs one read at a time; notices arriving during a read
+  // coalesce into a single follow-up read. Its own commands are refreshed by the platform's declared or post-commit invalidation (the stage's onRefresh).
+  assert.match(feed, /const runRefresh = async \([\s\S]*?await readFeedDocument\(/);
+  assert.match(feed, /const drainRefresh = \(\) => \{[\s\S]*?if \(refreshInFlight \|\| !queuedRefresh\) return;[\s\S]*?refreshInFlight = true;[\s\S]*?runRefresh\([\s\S]*?refreshInFlight = false;\s*drainRefresh\(\);/);
+  const feedRefresh = sliceFn(feed, "page.refresh =", "\n  page.flushMessages =");
+  assert.match(feedRefresh, /if \(!queuedRefresh\)[\s\S]*?drainRefresh\(\);/);
+  assert.match(feedSource("refresh.ts"), /await page\.host\.view\.readDocument\(/);
+  assert.match(inbox, /const refresh = \(event\?[\s\S]*?await host\.view\.readDocument\(/);
+  assert.match(inbox, /const pending = stageReads\.then\(load\);\s*stageReads = pending\.catch\(\(\) => \{\}\);/);
+  assert.match(feedSource("sources.ts"), /const changed = \(id\?: string\) => id \? page\.refreshSubject\("source", id\) : page\.refresh\(\);/);
   assert.match(feedSource("rule-authoring.ts"), /host\.invalidate\?\.\(\); await page\.refresh\(\)/);
-  assert.match(inbox, /host\.invalidate\?\.\(\); await refresh\(\)/);
   assert.doesNotMatch(CLIENT_EVENTS_PRIMARY_SCRIPT, /location\.reload\(/);
   assert.doesNotMatch(CLIENT_EVENTS_SECONDARY_SCRIPT, /location\.reload\(/);
   // A failed stage refresh keeps the page and says so; it never falls back to a full reload.
@@ -132,19 +133,19 @@ test("Feed / Inbox 成功路径由当前 owner 刷新，宿主只投递失效通
   assert.match(feed, /host\.showToast\(molisWorkRequest\.text\(error\), true\)/);
   assert.match(inbox, /host\.showToast\(molisWorkRequest\.text\(error\), true\)/);
   // PG-071 / #1308 N3: each owner translates its own refresh failure.
-  assert.match(feed, /if \(!next\) throw new Error\(uiText\.text\("feed\.factory\.could-not-refresh-feed"\)\);/);
-  assert.match(inbox, /if \(!next\) throw new Error\(uiText\.text\("inbox\.client\.could-not-refresh-inbox-list"\)\);/);
+  assert.match(feedSource("refresh.ts"), /if \(!root\) throw new Error\(globalThis\.t\.text\("feed\.factory\.could-not-refresh-feed"\)\);/);
+  assert.match(inboxSource("refresh.ts"), /throw new Error\(globalThis\.t\.text\("inbox\.client\.could-not-refresh-inbox-list"\)\);/);
 });
 
 test("Inbox fragment and Schedule isolated view refresh retain their presentation boundaries", async () => {
   // The owner now reads its declared HTML through the Host view port; action routes still answer JSON.
   assert.ok(!(inboxManifest.routes ?? []).some((route) => route.route_id === "inbox.workbench"));
   assert.ok((inboxManifest.routes ?? []).every((route) => route.path.startsWith("/")));
-  assert.match(inboxSource(), /await host\.view\.readDocument\(\{ signal: reads\.signal \}\)/);
+  assert.match(inboxSource(), /await host\.view\.readDocument\(\{ signal \}\)/);
   assert.doesNotMatch(inboxSource(), /\/api\/stage\/inbox/);
   assert.equal(inboxRegistration.workbench!.clientMounts, "surfaces");
   assert.ok(!SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.workbench"));
-  assert.ok(SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.task.archive"));
+  assert.ok(SCHEDULE_NATIVE_PLUGIN_ROUTES.some((route) => route.route_id === "schedule.task.delete"));
 
   // Schedule's page is TypeScript bundled and minified into its client pack: what its code does is read in the sources.
   const stage = scheduleSource("stage.ts");
@@ -158,7 +159,7 @@ test("Inbox fragment and Schedule isolated view refresh retain their presentatio
   assert.match(stage, /export function refreshStage/);
   assert.match(request, /signal \? \{ signal \} : undefined/);
   assert.match(client, /host\.onRefresh/);
-  assert.match(client, /page\.changing > 0 \|\| page\.recoveryDialog\.open \|\| page\.operationDialog\.open/);
+  assert.match(client, /page\.changing > 0 \|\| page\.operationDialog\.open/);
   assert.match(actions + form, /await refreshStage\(|refreshStage\(page/);
   assert.doesNotMatch(stage + actions + form, /location\.reload\(/);
   assert.ok(SCHEDULE_CLIENT_FACTORY_SCRIPT.includes("readDocument"), "and the bundle carries it");

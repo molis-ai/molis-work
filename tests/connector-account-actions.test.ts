@@ -9,7 +9,7 @@ import { actionReachesAudience, type ActionCallContext } from "@molis-ai/molis-w
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { connectorManagementActions, CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, MolisWorkLocalHost, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
-import { connectorAccountActions, CONNECTOR_ACCOUNT_PERMISSIONS } from "../apps/local-host/dist/connector-account-actions.js";
+import { connectorAccountActions, CONNECTOR_ACCOUNT_PERMISSIONS } from "../apps/local-host/dist/connectors/actions.js";
 
 test("a connected account is read through one registered connector action; connecting grants nothing else", { timeout: 60_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "connector-account-"));
@@ -174,14 +174,14 @@ test("ASC-01 ASC-12 ASC-13 ASC-14 ASC-32: Home management checks a saved project
   const client = home.host.actionClient(project.reference), scoped = { ...caller, project_id: project.project_id };
   const action = (await client.discover(scoped)).find(row => row.action.title === "write_note")!;
   assert.ok(action?.availability.available, "checking publishes tools through the Host without opening Coding");
-  const ref = { capability_id: action.capability_id, version: action.version, provider_id: action.provider.provider_id };
+  const ref = { capability_id: action.capability_id, provider_id: action.provider.provider_id };
   await assert.rejects(homeClient.invoke(caller, ref, { note: "Home cannot borrow project access" }));
   await client.invoke(scoped, ref, { note: "project task" });
   assert.deepEqual(writes, ["project task"]);
   const prior = await client.discover(scoped);
   const removedTool = prior.find(row => row.action.title === "old_tool")!;
   const changedTool = prior.find(row => row.action.title === "shape_tool")!;
-  const reference = (row: typeof removedTool) => ({ capability_id: row.capability_id, version: row.version, provider_id: row.provider.provider_id });
+  const reference = (row: typeof removedTool) => ({ capability_id: row.capability_id, provider_id: row.provider.provider_id });
   const active = client.invoke(scoped, ref, { note: "held task" });
   await started; phase = 1;
   try {
@@ -207,7 +207,7 @@ test("ASC-01 ASC-12 ASC-13 ASC-14 ASC-32: Home management checks a saved project
   await homeClient.invoke(caller, connectorManagementActions.control, { connection_id: saved.id, action: "enable" });
   const enabled = (await client.discover(scoped)).find(row => row.action.title === "write_note")!;
   assert.ok(enabled.availability.available, "enable refreshes the actual connection and capabilities");
-  await client.invoke(scoped, { capability_id: enabled.capability_id, version: enabled.version, provider_id: enabled.provider.provider_id }, { note: "enabled again" });
+  await client.invoke(scoped, { capability_id: enabled.capability_id, provider_id: enabled.provider.provider_id }, { note: "enabled again" });
   assert.deepEqual(writes, ["project task", "held task", "enabled again"]);
   await homeClient.invoke(caller, connectorManagementActions.remove, { connection_id: saved.id });
   assert.deepEqual(await library.list(owner), []);

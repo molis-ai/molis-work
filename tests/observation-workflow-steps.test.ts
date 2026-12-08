@@ -4,7 +4,7 @@ import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { feedManifest } from "@molis-ai/molis-work-plugin-feed";
-import { WORKFLOWS_ACTION_PERMISSIONS, WORKFLOWS_PLUGIN_ID, workflowsActions, workflowsManifest, type WorkflowInstance } from "@molis-ai/molis-work-plugin-workflows";
+import { WORKFLOWS_ACTION_PERMISSIONS, WORKFLOWS_PLUGIN_ID, workflowsActions, type WorkflowInstance } from "@molis-ai/molis-work-plugin-workflows";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
@@ -14,7 +14,7 @@ import { observed } from "./fixtures/observation-block.js";
 // Workflows reports as itself, in the call that made it, named by the run; a failed attempt and the retry that went through are two records
 // of the same run, told apart, and the action the station ran is the exit's record under the same call. The handoff's text is named, not copied.
 
-const STEP: ActionDefinition = { capability_id: "fixture.desk.ticket", version: 1, operation: "command", action: { title: "建工单", description: "A workflow step target",
+const STEP: ActionDefinition = { capability_id: "fixture.desk.ticket", operation: "command", action: { title: "建工单", description: "A workflow step target",
   kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: ["workflows:write"], subject_kinds: [],
   input_schema: { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"] },
   output_schema: { type: "object", properties: { ok: { type: "boolean" } }, required: ["ok"] } } };
@@ -40,7 +40,7 @@ test("OCL-03 OCL-08 EC-06: a failed step and its retry are two records of one ru
     return { status: response.status, body: await response.json() as Record<string, unknown> };
   };
   const created = await call("POST", "/workflows", { title: "反馈建单", chain: { stations: [{ plugin: "feed" },
-    { plugin: "action", action: { ref: { capability_id: STEP.capability_id, version: 1, provider_id: "platform" }, title: "建工单", group: "台面", mapping: { title: { from: "title" } } } }],
+    { plugin: "action", action: { ref: { capability_id: STEP.capability_id, provider_id: "platform" }, title: "建工单", group: "台面", mapping: { title: { from: "title" } } } }],
   links: [{ kind: "function", title_template: "工单：{标题}", body_template: "{正文}", instructions: "" }] } });
   assert.equal(created.status, 200, JSON.stringify(created.body));
   const items = (await call("GET", "/workflows/stations/feed/items")).body.items as Array<{ item_id: string }>;
@@ -59,16 +59,16 @@ test("OCL-03 OCL-08 EC-06: a failed step and its retry are two records of one ru
   const steps = all.filter(record => record.fact === "738c293f-f4f6-4752-9526-2580d65c2ae4.step");
   assert.deepEqual(steps.map(record => [record.outcome, record.stage, record.detail.retry ?? false]), [["failed", "function", false], ["succeeded", "function", true]],
     "the attempt that failed and the retry that went through, told apart; the refusal to resend changed nothing and is not a step");
-  const continues = all.filter(record => record.fact === "action.call" && record.detail.action === "workflows.instances.continue@1");
+  const continues = all.filter(record => record.fact === "action.call" && record.detail.action === "workflows.instances.continue");
   for (const step of steps) {
     assert.deepEqual([step.owner, step.entry, step.project_id, step.work.work_ref, step.subjects[0]], [{ kind: "plugin", id: WORKFLOWS_PLUGIN_ID }, "plugin", project.project_id, run,
       { kind: "workflow_run", id: run }], step.outcome);
     assert.ok(step.install_id, "reported as the installation");
-    assert.deepEqual(step.conditions.plugin, { id: WORKFLOWS_PLUGIN_ID, version: workflowsManifest.version });
-    assert.deepEqual([step.detail.action, step.detail.action_provider, step.detail.actor], [`${STEP.capability_id}@1`, "platform", "function"]);
+    assert.deepEqual(step.conditions.plugin, { id: WORKFLOWS_PLUGIN_ID });
+    assert.deepEqual([step.detail.action, step.detail.action_provider, step.detail.actor], [`${STEP.capability_id}`, "platform", "function"]);
     const continueCall = continues.find(record => record.work.call_id === step.work.call_id);
     assert.ok(continueCall?.work.invocation_id, "in the call of the person's continue");
-    const stationCall = all.find(record => record.fact === "action.call" && record.detail.action === `${STEP.capability_id}@1` && record.work.call_id === step.work.call_id);
+    const stationCall = all.find(record => record.fact === "action.call" && record.detail.action === `${STEP.capability_id}` && record.work.call_id === step.work.call_id);
     assert.ok(stationCall, "the action the station ran is the exit's record in the same call");
     // OCL-03: a nested call names the call that made it, so the station's call is a child of the continue that dispatched it.
     assert.equal(stationCall.work.parent_invocation_id, continueCall.work.invocation_id, "the station call names the continue call that made it");
@@ -129,7 +129,7 @@ test("OCL-11 S-35: a continuation cancelled or losing authority mid-handoff reco
     chain: {
       stations: [
         { plugin: "feed" },
-        { plugin: "action", action: { ref: { capability_id: STEP.capability_id, version: 1, provider_id: "platform" }, title: "建工单", group: "台面", mapping: { title: { from: "title" } } } },
+        { plugin: "action", action: { ref: { capability_id: STEP.capability_id, provider_id: "platform" }, title: "建工单", group: "台面", mapping: { title: { from: "title" } } } },
       ],
       links: [{ kind: "function", title_template: "工单：{标题}", body_template: "{正文}", instructions: "" }],
     },
@@ -143,12 +143,12 @@ test("OCL-11 S-35: a continuation cancelled or losing authority mid-handoff reco
   const client = served.host.actionClient(project.reference);
   const feedPermissions = feedManifest.actions!.filter(definition => definition.action.workflow_content?.id === "feed").flatMap(definition => definition.action.permissions);
   const baseCaller = {
-    actor_id: LOCAL_PERSON_ACTOR_ID, actor_kind: "user" as const, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
+    actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
     project_id: project.project_id, permissions: [...new Set([...WORKFLOWS_ACTION_PERMISSIONS, "model:invoke", ...feedPermissions])],
     user_action: { source: "web" as const, conversation_ref: "test-wf", message_ref: "msg-1" },
   };
   mode = "abort";
-  await assert.rejects(client.invoke({ ...baseCaller, idempotency_key: randomUUID(), signal: controller.signal }, workflowsActions.continue, { id: runCancel }));
+  await assert.rejects(client.invoke({ ...baseCaller, idempotency_key: randomUUID(), signal: controller.signal } as Parameters<typeof client.invoke>[0], workflowsActions.continue, { id: runCancel }));
   assert.equal(stepEntered, 1, "STEP handler was entered after attempted_at was committed");
   // `attempted_at` had already been committed before `STEP.handle` threw, so `stillCurrent(original)` is what held back the step report.
   const unconfirmedCancel = await call("POST", `/workflows/instances/${runCancel}/continue`, {});
@@ -159,7 +159,7 @@ test("OCL-11 S-35: a continuation cancelled or losing authority mid-handoff reco
     ...baseCaller,
     idempotency_key: randomUUID(),
     assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "权限已收回"); },
-  }, workflowsActions.continue, { id: runRevoke }));
+  } as Parameters<typeof client.invoke>[0], workflowsActions.continue, { id: runRevoke }));
   assert.equal(stepEntered, 2, "STEP handler was entered on the revoked continuation too");
   const unconfirmedRevoke = await call("POST", `/workflows/instances/${runRevoke}/continue`, {});
   assert.match(JSON.stringify(unconfirmedRevoke.body), /workflows\.uncertain/u);

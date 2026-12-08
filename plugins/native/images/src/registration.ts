@@ -6,7 +6,7 @@ import { IMAGES_PROJECT_PLUGIN_ID, imagesManifest, imagesUiContribution, IMAGES_
  * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
  */
 export const registration: PluginRegistration = {
-  project_plugin_id: IMAGES_PROJECT_PLUGIN_ID, catalog_order: 4,
+  project_plugin_id: IMAGES_PROJECT_PLUGIN_ID,
   project_runtime: { create: createImagesPlugin,
     package_name: "@molis-ai/molis-work-plugin-images", factory_export: "createImagesPlugin" },
   manifest: imagesManifest,
@@ -15,6 +15,5 @@ export const registration: PluginRegistration = {
     contributions: [imagesUiContribution],
     stylesheet: IMAGES_STYLES,
     clientFactory: IMAGES_CLIENT_FACTORY_SCRIPT,
-    searchRow: { selector: "[data-images-job]", idDataset: "imagesJob" },
   },
 };

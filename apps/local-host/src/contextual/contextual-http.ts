@@ -1,5 +1,4 @@
 import { draftReferenceActions } from "./draft-references.js";
-import { memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
@@ -8,14 +7,13 @@ import type { ActionSelection } from "@molis-ai/molis-work-kernel";
 import { FUNCTIONS_DEFAULT_MODEL } from "@molis-ai/molis-work-contracts/modules/functions";
 import type { ContextualJudgeRequest, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
 import { contextualCandidates, type JudgmentWording } from "@molis-ai/molis-work-kernel/contextual";
-import { TYPESAFE_SYSTEMONE_URL } from "@molis-ai/molis-work-module-judgment-rules";
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { registeredInstructionBody, registeredInstructionRevision } from "../agent-definitions/instructions.js";
 import { CONTEXTUAL_NEXT, CONTEXTUAL_SURFACE } from "../agent-definitions/system-prompts.js";
 import { draftPorts } from "../drafting/draft-wiring.js";
 import { resolvePrologueInference } from "../prologue-inference-host.js";
 import { modelRoundLocale } from "../reply-language.js";
-import { typeSafeConfiguration, typeSafeCredential } from "../typesafe-connection.js";
+import { typeSafeConfiguration, typeSafeCredential, typeSafeEndpoint } from "../typesafe-connection.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson } from "../web-http.js";
 import { prepareAttach, runAttach, type ConfirmReferences } from "./contextual-attach.js";
 import { chosenCandidate, intakeKey } from "./contextual-choice.js";
@@ -72,7 +70,7 @@ const directory = (caller: Caller): Promise<readonly ActionView[]> => {
 
 /** The platform memory's capability when this directory has it; absent means no memory here, and nothing changes. */
 const memoryAction = (views: readonly ActionView[], capabilityId: "memory.recall" | "memory.signals.report") =>
-  views.find(view => view.capability_id === capabilityId && view.version === (capabilityId === "memory.recall" ? memoryActions.recall.version : memoryActions.signal.version) && view.availability.available);
+  views.find(view => view.capability_id === capabilityId && view.availability.available);
 
 /**
  * Preferences and conventions for this situation, through `memory.recall` (P3): a few short items, matched by plugin,
@@ -87,7 +85,7 @@ export async function recallForJudgment(
   if (!view) return { state: "ok", items: [] };
   signal?.throwIfAborted();
   const query = cutHead([focus.surroundings?.heading_path.at(-1), ...focus.targets.map(target => target.text)].filter(Boolean).join(" "), 300);
-  const out = await caller.actions.invoke({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, {
+  const out = await caller.actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, {
     query, situation: { plugin_id: focus.plugin_id, object_kind: focus.object.kind,
       objects: [{ plugin_id: focus.plugin_id, kind: focus.object.kind, id: focus.object.id },
         ...(focus.belongs_to ? [{ plugin_id: focus.belongs_to.plugin_id, kind: focus.belongs_to.kind, id: focus.belongs_to.id }] : [])] },
@@ -112,7 +110,7 @@ async function reportSignal(focus: SurfaceFocus, landing: SurfaceLanding | undef
   if (!candidate) throw contextualErrors.stale("这个动作已不在当前内容的候选里");
   const surface = views.find(item => (item.provider.plugin_id ?? item.provider.provider_id) === focus.plugin_id)?.provider.title;
   const where = focus.activity === "completed" ? "刚完成的一步" : focus.activity === "editing" ? "正在写的段落" : WHERE[focus.granularity] ?? "选中的内容";
-  return caller.actions.invoke({ capability_id: view.capability_id, version: view.version, provider_id: view.provider.provider_id }, {
+  return caller.actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, {
     event_id: eventId, signal, subject: { capability_id: candidate.action.capability_id, label: cutHead(candidate.title, 40) },
     situation: { plugin_id: focus.plugin_id, object_kind: focus.object.kind, label: cutHead(`${surface ? surface + " 里" : ""}${where}`, 40) },
     occurrence: cutHead(focus.context_id, 120) });
@@ -139,7 +137,7 @@ function serviceFor(home: string | undefined): ContextualJudgmentService<Caller>
   if (service) return service;
   service = createContextualJudgmentService<Caller>({
     directory,
-    ...(home ? { evaluate: jevEvaluator(home), configured: () => Boolean(credential(home)),
+    ...(home ? { evaluate: jevEvaluator(home), configured: () => credential(home) !== null,
       wording: { revision: () => judgmentWordingRevision(home), text: () => judgmentWording(home) },
       locale: () => modelRoundLocale(home) } : {}),
     recall: (focus, caller, signal) => recallForJudgment(focus, caller, signal),
@@ -150,16 +148,20 @@ function serviceFor(home: string | undefined): ContextualJudgmentService<Caller>
 }
 
 /** The judgment's TypeSafe key: the process override the other TypeSafe callers honour, else the Home's selected connection. */
-const credential = (home: string) => process.env.TYPESAFE_API_KEY?.trim() || typeSafeCredential(home);
+const credential = (home: string) => {
+  const envKey = process.env.TYPESAFE_API_KEY?.trim();
+  if (envKey) return envKey;
+  return typeSafeCredential(home);
+};
 
 /** Multi-question Jev through the Home's Prologue inference; the key never leaves this process's memory. */
 function jevEvaluator(home: string): NonNullable<Parameters<typeof createContextualJudgmentService>[0]["evaluate"]> {
   return async ({ state, questions, signal }) => {
-    if (!credential(home)) throw new Error("这个 Home 没有可用的 TypeSafe 连接");
+    if (credential(home) === null) throw new Error("这个 Home 没有可用的 TypeSafe 连接");
     const configuration = JSON.stringify(typeSafeConfiguration(home));
     const inference = await resolvePrologueInference(home);
     const credential_ref = "typesafe:contextual";
-    const body = await inference.evaluateTypeSafe({ endpoint: TYPESAFE_SYSTEMONE_URL, model: FUNCTIONS_DEFAULT_MODEL, state, questions,
+    const body = await inference.evaluateTypeSafe({ endpoint: typeSafeEndpoint(home), model: FUNCTIONS_DEFAULT_MODEL, state, questions,
       credential_ref, signal, timeout_ms: 30_000,
       // The connection may be changed while the question waits; an answer is only used from the one it was asked on.
       resolveCredential: ref => ref !== credential_ref ? null
@@ -220,8 +222,8 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
       // A page that names the entry by the id its owner declared (`intake_id`) instead of a key it never saw listed.
       sendJson(response, 200, await whileWaited(response, async signal => {
         const views = await actions.discover();
-        const key = body.intake_id === undefined ? readString(body.key, "key", 80) : intakeKey(views, focus, landing, readString(body.intake_id, "intake_id", 80));
-        return createChosen({ project: ports.scope, actor: ports.actor_id }, views, focus, landing, key, readString(body.request_id, "request_id", 120),
+        const key = body.intake_id === undefined ? readString(body.key, "key") : intakeKey(views, focus, landing, readString(body.intake_id, "intake_id"));
+        return createChosen({ project: ports.scope, actor: ports.actor_id }, views, focus, landing, key, readString(body.request_id, "request_id"),
           { actions, ports: draftPorts(ports.homeDirectory), signal }, ports.undoLifetime);
       }));
       return true;
@@ -229,14 +231,14 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
     // The page only hands back the token: a body that names anything else (an undo, its input) is refused (S-40).
     if (route === "undo") {
       if (Object.keys(body).some(field => field !== "undo_token")) throw invalid("撤销请求");
-      const owner = { project: ports.scope, actor: ports.actor_id }, token = readString(body.undo_token, "undo_token", 80);
+      const owner = { project: ports.scope, actor: ports.actor_id }, token = readString(body.undo_token, "undo_token");
       if (dismissUndo) {
         dismissCreatedUndo(owner, token);
         sendJson(response, 200, {});
       } else sendJson(response, 200, await undoCreated(owner, token, ports.actions()));
       return true;
     }
-    const pane = `${ports.scope}\u0000${readString(body.pane_id, "pane_id", 80)}`;
+    const pane = `${ports.scope}\u0000${readString(body.pane_id, "pane_id")}`;
     if (route === "cancel") { service.cancel(pane); sendJson(response, 200, { ok: true }); return true; }
     const caller: Caller = { directory: JSON.stringify([ports.homeDirectory ?? null, ports.scope, ports.actor_id]), actions: ports.actions() };
     const ownerOf = needsOwnerPlugin(body) ? kindOwners(await caller.actions.discover()) : undefined;
@@ -248,17 +250,17 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
       return true;
     }
     if (route === "signal") {
-      const signal = readString(body.signal, "signal", 20);
+      const signal = readString(body.signal, "signal");
       if (!SIGNALS.has(signal)) throw invalid("signal");
-      sendJson(response, 200, await reportSignal(judgeRequest.focus, judgeRequest.landing, readString(body.key, "key", 80), signal, readString(body.event_id, "event_id", 120), caller));
+      sendJson(response, 200, await reportSignal(judgeRequest.focus, judgeRequest.landing, readString(body.key, "key"), signal, readString(body.event_id, "event_id"), caller));
       return true;
     }
     // A confirmed 「放进左边」: the owner showed the preview and the person confirmed it there.
     sendJson(response, 200, await whileWaited(response, signal => {
       const actions: ContextualActions = { discover: () => caller.actions.discover(), invoke: (reference, input) => caller.actions.invoke(reference, input, signal) };
       return route === "attach"
-        ? runAttach(actions, ports.confirmReferences, judgeRequest.focus, judgeRequest.landing, readString(body.key, "key", 80))
-        : prepare(judgeRequest.focus, judgeRequest.landing, readString(body.key, "key", 80), readString(body.request_id, "request_id", 120), { ...caller, actions });
+        ? runAttach(actions, ports.confirmReferences, judgeRequest.focus, judgeRequest.landing, readString(body.key, "key"))
+        : prepare(judgeRequest.focus, judgeRequest.landing, readString(body.key, "key"), readString(body.request_id, "request_id"), { ...caller, actions });
     }));
   } catch (error) {
     const failure = actionErrorResponse(error);
@@ -292,7 +294,7 @@ async function prepare(focus: SurfaceFocus, landing: SurfaceLanding | undefined,
   const input = fragmentOffersInput(focus, requestId, whole);
   const { offers } = await caller.actions.invoke(candidate.source, input) as { offers: readonly FragmentActionOffer[] };
   const offer = offers.find(item => item.offer_id === candidate.offer_id);
-  if (!offer || offer.action.capability_id !== candidate.action.capability_id || offer.action.version !== candidate.action.version
+  if (!offer || offer.action.capability_id !== candidate.action.capability_id
     || (offer.action.provider_id && offer.action.provider_id !== candidate.action.provider_id)) {
     throw contextualErrors.not_offered(`${candidate.provider_title} 没有为这段内容准备「${candidate.title}」`);
   }

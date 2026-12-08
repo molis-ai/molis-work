@@ -91,8 +91,8 @@ test('Host sync: delayed fixed Artifact versions restore a waiting document with
   });
   const store=new LocalProjectDatabase(project.database_path);
   try{
-    const owner=new ArtifactsModule({db:store.db,appendEvent:e=>store.appendEvent(e)});
-    for(const version of [1,2])owner.commands.registerVersion({project_id:project.project_id,artifact_id:'linked-artifact',version,actor_id:'alice',artifact_type_id:'io.molis.work.document',schema_version:1,origin:{kind:'imported',file_name:'report.json'},title:'Report',media_type:'application/json',producer:{plugin_id:'94020ba8-1177-4976-a21a-f2ee58b702e2',plugin_version:'1.0.0',binding_signature:'official-pages-binding'},content:{kind:'inline',payload:{title:'固定成果',version,text:'完整正文'}}});
+    const owner=new ArtifactsModule({db:store.db,appendEvent:e=>store.appendEvent(e),eventCursor:id=>store.eventCursor(id)});
+    for(const version of [1,2])owner.commands.registerVersion({project_id:project.project_id,artifact_id:'linked-artifact',version,actor_id:'alice',artifact_type_id:'io.molis.work.document',schema_version:1,origin:{kind:'imported',file_name:'report.json'},title:'Report',media_type:'application/json',producer:{plugin_id:'94020ba8-1177-4976-a21a-f2ee58b702e2',binding_signature:'official-pages-binding'},content:{kind:'inline',payload:{title:'固定成果',version,text:'完整正文'}}});
     owner.commands.archiveVersion({project_id:project.project_id,artifact_id:'linked-artifact',version:1,actor_id:'alice'});
   }finally{store.close();}
   const page=f.withStore(0,s=>{const p=s.create({title:'有成果的文档',body:body('完整正文')});return s.update(p.id,{artifact_id:'linked-artifact',artifact_version:1});},project.project_id);
@@ -101,7 +101,7 @@ test('Host sync: delayed fixed Artifact versions restore a waiting document with
   const runtimes=await Promise.all(f.homes.map(home=>runtimePersonalSync(home,f.space,check)));runtimes.forEach(runtime=>f.closeWith(()=>runtime.close()));
   const [a,b]=runtimes.map(runtime=>runtime.sync);
   await a.save({spaceId:f.space.spaceId,revision:0,selections:[selection]});await a.run();await b.run();assert.equal(b.status().error,null);
-  const waiting=b.status().collections.find(c=>c.selection.plugin_id===selection.plugin_id)!.conflicts;
+  const waiting=b.status().collections.find(c=>c.selection.plugin_uuid===selection.plugin_uuid)!.conflicts;
   assert.equal(waiting.length,1);assert.equal(waiting[0].waiting,true);assert.match(waiting[0].reason,/成果/);
   assert.equal(f.withStore(1,s=>s.list().length,project.project_id),0);
   await assert.rejects(()=>b.resolve(syncNamespace(selection),waiting[0].key,'local'),/尚未到达/);
@@ -111,10 +111,10 @@ test('Host sync: delayed fixed Artifact versions restore a waiting document with
   const restored=f.withStore(1,s=>s.get(page.id),project.project_id);assert.equal(restored.artifact_id,'linked-artifact');assert.equal(restored.artifact_version,1);assert.deepEqual(restored.body,page.body,'the waiting document arrives exactly as the sending Home stores it (block ids included, roadmap item 75)');
   await runtimes[1]!.withCatalog({homeDirectory:f.homes[1]},c=>{
     const p=c.listProjects().find(p=>p.project_id===project.project_id)!;const db=new LocalProjectDatabase(p.database_path);
-    try{const owner=new ArtifactsModule({db:db.db,appendEvent:e=>db.appendEvent(e)});assert.equal(owner.query.listArtifactVersions(p.project_id,'linked-artifact').length,2);assert.equal(owner.query.getArtifactVersion(p.project_id,{artifact_id:'linked-artifact',version:1})!.lifecycle_state,'archived');}finally{db.close();}
+    try{const owner=new ArtifactsModule({db:db.db,appendEvent:e=>db.appendEvent(e),eventCursor:id=>db.eventCursor(id)});assert.equal(owner.query.listArtifactVersions(p.project_id,'linked-artifact').length,2);assert.equal(owner.query.getArtifactVersion(p.project_id,{artifact_id:'linked-artifact',version:1})!.lifecycle_state,'archived');}finally{db.close();}
   });
   assert.ok(b.status().collections.filter(c=>b.policy().selections.some(s=>syncNamespace(s)===syncNamespace(c.selection))).every(c=>c.conflicts.length===0&&c.pending===0));
-  assert.equal(b.status().collections.find(c=>c.selection.plugin_id==='io.molis.work.module.projects.v1')!.pending,0,'unselected project metadata is not read through its adapter');
+  assert.equal(b.status().collections.find(c=>c.selection.plugin_uuid==='io.molis.work.module.projects.v1')!.pending,0,'unselected project metadata is not read through its adapter');
   assert.equal(b.status().progress.pending,0,'PCSYNC-27 aggregate progress excludes unselected local queues');assert.equal(b.status().progress.complete,true);
   const n=f.events.length;await b.run();await a.run();assert.equal(f.events.length,n,'receipt/apply must not create a replication echo');
 });
@@ -209,15 +209,15 @@ test('S-140 PCSYNC-14 Host refuses malformed fixed content before creating any t
   const f=fixture(t),check=()=>{};
   const project=await withMolisWorkProjectCatalog({homeDirectory:f.homes[0]},c=>c.createProject({display_name:'Validated before creation',actor_id:'alice'}));
   const source=new LocalProjectDatabase(project.database_path);t.after(()=>source.close());
-  new ArtifactsModule({db:source.db,appendEvent:e=>source.appendEvent(e)}).commands.registerVersion({
+  new ArtifactsModule({db:source.db,appendEvent:e=>source.appendEvent(e),eventCursor:id=>source.eventCursor(id)}).commands.registerVersion({
     project_id:project.project_id,artifact_id:'fixed-report',version:1,actor_id:'alice',artifact_type_id:'d91a8c21-a846-4afb-8463-25cf375569c2',schema_version:1,
     origin:{kind:'imported',file_name:'report.json'},title:'Report',media_type:'application/json',
-    producer:{plugin_id:'db155760-96b5-4c7f-aa1c-ce05ad88f8c4',plugin_version:'1.0.0',binding_signature:'writer-signature'},content:{kind:'inline',payload:{text:'Complete report'}},
+    producer:{plugin_id:'db155760-96b5-4c7f-aa1c-ce05ad88f8c4',binding_signature:'writer-signature'},content:{kind:'inline',payload:{text:'Complete report'}},
   });
-  const artifact=createArtifactReplication(source.db,{spaceId:f.space.spaceId,projectId:project.project_id,authorize:check},{appendEvent:e=>source.appendEvent(e)}).read('fixed-report')!;
+  const artifact=createArtifactReplication(source.db,{spaceId:f.space.spaceId,projectId:project.project_id,authorize:check},{appendEvent:e=>source.appendEvent(e),eventCursor:id=>source.eventCursor(id)}).read('fixed-report')!;
   const target=createPersonalArtifactRegistration(f.homes[1],f.space.spaceId,'alice',check,withMolisWorkProjectCatalog).registration;
   const value={project:{id:project.project_id,title:project.display_name},artifact};
-  const event={key:JSON.stringify([project.project_id,'artifact','fixed-report']),operationId:'malformed-operation',deviceId:'source',revision:1,value};
+  const event={key:JSON.stringify([project.project_id,'artifact','fixed-report']),operationId:'malformed-operation',deviceId:'source',base:0,revision:1,value};
   const tampered=structuredClone(event);tampered.value.artifact.versions[0]!.payload={text:'Tampered'};
   await assert.rejects(()=>target.prepare!(tampered),{code:'artifacts.sync_invalid'});
   const wrong=structuredClone(event);wrong.value.artifact.identity.artifact_id='another-report';
@@ -457,7 +457,7 @@ test('D1 schema: atomic CAS, owner isolation, idempotency constraint, disabled p
       db.exec(readFileSync(join('server/migrations',file),'utf8'));
     }
     const ns=syncNamespace(selection);
-    db.prepare('INSERT INTO sync_policy VALUES (?,1,?,?)').run('alice','{}',JSON.stringify([ns]));
+    db.prepare('INSERT INTO sync_policy(space,revision,json,namespaces) VALUES (?,1,?,?)').run('alice','{}',JSON.stringify([ns]));
     const insert=db.prepare("INSERT INTO sync_events(space,namespace,operation,key,base,value,attachments,policy_revision,fingerprint) VALUES (?,?,?,?,?,?,'[]',?,'schema-fixture')");
     // BLIND-11: capacity is the per-space value the Worker publishes, never a schema constant; none published means none available.
     assert.throws(()=>insert.run('alice',ns,'one','doc',0,'{}',1),/SYNC_QUOTA_EXCEEDED/);

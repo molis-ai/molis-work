@@ -15,7 +15,6 @@ import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixt
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
-const body = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 async function fixture(t: any, completeText: HostCompleteText | null = async () => "Generated from real material [材料 1]") {
   const home = await mkdtemp(join(tmpdir(), "pages-cross-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
@@ -51,7 +50,7 @@ test("Inbox derives model readiness from Pages while its generation history rema
   const inbox = directory.find(view => view.capability_id === inboxActions.generatePages.capability_id)!.availability;
   assert.equal(pages.available, false); assert.deepEqual(inbox, pages);
   assert.equal(directory.find(view => view.capability_id === inboxActions.pagesResults.capability_id)!.availability.available, true);
-  assert.deepEqual(await f.bound.invoke(inboxActions.pagesResults, {}), { results: [] });
+  assert.deepEqual(await f.bound.invoke(inboxActions.pagesResults, {}), { items: [], next_cursor: null });
   await assert.rejects(f.bound.invoke(inboxActions.generatePages, { request_id: "no-model-request", entry_keys: ["unused"], title: "Draft", instructions: "Unused" }), { code: "actions.connection_required" });
 });
 
@@ -59,10 +58,12 @@ test("Inbox derives model readiness from Pages while its generation history rema
 // its authority check); with Pages on the Runtime the provider keeps that id, so inbox.pages.generate still works end to end.
 test("W5-01-PAGES-08 Inbox generates via Pages (a Runtime provider under the same plugin id) with canonical project identity, shared snapshots and replay preserving edits", async t => {
   let calls = 0;
-  const f = await fixture(t, async prompt => { calls++; assert.match(prompt, /Original material boundary/); return "Generated from real material [材料 1]"; }, true);
+  const f = await fixture(t, async prompt => { calls++; assert.match(prompt, /Original material boundary/); return "Generated from real material [材料 1]"; });
   const { item, entry } = await material(f);
   const input = { request_id: "inbox-request-1", entry_keys: [attentionEntryKey(entry)], title: "Research", instructions: "Keep boundaries" };
-  await assert.rejects(f.client.invoke({ ...f.caller, allowed_capability_ids: [inboxActions.generatePages.capability_id] }, inboxActions.generatePages, input), { code: "actions.forbidden" });
+  const generator = (await f.bound.discover()).find(view => view.capability_id === inboxActions.generatePages.capability_id)!;
+  await assert.rejects(f.client.invoke({ ...f.caller, allowed_actions: [{ capability_id: generator.capability_id, provider_id: generator.provider.provider_id }] },
+    inboxActions.generatePages, input), { code: "actions.forbidden" });
   assert.equal(calls, 0);
   const provider = (await f.bound.discover()).find(view => view.capability_id === pagesActions.generate.capability_id)!.provider;
   assert.equal(provider.provider_id, "94020ba8-1177-4976-a21a-f2ee58b702e2");
@@ -70,7 +71,7 @@ test("W5-01-PAGES-08 Inbox generates via Pages (a Runtime provider under the sam
   const result = await f.bound.invoke(inboxActions.generatePages, input);
   assert.equal(result.document.project_id, f.project.project_id);
   assert.match(JSON.stringify(result.document.body), new RegExp(`/projects/${f.project.project_id}/`));
-  assert.equal((await f.bound.invoke(pagesActions.list, {})).documents[0]!.id, result.document.id);
+  assert.equal((await f.bound.invoke(pagesActions.list, {})).items[0]!.id, result.document.id);
   const record = (await f.bound.invoke(pagesActions.generation, { request_id: input.request_id })).record!;
   assert.equal(record.status, "completed"); assert.equal(record.inputs[0]!.item_id, item.item_id);
   assert.equal(record.inputs[0]!.revision, item.revision);
@@ -84,6 +85,6 @@ test("W5-01-PAGES-08 Inbox generates via Pages (a Runtime provider under the sam
     await assert.rejects(f.bound.invoke(inboxActions.generatePages, { ...input, request_id: `inbox-forged-${index}`, entry_keys: [forged] }), { code: "inbox.entry_not_found" }, forged);
   }
   assert.equal(calls, 1, "no forged key reached the model");
-  assert.deepEqual((await f.bound.invoke(inboxActions.pagesResults, {})).results[0]!.entry_keys, [attentionEntryKey(entry)]);
-  assert.equal((await f.bound.invoke(inboxActions.list, {})).entries.find(row => row.entry_id === entry.entry_id)!.status, "open");
+  assert.deepEqual((await f.bound.invoke(inboxActions.pagesResults, {})).items[0]!.entry_keys, [attentionEntryKey(entry)]);
+  assert.equal((await f.bound.invoke(inboxActions.list, {})).items.find(row => row.entry_id === entry.entry_id)!.status, "open");
 });

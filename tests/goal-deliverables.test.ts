@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
 import test from "node:test";
 import { LocalProjectDatabase, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
@@ -9,8 +8,6 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { GOAL_PLUGIN_OBJECT_SOURCE, goalPluginObjectRef } from "@molis-ai/molis-work-plugin-goals/contract";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
-
-const controlToken = "goal-deliverables-test-control-token-0123456789";
 
 // specs/artifact-positioning A5: a Goal hands in exact versions from the 成果库 as `goal.output` links.
 test("a Goal records, lists and removes deliverables from the 成果库, and its page shows them as 交付物", async t => {
@@ -31,7 +28,7 @@ test("a Goal records, lists and removes deliverables from the 成果库, and its
   const goalId = "V1";
   const register = (artifact_id: string, version: number, title: string) => library.artifacts.commands.registerVersion({ project_id: DEMO_PROJECT_ID, actor_id: "web-user",
     artifact_id, version, artifact_type_id: "io.molis.work.pages.document", schema_version: 1,
-    producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", plugin_version: "1.0.0", binding_signature: "official-pages-binding" },
+    producer: { plugin_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", binding_signature: "94020ba8-1177-4976-a21a-f2ee58b702e2" },
     content: { kind: "inline", payload: { title, body: { type: "doc", content: [] } } }, ...pinnedArtifact(title, { kind: "pages_document", id: artifact_id }, String(version)),
     ...(version > 1 ? { supersedes_version: version - 1 } : {}) });
   register("pages-plan", 1, "计划初稿");
@@ -42,7 +39,7 @@ test("a Goal records, lists and removes deliverables from the 成果库, and its
   // The picker lists the latest available version of each 成果, named as its owner declares the type.
   const versions = await (await fetchProject(`${origin}/api/artifacts/versions`)).json() as { versions: Array<{ reference: { artifact_id: string; version: number }; title: string; type_title: string }> };
   const plan = versions.versions.find(item => item.reference.artifact_id === "pages-plan");
-  assert.deepEqual(plan, { reference: { artifact_id: "pages-plan", version: 2 }, title: "计划终稿", type_title: "文档", created_at: (plan as { created_at: string }).created_at });
+  assert.deepEqual(plan, { reference: { artifact_id: "pages-plan", version: 2 }, title: "计划终稿", type_title: "文档", created_at: (plan as unknown as { created_at: string }).created_at });
 
   const added = await post({ reference: { artifact_id: "pages-plan", version: 2 }, delivered: true });
   assert.equal(added.status, 200, await added.clone().text());

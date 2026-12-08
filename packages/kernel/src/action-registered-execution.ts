@@ -3,10 +3,10 @@ import { ActionError, requireSynchronous, type ActionCallContext, type ActionDef
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
 import type { CapabilityRegistry } from "./capability-registry.js";
-import { actionExecutionContext, assertReadOnlyEffects, prepareSubjectStateResult } from "./action-execution-context.js";
+import { actionExecutionContext, assertAllowedEffects, prepareSubjectStateResult } from "./action-execution-context.js";
 import { assertCallerProvenance } from "./action-authorship.js";
-import { type ActionValidator, validateActionValue } from "./action-schema.js";
-import { assertCurrentAuthority, runActionHandler } from "./action-settlement.js";
+import { type ActionValidator, schemaMismatch, validateActionValue } from "./action-schema.js";
+import { assertCurrentAuthority, noteOutputMismatch, runActionHandler } from "./action-settlement.js";
 import { consumeTrustedDecision } from "./action-trusted-decision.js";
 import { outsideDirectoryPass } from "./directory-pass.js";
 
@@ -17,6 +17,7 @@ export interface ActionExecutionEffects {
 }
 
 interface ExecutionRegistration {
+  readonly providerSignal: AbortSignal;
   readonly registeredDefinition: ActionDefinition & { action_provider: ActionProvider };
   readonly handler: ActionHandlerBinding;
   readonly validateInput: ActionValidator;
@@ -28,14 +29,14 @@ interface ExecutionRegistration {
 }
 
 /** A registered handler owns its call windows. Each invocation holds its own lifetime and exact authority. */
-export function registerActionExecution({ registeredDefinition, handler, validateInput, validateOutput, registry, resolve,
+export function registerActionExecution({ registeredDefinition, providerSignal, handler, validateInput, validateOutput, registry, resolve,
   availability, effects }: ExecutionRegistration) {
   const definition = registeredDefinition;
   const provider = registeredDefinition.action_provider;
-  const reference = { capability_id: definition.capability_id, version: definition.version, provider_id: provider.provider_id };
+  const reference = { capability_id: definition.capability_id, provider_id: provider.provider_id };
   const callWindows = new Map<string, number[]>();
   return (context: ActionCallContext, input: unknown) => {
-    assertReadOnlyEffects(context, definition);
+    assertAllowedEffects(context, definition);
     context.signal?.throwIfAborted(); assertCallerProvenance(definition.action, context);
     validateActionValue(validateInput, input, "input");
     const checkDecision = definition.action.requires_trusted_decision ? consumeTrustedDecision(context, reference, input) : undefined;
@@ -51,13 +52,18 @@ export function registerActionExecution({ registeredDefinition, handler, validat
       if (recent.length >= policy.max_calls_per_minute) throw new ActionError("actions.rate_limited", "这项能力一分钟内调用次数太多，请稍后再试");
       recent.push(now); callWindows.set(key, recent);
     }
-    const lifetime = policy?.timeout_ms === undefined ? undefined : createExecutionLifetime({ signal: context.signal,
-      timeout: { milliseconds: policy.timeout_ms, reason: new ActionError("actions.timeout", "这项能力执行超时，已停止本机等待；请检查结果后决定是否重试") } });
+    // The declared deadline ends only the caller's wait. The work goes on and what it commits after is kept: a result that arrives late is
+    // still the work's, maybe paid for (decision 70, D-34). Cancelling, revoking and stopping still end it and fence its writes (C-09).
+    const clock = policy?.timeout_ms === undefined ? undefined : createExecutionLifetime({ signal: context.signal,
+      timeout: { milliseconds: policy.timeout_ms, reason: new ActionError("actions.timeout", "这项能力没有在声明的时限内答完，已停止等待；它稍后完成的结果仍会保存，请稍后查看") } });
+    // The work's own signal ends when the work settles or is cancelled, never on the clock.
+    const run = clock ? createExecutionLifetime({ ...(context.signal ? { signal: context.signal } : {}) }) : undefined;
+    const callerSignal = context.signal;
+    const executionSignal = callerSignal ? AbortSignal.any([callerSignal, providerSignal]) : providerSignal;
     const registration = registry.registrationToken(registeredDefinition);
     let executing = true;
     const assertCurrent = () => outsideDirectoryPass(() => {
       if (!executing) throw new ActionError("actions.expired", "原调用已经结束，不能继续产生副作用");
-      lifetime?.assertActive();
       context.signal?.throwIfAborted();
       checkDecision?.check();
       if (registry.registrationToken(registeredDefinition) !== registration) throw new ActionError("actions.provider_changed", "能力已重新加载，不能继续原副作用");
@@ -70,9 +76,9 @@ export function registerActionExecution({ registeredDefinition, handler, validat
       const execution: ActionExecutionContext = { ...actionExecutionContext(context, reference,
         definition.action.permissions, assertCurrent, checkDecision?.beforeEffect ? async (caller, target) => {
           await checkDecision.beforeEffect!(); await effects.beforeEffect?.(caller, target);
-        } : (caller, target) => effects.beforeEffect?.(caller, target), registry, ref => resolve(context, ref), effects.assertCurrent), ...(lifetime ? { signal: lifetime.signal } : {}) };
+        } : (caller, target) => effects.beforeEffect?.(caller, target), registry, ref => resolve(context, ref), effects.assertCurrent, provider.plugin_id), ...(run ? { signal: run.signal } : {}), execution_signal: executionSignal };
       checkDecision?.attach(execution);
-      const checked = prepareSubjectStateResult(execution, definition, provider, input, registry, () => executing, value => checkedActionResult(definition, validateOutput, value), () => outsideDirectoryPass(() => {
+      const checked = prepareSubjectStateResult(execution, definition, provider, input, registry, () => executing, value => checkedActionResult(context, validateOutput, value), () => outsideDirectoryPass(() => {
         assertCurrent();
         assertCurrentAuthority(context, reference, definition.action.permissions);
       }));
@@ -80,7 +86,7 @@ export function registerActionExecution({ registeredDefinition, handler, validat
       const result = runActionHandler(context, execution, () => executing, () => handler.handle(execution, checkDecision ? checkDecision.input : input));
       if (handler.execution === "sync") {
         try { return checked(requireSynchronous(result)); }
-        finally { executing = false; lifetime?.dispose(); }
+        finally { executing = false; run?.dispose(); clock?.dispose(); }
       }
       const pending = Promise.resolve(result);
       const deliver = async (value: unknown) => {
@@ -93,19 +99,21 @@ export function registerActionExecution({ registeredDefinition, handler, validat
         }
         return checked(value);
       };
-      const settled = pending.then(deliver);
-      return (lifetime ? lifetime.wait(settled) : settled).finally(() => { executing = false; lifetime?.dispose(); });
-    } catch (error) { executing = false; lifetime?.dispose(); throw error; }
+      // The call stays current until its work settles, whether or not the caller is still waiting for it.
+      const settled = pending.then(deliver).finally(() => { executing = false; run?.dispose(); });
+      if (!clock) return settled;
+      void settled.catch(() => {});
+      return clock.wait(settled).finally(() => clock.dispose());
+    } catch (error) { executing = false; run?.dispose(); clock?.dispose(); throw error; }
   };
 }
 
-function checkedActionResult(definition: ActionDefinition, validateOutput: ActionValidator | undefined, value: unknown): unknown {
-  if (!validateOutput) return value;
-  try { validateActionValue(validateOutput, value, "output"); }
-  catch (error) {
-    // An operation that returned has already committed; reporting a plain failure would invite a retry that repeats it.
-    if (definition.operation === "command" && definition.action.kind === "operation" && error instanceof ActionError) throw new ActionError("actions.output_invalid_after_effect", `操作已执行，但${error.message}；请刷新后查看，不要重复操作`);
-    throw error;
-  }
+/**
+ * An answer that does not fit its `output_schema` is handed over as it is — whether command or query, the work is already done and may
+ * have paid for a model call (decision 70, D-34). Where it did not fit goes to the diagnostic call log (`output_mismatch`).
+ */
+function checkedActionResult(call: object, validateOutput: ActionValidator | undefined, value: unknown): unknown {
+  if (!validateOutput || validateOutput(value)) return value;
+  noteOutputMismatch(call, schemaMismatch(validateOutput));
   return value;
 }

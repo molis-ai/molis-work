@@ -48,7 +48,7 @@ async function ownerFixture(t: TestContext) {
     if (review !== undefined) return cogniaScriptedResponse(undefined, review);
     // Automatic extraction has its own registered structured prompt; no incidental learning is scripted here.
     const last = request.messages.at(-1)?.content;
-    const text = typeof last === "string" ? last : JSON.stringify(last ?? "");
+    const text = typeof last === "string" ? last : Array.isArray(last) ? last.map(block => block.text ?? "").join("\n") : "";
     const fenced = extractFencedMaterials(text)?.data as { sources?: unknown; destinations?: unknown } | undefined;
     if (fenced && Array.isArray(fenced.sources) && Array.isArray(fenced.destinations)) return cogniaScriptedResponse(undefined, JSON.stringify({ drafts: [] }));
     seen.push(request);

@@ -229,7 +229,7 @@ export function createLocalProjectPagesHttp(ports: {
     const isRoot = url.pathname === "/";
     if (!isRoot && (!match || match.kind !== "page")) return false;
     if (match?.rejected) { sendJson(response, 404, { error: "页面不存在" }); return true; }
-    const eventCursor = homeDirectory ? pluginPagesFor(homeDirectory).events.cursor : undefined;
+    const eventCursor = homeDirectory ? await pluginPagesFor(homeDirectory).events.settledCursor(options.projectId ?? null) : undefined;
     let view = await readWebView();
     if (!isRoot && match) {
       const owner = builtinPluginByManifestId(match.plugin_id);

@@ -261,3 +261,34 @@ test("X1-06 a declared refresh query publishes only changed output, using its re
   changed = false; revision = "two"; await invoke(); assert.equal(results.length, 1);
   changed = true; await invoke(); assert.deepEqual(results, [[["home"], "one"], [["home"], "two"]]);
 });
+
+test("X1-12c settledCursor flushes queued invalidations and waits for in-flight subject proofs in the target partition without blocking on unrelated partitions", async t => {
+  const s = await openTestHome(t, { catalogPolicy: false });
+  const events = pluginPagesFor(s.home).events;
+  const gateA = Promise.withResolvers<void>(), gateB = Promise.withResolvers<void>();
+  const startedA = Promise.withResolvers<void>(), startedB = Promise.withResolvers<void>();
+  t.after(events.bindSubjectReader(async frame => {
+    if (frame.partition_id === "p-a") { startedA.resolve(); await gateA.promise; }
+    else if (frame.partition_id === "p-b") { startedB.resolve(); await gateB.promise; }
+    return frame.subjects ?? [];
+  }));
+  const owner = (partition_id: string, plugin_uuid: string) => ({ partition_id, plugin_uuid, provider_id: plugin_uuid, current: () => true });
+  events.invalidate(owner("p-b", "plugin-b"), { topics: ["self"], subjects: [{ kind: "note", id: "b1" }] });
+  await startedB.promise;
+  // Queue a subject-bearing invalidation for p-a without waiting for setImmediate; settledCursor("p-a") must flush it and await p-a's proof without waiting on p-b.
+  const before = events.cursor;
+  events.invalidate(owner("p-a", "plugin-a"), { topics: ["self"], subjects: [{ kind: "note", id: "a1" }] });
+  let resolvedA = false;
+  const cursorA = events.settledCursor("p-a").then(value => { resolvedA = true; return value; });
+  await startedA.promise;
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(resolvedA, false, "settledCursor waits until the partition's in-flight subject proof allocates its sequence");
+  gateA.resolve();
+  const afterA = await cursorA;
+  assert.notEqual(afterA, before, "settledCursor includes the flushed and proved invalidation");
+  const replayed: unknown[] = [];
+  t.after(events.subscribe(afterA, frame => replayed.push(frame)));
+  assert.deepEqual(replayed, [], "reconnecting from settledCursor replays nothing already proved");
+  gateB.resolve();
+  await events.settledCursor("p-b");
+});

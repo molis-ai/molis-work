@@ -101,24 +101,42 @@ export class ShellEvents {
   private readonly listeners = new Set<(entry: RetainedFrame) => void>();
   private readonly pending = new Map<RefreshOwner, Map<string, PendingChange>>();
   private readonly revisions = new WeakMap<RefreshOwner, Map<InvalidateTopic, string>>();
+  private readonly inFlight = new Set<{ readonly partition_id: string | null; readonly done: Promise<void> }>();
   private seq = 0;
-  private scheduled = false;
+  private flushTimer?: ReturnType<typeof setImmediate>;
   private readonly lifetime = new AbortController();
 
   close(): void {
+    if (this.flushTimer !== undefined) { clearImmediate(this.flushTimer); this.flushTimer = undefined; }
     this.lifetime.abort();
-    this.pending.clear(); this.history.length = 0;
+    this.pending.clear(); this.inFlight.clear(); this.history.length = 0;
     this.listeners.clear(); this.raisedListeners.clear();
   }
 
   bindSubjectReader(read: CheckSubjects): () => void {
+    if (this.flushTimer !== undefined) { clearImmediate(this.flushTimer); this.flushTimer = undefined; }
     this.startup = randomUUID();
-    this.seq = 0; this.pending.clear(); this.history.length = 0;
+    this.seq = 0; this.pending.clear(); this.inFlight.clear(); this.history.length = 0;
     const lifetime = new AbortController();
     // The proof belongs to this Home's person, independently of the request or page which published the change.
     const bound = AsyncLocalStorage.bind((frame: Change, signal: AbortSignal) => read(frame, AbortSignal.any([signal, lifetime.signal])));
     this.subjectReader = bound;
     return () => { lifetime.abort(); if (this.subjectReader === bound) this.subjectReader = undefined; };
+  }
+
+  /**
+   * Flush queued invalidations and wait for already-started subject proofs in `partitionId` (plus Home-wide ones)
+   * before capturing a server-rendered document's cursor. Because SSR reads live state after this settles, changes
+   * already committed before the request cannot allocate a sequence after SSR and spuriously replay on open, while
+   * any mutation that arrives afterward still allocates a higher sequence and replays normally.
+   */
+  async settledCursor(partitionId?: string | null): Promise<string> {
+    if (this.flushTimer !== undefined) this.flush();
+    const pending = [...this.inFlight]
+      .filter(entry => partitionId === undefined || entry.partition_id === null || entry.partition_id === partitionId)
+      .map(entry => entry.done);
+    if (pending.length) await Promise.allSettled(pending);
+    return this.cursor;
   }
   /**
    * Hears each change when its owner raises it, synchronously and before the shell's batching and subject proof, so an
@@ -194,14 +212,13 @@ export class ShellEvents {
     }
     byPage.set(key, { target, origin, onlyIfChanged: onlyIfChanged && (previous?.onlyIfChanged ?? true) });
     this.pending.set(owner, byPage);
-    if (!this.scheduled) {
-      this.scheduled = true;
-      setImmediate(() => this.flush());
+    if (this.flushTimer === undefined) {
+      this.flushTimer = setImmediate(() => this.flush());
     }
   }
 
   private flush(): void {
-    this.scheduled = false;
+    if (this.flushTimer !== undefined) { clearImmediate(this.flushTimer); this.flushTimer = undefined; }
     const pending = [...this.pending];
     this.pending.clear();
     for (const [owner, changes] of pending) {
@@ -239,7 +256,7 @@ export class ShellEvents {
     const { subjects, ...wholeTopic } = word;
     const read = this.subjectReader;
     if (!read || !owner) { commit(wholeTopic); return; }
-    const signal = owner.lifetime?.signal ?? new AbortController().signal;
+    const signal = owner.lifetime ? AbortSignal.any([this.lifetime.signal, owner.lifetime.signal]) : this.lifetime.signal;
     // Allocate each sequence only after the proof settles so independent ready frames can still pass it.
     const publishChecked = async () => {
       let readable: NonNullable<InvalidateTarget["subjects"]>;
@@ -249,7 +266,9 @@ export class ShellEvents {
       if (!readable.length) commit(wholeTopic);
       else commit({ ...wholeTopic, subjects: readable }, readable.length < subjects.length ? wholeTopic : undefined);
     };
-    void publishChecked();
+    const entry = { partition_id: word.partition_id, done: Promise.resolve() };
+    entry.done = publishChecked().finally(() => { this.inFlight.delete(entry); });
+    this.inFlight.add(entry);
   }
 
   private deliver(frame: ShellEventFrame, owner?: RefreshOwner, reader?: AbortSignal): void {

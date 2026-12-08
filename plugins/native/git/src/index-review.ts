@@ -50,14 +50,17 @@ async function textEntry(vcs: PluginVcsClient, workspaceId: string, name: string
 
 /** Whether a file's bytes stage as they are: no content filter and no line-ending conversion between the reviewed text and the index. */
 export async function rawStagingAllowed(vcs: PluginVcsClient, workspaceId: string, names: readonly string[], sources: readonly (readonly string[])[] = [[]]): Promise<void> {
+  if (!names.length || !sources.length) return;
   const where = folder(workspaceId);
-  // Read once for every batch (B-07).
+  // Read once for every batch (B-07), overlapping with the first attribute check.
+  const autocrlfRead = optionalGit(vcs, where, ["config", "--get", "core.autocrlf"], 1);
+  autocrlfRead.catch(() => undefined);
   let autocrlf: string | undefined;
   // Paths go after `--`, in batches; the platform refuses `--stdin` (S-git-plugin-command-scope).
   for (const source of sources) for (let at = 0; at < names.length; at += 200) {
     const attrs = (await runGit(vcs, where, ["check-attr", ...source, "-z", "filter", "text", "eol", "working-tree-encoding", "--", ...names.slice(at, at + 200)])).split("\0");
     for (let i = 2; i < attrs.length; i += 3) if (!["unspecified", "unset"].includes(attrs[i]!)) throw new Error("该文件使用 Git 内容转换；当前不能保证预览与暂存字节一致，暂存未执行");
-    autocrlf ??= (await optionalGit(vcs, where, ["config", "--get", "core.autocrlf"], 1))?.trim() ?? "false";
+    autocrlf ??= (await autocrlfRead)?.trim() ?? "false";
     if (!["", "false"].includes(autocrlf) && !attrs.some((value, i) => value === "text" && attrs[i + 1] === "unset")) throw new Error("仓库启用了换行转换；当前无法固定转换后的暂存预览，暂存未执行");
   }
 }
@@ -102,27 +105,46 @@ export async function prepareGitIndex(context: GitReadContext, intent: GitIndexI
   intent = structuredClone(intent);
   const { vcs } = context, where = folder(intent.workspace_id);
   if (!["stage", "unstage"].includes(intent.action) || !/^[a-f0-9]{64}$/.test(intent.revision)) throw new Error("暂存请求缺少有效的固定差异版本");
-  const original = (await vcs.indexState({ directory: where })).checksum, originalBranch = await currentBranch(vcs, intent.workspace_id);
+  const [{ checksum: original }, originalBranch] = await Promise.all([
+    vcs.indexState({ directory: where }),
+    currentBranch(vcs, intent.workspace_id),
+  ]);
   const side = intent.action === "stage" ? "worktree" : "index";
   const read = await readStatusOrDiff(context, { ...intent, kind: "diff", side });
   if (read.outcome !== "diff") throw new Error("message" in read ? read.message : "差异不可读");
   if (read.revision !== intent.revision) throw new Error("预览后文件或暂存区已改变，请重新打开差异");
   const name = read.path.join("/");
   if (intent.action === "stage") await rawStagingAllowed(vcs, intent.workspace_id, [name]);
-  const paths = [...new Set([name, ...(intent.action === "unstage" && read.previous_path ? [read.previous_path.join("/")] : [])])];
-  const files: GitIndexFile[] = [];
-  for (const file of paths) {
-    const before = await textEntry(vcs, intent.workspace_id, file, false);
-    const after = intent.action === "unstage" ? await textEntry(vcs, intent.workspace_id, file, true) : { text: read.after_exists ? read.after : null, mode: read.after_mode };
-    files.push({ path: file, before_text: before.text, after_text: after.text, before_mode: before.mode, after_mode: after.mode });
+  const renameUnstage = intent.action === "unstage" && Boolean(read.previous_path);
+  let files: GitIndexFile[];
+  if (intent.action === "stage") {
+    // `readStatusOrDiff` already verified the stage-0 index blob (mode, <=256 KiB, UTF-8 text) and worktree bytes/mode.
+    files = [{ path: name, before_text: read.before_exists ? read.before : null, after_text: read.after_exists ? read.after : null,
+      before_mode: read.before_mode, after_mode: read.after_mode }];
+  } else if (!renameUnstage) {
+    // Unstaging a single path restores HEAD (`read.before`) over the live index (`read.after`).
+    files = [{ path: name, before_text: read.after_exists ? read.after : null, after_text: read.before_exists ? read.before : null,
+      before_mode: read.after_mode, after_mode: read.before_mode }];
+  } else {
+    const paths = [...new Set([name, read.previous_path!.join("/")])];
+    files = await Promise.all(paths.map(async file => {
+      const [before, after] = await Promise.all([textEntry(vcs, intent.workspace_id, file, false), textEntry(vcs, intent.workspace_id, file, true)]);
+      return { path: file, before_text: before.text, after_text: after.text, before_mode: before.mode, after_mode: after.mode };
+    }));
   }
   const unchanged = async (client: PluginVcsClient = vcs) => {
-    if ((await client.indexState({ directory: where })).checksum !== original || await currentBranch(client, intent.workspace_id) !== originalBranch) throw new Error("暂存区或分支已改变，请重新预览");
+    const [liveIndex, liveBranch] = await Promise.all([client.indexState({ directory: where }), currentBranch(client, intent.workspace_id)]);
+    if (liveIndex.checksum !== original || liveBranch !== originalBranch) throw new Error("暂存区或分支已改变，请重新预览");
     const next = await readStatusOrDiff({ ...context, vcs: client }, { ...intent, kind: "diff", side });
     if (next.outcome !== "diff" || next.revision !== intent.revision) throw new Error("审查后的文件或仓库已改变，本次没有更新暂存区");
     if (intent.action === "stage") await rawStagingAllowed(client, intent.workspace_id, [name]);
   };
-  await unchanged();
+  if (renameUnstage) await unchanged();
+  else {
+    // `readStatusOrDiff` already re-checked head, index entry, worktree bytes and filemode; confirm index checksum and branch held through rawStagingAllowed.
+    const [liveIndex, liveBranch] = await Promise.all([vcs.indexState({ directory: where }), currentBranch(vcs, intent.workspace_id)]);
+    if (liveIndex.checksum !== original || liveBranch !== originalBranch) throw new Error("暂存区或分支已改变，请重新预览");
+  }
   return { files: structuredClone(files), index: original, check: client => unchanged(client), async execute(writer) {
     await unchanged(writer);
     const scratch = await writer.scratch();

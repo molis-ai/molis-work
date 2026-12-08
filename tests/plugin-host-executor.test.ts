@@ -27,7 +27,8 @@ function githubFixture(): PluginDefinition {
   }) });
   // The service card's words are GitHub's own keys; a fixture under another name may only use plain text, so it goes without one.
   const { card: _card, ...service } = base.manifest.connection_services![0]!;
-  return { ...base, connectionText: undefined, manifest: { ...base.manifest, ui: { contributions: base.manifest.ui.contributions },
+  const { connectionText: _connectionText, ...plugin } = base;
+  return { ...plugin, manifest: { ...base.manifest, ui: { contributions: base.manifest.ui.contributions },
     permissions: base.manifest.permissions.map(({ reason_text: _reasonText, ...permission }) => permission),
     connection_services: [{ ...service, summary: "Fixture GitHub connection",
       capabilities: [{ label: "Read notifications", fulfillment: "live" }, { label: "Read the current account", fulfillment: "live" }],
@@ -108,7 +109,7 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
       (descriptor as { label: string }).label = "changed-after-registration";
       if (failStart) throw new Error("start failed after UI registration");
       services.storage!.set("visits", String(count));
-      services.artifacts.publish({ artifact_id: "hosted-note", version: count, artifact_type_id: "example.note",
+      services.artifacts!.publish({ artifact_id: "hosted-note", version: count, artifact_type_id: "example.note",
         schema_version: 1, content: { kind: "inline", payload: { visits: count } }, ...pinnedArtifact("Visits", { kind: "counter", id: "visits" }, String(count)) });
       const contribution = await base.start(context);
       return { ...contribution, actions: [...(contribution.actions ?? []), preview.handler] };
@@ -123,7 +124,7 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
     assert.equal(ui.list()[0]!.label, "Notes", "what the plugin changes after registering is not what the registry holds");
     assert.equal(ui.mount({ slot: { slot_id: "main", accepts: ["html"] },
       contribution: { contribution_id: "example.notes", surface: "main", model: null } }).html, "<p>Visit 1</p>");
-    assert.deepEqual(old.artifacts.read({ artifact_id: "hosted-note", version: 1 })!.payload, { visits: 1 });
+    assert.deepEqual(old.artifacts!.read({ artifact_id: "hosted-note", version: 1 })!.payload, { visits: 1 });
     // UIERR-01: an actual Plugin client cannot remove another owner or register undeclared content.
     assert.throws(() => old.ui.unregister("another-plugin"), (error: unknown) => error instanceof ActionError && error.code === "ui_host.plugin_denied" && error.kind === "forbidden");
     assert.throws(() => old.ui.register({ descriptor: { contribution_id: "undeclared",
@@ -140,8 +141,8 @@ test("Host gives a real Plugin private storage, Artifact exchange and revocable 
     assert.equal(old.storage!.get("visits"), undefined, "BL-411: outside every call a crashed activation's handle is refused and answers nothing");
     await runtime.recover(installId);
     assert.equal(contexts[1]!.services!.storage!.get("visits"), "2");
-    assert.deepEqual(contexts[1]!.services!.artifacts.read({ artifact_id: "hosted-note", version: 1 })!.payload, { visits: 1 });
-    assert.equal(old.artifacts.read({ artifact_id: "hosted-note", version: 1 }), undefined, "nor after the recovery started another activation");
+    assert.deepEqual(contexts[1]!.services!.artifacts!.read({ artifact_id: "hosted-note", version: 1 })!.payload, { visits: 1 });
+    assert.equal(old.artifacts!.read({ artifact_id: "hosted-note", version: 1 }), undefined, "nor after the recovery started another activation");
 
     failStop = true;
     await assert.rejects(runtime.uninstall(installId), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_kind_invalid","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing","plugin.upgrade_validation_failed"].includes(error.code) && error.kind === "invalid"));
@@ -202,7 +203,7 @@ test("a confirmed replacement keeps the installation's private data and Artifact
       context.services!.ui.register({ descriptor: { contribution_id: "example.compatible",
         kind: "primary-page", label: "Compatible", slots: [], surfaces: [{ surface_id: "main", target_slot_id: "main", format: "html" }] },
         render: () => `<p>${version}</p>` });
-      context.services!.artifacts.publish({ artifact_id: "compatible-note", version: count,
+      context.services!.artifacts!.publish({ artifact_id: "compatible-note", version: count,
         artifact_type_id: "example.note", schema_version: 1, content: { kind: "inline", payload: { count } }, ...pinnedArtifact("Count", { kind: "counter", id: "count" }, String(count)) });
       const contribution = await base.start(context);
       return { ...contribution, actions: [...(contribution.actions ?? []), preview.handler] };
@@ -221,7 +222,7 @@ test("a confirmed replacement keeps the installation's private data and Artifact
     await runtime.upgrade({ install_id: installed.install_id, definition: next });
     await runtime.start(installed.install_id);
     assert.equal(contexts.at(-1)!.services!.storage!.get("visits"), "2");
-    assert.deepEqual(contexts.at(-1)!.services!.artifacts.read({ artifact_id: "compatible-note", version: 1 })!.payload, { count: 1 });
+    assert.deepEqual(contexts.at(-1)!.services!.artifacts!.read({ artifact_id: "compatible-note", version: 1 })!.payload, { count: 1 });
     assert.equal(ui.mount({ slot: { slot_id: "main", accepts: ["html"] },
       contribution: { contribution_id: "example.compatible", surface: "main", model: null } }).html, "<p>2.0.0</p>");
     const previous = contexts.at(-1)!;
@@ -268,8 +269,8 @@ test("MEM-V0-C2 current owner invocation discovers its plugin-only command, reta
     handlers: [{ ...child, handle: async context => { await context.beforeEffect(); context.assert_memory_sources_current?.(refs); return ++writes; } }] });
   let runtime: PluginRuntime;
   const executor = new PluginHostExecutor({ actions, project_id: DEMO_PROJECT_ID, actor_id: "author", record: id => runtime.list().find(record => record.install_id === id) ?? null,
-    artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event) }),
-    processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event) }), ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set() {}, delete: () => false }) });
+    artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
+    processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }), ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set() {}, delete: () => false }) });
   runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS, actions });
   const definition: PluginDefinition = { manifest: { ...base.manifest, plugin_uuid: "11e94673-d827-4382-ad93-f9ded98d0f97", kind: "app", integrations: undefined, connection_services: undefined, permissions: [],
     actions: [ownerAction], capabilities: { provides: [] } }, async start(context) {

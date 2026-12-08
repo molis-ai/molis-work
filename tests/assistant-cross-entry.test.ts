@@ -70,7 +70,7 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
   const done = await until(async () => { const view = await service.read(started.work.work_id); return view.work.state === "completed" ? view : undefined; }, "create round completed");
   const records = home.host.callLog!.find(roundId).filter(record => record.capability_id === subject.create.capability_id);
   assert.equal(records.length, 1);
-  assert.deepEqual([records[0]!.ok, records[0]!.actor_id, records[0]!.audience, records[0]!.project_id, records[0]!.path],
+  assert.deepEqual([records[0]!.ok, records[0]!.actor_id, records[0]!.audience, records[0]!.project_id, (records[0]! as unknown as Record<string, unknown>).path],
     [true, "web-user", "agent", project.project_id, undefined]);
   assert.equal(done.rounds.length, 1);
   const facts = await home.web.get<{ tasks: Array<{ title: string; instructions: string; clock_label: string; enabled: boolean; next_due_at: string }> }>(subject.path(project.project_id));

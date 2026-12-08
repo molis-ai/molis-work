@@ -1,3 +1,4 @@
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
@@ -45,7 +46,7 @@ function project(t: TestContext, home: string, existing?: { file: string; projec
   if (!existing) seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), actions = pluginActions(store, projectId), versions = openProjectVersionStores(store);
   const platform = createPluginPlatform({ actions, project_id: projectId, actor_id: "tester", db: store.db, journal: store, ...versions, ui: new UiHost(),
-    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), home: { directory: home, completeText: () => null } });
+    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), home: testPluginPlatformHome(home, () => null) });
   const rig = { platform, store, versions, projectId, file, runtime: platform.runtime, supervisor: platform.supervisor,
     write: (producerId: string, type: string, artifactId: string) => write(versions, projectId, producerId, type, artifactId),
     install: (definition: PluginDefinition) => platform.runtime.install({ definition, deployment: "local", grants: [] }),

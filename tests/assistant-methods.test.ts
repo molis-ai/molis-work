@@ -24,6 +24,7 @@ import { installedPackageHost } from "./fixtures/installed-package-host.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { CONTENT_PLUGIN_ID, MEETING_NOTES, contentBundle } from "./fixtures/content-package.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 installHostUiText();
@@ -79,7 +80,7 @@ test("a method a Plugin offers for business work is declared with business tools
   try {
     const registry = homeAgentDefinitions(home);
     assert.equal(registry.methods().find(method => method.owner_id === PAGES_ID), undefined, "nothing of Pages' until it runs (PG-051)");
-    registerPluginAgentDefinitions({ directory: home, completeText: () => undefined }, createPagesPlugin(), "pages-install");
+    registerPluginAgentDefinitions(testPluginPlatformHome(home), createPagesPlugin(), "pages-install");
     const listed = registry.methods().find(method => method.key === `${PAGES_ID}/meeting-notes`);
     assert.ok(listed, "Pages' method is registered with the Host, from its running definition");
     assert.equal(listed.source.kind, "plugin");
@@ -132,7 +133,7 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
     assert.ok(first.includes(`用户为这一轮选定的方法「${MEETING_NOTES.id}」`), "the chosen method reaches the model as the person's choice");
     assert.ok(first.includes("先读 references/template.md"), "with its body from the catalog");
     const round = (await service.read(sent.work.work_id)).rounds[0]!;
-    assert.deepEqual(round.materials.map(item => [item.kind, item.method?.kind === "skill" && item.method.ref]), [["method", skill.ref]]);
+    assert.deepEqual(round.materials.map(item => { const method = (item as AssistantMaterial).method; return [item.kind, method?.kind === "skill" && method.ref]; }), [["method", skill.ref]]);
     // SKL-11, SKL-01: the round's own record says which Skills it used and who chose each; the person's is 「named」.
     assert.deepEqual(round.skills, [{ ref: skill.ref, name: skill.name, picked: "named" }]);
     const uses = homeAgentDefinitions(h.home).skills.uses(skill.ref.install_id, skill.ref.skill_id);
@@ -192,7 +193,7 @@ test("SKC-07 reading 20 offered roles and Skills reads the install records once 
   assert.equal(offered.length, 40);
   assert.deepEqual([counts.bind, counts.bound, counts.skills], [1, 20, 1], "one binding read for all 20 roles, one catalog read");
   const work = store.create({ actor_id: "web-user", title: "计数", scope: { kind: "personal" }, origin: null });
-  const { chosen } = await service.materials.chosenMethods(work, skills.map((skill, index) => ({ material_id: `m${index}`, kind: "method" as const, title: "方法", explicit: true, method: { kind: "skill" as const, ref: skill.ref } })));
+  const { chosen } = await service["materials"].chosenMethods(work, skills.map((skill, index) => ({ material_id: `m${index}`, kind: "method" as const, title: "方法", explicit: true, method: { kind: "skill" as const, ref: skill.ref } })));
   assert.equal(chosen.length, 20);
   assert.deepEqual([counts.readSkills, counts.refs], [1, 20], "20 chosen Skills are one body read");
 });

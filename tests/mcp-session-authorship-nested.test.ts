@@ -35,8 +35,7 @@ async function fixture(t: TestContext) {
   t.after(async () => { await host.close(); rmSync(directory, { recursive: true, force: true }); });
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const authors: string[] = [];
-  const create: ActionDefinition<{ title: string }, { plugin: string; item_id: string; title: string }> =
-    { ...station.create!, action: { ...station.create!.action, authorship: "session" } };
+  const create = { ...station.create!, action: { ...station.create!.action, authorship: "session" as const } };
   const sink: ActionDefinition<{ title: string }, { ok: true }> = { capability_id: "fixture.sink.write", operation: "command",
     action: { title: "收下", description: "收下交过来的标题", kind: "operation", effect: "local_write", scope: "project", audiences: ["user", "workflow", "mcp"], permissions: ["authored:write"],
       subject_kinds: ["authored_note"], input_schema: { type: "object", properties: { title: { type: "string", minLength: 1 } }, required: ["title"] },

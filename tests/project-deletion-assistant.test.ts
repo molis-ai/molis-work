@@ -7,7 +7,6 @@ installHostUiText();
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionService } from "@molis-ai/molis-work-kernel";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { installHostUiText, ASSISTANT_STORE_NAME, AssistantService, AssistantStore, LocalHost, assistantAttachments, assistantAuthority, purgeAssistantProject } from "@molis-ai/molis-work-app-local-host";

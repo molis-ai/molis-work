@@ -255,7 +255,7 @@ test("44C P-13: Home and project retain the prior package across restart until t
         assert.equal(results[0].body, "Read notebook edition " + revision + " in " + scope + ".");
         return entry.ref;
       };
-      const install = async (revision: number) => {
+      const install = async (_revision: number) => {
         const client = host.actionClient(project);
         const listed = await client.invoke(person, pluginInstallActions.bundled, {}) as BundledPluginList;
         const view = await client.invoke(person, pluginInstallActions.preview, { bundled: { plugin_id: PLUGIN_ID, package_digest: listed.plugins[0]!.package_digest } }) as { preview_id: string; runtime_scope: string };

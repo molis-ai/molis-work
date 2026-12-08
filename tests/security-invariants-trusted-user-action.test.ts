@@ -138,7 +138,8 @@ function routeProbe() {
     routes: [{ route_id: "run", method: "POST", path: "/run", permission: "storage:private" }],
   }, async start(context) {
     contexts.push(context);
-    return { kind: "app", actions: [{ ...action, async handle(caller, input) {
+    return { kind: "app", actions: [{ ...action, async handle(caller, raw) {
+      const input = raw as { reference?: ActionReference };
       seen.push(caller.user_action);
       return input.reference ? context.services!.actions!.directory!.invoke(input.reference, {}) : null;
     } }], routes: [bindPluginActionRoute(context, action, request => ({ reference: (request.body as { reference?: ActionReference }).reference }), "run")] };

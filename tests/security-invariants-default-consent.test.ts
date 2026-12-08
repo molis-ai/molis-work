@@ -21,7 +21,6 @@ import { SNAPSHOT_SOURCE, snapshotSourcePlugin } from "./fixtures/snapshot-sourc
 /** The source the defaults read: a plugin that hands on snapshots (the retired Files plugin was the one before). */
 const FILES = SNAPSHOT_SOURCE.plugin_id;
 const PROBE = "b5eac135-88f5-4316-b5b3-682fbf9f1817";
-const filesSignature = SNAPSHOT_SOURCE.signature;
 
 function probe(inputs: PluginInputPortDeclaration[], groups?: PluginInputGroupDeclaration[]): PluginDefinition {
   const manifest: PluginManifest = { plugin_uuid: PROBE, name: "字数", kind: "app",
@@ -156,7 +155,7 @@ test("RAC-389-T4-SWITCH S-78 a bound default follows the source UUID through an 
     publisher: { ...source.definition.manifest.publisher, publisher_id: "Another author" } } });
   let current = await restart([{ ...source, definition: replacement }, reader]);
   assert.equal(current.supervisor.state(FILES)?.status, "running");
-  assert.equal(current.supervisor.manifest(FILES)?.publisher.publisher_id, "Another author");
+  assert.equal(current.supervisor.manifest(FILES)?.publisher?.publisher_id, "Another author");
   assert.equal(port(current, "text")?.origin, "default", "the previously bound default was loaded from the project database before reconciliation");
   for (let round = 0; round < 2; round += 1) {
     bindDeclaredDefaults(current, DEMO_PROJECT_ID, "tester");

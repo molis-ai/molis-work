@@ -544,7 +544,7 @@ function pageProbe(name: string, delegate: boolean) {
     contexts.push(context);
     return { kind: "app", actions: [{ ...action, async handle(caller, raw) {
       const directive = raw as Directive, actions = context.services!.actions!;
-      const result = delegate && actions.directory ? await actions.directory.invoke(directive.reference!, directive.input ?? {}) : await actions.invoke(directive.reference!, directive.input ?? {});
+      const result = delegate && actions.directory ? await actions.directory.invoke(directive.reference!, directive.input ?? {}) : await actions.invoke(directive.reference as never, directive.input ?? {});
       await caller.beforeEffect();
       context.services!.storage!.set("delivered", JSON.stringify(result));
       return result;

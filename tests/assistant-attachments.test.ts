@@ -138,7 +138,7 @@ test("a picture the person brings is kept by the platform's attachments and show
     assert.deepEqual(await service.materialAccess.materialImage(sent.work.work_id, material.material_id), { media_type: "image/png", data: bytes });
     // The platform keeps it: after a restart the work still shows it, and it is the same picture.
     const restarted = new AssistantService(store, ports, "web-user");
-    assert.equal((await restarted.read(sent.work.work_id)).rounds[0]!.materials[0]!.expired, undefined);
+    assert.equal(((await restarted.read(sent.work.work_id)).rounds[0]!.materials[0]! as Record<string, unknown>).expired, undefined);
     assert.deepEqual(await restarted.materialAccess.materialImage(sent.work.work_id, material.material_id), { media_type: "image/png", data: bytes });
 
     // The next round of the same work does not carry it again.
@@ -219,7 +219,7 @@ test("a picture the person brings is kept by the platform's attachments and show
       image: { ...material.image!, attachment: { subject: { kind: "conversation_attachment", id: `ca_${forged}` }, pin: { mode: "current", read_revision: forged } } } }] }, {}), /已不在了/);
     // Bytes gone from the store: the work says so, and asking for it gives the way out instead of a picture.
     await rm(join(home, "conversation-attachments", "blobs", createHash("sha256").update(image).digest("hex")));
-    assert.equal((await service.read(sent.work.work_id)).rounds[0]!.materials[0]!.expired, true);
+    assert.equal(((await service.read(sent.work.work_id)).rounds[0]!.materials[0]! as Record<string, unknown>).expired, true);
     await assert.rejects(service.materialAccess.materialImage(sent.work.work_id, material.material_id), (error: unknown) => error instanceof ActionError && error.code === "assistant.expired" && error.kind === "not_found" && /重新添加/.test(error.message));
 
     // P2: a blank document rejected for empty text cleans up its unreferenced orphan blob immediately.

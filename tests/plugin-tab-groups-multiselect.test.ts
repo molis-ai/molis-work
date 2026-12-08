@@ -77,7 +77,7 @@ function listedRow(plugin: string, attrs: Record<string, string>, title: string,
   assert.ok(row.matches(selector), `${plugin}'s row is the one its catalog entry declares (${selector})`);
   return { row, box, page };
 }
-const LISTED = [
+const LISTED: ReadonlyArray<{ plugin: string; attrs: Record<string, string>; id: string; title: string; list: Record<string, string> }> = [
   { plugin: "pages", attrs: { "data-page-id": "page-b" }, id: "page-b", title: "Page B", list: { role: "treegrid", "aria-multiselectable": "true" } },
   { plugin: "lingguang", attrs: { "data-lingguang-id": "spark-b" }, id: "spark-b", title: "窗边的光", list: { role: "listbox", "aria-multiselectable": "true" } },
 ];

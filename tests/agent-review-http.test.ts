@@ -413,7 +413,7 @@ test("QEA-21 a revoked live review only offers rejection, while a disconnected p
     const revoked = await read();
     assert.doesNotMatch(revoked.html, /data-agent-review-approve/, "do not offer an approval that the owner refuses");
     assert.match(revoked.html, /data-agent-review-reject/);
-    assert.equal(revoked.reviews[0]?.decisions.approve.code, "agent.review_not_permitted");
+    assert.equal(revoked.reviews[0]?.decisions.approve.available === false ? revoked.reviews[0].decisions.approve.code : undefined, "agent.review_not_permitted");
     assert.equal(revoked.reviews[0]?.decisions.reject.available, true);
     assert.equal(item.agentHost.reviews.receipt(request.review_id)?.status, "pending", "reading records no decision");
     const denied = await decide("approve");
@@ -430,7 +430,7 @@ test("QEA-21 a revoked live review only offers rejection, while a disconnected p
     const disconnected = await read();
     assert.doesNotMatch(disconnected.html, /data-agent-review-(approve|reject)=/);
     assert.equal(disconnected.reviews[1]?.decisions.approve.available, false);
-    assert.equal(disconnected.reviews[1]?.decisions.reject.code, "agent.capability_unavailable");
+    assert.equal(disconnected.reviews[1]?.decisions.reject.available === false ? disconnected.reviews[1].decisions.reject.code : undefined, "agent.capability_unavailable");
     await assert.rejects(item.agentHost.reviews.respond({ version: "proposal-1", review_id: "no-execution", decision: "reject", actor_id: "user" }), { code: "agent.capability_unavailable" });
     assert.equal(item.agentHost.reviews.receipt("no-execution")?.status, "pending");
     assert.equal(effects, 0);

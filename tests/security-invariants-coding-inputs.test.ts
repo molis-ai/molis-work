@@ -50,7 +50,7 @@ for(const concurrentEdit of [false,true])test(`an accepted Coding Run clears onl
  // Hold delivery to Coding after the real action has returned its receipt and released the project's command queue.
  const fixture=await codingSdkRuntime(t,{modelEndpoint:`http://127.0.0.1:${address.port}/v1/messages`,wrapCoding:definition=>({...definition,start(context){
   const actions=context.services!.actions!;
-  return definition.start({...context,services:{...context.services,actions:{...actions,async invoke(def,input,control,transport){
+  return definition.start({...context,services:{...context.services!,actions:{...actions,async invoke(def,input,control,transport){
    const result=await actions.invoke(def,input,control,transport);
    if(def.capability_id===agentHostCapabilities.startRun.capability_id){accepted.resolve((result as AgentRunHandle).ref);await release.promise;}
    return result;

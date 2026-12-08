@@ -92,7 +92,7 @@ async function projectRefreshFixture(t: TestContext, title: string) {
   const setMember = async (plugin_id: string, enabled: boolean) => {
     const saved = await catalog.withCatalog({ homeDirectory: home }, value => value.commit(() =>
       value[enabled ? "addProjectPlugin" : "removeProjectPlugin"]({ project_id: one.project_id, plugin_id, actor_id: "test" })));
-    if (enabled) await recordShippedEnabledConsentAtHome(home, one.project_id, saved);
+    if (enabled) await recordShippedEnabledConsentAtHome(home, one.project_id, Array.isArray(saved) ? saved : saved.plugins);
   };
   const events = () => {
     const read = openTestSqlite(join(home, "projects", "catalog.db"), { readonly: true });
@@ -182,6 +182,7 @@ test("SPC-C08 a real failure of the explicitly awaited stop remains resumable af
   assert.equal(saved.plugins.includes("schedule"), false);
   try {
     const unfinished = await f.refresh();
+    assert.ok(unfinished);
     assert.equal(unfinished.length, 1);
     assert.equal(unfinished[0]!.plugin_id, SCHEDULE_PLUGIN_ID);
     assert.equal(unfinished[0]!.desired_enabled, false);
@@ -294,6 +295,7 @@ test("SPC-C08 a blocked plugin stays unavailable and is reported without failing
   assert.deepEqual(await f.refresh(), []);
   await f.setMember("schedule", true);
   const unfinished = await f.refresh();
+  assert.ok(unfinished);
   assert.equal(unfinished.length, 1);
   assert.equal(unfinished[0]!.plugin_id, SCHEDULE_PLUGIN_ID);
   assert.equal(unfinished[0]!.desired_enabled, true);

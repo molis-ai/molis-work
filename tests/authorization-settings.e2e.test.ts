@@ -40,7 +40,7 @@ test("H1/APR-12: the authorization manager shows the original source, revokes th
   const context = await harness.context();
   t.after(() => context.close());
   const page = await context.page(), pagePath = "/settings/authorizations";
-  const list = "[data-authorization-list]", detail = "[data-authorization-detail]", rows = list + " .authorization-row";
+  const list = "[data-authorization-list]", rows = list + " .authorization-row";
   const reviewsDisclosure = "[data-authorization-reviews-disclosure]", reviewsBody = "[data-authorization-reviews-body]";
   const go = async (path: string) => {
     await page.evaluate("globalThis.previousAuthorizationPage = true");

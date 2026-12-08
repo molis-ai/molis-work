@@ -9,7 +9,7 @@ import test, { type TestContext } from "node:test";
 import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { DatabaseSync } from "node:sqlite";
 import { connectorAuthorizationStatus, connectorProtocolSecrets, createPeriodicTasks, withConnectorProtocols, handleLocalConnectorsSettingsHttp, listConnectorConnectionViews, pollDeviceOAuth, registerConnectorDevicePolling, resolveApiConnection, startApiOAuth, startDeviceOAuth,
-  withConnectorConnections, type OAuthOwners } from "@molis-ai/molis-work-app-local-host";
+  withConnectorConnections, type ConnectorProtocolConfiguration, type OAuthOwners } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
 // W5-11 slice 8 (specs/archive/repository-anti-corruption/slices/w511-connector-oauth-declarations.md §2.5 "GitHub"): GitHub signs in through the
@@ -37,7 +37,7 @@ const homeOf = (t: TestContext) => { const home = mkdtempSync(join(tmpdir(), "mo
 
 /** The secrets of one pending authorization: the device code is kept under its own session, never the connection's. */
 function sessionSecrets(home: string, state: string) {
-  const { configuration } = withConnectorProtocols(home, store => store.read<{ sessionId: string }>(state, ORIGIN));
+  const { configuration } = withConnectorProtocols(home, store => store.read<ConnectorProtocolConfiguration & { sessionId: string }>(state, ORIGIN));
   return connectorProtocolSecrets(home, configuration.sessionId);
 }
 
@@ -314,12 +314,12 @@ test("RAC-2542: stopping the Host's periodic tasks aborts the polls in flight an
   await tick!();
   for (let attempt = 0; attempt < 50 && remote.of(TOKEN_URL).length === 0; attempt++) await new Promise(resolve => setTimeout(resolve, 20));
   assert.equal(remote.of(TOKEN_URL).length, 1, "the poll is in flight");
-  const record = withConnectorProtocols(home, store => store.read<{ nextPollAt: number; interval: number }>(started.state, ORIGIN)).configuration;
+  const record = withConnectorProtocols(home, store => store.read<ConnectorProtocolConfiguration & { nextPollAt: number; interval: number }>(started.state, ORIGIN)).configuration;
   let settled = false;
   const stopped = Promise.resolve(stop!()).then(() => { settled = true; });
   await Promise.race([stopped, new Promise(resolve => setTimeout(resolve, 5_000))]);
   assert.ok(settled, "stop() resolves once the request is aborted, before the transport's 15 s timeout");
-  const after = withConnectorProtocols(home, store => store.read<{ nextPollAt: number; interval: number }>(started.state, ORIGIN)).configuration;
+  const after = withConnectorProtocols(home, store => store.read<ConnectorProtocolConfiguration & { nextPollAt: number; interval: number }>(started.state, ORIGIN)).configuration;
   assert.deepEqual([after.nextPollAt, after.interval], [record.nextPollAt, record.interval], "the Host stopping is not the service failing: no back-off is written");
   assert.deepEqual(withConnectorConnections(home, store => store.list()), []);
   assert.equal(sessionSecrets(home, started.state).get("device"), "private-device-code", "the authorization is still pending, untouched");

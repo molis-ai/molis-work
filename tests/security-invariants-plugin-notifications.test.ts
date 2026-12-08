@@ -1,3 +1,4 @@
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -43,7 +44,7 @@ function fixture(t: TestContext, projectId = DEMO_PROJECT_ID, options: { readonl
     const id = testPluginUuid(name);
     const scope = partitionPluginScope(directory, projectId, id, id);
     const platform = createPluginPlatform({ db: store.db, project_id: projectId, actor_id: "tester", actions,
-      home: { directory, completeText: () => null }, partitionScope: scope,
+      home: testPluginPlatformHome(directory, () => null), partitionScope: scope,
       ...permissions ? { servicePermits: servicePermission(() => permissions.service, projectId) } : {},
       artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
       privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
@@ -101,7 +102,7 @@ test("SLIM-20-L1o the real sender preserves plugin-owned notification fields and
 
 test("SYS-15-N1: a Runtime notification commits after its business record and deduplicates by sender key", async t => {
   const f = fixture(t), a = await f.start("notifier");
-  let first: PluginNotificationSendResult | undefined, second: PluginNotificationSendResult | undefined;
+  let first: Awaited<ReturnType<NonNullable<typeof a.notifications>["send"]>> | undefined, second: Awaited<ReturnType<NonNullable<typeof a.notifications>["send"]>> | undefined;
   await a.invoke(async caller => {
     await a.database.transaction(caller.beforeEffect, tx => { tx.run("INSERT INTO notifier_notes VALUES ('kept')"); });
     first = await a.notifications!.send(notice);

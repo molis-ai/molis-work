@@ -26,7 +26,7 @@ function harness() {
     { work: base("thread", "评论里的讨论", 51, { reply_target: { provider_id: "docs", subject_kind: "doc", subject_id: "d1", thread_id: "th1", title: "方案文档" } }), state: "running" },
     { work: base("report", "季度报告", 40), state: "completed" },
     { work: base("plan", "发布计划", 45), state: "waiting-input" },
-    { work: base("errand", "查一下汇率", 46, { ...delegated("p-1"), character: { artifact_id: "character:project:editor", version: 2, title: "严格的编辑" } }), state: "running" },
+    { work: base("errand", "查一下汇率", 46, { ...delegated("p-1"), character: { character_id: "editor", ref: { kind: "project", member_id: "editor" }, title: "严格的编辑" } }), state: "running" },
     { work: base("tracked", "整理访谈", 47, { ...delegated("p-2"), line_event: true }), state: "waiting-review",
       reviews: [{ review_id: "r1", version: "v-r1", decisions: { approve: { available: true }, reject: { available: true } }, kind: "business", run_id: "run-1", summary: "把访谈整理成三段", fields: [{ label: "标题", value: "访谈纪要" }, { label: "正文", value: "三段" }], requested_at: at(47) },
         { review_id: "r2", version: "v-r2", decisions: { approve: { available: true }, reject: { available: true } }, kind: "file", run_id: "run-1", summary: "改 notes.md", fields: [], requested_at: at(47) }] },

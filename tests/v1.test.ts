@@ -59,13 +59,15 @@ function createLeaf(
   );
 }
 
+type GoalTreeProposalItemInput = Parameters<GoalProjectApplication["goalTreeSubmission"]["submitGoalTreeProposal"]>[0]["items"][number];
+
 function currentTreeItem(input: {
   item_id: string;
   kind: "goal" | "relation";
   operation?: "create" | "update" | "deactivate";
   payload: Record<string, unknown>;
   reason?: string;
-}) {
+}): GoalTreeProposalItemInput {
   return {
     item_id: input.item_id,
     kind: input.kind,
@@ -74,7 +76,7 @@ function currentTreeItem(input: {
     source_refs: ["runtime"],
     reason: input.reason ?? "当前树约束验收",
     confidence: 0.9,
-  };
+  } as GoalTreeProposalItemInput;
 }
 
 test("public CLI exposes install, service, uninstall, and Molis Work V1; the V3 import and demo command are gone", async () => {
@@ -262,10 +264,10 @@ test("Goal trash preserves history, deactivates only active relations, and resto
   assert.equal(afterRestore.relations.find((item) => item.relation_id === inactiveRelation)?.state, "inactive");
   assert.equal(coordinator.listTrashedGoals("board-1").length, 0);
   assert.deepEqual(
-    store.db
+    (store.db
       .prepare("SELECT type FROM events WHERE object_id = ? AND type IN (?, ?) ORDER BY seq")
-      .all("trash-target", `${GOALS_PLUGIN_ID}:goal.trashed`, `${GOALS_PLUGIN_ID}:goal.restored_from_trash`)
-      .map((row: { type: string }) => row.type),
+      .all("trash-target", `${GOALS_PLUGIN_ID}:goal.trashed`, `${GOALS_PLUGIN_ID}:goal.restored_from_trash`) as Array<{ type: string }>)
+      .map((row) => row.type),
     [`${GOALS_PLUGIN_ID}:goal.trashed`, `${GOALS_PLUGIN_ID}:goal.restored_from_trash`],
   );
   assert.equal(
@@ -311,7 +313,7 @@ test("Goal trash rolls the whole deletion transaction back on relation failure",
   assert.equal(goalsQueryOf(store).getGoal("board-1", "trash-active-work")?.trashed_at, null);
   assert.equal(boardSnapshot(store, "board-1").relations.find((item) => item.relation_id === relationId)?.state, "active");
   assert.equal(
-    store.db.prepare("SELECT COUNT(*) AS count FROM goal_trash_records WHERE goal_id = ?").get("trash-active-work").count,
+    (store.db.prepare("SELECT COUNT(*) AS count FROM goal_trash_records WHERE goal_id = ?").get("trash-active-work") as { count: number }).count,
     0,
   );
   store.db.exec("DROP TRIGGER trash_relation_failure");

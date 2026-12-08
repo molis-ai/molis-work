@@ -37,7 +37,7 @@ let state = "";
 let out = "";
 let summaryFile = "";
 let run: { code: number | null; text: string };
-type Entry = { file: string; status: string; marks: string[]; tests?: number; pass?: number; fail?: number; skipped?: number; attempts?: number; detail?: string };
+type Entry = { file: string; status: string; marks: string[]; tests?: number; pass?: number; fail?: number; skipped?: number; attempts?: number; seconds?: number; detail?: string };
 let files: Map<string, Entry>;
 let passList: string[];
 let summary = "";

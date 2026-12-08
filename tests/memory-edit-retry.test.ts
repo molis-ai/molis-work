@@ -225,7 +225,7 @@ test("MEM-10 MEM-19 bounded 20-revision history window prunes older versions, al
   assert.ok(stateHistory.revisions.length >= 1, "history() never returns empty revisions for an existing memory after >=20 state transitions");
   assert.equal(stateHistory.revisions.at(-1)!.text, "状态切换不清空历史页");
   for (const row of f.ledger().revisions(stateHeavy.memory_id)) {
-    assert.ok(row.version > stateHistory.pruned_through_version, "ledger revisions <= pruned_through_version are pruned");
+    assert.ok(stateHistory.pruned_through_version !== undefined && row.version > stateHistory.pruned_through_version, "ledger revisions <= pruned_through_version are pruned");
   }
 });
 

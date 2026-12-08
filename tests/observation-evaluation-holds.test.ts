@@ -18,6 +18,7 @@ import {
 } from "@molis-ai/molis-work-service-observation";
 import { observationBlock } from "./fixtures/observation-block.js";
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 function memorySecrets() {
   const values = new Map<string, string>();
@@ -54,12 +55,12 @@ function createFixture(t: test.TestContext, initialNow = "2026-11-15T12:00:00.00
 
   let layer: ObservationLayer | undefined;
   // the Host's permission service as it answers inside one space (113 P 0a PW-6)
-  let service = new ActionService(undefined, { pluginPermits: permitsInOneSpace, observed: (caller, action, value) => layer?.observed(caller, action, value) });
+  let service = typedActionClient(new ActionService(undefined, { pluginPermits: permitsInOneSpace, observed: (caller, action, value) => layer?.observed(caller, action, value) }));
 
   const mount = () => {
     layer = new ObservationLayer({ home, env, keys: has => observationKeys(secrets, has), flushDelayMs: 5 });
     const bound = layer.actions(() => {});
-    service = new ActionService(undefined, { pluginPermits: permitsInOneSpace, observed: (caller, action, value) => layer?.observed(caller, action, value) });
+    service = typedActionClient(new ActionService(undefined, { pluginPermits: permitsInOneSpace, observed: (caller, action, value) => layer?.observed(caller, action, value) }));
     service.registerProvider({
       provider: { provider_id: "system.observation", title: "工作记录", kind: "system" },
       definitions: bound.definitions,
@@ -93,7 +94,7 @@ test("OCL-12 EC-16: evaluation holds exempt records and encrypted snapshots from
 
   const writeWorkRecord = (occurredAt: string, workRef: string, payloadText: string) => {
     fx.layer.sink("assistant")
-      .bind({ kind: "background", entry: "workbench", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p1" })
+      .bind({ kind: "background", entry: "workbench" as never, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p1" })
       .record({
         fact: "assistant.work",
         outcome: "succeeded",
@@ -159,9 +160,11 @@ test("OCL-12 EC-16: evaluation holds exempt records and encrypted snapshots from
   assert.deepEqual(afterClean.records.map(r => r.record_id).sort(), [recRegression.record_id, recExpiring.record_id].sort());
 
   const regEvidence = await fx.service.invoke(person(), observationActions.evidenceGet, { use: "evaluation", record_id: recRegression.record_id, role: "output" });
-  assert.equal(regEvidence.items[0]!.text, "regression-evidence-body");
+  const regItem = regEvidence.items[0]!;
+  assert.equal(regItem.status === "available" ? regItem.text : undefined, "regression-evidence-body");
   const expEvidence = await fx.service.invoke(person(), observationActions.evidenceGet, { use: "evaluation", record_id: recExpiring.record_id, role: "output" });
-  assert.equal(expEvidence.items[0]!.text, "shared-evidence-body");
+  const expItem = expEvidence.items[0]!;
+  assert.equal(expItem.status === "available" ? expItem.text : undefined, "shared-evidence-body");
 
   // Advance clock past `hold-exp`'s expiry: automatic retention sweep now deletes `recExpiring` and its snapshot, keeping `recRegression`
   fx.setNow("2026-11-25T00:00:00.000Z");
@@ -223,7 +226,7 @@ test("OCL-12 OCL-17: project deletion and plugin purge override evaluation holds
     },
   );
   fx.layer.sink("assistant")
-    .bind({ kind: "background", entry: "workbench", actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p2" })
+    .bind({ kind: "background", entry: "workbench" as never, actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "p2" })
     .record({
       fact: "assistant.work",
       outcome: "succeeded",

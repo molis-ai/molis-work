@@ -4,12 +4,13 @@ import { runInNewContext } from "node:vm";
 
 import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES, renderStagePage, stageContributionId } from "@molis-ai/molis-work-app-workbench";
 import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { FeedItemRecord, FeedSnapshot } from "@molis-ai/molis-work-plugin-feed";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import { renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
 import { withHostPluginFacts } from "./fixtures/host-plugin-facts.js";
 
 /** The page as the Host draws it: the plugins it shows and the marked directory are the Host's (W5-02 B1). */
-const draw = (view: MolisWorkWebView, goalId?: string) => renderMolisWorkWeb(withHostPluginFacts(view), goalId);
+const draw = (view: MolisWorkWebView, goalId?: string) => renderMolisWorkWeb(withHostPluginFacts(view as Parameters<typeof withHostPluginFacts>[0]) as unknown as MolisWorkWebView, goalId);
 import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
 
 const PROJECT = "project-declared-stages";
@@ -17,14 +18,14 @@ const PROJECT = "project-declared-stages";
 test("FIX-2 the shared view contribution rule preserves default ids and explicit overrides", () => {
   const manifest = { ...BUILTIN_PLUGIN_CATALOG[0]!.manifest, plugin_uuid: "5d654ab9-8adc-4fa8-9806-2b1a997d104c" };
   const view = { view_id: "main", slot: "stage" as const, title: "Probe" };
-  assert.equal(stageContributionId({ ...manifest, ui: { views: [view] } }), "5d654ab9-8adc-4fa8-9806-2b1a997d104c.main");
-  assert.equal(stageContributionId({ ...manifest, ui: { views: [{ ...view, contribution_id: "explicit.probe" }] } }), "explicit.probe");
+  assert.equal(stageContributionId({ ...manifest, ui: { contributions: [], views: [view] } }), "5d654ab9-8adc-4fa8-9806-2b1a997d104c.main");
+  assert.equal(stageContributionId({ ...manifest, ui: { contributions: [], views: [{ ...view, contribution_id: "explicit.probe" }] } }), "explicit.probe");
 });
 
 test("RAC-2519 a registration outside the builtin catalog mounts its declared surfaces independently and keeps main-only factories unchanged", () => {
   const id = "2c468bb5-40a1-4081-8b8b-a58af00cffaa", contribution_id = id + ".stage";
   const manifest = { ...BUILTIN_PLUGIN_CATALOG[0]!.manifest, plugin_uuid: id, name: "External owner", ui: { contributions: [contribution_id], views: [{ view_id: "main", title: "External owner", slot: "stage" as const, contribution_id }] } };
-  const contribution: UiContribution = { descriptor: { contribution_id, surfaces: [
+  const contribution: UiContribution = { descriptor: { contribution_id, kind: "primary-page", label: "External owner", slots: [], surfaces: [
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
     { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
     { surface_id: "overlays", target_slot_id: "workbench.overlay", format: "declarative-html" },
@@ -205,11 +206,11 @@ test("W5-06 Feed and Inbox draw their stage from this page's view, not the share
     linked_goal_id: null, read_at: null, revision: 1, source_created_at: "2026-10-23T00:00:00.000Z",
     source_updated_at: "2026-10-23T00:00:00.000Z", imported_at: "2026-10-23T00:00:00.000Z", updated_at: "2026-10-23T00:00:00.000Z",
     materials: [],
-  } satisfies MolisWorkWebView["feed"]["feed_items"][number];
+  } as unknown as FeedItemRecord;
   const html = draw({
     ...view,
     enabled_plugins: ["goals", "feed", "inbox"],
-    feed: { ...view.feed, feed_items: [item] },
+    feed: { ...(view as MolisWorkWebView & { feed: FeedSnapshot }).feed, feed_items: [item] },
     stage_data: { inbox: { entries: [], subjects: [], judgments: [], judgment: { name: "Pinned judgment", enabled: true, available: true, reason: null } } },
   } as MolisWorkWebView);
   assert.match(stage(html, "feed"), /data-feed-item-id="stage-pin-item"/, "Feed's stage lists the view's feed items");

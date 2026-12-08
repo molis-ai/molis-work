@@ -55,7 +55,8 @@ test("RAC-191 Todo activation carries its organizer role and prompt body into th
   assert.deepEqual(agent?.roles.find(role => role.role_id === "organizer")?.prompts, ["todo-organizer"]);
   assert.equal(agent?.prompts.find(prompt => prompt.prompt_id === "todo-organizer")?.version, 2);
   const prompt = captured.declaration.agent_prompts?.find(item => item.prompt_id === "todo-organizer");
-  assert.ok(prompt?.body.trim(), "the activation carries the prompt body, not only Manifest metadata");
+  assert.ok(prompt, "the activation carries the prompt body, not only Manifest metadata");
+  assert.ok(prompt.body.trim(), "the activation carries the prompt body, not only Manifest metadata");
   assert.equal(prompt.version, 2);
   const shipped = todoPrompts.find(item => item.prompt_id === "todo-organizer");
   assert.equal(prompt.body, shipped?.body);

@@ -14,7 +14,7 @@ import { projectGuidanceActions } from "@molis-ai/molis-work-contracts/modules/p
 import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
-import { DEFAULT_GOAL_POLICY } from "./fixtures/goals-modules.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 import { managementCaller, managementGoals } from "./goal-management-caller.js";
 import { grantGoalsMcp } from "./fixtures/goals-mcp-grants.js";
 import { serveTestHost } from "./fixtures/test-home.js";
@@ -39,7 +39,7 @@ test("Goals actions keep the runtime author; the management caller and the first
     return { available: true };
   } });
   const caller: ActionCallContext = { actor_id: "runtime:actions", project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["goals:read", "goals:write"] };
-  const actions = host.actionClient(ref), typed = host.client(ref), management = managementGoals(actions, project.project_id);
+  const actions = typedActionClient(host.actionClient(ref)), management = managementGoals(actions, project.project_id);
   const bound = bindActionClient(actions, () => caller);
   try {
     const input = { title: "通过同一动作", goal_id: "ACTION-GOAL", outcome: "用户能看到结果", idempotency_key: "create-one", source_kind: "runtime" as const };
@@ -145,7 +145,7 @@ async function openGoalsMcp(t: TestContext) {
     assert.equal((await sdk.listTools()).tools.some(tool => tool.name === name), false);
     const views = (await host.inspectActions(caller, ref)).filter(view => Object.values(goalsActions).some(action => action.capability_id === view.capability_id));
     // Exactly the project actions Goals declares for MCP; protected management actions stay out.
-    const declaredForMcp = Object.values(goalsActions).filter(action => action.action.scope === "project" && action.action.audiences.includes("mcp"));
+    const declaredForMcp = Object.values(goalsActions).filter(action => action.action.scope === "project" && (action.action.audiences as readonly string[]).includes("mcp"));
     assert.deepEqual(views.map(view => view.capability_id).sort(), declaredForMcp.map(action => action.capability_id).sort());
     assert.equal(views.some(view => view.capability_id === goalsActions.decide.capability_id), false);
     // Every Goals action the declaration offers a model's client (the assertion above), saved through the access settings.
@@ -276,13 +276,13 @@ test("official MCP launcher: granted reads and the trash lifecycle use the share
 
 test("official MCP launcher: guidance, live planning and user-owned configuration retain grant boundaries", { timeout: LAUNCHER_TIMEOUT }, async t => {
   const context = await openGoalsMcp(t);
-  const { home, sdk, host, ref, project, caller, served, input, views, invokePlanning } = context;
+  const { sdk, host, ref, project, caller, served, input, views, invokePlanning } = context;
   try {
     // A connected MCP client only reads the project's guidance (user 2026-12-06, C-05): the person writes it, and no write or proposal
     // capability is offered to the client or runs for it.
     const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
       project_id: project.project_id, permissions: ["projects:guidance-read", "projects:guidance"] };
-    const guidance = await host.actionClient(ref).invoke(person, projectGuidanceActions.add, { kind: "constraint", content: "保留用户原始文件。", reason: "数据边界",
+    const guidance = await typedActionClient(host.actionClient(ref)).invoke(person, projectGuidanceActions.add, { kind: "constraint", content: "保留用户原始文件。", reason: "数据边界",
       idempotency_key: "public-guidance" });
     assert.match((await invokePlanning(projectGuidanceActions.read, {})).runtime_prompt_prefix, /保留用户原始文件/);
     const offered = (await sdk.listTools()).tools.map(tool => tool.name);

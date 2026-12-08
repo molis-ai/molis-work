@@ -178,7 +178,7 @@ test('Host discovery and invocation keep the installed identity across an upgrad
     assert.equal(await client.invoke(caller, action('read'), null), 'looked up');
     assert.equal(calls, 1);
     const installed = await (await openedByHost(host, fixture.ref)).withProject(fixture.ref, runtime => ensureInstalledPlugins({ store: runtime.store, projectId: DEMO_PROJECT_ID, homeDirectory: home,
-      actions: { registry: host.actionRegistry(fixture.ref), client, project_id: DEMO_PROJECT_ID } }));
+      actions: { registry: host.actionRegistry(fixture.ref), client: { ...client, ...host.syncActionClient(fixture.ref) }, project_id: DEMO_PROJECT_ID } }));
     assert.equal(installed.records()[0]!.manifest_digest, fixture.install.manifest_digest);
     assert.equal(installed.records()[0]!.install_id, fixture.install.install_id);
     const next = fixture.next(2);
@@ -206,7 +206,7 @@ test(`QEA-81 SYS-15-S1 Host restores ${installation} installed actions and sched
   try {
     if (installation === 'lifecycle') {
       const installed = await (await openedByHost(host, ref)).withProject(ref, runtime => ensureInstalledPlugins({ store: runtime.store, projectId: DEMO_PROJECT_ID, homeDirectory: home,
-        actions: { registry: host.actionRegistry(ref), client: host.actionClient(ref), project_id: DEMO_PROJECT_ID } }));
+        actions: { registry: host.actionRegistry(ref), client: { ...host.actionClient(ref), ...host.syncActionClient(ref) }, project_id: DEMO_PROJECT_ID } }));
       await installed.lifecycle('install', release, { consent: true });
       const record = installed.records()[0]!;
       assert.deepEqual([record.execution, record.plugin_id, record.package_digest], ['sandbox', release.packaged.manifest.plugin_uuid, release.digest]);
@@ -873,7 +873,7 @@ test('closing a project releases every owner and closes its database even when o
     const pluginPlatform = installed.platformFor(fixture.release.pluginId);
     const stop = pluginPlatform.runtime.stop.bind(pluginPlatform.runtime);
     const failing = installed.installations()[0]!.record.install_id;
-    pluginPlatform.runtime.stop = async (...args: Parameters<typeof stop>) => { await stop(...args); if (args[0] === failing) throw new Error('stop failed'); };
+    pluginPlatform.runtime.stop = async (...args: Parameters<typeof stop>) => { const receipt = await stop(...args); if (args[0] === failing) throw new Error('stop failed'); return receipt; };
 
     await assert.rejects(host.closeProject(fixture.ref), /安装插件停止失败/);
     assert.throws(() => store.db.prepare('SELECT 1').get(), /The database connection is not open/u, 'the release steps after the failing one ran, so the project database is closed');

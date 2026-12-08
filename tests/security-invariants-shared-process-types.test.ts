@@ -1,3 +1,4 @@
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -45,7 +46,7 @@ function project(t: TestContext) {
   seedDemoBoard(file);
   const store = new LocalProjectDatabase(file), versions = openProjectVersionStores(store);
   const platform = createPluginPlatform({ actions: pluginActions(store, DEMO_PROJECT_ID), project_id: DEMO_PROJECT_ID, actor_id: ACTOR, db: store.db, journal: store, ...versions, ui: new UiHost(),
-    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), home: { directory: home, completeText: () => null } });
+    privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }), home: testPluginPlatformHome(home, () => null) });
   t.after(async () => {
     try { await platform.closeCoordination(); for (const instance of platform.runtime.list()) if (instance.state === "running") await platform.runtime.stop(instance.install_id); }
     finally { store.close(); rmSync(home, { recursive: true, force: true }); }

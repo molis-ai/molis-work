@@ -196,7 +196,7 @@ for (const cancelled of [false, true]) {
     withPartitionLibrary(probe, { read: `${name}:read`, write: `${name}:write` });
     const fixture = { definition: probe.definition };
     const f = await serveHomeRuntime(t, { pluginFixtures: { project: [fixture] } }), project = await f.project("Background files");
-    probe.behavior.work = async (context, control) => {
+    probe.behavior.work = async (context, _control) => {
       entered.resolve(); await release.promise;
       try { await context.services!.ownerFiles!.write(writer => writer.writeFile("assets/result.bin", Buffer.from("durable bytes"), "create")); return "durable result"; }
       finally { finished.resolve(); }

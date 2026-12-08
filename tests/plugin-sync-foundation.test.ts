@@ -150,7 +150,7 @@ test("references, unfinished publication and local-only links block without disc
  f.a.create({body:{type:'doc',content:[{type:'image',attrs:{src:'blob:local-image'}}]}});assert.throws(()=>{for(let i=0;i<4;i++){const next=f.source.next();if(!next)break;f.source.acknowledge(next.key,next.operationId,2+i);}});
 });
 test("malformed remote records remain conflicts and never overwrite an existing draft",t=>{
- const f=fixture(t),page=f.a.create({title:'a'}),event=f.source.next()!;f.b.create({title:'local'});
+ const f=fixture(t);f.a.create({title:'a'});const event=f.source.next()!;f.b.create({title:'local'});
  let revision=0;for(const patch of [{body:null},{secret:'must not transfer'},{starred:'true'},{created_at:'invalid'},{folder_id:'missing'}]){
   const value=event.value as {project:unknown;record:object};f.target.receive({...event,operationId:'bad:'+revision,revision:++revision,value:{...value,record:{...value.record,...patch}}});assert.equal(f.target.conflicts().length,1);assert.equal(f.b.list().length,1);assert.equal(f.b.list()[0]!.title,'local');
  }

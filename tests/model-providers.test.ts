@@ -94,7 +94,7 @@ test("模型设置只选择连接，不渲染密钥，并保留失效引用", ()
     providers: [provider()],
     health: [providerHealth(provider(), true)],
     selected_provider_id: "minimax",
-    connections: [{ connection_id: "saved-model-account", service_id: "model-api", display_name: "已保存账号", auth_method: "token", source: "managed", state: "connected", account_label: null }],
+    connections: [{ connection_id: "saved-model-account", service_id: "model-api", display_name: "已保存账号", auth_method: "token", source: "managed", state: "connected", enabled: true, account_label: null }],
     selected_connection_ids: { minimax: "saved-model-account" },
     primitives: p,
   });
@@ -115,7 +115,7 @@ test("模型设置只选择连接，不渲染密钥，并保留失效引用", ()
   assert.doesNotMatch(withoutKey, /请选择一条已保存的连接/);
   const unavailable = renderModelSettingsDocument({ templates: [], providers: [provider()], health: [providerHealth(provider(), false)],
     selected_provider_id: "minimax", primitives: p, selected_connection_ids: { minimax: "disconnected-account" },
-    connections: [{ connection_id: "disconnected-account", service_id: "model-api", display_name: "原有账号", auth_method: "token", source: "managed", state: "disconnected", account_label: null }] });
+    connections: [{ connection_id: "disconnected-account", service_id: "model-api", display_name: "原有账号", auth_method: "token", source: "managed", state: "disconnected", enabled: true, account_label: null }] });
   assert.match(unavailable, /value="disconnected-account" selected disabled>原有账号 · 连接不可用/);
   const missing = renderModelSettingsDocument({ templates: [], providers: [provider()], health: [], selected_provider_id: "minimax", primitives: p,
     selected_connection_ids: { minimax: "missing-account" } });

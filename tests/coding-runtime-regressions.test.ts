@@ -29,13 +29,13 @@ const until = async (description: string, check: () => boolean | Promise<boolean
 // W2-18-CODING-DELEGATE-01: actual SDK outbox flush, delivery failure and reopen, preserving the same target and letter.
 for (const fault of ["send-after-flush", "deliver"] as const) test(`delegation ${fault} preserves the original SDK letter and target for explicit retry`, { timeout: 30_000 }, async t => {
   const fixture = await codingSdkRuntime(t); await fixture.create("A"); body(await fixture.call("/sessions/A", { configuration }, "PATCH"));
-  const messages = fixture.adapter.messages!; let inject = true;
+  const messages = fixture.adapter.messages! as Required<Pick<NonNullable<typeof fixture.adapter.messages>, "sendForPeople" | "act">> & NonNullable<typeof fixture.adapter.messages>; let inject = true;
   if (fault === "send-after-flush") {
-    const send = messages.sendForPeople!.bind(messages);
-    t.mock.method(messages, "sendForPeople", async (...args) => { const result = await send(...args); if (inject) { inject = false; throw new Error("SDK outbox flushed; response lost"); } return result; });
+    const send = messages.sendForPeople.bind(messages);
+    t.mock.method(messages, "sendForPeople", async (...args: Parameters<typeof send>) => { const result = await send(...args); if (inject) { inject = false; throw new Error("SDK outbox flushed; response lost"); } return result; });
   } else {
-    const act = messages.act!.bind(messages);
-    t.mock.method(messages, "act", async (...args) => { if (inject && args[2] === "deliver") { inject = false; throw new Error("delivery unavailable"); } return act(...args); });
+    const act = messages.act.bind(messages);
+    t.mock.method(messages, "act", async (...args: Parameters<typeof act>) => { if (inject && args[2] === "deliver") { inject = false; throw new Error("delivery unavailable"); } return act(...args); });
   }
   const made = body<Delegated>(await fixture.call("/sessions/A/delegations", { title: "Original", task: "Keep exactly this task." }));
   assert.equal(made.delivery_unconfirmed, true); const target = made.session.session_id, source = fixture.sessions.get(DEMO_PROJECT_ID, "A").runtime_session_id!;
@@ -43,7 +43,7 @@ for (const fault of ["send-after-flush", "deliver"] as const) test(`delegation $
   assert.equal(fixture.sessions.get(DEMO_PROJECT_ID, target).state, "idle", "an uncertain send never archives the receiver");
   await fixture.reopenSdk();
   assert.deepEqual((await fixture.adapter.messages!.read(DEMO_PROJECT_ID, source)).map(letter => letter.message_id), [before[0]!.message_id]);
-  body(await fixture.call(`/sessions/A/delegations/${before[0]!.message_id}`, { action: "deliver", expected_revision: before[0]!.history.length }));
+  body(await fixture.call(`/sessions/A/delegations/${before[0]!.message_id}`, { action: "deliver", expected_revision: before[0]!.history!.length }));
   const after = await fixture.adapter.messages!.read(DEMO_PROJECT_ID, source);
   assert.equal(after.length, 1); assert.equal(after[0]!.message_id, before[0]!.message_id); assert.equal(after[0]!.state, "delivered");
   assert.equal(fixture.sessions.list(DEMO_PROJECT_ID).length, 2); assert.equal(fixture.sessions.get(DEMO_PROJECT_ID, target).runtime_session_id, made.session.runtime_session_id);
@@ -53,7 +53,7 @@ for (const fault of ["send-after-flush", "deliver"] as const) test(`delegation $
 test("a known pre-send SDK refusal archives its prepared target and produces no letter", async t => {
   const fixture = await codingSdkRuntime(t); await fixture.create("A"); body(await fixture.call("/sessions/A", { configuration }, "PATCH"));
   const create = fixture.adapter.createSession.bind(fixture.adapter);
-  t.mock.method(fixture.adapter, "createSession", async (...args) => { if (args[0].title.startsWith("委派：")) throw new Error("target session unavailable before send"); return create(...args); });
+  t.mock.method(fixture.adapter, "createSession", async (...args: Parameters<typeof create>) => { if (args[0].title.startsWith("委派：")) throw new Error("target session unavailable before send"); return create(...args); });
   const result = await fixture.call("/sessions/A/delegations", { title: "Known refusal", task: "Never sent." }); assert.ok(result && result.status >= 400);
   assert.deepEqual(await fixture.adapter.messages!.read(DEMO_PROJECT_ID), []);
   assert.deepEqual(fixture.sessions.list(DEMO_PROJECT_ID).map(record => record.session_id), ["A"], "the unaccepted draft is archived, not an active receiver");
@@ -61,8 +61,8 @@ test("a known pre-send SDK refusal archives its prepared target and produces no 
 
 test("revocation after an actual SDK send flush preserves the outbox but returns no protected target or letter", async t => {
   const fixture = await codingSdkRuntime(t); await fixture.create("A"); body(await fixture.call("/sessions/A", { configuration }, "PATCH")); let current = true;
-  const messages = fixture.adapter.messages!, send = messages.sendForPeople!.bind(messages);
-  t.mock.method(messages, "sendForPeople", async (...args) => { const accepted = await send(...args); current = false; return accepted; });
+  const messages = fixture.adapter.messages! as Required<Pick<NonNullable<typeof fixture.adapter.messages>, "sendForPeople">> & NonNullable<typeof fixture.adapter.messages>, send = messages.sendForPeople.bind(messages);
+  t.mock.method(messages, "sendForPeople", async (...args: Parameters<typeof send>) => { const accepted = await send(...args); current = false; return accepted; });
   const assertCurrent = () => { if (!current) throw new Error("original delegation authority revoked"); };
   const result = await fixture.platform.router().dispatch({ method: "POST", pathname: "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions/A/delegations", actor_id: "web-user", body: { title: "Revoked", task: "One original target." },
     execution: { beforeEffect: async () => assertCurrent(), assert_authority_current: assertCurrent } });

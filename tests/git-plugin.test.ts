@@ -121,6 +121,7 @@ test("PG061-GIT-01 Git's own pages read again after a delivery or a settled oper
   assert.ok(gitManifest.events?.subscribes.some(item => item.event_type_id === HOST_REVIEW_SETTLED_EVENT && item.type_version === 1 && item.from_plugin_ids === undefined),
     "Git subscribes to the Host's settlement by type and version only");
   const contribution = await plugin.start(context);
+  if (contribution.kind !== "app") assert.fail("expected app contribution");
   const record: PluginEventRecord = { event_id: "event-1", project_id: "project", sequence: 1, event_type_id: CODING_FILE_CHANGED_EVENT, type_version: 1,
     source_plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", source_install_id: "coding", payload: {}, correlation_id: null, occurred_at: new Date(0).toISOString() };
   const delivery = (beforeEffect: () => void): PluginEventDeliveryContext => ({ project_id: "project", plugin_id: gitManifest.plugin_uuid,
@@ -166,13 +167,14 @@ test("BL-379 any person-approved workspace operation makes Git's pages read agai
   assert.ok(gitManifest.permissions.some(item => item.permission === "workspace:read"), "and declares the permission it is broadcast under");
   let invalidated = 0;
   const published: unknown[] = [];
-  const context: PluginStartContext = { install_id: "git-changed", provider_id: "git-changed", plugin_id: gitManifest.plugin_uuid, 
+  const context: PluginStartContext = { install_id: "git-changed", installation_generation: "1", provider_id: "git-changed", plugin_id: gitManifest.plugin_uuid, 
     deployment: "local", grants: gitManifest.permissions.map(item => item.permission), project_id: "project", actor_id: "web-user",
     requireGrant: () => {}, services: {
       ui: { register: () => {}, unregister: () => {}, invalidate: () => { invalidated++; } },
       events: { publish: input => { published.push(input); throw new Error("Git publishes nothing for a workspace change"); } },
     } };
   const plugin = createGitPlugin(), contribution = await plugin.start(context);
+  if (contribution.kind !== "app") assert.fail("expected app contribution");
   const payload: HostWorkspaceChangedPayload = { workspace_id: "ws-1", cause: "plugin-operation" };
   const record: PluginEventRecord = { event_id: "host-changed-1", project_id: "project", sequence: 0, event_type_id: HOST_WORKSPACE_CHANGED_EVENT, type_version: 1,
     source_plugin_id: HOST_EVENT_SOURCE, source_install_id: HOST_EVENT_SOURCE, payload, correlation_id: null, occurred_at: new Date(0).toISOString() };

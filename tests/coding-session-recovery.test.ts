@@ -12,7 +12,9 @@ import { noEffect } from "./fixtures/coding-sessions.js";
 import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
 import { chinesePagePacks } from "./fixtures/page-text-packs.js";
 
-test.before(t => t.after(installTextForTest({ locale: "zh", packs: chinesePagePacks("coding") })));
+let restoreText: (() => void) | undefined;
+test.before(() => { restoreText = installTextForTest({ locale: "zh", packs: chinesePagePacks("coding") }); });
+test.after(() => { restoreText?.(); });
 
 test("one unreadable runtime history does not hide other sessions or lose its draft", async () => {
   const db = memoryPluginDatabase(CODING_DATABASE.schema, ["board"]);

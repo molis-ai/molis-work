@@ -125,7 +125,7 @@ function projectRig(t: TestContext, stop: (context: PluginStartContext) => Promi
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, name: "projectstop", kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
-  async start(context) { starts.push(context); return { kind: "app" }; }, stop };
+  async start(context) { starts.push(context); return { kind: "app" }; }, async stop(context) { await stop(context); } };
   const installId = runtime.install({ definition, deployment: "local", grants: [] }).install.install_id;
   t.after(async () => {
     if (runtime.get(installId).state === "running") await runtime.stop(installId);

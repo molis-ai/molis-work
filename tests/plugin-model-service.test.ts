@@ -15,6 +15,7 @@ import { pluginActions } from "./fixtures/plugin-actions.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { backgroundProbe } from "./fixtures/plugin-background.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 
 // W3-06 E: a plugin the Host runs itself can call the Host's text model through `services.model`, and only from inside one of its
 // own actions that declares model:invoke and is scheduled "concurrent". The Host decides which action is running (the plugin
@@ -124,7 +125,7 @@ function platformIn(directory: string, injection: { current: Injection } | null 
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: projectId => store.eventCursor(projectId) }),
     ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-    home: injection === null ? null : { directory, completeText: () => injection.current } });
+    home: injection === null ? null : testPluginPlatformHome(directory, () => injection.current) });
   const installId = (pluginId: string) => platform.runtime.list().find(record => record.plugin_id === pluginId)!.install_id;
   const caller = (extra: Partial<ActionCallContext> = {}): ActionCallContext => ({ actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [MODEL_INVOKE], ...extra });
   const invoke = async <T = unknown>(definition: ActionDefinition<Record<string, never>, string>, extra: Partial<ActionCallContext> = {}) =>
@@ -337,7 +338,7 @@ test("a call is the call's: cancelled while the model answers, the answer is not
       const model = standIn(async (_prompt, options) => {
         entered.resolve();
         await release.promise;
-        if (checksDispatch) await options.beforeDispatch?.().catch(error => { refusedAtDispatch = error; throw error; });
+        if (checksDispatch) { try { await options.beforeDispatch?.(); } catch (error) { refusedAtDispatch = error; throw error; } }
         return "迟到的回答";
       });
       const item = platformIn(directory, { current: model.complete }), plugin = probe({ name: checksDispatch ? "dispatchprobe" : "ignoreprobe" });
@@ -635,7 +636,7 @@ test("S-18 RAC-50 RAC-53 background execution needs its declaration and active a
     // This platform uses an inert private-storage port; lifecycle/storage refusal is tested over the real Home and project stores.
     delete probe.definition.stop;
     if (kind === "sandbox") probe.definition.execution = "sandbox";
-    if (kind === "undeclared") for (const action of probe.definition.manifest.actions ?? []) delete action.action.background_job;
+    if (kind === "undeclared") for (const action of probe.definition.manifest.actions ?? []) delete (action.action as { background_job?: unknown }).background_job;
     try {
       const started = await item.platform.start([{ definition: probe.definition, grants: probe.permissions }]);
       if (kind === "sandbox") {

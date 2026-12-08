@@ -129,7 +129,7 @@ test("imported workflow history is blocked at the public continue action before 
       invoke: async () => { dispatched++; throw new Error("action invocation must not run"); },
       check: async () => { dispatched++; throw new Error("action validation must not run"); },
     }),
-    textModel: () => ({ available: false, reason: "No model in this test" }),
+    textModel: () => ({ available: false, code: "actions.connection_required", reason: "No model in this test" }),
   };
   const handler = createWorkflowsActionHandlers("project", ports)
     .find(row => row.capability_id === workflowsActions.continue.capability_id);
@@ -139,7 +139,7 @@ test("imported workflow history is blocked at the public continue action before 
       actor_id: "alice", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" },
       permissions: ["workflows:read", "workflows:write", "model:invoke"],
       beforeEffect: async () => {},
-    } as never, { id: instance.instance_id }),
+    } as never, { id: instance.instance_id }) as Promise<unknown>,
     /仅可查看/,
   );
   assert.equal(dispatched, 0, "the handler must not dispatch downstream");

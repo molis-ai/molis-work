@@ -21,7 +21,7 @@ test("RAC-150 every word the Dataset page says has a stable key with both langua
   assert.deepEqual(scan.dynamicCalls.filter(call => owns(call.file)), [], "all dynamic stable-key choices are enumerated by the real scanner");
   const used = new Set<string>(calls.map(call => call.key));
   assertPageWords("dataset", used);
-  const html = withPageText("en", ["dataset"], () => renderDatasetWorkbench({ primitives: { escape: String } }));
+  const html = withPageText("en", ["dataset"], () => renderDatasetWorkbench({ primitives: { escape: String, text: pageText("en", "dataset") } }));
   assert.ok(html.includes(pageText("en", "dataset")("dataset.action.new")), "the server-drawn page speaks through the translator");
   assert.doesNotMatch(html, /[一-鿿]/u, "no Chinese is drawn into the page directly");
 });

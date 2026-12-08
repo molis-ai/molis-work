@@ -10,7 +10,7 @@ import { ChromeHarness, locateTestChrome, type ChromeContext } from "@molis-ai/m
 import { ShelfStore } from "../modules/shelf/dist/store.js";
 import { hashBytes } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-module-shelf/surface";
-import { createShelfRouteHandlers } from "@molis-ai/molis-work-module-shelf/surface";
+import { createShelfRouteHandlers, shelfStorePorts } from "@molis-ai/molis-work-module-shelf/surface";
 import { SHELF_STYLES } from "@molis-ai/molis-work-module-shelf/surface";
 import { renderShelfWorkbench } from "@molis-ai/molis-work-module-shelf/surface";
 import { pageText, pageTextScript, withPageText } from "./fixtures/page-text.js";
@@ -39,7 +39,7 @@ async function openShelfBrowser(t: TestContext) {
   const home = await mkdtemp(join(tmpdir(), "shelf-client-boundaries-"));
   const shelf = new ShelfStore(join(home, "plugin-files", "system.shelf"), openTestShelfFiles(home));
   await shelf.admit({ filename: "目录材料.md", bytes: Buffer.from("# Shelf 专用测试页\n"), mime: "text/markdown" });
-  const routes = new ShelfPluginRouteTable(createShelfRouteHandlers({ actions: directShelfActions(shelf) }));
+  const routes = new ShelfPluginRouteTable(createShelfRouteHandlers({ actions: directShelfActions(shelfStorePorts(() => shelf, () => ({ available: false, code: "actions.connection_required", reason: "请先配置 AI 模型" }))) }));
   const requests: string[] = [];
   let delayNextRead: (() => Promise<void>) | undefined;
   let delayNextFile: (() => Promise<void>) | undefined;

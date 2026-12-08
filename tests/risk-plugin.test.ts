@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, bindActionClient, type ActionCallContext, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDatabase, PluginDatabaseTransaction, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDatabase, PluginDatabaseTransaction, PluginSqlRow, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { RISK_PLUGIN_ID, RISK_READ, RISK_WRITE, createRiskPlugin, riskActions, riskPresentationActions, riskReviewActions, riskSearchActions, toRiskReview, type RiskRecord, type RiskReview } from "@molis-ai/molis-work-plugin-risk";
 import { SEARCH_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/search";
 import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
@@ -388,13 +388,24 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
   db.exec(plugin.manifest.databases!.partition!.schema);
 
   const sqlOf = (): PluginDatabaseTransaction => ({
-    get: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).get(...params),
-    all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params),
+    get: (sql, params: readonly SQLInputValue[] = []) => (db.prepare(sql).get(...params) as PluginSqlRow | undefined) ?? null,
+    all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params) as PluginSqlRow[],
     run: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).run(...params),
+    savepoint: (body) => {
+      db.exec("SAVEPOINT sp");
+      try {
+        const result = body();
+        db.exec(result.keep ? "RELEASE sp" : "ROLLBACK TO sp");
+        return result.value;
+      } catch (error) {
+        db.exec("ROLLBACK TO sp");
+        throw error;
+      }
+    },
   });
   const database: PluginDatabase = {
-    get: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).get(...params),
-    all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params),
+    get: (sql, params: readonly SQLInputValue[] = []) => (db.prepare(sql).get(...params) as PluginSqlRow | undefined) ?? null,
+    all: (sql, params: readonly SQLInputValue[] = []) => db.prepare(sql).all(...params) as PluginSqlRow[],
     transaction: async (beforeWrite, run) => {
       await beforeWrite();
       db.exec("BEGIN IMMEDIATE");
@@ -521,8 +532,8 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
       actions: {
         directory: {
           discover: () => harness.boundActions.discover(),
-          discoverOne: (reference) => harness.boundActions.discoverOne(reference),
-          invoke: (reference, input) => harness.boundActions.invoke(reference, input),
+          discoverOne: (reference: Parameters<typeof harness.boundActions.discoverOne>[0]) => harness.boundActions.discoverOne(reference),
+          invoke: (reference: Parameters<typeof harness.boundActions.invoke>[0], input: unknown) => harness.boundActions.invoke(reference, input),
           check: async () => {},
         },
       },

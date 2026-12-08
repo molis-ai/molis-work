@@ -47,7 +47,7 @@ test("late multi-reference receipt skips a forgotten identity and still records 
   const first = await service.write({ ...caller, operation_id: "first" }, { scope: "project", text: "Release notes use markdown" });
   const second = await service.write({ ...caller, operation_id: "second" }, { scope: "project", text: "Keep review comments concise" });
   assert.ok(first.memory && second.memory);
-  env.ledger().forget(first.memory.memory_id);
+  env.ledger().forget(first.memory.memory_id, "related");
   service.settleUses(receipt("response-observed", [first.memory.memory_id, second.memory.memory_id]));
   assert.deepEqual(service.uses({ work_id: "work" }).map(use => use.memory_id), [second.memory.memory_id]);
   assert.equal(env.ledger().lastUse(first.memory.memory_id), null);

@@ -23,9 +23,9 @@ function registered(options: { views?: ActionView[]; sessionOwner?: typeof owner
   const counts = { checked: 0, invoked: [] as Array<{ reference: ExactActionReference; input: unknown }> };
   const run: Pick<AgentRunView, "offers"> & { frozen: Pick<AgentRunView["frozen"], "action_tools"> } = { offers: [offer], frozen: { action_tools: options.frozen ?? [refOf(WRITE), refOf(DELETE)] } };
   const adapter = { descriptor: { runtime_id: "fixture", display_name: "Fixture", provider_version: "1", capabilities: emptyCapabilityMatrix() },
-    async readSession(ref) { return { session: ref, owner: options.sessionOwner ?? owner, title: "Owned", runs: [{ session_id: "own-session", run_id: "own-run" }], latest_run: null }; },
+    async readSession(ref: { runtime_id: string; session_id: string }) { return { session: ref, owner: options.sessionOwner ?? owner, title: "Owned", runs: [{ session_id: "own-session", run_id: "own-run" }], latest_run: null }; },
     async read() { return structuredClone(run) as AgentRunView; },
-  } as AgentRuntimeAdapter;
+  } as unknown as AgentRuntimeAdapter;
   host.register(adapter);
   registerAgentHostCapabilities({ register(definition, handler) { handlers.set(definition.capability_id, handler as never); return () => {}; } },
     { agentHost: () => host, projectId: () => owner.project_id, authority: () => ({ manifest: { roles: [], prompts: [] }, authorizedDirectories: [],

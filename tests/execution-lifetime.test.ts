@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { getEventListeners } from "node:events";
 import test from "node:test";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 
@@ -56,7 +57,6 @@ test("execution lifetime does not start monitoring for an already aborted caller
 });
 
 test("cancellable waiting observes late rejections and removes listeners for an already stopped owner", async () => {
-  const { getEventListeners } = await import("node:events");
   const stop = new AbortController(), reason = new Error("cancelled");
   const execution = createExecutionLifetime({ signal: stop.signal });
   let rejectWork!: (reason: Error) => void;

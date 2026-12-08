@@ -357,8 +357,6 @@ test("plugin validate and assertPluginLocales enforce default-locale single-line
     "notes.action.list.title": "List notes",
     "notes.action.list.description": "Read notes stored in this project",
   };
-  const file = path.join(directory, "manifest.json");
-
   // Missing default-locale keys block CLI packing.
   writeProject(directory, manifest, GOOD);
   let out = outputOf();

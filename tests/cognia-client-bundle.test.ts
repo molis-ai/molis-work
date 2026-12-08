@@ -25,7 +25,7 @@ test("RAC-144 every word the Cognia page says has a stable key with both languag
   const used = new Set<string>([...calls.map(call => call.key), ...named]);
   assertPageWords("cognia", used);
   for (const file of browserFiles().filter(file => file !== WIRE)) assert.doesNotMatch(readFileSync(file, "utf8"), /[一-鿿]/u, `${file} writes Chinese where a stable key belongs`);
-  const html = withPageText("en", ["cognia"], () => renderCogniaWorkbench({ primitives: { escape: String } }));
+  const html = withPageText("en", ["cognia"], () => renderCogniaWorkbench({ primitives: { escape: String, text: pageText("en", "cognia") } }));
   assert.ok(html.includes(pageText("en", "cognia")("cognia.search.placeholder")), "the server-drawn page speaks through the translator");
   assert.doesNotMatch(html, /[一-鿿]/u, "no Chinese is drawn into the page directly");
   assert.deepEqual(scan.problems, [], "moving words out of Cognia's dictionary cannot leave another owner's live call untranslated");

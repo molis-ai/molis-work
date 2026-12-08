@@ -57,13 +57,13 @@ test("W2-18-CODING-EFFECT-01 / W3-09-AUTH-03: a real MCP origin cannot borrow it
     return { kind: "app", actions: [{ ...origin, handle: async caller => {
       await caller.beforeEffect(); originChecked = true;
       return actions.invoke(goalsActions.note, progress, { signal: caller.signal, beforeEffect: caller.beforeEffect,
-        assert_authority_current: () => { caller.assert_authority_current(); } });
+        assert_authority_current: () => { caller.assert_authority_current!(); } });
     } }, { ...peer, handle: () => true }] };
   } };
-  const actions = { registry: home.host.actionRegistry(project.reference), client: home.host.actionClient(project.reference, false), project_id: project.project_id };
+  const actions = { registry: home.host.actionRegistry(project.reference), client: { ...home.host.actionClient(project.reference, false), ...home.host.syncActionClient(project.reference) }, project_id: project.project_id };
   const runtime = await home.host.withProject(project.reference, owner => new PluginRuntime(undefined, new PluginHostExecutor({
     actions, project_id: project.project_id, actor_id: "typed-owner", artifacts: owner.artifacts, processItems: owner.processItems,
-    ui: new UiHost(), capabilities: home.host.client(project.reference),
+    ui: new UiHost(),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
   }), { owners: ISOLATED_OWNERS, actions }));
   runsOutsideSupervisors(home.host, project.project_id, runtime);
@@ -101,7 +101,7 @@ test("W2-18-CODING-EFFECT-01 / W3-09-AUTH-03: a real MCP origin cannot borrow it
   assert.ok(recovered && typeof recovered === "object" && "event_id" in recovered);
   const after = await goals.invoke(goalsActions.state, { goal_id });
   assert.equal(after.goal_event_cursor, beforeState.goal_event_cursor + 1);
-  assert.equal((await goals.invoke(goalsActions.event, { goal_id, event_id: String(recovered.event_id) })).payload.body, progress.body);
+  assert.equal(((await goals.invoke(goalsActions.event, { goal_id, event_id: String(recovered.event_id) })).payload as { body?: string }).body, progress.body);
   const replayed = await mcp.client.invoke(mcp.caller, origin, {});
   assert.ok(replayed && typeof replayed === "object" && "event_id" in replayed);
   assert.equal(replayed.event_id, recovered.event_id);
@@ -176,7 +176,7 @@ for (const change of ["origin", "cancel", "provider", "closing", "async-checker"
     allowed = true; returnsPromise = false;
     assert.equal(await sdk.invoke(descriptor, {}, { beforeEffect: async () => {}, assert_authority_current: current }), 1, "a new authorized call remains usable");
     assert.ok(captured);
-    assert.throws(() => captured.assertAuthorityCurrent(), { code: "actions.expired" }, "an ended invocation cannot be revived");
+    assert.throws(() => captured!.assertAuthorityCurrent(), { code: "actions.expired" }, "an ended invocation cannot be revived");
     assert.equal(effects, 1);
   });
 }

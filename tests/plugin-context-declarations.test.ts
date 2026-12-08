@@ -102,7 +102,7 @@ const reader = defineSubjectContextAction("example.doc.read", "example_doc", "�
 const itemReader = defineSubjectContextAction("example.item.read", "example_item", "读事项", []);
 const prepare = defineFragmentOffersAction("example.prepare", ["example_item"], "Prepare", [], [{ offer_id: "item", title: "记成待办", intent: "capture", apply: "record", hint: "h", action: { capability_id: "example.create" } }]);
 const view = (over: Part = {}) => ({ view_id: "cell", slot: "side", title: "Cell", ...over });
-const manifest = (actions: Part[], views: Part[] = []) => declarationManifest({
+const manifest = (actions: readonly object[], views: Part[] = []) => declarationManifest({
   actions, ui: { contributions: views.map(entry => `${DECLARATION_PLUGIN_ID}.${String(entry.view_id)}`), views },
 });
 

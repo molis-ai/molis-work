@@ -9,7 +9,7 @@ import { GoalProjectApplication, boardSnapshot, seedBoard } from "./fixtures/goa
 
 test("Kanban routes wheel by pointer and axis without switching axes at column boundaries", { timeout: 60_000 }, async t => {
   const b = await openGoalBrowser(t, undefined, undefined, undefined, undefined, undefined, { chrome }); if (!b) return;
-  const { command, sessionId, navigate, origin, click, evaluate, waitFor, goals } = b;
+  const { command, sessionId, navigate, origin, click, evaluate, goals } = b;
   const app = new GoalProjectApplication(b.store);
   for (let i = 0; i < 16; i++) app.goalEvents.createIntent({ project_id: DEMO_PROJECT_ID, title: `待处理工作 ${i + 1}`, outcome: "验证列内滚动仍可阅读完整任务", actor_id: "scroll-test", actor_kind: "user", idempotency_key: `scroll-${i}` });
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 720, deviceScaleFactor: 1, mobile: false }, sessionId);
@@ -126,5 +126,5 @@ test("Frame picker adds a persistent reference in place; current tab, directory 
   await goals.waitFor("!document.querySelector('[data-goal-frame-surface]').hidden");
   assert.equal(await goals.evaluate("document.querySelector('[data-frame-goal-title]').textContent"),"整理设计反馈", "explicit Frame entry overrides the saved work view");
   assert.deepEqual(boardSnapshot(b.store, projectId).goals,before.goals);
-  assert.deepEqual(boardSnapshot(b.store, projectId).runs,before.runs);
+  assert.deepEqual((boardSnapshot(b.store, projectId) as unknown as Record<string, unknown>).runs, (before as unknown as Record<string, unknown>).runs);
 });

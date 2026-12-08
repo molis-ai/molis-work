@@ -23,7 +23,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 const clientId = "runtime:cross-entry";
 async function scheduleSdk(t: Parameters<typeof openTestHome>[0], home: TestHome, project: TestProject) {
   let sdk: BoundActionClient | undefined;
-  const actions = { registry: home.host.actionRegistry(project.reference), client: home.host.actionClient(project.reference, false), project_id: project.project_id };
+  const actions = { registry: home.host.actionRegistry(project.reference), client: { ...home.host.actionClient(project.reference, false), ...home.host.syncActionClient(project.reference) }, project_id: project.project_id };
   const runtime = await home.host.withProject(project.reference, owner => new PluginRuntime(undefined, new PluginHostExecutor({ actions,
     project_id: project.project_id, actor_id: "schedule-sdk-owner", artifacts: owner.artifacts, processItems: owner.processItems,
     ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) }), { owners: ISOLATED_OWNERS, actions }));
@@ -110,7 +110,7 @@ test("W3-09-1-01 T1: page, actual MCP tool and the bound plugin SDK action clien
   assertChanged(3);
   for (const result of results) {
     const record = row(home, result.callId, subject.create.capability_id);
-    assert.deepEqual([record.ok, record.operation, record.actor_id, record.audience, record.project_id, record.path],
+    assert.deepEqual([record.ok, record.operation, record.actor_id, record.audience, record.project_id, (record as unknown as Record<string, unknown>).path],
       [true, "command", result.actor, result.audience, project.project_id, undefined]);
     assert.deepEqual([result.task.title, result.task.instructions, result.task.clock_label, result.task.enabled],
       [input.title, input.instructions, time, true]);

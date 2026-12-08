@@ -15,7 +15,6 @@ import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixt
 import { attentionEntryKey } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
-const body = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 async function fixture(t: any, completeText: HostCompleteText | null = async () => "Generated from real material [材料 1]") {
   const home = await mkdtemp(join(tmpdir(), "pages-cross-"));
   const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
@@ -59,7 +58,7 @@ test("Inbox derives model readiness from Pages while its generation history rema
 // its authority check); with Pages on the Runtime the provider keeps that id, so inbox.pages.generate still works end to end.
 test("W5-01-PAGES-08 Inbox generates via Pages (a Runtime provider under the same plugin id) with canonical project identity, shared snapshots and replay preserving edits", async t => {
   let calls = 0;
-  const f = await fixture(t, async prompt => { calls++; assert.match(prompt, /Original material boundary/); return "Generated from real material [材料 1]"; }, true);
+  const f = await fixture(t, async prompt => { calls++; assert.match(prompt, /Original material boundary/); return "Generated from real material [材料 1]"; });
   const { item, entry } = await material(f);
   const input = { request_id: "inbox-request-1", entry_keys: [attentionEntryKey(entry)], title: "Research", instructions: "Keep boundaries" };
   const generator = (await f.bound.discover()).find(view => view.capability_id === inboxActions.generatePages.capability_id)!;

@@ -63,7 +63,7 @@ test("a cap the person puts on one work holds its rounds: what is left bounds th
     await service.send({ text: "第二轮", request_id: "work-budget-2", work_id: sent.work.work_id }, {});
     await until(async () => { const view = await service.read(sent.work.work_id); return view.rounds.length === 2 && view.work.state === "completed"; }, "second round");
     const session = (await service.read(sent.work.work_id)).work.session_id!;
-    const run = (await adapter.readSession({ session_id: session })).latest_run!;
+    const run = (await adapter.readSession({ session_id: session, runtime_id: "prologue" })).latest_run!;
     assert.equal(run.frozen.budget?.max_total_tokens, 390, "the round may spend only what is left of the work's cap");
 
     // Nothing left: no round, no model call, and the words say which cap and what to do; the text stays as the draft.

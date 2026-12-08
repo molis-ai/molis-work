@@ -266,9 +266,9 @@ test("B47-K2 B47-K3 reinstalling a UUID package via the sheet preserves saved no
   let revision = 1;
   for (const [width, lang] of [[1440, "zh"], [1024, "en"], [390, "ja"]] as const) {
     await browser.setViewport(width, 960);
-    const listed = await p.client.get<{ plugins: PluginInstalledView[] }>(base + "/overview");
+    const listed: { plugins: PluginInstalledView[] } = await p.client.get<{ plugins: PluginInstalledView[] }>(base + "/overview");
     const row = listed.plugins.find(item => item.plugin_id === SHEET_PLUGIN_ID)!;
-    const saved = () => host.withProject(ref, runtime => readPartitionPrivateValues(path.dirname(runtime.store.path), row.install_id, host.overviewHome()));
+    const saved = (): Promise<ReturnType<typeof readPartitionPrivateValues>> => host.withProject(ref, runtime => readPartitionPrivateValues(path.dirname(runtime.store.path), row.install_id, host.overviewHome()));
     const before = await saved();
     assert.ok(before.length > 0);
     await p.client.post(base + "/installed/uninstall", { plugin_id: SHEET_PLUGIN_ID, keep_data: true, target: row.uninstall_target });

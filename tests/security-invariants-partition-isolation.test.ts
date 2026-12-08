@@ -1,6 +1,7 @@
 import { refreshedOverview } from "./fixtures/overview-read.js";
 import type { OverviewKind, OverviewReadResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
@@ -10,7 +11,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, codePackageDefinition, PluginPackageStore, readHomePluginInstallations, readKeptPackage, createPluginPlatform, ensureProjectPlugins, existingPartitionPluginHost, HomeConsentLedger, LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, onPartitionReminder, openPartitionPluginLibrary, openProjectVersionStores, overviewRowsFor, partitionChanged, PartitionPlatformServices, PartitionPluginAssembly, partitionOverviewLibraries, partitionPluginScope, pluginInstallRecords, projectPluginPlatform, refreshRunningProjectPlugins, releaseProjectPlugins, runningProjectPluginState, startPartitionPluginInstance, handleProjectPluginHttp, type PartitionPluginScope, createPersonalCatalogRegistration, ProjectDeletionService } from "@molis-ai/molis-work-app-local-host";
+import { ATTENTION_OVERVIEW_SOURCE, attentionOverviewLibrary, codePackageDefinition, PluginPackageStore, readHomePluginInstallations, readKeptPackage, createPluginPlatform, existingPartitionPluginHost, HomeConsentLedger, LocalProjectDatabase, MolisWorkLocalHost, openHomePluginStore, onPartitionReminder, openPartitionPluginLibrary, openProjectVersionStores, overviewRowsFor, partitionChanged, PartitionPlatformServices, PartitionPluginAssembly, partitionOverviewLibraries, partitionPluginScope, pluginInstallRecords, projectPluginPlatform, refreshRunningProjectPlugins, runningProjectPluginState, startPartitionPluginInstance, handleProjectPluginHttp, type PartitionPluginScope, createPersonalCatalogRegistration, ProjectDeletionService } from "@molis-ai/molis-work-app-local-host";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { inDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { parsePluginPackage, installIdentity, pluginManifestDigest, SqlitePluginPrivateStorage, SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
@@ -1209,7 +1210,7 @@ test("UPP-06 S-partition-isolation S-64 real sandbox ownerFiles and project_data
   const storeB = new LocalProjectDatabase(partitionRoot(home, b) + "/molis-work.db");
   const actionsA = pluginActions(storeA, a), actionsB = pluginActions(storeB, b);
   const storageA = new SqlitePluginPrivateStorage(storeA.db), storageB = new SqlitePluginPrivateStorage(storeB.db);
-  const homeSide = { directory: home, completeText: () => null };
+  const homeSide = testPluginPlatformHome(home, () => null);
   const platA = createPluginPlatform({ project_id: a, actor_id: LOCAL_PERSON_ACTOR_ID, db: storeA.db, journal: storeA, ...openProjectVersionStores(storeA), ui: new UiHost(), privateStorageFor: (c, m) => storageA.forPlugin(c, m), actions: actionsA, home: homeSide, partitionScope: partitionPluginScope(home, a, projDef.manifest.plugin_uuid, projDef.manifest.plugin_uuid), inProcess: { admit: new Set([projDef]) } });
   const platB = createPluginPlatform({ project_id: b, actor_id: LOCAL_PERSON_ACTOR_ID, db: storeB.db, journal: storeB, ...openProjectVersionStores(storeB), ui: new UiHost(), privateStorageFor: (c, m) => storageB.forPlugin(c, m), actions: actionsB, home: homeSide, partitionScope: partitionPluginScope(home, b, projDef.manifest.plugin_uuid, projDef.manifest.plugin_uuid), inProcess: { admit: new Set([projDef]) } });
   try {

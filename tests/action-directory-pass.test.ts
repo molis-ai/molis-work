@@ -129,7 +129,7 @@ test("RAC-1133 authority taken away in the same round refuses the call after the
     assert.ok(service.discover(asking).every(view => !view.availability.available));
     assert.equal(authority.asked, asked + 3);
   });
-  assert.ok(service.discover(asking).every(view => view.availability.code === "actions.forbidden"));
+  assert.ok(service.discover(asking).every(view => !view.availability.available && view.availability.code === "actions.forbidden"));
 });
 
 test("RAC-1134 a list of allowed actions answers the same in a directory as one by one", async () => {
@@ -146,7 +146,7 @@ test("RAC-1134 a list of allowed actions answers the same in a directory as one 
 test("QEA-98 repeated current checks of one action do not enumerate unrelated allowed actions", () => {
   const { service, definitions } = askingService(1);
   let unrelatedReads = 0;
-  const allowed = [{ capability_id: definitions[0]!.capability_id, provider_id: provider.provider_id },
+  const allowed: Array<{ readonly capability_id: string; provider_id?: string }> = [{ capability_id: definitions[0]!.capability_id, provider_id: provider.provider_id },
     ...Array.from({ length: 100 }, (_, i) => ({ get capability_id() { unrelatedReads++; return `unrelated.read-${i}`; } }))];
   const caller = { ...asking, allowed_actions: allowed };
   inDirectoryPass(() => {
@@ -411,7 +411,7 @@ test("runScene requireCompatibleAsync uses async non-blocking discovery inside i
       title: "推荐项", description: "推荐项", kind: "query", effect: "read", scope: "project", audiences: ["user"], permissions: [],
       subject_kinds: ["note"], input_type: SUBJECT_OFFERS_INPUT_TYPE, output_type: SUBJECT_OFFERS_OUTPUT_TYPE,
       input_schema: SUBJECT_OFFERS_INPUT_SCHEMA, output_schema: SUBJECT_OFFERS_OUTPUT_SCHEMA,
-      subject_offer_choices: [{ offer_id: "apply", title: "应用", description: "应用", action: { capability_id: "notes.apply" } }],
+      subject_offer_choices: [{ offer_id: "apply", title: "应用", action: { capability_id: "notes.apply" } }],
     },
   };
   const choiceKey = subjectOfferChoiceKey({ capability_id: "notes.offers", provider_id: "notes" }, offerSource.action.subject_offer_choices![0]!);
@@ -430,7 +430,7 @@ test("runScene requireCompatibleAsync uses async non-blocking discovery inside i
   const origDiscover = service.discover.bind(service);
   service.discover = (...args) => { syncDiscoverCalls++; return origDiscover(...args); };
 
-  const offerAvail = () => { throw new Error("sync availability must not be called when non-blocking stub exists"); };
+  const offerAvail = (): ActionAvailability => { throw new Error("sync availability must not be called when non-blocking stub exists"); };
   attachNonBlockingCall(offerAvail, async () => {
     const allowed = rememberAcrossDirectoryPasses(scope, "offer", 1, () => { liveReads++; return !offerRevoked; });
     return allowed ? { available: true as const } : { available: false as const, code: "notes.revoked", reason: "已撤销" };

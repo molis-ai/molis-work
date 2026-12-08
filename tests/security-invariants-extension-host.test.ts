@@ -680,7 +680,11 @@ test("SEC: servicesUntilStopped preserves ExtensionHost database write-halves an
     plugin_id: "00000000-0000-4000-8000-000000000099",
     install_id: "install-99",
     installation_generation: "gen-1",
-    scope: { kind: "project", project_id: "project-99" },
+    provider_id: "install-99",
+    project_id: "project-99",
+    deployment: "local",
+    grants: [],
+    requireGrant: () => {},
     services: { database: client } as unknown as NonNullable<PluginStartContext["services"]>,
   };
   const guarded = servicesUntilStopped(startContext, () => stopped, calls);

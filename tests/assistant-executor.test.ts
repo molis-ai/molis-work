@@ -56,7 +56,7 @@ function fakeExecutor(pluginId = PLUGIN, kind = KIND) {
     }
   };
   const actions: BoundActionClient = fakeBoundActionClient({ discover: async () => views,
-    invoke: async <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => await respond(roleOfCapability(pluginId, definition.capability_id), input) as Output });
+    invoke: async <In, Out>(definition: ActionDefinition<In, Out>, input: In) => await respond(roleOfCapability(pluginId, definition.capability_id), input as Input) as Out });
   return { sessions, calls, started, actions, respond, receipt, views, controls: () => calls.filter(call => call.role === "run.control") };
 }
 
@@ -224,7 +224,7 @@ test("UIC-03 UIV-17: an executor's round gets the delivery as chosen, and interr
 
   // A work the plugin carries but whose session was never opened has no round: refused before a session is opened.
   const opened = exec.calls.filter(call => call.role === "session.open").length;
-  const empty = store.create({ actor_id: "web-user", title: "还没开始", scope: project, origin: null, project_ref: PROJECT_REF, executor: plugin });
+  const empty = store.create({ actor_id: "web-user", title: "还没开始", scope: project, origin: null, project_ref: PROJECT_REF, executor: { ...plugin, title: "样例 Agent", session_id: null } });
   for (const delivery of ["interrupt", "after-run"] as const) {
     await assert.rejects(service.send({ work_id: empty.work_id, text: "先别做", request_id: randomUUID(), delivery }, caller), (error: { code?: string }) => error.code === "assistant.state", `UIV-17 ${delivery} with no session is refused`);
   }
@@ -441,15 +441,15 @@ test("CHO-04 an executor that cannot be found says why: a version short of the p
 
 test("SAI-08/09: request recovery follows original executor relations after handover and rejects a foreign Host Session", async t => {
   const f = fixture(), installId = "fixture-install";
-  for (const view of f.exec.views) view.provider.plugin_install_id = installId;
+  for (const view of f.exec.views) (view.provider as { plugin_install_id?: string }).plugin_install_id = installId;
   const sent = await f.service.send({ executor: f.plugin, scope: f.project, text: "执行", request_id: "sai-executor-first" }, f.caller);
   const workId = sent.work.work_id, requestId = "sai-executor-lost";
   f.store.requests.claimRequest("web-user", requestId, workId);
   const invoke = f.exec.actions.invoke.bind(f.exec.actions);
-  t.mock.method(f.exec.actions, "invoke", async (definition, input, context) => {
+  t.mock.method(f.exec.actions, "invoke", (async <In, Out>(definition: ActionDefinition<In, Out>, input: In, context?: Parameters<BoundActionClient["invoke"]>[2]) => {
     const result = await invoke(definition, input, context);
-    return roleOfCapability(PLUGIN, definition.capability_id) === "session.read" ? { ...result as object, runtime_session_id: "original-runtime" } : result;
-  });
+    return (roleOfCapability(PLUGIN, definition.capability_id) === "session.read" ? { ...result as object, runtime_session_id: "original-runtime" } : result) as Out;
+  }) as BoundActionClient["invoke"]);
   let owner = { actor_id: "web-user", project_id: "project", plugin_id: PLUGIN, install_id: installId }, reads = 0;
   const ref = { session_id: "original-runtime", run_id: "accepted-original-run" };
   const adapter = { sessionLifecycle: { read: async () => ({ owner }) }, readSession: async () => ({}), read: async () => null,

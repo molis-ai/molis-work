@@ -31,7 +31,7 @@ import { existsSync, readFileSync } from "node:fs";
 function oneRecord(host: Awaited<ReturnType<typeof residentManagement>>["host"], project: string, id: unknown, capability: string) {
   assert.equal(typeof id, "string"); assert.notEqual(id, FORGED_CALL);
   const rows = host.callLog!.find(String(id));
-  assert.deepEqual(rows.map(row => [row.path ?? "action", row.capability_id, row.actor_id, row.audience, row.project_id]),
+  assert.deepEqual(rows.map(row => [(row as unknown as Record<string, unknown>).path ?? "action", row.capability_id, row.actor_id, row.audience, row.project_id]),
     [["action", capability, LOCAL_PERSON_ACTOR_ID, "user", project]]);
 }
 

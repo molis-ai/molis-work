@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
-import { EditorState, TextSelection } from "prosemirror-state";
-import type { EditorView } from "prosemirror-view";
+import { EditorState, TextSelection, type Transaction } from "prosemirror-state";
 import {
   FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, defineSubjectOffersAction, type ActionReference, type ActionView, type FragmentOfferChoice, type FragmentOffersInput,
 } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -304,16 +303,17 @@ test("the judgment service asks with the wording the person left and reads its t
 const p = (text: string) => s.node("paragraph", null, text ? s.text(text) : undefined);
 const h = (text: string) => s.node("heading", { level: 2 }, s.text(text));
 const task = (text: string, checked = false) => s.node("task_item", { checked }, p(text));
+type PagesEditorView = Parameters<typeof freezePagesFocus>[0];
 function editor(doc = s.node("doc", null, [h("核心判断"), p("我们认为主因是上手困难。"), p("竞品普遍提供 14 天试用。"), s.node("task_list", null, [task("上线新手引导"), task("A/B 测试")])])) {
-  const holder = { state: EditorState.create({ doc, plugins: [pagesFocusPlugin()] }), dispatch(tr: Parameters<EditorView["dispatch"]>[0]) { holder.state = holder.state.apply(tr); } };
-  return holder as unknown as EditorView & { state: EditorState };
+  const holder = { state: EditorState.create({ doc, plugins: [pagesFocusPlugin()] }), dispatch(tr: Transaction) { holder.state = holder.state.apply(tr); } };
+  return holder as unknown as PagesEditorView & { state: EditorState };
 }
 const find = (state: EditorState, text: string) => {
   let at = -1;
   state.doc.descendants((node, pos) => { if (at < 0 && node.isText && node.text!.includes(text)) at = pos + node.text!.indexOf(text); });
   return at;
 };
-const select = (view: EditorView & { state: EditorState }, from: number, to: number) => view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)));
+const select = (view: PagesEditorView & { state: EditorState }, from: number, to: number) => view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to)));
 
 test("focus: word, range and several blocks, with the heading path; ticking a task reads as a finished step", () => {
   const view = editor();
@@ -450,7 +450,7 @@ test("Pages prepares a whole-document choice from the document's own text, and o
   const passage = preparePagesFragmentOffers({ request_id: "r-p", fragment: { object, granularity: "range", targets: [{ kind: "text_range", role: "paragraph", text: "一段话" }] } },
     "pages_document", "94020ba8-1177-4976-a21a-f2ee58b702e2", read);
   assert.ok(!passage.some(item => item.offer_id === "proofread" || item.offer_id === "translate_new"), "a passage is not the whole document");
-  for (const offer of prepared) assertActionInput(pagesActions.ai.action.input_schema, offer.input, `${offer.offer_id} input`);
+  for (const offer of prepared) assertActionInput(pagesActions.ai.action.input_schema, offer.input);
 });
 
 // ---- review fixes (2026-09-30) -----------------------------------------------------------------------------------

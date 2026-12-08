@@ -75,7 +75,7 @@ for (const [use, ref] of Object.entries(owned)) {
 }
 
 test("FSS-45: every number and date style passes, and no other", () => {
-  const dateStyles: Readonly<Record<TextDateStyle, true>> = { date: true, time: true, datetime: true, relative: true, weekday: true, "weekday-narrow": true, "month-day": true, "weekday-month-day": true, "year-month": true };
+  const dateStyles: Readonly<Record<TextDateStyle, true>> = { date: true, time: true, "time-with-seconds": true, datetime: true, "datetime-with-seconds": true, relative: true, weekday: true, "weekday-narrow": true, "month-day": true, "weekday-month-day": true, "year-month": true };
   for (const style of Object.keys(dateStyles)) assertMatches(TEXT_REF_SCHEMA, { key: "a.b", args: [{ name: "at", kind: "date", at: "2026-11-07", style }] });
   for (const style of ["decimal", "percent", "compact"]) assertMatches(TEXT_REF_SCHEMA, { key: "a.b", args: [{ name: "n", kind: "number", number: 2026, style }] });
   refused(TEXT_REF_SCHEMA, { key: "a.b", args: [{ name: "n", kind: "number", number: 1, style: "currency" }] }, /outside enum/);

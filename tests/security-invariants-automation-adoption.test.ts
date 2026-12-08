@@ -56,7 +56,7 @@ test("S-automation-adoption SCAF-01: only the person's current Host card can tur
 
   // Not offered to Agents: an Agent round can neither see nor call it.
   const agent: ActionCallContext = { ...person, audience: "agent", permissions: [] };
-  assert.ok(!(await client.discover(agent)).some(view => view.action.capability_id === adoptRef.capability_id), "no Agent discovers the adoption");
+  assert.ok(!(await client.discover(agent)).some(view => view.capability_id === adoptRef.capability_id), "no Agent discovers the adoption");
   await assert.rejects(client.invoke(agent, adoptRef, input), { code: "actions.forbidden" }, "an Agent cannot call it");
   assert.deepEqual(await skills(), ["off", "off"]);
   // A plugin acting for the person or a delegated call (refused before the provider when the Host did not vouch for it), another actor: refused.

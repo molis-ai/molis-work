@@ -519,7 +519,7 @@ test("worktree creation with a missing dispatch receipt remains unknown after re
 
 test("Git uses the SDK's durable effect receipt and blocks redispatch after an uncertain result across restart", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "git-effect-")), target = path.join(root, "effect-count");
-  let queue: AgentReviewQueue, adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, calls = 0;
+  let queue!: AgentReviewQueue, adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, calls = 0;
   const start = async () => {
     queue = new AgentReviewQueue();
     adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.git.test", appVersion: "1.0.0" }, storageRoot: path.join(root, "sdk"), reviewQueue: queue,

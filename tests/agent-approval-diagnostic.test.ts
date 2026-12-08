@@ -165,12 +165,12 @@ function fixture() {
   };
   const group = { repository, repositoryId: 23, targetBranch: "main", groupRef, groupHead, groupBase: firstMerge,
     token: "app-fixture", api, fetch: fetchFixture };
-  return { state, requests, inspect: () => inspectAgentApprovals({ repository, pull, token: "read-fixture", api, fetch: fetchFixture }),
+  return { state, requests, inspect: () => inspectAgentApprovals({ repository, pull, token: "read-fixture", publisher: undefined, target: undefined, api, fetch: fetchFixture }),
     publish: (repositoryId = 23, targetBranch = "main") => publishAgentApprovals({ repository, repositoryId, pull, appId: app, appBotId: bot.id, targetBranch,
       token: "app-fixture", api, fetch: fetchFixture }),
     members: (groupBase = firstMerge) => mergeGroupMembers({ ...group, groupBase }),
     publishGroup: (extra: Record<string, unknown> = {}) =>
-      publishMergeGroupApprovals({ ...group, groupHead: state.groupHead, appId: app, appBotId: bot.id, ...extra }) };
+      publishMergeGroupApprovals({ ...group, groupHead: state.groupHead, appId: app, appBotId: bot.id, gitDirectory: undefined, gitOrigin: undefined, ...extra }) };
 }
 
 async function squashFixture(cleanup: (fn: () => Promise<void>) => void) {
@@ -265,6 +265,7 @@ test("APR-01/02/04: counts current write permissions and two distinct accounts, 
   state.comments = [comment(9, author, "/approve " + head), comment(10, reviewer, "/approve " + head)];
   const result = await inspect();
   assert.equal(result.state, "votes-met");
+  assert.ok("reasons" in result);
   assert.deepEqual(result.reasons, ["commit", "conversation"]);
   assert.deepEqual(result.counted, [{ login: "author", id: 1, kind: "review" }, { login: "reviewer", id: 2, kind: "review" }]);
   assert.equal(requests.get("collaborators/author/permission"), 2);
@@ -282,12 +283,15 @@ test("APR-03/05: rejects old, ambiguous, edited and withdrawn approvals and igno
   state.edited.add(5);
   const result = await inspect();
   assert.equal(result.state, "awaiting-approvals");
+  assert.ok("reasons" in result);
   assert.equal(result.missing, 2);
   assert.deepEqual(result.counted, []);
   assert.deepEqual(result.expired, [{ login: "author", sha: old }]);
   state.resolved = head;
   state.comments.push(comment(6, reviewer, "/approve " + head, 8));
-  assert.deepEqual((await inspect()).counted?.map(row => row.login), ["author", "reviewer"]);
+  const after = await inspect();
+  assert.ok("counted" in after);
+  assert.deepEqual(after.counted.map(row => row.login), ["author", "reviewer"]);
 });
 
 test("APR-01/09: reads only the exact base policy and refuses partial or inconsistent GitHub data", async () => {
@@ -326,9 +330,12 @@ test("APR-01/02: exact PR association and current facts are required through the
   state.checks = [{ ...run, pull_requests: [] }];
   const unbound = await inspect();
   assert.equal(unbound.state, "awaiting-approvals");
+  assert.ok("origin" in unbound);
   assert.equal(unbound.origin, "unknown");
   state.checks = [run];
-  assert.deepEqual((await inspect()).reasons, ["agent-run"]);
+  const matched = await inspect();
+  assert.ok("reasons" in matched);
+  assert.deepEqual(matched.reasons, ["agent-run"]);
   const permission = state.permissions.get(author.login)!;
   state.reviews = [review(1, author, "APPROVED", 1), review(2, reviewer, "APPROVED", 1)];
   state.onRead = (key, count) => {

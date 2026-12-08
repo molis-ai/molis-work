@@ -566,12 +566,12 @@ test("Connector service persists cursor only after success and safely replays or
     assert.equal(first.source.account_label, "@molis-work-user");
     assert.equal(first.source.config.scope, "GitHub 通知 · Molis Work 只调用 GET · notifications scope");
     const firstItems = service.feed.snapshot(DEMO_PROJECT_ID).feed_items.filter((item) => item.source_id === source.source_id);
-    const issue = firstItems.find((item) => item.external_id.endsWith(":issue-1"));
+    const issue = firstItems.find((item) => item.external_id?.endsWith(":issue-1"));
     assert.equal(issue?.item_type, "feed");
     assert.ok(service.feed.listInboxEntries(DEMO_PROJECT_ID).some(
       (entry) => entry.subject_id === issue?.item_id && entry.reason === "source_rule",
     ));
-    assert.equal(firstItems.find((item) => item.external_id.endsWith(":release-1"))?.item_type, "feed");
+    assert.equal(firstItems.find((item) => item.external_id?.endsWith(":release-1"))?.item_type, "feed");
 
     const replay = await service.sync(source.source_id, { idempotencyKey: "connector-sync-0001" });
     assert.equal(replay.replayed, true);
@@ -847,10 +847,10 @@ test("Connector service writes Gmail identity and keeps only explicit Gmail atte
     });
     const items = service.feed.snapshot(DEMO_PROJECT_ID).feed_items
       .filter((item) => item.source_id === source.source_id);
-    assert.equal(items.find((item) => item.external_id.endsWith(":gmail-attention-1"))?.item_type, "feed");
-    assert.equal(items.find((item) => item.external_id.endsWith(":gmail-feed-only-2"))?.item_type, "feed");
+    assert.equal(items.find((item) => item.external_id?.endsWith(":gmail-attention-1"))?.item_type, "feed");
+    assert.equal(items.find((item) => item.external_id?.endsWith(":gmail-feed-only-2"))?.item_type, "feed");
     const inbox = service.feed.listInboxEntries(DEMO_PROJECT_ID)
-      .find((entry) => entry.subject_id === items.find((item) => item.external_id.endsWith(":gmail-attention-1"))?.item_id);
+      .find((entry) => entry.subject_id === items.find((item) => item.external_id?.endsWith(":gmail-attention-1"))?.item_id);
     assert.deepEqual(inbox?.detail, {
       rule: "gmail_attention_v1",
       matched_by: ["important"],

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
+import { MEMORY_PERMISSIONS, memoryActions, type MemoryPrefs } from "@molis-ai/molis-work-contracts/services/memory";
 import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger, openHomeSqliteDatabase, homeSqlitePath, MEMORY_LEDGER_STORE } from "@molis-ai/molis-work-storage";
 import { MemoryService, isCompletePrefs, type MemoryCaller } from "@molis-ai/molis-work-service-memory";
 import { MolisWorkLocalHost, ensureSystemAgentService, prologueMemoryBackend, hostTextGeneration, ASSISTANT_STORE_NAME, AssistantStore } from "@molis-ai/molis-work-app-local-host";
@@ -69,7 +69,7 @@ async function learnedAutomatic(home: string, env: Awaited<ReturnType<typeof ope
       store.update(owner.actor_id, work.work_id, null, { session_id: session.session_id });
       const original_input = { input_id: crypto.randomUUID(), text: automatic.text, written_by: "person" as const, occurred_at: new Date().toISOString() };
       const run = await env.adapter.start({ ...owner, session, workspace: "none", task: automatic.text, original_input, role_id: "assistant",
-        role: { role_id: "assistant", workspace: "none", execution: "read-only", prompts: [], host_tools: [], memory: await env.service.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "assistant" }, { query: automatic.text }) } });
+        role: { role_id: "assistant", workspace: "none", execution: "read-only", prompts: [], host_tools: [], memory: (await env.service.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "assistant" }, { query: automatic.text })) ?? undefined } });
       const view = await untilSetup(async () => { const value = await env.adapter.read(run.ref); return value.phase === "completed" ? value : undefined; }, "current original completed");
       const original = view.original_input; assert.ok(original); assert.equal(original.written_by, "person");
       sources.push({ event_id: "molis-input:1:" + JSON.stringify([owner.actor_id, original.ref.session_id, "original", original.ref.input_id]), version: "1",
@@ -103,7 +103,7 @@ test("a new Home is reviewed; manual saving and reading work, and a later saved 
     const saved = await env.actions.invoke(memoryActions.write, { scope: "personal", text: "周报先写风险", kind: "preference" });
     assert.equal(saved.outcome, "written");
     assert.equal((await env.service.recall(worker, { query: "周报风险" })).items.length, 1);
-    await env.actions.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { auto: true, consumers: { agent: false } } });
+    await env.actions.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { auto: true, consumers: { agent: false } as unknown as MemoryPrefs["consumers"] } });
     assert.equal((await env.service.recall(worker, { query: "周报风险" })).items.length, 0);
     await env.close(); env = await open(home);
     assert.equal((await env.actions.invoke(memoryActions.prefs, { scope: "personal" })).prefs.auto, true);
@@ -195,13 +195,13 @@ for (const shape of ["missing-ledger", "wrong-version", "missing-prefs", "partia
     if (shape !== "missing-ledger") {
       const ledger = openMemoryLedger({ homeDirectory: home });
       if (shape === "partial-prefs") {
-        ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", { auto: true });
+        ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", { auto: true } as unknown as MemoryPrefs);
         ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", originalPrefs);
       }
       if (shape === "six-field-prefs") {
         const { enabled: _enabled, task_recall: _task, ...prior } = originalPrefs;
-        ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", prior);
-        ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", prior);
+        ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "personal", prior as unknown as MemoryPrefs);
+        ledger.savePrefs(LOCAL_PERSON_ACTOR_ID, "project-default", prior as unknown as MemoryPrefs);
       }
       ledger.close();
       if (shape === "wrong-version") {

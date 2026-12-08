@@ -17,9 +17,9 @@ import {
 import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import type {
-  AgentManifest,
   AgentRuntimeAdapter,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 
 import { hostOwnClient } from "./fixtures/principals.js";
 /**
@@ -28,7 +28,7 @@ import { hostOwnClient } from "./fixtures/principals.js";
  */
 
 const AGENT: AgentManifest = {
-  roles: [{ role_id: "reader", execution: "read-only", prompts: ["read"], host_tools: [] }],
+  roles: [{ role_id: "reader", name: "Reader", execution: "read-only", prompts: ["read"], host_tools: [] }],
   prompts: [{ prompt_id: "read", version: 1 }],
 };
 
@@ -134,7 +134,7 @@ test("组合根把 Agent Host 接进宿主之后，插件经动作够得到它",
       {
         agentHost: () => agentHost,
         authority: () => ({ manifest: AGENT, authorizedDirectories: [directory] }),
-        projectId: (runtime) => runtime.project_id,
+        projectId: (runtime: unknown) => (runtime as { project_id: string }).project_id,
       },
     );
 
@@ -182,7 +182,7 @@ test('checkpoint capability enforces current project, authorized roots and decla
   Object.assign(adapter,{checkpoints:{list:async()=>[cp,{...cp,checkpoint_id:'foreign-root',directory:{...cp.directory,canonical_path:'/other'}}],prepareRewind:async()=>{prepared++;return {review_id:'pending'};}}});
   agentHost.register(adapter);
   const handlers=new Map<string,Function>();let allowed=['/allowed'];
-  registerAgentHostCapabilities({register:(definition,handler)=>{handlers.set(definition.capability_id,handler);return ()=>{};}},{agentHost:()=>agentHost,projectId:(ctx:{project_id:string})=>ctx.project_id,authority:()=>({manifest:{...AGENT,roles:[...AGENT.roles,{role_id:'writer',execution:'text-edit',prompts:[],host_tools:[]}]},authorizedDirectories:allowed})});
+  registerAgentHostCapabilities({register:(definition,handler)=>{handlers.set(definition.capability_id,handler);return ()=>{};}},{agentHost:()=>agentHost,projectId:(ctx:{project_id:string})=>ctx.project_id,authority:()=>({manifest:{...AGENT,roles:[...AGENT.roles,{role_id:'writer',name:'Writer',execution:'text-edit',prompts:[],host_tools:[]}]},authorizedDirectories:allowed})});
   const session={runtime_id:'checkpoints',session_id:'session-1'},context={project_id:'project-a'};
   // Called as the session's own plugin, as every Agent Host action is (R8): authority is the caller's, never a plugin the session names.
   const asOwner={consumer:'plugin',plugin:{project_id:'project-a',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'install-1',actor_id:'user',assertActive(){},declaration:{}},beforeEffect:async()=>{},assertAuthorityCurrent:()=>{}};

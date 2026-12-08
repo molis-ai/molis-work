@@ -253,7 +253,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     // Directory-like errors can come from downstream after the original handler already wrote.
     // Neither authorization nor validation codes are proof that an ordinary continue is safe.
     for (const code of ["actions.forbidden", "actions.input_invalid"]) {
-      const before = tickets.length;
+      const before: number = tickets.length;
       failAfterWrite = code;
       const partial = (await actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id })).instance;
       await assert.rejects(actions.invoke(w.continue, { id: partial.instance_id }), { code });
@@ -352,7 +352,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     await runtime.stop(installed.install_id);
     assert.deepEqual((await actions.invoke(w.instance, { id: run.instance_id })).instance.steps[1]!.result_presentation, afterTicket.steps[1]!.result_presentation, "removing the provider does not rewrite the historical return");
     const described = (await actions.invoke(w.get, { id: workflow.workflow_id })).workflow;
-    assert.equal(described.stations[1]!.availability?.available, false);
+    assert.equal((described.stations[1]! as { availability?: { available: boolean } }).availability?.available, false);
     assert.equal(described.stations[1]!.action?.ref.capability_id, "fixture.tickets.create");
     await assert.rejects(actions.invoke(w.start, { id: workflow.workflow_id, item_id: item.item_id }), { code: "workflows.unavailable" });
     await assert.rejects(actions.invoke(w.continue, { id: third.instance_id }), { code: "workflows.unavailable" });

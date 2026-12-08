@@ -98,7 +98,7 @@ function goalsStandIn(known: readonly string[], asked: GoalsAsked): PluginDefini
   // The real outputs are the whole Goal and the whole receipt; these answer only what Feed reads them for. Placement's 「挂到 Goal」 is declared
   // on the `placement_relation` parts (`goals.attach.*`), which the stand-in does not offer, so it plays no part in it.
   // Nor does it offer Goals' starting points: `goals.create`'s intake words are the real Goals' language pack, which the stand-in does not carry.
-  const answering = (definition: ActionDefinition, output: object): ActionDefinition => {
+  const answering = (definition: ActionDefinition, output: Readonly<Record<string, unknown>>): ActionDefinition => {
     const { intake: _intake, ...action } = definition.action;
     return { ...definition, action: { ...action, output_schema: output } };
   };
@@ -145,7 +145,7 @@ async function platform(t: TestContext, options: { afterPlan?: () => Promise<voi
     eventCursor: (projectId: string) => store.eventCursor(projectId) };
   const homeInstalls = openHomePluginStore(home);
   const scope = partitionPluginScope(home, DEMO_PROJECT_ID, FEED_PLUGIN_ID, installIdentity(feedManifest));
-  const platformHome = standIn<NonNullable<Parameters<typeof createPluginPlatform>[0]["home"]>>({ directory: home, completeText: () => null, capturePermission: () => () => {} });
+  const platformHome = standIn<NonNullable<Parameters<typeof createPluginPlatform>[0]["home"]>>({ directory: home, completeText: () => null });
   const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: HOST_ACTOR, db: store.db, journal: store,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
@@ -188,7 +188,7 @@ async function platform(t: TestContext, options: { afterPlan?: () => Promise<voi
   // Without `ledger` Feed runs without the evidence ledger, as an instance the Host gave none; with it, through the seam above.
   const feedDefinition: PluginDefinition = { ...definition, start(context) {
     const pull = context.services!.sourcePull!, evidence = context.services!.evidence;
-    return definition.start({ ...context, services: { ...context.services,
+    return definition.start({ ...context, services: { ...context.services!,
       evidence: ledger && evidence ? ledger.seamed(evidence) : undefined,
       sourcePull: options.afterPlan ? { ...pull, async plan(request) {
         const result = await pull.plan!(request);
@@ -593,7 +593,7 @@ function fakes() {
   const ports = { within: <T>(_tx: PluginDatabaseTransaction, actorId: string, body: () => T): T => {
     log.push("actor:" + actorId); bound = true;
     try { return body(); } finally { bound = false; }
-  } };
+  }, artifactWriter: () => { throw new Error("unused"); } };
   const write = (what: string) => { if (!bound) throw new ActionError("actions.execution_failed", "Feed wrote outside a write transaction"); log.push("write:" + what); };
   const command: ActionDefinition = { capability_id: "t.command", operation: "command", action: standIn<ActionDefinition["action"]>({}) };
   const query: ActionDefinition = { capability_id: "t.query", operation: "query", action: standIn<ActionDefinition["action"]>({}) };
@@ -618,14 +618,14 @@ test("RAC-509 writing() does not let a handler write after it awaited; what it d
   const [wrapped] = createFeedWriter(database, ports).writing([command], [{ capability_id: "t.command", handle: () => {
     write("first"); return Promise.resolve().then(() => { write("second"); return "unreachable"; });
   } }]);
-  await assert.rejects(wrapped!.handle(context, {}), { code: "actions.execution_failed" });
+  await assert.rejects(wrapped!.handle(context, {}) as Promise<unknown>, { code: "actions.execution_failed" });
   assert.deepEqual(log, ["before", "begin", "actor:audited", "write:first", "commit"]);
 });
 
 test("RAC-509 writing() rolls back what a handler wrote when it fails in its synchronous part, and surfaces nothing unobserved", async () => {
   const { log, database, ports, write, command, context } = fakes();
   const [wrapped] = createFeedWriter(database, ports).writing([command], [{ capability_id: "t.command", handle: () => { write("first"); throw new ActionError("feed.invalid_transition", "refused"); } }]);
-  await assert.rejects(wrapped!.handle(context, {}), { code: "feed.invalid_transition" });
+  await assert.rejects(wrapped!.handle(context, {}) as Promise<unknown>, { code: "feed.invalid_transition" });
   assert.deepEqual(log, ["before", "begin", "actor:audited", "write:first", "rollback"]);
 });
 
@@ -653,7 +653,7 @@ test("F-pm3-07 writing() rejects AsyncFunction command handlers and rolls back s
     .find(binding => binding.capability_id === feedItemActions.inbox.capability_id)!;
   const [wrappedInbox] = createFeedWriter(database, ports).writing([feedItemActions.inbox], [itemBinding]);
   await assert.rejects(
-    wrappedInbox!.handle(context, { item_id: "item-1" }),
+    wrappedInbox!.handle(context, { item_id: "item-1" }) as Promise<unknown>,
     { code: "feed.invalid_transition" },
   );
   assert.deepEqual(log, ["before", "begin", "actor:audited", "write:ensure", "rollback"]);
@@ -665,7 +665,7 @@ test("F-pm3-07 writing() rejects AsyncFunction command handlers and rolls back s
   }).find(binding => binding.capability_id === feedInboxActions.admit.capability_id)!;
   const [wrappedAdmit] = createFeedWriter(database, ports).writing([feedInboxActions.admit], [admitBinding]);
   await assert.rejects(
-    wrappedAdmit!.handle(standIn<ActionExecutionContext>({ ...context, audience: "workflow" }), { item_id: "item-1" }),
+    wrappedAdmit!.handle(standIn<ActionExecutionContext>({ ...context, audience: "workflow" }), { item_id: "item-1" }) as Promise<unknown>,
     { code: "feed.invalid_transition" },
   );
   assert.deepEqual(log, ["before", "begin", "actor:audited", "write:ensure", "rollback"]);

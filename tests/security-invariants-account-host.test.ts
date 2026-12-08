@@ -310,7 +310,7 @@ test("S-unified-account-session WUA-06: account writes require Host source, loca
   assert.equal((await post(f.origin, "/api/account/token", writeHeaders(f.headers), account.tokens)).status, 404);
   assert.equal((await post(f.origin, "/api/account/session", writeHeaders(f.headers), account.tokens)).status, 404);
   assert.equal((await request(f.origin, "/api/account/session", { ...f.headers, authorization: `Bearer ${account.tokens.accessToken}` })).status, 400);
-  assert.deepEqual(calls, [], "refused browser requests must not reach central Auth or replace the login");
+  assert.deepEqual(calls, [] as string[], "refused browser requests must not reach central Auth or replace the login");
   const headers = writeHeaders(f.headers), body = { eventId: "explicit-interaction", kind: "INTERACT" };
   const activity = await post(f.origin, "/api/account/activity", headers, body);
   assert.equal(activity.status, 200); assert.deepEqual(activity.body.data, account.session);
@@ -404,7 +404,7 @@ test("S-unified-account-provider-callback WUA-14: callback refuses unknown attem
   let contacted = 0;
   const f = await fixture(t, origin => ({ environment: environment(origin), fetch: async () => { contacted++; throw new Error("Unexpected upstream call"); } }));
   const path = "/account/callback?transactionId=unknown&state=" + randomBytes(32).toString("base64url") + "&result=VERIFIED";
-  for (const headers of [{}, { origin: "https://foreign.example" }, { "sec-fetch-mode": "cors" }, { "sec-fetch-dest": "iframe" }, { authorization: "Bearer untrusted" }])
+  for (const headers of ([{}, { origin: "https://foreign.example" }, { "sec-fetch-mode": "cors" }, { "sec-fetch-dest": "iframe" }, { authorization: "Bearer untrusted" }] as Array<Record<string, string>>))
     assert.equal((await request(f.origin, path, headers)).status, 403);
   assert.equal((await request(f.origin, path + "&state=duplicate")).status, 403);
   assert.equal((await request(f.origin, path, writeHeaders(f.headers), "{}", "POST")).status, 403);
@@ -477,7 +477,7 @@ test("S-unified-account-sensitive-operations: sensitive account routes reject in
   } }));
   await adopt(f.host, account);
   const input = { method: "PHONE_OTP", operation: "CHANGE_PASSWORD", target: { kind: "PASSWORD" } };
-  for (const extra of [{ origin: "https://foreign.invalid" }, { "sec-fetch-site": "same-site" }, { "sec-fetch-site": "cross-site" }])
+  for (const extra of ([{ origin: "https://foreign.invalid" }, { "sec-fetch-site": "same-site" }, { "sec-fetch-site": "cross-site" }] as Array<Record<string, string>>))
     assert.equal((await post(f.origin, "/api/account/reauthentications", { ...writeHeaders(f.headers), ...extra }, input)).status, 403);
   assert.equal((await post(f.origin, "/api/account/reauthentications", writeHeaders(f.headers), { ...input, userId: "other" })).status, 400);
   assert.equal((await post(f.origin, "/api/account/password/change", writeHeaders(f.headers), { operationProof: "browser-proof", newPassword: randomBytes(16).toString("hex"), expectedVersion: 0 })).status, 400);
@@ -582,13 +582,14 @@ test("S-unified-account-credentials: login verification IDs reject injected auth
   assert.equal(calls, 0);
   const first = await send(path, body);
   assert.equal(first.status, 200);
-  const id = first.body.data.verificationId;
+  const id = (first.body.data as { verificationId: string }).verificationId;
   assert.notEqual(id, centralId);
   assert.ok(!first.text.includes(centralId) && !first.text.includes("proof"));
   const second = await send(path, body);
   assert.equal(second.status, 200);
+  const secondId = (second.body.data as { verificationId: string }).verificationId;
   assert.equal((await send("/api/account/auth/login/code", { verificationId: id, code: "123456" })).status, 404);
-  assert.equal((await send("/api/account/auth/transactions/" + second.body.data.verificationId + "/cancel", {})).status, 200);
-  assert.equal((await send("/api/account/auth/login/code", { verificationId: second.body.data.verificationId, code: "123456" })).status, 409);
+  assert.equal((await send("/api/account/auth/transactions/" + secondId + "/cancel", {})).status, 200);
+  assert.equal((await send("/api/account/auth/login/code", { verificationId: secondId, code: "123456" })).status, 409);
   assert.equal(calls, 2, "superseded and cancelled codes never reach Auth");
 });

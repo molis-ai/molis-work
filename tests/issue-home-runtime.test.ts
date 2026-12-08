@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, readFile, rename, rm } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";

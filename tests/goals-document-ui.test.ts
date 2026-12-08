@@ -24,11 +24,11 @@ const item = (): GoalsDocumentItem => ({
     fulfillment_state: "unmet", definition_state: "accepted", outcome: 'Result "<safe>', why: "Why", business_logic: "Behavior",
     in_scope: ["Scope"], out_of_scope: [], constraints: [], required_inputs: [], promised_outputs: [],
     accepted_by: "user-confirmed-via:codex", archived_at: null, trashed_at: null, trashed_by: null,
-    acceptance_criteria: Array.from({ length: 6 }, (_, index) => ({ criterion_id: "c" + index, statement: "Requirement " + index,
+    acceptance_criteria: Array.from({ length: 6 }, (_, index) => ({ goal_id: "goal-a", criterion_id: "c" + index, statement: "Requirement " + index,
       pass_condition: "Result " + index, decision_method: "inspection", target: null, required_evidence: [] })) },
-  status: "execution_pending", display_status: "continue", passed_criteria: ["c1", "c1", "unknown"], relations: [],
+  status: "execution_pending", display_status: "continue", relations: [],
   main_action_label: 'Continue "<safe>', action_summary: "Next action",
-  evidence: [], events: [],
+  events: [],
 });
 const render = (value: GoalsDocumentItem, overrides: Partial<GoalsDocumentContext> = {}) => renderer.renderGoalDocument(value, { ...context, ...overrides }, true);
 
@@ -103,9 +103,9 @@ test("accepted Goal description keeps original constraints, inputs and outputs w
 test("accepted Goal requirements keep original criterion details expandable without becoming current completion", () => {
   const value = item();
   value.goal.acceptance_criteria = [
-    { criterion_id: "legacy-read-criterion", statement: "能够查看原字段", decision_method: "inspection",
+    { goal_id: "goal-a", criterion_id: "legacy-read-criterion", statement: "能够查看原字段", decision_method: "inspection",
       pass_condition: "原约束、输入和输出逐项显示", target: { value: 90, unit: "分" }, required_evidence: ["inspection", "original-report"] },
-    { criterion_id: "c-object", statement: "Object target", decision_method: "measurement", pass_condition: "Verified",
+    { goal_id: "goal-a", criterion_id: "c-object", statement: "Object target", decision_method: "measurement", pass_condition: "Verified",
       target: { min: 1, max: 3 }, required_evidence: [] },
   ];
   const html = render(value, { artifactHtml: "<h3>关联结果</h3><article>Artifact owner</article>" });

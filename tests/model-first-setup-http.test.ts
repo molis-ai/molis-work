@@ -34,8 +34,9 @@ async function withHost(run: (host: {
   let server: Server | undefined;
   try {
     await prepareHome?.(path.join(root, "home"));
-    server = createMolisWorkWebServer({ homeDirectory: path.join(root, "home"), controlToken });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const started = createMolisWorkWebServer({ homeDirectory: path.join(root, "home"), controlToken });
+    server = started;
+    await new Promise<void>((resolve) => started.listen(0, "127.0.0.1", resolve));
     const address = server.address();
     assert.ok(address && typeof address === "object");
     const origin = `http://127.0.0.1:${address.port}`;

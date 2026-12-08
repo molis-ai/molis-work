@@ -102,7 +102,7 @@ test("S-prompt-commands: PW-4 a plugin reads the person's own commands only on t
     await assert.rejects(client.invoke({ actor_id: "owner", project_id: "project-a", audience, principal: simulatedPrincipal(audience, "owner"), permissions: [PROMPT_COMMANDS_READ_PERMISSION] }, personalPromptCommandsCapability, {}),
       { code: "actions.forbidden" }, `${audience}: only plugins are offered the person's own commands`);
   }
-  const allowed = await client.invoke(holding, personalPromptCommandsCapability, {});
+  const allowed = await client.invoke(holding, personalPromptCommandsCapability, {}) as { commands: readonly { name: string }[] };
   assert.deepEqual(allowed.commands.map(one => one.name), ["tests"]);
   // What the call carries does not stand in for the person's allow, either way: the stored allow is the plugin's (batch 113 P 0a).
   assert.deepEqual(((await client.invoke(bare, personalPromptCommandsCapability, {})) as { commands: readonly { name: string }[] }).commands.map(one => one.name), ["tests"]);
@@ -152,7 +152,7 @@ test("S-prompt-commands: PW-4 PW-6 a project's commands go only to a plugin the 
       { code: "actions.forbidden" }, `${audience}: only plugins are offered a project's commands`);
   }
   await assert.rejects(client.invoke(holding, projectPromptCommandsCapability, { workspace_id: "elsewhere" }), { code: "actions.forbidden" }, "a folder that is not the current project's is refused");
-  const allowed = await client.invoke(holding, projectPromptCommandsCapability, { workspace_id: "work" });
+  const allowed = await client.invoke(holding, projectPromptCommandsCapability, { workspace_id: "work" }) as { commands: readonly { name: string }[] };
   assert.deepEqual(allowed.commands.map(one => one.name), ["tests"]);
   // PW-6 (batch 113 P 0a): the permission the action lists no longer decides a plugin's call; one not holding it reads by the scope default.
   assert.deepEqual(((await client.invoke(bare, projectPromptCommandsCapability, { workspace_id: "work" })) as { commands: readonly { name: string }[] }).commands.map(one => one.name), ["tests"]);

@@ -27,7 +27,7 @@ test("RAC-162 every word the Schedule page says has a stable key with both langu
   assert.deepEqual(forwarding.map(({ file, text }) => `${file}: ${text.trim()}`), [], "no browser code hands a word it did not choose from the table to the translator");
   const used = new Set<string>(calls.map(call => call.key));
   assertPageWords("schedule", used);
-  const html = withPageText("en", ["schedule"], () => renderScheduleWorkbench({ route_prefix: "/p", jobs: [], tasks: [], primitives: { escape: String, icon: name => name, formatDate: String } }));
+  const html = withPageText("en", ["schedule"], () => renderScheduleWorkbench({ route_prefix: "/p", jobs: [], tasks: [], primitives: { escape: String, icon: name => name, text: String, formatDate: String } }));
   assert.ok(html.includes(pageText("en", "schedule")("schedule.action.new")), "the server-drawn page speaks through the translator");
   assert.doesNotMatch(html, /[一-鿿]/u, "no Chinese is drawn into the page directly");
 });

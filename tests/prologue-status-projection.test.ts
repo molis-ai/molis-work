@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { PrologueAgentAdapter, type PrologueRuntimePort, type PrologueRestoredSession, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
+import { PrologueAgentAdapter, type PrologueRuntimePort, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
 
 const owner = { project_id: "status-board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "status-install", actor_id: "person" };
 const frozen = { role_id: "reader", execution: "read-only" as const, model_id: "fixture", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null };
 const ref = { session_id: "status-session", runtime_id: "prologue" };
-type SavedRun = NonNullable<Awaited<ReturnType<NonNullable<PrologueRuntimePort["sessions"]["restore"]>>>>["runs"][number];
+type PrologueRestoredSession = NonNullable<Awaited<ReturnType<NonNullable<PrologueRuntimePort["sessions"]["restore"]>>>>;
+type SavedRun = PrologueRestoredSession["runs"][number];
 const savedFrozen: SavedRun["frozen"] = { ...frozen, workspace: "none" };
 
 test("warm status reads the current phase after an asynchronous step board lookup", async () => {
@@ -21,7 +22,7 @@ test("warm status reads the current phase after an asynchronous step board looku
       readStepBoard: async () => { enter(); await held; return undefined; },
       startAgentRun: async () => ({
         run: { ref: { id: "warm-run" }, subscribe: listener => { emit = listener; return () => {}; }, cancel: async () => {} },
-        control: { state: "running", stop: () => {}, pause: () => {}, resume: () => {}, steer: () => {}, subscribe: () => () => {} },
+        control: { state: "running", stop: () => {}, pause: () => {}, resume: () => {}, steer: async () => ({ steerId: "steer-1", replayed: false }), subscribe: () => () => {} },
       }),
       shutdown: async () => {},
     },
@@ -53,7 +54,7 @@ for (const scenario of [
 ] as const) {
   test(`cold status matches detail recovery: ${scenario.name}`, async () => {
     let restores = 0, starts = 0, modelReads = 0;
-    const run: PrologueRestoredSession["runs"][number] = { ref: { session_id: ref.session_id, run_id: "last" }, frozen, task: "saved task", started_at: "2026-09-30T00:00:00Z",
+    const run: PrologueRestoredSession["runs"][number] = { ref: { session_id: ref.session_id, run_id: "last" }, frozen: savedFrozen, task: "saved task", started_at: "2026-09-30T00:00:00Z",
       terminal: !("interrupted" in scenario), events: (scenario.events ?? []) as PrologueEvent[],
       ...("stop" in scenario ? { stop_intent: scenario.stop } : {}) };
     const saved: PrologueRestoredSession = { title: "原会话", owner, runs: scenario.events ? [run] : [],
@@ -80,7 +81,7 @@ for (const scenario of [
 
 test("status reads only the latest projection and keeps full history available on demand", async () => {
   let restores = 0;
-  const runs = Array.from({ length: 100 }, (_, i) => ({ ref: { session_id: ref.session_id, run_id: "run-" + i }, frozen,
+  const runs = Array.from({ length: 100 }, (_, i) => ({ ref: { session_id: ref.session_id, run_id: "run-" + i }, frozen: savedFrozen,
     task: "历史 " + i, started_at: "2026-09-30T00:00:00Z", terminal: true,
     events: [{ type: "text-delta", text: "保存的正文 " + i }, { type: "completed" }] as PrologueEvent[] }));
   const adapter = new PrologueAgentAdapter({ modelConfiguration: async () => { throw new Error("passive read"); }, runtime: {

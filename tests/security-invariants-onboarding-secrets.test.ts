@@ -356,7 +356,7 @@ test("S-onboarding-secret-hold rejected beforeEffect leaves zero staged text fil
   revokeAtBeforeEffect = true;
   try {
     for (const decision of ["raw", "strip"] as const) {
-      const res = await fetch(`${served.origin}/api/onboarding/context/${encodeURIComponent(id)}/secret`, {
+      const res: Response = await fetch(`${served.origin}/api/onboarding/context/${encodeURIComponent(id)}/secret`, {
         method: "POST",
         headers: {
           origin: served.origin,
@@ -411,7 +411,7 @@ test("S-onboarding-secret-hold rejected beforeEffect leaves zero staged text fil
       return "# 项目背景\n已合并脱敏材料 [S1] [S2]";
     },
   });
-  startContextJourney(dir, idRun, { model: slowModel });
+  startContextJourney(dir, idRun, { model: slowModel, withCatalog: async (_o, use) => use({} as never) });
   for (let i = 0; i < 40; i++) {
     const cur = await served.web.get<JourneyView>(`/api/onboarding/context/${idRun}`);
     if (cur.sources.find(s => s.kind === "files")?.held_secrets?.length) break;

@@ -8,7 +8,7 @@ import { AGENT_PROMPT_MAX_CHARS } from "@molis-ai/molis-work-contracts/services/
 const env = () => ({ MOLIS_WORK_TEXT_API_KEY: "private-fixture-key", MOLIS_WORK_TEXT_BASE_URL: "https://model.example/v1", MOLIS_WORK_TEXT_API_FORMAT: "openai-chat-completions", MOLIS_WORK_TEXT_MODEL: "chosen-model" });
 type Resolver = NonNullable<HostTextOptions["resolveInference"]>;
 type Client = Awaited<ReturnType<Resolver>>;
-const resolver = (completeText: Client["completeText"]): Resolver => async () => ({ completeTextResult: async input => ({ value: await completeText(input), configuredModel: input.model,
+const resolver = (completeText: Client["completeText"]): Resolver => async () => ({ completeTextResult: async (input: Parameters<Client["completeText"]>[0]) => ({ value: await completeText(input), configuredModel: input.model,
   state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [] }) } as unknown as Client);
 
 test("B42-F01 HostCompleteText hands back the complete model and usage receipt once, without the text", async () => {
@@ -33,6 +33,7 @@ test("B42-F01 HostCompleteText hands back the complete model and usage receipt o
     async completeText() { assert.fail("the Host must request the receipt"); },
     async generateImages() { assert.fail("text inference must not generate images"); },
     async evaluateTypeSafe() { assert.fail("text inference must not invoke TypeSafe"); },
+    async probeModel() { assert.fail("text inference must not probe models"); },
   }) })!;
   const receipts: HostTextReceipt[] = [];
   const onReceipt = (receipt: HostTextReceipt) => { receipts.push(receipt); };

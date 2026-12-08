@@ -137,12 +137,12 @@ test("MEM-20 with form off the assistant still turns a memory off; turning it on
   prefs({ form: false });
   const disabled = await memory.disable({ ...at(first), operation_id: "off-disable", reason: "assistant" });
   assert.ok(disabled.disabled);
-  await assert.rejects(memory.resume({ ...at(disabled), operation_id: "off-resume" }), undefined, "turning it on again is not forgetting");
-  await assert.rejects(memory.update({ ...at(third), operation_id: "off-update", change: { text: "Rewritten convention" } }), undefined, "an edit still needs form");
-  prefs({ form: false, consumers: { assistant: false } });
-  await assert.rejects(memory.disable({ ...at(third), operation_id: "off-revoked", reason: "assistant" }), undefined, "the consumer's own grant still applies");
+  await assert.rejects(memory.resume({ ...at(disabled), operation_id: "off-resume" }), Error, "turning it on again is not forgetting");
+  await assert.rejects(memory.update({ ...at(third), operation_id: "off-update", change: { text: "Rewritten convention" } }), Error, "an edit still needs form");
+  prefs({ form: false, consumers: { ...defaultPrefs("project", "reviewed").consumers, assistant: false } });
+  await assert.rejects(memory.disable({ ...at(third), operation_id: "off-revoked", reason: "assistant" }), Error, "the consumer's own grant still applies");
   // The same refused calls pass once form and the grant are back: what refused them was the switch, nothing else.
-  prefs({ form: true, consumers: { assistant: true } });
+  prefs({ form: true, consumers: { ...defaultPrefs("project", "reviewed").consumers, assistant: true } });
   assert.equal((await memory.resume({ ...at(disabled), operation_id: "on-resume" })).disabled, undefined);
   assert.equal((await memory.update({ ...at(third), operation_id: "on-update", change: { text: "Rewritten convention" } })).text, "Rewritten convention");
 });

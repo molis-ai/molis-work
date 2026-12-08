@@ -28,7 +28,7 @@ test("SAI-03/07: public child source localizes empty notices without replacing o
   assert.equal(shown.summary, "Translated notice.task-unavailable");
 });
 const data = (target: string, phase: AgentSubagentConversation["phase"] = "completed"): AgentSubagentConversation => ({
-  child: { subagent_id: target, parent_run: { session_id: "parent", run_id: "parent-run" }, child_run: { session_id: target, run_id: `${target}-r1` }, role_id: "writer", task: target, state: "completed", result: "kept", workspace_path: null },
+  child: { subagent_id: target, parent_run: { session_id: "parent", run_id: "parent-run" }, child_run: { session_id: target, run_id: `${target}-r1` }, role_id: "writer", execution: "workspace-write", task: target, state: "completed", result: "kept", workspace_path: null },
   phase, messages: [], questions: [], approvals: [],
 });
 function fixture() {
@@ -48,7 +48,7 @@ test("SAI-04/10/11: an accepted late A settles only A's submitted draft; remount
   const f = fixture(), source = createAgentSubtaskSource(f.ports), a = await f.view(source, "A"), b = await f.view(source, "B");
   const inputA = source.composer(a), inputB = source.composer(b);
   await inputA.draft.adapter.write("sent A"); await inputB.draft.adapter.write("kept B");
-  const send = inputA.submit({ text: "sent A", materials: [], controls: {}, request_id: "request-a" }, signal());
+  const send = inputA.submit({ text: "sent A", materials: [], controls: {}, request_id: "request-a" }, signal(), () => {});
   // Wait for the transport, after the original request was durably retained.
   while (!f.posts()) await new Promise(resolve => setTimeout(resolve, 1));
   await inputA.draft.adapter.write("new A after send");
@@ -87,7 +87,7 @@ test("SAI-04/11: a late receipt loses its CAS to a newer draft in another page a
     return compare(key, expected, value);
   } } });
   const view = await f.view(source, "A"), input = source.composer(view);
-  const sending = input.submit({ text: "first", controls: {}, materials: [], request_id: "late" }, signal());
+  const sending = input.submit({ text: "first", controls: {}, materials: [], request_id: "late" }, signal(), () => {});
   while (!f.posts()) await new Promise(resolve => setTimeout(resolve, 1)); f.release();
   while (!held) await new Promise(resolve => setTimeout(resolve, 1));
   const other = createAgentSubtaskSource(f.ports), otherInput = other.composer(await f.view(other, "A"));
@@ -207,7 +207,7 @@ test("B59-FIX-02: closing during a stale input CAS preserves the other page's dr
   const source = createAgentSubtaskSource(f.ports), first = source.composer(await f.view(source, "A"));
   const other = createAgentSubtaskSource(f.ports), latest = other.composer(await f.view(other, "A"));
   await first.draft.adapter.write("old input");
-  const sending = first.submit({ text: "old input", materials: [], controls: {}, request_id: "closed-input" }, life.signal);
+  const sending = first.submit({ text: "old input", materials: [], controls: {}, request_id: "closed-input" }, life.signal, () => {});
   await entered.promise;
   try { await latest.draft.adapter.write("the other page's input"); }
   finally { life.abort(); release.resolve(); }
@@ -229,7 +229,7 @@ test("B59-FIX-02: submitting a restored draft preserves another page's edit save
     assert.equal(input.kind, "continue"); sent.push(input.text);
     return { state: "applied", run: input.child_run };
   };
-  assert.equal((await first.submit({ text: "restored input", materials: [], controls: {}, request_id: "restored-input" }, signal())).state, "sent");
+  assert.equal((await first.submit({ text: "restored input", materials: [], controls: {}, request_id: "restored-input" }, signal(), () => {})).state, "sent");
   assert.deepEqual(sent, ["restored input"]);
   assert.equal(await latest.draft.adapter.read(signal()), "the other page's input");
   assert.equal((await f.view(other, "A")).pending, undefined);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import test from "node:test";
-import type { ActionCallContext, ActionClient, ActionSceneBinding, ActionSceneUsage, ActionSceneView, ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionCallContext, ActionClient, ActionExecutionContext, ActionSceneBinding, ActionSceneUsage, ActionSceneView, ActionView, ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { INBOX_NEXT_SCENE_ID } from "@molis-ai/molis-work-plugin-inbox";
 import { createFeedSceneRuntime, feedCaptureContent, feedCaptureScene, feedCaptureSubjectRevision, feedInformationPlanContext, feedInformationPlanData, type FeedApplication, type FeedItemRecord } from "@molis-ai/molis-work-plugin-feed";
@@ -20,7 +20,7 @@ installHostUiText();
 const inboxOwner = registeredBuiltinText(inboxManifest);
 assert.ok(inboxOwner);
 const inInbox = <T>(locale: "zh" | "en", run: () => T): T => runWithLocale(locale, () => runWithRegisteredText(inboxOwner, run));
-const caller = { actor_id: "tester", project_id: PROJECT, permissions: ["feed:read", "feed:write", "inbox:read", "inbox:write"] } as never;
+const caller = { actor_id: "tester", project_id: PROJECT, permissions: ["feed:read", "feed:write", "inbox:read", "inbox:write"] } as unknown as ActionExecutionContext;
 const FUNCTION = { capability_id: "functions.rule.rule-a", provider_id: "system.functions" } as const;
 
 const itemOf = (revision: number, title = "标题"): FeedItemRecord => ({ item_id: "item-1", revision, title, summary: "摘要", body: null, materials: [] }) as never;
@@ -113,8 +113,8 @@ function inboxRuntime(over: { entry?: (id: string) => ReturnType<typeof entry>; 
 
 test("FI-1 RAC-482 Inbox binds only a published rule, and unbinding pauses the binding it has", async () => {
   const runtime = inboxRuntime({ capabilities: [action(FUNCTION)] });
-  await assert.rejects(runtime.ports.writeJudgment!("unknown-rule", caller), { code: "actions.binding_invalid" });
-  assert.deepEqual(runtime.bound, []);
+  await assert.rejects(async () => await runtime.ports.writeJudgment!("unknown-rule", caller), { code: "actions.binding_invalid" });
+  assert.deepEqual(runtime.bound, [] as ActionSceneBinding[]);
   assert.deepEqual(await runtime.ports.writeJudgment!("rule-a", caller), { function_key: "rule-a" });
   assert.equal(runtime.bound.length, 1);
   assert.deepEqual({ id: runtime.bound[0]!.binding_id, scene: runtime.bound[0]!.scene_id, version: runtime.bound[0]!.scene_version, fn: runtime.bound[0]!.function, enabled: runtime.bound[0]!.enabled },
@@ -392,7 +392,7 @@ test("C-09 ExtensionHost MessagePort callbacks correlate 1:1 per entry so a revo
   let revokedA = false;
   let effectAChecks = 0;
   let effectBChecks = 0;
-  const callerA: ActionCallContext = {
+  const callerA: ActionExecutionContext = {
     ...(caller as object),
     actor_id: "runtime:mcp-a",
     validate_authority: async () => {
@@ -400,13 +400,13 @@ test("C-09 ExtensionHost MessagePort callbacks correlate 1:1 per entry so a revo
       if (revokedA) throw Object.assign(new Error("revoked"), { code: "mcp.action_revoked" });
     },
   } as never;
-  const callerB: ActionCallContext = {
+  const callerB: ActionExecutionContext = {
     ...(caller as object),
     actor_id: "web-user",
     validate_authority: async () => { effectBChecks++; },
   } as never;
   const abortC = new AbortController();
-  const callerC: ActionCallContext = {
+  const callerC: ActionExecutionContext = {
     ...(caller as object),
     actor_id: "web-user",
     signal: abortC.signal,

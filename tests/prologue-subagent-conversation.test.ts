@@ -215,7 +215,7 @@ test("subtask original requests deliver once, continue the same child and surviv
     assert.equal(currentParent.turns.filter(turn => turn.text === "PARENT_READ_RESULTS_59").length, 1);
     assert.ok(currentParent.turns.some(turn => turn.kind === "notice" && turn.text === "Continued child completed."));
     assert.ok(currentParent.turns.some(turn => turn.kind === "notice" && turn.text === "Retried child completed."));
-    assert.ok(f.requests.slice(before).some(request => userTexts(request).some(body => body.includes(`run ${after.child_run.run_id}`))), `model report for ${after.child_run.run_id}`);
+    assert.ok(f.requests.slice(before).some(request => userTexts(request).some(body => body.includes(`run ${after.child_run!.run_id}`))), `model report for ${after.child_run!.run_id}`);
     assert.ok(f.requests.slice(before).some(request => userTexts(request).some(body => body.includes("SELF_WAIT_PROTOCOL"))), "self-injection stays in the model's original input");
     assert.ok(currentParent.turns.some(turn => turn.notice === "peer-update" && turn.text === ""));
     assert.ok(currentParent.turns.every(turn => !turn.text.includes("SELF_WAIT_PROTOCOL")));
@@ -230,8 +230,8 @@ test("subtask original requests deliver once, continue the same child and surviv
     for (const [id, text] of [[child.child_run!.run_id, legacyTask], [retried.child_run!.run_id, legacyRetry]]) {
       const ref = { kind: "run", id, revision: 1 } as const;
       const raw = await legacySession.replay(ref);
-      await legacySession.adoptRun(ref, raw.map(event => event.type === "prompt" && event.role === "user" && event.source === undefined && event.steerId === undefined && event.carried === undefined ? { ...event, text } : event));
-      assert.ok((await legacySession.replay(ref)).some(event => event.type === "prompt" && event.text === text), "raw history stays readable through the original SDK");
+      await legacySession.adoptRun(ref, raw.map((event: { type: string; role?: string; source?: unknown; steerId?: unknown; carried?: unknown; text?: string }) => event.type === "prompt" && event.role === "user" && event.source === undefined && event.steerId === undefined && event.carried === undefined ? { ...event, text } : event));
+      assert.ok((await legacySession.replay(ref)).some((event: { type: string; text?: string }) => event.type === "prompt" && event.text === text), "raw history stays readable through the original SDK");
     }
     await legacyRuntime.shutdown();
     const legacyBytes = await inspector.storage.readSecure({ kind, id: parent.ref.session_id });
@@ -283,7 +283,7 @@ test("business subagent's first run binds its own action session and keeps write
     const manifest: AgentManifest = { roles: [{ role_id: "parent", name: "Parent", workspace: "business", execution: "operate", host_tools: [...BUSINESS_HOST_TOOLS, ...BUSINESS_SUBAGENT_HOST_TOOLS], prompts: [] }],
       prompts: [{ prompt_id: "child", version: 1 }], subagents: { parent_role_ids: ["parent"], roles: [{ role_id: "child", name: "Child", execution: "operate", host_tools: [...BUSINESS_HOST_TOOLS] }] } };
     const prompts: AgentPromptText[] = [{ prompt_id: "child", version: 1, body: "Use the available business actions to finish the assigned task." }];
-    const session = await f.adapter.createSession({ ...owner, title: "Business", workspace: "business" });
+    const session = await f.adapter.createSession({ ...owner, title: "Business", workspace: "business", role_id: "parent" });
     const parent = await f.host.start("prologue", { ...owner, session, workspace: "business", role_id: "parent", task: "Delegate one business operation.", action_gateway: true },
       { manifest, prompts, authorizedDirectories: [], actions: async (_runtime, _validate, target) => { assert.ok(target); return client(target.session_id); } });
     await f.until(async () => (await f.adapter.subagents!.list(parent.ref))[0]?.state === "completed");
@@ -508,9 +508,10 @@ test("stopping or failing to read one SDK child leaves its sibling able to recei
     const aSession = a.child_run.session_id, bSession = b.child_run.session_id;
     let holdNext = false, blocked = false;
     const fault = t.mock.method(prototype, "get", async function (this: typeof probe.storage, ref: Parameters<typeof readStorage>[0]) {
-      if (ref.kind.endsWith("~sessions")) {
-        if (ref.id === aSession) throw new Error("A's original session cannot be read");
-        if (ref.id === bSession && holdNext) {
+      const target = ref as { kind: string; id: string };
+      if (target.kind.endsWith("~sessions")) {
+        if (target.id === aSession) throw new Error("A's original session cannot be read");
+        if (target.id === bSession && holdNext) {
           holdNext = false;
           blocked = true;
           await releaseRead.promise;

@@ -46,7 +46,7 @@ const read = (path: string) => readFileSync(join(ROOT, path), "utf8");
 /** The built-in plugins' definitions, each carrying its own instructions and Agent prompts, which the Host registers while it runs (PG-051). */
 const DEFINITIONS = BUILTIN_DEFINITIONS;
 /** Every prompt that reaches the register: the Host's own at start, and what each definition carries while it runs. */
-const registeredPrompts = () => new Map([
+const registeredPrompts = () => new Map<string, { readonly version: number; readonly body: string; readonly body_by_locale?: Readonly<Record<string, string>>; readonly override_policy?: string }>([
   ...builtinRegistrations().flatMap(owner => owner.prompts.map(prompt => [`${owner.owner_id}/${prompt.prompt_id}`, prompt] as const)),
   ...DEFINITIONS.flatMap(definition => [...definition.instructions ?? [], ...definition.agent_prompts ?? []]
     .map(prompt => [`${definition.manifest.plugin_uuid}/${prompt.prompt_id}`, prompt] as const)),

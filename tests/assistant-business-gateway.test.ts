@@ -113,7 +113,7 @@ test("APR-07/12: a real business review restores its saved person source without
     assert.deepEqual(receipt.source, { kind: "person", actor_id: "web-user" });
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
     await f.adapter.close(); f.queue.close();
-    restored = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: history });
+    restored = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: history, modelConfiguration: async () => null });
     await history.refresh("project");
     const saved = history.get(pending.review_id), decision = history.receipt(pending.review_id);
     assert.deepEqual(saved?.reference, original.reference); assert.deepEqual(saved?.document, original.document);
@@ -205,7 +205,7 @@ test("APR-08: accepting stop blocks an approved business call while the stop int
         if (args[0].capability_id === write.capability_id) {
           const run = f.queue.get(reviewId!)!.run!;
           stopping = f.adapter.withEffect({ beforeEffect: async () => { entered.resolve(); await release.promise; }, assert_current() {} },
-            () => f.adapter.control({ ...run, runtime_id: "prologue" }, { kind: "stop" }));
+            () => f.adapter.control(run, { kind: "stop" }));
           await entered.promise;
           assert.equal(args[2]?.aborted, false, "the stop intent has not reached the SDK cancellation yet");
           invoked.resolve();
@@ -299,7 +299,7 @@ for (const decision of ["approve", "reject"] as const) test(`APR-07/12: ordinary
     await new Promise(resolve => setTimeout(resolve, 20)); assert.equal(closed, false, "the accepted decision retains its original owner and storage");
     release.resolve(); const receipt = await answering; await closing;
     assert.deepEqual(receipt.source, { kind: "person", actor_id: "person" }); assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
-    restored = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: history });
+    restored = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: history, modelConfiguration: async () => null });
     await history.refresh("project");
     assert.equal(history.receipt(review.review_id)?.status, decision === "approve" ? "approved" : "rejected");
     assert.deepEqual(history.receipt(review.review_id)?.source, { kind: "person", actor_id: "person" });
@@ -782,7 +782,7 @@ test("APR-08/11: an owner reply after adapter shutdown cannot write through its 
     await entered.promise;
     await f.service.control(sent.work.work_id, { kind: "stop" });
     await f.adapter.close();
-    next = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: history });
+    next = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: history, modelConfiguration: async () => null });
     returnReceipt.resolve();
     await until(() => f.store.unsettled("web-user", sent.work.work_id).some(change => change.state === "completed") || undefined, "the old action owner's reply");
     await history.refresh(f.project.project_id);
@@ -1979,7 +1979,7 @@ test("PEQ-01: the project layer of a project work is the project's guidance, rea
 
     const [layer] = await assistantProjectPrompts(host, work);
     assert.equal(layer?.prompt_id, "project-guidance"); assert.match(layer!.body, /保留源文件/);
-    assert.deepEqual(settled.map(row => [row.capability_id, row.path, row.actor_id, row.ok]), [["projects.guidance.read", undefined, "web-user", true]], "one platform action, no typed capability");
+    assert.deepEqual(settled.map(row => [row.capability_id, (row as { path?: unknown }).path, row.actor_id, row.ok]), [["projects.guidance.read", undefined, "web-user", true]], "one platform action, no typed capability");
 
     settled.length = 0; removed = true;
     const [kept] = await assistantProjectPrompts(host, work);
@@ -2143,7 +2143,7 @@ test("RAC-61/62: an unreadable work keeps its job waiting, storage recovery fini
   try {
     const jobs = jobActions({ value: "completed" });
     f.local.actionRegistry(f.project).registerProvider(jobs.provider);
-    const session = await f.adapter.createSession({ project_id: f.project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "web-user", title: "Work" });
+    const session = await f.adapter.createSession({ project_id: f.project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "web-user", title: "Work", workspace: "business", role_id: "assistant" });
     const work = f.store.create({ actor_id: "web-user", title: "Work", scope: { kind: "project", project_id: f.project.project_id }, project_ref: f.project, origin: null });
     const works = f.adapter.collaboration!.boards!;
     const { taskboard_id } = await works.open({ session_id: session.session_id, title: "Work" });

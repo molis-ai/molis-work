@@ -21,7 +21,7 @@ test("RAC-146 every word the 灵光 page says has a stable key with both languag
   assert.deepEqual(scan.dynamicCalls.filter(call => owns(call.file)), [], "all dynamic stable-key choices are enumerated by the real scanner");
   const used = new Set<string>(calls.map(call => call.key));
   assertPageWords("lingguang", used);
-  const html = withPageText("en", ["lingguang"], () => renderLingguangWorkbench({ primitives: { escape: String } }));
+  const html = withPageText("en", ["lingguang"], () => renderLingguangWorkbench({ primitives: { escape: String, text: pageText("en", "lingguang") } }));
   assert.ok(html.includes(pageText("en", "lingguang")("lingguang.action.capture")), "the server-drawn page speaks through the translator");
   assert.doesNotMatch(html, /[一-鿿]/u, "no Chinese is drawn into the page directly");
 });

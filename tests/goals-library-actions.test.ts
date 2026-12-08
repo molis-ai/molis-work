@@ -8,6 +8,7 @@ import { GOALS_PLUGIN_ID, goalsActions } from "@molis-ai/molis-work-plugin-goals
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { callerPlugin, projectPluginCaller, type CallerPlugin } from "./fixtures/plugin-callers.js";
 import { goalApplicationOf } from "./fixtures/goal-application.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 async function fixture(projectId: string, plugin?: CallerPlugin) {
   const home = await mkdtemp(join(tmpdir(), "goals-library-actions-"));
@@ -18,7 +19,7 @@ async function fixture(projectId: string, plugin?: CallerPlugin) {
   // The management entries act as the person on this machine (§9.5 #6).
   const caller: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: ref.project_id,
     permissions: ["goals:read", "goals:write"], user_action: { source: "management", conversation_ref: "local-cli", message_ref: "explicit-command" } };
-  return { home, ref, host, caller, client: host.actionClient(ref), block: (id?: string) => { denied = id; },
+  return { home, ref, host, caller, client: typedActionClient(host.actionClient(ref)), block: (id?: string) => { denied = id; },
     close: async () => { await host.close(); await rm(home, { recursive: true, force: true }); } };
 }
 

@@ -44,15 +44,15 @@ test("real Plugin executor binds unknown Agent declarations and rejects forged o
   let modelCalls = 0;
   const modelEndpoint = await loopbackModel(t, async () => { modelCalls++; return cogniaModelResponse("Original owner result"); });
   const composition = composeAgentHost({ localHost: { registerAction: local.registerAction.bind(local), client: local.client.bind(local) } as any,
-    workspaceFor: () => ({ workspace_id: "workspace", canonical_path: home, realpath_verified: true }),
+    workspaceFor: () => ({ workspace_id: "workspace", canonical_path: home, realpath_verified: true, display_name: "workspace" }),
     prologue: { boardPermission: sameProjectBoards, storageRoot: join(home, "runtime"), modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" } });
   const contexts: PluginStartContext[] = [], definitions: PluginDefinition[] = [];
   let stopWait: Promise<void> | undefined, stopEntered = () => {};
   const make = (plugin_id: string) => {
-    const definition: PluginDefinition = { manifest: { plugin_uuid: plugin_id, version: "1.0.0", name: "Unknown agent", kind: "app",
+    const definition: PluginDefinition = { manifest: { plugin_uuid: plugin_id, name: "Unknown agent", kind: "app",
       publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
       permissions: [], capabilities: { provides: []}, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-      agent: { roles: [{ role_id: "private-reader", execution: "read-only", prompts: ["reader"], host_tools: [] }], prompts: [{ prompt_id: "reader", version: 1 }] } },
+      agent: { roles: [{ role_id: "private-reader", name: "Private Reader", execution: "read-only", prompts: ["reader"], host_tools: [] }], prompts: [{ prompt_id: "reader", version: 1 }] } },
       agent_prompts: [{ prompt_id: "reader", version: 1, body: "Answer from supplied context only.", layer: "role" }],
       async start(context) { contexts.push(context); return { kind: "app" }; },
       async stop() { if (plugin_id === "a30d53cd-22ad-4f7f-9b41-45e9c9d06f6a") { stopEntered(); await stopWait; } } };

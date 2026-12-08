@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DEMO_PROJECT_ID } from '@molis-ai/molis-work-app-local-host';
 import { openGoalBrowser } from './fixtures/goal-browser.js';
-import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
 import { boardSnapshot } from "./fixtures/goal-application.js";
 
 for (const [width,height] of [[1024,400],[390,500]]) {

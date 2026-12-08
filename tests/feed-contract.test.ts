@@ -58,7 +58,7 @@ test("GitHub, Gmail and RSS fixtures all write FeedItem first and attention sepa
           summary: fixture.message.summary,
           body: fixture.message.body,
           occurredAt: now,
-          attention: fixture.creates_attention,
+          attention: fixture.creates_attention as Parameters<typeof feed.ingestItem>[0]["attention"],
         });
       });
       assert.equal(ingested.every((result) => result.created), true);

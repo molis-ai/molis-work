@@ -9,6 +9,7 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import { SCHEDULE_ACTION_PERMISSIONS, handleScheduleTaskWakeup, scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { molisWorkHostProjectReference, runningPartitionPlatformServices } from "@molis-ai/molis-work-app-local-host";
 import { openScheduleDatabase } from "./fixtures/schedule-runtime.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 test("SYS-15 12-06 §5.1 Schedule isolated page creates, edits, pauses, reopens, resumes, and irreversibly deletes with danger confirmation", { timeout: 90_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
@@ -85,7 +86,7 @@ test("SCC-01 96-2: an open task's detail shows the round that just failed and wh
   const child = await pluginFrameBrowser(t, browser, "schedule");
   const ref = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: browser.projectId! });
   const caller: ActionCallContext = { actor_id: "browser-test", project_id: browser.projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS };
-  const actions = browser.localHost!.actionClient(ref);
+  const actions = typedActionClient(browser.localHost!.actionClient(ref));
   // One-off tasks due shortly: their rounds run for real (this Home has no model, so each fails and says why).
   const soon = async (title: string, seconds: number) => (await actions.invoke(caller, scheduleActions.createTask,
     { title, instructions: "Read the project", repeat: "none", at: new Date(Date.now() + seconds * 1000).toISOString() })).task;
@@ -161,7 +162,7 @@ test("BL-schedule-one-off-detail editing a real one-off task says the day and ti
   const child = await pluginFrameBrowser(t, browser, "schedule");
   const ref = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: browser.projectId! });
   const caller: ActionCallContext = { actor_id: "browser-test", project_id: browser.projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS };
-  const actions = browser.localHost!.actionClient(ref);
+  const actions = typedActionClient(browser.localHost!.actionClient(ref));
   // Made the way a risk's review makes one: by Schedule's action, with a day and a time. Nothing on the page is marked by hand.
   const at = new Date(); at.setDate(at.getDate() + 2); at.setHours(14, 35, 0, 0);
   const once = (await actions.invoke(caller, scheduleActions.createTask, { title: "Review the risk", instructions: "Read the risk", repeat: "none", at: at.toISOString() })).task;
@@ -206,7 +207,7 @@ test("BL-schedule-view-refresh-followups the open page follows changes made thro
   const ref = molisWorkHostProjectReference({ databasePath: browser.databasePath, projectId: browser.projectId! });
   // The changes below come through Schedule's actions as the Assistant's or an MCP client's would, not through the page.
   const caller: ActionCallContext = { actor_id: "browser-test", project_id: browser.projectId!, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS };
-  const actions = browser.localHost!.actionClient(ref);
+  const actions = typedActionClient(browser.localHost!.actionClient(ref));
   const daily = async (title: string, time: string) => (await actions.invoke(caller, scheduleActions.createTask, { title, instructions: "Read the project", time, notify_important: true })).task;
   const alpha = await daily("Alpha", "06:00"), beta = await daily("Beta", "07:00");
   const rename = (task: typeof alpha, title: string) => actions.invoke(caller, scheduleActions.updateTask, { task_id: task.task_id, title, instructions: "Read the project", time: task.clock_label, notify_important: true });

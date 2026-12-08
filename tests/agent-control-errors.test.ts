@@ -102,7 +102,7 @@ test("BL305-BUSY-02 Agent busy reaches the production Coding HTTP failure route 
     escapeHtml: (value: unknown) => String(value), translate: (value: string) => value,
     agentHost: { async invoke<Input, Output>(definition: { capability_id: string }, args: Input): Promise<Output> {
       const input = args as [AgentRunRef, AgentRunRef, AgentRunControl];
-      if (definition.capability_id === agent.readSession.capability_id) return await item.adapter.readSession(input[0]) as Output;
+      if (definition.capability_id === agent.readSession.capability_id) return await item.adapter.readSession(input[0] as unknown as Parameters<typeof item.adapter.readSession>[0]) as Output;
       if (definition.capability_id === agent.readRun.capability_id) return await item.adapter.read(input[1]) as Output;
       if (definition.capability_id === agent.controlRun.capability_id) {
         try { return await item.adapter.control(input[1], input[2]) as Output; } catch (error) { caught = error; throw error; }

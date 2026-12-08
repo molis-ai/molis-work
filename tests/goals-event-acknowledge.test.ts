@@ -29,7 +29,6 @@ const TOOL = (id: string) => {
   assert.ok(definition, `Goals declares ${id}`);
   return `molis_work_v1_action_${id}`;
 };
-const ACK = TOOL("goals.events.acknowledge");
 const NOTE = "先别动登录页，接口先做完";
 const SAID = "先做接口，登录页放到下一步";
 const ack = goalsActions.acknowledge.capability_id;
@@ -110,7 +109,7 @@ async function mcpRig(runtimeId: string, stable: string | null) {
     const running = new MolisWorkServer("runtime", { databasePath: project.database_path, projectId: project_id, webBaseUrl: "http://127.0.0.1:4173" },
       { homeDirectory, runtimeContext: { runtime_id: runtimeId, stable_work_context_id: stable, host_declares_stable: stable !== null } }, host);
     mcp = running;
-    const call = async (id: string, input: object) => JSON.parse(await running.callTool(TOOL(id), input));
+    const call = async (id: string, input: Record<string, unknown>) => JSON.parse(await running.callTool(TOOL(id), input));
     return { mcp: running, call, host, served, directory, actions, person, project_id, close };
   } catch (error) { await close({ error }); throw error; }
 }

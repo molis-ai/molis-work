@@ -39,7 +39,7 @@ test('Characters still lists the person\'s drafts in a Home that keeps the remov
 
 test('Shelf saves the last keystroke before returning and keeps a failed draft available to retry', { timeout: 60_000 }, async t => {
   const b = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!b) return;
-  const { navigate, command, sessionId, origin, projectId, click, evaluate, waitFor } = b;
+  const { navigate, command, sessionId, origin, projectId, evaluate } = b;
   const child = await pluginFrameBrowser(t,b,'shelf');
   const shelf = openTestShelfStore(b.homeDirectory);
   const a = await shelf.admit({ filename: '最后输入.md', bytes: Buffer.from('# A\n原文 A'), mime: 'text/markdown' });

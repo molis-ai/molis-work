@@ -129,7 +129,7 @@ test("APR-07/08/11: a real MCP pipe reuses an exact work authorization after res
     && queue.hasExactPermission(row.review_id)), "original MCP review did not appear");
   const settled = (ref: Awaited<ReturnType<typeof start>>["ref"]) => until(async () => {
     const view = await adapter.read(ref);
-    return ["completed", "failed", "cancelled", "stopped"].includes(view.phase) && !adapter.sessionTransitionPending(ref) ? view : undefined;
+    return ["completed", "failed", "cancelled", "stopped"].includes(view.phase) && !adapter.sessionTransitionPending(session) ? view : undefined;
   }, "MCP run did not settle");
   let run = await start();
   const review = await pending(run.ref.run_id);

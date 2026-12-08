@@ -45,7 +45,7 @@ test("packed SDK consumes the Host-frozen Character instructions and narrowed to
     const task = "Inspect the repository without changing files.";
     const starting = host.start("prologue", { ...owner, session, directory, task, role_id: "reader", character: { kind: "personal", character_id: "profile" } }, authority);
     await resolved.promise;
-    original.instructions = "LATER_UNPUBLISHED_EDIT"; original.host_tools.push("search");
+    original.instructions = "LATER_UNPUBLISHED_EDIT"; original.host_tools!.push("search");
     const handle = await starting;
     const view = await new Promise<AgentRunView>((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error("fixture did not finish")), 10_000); let off = () => {};

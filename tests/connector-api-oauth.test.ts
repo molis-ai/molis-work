@@ -163,7 +163,7 @@ test("B-12 a connection's read reports the exact account revision; an OAuth that
   const heard: string[] = [], unheard = onPlatformChange(directory, topic => heard.push(topic));
   const server = createServer(async (req, res) => {
     const url = new URL(req.url!, `http://${req.headers.host}`);
-    if (await handleConnectorApiMethodsHttp(req, res, url, directory)) return;
+    if (await handleConnectorApiMethodsHttp(req, res, url, directory, () => {}, () => {})) return;
     if (await handleConnectorConnectionsHttp(req, res, url, directory)) return;
     res.writeHead(404); res.end();
   });

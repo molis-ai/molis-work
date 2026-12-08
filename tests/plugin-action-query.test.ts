@@ -126,7 +126,7 @@ for (const target of ["query.command", "query.missing", "provider", "schema"] as
   s.host.actionRegistry(s.project.reference).registerProvider({ provider: { provider_id: "command", title: "Command", kind: "system" }, definitions: [command], handlers: [{ ...command, handle: () => ++commands }] });
   if (target === "provider") s.probe.target.current = { ...pagesContentActions.read, provider_id: "wrong" };
   else if (target === "schema") s.probe.target.current = { ...pagesContentActions.read, action: { ...pagesContentActions.read.action, input_schema: {} } } as typeof pagesContentActions.read;
-  else s.probe.target.current = { ...command, capability_id: target, operation: "query" };
+  else s.probe.target.current = { ...command, capability_id: target, operation: "query" } as typeof s.probe.target.current;
   if (target === "schema") await assert.rejects(s.client.invoke(s.caller, s.probe.action, {})); else await assert.rejects(s.read());
   assert.equal(commands, 0); assert.equal(s.probe.contexts.at(-1)!.services!.storage!.get("delivered"), null);
 });

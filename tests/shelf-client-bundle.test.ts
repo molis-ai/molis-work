@@ -47,7 +47,7 @@ test("RAC-164 every word the Shelf page's client and drawn list say has a stable
   // The chord words the module's own errors and the settings page's drawn page speak are the ones the bundle shows.
   assert.equal(pageText("zh", "shelf")("shelf.settings.hotkey-occupied"), HOTKEY_OCCUPIED);
   assert.equal(pageText("zh", "shelf")("shelf.settings.hotkey-recording"), HOTKEY_RECORDING);
-  const html = withPageText("en", ["shelf"], () => renderShelfWorkbench({ materials: [], results: [], clipboard: [], selected_id: null, primitives: { escape: String } }));
+  const html = withPageText("en", ["shelf"], () => renderShelfWorkbench({ materials: [], results: [], clipboard: [], selected_id: null, primitives: { escape: String, text: pageText("en", "shelf") } }));
   assert.ok(html.includes(pageText("en", "shelf")("shelf.ui.clipboard-history")), "the server draws the shipped label");
   assert.doesNotMatch(html, /[一-鿿]/u, "no Chinese is drawn into the list directly");
 });

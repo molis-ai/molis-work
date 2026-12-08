@@ -8,6 +8,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type WorkEv
 import { pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import { gatherWorkEvents, isWorkEventSource, workLineContains } from "@molis-ai/molis-work-service-mainline";
 import { backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 /*
  * The line of one project (specs/work-line §5, WLN-37, WLN-38): `mainline.line.read@1` asks every event registrant of the caller's
@@ -36,7 +37,7 @@ test("WLN-37, WLN-38 mainline.line.read puts an installed plugin's events on the
     event("due-late", "today", 5, { scheduled_at: at(18) }), event("due-soon", "today", 9, { scheduled_at: at(12), needs_attention: true }), event("due-none", "today", 15),
   ] });
   const rig = await backgroundRig(t, plugin, ["A"]);
-  const a = rig.project("A"), client = rig.host.actionClient(a);
+  const a = rig.project("A"), client = typedActionClient(rig.host.actionClient(a));
   const line = await client.invoke(person(a.project_id), mainlineActions.line, WINDOW);
   assert.deepEqual(line.issues, []);
   assert.deepEqual(line.events.map(row => [row.event_id, row.wing, row.rank]), [
@@ -73,7 +74,7 @@ test("WLN-37 a registrant that is off says nothing, one that cannot answer or an
   const plugin = backgroundPlugin(() => ({ source: SOURCE, tasks: [task("t1", ["e1"])] }));
   plugin.state.events = () => ({ source: SOURCE, events: [event("e1", "active", 9)] });
   const rig = await backgroundRig(t, plugin, ["A", "Off"], { off: ["Off"] });
-  const a = rig.project("A"), client = rig.host.actionClient(a), me = person(a.project_id);
+  const a = rig.project("A"), client = typedActionClient(rig.host.actionClient(a)), me = person(a.project_id);
 
   const off = rig.project("Off"), before = plugin.state.eventCalls.length;
   assert.deepEqual(await rig.host.actionClient(off).invoke(person(off.project_id), mainlineActions.line, WINDOW), { events: [], table: { tasks: [], issues: [] }, issues: [] });
@@ -149,7 +150,7 @@ test("WLN-39 attention.waiting.read counts what waits on the person once per obj
   ] }));
   plugin.state.events = () => ({ source: SOURCE, events: [event("e-task", "occurred", 5), event("e-own", "today", 4, { needs_attention: true }), event("e-both", "active", 3, { needs_attention: true }), event("e-quiet", "active", 2)] });
   const rig = await backgroundRig(t, plugin, ["A"]);
-  const a = rig.project("A"), client = rig.host.actionClient(a), me = person(a.project_id, [MAINLINE_READ_PERMISSION, "homebg:read"]);
+  const a = rig.project("A"), client = typedActionClient(rig.host.actionClient(a)), me = person(a.project_id, [MAINLINE_READ_PERMISSION, "homebg:read"]);
   const waiting = await client.invoke(me, mainlineActions.waiting, WINDOW);
   assert.deepEqual(waiting.items.map(item => [item.subject.id, item.source, item.task?.id]), [
     ["e-task", "task", "t-wait"],        // an event with two tasks waiting behind it is one item

@@ -33,7 +33,7 @@ test("RAC-2345 actual platform Artifact import, exact Goal input, English naviga
     assert.equal(await evaluate("document.querySelectorAll('[data-knowledge-import-picked] .is-failed').length"), 0);
     await evaluate("document.querySelector('[data-knowledge-import-dialog]').close()");
     // The same file again is the same stored version.
-    const again = await b.web.post<{ artifact_id: string; version: number; reused: boolean }>(prefix + "/api/artifacts/import", { source: "file", filename: "动作导入.md", content });
+    const again: { artifact_id: string; version: number; reused: boolean } = await b.web.post<{ artifact_id: string; version: number; reused: boolean }>(prefix + "/api/artifacts/import", { source: "file", filename: "动作导入.md", content });
     assert.equal(again.reused, true);
     const reference = { artifact_id: again.artifact_id, version: again.version };
     if (exact) assert.deepEqual(reference, exact, "repeated import keeps the same stored version");

@@ -137,7 +137,7 @@ function homes(t:TestContext){const root=mkdtempSync(join(tmpdir(),'project-meta
 test('PCSYNC-01 local-space Project edits remain local and cannot register for personal sync',async t=>{
   const f=homes(t),home=join(f.root,'local');
   await withMolisWorkProjectCatalog({homeDirectory:home},async c=>{const p=await c.createProject({display_name:'本机项目',actor_id:'local'});c.addProjectPlugin({project_id:p.project_id,plugin_id:'feed',actor_id:'local'});c.renameProject(p.project_id,'本机改名','local','本机项目');});
-  const db=openTestSqlite(join(home,'projects','catalog.db'),{readonly:true});try{assert.equal(db.prepare('SELECT COUNT(*) AS n FROM project_catalog_replica_changes').get()!.n,0);}finally{db.close();}
+  const db=openTestSqlite(join(home,'projects','catalog.db'),{readonly:true});try{assert.equal((db.prepare('SELECT COUNT(*) AS n FROM project_catalog_replica_changes').get() as { n: number }).n,0);}finally{db.close();}
   assert.throws(()=>createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, withMolisWorkProjectCatalog),/不属于当前个人空间/);
 });
 
@@ -230,11 +230,11 @@ test('PCSYNC-20 SQLD-04 a busy catalog is a retry, not an unavailable one, by th
   const failing=async():Promise<never>=>{throw failure;};
   const busy=createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, failing);
   await assert.rejects(busy.refresh(),(error:unknown)=>error===failure);
-  assert.equal(busy.available(),true);
+  assert.equal(busy.available!(),true);
   const unreadable=async():Promise<never>=>{throw Object.assign(new Error('file is not a database'),{code:'ERR_SQLITE_ERROR',errcode:26});};
   const gone=createPersonalCatalogRegistration(home, f.space.spaceId, 'alice', ()=>{}, unreadable);
   await gone.refresh();
-  assert.equal(gone.available(),false);
+  assert.equal(gone.available!(),false);
 });
 
 test('PCSYNC-20 stale project events cannot provision ghosts before receive; explicit deferred retry can prepare a missing project',async t=>{
@@ -315,7 +315,7 @@ test('PCSYNC-20 composed personal sync checks all static owners and receives pro
  const f=homes(t),home=f.make('composed-lifecycle'),p=await withMolisWorkProjectCatalog({homeDirectory:home},c=>c.createProject({display_name:'All owner lifecycle',actor_id:'alice'}));
  const oldOrigin=process.env.MOLIS_WORK_SYNC_ORIGIN,oldLocal=process.env.MOLIS_WORK_SYNC_LOCAL;process.env.MOLIS_WORK_SYNC_ORIGIN='https://sync.example.test';delete process.env.MOLIS_WORK_SYNC_LOCAL;
  t.after(()=>{if(oldOrigin===undefined)delete process.env.MOLIS_WORK_SYNC_ORIGIN;else process.env.MOLIS_WORK_SYNC_ORIGIN=oldOrigin;if(oldLocal!==undefined)process.env.MOLIS_WORK_SYNC_LOCAL=oldLocal;});
- let policy={spaceId:f.space.spaceId,revision:0,selections:[] as import('@molis-ai/molis-work-contracts/modules/sync-replication').SyncSelection[]},releases=0;
+ let policy={spaceId:f.space.spaceId,revision:0,selections:[] as Array<Parameters<typeof syncNamespace>[0]>},releases=0;
  const streams=new Map<string,SyncEvent[]>(),events=(ns:string)=>{if(!streams.has(ns))streams.set(ns,[]);return streams.get(ns)!;};
  t.mock.method(globalThis,'fetch',async(input:RequestInfo|URL,init?:RequestInit)=>{
   const url=new URL(String(input));

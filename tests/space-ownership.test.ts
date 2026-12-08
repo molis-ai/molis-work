@@ -23,11 +23,11 @@ import { MolisWorkPtyHost } from '@molis-ai/molis-work-service-runtime-host';
 
 test('terminal jobs receive the Host space, not a caller-selected Home', async t => {
   let received:Record<string,unknown>|undefined;
-  t.mock.method(MolisWorkPtyHost.prototype,'spawn',request=>{received=request;return {attached:false,started:true,replay:''};});
+  t.mock.method(MolisWorkPtyHost.prototype,'spawn',(request: Parameters<MolisWorkPtyHost['spawn']>[0])=>{received=request as unknown as Record<string,unknown>;return {attached:false,started:true,replay:''};});
   const server=createServer();
   const host=attachMolisWorkPtySocket(server,'synthetic-control-token','/trusted/space');
   host.spawn({panelId:'test',command:'/bin/cat',args:[],cwd:tmpdir(),env:{MOLIS_WORK_HOME:'/wrong/space',CUSTOM:'retained'}});
-  assert.deepEqual(received.env,{MOLIS_WORK_HOME:'/trusted/space',CUSTOM:'retained'});
+  assert.deepEqual(received!.env,{MOLIS_WORK_HOME:'/trusted/space',CUSTOM:'retained'});
   await close(server);
 });
 
@@ -57,9 +57,9 @@ test('binding legacy data preserves content and refuses to relabel databases', (
     const space = ensureStorageSpace(home);
     bindDatabaseSpace(db, space);bindDatabaseSpace(db, space);
     assert.deepEqual(db.prepare('SELECT * FROM asset').all(), [{id:'old',content:'keep me'}]);
-    assert.equal(db.prepare('SELECT count(*) AS count FROM molis_storage_space').get().count, 1);
+    assert.equal((db.prepare('SELECT count(*) AS count FROM molis_storage_space').get() as { count: number }).count, 1);
     assert.throws(() => bindDatabaseSpace(db, personalStorageSpace('https://auth.example','work','alice')), /SPACE_OWNERSHIP_MISMATCH/);
-    assert.equal(db.prepare('SELECT space_id FROM molis_storage_space').get().space_id, space.spaceId);
+    assert.equal((db.prepare('SELECT space_id FROM molis_storage_space').get() as { space_id: string }).space_id, space.spaceId);
   } finally { db.close();rmSync(home,{recursive:true,force:true}); }
 });
 
@@ -75,14 +75,14 @@ test('projects, Goal stores and plugin stores inherit the same space; copied plu
         assert.equal(project.spaceId,space.spaceId);
         assert.equal(catalog.getProject(project.project_id).spaceId,space.spaceId);
         const db = new LocalProjectDatabase(project.database_path);
-        try {assert.equal(db.db.prepare('SELECT space_id FROM molis_storage_space').get().space_id,space.spaceId);}
+        try {assert.equal((db.db.prepare('SELECT space_id FROM molis_storage_space').get() as { space_id: string }).space_id,space.spaceId);}
         finally {db.close();}
       } finally {catalog.close();}
       const plugin = openHomeSqliteDatabase(home,'todo');
       try {
         plugin.exec('CREATE TABLE test_asset (id TEXT, content TEXT)');
         plugin.prepare('INSERT INTO test_asset VALUES (?,?)').run('same-id','belongs-to-'+i);
-        assert.equal(plugin.prepare('SELECT space_id FROM molis_storage_space').get().space_id,space.spaceId);
+        assert.equal((plugin.prepare('SELECT space_id FROM molis_storage_space').get() as { space_id: string }).space_id,space.spaceId);
       } finally {plugin.close();}
     }
     // Restoring a store into the wrong account must not silently reassign it.

@@ -11,6 +11,7 @@ import { draftText, homeAgentDefinitions, rememberUiLocale } from "@molis-ai/mol
 import { registerPluginAgentDefinitions } from "../apps/local-host/dist/plugin-instructions.js";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 
 const run = (task: string, answer: string) => ({ turns: [{ turn_id: "u", kind: "user", text: task, at: null }, { turn_id: "a", kind: "assistant", text: answer, at: null }] }) as unknown as AgentRunView;
 const change = (path: string, before: string | null, after: string, execution = "applied", kind?: "added" | "modified" | "deleted") => ({ files: [{ path, kind: kind ?? (before === null ? "added" : "modified"), added_lines: kind === "deleted" ? 0 : 1, removed_lines: before === null ? 0 : 1, diff: "",
@@ -51,11 +52,11 @@ test("packed SDK: drafts share their owning Runtime, have no tools and leave no 
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "d1cf6e7b-0b18-4d2d-8011-b58cf2e8dc41", appVersion: "1.0.0" }, storageRoot: join(home, "owner-runtime") });
+  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "d1cf6e7b-0b18-4d2d-8011-b58cf2e8dc41", appVersion: "1.0.0" }, storageRoot: join(home, "owner-runtime"), modelConfiguration: async () => null });
   const options = { homeDirectory: home, env: { MOLIS_WORK_TEXT_API_KEY: "test-only", MOLIS_WORK_TEXT_BASE_URL: `http://127.0.0.1:${address.port}`,
     MOLIS_WORK_TEXT_API_FORMAT: "anthropic-messages", MOLIS_WORK_TEXT_MODEL: "fixture" }, resolveInference: async () => adapter.inference };
   // A draft's instruction is always one its plugin registered, while it runs (PG-051): here Form's, so Coding's own prompts stay unused below.
-  const running = (directory: string) => { for (const definition of [createFormPlugin(), createCodingPlugin()]) registerPluginAgentDefinitions({ directory, completeText: () => undefined }, definition, `${definition.manifest.plugin_uuid}-install`); };
+  const running = (directory: string) => { for (const definition of [createFormPlugin(), createCodingPlugin()]) registerPluginAgentDefinitions(testPluginPlatformHome(directory, () => undefined), definition, `${definition.manifest.plugin_uuid}-install`); };
   running(home);
   const fixturePlugin = "320281a5-951e-4d88-8059-982a0578e75e", fixturePrompt = "form.draft-questions";
   const rules = homeAgentDefinitions(home).prompt(`${fixturePlugin}/${fixturePrompt}`).default_body.split("\n")[0]!.slice(0, 20);
@@ -156,7 +157,7 @@ test("packed SDK: drafts share their owning Runtime, have no tools and leave no 
     let checks = 0;
     await draftText(options, named, { pluginId, beforeDispatch: () => { checks++; } });
     for (const stop of ["clock", "cancel"] as const) {
-      const sent = bodies.length, usesBefore = definitions.uses.list(key).length, controller = new AbortController();
+      const sent: number = bodies.length, usesBefore = definitions.uses.list(key).length, controller = new AbortController();
       let check = 0;
       const pending = draftText(options, named, { pluginId, signal: controller.signal, beforeDispatch: async () => {
         if (++check < checks) return;

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ownedContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { BASELINE_SKIN, INTERACTION_TEXTURE_STYLES, renderSkinScope } from "@molis-ai/molis-work-design-system";
 import {
@@ -348,7 +349,7 @@ test("Shelf UI contribution paints stage folds and DropAgent command chrome", ()
   // AC-20: the host registers the same surface the public Shelf API renders.
   assert.equal(shelfSurface.manifest, shelfManifest);
   assert.ok(shelfSurface.workbench?.contributions.includes(shelfUiContribution));
-  host.register(shelfUiContribution);
+  host.register(ownedContribution(shelfUiContribution, shelfManifest.plugin_uuid));
   assert.equal(host.list()[0]?.contribution_id, SHELF_UI_CONTRIBUTION_ID);
   // Shelf has one surface, its tab in the side panel; the work area has no Shelf stage or directory to render.
   for (const surface of ["directory", "workbench"]) {

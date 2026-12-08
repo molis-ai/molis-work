@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { countPlatformPluginNames, platformPluginNameProblems, PLATFORM_PLUGIN_NAMES_FILE, pluginIdsOf } from "../scripts/gates/platform-plugin-names.mjs";
+import { countPlatformPluginNames as rawCountPlatformPluginNames, platformPluginNameProblems, PLATFORM_PLUGIN_NAMES_FILE, pluginIdsOf } from "../scripts/gates/platform-plugin-names.mjs";
+
+const countPlatformPluginNames = rawCountPlatformPluginNames as (
+  file: string,
+  text: string,
+  ids: { plugins: string[]; integrations: string[]; uuids?: string[] },
+) => number;
 
 // The plugin-name guardrail (scripts/gates/platform-plugin-names.mjs; user 2026-12-05: pass/fail, must reach zero). The definitions
 // say what counts as naming a plugin; the list cases say what passes and what fails against tooling/gates/platform-plugin-names.json.
@@ -43,7 +49,7 @@ test("44B G1 definition: a plugin's UUID, read from its Manifest, counts whereve
     "plugins/native/goals/locales/zh.json": JSON.stringify({ owner: stray }),
     "plugins/native/goals/manifest.json": "{",
   };
-  const ids = pluginIdsOf(Object.keys(files), file => files[file as keyof typeof files]);
+  const ids = pluginIdsOf(Object.keys(files), (file: string) => files[file as keyof typeof files]);
   assert.deepEqual(ids.uuids, [github, goals, pack, box, adobe].sort());
   assert.equal(countPlatformPluginNames("apps/local-host/src/a.ts", `const id = "${goals}"; const path = \`/api/plugins/${goals}/x\`; const t = "${goals}.run-updated";`, ids), 3);
   assert.equal(countPlatformPluginNames("apps/local-host/src/a.ts", `const other = "${goals}0"; const another = "0${goals}";`, ids), 0, "a longer hex run is another value");

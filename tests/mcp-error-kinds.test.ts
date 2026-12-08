@@ -135,10 +135,10 @@ test("RAC-2713 four changed kinds and one unchanged kind in this group are carri
   // Real throw sites for two more of the five: a known method the project turned off, and a runtime call with no project connection.
   const turnedOff = kindOfError(() => assertMcpToolAllowed(RUNTIME_STATE as never, "test.turned.off", CALL_CONTEXT,
     { entries: [], known_names: new Set(["test.turned.off"]), home_scoped_names: new Set() } as never));
-  assert.deepEqual([turnedOff.code, (turnedOff as { kind?: string }).kind], ["mcp.tool_disabled", "unavailable"]);
+  assert.deepEqual([(turnedOff as { code?: string }).code, (turnedOff as { kind?: string }).kind], ["mcp.tool_disabled", "unavailable"]);
   const notConnected = kindOfError(() => assertMcpToolAllowed({ ...RUNTIME_STATE, connectionState: new RuntimeProjectConnection({} as never) } as never,
     "test.runtime.action", CALL_CONTEXT, { entries: [{ definition: { name: "test.runtime.action" } }], known_names: new Set(), home_scoped_names: new Set() } as never));
-  assert.deepEqual([notConnected.code, (notConnected as { kind?: string }).kind], ["mcp.connection_incomplete", "unavailable"]);
+  assert.deepEqual([(notConnected as { code?: string }).code, (notConnected as { kind?: string }).kind], ["mcp.connection_incomplete", "unavailable"]);
 });
 
 test("RAC-2713 the session-refresh refusal keeps its details flat on the wire, so the recovery fields are read where callers look", () => {
@@ -146,8 +146,8 @@ test("RAC-2713 the session-refresh refusal keeps its details flat on the wire, s
   // details directly, so a `{ details: … }` wrapper would nest them under wire `details.details` and break the documented recovery
   // shape (`next_action`, `requires_bind`, …). Check the actual throw and the production formatting.
   const connection = new RuntimeProjectConnection();
-  const contextA: RuntimeWorkContext = { runtime_id: "runtime-1", stable_work_context_id: "session-1" };
-  const contextB: RuntimeWorkContext = { runtime_id: "runtime-1", stable_work_context_id: "session-2" };
+  const contextA: RuntimeWorkContext = { runtime_id: "runtime-1", stable_work_context_id: "session-1", host_declares_stable: true };
+  const contextB: RuntimeWorkContext = { runtime_id: "runtime-1", stable_work_context_id: "session-2", host_declares_stable: true };
   connection.accept({} as never, contextA);
   connection.observe(contextB);
   const state = { audience: "runtime", connectionState: connection, runtimeConnection: null, runtimeContextHost: { runtimeContext: contextB } };

@@ -28,8 +28,9 @@ test('native identity requires an owner-only header capability, never a cookie o
     const request=(headers:Record<string,string|string[]>)=>({headers}) as import("node:http").IncomingMessage;
     assert.equal(verify(request({[NATIVE_SESSION_HEADER]:token})),true);
     assert.equal(createPersonalNativeSession(home)(request({[NATIVE_SESSION_HEADER]:token})),true);
-    for(const headers of [{},{'x-molis-work-desktop':'1'},{cookie:'molis-work-native-session='+token},
-      {[NATIVE_SESSION_HEADER]:'wrong'},{[NATIVE_SESSION_HEADER]:[token,token]}, {[NATIVE_SESSION_HEADER]:token+', '+token}]) {
+    const badHeaders: Record<string, string | string[]>[] = [{},{'x-molis-work-desktop':'1'},{cookie:'molis-work-native-session='+token},
+      {[NATIVE_SESSION_HEADER]:'wrong'},{[NATIVE_SESSION_HEADER]:[token,token]}, {[NATIVE_SESSION_HEADER]:token+', '+token}];
+    for(const headers of badHeaders) {
       assert.equal(verify(request(headers)),false);
     }
   } finally { rmSync(home,{recursive:true,force:true}); }
@@ -40,14 +41,14 @@ test('S-141 native login and restart remain isolated from ordinary browser sessi
   // A restarted listener has a new transport; do not reuse undici's sockets from the stopped server.
   // Existing connection-revocation assertions remain in account-process-connection.test.ts.
   const request=(input:string,init:RequestInit={})=>globalThis.fetch(input,{...init,headers:{...Object.fromEntries(new Headers(init.headers)),Connection:'close'}});
-  let remote='', user='native-alice';
+  let user='native-alice';
   let authUnavailable=false;
   const peer=accountPeer(()=>user,async()=>{if(authUnavailable)throw Error('offline');}),upstream=peer.server;
   const listen=async(server:ReturnType<typeof createServer>,port=0)=>{
     await new Promise<void>(resolve=>server.listen(port,'127.0.0.1',resolve));const addr=server.address();assert.ok(addr&&typeof addr==='object');return 'http://127.0.0.1:'+addr.port;
   };
   const close=async(server:ReturnType<typeof createServer>)=>new Promise<void>(resolve=>server.close(()=>resolve()));
-  remote=await listen(upstream);
+  await listen(upstream);
   const names=['MOLIS_WORK_ACCOUNT_CONFIG'];
   const before=names.map(name=>process.env[name]);process.env.MOLIS_WORK_ACCOUNT_CONFIG='';
   const controlToken='synthetic-native-control-token-0123456789';
@@ -125,13 +126,13 @@ test('S-141 native login and restart remain isolated from ordinary browser sessi
 test('ASR-02/10 PCSYNC-02/04/05/06 Host keeps manual runs separate and preserves opted-in sync across explicit logout/login',async t=>{
   t.mock.timers.enable({apis:['setInterval']});
   const home=mkdtempSync(join(tmpdir(),'sync-host-device-'));
-  let remote='',syncRequests=0;
+  let syncRequests=0;
   const peer=accountPeer(()=> 'alice'),upstream=peer.server;
   const listen=async(value:ReturnType<typeof createServer>,port=0)=>{
     await new Promise<void>(resolve=>value.listen(port,'127.0.0.1',resolve));const address=value.address();assert.ok(address&&typeof address==='object');return 'http://127.0.0.1:'+address.port;
   };
   const close=async(value:ReturnType<typeof createServer>)=>new Promise<void>(resolve=>value.close(()=>resolve()));
-  remote=await listen(upstream);
+  await listen(upstream);
   const names=['MOLIS_WORK_ACCOUNT_CONFIG','MOLIS_WORK_SYNC_LOCAL'];
   const previous=names.map(name=>process.env[name]);process.env.MOLIS_WORK_ACCOUNT_CONFIG='';process.env.MOLIS_WORK_SYNC_LOCAL='1';
   let spaceId='',historyKey='';const original=fetch;
@@ -325,7 +326,7 @@ test('ASR-02/03 web login binds the installation account and stale browser cooki
   let user='alice';
   const peer=accountPeer(()=>user),upstream=peer.server;
   await new Promise<void>(resolve=>upstream.listen(0,'127.0.0.1',resolve));
-  const address=upstream.address();assert.ok(address&&typeof address==='object');const remote=`http://127.0.0.1:${address.port}`;
+  const address=upstream.address();assert.ok(address&&typeof address==='object');
   const names=['MOLIS_WORK_ACCOUNT_CONFIG'];
   const old=names.map(name=>process.env[name]);process.env.MOLIS_WORK_ACCOUNT_CONFIG='';
   const controlToken='synthetic-control-token-0123456789abcdef';

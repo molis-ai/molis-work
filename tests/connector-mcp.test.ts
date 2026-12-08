@@ -38,6 +38,12 @@ import { allowClientActions } from "./fixtures/mcp-client-grants.js";
 import { MolisWorkProjectCatalog, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 
 /** A space of this Home for an outside client to work from: its switch is per space, so a Home-wide tool is called from one (batch 113 P3a). */
+type McpStartResult = Awaited<ReturnType<ReturnType<typeof createConnectorMcpHost>["startMcpConnection"]>>;
+type McpConnectedResult = Extract<McpStartResult, { tools: unknown }>;
+function asConnected(result: McpStartResult): McpConnectedResult {
+  assert.ok("tools" in result, "expected immediate MCP connection rather than OAuth redirect");
+  return result;
+}
 async function clientSpace(host: MolisWorkLocalHost, homeDirectory: string) {
   const { withCatalog } = host.ensureWebCatalog(homeDirectory, options => MolisWorkProjectCatalog.open(options));
   return withCatalog({ homeDirectory }, async catalog => {
@@ -241,13 +247,14 @@ test("MCP initializes, discovers real SDK tools/resources, calls explicitly, and
   const temp = home(); const remote = await fixture();
   const host = createConnectorMcpHost({ testServers: { figma: { endpoint: remote.endpoint, auth: "none" } } });
   try {
-    const result = await host.startMcpConnection(temp, { serviceId: "figma", displayName: "Desktop Figma", origin: callbackOrigin });
+    const result = asConnected(await host.startMcpConnection(temp, { serviceId: "figma", displayName: "Desktop Figma", origin: callbackOrigin }));
     assert.equal(result.tools?.[0]?.name, "echo");
     const descriptor = await host.getMcpConnectionDescriptor(temp, result.connectionId);
     assert.equal(descriptor.kind, "mcp"); assert.equal(descriptor.available, true);
     assert.ok(descriptor.revision); assert.equal("endpoint" in descriptor, false);
     const resource = await host.readMcpConnectionResource(temp, result.connectionId, "fixture://readme");
-    assert.equal(resource.contents[0]?.text, "Actual MCP resource");
+    const firstContent = resource.contents[0];
+    assert.equal(firstContent && "text" in firstContent ? firstContent.text : undefined, "Actual MCP resource");
     assert.equal(result.resources?.[0]?.uri, "fixture://readme");
     assert.equal(remote.stats().callCount, 0, "connecting must not call a tool");
     const called = await host.callMcpConnectionTool(temp, result.connectionId, "echo", { message: "real-protocol" });
@@ -582,7 +589,7 @@ test("MCP falls back to real legacy SSE only when HTTP transport is unsupported"
   const temp = home(); const remote = await fixture({ sse: true, token: "sse-bearer-secret" });
   const host = createConnectorMcpHost({ testServers: { github: { endpoint: remote.endpoint, auth: "either" } } });
   try {
-    const connected = await host.startMcpConnection(temp, { serviceId: "github", displayName: "Legacy SSE", token: "sse-bearer-secret", origin: callbackOrigin });
+    const connected = asConnected(await host.startMcpConnection(temp, { serviceId: "github", displayName: "Legacy SSE", token: "sse-bearer-secret", origin: callbackOrigin }));
     assert.equal(connected.tools?.[0]?.name, "echo");
     const result = await host.callMcpConnectionTool(temp, connected.connectionId, "echo", { message: "sse-result" });
     assert.deepEqual(result.content, [{ type: "text", text: "sse-result" }]);
@@ -1084,7 +1091,7 @@ test("official Lark MCP stdio transport discovers and calls tools with environme
   const temp = home(), started: StdioServerParameters[] = [], directories: string[][] = [];
   try {
     const host = createConnectorMcpHost({ stdioTransport: larkChild(started, directories) });
-    const connected = await host.startMcpConnection(temp, { serviceId: "feishu", displayName: "Tenant", clientId: "fixture-app", clientSecret: "fixture-secret", origin: callbackOrigin });
+    const connected = asConnected(await host.startMcpConnection(temp, { serviceId: "feishu", displayName: "Tenant", clientId: "fixture-app", clientSecret: "fixture-secret", origin: callbackOrigin }));
     assert.equal(connected.tools?.[0]?.name, "read");
     const result = await host.callMcpConnectionTool(temp, connected.connectionId, "read", {});
     assert.match(JSON.stringify(result), /actual stdio response/u);
@@ -1176,7 +1183,7 @@ test("tools of a connection in 服务连接 are Home actions: listed once, then 
   const user: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external", "connections:use"] };
   const actions = localHost.homeActionClient();
   try {
-    const started = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Desktop Figma", origin: callbackOrigin });
+    const started = asConnected(await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Desktop Figma", origin: callbackOrigin }));
     const id = connectorMcpCapabilityId(started.connectionId, "echo");
     assert.ok(isMcpToolCapability(id) && isMcpToolCapability(connectorMcpResourceCapabilityId(started.connectionId)) && !isMcpToolCapability("feed.sources.register"));
     assert.ok(!(await actions.discover(user)).some(view => view.capability_id === id), "nothing is registered before the tools are listed");
@@ -1229,8 +1236,8 @@ test("W5-13-07 a connection the directory cannot register after a restart is wri
   const restore = captureHostLog(entries);
   let again: ReturnType<typeof open> | undefined;
   try {
-    const good = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Good", origin: callbackOrigin });
-    const bad = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Bad", origin: callbackOrigin });
+    const good = asConnected(await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Good", origin: callbackOrigin }));
+    const bad = asConnected(await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Bad", origin: callbackOrigin }));
     directory.remember(good.connectionId, good.tools as ConnectorMcpTool[], good.resources);
     directory.remember(bad.connectionId, bad.tools as ConnectorMcpTool[], bad.resources);
     directory.close();
@@ -1264,7 +1271,7 @@ for (const scenario of ["HTTP tool", "SSE tool", "HTTP resource"] as const) test
     // An outside client works from a space: its switch there enables it, and a Home-wide tool it may call is allowed at the Home.
     const space = await clientSpace(localHost, temp);
     const caller: ActionCallContext = { actor_id: "runtime:boundary", project_id: space.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:boundary" }, permissions: [] };
-    const started = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Grant fixture", origin: callbackOrigin });
+    const started = asConnected(await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Grant fixture", origin: callbackOrigin }));
     directory.remember(started.connectionId, started.tools as ConnectorMcpTool[], started.resources);
     const id = resource ? connectorMcpResourceCapabilityId(started.connectionId) : connectorMcpCapabilityId(started.connectionId, "echo");
     const ref = directory.reference(started.connectionId, id)!;
@@ -1332,7 +1339,7 @@ test("online MCP contract changes replace the directory snapshot, refuse the sta
   try {
     const space = await clientSpace(localHost, temp);
     const caller: ActionCallContext = { actor_id: "runtime:shape", project_id: space.project_id, audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:shape" }, permissions: [] };
-    const started = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Shape fixture", origin: callbackOrigin });
+    const started = asConnected(await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Shape fixture", origin: callbackOrigin }));
     directory.remember(started.connectionId, started.tools as ConnectorMcpTool[], started.resources);
     const id = connectorMcpCapabilityId(started.connectionId, "echo"), ref = directory.reference(started.connectionId, id)!;
     const view = (await localHost.inspectActions(caller, space)).find(row => row.capability_id === id)!;
@@ -1377,7 +1384,7 @@ test("ASC-03 ASC-13 ASC-31 PA-MCP-01: MCP header annotations keep value constrai
   const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external", "connections:use"] };
   const actions = localHost.homeActionClient();
   try {
-    const started = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Parameter annotations", origin: callbackOrigin });
+    const started = asConnected(await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Parameter annotations", origin: callbackOrigin }));
     directory.remember(started.connectionId, started.tools as ConnectorMcpTool[], started.resources);
     const ref = directory.reference(started.connectionId, connectorMcpCapabilityId(started.connectionId, "annotated"))!;
     const valid = { owner: "molis-ai", repo: "molis-life", message: "actual response", "x-mcp-header": "a literal data property" };
@@ -1414,7 +1421,7 @@ test("an unsupported MCP contract stays unavailable beside healthy tools and rec
   const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external", "connections:use"] };
   const actions = localHost.homeActionClient();
   try {
-    const started = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Mixed contracts", origin: callbackOrigin });
+    const started = asConnected(await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Mixed contracts", origin: callbackOrigin }));
     directory.remember(started.connectionId, started.tools as ConnectorMcpTool[], started.resources);
     const id = connectorMcpCapabilityId(started.connectionId, "future"), ref = directory.reference(started.connectionId, id)!;
     const bad = (await actions.discover(caller)).find(row => row.capability_id === id)!;
@@ -1448,7 +1455,7 @@ test("a server that lists another tool while one tool is being called does not f
   const caller: ActionCallContext = { actor_id: "web-user", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["mcp:external", "connections:use"] };
   const actions = localHost.homeActionClient();
   try {
-    const started = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Growing server", origin: callbackOrigin });
+    const started = asConnected(await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Growing server", origin: callbackOrigin }));
     directory.remember(started.connectionId, started.tools as ConnectorMcpTool[], started.resources);
     const id = connectorMcpCapabilityId(started.connectionId, "echo"), ref = directory.reference(started.connectionId, id)!;
     // The call lists the server's tools first, as it always does, and now finds one more.
@@ -1475,7 +1482,7 @@ for (const configuration of [{ authentication: "none", transport: "http" }, { au
     try {
       const started = await host.startMcpConnection(temp, { serviceId: "mcp-bearer", displayName: "Company knowledge", endpoint: remote.endpoint, origin: callbackOrigin,
         ...configuration, ...(configuration.authentication === "bearer" ? { token: "fixture-custom-bearer" } : {}) });
-      const connected = started.authorizationUrl ? await host.completeMcpAuthorization(temp, { state: remote.authorize(started.authorizationUrl), code: "valid-code", origin: callbackOrigin }) : started;
+      const connected = "authorizationUrl" in started && started.authorizationUrl ? await host.completeMcpAuthorization(temp, { state: remote.authorize(started.authorizationUrl), code: "valid-code", origin: callbackOrigin }) : asConnected(started);
       assert.equal(connected.tools?.[0]?.name, "echo");
       const answer = await restarted.callMcpConnectionTool(temp, started.connectionId, "echo", { message: "custom-result" });
       assert.deepEqual(answer.content, [{ type: "text", text: "custom-result" }]);
@@ -1820,8 +1827,8 @@ test("RAC2884 RAC2886 Sentry's scheme and a declared SSE transport remain unavai
           { code: "connector.mcp.configuration", message: /不使用 Bearer/ });
         assert.equal(destinations.length, 0);
       }
-      const connected = await host.startMcpConnection(temp, { serviceId, displayName: mode, origin: callbackOrigin,
-        ...(mode === "sentry" ? { token: "fixture-sentry-token" } : {}) });
+      const connected = asConnected(await host.startMcpConnection(temp, { serviceId, displayName: mode, origin: callbackOrigin,
+        ...(mode === "sentry" ? { token: "fixture-sentry-token" } : {}) }));
       assert.ok(connected.tools?.length);
       await host.callMcpConnectionTool(temp, connected.connectionId, "echo", { message: "Host transport" });
       assert.equal(remote.stats().callCount, 1);
@@ -2126,7 +2133,7 @@ test("RAC2885 fresh operations reject changed persistent source pins and never g
             ...(change === "pattern" ? { endpoint_pattern: { source: "^https://stable-source\\.example\\.test/mcp$", flags: "iu" as const } } : {}) };
           await registry.enable(declaredMcpPlugin("stable-source", changed, {
             pluginId: change === "owner" ? "bee1a2de-238f-4e8c-bfd4-f7d2848f44e0" : definition.manifest.plugin_uuid,
-            publisherId: definition.manifest.publisher.publisher_id, label: "1.1.0",
+            publisherId: definition.manifest.publisher!.publisher_id, label: "1.1.0",
           }));
         }
         const beforeRequests = destinations.length;
@@ -2154,8 +2161,8 @@ test("RAC2883 fixed endpoint boundaries preserve Microsoft character classes, Sa
       try {
         for (const [serviceId, server] of Object.entries(servers)) {
           const endpoint = ("https://agent365.svc.cloud.microsoft/agents/tenants/" + "-".repeat(36) + "/servers/" + server).toUpperCase();
-          const connected = await host.startMcpConnection(temp, { serviceId, displayName: serviceId, endpoint,
-            token: "fixture-tenant-token", origin: callbackOrigin });
+          const connected = asConnected(await host.startMcpConnection(temp, { serviceId, displayName: serviceId, endpoint,
+            token: "fixture-tenant-token", origin: callbackOrigin }));
           assert.equal(connected.tools?.[0]?.name, "echo");
           const before = destinations.length, rows = withConnectorConnections(temp, store => store.list());
           for (const invalid of [
@@ -2174,8 +2181,8 @@ test("RAC2883 fixed endpoint boundaries preserve Microsoft character classes, Sa
       const destinations = routeDeclaredMcp(t, remote), host = createConnectorMcpHost();
       try {
         for (const path of ["/platform/mcp/v1/Server_9-", "/platform/mcp/v1/sandbox/Server_9-"]) {
-          const connected = await host.startMcpConnection(temp, { serviceId: "salesforce", displayName: "Salesforce",
-            endpoint: "https://api.salesforce.com" + path, token: "fixture-salesforce-token", origin: callbackOrigin });
+          const connected = asConnected(await host.startMcpConnection(temp, { serviceId: "salesforce", displayName: "Salesforce",
+            endpoint: "https://api.salesforce.com" + path, token: "fixture-salesforce-token", origin: callbackOrigin }));
           assert.ok(connected.tools?.length);
         }
         const before = destinations.length;
@@ -2201,7 +2208,7 @@ test("RAC2883 fixed endpoint boundaries preserve Microsoft character classes, Sa
     });
     await t.test("Notion and unsafe explicit addresses refuse before dispatch or connection writes", async t => {
       const temp = home(), destinations: string[] = [];
-      t.mock.method(globalThis, "fetch", async input => { destinations.push(String(input)); throw new Error("Unexpected dispatch"); });
+      t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => { destinations.push(String(input)); throw new Error("Unexpected dispatch"); });
       try {
         const host = createConnectorMcpHost();
         for (const endpoint of ["https://example.test/mcp", "https://user@mcp.notion.com/mcp", "https://mcp.notion.com/mcp#token",
@@ -2236,7 +2243,7 @@ test("RAC2883 RAC2884 Figma keeps its local default and explicit HTTPS OAuth/man
       assert.equal(option.mcp?.client_registration, "dynamic");
       assert.equal(option.login_ready, false);
       if (mode === "local") {
-        const connected = await host.startMcpConnection(temp, { serviceId: "figma", displayName: "Local Figma" });
+        const connected = asConnected(await host.startMcpConnection(temp, { serviceId: "figma", displayName: "Local Figma" }));
         assert.ok(connected.tools?.length);
         const config = withConnectorProtocols(temp, store => store.get<McpConfiguration>(connected.connectionId))!;
         assert.equal(config.mode, "none"); assert.equal(config.source, undefined);
@@ -2371,7 +2378,7 @@ test("CPK-02: a connection's listing counts what changed for the AI kit, keeps t
   };
   let connectionId = "";
   try {
-    const started = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Desktop Figma", origin: callbackOrigin });
+    const started = asConnected(await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Desktop Figma", origin: callbackOrigin }));
     if (!("tools" in started)) throw new Error("the Figma fixture connects and lists its tools");
     connectionId = started.connectionId;
     const tools = started.tools as ConnectorMcpTool[];

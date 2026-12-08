@@ -59,6 +59,7 @@ async function withHome<T>(run: (home: string) => Promise<T>): Promise<T> {
   }
 }
 
+void publishChoice;
 async function publishChoice(
   home: string,
   input: { name: string; function_key: string; keys: readonly string[]; provider?: TypeSafeProvider },

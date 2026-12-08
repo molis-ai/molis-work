@@ -459,7 +459,7 @@ test("system judgment editor and connection settings render without plugin contr
   assert.doesNotMatch(settings, /Gmail|Inbox|AI 与执行工具/);
   assert.doesNotMatch(INTERACTION_TEXTURE_STYLES, /data-settings-section="functions"/);
   const directory = renderSettingsDirectorySection({
-    L: (text) => text,
+    readText: (text) => text,
     escapeHtml: (value) => String(value ?? ""),
     icon: () => "",
     htmlLang: () => "zh-CN",

@@ -1,4 +1,3 @@
-import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -25,7 +24,7 @@ import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fix
 // W1-f: a grant without a provider admits only platform providers, so the Form grants below name Form.
 const formActions = pinProvider(formPluginActions, FORM_PLUGIN_ID);
 
-const doc = (text: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
+const doc = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph" as const, content: [{ type: "text" as const, text }] }] });
 const ids = (response: SearchQueryResponse) => response.hits.map(hit => `${hit.plugin_id}:${hit.subject.kind}`).sort();
 
 test("real Host: unopened content of every wired plugin is searchable, kept current, scoped and opened by its owner", { timeout: 120_000 }, async () => {
@@ -109,7 +108,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     assert.deepEqual(ids(await host.actionClient(refA).invoke(shelfClient, searchActions.query, { query: "暗号" }) as SearchQueryResponse), [], "a grant cannot widen a local-only source");
 
     // A change through the owner's command is visible to the next query; the old words are gone.
-    await call(refA, pagesActions.update, { id: page.id, expected_version: page.version, body: doc("成本控制在六十万以内。") });
+    await call(refA, pagesActions.update, { id: page.id, read_version: page.version, body: doc("成本控制在六十万以内。") });
     assert.deepEqual(ids(await search(refA, "预算")), []);
     assert.deepEqual(ids(await search(refA, "六十万")), ["94020ba8-1177-4976-a21a-f2ee58b702e2:pages_document"]);
     const hit = (await search(refA, "六十万")).hits[0]!;

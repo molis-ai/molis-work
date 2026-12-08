@@ -7,20 +7,12 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import { buildSync } from "esbuild";
-import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { EXTERNAL_TOOLS, externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { KNOWLEDGE_PROVIDER_ID, KNOWLEDGE_READ_PERMISSION, knowledgeActions } from "@molis-ai/molis-work-contracts/services/knowledge";
 import { SESSIONS_PROVIDER_ID, sessionsActions, type ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
-import {
-  MolisWorkLocalHost,
-  assertReadOnlyToolArgv,
-  createHostSessionsPorts,
-  hostReferenceKinds,
-  molisWorkHostProjectReference,
-  projectReferenceKinds,
-} from "@molis-ai/molis-work-app-local-host";
+import { assertReadOnlyToolArgv, createHostSessionsPorts, hostReferenceKinds, projectReferenceKinds } from "@molis-ai/molis-work-app-local-host";
 import {
   SessionsService,
   identifySessionDirectory,

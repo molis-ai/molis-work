@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { AGENT_RUNTIME_CAPABILITIES, type AgentRuntimeDescriptor } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { UiContributionDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiContributionDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
   HOTKEY_MODIFIER_REQUIRED,
   chordFromKeyboardEvent,
@@ -68,7 +68,7 @@ function shelfSettings(
 }
 
 const directoryPrimitives = {
-  L: (text: string) => text,
+  readText: (text: string) => text,
   escapeHtml: (value: unknown) => String(value ?? ""),
   icon: () => "",
   htmlLang: () => "zh-CN",
@@ -181,8 +181,9 @@ test("FIX-4 a settings data action's own failure is still visible without a runt
   assert.equal(fixture.runtimeQuery.mock.callCount(), 0);
 });
 
-function settingsPage(overrides: Partial<UiContributionDeclaration> = {}): UiContributionDeclaration {
+function settingsPage(overrides: Partial<UiContributionDescriptor> = {}): UiContributionDescriptor {
   return {
+    plugin_id: "io.molis.work.native.example",
     contribution_id: "io.molis.work.native.example.settings.v1",
     kind: "settings-page",
     navigation_id: "example",
@@ -228,7 +229,10 @@ test("settings catalog lists registered settings-pages and ignores Feed, Inbox, 
   assert.equal(isHostGlobalSettingsSection("planning"), false);
   assert.deepEqual(pluginSettingsNavItemsFrom([]), []);
   assert.deepEqual(
-    pluginSettingsNavItemsFrom([feedUiContribution.descriptor, inboxUiContribution.descriptor]),
+    pluginSettingsNavItemsFrom([
+      { ...feedUiContribution.descriptor, plugin_id: "feed" },
+      { ...inboxUiContribution.descriptor, plugin_id: "inbox" },
+    ]),
     [],
   );
   assert.deepEqual(
@@ -259,9 +263,9 @@ test("settings catalog lists registered settings-pages and ignores Feed, Inbox, 
     [],
   );
   const listed = pluginSettingsNavItemsFrom([
-    feedUiContribution.descriptor,
-    inboxUiContribution.descriptor,
-    shelfSettingsUiDescriptor,
+    { ...feedUiContribution.descriptor, plugin_id: "feed" },
+    { ...inboxUiContribution.descriptor, plugin_id: "inbox" },
+    { ...shelfSettingsUiDescriptor, plugin_id: "system.shelf" },
     settingsPage(),
   ]);
   assert.deepEqual(listed.map((item) => item.section_id), ["shelf", "example"]);
@@ -318,7 +322,7 @@ test("Shelf settings page has the drop wheel and Molis appearance does not", () 
   assert.doesNotMatch(on, /Gmail|Inbox/);
   assert.doesNotMatch(off, /name="drop_wheel_enabled"[^>]*checked/);
   const appearance = renderAppearanceSettingsDocument({
-    L: (text) => text,
+    readText: (text: string) => text,
     currentLocale: () => "zh",
     localeSwitchHref: (locale, nextPath) => `/locale?lang=${locale}&next=${encodeURIComponent(nextPath)}`,
   }, "/settings/appearance");

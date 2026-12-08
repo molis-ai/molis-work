@@ -204,7 +204,7 @@ test("S-96 RAC-2736 a failed catalog read reports no id as gone", async t => {
     // The plugin's own client, as in RAC-2735: the project's action line opens the project from the catalog this test breaks.
     const outcome = await f.probe.client().exist([kept.project_id, "no-such-project"]).then(answer => ({ answer }), error => ({ error }));
     assert.deepEqual(Object.keys(outcome), ["error"], "the failed read is not answered as booleans, so no id is reported gone");
-    assert.ok(outcome.error instanceof ActionError && outcome.error.code === "actions.unavailable", "the one answer is the plugin-facing availability error");
+    assert.ok("error" in outcome && outcome.error instanceof ActionError && outcome.error.code === "actions.unavailable", "the one answer is the plugin-facing availability error");
   } finally { restore(); }
   assert.deepEqual(await f.exist([kept.project_id, "no-such-project"]), { [kept.project_id]: true, "no-such-project": false },
     "the same plugin action answers both ids after the catalog is restored");

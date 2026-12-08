@@ -12,6 +12,7 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { installedArtifacts, artifactTypeDeclarations, existingPartitionPluginHost, DEMO_PROJECT_ID, HOST_CODE_OWNERS, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, molisWorkHostProjectReference, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ownsDefinition } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 
 // W3-06 D0: the plumbing the Home-level services stand on. A plugin platform takes a position on its Home (the Home it can
 // reach in process, or `null`, which says it reaches none), and a Host can be given plugins that exist only for a test or a
@@ -96,7 +97,7 @@ test("BFTC-02 BFTC-03 a project's database closed on its own leaves the shared a
           { ...action, handle: async () => `hello from ${pluginId}` },
           { ...preview, handle: async () => ({ media_type: "text/plain", text: pluginId }) },
         ] }; } };
-      const platform = createPluginPlatform({ ...parts.options, home: { directory: home, completeText: () => undefined } });
+      const platform = createPluginPlatform({ ...parts.options, home: testPluginPlatformHome(home, () => undefined) });
       return { ...parts, platform, definition, pluginId, typeId, action };
     });
     try {
@@ -144,7 +145,7 @@ test("a plugin platform takes a position on its Home: a Home it reaches or null;
 
     let asked = 0;
     const homes: Array<[string, Parameters<typeof createPluginPlatform>[0]["home"]]> = [
-      ["null", null], ["a Home", { directory, completeText: () => { asked += 1; return undefined; } }]];
+      ["null", null], ["a Home", testPluginPlatformHome(directory, () => { asked += 1; return undefined; })]];
     for (const [name, home] of homes) {
       const item = platformParts(directory);
       try {

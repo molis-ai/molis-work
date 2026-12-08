@@ -14,6 +14,7 @@ import { createContextLedger, createContextLedgerSchema } from "@molis-ai/molis-
 import { artifactsActions, createArtifactActionHandlers } from "@molis-ai/molis-work-module-artifacts";
 import { artifactTypeDeclarations } from "@molis-ai/molis-work-app-local-host";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 // The summary a version offers the system search is what the person reads under the hit: its title and body text,
 // never the ids and encodings a producer keeps in the same payload (plugin-conclusions E-4).
@@ -28,9 +29,10 @@ function fixture() {
   createArtifactsSchema(db);
   createContextLedgerSchema(db);
   const artifacts = new ArtifactsModule({ db, now: () => "2026-10-09T00:00:00.000Z",
-    appendEvent: event => Number(db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid) });
+    appendEvent: event => Number(db.prepare("INSERT INTO events (project_id) VALUES (?)").run(event.projectId).lastInsertRowid),
+    eventCursor: id => Number((db.prepare("SELECT COALESCE(MAX(seq), 0) AS cursor FROM events WHERE project_id = ?").get(id) as { cursor: number }).cursor) });
   const ledger = createContextLedger(db, { authorize: () => true });
-  const actions = new ActionService();
+  const actions = typedActionClient(new ActionService());
   // What a later build of the allow-list would read out of a version that is stored the same way: the stored record is rewritten on its way
   // to the source (same version, same digest), as the source itself is the only thing that changes between builds.
   let rewrite: ((record: ArtifactVersionRecord) => ArtifactVersionRecord) | null = null;

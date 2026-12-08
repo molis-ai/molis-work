@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createHash } from "node:crypto";
-import type { AddProjectGuidanceInput, ProjectGuidanceKind } from "@molis-ai/molis-work-contracts/modules/project-guidance";
+import type { ProjectGuidanceKind } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { createProjectGuidance, writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { LocalSqliteJournal } from "@molis-ai/molis-work-storage";

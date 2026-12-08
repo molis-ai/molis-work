@@ -44,7 +44,7 @@ for (const fault of ["DROP TABLE mw_members", "CREATE TABLE unexpected (id TEXT)
       db.exec("PRAGMA user_version = 1"); db.exec(fault); db.close();
       const reopened = openServerDatabase(directory);
       try {
-        assert.equal(reopened.db.prepare("SELECT count(*) AS n FROM mw_server_identity").get()!.n, 1);
+        assert.equal((reopened.db.prepare("SELECT count(*) AS n FROM mw_server_identity").get() as { n: number } | undefined)?.n, 1);
         assert.ok("mw_members" in describeSqliteSchema(reopened.db as never).tables);
       } finally { reopened.close(); }
     } finally { rmSync(directory, { recursive: true, force: true }); }
@@ -70,7 +70,7 @@ test("RAC-2717 SLIM-05: a WAL server database reopens idempotently preserving WA
     const reopened = openServerDatabase(directory);
     try {
       assert.equal((reopened.db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, SERVER_DATABASE_BASELINE.version + 1);
-      assert.equal(reopened.db.prepare("SELECT count(*) AS n FROM mw_events WHERE entity_id = 'e'").get()!.n, 1);
+      assert.equal((reopened.db.prepare("SELECT count(*) AS n FROM mw_events WHERE entity_id = 'e'").get() as { n: number } | undefined)?.n, 1);
     } finally { reopened.close(); }
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
@@ -83,7 +83,7 @@ test("UPG-01 IUI-21 SLIM-05: openServerDatabase preserves existing WAL events on
     writer.exec("PRAGMA journal_mode = WAL; INSERT INTO mw_events(scope_kind,scope_id,kind,entity_id) VALUES ('probe','r','kind','e')");
     const reopened = openServerDatabase(directory);
     try {
-      assert.equal(reopened.db.prepare("SELECT count(*) AS n FROM mw_events WHERE entity_id = 'e'").get()!.n, 1);
+      assert.equal((reopened.db.prepare("SELECT count(*) AS n FROM mw_events WHERE entity_id = 'e'").get() as { n: number } | undefined)?.n, 1);
     } finally { reopened.close(); }
   } finally { writer.close(); rmSync(directory, { recursive: true, force: true }); }
 });

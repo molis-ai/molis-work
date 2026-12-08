@@ -39,7 +39,7 @@ const refused = (code: string) => (error: unknown) => error instanceof ActionErr
 
 /** The record of a package as the Home's one install table keeps it (batch 109-3: there is no other). */
 const installRecord = (manifest: PluginManifest): PluginInstanceRecord => ({ install_id: manifest.plugin_uuid, installation_generation: "1",
-  plugin_id: manifest.plugin_uuid, publisher_id: manifest.publisher.publisher_id, manifest_digest: "digest",
+  plugin_id: manifest.plugin_uuid, publisher_id: manifest.publisher!.publisher_id, manifest_digest: "digest",
   deployment: "local", selected_entrypoint: "plugin.mjs", grants: [], execution: "sandbox", state: "running", recovery_count: 0,
   last_error_code: null, installed_at: AT, updated_at: AT, uninstalled_at: null, retain_private_data: false });
 
@@ -412,7 +412,7 @@ test("UUID-10 S-84 other content for an uninstalled UUID says what it takes over
     // Another author's package under the same UUID: a first install to look at, but it would take the kept data and the agreement.
     const other = await h.service.preview({ bundle: codeBundle(packageAuthor("Different author")) }, who);
     assert.deepEqual([other.replacing, other.replacing_author, other.takes_over_uninstalled, other.already_installed],
-      [false, manifest.publisher.publisher_id, { data_kept: true, agreements_kept: true }, false]);
+      [false, manifest.publisher!.publisher_id, { data_kept: true, agreements_kept: true }, false]);
     // The same bytes coming back are that plugin itself: nothing to explain.
     assert.equal((await h.service.preview({ bundle: first }, who)).takes_over_uninstalled, undefined);
     // Data deleted at uninstall, the agreement still in force: only the agreement is said.
@@ -445,7 +445,7 @@ test("UUID-01 UUID-02 a package can be installed, repaired from the reviewed byt
   const next = await h.service.preview({ bundle: changed }, who);
   // UUID-10. The previous and current author labels come from the installed and incoming packages.
   assert.equal(checked.replacing_author, undefined);
-  assert.deepEqual([next.replacing, next.replacing_author, next.publisher.publisher_id], [true, first.payload.manifest.publisher.publisher_id, "Different author"]);
+  assert.deepEqual([next.replacing, next.replacing_author, next.publisher.publisher_id], [true, first.payload.manifest.publisher!.publisher_id, "Different author"]);
   const sameAuthor = await h.service.preview({ bundle: codeBundle() }, who);
   assert.equal(sameAuthor.replacing_author, undefined);
   await h.service.confirm({ preview_id: next.preview_id, consent: true }, who);

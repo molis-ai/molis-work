@@ -68,7 +68,7 @@ test("W5-01-D1-01: installed Plugins exchange exact Artifact versions by type, w
           actor_id: options.actor ?? "author", plugin_caller: sessionCaller(manifest, context, options.actor ?? "author"), assertCallerCurrent: () => assertPluginActionCurrent(context) });
         client = hosted.client; dispose = hosted.dispose;
         return { kind: "app", actions: [handler] };
-      }, stop() { dispose(); } };
+      }, async stop() { dispose(); } };
       const installed = runtime.install({ definition, deployment: "local", grants: [
         "artifact:write", ...(options.read === false ? [] : ["artifact:read"]),
       ] });
@@ -168,7 +168,7 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
         hosted = createPluginArtifactClient({ assertInput: assertActionInput, api, process: processItems, context, manifest, actions: pluginActions(store, DEMO_PROJECT_ID), project_id: DEMO_PROJECT_ID, actor_id: actor,
           plugin_caller: sessionCaller(manifest, context, actor), assertCallerCurrent: () => assertPluginActionCurrent(context) });
         return { kind: "app", actions: [author.handler] };
-      }, stop() { hosted.dispose(); } };
+      }, async stop() { hosted.dispose(); } };
       const installed = runtime.install({ definition, deployment: "local", grants: ["artifact:write", ...(read ? ["artifact:read"] : [])] });
       await runtime.start(installed.install.install_id);
       return { ...hosted, installId: installed.install.install_id };
@@ -178,8 +178,9 @@ test("SCC-02 W5-01-D1-01 W5-01-D1-04 W5-01-D1-05: SDK actions expose fixed contr
     // ARTACC-01/ARTACC-02: A process item belongs to the actor whose installation recorded it: the ownership decision (2026-10-07) is about personal 成果 only.
     const item = { artifact_id: "item-1", version: 1, artifact_type_id: "example.item", schema_version: 1,
       content: { kind: "inline" as const, payload: { step: "draft" } } };
-    const recorded = producer.process.record({ ...item, project_id: "forged-project", actor_id: "forged-actor", owner_actor_id: "forged-owner",
-      producer: { plugin_id: "forged", binding_signature: "forged" }, scope: "team_project" });
+    const forgedItem = { ...item, project_id: "forged-project", actor_id: "forged-actor", owner_actor_id: "forged-owner",
+      producer: { plugin_id: "forged", binding_signature: "forged" }, scope: "team_project" };
+    const recorded = producer.process.record(forgedItem);
     assert.equal(recorded.artifact.owner_actor_id, "author");
     assert.deepEqual(sameActor.client.read(item), recorded.artifact);
     assert.throws(() => otherActor.client.read(item), (error: unknown) => error instanceof ActionError && error.code === "artifacts.plugin_denied" && error.kind === "forbidden");

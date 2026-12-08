@@ -50,7 +50,7 @@ test("PPT actions share records, typed slides, colors and export", async t => {
   await f.host.withProject(f.ref,runtime=>assert.deepEqual((runtime.artifacts.query.getArtifactVersion(f.ref.project_id,published.artifact)!.payload as any).slides,slides));
   const store=openPptStore(f.home, 'b');let foreign:string;
   try{foreign=store.create({}).id;}finally{store.close();}
-  for(const action of [actions.get,actions.export,actions.delete])await assert.rejects(f.bound.invoke(action,{id:foreign}),{code:'ppt.not_found'});
+  for(const action of [actions.get,actions.export,actions.delete] as const)await assert.rejects(f.bound.invoke(action as never,{id:foreign}),{code:'ppt.not_found'});
   await f.host.closeProject(f.ref); assert.deepEqual((await invoke('get',{id})).presentation,published.presentation);
   await invoke('delete',{id}); assert.deepEqual((await invoke('list')).items,[]);
   const another=await fixture(t);assert.deepEqual((await another.bound.invoke(actions.list,{})).items,[]);
@@ -111,7 +111,7 @@ test("BSH-03 PPT refuses the joined row write and the next pin uses the edited d
     assert.equal(await host.withProject(ref, ({ artifacts }) => artifacts.query.latestArtifactVersion(ref.project_id, "ppt-" + id)), null);
     db.exec("DROP INDEX fail_publication");
   } finally { db.close(); }
-  const edited = (await bound.invoke(actions.update, { id, title: "Later edit", slides })).presentation;
+  await bound.invoke(actions.update, { id, title: "Later edit", slides });
   await host.closeProject(ref);
   const pinned = await bound.invoke(actions.promote, { id });
   assert.equal(pinned.recovered, false);

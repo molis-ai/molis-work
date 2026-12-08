@@ -36,7 +36,7 @@ test("Goals work actions keep atomic reports, original receipts, user authority,
   const actor_id = "runtime:commands:session", actor_kind = "runtime" as const, project_id = project.project_id, goal_id = "COMMAND-GOAL";
   const actions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "runtime:commands", audit_actor_id: actor_id,
     audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["goals:read", "goals:write"] }));
-  const typed = host.client(ref), management = managementGoals(host.actionClient(ref), project_id);
+  const management = managementGoals(host.actionClient(ref), project_id);
   const state = () => actions.invoke(goalsActions.state, { goal_id });
   try {
     await actions.invoke(goalsActions.create, { goal_id, title: "实际工作闭环", outcome: "保留用户验收", idempotency_key: "create",

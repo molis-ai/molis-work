@@ -7,32 +7,40 @@ import { decideChecks } from "../scripts/ci-check-selection.mjs";
 import { gateRuleFiles } from "../scripts/run-tests/strata.mjs";
 import { evaluateExpression, fullSuiteWorkflow, jobBlock, stepScript } from "./fixtures/ci-workflow.js";
 
+const decide = (input: { affected: unknown; failure?: unknown }) =>
+  (decideChecks as (arg: { affected: unknown; failure?: unknown }) => {
+    documentation: { mode: string; reasons: unknown[] };
+    gate_rules: { mode: string; files?: string[]; reasons: unknown[] };
+    shell: { mode: string; reasons: unknown[] };
+    account_login: { mode: string; reasons: unknown[] };
+  })(input);
+
 const change = (...paths: string[]) => ({ changes: paths.map(path => ({ path })), tests: [], full: [], uncovered: [] });
 test("CIP-01 CIP-02 CIP-04 documentation selection rejects mixed, protected, unknown and malformed changes", () => {
   for (const file of ["docs/guide.md", "specs/example/spec.md", "specs/README.md", "README.md"]) {
-    const result = decideChecks({ affected: change(file) });
+    const result = decide({ affected: change(file) });
     assert.equal(result.documentation.mode, "only", file);
     assert.equal(result.gate_rules.mode, "none", file);
     assert.equal(result.shell.mode, "none", file);
   }
   for (const file of ["AGENTS.md", "skills/example/SKILL.md", "docs/system/SECURITY-INVARIANTS.md", "docs/releases/CHECKLIST.md", "docs/SSOT-MATRIX.md", "plugins/native/todo/README.md", "unknown.md", "docs/tool.json", "plugins/native/todo/src/store.ts"]) {
-    assert.equal(decideChecks({ affected: change("docs/guide.md", file) }).documentation.mode, "code", file);
+    assert.equal(decide({ affected: change("docs/guide.md", file) }).documentation.mode, "code", file);
   }
   const rename = { ...change("docs/guide.md"), changes: [{ path: "docs/guide.md", from: "scripts/check.mjs" }] };
-  assert.equal(decideChecks({ affected: rename }).documentation.mode, "code");
+  assert.equal(decide({ affected: rename }).documentation.mode, "code");
   for (const affected of [null, {}, { changes: [] }, { ...change(), changes: [{ path: null }] }]) {
-    const result = decideChecks({ affected });
+    const result = decide({ affected });
     assert.equal(result.documentation.mode, "code");
     assert.equal(result.gate_rules.mode, "whole");
   }
-  assert.equal(decideChecks({ affected: change("plugins/native/todo/src/store.ts", "tests/todo-store.test.ts", "tests/fixtures/todo-helper.ts", "specs/todo/spec.md", "README.md") }).gate_rules.mode, "none");
+  assert.equal(decide({ affected: change("plugins/native/todo/src/store.ts", "tests/todo-store.test.ts", "tests/fixtures/todo-helper.ts", "specs/todo/spec.md", "README.md") }).gate_rules.mode, "none");
   for (const file of ["scripts/check.mjs", "tooling/gates/new-rule.json", "tests/fixture.txt", "tests/fixtures/ci-workflow.ts", "tests/quarantine.json", "pnpm-lock.yaml", "unknown/input.toml", "apps/workbench/vite.config.ts"]) {
-    assert.equal(decideChecks({ affected: change(file) }).gate_rules.mode, "whole", file);
+    assert.equal(decide({ affected: change(file) }).gate_rules.mode, "whole", file);
   }
 });
 
 test("CIP-12 gate self-tests use both rename paths, explicit readers and rule data; unknown inputs keep every rule", () => {
-  const select = (affected: object) => decideChecks({ affected }).gate_rules;
+  const select = (affected: object) => decide({ affected }).gate_rules;
   const rule = "tests/ci-install.test.ts";
   const lint = "tests/health-gates-spec-coverage.test.ts";
   assert.deepEqual(select(change(rule)).files, [rule]);
@@ -67,22 +75,22 @@ test("CIP-12 documents and fixtures beside product code scope rule self-tests to
       { file: "tests/health-gates-spec-coverage.test.ts", reasons: [{ code: "uses-name" }, { code: "reads-folder" }] },
     ],
   };
-  const result = decideChecks({ affected: input });
+  const result = decide({ affected: input });
   assert.equal(result.documentation.mode, "code");
   assert.equal(result.account_login.mode, "whole");
   // page-assets-budget reads the package but is an on-demand tool's test since 113-2, not a guardrail self-test.
   assert.deepEqual(result.gate_rules.files, ["tests/affected-tests.test.ts", "tests/ci-shard-weights.test.ts"]);
   for (const path of ["scripts/run-tests.mjs", "tooling/gates/new-rules.mjs", "tests/fixtures/goals-page-golden/unknown.mjs"]) {
-    assert.equal(decideChecks({ affected: { ...input, changes: [{ path: "docs/design/pane.css", from: path }] } }).gate_rules.mode, "whole", path);
+    assert.equal(decide({ affected: { ...input, changes: [{ path: "docs/design/pane.css", from: path }] } }).gate_rules.mode, "whole", path);
   }
 });
 
 test("CIP-12 directory walkers and indirect rule imports still run for their inputs", () => {
-  const files = (path: string) => decideChecks({ affected: change(path) }).gate_rules.files ?? [];
+  const files = (path: string) => decide({ affected: change(path) }).gate_rules.files ?? [];
   assert.ok(files("tests/ci-shard-weights.json").includes("tests/run-tests-shard.test.ts"));
   // A tool module no guardrail self-test reads (the browser program graph, the page-asset and first-screen tools) is unmapped: whole.
   for (const tool of ["scripts/gates/browser-graph.mjs", "scripts/gates/page-assets.mjs", "scripts/gates/first-screen.mjs"]) {
-    assert.equal(decideChecks({ affected: change(tool) }).gate_rules.mode, "whole", tool);
+    assert.equal(decide({ affected: change(tool) }).gate_rules.mode, "whole", tool);
   }
   assert.ok(files("scripts/gates/test-assert-matchers.mjs").includes("tests/health-gates-test-assert-matchers.test.ts"));
   assert.ok(files("tooling/gates/platform-plugin-names.json").includes("tests/health-gates-platform-plugin-names.test.ts"));
@@ -97,8 +105,8 @@ test("CIP-12 directory walkers and indirect rule imports still run for their inp
 });
 
 test("CIP-05 shell and account-login checks follow their own inputs", () => {
-  for (const file of ["scripts/task.sh", "tools/task.py", ".github/workflows/ci.yml", ".github/actions/setup-work/action.yml", "scripts/gates/native-checks.mjs"]) assert.equal(decideChecks({ affected: change(file) }).shell.mode, "whole");
-  assert.equal(decideChecks({ affected: change("plugins/native/todo/src/store.ts") }).shell.mode, "none");
+  for (const file of ["scripts/task.sh", "tools/task.py", ".github/workflows/ci.yml", ".github/actions/setup-work/action.yml", "scripts/gates/native-checks.mjs"]) assert.equal(decide({ affected: change(file) }).shell.mode, "whole");
+  assert.equal(decide({ affected: change("plugins/native/todo/src/store.ts") }).shell.mode, "none");
   for (const file of [
     "horizontal/account/src/a.ts",
     ".github/actions/setup-work/action.yml",
@@ -112,10 +120,10 @@ test("CIP-05 shell and account-login checks follow their own inputs", () => {
     "scripts/account-authentication.test.mjs",
     "unknown/file.toml",
   ]) {
-    assert.equal(decideChecks({ affected: change(file) }).account_login.mode, "whole", file);
+    assert.equal(decide({ affected: change(file) }).account_login.mode, "whole", file);
   }
-  assert.equal(decideChecks({ affected: change("plugins/native/todo/src/store.ts", "tests/todo-store.test.ts") }).account_login.mode, "none");
-  assert.equal(decideChecks({ affected: change("docs/guide.md") }).account_login.mode, "none");
+  assert.equal(decide({ affected: change("plugins/native/todo/src/store.ts", "tests/todo-store.test.ts") }).account_login.mode, "none");
+  assert.equal(decide({ affected: change("docs/guide.md") }).account_login.mode, "none");
 });
 
 const modes = { documentation_mode: "only", gate_rules_mode: "none", shell_mode: "none", account_login_mode: "none", native_mode: "none", security_mode: "none", macos_mode: "none", product_mode: "none" };

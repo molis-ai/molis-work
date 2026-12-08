@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ExternalToolPath } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { sessionsActions, type ExternalSessionRow } from "@molis-ai/molis-work-contracts/services/sessions";
 import { MolisWorkLocalHost, createHostSessionsPorts } from "@molis-ai/molis-work-app-local-host";
 import {
@@ -267,11 +266,15 @@ test("SRB-14 SRB-15 nine attribution levels, later_suggestion, tool_reported_oth
       const otherReportAttr = byNative.get("sess-other-report")?.attribution;
       assert.equal(otherReportAttr?.state, "automatic");
       assert.equal(otherReportAttr?.state === "automatic" ? otherReportAttr.tool_reported_other?.project.project_id : undefined, "proj-b");
-      assert.equal(byNative.get("sess-ambig")?.attribution.state === "unfiled" ? byNative.get("sess-ambig")?.attribution.reason : undefined, "ambiguous");
+      const unfiledReason = (id: string) => {
+        const attr = byNative.get(id)?.attribution;
+        return attr?.state === "unfiled" ? attr.reason : undefined;
+      };
+      assert.equal(unfiledReason("sess-ambig"), "ambiguous");
       assert.equal(byNative.get("sess-reported")?.attribution.state, "reported");
-      assert.equal(byNative.get("sess-tool-linked")?.attribution.state === "unfiled" ? byNative.get("sess-tool-linked")?.attribution.reason : undefined, "tool_linked");
-      assert.equal(byNative.get("sess-rel-gone")?.attribution.state === "unfiled" ? byNative.get("sess-rel-gone")?.attribution.reason : undefined, "relation_gone");
-      assert.equal(byNative.get("sess-none")?.attribution.state === "unfiled" ? byNative.get("sess-none")?.attribution.reason : undefined, "no_relation");
+      assert.equal(unfiledReason("sess-tool-linked"), "tool_linked");
+      assert.equal(unfiledReason("sess-rel-gone"), "relation_gone");
+      assert.equal(unfiledReason("sess-none"), "no_relation");
 
       const targetRow = byNative.get("sess-none")!;
       assert.equal(targetRow.attribution_revision, 0);

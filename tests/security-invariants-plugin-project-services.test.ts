@@ -1,3 +1,4 @@
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import { createTestSourcePull } from "./fixtures/source-pull.js";
 import { listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import assert from "node:assert/strict";
@@ -33,7 +34,7 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 // names no owner, and an owner a plugin slips into its input has no effect (batch 113 item 20, (d)).
 // ATTN-OWNER-05: the original cancellation/revocation/installation/transaction cases below exercise owned writes.
 
-const HOST_ACTOR = "tester", OWNER = "owner", AT = "2026-10-24T00:00:00.000Z";
+const HOST_ACTOR = "tester", OWNER = "owner";
 const A_READ = "attention:read", A_WRITE = "attention:write", L_READ = "context-ledger:read", L_WRITE = "context-ledger:write";
 type Call = "create" | "setStatus" | "deleteSubject" | "put" | "remove" | "list" | "get" | "waiting" | "ledgerList" | "ledgerGet" | "history";
 const WRITES: readonly Call[] = ["create", "setStatus", "deleteSubject", "put", "remove"];
@@ -207,7 +208,7 @@ async function platform(t: TestContext, options: { readonly permissionService?: 
       ...permissions ? { servicePermits: servicePermission(() => permissions.service, DEMO_PROJECT_ID) } : {},
       artifacts, processItems, ui,
       privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-      home: { directory: home, completeText: () => null },
+      home: testPluginPlatformHome(home, () => null),
       partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, item.id, item.id) });
     platforms.push(running);
     supervisors.push(running.supervisor);

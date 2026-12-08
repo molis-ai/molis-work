@@ -525,7 +525,7 @@ test("D0030 catalog pages return metadata and load only the chosen original text
   do { const page = f.index.catalog("a", cursor); assert.ok(page.entries.length <= 200); assert.ok(page.entries.every(entry => !("content" in entry))); count += page.entries.length; cursor = page.next_cursor ?? undefined; } while (cursor !== undefined);
   assert.ok(count >= 405);
   const original = f.index.document.bind(f.index); let reads = 0;
-  t.mock.method(f.index, "document", (...args) => { reads++; return original(...args); });
+  t.mock.method(f.index, "document", (...args: Parameters<typeof original>) => { reads++; return original(...args); });
   const pieces = knowledgeCatalog(f.index, "a"); assert.equal(reads, 0);
   assert.equal(pieces.find(piece => piece.subject.id === "many-0404")!.content, "Text held for lazy reading"); assert.equal(reads, 1);
   const selected = f.manage.list(owner, { subject: { kind: "page", id: "p1" }, limit: 1 });

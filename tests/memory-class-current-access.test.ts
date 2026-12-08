@@ -5,6 +5,7 @@ import { MEMORY_PERMISSIONS, memoryActions } from "@molis-ai/molis-work-contract
 import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { person } from "./fixtures/home-runtime.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 // MEM-CLASS-01 / MEM-24: explicit-only stops automatic/task reads, while authorized human recall and management remain real SDK paths.
 // MEM-32: with task reads off, nothing is read automatically while the person's explicit recall still works.
@@ -26,7 +27,7 @@ test("explicit-only stops task bodies but preserves authorized person recall and
 
 // MEM-CLASS-02: a non-human principal (even under user audience) or agent audience identifies a Runtime even when its actor_id has no agent prefix.
 test("a Runtime without the original Run recipe cannot become the person through a non-agent actor id", async t => {
-  const f = await openTestHome(t), client = f.host.homeActionClient();
+  const f = await openTestHome(t), client = typedActionClient(f.host.homeActionClient());
   const human = person(MEMORY_PERMISSIONS);
   const nonHumanUnderUser: ActionCallContext = { ...human, principal: { kind: "assistant" }, actor_id: LOCAL_PERSON_ACTOR_ID };
   const agentRuntime: ActionCallContext = { ...human, audience: "agent", principal: { kind: "assistant" }, actor_id: LOCAL_PERSON_ACTOR_ID };
@@ -41,18 +42,18 @@ test("external MCP Runtime recall uses its original scope grant without a local 
   const saved = await client.invoke(memoryActions.write, { scope: "personal", text: "每次检查日志先看错误码", kind: "convention" });
   await client.invoke(memoryActions.savePrefs, { scope: "personal", prefs: { consumers: { assistant: true, agent: true, ui: true, plugin: true, mcp: true } } });
   const external: ActionCallContext = { ...human, audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp:isolated-external" }, actor_id: "mcp:isolated-external", runtime_session_id: "external-session" };
-  const recalled = await f.host.homeActionClient().invoke(external, memoryActions.recall, { scopes: ["personal"], query: "检查日志" });
+  const recalled = await typedActionClient(f.host.homeActionClient()).invoke(external, memoryActions.recall, { scopes: ["personal"], query: "检查日志" });
   assert.equal(recalled.items[0]?.memory_id, saved.memory?.memory_id);
 });
 
 // MEM-23: changed preference shapes have one current public action version; old writes cannot alter persisted choices.
 test("old preference action versions are rejected before changing the current nine-field profile", async t => {
-  const f = await openTestHome(t), human = person(MEMORY_PERMISSIONS), client = f.host.homeActionClient();
+  const f = await openTestHome(t), human = person(MEMORY_PERMISSIONS), client = typedActionClient(f.host.homeActionClient());
   const before = await client.invoke(human, memoryActions.prefs, { scope: "personal" });
   assert.equal(Object.keys(before.prefs).length, 9);
   for (const version of [2, 3]) {
-    await assert.rejects(client.invoke(human, { ...memoryActions.prefs, version }, { scope: "personal" }), { code: "actions.missing" });
-    await assert.rejects(client.invoke(human, { ...memoryActions.savePrefs, version }, { scope: "personal", prefs: { form: false } }), { code: "actions.missing" });
+    await assert.rejects(client.invoke(human, { ...memoryActions.prefs, version } as never, { scope: "personal" }), { code: "actions.missing" });
+    await assert.rejects(client.invoke(human, { ...memoryActions.savePrefs, version } as never, { scope: "personal", prefs: { form: false } }), { code: "actions.missing" });
   }
   assert.deepEqual(await client.invoke(human, memoryActions.prefs, { scope: "personal" }), before);
 });

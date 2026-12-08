@@ -11,6 +11,7 @@ import { FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { functionAuthoringActions } from "@molis-ai/molis-work-module-judgment-rules";
 import { openTestHome } from "./fixtures/test-home.js";
 import { pinImageAccountByCard } from "./fixtures/images-runtime.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 const caller: ActionCallContext = { actor_id: "consumer-reader", audience: "agent", principal: { kind: "assistant" }, project_id: null,
   permissions: ["connectors:management:read", "images:connections:read", "images:connections:write", "images:generate", "images:files:write", "model:invoke", "feed:read", "feed:write", "functions:manage", "functions:invoke"] };
@@ -66,8 +67,8 @@ test("ASC-10 ASC-21: real model and image bindings are reported without keys, an
   // Images runs in each partition it is added to (batch 108): its service is the person's, and the project it is in reports the use.
   const project = await home.createProject("Image usages", ["images"]);
   // The image services are the person's own settings: the person's connections page reads where they are used; an Agent is given none.
-  const scoped: ActionCallContext = { ...caller, actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id }, projectClient = home.host.actionClient(project.reference);
-  const { connection } = await projectClient.invoke(scoped, imagesActions.saveConnection, input);
+  const scoped: ActionCallContext = { ...caller, actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id }, projectClient = typedActionClient(home.host.actionClient(project.reference));
+  const { connection } = await projectClient.invoke(scoped, imagesActions.saveConnection, input) as { connection: Parameters<typeof pinImageAccountByCard>[1] };
   pinImageAccountByCard(home.home, connection, first!.connection_id);
   // Images' own reporter, read as the person: an image service names an account; its own id is not one, so no use is reported for it.
   assert.deepEqual(await projectClient.invoke(scoped, imagesActions.connectionUsages, { connection_id: connection.id }), { usages: [] });
@@ -104,7 +105,7 @@ test("ASC-10 ASC-13 ASC-21: Functions reports its actual selected account and in
     assert.equal(apiKey, "fixture-functions-usage-key"); calls++;
     return { primitive: record.primitive, choice: "yes", noul: null, score: null, legend: null, probabilities: { yes: 1 }, confidence: 1, model: record.model };
   } } } } });
-  const client = home.host.homeActionClient(), account = withConnectorConnections(home.home, store => {
+  const client = typedActionClient(home.host.homeActionClient()), account = withConnectorConnections(home.home, store => {
     const row = store.createToken({ serviceId: "model-api", displayName: "Judgment account", token: "fixture-functions-usage-key" });
     store.bind({ scopeId: "home", pluginId: "functions", slotId: "typesafe", serviceId: "model-api", connectionId: row.connection_id }); return row;
   });

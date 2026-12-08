@@ -197,7 +197,7 @@ function watchReceiver(t: Parameters<typeof serveHomeRuntime>[0], receive = "pag
     pages = { registry, original, remove: register.call(registry, { ...original,
       definitions: original.definitions.map(definition => change === "consequence" && definition.capability_id === receive
         ? { ...definition, action: { ...definition.action, effect: "destructive" as const } } : definition),
-      handlers: original.handlers.map(handler => !late || handler.capability_id !== receive ? handler : { ...handler, async handle(caller, input) {
+      handlers: original.handlers.map(handler => !late || handler.capability_id !== receive ? handler : { ...handler, async handle(caller: Parameters<typeof handler.handle>[0], input: Parameters<typeof handler.handle>[1]) {
         const result = await handler.handle(caller, input);
         late(input);
         caller.assert_authority_current?.(); // The nested receive reports lost delivery after its real committed document.

@@ -5,7 +5,7 @@ import {feedManifest,createFeedSyncBindings} from '@molis-ai/molis-work-plugin-f
 import {personalStorageSpace} from '@molis-ai/molis-work-storage';
 import {SourcesModule,sourceContentReplicationDefinition,sourceDeletedAt,fromProjectConnection} from '@molis-ai/molis-work-plugin-feed/store';
 import { pluginSyncNamespace } from '@molis-ai/molis-work-app-local-host';
-import {createProjectReplicaSection,replicaTransaction,type ReplicaDatabase,type ReplicaInputValue,type ReplicaOutputValue} from '@molis-ai/molis-work-storage';
+import {createProjectReplicaSection,replicaTransaction,type ReplicaDatabase} from '@molis-ai/molis-work-storage';
 import type {ProjectReplicaDefinition} from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type {SourceRecord} from '@molis-ai/molis-work-plugin-feed/contract';
 
@@ -16,7 +16,7 @@ const LIBRARY_PROJECT_SQL=`(SELECT project_id FROM ${pluginSyncNamespace(feedMan
 const underRoot=(definition:ProjectReplicaDefinition):ProjectReplicaDefinition=>({...definition,tables:definition.tables.map(table=>({...table,where:`? = ${LIBRARY_PROJECT_SQL}`}))});
 function fixture(){
  const library=partitionPluginSyncFixture({space:personalStorageSpace('https://auth.example','work','user'),projectId:'project',manifest:feedManifest,bindings:createFeedSyncBindings,collectionId:'source_descriptions'}),db=library.db;
- const port:ReplicaDatabase={exec:sql=>db.exec(sql),prepare:sql=>db.prepare<ReplicaInputValue[],Record<string,ReplicaOutputValue>>(sql)};
+ const port:ReplicaDatabase={exec:sql=>db.exec(sql),prepare:sql=>db.prepare(sql) as unknown as ReturnType<ReplicaDatabase['prepare']>};
  const owner=new SourcesModule({...fromProjectConnection(db),transaction:<T>(op:()=>T)=>replicaTransaction(port,op)});
  return {...library,owner,port,section:createProjectReplicaSection(port,underRoot(sourceContentReplicationDefinition()),'project')};
 }

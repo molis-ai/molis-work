@@ -80,6 +80,10 @@ function artifactRecord(reference: ArtifactReference): ArtifactVersionRecord {
     created_at: "2026-09-19T00:00:00.000Z",
     archived_at: null,
     archived_by: null,
+    origin: { kind: "pinned", subject: { kind: "project", id: reference.artifact_id }, revision: String(reference.version) },
+    title: reference.artifact_id,
+    media_type: "application/json",
+    trace: [],
   };
 }
 

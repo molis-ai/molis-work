@@ -25,7 +25,7 @@ function fixture(workspaceNone = true, selectModel?: () => Promise<void>) {
     stored.get(input.session_id)!.runs.push({ ref, frozen: input.provenance.frozen, started_at: input.provenance.started_at, task: input.task,
       events: [{ type: "text-delta", text: "A grounded finding" }, { type: "completed" }] });
     return { run: { ref: { id: ref.run_id }, subscribe(fn) { fn({ type: "text-delta", text: "A grounded finding" }); fn({ type: "completed" }); return () => {}; }, async cancel() {} },
-      control: { state: "completed", stop() {}, pause() {}, resume() {}, steer() {}, subscribe() { return () => {}; } } };
+      control: { state: "completed", stop() {}, pause() {}, resume() {}, async steer() { return { steerId: "s", replayed: false }; }, subscribe() { return () => {}; } } };
   }, async shutdown() {} };
   const make = () => { const adapter = new PrologueAgentAdapter({ runtime, async modelConfiguration() { await selectModel?.(); return { protocol: "anthropic-compatible", endpoint: "https://model.example/messages", model: "fixture", credential_ref: "fixture" }; } }); const host = new AgentHost(); host.register(adapter); return { host, adapter }; };
   return { ...make(), make, starts, stored };

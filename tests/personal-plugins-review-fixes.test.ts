@@ -153,7 +153,6 @@ test("uninstall --purge 会把登记的每个 Home 存储列入删除并真正�
       homeDirectory: home,
       projects: {
         inspect: async () => ({ projects: [], conflict: null }),
-        removeDemos: async () => {},
       },
       runtimeIntegrationService: new RuntimeIntegrationService({
         homeDirectory: home,

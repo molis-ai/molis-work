@@ -6,7 +6,6 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {PersonalSync,SYNC_STORE_BASELINE,syncNamespace} from '@molis-ai/molis-work-module-sync-replication';
 import { bindDatabaseSpace, ensureStorageSpace, personalStorageSpace, openBaselineHomeSqlite } from '@molis-ai/molis-work-storage';
-import {ActionError} from '@molis-ai/molis-work-plugin-sdk';
 
 import {createSyncItemFixture as fixture} from './fixtures/sync-items.js';
 

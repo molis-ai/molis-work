@@ -26,6 +26,7 @@ import {
 import { openTestHome } from "./fixtures/test-home.js";
 import { observed } from "./fixtures/observation-block.js";
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 installHostUiText();
 
@@ -123,7 +124,7 @@ function createEvaluationFixture(t: test.TestContext, resolveSubject?: Observati
     rmSync(home, { recursive: true, force: true });
   });
 
-  const reportShell = async (projectId: string | null, facts: Parameters<typeof observationActions.report.action.input_schema>[0] extends never ? never : readonly Record<string, unknown>[]) => {
+  const reportShell = async (projectId: string | null, facts: readonly Record<string, unknown>[]) => {
     shellPass = true;
     try {
       await service.invoke(person({ project_id: projectId }), observationActions.report, { facts: facts as never });
@@ -136,7 +137,7 @@ function createEvaluationFixture(t: test.TestContext, resolveSubject?: Observati
     home,
     layer,
     evaluation,
-    service,
+    service: typedActionClient(service),
     reportShell,
     user: bindActionClient(service, person),
     setNow: (iso: string) => {
@@ -299,7 +300,7 @@ test("EC-06 EC-08 EC-09 PWA-55 PWA-56: evaluator restraint, unexposed unknown, f
     kind: "background",
     actor_id: "agent:assistant",
     project_id: "p1",
-    entry: "assistant",
+    entry: "assistant" as never,
   }).record({
     fact: "assistant.opportunity_assessed",
     outcome: "no_action",
@@ -719,7 +720,7 @@ test("Host composition: evaluation keeps no library of its own and borrows the H
     project_id: project.project_id,
     permissions: TODO_ACTION_PERMISSIONS,
   });
-  const projectClient = testHome.host.actionClient(project.reference);
+  const projectClient = typedActionClient(testHome.host.actionClient(project.reference));
 
   const discovered = await projectClient.discover(projectCaller);
   assert.equal(
@@ -766,7 +767,7 @@ test("Host composition: evaluation keeps no library of its own and borrows the H
   assert.equal(run.effective_verdict, "passed");
 
   // Also register a Home-scoped sample so we verify project deletion only deletes the target project's evaluation data.
-  const homeClient = testHome.host.homeActionClient();
+  const homeClient = typedActionClient(testHome.host.homeActionClient());
   await homeClient.invoke(person(), evaluationActions.samplesPut, {
     sample_id: "home-level-sample",
     version: 1,

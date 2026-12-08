@@ -40,7 +40,7 @@ test("W2-18-ATTENTION-TX-01 independent Feed admission and multi-entry deletion 
     admitWithJournal();
     admitWithJournal();
     assert.equal(feed.listInboxEntries(DEMO_PROJECT_ID).filter(row => row.subject_id === item.item_id).length, 1);
-    assert.equal(feedDb.prepare("SELECT COUNT(*) AS n FROM events WHERE object_type = 'inbox_entry'").get()?.n, 1);
+    assert.equal((feedDb.prepare("SELECT COUNT(*) AS n FROM events WHERE object_type = 'inbox_entry'").get() as { n: number } | undefined)?.n, 1);
 
     const attention = ownedFeedPartitionAttention(feedDb);
     attention.commands.create({ project_id: DEMO_PROJECT_ID, subject_type: "feed_item", subject_id: item.item_id, reason: "source_rule",
@@ -63,6 +63,6 @@ test("W2-18-ATTENTION-TX-01 independent Feed admission and multi-entry deletion 
     assert.equal(deleteAll(), 2);
     assert.equal(deleteAll(), 0);
     assert.deepEqual(attention.query.findForSubject(DEMO_PROJECT_ID, "feed_item", item.item_id), []);
-    assert.equal(feedDb.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'attention_entry.deleted'").get()?.n, 2);
+    assert.equal((feedDb.prepare("SELECT COUNT(*) AS n FROM events WHERE type = 'attention_entry.deleted'").get() as { n: number } | undefined)?.n, 2);
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });

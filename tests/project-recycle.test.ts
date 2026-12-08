@@ -51,7 +51,7 @@ test('PCSYNC-17/20 owner recycling keeps facts, answers a request for the curren
     let checks = 0;
     assert.throws(() => projects.recycle.change({ ...input, operation_id: 'revoked' }, () => { if (++checks === 2) throw new Error('revoked'); }), /revoked/);
     assert.deepEqual(projects.recycle.inspect(p.project_id), restored, 'tail authorization failure rolls back facts and receipt');
-    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM project_recycle_receipts WHERE operation_id='revoked'").get()?.n, 0);
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM project_recycle_receipts WHERE operation_id='revoked'").get() as { n: number } | undefined)?.n, 0);
   } finally { db.close(); rmSync(folder, { recursive: true, force: true }); }
 });
 
@@ -108,16 +108,16 @@ test('PCSYNC-20 receiver retains unknown project tombstones without ghost projec
   const options={spaceId:'personal:test',authorize(){},excludedProjectIds:[]};
   const denied=createSqliteReplica(db,projectReplicationOwner(db,options));
   denied.receive({key:'unseen',operationId:'delete',base:0,revision:1,value:null});
-  assert.equal(denied.conflicts().length,1);assert.equal(db.prepare('SELECT COUNT(*) AS n FROM project_recycle').get()?.n,0);
+  assert.equal(denied.conflicts().length,1);assert.equal((db.prepare('SELECT COUNT(*) AS n FROM project_recycle').get() as { n: number } | undefined)?.n,0);
   let permitted=true;
   const owner=projectReplicationOwner(db,{...options,authorizeLifecycle(){if(!permitted)throw new Error('PERMIT_REVOKED');}}),replica=createSqliteReplica(db,{...owner,conflictState:createSyncConflictState});
   replica.receive({key:'other-unseen',operationId:'delete-other',base:0,revision:2,value:null});
-  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM projects').get()?.n,0);
-  assert.equal(db.prepare('SELECT recycled FROM project_recycle WHERE project_id=?').get('other-unseen')?.recycled,1);
+  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM projects').get() as { n: number } | undefined)?.n,0);
+  assert.equal((db.prepare('SELECT recycled FROM project_recycle WHERE project_id=?').get('other-unseen') as { recycled: number } | undefined)?.recycled,1);
   const projects=new ProjectsModule({db,projects_directory:'/tmp/recycle',outputs_directory:'/tmp/recycle-outputs',spaceId:'personal:test',plugins:{has:()=>true,companions:()=>[]}});
   assert.deepEqual(projects.recycle.list(),[],'unknown tombstones do not become user-visible fake projects');
   replica.receive({key:'other-unseen',operationId:'old',base:0,revision:1,value:{bad:true}});
-  assert.equal(db.prepare('SELECT generation FROM project_recycle WHERE project_id=?').get('other-unseen')?.generation,1,'old events cannot revive or change tombstone');
+  assert.equal((db.prepare('SELECT generation FROM project_recycle WHERE project_id=?').get('other-unseen') as { generation: number } | undefined)?.generation,1,'old events cannot revive or change tombstone');
   const p=projects.lifecycle.prepareRecord({display_name:'Restored',data_class:'user'});p.project_id='other-unseen';projects.lifecycle.register(p,'project.created','alice');
   const local=replica.next()!;replica.acknowledge(local.key,local.operationId,3);
   const body={format:1,spaceId:'personal:test',project:{id:p.project_id,title:p.display_name,created_at:p.created_at,updated_at:p.updated_at},plugins:[]};

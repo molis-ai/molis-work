@@ -136,6 +136,7 @@ test("from a blank page the Assistant looks, then opens a site and clicks only a
     await f.queue.respond({ review_id: opening.review_id, version: opening.reference.version, decision: "approve", actor_id: "web-user" });
 
     const click = await until(() => f.queue.list("board", "pending").find(row => row.review_id !== opening.review_id), "the click's review");
+    assert.equal(click.document.kind, "tool-operation");
     assert.match(click.document.summary, /在 https:\/\/example\.com 点击页面/u);
     assert.ok(click.document.fields?.some(field => field.value === "点击页面上的位置（10, 20）"), JSON.stringify(click.document));
     assert.equal(f.page.done.length, 1);
@@ -166,6 +167,7 @@ test("T405-S4-01 SDK node approvals name the original owner's target, preserve t
     try {
       const sent = await f.send("双击准确字段");
       const pending = await f.pending();
+      assert.equal(pending.document.kind, "tool-operation");
       const detail = pending.document.fields?.find(field => field.label === "详情")?.value ?? "";
       assert.deepEqual([...new Set(described)], [node], "the SDK's node token is described by this session's original owner");
       if (outcome === "unavailable") assert.match(detail, /目标已不可用/u);
@@ -227,7 +229,7 @@ test("a later round's look at the desk it holds is a desktop step without listin
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: f.modelEndpoint, model: "fixture", credential_ref: "fixture" }),
       resolveCredential: () => "fixture-only" });
     try {
-      const runs = (await reopened.readSession({ session_id: session })).runs;
+      const runs = (await reopened.readSession({ runtime_id: "prologue", session_id: session })).runs;
       assert.equal(runs.length, 2);
       const restoredLook = (await reopened.read(runs[1]!)).activity.find(item => item.name === "surface-observe");
       assert.equal(restoredLook?.target, "\u0000desktop", "the restored round knows the desk from its attempt, not from a listing or the receipt");
@@ -251,6 +253,7 @@ test("a site the person allowed is acted on without asking; a blocked one is not
   try {
     const first = await f.send("打开 example.com 点 Learn more");
     const opening = await f.pending();
+    assert.equal(opening.document.kind, "tool-operation");
     // example.com is allowed, yet leaving the blank page still asks: the page it leaves keeps its own tightening.
     assert.match(opening.document.summary, /在 https:\/\/example\.com 打开网址/u, "leaving the blank page still asks");
     await f.queue.respond({ review_id: opening.review_id, version: opening.reference.version, decision: "approve", actor_id: "web-user" });
@@ -286,6 +289,7 @@ test("a site allowed before the runtime started asks again as soon as the person
     f.adapter.surfaces!.decide({ scope: "https://example.com", decision: "forget" });
     await f.send("再点一下");
     const asked = await f.pending();
+    assert.equal(asked.document.kind, "tool-operation");
     assert.match(asked.document.summary, /在 https:\/\/example\.com 点击页面/u);
     assert.equal(f.page.done.length, 1, "nothing happens before the person answers");
   } finally { await f.close(); }
@@ -303,6 +307,7 @@ test("waiting on the page is not asked about; the next real action still is", { 
   try {
     const sent = await f.send("等页面加载好再点 Learn more");
     const click = await f.pending();
+    assert.equal(click.document.kind, "tool-operation");
     assert.match(click.document.summary, /点击页面/u, "the first card is the click, not the wait");
     assert.deepEqual(f.page.done, [{ what: "wait", ms: 50 }], "the wait ran without a card");
     await f.queue.respond({ review_id: click.review_id, version: click.reference.version, decision: "approve", actor_id: "web-user" });

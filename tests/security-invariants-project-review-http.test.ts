@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
-import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
+import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalMcpServer, partitionPluginScope, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES, type PluginDefinition, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -18,7 +18,7 @@ import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 
 async function removeGoals(env: Awaited<ReturnType<typeof openTestHome>>, pid: string) {
   await env.host.shelf?.ready();
-  await env.host.ensureWebCatalog(env.home).withCatalog({ homeDirectory: env.home },
+  await env.host.ensureWebCatalog(env.home, openMolisWorkProjectCatalog).withCatalog({ homeDirectory: env.home },
     catalog => catalog.removeProjectPlugin({ project_id: pid, plugin_id: "goals", actor_id: LOCAL_PERSON_ACTOR_ID }));
 }
 
@@ -124,7 +124,7 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
   const mcp = async <T>(name: string, input: object) => JSON.parse(await management.callTool(name,
     { database_path: project.database_path, project_id: pid, ...input })) as T;
   const readBack = (id: string) => env.host.withProject(ref, runtime => projectReviewDecisions(runtime.store.db, pid).read(id));
-  const notes = async () => withNoteDb(db => db.prepare("SELECT id,accepted FROM review_notes WHERE accepted IS NOT NULL ORDER BY id").all().map(row => ({ ...(row as object) })));
+  const notes = async () => withNoteDb(db => db.prepare("SELECT id,accepted FROM review_notes WHERE accepted IS NOT NULL ORDER BY id").all().map(row => ({ ...(row as { id: string; accepted: string }) })));
   const webReview = await read("web");
   const webCommand = { reference: webReview.reference, choice_id: "accept", request_key: "same-click" };
   const originalOwner = webReview.target.owner;

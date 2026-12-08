@@ -322,7 +322,7 @@ function settlements() {
   const actionSettled: NonNullable<LocalHostOptions<object>["actionSettled"]> = (settledCaller, action, outcome) => {
     rows.push({ call_id: settledCaller.call_id, actor_id: settledCaller.actor_id, capability_id: action.capability_id, provider_id: action.provider_id, operation: action.operation,
       title: action.title, provider_title: action.provider_title, ok: outcome.ok, ...(outcome.ok ? {} : { code: outcome.code, ...(outcome.refused ? { refused: outcome.refused } : {}) }),
-      ...(action.path ? { path: action.path } : {}) });
+      ...("path" in action && typeof action.path === "string" ? { path: action.path } : {}) });
   };
   return { rows, actionSettled };
 }

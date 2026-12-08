@@ -516,15 +516,15 @@ test("packed release completes fresh install, Web setup, Runtime dialogue, resta
         const genericSessionA = { sessionId: "generic-session-a" };
         // A new Session confirms even its only candidate (PRODUCT.md; W1-18-SESSION-CONFIRM): the directory's one project is a
         // suggestion until this Session binds it, and another new Session is asked again.
-        const genericSuggested = await genericMcp.call("molis_work_v1_context_resolve", {}, genericSessionA);
+        const genericSuggested = await genericMcp.call("molis_work_v1_context_resolve", {}, genericSessionA) as { status: string; connection: unknown; suggested_projects: Array<{ project_id: string }> };
         assert.equal(genericSuggested.status, "suggested");
         assert.equal(genericSuggested.connection, null);
         assert.deepEqual(genericSuggested.suggested_projects.map((project: { project_id: string }) => project.project_id), [created.project.project_id]);
         const genericBound = await genericMcp.call("molis_work_v1_context_bind", {
           project_id: created.project.project_id,
-        }, genericSessionA);
+        }, genericSessionA) as { connection: { project_id: string } };
         assert.equal(genericBound.connection.project_id, created.project.project_id);
-        const genericResolved = await genericMcp.call("molis_work_v1_context_resolve", {}, genericSessionA);
+        const genericResolved = await genericMcp.call("molis_work_v1_context_resolve", {}, genericSessionA) as { status: string; connection: { project_id: string } };
         assert.equal(genericResolved.status, "bound");
         assert.equal(genericResolved.connection.project_id, created.project.project_id);
         const freshGenericSession = await genericMcp.call(

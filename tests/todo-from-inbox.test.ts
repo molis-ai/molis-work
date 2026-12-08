@@ -52,7 +52,7 @@ test("a todo made from an Inbox entry or a 灵光 keeps it as its source; conver
   t.after(() => { store.close(); rmSync(home, { recursive: true, force: true }); });
   const inA = bindActionClient(service, () => ({ actor_id: "web-user", project_id: "project-a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: TODO_ACTION_PERMISSIONS }));
   const fromInbox = { title: "回复供应商报价", request_id: "inbox:entry-1",
-    sources: [{ kind: "inbox" as const, title: "回复供应商报价", reason: "你从 Inbox 转为待办", subject: { kind: "inbox_entry", id: "entry-1" }, open: { surface: "inbox", id: "entry-1" } }] };
+    sources: [{ kind: "inbox" as const, title: "回复供应商报价", reason: "你从 Inbox 转为待办", subject: { kind: "inbox_entry", id: "entry-1" }, open: { surface: "inbox", id: "entry-1" } }] } as unknown as TodoCreateInput;
   const first = await inA.invoke(todoActions.create, fromInbox);
   assert.equal(first.replayed, false);
   assert.deepEqual([first.item.sources[0]!.kind, first.item.sources[0]!.open], ["inbox", { surface: "inbox", id: "entry-1" }]);
@@ -61,7 +61,7 @@ test("a todo made from an Inbox entry or a 灵光 keeps it as its source; conver
   const spark = await inA.invoke(todoActions.create, { title: "给新人写一页入门", request_id: "lingguang:spark-1",
     sources: [{ kind: "lingguang", title: "给新人写一页入门", excerpt: "先列常见问题", reason: "你从灵光转为待办", subject: { kind: "lingguang_spark", id: "spark-1" }, open: { surface: "lingguang", id: "spark-1" } }] });
   assert.equal(spark.item.sources[0]!.kind, "lingguang");
-  await assert.rejects(inA.invoke(todoActions.create, { title: "x", sources: [{ kind: "mail" as never, title: "x" }] }));
+  await assert.rejects(inA.invoke(todoActions.create, { title: "x", sources: [{ kind: "mail" as never, title: "x" } as never] }));
   // Deleting it lets the entry be converted afresh.
   await inA.invoke(todoActions.remove, { id: first.item.id });
   const afresh = await inA.invoke(todoActions.create, fromInbox);

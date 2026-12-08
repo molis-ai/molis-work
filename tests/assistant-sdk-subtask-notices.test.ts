@@ -21,7 +21,7 @@ test("SAI-07/10: original SDK results outside the page window survive notice rec
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "25cd9575-4b72-42d2-ad83-fa8a18034e1b", appVersion: "1.0.0" }, storageRoot: join(directory, "sdk"),
     reviewQueue: queue, modelConfiguration: async () => null, resolveCredential: () => { throw new Error("notice cannot invoke a model"); } });
   t.after(() => adapter.close()); host.register(adapter);
-  const session = await adapter.createSession({ ...owner, title: "Original parent", workspace: "business" });
+  const session = await adapter.createSession({ ...owner, title: "Original parent", workspace: "business", role_id: "assistant" });
   const parent = store.create({ actor_id: "web-user", title: "Original parent", scope: { kind: "project", project_id: "p" }, origin: null,
     project_ref: { project_id: "p", storage_key: "memory:p" } });
   store.update("web-user", parent.work_id, null, { session_id: session.session_id });
@@ -35,7 +35,7 @@ test("SAI-07/10: original SDK results outside the page window survive notice rec
   const originalSession = await adapter.readSession(session);
   t.mock.method(adapter, "readSession", async () => ({ ...originalSession, runs: [child.parent_run] }));
   assert.ok(adapter.subagents);
-  t.mock.method(adapter.subagents, "resultCandidates", (parents: ReadonlySet<string>) => {
+  t.mock.method(adapter.subagents as Required<Pick<typeof adapter.subagents, "resultCandidates">>, "resultCandidates", (parents: ReadonlySet<string>) => {
     const refs = parents.has(session.session_id) ? [child.budget!.prior_attempts![0]!.run_id, child.child_run!.run_id]
       .map(attempt_run_id => ({ parent_run: child.parent_run, subagent_id: child.subagent_id, attempt_run_id })) : [];
     return [...refs, { parent_run: { session_id: "foreign", run_id: "foreign-parent" }, subagent_id: "foreign-child", attempt_run_id: "foreign-attempt" }];

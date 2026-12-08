@@ -7,14 +7,13 @@ import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LocalProjectDatabase, MolisWorkLocalHost, runLocalPluginDevelopment, molisWorkHostProjectReference, openPartitionPluginLibrary, partitionPluginScope, pluginSyncDatabaseDeclaration, releaseProjectPlugins, openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CODING_ACTIONS, CODING_PLUGIN_ID } from "@molis-ai/molis-work-plugin-coding";
 import { FEED_ITEM_ACTIONS, FEED_PLUGIN_ID, FEED_SOURCE_ACTIONS } from "@molis-ai/molis-work-plugin-feed";
 import { GOALS_DATABASE, GOALS_PLUGIN_ID, goalsActions, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { SCHEDULE_ACTIONS, SCHEDULE_PLUGIN_ID } from "@molis-ai/molis-work-plugin-schedule";
-import { bindDatabaseSpace, ensureStorageSpace, personalStorageSpace, describeSqliteSchema } from "@molis-ai/molis-work-storage";
+import { bindDatabaseSpace, ensureStorageSpace, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { CODING_OPENED, CODING_UNAVAILABLE, codingView } from "./fixtures/coding-view.js";
 
 /**
@@ -42,14 +41,6 @@ function withDatabase<T>(path: string, run: (db: DatabaseSync) => T): T {
 
 const goalsLibraryPath = (home: string, projectId: string) =>
   partitionPluginScope(home, projectId, GOALS_PLUGIN_ID, `${GOALS_PLUGIN_ID}-refusal`).libraryPath();
-
-/** What a refusal must leave as it was: the project root, Goals' own library objects/shape, and every row of board/goals/events. */
-const library = (mainPath: string, goalsPath: string) => ({
-  root: withDatabase(mainPath, db => db.prepare("SELECT * FROM project_root").all().map(row => JSON.stringify(row))),
-  master: withDatabase(goalsPath, db => db.prepare("SELECT type, name, sql FROM sqlite_master ORDER BY type, name").all().map(row => JSON.stringify(row))),
-  shape: withDatabase(goalsPath, db => describeSqliteSchema(db)),
-  rows: withDatabase(goalsPath, db => ["boards", "goals", "events"].map(table => db.prepare(`SELECT * FROM ${table}`).all().map(row => JSON.stringify(row)))),
-});
 
 /** A Home with one project, made by this build: opens Goals' own partition library so tampering tests hit real persisted tables. */
 async function project(directory: string, personal = false) {
@@ -155,7 +146,7 @@ for (const personal of [false, true]) for (const { change, corrupt } of refusalC
 
     const store = new LocalProjectDatabase(databasePath);
     try {
-      assert.equal(store.db.prepare("SELECT COUNT(*) AS n FROM project_root").get()?.n, 1, "the library itself opens, the project's root in it");
+      assert.equal((store.db.prepare("SELECT COUNT(*) AS n FROM project_root").get() as { n: number } | undefined)?.n, 1, "the library itself opens, the project's root in it");
     } finally { store.close(); }
 
     const open = await directory(home, projectId, databasePath);

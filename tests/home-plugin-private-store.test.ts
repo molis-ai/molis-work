@@ -42,7 +42,7 @@ test("W3-06-F-05 W3-06-F-08 RAC-402 RAC-404 foreign-space home.db refuses Goals 
   assert.throws(() => openHomePluginStore(home), refusal);
   const client = host.actionClient(one.reference, false), caller = person(["goals:read"], one.project_id);
   await assert.rejects(client.invoke(caller, goalsActions.snapshot, {}), /SPACE_OWNERSHIP_MISMATCH|storage\.space_ownership_mismatch/u);
-  await assert.rejects(client.discover(caller), /SPACE_OWNERSHIP_MISMATCH|storage\.space_ownership_mismatch/u);
+  await assert.rejects(async () => client.discover(caller), /SPACE_OWNERSHIP_MISMATCH|storage\.space_ownership_mismatch/u);
   const page = await request(`/projects/${one.project_id}`, { headers: { accept: "text/html" } });
   assert.equal(page.status, 200, await page.clone().text());
   assert.match(page.headers.get("content-type") ?? "", /^text\/html\b/iu);

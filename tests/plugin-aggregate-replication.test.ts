@@ -123,7 +123,7 @@ test('Invalid fields, wrong space, cross-project collisions and oversized payloa
   const f=fixture(t),a=f.open(openPptStore,0),b=f.open(openPptStore,1),ra=a.replica(f.context),rb=b.replica(f.context);
   const p=a.create({title:'safe'});f.send(ra,rb);const source=f.events[0]!;
   for(const change of [(v:TestEnvelope)=>v.spaceId='other',(v:TestEnvelope)=>v.record.slides_json='[]',(v:TestEnvelope)=>v.record.title='x'.repeat(600000)]){
-    const v=structuredClone(source.value);change(v);rb.receive({...source,operationId:crypto.randomUUID(),value:v,revision:f.nextRevision()});assert.equal(b.get(p.id).title,'safe');assert.equal(rb.counts().conflicts,1);
+    const v=structuredClone(source.value) as TestEnvelope;change(v);rb.receive({...source,operationId:crypto.randomUUID(),value:v,revision:f.nextRevision()});assert.equal(b.get(p.id).title,'safe');assert.equal(rb.counts().conflicts,1);
   }
   assert.throws(()=>b.replica({...f.context,spaceId:'other'}),/空间/);
   // The library is one partition's: once bound to another, an asset keyed to this one is refused before anything is written.

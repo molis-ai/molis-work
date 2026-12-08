@@ -168,7 +168,7 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
 // A personal work has no project record to hang requirements on: they become part of the brief, and the round is told so.
 test("PWA-145 S-assistant-delivery-own-object: in a personal work the requirements are part of the brief and no report tool is offered", { timeout: 90_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-delegation-acceptance-personal-"));
-  const local = new LocalHost({ homeDirectory: home, runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const requests: Array<{ child: boolean; tools: string[]; raw: string }> = [];
   let step = 0;
   const script = [() => reply({ name: "delegate-work", input: { title: "清单", brief: "起草「清单」。", acceptance: "两条", requirements: [{ statement: "列出两件事" }] } }), () => reply(undefined, "已交给子任务。")];

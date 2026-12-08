@@ -21,6 +21,7 @@ import { mcpGoalReviews, projectRulesPage, webGoalReviews } from "./fixtures/pro
 import { serveTestHost } from "./fixtures/test-home.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
 import { hostOwnClient } from "./fixtures/principals.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 /**
  * The ten writes that used to have a typed management door of their own. They are registered actions now, and a management caller
@@ -53,7 +54,7 @@ test("every management write records the person on this machine and never an ide
   const project = await withCatalog({ homeDirectory: home }, async catalog => { const created = await catalog.createProject({ display_name: "Identity", actor_id: "user" }); catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: "user" }); return created; });
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
-  const typed = host.client(ref), actions = host.actionClient(ref), project_id = project.project_id, goal_id = "IDENTITY-GOAL";
+  const actions = host.actionClient(ref), project_id = project.project_id, goal_id = "IDENTITY-GOAL";
   const management = managementGoals(actions, project_id);
   const cursor = async () => (await management.invoke(goalsActions.state, { goal_id })).goal_event_cursor;
   const event = (eventId: string) => host.withProject(ref, runtime => goalApplicationOf(runtime).goalEvents.readEvent(project_id, goal_id, eventId));
@@ -179,7 +180,7 @@ test("W3-07-5-01 / W3-07-8-02: all fourteen retired Goals literals refuse Host a
     const forgedNote = await host.actionClient(ref).invoke(pluginCaller, goalsActions.note,
       { goal_id, body: "伪造写作者", idempotency_key: "forged-plugin-note", actor_id: LOCAL_PERSON_ACTOR_ID } as never) as { event_id: string };
     assert.equal((await event(forgedNote.event_id)).actor_id, issued.actor_id, "the writer is the caller, never a name in the input");
-    const pluginNote = await host.actionClient(ref).invoke(pluginCaller, goalsActions.note, { goal_id, body: "插件写的便笺", idempotency_key: "plugin-note" });
+    const pluginNote = await typedActionClient(host.actionClient(ref)).invoke(pluginCaller, goalsActions.note, { goal_id, body: "插件写的便笺", idempotency_key: "plugin-note" });
     assert.equal((await event(pluginNote.event_id)).actor_id, issued.actor_id);
     const noted = await management.invoke(goalsActions.note, { goal_id, body: "本机这个人写的便笺", idempotency_key: "note" });
     assert.equal((await event(noted.event_id)).actor_id, LOCAL_PERSON_ACTOR_ID);
@@ -188,7 +189,7 @@ test("W3-07-5-01 / W3-07-8-02: all fourteen retired Goals literals refuse Host a
       goalPluginActions.progress, { goal_id, based_on_cursor: cursor, summary: "伪造的插件身份", idempotency_key: "plugin-progress" }), { code: "host.plugin_caller_invalid" });
     assert.equal((await management.invoke(goalsActions.state, { goal_id })).goal_event_cursor, cursor);
     // PG-006: the progress record is not kept for a list of builtin plugins; a plugin that holds goals:write records it as itself.
-    const recorded = await host.actionClient(ref).invoke(pluginCaller, goalPluginActions.progress, { goal_id, based_on_cursor: cursor, summary: "插件记下的进展", idempotency_key: "plugin-progress" });
+    const recorded = await typedActionClient(host.actionClient(ref)).invoke(pluginCaller, goalPluginActions.progress, { goal_id, based_on_cursor: cursor, summary: "插件记下的进展", idempotency_key: "plugin-progress" });
     assert.equal(recorded.progress_summary.actor_id, issued.actor_id);
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
@@ -479,10 +480,11 @@ test("structure submit takes a plugin's own action identity, never one claimed i
     await startProjectPlugins(host, ref);
     const issued = await issuedCaller(probe, writer, project_id);
     const caller = callAs(issued, ["goals:read", "goals:write", "attention:write"]);
-    const saved = await actions.invoke(caller, goalsActions.treeSubmit, { ...proposal, actor_id: LOCAL_PERSON_ACTOR_ID } as typeof proposal);
+    const bound = bindActionClient(actions, () => caller);
+    const saved = await bound.invoke(goalsActions.treeSubmit, { ...proposal, actor_id: LOCAL_PERSON_ACTOR_ID } as typeof proposal);
     assert.equal(saved.proposal.submitted_by, issued.actor_id);
     assert.equal(saved.proposal.submitted_session_id, null);
-    assert.equal((await actions.invoke(caller, goalsActions.treeRead, { proposal_id: saved.proposal.proposal_id })).proposals[0]?.proposal_id, saved.proposal.proposal_id);
+    assert.equal((await bound.invoke(goalsActions.treeRead, { proposal_id: saved.proposal.proposal_id })).proposals[0]?.proposal_id, saved.proposal.proposal_id);
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 

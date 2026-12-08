@@ -162,7 +162,7 @@ test("SLIM-20-L1n OCL-09 keeps the complete snapshot over 4 MiB", t => {
 
 test("OCL-13: a source scope classes its work, and the scope closes when its run ends", async t => {
   const f = fixture(t, { demo: ["demo-1"] });
-  await withObservationSource("demo", async () => {
+  await withObservationSource("demo" as never, async () => {
     f.layer.observed(agent({ project_id: "demo-1" }), write, done({}, {}));
   });
   let later: (() => void) | undefined;

@@ -7,6 +7,7 @@ import { connectorDirectory, homeIntegrationRegistry, runWithLocale } from "@mol
 import { workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginConnectionWord } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import type { IntegrationConnectionGuide } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
 import { renderMolisWorkSettings, type MolisWorkSettingsView } from "./workbench-renderer-fixture.js";
 
 // A Home's registry is keyed by its path and nothing here reads the disk; the directory is what a Home with no installed package lists,
@@ -21,7 +22,7 @@ const OFFICIAL_CONNECTOR_METHODS = Object.fromEntries(official.flatMap(({ manife
   const fallback = pluginLocaleReader(manifest, connectionText.readLocale)?.pack("zh");
   const project = (word: PluginConnectionWord): string => typeof word === "string" ? word : "literal" in word ? word.literal : String(
     (word.key.startsWith("common.") ? workbenchPlatformText.pack("zh") : fallback)?.messages[word.key] ?? "");
-  return Object.entries(connectionText.guides).map(([id, methods]) => [id, methods.map(method => ({
+  return (Object.entries(connectionText.guides) as Array<[string, readonly IntegrationConnectionGuide[]]>).map(([id, methods]) => [id, methods.map(method => ({
     ...method, note: project(method.note), links: method.links.map(link => ({ ...link, label: project(link.label) })),
   }))] as const);
 }));
@@ -194,7 +195,7 @@ test("ASC-73 ASC-75: a ready official login is the row's one click; account mana
 test("composite credentials keep separate labeled inputs when adding and replacing an account", () => {
   const card = HOST_CONNECTOR_DIRECTORY.find(c => c.connector_id === "jira")!;
   const html = renderDirectory({ connectors: [{ ...card }], connector_connections: [{
-    connection_id: "11111111-1111-4111-8111-111111111111", service_id: "jira", display_name: "工作 Jira", account_label: "me@example.com", auth_method: "token", source: "managed", state: "connected",
+    connection_id: "11111111-1111-4111-8111-111111111111", service_id: "jira", display_name: "工作 Jira", account_label: "me@example.com", auth_method: "token", source: "managed", enabled: true, state: "connected",
   }] });
   const replace = html.match(/<form[^>]*data-connection-replace=[\s\S]*?<\/form>/)![0];
   assert.match(replace, /data-credential-separator="\|"/);
@@ -207,7 +208,7 @@ test("composite credentials keep separate labeled inputs when adding and replaci
 // T-134: a connection made for a signed package's service says which package it was made for, the only one that may use it.
 test("RAC-2528 a connection pinned to a package shows 建于 and its name through the translator; one that is not pinned shows nothing", () => {
   const pinned = { connection_id: "22222222-2222-4222-8222-222222222222", service_id: "example-feed", display_name: "Feed 账号", account_label: null, auth_method: "token" as const,
-    source: "managed" as const, state: "connected" as const, declared_by: { plugin_id: "827b09d4-862d-412c-a4c8-b6a7c10fc9c0", title: "Example <Feed>" } };
+    source: "managed" as const, enabled: true, state: "connected" as const, declared_by: { plugin_id: "827b09d4-862d-412c-a4c8-b6a7c10fc9c0", title: "Example <Feed>" } };
   const plain = { ...pinned, connection_id: "33333333-3333-4333-8333-333333333333", service_id: "github", display_name: "GitHub 账号", declared_by: undefined };
   const render = (locale: string) => renderDirectory({ connectors: [], connector_connections: [pinned, plain] }, locale);
   const row = (html: string, id: string) => html.match(new RegExp(`data-connection-row="${id}"[\\s\\S]*?</div>`))![0];

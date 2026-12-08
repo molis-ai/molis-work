@@ -32,7 +32,7 @@ function productSources(): string[] {
 
 test("RAC-210 the Work package and every `sessions` plugin entry are gone", () => {
   assert.equal(existsSync(join(root, "plugins/native/work")), false);
-  assert.equal(BUILTIN_PLUGIN_CATALOG.some(entry => entry.id === "sessions"), false);
+  assert.equal(BUILTIN_PLUGIN_CATALOG.some(entry => (entry as { id?: string }).id === "sessions"), false);
   const frozen = text("tests/builtin-plugin-assembly-gate.test.ts");
   assert.doesNotMatch(frozen, /["']sessions["']/u, "the frozen assembly list no longer names sessions");
   assert.doesNotMatch(text("apps/local-host/src/project-plugins.ts"), /molis-work-plugin-work["']/u);

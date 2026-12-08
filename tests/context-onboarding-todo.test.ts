@@ -23,7 +23,7 @@ installHostUiText();
 type Body = (t: TestContext) => unknown;
 function test(name: string, options: { timeout?: number } | Body, body?: Body) {
   const [settings, run] = typeof options === "function" ? [{}, options] : [options, body!];
-  return nodeTest(name, settings, t => runWithLocale("zh", () => run(t)));
+  return nodeTest(name, settings, t => runWithLocale("zh", () => run(t)) as void | Promise<void>);
 }
 
 const MAIL = "小王你好，请周五前发新版方案，预算等小李确认。另外，下周的团建改到周四，大家知悉。";

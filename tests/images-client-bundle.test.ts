@@ -23,7 +23,7 @@ test("RAC-142 every word the Images page says has a stable key with both languag
   assert.deepEqual(scan.dynamicCalls.filter(call => owns(call.file)), [], "all dynamic stable-key choices are enumerated by the real scanner");
   const used = new Set<string>(calls.map(call => call.key).filter(key => !SHARED_PHRASES.includes(key)));
   assertPageWords("images", used);
-  const html = withPageText("en", ["images"], () => renderImagesWorkbench({ primitives: { escape: String } }));
+  const html = withPageText("en", ["images"], () => renderImagesWorkbench({ primitives: { escape: String, text: String } }));
   assert.ok(html.includes(pageText("en", "images")("images.compose.example")), "the server-drawn page speaks through the translator");
   assert.doesNotMatch(html, /[一-鿿]/u, "no Chinese is drawn into the page directly");
 });

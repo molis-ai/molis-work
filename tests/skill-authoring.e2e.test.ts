@@ -62,7 +62,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   const noticeHas = (words: string) => `document.querySelector('[data-kit-notice]')?.innerText.includes(${JSON.stringify(words)})`;
   const kitPath = `${f.origin}/projects/${project.project_id}/settings/kit`;
   /** A catalog entry opened by its link, as a receipt or a search result opens it. */
-  const linkTo = (entry: SkillCatalogEntry) => `${kitPath}?install=${entry.ref.install_id}&skill=${entry.ref.skill_id}&generation=${entry.ref.installation_generation}`;
+  const linkTo = (entry: SkillCatalogEntry) => `${kitPath}?install=${entry.ref.install_id}&skill=${entry.ref.skill_id}`;
 
   await page.command("Page.navigate", { url: kitPath });
   await page.wait("!!document.querySelector('[data-kit-body] .mw-item__pick')");

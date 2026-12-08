@@ -8,6 +8,7 @@ import { backgroundPlugin, backgroundRig } from "./fixtures/home-background-plug
 import { deferred } from "./fixtures/home-runtime.js";
 import { startProjectPlugins } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 /*
  * The mainline service's task table (specs/work-line §6, WLN-39): `background.tasks.read@1` lists what every task provider of the
@@ -158,7 +159,7 @@ test("S-49 WLHR-01 WLHR-02: only the page gets the original proposal and only th
 test("WLN-39 background.tasks.read lists the project's task providers through the caller's own client: rows keep their provider, a provider off in the project says nothing, one that cannot answer is an issue by its code, and what the caller may not read is not asked", { timeout: 60_000 }, async t => {
   const plugin = backgroundPlugin(project => ({ source: SOURCE, tasks: [task(`job-${project}`, { step: { text: "跑了 3 项" }, serves: [{ kind: "note", id: "n1" }] }), task("late", { updated_at: "2026-11-14T09:00:00.000Z" }, [])] }));
   const rig = await backgroundRig(t, plugin, ["A", "Off"], { off: ["Off"] });
-  const a = rig.project("A"), client = rig.host.actionClient(a);
+  const a = rig.project("A"), client = typedActionClient(rig.host.actionClient(a));
   const read = await client.invoke(person(a.project_id), mainlineActions.tasks, {});
   assert.deepEqual(read.issues, []);
   assert.deepEqual(read.tasks.map(row => row.subject.id), ["late", `job-${a.project_id}`], "newest first");
@@ -195,7 +196,7 @@ test("WLN-39 background.tasks.read lists the project's task providers through th
 test("WLN-39, WLN-34 background.tasks.command asks the provider again and runs only what the task still offers, as the person: a changed, invented or foreign command is refused and nothing is called; only the person may ask", { timeout: 60_000 }, async t => {
   const plugin = backgroundPlugin(() => ({ source: SOURCE, tasks: [task("j1"), task("j2", {}, [])] }));
   const rig = await backgroundRig(t, plugin, ["A"]);
-  const a = rig.project("A"), client = rig.host.actionClient(a), me = person(a.project_id);
+  const a = rig.project("A"), client = typedActionClient(rig.host.actionClient(a)), me = person(a.project_id);
   const rows = (await client.invoke(me, mainlineActions.tasks, {})).tasks;
   const j1 = rows.find(row => row.subject.id === "j1")!, j2 = rows.find(row => row.subject.id === "j2")!;
   const request = (row: BackgroundTaskRow, command = row.commands[0]!) => ({ source: row.source, subject: row.subject, command });
@@ -224,7 +225,7 @@ test("WLN-39, WLN-34 background.tasks.command asks the provider again and runs o
 
   // Only the person: an agent, a workflow or an MCP client cannot press the button.
   for (const audience of ["agent", "workflow", "mcp"] as const) {
-    const before = plugin.state.stops.length;
+    const before: number = plugin.state.stops.length;
     await assert.rejects(client.invoke(person(a.project_id, undefined, { audience }), mainlineActions.command, request(j1)), code("actions.forbidden"), audience);
     assert.equal(plugin.state.stops.length, before);
   }
@@ -247,12 +248,12 @@ test("WLN-10, PWA-135 background.tasks.decide answers exactly what the task stil
   const asking = () => ({ source: SOURCE, tasks: [task("j1", { state: "approval", waiting: true, decisions: [decision("j1", "q1"), decision("j1", "q2", { answers: [answerTo("j1", "approve", "yes-2")] })] }), task("j2")] });
   const plugin = backgroundPlugin(asking);
   const rig = await backgroundRig(t, plugin, ["A"]);
-  const a = rig.project("A"), client = rig.host.actionClient(a), me = person(a.project_id);
+  const a = rig.project("A"), client = typedActionClient(rig.host.actionClient(a)), me = person(a.project_id);
   const j1 = (await client.invoke(me, mainlineActions.tasks, {})).tasks.find(row => row.subject.id === "j1")!;
   // The row carries what is asked, why, what would change, and the answers as the provider's own actions.
   assert.deepEqual(j1.decisions.map(one => [one.id, one.ask, one.why, one.changes.length, one.answers.map(answer => answer.role)]),
     [["q1", "要不要改 j1", "会改动两处", 2, ["approve", "revise", "reject"]], ["q2", "要不要改 j1", "会改动两处", 2, ["approve"]]]);
-  assert.ok(j1.decisions.every(one => one.answers.every(answer => answer.action.provider_id === j1.source.provider_id)), "an answer is the provider's own action");
+  assert.ok(j1.decisions.every(one => one.answers.every(answer => "action" in answer && answer.action.provider_id === j1.source.provider_id)), "an answer is the provider's own action");
   const ask = (decisionId: string, role: string, note?: string) => ({ source: j1.source, subject: j1.subject, decision: decisionId, role, ...(note === undefined ? {} : { note }) });
 
   // Each answer reaches its own question only, with the provider's own input; 「改一下」 carries the person's words.

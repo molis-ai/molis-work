@@ -48,7 +48,7 @@ async function round(t: test.TestContext, observeRun: (start: { owner: typeof ow
     modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`, model: "scripted", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });
   t.after(async () => {
-    await adapter.dispose?.(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
+    await adapter.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
     await rm(home, { recursive: true, force: true });
   });
   const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "reader", title: "Work records" });
@@ -178,6 +178,7 @@ test("OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent ar
     await new Promise(resolve => setTimeout(resolve, 10));
   }
   const [child] = await adapter.subagents!.list(handle.ref); assert.ok(child);
+  assert.ok(child.child_run);
   layer.flush();
   const db = observationBlock(t, join(home, "layer"), () => layer)(), parent = readRecords(db, { run_id: handle.ref.run_id }), own = readRecords(db, { run_id: child.child_run.run_id });
   const dispatched = parent.filter(record => record.fact === "agent.subagent").map(record => [record.stage, record.outcome, record.detail.child_run_id, record.subjects[1]]);

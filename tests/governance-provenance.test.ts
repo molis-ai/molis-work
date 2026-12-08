@@ -2,12 +2,8 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { GovernanceProvenance } from "./fixtures/goals-modules.js";
-import type { ContractFieldSource, ContractProposalRecord, LegacyGovernanceSnapshot } from "@molis-ai/molis-work-plugin-goals/contract";
 
 const provenance = new GovernanceProvenance();
-const source = (field: ContractFieldSource["field"]): ContractFieldSource => ({ field, source_kind: "user_answer",
-  source_refs: ["clarification-turn:original"], confidence: 1, rationale: "Explicit user requirement",
-  status: "proposed", requires_user_confirmation: true });
 
 // I2-01: current owner refusals use the shared model and preserve input and aggregate issues.
 test("native proposal provenance sorts sources and rejects premature confirmation without changing input", () => {

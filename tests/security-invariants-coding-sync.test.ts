@@ -23,7 +23,7 @@ async function fixture(t:TestContext){
  const root=mkdtempSync(join(tmpdir(),'coding-owner-sync-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
  const homes=[join(root,'a'),join(root,'b')],space=personalStorageSpace('https://auth.example.test','work','alice');homes.forEach(home=>ensureStorageSpace(home,space));
  const project=await withMolisWorkProjectCatalog({homeDirectory:homes[0]},catalog=>catalog.createProject({display_name:'Coding facts',actor_id:'alice'}));
- const other=await withMolisWorkProjectCatalog({homeDirectory:homes[1]},catalog=>catalog.ensureSyncedProject({project_id:project.project_id,display_name:'Coding facts',actor_id:'alice'},()=>{}));
+ await withMolisWorkProjectCatalog({homeDirectory:homes[1]},catalog=>catalog.ensureSyncedProject({project_id:project.project_id,display_name:'Coding facts',actor_id:'alice'},()=>{}));
  let active=true;
  const authorize=()=>{if(!active)throw new Error('REVOKED');};
  const owners=homes.map(home=>partitionPluginSyncFixture({home,space,projectId:project.project_id,manifest:codingManifest,bindings:createCodingSyncBindings,collectionId:'sessions',authorize,
@@ -142,7 +142,7 @@ test('S-116 PCSYNC-06 late revocation rolls back imported rows and high-water ma
  // The import runs on the Host's own connection to Coding's library, so the revocation is hooked where a trigger would fire. The session is
  // already there, so the copy updates its row in place (decision 105) and revocation lands right after that write, inside the import's transaction.
  const run=StatementSync.prototype.run;let written=false;
- StatementSync.prototype.run=function(this:StatementSync,...args:Parameters<typeof run>){const result=Reflect.apply(run,this,args);if(/^\s*(?:INSERT\b[^;]*?\bINTO|UPDATE)\s+"?coding_sessions\b/iu.test(this.sourceSQL)){written=true;f.revoke();}return result;};
+ (StatementSync.prototype as unknown as { run: (...args: unknown[]) => unknown }).run=function(this:StatementSync,...args:unknown[]){const result=Reflect.apply(run,this,args);if(/^\s*(?:INSERT\b[^;]*?\bINTO|UPDATE)\s+"?coding_sessions\b/iu.test(this.sourceSQL)){written=true;f.revoke();}return result;};
  try{assert.throws(()=>f.replicas[1]!.receive(event),/REVOKED/);}finally{StatementSync.prototype.run=run;}
  assert.ok(written,'the session row was written before the revocation was seen');f.allow();
  assert.equal(f.stores[1]!.get(p,'session').title,'Saved session');assert.deepEqual(f.stores[1]!.plan(p,'session'),before);assert.equal(f.stores[1]!.planRevision(p,'session'),1);
@@ -154,7 +154,7 @@ test('canonical saved SDK conversations round-trip through the Coding owner with
  const f=await fixture(t),p=f.project.project_id,identity={project_id:p,plugin_id:codingManifest.plugin_uuid,install_id:'source-coding',actor_id:'web-user'};
  let calls=0;const modelEndpoint=await loopbackModel(t,async()=>cogniaModelResponse('Actual SDK reply '+(++calls)+' — 完整中文结尾'));
  const adapter=await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:'c1b98244-07c4-4ccb-b3df-d7eeb39157b5',appVersion:'1.0.0'},storageRoot:join(f.root,'sdk'),modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'fixture-only'});
- t.after(()=>adapter.close());const runtime=await adapter.createSession({...identity,workspace:'business',title:'Portable conversation'});
+ t.after(()=>adapter.close());const runtime=await adapter.createSession({...identity,workspace:'business',role_id:'reader',title:'Portable conversation'});
  (await f.stores[0]!.create(noEffect,{project_id:p,session_id:'conversation',title:'Portable conversation',runtime_id:'prologue',at:'2026-10-19T00:00:00Z'}));
  (await f.stores[0]!.setRuntimeSession(noEffect,p,'conversation',runtime.session_id,'2026-10-19T00:00:00Z'));
  const authorize=()=>{},owner={project_id:p,plugin_id:identity.plugin_id,actor_id:identity.actor_id};let revision=0;
@@ -178,7 +178,7 @@ test('canonical saved SDK conversations round-trip through the Coding owner with
  await assert.rejects(()=>adapter.savedHistory.read(runtime.session_id,{...owner,project_id:'foreign'},authorize),{code:'agent.history_scope'});
  await assert.rejects(()=>adapter.savedHistory.read(runtime.session_id,owner,()=>{throw new Error('REVOKED');}),/REVOKED/);
  const before=f.owners[1]!.client.all('SELECT archive_json FROM coding_saved_history');
- const bad=structuredClone(event),facts=(bad.value as {facts:Record<string,Record<string,import('@molis-ai/molis-work-contracts/platform/sync-transport').ProjectReplicaRow[]>>}).facts.coding_content!.coding_saved_history!;facts[0].archive_json=cutTerminal(facts[0].archive_json);
+ const bad=structuredClone(event),facts=(bad.value as {facts:Record<string,Record<string,import('@molis-ai/molis-work-contracts/platform/sync-transport').ProjectReplicaRow[]>>}).facts.coding_content!.coding_saved_history!;facts[0]!.archive_json=cutTerminal(String(facts[0]!.archive_json));
  f.replicas[1]!.receive({...bad,operationId:'damaged-history',base:event.revision,revision:event.revision+1});assert.deepEqual(f.owners[1]!.client.all('SELECT archive_json FROM coding_saved_history'),before);assert.ok(f.replicas[1]!.conflicts().length);
  assert.equal(calls,2,'validation and target reads remain passive');
 });

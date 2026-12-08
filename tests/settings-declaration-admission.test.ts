@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { mkdtemp, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, runningProjectPluginPlatforms } from "@molis-ai/molis-work-app-local-host";
@@ -44,8 +43,8 @@ test("SPC-C01: public Manifest parsing validates setting text, layers and the ow
     change(copy);
     return () => parsePluginManifest(copy);
   };
-  assert.throws(changed(draft => { draft.settings_entries!.read.capability_id = "missing.read"; }), pathOfRefusal("settings_entries.read"));
-  assert.throws(changed(draft => { draft.actions![1]!.action!.input_schema = { type: "object" }; }), pathOfRefusal("settings_entries.write"));
+  assert.throws(changed(draft => { Reflect.set(draft.settings_entries!.read, "capability_id", "missing.read"); }), pathOfRefusal("settings_entries.read"));
+  assert.throws(changed(draft => { Reflect.set(draft.actions![1]!.action!, "input_schema", { type: "object" }); }), pathOfRefusal("settings_entries.write"));
   // 113 W1-d: a settings write declares local_write or destructive; reading or starting a program is not a settings write.
   for (const effect of ["read", "exec", "external_send"] as const) {
     assert.throws(changed(draft => { Reflect.set(draft.actions![1]!.action!, "effect", effect); }), pathOfRefusal("settings_entries.write"), effect);
@@ -59,11 +58,6 @@ test("SPC-C01: public Manifest parsing validates setting text, layers and the ow
   assert.equal(parsePluginPackageManifest(manifest), manifest, "signed app packages accept valid settings_entries");
   assert.throws(() => parsePluginPackageManifest({ ...manifest, kind: "integration" }), pathOfRefusal("settings_entries"));
 });
-
-function usingDb<T>(path: string, run: (db: DatabaseSync) => T): T {
-  const db = new DatabaseSync(path);
-  try { return run(db); } finally { db.close(); }
-}
 
 // Batch 109-3: every plugin is installed once, in the Home's one install table (`<Home>/plugin-runtime/plugin-runtime.db`), and runs in each
 // partition that enables it. The per-project install tables and the Home Runtime for ordinary plugins these cases were first written over are

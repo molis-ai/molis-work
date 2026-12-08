@@ -26,10 +26,10 @@ test("S-skill-authoring an imported package with the authored UUID cannot be cha
     let previews = 0, removals = 0;
     const { manifest } = contentPackageParts("A local author", { pluginId: SKILL_AUTHORED_PLUGIN_UUIDS.project });
     const installedManifest = variant === "with-resources"
-      ? { ...manifest, methods: manifest.methods!.map(method => ({ ...method, resources: [{ path: "skills/weekly/references/a.md", media_type: "text/markdown" }] })) }
+      ? { ...manifest, methods: manifest.methods!.map(method => ({ ...method, resources: [{ path: "skills/weekly/references/a.md", media_type: "text/markdown", role: "reference" as const, bytes: 12, sha256: "a".repeat(64) }] })) }
       : manifest;
     const agentBodies = variant === "with-resources"
-      ? manifest.methods!.map(method => ({ entry_id: method.skill_id, kind: "skill" as const, body: "# weekly" }))
+      ? manifest.methods!.map(method => ({ entry_id: method.skill_id, kind: "skill" as const, name: method.name, purpose: method.description, body: "# weekly" }))
       : undefined;
     const ports: SkillAuthoringPorts = {
       installed: async () => ({ manifest: installedManifest, ...(agentBodies ? { agentBodies } : {}) }),
@@ -52,7 +52,7 @@ test("S-skill-authoring who may change an own Skill is the permission service's 
   const { manifest } = contentPackageParts("A local author", { pluginId: SKILL_AUTHORED_PLUGIN_UUIDS.project, skills: [{ id: "weekly" }] });
   const existing = {
     manifest,
-    agentBodies: manifest.methods!.map(method => ({ entry_id: method.skill_id, kind: "skill" as const, body: "# weekly" })),
+    agentBodies: manifest.methods!.map(method => ({ entry_id: method.skill_id, kind: "skill" as const, name: method.name, purpose: method.description, body: "# weekly" })),
   };
   for (const mayEdit of [() => false, undefined]) {
     let previews = 0, removals = 0;

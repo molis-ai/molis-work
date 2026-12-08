@@ -1,3 +1,4 @@
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import { existsSync, writeFileSync, mkdtempSync } from "node:fs";
 import { join } from "node:path";
@@ -59,7 +60,7 @@ test("S-39 RAC-26 a plugin's material request never carries the Host's helper, p
     // One real option rides along with the untrusted keys, so the request is a plausible caller value (and type-checks as one).
     const request = { timeoutMs: 30_000, allowModelDownload: true, onProgress: () => {}, audience: "user", principal: { kind: "human", entry: "workbench" }, helperPath: "/untrusted", platform: "darwin" };
     await service.extract!({ file_name: "a.txt", bytes: Buffer.from("authorized") }, request);
-    return service.readSource!("https://example.com", request);
+    return service.readSource!("https://example.com", request as never);
   };
   for (const audience of ["agent", "mcp", "workflow", "plugin", "user"] as const) {
     await client.invoke(audience === "plugin" ? asPlugin : { ...as(probe.permissions), audience }, probe.read, {});
@@ -134,7 +135,7 @@ test("RAC-25 S-60 RAC-235 an installed code package receives the Host's readers 
     artifacts: new ArtifactsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) }),
     processItems: new ProcessItemsModule({ db: store.db, appendEvent: event => store.appendEvent(event), eventCursor: id => store.eventCursor(id) }),
     ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-    home: { directory: home, completeText: () => null } });
+    home: testPluginPlatformHome(home, () => null) });
   try {
     const reads = materialsProbe("boxedreads", { execution: "sandbox", permissions: ["materials:read"] });
     await platform.start([{ definition: reads.definition, grants: reads.permissions }]);

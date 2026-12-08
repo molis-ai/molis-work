@@ -292,7 +292,7 @@ async function connectedNotion(t: TestContext) {
   const revision = () => withConnectorConnections(home, store => store.require(id)).updated_at;
   /** The connection's protocol configuration as saved, and the workspace name the refreshes keep in it. */
   const protocol = () => JSON.stringify(withConnectorProtocols(home, store => store.get(id)));
-  const workspace = () => (withConnectorProtocols(home, store => store.get<{ context: Record<string, string> }>(id))?.context ?? {}).workspace_name;
+  const workspace = () => ((withConnectorProtocols(home, store => store.get(id)) as { context?: Record<string, string> } | undefined)?.context ?? {}).workspace_name;
   return { home, id, secrets, revision, protocol, workspace };
 }
 

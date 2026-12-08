@@ -401,7 +401,7 @@ test("S-35 S-50 PG035-GIT-04 a staging review whose call is withdrawn, or whose 
   // The caller's own fence refuses (its route's call was withdrawn) right before the review would be created.
   await assert.rejects(holder.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-withdrawn"), { beforeEffect: async () => { throw new ActionError("actions.cancelled", "调用已撤回"); } }), { code: "actions.cancelled" });
   const aborted = new AbortController(); aborted.abort();
-  await assert.rejects(holder.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-aborted"), { signal: aborted.signal }), { name: "AbortError" });
+  await assert.rejects(holder.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-aborted"), { signal: aborted.signal, beforeEffect: async () => {} }), { name: "AbortError" });
   // The calling installation stops while the review reads the project's folders: its last check refuses, and no review is published.
   h.duringRead(1, () => holder.runtime.stop(holder.install_id, { preserve_enabled: true }));
   await assert.rejects(holder.actions.invoke(gitActions.prepareIndex, h.stage(revision.index, "index-stopped")), CALLER_STOPPED);
@@ -525,7 +525,7 @@ test("S-35 S-50 PG035-WRITER-04 a worktree review whose call is withdrawn, or wh
   // The caller's own fence refuses (its route's call was withdrawn) right before the review would be created.
   await assert.rejects(holder.actions.invoke(gitActions.writersPrepare, h.worktree("worktree-withdrawn"), { beforeEffect: async () => { throw new ActionError("actions.cancelled", "调用已撤回"); } }), { code: "actions.cancelled" });
   const aborted = new AbortController(); aborted.abort();
-  await assert.rejects(holder.actions.invoke(gitActions.writersPrepare, h.worktree("worktree-aborted"), { signal: aborted.signal }), { name: "AbortError" });
+  await assert.rejects(holder.actions.invoke(gitActions.writersPrepare, h.worktree("worktree-aborted"), { signal: aborted.signal, beforeEffect: async () => {} }), { name: "AbortError" });
   // The calling installation stops while the review reads the project's folders: its last check refuses, and no review is published.
   h.duringRead(1, () => holder.runtime.stop(holder.install_id, { preserve_enabled: true }));
   await assert.rejects(holder.actions.invoke(gitActions.writersPrepare, h.worktree("worktree-stopped")), CALLER_STOPPED);

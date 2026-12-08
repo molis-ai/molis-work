@@ -207,7 +207,7 @@ test("deferring leaves the effect unauthorized and still answerable", async () =
 test("Host dispatch reaches the original exact SDK pending once and does not claim completion", async () => {
   const ledger = pendingLedger();
   const seen: unknown[] = [];
-  const { queue, bridge } = bridgeFor({ ...ledger.port, async answer(ref, answer) { seen.push(ref); return ledger.port.answer(ref, answer); } });
+  const { queue, bridge } = bridgeFor({ ...ledger.port, async answer(ref, answer, assertBeforeAnswer) { seen.push(ref); return ledger.port.answer(ref, answer, assertBeforeAnswer); } });
   const input = { pending: ledger.pending, run: RUN, owner: { project_id: BOARD, plugin_id: PLUGIN }, kind: "text-edit" as const, document, reference: REFERENCE, approval: APPROVAL };
   const request = bridge.mirror(input);
   const result = await queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "user" });
@@ -346,7 +346,7 @@ test("a repeated decision on an ended pending never redelivers prior approval or
 test("SAI-08/09: a scoped review refuses revocation after canAnswer without recording approval", async () => {
   const ledger = pendingLedger(), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   let current = true;
-  ledger.port.canAnswer = async () => { entered.resolve(); await release.promise; return true; };
+  ledger.port.canAnswer = (async () => { entered.resolve(); await release.promise; return true; }) as unknown as ProloguePendingPort["canAnswer"];
   const { queue, bridge } = bridgeFor(ledger.port);
   const request = bridge.mirror({ pending: ledger.pending, run: RUN, owner: { project_id: BOARD, plugin_id: PLUGIN }, kind: "text-edit", document, reference: REFERENCE, approval: APPROVAL });
   const deciding = queue.respond({ review_id: request.review_id, version: request.reference.version, actor_id: "person", decision: "approve" }, {

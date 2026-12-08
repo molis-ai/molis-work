@@ -30,7 +30,7 @@ test("PAGESCTX-05: real unsaved long drafts keep their context through the child
       window.MolisWorkPagesEditor={...editor,mount(...args){return window.contextBudgetEditor=editor.mount(...args);}};}return factory(host);};return true;
   }});`);
   const pages = await pluginFrameBrowser(t, browser, "pages");
-  const documentOf = (text: string) => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
+  const documentOf = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
   const store = openPagesStore(homeDirectory, projectId!);
   const a = store.create({ title: '长稿"上下文', body: documentOf("已保存原稿") });
   const b = store.create({ title: "另一个文档", body: documentOf("另一篇正文") });store.close();

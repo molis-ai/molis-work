@@ -47,18 +47,19 @@ const catalogEntry: SkillCatalogEntry = {
   state: "manual", settings_revision: 1, enabled: { at: "2026-11-09T00:00:00.000Z", by: "user:someone", scope: "project" }, availability: { available: true },
 };
 const PACK_SOURCE = { kind: "plugin", plugin_id: "b45c6ecd-d01c-48c9-aca9-56ddef7c3945", title: "会议技能", install_id: "inst-1", publisher_label: "示例" } as const;
-const common = { name: "会议纪要", description: "把一次会议整理成纪要", version: { label: "第 1 版" }, declares: { tools: [], permissions: [], connector_categories: [] },
-  scope: "project", where: ["会议"], availability: { available: true }, usage: { kind: "none" }, export: "reference" } as const;
+const roleCommon = { name: "会议纪要", description: "把一次会议整理成纪要", declares: { tools: [] as string[], permissions: [] as string[], connector_categories: [] as string[] },
+  scope: "project" as const, where: ["会议"], availability: { available: true as const }, usage: { kind: "none" as const }, export: "reference" as const };
+const common = { ...roleCommon, version: { label: "第 1 版" } };
 const entries: KitReportedEntry[] = [
   { ...common, entry_id: "skill", kind: "skill", skill: catalogEntry, export: "package",
     usage: { kind: "recent", count: 3, last_at: "2026-11-09T00:00:00.000Z", kept: { rows_per_key: 200 } } },
   { ...common, entry_id: "prompt", kind: "prompt", ref: { owner_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", prompt_id: "summarize" },
     prompt: { use: "instruction", edited: true, roles: [{ kind: "plugin", owner_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", role_id: "writer" }, { kind: "assistant" }] },
     version: { label: "第 2 版", change: { kind: "default_updated", base_version: 1, default_version: 2 } } },
-  { ...common, entry_id: "writer", kind: "role", ref: { kind: "plugin", owner_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", role_id: "writer" },
+  { ...roleCommon, entry_id: "writer", kind: "role", ref: { kind: "plugin", owner_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c", role_id: "writer" },
     role: { subagent: false, execution: "read-only", host_tools: ["ask-user"] }, manage: { href: "/settings/roles", label: "角色" } },
-  { ...common, entry_id: "mine", kind: "role", ref: { kind: "personal", character_id: "c1" }, role: { subagent: false, host_tools: [] } },
-  { ...common, entry_id: "member", kind: "role", ref: { kind: "project", member_id: "m1" }, role: { subagent: true, host_tools: [] } },
+  { ...roleCommon, entry_id: "mine", kind: "role", ref: { kind: "personal", character_id: "c1" }, role: { subagent: false, host_tools: [] } },
+  { ...roleCommon, entry_id: "member", kind: "role", ref: { kind: "project", member_id: "m1" }, role: { subagent: true, host_tools: [] } },
   { ...common, entry_id: "run-command", kind: "tool", ref: { tool: "run-command" }, tool: { origin: "runtime", writes: true }, usage: { kind: "not_counted" } },
   { ...common, entry_id: "search", kind: "mcp", ref: { part: "action_tool", action: { capability_id: "mcp.search" } },
     mcp: { server_enabled: true, health: "connected", action_available: false }, usage: { kind: "last_only", last_at: "2026-11-08T00:00:00.000Z" } },

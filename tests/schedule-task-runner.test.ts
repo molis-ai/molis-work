@@ -19,6 +19,7 @@ import { asideReply } from "./fixtures/ending-review.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { observed } from "./fixtures/observation-block.js";
 import { fireScheduleDue, openScheduleDatabase } from "./fixtures/schedule-runtime.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 async function scheduledAgent(t: TestContext, options: { hold?: boolean; workspace?: boolean; model?: boolean } = {}) {
   const f = await openTestHome(t, { host: { evaluation: true } }), project = await f.createProject("Scheduled Agent");
@@ -45,7 +46,7 @@ async function scheduledAgent(t: TestContext, options: { hold?: boolean; workspa
   const address = model.address(); assert.ok(address && typeof address === "object");
   if (options.model !== false) await seedConfiguredModels(f.home, [{ provider_id: "fixture", model_id: "fixture" }], `http://127.0.0.1:${address.port}`, f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
   const caller = { actor_id: "web-user", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: SCHEDULE_ACTION_PERMISSIONS };
-  const client = f.host.actionClient(project.reference);
+  const client = typedActionClient(f.host.actionClient(project.reference));
   const created = await client.invoke(caller, scheduleActions.createTask, { title: "早上汇总", instructions: "汇总本周进展", time: "08:30", notify_important: true });
   const store = await f.host.withProject(project.reference, runtime => runtime.store);
   const scheduleStorage = openScheduleDatabase(f.home, project.project_id);
@@ -93,7 +94,7 @@ test("SYS-15-A1/S4: the real Schedule wakeup runs the Home Prologue reader with 
   f.agents.agentHost.register({ descriptor: { runtime_id: "aaa-other-runtime", display_name: "Other", provider_version: "1", capabilities: emptyCapabilityMatrix() },
     health: async () => ({ ok: true, status: "ready", message: "ready" }), createSession: unused, readSession: unused, start: unused, read: unused, control: unused, readCommandOutput: unused,
     observe: () => { otherRuntimeCalls++; return () => {}; } });
-  const memory = await f.host.homeActionClient().invoke({ actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [...MEMORY_PERMISSIONS] }, memoryActions.write,
+  const memory = await typedActionClient(f.host.homeActionClient()).invoke({ actor_id: "web-user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: null, permissions: [...MEMORY_PERMISSIONS] }, memoryActions.write,
     { scope: "personal", text: "汇总工作进展时先列需要处理的工作", kind: "preference" });
   assert.ok(memory.memory);
   const callId = newCallId();

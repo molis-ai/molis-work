@@ -87,7 +87,7 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
       assert.equal(response.headers.get("x-molis-work-call-id"), null);
       assert.equal(openingIds.length, before + 1);
       const id = openingIds.at(-1); assert.ok(id, "observe the request's existing operation id without creating a scope");
-      assert.deepEqual(f.host.callLog.find(id), [], "this request left no call row; scheduled Feed calls have their own operation ids");
+      assert.deepEqual(f.host.callLog!.find(id), [], "this request left no call row; scheduled Feed calls have their own operation ids");
       assert.equal(pagesCount(f, project.project_id), 0, "neither refusal reached the Pages command");
     }
     // A project with no folder chosen still has its one output, the default location (specs/shared-sources-and-surfaces §3).
@@ -106,7 +106,7 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
     assert.deepEqual(opened, [added.workspace.workspace_id]);
     assert.equal(response.headers.get("x-molis-work-call-id"), null);
     const id = openingIds[0]; assert.ok(id);
-    assert.deepEqual(f.host.callLog.find(id), [], "opening the output adds no fault row to this request");
+    assert.deepEqual(f.host.callLog!.find(id), [], "opening the output adds no fault row to this request");
     const selected = outputOf(await f.host.actionClient(project.reference).invoke(hostOwnCall(project.reference), projectDirectoryActions.get, {}) as ProjectDirectories);
     assert.equal(selected.canonical_path, workspace.canonical_path);
     const read = await f.host.actionClient(project.reference).invoke(person(["workspace:read"], project.project_id), workspaceReadActions.file,
@@ -169,7 +169,7 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
       assert.ok(id, "an opening failure actually wrote a diagnostic in this request");
       assert.deepEqual([response.status, await response.json()], [413, { error: "请求内容过大", code: "actions.input_too_large", call_id: id }]);
       assert.equal(pagesCount(f, project.project_id), 0);
-      const rows = f.host.callLog.find(id);
+      const rows = f.host.callLog!.find(id);
       assert.equal(rows.length, 1);
       assert.deepEqual([rows[0]!.project_id, rows[0]!.capability_id, rows[0]!.code, rows[0]!.ok],
         [project.project_id, projectDirectoryActions.get.capability_id, code, false]);
@@ -180,7 +180,7 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
       assert.equal(created.status, 200, await created.clone().text());
       const commandId = created.headers.get("x-molis-work-call-id");
       assert.ok(commandId); assert.notEqual(commandId, id);
-      const operation = f.host.callLog.find(commandId);
+      const operation = f.host.callLog!.find(commandId);
       assert.ok(operation.some(row => row.capability_id === projectDirectoryActions.get.capability_id && row.code === code));
       assert.ok(operation.some(row => row.capability_id === pagesActions.create.capability_id && row.ok && row.call_id === commandId),
         "the actual Pages command and its preparation are traceable under this request's one id");
@@ -190,7 +190,7 @@ for (const fixture of ["serveHomeRuntime", "openTestHome"] as const) {
       assert.equal(next.status, 200, await next.clone().text());
       const nextId = next.headers.get("x-molis-work-call-id");
       assert.ok(nextId); assert.notEqual(nextId, commandId); assert.notEqual(nextId, id);
-      assert.ok(f.host.callLog.find(nextId).some(row => row.capability_id === pagesActions.create.capability_id && row.ok && row.call_id === nextId));
+      assert.ok(f.host.callLog!.find(nextId).some(row => row.capability_id === pagesActions.create.capability_id && row.ok && row.call_id === nextId));
       assert.equal(pagesCount(f, project.project_id), 2);
     });
   }

@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import { createConnectorSourcePort, createPluginPlatform, homeIntegrationRegistry, withConnectorConnections, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
@@ -15,7 +16,6 @@ import type { ConnectorRawEvent } from "@molis-ai/molis-work-contracts/services/
 import { assertPluginActionCurrent, createPluginConnectorSourceClient, runInPluginAction, type PluginConnectorPort } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginBindingScope } from "@molis-ai/molis-work-app-local-host";
 import { homeSqlitePath, resolveMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { githubIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { openTestHome } from "./fixtures/test-home.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
@@ -77,7 +77,7 @@ function rig(port: PluginConnectorPort, instance: { project_id?: string; plugin_
       permissions: declared, ...(shape.concurrent === false ? {} : { scheduling: "concurrent" as const }), input_schema: { type: "object" } } };
     const project_id = shape.project_id === undefined ? "p-1" : shape.project_id;
     return runInPluginAction({ install_id, installation_generation: "g1", definition, caller: { permissions: held, project_id, signal: state.abort.signal,
-      beforeEffect: () => state.beforeEffect(), query_only: kind === "query" ? true : undefined } as ActionExecutionContext }, run);
+      beforeEffect: () => state.beforeEffect(), query_only: kind === "query" ? true : undefined } as unknown as ActionExecutionContext }, run);
   };
   return { client, inAction, state };
 }

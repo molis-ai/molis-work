@@ -227,7 +227,7 @@ test('WAS-10 installation page survives old Home revocation but its proof never 
     'x-molis-work-page-session':proof,'x-molis-account-login':nonce,'x-molis-work-idempotency-key':crypto.randomUUID(),...headers},
    ...(body===undefined?{}:{body:JSON.stringify(body)})});
   const input={purpose:'LOGIN',method:'EMAIL_PASSWORD'};
-  for(const headers of [{'x-molis-account-login':'another-attempt'},{Cookie:f.cookie}]){
+  for(const headers of [{'x-molis-account-login':'another-attempt'},{Cookie:f.cookie}] as Record<string,string>[]){
    assert.equal((await request('/api/account/auth/transactions',input,headers)).status,403);
   }
   assert.equal((await request('/api/spaces')).status,409,'business stays frozen during account preparation');

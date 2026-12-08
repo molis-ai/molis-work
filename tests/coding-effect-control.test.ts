@@ -47,7 +47,7 @@ for (const output of ["report", "changeset", "plan"] as const) for (const stop o
     const completed = Promise.withResolvers<void>(); let production: ActionHandlerBinding | undefined, unregisterProduction: (() => void) | undefined;
     let releaseRead = () => {};
     const register = registry.registerProvider.bind(registry);
-    t.mock.method(registry, "registerProvider", registration => {
+    t.mock.method(registry, "registerProvider", (registration: Parameters<typeof register>[0]) => {
       let captured = false;
       const unregister = register({ ...registration, handlers: registration.handlers?.map(binding => {
         if (binding.capability_id !== target) return binding;
@@ -75,7 +75,7 @@ for (const output of ["report", "changeset", "plan"] as const) for (const stop o
     }
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), read = adapter.read.bind(adapter); let holding = true, valid = true;
     releaseRead = () => { holding = false; release.resolve(); };
-    t.mock.method(adapter, "read", async (...args) => { const result = await read(...args); if (holding) { entered.resolve(); await release.promise; } return result; });
+    t.mock.method(adapter, "read", async (...args: Parameters<typeof read>) => { const result = await read(...args); if (holding) { entered.resolve(); await release.promise; } return result; });
     const controller = new AbortController(), assert_current = () => { controller.signal.throwIfAborted(); if (!valid) throw new ActionError("actions.forbidden", "original invocation revoked"); };
     const before = sessions.plan(DEMO_PROJECT_ID, "app"), route = output === "plan" ? path + "/plan" : path + `/runs/${run.run_id}/${output}`;
     const pending = router.dispatch({ method: "POST", pathname: route, actor_id: "web-user", body: output === "plan" ? { run_id: run.run_id, expected_revision: 0 } : {},
@@ -93,6 +93,6 @@ for (const output of ["report", "changeset", "plan"] as const) for (const stop o
     } finally { releaseRead(); }
     const result = await pending; await completed.promise;
     assert.ok(result && result.status >= 400, JSON.stringify(result)); assert.deepEqual(sessions.plan(DEMO_PROJECT_ID, "app"), before);
-    assert.equal(store.db.prepare("SELECT count(*) AS count FROM artifact_versions WHERE visibility = 'library'").get()!.count, 0);
-    assert.equal(store.db.prepare("SELECT count(*) AS count FROM artifact_versions WHERE visibility = 'internal'").get()!.count, 0);
+    assert.equal((store.db.prepare("SELECT count(*) AS count FROM artifact_versions WHERE visibility = 'library'").get() as { count: number }).count, 0);
+    assert.equal((store.db.prepare("SELECT count(*) AS count FROM artifact_versions WHERE visibility = 'internal'").get() as { count: number }).count, 0);
   });

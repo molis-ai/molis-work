@@ -232,7 +232,7 @@ test("S-97 RAC-1017: the source vocabulary is pure data, refused once the person
     const scope = await v.presentation("gmail-scope", {});
     assert.equal(scope.scope_options?.length, 4);
     const first = v.catalog(), again = v.catalog();
-    first[0]!.limitations.push?.("tampered");
+    (first[0]!.limitations as string[]).push?.("tampered");
     // M10: the addressed definitions and their normal forms are the integration's declarations, not names the platform keeps.
     return { first: v.catalog(), again, addressed: v.addressed(), custom: v.normalizeAddress("custom-rss", "https://Example.com/feed.xml#top"), channel: v.normalizeAddress("youtube-channel", "UCabcdefghijklmnopqrstuv"),
       failure: v.feedCursorAfterFailure({}), success: v.feedCursorAfterSuccess({}, { status: 200, etag: "\"a\"" } as never, "2026-10-26T00:00:00.000Z"), failures: v.feedFailureCount(v.feedCursorAfterFailure({}).cursor) };

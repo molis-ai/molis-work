@@ -17,7 +17,7 @@ test("SYS-15 every registered plugin opens its isolated registered page", { time
     const child = await pluginFrameBrowser(st, browser, pack.id);
     const registration = [...BUILTIN_PLUGIN_CATALOG, ...HOST_FRAMED_SURFACES].find(entry => entry.project_plugin_id === pack.id)!;
     const setting = registration.manifest.ui?.views?.some(view => view.slot === "settings") && ["characters", "plugin-builder"].includes(pack.id);
-    const side = !registration.manifest.ui?.views?.some(view => ["navigator", "stage"].includes(view.slot)) ? registration.manifest.ui.views.find(view => view.slot === "side") : undefined;
+    const side = !registration.manifest.ui?.views?.some(view => ["navigator", "stage"].includes(view.slot)) ? registration.manifest.ui?.views?.find(view => view.slot === "side") : undefined;
     const query = setting ? "settings=" : "openPlugin=";
     await browser.navigate(() => browser.command("Page.navigate", { url: side ? `${browser.origin}/projects/${browser.projectId}/side/${pack.id}/${side.view_id}` : `${browser.origin}/projects/${browser.projectId}/?${query}${pack.id}` }, browser.sessionId));
     try {

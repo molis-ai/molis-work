@@ -140,7 +140,7 @@ test("RAC-2681 the Host gives a stage only the request parameters it names, from
   // A path no route declares, a plugin the page does not show and another plugin's route give nothing.
   assert.deepEqual(requests("/elsewhere"), {});
   assert.deepEqual(requests("/tasks/t1", ["feed"]), {});
-  assert.deepEqual(declaredStageRequests(["schedule"], { plugin_id: "f64208a8-629a-4b23-84e8-8ac6d9331bfc", route_id: "task-page", params: { task_id: "t1" } }, [registration]), {});
+  assert.deepEqual(declaredStageRequests(["schedule"], { kind: "page", plugin_id: "f64208a8-629a-4b23-84e8-8ac6d9331bfc", route_id: "task-page", params: { task_id: "t1" } }, [registration]), {});
   assert.deepEqual(declaredStageRequests(["schedule"], null, [registration]), {});
   // A stage that names no input is given nothing even when its plugin's route matched.
   assert.deepEqual(declaredStageRequests(["schedule"], ask("/tasks/t1"), [registrationNaming().registration]), {});

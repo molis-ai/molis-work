@@ -488,7 +488,7 @@ test("RAC-1352 a stored local connection carrying a name on C-06's list is refus
   const beforeSecrets = connectorProtocolSecrets(home.home, connected.connectionId).get("environment");
   const launch = beforeProtocol?.launch;
   assert.ok(launch, "the stored protocol config exists");
-  withConnectorProtocols(home.home, store => store.save({ ...beforeProtocol!, launch: { ...launch, environment_names: [...launch.environment_names, "NPM_CONFIG_SCRIPT_SHELL"] } }));
+  withConnectorProtocols(home.home, store => store.save({ ...beforeProtocol!, launch: { ...launch, environment_names: [...launch.environment_names, "NPM_CONFIG_SCRIPT_SHELL"] } } as ConnectorProtocolConfiguration));
   const values = JSON.parse(beforeSecrets ?? "{}") as Record<string, string>;
   connectorProtocolSecrets(home.home, connected.connectionId).put("environment", JSON.stringify({ ...values, NPM_CONFIG_SCRIPT_SHELL: "/tmp/old-shell" }));
   const storedProtocol = readProtocol();

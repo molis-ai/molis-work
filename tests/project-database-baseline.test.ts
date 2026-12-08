@@ -84,7 +84,7 @@ test("RAC-2361 ATTN-OWNER-07 SLIM-05: a project with legal namespace-shaped ids 
     const reopened = new LocalProjectDatabase(file);
     try {
       assert.equal(reopened.db.pragma("user_version", { simple: true }), ahead);
-      assert.deepEqual(reopened.db.prepare("SELECT * FROM attention_dispositions").all().map(r => ({ ...r })), before.rows.map(r => ({ ...r })));
+      assert.deepEqual((reopened.db.prepare("SELECT * FROM attention_dispositions").all() as Record<string, unknown>[]).map(r => ({ ...r })), before.rows.map(r => ({ ...r })));
     } finally { reopened.close(); }
   } finally { rmSync(home, { recursive: true, force: true }); }
 });

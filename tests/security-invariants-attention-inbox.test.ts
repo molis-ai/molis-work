@@ -1,3 +1,4 @@
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -217,7 +218,7 @@ async function runtimeInbox(t: TestContext) {
   const ports = { db: store.db, appendEvent: (event: Parameters<LocalProjectDatabase["appendEvent"]>[0]) => store.appendEvent(event), eventCursor: (projectId: string) => store.eventCursor(projectId) };
   const running = createPluginPlatform({ actions, project_id: PROJECT, actor_id: "tester", db: store.db, journal: store,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-    home: { directory, completeText: () => null },
+    home: testPluginPlatformHome(directory, () => null),
     partitionScope: partitionPluginScope(directory, PROJECT, inboxManifest.plugin_uuid, inboxManifest.plugin_uuid) });
   const owned = openOwnerAttentionStore(directory);
   t.after(async () => {
@@ -234,11 +235,11 @@ async function runtimeInbox(t: TestContext) {
     return { actor_id: "owner", project_id: PROJECT, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...INBOX_ACTION_PERMISSIONS], assert_authority_current: () => atCheck(++asked) };
   };
   type Listed = { entry_id: string; status: string; revision: number; owner_status: string; handling: { status: string; seen_revision: number; by: string } | null };
-  const entries = async (who = caller()) => (await actions.client.invoke(who, inboxActions.list, {}) as { items: Listed[] }).items;
+  const entries = async (who = caller()) => (await actions.client.invoke(who, inboxActions.list, {}) as unknown as { items: Listed[] }).items;
   const listed = async (who = caller()) => idsOf(await entries(who));
   /** The Inbox names an entry by its key; the row is any owner's, a forged one included. */
   const setStatus = async (who: ActionCallContext, row: { owner_plugin_uuid: string; entry_id: string } | string, status: "done" | "open") =>
-    (await actions.client.invoke(who, inboxActions.setStatus, { entry_key: typeof row === "string" ? row : attentionEntryKey(row), status }) as { entry: Listed }).entry;
+    (await actions.client.invoke(who, inboxActions.setStatus, { entry_key: typeof row === "string" ? row : attentionEntryKey(row), status }) as unknown as { entry: Listed }).entry;
   /** What the owner's rows and the person's handling are: what a refused change must leave as it was. */
   const state = () => ({ entries: owned.allRows(),
     dispositions: store.db.prepare("SELECT * FROM attention_dispositions ORDER BY owner_plugin_uuid, entry_id").all() });

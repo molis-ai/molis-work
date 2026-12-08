@@ -159,7 +159,7 @@ test("QEA-48: exhausted subagents extend only their own budget without mutating 
   // Fail once at the real owner boundary before a budget write; nothing mutates and no model call starts.
   let failExtension = true, extensionCalls = 0;
   const originalCommand = port.command!.bind(port);
-  t.mock.method(port, "command", async (...args: Parameters<typeof originalCommand>) => {
+  t.mock.method(port as { command: typeof originalCommand }, "command", async (...args: Parameters<typeof originalCommand>) => {
     if (args[2].kind === "extend-budget") {
       extensionCalls++;
       if (failExtension) throw new Error("Fixture budget write unavailable");

@@ -61,19 +61,28 @@ function makePortPair(): [MessagePort & FakePort, MessagePort & FakePort] {
 function makeScope(visibleInitial = true) {
   const controller = new AbortController();
   const cleanups: Array<() => void> = [];
-  const visibleHooks: Array<() => (() => void) | void> = [];
+  const visibleHooks: Array<(signal: AbortSignal) => (() => void) | void> = [];
   const leaveHooks: Array<() => void> = [];
   let visible = visibleInitial;
 
-  const scope: FrameScope & { setVisible(next: boolean): void } = {
+  const scope: FrameScope & {
+    setVisible(next: boolean): void;
+    timeout(callback: () => void, ms: number): () => void;
+    interval(callback: () => void, ms: number): () => void;
+  } = {
     get alive() { return !controller.signal.aborted; },
     get visible() { return visible; },
     signal: controller.signal,
+    fetch: async () => { throw new Error("unused"); },
     assertCurrent() {
       if (controller.signal.aborted) throw new Error("aborted");
     },
     own(cleanup) {
       cleanups.push(cleanup);
+      return () => {
+        const idx = cleanups.indexOf(cleanup);
+        if (idx >= 0) cleanups.splice(idx, 1);
+      };
     },
     listen(target, name, callback) {
       target.addEventListener(name, callback);
@@ -88,20 +97,20 @@ function makeScope(visibleInitial = true) {
     whenVisible(callback) {
       visibleHooks.push(callback);
       if (visible) {
-        const leave = callback();
+        const leave = callback(controller.signal);
         if (leave) leaveHooks.push(leave);
       }
       return () => {};
     },
     frame(callback) {
       callback();
-      return () => {};
+      return 0;
     },
-    timeout(callback, ms) {
+    timeout(callback: () => void, ms: number) {
       const id = setTimeout(callback, ms);
       return () => clearTimeout(id);
     },
-    interval(callback, ms) {
+    interval(callback: () => void, ms: number) {
       const id = setInterval(callback, ms);
       return () => clearInterval(id);
     },
@@ -117,7 +126,7 @@ function makeScope(visibleInitial = true) {
         for (const leave of leaveHooks.splice(0)) leave();
       } else {
         for (const hook of visibleHooks) {
-          const leave = hook();
+          const leave = hook(controller.signal);
           if (leave) leaveHooks.push(leave);
         }
       }

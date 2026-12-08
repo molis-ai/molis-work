@@ -1,3 +1,4 @@
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -14,14 +15,14 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import type { PluginDefinition, PluginHostServices, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { ActionService } from "@molis-ai/molis-work-kernel";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { MolisWorkPtyHost, buildPtyEnvironment } from "@molis-ai/molis-work-service-runtime-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { deferred, holdServicesAsGranted, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
-import { installationGrantsAnswer, setInstallGrant } from "./fixtures/runtime-grants.js";
+import { setInstallGrant } from "./fixtures/runtime-grants.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 // S-103 (specs/archive/repository-anti-corruption/slices/platform-terminal-launch.md, 用户 2026-10-30 裁定): the platform's `services.terminal.open`
 // starts a local interactive terminal for a plugin the Host runs itself, in each partition it runs in (batch 109-3). Only the Manifest's
@@ -66,7 +67,7 @@ function launchProbe(name: string, options: { terminal?: boolean; ownerFiles?: b
   const services: Partial<Record<Where, PluginHostServices>> = {};
   let next: Use | undefined;
   // Each action uses the services of the instance it runs in (the same plugin runs in more than one project).
-  const half = (where: Where): PluginDefinition => ({ manifest, start(context) {
+  const half = (where: Where): PluginDefinition => ({ manifest, async start(context) {
     services[where] = context.services;
     return { kind: "app", actions: Object.values(actions[where]).map(action => ({ ...action, handle: async (caller: ActionExecutionContext): Promise<Outcome> => {
       const use = next; next = undefined;
@@ -128,7 +129,7 @@ async function linkWorkspace(t: TestContext, f: Served, project: Project, role: 
   assert.ok(workspace, "the folder is linked to the project");
   // Read-only is the person's switch, kept in the Home's permission service: set through the project setting's own action, as the page does.
   if (role === "read") {
-    const person = await f.host.localPersonContext(project.reference), client = f.host.actionClient(project.reference);
+    const person = await f.host.localPersonContext(project.reference), client = typedActionClient(f.host.actionClient(project.reference));
     const before = await client.invoke(person, projectDirectoryActions.get, {});
     const after = await client.invoke(person, projectDirectoryActions.setAccess, { workspace_id: workspace.workspace_id, access: "read", expected_revision: before.revision });
     assert.equal(after.directories.find(row => row.workspace_id === workspace.workspace_id)?.access, "read");
@@ -649,7 +650,7 @@ test("RAC-2557 S-103 an installed code package that asks for terminal:run starts
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
   const runtime = new PluginRuntime(undefined, executor, { owners: ISOLATED_OWNERS });
   const executorWithHome = new PluginHostExecutor({ actions, project_id: project.project_id, actor_id: "web-user", artifacts, processItems, ui: new UiHost(), dependencyCheck: hostDependencyCheck(local.client(project)),
-    home: { directory: home }, privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
+    home: testPluginPlatformHome(home), privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) });
   const runtimeWithHome = new PluginRuntime(undefined, executorWithHome, { owners: ISOLATED_OWNERS });
   t.after(async () => { try { await local.close(); store.close(); } finally { await rm(home, { recursive: true, force: true }); } });
   for (const [where, target] of [["project", runtime], ["Home", runtimeWithHome]] as const) {

@@ -514,7 +514,7 @@ test("the side panel browser shows and drives a real page, and the Assistant's d
     const alertButton = await centre(page, "#alert");
     await page.input({ type: "mouse", event: "down", x: alertButton.x, y: alertButton.y, button: "left", buttons: 1, click_count: 1, modifiers: 0 });
     void page.input({ type: "mouse", event: "up", x: alertButton.x, y: alertButton.y, button: "left", buttons: 0, click_count: 1, modifiers: 0 });
-    const dialog = (await until(() => state, value => !!value?.dialog, "the dialog")).dialog!;
+    const dialog = (await until(() => state, value => !!value?.dialog, "the dialog"))!.dialog!;
     assert.equal(dialog.message, "确认一下");
     await page.answerDialog(dialog.id, true);
     await until(() => state, value => !value?.dialog, "the dialog to close");

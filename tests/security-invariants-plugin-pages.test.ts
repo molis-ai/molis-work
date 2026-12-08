@@ -23,7 +23,7 @@ test("ASR-07 page storage scopes isolate identical installations and projects by
   const homes = [mkdtempSync(join(tmpdir(), "page-scope-a-")), mkdtempSync(join(tmpdir(), "page-scope-b-"))];
   const disconnect: Array<() => void> = [];
   try {
-    const manifest = {plugin_uuid: "5b3a6b06-0e92-43f5-a186-c5d26f2c41a0", ui: {}, actions: [], routes: []} as PluginManifest;
+    const manifest = {plugin_uuid: "5b3a6b06-0e92-43f5-a186-c5d26f2c41a0", ui: {}, actions: [], routes: []} as unknown as PluginManifest;
     const activation = {manifest, install_id: "same-install", project_id: "same-project", actor_id: "web-user", assertCurrent() {}};
     for (const home of homes) disconnect.push(pluginPagesFor(home).connect(activation));
     const open = (home: string) => pluginPagesFor(home).open(manifest.plugin_uuid, "same-project", "web-user");
@@ -226,7 +226,7 @@ test("SYS-15 S-47 a raw route cannot return buffered private content after its p
 
 test("SYS-15 S-47 page actions use the real definition, the permission service and installation grants", async t => {
   const source = partitionProbe("pagesource"), target = partitionProbe("pagetarget");
-  target.state.action.audiences.push("plugin");
+  (target.state.action.audiences as string[]).push("plugin");
   source.definition.manifest.permissions.push({ permission: target.permissions[1]!, reason: "读取所声明的依赖" });
   const f = await servePartition(t, [source.definition, target.definition]);
   await f.grant(source, [...source.permissions, target.permissions[1]!]); await f.grant(target);
@@ -253,7 +253,7 @@ test("SYS-15 S-47 page actions use the real definition, the permission service a
 test("RAC-2518 S-47 page availability uses the same caller and grants, executes nothing and refuses a withdrawal during discovery", { timeout: 30000 }, async t => {
   const source = partitionProbe("pageavailability"), target = partitionProbe("pageavailabletarget"), entered = deferred(), release = deferred();
   let block = false;
-  target.state.action.audiences.push("plugin");
+  (target.state.action.audiences as string[]).push("plugin");
   source.definition.manifest.permissions.push({ permission: target.permissions[1]!, reason: "Read declared availability" });
   const f = await servePartition(t, [source.definition, target.definition], {
     actionAvailability: async (_caller, view) => { if (block && view.capability_id === target.state.capability_id) { entered.resolve(); await release.promise; } return { available: true }; } });
@@ -279,7 +279,7 @@ test("RAC-2518 S-47 page availability uses the same caller and grants, executes 
 test("RAC-2516 S-47 own object presentation checks exactly the selected declaration and grants, while raw Host stage reads remain refused", async t => {
   const probe = partitionProbe("pageobject"), contribution_id = probe.id + ".stage";
   const reader = { ...probe.state, capability_id: "pageobject.reader", action: { ...probe.state.action, input_schema: { type: "object", properties: { object_id: { type: "string" } }, required: ["object_id"] } } };
-  probe.definition.manifest.actions!.push(reader);
+  (probe.definition.manifest.actions as unknown[]).push(reader);
   probe.definition.manifest.ui = { contributions: [contribution_id], views: [{ view_id: "stage", slot: "stage", title: "Object presentation", stage_data: { action: probe.state.capability_id, object_action: reader.capability_id } }] };
   let reads = 0;
   const start = probe.definition.start;
@@ -363,7 +363,7 @@ test("SYS-15-U5 S-47 113 P 0b PW-6 Coding and Git previews use public reads; raw
 test("SYS-15-U8 S-47 required actions pass on the space default; one the person turned off is a stored deny, lifted only when they turn it back on (batch 113 P 0b, P3 U8)", async t => {
   for (const mode of ["allowed", "turned off"] as const) await t.test(mode, async t => {
     const source = partitionProbe("dependencypage"), target = partitionProbe("dependencyreader"), leaf = partitionProbe("dependencydata");
-    leaf.state.action.audiences.push("plugin"); target.state.action.audiences.push("plugin");
+    (leaf.state.action.audiences as string[]).push("plugin"); (target.state.action.audiences as string[]).push("plugin");
     Object.assign(target.state.action, {required_actions:[{capability_id:leaf.state.capability_id}]});
     target.definition.manifest.permissions.push({permission:leaf.permissions[1]!,reason:"读取明确的依赖"});
     for (const permission of [target.permissions[1]!, leaf.permissions[1]!]) source.definition.manifest.permissions.push({permission,reason:"读取明确的依赖"});
@@ -489,7 +489,7 @@ test("SYS-15 S-47 RAC-1810 a page's request with bad percent-encoding outside it
     assert.equal((await refused.json()).code, "actions.forbidden", path);
   }
   const declared = `/api/plugins/${id}/items/%E0%A4%A`;
-  for (const headers of [{ "x-molis-context-page": page }, { "x-molis-context-page": page, "x-molis-plugin-page": page }]) {
+  for (const headers of ([{ "x-molis-context-page": page }, { "x-molis-context-page": page, "x-molis-plugin-page": page }] as Array<Record<string, string>>)) {
     const callback = await f.request(declared, { headers });
     assert.equal(callback.status, 403, `${Object.keys(headers).join("+")}: ${await callback.clone().text()}`);
   }
@@ -518,11 +518,11 @@ test("RAC-2442 a plugin page cancels its in-flight requests when the person leav
   const home = mkdtempSync(join(tmpdir(), "molis-work-page-authority-"));
   try {
     const authority = pluginPagesFor(home);
-    const manifest = { plugin_uuid: "5a2626f9-f7d8-48cb-9601-e71483954f68", ui: {}, actions: [], routes: [] } as PluginManifest;
+    const manifest = { plugin_uuid: "5a2626f9-f7d8-48cb-9601-e71483954f68", ui: {}, actions: [], routes: [] } as unknown as PluginManifest;
     authority.connect({ manifest, install_id: "inst-leave", project_id: null, actor_id: "web-user", assertCurrent() {} });
     const requestOf = async (pageId: string) => {
       // The availability check is a request every plugin page may make; it stands for any request the page has in flight.
-      const request = { headers: { "x-molis-plugin-page": pageId }, method: "POST" } as IncomingMessage;
+      const request = { headers: { "x-molis-plugin-page": pageId }, method: "POST" } as unknown as IncomingMessage;
       await authority.bind(request, new URL("http://127.0.0.1/api/host/plugin-page-check"));
       return pluginPageRequest(request)!.signal;
     };
@@ -695,12 +695,12 @@ test("RAC-2442 BL-1006 two in-flight requests of one page each take their own ca
     const authority = pluginPagesFor(home);
     const reference = { capability_id: "io.example.registered.save" };
     const manifest = { plugin_uuid: "5a2626f9-f7d8-48cb-9601-e71483954f68", ui: {}, routes: [],
-      actions: [{ ...reference, action: { permissions: [] } }] } as PluginManifest;
+      actions: [{ ...reference, action: { permissions: [] } }] } as unknown as PluginManifest;
     const invoked: unknown[] = [];
     authority.connect({ manifest, install_id: "inst-two", project_id: null, actor_id: "web-user", assertCurrent() {},
       invoke: async (call: unknown) => { invoked.push(call); } });
     const requestOf = async (pageId: string) => {
-      const request = { headers: { "x-molis-plugin-page": pageId }, method: "POST" } as IncomingMessage;
+      const request = { headers: { "x-molis-plugin-page": pageId }, method: "POST" } as unknown as IncomingMessage;
       await authority.bind(request, new URL("http://127.0.0.1/api/host/plugin-page-check"));
       return pluginPageRequest(request)!.signal;
     };

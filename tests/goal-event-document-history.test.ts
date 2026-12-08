@@ -24,7 +24,6 @@ function renameProject(path: string, from: string, to: string): void {
     }
   } finally { db.close(); }
 }
-const TOKEN = "molis-work-history-contract-token-0123456789abcdef";
 
 test("public document timeline is bounded and keeps the journal", async t => {
   const served = await openTestHome(t);

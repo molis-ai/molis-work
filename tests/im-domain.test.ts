@@ -255,7 +255,7 @@ test("project main group uses live project access; tags, quotes, search and read
     assert.equal((await f.call(bob.session,'GET',`/rooms/${legacy.id}`)).status,403);
     assert.equal((await f.call(alice.session,'GET',`/rooms/${room.id}/invite`)).status,403);
     assert.equal((await f.post(alice.session,`/rooms/${room.id}/threads`,{title:'Empty'})).status,400);
-    assert.equal(f.db.prepare('SELECT count(*) AS n FROM im_threads').get().n,0);
+    assert.equal((f.db.prepare('SELECT count(*) AS n FROM im_threads').get() as { n: number }).n,0);
     const body={title:'Launch',body:'First **decision**',client_id:randomUUID()};
     const thread=(await f.post(alice.session,`/rooms/${room.id}/threads`,body)).body.thread;
     assert.equal((await f.post(alice.session,`/rooms/${room.id}/threads`,body)).body.thread.id,thread.id);
@@ -266,7 +266,7 @@ test("project main group uses live project access; tags, quotes, search and read
     assert.equal(reply.quoted_message.thread_id,thread.id);
     const secret=(await f.post(alice.session,`/rooms/${legacy.id}/messages`,{body:'Private decision'})).body.message;
     assert.equal((await f.post(bob.session,`/rooms/${room.id}/messages`,{body:'forged',quote_id:secret.id})).status,404);
-    assert.deepEqual((await f.call(bob.session,'GET',`/rooms/${room.id}/search?q=decision`)).body.messages.map(m=>m.id),[messages[0].id]);
+    assert.deepEqual((await f.call(bob.session,'GET',`/rooms/${room.id}/search?q=decision`)).body.messages.map((m: { id: string })=>m.id),[messages[0].id]);
     assert.equal((await f.call(bob.session,'GET',`/rooms/${room.id}/read`)).body.unread[thread.id],true);
     await f.post(bob.session,`/rooms/${room.id}/read`,{message_id:messages[0].id});
     assert.equal((await f.call(bob.session,'GET',`/rooms/${room.id}/read`)).body.unread[''],true,'reading a thread never clears the group');

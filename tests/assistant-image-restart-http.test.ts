@@ -86,7 +86,7 @@ test("B35-R5 the same Home reopens its Assistant work with the picture and the o
   assert.equal(reopened.work.work_id, before.work.work_id);
   assert.equal(reopened.rounds[0]?.run_id, before.rounds[0]?.run_id);
   assert.equal(reopened.rounds[0]?.materials[0]?.material_id, material.material_id);
-  assert.equal(reopened.rounds[0]?.materials[0]?.expired, undefined, "the persisted material is not marked as gone");
+  assert.equal((reopened.rounds[0]?.materials[0] as { expired?: unknown } | undefined)?.expired, undefined, "the persisted material is not marked as gone");
   assert.equal(reopened.rounds[0]?.materials[1]?.material_id, document.material_id);
   const doc = `${path}/materials/${document.material_id}`;
   const preview = await (await request(doc)).json();

@@ -1,3 +1,4 @@
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -60,7 +61,7 @@ function probe(short: string, journal: boolean, peer?: () => PluginHostServices,
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [act], databases: { partition: table },
 };
   const insert = (tx: PluginDatabaseTransaction, name: string) => tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [name]);
-  const definition: PluginDefinition = { manifest, start(context) {
+  const definition: PluginDefinition = { manifest, async start(context) {
     services = context.services;
     return { kind: "app", views: [], actions: [{ ...act, handle: async (caller, raw) => {
       const input = raw as ProbeInput, database = context.services!.database!, who = input.actor ?? caller.actor_id;
@@ -115,7 +116,7 @@ async function platform(t: TestContext) {
     const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: HOST_ACTOR, db: store.db, journal: store,
       artifacts, processItems, ui,
       privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-      home: { directory: home, completeText: () => null },
+      home: testPluginPlatformHome(home, () => null),
       partitionScope: partitionPluginScope(home, DEMO_PROJECT_ID, item.id, item.id) });
     platforms.set(item.id, running);
     const started = await running.start([{ definition: registerHostCode(item.definition) }]);
@@ -261,7 +262,7 @@ test("S-63 the journal is the plugin's by grant: without the permission every ca
   assert.throws(() => database.journal!.eventCursor(), { code: "plugin.grant_denied" });
   assert.throws(() => database.journal!.readEventsDescending(), { code: "plugin.grant_denied" });
   for (const table of ["events", "idempotency_records"]) {
-    assert.throws(() => bare.services().database!.all(`SELECT * FROM ${table}`), undefined, `a statement still cannot reach ${table}`);
+    assert.throws(() => bare.services().database!.all(`SELECT * FROM ${table}`), () => true, `a statement still cannot reach ${table}`);
   }
   assert.equal(typeof main.services().database!.journal!.eventCursor(), "number", "a plugin holding the permission reads the journal");
 });

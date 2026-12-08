@@ -6,7 +6,6 @@ import { dirname, join, relative } from "node:path";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { type MolisWorkProjectCatalog, type RuntimeWorkContext } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { projectDatabases } from "@molis-ai/molis-work-app-local-host";
@@ -36,7 +35,7 @@ test("catalog session closes its catalog after successful work", async () => {
 
     assert.equal(result, 0);
     assert.ok(scopedCatalog);
-    assert.throws(() => scopedCatalog.listProjects(), /database connection is not open/i);
+    assert.throws(() => scopedCatalog!.listProjects(), /database connection is not open/i);
   });
 });
 
@@ -55,7 +54,7 @@ test("catalog session closes its catalog when work fails", async () => {
     );
 
     assert.ok(scopedCatalog);
-    assert.throws(() => scopedCatalog.listProjects(), /database connection is not open/i);
+    assert.throws(() => scopedCatalog!.listProjects(), /database connection is not open/i);
   });
 });
 

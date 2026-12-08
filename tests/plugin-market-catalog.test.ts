@@ -10,7 +10,7 @@ import { renderMolisWorkWorkbenchClientScript } from "./workbench-renderer-fixtu
 import { pageText } from "./fixtures/page-text.js";
 
 test("plugin market is a catalog directory, not a centered landing form", () => {
-  const html = renderPluginMarket({ L: (value) => value, escapeHtml: String, icon });
+  const html = renderPluginMarket({ readText: (value) => value, escapeHtml: String, icon });
   assert.match(html, /<h1>插件<\/h1>/);
   assert.doesNotMatch(html, /把需要的工作方式添加到项目|这里提供随 Molis Work/);
   assert.match(html, /class="plugin-market-search mw-input-group"/);
@@ -40,17 +40,17 @@ test("RAC-1310 a market card says what it brings and what it takes, from the dir
   const marked = (marks: Readonly<Record<string, { companions?: readonly string[] }>>) =>
     builtinPluginDirectory().map(entry => ({ ...entry, ...marks[entry.id] }));
   const card = (html: string, id: string) => html.match(new RegExp(`<article[^>]*data-market-plugin="${id}"[^>]*>`))?.[0] ?? "";
-  const related = renderPluginMarket({ L: value => value, escapeHtml: String, icon }, marked({ feed: { companions: ["inbox"] } }));
+  const related = renderPluginMarket({ readText: value => value, escapeHtml: String, icon }, marked({ feed: { companions: ["inbox"] } }));
   assert.match(card(related, "feed"), /data-market-needs="inbox"/, "adding Feed brings Inbox");
   assert.match(card(related, "inbox"), /data-market-needed-by="feed"/, "removing Inbox takes Feed with it");
-  const plain = renderPluginMarket({ L: value => value, escapeHtml: String, icon }, marked({}));
+  const plain = renderPluginMarket({ readText: value => value, escapeHtml: String, icon }, marked({}));
   assert.doesNotMatch(plain, /data-market-needs|data-market-needed-by/, "no companions, no attributes");
 });
 
 test("the switcher's market button carries the live update-count marker", () => {
   // The market is a button at the head of the bottom bar's switcher, beside search (renderPickerExtend); the client looks it up
   // under `[data-global-menu]` and lights the marker inside it (apps/workbench/src/scripts/client/plugin-workbench.ts).
-  const html = renderPickerExtend({ L: value => value, escapeHtml: String, icon }, []);
+  const html = renderPickerExtend({ readText: value => value, escapeHtml: String, icon }, []);
   assert.match(html, /^<div class="plugin-picker-extend" data-global-menu /, "the group the client looks the market up in");
   const market = html.match(/<button [^>]*data-plugin-id="market"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
   assert.match(market, /title="插件市场">[\s\S]*<span data-slot="button-label">插件市场<\/span>/, "the market button names itself");

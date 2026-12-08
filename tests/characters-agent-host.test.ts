@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AgentHost, emptyCapabilityMatrix, subagentExecution, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentFrozenCharacter, AgentStartRequest, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentFrozenCharacter, AgentSessionRef, AgentStartRequest, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
@@ -21,13 +21,13 @@ function fixture() {
   const captured: AgentStartRequest[] = []; let cancelled = 0, widen = false, previous: AgentFrozenCharacter | null = null;
   const host = new AgentHost();
   host.register({ descriptor: { runtime_id: "probe", display_name: "Probe", provider_version: "1", supports_action_tools: true, capabilities: { ...emptyCapabilityMatrix(), "run.start": "supported", skills: "supported" } },
-    async readSession(session) { return { session, owner: { project_id: "board", plugin_id: "caller", install_id: "i", actor_id: "user" }, title: "Read", runs: [], latest_run: previous ? { ref: { run_id: "r0", session_id: "s" }, frozen: { character: previous } } : null } as never; },
-    async start(input) {
+    async readSession(session: AgentSessionRef) { return { session, owner: { project_id: "board", plugin_id: "caller", install_id: "i", actor_id: "user" }, title: "Read", runs: [], latest_run: previous ? { ref: { run_id: "r0", session_id: "s" }, frozen: { character: previous } } : null } as never; },
+    async start(input: AgentStartRequest) {
       captured.push(input); const role = input.role!;
       return { ref: { run_id: "r", session_id: "s" }, frozen: { role_id: role.role_id, execution: role.execution, model_id: "fixture",
         ...(role.reply_locale === undefined ? {} : { reply_locale: role.reply_locale }),
         ...(input.action_tools === undefined ? {} : { action_tools: structuredClone(input.action_tools) }),
-        ...(role.character ? { character: structuredClone(role.character) } : {}), ...(role.character_skill_ids === undefined ? {} : {character_skill_ids: [...role.character_skill_ids]}), prompts: role.prompts.map(p => ({ prompt_id: p.prompt_id, version: p.version, layer: promptLayerOf(p) })),
+        ...(role.character ? { character: structuredClone(role.character) } : {}), ...(role.character_skill_ids === undefined ? {} : {character_skill_ids: [...role.character_skill_ids]}), prompts: role.prompts.map((p: typeof role.prompts[number]) => ({ prompt_id: p.prompt_id, version: p.version, layer: promptLayerOf(p) })),
         host_tools: widen ? ["read-file", "run-command"] : [...role.host_tools], skills: [], mcp_tools: [], mcp_sources: [], text_materials: [], budget: null,
         ...(input.workspace === "none" ? { workspace: "none" as const } : { directory: input.directory }) } };
     }, async control() { cancelled++; },
@@ -95,7 +95,7 @@ test("Character declaration cannot name undeclared roles or imply latest-version
 });
 
 test("a selected method cannot restore a tool removed by the Character", async () => {
-  const f = fixture(), method = { skill_id: "needs-search", version: 1, name: "Search method", tools: ["search"] };
+  const f = fixture(), method = { skill_id: "needs-search", version: 1, name: "Search method", summary: "Search the repository.", tools: ["search"] };
   f.authority.manifest.skills = [method]; f.authority.skills = [{ ...method, body: "Search the repository." }];
   const source = { source: { kind: "plugin" as const, plugin_id: "caller" }, install_id: "i" };
   f.authority.skill_source = source; f.request.skills = [{ ...source, skill_id: method.skill_id }];
@@ -164,13 +164,14 @@ test("Character only narrows explicit action selection; omitted, null and empty 
 });
 
 test("Host rejects wrong source, missing grant, non-Agent audience, duplicate selection and commands in a read-only role", async () => {
+  type MutableActionView = { -readonly [K in keyof ActionView]: ActionView[K] };
   for (const modify of [
-    (view: ActionView) => { view.provider = { ...view.provider, provider_id: "replacement" }; },
-    (view: ActionView) => { view.availability = { available: false, code: "actions.revoked", reason: "revoked" }; },
-    (view: ActionView) => { view.action = { ...view.action, audiences: ["user"] }; },
-    (view: ActionView) => { view.operation = "command"; },
+    (view: MutableActionView) => { view.provider = { ...view.provider, provider_id: "replacement" }; },
+    (view: MutableActionView) => { view.availability = { available: false, code: "actions.revoked", reason: "revoked" }; },
+    (view: MutableActionView) => { view.action = { ...view.action, audiences: ["user"] }; },
+    (view: MutableActionView) => { view.operation = "command"; },
   ]) {
-    const f = fixture(), view = structuredClone(actionView); modify(view); f.request.action_tools = [actionRef];
+    const f = fixture(), view = structuredClone(actionView) as MutableActionView; modify(view); f.request.action_tools = [actionRef];
     f.authority.actions = async () => ({ discover: async () => [view], invoke: async () => ({}) });
     await assert.rejects(f.host.start("probe", f.request, f.authority)); assert.equal(f.captured.length, 0);
   }
@@ -238,6 +239,6 @@ test("SAI-08 SAI-10 ROLE-08: child continuation checks the original parent's fro
   current = { ...current, project_id: "another-project" };
   assert.throws(() => execution.assertSubagent!(child), /原角色已不可用/);
   f.authority.readCharacter = () => { throw new Error("The original project member was removed"); };
-  await assert.rejects(execution.beforeStart!(), /original project member was removed/);
+  await assert.rejects(async () => execution.beforeStart!(), /original project member was removed/);
 });
 

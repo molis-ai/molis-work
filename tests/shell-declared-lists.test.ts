@@ -102,7 +102,7 @@ test("RAC-698 the Shelf and Coding settings pages come out as before when drawn 
   assert.equal(coding, renderCodingSettings({
     roles: codingAgentManifest.roles.map(role => ({ ...role, execution: role.execution ?? "read-only" })),
     runtimes: context.runtimes.map(item => ({ ...item, can_write: item.capabilities["text-edit"] !== "unsupported", can_command: item.capabilities.command !== "unsupported", methods: item.capabilities.skills })),
-    methods: codingAgentManifest.skills ?? [], projects: context.projects, project_name: "项目一", project_href: "/projects/p1/", primitives }));
+    projects: context.projects, project_name: "项目一", project_href: "/projects/p1/", primitives }));
   assert.match(coding, /data-coding-settings/);
   assert.ok(coding.includes("运行时 r-write") && coding.includes("/projects/p1/"));
 }));

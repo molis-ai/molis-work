@@ -201,7 +201,7 @@ test("a model switched off while it answers is a withdrawal: the Host withholds 
 
 /** The Home instance's model service as the plugin sees it, answered by the fixture's model; only the extraction limit differs. */
 function fixtureModel(f: { requests: Request[] }, answer: () => string): PluginModelClient {
-  return { choices: () => [{ provider_id: "fixture", model_id: "text", label: "Fixture", vision: false }],
+  return { choices: () => [{ provider_id: "fixture", model_id: "text", label: "Fixture", vision: false, reasoning_effort: false }],
     availability: () => ({ available: true }),
     async complete(prompt, request) {
       f.requests.push({ model: "text", messages: [{ role: "user", content: composeInstructedPrompt(prompt.instruction.body, prompt.data) }] });

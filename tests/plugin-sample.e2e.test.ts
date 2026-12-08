@@ -419,7 +419,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     const actions = pluginActions(store, DEMO_PROJECT_ID);
     let registeredPublications = 0;
     const invoke = actions.client.invoke.bind(actions.client);
-    actions.client.invoke = async (caller, reference, input) => {
+    actions.client.invoke = async (caller: Parameters<typeof invoke>[0], reference: Parameters<typeof invoke>[1], input: Parameters<typeof invoke>[2]) => {
       const result = await invoke(caller, reference, input);
       if (reference.capability_id === publishResult.capability_id) registeredPublications++;
       return result;

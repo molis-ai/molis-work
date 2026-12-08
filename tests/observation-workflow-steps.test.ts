@@ -148,7 +148,7 @@ test("OCL-11 S-35: a continuation cancelled or losing authority mid-handoff reco
     user_action: { source: "web" as const, conversation_ref: "test-wf", message_ref: "msg-1" },
   };
   mode = "abort";
-  await assert.rejects(client.invoke({ ...baseCaller, idempotency_key: randomUUID(), signal: controller.signal }, workflowsActions.continue, { id: runCancel }));
+  await assert.rejects(client.invoke({ ...baseCaller, idempotency_key: randomUUID(), signal: controller.signal } as Parameters<typeof client.invoke>[0], workflowsActions.continue, { id: runCancel }));
   assert.equal(stepEntered, 1, "STEP handler was entered after attempted_at was committed");
   // `attempted_at` had already been committed before `STEP.handle` threw, so `stillCurrent(original)` is what held back the step report.
   const unconfirmedCancel = await call("POST", `/workflows/instances/${runCancel}/continue`, {});
@@ -159,7 +159,7 @@ test("OCL-11 S-35: a continuation cancelled or losing authority mid-handoff reco
     ...baseCaller,
     idempotency_key: randomUUID(),
     assert_authority_current: () => { if (revoked) throw new ActionError("actions.forbidden", "权限已收回"); },
-  }, workflowsActions.continue, { id: runRevoke }));
+  } as Parameters<typeof client.invoke>[0], workflowsActions.continue, { id: runRevoke }));
   assert.equal(stepEntered, 2, "STEP handler was entered on the revoked continuation too");
   const unconfirmedRevoke = await call("POST", `/workflows/instances/${runRevoke}/continue`, {});
   assert.match(JSON.stringify(unconfirmedRevoke.body), /workflows\.uncertain/u);

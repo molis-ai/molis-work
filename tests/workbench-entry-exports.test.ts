@@ -92,11 +92,13 @@ test("RAC-1115 every name the workbench entry gives out has an importer outside 
     if (!text.includes(PACKAGE) && !/apps\/workbench\/(src|dist)\/index/u.test(text)) continue;
     let whole = false;
     const visit = (node: ts.Node): void => {
-      const specifier = (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) ? node.moduleSpecifier.text : null;
-      if (specifier && isEntry(specifier)) {
-        const bindings = ts.isImportDeclaration(node) ? node.importClause?.namedBindings : node.exportClause;
-        if (bindings && (ts.isNamedImports(bindings) || ts.isNamedExports(bindings))) for (const element of bindings.elements) used.add((element.propertyName ?? element.name).text);
-        else whole = true;
+      if (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) {
+        const specifier = node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier) ? node.moduleSpecifier.text : null;
+        if (specifier && isEntry(specifier)) {
+          const bindings = ts.isImportDeclaration(node) ? node.importClause?.namedBindings : node.exportClause;
+          if (bindings && (ts.isNamedImports(bindings) || ts.isNamedExports(bindings))) for (const element of bindings.elements) used.add((element.propertyName ?? element.name).text);
+          else whole = true;
+        }
       }
       if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword && node.arguments[0] && ts.isStringLiteral(node.arguments[0]) && isEntry(node.arguments[0].text)) whole = true;
       if (ts.isImportTypeNode(node) && ts.isLiteralTypeNode(node.argument) && ts.isStringLiteral(node.argument.literal) && isEntry(node.argument.literal.text)) {

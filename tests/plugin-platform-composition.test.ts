@@ -364,7 +364,7 @@ test('committed changes to a port\'s process item refresh existing inputs across
       actor_id: 'tester', db: store.db, journal: other, artifacts, processItems, ui: new UiHost(), home: null,
       privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) }), /当前项目连接/u);
     store.db.exec('BEGIN IMMEDIATE');
-    processItems.commands.markUnavailable({ project_id: DEMO_PROJECT_ID, actor_id: 'tester', ...first, reason: 'rolled back' });
+    processItems.commands.markUnavailable({ actor_id: 'tester', ...first, reason: 'rolled back' });
     await delay(1100);
     assert.equal(unavailable, 0); assert.equal(contexts[0]!.signal.aborted, false);
     store.db.exec('ROLLBACK'); await delay(1100);
@@ -372,7 +372,7 @@ test('committed changes to a port\'s process item refresh existing inputs across
     assert.equal(processItems.query.getArtifactVersion(DEMO_PROJECT_ID, first)!.availability, 'available');
 
     other.db.exec('BEGIN IMMEDIATE');
-    remote.commands.markUnavailable({ project_id: DEMO_PROJECT_ID, actor_id: 'tester', ...first, reason: 'removed remotely' });
+    remote.commands.markUnavailable({ actor_id: 'tester', ...first, reason: 'removed remotely' });
     await delay(1100); assert.equal(unavailable, 0, 'uncommitted work on another connection is invisible');
     // W4-09-03: the commit on another connection is announced, not found by the 30-second fallback (this test stops at 18 s).
     const committedAt = Date.now(); other.db.exec('COMMIT'); await onUnavailable.promise;
@@ -383,7 +383,7 @@ test('committed changes to a port\'s process item refresh existing inputs across
     const second = outputs.publish({ port: 'payload', content: { kind: 'inline', payload: 'second' } }).artifact;
     await platform.wiring.drain(); assert.equal(contexts.length, 2);
     onUnavailable = Promise.withResolvers<void>();
-    remote.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, actor_id: 'tester', ...second });
+    remote.commands.archiveVersion({ actor_id: 'tester', ...second });
     await onUnavailable.promise; assert.equal(unavailable, 2);
     assert.equal(processItems.query.getArtifactVersion(DEMO_PROJECT_ID, second)!.lifecycle_state, 'archived');
     outputs.publish({ port: 'payload', content: { kind: 'inline', payload: 'third' } });

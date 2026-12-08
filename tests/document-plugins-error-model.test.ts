@@ -11,7 +11,7 @@ import { parseImports } from "../scripts/test-imports/parse.mjs";
 import { browserPrograms } from "../scripts/gates/browser-programs.mjs";
 
 import { actionMcpToolName, createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
-import { ActionError, bindActionClient, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { datasetActions } from "@molis-ai/molis-work-plugin-dataset";
 import { openDatasetStore, openPagesStore } from "./fixtures/plugin-home-stores.js";
@@ -400,7 +400,7 @@ test("MCP action port: a Pages failure comes out as its own code and message, no
       ...createPagesContentHandlers(bindActionClient(service, () => ({ actor_id: "mcp-client", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-client" }, permissions: PAGES_ACTION_PERMISSIONS })))] });
   const caller = (): ActionCallContext => ({ actor_id: "mcp-client", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-client" }, permissions: PAGES_ACTION_PERMISSIONS });
   const ports = createActionMcpPorts({ service, context: caller, serverInfo: { name: "pages-edge", version: "1" } });
-  const call = async (action: ActionDefinition<never, unknown>, args: Record<string, unknown>) => {
+  const call = async (action: Parameters<typeof actionMcpToolName>[0], args: Record<string, unknown>) => {
     const reply = await handleMcpMessage({ id: 1, method: "tools/call", params: { name: actionMcpToolName(action), arguments: args } }, ports);
     const result = reply!.result as { isError: boolean; content: Array<{ text: string }> };
     return { isError: result.isError, ...(result.isError ? JSON.parse(result.content[0]!.text) as { code: string; error: string } : {}) };
@@ -593,7 +593,7 @@ test("no document plugin keeps an error class, a route-error mapper, or a raise 
       const scriptPath = posix.normalize(posix.join(dirname(manifest), scriptRel));
       if (!relative(REPOSITORY, scriptPath).startsWith("..") && existsSync(scriptPath)) programSources.set(scriptPath, readFileSync(scriptPath, "utf8"));
     }
-    const programs = browserPrograms({ files: [...programSources.keys()], read: file => programSources.get(file) ?? null }, file => /\.(ts|mts)$/u.test(file));
+    const programs = browserPrograms({ files: [...programSources.keys()], read: (file: string) => programSources.get(file) ?? null }, (file: string) => /\.(ts|mts)$/u.test(file));
     assert.deepEqual(programs.problems, [], `${owner}: browser programs must be statically inspectable`);
     for (const program of programs.programs) assert.deepEqual(augmentedErrors(program.text, true), [], `${program.where}: Error augmentation outside browser HTTP status`);
     for (const [file, source] of sources) {

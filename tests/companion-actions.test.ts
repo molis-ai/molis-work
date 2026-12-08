@@ -23,12 +23,12 @@ import { serveTestHost } from "./fixtures/test-home.js";
 test("headless runtime companions are discovered and called by the official MCP client with live project and client grants", { timeout: 120_000 }, async () => {
   const home = await mkdtemp(join(tmpdir(), "companion-actions-"));
   let workspaceReads = 0, completions = 0;
-  const host = new MolisWorkLocalHost({ homeDirectory: home,
+  const host: MolisWorkLocalHost = new MolisWorkLocalHost({ homeDirectory: home,
     actionAvailability: projectActionAvailability((options, operation) => withCatalog(options, operation), home),
     workspaceFor: async () => { workspaceReads++; return null; },
     completeText: async () => { completions++; throw new Error("Discovery must not call a model"); },
   });
-  const withCatalog = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, options =>
+  const withCatalog: Parameters<MolisWorkLocalHost["configurePersonalPlanning"]>[1] = host.configurePersonalPlanning(home, host.ensureWebCatalog(home, options =>
     MolisWorkProjectCatalog.open(options)).withCatalog);
   try {
     await withCatalog({ homeDirectory: home }, async catalog => {

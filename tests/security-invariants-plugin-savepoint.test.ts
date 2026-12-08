@@ -1,3 +1,4 @@
+import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -44,7 +45,7 @@ function probe() {
   const insert = (tx: PluginDatabaseTransaction, text: string) => tx.run(`INSERT INTO ${short}_notes (text) VALUES (?)`, [text]);
   const event = (tx: PluginDatabaseTransaction, name: string) => tx.journal!.appendEvent({ eventId: `ev-${name}`, actorId: OWNER, type: "probe.noted",
     objectType: "probe", objectId: name, reason: "测试", payload: { name }, at: AT });
-  const definition: PluginDefinition = { manifest, start(context) {
+  const definition: PluginDefinition = { manifest, async start(context) {
     return { kind: "app", views: [], actions: [{ ...act, handle: async (_caller, raw) => {
       const { name, step } = raw as ProbeInput, database = context.services!.database!, none = async () => {};
       await database.transaction(none, tx => {
@@ -106,14 +107,14 @@ async function platform(t: TestContext) {
   const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: HOST_ACTOR, db: store.db, journal: store,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
     privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }),
-    home: { directory: home, completeText: () => null }, partitionScope: scope });
+    home: testPluginPlatformHome(home, () => null), partitionScope: scope });
   t.after(async () => {
     try {
       await running.closeCoordination();
       for (const instance of running.runtime.list()) if (instance.state === "running") await running.runtime.stop(instance.install_id);
     } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
   });
-  assert.deepEqual((await running.start([{ definition: main.definition, bundled: true }])).running, [main.id]);
+  assert.deepEqual((await running.start([{ definition: main.definition }])).running, [main.id]);
   const readOwn = <T>(use: (db: ReturnType<typeof openSqliteConnection>) => T): T => {
     const db = openSqliteConnection(scope.libraryPath(), { readonly: true });
     try { return use(db); } finally { db.close(); }

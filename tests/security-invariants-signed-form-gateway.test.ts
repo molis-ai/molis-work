@@ -128,7 +128,7 @@ async function refusal(response: Response, status: number, code: string) {
 
 test("S-47 SCS-11 QEA-138 an installed plugin page calls its own action through the page gateway and refuses raw routes and forged identities", mac, async t => {
   const f = await signedPage(t), page = await f.open();
-  const post = (path: string, body: unknown, headers = page) => f.post(f.prefix + path, body, headers);
+  const post = (path: string, body: unknown, headers: Record<string, string> = page) => f.post(f.prefix + path, body, headers);
   assert.deepEqual(await f.read(page), [], "opening the installed page does not write");
   await refusal(await post(f.rawPath, { operation: "notes.add", input: { text: "raw" } }), 403, "actions.forbidden");
   await refusal(await f.post(f.prefix + f.endpoint, f.submission("without page")), 403, "actions.forbidden");

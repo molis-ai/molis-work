@@ -569,7 +569,7 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
     const pRuntime = await projectPluginRuntime(host, reference);
     const installed = pRuntime.install({ definition: plugin, deployment: "local", grants: ["fixture:bfp"] }).install;
     await pRuntime.start(installed.install_id);
-    pluginStop = () => pRuntime.stop(installed.install_id);
+    pluginStop = async () => { await pRuntime.stop(installed.install_id); };
 
     const caller: ActionCallContext = {
       actor_id: "owner", project_id: project.project_id, audience: "user",
@@ -590,10 +590,12 @@ test("BFP-01 / BL-131: updating 20 Inbox suggestions reads only the judged entri
     installHostUiText();
     const inboxWords = registeredBuiltinText(inboxManifest)!;
     const stageHtml = runWithLocale("zh", () => runWithRegisteredText(inboxWords, () => inboxUiContribution.render({
+      contribution_id: inboxUiContribution.descriptor.contribution_id,
       surface: "workbench",
       model: {
         data: initialStage,
         route_prefix: `/projects/${project.project_id}`,
+        shown_plugins: ["inbox"],
         primitives: { escape: escapeHtml, icon, text: readText, formatDate: value => value },
       },
     })));

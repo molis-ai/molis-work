@@ -51,7 +51,7 @@ function startRequest(): AgentStartRequest {
   } as unknown as AgentStartRequest;
 }
 
-async function adapterFor(answerPending?: (run: AgentRunRef, answer: Extract<AgentRunControl, { kind: "answer" }>) => Promise<void>, readPendingQuestion?: PrologueRuntimePort["readPendingQuestion"]) {
+async function adapterFor(answerPending?: (run: AgentRunRef, answer: Extract<AgentRunControl, { kind: "answer" }>) => Promise<"queued" | "delivered" | void>, readPendingQuestion?: PrologueRuntimePort["readPendingQuestion"]) {
   const double = runtimeDouble();
   const adapter = new PrologueAgentAdapter({
     runtime: { ...double.runtime, ...(readPendingQuestion ? {readPendingQuestion} : {}) },
@@ -59,9 +59,9 @@ async function adapterFor(answerPending?: (run: AgentRunRef, answer: Extract<Age
       protocol: "anthropic-messages", endpoint: "https://x.test",
       model: "m", credential_ref: "c",
     }),
-    ...(answerPending === undefined ? {} : { answerPending }),
+    ...(answerPending === undefined ? {} : { answerPending: async (run, answer) => (await answerPending(run, answer)) ?? "delivered" }),
   });
-  await adapter.createSession({ title: "t" });
+  await adapter.createSession({ title: "t", project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "a", directory: { canonical_path: "/tmp/ws", realpath_verified: true } });
   const handle = await adapter.start(startRequest());
   return { adapter, emit: double.emit, ref: handle.ref };
 }

@@ -188,7 +188,7 @@ function surfaceSlotProblems(
   const problems: string[] = [];
   for (const descriptor of descriptors) {
     for (const surface of descriptor.surfaces ?? []) {
-      if (offered.has(surface.target_slot_id)) continue;
+      if ((offered as Set<string>).has(surface.target_slot_id)) continue;
       const openers = descriptors.filter((other) => other.slots.some((slot) => slot.slot_id === surface.target_slot_id));
       if (openers.length === 0) {
         problems.push(`${descriptor.contribution_id} ${surface.surface_id} declares ${surface.target_slot_id}, which neither the Workbench host offers nor a contribution opens`);
@@ -241,7 +241,7 @@ test("RAC-2682 page parts are a synchronous snapshot and overlays belong to the 
   assert.equal(rendered.page?.parts.title, "Original");
   assert.deepEqual(rendered.page?.parts.bootstrap?.value, { text: "original" });
   assert.throws(() => renderStagePage({ ...contribution, render({ model }) {
-    model.page?.publish({ overlays: { before_global_search: "foreign-dialog" } }); return "main";
+    (model as { page?: { publish(v: unknown): void } }).page?.publish({ overlays: { before_global_search: "foreign-dialog" } }); return "main";
   } }, {}, "probe", true), /Page overlay is not declared/);
 });
 

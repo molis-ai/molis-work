@@ -177,7 +177,7 @@ test("§7 AUT-06 AUT-07 AUT-08: the Assistant's card is said once, runs as the p
   await fixture.web.post(`${base(project)}/api/assistant/works/${first.work_id}/undo/${undoable.undo_id}`, {});
   assert.ok((await skills()).every(row => row.state === "off"), "nothing turned on is left behind");
   assert.equal((await read()).undoable?.find(row => row.undo_id === undoable.undo_id)?.state, "undone");
-  const saved = readVersionedFile(AUTOMATION_OFFERS_FILE, offersFile(fixture.home), fixture.home);
+  const saved = readVersionedFile(AUTOMATION_OFFERS_FILE, offersFile(fixture.home));
   assert.ok(saved.status === "current");
   const record = saved.value.rows.find(row => row.project === project.project_id);
   assert.ok(record);

@@ -45,15 +45,15 @@ const canonical = (value: unknown) => JSON.stringify(value);
 test("file source declarations pass the manifest check only in the protocol's exact shape", () => {
   const entries = defineFileEntriesAction("memos.files.entries", kinds, "备忘", ["memos:read"]);
   const content = defineFileContentAction("memos.files.content", kinds, "备忘", ["memos:read"]);
-  assert.deepEqual(inspectActionDeclarations([entries, content]), []);
+  assert.deepEqual(inspectActionDeclarations([entries, content], undefined), []);
   assert.equal(entries.action.file_source?.role, "entries");
   assert.deepEqual(entries.action.audiences, ["user"], "a side panel source is for the person unless its owner widens it");
   const closedToUser = { ...entries, action: { ...entries.action, audiences: ["agent" as const] } };
-  assert.match(inspectActionDeclarations([closedToUser]).join(""), /文件来源协议/u);
+  assert.match(inspectActionDeclarations([closedToUser], undefined).join(""), /文件来源协议/u);
   const wrongRole = { ...content, action: { ...content.action, file_source: { kinds, role: "entries" as const } } };
-  assert.match(inspectActionDeclarations([wrongRole]).join(""), /文件来源协议/u);
+  assert.match(inspectActionDeclarations([wrongRole], undefined).join(""), /文件来源协议/u);
   const loose = { ...entries, action: { ...entries.action, output_schema: { type: "object" } } };
-  assert.match(inspectActionDeclarations([loose]).join(""), /文件来源协议/u);
+  assert.match(inspectActionDeclarations([loose], undefined).join(""), /文件来源协议/u);
   void canonical;
 });
 

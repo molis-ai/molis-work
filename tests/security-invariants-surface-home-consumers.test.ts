@@ -147,7 +147,8 @@ test("WBR-24 SCS-08: Feed reads the personal partition and discards the whole re
     const itemId = feed.ingestItem({ source, externalId: "personal", title: "Personal material", summary: "", occurredAt: new Date().toISOString(), attention: false }).item.item_id;
     const records = installRecordsOf(runtime.store.db);
     const install = records.list().find(record => record.plugin_id === owner("feed"));
-    assert.ok(install?.grants.includes("feed:read"));
+    assert.ok(install);
+    assert.ok(install.grants.includes("feed:read"));
     return { itemId, records, install };
   });
   const request = () => f.request(prefix + endpoint, { method: "POST", body: {} });

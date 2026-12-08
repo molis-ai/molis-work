@@ -55,7 +55,7 @@ test("createIntent writes requirements and relations in one retryable operation"
       assert.equal(Object.hasOwn(child.goal, field), false);
       assert.equal(Object.hasOwn(replay.goal, field), false);
     }
-    const finalCursor = Number(data.store.db.prepare("SELECT MAX(seq) AS n FROM events WHERE project_id=?").get("board")?.n);
+    const finalCursor = Number((data.store.db.prepare("SELECT MAX(seq) AS n FROM events WHERE project_id=?").get("board") as { n: number } | undefined)?.n);
     assert.equal(child.observed_event_cursor, finalCursor);
     assert.equal(replay.observed_event_cursor, child.observed_event_cursor);
     const state = data.app.goalEvents.readState("board", child.goal.goal_id);

@@ -182,7 +182,7 @@ test("FSS-36 the project chooser opens sign-in methods in its own language", { t
   ] as const) {
     await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/locale?lang=${locale}&next=%2F` }, browser.sessionId));
     await browser.waitFor("document.querySelector('.chooser') && document.querySelector('[data-unified-account-link]')");
-    const currentProject = await browser.evaluate(selected);
+    const currentProject: unknown = await browser.evaluate(selected);
     assert.equal(await browser.evaluate("document.querySelectorAll('.arrival-titlebar [data-account-link], .arrival-titlebar [data-unified-account-link]').length"), 1);
     await browser.click(".arrival-titlebar [data-account-link]");
     await browser.click("#mw-account-menu [data-unified-account-link]");
@@ -567,7 +567,7 @@ test("UIC-14: the Assistant in the bar speaks for the project in view, and keeps
 test("sixty projects scroll inside the directory, the keys keep the selection in view, and the frame never moves", { timeout: 180_000 }, async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
-  const { homeDirectory, command, sessionId, evaluate, waitFor, navigate, origin, click } = browser;
+  const { command, sessionId, evaluate, waitFor, navigate, origin, click } = browser;
   for (let index = 1; index <= 60; index++) await createProject(browser.web, `项目 ${String(index).padStart(2, "0")}`);
   const press = async (key: string) => {
     const codes: Record<string, number> = { End: 35, Home: 36, ArrowDown: 40 };

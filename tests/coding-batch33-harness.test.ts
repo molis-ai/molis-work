@@ -328,12 +328,12 @@ test("B1, B5 & B7: withPinnedKnowledgeRevision gateway pinning, client progress 
     assert.match(beforeHtml, /前 12,000 字/);
     const afterHtml = buildRoundMaterialsHtml({
       frozen: baseFrozen,
-      activity: [{ call_id: "k1", name: "knowledge.read@1", target: "art-pdf", state: "completed" }],
+      activity: [{ name: "knowledge.read@1", target: "art-pdf", state: "completed" }],
     });
     assert.match(afterHtml, /已接着读/);
     const productionToolHtml = buildRoundMaterialsHtml({
       frozen: baseFrozen,
-      activity: [{ call_id: "k2", name: "molis-action-gateway-0123456789ab", target: "art-pdf", state: "completed" }],
+      activity: [{ name: "molis-action-gateway-0123456789ab", target: "art-pdf", state: "completed" }],
     });
     assert.match(productionToolHtml, /已接着读/, "the real molis-action-* tool name is recognized, not only the synthetic test name");
   });
@@ -343,10 +343,10 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
   const nodes = [
     { id: "epic-1", title: "父分组", state: "running" as const, story_points: 8, reports: [], owner: { kind: "session" as const, label: "本会话" } },
     { id: "step-1", parent_id: "epic-1", title: "完成叶步", state: "succeeded" as const, story_points: 3, reports: [], owner: { kind: "session" as const, label: "本会话" } },
-    { id: "step-2", parent_id: "epic-1", title: "未知结果叶步", state: "succeeded" as const, unknown_outcome: true, story_points: 5, reports: [], owner: { kind: "session" as const, label: "本会话" } },
-    { id: "step-3", title: "用户跳过步", state: "cancelled" as const, skipped: true, story_points: 2, reports: [], owner: { kind: "session" as const, label: "本会话" } },
-    { id: "epic-removed", title: "移除的父分组", state: "cancelled" as const, scope_removed: true, story_points: 13, reports: [], owner: { kind: "session" as const, label: "本会话" } },
-    { id: "step-4", parent_id: "epic-removed", title: "移除的叶步", state: "cancelled" as const, scope_removed: true, story_points: 5, reports: [], owner: { kind: "session" as const, label: "本会话" } },
+    { id: "step-2", parent_id: "epic-1", title: "未知结果叶步", state: "succeeded" as const, unknown_outcome: true as const, story_points: 5, reports: [], owner: { kind: "session" as const, label: "本会话" } },
+    { id: "step-3", title: "用户跳过步", state: "cancelled" as const, skipped: true as const, story_points: 2, reports: [], owner: { kind: "session" as const, label: "本会话" } },
+    { id: "epic-removed", title: "移除的父分组", state: "cancelled" as const, scope_removed: true as const, story_points: 13, reports: [], owner: { kind: "session" as const, label: "本会话" } },
+    { id: "step-4", parent_id: "epic-removed", title: "移除的叶步", state: "cancelled" as const, scope_removed: true as const, story_points: 5, reports: [], owner: { kind: "session" as const, label: "本会话" } },
   ];
   const leaves = activeLeafSteps(nodes);
   assert.deepEqual(leaves.map(n => n.id), ["step-1", "step-2"], "activeLeafSteps excludes parent containers, skipped, and scope_removed");

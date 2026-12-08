@@ -9,7 +9,6 @@ import { SURFACES_PROVIDER_ID, surfaceCompositionActions, type SurfaceDescriptio
 import { assertSurfaceDescription, isPresentationOverviewReader, validatePresentationDeclaration } from "@molis-ai/molis-work-plugin-sdk/presentation";
 import { SurfaceCompositionService, type SurfacePlugin } from "@molis-ai/molis-work-service-surfaces";
 import { pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 const owner = "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c";
 // The notes owner keys its words with `notes`: its Manifest's ui.locales.text_prefix, which the Host reads into its catalog entry.
@@ -307,7 +306,7 @@ test("SCS-09 SCS-17 only displayed object operations retain registrations after 
         await releaseOverview.promise;
         return { summary: { key: "notes.home.summary" }, items: [note], next_cursor: null, start: [] };
       }), bindActionHandler(reader, () => assert.fail("rule values never read a subject body")),
-      bindActionHandler(values, () => { valuesReads++; return { items: [{ subject: note, revision: "r1", state: "ok", values: { stage: "ready" } }] }; })] });
+      bindActionHandler(values, () => { valuesReads++; return { items: [{ subject: note, revision: "r1", state: "ok" as const, values: { stage: "ready" } }] }; })] });
     const register = (definition: ActionDefinition) => actions.registerProvider({
       provider: definition === placementActions.link ? { provider_id: PLACEMENT_PROVIDER_ID, title: "Placement", kind: "system" }
         : { ...common, provider_id: definition.capability_id },

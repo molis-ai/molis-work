@@ -78,13 +78,17 @@ function model(overrides: Partial<InboxUiModel> = {}): InboxUiModel {
 
 /** The owner the entries below stand for (an entry always has one). */
 const FEED_OWNER = "04e96c4f-993a-405f-8b01-d65d1b47ef51";
+const ownedInboxUiContribution = {
+  ...inboxUiContribution,
+  descriptor: { ...inboxUiContribution.descriptor, plugin_id: inboxManifest.plugin_uuid },
+};
 
 test("Workbench registers the Inbox UI Contribution through the generic UI Host", () => {
   const host = new UiHost();
-  host.register(inboxUiContribution);
+  host.register(ownedInboxUiContribution);
   assert.deepEqual(host.list().map((item) => item.contribution_id), [INBOX_UI_CONTRIBUTION_ID]);
   assert.throws(
-    () => host.register(inboxUiContribution),
+    () => host.register(ownedInboxUiContribution),
     (error) => error instanceof ActionError && error.code === "ui_host.contribution_conflict",
   );
 
@@ -113,7 +117,7 @@ test("Workbench registers the Inbox UI Contribution through the generic UI Host"
 
 test("Inbox directory lists Attention reason, related object, and next step without copying a body", () => {
   const host = new UiHost();
-  host.register(inboxUiContribution);
+  host.register(ownedInboxUiContribution);
   const done = entry({
     entry_id: "entry-done",
     status: "done",
@@ -198,7 +202,7 @@ test("Inbox directory lists Attention reason, related object, and next step with
 
 test("Inbox recommends an action while preserving the person's other choices", () => {
   const host = new UiHost();
-  host.register(inboxUiContribution);
+  host.register(ownedInboxUiContribution);
   const open = entry();
   const suggested = entry({
     entry_id: "entry-suggested",
@@ -254,7 +258,7 @@ test("Inbox separates preparation, verification and uncertain judgment without c
 });
 
 test("W6 the suggested-rule summary draws its reason itself and never the unavailable placeholder", () => {
-  const host = new UiHost(); host.register(inboxUiContribution);
+  const host = new UiHost(); host.register(ownedInboxUiContribution);
   // A reason can be another owner's own sentence (an unavailable scene's reason): it is original text, drawn as written.
   const summary = { name: "收件箱下一步", enabled: true, available: false, reason: "此能力需要已配置的个人服务" };
   const render = (locale: "zh" | "en") => runWithLocale(locale, () => runWithRegisteredText(owner, () => host.render({
@@ -283,7 +287,7 @@ test("W6 the suggested-rule summary draws its reason itself and never the unavai
 
 test("Inbox list does not paint a board-level judgment binder", () => {
   const host = new UiHost();
-  host.register(inboxUiContribution);
+  host.register(ownedInboxUiContribution);
   const workbench = host.render({
     contribution_id: INBOX_UI_CONTRIBUTION_ID,
     surface: "workbench",
@@ -337,7 +341,7 @@ test("Inbox judgment routes bind and unbind through Host ports", async () => {
 });
 
 test("Inbox projection keeps references and ranks active entries first", () => {
-  const records: AttentionEntryRecord[] = [
+  const records: Array<Parameters<typeof buildInboxUiEntries>[0][number]> = [
     {
       project_id: "p1",
       entry_id: "done-1",
@@ -426,7 +430,7 @@ test("RAC-2511 RAC-2514 Inbox stage retains missing subjects and filters their r
   assert.deepEqual(lookedUp, [records[0]!.entry_key, "gone"]);
   assert.equal(listReads, 1, "the scoped read never enumerates unrelated entries");
   assert.deepEqual([...reached!], [records[0]!.entry_key]);
-  const ui = new UiHost(); ui.register(inboxUiContribution);
+  const ui = new UiHost(); ui.register(ownedInboxUiContribution);
   const render = (value: typeof data) => ui.render({ contribution_id: INBOX_UI_CONTRIBUTION_ID, surface: "workbench", model: {
     route_prefix: "/projects/owner-stage", shown_plugins: ["inbox"], data: value, primitives,
   } });

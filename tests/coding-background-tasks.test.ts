@@ -128,7 +128,7 @@ test("W5-01-CODING-32 UPP-37 Coding declares its background tasks as a read-only
   assert.ok(isProjectReadQuery(declared), "it passes the rule the project's panel checks again before each call (S-49)");
   assert.deepEqual(codingManifest.overview_projection?.kinds, ["background_task"], "its sessions reach the Home as overview rows");
   assert.ok(declared.action.permissions.every(permission => permission === "artifact:read"), "it asks for nothing beyond reading");
-  assert.ok(!declared.action.permissions.includes("model:invoke"));
+  assert.ok(!(declared.action.permissions as readonly string[]).includes("model:invoke"));
   // The Host no longer opens Coding's tables for the Home: the reader is not part of what the package gives out.
   for (const name of ["listCodingBackgroundSessions", "holdsCodingSessions", "CodingSqliteDatabase"]) assert.ok(!(name in codingPackage), `${name} is no longer exported`);
   for (const file of ["web-catalog.ts", "web-catalog-routes.ts", "web-catalog-settings.ts"]) assert.doesNotMatch(source(`apps/local-host/src/${file}`), /listCodingBackgroundSessions|holdsCodingSessions|codingBackgroundTasks|coding-background-tasks/, file);

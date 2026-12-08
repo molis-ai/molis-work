@@ -11,7 +11,7 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import type { ScheduleJobRecord } from "@molis-ai/molis-work-contracts/services/scheduler";
-import type { StagePageModel } from "@molis-ai/molis-work-contracts/platform/ui";
+import { ownedContribution, type StagePageModel } from "@molis-ai/molis-work-contracts/platform/ui";
 import { SCHEDULE_UI_CONTRIBUTION_ID, createScheduleActionHandlers, createScheduleRouteHandlers, createSchedulePlugin, createScheduleConversationTask, getScheduleConversationTask, handleScheduleTaskWakeup, scheduleActions, scheduleAgentManifest, schedulePrompts, scheduledTaskRunner, SCHEDULE_DATABASE, SCHEDULE_READER_ROLE, type ScheduleActionPorts, scheduleUiContribution, scheduleManifest, type ScheduleConversationTaskView, type ScheduleStageData, type ScheduleUiModel } from "@molis-ai/molis-work-plugin-schedule";
 import { railEntries } from "@molis-ai/molis-work-app-workbench";
 import { renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
@@ -69,6 +69,9 @@ function task(overrides: Partial<ScheduleConversationTaskView> = {}): ScheduleCo
     instructions: "把未读收成三条",
     hour: 9,
     minute: 0,
+    repeat: "daily",
+    run_at: null,
+    subject: null,
     notify_important: true,
     enabled: true,
     unread: false,
@@ -103,10 +106,10 @@ function model(overrides: Partial<ScheduleStageData> = {}): StagePageModel<Sched
 
 test("Workbench registers the Schedule UI Contribution through the generic UI Host", () => {
   const host = new UiHost();
-  host.register(scheduleUiContribution);
+  host.register(ownedContribution(scheduleUiContribution, scheduleManifest.plugin_uuid));
   assert.deepEqual(host.list().map((item) => item.contribution_id), [SCHEDULE_UI_CONTRIBUTION_ID]);
   assert.throws(
-    () => host.register(scheduleUiContribution),
+    () => host.register(ownedContribution(scheduleUiContribution, scheduleManifest.plugin_uuid)),
     (error) => error instanceof ActionError && error.code === "ui_host.contribution_conflict",
   );
   const words = registeredBuiltinText(scheduleManifest);
@@ -406,14 +409,14 @@ test("MR21-10 BL-schedule-view-refresh-followups Schedule's commands keep their 
       assert_authority_current: () => { if (revoked) throw new Error("authority withdrawn"); } } as never, { task_id: "sct_live" });
     assert.deepEqual(await remove(), { deleted: true }, "a plugin being stopped does not turn a command that succeeded into a failure");
     revoked = true;
-    await remove().catch(() => undefined);
+    await (remove() as Promise<unknown>).catch(() => undefined);
     assert.equal(f.told(), 0, "no command of Schedule's tells a page itself, whatever its caller holds");
   } finally { await f.close(); }
 });
 
 test("BL-schedule-one-off-detail a one-off task's rendered detail carries the day and time it runs for its edit; a daily task's does not, and the form has a place to say it", () => {
   const host = new UiHost();
-  host.register(scheduleUiContribution);
+  host.register(ownedContribution(scheduleUiContribution, scheduleManifest.plugin_uuid));
   const words = registeredBuiltinText(scheduleManifest);
   assert.ok(words);
   const render = (tasks: ScheduleConversationTaskView[]) => runWithLocale("zh", () => runWithRegisteredText(words, () => host.render({

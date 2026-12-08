@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
 import test from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -15,7 +14,6 @@ import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 
 import { simulatedPrincipal } from "./fixtures/principals.js";
-const controlToken = "goal-artifact-inputs-control-token-0123456789";
 
 // specs/artifact-positioning A4b: a version in the 成果库 can be taken as a Goal's input, from the version's own detail.
 test("a 成果 version becomes a Goal's input from its detail, shows on the Goal and under 「被谁引用」, and can be removed", async t => {

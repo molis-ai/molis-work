@@ -17,7 +17,8 @@ import {
   catalogIntegrationManifest,
   catalogWhoami,
 } from "@molis-ai/molis-work-integration-catalog";
-import { feedManifest, feedUiContribution, type FeedUiModel } from "@molis-ai/molis-work-plugin-feed";
+import { feedManifest, feedUiContribution, FEED_PROJECT_PLUGIN_ID, type FeedUiModel } from "@molis-ai/molis-work-plugin-feed";
+import { ownedContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, liveHostJudgmentRuleAuthoringCatalog, registeredBuiltinText, runWithLocale, runWithRegisteredText, seedDemoBoard, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
@@ -139,54 +140,54 @@ test("Connectors settings cards distinguish account states and never echo the se
   installConnectorMarks(builtinConnectorMarks);
   const html = renderConnectorsSettings({
     connector_connections: [
-      { connection_id: "11111111-1111-4111-8111-111111111111", service_id: "github", display_name: "工作 GitHub", account_label: "octocat", auth_method: "token", source: "managed", state: "connected" },
-      { connection_id: "22222222-2222-4222-8222-222222222222", service_id: "gmail", display_name: "私人 Gmail", account_label: "me@example.com", auth_method: "oauth", source: "managed", state: "reauth_required" },
+      { connection_id: "11111111-1111-4111-8111-111111111111", service_id: "github", display_name: "工作 GitHub", account_label: "octocat", auth_method: "token", source: "managed", state: "connected", enabled: true },
+      { connection_id: "22222222-2222-4222-8222-222222222222", service_id: "gmail", display_name: "私人 Gmail", account_label: "me@example.com", auth_method: "oauth", source: "managed", state: "reauth_required", enabled: true },
     ],
-    connectors: [
+    connectors: ([
       {
         connector_id: "github",
         title: "GitHub",
-        availability: "live",
-        auth_kind: "oauth",
-        group_id: "code",
+        availability: "live" as const,
+        auth_kind: "oauth" as const,
+        group_id: "code" as const,
         summary: "本机账号。Feed 拉未读通知，Functions 可勾已兑现动作。",
         outbound_note: "已兑现动作：查看当前 GitHub 账号（github.whoami）。判断只挑，不会自动调用。",
         capabilities: [
-          { label: "Feed 拉未读通知", fulfillment: "live" },
-          { label: "Functions 可勾查看当前账号（github.whoami）", fulfillment: "live" },
+          { label: "Feed 拉未读通知", fulfillment: "live" as const },
+          { label: "Functions 可勾查看当前账号（github.whoami）", fulfillment: "live" as const },
         ],
       },
       {
         connector_id: "gmail",
         title: "Gmail",
-        availability: "live",
-        auth_kind: "oauth",
-        group_id: "mail",
+        availability: "live" as const,
+        auth_kind: "oauth" as const,
+        group_id: "mail" as const,
         summary: "本机账号。Feed 只读收信。",
         outbound_note: "目前只支持收信，不会发送邮件。",
         capabilities: [
-          { label: "Feed 只读收信", fulfillment: "live" },
-          { label: "发送邮件", fulfillment: "unfulfilled" },
+          { label: "Feed 只读收信", fulfillment: "live" as const },
+          { label: "发送邮件", fulfillment: "unfulfilled" as const },
         ],
       },
       {
         connector_id: "wechat",
         title: "微信",
-        availability: "live",
-        auth_kind: "token",
-        group_id: "chat",
+        availability: "live" as const,
+        auth_kind: "token" as const,
+        group_id: "chat" as const,
         summary: "企业微信消息。",
         token_label: "企业微信 CorpID 与 Secret",
         token_placeholder: "ww…:secret",
         auth_help: "微信个人号没有稳定官方接口。这里连的是企业微信自建应用，格式 corpid:corpsecret。",
         capabilities: [
-          { label: "Feed 拉企业微信通讯录", fulfillment: "live" },
-          { label: "Functions 可勾查看当前账号", fulfillment: "live" },
+          { label: "Feed 拉企业微信通讯录", fulfillment: "live" as const },
+          { label: "Functions 可勾查看当前账号", fulfillment: "live" as const },
         ],
       },
-    ].map(card => { const declared = HOST_CONNECTOR_DIRECTORY.find(entry => entry.connector_id === card.connector_id); return { ...card, method_options: declared?.method_options, card: declared?.card }; }),
+    ]).map(card => { const declared = HOST_CONNECTOR_DIRECTORY.find(entry => entry.connector_id === card.connector_id); return { ...card, method_options: declared?.method_options, card: declared?.card }; }),
   }, {
-    L: (text) => text,
+    readText: (text) => text,
     escapeHtml: (value) => String(value ?? ""),
     icon: () => "",
   });
@@ -220,7 +221,7 @@ test("RAC-2418: a package's long connector name and summary are cut to whole cha
   const wide = (count: number) => "🟢".repeat(count);
   const html = renderConnectorsSettings({ connectors: [{
     connector_id: "example", title: wide(200), summary: wide(500), availability: "live", auth_kind: "token", group_id: "work", capabilities: [],
-  }] }, { L: (text) => text, escapeHtml: (value) => String(value ?? ""), icon: () => "" });
+  }] }, { readText: (text) => text, escapeHtml: (value) => String(value ?? ""), icon: () => "" });
   const name = `${wide(119)}…`, summary = `${wide(399)}…`;
   assert.equal([...name].length, 120, "the name limit is 120 characters, the last one 「…」");
   assert.equal([...summary].length, 400, "the summary limit is 400 characters, the last one 「…」");
@@ -232,13 +233,13 @@ test("RAC-2418: a package's long connector name and summary are cut to whole cha
   // The page's filter searches the card's own attribute: cutting what it shows must not hide the words past the limit.
   const filtered = renderConnectorsSettings({ connectors: [{
     connector_id: "example", title: `${wide(120)}tail-name`, summary: "Short, but the name goes on past its limit.", availability: "live", auth_kind: "token", group_id: "work", capabilities: [],
-  }] }, { L: (text) => text, escapeHtml: (value) => String(value ?? ""), icon: () => "" });
+  }] }, { readText: (text) => text, escapeHtml: (value) => String(value ?? ""), icon: () => "" });
   const search = /data-connector-search="([^"]*)"/.exec(filtered)?.[1] ?? "";
   assert.equal(search.includes("tail-name"), true, "the search attribute keeps the name past the 120th character");
   // The description's own tail stays searchable as well: the filter reads the full text, not the cut the card shows.
   const searchedSummary = renderConnectorsSettings({ connectors: [{
     connector_id: "example", title: "Short name.", summary: `${wide(420)}tail-summary`, availability: "live", auth_kind: "token", group_id: "work", capabilities: [],
-  }] }, { L: (text) => text, escapeHtml: (value) => String(value ?? ""), icon: () => "" });
+  }] }, { readText: (text) => text, escapeHtml: (value) => String(value ?? ""), icon: () => "" });
   const summarySearch = /data-connector-search="([^"]*)"/.exec(searchedSummary)?.[1] ?? "";
   assert.equal(summarySearch.includes("tail-summary"), true, "the search attribute keeps the description past the 400th character");
   assert.doesNotMatch(html, /[\ud800-\udfff]/u, "with the u flag only a lone half of a pair matches");
@@ -249,7 +250,7 @@ test("RAC-2419: a card names the package that declared it, and the package name 
   const L = (text: string, values?: Record<string, string | number>) =>
     Object.entries(values ?? {}).reduce((out, [key, value]) => out.replaceAll(`{${key}}`, String(value)), text);
   const escapeHtml = (value: unknown) => String(value ?? "").replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll("\"", "&quot;");
-  const primitives = { L, escapeHtml, icon: () => "" };
+  const primitives = { readText: L, escapeHtml, icon: () => "" };
   const github = HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === "github")!;
   assert.deepEqual(github.declared_by, { plugin_id: "07f1ab23-3499-4e60-b804-8c6150d9c277", title: "GitHub" },
     "the card names the declaring plugin by its Manifest name, not by its id");
@@ -291,7 +292,7 @@ test("RAC-2419: a card names the package that declared it, and the package name 
 test("RAC-2440: a card's source line cuts a package name to whole characters", () => {
   const L = (text: string, values?: Record<string, string | number>) =>
     Object.entries(values ?? {}).reduce((out, [key, value]) => out.replaceAll(`{${key}}`, String(value)), text);
-  const primitives = { L, escapeHtml: (value: unknown) => String(value ?? ""), icon: () => "" };
+  const primitives = { readText: L, escapeHtml: (value: unknown) => String(value ?? ""), icon: () => "" };
   // 5,000 characters, 7,500 UTF-16 units: alternating a two-unit emoji and a one-unit Han character. A cut by units at the 119-unit point
   // would give 79 original characters plus 「…」 (80 characters) — well formed but 40 short of 120, which the exact 120-character
   // assertion refuses; the cut must count characters, not units.
@@ -309,7 +310,7 @@ test("RAC-2440: a card's source line cuts a package name to whole characters", (
 test("RAC-2441: a card without a declaring package shows no source line, while null still reads as the platform's own", () => {
   const L = (text: string, values?: Record<string, string | number>) =>
     Object.entries(values ?? {}).reduce((out, [key, value]) => out.replaceAll(`{${key}}`, String(value)), text);
-  const primitives = { L, escapeHtml: (value: unknown) => String(value ?? ""), icon: () => "" };
+  const primitives = { readText: L, escapeHtml: (value: unknown) => String(value ?? ""), icon: () => "" };
   const base = { connector_id: "example", title: "Example", summary: "Short.", availability: "live", auth_kind: "token", group_id: "work", capabilities: [] } as const;
   const unknown = renderConnectorsSettings({ connectors: [{ ...base }] }, primitives);
   assert.doesNotMatch(unknown, /data-connector-source/u, "an unknown declaring package leaves no source line at all");
@@ -321,12 +322,15 @@ test("RAC-2441: a card without a declaring package shows no source line, while n
   // The directory's own fallback, exercised through the production function: a package whose Manifest gives it no name shows its owner id,
   // so the source line still says where the card comes from instead of reading as the platform's own.
   const declarations = {
-    connectionServices: () => [{ declaration: { service_id: "unnamed", title: "Unnamed", group_id: "work", summary: "Short.", auth_kind: "token", auth: { methods: [] }, capabilities: [] }, owner: "54485002-17ff-4c9c-8c04-b7719f9c898a",
+    connectionServices: () => [{ declaration: { service_id: "unnamed", title: "Unnamed", group_id: "work" as const, summary: "Short.", auth_kind: "token" as const, auth: { methods: [] }, capabilities: [] }, owner: "54485002-17ff-4c9c-8c04-b7719f9c898a",
       word: (value: PluginConnectionWord) => { assert.ok(typeof value === "string"); return value; }, guides: [] }],
     hasSource: () => false,
     integration: () => undefined,
     listIntegrations: () => [],
     pluginName: () => undefined,
+    connectionService: () => undefined,
+    requestService: () => undefined,
+    accountOrigins: () => [],
   };
   assert.deepEqual(connectorDirectory(declarations)[0]?.declared_by, { plugin_id: "54485002-17ff-4c9c-8c04-b7719f9c898a", title: "54485002-17ff-4c9c-8c04-b7719f9c898a" },
     "a package with no Manifest name shows its owner id in the source line");
@@ -334,7 +338,7 @@ test("RAC-2441: a card without a declaring package shows no source line, while n
 
 test("every connector detail exposes official https setup links", () => {
   const primitives = {
-    L: (text: string) => text,
+    readText: (text: string) => text,
     escapeHtml: (value: unknown) => String(value ?? ""),
     icon: () => "",
   };
@@ -365,12 +369,12 @@ test("every connector detail exposes official https setup links", () => {
 
 test("ASC-20 ASC-23: an existing Home account offers lifecycle controls and targeted OAuth reauthorization", () => {
   const html = renderConnectorsSettings({
-    connector_connections: [{ connection_id: "33333333-3333-4333-8333-333333333333", service_id: "gmail", display_name: "工作邮箱", account_label: "work@example.com", auth_method: "oauth", source: "managed", state: "connected" }],
+    connector_connections: [{ connection_id: "33333333-3333-4333-8333-333333333333", service_id: "gmail", display_name: "工作邮箱", account_label: "work@example.com", auth_method: "oauth", source: "managed", state: "connected", enabled: true }],
     connectors: HOST_CONNECTOR_DIRECTORY
       .filter((row) => row.connector_id === "gmail")
       .map((row) => ({ ...row, method_options: row.method_options?.map((method) => method.kind === "oauth" ? { ...method, login_ready: true } : method) })),
   }, {
-    L: (text) => text,
+    readText: (text) => text,
     escapeHtml: (value) => String(value ?? ""),
     icon: () => "",
   });
@@ -389,7 +393,7 @@ test("ASC-20 ASC-23: an existing Home account offers lifecycle controls and targ
       .filter((row) => row.connector_id === "gmail")
       .map((row) => ({ ...row, method_options: row.method_options?.map((method) => method.kind === "oauth" ? { ...method, login_ready: false } : method) })),
   }, {
-    L: (text) => text,
+    readText: (text) => text,
     escapeHtml: (value) => String(value ?? ""),
     icon: () => "",
   });
@@ -402,7 +406,7 @@ test("ASC-20 ASC-23: stopped Home and project connections can resume; external c
     auth_method: "mcp", source: "managed", state: "connected", revision: "current-revision", enabled: false } as const;
   const render = (connection: NonNullable<Parameters<typeof renderConnectorsSettings>[0]["connector_connections"]>[number]) => renderConnectorsSettings({
     connectors: HOST_CONNECTOR_DIRECTORY.filter(row => row.connector_id === "github"), connector_connections: [connection],
-  }, { L: text => text, escapeHtml: value => String(value ?? ""), icon: () => "" });
+  }, { readText: text => text, escapeHtml: value => String(value ?? ""), icon: () => "" });
   for (const connection of [base, { ...base, source: "external" as const, project_id: "project-fixture" }]) {
     const html = render(connection);
     assert.match(html, /data-connection-revision="current-revision"/);
@@ -415,7 +419,7 @@ test("ASC-20 ASC-23: stopped Home and project connections can resume; external c
 
 test("Feed add-source panel sends GitHub and Gmail to project-scoped Connectors", () => {
   const host = new UiHost();
-  host.register(feedUiContribution);
+  host.register(ownedContribution(feedUiContribution, FEED_PROJECT_PLUGIN_ID));
   const words = registeredBuiltinText(feedManifest);
   assert.ok(words);
   const panel = runWithLocale("zh", () => runWithRegisteredText(words, () => host.render({
@@ -637,8 +641,8 @@ test("catalog Slack whoami hits auth.test and appears in Functions only while bo
 test("SCAF-06 Connector next steps follow the active connection method and Feed slot", () => {
   const entry = HOST_CONNECTOR_DIRECTORY.find(row => row.connector_id === "notion")!;
   const row = { connection_id: "review-connection", service_id: "notion", display_name: "Work", account_label: null,
-    source: "managed" as const, state: "connected" as const, auth_method: "mcp" as const };
-  const p = { L: (value: string) => value, escapeHtml: (value: unknown) => String(value ?? ""), icon: () => "" };
+    source: "managed" as const, state: "connected" as const, auth_method: "mcp" as const, enabled: true };
+  const p = { readText: (value: string) => value, escapeHtml: (value: unknown) => String(value ?? ""), icon: () => "" };
   // Next steps are shown once there is an account to use; before that the row says what the service can do.
   const render = (connections: NonNullable<Parameters<typeof renderConnectorsSettings>[0]["connector_connections"]>, hasFeedSlot = true) =>
     renderConnectorsSettings({ connectors: [{ ...entry, source_available: true, uses: hasFeedSlot ? ["source_pull"] : [] }], connector_connections: connections }, p)

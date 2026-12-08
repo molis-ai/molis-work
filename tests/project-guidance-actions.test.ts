@@ -11,6 +11,7 @@ import { LocalSqliteJournal } from "@molis-ai/molis-work-storage";
 import { bindActionClient, presentActionResult, validActionResultView, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { randomUUID } from "node:crypto";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 /*
  * A project's guidance is the platform's (specs/plugin-equal-standing/contract-design.md §9, PEQ-01): receipts, revisions, prompt text,
@@ -102,7 +103,7 @@ test("S-project-guidance: the Assistant, an Agent or a workflow only proposes, M
   const agent: ActionCallContext = { actor_id: "runtime:guidance", project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions };
   const workflow: ActionCallContext = { ...agent, actor_id: "workflow:guidance", audience: "workflow" };
   const mcp: ActionCallContext = { ...agent, actor_id: "mcp:client", audience: "mcp" };
-  const actions = host.actionClient(ref);
+  const actions = typedActionClient(host.actionClient(ref));
   const write = { kind: "constraint" as const, content: "所有导出都由用户发起。", reason: "数据边界", idempotency_key: "direct" };
   // What a refused write leaves: the same entries, revisions and prompt prefix.
   const unchanged = async (before: Awaited<ReturnType<typeof read>>) => {
@@ -197,7 +198,7 @@ test("Web settings guidance obeys live read/write policy", async () => {
     denied.clear();
     const agent: ActionCallContext = { actor_id: "runtime:web-guidance", project_id: project.project_id, audience: "agent", principal: { kind: "assistant" },
       permissions: ["projects:guidance-read", "projects:guidance"] };
-    const proposed = await host.actionClient(ref).invoke(agent, g.propose, { action: "add", kind: "convention", content: "周报周五发出。", idempotency_key: "web-proposal" });
+    const proposed = await typedActionClient(host.actionClient(ref)).invoke(agent, g.propose, { action: "add", kind: "convention", content: "周报周五发出。", idempotency_key: "web-proposal" });
     assert.equal((await request(`/api/project-guidance/proposals/${proposed.proposal.proposal_id}`, { decision: "accept" }, "POST", false)).status, 403);
     const decided = await request(`/api/project-guidance/proposals/${proposed.proposal.proposal_id}`, { decision: "accept" });
     assert.equal(decided.status, 200, await decided.clone().text());

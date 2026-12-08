@@ -123,7 +123,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   assert.equal(sampleSection.focus?.subject.id, made.note.id);
 
   // P1-4: full trusted decision flow (review_request -> review_decide) redeems notes.clear atomically in SQLite.
-  const management = new MolisWorkServer("management", { databasePath: project.database_path, projectId: project.project_id }, undefined, home.host);
+  const management = new MolisWorkServer("management", { databasePath: project.database_path, projectId: project.project_id, webBaseUrl: home.origin }, undefined, home.host);
   t.after(() => management.close());
   const clearView = view("notes.clear");
   const reviewRequest = JSON.parse(await management.callTool("molis_work_v1_review_request", {
@@ -516,7 +516,7 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
 
   const installed = "/projects/" + project.project_id + "/api/plugin-trust";
   const projectActions = async () => {
-    const available: ActionView[] = await projectClient.discover(person);
+    const available: readonly ActionView[] = await projectClient.discover(person);
     return available.filter(item => item.provider.plugin_id === SIGNED_SANDBOX_ID);
   };
   await home.web.post(installed + "/installed/disable", { plugin_id: SIGNED_SANDBOX_ID });

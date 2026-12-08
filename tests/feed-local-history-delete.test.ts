@@ -98,7 +98,8 @@ test("a Feed source runtime reports the bodies it wrote, whether or not the pull
       const again = runtime.content.write("# First\n\nWritten by the pull.").contentRef;
       const second = runtime.content.write("# Second\n\nWritten by the pull.").contentRef;
       assert.equal(again, first);
-      assert.deepEqual(runtime.writtenContentRefs?.().sort(), [first, second].sort());
+      const refs = runtime.writtenContentRefs?.();
+      assert.deepEqual(refs ? [...refs].sort() : refs, [first, second].sort());
       assert.equal(homeStore().has(first), true, "the wrapper writes through to the Home's store");
     } finally {
       await runtime.shutdown();

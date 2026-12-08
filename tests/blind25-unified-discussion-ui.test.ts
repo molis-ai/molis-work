@@ -56,7 +56,7 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
   assert.match(DISCUSSION_UNIFIED_CLIENT_SCRIPT, /primaryYielded/);
 
   // 6. Send-to selector integrates Project Discussion group, hides Assistant controls in discussion mode, and keeps per-topic drafts.
-  const assistantScript = workbenchClientSource("assistant");
+  const assistantScript = workbenchClientSource();
   assert.match(assistantScript, /discussionSendToGroup/);
   assert.match(assistantScript, /data-discussion-unread-count|discussionUnreadCount/);
   assert.match(assistantScript, /if \(discussionMode\) return \[\]/, "Assistant-only controls hidden while sending to discussion");

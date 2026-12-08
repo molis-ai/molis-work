@@ -17,9 +17,10 @@ import { feedInformationPlanAction } from "@molis-ai/molis-work-plugin-feed";
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { asideReply } from "./fixtures/ending-review.js";
 import { AGENT_PROMPT_MAX_CHARS } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { SKILLS_PERMISSIONS, skillAuthoringActions, skillWorkshopActions, type SkillAuthoredFields, type SkillTrial } from "@molis-ai/molis-work-contracts/services/skills";
+import { SKILLS_PERMISSIONS, skillAuthoringActions, skillWorkshopActions, type SkillAuthoredFields, type SkillTrial, type SkillTrialRunRequest } from "@molis-ai/molis-work-contracts/services/skills";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { observed } from "./fixtures/observation-block.js";
+import { typedActionClient } from "./fixtures/typed-actions.js";
 
 const listen = async (server: Server) => {
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -259,7 +260,7 @@ test("production settings HTTP -> shared connection -> Lingguang action actually
     // W3-02-D: a deleted connection is `actions.connection_required`, whose kind (unavailable) is 503 at every plugin; 灵光 answered 400 through its own mapper.
     await http(`${path}/conversations/${conversation.id}/messages`, { body: "已经断开" }, 503);
     assert.equal(f.requests.length, 1);
-    assert.equal((await host.actionClient(ref).invoke(caller, lingguangActions.getConversation, { id: conversation.id })).messages.length, 2);
+    assert.equal((await typedActionClient(host.actionClient(ref)).invoke(caller, lingguangActions.getConversation, { id: conversation.id })).messages.length, 2);
   } finally { await close(web); }
 }));
 
@@ -299,7 +300,7 @@ for (const change of ["disconnect", "disable", "disable-then-enable", "replace-m
     f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "lingguang", actor_id: "test" });
     const ref = molisWorkHostProjectReference({ databasePath: created.database_path, projectId: created.project_id });
     const caller = { actor_id: "test", project_id: created.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: LINGGUANG_ACTION_PERMISSIONS };
-    const client = host.actionClient(ref);
+    const client = typedActionClient(host.actionClient(ref));
     const { spark } = await client.invoke(caller, lingguangActions.create, { body: "材料" });
     const { conversation } = await client.invoke(caller, lingguangActions.openConversation, { spark_ids: [spark.id] });
     const pending = client.invoke(caller, lingguangActions.message, { id: conversation.id, body: "before mutation" });
@@ -331,7 +332,7 @@ for (const change of ["rename-provider", "rename-connection", "edit-model", "add
     f.catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "lingguang", actor_id: "test" });
     const ref = molisWorkHostProjectReference({ databasePath: created.database_path, projectId: created.project_id });
     const caller = { actor_id: "test", project_id: created.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: LINGGUANG_ACTION_PERMISSIONS };
-    const client = f.host.actionClient(ref);
+    const client = typedActionClient(f.host.actionClient(ref));
     const { spark } = await client.invoke(caller, lingguangActions.create, { body: "材料" });
     const { conversation } = await client.invoke(caller, lingguangActions.openConversation, { spark_ids: [spark.id] });
     const pending = client.invoke(caller, lingguangActions.message, { id: conversation.id, body: "before the edit" });
@@ -359,7 +360,7 @@ for (const proposal of ["initial Skill draft"] as const) test(
     const databasePath = join(f.home, "project.sqlite");
     seedDemoBoard(databasePath);
     const ref = molisWorkHostProjectReference({ databasePath, projectId: DEMO_PROJECT_ID });
-    const client = f.host.actionClient(ref);
+    const client = typedActionClient(f.host.actionClient(ref));
     const person: ActionCallContext = { actor_id: "test", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" },
       permissions: [...SKILLS_PERMISSIONS, "model:invoke", "feed:read", "inbox:read", "evidence:read"],
       user_action: { source: "management", conversation_ref: "fixture", message_ref: "proposal" } };
@@ -422,10 +423,10 @@ for (const use of ["revise", "replay"] as const) test(
 );
 
 test("QEA-128 replacing a connection after the Skill replies prevents sending them to the judge", { timeout: 35_000 }, async () => fixture(async f => {
-  const connection = configure(f), client = f.host.homeActionClient();
+  const connection = configure(f), client = typedActionClient(f.host.homeActionClient());
   const person: ActionCallContext = { actor_id: "test", project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...SKILLS_PERMISSIONS, "model:invoke"] };
-  const input = { scope: "home", fields: { name: "分入口回放", description: "整理周报时使用。", applies_to: "both", body: "# 按状态归类" },
-    case: { title: "已知答案", task: "整理进展", expected: "按状态归类。" } } as const;
+  const input: SkillTrialRunRequest = { scope: "home", fields: { name: "分入口回放", description: "整理周报时使用。", applies_to: "both", body: "# 按状态归类" },
+    case: { title: "已知答案", task: "整理进展", expected: "按状态归类。" } };
   const bothStarted = Promise.withResolvers<void>(), firstChecked = Promise.withResolvers<void>();
   let outputs = 0, replied = 0, afterReply = 0, changed = false, judged = 0;
   f.answer(async request => {
@@ -547,7 +548,7 @@ test("Dataset uses the configured model connection, keeps local columns offline 
   const host = f.host;
   const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const caller = { actor_id: "test", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: DATASET_ACTION_PERMISSIONS };
-  const client = host.actionClient(ref);
+  const client = typedActionClient(host.actionClient(ref));
   assert.equal((await client.discover(caller)).find(row => row.capability_id === datasetActions.generateAi.capability_id)!.availability.available, true);
   const { dataset } = await client.invoke(caller, datasetActions.create, { title: "Private table contents are not sent" });
   await client.invoke(caller, datasetActions.generate, { id: dataset.id, prompt: "Offline column" });
@@ -582,13 +583,13 @@ test("Form uses the configured model connection, keeps local questions offline a
   const host = f.host;
   const ref = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const caller = { actor_id: "test", project_id: project.project_id, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: FORM_ACTION_PERMISSIONS };
-  const client = host.actionClient(ref);
+  const client = typedActionClient(host.actionClient(ref));
   assert.equal((await client.discover(caller)).find(row => row.capability_id === formActions.draft.capability_id)!.availability.available, true);
   const { form } = await client.invoke(caller, formActions.create, { title: "Private form contents are not sent" });
   await client.invoke(caller, formActions.generate, { id: form.id, prompt: "Offline question" });
   assert.equal(f.requests.length, 0);
   f.answer(async () => ({ choices: [{ message: { content: JSON.stringify({ status: "done", questions: [{ title: "截止日期", type: "date" }] }) } }] }));
-  const generated = await client.invoke(caller, formActions.draft, { id: form.id, prompt: "计划的日期" }) as { form: { version: number; questions: Array<{ title: string }> } };
+  const generated = await client.invoke(caller, formActions.draft, { id: form.id, prompt: "计划的日期" }) as { status: "done"; form: { version: number; questions: readonly { title: string }[] } };
   assert.equal(generated.form.questions.at(-1)!.title, "截止日期");
   assert.equal(f.requests.length, 1); assert.equal(f.requests[0]!.url, "/v1/chat/completions");
   assert.equal(f.requests[0]!.headers.authorization, "Bearer configured-fixture-key");

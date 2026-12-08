@@ -887,7 +887,7 @@ test("SKC-10 cancellation after candidate Runtime start releases it before resto
   const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS });
   const id = runtime.install({ definition: definition("1.0.0"), deployment: "local", grants: ["storage:private"] }).install.install_id;
   await runtime.start(id);
-  const before = runtime.get(id); writes.length = 0;
+  runtime.get(id); writes.length = 0;
   try {
     await assert.rejects(runtime.upgrade({ install_id: id, definition: definition("2.0.0"), assertCurrent: () => controller.signal.throwIfAborted() }), error => error === cancelled);
     assert.deepEqual(order, ["start 1.0.0", "stop 1.0.0", "start 2.0.0", "stop 2.0.0"]);

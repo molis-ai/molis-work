@@ -12,7 +12,7 @@ test('missing dependencies persist, retry atomically, and never echo or overwrit
   db.exec('CREATE TABLE content(key TEXT PRIMARY KEY,value TEXT);CREATE TRIGGER content_change AFTER INSERT ON content BEGIN '+replicaMarkSql('NEW.key')+' END;');
   let ready=false;
   const owner={authorize(){},read(key:string){return db.prepare('SELECT value FROM content WHERE key=?').get(key)?.value??null;},apply(key:string,value:unknown){
-    db.prepare('INSERT OR REPLACE INTO content VALUES (?,?)').run(key,value);
+    db.prepare('INSERT OR REPLACE INTO content VALUES (?,?)').run(key,value as string|null);
     if(!ready)throw Object.assign(new Error('关联成果版本尚未到达'),{code:'example.sync_dependencies',details:{sync_waiting:true}});
   }};
   let r=createSqliteReplica(db,owner);
@@ -80,7 +80,7 @@ test('PCSYNC-20 receive inspection has no effects and cannot authorize a stale l
   let allowed=true,applied=0;
   const replica=createSqliteReplica(db,{authorize(){if(!allowed)throw new Error('REVOKED');},
     read:key=>db.prepare('SELECT value FROM content WHERE key=?').get(key)?.value??null,
-    apply(key,value){applied++;db.prepare('INSERT OR REPLACE INTO content VALUES (?,?)').run(key,value);}});
+    apply(key,value){applied++;db.prepare('INSERT OR REPLACE INTO content VALUES (?,?)').run(key,value as string|null);}});
   const snapshot=()=>['replica_state','replica_heads','replica_changes','replica_outbox','replica_conflicts','content'].map(table=>db.prepare('SELECT * FROM '+table).all());
   const deletion={key:'project',operationId:'remote:1',base:0,revision:1,value:null};
   const before=snapshot();assert.equal(replica.inspectReceive(deletion),'apply');assert.deepEqual(snapshot(),before);assert.equal(applied,0);

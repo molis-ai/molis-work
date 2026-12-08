@@ -597,7 +597,7 @@ test("Feed source Web API manages local sources and reads accounts from Connecto
   process.env.NODE_ENV = "test";
   resetSecretStoreCache();
   // Feed runs in the Plugin Runtime of a project that has it (FI-7): the page and its routes are the project's, under its prefix.
-  let databasePath: string;
+  let databasePath!: string;
   const projectId = await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog => {
     const created = await catalog.createProject({ display_name: "来源", actor_id: "test" });
     if (!catalog.listProjectPlugins(created.project_id).includes("feed")) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: "feed", actor_id: "test" });

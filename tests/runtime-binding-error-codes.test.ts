@@ -46,8 +46,8 @@ test("RAC-1520 a binding whose Ledger relation is gone or points outside project
     try {
       const ledger = createContextLedger(db, { authorize: () => true });
       const key = `work.binding_project:${bindingId}`;
-      const source = { module: "private-work-context", object_type: "runtime-context", id: bindingId, version: null, scope };
-      const projectTarget = { module: "projects", object_type: "project", id: project.project_id, version: null, scope, project_id: project.project_id };
+      const source = { module: "private-work-context" as const, object_type: "runtime-context", id: bindingId, version: null, scope };
+      const projectTarget = { module: "projects" as const, object_type: "project", id: project.project_id, version: null, scope, project_id: project.project_id };
       // (a) control: while the edge is there, the binding resolves to its project.
       assert.equal(catalog.resolveRuntimeContext(session("relation-missing")).project?.project_id, project.project_id);
       ledger.commands.remove(access, key, "test.relation_removed", new Date().toISOString());
@@ -73,7 +73,7 @@ test("RAC-1521 rejecting a candidate project is refused for a not-candidate and 
   await withCatalog(async (catalog) => {
     const alpha = await catalog.createProject({ display_name: "Alpha", actor_id: "owner" });
     const beta = await catalog.createProject({ display_name: "Beta", actor_id: "owner" });
-    const clues = [{ kind: "project_name", value: "Alpha" }];
+    const clues = [{ kind: "project_name" as const, value: "Alpha" }];
     const reject = (context: RuntimeWorkContext, projectId: string) => catalog.rejectRuntimeContextSuggestion({
       context, project_id: projectId, actor_id: "runtime-codex", suggestion_clues: clues });
     // (a) Beta is not one of this Session's candidates.

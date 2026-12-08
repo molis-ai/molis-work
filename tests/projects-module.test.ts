@@ -19,7 +19,6 @@ function createModule(db: SqliteDatabase, directory: string): ProjectsModule {
     db,
     projects_directory: directory,
     outputs_directory: join(directory, "outputs"),
-    plugins: { has: id => id === "goals", companions: () => [] },
     now: () => `2026-09-02T00:00:${String(sequence).padStart(2, "0")}.000Z`,
     id: (prefix) => `${prefix}-${++sequence}`,
     plugins: { has: id => id === "pages", companions: () => [] },

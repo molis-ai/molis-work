@@ -20,7 +20,7 @@ async function pageSession(origin: string, path: string) {
 }
 
 const owner = "f7ddaeee-0bd3-4d76-9a83-9d749aad6f25";
-const manifest = { plugin_uuid: owner, kind: "app", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "text-page" } } } as PluginManifest;
+const manifest = { plugin_uuid: owner, kind: "app", ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "text-page" } } } as unknown as PluginManifest;
 
 function connectText(home: string, projectId: string, title: string) {
   const instance = { install_id: "same-install", installation_generation: "same-generation" };

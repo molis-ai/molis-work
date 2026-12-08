@@ -118,7 +118,7 @@ test("an instance stopped while its start was still reaching the ExtensionHost l
   // The same ExtensionHost, with its loads counted.
   const watched: ExtensionHost = Object.create(host);
   watched.load = (key, entry, about) => { loaded.add(key); return host.load(key, entry, about); };
-  const release: Release = { pluginId: PLUGIN, directory, publishedAt: PUBLISHED_AT, packaged: { manifest: manifest(), code: { entrySha256: "test" } } };
+  const release: Release = { pluginId: PLUGIN, digest: "test", directory, publishedAt: PUBLISHED_AT, packaged: { manifest: manifest(), code: { entrySha256: "test" } } };
   const definition = codePackageDefinition(release, { host: async () => { await reached; return watched; } });
   const starting = definition.start(context("stopped-early"));
   await definition.stop!(context("stopped-early"));

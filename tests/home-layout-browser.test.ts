@@ -42,7 +42,6 @@ test("HOME-CUT2 custom page block srcdoc enforces strict C-05/C-10 isolation wit
       html: '<div id="app">Hello</div><iframe src="https://evil.example"></iframe><script>alert(1)</script>',
       css: "#app { color: var(--ink); }",
       js: 'window.molisCustomBlock.onRefresh(() => {});',
-      updated_at: "2026-12-06T01:00:00.000Z",
     },
     origin: "http://127.0.0.1:4310",
     challenge: "ch-1",

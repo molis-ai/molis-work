@@ -309,7 +309,7 @@ test("BSH-01 Form reads its only fixed version after losing the committed HTTP r
     finally { library.close(); }
   };
   const form = read(), artifactId = "form-" + form.id;
-  const versions = () => store.db.prepare("SELECT version FROM artifact_versions WHERE visibility = 'library' AND artifact_id=? ORDER BY version").all(artifactId).map(row => row.version);
+  const versions = () => (store.db.prepare("SELECT version FROM artifact_versions WHERE visibility = 'library' AND artifact_id=? ORDER BY version").all(artifactId) as Array<{ version: number }>).map(row => row.version);
   assert.deepEqual(versions(), []);
   assert.equal(form.artifact_version, 0);
 

@@ -176,7 +176,7 @@ test("FSS-60 FSS-63 a plugin with stage views draws its own words through render
   await runtime.start(installId);
   const stage = runtime.contribution(installId);
   assert.ok(stage?.kind === "app");
-  const draw = (locale: "zh" | "en") => runWithLocale(locale, () => renderStagePage(stage.views[0]!, {}, "views-probe", false).html);
+  const draw = (locale: "zh" | "en") => runWithLocale(locale, () => renderStagePage(stage.views![0]!, {}, "views-probe", false).html);
   assert.match(draw("en"), /My own words/);
   assert.match(draw("zh"), /我自己的词/);
   assert.deepEqual(probe.reads, ["locales/en.json", "locales/zh.json"], "each language's file once");
@@ -232,7 +232,7 @@ test("FSS-60 FSS-69 the same copied installation identifiers cannot mix readers;
   assert.deepEqual(await Promise.all([first.actions.client.invoke(caller, a.read, {}), second.actions.client.invoke(caller, b.read, {})]), ["First title", "Second title"]);
   const one = first.runtime.contribution(installId), two = second.runtime.contribution(installId);
   assert.ok(one?.kind === "app" && two?.kind === "app");
-  const english = { method: "GET" as const, pathname: "/words", params: {}, query: {}, actor_id: "user",
+  const english = { method: "GET" as const, pathname: "/words", params: {}, query: {}, body: undefined, actor_id: "user",
     execution: { locale: "en" as const, beforeEffect: async () => undefined } };
   assert.equal((await one.routes![0]!.handle(english)).body, "First version only");
   assert.equal((await two.routes![0]!.handle(english)).body, "Second title", "missing key cannot fall back to the other Home");

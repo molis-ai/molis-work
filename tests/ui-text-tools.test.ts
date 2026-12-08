@@ -252,7 +252,7 @@ test("finding a word goes through the language, its base, the owner's default, t
     assert.equal(t("notes.main.only-en"), "Only in English", "the default language next");
     assert.deepEqual(problems, []);
     assert.equal(t("notes.main.nothing"), "暂不可用");
-    assert.equal(problems[0]?.code, "ui.text_missing");
+    assert.equal((problems as Array<{ code: string }>)[0]?.code, "ui.text_missing");
     assert.equal(say(ref("notes.main.nothing", { fallback: "默认原文 {n}", args: [{ name: "n", kind: "number", number: 2 }] })), "默认原文 2");
     assert.equal(say(ref("notes.main.nothing")), "暂不可用");
     assert.equal(say({ owner: "378864aa-6a29-4fc8-a34a-ec3c732a9c99", key: "notes.main.title", fallback: "主人卸载了" }), "主人卸载了");

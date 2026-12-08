@@ -14,7 +14,6 @@ const project = "project-a";
 const person = { actor_id: "local-person", project_id: project, audience: "user", principal: { kind: "human", entry: "workbench" } } as const;
 const request = { slot: { kind: "home" } } satisfies SurfaceRequest;
 const available = { available: true } as const;
-const denied = { available: false, code: "actions.forbidden", reason: "no permission" } as const;
 const emptyInput = { type: "object", properties: {} } as const;
 const at = "2026-11-08T08:00:00Z";
 const subject = (kind: string, id: string): ActionSubject => ({ kind, id });

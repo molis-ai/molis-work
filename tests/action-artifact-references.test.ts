@@ -76,7 +76,7 @@ test("a produced type without a preview action is refused", () => {
 });
 
 test("a preview that is not one of the plugin's own preview queries is refused", () => {
-  const wrong = (action: Part) => `成果类型 ${KEY} 的预览动作 ${action.capability_id} 不是本插件声明的预览查询`;
+  const wrong = (action: { capability_id: string }) => `成果类型 ${KEY} 的预览动作 ${action.capability_id} 不是本插件声明的预览查询`;
   assertRefused(producing(noteType({ preview: { capability_id: `${ID}.nowhere` } })), [`成果类型 ${KEY} 的预览动作 ${ID}.nowhere 不是本插件声明的预览查询`]);
   assertRefused(producing(noteType({ preview: reference(compare) })), [wrong(compare)]);
   assertRefused(producing(noteType({ preview: reference(pin) })), [wrong(pin)]);

@@ -46,7 +46,7 @@ test('sync admission freezes accepted owner declarations and rejects a stopped a
 
 test('custom trackers cannot join across project partitions or read platform metadata', () => {
   const {client, calls} = setup();
-  const create = () => ({read: () => null, apply() {}});
+  const create = () => ({read: () => null, apply() {}, authorizeKey() {}});
   assert.throws(() => client.collection('records', {create, tracking: [{table: 'molis_storage_space', key:[{column:'space_id'}]}]}));
   assert.throws(() => client.collection('records', {create, tracking: [{table: 'records',key:[{column:'id'}],lookup:{table:'records',match:[{column:'id',rowColumn:'id'}]}}]}));
   assert.equal(calls(), 0);

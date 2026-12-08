@@ -7,6 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { partitionRoot } from "@molis-ai/molis-work-module-projects";
+import { pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, recordShippedEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 
@@ -52,8 +54,13 @@ test("BCD-18 Coding's onboarding take is the person's alone, takes only the proj
   assert.ok(first.open.item_id && first.open.title);
   const again = await client.invoke(owner, take, input) as { open: { item_id: string } };
   assert.equal(again.open.item_id, first.open.item_id, "the same take opens the same session");
-  // The materials are the session's next-round draft, by exact reference; a retry does not write them again.
-  const db = new DatabaseSync(project.database_path);
+  // SLIM-05: the materials are stored in Coding's partition library KV, never in the shared project database.
+  const sharedDb = new DatabaseSync(project.database_path, { readOnly: true });
+  try {
+    const shared = sharedDb.prepare("SELECT item_value FROM plugin_private_values WHERE item_key = ?").get(`materials:${first.open.item_id}`);
+    assert.equal(shared, undefined, "plugin KV never lands in shared project database");
+  } finally { sharedDb.close(); }
+  const db = new DatabaseSync(pluginLibraryFile(partitionRoot(home, project.project_id), codingManifest.plugin_uuid), { readOnly: true });
   try {
     const stored = (db.prepare("SELECT item_value FROM plugin_private_values WHERE item_key = ?").get(`materials:${first.open.item_id}`) as { item_value: string } | undefined)?.item_value;
     assert.deepEqual(JSON.parse(stored ?? "[]"), [material], "the next round gets the fixed material");

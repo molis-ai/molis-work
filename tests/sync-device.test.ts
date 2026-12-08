@@ -6,7 +6,7 @@ import {mkdtempSync,rmSync,readFileSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setImmediate} from 'node:timers/promises';
-import {PersonalSync,SYNC_STORE_BASELINE,syncNamespace,type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
+import {PersonalSync,syncNamespace,type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
 import {ensureStorageSpace,homeSqlitePath,personalStorageSpace} from '@molis-ai/molis-work-storage';
 import {DatabaseSync} from 'node:sqlite';
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -120,7 +120,8 @@ test('PCSYNC-OPT-13 a stored deferred event survives reopening the store and ret
   try{
     db.prepare('INSERT INTO sync_failures VALUES (?,?,?,?,?,?,?,0,0)').run(namespace,event.key,'download',JSON.stringify(event),'waiting',event.revision,1);
     db.prepare('INSERT INTO sync_stream_cursors VALUES (?,?)').run(namespace,event.revision);
-    assert.equal(db.prepare('PRAGMA user_version').get()!.user_version,SYNC_STORE_BASELINE.version);
+    const columns = (db.prepare('PRAGMA table_info(sync_failures)').all() as Array<{ name: string }>).map(row => row.name);
+    assert.ok(columns.includes('attempts') && columns.includes('next_retry_at'), 'sync.db declares retry columns idempotently (SLIM-05)');
   }finally{db.close();}
   let attempts=0,dependencyReady=false;
   const coordinator=new PersonalSync({home,spaceId,endpoint:'http://127.0.0.1:8788',

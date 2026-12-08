@@ -9,8 +9,8 @@ Home 级外部 AI 开发工具会话横向服务：管理允许读取的工具�
 
 ## 开发要求
 
-- 负责：外部会话的读取范围（`session_read_scopes`）、逐项目 AI 读取许可（`session_project_ai_reads`）、索引与来源进度（`external_sessions` / `session_sources`）、九级归属规则与单条人工决定（`session_directories` / `session_attributions`）、目录组 AI 归属建议缓存（`session_suggestions`）、`@session` 按需实时脱敏正文读取，以及各外部工具只读适配（`src/adapters/`）。
-- 不负责：原生工具记录写入或恢复/发送控制、账号凭据存储（归 `connector-host`）、项目目录事实（归 `modules/projects`）、模型直接调用（由宿主经 `horizontal/agent-host` 注入 `SessionAttributionSuggester`）。
+- 负责：外部会话的读取范围与逐项目 AI 读取许可（经 `UnifiedPermissionService` `permission_grants` 持久化）、索引与来源进度（`external_sessions` / `session_sources`）、九级归属规则与单条人工决定（`session_directories` / `session_attributions`）、目录组 AI 归属建议缓存（`session_suggestions`）、`@session` 按需实时脱敏正文读取，以及各外部工具只读适配（`src/adapters/`）。
+- 不负责：原生工具记录写入或恢复/发送控制、账号凭据存储（归 `apps/local-host/src/connectors` 与 `UnifiedPermissionService`）、项目目录事实（归 `modules/projects`）、模型直接调用（由宿主经 `horizontal/agent-host` 注入 `SessionAttributionSuggester`）。
 - 公开入口：`@molis-ai/molis-work-service-sessions`（`SessionsService`、`EXTERNAL_SESSIONS_HOME_STORE`、`sessionsProjectData`、`identifySessionDirectory` 与端口类型；`SessionsStore` 不对外导出）。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`、`@molis-ai/molis-work-storage`。
 - 不变量：

@@ -2468,7 +2468,6 @@
     "coding.server.change-receipt-unreadable": "The execution receipt couldn’t be read, so changes can’t be pinned yet",
     "coding.server.change-file-state-mismatch": "The reviewed file state isn’t consistent",
     "coding.server.report-mismatch": "The saved report doesn’t match this session or turn and can’t replace another turn’s result",
-    "coding.server.plan-conflict-merge": "The plan was modified in another view; reopen it and merge your changes",
     "coding.server.plan-changed-confirm": "The plan changed; review and confirm the current revision",
     "coding.server.writers-count": "Assign work to between 1 and 4 separate worktrees",
     "coding.server.writers-task-shape": "Each assignment needs a worktree and a task of up to 8,000 characters",

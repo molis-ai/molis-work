@@ -15,7 +15,6 @@ const projectErrors = defineErrorCodes("catalog", {
   plugin_not_found: "invalid",
   project_not_found: "not_found",
   project_storage_invalid: "invalid",
-  project_name_conflict: "conflict",
   /** `personal` is the reserved personal-space partition (S-personal-partition-reserved): no entry may create, take, rename, recycle or delete it. */
   personal_space: "invalid",
 });

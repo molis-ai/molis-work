@@ -69,7 +69,6 @@ const COMMON_ERROR_KEYS = [
   "common.error.browser-file-too-large",
   "common.error.browser-download-missing",
   "common.error.browser-auth-failed",
-  "common.error.project-rename-stale",
   "common.error.model-auth",
   "common.error.model-rate-limit",
   "common.error.model-unavailable",

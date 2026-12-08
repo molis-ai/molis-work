@@ -1,7 +1,7 @@
-import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginFileHandlerDeclaration, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isDeliveredIntake, type PersonIntake } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginFrameStyleFeature, TextRef, UiRecordRowDeclaration, UiViewDeclaration, UiViewIntakeEntries } from "@molis-ai/molis-work-contracts/platform/ui";
-import { pluginTextOwner, resolveManifestText, type ManifestTextResolver } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { PluginFrameStyleFeature, TextRef, UiIconDeclaration, UiRecordRowDeclaration, UiViewDeclaration, UiViewIntakeEntries } from "@molis-ai/molis-work-contracts/platform/ui";
+import { pluginTextOwner, resolveManifestText, sanitizeSvgDataUri, type ManifestTextResolver } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * What the shell reads of one plugin that runs in the project (W5-06 余项 2, BL-388, BL-542): the declarations of its Manifest
@@ -42,7 +42,12 @@ export interface PluginDirectoryEntry {
    * asks for (`sources:pull_connector`…). Read from the Manifest as written; the directory keeps no list of plugins or offers.
    */
   readonly uses?: readonly string[];
+  /** Projected file open / import / export handler declarations (S07). */
+  readonly file_handlers?: readonly PluginFileHandlerDeclaration[];
   readonly ui: {
+    readonly icon?: string;
+    /** Sanitized packaged SVG icon rendered only via `<img src="data:image/svg+xml;charset=utf-8,...">` (S11, C-05). */
+    readonly icon_svg_data_uri?: string;
     readonly views: readonly DirectoryView[];
     readonly search_row?: UiRecordRowDeclaration;
     readonly record_row?: UiRecordRowDeclaration;
@@ -50,7 +55,20 @@ export interface PluginDirectoryEntry {
   };
 }
 
-export type DirectoryView = Omit<UiViewDeclaration, "title_text"> & UiViewIntakeEntries;
+export interface DirectoryViewToolbarAction {
+  readonly id: string;
+  readonly label_text: string;
+  readonly icon?: string;
+  readonly icon_svg_data_uri?: string;
+  readonly action_id?: string;
+  readonly event?: string;
+}
+
+export type DirectoryView = Omit<UiViewDeclaration, "title_text" | "icon" | "toolbar_actions"> & {
+  readonly icon?: string;
+  readonly icon_svg_data_uri?: string;
+  readonly toolbar_actions?: readonly DirectoryViewToolbarAction[];
+} & UiViewIntakeEntries;
 export type PluginDirectory = readonly PluginDirectoryEntry[];
 
 /**
@@ -61,8 +79,9 @@ const SERVICE_BLOCKS = ["connections", "connection_services", "integrations", "i
   "vcs", "reviews", "attention", "background", "events", "ports", "agent", "overview_projection", "person_settings", "sync"] as const satisfies readonly (keyof PluginManifest)[];
 
 export type DirectoryWordSource = Pick<PluginManifest, "plugin_uuid" | "name" | "name_text" | "summary" | "summary_text">
-  & { readonly ui: Pick<PluginManifest["ui"], "views" | "locales" | "search_row" | "record_row" | "style_features">; readonly actions?: PluginManifest["actions"];
-    readonly permissions?: PluginManifest["permissions"]; readonly dependencies?: PluginManifest["dependencies"] }
+  & { readonly ui: Pick<PluginManifest["ui"], "icon" | "views" | "locales" | "search_row" | "record_row" | "style_features">; readonly actions?: PluginManifest["actions"];
+    readonly permissions?: PluginManifest["permissions"]; readonly dependencies?: PluginManifest["dependencies"];
+    readonly file_handlers?: PluginManifest["file_handlers"] }
   & Partial<Pick<PluginManifest, (typeof SERVICE_BLOCKS)[number]>>;
 
 /** What `uses` holds for a Manifest: the service blocks it carries, then the permissions it asks for, each once. */
@@ -83,30 +102,76 @@ function personIntakes(manifest: DirectoryWordSource): { readonly intake: Person
   });
 }
 
+function projectIcon(icon: UiIconDeclaration | undefined, icons?: Readonly<Record<string, string>>): { readonly icon?: string; readonly icon_svg_data_uri?: string } {
+  if (typeof icon === "string") return { icon };
+  if (icon && typeof icon === "object" && typeof icon.svg_path === "string") {
+    const clean = sanitizeSvgDataUri(icons?.[icon.svg_path]);
+    return clean ? { icon_svg_data_uri: clean } : {};
+  }
+  return {};
+}
+
+function projectFileHandlers(handlers: PluginManifest["file_handlers"]): PluginFileHandlerDeclaration[] | undefined {
+  if (!Array.isArray(handlers) || handlers.length === 0) return undefined;
+  const projected: PluginFileHandlerDeclaration[] = [];
+  for (const entry of handlers) {
+    if (!entry || typeof entry !== "object") continue;
+    const extensions = Array.isArray(entry.extensions) ? entry.extensions.filter((value: unknown): value is string => typeof value === "string") : undefined;
+    const mime_types = Array.isArray(entry.mime_types) ? entry.mime_types.filter((value: unknown): value is string => typeof value === "string") : undefined;
+    const preview_view = typeof entry.preview_view === "string" && entry.preview_view.trim() ? entry.preview_view : undefined;
+    const import_action = typeof entry.import_action === "string" && entry.import_action.trim() ? entry.import_action : undefined;
+    const export_action = typeof entry.export_action === "string" && entry.export_action.trim() ? entry.export_action : undefined;
+    if ((!extensions?.length && !mime_types?.length) || (!preview_view && !import_action && !export_action)) continue;
+    projected.push({
+      ...(extensions?.length ? { extensions } : {}),
+      ...(mime_types?.length ? { mime_types } : {}),
+      ...(preview_view ? { preview_view } : {}),
+      ...(import_action ? { import_action } : {}),
+      ...(export_action ? { export_action } : {}),
+    });
+  }
+  return projected.length ? projected : undefined;
+}
+
 /**
  * Project only plain, selected words; a directory never carries a reference or a second language. A plugin is read the same way whether it is
  * running, stopped or only listed (a bundled package, a preview): its own keys by its Manifest's prefix (`pluginTextOwner`), its words only from
  * `resolve`, built from that plugin's own language files (S-84).
  */
-export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: ManifestTextResolver): Pick<PluginDirectoryEntry, "name" | "summary" | "uses" | "ui" | "dependency_reasons"> {
+export function projectDirectoryWords(manifest: DirectoryWordSource, resolve?: ManifestTextResolver, icons?: Readonly<Record<string, string>>): Pick<PluginDirectoryEntry, "name" | "summary" | "uses" | "ui" | "dependency_reasons" | "file_handlers"> {
   const owner = pluginTextOwner(manifest), copy: WordCopier = (original, ref) => resolveManifestText(owner, original, ref, resolve);
   // A plugin's intakes are placed on its first navigator or island view: where the home and 「从目标新建…」 open it.
   const intakes = personIntakes(manifest), launch = (manifest.ui.views ?? []).find(view => view.slot === "navigator" || view.slot === "island");
   const blank = intakes.find(({ intake, station }) => station && intake.accepts?.length === 0), started = intakes.find(({ intake }) => intake.start);
   const uses = declaredUses(manifest);
+  const fileHandlers = projectFileHandlers(manifest.file_handlers);
+  const uiIcon = projectIcon(manifest.ui.icon, icons);
   const views = (manifest.ui.views ?? []).map(declared => {
-    const { title_text, ...view } = declared, own = declared === launch;
+    const { title_text, icon, toolbar_actions, ...view } = declared, own = declared === launch;
     const create = own && blank && { station: blank.station!, title: blank.intake.title, label: copy(blank.intake.title, blank.intake.title_text) };
     const start = own ? started?.intake.start : undefined;
     const opening = start && { title: copy(start.title, start.title_text), hint: copy(start.hint, start.hint_text), ...(start.icon ? { icon: start.icon } : {}) };
-    return { ...view, title: copy(view.title, title_text), ...(create ? { creates: create } : {}), ...(opening ? { start: opening } : {}) };
+    const viewIcon = projectIcon(icon, icons);
+    const toolbarActions: DirectoryViewToolbarAction[] | undefined = toolbar_actions?.length
+      ? toolbar_actions.map(action => ({
+        id: action.id,
+        label_text: typeof action.label_text === "string" ? action.label_text : copy(action.id, action.label_text),
+        ...projectIcon(action.icon, icons),
+        ...(action.action_id ? { action_id: action.action_id } : {}),
+        ...(action.event ? { event: action.event } : {}),
+      }))
+      : undefined;
+    return { ...view, ...viewIcon, title: copy(view.title, title_text), ...(toolbarActions ? { toolbar_actions: toolbarActions } : {}),
+      ...(create ? { creates: create } : {}), ...(opening ? { start: opening } : {}) };
   });
   // Only a reason the plugin worded for every language: its plain `reason` is one language and stays where it was written.
   const reasons = (manifest.dependencies ?? []).filter(dependency => dependency.reason_text).map(dependency => [dependency.plugin_uuid, copy(dependency.reason, dependency.reason_text)] as const);
   const { search_row, record_row, style_features } = manifest.ui;
   return { ...nameWords(manifest, copy),
     ...(uses.length ? { uses } : {}), ...(reasons.length ? { dependency_reasons: Object.fromEntries(reasons) } : {}),
+    ...(fileHandlers ? { file_handlers: fileHandlers } : {}),
     ui: {
+      ...uiIcon,
       views,
       ...(search_row ? { search_row } : {}),
       ...(record_row ? { record_row } : {}),

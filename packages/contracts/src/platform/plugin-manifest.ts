@@ -1,4 +1,4 @@
-import type { PluginFrameStyleFeature, UiPageRouteDeclaration, UiRecordRowDeclaration, UiViewDeclaration } from "./ui.js";
+import type { PluginFrameStyleFeature, UiIconDeclaration, UiPageRouteDeclaration, UiRecordRowDeclaration, UiViewDeclaration } from "./ui.js";
 import type { UiHelpDeclaration } from "./ui-help.js";
 import { PLUGIN_CONTRIBUTION_POINTS, type InvalidateTopic, type PluginContributionPoint, type PluginRefreshPolicy } from "./refresh.js";
 import type { PluginEventsDeclaration } from "./plugin-events.js";
@@ -163,6 +163,23 @@ export interface SubjectContextAnswer {
   readonly contexts: ReadonlyArray<{ readonly plugin_id: string; readonly source_context: string }>;
 }
 
+/**
+ * File types this plugin can preview, import, or export (S07).
+ * Matching by extension or MIME type is a discovery hint for listing/opening handlers, never a grant (`C-03`/`C-11`).
+ */
+export interface PluginFileHandlerDeclaration {
+  /** Lower-case file extensions with their leading dot (e.g. `.md`, `.csv`). */
+  readonly extensions?: readonly string[];
+  /** Standard MIME types (e.g. `text/markdown`, `application/json`, or `image/*`). */
+  readonly mime_types?: readonly string[];
+  /** View ID declared in `ui.views[]` that previews matching files. */
+  readonly preview_view?: string;
+  /** Action `capability_id` declared in `actions[]` that imports matching files. */
+  readonly import_action?: string;
+  /** Action `capability_id` declared in `actions[]` that exports matching files. */
+  readonly export_action?: string;
+}
+
 export interface PluginManifest {
   /** Portable collections; requires an authorized owner adapter. */
   sync?: import("./plugin-sync.js").PluginSyncDeclaration;
@@ -219,6 +236,8 @@ export interface PluginManifest {
   };
   ui: {
     contributions: string[];
+    /** Optional plugin-level icon: a platform icon name (`PLUGIN_ICON_NAMES`) or a packaged SVG (`{ svg_path }`, C-03/C-05, S11). */
+    icon?: UiIconDeclaration;
     /** Plugin IDs whose embedded surfaces this UI uses. Enables discovery, never grants authority. */
     embedded_plugins?: string[];
     /** where each contribution is placed. Absent means the Host places nothing. */
@@ -271,6 +290,8 @@ export interface PluginManifest {
   badges?: { readonly refresh?: PluginRefreshPolicy };
   /** Facts this plugin reports to the observation layer, collected into the coverage plan (specs S22; replaces the registration field). */
   observation?: { readonly coverage?: readonly import("./plugin-registration.js").PluginObservationCoverageDeclaration[] };
+  /** Optional file extensions / MIME types this plugin can preview, import, or export (S07). */
+  file_handlers?: readonly PluginFileHandlerDeclaration[];
   /** What this plugin can push from the personal space into a project (§7.1); the push itself arrives in batch 111. */
   push?: import("./plugin-partition.js").PluginPushDeclaration;
   /** The one market group the plugin is listed under (user 2026-11-24, eight groups). */

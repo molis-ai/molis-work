@@ -157,7 +157,7 @@ export function installedCodeClient(release: InstalledRelease, address: { versio
 }
 
 function installedPluginWords(release: InstalledRelease) {
-  return projectDirectoryWords(release.packaged.manifest, directoryWordResolver(release.packaged.localePacks ?? null));
+  return projectDirectoryWords(release.packaged.manifest, directoryWordResolver(release.packaged.localePacks ?? null), release.packaged.iconDataUris);
 }
 
 function installedPluginPage(input: {

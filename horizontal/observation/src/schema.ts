@@ -82,7 +82,6 @@ const RECORDS_SCHEMA_SQL = `
   CREATE TABLE IF NOT EXISTS report_quota (
     reporter TEXT NOT NULL,
     day TEXT NOT NULL,
-    facts INTEGER NOT NULL,
     bytes INTEGER NOT NULL,
     PRIMARY KEY (reporter, day)
   );

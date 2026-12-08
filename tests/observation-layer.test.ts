@@ -195,20 +195,27 @@ test("OCL-11: only the shell through its door and plugins under their own prefix
   assert.deepEqual(owners, [{ kind: "shell" }, { kind: "plugin", id: "notes" }]);
 });
 
-test("OCL-15: a reporter's day quota holds across a restart, and the overflow is one stretch for the reporter, not per fact name", t => {
+test("OCL-15: no daily fact count cap blocks small facts; the 64 MiB byte quota holds across a restart as one stretch per reporter", t => {
   const f = fixture(t);
   const plugin = pluginCaller("spam", "spam-install");
   const facts = (n: number, offset = 0) => Array.from({ length: n }, (_, i) => ({ fact: `spam.f${i + offset}`, outcome: "succeeded" }));
   let call = reporter(f.layer);
-  for (let sent = 0; sent < OBSERVATION_LIMITS.facts_per_reporter_day; sent += 100) call(plugin, facts(100, sent));
+  // Over 20,000 compact facts well under 64 MiB succeed without hitting any per-day count bucket (A4-1).
+  for (let sent = 0; sent < 20_500; sent += 500) {
+    assert.deepEqual(call(plugin, facts(500, sent)), { accepted: 500, rejected: [] });
+  }
   f.layer.flush();
+  const db = f.db();
+  const reporterId = "install:spam-install";
+  // Bring the reporter right up to the 64 MiB daily byte guard (`L5-15`) and reopen to verify persistence across restarts.
+  db.prepare("UPDATE report_quota SET bytes = ? WHERE reporter = ?").run(OBSERVATION_LIMITS.content_bytes_per_reporter_day, reporterId);
   call = reporter(f.reopen());
-  for (let i = 0; i < 3; i++) assert.throws(() => call(plugin, facts(2, i * 2)), /observation\.report_quota_exceeded|上限/u);
+  for (let i = 0; i < 3; i++) assert.throws(() => call(plugin, facts(2, 30_000 + i * 2)), /observation\.report_quota_exceeded|上限/u);
   f.layer.flush();
   const gaps = readCoverageGaps(f.db()).filter(gap => gap.reason === "report_quota");
   assert.equal(gaps.length, 1);
   assert.deepEqual([gaps[0]!.owner, gaps[0]!.fact, gaps[0]!.count], ["plugin:spam", "observation.report", 6]);
-  assert.ok(!readCoverage(f.db()).some(row => row.fact === "spam.f20000"));
+  assert.ok(!readCoverage(f.db()).some(row => row.fact === "spam.f30000"));
 });
 
 test("SLIM-20-L1n OCL-15 keeps every fact, subject, detail and evidence supplied by the reporting plugin", t => {

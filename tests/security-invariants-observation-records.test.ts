@@ -139,9 +139,9 @@ test("S-observation-records 5: a reporter past its day's quota is turned down wh
   const { directory, service, observation } = home(t);
   assert.deepEqual(await service.invoke(plugin("notes"), observationActions.report, facts("notes.saved")), { accepted: 1, rejected: [] });
   observation.layer.flush();
-  // The day's count as the next start finds it: this installation is at the limit.
-  observed(observation.layer, db => db.prepare("UPDATE report_quota SET facts = ? WHERE reporter = ? AND day = ?")
-    .run(OBSERVATION_LIMITS.facts_per_reporter_day, "install:notes-install", new Date().toISOString().slice(0, 10)));
+  // The day's bytes as the next start finds it: this installation is at the 64 MiB daily byte guard (`L5-15`).
+  observed(observation.layer, db => db.prepare("UPDATE report_quota SET bytes = ? WHERE reporter = ? AND day = ?")
+    .run(OBSERVATION_LIMITS.content_bytes_per_reporter_day, "install:notes-install", new Date().toISOString().slice(0, 10)));
   observation.close();
   const reopened = createHostObservation(directory), next = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
   t.after(() => reopened.close());

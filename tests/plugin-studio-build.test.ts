@@ -57,7 +57,7 @@ test("a draft's Agent prompt bodies go into the build as written, and a link amo
 
 test("SLIM-20 K1 the Studio build action returns localized warnings and persists their locations and text references", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-studio-home-"));
-  const partition = () => join(realpathSync(home), "personal-space");
+  const partition = () => join(realpathSync(home), "projects", "personal");
   const packs: UiLocalePack[] = ["en", "ja"].map(lang => JSON.parse(readFileSync(new URL(`../apps/workbench/resources/locales/${lang}.json`, import.meta.url), "utf8")));
   const restore = installTextForTest({ packs, locale: "en" });
   try {
@@ -98,7 +98,7 @@ test("SLIM-20 K1 the Studio build action returns localized warnings and persists
 test("3b one-click install: the latest build packages as a standard code package under the draft's own UUID; nothing built is refused", async () => {
   const { readCodePackage } = await import("../apps/local-host/src/code-package.js");
   const home = mkdtempSync(join(tmpdir(), "molis-work-studio-package-"));
-  const partition = () => join(realpathSync(home), "personal-space");
+  const partition = () => join(realpathSync(home), "projects", "personal");
   try {
     const drafts = new StudioDrafts(home, partition);
     const service = new ActionService();
@@ -171,7 +171,7 @@ const EVERY = ["user", "agent", "workflow", "mcp"];
 
 test("drafts are the person's: rows in home.db, files under the Studio's owner folder in the personal partition; five actions create, list, read, build and delete them; a revoked build leaves the build before", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-studio-home-"));
-  const partition = join(realpathSync(home), "personal-space");
+  const partition = join(realpathSync(home), "projects", "personal");
   try {
     const provider = pluginStudioActionProvider(home, () => partition);
     // The drafts' own five come first; the conversation, sandbox and settings actions follow (tests/plugin-studio-{agent,sandbox,settings}.test.ts).
@@ -215,7 +215,7 @@ test("drafts are the person's: rows in home.db, files under the Studio's owner f
 
 test("a draft deleted while it builds gets no build: nothing is swapped in under builds/", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-studio-home-"));
-  const partition = join(realpathSync(home), "personal-space");
+  const partition = join(realpathSync(home), "projects", "personal");
   try {
     const drafts = new StudioDrafts(home, () => partition);
     const { build_uuid } = await drafts.create("Counter");
@@ -303,7 +303,7 @@ test("only the person deletes a draft today: an Agent, a workflow step and an ex
   // client would run a destructive action at once (an MCP client holds every permission-free system action without a grant), so deleting
   // opens only when the unified ask (113-3 P3, check() step 5) lands; this pins the refusal until then.
   const home = mkdtempSync(join(tmpdir(), "molis-work-studio-home-"));
-  const partition = join(realpathSync(home), "personal-space");
+  const partition = join(realpathSync(home), "projects", "personal");
   try {
     const service = new ActionService();
     service.registerProvider(pluginStudioActionProvider(home, () => partition));

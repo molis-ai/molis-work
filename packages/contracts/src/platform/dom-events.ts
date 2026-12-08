@@ -91,7 +91,7 @@ export const PAGE_STATE_OWNERS = {
     state: "Where the objects on the page live (project, personal, Home) and the shared dialogs that use, move, copy or convert them.",
   },
   "tab-workspace": {
-    files: ["apps/workbench/src/scripts/client/tab-workspace.ts", "apps/workbench/src/scripts/client/tab-workspace-panes.ts", "apps/workbench/src/scripts/client/tab-workspace-places.ts", "apps/workbench/src/scripts/client/tab-workspace-plugins.ts", "apps/workbench/src/scripts/client/system-tabs.ts", "apps/workbench/src/side-view-document.ts", "apps/workbench/src/plugin-document-shell.ts", "apps/workbench/src/browser/plugin-frame/view.ts", "apps/workbench/src/browser/plugin-frame/open-record.ts"],
+    files: ["apps/workbench/src/scripts/client/tab-workspace.ts", "apps/workbench/src/scripts/client/tab-workspace-panes.ts", "apps/workbench/src/scripts/client/tab-workspace-places.ts", "apps/workbench/src/scripts/client/tab-workspace-plugins.ts", "apps/workbench/src/scripts/client/system-tabs.ts", "apps/workbench/src/side-view-document.ts", "apps/workbench/src/plugin-document-shell.ts", "apps/workbench/src/browser/plugin-frame/view.ts", "apps/workbench/src/browser/plugin-frame/open-record.ts", "apps/workbench/src/browser/plugin-frame/toolbar-actions.ts"],
     state: "The open tabs and panes of the work area and of the right side (whether it is open, its tabs, the current one and its width: `side`, per project), the current place, and which item each plugin surface has been asked to show (a plugin's side tab is its own document, which asks its one surface the same way).",
   },
   "settings-directory": {
@@ -281,6 +281,11 @@ export const DOM_EVENTS = [
     name: "molis-work:model-ready", kind: "announcement", owner: "settings-directory", on: "document",
     detail: "none",
     summary: "The model settings page saved the first provider that can run. Sent on the document and into every pane frame; each page that showed \"no model\" reads its model state again (listeners: `node scripts/gates/dom-events.mjs --report`). When a return trip is open on these settings (a page of this tab sent the person there: an ordinary link, a pane's relay or a page's host.returns.go; not the gear, a menu or an address), the trip is settled first (settings-return): read back, the cover closed over that page and a toast, and only then is the event sent, so a page that reacts finds itself as the person sees it; with the settings opened any other way the settings stay open, and a page beneath them is still hidden when it hears the event. The model settings script also posts it on a BroadcastChannel of the same name to the other tabs of the origin, which is how an onboarding page open in another tab learns that a model was set up there (also on the standalone settings page of a person with no project, where the settings directory is not loaded); that channel is not a DOM event and has no entry of its own, and a desktop shell that hands a tab to the system browser cannot reach it.",
+  },
+  {
+    name: "molis-work:open-file", kind: "request", owner: "tab-workspace", on: "document",
+    detail: "{ file: FileHandlerTarget, mode?: 'any' | 'preview' | 'import' | 'export', surfaceId?: string, onResult?(outcome), onError?(error) }",
+    summary: "Ask the workbench to match a file against enabled plugins' declared Manifest file_handlers (S07) and dispatch preview_view, import_action, or export_action.",
   },
   {
     name: "molis-work:open-settings-path", kind: "request", owner: "settings-directory", on: "document", cancelable: true,
@@ -593,6 +598,11 @@ export const DOM_EVENTS = [
     name: "molis:surface-landing-flash", kind: "request", owner: "surface-landing", on: "element",
     detail: "none",
     summary: "The context row asks the page that reported the landing to show it once: a way to put the thing in hand there was hovered or focused on the bar or in its menu. Dispatched on the element that raised molis:surface-landing, only while it is connected; a split pane's landing is asked of that pane's frame (pane message workbench-surface-landing-flash, top document to pane only), which raises it on its own landing element. The page shows it without covering text, not again while it shows, and not at all under reduced motion.",
+  },
+  {
+    name: "molis:toolbar-action", kind: "announcement", owner: "tab-workspace", on: "window",
+    detail: "ToolbarActionEvent ({ id, event?, action_id? }) (platform/ui)",
+    summary: "A shell-rendered plugin view header toolbar button declared in Manifest ui.views[].toolbar_actions (S11) was clicked; bridged over MessagePort into the isolated plugin frame alongside host.onToolbarAction.",
   },
 ] as const satisfies readonly DomEventDeclaration[];
 

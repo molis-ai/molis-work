@@ -48,12 +48,12 @@ test("RAC-702 each built-in plugin declares the colour it had on the tab strip b
 });
 
 test("RAC-703 the directory keeps a design-system hue and drops anything else; the page's data carries the first one declared", () => {
-  const view = (hue: unknown, id = "main"): UiViewDeclaration => ({ view_id: id, slot: "navigator", title: "Ext", hue: hue as UiViewDeclaration["hue"] });
-  const entry = (...views: UiViewDeclaration[]) => ({ id: "ext", plugin_id: "8561f861-76c7-4761-8983-a598ed7de99b", name: "Ext", chosen: false, ui: { views } });
+  const view = (hue: unknown, id = "main") => ({ view_id: id, slot: "navigator" as const, title: "Ext", hue: hue as UiViewDeclaration["hue"] });
+  const entry = (...views: ReturnType<typeof view>[]) => ({ id: "ext", plugin_id: "8561f861-76c7-4761-8983-a598ed7de99b", name: "Ext", chosen: false, ui: { views } });
   const platform = clientPluginDirectory([]);
   assert.equal(platform.find(item => item.id === "artifacts")?.hue, "pink", "the platform has its own colours without any plugins");
   assert.equal(platform.find(item => item.id === "sessions")?.hue, "indigo");
-  const externalHue = (...views: UiViewDeclaration[]) => clientPluginDirectory(sanitizePluginDirectory([entry(...views)])).find(item => item.id === "ext")?.hue;
+  const externalHue = (...views: ReturnType<typeof view>[]) => clientPluginDirectory(sanitizePluginDirectory([entry(...views)])).find(item => item.id === "ext")?.hue;
   assert.equal(externalHue(view("pink")), "pink");
   for (const hostile of ["magenta", "#ff0000", "url(javascript:alert(1))", "pink; color: red", 3, null]) {
     assert.equal(externalHue(view(hostile)), null, String(hostile));

@@ -41,6 +41,7 @@ import type { FrameConfig, FrameDown, FrameHost, FramePack, FrameScope, FrameUp 
 import { frameEnvironment } from "./appearance.js";
 import { frameStageWords, openingFrameLanguage, pageLanguage } from "./language.js";
 import { barTakes, pageComposer } from "./composer-parent.js";
+import { pageToolbarActions } from "./toolbar-actions.js";
 
 const storagePeers = new Map<string, Set<{ port: MessagePort }>>();
 
@@ -425,7 +426,10 @@ function createPluginFrame(root: HTMLElement, pack: FramePack, directory: string
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-scripts allow-forms"); frame.setAttribute("referrerpolicy", "no-referrer");
   frame.title = root.dataset.workSurfaceLabel ?? pack.id; frame.dataset.pluginFrame = directory ? pack.id + ":" + directory : settingsSlot ? pack.id + ":settings" : root.dataset.workSurface || pack.id;
-  frame.style.cssText = "position:absolute;inset:0;width:100%;height:100%;border:0;padding:0;background:transparent";
+  const hasToolbar = Boolean(pack.toolbarActions?.length);
+  frame.style.cssText = hasToolbar
+    ? "position:absolute;top:var(--mw-plugin-toolbar-h,40px);right:0;bottom:0;left:0;width:100%;height:calc(100% - var(--mw-plugin-toolbar-h,40px));border:0;padding:0;background:transparent"
+    : "position:absolute;inset:0;width:100%;height:100%;border:0;padding:0;background:transparent";
   return frame;
 }
 
@@ -528,6 +532,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const terminal = frameTerminal(port, scope, grant.page_id);
   const contextMessage = frameContext(port, scope, root, frame, pack.plugin_id, grant.page_id);
   let childReady = false;
+  const toolbar = pageToolbarActions({ root, port, scope, pack: effectivePack, pageId: grant.page_id, route, ready: () => childReady, showToast: host.showToast });
   const drafts = pageDrafts(port, scope, storagePrefix), navigation = pageNavigation(scope, port, Boolean(host.side), frame, () => childReady);
   const receiveMessage = pageMessages(port, scope, pack.plugin_id, Boolean(host.side), root);
   const interactionGate = createFrameInteractionGate({ frame, port, scope });
@@ -869,7 +874,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
           sideRoot.inert = false;
           sideRoot.removeAttribute("aria-busy");
         }
-        root.removeAttribute("data-deferred-surface"); environment.reset(); state(); navigation.focus(); flushShelf(); readyResolve();
+        root.removeAttribute("data-deferred-surface"); toolbar.enable(); environment.reset(); state(); navigation.focus(); flushShelf(); readyResolve();
       }
       else if (message.type === "failed") fail(new Error(message.message));
       else if (message.type === "ui") {

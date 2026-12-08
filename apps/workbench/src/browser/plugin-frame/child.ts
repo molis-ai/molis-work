@@ -40,6 +40,7 @@ import type { FrameStageWords } from "./language.js";
 import type { FrameConfig, FrameDown, FrameScope, FrameUp } from "./types.js";
 import { childComposer } from "./composer-child.js";
 import { childOpenRecords } from "./open-record.js";
+import { childToolbarActions } from "./toolbar-actions.js";
 import { hardenFramePort, installChildInteractionWallet } from "./interaction-credential.js";
 
 function bindStorage(port: MessagePort, config: FrameConfig): (area: "localStorage" | "sessionStorage", key: string, newValue: string | null) => void {
@@ -191,6 +192,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   const refresh = createRefreshHandlers(scope.signal, active => send({ type: "refresh-subscribe", active }), error => intent("showToast", [globalThis.molisWorkRequest.text(error), true]));
   refresh.setVisible(scope.visible);
   const records = childOpenRecords(port, scope, select, root);
+  const toolbarActions = childToolbarActions(scope);
   let fragmentSeq = 0;
   const fragmentPending = new Map<number, { resolve(value: import("@molis-ai/molis-work-contracts/platform/ui").UiPageFragmentResponse): void; reject(error: Error): void; cleanup(): void }>();
   scope.own(() => {
@@ -217,7 +219,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
   let ownHash = config.ownHash ?? "";
   const ownUrlListeners = new Set<(change: { readonly pathname: string; readonly hash: string }) => void>();
   scope.own(() => { ownUrlListeners.clear(); });
-  const host = { root, scope, onRefresh: refresh.onRefresh, onOpenRecord: records.onOpenRecord, invalidate: (target?: InvalidateTarget) => send({ type: "invalidate", target }), mountPluginClient: ui.mountPluginClient, side: config.side,
+  const host = { root, scope, onRefresh: refresh.onRefresh, onOpenRecord: records.onOpenRecord, onToolbarAction: toolbarActions.onToolbarAction, invalidate: (target?: InvalidateTarget) => send({ type: "invalidate", target }), mountPluginClient: ui.mountPluginClient, side: config.side,
     mount: config.mount, search: config.search, connectionSlot: childConnectionSlot(port, scope), connectionNeed: childConnectionNeed(port, scope), packageInstall: childPackageInstall(port, scope),
     openView: (selection: import("@molis-ai/molis-work-contracts/platform/ui").UiViewSelection) => send({ type: "view-open", selection }),
     ...pageDialogs(scope, uiText.text), pickMaterialText: childMaterialPaste(port, scope), confirmBox: pageConfirmBox(scope, uiText.text), drafts: childDrafts(port, scope),
@@ -325,6 +327,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
       undo?.();
     }
     else if (message.type === "storage-sync") syncStorage(message.area, message.key, message.newValue);
+    else if (message.type === "toolbar-action") toolbarActions.receive(message);
     else if (message.type === "dispose") scope.dispose();
   });
   const context = () => send({ type: "context", value: root.getAttribute("data-assistant-context"), expanded: root.getAttribute("data-expanded") });

@@ -73,7 +73,11 @@ export const DEFERRED_PLUGIN_CLIENT_FACTORY_SCRIPT = `(host) => {
     const dir = directoryEntry(base.id);
     const searchRow = rowSpec(dir?.search_row), recordRow = rowSpec(dir?.record_row);
     const styleFeatures = source && Array.isArray(dir?.style_features) && dir.style_features.length ? dir.style_features : undefined;
-    const pack = { ...base, ...(searchRow ? { searchRow } : {}), ...(recordRow ? { recordRow } : {}), ...(styleFeatures ? { styleFeatures } : {}) };
+    const viewId = root.dataset.pluginView || dir?.opening_view;
+    const toolbarActions = viewId && Array.isArray(dir?.view_toolbar_actions?.[viewId]) && dir.view_toolbar_actions[viewId].length
+      ? dir.view_toolbar_actions[viewId] : undefined;
+    const pack = { ...base, ...(searchRow ? { searchRow } : {}), ...(recordRow ? { recordRow } : {}),
+      ...(styleFeatures ? { styleFeatures } : {}), ...(toolbarActions ? { toolbarActions } : {}) };
     // A real reopen replaces this surface's previous failure, just as its retry button does.
     for (const retry of root.querySelectorAll(':scope > div > [data-ui-client-retry]')) retry.parentElement.remove();
     const template = root.querySelector(':scope > template[data-deferred-content]');

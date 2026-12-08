@@ -2,10 +2,10 @@ import { objectSchema } from "../platform/object-schema.js";
 
 export const OBSERVATION_LIMITS = {
   /**
-   * What one reporter (a plugin installation, or the shell) may have accepted in a UTC day, all its projects together. Past either, every
-   * report is turned down until the day ends, and the coverage register keeps one `lost` stretch for that reporter, not one per fact name.
+   * What one reporter (a plugin installation, or the shell) may have accepted in a UTC day, all its projects together (L5-15 disk guard).
+   * Past this serialized content-byte allowance, every report is turned down until the UTC day ends, and the coverage register keeps one
+   * `lost` stretch for that reporter, not one per fact name.
    */
-  facts_per_reporter_day: 20_000,
   content_bytes_per_reporter_day: 64 * 1024 * 1024,
 } as const;
 

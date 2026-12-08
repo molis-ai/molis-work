@@ -6,6 +6,7 @@
  */
 export * from "./ui/html.js";
 export * from "./ui/icon.js";
+export * from "./ui/svg-sanitize.js";
 export * from "./ui/state-ring-states.js";
 export * from "./ui/state-ring-geometry.js";
 export * from "./ui/state-ring.js";

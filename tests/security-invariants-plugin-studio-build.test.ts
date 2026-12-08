@@ -192,7 +192,7 @@ test("C-03: the build output may not sit inside the draft", async () => {
 test("C-03: a link at drafts/ or builds/ inside the Studio's owner folder is refused, and nothing outside is written or deleted", async () => {
   for (const which of ["drafts", "builds"]) {
     const home = mkdtempSync(join(tmpdir(), "molis-work-studio-home-"));
-    const partition = join(realpathSync(home), "personal-space"), outside = join(realpathSync(home), "outside");
+    const partition = join(realpathSync(home), "projects", "personal"), outside = join(realpathSync(home), "outside");
     try {
       const drafts = new StudioDrafts(home, () => partition);
       const { build_uuid } = await drafts.create("Counter");
@@ -211,7 +211,7 @@ test("C-03: a link at drafts/ or builds/ inside the Studio's owner folder is ref
 
 test("C-03: a draft id that is not the Host's UUID never becomes a path", async () => {
   const home = mkdtempSync(join(tmpdir(), "molis-work-studio-home-"));
-  const partition = join(realpathSync(home), "personal-space");
+  const partition = join(realpathSync(home), "projects", "personal");
   mkdirSync(join(partition, "plugin-files", "plugin-studio", "keep"), { recursive: true });
   try {
     const drafts = new StudioDrafts(home, () => partition);

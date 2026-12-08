@@ -263,7 +263,7 @@ const localPerson = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", princip
 const personalAssistant = { ...localPerson, audience: "agent", principal: { kind: "assistant" }, audit_actor_id: "assistant:work-1" } as ActionCallContext;
 
 function ensurePartition(home: string, partitionId: string): void {
-  mkdirSync(partitionId === "personal" ? join(home, "personal-space") : join(home, "projects", partitionId), { recursive: true });
+  mkdirSync(join(home, "projects", partitionId), { recursive: true });
 }
 
 function writeOverviewTasks(home: string, partitionId: string, rows: readonly { id: string; title: string; due_at?: string | null; remind_at?: string | null }[]): void {

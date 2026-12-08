@@ -373,7 +373,7 @@ test("D-13 / AST-29: revoking a space from Personal Space cross-space switch gov
       if (id === a.project_id) return a.reference;
       if (id === b.project_id) return b.reference;
       assert.equal(id, "personal");
-      return molisWorkHostProjectReference({ projectId: id, databasePath: join(home.home, "personal-space", "molis-work.db") });
+      return molisWorkHostProjectReference({ projectId: id, databasePath: join(home.home, "projects", "personal", "molis-work.db") });
     } });
   t.after(async () => { service.continuations.close(); await adapter.close(); });
   async function send(text: string, workId?: string) {

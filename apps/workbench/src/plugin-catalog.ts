@@ -18,6 +18,7 @@ export interface PluginMarketCard {
   readonly runtime_id: string;
   readonly label: string;
   readonly glyph: string;
+  readonly icon_svg_data_uri?: string;
   readonly copy: string;
   /** Websites the Plugin says it uses in the side panel browser (its `surface:browser` declaration), shown before adding. */
   readonly sites: readonly string[];
@@ -33,6 +34,7 @@ export interface RailEntry {
   surface: string;
   label: string;
   glyph: string;
+  icon_svg_data_uri?: string;
   /** The rail group the plugin's view names (W5-06 2b); null is 更多. */
   group: UiViewGroup | null;
   /** The view's place in the rail apart from its group: `core` (the backbone) or `extend` (a way to extend the workbench); null is an ordinary tool. */
@@ -61,6 +63,7 @@ export interface PluginHomeStart {
   readonly title: string;
   readonly hint: string;
   readonly glyph: string;
+  readonly icon_svg_data_uri?: string;
 }
 
 function entryFor(projectPluginId: ProjectPluginId): PluginRegistration | undefined {
@@ -175,6 +178,7 @@ export function pluginDirectoryFor(running?: PluginDirectory): PluginDirectory {
 
 function railEntry({ id, entry, view }: PlacedDirectoryView): RailEntry {
   return { id, surface: id, label: view.slot === "stage" ? entry.name : view.title, glyph: view.icon ?? "package",
+    ...(view.icon_svg_data_uri ? { icon_svg_data_uri: view.icon_svg_data_uri } : {}),
     // The group the view declares (W5-06 2b); `personal` is the 计划与整理 group, a view's own placement, not a mark of the person's plugins.
     group: view.group ?? null,
     // Only a plugin the project chooses can be the backbone or an extend entry, whoever built the directory.
@@ -234,7 +238,8 @@ export function creatableKinds(enabled: readonly ProjectPluginId[], directory: P
 /** The project home's ways to start with the enabled plugins (their views' `start`), in the same order as `creatableKinds`. */
 export function homeStarts(enabled: readonly ProjectPluginId[], directory: PluginDirectory = builtinPluginDirectory()): PluginHomeStart[] {
   return launchViews(enabled, directory).flatMap(({ id, entry, view }) => view.start
-    ? [{ id, plugin_id: entry.plugin_id, title: view.start.title, hint: view.start.hint, glyph: view.start.icon ?? view.icon ?? "package" }] : []);
+    ? [{ id, plugin_id: entry.plugin_id, title: view.start.title, hint: view.start.hint, glyph: view.start.icon ?? view.icon ?? "package",
+      ...(!view.start.icon && view.icon_svg_data_uri ? { icon_svg_data_uri: view.icon_svg_data_uri } : {}) }] : []);
 }
 
 /**
@@ -331,11 +336,13 @@ export function pluginMarketCards(directory: PluginDirectory = builtinPluginDire
     // removes: it stays out of the market (decision 2026-10-01, specs/post-merge-review §9).
     const nav = listed.ui.views.find((view) => view.slot === "navigator" || view.slot === "island");
     if (!nav) return [];
+    const svgIcon = !nav.icon ? (nav.icon_svg_data_uri ?? (!listed.ui.icon ? listed.ui.icon_svg_data_uri : undefined)) : undefined;
     return [{
       id: entry.project_plugin_id,
       runtime_id: entry.manifest.plugin_uuid,
       label: nav.title,
-      glyph: nav.icon ?? "package",
+      glyph: nav.icon ?? listed.ui.icon ?? "package",
+      ...(svgIcon ? { icon_svg_data_uri: svgIcon } : {}),
       copy: listed.summary,
       sites: browserSiteDeclarations(entry.manifest),
     }];

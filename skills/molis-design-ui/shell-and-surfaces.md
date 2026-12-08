@@ -42,6 +42,9 @@ Every standalone HTML document must satisfy all five requirements before shippin
 
 ## 3. Arrival, Discussion Sidebar & Desktop Shell Continuity
 
+- **Natural session expiry vs. active revocation (local-first promise)**: Distinguish natural token expiration from active revocation / device removal / sign-out using the locally recorded session expiry timestamp:
+  - **Natural expiry**: Keep the user inside their current local space with all local features fully usable; display a calm topbar re-login notice (also reachable on narrow screens) and pause only cloud sync, online team features, and account management. **Never** blindly redirect `location.replace('/login')` on a 401 and kick the user out of local work.
+  - **Active revocation / device removal**: Exit that space cleanly (without blocking on draft confirmation) while preserving all local data intact so signing back in restores work.
 - Arrival and project-picker pages share identical light/dark semantic tokens and control heights so entering a project never jumps type scale, button height, or color temperature.
 - Desktop "Open Settings / Model Settings" links always stay inside the in-app overlay or in-app route — **never kick the user out to an external system browser**.
 - The legacy desktop menu-bar capsule (`capsule`) is retired; never reference or reintroduce it.

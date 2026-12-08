@@ -18,10 +18,10 @@
 - **枢纽文件写锁 ＋ 栈式分支零空等**：枢纽文件（`packages/contracts/*`、`packages/plugin-sdk/*`、`apps/local-host/src/{local-host,project-host,web-server,web-request}.ts`、`apps/workbench/src/{document-shell,renderer,builtin-plugins}.ts`、生成注册表、`.github/workflows/*`）只在专门的合同/底座 PR 修改；并行插件/业务小 PR 严禁顺手改枢纽文件，确保合并队列零冲突互踢。若后一张小 PR 确需引用前一张未合入小 PR 的新接口，直接切**栈式分支**（`pnpm worktree:new <b> --from lane/<a>`）立刻开干，严禁刷 CI 空等。
 - **三档精准测试（T0 / T1 / T2）**：
   - **T0（编码循环，2～10 秒，免抢全局 `machine-slot`）**：单包编译（`pnpm --filter <pkg> run build` 或 `tsc --noEmit`）+ 单文件测试（`node --test <本模块单测>`）。编码期间**严禁**跑全仓 `pnpm build`、`scripts/run-tests.mjs`、`scripts/affected-tests.mjs` 或 `pnpm health:check`。
-  - **T1（PR 定稿提交评审前，全周期只跑 1 次，2～3 分钟）**：跑 1 次精准增量受影响测试 + 1 次 `pnpm health:check`（7 道 `<30s` 护栏）。
+  - **T1（PR 定稿提交评审前，全周期只跑 1 次，2～3 分钟）**：跑 1 次精准增量受影响测试 + 1 次 `pnpm health:check`（8 项 `<30s` 护栏）+ `pnpm boundary:check` + `pnpm secrets:check`。
   - **T2（`full-suite` 彻底从日常 PR 摘除）**：仅在每日夜间 `main`、阶段关口（`57` / `76` / `90`）及底层引擎换包（`packages/storage`、`packages/kernel`、`@prologue/sdk` 升级）时运行；日常业务/插件/专项 PR **不挂 `full-suite` 标签**。
 - **物理防串崩（根治改 A 崩 B）**：插件与业务模块新测试默认使用 `packages/test-kit` **零内置插件内存假宿主**隔离运行，严禁无理由拉起整机 `local-host + 20 插件`，严禁跨插件断言；`tests/ci-product-subset.txt` 收敛至 ≤80 个高信号核心契约与黄金 E2E；发生跨区无关测试失败时先判责任——锁文案字面量、精确总数、私有 DOM 或无关全量插件的白盒脆性测试**当场删改**，绝不迁就。
-- **自治并行与零官僚**：泳道内部允许对互不重叠子目录派并发写手子代理；泳道任务单限 ≤50 行（停写百 KB 统筹日志与多轮统筹口径）；PR 与路线图脚本即进度唯一真相（取消每步手工刷 `#1743` 认领板双记账）；严禁在终端里 `sleep` + `gh pr checks` 循环轮询；每个定稿 PR 只做 **1 轮聚焦评审**（只卡 `C-01..C-12` 安全底线、枢纽/合同边界、功能闭环三项）。
-- **硬边界不退让**：新平台能力不绑定特定插件；零存量、零迁移、零兼容（决定 70）；只守 `C-01..C-12` 12 条硬安全底线与单 Home 独占写锁；改 CI 工作流、门禁脚本、真实对外发版或花钱动作须先经用户拍板。
+- **自治并行与零官僚**：泳道内部允许对互不重叠子目录派并发写手子代理；泳道任务单限 ≤50 行（停写百 KB 统筹日志与多轮统筹口径）；PR 与路线图脚本即进度唯一真相（取消每步手工刷 `#1743` 认领板双记账）；严禁在终端里 `sleep` + `gh pr checks` 循环轮询；每个定稿 PR 只做 **1 轮聚焦评审**（只卡 `batch-runbook.md` §6 六类硬阻断：`C-01..C-12` 与由拒变放审批、三问准入、权限单链防嵌套、不干涉与平台零特例、枢纽/冻结合同/零过渡脚手架、功能闭环＋Zero Dead Code 六项清单＋脆测防滑坡）。
+- **硬边界不退让**：新平台能力不绑定特定插件；零存量、零迁移、零兼容（决定 70）；只守 `C-01..C-12` 12 条硬安全底线与单 Home 独占写锁；**统筹 ≠ 用户**（无明确出处不代用户拍板）；改 CI 工作流、门禁脚本、安全拒绝边界由拒变放、真实对外发版或花钱动作须先经用户拍板。
 - **验收关口纪律**：[`57`](batches/57.md)、[`76`](batches/76.md)、[`90`](batches/90.md)、[`126-3`](batches/126.md#batch-126-item-3) 发现的缺陷按文件主人拆独立修复 PR（或并入对应泳道 PR）先合，验收关口 PR 只交付洁净验收报告与收尾。
 - **进度与归属**：本目录是路线书与依赖真相，各批次进度以合并到 `main` 的 PR 与[需求全景图](https://molis-ai.github.io/molis-work/)为准；代码和证据在仓库里，写进对应 PR 说明与批次合入记录。

@@ -23,8 +23,8 @@ Desktop / Workbench / CLI / MCP（stdio MCP 经动作网关转发）
 
 - `User` 是个人身份和 Personal 数据 owner。
 - `Team` 是成员、权限和 Team Plugin 决策的边界。
-- `Project` 是工作边界。全部有状态插件通过 Manifest `databases.partition` 声明存储，在每个启用它的分区持有独立 WAL 分区库（`<分区根>/libraries/<plugin_uuid>.db`），并按 `(plugin, partition)` 独立实例化（第 113 批 `113-4 ②` 已删除 `databases.project`、`PARTITION_MAIN_GROUP` 与 `ProjectPluginPlatform`）；[事实总账](../SSOT-MATRIX.md)列出各插件的主人。
-- `Space` 是账号级本地/个人资产隔离边界；Home 内「个人空间」仍是保留身份的项目分区，不列为项目、不能改名或删除。
+- `Project` 是工作边界。Home 级持久化 SQLite 统一收敛为 **4 个块**（`home/home.db`、`observation/observation.db`、`search/search.db`、`sync/sync.db`）加 `projects/catalog.db`、`server/server.sqlite`、每分区主库 `<partition>/molis-work.db` 与每分区插件独立库 `<partition>/libraries/<plugin_uuid>.db`（全线 WAL + `synchronous=NORMAL`，幂等 `CREATE TABLE IF NOT EXISTS`）。全部有状态插件通过 Manifest `databases.partition` 声明存储，按 `(plugin, partition)` 独立实例化（`databases.project`、`PARTITION_MAIN_GROUP` 与 `ProjectPluginPlatform` 已删除）；[事实总账](../SSOT-MATRIX.md)列出各插件的主人。
+- `Space` 是账号级本地/个人资产隔离边界；Home 内「个人空间」是与普通项目完全同构的保留分区，落盘目录统一为 `projects/personal/`（`projects/personal/molis-work.db`、`projects/personal/libraries/<plugin_uuid>.db`），不列为普通项目、不能改名或删除。带代码的外部包同样支持装入个人空间（首次安装确认单明确提示「会在你所有项目里运行」）。
 - `project_id` 是唯一的 Project identity：目录条目用它标识项目，宿主据此选择分区主库。Goals 在该库内用单行记录保存当前目标。不创造平行的 Board 产品概念。
 
 本地 Plugin 默认个人安装、个人数据且不同步。只有用户在 Plugin 内选择“共享到某个 Team Project”后，Plugin 才把固定成果发布为可交换内容（Team 交换尚未实现）。Server 上运行的 Team Plugin 由 Team 决定安装和授权。
@@ -45,11 +45,11 @@ Desktop / Workbench / CLI / MCP（stdio MCP 经动作网关转发）
 
 回答“跨插件的产品行为由谁统一管”。目录与归属见[事实总账 §6](../SSOT-MATRIX.md#6-horizontal-services-与平台产品服务)，包括记忆（`horizontal/memory`）、放置（`horizontal/placement`）、系统搜索（`horizontal/search`）、项目资料（`horizontal/knowledge`）、呈现组合（`horizontal/surfaces`）、能力包目录（`horizontal/kit`）、主线服务（`horizontal/mainline`，事项线的读取、后台任务总表的读取与命令，第 32 批起）、Home 外观（`horizontal/appearance`）、观测采集（`horizontal/observation`）、端到端评测（`horizontal/evaluation`）、外部会话（`horizontal/sessions`）、场景包（`horizontal/blueprints`）以及项目审批与可信决定（`horizontal/permissions`）；原独立包 `horizontal/home` 已退场、证据持有账本（`horizontal/evidence`）已于 `SLIM-05` 并入 `packages/storage`（`home/home.db` `evidence_holds`）、随本人设置（`horizontal/person-settings`）与项目自动化建议（`horizontal/automation-recommender`）已于 `BLIND-28` 并入宿主 `apps/local-host/src/{person-settings,automation-recommender}/`；情境排序在 `packages/kernel` 的 `contextual.ts`，是内核里的例外。它们可以持有跨插件的策略——哪些内容可以记住、对象放在哪里、搜索结果怎样按调用者权限聚合、呈现怎样按位置和对象组合、能力包怎样现算、外观怎样选择与恢复默认、情境里先给用户看什么——也可以保存本服务自己的机制记录，例如记忆的开关与候选、放置的关联与来源、可删除重建的搜索索引、外部会话的读取范围与归属决定、项目自动化建议偏好、平台可信决定与项目审批规则；但不拥有任何业务事实：对象事实总向所有者读取，策略不改写插件或 Module 的事实，也不替它们决定业务结果。它们的能力以系统动作登记在同一个动作目录里，情境排序是目前唯一的例外：它只给工作台自己的选区条用，只有工作台的 HTTP 传输（`/api/contextual/*`），准备输入与上报信号都经调用者自己的动作，判断只排序、不执行（2026-10-10 的日常取舍；删除条件：助理、工作流、MCP 或插件要用情境推荐时，把它做成只读的系统动作，HTTP 改为调这个动作）。代码位置暂不变动：上述服务在 `horizontal/` 下，情境排序在 `packages/kernel` 里与内核核心分开（边界规则见 [包边界](PACKAGE-BOUNDARIES.md) §6，`113-2` 起由评审把关）。
 
-工作台另有两个[平台自带入口](../../apps/local-host/src/host-surface-list.ts)。插件创作台（`horizontal/plugin-studio`，47-1 C）拥有草稿、构建与发布记录，产出的插件走统一签名、安装和运行机制。置物架（`modules/shelf`，44B）在 Home 启动，持有个人材料与副本，始终可以从工作台打开。两者均由平台登记，无需在项目中安装。
+工作台另有两个[平台自带入口](../../apps/local-host/src/host-surface-list.ts)。插件创作台（`horizontal/plugin-studio`）为特化 Coding Agent + 软性 Advanced Settings + 物理隔离的 Isolated Test Sandbox，拥有个人草稿与构建产物（`projects/personal/plugin-files/plugin-studio/`），产出的标准插件包走统一插件 UUID 安装、长期权限与 `ExtensionHost` 运行机制（零运行期签名与插件版本号）。置物架（`modules/shelf`）在 Home 启动，持有个人材料与副本，始终可以从工作台打开。两者均由平台登记，无需在项目中安装。
 
 ### Plugin
 
-回答“用户安装或打开的完整能力是什么”。Native Plugin 是随产品内置的插件，提供产品能力；Integration Plugin 把一个 Provider 的授权、Adapter、设置和 UI 绑成一个签名身份。Plugin 只消费公开 Contract，不依赖另一个 Plugin 的实现。
+回答“用户安装或打开的完整能力是什么”。官方内置插件、本机自造插件、创作台生成包与外部第三方包共享同一套 SDK、独立 WAL 分区库、唯一插件 UUID 身份、单 `ExtensionHost` 扩展进程（`execution: "sandbox"`）与 `srcdoc` iframe（零运行期签名与版本号，仅展示层可带官方标签）。Native Plugin 提供产品能力；Integration Plugin 把一个 Provider 的授权、Adapter、设置和 UI 绑成唯一 UUID 身份。Plugin 只消费公开 Contract，不依赖另一个 Plugin 的实现。
 
 ### App
 
@@ -79,9 +79,9 @@ Goals 是内置插件，拥有 Goal 的事实；成果（Artifacts）的正式�
 - Artifact 类型由 `artifact_type_id + schema_version` 判断能否消费，生产者身份只做来源审计。
 - 接收端没有对应 Plugin 时，Server 仍可保存和转发 opaque payload；安装兼容 consumer 后再解释（Team 交换尚未实现）。
 
-当前本地 Goal 工作使用一套事件协议。Goals 保存意图、笔记、类型版本、报告、当前约定与要求，并决定显式收尾的完成效果；其中 Governance 职责在 Goals 插件内部保存可信用户决定与有限树提案。Native Goals 组合用例和界面，Host 提供已绑定项目、Session 身份与同库事务，MCP/Web 不另算工作状态。普通记录不要求先建立规划。
+当前本地 Goal 工作使用一套事件协议。Goals 保存意图、笔记、类型版本、报告、当前约定、关系与有限树提案，并决定显式收尾的完成效果；平台级可信用户决定与项目审批规则归 `horizontal/permissions`，项目指导归 `modules/projects`，要求/证据/逐项认可归 `modules/acceptance`（**验收证据不分档**，如实显示谁报的、跑了什么、结果如何，无三档层级门槛），Goals 仅作消费方且不再使用终端（决定 77）。Native Goals 组合用例和界面，Host 提供已绑定项目、Session 身份与同库事务，MCP/Web 不另算工作状态。普通记录不要求先建立规划。
 
-旧 Claim/Run/Evidence/Review 连同历史表、迁移与展示已于 2026-10-05 删除；Goal 历史就是事件记录加 Goals 日志。Runtime 进程和终端由 Runtime Host 与终端工作区负责。旧 Sessions 插件已下线；[外部会话服务](../../horizontal/sessions/README.md)已提供获准来源的发现与读取，各来源支持程度及后续控制能力见 [BL-177](../../specs/backlog/BL-177.md)。当前调用合同见 [Goals](../modules/goals.md) 和 [Runtime](../runtime.md)。Governance（可信用户决定与有限树提案）现在是 Goals 插件内部的职责，不是独立的模块或事实 owner：原 `modules/governance-collaboration` 的代码已并入 `plugins/native/goals`（S9-3），其职责说明见 [Governance & Collaboration](../modules/governance-collaboration.md)。
+旧 Claim/Run/Evidence/Review 连同历史表、迁移与展示已删除；Goal 历史就是事件记录加 Goals 日志。Runtime 进程和终端由 `horizontal/runtime-host` 与插件 `services.terminal` 负责。旧 Sessions 插件已下线；[外部会话服务](../../horizontal/sessions/README.md)已提供获准来源的发现与读取（单开关授权、支持 `@session` 按需带入脱敏正文），各来源支持程度及后续控制能力见 [BL-177](../../specs/backlog/BL-177.md)。当前调用合同见 [Goals](../modules/goals.md) 和 [Runtime](../runtime.md)。原 `modules/governance-collaboration` 中属于 Goal 树提案的部分已并入 `plugins/native/goals`（平台审批与可信决定已独立归 `horizontal/permissions`），说明见 [Governance & Collaboration](../modules/governance-collaboration.md)。
 
 ## 6. Local 与 Server
 
@@ -126,9 +126,9 @@ AP3 已把稳定文档 Shell、命名 Slot、mount 校验、浏览器资产和�
 以 Gmail 新邮件进入 Feed 为例：
 
 ```text
-Gmail Integration Plugin
-→ Connector Host 建立授权连接
-→ Feed 插件存储层的监听记录（`ListenerHost.run`）保存 cursor/lease
+Gmail Integration Plugin（`plugins/official-integrations/catalog`）
+→ Local Host 连接服务（`apps/local-host/src/connectors/`，原 `horizontal/connector-host` 已并入宿主）建立授权连接
+→ Feed 插件独立分区库（`databases.partition`）里的监听记录（`ListenerHost.run`）保存 cursor/lease
 → Gmail Adapter 生成 Signal Draft
 → Feed 插件里的信号存储（`SignalsModule`）去重并保存 Signal
 → `FeedApplication.ingestItem` 写入 Feed 存储层、生成 Feed Item

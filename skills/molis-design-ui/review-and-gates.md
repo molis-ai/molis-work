@@ -2,7 +2,7 @@
 
 Never leave visual defects for the user to catch. Every UI PR must pass both **human-eyes visual self-review** and **lightweight automated checks** before handoff.
 
-> **Shift-Left & Lightweight Verification (Decision 70)**: Color restraint, contrast, and component order are **dev- and build-time craft standards** — never runtime blockers on saving drafts or applying custom skins, and never headless Chrome theme judges at runtime (custom skins give pure-math non-blocking readability hints + one-click reset). Style hygiene, undefined CSS tokens, and `window.confirm`/`alert`/`prompt` bans run as millisecond static CSS/AST checks; Chrome E2Es focus on core user journeys with shared Chrome reuse and zero fixed sleeps `≥ 500ms`.
+> **Shift-Left & Lightweight Verification**: Color restraint, contrast, and component order are **dev- and build-time craft standards** — never runtime blockers on saving drafts or applying custom skins, and never headless Chrome theme judges at runtime (custom skins give pure-math non-blocking readability hints + one-click reset). Style hygiene, undefined CSS tokens, and `window.confirm`/`alert`/`prompt` bans run as millisecond static CSS/AST checks; Chrome E2Es focus on core user journeys with shared Chrome reuse and zero fixed sleeps `≥ 500ms`.
 
 ---
 
@@ -18,9 +18,9 @@ Never leave visual defects for the user to catch. Every UI PR must pass both **h
 
 ---
 
-## 2. Automated Check Commands (Decision 85 T0 / T1 Cadence)
+## 2. Automated Check Commands (T0 / T1 Cadence)
 
-Requires locked **Node 24.15.x** and **pnpm 11.9.0**. Use **T0** while coding (single-package `pnpm --filter <pkg> run build` + targeted `node --test`, bypassing the global slot) and run **T1** once before PR handoff (`pnpm build` + affected tests + guardrails). **Never run `full-suite` locally or tag routine UI PRs with `full-suite`** (T2 runs in CI for nightly `main`, stage gates, and engine swaps; see `docs/system/PARALLEL-DEVELOPMENT.md`).
+Requires locked **Node 24.15.x** and **pnpm 11.9.0**. Use **T0** while coding (single-package `pnpm --filter <pkg> run build` + targeted `node --test`, bypassing the global slot) and run **T1** once before PR handoff (`pnpm build` + affected tests + guardrails). **Never run `full-suite` locally or tag routine UI PRs with `full-suite`** (T2 runs in CI for nightly `main`, stage gates, and engine swaps — ratified at 14 CI shards + 62 core E2E; see `docs/system/PARALLEL-DEVELOPMENT.md`).
 
 ### A. Guardrails, Design System & Style Regression (Required)
 ```bash
@@ -72,6 +72,16 @@ node scripts/run-tests.mjs \
 3. **Standalone shell completeness**: Checks that every HTML shell (Workbench, Settings, discussion, plugin frames, side views, catalog sub-iframes) loads `appearanceHead()` and required shared scripts.
 4. **Zero native blocking dialogs**: Static checks forbid `window.confirm` / `alert` / `prompt` and hard-coded Chinese filter logic; `.mw-select` and date-enhancer adoption is enforced through dev standards and code review.
 5. **Focused core-journey Chrome E2Es**: Reuse one Chrome instance per file (`sharedGoalChrome`), zero fixed sleeps `≥ 500ms`, deterministically asserting `600px` split-pane fit, `250ms` anti-flash, and failure rollback.
+
+## 3.5 Governance Gates & Test Hygiene
+
+- **3-Question Runtime Restriction Gate**: Every PR adding a runtime UI intercept, modal confirmation, read-only lock, or precondition must satisfy all three questions — reject otherwise: (1) Does it directly enforce `C-01..C-12` or prevent irreversible external loss? (2) Can it NOT shift left into dev standards, Skills, or Studio Advanced Settings? (3) Can it NOT be replaced by immediate execution + Undo or calm notice?
+- **Zero Dead Code**: Removing a runtime restriction, dialog gate, or legacy style/component must delete all dead branches, CSS rules, config flags, error codes, orphan 3-locale keys, obsolete `S-*` docs, and stale tests in the same PR.
+- **Test "Three Don'ts"**:
+  1. **Don't** write regex source-scanning tests or tests locking arbitrary counts, translated strings, or private CSS/DOM structure.
+  2. **Don't** boot full `local-host` + 20 built-in plugins inside a single-plugin unit test (use `createIsolatedPluginHarness` and migrate legacy tests when editing them).
+  3. **Don't** create a separate one-off micro test file per bugfix — add assertions to the owning domain's existing test file.
+- **Brittle-test PR justification & `F-TEST-03` ban**: Document every edited or deleted brittle test explicitly in the PR body. **Never weaken `C-01..C-12` or public contract assertions** (any security test changing from deny to allow requires explicit user approval — coordinators/subagents cannot approve on the user's behalf — plus an explicit deny-to-allow table). **Never use 2-argument string `assert.throws(fn, "msg")` or `assert.rejects(fn, "msg")`** (`F-TEST-03` — silently matches any error; always pass a `RegExp`, `Error` class, or predicate function).
 
 ---
 

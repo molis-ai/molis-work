@@ -35,7 +35,7 @@ git grep -l -E '"text-stats"|text-stats:' -- apps packages scripts package.json 
 | # | 方向 | 现在 | 目标 | 靠什么到目标 |
 | --- | --- | --- | --- | --- |
 | 1 | 内置插件（项目插件，经 Plugin Runtime） | 现行 0 处包外源码手改（`pluginOutsideMentions = 0`，由 `node scripts/generate-plugin-registry.mjs` 生成登记与依赖；另需 SSOT 文档一行）；2026-10-08 历史基线 11 | 1（另需 SSOT 文档一行） | 已达成（W5-02、PG-067/069/075 与第 44B 批构建期清零） |
-| 2 | 第三方插件 | 0，用户可预览并安装支持的签名沙箱包 | 0 | 现行安装与发布者信任见 §3.2 |
+| 2 | 第三方插件 | 0，用户可预览并安装标准代码包与内容包（唯一插件 UUID、零运行期签名与版本号、统一 `ExtensionHost` 沙箱执行，含个人空间 `projects/personal/`） | 0 | 现行安装与运行模型见 §3.2 |
 | 3 | 服务集成 | token 型 1；公开来源型 5–7；OAuth 原实测基线 11，父采用后按 §3.3 分场景核定（未实测） | 1 | OAuth 型靠 W5-11；公开来源型无切片 |
 | 4 | AI 能力、Agent 角色、提示词 | 已有插件 0；新 Runtime 插件 +1；系统级 2 | 0 / 0 / 2 | W3-06（`services.model`） |
 | 5 | 动作与消费场景 | 0 | 0 | 已达到 |
@@ -72,7 +72,7 @@ git grep -l -E '"text-stats"|text-stats:' -- apps packages scripts package.json 
 
 Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs`、3 个 `package.json`、`project-plugins.ts`、`palette.ts`、`icons.ts`、`catalog.ts`，加 `demo-plugin-seed.ts`（`palette.ts`、`icons.ts`、`catalog.ts` 三处按插件手写的名单（`MW_PLUGINS`、`PLUGIN_ICON`、`PLUGIN_NAMES`）已随 PG-075 删除，现在是 2026-10-25 起的 9 个：插件的图标是视图的 `icon`，tab 组的颜色是视图的 `hue`，两者都写在 Manifest 里，设计系统不再保留插件名单。）（原来还有 `coding-surface.ts`，宿主里写死的伙伴页渲染分支，PG-036 C9 已删）。原来还有 `workspace-plugin-bindings.ts`（13 行的默认连线表），W4-03 改为各输入口在 Manifest 里声明 `default_source`，宿主的 `plugin-default-bindings.ts` 只读声明。W5-02 PR-1a 起目录条目在包自己的 `registration.ts` 里、生成的 `builtin-plugins.ts` 不手写，这一项不再是包外一处。原来 Coding 与 Files 两个包点名过它（嵌入声明和客户端），属于它与 Coding 的伙伴关系，不计；第 06 批起 Files 退役、Coding 也不再嵌入它，资料经平台读取。
 
-**个人（Home 级）插件与纯平台 Shelf**：Home 级插件（如 Issue、Todo、Jelly、Cognia、Images）在目录的实际 runtime 声明上由唯一 `HomePluginHost` 装配（待统一工作分区批 108 迁为标准分区插件），与项目执行器共用 `services.database`、`services.model`、指令与可信提供方规则，Home 私有 KV 在完整的安装库。Shelf 已于第 44B 批彻底剥离插件壳收归纯平台模块 `modules/shelf`（`system.shelf`，路由 `/api/platform/shelf/…`，由运行时作为平台部件托管，不再有插件安装记录、双实例或常开），不再作为插件样本；Characters 也早已并进宿主和 `modules/characters`（[RUNTIME-MIGRATION.md](RUNTIME-MIGRATION.md) 第 5.4 节，CHR-1）。Home 当前接线与工程证据按防腐 spec §10.2 核对。
+**统一分区插件与纯平台 Shelf**：所有有状态内置插件（含 Issue、Todo、Jelly、Cognia、Images、Feed、Goals、Inbox、Schedule、Coding 等）已全部迁为标准统一分区插件（Manifest `databases.partition`，独立 WAL 分区库 `<分区根>/libraries/<plugin_uuid>.db`，个人空间统一位于 `projects/personal/`），由唯一 `PartitionPluginHost` 装配，旧 `HomePluginHost` 与 Home 级插件已彻底移除。Shelf 已剥离插件壳收归纯平台模块 `modules/shelf`（`system.shelf`，路由 `/api/platform/shelf/…`，由运行时作为平台部件托管，不再有插件安装记录、双实例或常开），不再作为插件样本；Characters 亦已并入宿主和 `modules/characters`（[RUNTIME-MIGRATION.md](RUNTIME-MIGRATION.md) 第 5.4 节，CHR-1）。Manifest 同步支持 Opt-In 的 `file_handlers`（文件拖放/导入处理）、`ui.icon`（随包 SVG 经 `C-05` 净化）与 `toolbar_actions`（顶栏快捷动作），其余多插件聚合场景由现有动作角色、`services.due`、`ui.views` 与 `settings_entries` 承担。
 
 **历史目标推演：1（另需 SSOT 文档一行）。** 新增一个内置插件 = 自己的包 + `scripts/workspace-packages.mjs` 一条登记，另需 SSOT 的 owner 文档一行；门禁名单从生成登记读取，不手加。其余由声明产生，下面五项都做到才是 1：
 
@@ -88,9 +88,9 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 
 **怎么加**：作者用 `tooling/plugin-cli` 的四条命令：`create`、`dev`、`pack`、`install`（`tooling/plugin-cli/src/cli.ts`，BLIND-13）。本机试跑用 `molis-work plugin dev <源码目录>`（默认新的临时状态目录、授予 Manifest 声明的全部权限），在隔离目录里 `import()` 源码，不进用户的 Home，授权也「不是 OS sandbox」。手册：`docs/platform/PLUGIN-DEVELOPMENT.md`「创建和运行」「打包」。
 
-**现在**。作者改本仓库 0 处。设置里的「安装插件包」先用 `plugins.install.preview` 验证包并展示发布者、声明和所需权限。本人确认后由 `plugins.install.confirm` 安装（发布者不固定、不撤销），插件经 Runtime 在独立沙箱进程运行。开发目录的试跑仍走上面的隔离加载路径。安装拒绝见 S-84。[设置入口](../../apps/workbench/src/settings-plugins.ts) · [安装服务](../../apps/local-host/src/plugin-install-service.ts) · [原信任设计](THIRD-PARTY-PLUGINS.md)
+**现在**。作者改本仓库 0 处。设置里的「安装插件包」先用 `plugins.install.preview` 校验包并展示作者展示文字、声明和所需权限（支持装入普通项目及个人空间 `projects/personal/`，个人空间带全项目运行提示）。本人确认后由 `plugins.install.confirm` 安装（无运行期发布者签名、固定或版本号），插件经 Runtime 在统一 `ExtensionHost`（macOS + Linux，`execution: "sandbox"`）运行，授权收口至 `<Home>/home/home.db` 统一权限服务并长期有效。开发目录的试跑仍走隔离加载路径。安装拒绝见 S-84。[设置入口](../../apps/workbench/src/settings-plugins.ts) · [安装服务](../../apps/local-host/src/plugin-install-service.ts) · [第三方插件安装与运行模型](THIRD-PARTY-PLUGINS.md)
 
-**目标**。作者改本仓库 0 处，本地签名包已达该口径。面向第三方的上架与审核仍按 BL-058 跟踪。
+**目标**。作者改本仓库 0 处，本地代码包与内容包（含 `file_handlers`、`ui.icon`、`toolbar_actions` 等 Opt-In Manifest 块）已达该口径。面向第三方的独立远程市场与审核仍按 BL-058 跟踪。
 
 ### 3.3 服务集成
 
@@ -207,7 +207,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 
 ### 3.14 界面语言
 
-**现行（2026-11-11 第 16 批 #2031 切换后）：** 文字主人各自拥有语言文件 `locales/<语言>.json`。插件在 Manifest 的 `ui.locales` 声明；平台主人（工作台 `apps/workbench/resources/locales/`、im-ui `packages/im-ui/resources/locales/`）在 `packages/design-system/resources/registry.json` 的 `locale` 行登记。加一种语言：该主人加一份语言文件（插件再加 `ui.locales.available` 一个词）；平台主人还要按 [A 段设计稿 §1.4](../../specs/font-and-skin-system/a-section-contract.md#14-日常改动各动几处) 的登记、测试名单、`files` 清单一起改。`WEB_LOCALES` 与 `ActionLocale` 已由语言描述驱动（`ActionLocale = UiLanguageTag`；`WEB_LOCALES` 从 `WORKBENCH_LANGUAGES` 聚合，见 `apps/workbench/src/i18n.ts:11-12`），旧的按主人聚合的 `*_EN` 词典（含已删除的工作台旧聚合词典 28 个文件）已删除，不再按 `locale === "en"` 分支取词。加语言仍要跑 `pnpm health:check`（`scripts/gates/translations.mjs`）和 `tests/workbench-language.e2e.test.ts`。
+**现行（第 16 批切换后）：** 文字主人各自拥有语言文件 `locales/<语言>.json`。插件在 Manifest 的 `ui.locales` 声明；平台主人（工作台 `apps/workbench/resources/locales/`，原独立 `packages/im-ui` 已删除）在 `packages/design-system/resources/registry.json` 的 `locale` 行登记。加一种语言：该主人加一份语言文件（插件再加 `ui.locales.available` 一个词）；平台主人还要按 [A 段设计稿 §1.4](../../specs/font-and-skin-system/a-section-contract.md#14-日常改动各动几处) 的登记、测试名单、`files` 清单一起改。`WEB_LOCALES` 与 `ActionLocale` 已由语言描述驱动（`ActionLocale = UiLanguageTag`；`WEB_LOCALES` 从 `WORKBENCH_LANGUAGES` 聚合，见 `apps/workbench/src/i18n.ts:11-12`），旧的按主人聚合的 `*_EN` 词典（含已删除的工作台旧聚合词典 28 个文件）已删除，不再按 `locale === "en"` 分支取词。加语言仍要跑 `pnpm health:check`（`scripts/gates/translations.mjs`）和 `tests/workbench-language.e2e.test.ts`。
 
 **以下「怎么加」「现在」「第 14 批之后」三段是第 16 批切换前的历史记录**，保留作迁移史料，不再作现行做法。
 
@@ -230,7 +230,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 | 能力 | 文件 | 平台情况 |
 | --- | --- | --- |
 | 常驻服务 | `apps/local-host/src/installer/web-service-platform.ts`、`web-service-detection.ts`、`web-service-process.ts`、`scripts/start.mjs`（4） | 全靠 `launchctl`；非 darwin 时 `detectWebService` 返回 `unsupported`（「当前系统尚未提供 Molis Work 常驻服务集成」） |
-| 装好的插件代码的 ExtensionHost | `apps/local-host/src/extension-host/launch.ts`（1） | `extensionHostLaunch` 非 darwin 直接抛 `extension_host.unsupported_platform`（失败即关闭） |
+| 装好的插件代码的 ExtensionHost | `apps/local-host/src/extension-host/launch.ts`（1） | macOS（Seatbelt + Node `--permission`）与 Linux（Node `--permission`）均已支持同一单 `ExtensionHost` 进程；其他平台（如 `win32`）抛 `extension_host.unsupported_platform`（失败即关闭） |
 | 素材原生组件 | `apps/local-host/src/material-native.ts`、`apps/local-host/native/materials/build.mjs`（2；Swift 源码 `MolisMaterial.swift` 另算） | 非 darwin 报 `native_unavailable` |
 | 桌面外壳 | `apps/desktop/adapters/tauri/src/` 的 5 个 `*_macos.rs`；`apps/desktop/tooling/` 的 4 个 `*-macos-*.sh`；`apps/desktop/src-tauri/Cargo.toml`、`tauri.conf.json`（11） | 只有 macOS |
 
@@ -262,7 +262,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 
 **F2 Coding 质量保证**（`specs/coding-quality-assurance/spec.md`：自检、交叉评审、对抗评审，设置放在 Coding，结论写回关联 Goal 的事件）。
 
-- 现行库与运行接入成本为包外 0 处。Coding 的表与版本由自己的 `databases.project` 声明，项目监督器按 Coding 的 `registration.project_runtime` 装配。宿主的项目库基线只管宿主和 Module 的表，旧的 `codingPorts` 装配已撤。设置贡献、给 Goals 的公开动作消费声明与角色指令按原需求在 Coding 包内处理。[库声明](../../plugins/native/coding/src/database.ts) · [Runtime 登记](../../plugins/native/coding/src/registration.ts)
+- 现行库与运行接入成本为包外 0 处。Coding 的表由自己的独立 WAL 分区库声明（`databases.partition`，无版本升级段），统一由 `PartitionPluginHost` 按 Coding 的 `registration.project_runtime` 装配（旧 `databases.project` 已删除）。宿主的项目库基线只管宿主和 Module 的表，旧的 `codingPorts` 装配已撤。设置贡献、给 Goals 的公开动作消费声明与角色指令按原需求在 Coding 包内处理。[库声明](../../plugins/native/coding/src/database.ts) · [Runtime 登记](../../plugins/native/coding/src/registration.ts)
 
 **F3 新的外部服务（自带 OAuth，GitHub、Gmail 形）**（来源：BL-060、BL-061）。
 
@@ -290,7 +290,7 @@ Text Stats 原来的 12 个文件是：上表的 `scripts/workspace-packages.mjs
 
 **F6 调用诊断**（合同包里的 `platform/observability` 占位子路径已在 W2-01 删除；[`docs/platform/CONTRACTS-AND-OPERATIONS.md`](../platform/CONTRACTS-AND-OPERATIONS.md) 写明独立的观测包还是计划、尚未创建；路线 W3-01 的调用编号）。
 
-- 现在（推演，约 13）：内核给每次调用编号（`packages/kernel/src/action-settlement.ts` 的 `bindCall`、`packages/contracts/src/platform/actions.ts` 的 `call_id`）2；六类入口各自带出编号：Web（`apps/local-host/src/web-server.ts`）、MCP（`apps/local-host/src/mcp-request-lifetime.ts`）、助理（`apps/local-host/src/assistant/assistant-authority.ts`）、Agent 工具（`apps/local-host/src/agent-host-composition.ts`）、CLI（`apps/local-host/src/cli-project.ts`）、调度（`apps/local-host/src/web-project-schedulers.ts`）6；调用记录 `apps/local-host/src/action-call-log.ts` 1；诊断界面：调用记录 `apps/local-host/src/web-capabilities.ts`、`apps/workbench/src/settings-capability-library.ts`，「设置 › 诊断」按编号查找 `apps/local-host/src/web-call-diagnostics.ts`、`apps/workbench/src/settings-call-diagnostics.ts` 4。`apps/local-host/src` 里已经没有 `console.*` 调用，日志统一走 `hostLog`（`apps/local-host/src/host-log.ts`，W5-13）。
+- 现在（推演，约 13）：内核给每次调用编号（`packages/kernel/src/action-settlement.ts` 的 `bindCall`、`packages/contracts/src/platform/actions.ts` 的 `call_id`）2；六类入口各自带出编号：Web（`apps/local-host/src/web-server.ts`）、MCP（`apps/local-host/src/mcp-request-lifetime.ts`）、助理（`apps/local-host/src/assistant/assistant-round-actions.ts`）、Agent 工具（`apps/local-host/src/agent-host-composition.ts`）、CLI（`apps/local-host/src/cli-project.ts`）、调度（`apps/local-host/src/web-project-schedulers.ts`）6；调用记录 `apps/local-host/src/action-call-log.ts` 1；诊断界面：调用记录 `apps/local-host/src/web-capabilities.ts`、`apps/workbench/src/settings-capability-library.ts`，「设置 › 诊断」按编号查找 `apps/local-host/src/web-call-diagnostics.ts`、`apps/workbench/src/settings-call-diagnostics.ts` 4。`apps/local-host/src` 里已经没有 `console.*` 调用，日志统一走 `hostLog`（`apps/local-host/src/host-log.ts`，W5-13）。
 - 补什么：W3-01（编号贯通）、W3-02（一个错误模型）；W5-13（结构化日志）在宿主里已铺好，见上一条。这些是一次性铺设，不是每个功能都付的成本。界面形态按用户 2026-10-08 的决定 #5（`specs/archive/repository-anti-corruption/spec.md` §1「调用编号是否上界面」，PR #312）：错误详情里显示可复制的短编号，「设置 › 诊断」按编号列出最近的调用。**再推演：3**（面板、导出路由、登记一项）。
 
 ### 4.3 补充的扩展点（不在 §10 的 87 片内，待用户并入路线时定）

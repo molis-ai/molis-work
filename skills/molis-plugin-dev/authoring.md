@@ -92,19 +92,19 @@ Run `molis-work plugin pack <source-directory> [<bundle.json>]` to check and bun
 
 Packages have **no version number and no cryptographic signature**. Keep the same `plugin_uuid` when replacing content: the Host compares full package digests — identical bytes reuse the install; changed bytes ask the person to confirm replacement once; a replacement with a changed `databases` declaration is refused (`plugin.upgrade_validation_failed`) and should be published as a new plugin with a new UUID.
 
-The package provides its author display label in `publisher.publisher_id` (replacement reviews display both old and new labels if changed, show existing data/permissions/connected accounts taken over, and offer an uninstall-first option). Only the application's bundled catalog attaches an official badge.
+The package provides its author display label in `publisher.publisher_id` (replacement reviews display both old and new labels if changed, show existing data/permissions/connected accounts taken over, and offer an uninstall-first option). Install confirmation cards show exactly **three source states** — **Created by you**, **Built into Molis Work**, or **Installed from package** — while the package's self-reported author label stays secondary metadata and is never promoted into a trust badge (only the application's bundled catalog attaches an official badge). Pages never hardcode business or display ceiling numbers — always read single-source constants exported by `@molis-ai/molis-work-contracts`.
 
 ```bash
 "$molis_cli" plugin pack "$plugin_dev_dir/sample" "$plugin_dev_dir/sample.bundle.json"
 "$molis_cli" plugin install "$plugin_dev_dir/sample.bundle.json"
 ```
 
-`install` accepts a bundle or source directory and installs in one step through the resident Host (defaulting to Personal Space when no project ID is given). Skills-only packs (`pack-content.json` + `skills/`) use the same `pack` command. [Package methods](#package-methods) · [Package format](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件包格式与安装)
+`install` accepts a bundle or source directory and installs in one step through the resident Host (defaulting to Personal Space at `<home>/projects/personal/` when no project ID is given; external code packages are allowed in Personal Space with an explicit install warning that the plugin runs across all projects). Skills-only packs (`pack-content.json` + `skills/`) use the same `pack` command. [Package methods](#package-methods) · [Package format](../../docs/platform/PLUGIN-DEVELOPMENT.md#插件包格式与安装)
 
 ## Lifecycle, Permanent Grants & Versionless Replacement
 
 - **States & fault isolation**: `installed` → `running` / `disabled` / `crashed` / `quarantined` / `uninstalled`. All plugins run in the single isolated ExtensionHost (secrets, DBs, and grants stay in `local-host`, `C-02`); one plugin failing never disables another or overwrites user prompts.
-- **Uninstall and reinstall NEVER clear long-lived grants (Decision 70)**: Uninstalling keeps published Artifacts/Signals and **never deletes `UnifiedPermissionService` grants**, even when clearing business data. Grants key by stable plugin UUID and remain permanent across restarts, upgrades, branch changes, and reinstalls until `once` expires or the person manually revokes them (`C-09`, stopping writes immediately). Consents left by uninstalled plugins appear under **Settings › Permissions & Grants** for one-click revocation.
+- **Uninstall and reinstall NEVER clear long-lived grants**: Uninstalling keeps published Artifacts/Signals and **never deletes `UnifiedPermissionService` grants**, even when clearing business data. Grants key by stable plugin UUID and remain permanent across restarts, upgrades, branch changes, and reinstalls until `once` expires or the person manually revokes them (`C-09`, stopping writes immediately). Consents left by uninstalled plugins appear under **Settings › Permissions & Grants** for one-click revocation.
 - **Data retention**: Kept partition data belongs to the plugin UUID; reinstalling the same UUID takes over kept data unless the person cleared data during uninstall.
 
 ### Pre-Publish Checklist (Hard Floors vs Non-Interference Guidance)
@@ -115,7 +115,7 @@ The package provides its author display label in `publisher.publisher_id` (repla
 <a id="testing"></a>
 ## Testing
 
-Every test targets a real contract, transition, or failure mode. Source-tree plugin and module tests follow **Physical Isolation** and the **T0 / T1 / T2** cadence (Decision 85; [PARALLEL-DEVELOPMENT.md](../../docs/system/PARALLEL-DEVELOPMENT.md)):
+Every test targets a real contract, transition, or failure mode. Monorepo plugin and module tests follow **Physical Isolation** and the **T0 / T1 / T2** cadence ([PARALLEL-DEVELOPMENT.md](../../docs/system/PARALLEL-DEVELOPMENT.md)):
 
 ### Physical Isolation (`createIsolatedPluginHarness`)
 
@@ -172,7 +172,7 @@ harness.reset();
 <a id="package-methods"></a>
 ## Package Text Assets & Extended Declarations
 
-Package roles live in Manifest `agent` (`roles`, `prompts`, `subagents`) using the exact same parser as built-in plugins. Every prompt in `agent.prompts` requires `prompts/<prompt_id>.md` (and `prompts/<prompt_id>.<lang>.md` for additional `ui.locales.available` locales) as UTF-8 text with no platform length ceiling (even empty text is accepted; undeclared prompt files are refused). `methods` require `skill_id`, `description`, `applies_to`, and `skills/<skill_id>/SKILL.md` (`tools` narrows role capabilities). Pure text declarations never grant execution, directory, or tool authority; user prompt overrides persist separately and take effect immediately.
+Package roles live in Manifest `agent` (`roles`, `prompts`, `subagents`) using the exact same parser as built-in plugins. Every prompt in `agent.prompts` requires a **single-source English Markdown file** `prompts/<prompt_id>.md` as UTF-8 text with no platform length ceiling (reply language is injected once by the Host; never split prompts into per-language files; undeclared prompt files are refused). `methods` require `skill_id`, `description`, `applies_to`, and versionless `skills/<skill_id>/SKILL.md` (`tools` narrows role capabilities). Pure text declarations never grant execution, directory, or tool authority; user prompt overrides persist separately and take effect immediately.
 
 ### Adding Judgments, Reviews & Searchable Artifacts to Any Package
 

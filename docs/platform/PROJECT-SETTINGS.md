@@ -73,4 +73,4 @@ Workspace 不再进入产品 catalog 或启动图，也没有 navigator view。�
 
 新增设置先明确范围（项目/个人/会话）、唯一 owner、读者和写入入口；有实际跨插件需求时添加具名、定型、单独授权的 capability。不要把所有页面字段自动变成可读项目设置。
 
-验证入口：`tests/current-project-settings.test.ts`（权限、隔离、没有浏览选择），`tests/project-directories.test.ts`（目录动作、只读 / 可读写、默认工作目录），`tests/project-directories-read-only.test.ts`、`tests/security-invariants-directory-read-only.test.ts`（只读文件夹拒写），`tests/default-output-first-use.test.ts`（默认位置第一次用到才建），`tests/system-materials-actions.test.ts`、`tests/side-materials-reader.e2e.test.ts`、`tests/git-product-http.test.ts`（实际消费与恢复），`tests/project-workspaces-settings.e2e.test.ts`、`tests/project-settings-navigation.e2e.test.ts`（真实设置操作）。
+验证入口：`tests/current-project-settings.test.ts`（权限、隔离、没有浏览选择），`tests/project-directories.test.ts`（目录动作、只读 / 可读写、默认工作目录），`tests/project-directories-read-only.test.ts`、`tests/security-invariants-directory-read-only.test.ts`（只读文件夹拒写），`tests/default-output-first-use.test.ts`（默认位置第一次用到才建），`tests/system-materials-actions.test.ts`、`tests/git-product-http.test.ts`（实际消费与恢复）。

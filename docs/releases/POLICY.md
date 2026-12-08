@@ -10,7 +10,7 @@ Molis Work 只有一个产品版本，每次发布都带发布说明、CHANGELOG
 
 ## 发行配置
 
-构建脚本、macOS 发行工作流和宿主使用同一份[发行配置](../../apps/local-host/src/release-profiles.json)。运行 `node tooling/release/profile.mjs --profile dev --check` 或将 `dev` 换成 `test`、`release`，查看缺项与重复配置。开发档沿用本机 Auth 与测试应用。随包插件按插件 UUID 与整包摘要登记，构建与发版都不读发布者密钥（决定 70）。发行档的缺项按[发行批](../../specs/post-anticorruption-roadmap/reference/release-batch.md)逐项接入。自有版本继续由版本表生成。
+构建脚本、macOS 发行工作流和宿主使用同一份[发行配置](../../apps/local-host/src/release-profiles.json)。运行 `node tooling/release/profile.mjs --profile dev --check` 或将 `dev` 换成 `test`、`release`，查看缺项与重复配置。开发档沿用本机 Auth 与测试应用。随包插件按插件 UUID 与整包摘要登记，构建与发版都不读发布者密钥（决定 70）。发行档的缺项按[发行批](../../specs/post-anticorruption-roadmap/reference/release-batch.md)逐项接入。
 
 ## 1. 一个产品版本和它的载体
 
@@ -26,7 +26,7 @@ Molis Work 只有一个产品版本，每次发布都带发布说明、CHANGELOG
 | --- | --- | --- | --- |
 | 根包 | `package.json` | 产品版本的来源；发布核对从这里读产品版本 | 脚本 |
 | 桌面端、Tauri | `apps/desktop/src-tauri/tauri.conf.json`、`Cargo.toml`、`Cargo.lock` 里的 `molis-work-desktop` | 等于产品版本 | 脚本 |
-| 写在代码里的一处 | `apps/local-host/src/product-version.ts` 的 `PRODUCT_VERSION`。宿主报出产品版本的每个地方都从它取，不另写一份：Feed 的 User-Agent 与它和搜索运行时交给搜索证据层的 `app.version`、MCP 客户端（`connector-mcp.ts` 的两处 `Client`）的版本、Codex 会话传输的 `clientInfo.version`（`horizontal/runtime-host` 不持有版本，宿主在 `session-runtime-resources.ts` 以 `clientVersion` 选项传入）。新增要报出产品版本的地方，导入这个常量，不在脚本里再加一条载体 | 等于产品版本 | 脚本 |
+| 写在代码里的一处 | `apps/local-host/src/product-version.ts` 的 `PRODUCT_VERSION`。宿主报出产品版本的每个地方都从它取，不另写一份：Feed 的 User-Agent 与它和搜索运行时交给搜索证据层的 `app.version`、MCP 客户端（`apps/local-host/src/connectors/mcp-transport.ts` 的 `Client`）的版本、Codex 会话传输（`apps/local-host/src/sessions-codex-rpc.ts`）的 `clientInfo.version` 与观测/能力包上报。新增要报出产品版本的地方，导入这个常量，不在脚本里再加一条载体 | 等于产品版本 | 脚本 |
 | 发布说明与 CHANGELOG | `docs/releases/v<版本>.md`、`docs/releases/CHANGELOG.md` 里的 `[<版本>]` 一节 | 当前产品版本两者都有；CHANGELOG 第一节永远是 `[Unreleased]` | 脚本 |
 | 工作区包 | 每个 `pnpm-workspace.yaml` 列出的包 | 私有，版本固定 0.0.0；它们不单独发布，随产品一起构建 | 脚本 |
 | 各库的结构版本 | 参考 [CHECKLIST.md](CHECKLIST.md#3-各库版本表) | 开发前阶段一律固定为 `1`、原地修改 v1 基线、零升级段；1.0 对外发布起按阶段二启用逐版升级 | 开发规范（第 113 批 `113-2` G1 起不再由门禁强制） |
@@ -59,10 +59,10 @@ Molis Work 只有一个产品版本，每次发布都带发布说明、CHANGELOG
 
 产品版本不能告诉你一个 Home 能不能被某个构建打开，库版本和基线结构才能。每个库、每类文件的 owner、备份与卸载规则在 [docs/system/HOME-DATA.md](../system/HOME-DATA.md)。
 
-**开发前阶段规则（用户 2026-11-26 定）：**
+**开发前阶段规则（Clean v1，零迁移、零兼容）：**
 - 1.0.0 对外发布之前，零存量外部用户、零旧 Home 保留、零数据迁移、零历史读时兼容、零开发金样。
-- 所有持久化 SQLite 库、插件库与带版本文件一律固定版本 `1`（平台库的 `upgrades` 保持空，插件库没有升级段；第 113 批起不再由门禁强制，按开发规范守）；结构变动直接原地修改 v1 基线，版本或结构不符时直接拒绝打开（只有 `search/search.db` 这类可重建的派生索引清空重建）；旧本机开发 Home 直接删除并干净重建。
-- 通用升级引擎代码（Plan A）仅休眠保留在仓库中；存储升级链与合同读取兼容均统一自 1.0.0 首次装到开发机之外的版本起启用（见 [CONTRACT-CHANGES.md](../system/CONTRACT-CHANGES.md) 与 [升级连续性](../../specs/archive/upgrade-continuity/spec.md)）。
+- 所有持久化 SQLite 存储收敛为 4 个 Home 统一块（`home/home.db`、`observation/observation.db`、`search/search.db`、`sync/sync.db`）、分区主库与各插件独立 WAL 分区库（`<partition>/libraries/<plugin_uuid>.db`，个人空间位于 `projects/personal/`）。表结构采用幂等 `CREATE TABLE IF NOT EXISTS` 与单 Home 独占写锁（`C-12`），结构变动直接原地修改基线；旧本机开发 Home 直接删除并干净重建。
+- 原休眠期升级连续性与回滚引擎（Plan A）已彻底移除；跨设备多端同步的向前兼容遵循 Postel 宽容读与 additive-only 增列原则（见 [CONTRACT-CHANGES.md](../system/CONTRACT-CHANGES.md)）。
 
 ## 6. 交付状态与尚缺项
 
@@ -80,10 +80,10 @@ Molis Work 只有一个产品版本，每次发布都带发布说明、CHANGELOG
 - **主人（PG-016；第 113 批 X-1a 去掉信任等级）。** 跟不跟只问一件事：这段代码是不是宿主构建拥有的，不看插件是谁写的、谁签的、叫什么。宿主自己的代码登记的定义对象（`HOST_CODE_OWNERS.owns`，按对象身份认，`apps/local-host/src/host-code-owners.ts`）才跟（`PluginRuntime.install` 里 `assertInstallIdentity` 答「拥有」时交给 `recordToFollow`，改写是 `followHostBuild`，授权是 `hostBuildGrants`）；其余代码（装进来的包、创作台生成的、开发目录、测试与探针交来的）一律不跟，内容不同只能经本人确认的替换。插件的 Manifest、包和调用方的输入都写不出「我是宿主构建拥有的」；宿主构建拥有的定义不能是沙箱定义（`assertInstallIdentity`，`plugin.grant_denied`）。将来哪个随宿主发布的插件改成独立分发，宿主构建就不再拥有它，也就不再跟随。
 - **做什么。** 宿主构建拥有的插件启动时，只要它的安装记录（同一 `install_id`，也就是同一插件 UUID，状态不是已卸载）和当前构建的清单内容不同（摘要不同），就把记录改成当前构建的：`publisher_id`、`manifest_digest`、`selected_entrypoint`、`grants`、`updated_at`（`packages/plugin-runtime/src/install-rules.ts` 的 `recordToFollow` 与 `followHostBuild`）。记录的其余字段不动：`install_id`、`installation_generation`、`state`、`installed_at`、`retain_private_data`、`recovery_count`，所以私有数据、事件订阅、持久任务仍绑在这次安装上，不是卸载再重装。部署环境不能借启动改变（`plugin.state_invalid`），执行信任边界也不能变（`plugin.definition_conflict`）。
 - **授权。** 安装即授权（用户 2026-11-28 定）：安装时的一次同意给出 Manifest 声明的全部权限，Manifest 不写 `required`（SDK 的 `parsePluginManifest` 拒绝带它的声明）。全新安装持有清单声明的全部（`hostBuildGrants`），条目自己的 `grants` 不看；跟随新构建时授权改成新清单声明的全部，不再声明的去掉、新声明的给上；记录持有的与构建声明不同时，下次启动恢复成声明的全部。本人没有逐项开关，不想让插件做某件事就停用或卸载它。Runtime 的 `runtime.grant` 只给宿主内部与测试收窄用。
-- **监督器。** 对宿主构建拥有的条目不恢复任何存档发行物（`directlyUsable` 恒为真）。当前构建的发行物照旧在启动时写进 `plugin_runtime_release_artifacts`，记录自己的摘要在表里总有一行（Schedule 提醒按它取插件的标题）。`upgradeCandidates()` 不列这些条目：它们启动时就跟上了，市场没有要确认的。
-- **其余插件。** 宿主构建不拥有的插件（装的、生成的）：内容相同就是同一份安装，内容不同只能经本人确认的替换（`upgradeCandidates()` 只答 `{ plugin_id, install_id }`），监督器在确认之前恢复存档的发行物，存档不在时 `plugin_release_artifact_missing`。已装包的替换若库声明不同，以 `plugin.upgrade_validation_failed` 拒绝，要改库就作为新插件（新 UUID）装。卸载时保留的数据属于插件 UUID，重装同一 UUID 就接着用。
+- **监督器。** 对宿主构建拥有的条目不恢复任何存档发行物（`directlyUsable` 恒为真），直接按当前宿主构建的注册定义与摘要运行，也不进入外部插件替换确认列表。
+- **其余插件。** 宿主构建不拥有的插件（装的、生成的）：内容相同就是同一份安装，内容不同只能经本人确认的替换（`upgradeCandidates()` 只答 `{ plugin_id, install_id }`）。要升级为不兼容的新形态时作为新插件（新 UUID，可选 `supersedes` 关联前代）安装；卸载时保留的数据与已授予的长期权限属于插件 UUID，同 UUID 重装平滑续用。
 - **不做迁移。** 跟随与替换都不跑插件代码做数据迁移，也没有插件库升级步骤；插件库只有一份幂等基线。开发前阶段不兼容的旧开发 Home 按检查清单第 4 节直接清空并干净重建。
-- **用例。** `tests/plugin-release-artifact.test.ts`（宿主构建拥有的清单内容变了就跟随，授权是新清单声明的全部，内置插件不进市场更新列表）；`tests/bundled-plugin-grants.test.ts`（全新安装持有声明的全部、收窄的记录下次启动恢复、宿主构建拥有的沙箱定义被拒）；`tests/plugin-upgrades.test.ts`（真实项目启动路径下内容不同的记录在启动时跟上）。
+- **用例。** `tests/bundled-plugin-grants.test.ts`（全新安装持有声明的全部、收窄的记录下次启动恢复、宿主构建拥有的沙箱定义被拒）与 `tests/plugin-declaration-rules.test.ts`（内置插件目录与声明核对）。
 
 ### 7.9 跟随算安装信任（ac-trust，PG-016）
 

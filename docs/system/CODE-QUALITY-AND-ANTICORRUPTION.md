@@ -21,14 +21,12 @@
 CI 中能挡合并的七道护栏（详见 [`tooling/gates/README.md`](../../tooling/gates/README.md) 与 [`scripts/gates/README.md`](../../scripts/gates/README.md)）：
 
 1. **密钥扫描**（`pnpm secrets:check`，守 `C-02`）：新增行禁止出现 API Key、令牌、私钥、JWT 或凭据字面量。
-2. **安全不变量与测试覆盖**（`pnpm health:check`）：`docs/system/security-invariants/` 每条记录点名的测试文件、标题片段、CI 覆盖（含 macOS 专用片段与桌面 Rust `#[test]`）与代码路径必须真实存在。
-3. **包边界与运行隔离**（`pnpm boundary:check`）：依赖方向单向无环、禁止跨包 deep import、全仓仅用 `node:sqlite` 禁 `better-sqlite3`、受限插件禁直接引入 `child_process`/`fs`/`module`、平台源码不 import 插件包、动作合同无运行时循环、`artifacts` 平台 UI 边界、插件包完整性自检。
-4. **数据库表归属**（`pnpm health:check`）：一张表只由建它的包读写，特例仅限 `tooling/gates/table-owners.json`（双向核对，不再命中即失败）。
-5. **测试证据有效**（`pnpm health:check`）：单测试进程绝对零 `src` + `dist` 双加载；禁止两参数字符串或 `undefined` 的 `assert.throws` / `assert.rejects`（`F-TEST-03`）。
-6. **生成物、vendored 来源与界面词一致**（`pnpm health:check`）：内置插件登记表与生成器输出一致；`vendor/**/*.tgz` 与 `.sha256` / `.provenance.json` 一致；所有声明语种的 `t(...)` 键与参数完整匹配。
-7. **平台代码不点名插件**（`pnpm health:check`）：平台源码（`apps`/`packages`/`horizontal`/`modules`/`server`）不得出现插件名、包名、`plugin_uuid` 或带插件前缀的动作/类名；主线现存遗留逐文件精确记在 `tooling/gates/platform-plugin-names.json`，名单外新增或单文件计数上升即失败，**只许降行或删行、绝不加行**。
+2. **包边界与运行隔离**（`pnpm boundary:check`）：依赖方向单向无环、禁止跨包 deep import、全仓仅用 `node:sqlite` 禁 `better-sqlite3`、受限插件禁直接引入 `child_process`/`fs`/`module`、平台源码不 import 插件包、动作合同无运行时循环、插件包完整性自检。
+3. **健康检查 8 项护栏**（`pnpm health:check`，见 `scripts/check-health-gates.mjs`）：① `security invariants`（`docs/system/security-invariants/` 点名测试存在、CI 真实执行且含 `if:` 条件校验、Rust `#[test]` 与代码路径存在）；② `table owners`（一张表只由建它的包读写，特例仅限 `tooling/gates/table-owners.json`）；③ `plugin names in the platform`（平台源码禁点名插件，`tooling/gates/platform-plugin-names.json` 只许删行降数、绝不加行）；④ `test import splits`（单测试进程绝对零 `src` + `dist` 双加载）；⑤ `refusal assertions`（禁两参数字符串或 `undefined` 的 `assert.throws`/`assert.rejects`，`F-TEST-03`）；⑥ `plugin registry`（内置插件登记表与生成器输出一致）；⑦ `vendored packages`（`vendor/**/*.tgz` 与 `.sha256`/`.provenance.json` 一致）；⑧ `interface words`（所有声明语种 `t(...)` 键与参数完整匹配）。
 
-配套 CI 阻断检查：`pnpm build` 与启动器严格 `tsc`、`pnpm test:contracts`、`pnpm test:security`（按 `test-selection` 选片并 fail-closed）、`tests/ci-product-subset.txt` 高信号产品子集（≤80 文件，fail-closed）、非 TS 零告警原生检查（`node scripts/gates/native-checks.mjs rust|swift|shell|python`），以及 UI 基线测试对设计令牌与动效曲线（`cubic-bezier` 字面量仅限设计系统基线）的断言。
+配套 CI 阻断检查：`pnpm build` 与启动器严格 `tsc`、`pnpm test:contracts`、`pnpm test:security`（Linux 安全分片含 Chrome 硬预检与 `--fail-on-all-skipped`，按 `test-selection` 选片并 fail-closed）、`tests/ci-product-subset.txt` 高信号产品子集（≤80 文件，fail-closed）、非 TS 零告警原生检查（`node scripts/gates/native-checks.mjs rust|swift|shell|python`），以及 UI 基线测试对设计令牌与动效曲线（`cubic-bezier` 字面量仅限设计系统基线）的断言。
+
+> 历史背景：原 `AGENTS.md` 中列举的退役编译期私有钩子（`pageClient`、`clientUses`、`personalTaskCaptureRoute`、`home_dock_default`、`default_enabled`、`surfaceAliases`、`searchRecordKinds`、`reopenRecord`、`clientAssetSpecifiers`、`settingsClient`、`PLUGIN_OFFERS`、`INTEGRATION_DRIVERS`）与退役门禁均已在第 113 批清零，严禁重新引入。
 
 ### 1.2 受控缩减清单与按需本机工具
 
@@ -44,7 +42,7 @@ CI 中能挡合并的七道护栏（详见 [`tooling/gates/README.md`](../../too
 ### 1.3 防线前移与单轮聚焦评审
 
 - 非 `C-01..C-12` 与真实物理/DoS 底线（`L5`）的质量规则，一律前移至开发规范、三套 Skill 与 Plugin Studio `Advanced Settings`（纯软指引，绝不在运行期强杀或拒载）。
-- 按决定 85/86，日常 PR 实行**单轮聚焦逐提交评审**，仅三项硬标准可阻断合入：① `C-01..C-12` 安全底线；② 枢纽文件写锁、Wave 0 冻结合同与跨包边界合规；③ 功能闭环、Zero Dead Code 与脆测删改依据合规（详见 [`repository-systematic-review.md`](../prompts/repository-systematic-review.md#pull-request-single-pass-focused-review-decisions-85--86)）。风格建议仅作非阻断备注，不打回重跑 CI。
+- 按决定 85/86，日常 PR 实行**单轮聚焦逐提交评审**，以下六类硬标准可阻断合入：① `C-01..C-12` 安全底线（含任何 `S-*` 或拒绝边界由拒变放须有用户明确出处并单列对照表）；② **运行期限制三问准入**（未通过三问的新拦截/强杀/弹窗/锁一律驳回）；③ **权限单链防嵌套**（严禁在 `UnifiedPermissionService` 外私建平行 `*-authority.ts` / TTL / 二次白名单）；④ **不干涉与平台零特例**（严禁替插件/用户做主、硬编码插件名/私有钩子/业务限额/固定轮询）；⑤ **枢纽文件写锁、Wave 0 冻结合同、跨包边界与零过渡脚手架**（禁向 `contracts` 塞临时布尔/标志或建全局 `Map`/`WeakMap` 过渡胶水）；⑥ **功能闭环、Zero Dead Code 六项清单（实现/胶水/开关/错误码/三语词条/旧不变量与脆测）与脆测防滑坡合规**（详见 [`repository-systematic-review.md`](../prompts/repository-systematic-review.md#pull-request-single-pass-focused-review-decisions-85--86)）。风格建议仅作非阻断备注，不打回重跑 CI。
 
 ---
 
@@ -55,6 +53,7 @@ CI 中能挡合并的七道护栏（详见 [`tooling/gates/README.md`](../../too
 - **一个文件、一个类只承担一个清晰的变化原因**；每项业务事实在全仓只有一个写主人（见 [`docs/SSOT-MATRIX.md`](../SSOT-MATRIX.md)）。
 - **方法留在数据与规则的 owner 包内**，不复制到调用方、页面或聚合路由。
 - **跨模块只走公开合同与窄口 Port**，依赖方向严格单向无环，严禁 deep import 他包内部实现（详见 [`PACKAGE-BOUNDARIES.md`](PACKAGE-BOUNDARIES.md) §1–§2）。
+- **并发请求去重（in-flight dedupe）安全铁律**：多调用方复用同一在途 Promise 前，**必须先同步完成当前调用方的权限、范围、撤权与 `AbortSignal` 核验**；底层取消采用引用计数（仅当所有等待者都取消时才中止底层操作），严禁单方取消连坐同伴或将有权限者的结果泄漏给无权限/已撤权的第二调用方（`C-09`/`C-11`）。
 - **内核两半隔离**：`packages/kernel` 核心不导入、不转出情境排序（`contextual.ts` 走子入口 `@molis-ai/molis-work-kernel/contextual`）；情境排序保持纯函数，不做 I/O、不持有模块级可变状态、不点名插件或能力 ID。
 
 ### 2.2 各层职责禁区
@@ -65,7 +64,7 @@ CI 中能挡合并的七道护栏（详见 [`tooling/gates/README.md`](../../too
 | **工作台与前端 UI**（`apps/workbench`、插件界面） | 呈现、交互、发起动作、响应 `onRefresh` | 承担领域状态转换、私自做权限裁决、用未登记 DOM `CustomEvent` 跨模块通信（须同 PR 登记于 `packages/contracts/src/platform/dom-events.ts`） |
 | **Store / Repository** | 本主人的单库读写、事务与幂等保证 | 发网络请求、调模型、做产品策略决策、跨主人直查 SQL、跨库同提交；Module 公开入口不新增 `*Repository` / `*Store` 导出 |
 | **平台产品服务**（`horizontal/*`） | 持有跨插件策略与本服务机制记录，向主人现读对象事实 | 拥有或改写 Module / 插件的业务事实、替业务对象决定领域状态 |
-| **插件**（`plugins/*`） | 拥有自身业务事实与 UI，按 Opt-In Manifest 接入平台 | 重复造平台已有机制（动作目录、权限、主线、验收、搜索、记忆、终端底层等）、导入他插件实现或 Store、依赖 `packages/storage` 或私有 UI 包（`design-system` / `im-ui` / `ui-host`） |
+| **插件**（`plugins/*`） | 拥有自身业务事实与 UI，按 Opt-In Manifest 接入平台 | 重复造平台已有机制（动作目录、权限、主线、验收、搜索、记忆、终端底层等）、导入他插件实现或 Store、依赖 `packages/storage` 或私有 UI 包（`design-system` / `ui-host`） |
 | **公共合同**（`packages/contracts`） | 公开类型、Schema 与无副作用小函数（显式子路径导出） | 依赖实现包/数据库/网络、承载运行时状态机、用根 barrel 重新聚合全部子路径 |
 | **公共 SDK**（`packages/plugin-sdk`） | 外部作者与平台共用的稳定 API 与运行时工具 | 依赖 `packages/contracts` 之外的任何工作区私有包 |
 
@@ -113,15 +112,16 @@ CI 中能挡合并的七道护栏（详见 [`tooling/gates/README.md`](../../too
 
 ### 4.1 能力一次注册与平台-插件彻底解耦
 
-- **能力注册一次**：所有对外能力经共同动作目录（`ActionDefinition`）注册一次，UI、Agent、工作流与 MCP 共享同一执行与授权路径；可信身份一律来自 `ActionCallContext`，不从输入读取；等待模型或外部服务的动作声明 `scheduling: "concurrent"` 并在 `beforeEffect()` 复核后提交。
+- **能力注册一次**：所有对外能力经共同动作目录（`ActionDefinition`）注册一次，UI、Agent、工作流与 MCP 共享同一执行与授权路径；可信身份一律来自 `ActionCallContext`，不从输入读取；等待模型或外部服务的动作声明 `scheduling: "concurrent"`，返回后先过 `beforeEffect()` 守住 `C-09` 取消/撤权止写（**不以单人 CAS 阻断本机保存**；单机并发编辑走三方合并/并排保留，仅 `C-12` 云端同步与受保护本人决定核精确版本）。
 - **新内置插件唯一装配路**：在自己包的 `src/registration.ts` 声明 `registration` 并在 `package.json` 写 `"molis-work"` 块，运行 `node scripts/generate-plugin-registry.mjs` 生成登记表，不手改宿主或工作台名单（详见 [`EXTENSION-POINTS.md`](EXTENSION-POINTS.md) 与 [`skills/molis-plugin-dev/host.md`](../../skills/molis-plugin-dev/host.md)）。
 - **平台零插件硬编码与 Opt-In Manifest**：在全部 `S01..S22` 多插件聚合与协作场景中，平台只提供统一协议与基础设施原语；插件通过可序列化 Manifest 按需（Opt-In）接入，未声明即零参与、零唤醒、零副作用。平台源码严禁点名具体插件或新增仅服务少数内置插件的编译期私有钩子。
 
 ### 4.2 不干涉原则、主权归属与三问准入
 
-- **刷新与业务限额主权归插件**：平台只守 `C-01..C-12` 硬安全底线与真实物理/DoS 安全底线（`L5`），不强加业务大小、条数、长度、载荷、速率或固定轮询周期上限，不静默截断业务数据；分页、流式与 `BlobHandle` 原语由平台提供，具体策略由插件声明与控制。
-- **运行期限制三问准入**：任何 PR 新增运行期拦截、超时强杀、确认弹窗、只读锁或前置条件，必须同时满足三条，否则驳回：① 直接守卫 `C-01..C-12` 或防不可逆外部损毁；② 无法前移至开发规范、Skill 或创作台 `Advanced Settings`；③ 无法用「默认宽松放行 + 即时生效 + 一键撤销/温和提醒」替代（[`AGENTS.md`](../../AGENTS.md)「硬约束」）。
-- **唯一 UUID 与去无意义版本号**：插件以唯一 `plugin_uuid` 识别并允许同名（助理发现返回全部候选交 AI 判断），升级视作安装新插件（按需可选 `supersedes` 轻迁移）；Skill、Character 与判断规则取消多版本发布与草稿/发布双态锁，保存即生效，防乱改由 `UnifiedPermissionService` 控制「谁能修改」。
+- **刷新与业务限额主权归插件，禁机械熔断**：平台只守 `C-01..C-12` 硬安全底线与真实物理/DoS 安全底线（`L5-01..L5-16`，其中 `L5-15` 仅保留观测库 64 MiB 磁盘容量与 90 天滚动清理，无每日条数硬顶），不强加业务大小、条数、长度、载荷、速率或固定轮询周期上限，不静默截断业务数据；分页、流式与 `BlobHandle` 原语由平台提供，具体策略由插件声明与控制。**不对命令或插件查询设机械业务墙钟/内存强杀**（仅宿主同步等插件回答保留 30s `L5` 防主线程死锁；保留随时手动停止与久跑提醒）；重复调用与连续失败不自动中止 Run，将客观次数写入模型上下文并提示用户可一键停；流中途断线自动重试默认上限 2 次（可配）；存盘可回看产物不占 512 MiB 运行时内存共用池。
+- **运行期限制三问准入**：任何 PR 新增运行期拦截、超时强杀、确认弹窗、只读锁或前置条件，必须同时满足三条，否则驳回：① 直接守卫 `C-01..C-12` 或防不可逆外部损毁；② 无法前移至开发规范、Skill 或创作台 `Advanced Settings`；③ 无法用「默认宽松放行 + 即时生效 + 一键撤销/温和提醒」替代（[`AGENTS.md`](../../AGENTS.md)）。
+- **唯一 UUID、去版本号与 `asset:edit:<kind>:<id>`**：插件以唯一 `plugin_uuid` 识别并允许同名（助理发现返回全部候选交 AI 判断，`official` 不影响排序），升级视作安装新插件（按需可选 `supersedes` 轻迁移）；Skill、Character、Memory 与判断规则取消多版本发布与草稿/发布双态锁，保存即生效，修改权统一交由 `UnifiedPermissionService` 的 `asset:edit:<kind>:<id>` 控制（判断规则另守：持有管理许可的插件可新建/修改/停用，但删除仅限本人界面操作，正在使用的规则改成未填完时拒存）。
+- **两处并发编辑默认合并/两版都留**：整份写回类编辑禁止单人版本号硬拒：数据表按格合并（同格本人优先），问卷/演示/文档段落/笔记按基线三方合并，恰改同一条目/同一行时保留本人版并紧邻附加另一版、用结构化字段记三语「另一处的修改」（不拼进标题/正文）；页面可带 `read_version` 供服务端算三方合并基线，AI/外部工具不强制带版本，绝不因 409 拒存本机编辑或丢弃付费 AI 成果。
 
 ### 4.3 开发前阶段零兼容与 Zero Dead Code
 
@@ -136,7 +136,7 @@ CI 中能挡合并的七道护栏（详见 [`tooling/gates/README.md`](../../too
 ### 5.1 TypeScript、动作契约与多语纪律
 
 - **严格编译基线**：所有工作区包继承根 [`tsconfig.base.json`](../../tsconfig.base.json)（`strict: true`、`noUnusedLocals: true`、`noUnusedParameters: true`、`noEmitOnError: true`），生产代码零错误通过构建与类型检查。
-- **动作输入与错误契约**：动作处理器输入优先使用 `InferActionInput<typeof schema>` 推导（`packages/contracts` 手写公开接口以 `inputSchemaFor` 证同形），不再新增处理器输入 `as` 强转；业务失败抛结构化 `ActionError(code, kind, details)`，错误码经 `defineErrorCodes` 声明并以所在包主人名作前缀，在出口按当前语言转译。
+- **动作输入与错误契约**：动作处理器输入优先使用 `InferActionInput<typeof schema>` 推导（`packages/contracts` 手写公开接口以 `inputSchemaFor` 证同形），不再新增处理器输入 `as` 强转；业务失败抛结构化 `ActionError(code, kind, details)`，错误码经 `defineErrorCodes` 声明并以所在包主人名作前缀，在出口按当前语言转译；插件拒绝文案键统一经单一白名单 `pluginMayNameTextKey(key, textPrefix)` 放行（只允许插件自有前缀及已登记 `common.error.<kind>` / `common.scene-mismatch.*` / `common.input-mismatch.*`，严禁裸信插件返回的任意 `common.*` 键）。
 - **多语与提示词纪律**：界面通过 `apps/workbench/resources/languages.json` 并行支持 `zh`/`en`/`ja` 及 N 语种，禁止新增二元 `zh`/`en` 分支、硬编码区域格式或按译文做逻辑判断；面向模型的提示词与工具说明保持稳定英文单份，回复语言由平台单点注入。
 
 ### 5.2 Biome 静态质量与原生检查
@@ -169,6 +169,91 @@ Biome（[`biome.jsonc`](../../biome.jsonc) 与 `tooling/gates/lint/*.grit`）作
 
 ---
 
+## 5.4 五大高频架构抉择正面模式（Good vs Bad）
+
+遇到下列五类高频架构抉择时，直接套用正面模式，避免退回旧防御性叠锁：
+
+### (a) 大载荷与长列表：游标分页 / 流式 / `BlobHandle`
+
+```ts
+// BAD: 一次性全表扫出并静默截断，或把大文件 base64 塞进 JSON 响应
+const rows = db.prepare("SELECT * FROM items").all().slice(0, 500);
+return { items: rows, fileBase64: readFileSync(path).toString("base64") };
+
+// GOOD: 游标分页 + 流式/BlobHandle 旁路，展示裁剪全归 CSS
+const page = pageByKey(db, { cursor: input.cursor, pageSize: input.page_size });
+const blob = await services.files.openReadStream(assetRef, { signal });
+return { items: page.items, next_cursor: page.next_cursor, blob_handle: blob.handle };
+```
+
+### (b) 跨模块 / 跨插件 / 跨时间授权：唯一 `UnifiedPermissionService` 薄三口
+
+```ts
+// BAD: 在定时/后台/工作流模块私建权限快照表、TTL 或二次白名单
+const grant = localAuthorityTable.get(pluginId);
+if (!grant || Date.now() > grant.expiresAt || !manifest.consumes.includes(target)) {
+  throw forbidden();
+}
+
+// GOOD: 极薄对接 UnifiedPermissionService 三口（check / recordGrant / onRevoked）
+const decision = await permissions.check({ scope, subject, capability, resourcePath });
+if (!decision.allowed) throw actionErrorFromDecision(decision);
+const off = permissions.onRevoked(subject, () => controller.abort());
+try {
+  return await runWork(controller.signal);
+} finally {
+  off();
+}
+```
+
+### (c) 并发编辑与取消止写：三方合并 / 并排保留 + `beforeEffect()`
+
+```ts
+// BAD: 单机保存强行按旧版本号 409 拒存，或丢弃已付费生成的 AI 草稿
+if (current.revision !== input.expected_revision) {
+  throw actionError("docs.conflict", "conflict"); // 阻断本人保存或丢 AI 稿
+}
+
+// GOOD: 先以 beforeEffect() 守 C-09 取消/撤权止写；本机并发按基线三方合并，冲突并排保留
+await ctx.beforeEffect(); // 仅拦截已取消/已撤权/已停用（C-09），不以单人 CAS 拒存
+const merged = mergeTextOrCells({ base: baseSnapshot, local: current, incoming: input.draft });
+// 若同行/同项冲突：保留本人版 + 紧邻附加另一版，并用结构化字段标三语「另一处的修改」
+saveDocument(merged);
+```
+
+### (d) 新增多插件聚合或协作场景（平台维护者视角）：Opt-In Manifest 零特例
+
+```ts
+// BAD: 在工作台或宿主里硬编码具体插件名或 1-of-20 私有注册钩子
+if (plugin.id === "io.molis.work.todo" && registration.customQuickCapture) {
+  mountTodoQuickCapture();
+}
+
+// GOOD: 平台只定义可序列化 Opt-In Manifest 块 + 中性容器，插件按需声明
+// 1) 在 packages/contracts 增加可选 Manifest 块并接入 PLUGIN_CONTRIBUTION_POINTS
+// 2) 外壳/宿主按运行时目录中所有声明该块的插件（内置/自造/Studio/外装平权）统一渲染
+// 3) 同步写入 skills/molis-plugin-dev/ 与 Plugin Studio Advanced Settings 软指引
+for (const entry of runtimeDirectory.entriesWithCapability(CONTRIBUTION_ID)) {
+  mountNeutralContributionSlot(entry);
+}
+```
+
+### (e) 模型能力短板：Context Over Control（工具契约与客观事实）
+
+```ts
+// BAD: 用脆正则拒存用户记忆，或每次出错就往系统提示词叠加一条「绝对禁止」
+if (/password|token|secret/i.test(memoryText)) throw refused("looks like secret");
+systemPrompt += "\nNEVER call the wrong tool twice!";
+
+// GOOD: 写入门只守硬厂商密钥前缀（C-02），提供 memory.erase 显式工具；
+// 工具回执返回结构化真实状态与客观重复次数，交给模型与用户判断
+if (matchesHardVendorSecret(memoryText)) throw refused("secret_detected");
+// 记忆支持本人对话轮调用 memory.erase 抹除敏感段；
+// 重复失败时把客观次数与失败原因写入上下文，绝不自动强杀 Run
+```
+
+---
+
 ## 6. 规范类文档总地图（单一事实源分工）
 
 每条规则只在唯一权威文档定义，其他文档仅作链接引用，避免多处复制粘贴造成漂移。改动平台架构、权限模型、协议、护栏或协作流程时，须在同一 PR 同步更新对应文档与受影响 Skill。
@@ -184,7 +269,7 @@ Biome（[`biome.jsonc`](../../biome.jsonc) 与 `tooling/gates/lint/*.grit`）作
 | [`docs/system/REPOSITORY-HYGIENE.md`](REPOSITORY-HYGIENE.md) | `.impeccable/` 评审截图与设计记录、根目录条目、`docs/` 禁放原始采集与本机路径、vendored 包记录 | 新增根目录文件、处理评审图、写文档或换 vendor 包时 | 仓库卫生规则或 vendored 包治理流程变化时 |
 | [`docs/system/PARALLEL-DEVELOPMENT.md`](PARALLEL-DEVELOPMENT.md) | 研发模式分诊（Mode S/L/P/C）、Wave 0 合同冻结、枢纽写锁、工作树/栈式分支、T0/T1/T2 与 `pnpm dev:efficiency` | 开分支、建工作树、并行开发、排测试或合入 PR 前 | 研发协作、合并队列、分档测试或效率自检规则变更时 |
 | [`docs/SSOT-MATRIX.md`](../SSOT-MATRIX.md) | 全仓「文档各管什么」权威分工表、包成熟度四词定义、各包事实 owner 与 CODEOWNERS 归属 | 查某项事实归谁、文档冲突裁决或找评审 owner 时 | 增删包、变更事实 owner、成熟度或归属规则时 |
-| [`tooling/gates/README.md`](../../tooling/gates/README.md) | 七道 CI 阻断护栏口径、CI 作业表、数据文件说明、按需工具清单、Biome 规则与退役门禁 | 护栏红了、想跑按需检查或了解 CI 拦什么时 | 新增、修改或退役任何护栏、CI 作业或数据文件时（需先问用户） |
+| [`tooling/gates/README.md`](../../tooling/gates/README.md) | CI 阻断护栏（`pnpm health:check` 8 项 + `secrets:check` + `boundary:check`）、CI 作业表、数据文件说明、按需工具清单、Biome 规则与退役门禁 | 护栏红了、想跑按需检查或了解 CI 拦什么时 | 新增、修改或退役任何护栏、CI 作业或数据文件时（需先问用户） |
 | [`scripts/gates/README.md`](../../scripts/gates/README.md) | 护栏与按需工具脚本的模块入口、扫描边界、拒绝语义、对应测试与新增护栏开发步骤 | 调试或修改护栏脚本与自测时 | 修改 `scripts/gates/` 实现或入口脚本时 |
 | [`docs/prompts/README.md`](../prompts/README.md)（含 [`repository-anti-corruption.md`](../prompts/repository-anti-corruption.md)、[`repository-systematic-review.md`](../prompts/repository-systematic-review.md)） | 全仓防腐巡检、系统复查与 PR 单轮聚焦评审的执行流程提示词（不承载独立编码规范） | 发起阶段性全仓巡检或执行 PR 评审时 | `AGENTS.md`、本文或决定 70/74/85 评审口径变化时 |
 | 三套开发 Skill：[`molis-plugin-dev`](../../skills/molis-plugin-dev/SKILL.md)、[`molis-design-ui`](../../skills/molis-design-ui/SKILL.md)、[`molis-prologue-ai`](../../skills/molis-prologue-ai/SKILL.md) | 面向开发者、Coding Agent 与 Plugin Studio 的一线执行手册与软指引（插件、UI/文案、Prologue AI） | 写插件、改界面/样式/文案、接模型/提示词/Agent 时 | 对应平台协议、Manifest、设计令牌、AI 接口或软指引变更时 |

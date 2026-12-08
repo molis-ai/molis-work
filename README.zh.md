@@ -50,7 +50,7 @@ Molis Work 把这份记录放在本地。Codex、Claude Code、OpenCode 或其�
 
 ![Molis Work Web：Goal Tree（历史工作台界面）](docs/screenshots/showcase/web-workspace-zh-dark.jpg)
 
-以上截图展示的是工作台、Goal 列表、绑定终端和 macOS 状态栏。它们是历史产品界面，不是当前 Goal 事件正文。当前 Goal 以文档打开：标题、预期结果、当前状态说明、要求和时间线，事件在时间线里就地展开；终端在页头的开关里。
+以上截图展示的是工作台、Goal 列表、历史绑定终端和 macOS 状态栏。它们是历史产品界面，不是当前 Goal 事件正文。当前 Goal 以文档打开：标题、预期结果、当前状态说明、要求和时间线，事件在时间线里就地展开；历史截图中的 Goal 绑定终端已按决定 77 退役，当前工作终端为平台与助理能力（插件经 `services.terminal` 使用）。
 
 内置启动配方覆盖 Codex、Claude Code、OpenCode、Pi Agent、Grok Build。其他 Harness 可以通过 Molis Work 的 MCP 与已授权动作工具读写同一项目。
 
@@ -58,7 +58,7 @@ Molis Work 把这份记录放在本地。Codex、Claude Code、OpenCode 或其�
 
 <p align="center">
   <img src="docs/screenshots/soft-workbench/home-zh.jpg" width="49%" alt="项目首页：今天的工作、横向日期条、正在推进的 Goal 与当天事件，右边是随手记和手边的内容">
-  <img src="docs/screenshots/soft-workbench/goals-zh.jpg" width="49%" alt="目标：Goal 以文档打开，左边是 Goal 树，终端在一个开关之外">
+  <img src="docs/screenshots/soft-workbench/goals-zh.jpg" width="49%" alt="目标：Goal 以文档打开，左边是 Goal 树">
 </p>
 <p align="center">
   <img src="docs/screenshots/soft-workbench/feed-zh.jpg" width="49%" alt="信息流：左边一列文章卡片，右边是阅读页">
@@ -143,14 +143,11 @@ pnpm install:local
 
 # macOS：安装常驻 Web 服务
 "$HOME/.molis-work/bin/molis-work" service install --home "$HOME/.molis-work" --confirm
-
-# 创建与用户数据分开的可重建示例
-"$HOME/.molis-work/bin/molis-work" demo create --confirm
 ```
 
-打开 `http://127.0.0.1:4173`，进入示例项目。然后在“设置 → AI 与执行工具”中预览并确认所需接入，再**新开一个 Runtime Session**：
+打开 `http://127.0.0.1:4173`，新建或打开一个项目（仓库开发可直接运行 `./Start.sh --env dev` 启动隔离 dev Home）。然后在“设置 → AI 与执行工具”中预览并确认所需接入，再**新开一个 Runtime Session**：
 
-> 使用 Molis Work 连接示例项目，打开一条 Goal，并告诉我当前判断、已经做成了什么、下一步和完成要求。
+> 使用 Molis Work 连接当前项目，打开一条 Goal，并告诉我当前判断、已经做成了什么、下一步和完成要求。
 
 Runtime 只在 Session 启动时读取 MCP 和 Skill，因此刚完成接入后需要新开 Session。
 

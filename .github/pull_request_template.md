@@ -10,14 +10,15 @@
 - [ ] 档位：小修 / 独立片 / 大需求；类型（产品线 / 体验与效果 / 横向能力 / 底层与架构，跨几类都写）；按决定 86 **1 插件 = 1 独立小 PR、1 独立功能 = 1 独立小 PR**（彻底禁止跨插件/跨功能大 PR，见 `specs/post-anticorruption-roadmap/reference/batch-runbook.md`）
 - [ ] 小修：第 4 节涉及的项与结论写在这里；独立片与大需求：贴 spec 里「开工前检查」一节（含第 4.1 节平台能力检查）
 - [ ] 新页面、新交互、新控件或视觉方向变化：贴 spec 决策记录里定样的决定；不涉及写「不涉及」
-- [ ] 防腐与代码质量（第 10.1 节）：七条逐条写「过」「不涉及（理由）」或「问题」，不只挑几条
-- [ ] 清理（第 8.2 节）：这一片删了什么；让什么变多余却没删、为什么；没有写「无」
+- [ ] 防腐与代码质量（第 10.1 节）：确认通过**三问准入门槛**（无未过三问的新运行期拦截/强杀/弹窗/锁）、**权限单链防嵌套**（零平行 `*-authority.ts`/TTL/二次白名单）、**不干涉与平台零特例**（无硬编码插件名/私有钩子/业务限额/固定轮询）与**零过渡脚手架**（无临时 `contracts` 标志或全局 `Map`/`WeakMap` 胶水）；七项诊断面逐条写「过」「不涉及（理由）」或「问题」
+- [ ] **统筹 ≠ 用户与 `S-*` 由拒变放单列**（有则必列，无写「无」）：若本 PR 涉及用户拍板事项，写明 `decisions.md`/`spec.md` 精确出处；若改动 `S-*` 安全用例或将任何拒绝边界改为放行，单列「由拒变放对照表（原拒绝 / 新放行 / 用户出处 / 新守卫）」并附精准 diff：
+- [ ] 清理（Zero Dead Code 六项清单，第 8.2 节）：核对删净① 死实现 ② 适配胶水 ③ 废开关（零 `if (false)`）④ 废错误码 ⑤ 三语死词条 ⑥ 退役不变量文档与锁旧限制脆测；让什么变多余却没删、为什么；没有写「无」
 - [ ] 偏离（第 8.1 节）：和批次文件不一样的地方、理由与记录链接；没有写「无」
 - [ ] 预警（第 6 节）：触发了哪几种情形，预警卡和 spec 里结论的链接；没有触发写「无」
 
 ## 验证
 
-CI 的 `checks` 作业跑密钥扫描（推送前先跑 `pnpm secrets:check`）、shell 与 Python 检查、护栏（`pnpm health:check`：安全不变量记录、表的主人、测试双加载、插件登记表、vendor 来源记录、界面词；只看当前工作树，见 `tooling/gates/README.md`）、包边界（`pnpm boundary:check`）、启动器类型检查、Goal 边界与存储基线、单一外壳与成果声明用例、动作与插件合同（`pnpm test:contracts`），以及改动碰到时护栏与 CI 脚本的自测；Rust（fmt、clippy、test）与 Swift 检查在 macOS 跑；安全不变量（`pnpm test:security`）与精简产品子集（`tests/ci-product-subset.txt`，≤80 个高信号用例含 5 个黄金浏览器冒烟与 `tests/i18n.test.ts`，不稳定的文件记在 `tests/quarantine.json`，见 `docs/system/PACKAGE-BOUNDARIES.md`「产品子集作业」）也挡合并：PR 与 `merge_group` 均尊重 `test-selection`（`some` 跑命中分片，`whole` 或选择器故障仍 fail-closed 跑完整分片，仅选择器成功且明确 `none` 时跳过）；Linux 探针不挡合并，只记录哪些非浏览器测试文件在 Linux 上通过；重命名或删除清单里的用例要同步改 `tests/ci-product-subset.txt`。按决定 85 三档验证纪律：编码循环走 **T0**（单包 build/`tsc --noEmit` + 单文件 `node --test`，2–10s，免全局机器槽；新插件/模块单测默认使用 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness` 零内置插件物理隔离）；定稿提交前仅跑 1 次 **T1**（`pnpm build` + `node scripts/affected-tests.mjs --run` + `pnpm health:check` + `pnpm boundary:check` + `pnpm secrets:check`）；**T2 全量 `full-suite.yml` 不再用于日常 PR**，仅在夜间 `main`、阶段关口（`57`/`76`/`90`）与核心引擎换包（`packages/storage`/`packages/kernel`/`@prologue/sdk`）于 CI 运行，详见 `docs/system/PARALLEL-DEVELOPMENT.md` §5–§7：
+CI 的 `checks` 作业跑密钥扫描（推送前先跑 `pnpm secrets:check`）、shell 与 Python 检查、护栏（`pnpm health:check` 8 项护栏：安全不变量记录、表的主人、平台不点名插件、测试双加载、拒绝断言 `F-TEST-03`、插件登记表、vendor 来源记录、界面词；只看当前工作树，见 `tooling/gates/README.md`）、包边界（`pnpm boundary:check`）、启动器类型检查、Goal 边界与存储基线、单一外壳与成果声明用例、动作与插件合同（`pnpm test:contracts`），以及改动碰到时护栏与 CI 脚本的自测；Rust（fmt、clippy、test）与 Swift 检查在 macOS 跑；安全不变量（`pnpm test:security`，Linux 安全分片含 Chrome 硬预检与 `--fail-on-all-skipped`）与精简产品子集（`tests/ci-product-subset.txt`，≤80 个高信号用例含黄金浏览器冒烟与 `tests/i18n.test.ts`，不稳定的文件记在 `tests/quarantine.json`，见 `docs/system/PACKAGE-BOUNDARIES.md`「产品子集作业」）也挡合并：PR 与 `merge_group` 均尊重 `test-selection`（`some` 跑命中分片，`whole` 或选择器故障仍 fail-closed 跑完整分片，仅选择器成功且明确 `none` 时跳过）；Linux 探针不挡合并，只记录哪些非浏览器测试文件在 Linux 上通过；重命名或删除清单里的用例要同步改 `tests/ci-product-subset.txt`。按决定 85 三档验证纪律：编码循环走 **T0**（单包 build/`tsc --noEmit` + 单文件 `node --test`，2–10s，免全局机器槽；新插件/模块单测默认使用 `@molis-ai/molis-work-test-kit` 的 `createIsolatedPluginHarness` 零内置插件物理隔离）；定稿提交前仅跑 1 次 **T1**（`pnpm build` + `node scripts/affected-tests.mjs --run` + `pnpm health:check` + `pnpm boundary:check` + `pnpm secrets:check`）；**T2 全量 `full-suite.yml`（14 分片）不再用于日常 PR**，仅在夜间 `main`、阶段关口（`57`/`76`/`90`）与核心引擎换包（`packages/storage`/`packages/kernel`/`@prologue/sdk`）于 CI 运行，详见 `docs/system/PARALLEL-DEVELOPMENT.md` §5–§7：
 
 - [ ] T0/T1 验证：编码期单包构建 + 单测（新插件/模块单测默认使用 `createIsolatedPluginHarness` 零内置插件物理隔离，无跨插件或脆性文案/总数断言）；改过 `*/src`、`scripts` 或 `package.json` 后在定稿前已执行 1 次 `pnpm build`
 - [ ] 护栏通过：`pnpm health:check`、`pnpm boundary:check` 与 `pnpm secrets:check`
@@ -52,14 +53,14 @@ CI 的 `checks` 作业跑密钥扫描（推送前先跑 `pnpm secrets:check`）�
 
 - [ ] 能力只在自己的声明与实现里注册一次，没有为它改宿主支持名单、工作流程分支、首页动作分支、函数场景枚举或 MCP 工具总表
 - [ ] 身份（actor、项目、安装）取自调用上下文，不读输入；密钥只给引用
-- [ ] 等模型或外部服务的动作声明 `scheduling: "concurrent"`，返回后 `beforeEffect()` 再提交；被取消、撤权、停用的调用不写任何业务记录（处理器开始之前就被拒的，调用记录里只留一行「未执行」诊断行，只记谁、什么动作、结果与错误码，不记内容）
+- [ ] 等模型或外部服务的动作声明 `scheduling: "concurrent"`，返回后先过 `beforeEffect()` 守住 `C-09` 取消/撤权止写（不以单人 CAS 阻断本机保存）；被取消、撤权、停用的调用不写任何业务记录（处理器开始之前就被拒的，调用记录里只留一行「未执行」诊断行，只记谁、什么动作、结果与错误码，不记内容）
 - [ ] 插件没有 import 另一个插件的实现；模型调用只经 `horizontal/agent-host`
 
 ## 合并前（本批主会话 / 合并队列）
 
-<!-- 决定 85：单轮聚焦评审（只卡 C-01..C-12 安全底线、枢纽文件/冻结合同边界、功能闭环与零死代码）；日常 PR 不强挂 full-suite，合并与验证以最终 head 为准。 -->
+<!-- 决定 85/86/87：单轮聚焦评审（只卡六类硬阻断：C-01..C-12 安全底线与由拒变放审批、三问准入门槛、权限单链防嵌套、不干涉与平台零特例、枢纽/冻结合同与零过渡脚手架、功能闭环＋Zero Dead Code 六项清单＋脆测防滑坡）；日常 PR 不强挂 full-suite，合并与验证以最终 head 为准。 -->
 
-- [ ] 单轮聚焦评审的三项硬阻断项（`C-01..C-12` 安全底线、枢纽文件/冻结合同边界、功能闭环与零死代码，含核查脆性测试删改理由防回归滑坡）已全部落实，或被评审明确豁免；评论里贴出对应提交/验证
+- [ ] 单轮聚焦评审的六类硬阻断项（`C-01..C-12` 与由拒变放用户审批、运行期限制三问准入、权限单链防嵌套、不干涉与平台零特例、枢纽/冻结合同/零过渡脚手架、功能闭环＋Zero Dead Code 六项清单＋脆测防滑坡）已全部落实，或被评审明确豁免；评论里贴出对应提交/验证
 - [ ] 共享核心（`packages/contracts`、`packages/kernel`、`plugin-sdk`、`plugin-runtime`、`horizontal/agent-host`、`modules`）在最终 head 上已完成 T1 精准受影响测试与护栏；仅核心引擎换包（`packages/storage`、`packages/kernel`、`@prologue/sdk`）或阶段关口（`57`/`76`/`90`）跑完 `full-suite` 并贴运行链接（无取消分片，红的文件只限「main 的夜间全量红了」issue 与 `tests/quarantine.json` 已有项）；日常 PR 写明「不涉及全量」
 - [ ] 路线书泳道/批次：清理、需求映射与依赖图更新（适用时）已在本 PR 里做完（[批次执行手册](../specs/post-anticorruption-roadmap/reference/batch-runbook.md)）
 - [ ] 在最终 head 上跑过 `pnpm health:check`、`pnpm boundary:check` 与 `pnpm secrets:check`（页面资源按需）

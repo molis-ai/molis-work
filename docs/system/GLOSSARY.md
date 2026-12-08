@@ -48,7 +48,7 @@
 | 提示词改写文件 | 本人对提示词的改写导出成的文件（`format: "molis.prompt-overrides"`），导回时逐条看过、版本对得上才套用；是用户自己的数据，不是包，从不安装，也不随内容包走 | 能力包「导入文件」里的「提示词改写」 | 把它算进内容包；「提示词包」 |
 | Skill 目录 | 一个范围（某个项目，或个人空间）里装着的全部 Skill，每项带精确引用 `SkillRef`、在这个范围的状态（关、自动、仅手动）和能不能用；归宿主的 Agent 定义登记，由 `system.skills` 的 `skills.catalog.list` 等动作读写（`packages/contracts/src/services/skills.ts`，`specs/skill-packs/contract-design.md` 第 8 节）。助理和 Coding 读同一份，不各存名单 | 设置里「技能」一节 | 共同目录（指它时；共同目录是动作目录的旧称，不指 Skill）、方法目录、平台方法目录 |
 | 规划方法 | 技能目录里随系统自带的技能包（`plugins/content/planning-methods`，37 个）；和 Goals 没有关系 | 规划方法、规划与拆解 | Goals 的方法库、方法包（method pack） |
-| 我的技能 | 本人在能力包页新建／修改、用这台电脑的发布身份签名的一个内容包（项目与个人空间各一个）；与从本机导入的同类 | 能力包页的「我的技能」 | 个人方法库、自建方法 |
+| 我的技能 | 本人在能力包页新建／修改的内容包（无运行期签名与版本号，项目与个人空间各一个，以固定 UUID 识别）；与从本机导入的同类 | 能力包页的「我的技能」 | 个人方法库、自建方法 |
 | 连接方式 | 一个服务的授权途径（OAuth、命令行、令牌、MCP） | 连接方式 | method（代码里的 `ConnectorMethod*`） |
 | Agent | 多轮、带工具、按角色运行并受审查的 AI 工作者；外部的叫外部 Agent，是在外部 Runtime 里运行的工作者 | 日常界面写 AI 或助理；与外部工具对比时写内置 AI（见 U6、4.1） | 把 Claude Code、Codex 这类产品叫 Agent（它们是 Runtime） |
 | Runtime（AI Runtime） | 能运行 Agent 或与用户对话的 AI 环境，含外部 AI 工具这个产品（Claude Code、Codex 等） | 具体产品名、外部 AI 工具、电脑上的 AI 工具（见 U6、4.1） | 把外部产品叫 Agent；与 Plugin Runtime、项目运行对象混写（见 2.3） |
@@ -77,7 +77,7 @@
 | 宿主事件 | 宿主自己发出、插件按 Manifest 声明订阅的事件（X-6），`host.` 前缀；投递方式由类型表固定：定向的只投给事件上记着的那个安装，广播的投给持有登记权限的每个订阅安装；即时、不落库、不重投，订阅不写来源插件（S-54） | 无（用户看不见） | 插件事件（指它时；插件事件由运行中的插件发、落项目库）、领域事件（X-6 的另一种来源，还没有订阅口） |
 | 插件的名字 | `project_plugin_id`、`manifest.plugin_uuid`、`manifest.name`、界面显示名、目录与包名，五样各有用处 | 显示名中英文混用 | 见第 3 节 |
 | 翻译键 | 界面文字在语言文件里的稳定标识，标识概念和位置，不含措辞；措辞是对应语言的值 | 无（用户看不见） | 中文原文当键（第 16 批前的写法，见 2.7） |
-| 文字主人 | 一句界面文字归谁：插件的 `plugin_id`，或平台主人的名字（现行登记为 `workbench` 与 `im-ui`，见 `packages/design-system/resources/registry.json`）；每个主人一张词表，不合成一张 | 无（用户看不见） | 词典所有者；把 `common.*` 当作谁都能写的词（它归 `workbench`） |
+| 文字主人 | 一句界面文字归谁：插件的 `plugin_id`，或平台主人的名字（现行登记为 `workbench`，见 `packages/design-system/resources/registry.json`；原独立 `packages/im-ui` 已删除）；每个主人一张词表，不合成一张 | 无（用户看不见） | 词典所有者；把 `common.*` 当作谁都能写的词（它归 `workbench`） |
 | 语言文件 | 一个文字主人一种语言的一份词表，`locales/<语言>.json`：插件在 Manifest 的 `ui.locales` 声明，平台主人在资源登记表登记语言目录；工作台、宿主、内置与外部插件沿同一套规则取词 | 无 | `*_EN` 词典、`ui.messages`（第 16 批前的写法）、合成总表 `EN` |
 | 文字引用（`TextRef`） | 存下来以后才显示的一句话：键加参数，或用户的原文（`literal`），不存译好的句子；平台绑上主人后叫 `OwnedTextRef`（`@molis-ai/molis-work-contracts/platform/ui`） | 无 | 存译文、存已格式化的日期和数字 |
 | 文字上下文 | 进程里装一次的「现在用哪种语言、去哪查词」，SDK 的 `t`、`say`、`format` 每次读它；由宿主装（`apps/local-host/src/ui-text-provider.ts`），测试用 `installTextForTest` | 无 | — |
@@ -92,9 +92,9 @@
 | 复查（Review） | 风险详情里按需安排的一次性 Schedule 对象任务；到点由后台助理读一轮，结果留在 Schedule，风险插件不调 AI、不自动改处置 | 复查 | 自动跟踪、定时复查 |
 | 过程项（process item） | 交给别的插件接着用的数据，在 Manifest 的 `process_items.produces` 声明；不进成果库、侧栏文件和搜索 | 界面里没有单独的词 | 不要叫成果 |
 | 可承接上手材料（`intake`） | 插件在动作的 `intake` 里声明自己能承接上手或交付材料（`platform/item-intake`，如 `code_root`、`documents`、`items` 等，第 44 批 44-1 收拢原第 12 批过渡字段 `onboarding.takes`）；平台按声明发现承接者，不按插件名写名单 | 上手承接、交给插件 | 不要叫「交给 Coding」；原过渡字段 `onboarding.takes` 已收拢 |
-| 只有声明的插件（content） | Manifest 写 `kind: "content"` 的插件：只有身份与展示、`methods`（技能）、`blueprint`（场景包）、`requires`、界面文字和范围（没有 `version` 与 `upgrade_compatibility`，写了同样点名拒绝）（`runtime: { scope: "home" }`）；入口、权限、能力、成果类型、界面贡献都是空列表，其余键一出现就由 SDK 的 `inspectContentPlugin` 点名拒绝（`plugin.declaration_invalid`）。只从签名的内容包（`CONTENT_PACKAGE_FILES`）安装，不起进程、不挂路由、不进 MCP 工具表；技能包和场景包都用它（`specs/skill-packs/contract-design.md` 第 3 节）。不是场景包建议（第 20 批 `BlueprintProposal`）里的 `content` | 还没有界面；文档与将来的界面都叫「只有声明的插件」 | 内容插件；技能包（只指带技能的那种）；内容包（指它的安装包，不指插件）；`pack.json`、`SkillPackRegistry`（2026-10-19 删掉的第二条安装路） |
+| 只有声明的插件（content） | Manifest 写 `kind: "content"` 的插件：只有身份与展示、`methods`（技能）、`blueprint`（场景包）、`requires`、界面文字和范围（无 `version` 与 `upgrade_compatibility`）；入口、权限、能力、成果类型、界面贡献都是空列表，其余键一出现就由 SDK 的 `inspectContentPlugin` 点名拒绝（`plugin.declaration_invalid`）。从内容包（`CONTENT_PACKAGE_FILES`，无运行期签名）安装，不起进程、不挂路由、不进 MCP 工具表；技能包和场景包都用它（`specs/skill-packs/contract-design.md` 第 3 节）。不是场景包建议里的 `content` | 还没有界面；文档与将来的界面都叫「只有声明的插件」 | 内容插件；技能包（只指带技能的那种）；内容包（指它的安装包，不指插件）；`pack.json`、`SkillPackRegistry`（已删） |
 | 场景包（blueprint） | 内容包的场景正文，定义起步步骤，以及角色、Skill、能力、账号、设置和内容建议。默认正文在 `blueprint.json`，Manifest 的 `blueprint.locales` 列出随包译文。 | 场景包 | 场景套组；场景方案、方案（不再用） |
-| 发布者签名 | 插件包由谁发布的签名；它只决定安装信任：要不要首次确认、跑不跑沙箱、动作提供方身份。官方、个人、创作台生成和第三方插件在别处待遇一样 | 界面里没有单独的词 | 官方插件、第三方插件（不是待遇上的分类） |
+| 发布者签名（已退役） | 决定 70 已彻底取消运行期与安装期插件签名与发布者信任分级（未来签名属于独立插件市场服务）。本机运行期统一以唯一 `plugin_uuid` 识别插件，官方、自造、创作台与外部插件共享同一套 `ExtensionHost`、分区库与统一权限模型 | 无 | 运行期验签、发布者信任分级 |
 | 归属角色 | SSOT 各表「归属」列的角色词，由 `scripts/package-owners.mjs` 的 `ROLE_BY_KIND` 按包的类别生成：应用、平台包、Module、横向服务、内置插件、官方集成、工具；`packages/contracts`、`packages/kernel`、`packages/plugin-sdk`、`apps/local-host`、`apps/workbench`、`horizontal/agent-host` 另记「共享核心」。评审人写在 `.github/CODEOWNERS`，同一个脚本生成，`pnpm boundary:check` 校验 | 界面里没有 | — |
 | 组件板 | 设计系统的组件与状态标本页，本地宿主的 `/__ui/catalog`（`pnpm web` 起宿主，默认 `http://127.0.0.1:4173`）；不是 Goals 的看板 | 规格板、控件板混用 | 规格板、控件板、component board |
 | 工作（助理的） | 助理里一项持续的事：用户说的话、助理的回复和它派出去的任务都归在一项工作下，有自己的草稿和进展 | 工作（新工作、我的工作、切换工作）；英文 work | 任务（指它时）、会话（指它时）、受托工作（只在文档里，不对外） |
@@ -231,7 +231,7 @@
 
 **外部会话、会话来源、读取范围、待归类**
 
-- 定义：**外部会话**是外部工具自己保有的对话会话，身份是 `(entry_id, location_key, native_id)` 派生的 `session_key`（前缀 `xs_`，`packages/contracts/src/services/sessions.ts`）。`horizontal/sessions` 只在 `<Home>/external-sessions/external-sessions.db` 里存索引、目录关系缓存、来源进度、读取范围、本人归属决定与模型归属建议；对话全文每次向原来源实时只读，不落盘（标题与 AI 建议短引文是短摘要，不是转录副本），也不向外部工具发消息或恢复进程。
+- 定义：**外部会话**是外部工具自己保有的对话会话，身份是 `(entry_id, location_key, native_id)` 派生的 `session_key`（前缀 `xs_`，`packages/contracts/src/services/sessions.ts`）。`horizontal/sessions` 在 `<Home>/home/home.db`（`EXTERNAL_SESSIONS_HOME_TABLES`）里存索引、目录关系缓存、来源进度、读取范围、本人归属决定与模型归属建议；对话全文按需向原来源实时只读并脱敏带入（`@session` 引用与检索），不向外部工具发消息或恢复进程。
 - **会话来源**是一个产品入口在某个位置的一份可读来源，由 `(entry_id, location_key)` 唯一标识（如本机默认目录 `local:default` 或已绑定连接 `connection:<id>`）。没有适配器的入口如实报 `unsupported`（区分 `tool_gap` 与 `adapter_pending`），不伪装成空列表。
 - **读取范围**是本人对每个会话来源显式设置的允许开关、可选的目录范围与连接选择（`session_read_scopes`），外加每个项目独立的「允许个人助理读取归入本项目的外部会话」开关（`session_project_ai_reads`，默认关闭）。默认不扫任何外部工具目录；每次列会话、读正文、工具内搜索、系统搜索与个人助理单轮引用都在返回前重新核对读取范围（`S-sessions-recheck-before-return`）。
 - **待归类**指尚未由本人归入现存项目、也未能通过唯一项目文件夹或经双向核对的 Git worktree 自动归入单个项目的外部会话（覆盖 `left_unfiled`、`project_gone`、`ambiguous`、`tool_linked`、`relation_gone`、`no_relation` 六档；`reported` 是工具上报绑定下的独立归属状态，不属于待归类）。模型归属建议（`sessions.attribution.suggest`）只给出候选、理由与依据，最终归属只由本人决定（`S-sessions-person-decides`）。
@@ -264,7 +264,7 @@
 - 三种包：一个插件的安装（`plugin:<install_id>`，应用插件与只有声明的插件都是，插件本身就是一个包，Manifest 不加键）；Molis Work 自带（`system:builtin`：宿主内置的角色与提示词、个人助理和没有归属角色的提示词、全部 Agent 工具、对外的 Molis Work MCP）；你的角色（`system:characters`，你写的 Character）。用户自己组包还没有做（[BL-kit-user-packs](../../specs/backlog/BL-kit-user-packs.md)）。
 - 条目五类，各有各的主人：技能（插件声明与 Agent 定义登记）、提示词与插件角色（插件声明与 Agent 定义登记）、Character（`modules/characters`）、工具（Agent Host 的工具全集）、MCP（项目 MCP 归 Agent Host 的 MCP 库，连接带的归连接器，对外的归对外接入）。每个主人写一个上报动作，能力包按登记盖上来源与所属的包，不由上报者自称。
 - 能开关的只有技能（关、自动、仅手动，存在 Agent 定义登记）；其余条目在能力包里看，改去它自己的页面。包没有整包停用。
-- 导出导回：包导出成一个文件，内容包原样带签名，加上本人的提示词改写和角色、工具、MCP 的引用（只带名字和版本，不带配置、地址和凭据）。导回时各部分走各自的路：内容包走插件的安装确认，提示词改写逐条确认后套用（见「提示词改写文件」），引用只核对这里有没有。
+- 导出导回：包导出成一个文件，内容包以标准无签名格式导出，加上本人的提示词改写和角色、工具、MCP 的引用（不带配置、地址和凭据）。导回时各部分走各自的路：内容包走插件的安装确认，提示词改写逐条确认后套用（见「提示词改写文件」），引用只核对这里有没有。
 - 合同与设计：`specs/capability-pack/contract-design.md`；代码：`horizontal/kit`、`apps/local-host/src/kit-*.ts`、`apps/workbench/src/settings-kit.ts` 与 `src/browser/kit/`。
 
 **其余三种「方法」（必须写全名）**
@@ -333,18 +333,18 @@
 ### 2.6 讨论（项目讨论）
 
 - 定义：右栏的「讨论」页签（页签名「讨论」，页内标题「项目讨论」，内嵌页标题「群聊与 Thread」）：一个项目里的群聊和内联 Thread。它是在用、会继续迭代的产品功能，不是实验，也不是待删的东西（2026-10-08 用户决定，`specs/archive/repository-anti-corruption/spec.md` §1「右栏『讨论』页签与 IM 代码」）。
-- 代码：页签与内嵌框在 `apps/workbench/src/side-panel.ts:38,42`；服务端包 `server/`（`@molis-ai/molis-work-module-local-collab`，Home 下的库 `server/server.sqlite`，表名前缀 `mw_`，`modules/local-collab/src/database.ts`）里的群聊域；界面包 `packages/im-ui`（`@molis-ai/molis-work-im-ui`）；合同子路径 `@molis-ai/molis-work-contracts/services/im`；宿主挂载在 `apps/local-host/src/im-server.ts`。`apps/server` 是同一服务的独立启动器，没有产品入口，去留随功能迭代另定。
+- 代码：页签与内嵌框在 `apps/workbench/src/side-panel.ts`；服务端包 `modules/local-collab`（`@molis-ai/molis-work-module-local-collab`，Home 下的库 `server/server.sqlite`，表名前缀 `mw_` 与 `im_`，`modules/local-collab/src/database.ts`）里的群聊域；讨论界面归属工作台 `apps/workbench`（原独立 `packages/im-ui` 已删除）；合同子路径 `@molis-ai/molis-work-contracts/services/im`；宿主挂载在 `apps/local-host/src/im-server.ts`。`apps/server` 是同一服务的独立启动器，没有产品入口，去留随功能迭代另定。
 - 写法：文档写「讨论」或「项目讨论」，代码缩写是 IM。不再写「IM 实验」「实验线」。它也不在内置插件清单里。
-- 同一决定里的三处账目修正不属于命名，列在这里避免误会：`server/server.sqlite` 已登记进 Home 数据与备份表（`docs/system/HOME-DATA.md` 3.4），`uninstall --purge-user-data` 也清除 `server/`（W2-12）；宿主不再直接读它的表（`apps/local-host/src/im-server.ts` 已于 W2-06 改走 `ContinuityService.projectOwner`）；`server` 的包类别已由基础包改成业务包（`scripts/workspace-packages.mjs:36` 标 `module`，按 Module 规则检查）；`packages/im-ui` 是界面包、不拥有事实，仍标 `foundation`（同文件第 37 行），是否改类另待决定。
+- 账目归属：`server/server.sqlite` 已登记进 Home 数据与备份表（`docs/system/HOME-DATA.md` §3.4），`uninstall --purge-user-data` 也清除 `server/`；宿主不再直接读它的表（`apps/local-host/src/im-server.ts` 走 `ContinuityService.projectOwner`）；`modules/local-collab` 按 Module 规则登记与检查；原独立 `packages/im-ui` 已退场删除。
 
 ### 2.7 术语与翻译键
 
-- 现行写法：全系统经 `apps/workbench/resources/languages.json` 并行支持中 / 英 / 日三语（`zh`/`en`/`ja`）并面向 N 语种扩展。代码用 `t("<主人>.<位置>.<元素>", 参数)`，各主人在自己的语言文件（`locales/<语言>.json`）里提供对应语种文案；日期和数字用 `format` / `dateArg` / `numberArg` / `dateTimeLocale()`，存下来以后才显示的系统句子存 `OwnedTextRef` / `TextRef`。平台文字主人登记在 `packages/design-system/resources/registry.json`（现含 `workbench` 位于 `apps/workbench/resources/locales/` 与 `im-ui` 位于 `packages/im-ui/resources/locales/`），各插件在自己的 `locales/` 维护，不合成总表。用法见 `skills/molis-plugin-dev/text-and-appearance.md`。
+- 现行写法：全系统经 `apps/workbench/resources/languages.json` 并行支持中 / 英 / 日三语（`zh`/`en`/`ja`）并面向 N 语种扩展。代码用 `t("<主人>.<位置>.<元素>", 参数)`，各主人在自己的语言文件（`locales/<语言>.json`）里提供对应语种文案；日期和数字用 `format` / `dateArg` / `numberArg` / `dateTimeLocale()`，存下来以后才显示的系统句子存 `OwnedTextRef` / `TextRef`。平台文字主人登记在 `packages/design-system/resources/registry.json`（现行登记为 `workbench`，位于 `apps/workbench/resources/locales/`），各插件在自己的 `locales/` 维护，不合成总表。用法见 `skills/molis-plugin-dev/text-and-appearance.md`。
 - 第 14 批先交合同、工具和样例，第 16 批将现有入口一次切换。此前的中文原文键、`*_EN` 聚合与 `ui.messages` 不再是作者写法；旧字段明确拒绝，不在运行时保留两套读取。用户自己的项目名、正文、历史对话和原始回执保留原文。
 - 决定（2026-10-08，`specs/archive/repository-anti-corruption/spec.md` §1「界面翻译」，用户没有选推荐）：全部换成稳定键，词典按主人分，CI 查缺失、无用与冲突；路线第 5 波的「翻译按主人分」改成「稳定键」，先做一个插件样板（W5-03）。
 - 术语怎样对应键（规则；实际用法有调整时，在同一个 PR 里改本节）：
   1. 键标识概念和位置，不含措辞；各语种（`zh`/`en`/`ja` 及扩展语种）措辞都是语言文件的值。所以第 4 节的界面用词获批后只改对应语言的值，键、代码标识符和文档都不动；不获批就保持现值。各语种值同一批校准，例如「能力」在英文中译作 Capabilities（`apps/workbench/resources/locales/en.json` 的 `workbench.settings-assistant.capabilities`）。
-  2. 键用英文小写加点分层，形如 `<主人>.<位置>.<元素>`：主人是插件 `plugin_id` 的最后一段，或平台主人（`workbench`、`im-ui`）；`settings`、`shell` 这类宿主区域写成 `workbench` 的第二段（`workbench.settings.*`），不另设主人。第一段只用小写字母、数字和连字符，所以下表「键里的词」用在第二段起。键里指本表概念的那一段，用下表「键里的词」；旧称不进新键。示例（不是现存的键）：`workbench.judgment_rule.editor.scene`。
+  2. 键用英文小写加点分层，形如 `<主人>.<位置>.<元素>`：主人是插件 `plugin_id` 的最后一段，或平台主人（`workbench`）；`settings`、`shell` 这类宿主区域写成 `workbench` 的第二段（`workbench.settings.*`），不另设主人。第一段只用小写字母、数字和连字符，所以下表「键里的词」用在第二段起。键里指本表概念的那一段，用下表「键里的词」；旧称不进新键。示例（不是现存的键）：`workbench.judgment_rule.editor.scene`。
   3. 下表的词与第 5 节 R-A 的新标识符同源，代码改名完成后键里的词与标识符一致。
   4. 同一主人、同一语言的词表不允许重复键；检查同时核对主人的声明、各语言缺键、多余键和参数。不同位置的键若指同一概念，措辞仍要对照本表；例如 U1 的「动作库」和「能力库」不能仅靠键不同而并存，语义一致性由评审核对。
   5. 未使用的旧术语不通过改名继续保留；删去无用条目，避免把历史措辞带进新入口。

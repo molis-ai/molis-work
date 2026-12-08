@@ -17,7 +17,7 @@ Goal 事件协议、Artifact 版本语义、Module 事实所有权、MCP 工具�
 
 
 > [!IMPORTANT]
-> **2026-11-22 架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：[特殊逻辑平民化](../plugin-specials-demotion/spec.md) + [统一工作分区](../unified-partition-plugins/spec.md)）**：按[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)：平台彻底废除个人插件/项目插件/Home 插件/双实例/常开插件之分（`always_on = 0`、`dual_instance = 0`、普通 `scope:"home" = 0`）；内置 20 个插件与第三方签名沙箱包完全共享同一套分区装配、单张 Home 安装表、`partition_plugins`、`databases.partition`、`services.personSettings` 与星型 `push` 契约；所有非宿主包禁用 `io.molis.work.*` 前缀（`S-reserved-host-prefix`）。
+> **终态架构校准（[决定 66](../post-anticorruption-roadmap/reference/decisions.md#decision-66)／[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70)／[决定 72](../post-anticorruption-roadmap/reference/decisions.md#decision-72)／[决定 87](../post-anticorruption-roadmap/reference/decisions.md#decision-87)，`113`/`113.1` 已落地）**：平台已彻底废除个人插件/项目插件/Home 插件/双实例/常开插件之分（`always_on = 0`、`dual_instance = 0`、普通 `scope:"home" = 0`）及运行期/安装期包签名校验与版本号体系；20 个平等内置插件、创作台生成插件与外部第三方插件统一走唯一 `plugin_uuid`、独立分区库 `<partition>/libraries/<plugin_uuid>.db`（`WAL + NORMAL` + 懒打开）、单扩展进程 `ExtensionHost`、按需懒加载 `srcdoc` iframe、单张 Home 安装表、`partition_plugins`、`services.personSettings`、统一 `UnifiedPermissionService`（默认长期授权＋同域 `scope_default`）与发布＋引用式 `push` 契约；所有非宿主包继续禁用 `io.molis.work.*` 前缀（`S-reserved-host-prefix`）。
 
 ## 背景与目标
 

@@ -6,11 +6,11 @@
 
 ## 一次典型调用
 
-根 apps/desktop/launchers/cli/main.ts 提供启动环境，Local Host 注入项目与安装操作，dispatchCli 分发命令；项目命令拿到 Host 造的受保护审阅管理调用者（`CliManagementActions`：本机这个人、出处 `management`，仅放行平台审批动作 `project.approvals.request.read` 与 `project.approvals.request.decide`；原写死的 7 个 Goals 命令已于第 44 批删除，PEQ-15）。JSON/file 输入解析与错误呈现留在 CLI，状态改变由实际 owner 完成。
+根 `apps/desktop/launchers/cli/main.ts` 提供启动环境，Local Host 注入项目与安装操作，`dispatchCli`（[src/dispatch.ts](src/dispatch.ts)）分发全部公开命令：`install`、`service <operation>`、`uninstall`、`plugin <operation>`、`home {snapshot,restore,originals}` 与 `v1 <operation>`。项目命令拿到 Host 造的受保护审阅管理调用者（`CliManagementActions`：本机这个人、出处 `management`，仅放行平台审批动作 `project.approvals.request.read` 与 `project.approvals.request.decide`）。JSON/file 输入解析与错误呈现留在 CLI，状态改变由实际 owner 完成。
 
 所有命令端口（含 `plugin`）的同步抛错与异步拒绝都由 dispatchCli 输出一次现有错误文本并返回 1；成功时保留端口的返回码和输出。
 
-`home snapshot --to <目录> [--home <原Home>] [--json]` 复制整个 Home，Host 在运行时经 Host 在线完成，否则由 Local Host 在 Home 写锁下离线完成；`home restore --from <目录> [--home <Home>] [--json]` 只离线运行、要求写锁，`home restore --recover` 把中断的恢复向前完成。参数和同 Home 存储所有权在业务初始化前检查，不构造项目 Host。范围、限制与失败处理见 [CLI 与开发](../../docs/cli-and-development.md#home-备份与恢复)。修改此入口加跑 `tests/security-invariants-home-backup.test.ts`。
+`home snapshot --to <目录> [--home <原Home>] [--json]` 复制整个 Home，Host 在运行时经 Host 在线完成，否则由 Local Host 在 Home 写锁下离线完成；`home restore --from <目录> [--home <Home>] [--json]` 只离线运行、要求写锁，恢复即换回快照，被换下的内容保留在 `<Home>/restore-originals-<op>/`；`home originals [--remove <名称>] [--home <Home>] [--json]` 列出或清理被换下的备份目录。参数和同 Home 存储所有权在业务初始化前检查，不构造项目 Host。范围、限制与失败处理见 [CLI 与开发](../../docs/cli-and-development.md#home-备份与恢复)。修改此入口加跑 `tests/security-invariants-home-backup.test.ts`。
 
 `uninstall --purge-user-data` 在活 App/离线操作占用 Home 时先拒绝，用户显式关闭后再试。成功提示为业务数据与密钥清空，Home 文件夹仍留原互斥锁骨架；不会说整个 Home 已删除。具体保留清单及数据保护见 [Host 开发要求](../local-host/README.md)。
 

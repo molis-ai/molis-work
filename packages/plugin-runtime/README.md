@@ -16,7 +16,7 @@ Host 的 Home 与项目执行器共用可信定义对象的 provider 规则：�
 设置声明随 Manifest 核对。安装、替换内容、启用和恢复读取 Host 给出的作用域归属，禁用保留设置键，卸载释放。异步替换在候选写入前同步重查新键，候选启动期间保留原内容独有的键，直到启动完成或原记录恢复。运行定义要使用已安装发行物的设置声明。验证见 [settings-declaration-admission.test.ts](../../tests/settings-declaration-admission.test.ts)。
 
 
-An install is keyed by its manifest UUID. The installation record selects the approved package by its full content digest. A package definition must declare sandbox execution before the runtime can install or start it. Identical bytes reuse the installation. Different bytes under the same UUID require the person’s confirmation, even if the display version is empty or unchanged. The preview identifies a changed author label and explains that the replacement takes over data, grants and existing connections, including external accounts. The person can uninstall first. Repair accepts only matching bytes.
+An install is keyed by its manifest UUID. The installation record selects the approved package by its full content digest (plugins have no version numbers and no runtime signature checks). A package definition must declare sandbox execution before the runtime can install or start it. Identical bytes reuse the installation. Different bytes under the same UUID require the person’s confirmation. The preview identifies a changed author label and explains that the replacement takes over data, grants and existing connections, including external accounts. The person can uninstall first. Repair accepts only matching bytes.
 
 ## 一次典型调用
 
@@ -32,7 +32,7 @@ PluginRuntime 使用注入的 repository 和 executor；启动或恢复产生新
 | [src/repository.ts](src/repository.ts) | 安装状态持久化 |
 | [src/private-storage.ts](src/private-storage.ts) | 按安装隔离的数据 |
 | [src/package-verification.ts](src/package-verification.ts) | 包结构、路径、资源及清单副本检查 |
-| [src/locale-packs.ts](src/locale-packs.ts) | 插件语言文件的唯一读取规则：`inspectPluginLocales`（安装、`validate`、`pack` 时读全部语言）、`pluginLocaleReader`（运行时，用到才读）。内容由来源给：开发路径是 [development-loader.ts](src/development-loader.ts) 的 `loadDevelopmentLocalePacks`，打包是 CLI 的文件读取。只有已解析的 `manifest.kind === "content"` 放宽标记字符；判断单条语言文件的工具从 SDK `/ui` 取，这里不写第二份 |
+| [src/locale-packs.ts](src/locale-packs.ts) | 插件语言文件的唯一读取规则：`inspectPluginLocales`（安装、`pack` 时读全部语言）、`pluginLocaleReader`（运行时，用到才读）。内容由来源给：开发路径是 [development-loader.ts](src/development-loader.ts) 的 `loadDevelopmentLocalePacks`，打包是 CLI 的文件读取。只有已解析的 `manifest.kind === "content"` 放宽标记字符；判断单条语言文件的工具从 SDK `/ui` 取，这里不写第二份 |
 | [src/runtime-rules.ts](src/runtime-rules.ts) | 清单校验、安装身份、必需授权检查这些不碰状态的规则 |
 | [src/model-service.ts](src/model-service.ts)、[src/action-scope.ts](src/action-scope.ts) | `services.model` 的规则（谁能调、调之前问什么）与「正在执行哪个动作」的记录。Host 用 `pluginCallSignal` 将待审操作绑定到原激活、分区与 `review:<kind>`。激活结束或该项授权撤销时立即撤回 |
 | [src/background-service.ts](src/background-service.ts) | 一次已受理后台执行的原授权、取消与结束；不拥有任务状态或重放 |
@@ -43,7 +43,7 @@ PluginRuntime 使用注入的 repository 和 executor；启动或恢复产生新
 
 ## 接入与边界
 
-全部 20 个官方内置插件与已安装代码包统一在同一个受限 ExtensionHost 进程运行（第 113 批 113-5 ②，SLIM-07 / C-10），只有平台部件与测试夹具留在宿主进程内。同一 UUID 只有一条安装记录。留存数据需要清理时，本人可明确授权清除该插件的私有数据。Host 按 UUID 与真实库结构清理所属文件、数据库和私有 KV，已交换的成果继续由成果库管理。
+全部官方内置插件、创作台插件与已安装代码包统一在同一个受限 ExtensionHost 进程（macOS + Linux，`execution: "sandbox"`）运行，只有平台部件与测试夹具留在宿主进程内。同一 UUID 只有一条安装记录。留存数据需要清理时，本人可明确授权清除该插件的私有数据。Host 按 UUID 与真实库结构清理所属文件、数据库和私有 KV，已交换的成果继续由成果库管理。
 
 清单摘要、包含代码与资源的整包摘要和项目库结构比较共用 SDK 的 `canonicalJsonText(value, "null")`。整包摘要确定本次预览、落盘和修复对应的内容。
 
@@ -87,19 +87,19 @@ Host 使用 `runInPluginAction` 将已验证的安装、动作定义和调用控
 
 显式解除隔离时，Runtime 先把安装转为可恢复状态，再启动新激活，使启动期间声明的常驻作业接受同一安装检查；启动失败恢复隔离。普通恢复仍拒绝隔离安装，不能绕过用户决定。验证见 `tests/plugin-compatible-recovery-http.test.ts` 与 `tests/plugin-host-executor.test.ts`。
 
-- 负责：插件身份、安装、授予、隔离与生命周期（`SLIM-14` 已删除原地升级回滚与发行归档引擎，升级为安装带新 UUID 的新插件或按需显式替换）。
+- 负责：插件身份、安装、授予、隔离与生命周期（无插件版本号、无运行期签名、无原地升级/回滚引擎；升级视作安装带新 UUID 的新插件，同 UUID 更换内容须经本人显式替换）。
 - 不负责：Module 业务事实、提供方协议。
 - 公开入口：`@molis-ai/molis-work-plugin-runtime`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/plugin`。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（Manifest 解析，路由器的拒绝用它的 `actionErrorResponse` 答）。方向：平台包只依赖 contracts/platform 与更低层平台包，公开发布面（contracts、plugin-sdk）在最下层（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
 - 不变量：
   - 安装声明由 SDK 校验，插件自己持有业务状态并执行写入。回归见 [security-invariants-state-machine-declarations.test.ts](../../tests/security-invariants-state-machine-declarations.test.ts)。
-  - 启动兑现：代码在贡献里交出的 `state_machines` 必须和 Manifest 逐台一致（`contribution.ts` 的 `assertStateMachines`）。状态机按需自愿申报（决定 70）：代码不交出就不欠，交出了就逐台核对，谁写的都一样；触发动作引用不查动作目录。新增一种核对项时沿这一处加，不在宿主里另写。
+  - 启动兑现：代码在贡献里交出的 `state_machines` 必须和 Manifest 逐台一致（`contribution.ts` 的 `assertStateMachines`）。状态机按需自愿申报：代码不交出就不欠，交出了就逐台核对，谁写的都一样；触发动作引用不查动作目录。新增一种核对项时沿这一处加，不在宿主里另写。
   - 生命周期样板：`lifecycle-machine.ts` 的 `PLUGIN_LIFECYCLE_MACHINE` 的状态与家族取自公开词表 `pluginLifecycle`，安装库由 `lifecycleGuarded` 包住，机器没列的步子在写库前被拒。要新增一种生命周期步子，先改这张转换表和它的测试。
   - 登记与只读查询：`state-machine-registry.ts` 的 `projectStateMachines` 是唯一的投影函数，`stateMachineActionProvider` 是 `system.state-machines` 的实现；宿主只给来源（内置清单、只读打开的安装库）。投影不建表、不启动插件，逐字段抄出声明的五项，别的不外带。回归见 [security-invariants-state-machine-registry.test.ts](../../tests/security-invariants-state-machine-registry.test.ts)。
-  - 项目同意仍由同一个 consent ledger 保存：subject 是规范编码的项目与 install_id，批准集合与当时 digest 一起留存；重授在一个事务内撤旧建新。替换内容后的声明相同或缩小不重写旧行，声明增加须重新确认；卸载保留数据也清掉全部项目授权。
+  - 长期授权持久化与卸载不清权（`C-09`）：授权与同意统一收口于 `UnifiedPermissionService`（`home/home.db` 的 `permission_grants`），默认长期有效。替换内容后声明相同或缩小不重复弹窗，声明新增权限时才重新确认。**停用（`stop`/`disable`）与卸载（`uninstall`）仅撤下运行期注册、释放激活并同步触发 `onRevoked` 阻断后续业务写入（`C-09`），绝不清理 `UnifiedPermissionService` 中已授予的长期授权**，同 UUID 卸载重装平滑续用既有长期授权；只有本人在设置中显式手动撤销才失效。
   - 安装事实存 SQLite repository；私有存储按安装 ID 隔离。
   - 只有声明的插件（`kind: "content"`）是「已声明、不启动」（`runtime-rules.ts` 的 `declaresOnly`）：安装、启用、停用、卸载、恢复的记录与状态和其他插件一样，但不选入口（`selected_entrypoint` 为空串）、启动与恢复不调执行器、不兑现 contribution，所以不起进程、不登记动作；它的 `requires` 不挡它启用（`resolution.ts`），不满足时由 Skill 目录把相应 Skill 标为不可用。它的 Skill 由宿主从验过的留存包登记。回归见 `tests/security-invariants-content-package.test.ts`（SKC-02）。
-  - 每次重装已卸载的安装，都在注册代码、保存新代之前同步调用 Host 的 `PluginExecutor.prepareReinstall`，补清原文件登记、按记录连接等授权；保留私有数据也不能跳过。授权 owner 失败就拒绝发布，原卸载记录不变，关闭后新建 Runtime 也照常检查。这个端口不删私有数据；不能在同步安装中重放允许异步返回的 `uninstalled`。回归见 `tests/security-invariants-installation-records.test.ts` 的 RAC-472/473。
+  - 每次重装已卸载的安装，都在注册代码、保存新代之前同步调用 Host 的 `PluginExecutor.prepareReinstall`，清理失效的运行期文件登记与旧连接绑定（不撤销 `UnifiedPermissionService` 中保留的长期授权）；保留私有数据也不能跳过。授权 owner 失败就拒绝发布，原卸载记录不变，关闭后新建 Runtime 也照常检查。这个端口不删私有数据；不能在同步安装中重放允许异步返回的 `uninstalled`。回归见 `tests/security-invariants-installation-records.test.ts` 的 RAC-472/473。
   - 稳定 install_id 用于私有数据；installation_generation 区分每次确认安装，重启、启停和替换内容不变，卸载重装生成新值。持久任务绑定二者。安装记录必有 installation_generation 与 execution（`host` 或 `sandbox`），缺的记录不是当前 schema。
   - `stop()` 默认记录 disabled；Host 正常关闭可传 `preserve_enabled: true`，停止进程与撤销上下文后保留 installed 状态。该选项不能重新启用已经 disabled 的安装，失败仍记录 crashed。是否启动由 Host 的当前启用策略决定。崩掉（crashed）或还没启动（installed）的安装被默认停止也记 disabled：没有活实例，不调停止钩子，崩溃码与恢复次数留在记录上；带 `preserve_enabled` 停止这两种、停止 quarantined 或已卸载的，都以 `plugin.state_invalid` 拒绝，记录不变（隔离只由显式解除隔离放开）。崩溃 → 停用 → 启用走 `start`、不走 `recover`：不花恢复次数，`recovery_count` 原样留着。读不到安装记录时 `stop` 仍放掉本进程激活的实例（先撤销授权、再调执行器的 `stop`）；缺记录本身就是这次 `stop` 的失败，以 `plugin.definition_missing` 报出，钩子同步抛错还是异步拒绝都一样，错误码不变。回归见 `tests/plugin-lifecycle-states.test.ts` 的 RAC-1193、RAC-1194、RAC-2400。
   - 不保留数据的卸载后 Host 还要调用 `deleteInstallationData`，但不能删除已交换出去的 Artifacts。
@@ -111,8 +111,8 @@ Host 使用 `runInPluginAction` 将已验证的安装、动作定义和调用控
   - 动作的提供方编号只在一处算（第 113 批 X-1a，`install-identity.ts` 的 `resolveActionProviderId`）：不分在 ExtensionHost 还是宿主进程里跑，都答裸 `plugin_id`（第 113 批 W1-f 删去代码包的 `plugin:` 前缀）；只读安装留下的记录，不读调用者。一个 `plugin_id` 只指一份安装，是因为安装已经拒了占用宿主构建 `plugin_uuid` 却不是它主人的代码（`assertInstallIdentity`）。`pluginActionProvider` 登记的提供方总带 `plugin_install_id`（它读哪一份安装的授权），凡是要从登记找回「是哪份安装」的地方（本机网页的授权、`bindOwnerPluginAction` 的嵌套复查、插件自己的动作客户端）都认 `plugin_install_id`，不拿 `provider_id` 当安装编号用。Runtime 构造必填 `owners`（`PluginOwners`：宿主构建拥有的 `plugin_uuid`、按对象身份认的 `owns`、默认规则键与词条前缀的主人），宿主给 `HOST_CODE_OWNERS`；安装与启动/恢复都检查 S-75：不是主人的代码不得占用这些 id、`system.` 前缀、别人的规则键或词条前缀。安装拒绝在任何安装、同意或私有数据准备/清理之前；启动冲突只记 crashed 诊断、撤销提供方。
   - 兑现检查（`assertContributionMatchesManifest`）两个方向都查：提供了没声明的一律拒；声明了没提供的，默认也拒。声明了的动作、场景、视图、路由、命令、端口与事件都要兑现（第 109-3 批删去双实例的 `partial` / `outside_project` 放宽，一个插件在每个分区跑一份完整实例）。同一个动作 id 登记两次时，动作服务答 `kernel.capability_duplicate`，第二个被拒、记为 `plugin.contribution_unredeemed`，不静默覆盖。
   - 同一个 UUID 卸载重装后 `install_id` 相同、`installation_generation` 不同，所以服务不能只比 `install_id`：`action-scope.ts` 的 `PluginInstance` 与 `inPluginInstance` 把世代一起比，`assertPluginActionCurrent`、`assertCapturedPluginActionCurrent` 收实例而不是 `install_id`，动作、场景与后台作业的作用域都带世代，每个服务的检查（私有存储、文件、数据库、项目库、成果与端口输出、事件、动作与能力调用、动作目录与查询、模型与模型设置、主人文件、材料、后台、图片，以及宿主一侧的动作依赖、Agent、终端、安装目录、通知、定时器、已授权目录）一律经 `inPluginInstance`。宿主据 `PluginStartContext.installation_generation` 建检查。新加的服务不要自己比 `install_id`；写测试时找不到「旧世代的句柄被拒」就是缺陷，先补最小的拒绝。事件的发布者身份 `PluginEventPublisherIdentity` 不带世代，发布前拿 Runtime 当前的安装记录核对。
-  - 每个分区插件使用独立 WAL 分区库（`<partition>/libraries/<plugin_uuid>.db`），不再写入共享 `molis-work.db`（第 113 批 `113-4 ②` 删除 `databases.project`、`plugin_project_databases` 账本与 EXPLAIN 语句守卫）。SQL 语句由 `packages/storage/src/sqlite-owner-boundary.ts` 的 Node 24 原生 `setAuthorizer`（`nativeSqliteOwnerBoundary`）实时隔离，安全边界见 S-46。
-  - 插件表没有升级段（决定 70，`113-5`）：Manifest 的库声明只有一份当前基线 `schema`，以 `CREATE TABLE IF NOT EXISTS` 幂等建表（C-12）；`version` 是库的基线编号，开库时核对，不符只停这一个插件。库要变就是另一个插件（新 UUID、新库），本包不跑任何插件库升级步骤，也不在 Home 升级过程里登记插件库或插件表。
+  - 每个分区插件使用独立 WAL 分区库（`<partition>/libraries/<plugin_uuid>.db`，个人空间位于 `projects/personal/`），不再写入共享 `molis-work.db`。SQL 语句由 `packages/storage/src/sqlite-owner-boundary.ts` 的 Node 24 原生 `setAuthorizer`（`nativeSqliteOwnerBoundary`）实时隔离，安全边界见 S-46。
+  - 插件表没有升级段：Manifest 的库声明只有一份当前基线 `schema`，以 `CREATE TABLE IF NOT EXISTS` 幂等建表（`C-12`）。库要变就是另一个插件（新 UUID、新库），本包不跑任何插件库升级步骤，也不在 Home 升级过程里登记插件库或插件表。
   - 动作与场景的调用范围记开始的先后（`action-scope.ts` 的 `lastBegunPluginInvocation`）：动作里再调的动作、场景回调沿用外层那次的位置，后台作业沿用受理它的那次，删项目时「删除开始前就已开始的调用」才把它们都算进去（S-18）。
   - 插件拒绝时能说的话（第 113 批 C 批二，`plugin-refusal-door.ts`）：`pluginActionProvider` 与 `pluginSceneHandler` 是插件的门，处理器抛出的失败与动作、场景位置的不可用都过 `pluginRefusalDoor(词条前缀, 激活)`。门调用 contracts 的 `pluginMayNameTextKey(key, textPrefix)`，保留本插件前缀下的键和共用拒绝句。其他键连同 `text_args` 去掉，错误码、kind、details 与 message 原样传出。宿主处理缺少可信前缀的路由回答时省略此参数，只认共用句。宿主在门里替插件报的失败（ExtensionHost 的「插件没有回应」）用 `platformRefusal(error)` 登记，过门不剥；插件代码在扩展进程里拿不到这份登记。插件转抛宿主动作带键的失败会失去宿主的话，这是取舍。保留了本插件前缀下的键的失败，门同时记下是哪一份激活拒绝的（`refusingActivation(error)`，只在门里写、插件拿不到）；宿主动作出口凭它读那份激活自己的词包（local-host `pluginRefusalWords`），不从失败内容认主人。回归见 `tests/action-error-model.test.ts`。
   - 宿主构建拥有的插件（`owners.owns` 认出的定义对象）一律跟当前构建（用户 2026-10-08，[发布策略](../../docs/releases/POLICY.md)第 7 节做法 A）：已有安装（未卸载，同一 install_id 即同一插件 UUID）的记录与构建的清单内容不同，启动时就改成构建的清单（`publisher_id`、`manifest_digest`、`selected_entrypoint`、`grants`、`updated_at`；`recordToFollow`、`followHostBuild`）。`install_id`、`installation_generation`、`state`、`installed_at`、`retain_private_data` 不变，私有数据留在这次安装上；部署环境和执行信任边界仍不能借启动改变。授权是安装即授权（用户 2026-11-28；[发布策略](../../docs/releases/POLICY.md)第 7.8 节）：全新安装与每次跟随都持有构建清单声明的全部（`hostBuildGrants`），不论调用者传什么 `grants`；记录持有的与之不同（例如测试经 `runtime.grant` 收窄过）时下次启动跟随恢复。没有给本人逐项开关的入口，`runtime.grant` 只给宿主内部与测试用。`SLIM-14` 删除 `plugin_runtime_release_artifacts` 发行归档表后，当前安装清单保存在 `plugin_runtime_installs.manifest_json` 列中（`readInstalledManifest`）。宿主构建不拥有的插件：内容不同只能经本人确认替换；已卸载的记录不在此列，重装同一 UUID 接手保留的数据。

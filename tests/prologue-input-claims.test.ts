@@ -140,7 +140,7 @@ test("RCPT-303 the step board carries the inputs a report refers to", { timeout:
     round += 1; results.push(messages.slice(-400));
     if (round === 1) {
       const system = JSON.stringify(body.system);
-      place = { board: system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)![1]!, prefix: system.match(/格 (plan-\d+)\./)![1]! };
+      place = { board: system.match(/Confirmed plan on conversation board (\S+):/)![1]!, prefix: system.match(/cells (plan-\d+)\./)![1]! };
       await held;
       return sse({ tool: { name: "board-read", input: { board: place.board } } }, round);
     }

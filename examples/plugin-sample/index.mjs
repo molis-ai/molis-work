@@ -1,4 +1,4 @@
-import { pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, defineAction, definePollingIntegrationPlugin, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, defineAction, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import manifest from "./manifest.json" with { type: "json" };
@@ -65,33 +65,30 @@ export default definePlugin({
           + "</p><p>" + t("notes.main.source", { name: SAMPLE_SOURCE }) + "</p></section>";
       },
     });
-    const provider = {
-      type: "local-sample",
-      async health() { return { ok: true, status: "connected", message: "Local sample is ready" }; },
-      async sync() {
-        const result = await services.actions.invoke(publishAction, {});
-        return { ok: true, mode: "live", cursor: { version: result.version }, items: [{
-          externalId: artifactId + "@" + result.version, title: "Local sample result", kind: "update",
-          summary: "Saved personal Artifact version " + result.version,
-        }] };
-      },
-    };
+    const health = async () => ({ ok: true, status: "connected", message: "Local sample is ready" });
     // The declarations every plugin can make, the same as the built-in ones (batch 44 PEQ-05): a blank starting point, 「挂到…」 on its own
     // notes, a resume summary for outside Agents, a write the person confirms in the platform's decision, and a settings section.
     const notes = sampleNotes(storage, services.database, manifest.plugin_uuid);
-    const polling = definePollingIntegrationPlugin({ manifest, createProvider: () => provider });
     // The machines this code runs; the platform checks them against the Manifest's state_machines before the plugin starts.
-    return { ...await polling.start(context), state_machines: [resultMachine.describe()], actions: [
-      defineAction(healthAction, () => provider.health()).handler,
-      bindOwnerPluginAction(context, readAction, () => { const count = savedCount(); return { count, latest: count ? resultAt(count) : null }; }),
-      bindOwnerPluginAction(context, publishAction, () => publishResult()),
-      // The owner's half of the preview the 成果库 and the side panel show: this plugin's own type, as text.
-      bindArtifactPreview(previewAction, "com.example.note", artifact => ({
-        media_type: "text/markdown", text: "# " + artifact.payload.title + "\n\nResult " + artifact.payload.sequence + "\n",
-      })),
-      // The Manifest was checked whole when the plugin was parsed: the 「挂到…」 parts name each other, so each is bound as declared.
-      ...Object.entries(notes).map(([name, handle]) => bindActionHandler(definition(name), (input, context) => handle(context, input))),
-    ] };
+    return {
+      kind: "app",
+      state_machines: [resultMachine.describe()],
+      actions: [
+        defineAction(healthAction, () => health()).handler,
+        bindOwnerPluginAction(context, readAction, () => { const count = savedCount(); return { count, latest: count ? resultAt(count) : null }; }),
+        bindOwnerPluginAction(context, publishAction, () => publishResult()),
+        // The owner's half of the preview the 成果库 and the side panel show: this plugin's own type, as text.
+        bindArtifactPreview(previewAction, "com.example.note", artifact => ({
+          media_type: "text/markdown", text: "# " + artifact.payload.title + "\n\nResult " + artifact.payload.sequence + "\n",
+        })),
+        // The Manifest was checked whole when the plugin was parsed: the 「挂到…」 parts name each other, so each is bound as declared.
+        ...Object.entries(notes).map(([name, handle]) => bindActionHandler(definition(name), (input, context) => handle(context, input))),
+      ],
+      async onDue(delivery, dueContext) {
+        dueContext.beforeEffect();
+        return { reminder: { title: delivery.entry_key } };
+      },
+    };
   },
 });
 

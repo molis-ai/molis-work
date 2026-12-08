@@ -32,7 +32,7 @@ const manifest: PluginManifest = {
 test("SMP-01 SMP-09 SMP-19 public vocabulary uses only the shared 21 families and platform owners", () => {
   assert.equal(STATE_RING_FAMILIES.length, 21);
   const families = new Set(STATE_RING_FAMILIES.map(({ key }) => key));
-  assert.deepEqual(Object.values(STATE_VOCABULARIES).map(({ owner }) => owner), ["plugin-runtime", "connector-host", "agent-host", "knowledge", "placement"]);
+  assert.deepEqual(Object.values(STATE_VOCABULARIES).map(({ owner }) => owner), ["plugin-runtime", "local-host", "agent-host", "knowledge", "placement"]);
   for (const { states } of Object.values(STATE_VOCABULARIES)) {
     for (const family of Object.values(states)) assert.ok(families.has(family));
   }
@@ -45,9 +45,15 @@ test("SMP-03 SMP-07 untrusted declarations reject wrong identity, bounds, shapes
     { ...data, version: 0 }, { ...data, initial: "unknown" }, { ...data, terminal: ["closed", "closed"] },
     { ...data, terminal: ["unknown"] }, { ...data, states: { idle: "made-up" } },
     { ...data, states: Object.fromEntries(Array.from({ length: 65 }, (_, i) => ["s" + i, "idle"])) },
-    { ...data, transitions }, { ...data, value: "business contents" }, null,
+    null,
   ];
   for (const machine of invalid) assert.throws(() => parsePluginManifest({ ...manifest, state_machines: [machine] }), { code: "state_machines.declaration_invalid" });
+  // P1-15: extra evolution fields on a state_machines entry are tolerated instead of blocking plugin startup.
+  const evolved = parsePluginManifest({ ...manifest, state_machines: [{ ...data, transitions, value: "extra" }] }).state_machines?.[0];
+  assert.equal(evolved?.machine_id, data.machine_id);
+  assert.equal(evolved?.initial, data.initial);
+  assert.deepEqual(evolved?.states, data.states);
+  assert.deepEqual(evolved?.terminal, data.terminal);
   for (const machines of [[data, data], Array.from({ length: 33 }, () => data), {}]) {
     assert.throws(() => parsePluginManifest({ ...manifest, state_machines: machines }), { code: "state_machines.declaration_invalid" });
   }
@@ -117,7 +123,7 @@ test("SMP-07 SMP-12 pack reads and reports metadata without executing the entryp
   await writeFile(path, JSON.stringify({ ...packManifest, state_machines: [data] }));
   assert.equal(await runPluginCli(["pack", dir, join(dir, "out-ok.json")], output), 0, messages.join("\n"));
   assert.deepEqual(JSON.parse(messages.pop()!).state_machines, [data]);
-  await writeFile(path, JSON.stringify({ ...packManifest, state_machines: [{ ...data, transitions }] }));
+  await writeFile(path, JSON.stringify({ ...packManifest, state_machines: [{ ...data, initial: "missing" }] }));
   assert.equal(await runPluginCli(["pack", dir, join(dir, "out-bad.json")], output), 1);
   assert.equal(JSON.parse(messages.pop()!).code, "state_machines.declaration_invalid");
 });

@@ -111,7 +111,7 @@ export function assertContributionMatchesManifest(
   contribution: PluginContribution,
 ): void {
   assertKind(manifest, contribution);
-  const problems = [...assertActions(manifest, contribution), ...assertStateMachines(manifest, contribution)];
+  const problems = [...assertActions(manifest, contribution)];
   if (manifest.overview_projection?.rolling_window && (contribution.kind !== "app" || typeof contribution.onDue !== "function")) {
     problems.push("声明了滚动总览窗口但没有提供 onDue");
   }
@@ -127,6 +127,11 @@ export function assertContributionMatchesManifest(
   if (problems.length > 0) {
     throw pluginErrors.contribution_unredeemed(problems.join("；"));
   }
+}
+
+/** Non-blocking diagnostics for declared vs delivered state machines (Decision 70 / P1-15: never blocks plugin startup). */
+export function stateMachineContributionAdvisories(manifest: PluginManifest, contribution: PluginContribution): string[] {
+  return assertStateMachines(manifest, contribution);
 }
 
 /** The same machine on both sides: same version, same states with the same families, same initial and terminal states. */

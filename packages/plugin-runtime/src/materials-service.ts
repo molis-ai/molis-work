@@ -62,12 +62,12 @@ export interface PluginMaterialsGate extends PluginInstance {
   requireGrant(permission: string): void;
 }
 
-/** Exact lowercase DNS names, one to twenty of them, each once: a list a reader can compare a host name against as it is. */
+/** Exact lowercase DNS names, each once: a list a reader can compare a host name against as it is (no arbitrary business count cap, A5-1). */
 function allowedDomainList(value: unknown): readonly string[] | undefined {
   if (value === undefined) return undefined;
-  if (!Array.isArray(value) || !value.length || value.length > 20 || new Set(value).size !== value.length
+  if (!Array.isArray(value) || !value.length || new Set(value).size !== value.length
     || value.some(item => typeof item !== "string" || !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]*$/.test(item))) {
-    throw errors.materials_domains_invalid("允许读取的域名必须是 1 到 20 个互不相同的小写域名");
+    throw errors.materials_domains_invalid("允许读取的域名必须是互不相同的有效小写域名列表");
   }
   return Object.freeze([...value as string[]]);
 }

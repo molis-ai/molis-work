@@ -2,10 +2,10 @@ import { t as uiText, escapeHtml, icon } from "@molis-ai/molis-work-plugin-sdk/u
 
 /**
  * Why one part of the product cannot be used. `store_too_new` is a store from a newer version; `structure_mismatch` is one at an older
- * version or another shape (zero migration: refused, never converted); the `upgrade_*` reasons come from a plugin's own tables. `unreadable`
- * is a store that refused for a reason of its own, which the Home plugin ledger has had its own page for.
+ * version or another shape (zero migration: refused, never converted). `unreadable` is a store that refused for a reason of its own, which
+ * the Home plugin ledger has had its own page for.
  */
-export type OwnerUnavailableReason = "upgrade_failed" | "upgrade_activation_failed" | "store_too_new" | "structure_mismatch" | "unreadable";
+export type OwnerUnavailableReason = "store_too_new" | "structure_mismatch" | "unreadable";
 
 /** What the card says. The Host decides every field; the card only draws it. */
 export interface OwnerUnavailableCard {
@@ -19,10 +19,9 @@ export interface OwnerUnavailableCard {
 }
 
 /** A store from a newer version stays refused however often the page reloads. */
-const RELOADS: Readonly<Record<OwnerUnavailableReason, boolean>> = { upgrade_failed: true, upgrade_activation_failed: true, store_too_new: false, structure_mismatch: true, unreadable: true };
+const RELOADS: Readonly<Record<OwnerUnavailableReason, boolean>> = { store_too_new: false, structure_mismatch: true, unreadable: true };
 const REASON_TEXT: Readonly<Record<OwnerUnavailableReason, string>> = {
-  upgrade_failed: "workbench.owner-unavailable.upgrade-failed", store_too_new: "workbench.owner-unavailable.store-too-new",
-  upgrade_activation_failed: "workbench.settings-plugins.retry-start",
+  store_too_new: "workbench.owner-unavailable.store-too-new",
   structure_mismatch: "workbench.owner-unavailable.structure-mismatch",
   unreadable: "workbench.owner-unavailable.unreadable",
 };
@@ -33,7 +32,7 @@ const REASON_TEXT: Readonly<Record<OwnerUnavailableReason, string>> = {
  */
 export function renderOwnerUnavailableCard(card: OwnerUnavailableCard, announce = true): string {
   const reload = card.reload_href && RELOADS[card.reason]
-    ? `<a class="mw-btn mw-btn--secondary mw-btn--sm" href="${escapeHtml(card.reload_href)}">${escapeHtml(uiText.text(card.reason === "upgrade_activation_failed" ? "workbench.settings-plugins.install-plugin-package" : "workbench.owner-unavailable.reload"))}</a>` : "";
+    ? `<a class="mw-btn mw-btn--secondary mw-btn--sm" href="${escapeHtml(card.reload_href)}">${escapeHtml(uiText.text("workbench.owner-unavailable.reload"))}</a>` : "";
   const copy = `<button class="mw-btn mw-btn--ghost mw-btn--sm" type="button" data-copy-value="${escapeHtml(card.diagnostic_id)}" aria-label="${escapeHtml(uiText.text("workbench.owner-unavailable.copy-diagnostic", { id: card.diagnostic_id }))}">${icon("copy")}<span>${escapeHtml(card.diagnostic_id)}</span></button>`;
   return `<div class="mw-empty" data-slot="empty" data-owner-unavailable="${card.reason}"${announce ? ' role="alert"' : ""}><span class="mw-empty__mark">${icon("circle-alert")}</span>`
     + `<h2 tabindex="-1">${escapeHtml(uiText.text("workbench.owner-unavailable.title", { part: card.title }))}</h2>`

@@ -169,6 +169,8 @@ export interface PluginPlatform {
   readonly wiring: PluginInputGraph;
   /** Stop input refresh/delivery and events before stopping plugins or closing storage. */
   closeCoordination(): Promise<void>;
+  /** Closes dedicated platform-owned install DB handles after all plugins have stopped. */
+  closeOwnedStores(): void;
   /** Cancel this project's activation jobs and wait for their actual cleanup before storage is released. */
   stopProjectJobs(projectId: string): Promise<void>;
   /** Whether a plugin of this project has work running that closing the project would end. */
@@ -237,6 +239,7 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
   const installDb = homeInstalls ?? homelessInstallDatabase(options.db);
   // A per-partition instance reads the Home's one install table, and only for the partition it was started for.
   if (options.partitionScope && (!homeInstalls || homeInstalls === options.db || options.partitionScope.partition_id !== options.project_id)) {
+    if (ownedInstalls?.isOpen) ownedInstalls.close();
     throw new Error("分区插件实例要用 Home 的安装表，且只在它自己的分区里运行");
   }
   const instanceRecords = homeInstalls ? partitionInstanceInstallRecords(installDb) : null;
@@ -327,6 +330,9 @@ export function createPluginPlatform(options: PluginPlatformOptions): PluginPlat
       for (const pluginId of rememberedScenes) forgetInstalledMemoryScene(options.project_id, pluginId);
       rememberedScenes.clear();
       await wiring.close(); await events.close(); await hostEvents.close();
+    },
+    closeOwnedStores() {
+      if (ownedInstalls?.isOpen) ownedInstalls.close();
     },
     async deliverDue(pluginId, delivery) {
       const state = supervisor.state(pluginId), contribution = supervisor.contribution(pluginId);

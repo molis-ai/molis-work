@@ -44,7 +44,7 @@ import {
 export { AgentReviewQueue, assertPluginReviewHeld, isPluginOperationReview, pluginOperationOf, type RecoveryObserver, type ReviewAuthority } from "./reviews.js";
 export type { PluginOperationIntent, ProloguePluginOperationPort } from "./adapters/prologue-plugin-operations.js";
 export { isValidStoryPoints } from "./execution-plan.js";
-export { applyUnknownCommandOutcomes, computeWeightedStepBoardProgress } from "./adapters/prologue-plan-steps.js";
+export { applyUnknownCommandOutcomes, computeWeightedStepBoardProgress } from "./adapters/prologue-plan-progress.js";
 export { pinnedMaterialRevisions } from "./adapters/prologue-action-tools.js";
 export { assertPinnedMaterialResult, prologueActionGateway, resolveSkillHandleInput, withPinnedKnowledgeRevision, withRoundSkillHandles } from "./adapters/prologue-action-gateway.js";
 export { effectiveContextWindow, effectiveCompactionAboveTokens, windowOutputCeiling } from "./adapters/prologue-frozen.js";

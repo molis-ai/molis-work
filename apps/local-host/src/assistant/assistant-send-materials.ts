@@ -56,7 +56,9 @@ export function checkedRoleSelection(value: unknown): Extract<AssistantMethodSel
 /** The materials as the page sent them, each kept to its own shape and bounds; what only the Host may add is read later. */
 export function checkMaterials(value: unknown): AssistantMaterial[] {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > MAX_MATERIALS) throw assistantErrors.invalid(`一次最多带 ${MAX_MATERIALS} 份材料`);
+  if (!Array.isArray(value)) throw assistantErrors.invalid("材料列表格式无效");
+  const nonImageCount = value.filter(item => !item || typeof item !== "object" || (item as { kind?: unknown }).kind !== "image").length;
+  if (nonImageCount > MAX_MATERIALS) throw assistantErrors.invalid(`一次最多带 ${MAX_MATERIALS} 份非图片材料`);
   let total = 0;
   return value.map((raw, index) => {
     const item = raw as AssistantMaterial;

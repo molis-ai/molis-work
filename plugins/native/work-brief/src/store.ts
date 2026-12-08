@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import type { PluginDatabaseReader, PluginDatabaseTransaction, PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pageSize as validatePageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { searchRevisionOf } from "@molis-ai/molis-work-contracts/platform/actions";
-import { overviewRows, type ActionCard, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
+import { finishCursorPage, overviewRows, type ActionCard, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
 import { workBriefErrors } from "./error.js";
 import { BRIEF_KIND } from "./identity.js";
 import { type BriefBody, type BriefEdit, type BriefFixed, type BriefProposal, type BriefRecord, type BriefScope, type BriefVersion, type BriefVersionHead,
@@ -11,11 +11,9 @@ import { type BriefBody, type BriefEdit, type BriefFixed, type BriefProposal, ty
 const text = (value: unknown) => String(value ?? "");
 const parse = <T>(value: unknown, fallback: T): T => typeof value === "string" && value ? JSON.parse(value) as T : fallback;
 
-const pageSize = (request: PageRequest) => Math.min(request.page_size ?? 20, Number.MAX_SAFE_INTEGER - 1);
+const pageSize = (request: PageRequest) => Math.min(validatePageSize(request.page_size, 20), Number.MAX_SAFE_INTEGER - 1);
 function fromWindow<T>(rows: T[], size: number, cursor: (row: T) => string): Page<T> {
-  if (rows.length <= size) return { items: rows, next_cursor: null };
-  rows.pop(); // The extra row proves that there is another page.
-  return { items: rows, next_cursor: cursor(rows[rows.length - 1]!) };
+  return finishCursorPage(rows, size, cursor);
 }
 
 function briefPosition(cursor: string): [BriefScope, string, string] {

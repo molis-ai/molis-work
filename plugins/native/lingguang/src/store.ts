@@ -1,4 +1,5 @@
-import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { pageSize as validatePageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { collectPagesSync } from "@molis-ai/molis-work-plugin-sdk";
 import { createHash } from "node:crypto";
 import { sameCarriedRecord, type ActionExecutionContext, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
@@ -81,20 +82,13 @@ export class LingguangStore {
   }
 
   /** The kept sparks, newest first, each with its first line instead of its body: a list never reads whole bodies. */
-  list(): LingguangSparkSummary[] {
-    const items: LingguangSparkSummary[] = [];
-    let cursor: string | null = null;
-    do {
-      const page = this.listPage({ cursor });
-      for (const spark of page.items) items.push(spark);
-      cursor = page.next_cursor;
-    } while (cursor !== null);
-    return items;
+  list(signal?: AbortSignal): LingguangSparkSummary[] {
+    return collectPagesSync(cursor => this.listPage({ cursor: cursor ?? null }), signal ? { signal } : undefined);
   }
 
   listPage(page: PageRequest): Page<LingguangSparkSummary> {
     const after = page.cursor == null ? null : sparkCursor(page.cursor);
-    const size = Math.min(page.page_size ?? 50, Number.MAX_SAFE_INTEGER - 1);
+    const size = Math.min(validatePageSize(page.page_size, 50), Number.MAX_SAFE_INTEGER - 1);
     const rows = this.db.all(`SELECT id, rowid AS position, title, substr(body, 1, ${LINGGUANG_SUMMARY_CHARS * 4}) AS body, source_kind, status, created_at, updated_at
       FROM sparks WHERE status = 'inbox' ${after ? "AND (created_at, rowid) < (?, ?)" : ""}
       ORDER BY created_at DESC, rowid DESC LIMIT ?`, [...after ?? [], size + 1]) as unknown as (SparkRow & { position: number })[];

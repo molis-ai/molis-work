@@ -22,7 +22,7 @@ import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import { createPrologueCompactor } from "./prologue-compaction.js";
 import type { PrologueCredentialBridge } from "./prologue-credentials.js";
 import type { PrologueEffects } from "./prologue-effects.js";
-import { mcpConnectionId, mcpToolVersion, type createPrologueMcpLibrary } from "./prologue-mcp.js";
+import { mcpConnectionId, type createPrologueMcpLibrary } from "./prologue-mcp.js";
 import type { createPrologueMemory } from "./prologue-memory.js";
 import type { createSessionMessages } from "./prologue-messages.js";
 import { inlineMethods } from "./prologue-methods.js";
@@ -35,10 +35,9 @@ import { DEFAULT_ROUND_EXTENSIONS, type PreparedRoundExtension } from "./prologu
 import { roundGateway } from "./prologue-round-gateway.js";
 import { roundInstructions } from "./prologue-run-instructions.js";
 import { runModelParams } from "./prologue-run-params.js";
-import type { PlanPlace } from "./prologue-plan-steps.js";
+import { placeOf, type PlanPlace, type createConfirmedPlanBoards } from "./prologue-confirmed-plan.js";
 import { exactCharacterKey, verifySubagentStart, type PrologueSubagentRoot } from "./prologue-subagents.js";
 import { DESKTOP_GUIDANCE, SURFACE_GUIDANCE, emptySurfaceAttachment, type PrologueSurfaces, type SurfaceAttachment } from "./prologue-surfaces.js";
-import { placeOf, type createPrologueTaskBoards } from "./prologue-taskboard.js";
 import type { createPrologueWaits } from "./prologue-waits.js";
 import { prologuePhaseOf, type PrologueEvent, type PrologueUsageReceipt } from "./prologue-stream.js";
 import type { PrologueRuntimePort, PrologueStartInput } from "./prologue.js";
@@ -83,7 +82,7 @@ export interface RunDeps {
   readonly mcpLibrary: ReturnType<typeof createPrologueMcpLibrary>;
   readonly platformMemory: ReturnType<typeof createPrologueMemory>;
   readonly credentials: PrologueCredentialBridge;
-  readonly stepBoards: ReturnType<typeof createPrologueTaskBoards>;
+  readonly stepBoards: ReturnType<typeof createConfirmedPlanBoards>;
   readonly conversationBoards: ConversationBoards;
   readonly workGraphs: ReturnType<typeof createWorkGraphs>;
   readonly messages: ReturnType<typeof createSessionMessages>;
@@ -232,17 +231,19 @@ async function roundCharacter(deps: RunDeps, input: PrologueStartInput, index: S
   const instructions = await stageInstructions(runtime, [input.character.instructions, ...(onBoard ? [TASKBOARD_PROMPT.body] : []), parts.childInstructions, ...parts.methods,
     ...(surface.surfaces.includes("browser") ? [SURFACE_GUIDANCE] : []), ...(surface.surfaces.includes("desktop") ? [DESKTOP_GUIDANCE] : []), ...(surface.note ? [`## 界面控制\n${surface.note}`] : []),
     ...(stepBoard ? [stepBoards.instructions(stepBoard)] : []), (none || business ? "" : await deps.checkpoints?.context(input.session_id) ?? "")].join("\n\n"));
+  const resolvedMcpTools = !none && !business
+    ? await mcpLibrary.validate(index.owner, input.mcp_tools ?? [])
+    : [];
   if (!none && !business) {
-    await mcpLibrary.validate(index.owner, input.mcp_tools ?? []);
     await mcpLibrary.validateSources(index.owner, input.mcp_sources ?? []);
   }
   const mcpTools: string[] = [];
-  for (const selected of input.mcp_tools ?? []) {
+  for (const selected of resolvedMcpTools) {
     const conn = runtime.mcp.list().find(item => item.id === mcpConnectionId(selected))!;
     const snapshot = runtime.mcp.snapshotOf(conn.ref);
-    const at = snapshot.tools.findIndex(tool => tool.name === selected.tool && mcpToolVersion(tool) === selected.version);
+    const at = snapshot.tools.findIndex(tool => tool.name === selected.tool);
     const adopted = runtime.adoptMcpTools(conn.ref);
-    if (at < 0 || !adopted[at]) throw new Error("MCP 工具已变化，请重新选择");
+    if (at < 0 || !adopted[at]) throw new Error("MCP 工具不可用，请重新连接");
     mcpTools.push(adopted[at]!);
   }
   mcpTools.sort(compareCodeUnits);

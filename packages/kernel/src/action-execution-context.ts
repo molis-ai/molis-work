@@ -1,4 +1,4 @@
-import { ActionError, actionReachesAudience, isReadOnlyEffects, requireSynchronous, type ActionDefinition, type ActionProvider, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ExactActionReference, type RetainedActionAuthority, SUBJECT_STATE_TYPE, type ActionSubjectCurrentState, type ActionSubjectState, type RetainedSubjectState } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, actionReachesAudience, isReadOnlyEffects, requireSynchronous, type ActionDefinition, type ActionProvider, type ActionCallContext, type ActionExecutionContext, type ActionReference, type ExactActionReference, type RetainedActionAuthority, SUBJECT_STATE_TYPE, type ActionSubjectCurrentState, type ActionSubjectState, type RetainedSubjectState } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { CapabilityRegistry } from "./capability-registry.js";
 import { assertCurrentAuthority, effectGuard, runningHandlerContext } from "./action-settlement.js";
@@ -15,7 +15,7 @@ export function captureActionRegistration(registry: CapabilityRegistry<ActionCal
   const assertCurrent = () => {
     if (!token || registry.registrationToken(definition) !== token || resolve(reference) !== definition) throw new ActionError("actions.provider_changed", "原能力已停用或重新加载，旧回复不能继续写入");
     const availability = registry.availability(context, definition);
-    if (!availability.available) throw new ActionError(availability.code ?? "actions.unavailable", availability.reason ?? "原能力已不可用", { kind: availability.kind });
+    if (!availability.available) throw actionErrorFromAvailability(availability, { code: "actions.unavailable", reason: "原能力已不可用" });
   };
   return { reference, definition, permissions, assertCurrent };
 }

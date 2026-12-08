@@ -18,7 +18,9 @@ import { COMPOSER_PICK_INPUT_SCHEMA, COMPOSER_PICK_INPUT_TYPE, COMPOSER_PICK_OUT
 // problems, never throws. The protocol definitions (types, schemas, `define…`, `bind…`, `is…`) stay in the contracts package; the
 // checks moved here from the same files (W3-03), and they are not part of the SDK's public exports.
 
-export function searchSourceDeclarationProblems(key: string, action: Record<string, unknown>, operation: unknown, canonical: (value: unknown) => string): string[] {
+type SchemaFits = (actual: unknown, expected: Record<string, unknown>, input: boolean) => boolean;
+
+export function searchSourceDeclarationProblems(key: string, action: Record<string, unknown>, operation: unknown, fits: SchemaFits): string[] {
   const problems: string[] = [];
   const entries = isSearchEntriesSource(action as { input_type?: string; output_type?: string });
   const mentions = [SEARCH_ENTRIES_INPUT_TYPE, SEARCH_ENTRIES_OUTPUT_TYPE]
@@ -36,14 +38,13 @@ export function searchSourceDeclarationProblems(key: string, action: Record<stri
   // The index is built as the local person; a source closed to `user` could never be indexed.
   const openToUser = Array.isArray(action.audiences) && (action.audiences as unknown[]).includes("user");
   if (!schemas || operation !== "query" || action.kind !== "query" || !["home", "project"].includes(String(action.scope)) || !kindsValid || !openToUser
-    || canonical(action.input_schema) !== canonical(schemas[0]) || canonical(action.output_schema) !== canonical(schemas[1])) {
+    || !fits(action.input_schema, schemas[0] as Record<string, unknown>, true) || !fits(action.output_schema, schemas[1] as Record<string, unknown>, false)) {
     problems.push(`能力 ${key} 没有兑现搜索来源协议 v1：需要规范输入输出、查询类型、对本机用户开放与对应对象种类的打开位置（图标须取平台图标集）`);
   }
   return problems;
 }
 
 const COMPOSER_LAYERS: readonly unknown[] = ["ai", "plain"];
-const COMPOSER_SOURCE_FIELDS: readonly string[] = ["title", "title_text", "layers"];
 const distinctList = (value: unknown, valid: (entry: unknown) => boolean): value is unknown[] =>
   Array.isArray(value) && value.length > 0 && value.every(valid) && new Set(value).size === value.length;
 
@@ -52,21 +53,21 @@ const distinctList = (value: unknown, valid: (entry: unknown) => boolean): value
  * input under the same type name could be handed what the composer holds (the draft, the receiver, other attachments). Whether each
  * kind is one this provider reads back is a cross-reference (`action-cross-references.ts`).
  */
-export function composerSourceDeclarationProblems(key: string, action: Record<string, unknown>, operation: unknown, canonical: (value: unknown) => string): string[] {
+export function composerSourceDeclarationProblems(key: string, action: Record<string, unknown>, operation: unknown, canonical: (value: unknown) => string, fits: SchemaFits): string[] {
   const declared = action.composer_source;
   const mentions = [COMPOSER_PICK_INPUT_TYPE, COMPOSER_PICK_OUTPUT_TYPE].some(type => action.input_type === type || action.output_type === type);
   if (!mentions && declared === undefined) return [];
   // The kinds it picks are the action's own `subject_kinds`: the declaration does not write them a second time.
   const picksKinds = Array.isArray(action.subject_kinds) && action.subject_kinds.length > 0;
-  const shaped = isRecord(declared) && Object.keys(declared).every(field => COMPOSER_SOURCE_FIELDS.includes(field))
+  const shaped = isRecord(declared)
     && typeof declared.title === "string" && declared.title.trim().length > 0 && picksKinds
-    && (declared.title_text === undefined || isRecord(declared.title_text) && Object.keys(declared.title_text).length === 1 && typeof declared.title_text.key === "string")
+    && (declared.title_text === undefined || isRecord(declared.title_text) && typeof declared.title_text.key === "string")
     && distinctList(declared.layers, layer => COMPOSER_LAYERS.includes(layer));
   // The composer lists sources as the person, and a source only reads.
   const openToUser = Array.isArray(action.audiences) && (action.audiences as unknown[]).includes("user");
   if (!shaped || operation !== "query" || action.kind !== "query" || action.effect !== "read" || !["home", "project"].includes(String(action.scope)) || !openToUser
     || action.input_type !== COMPOSER_PICK_INPUT_TYPE || action.output_type !== COMPOSER_PICK_OUTPUT_TYPE
-    || canonical(action.input_schema) !== canonical(COMPOSER_PICK_INPUT_SCHEMA) || canonical(action.output_schema) !== canonical(COMPOSER_PICK_OUTPUT_SCHEMA)) {
+    || canonical(action.input_schema) !== canonical(COMPOSER_PICK_INPUT_SCHEMA) || !fits(action.output_schema, COMPOSER_PICK_OUTPUT_SCHEMA as Record<string, unknown>, false)) {
     return [`能力 ${key} 没有兑现输入框来源协议 v1：需要平台给的输入输出、对本机用户开放的只读查询，动作自己的对象种类，以及名称和所在的层（ai、plain）`];
   }
   return [];
@@ -76,7 +77,7 @@ const INTENT_IDS: ReadonlySet<string> = new Set(FRAGMENT_INTENTS.map(intent => i
 const APPLIES: ReadonlySet<string> = new Set(["result", "replace", "insert_after", "record"]);
 
 /** Registration-time checks, in the style of the other declaration checks in `action-declarations.ts`. */
-export function fragmentOfferDeclarationProblems(key: string, action: Record<string, unknown>, operation: unknown, canonical: (schema: unknown) => string): string[] {
+export function fragmentOfferDeclarationProblems(key: string, action: Record<string, unknown>, operation: unknown, fits: SchemaFits): string[] {
   const metadata = action as {
     readonly kind?: string; readonly scope?: string; readonly subject_kinds?: readonly string[];
     readonly input_type?: string; readonly output_type?: string; readonly input_schema?: unknown; readonly output_schema?: unknown;
@@ -88,7 +89,7 @@ export function fragmentOfferDeclarationProblems(key: string, action: Record<str
   // A platform provider (search, say) lives at home scope and serves every project; a plugin's offers are per project.
   if (operation !== "query" || metadata.kind !== "query" || (metadata.scope !== "project" && metadata.scope !== "home") || !metadata.subject_kinds?.length
     || metadata.input_type !== FRAGMENT_OFFERS_INPUT_TYPE || metadata.output_type !== FRAGMENT_OFFERS_OUTPUT_TYPE
-    || canonical(metadata.input_schema) !== canonical(FRAGMENT_OFFERS_INPUT_SCHEMA) || canonical(metadata.output_schema) !== canonical(FRAGMENT_OFFERS_OUTPUT_SCHEMA)) {
+    || !fits(metadata.input_schema, FRAGMENT_OFFERS_INPUT_SCHEMA as Record<string, unknown>, true) || !fits(metadata.output_schema, FRAGMENT_OFFERS_OUTPUT_SCHEMA as Record<string, unknown>, false)) {
     problems.push(`能力 ${key} 没有兑现片段动作协议 v1 的输入输出合同`);
   }
   const choices = metadata.fragment_offer_choices;
@@ -110,7 +111,7 @@ export function fragmentOfferDeclarationProblems(key: string, action: Record<str
   return problems;
 }
 
-export function fileSourceDeclarationProblems(key: string, action: Record<string, unknown>, operation: unknown, canonical: (value: unknown) => string): string[] {
+export function fileSourceDeclarationProblems(key: string, action: Record<string, unknown>, operation: unknown, fits: SchemaFits): string[] {
   const entries = isFileEntriesSource(action as { input_type?: string; output_type?: string });
   const content = isFileContentSource(action as { input_type?: string; output_type?: string });
   const mentions = [FILE_ENTRIES_INPUT_TYPE, FILE_ENTRIES_OUTPUT_TYPE, FILE_CONTENT_INPUT_TYPE, FILE_CONTENT_OUTPUT_TYPE]
@@ -128,13 +129,13 @@ export function fileSourceDeclarationProblems(key: string, action: Record<string
   const role = entries ? "entries" : content ? "content" : null;
   const openToUser = Array.isArray(action.audiences) && (action.audiences as unknown[]).includes("user");
   if (!schemas || declared?.role !== role || operation !== "query" || action.kind !== "query" || !["home", "project"].includes(String(action.scope))
-    || !kindsValid || !openToUser || canonical(action.input_schema) !== canonical(schemas[0]) || canonical(action.output_schema) !== canonical(schemas[1])) {
+    || !kindsValid || !openToUser || !fits(action.input_schema, schemas[0] as Record<string, unknown>, true) || !fits(action.output_schema, schemas[1] as Record<string, unknown>, false)) {
     return [`能力 ${key} 没有兑现文件来源协议 v1：需要规范输入输出、查询类型、对本机用户开放、与角色一致的声明和对应文件种类的打开位置`];
   }
   return [];
 }
 
-export function placementDeclarationProblems(key: string, action: Record<string, unknown>, operation: unknown, canonical: (value: unknown) => string): string[] {
+export function placementDeclarationProblems(key: string, action: Record<string, unknown>, operation: unknown, fits: SchemaFits): string[] {
   const mover = isObjectMover(action as { input_type?: string; output_type?: string });
   const copier = isObjectCopier(action as { input_type?: string; output_type?: string });
   const mentions = [PLACEMENT_MOVE_INPUT_TYPE, PLACEMENT_MOVE_OUTPUT_TYPE, PLACEMENT_COPY_INPUT_TYPE, PLACEMENT_COPY_OUTPUT_TYPE]
@@ -147,7 +148,7 @@ export function placementDeclarationProblems(key: string, action: Record<string,
   const scoped = action.scope === "project" || mover && action.scope === "home";
   if (!schema || operation !== "command" || action.kind !== "operation" || !scoped || kinds.length === 0
     || audiences.length !== 1 || audiences[0] !== "user"
-    || canonical(action.input_schema) !== canonical(schema) || canonical(action.output_schema) !== canonical(PLACEMENT_RESULT_SCHEMA)) {
+    || !fits(action.input_schema, schema as Record<string, unknown>, true) || !fits(action.output_schema, PLACEMENT_RESULT_SCHEMA as Record<string, unknown>, false)) {
     return [`能力 ${key} 没有兑现放置协议 v1：需要规范输入输出、项目作用域（移动也可以是 Home 作用域）、只对本机用户开放的操作，以及对象种类`];
   }
   return [];
@@ -169,11 +170,9 @@ export function placementRelationProblems(key: string, action: Record<string, un
   const nounText = isRecord(target) ? target.noun_text : undefined;
   const targetOk = role === "list" ? isRecord(target) && hasText(target.kind) && hasText(target.noun)
     && (nounText === undefined || (isRecord(nounText) && typeof nounText.key === "string" && nounText.key.length > 0 && nounText.key.length <= 200))
-    && (target.open_view === undefined || (typeof target.open_view === "string" && /^[a-z][a-z0-9-]{0,63}$/u.test(target.open_view)))
-    && Object.keys(target).every(field => ["kind", "noun", "noun_text", "open_view"].includes(field)) : target === undefined;
+    && (target.open_view === undefined || (typeof target.open_view === "string" && /^[a-z][a-z0-9-]{0,63}$/u.test(target.open_view))) : target === undefined;
   const audiences = Array.isArray(action.audiences) ? action.audiences as unknown[] : [];
   if (!isRecord(declared) || !RELATION_NAME.test(String(declared.relation)) || !known || !targetOk
-    || Object.keys(declared).some(field => !["relation", "role", "target"].includes(field))
     || operation !== RELATION_OPERATION[role as PlacementRelationRole] || action.scope !== "project" || !audiences.includes("user")) {
     return [`能力 ${key} 的放置关联声明无效：需要小写的关联名、角色（${PLACEMENT_RELATION_ROLES.join("、")}）、项目范围、对本机用户开放、与角色一致的查询/命令；只有 list 角色写 target（对方的对象种类和显示名词）`];
   }

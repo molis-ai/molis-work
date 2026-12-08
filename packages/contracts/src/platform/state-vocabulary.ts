@@ -23,7 +23,7 @@ export const STATE_VOCABULARIES = {
     states: { installed: "idle", running: "running", disabled: "paused", crashed: "failed", quarantined: "blocked", uninstalled: "archived" },
   },
   connectorConnection: {
-    owner: "connector-host", public: true, consumer: "services/connector-host",
+    owner: "local-host", public: true, consumer: "services/connector-host",
     states: { connected: "connected", reauth_required: "answer", disconnected: "disconnected" },
   },
   agentRun: {

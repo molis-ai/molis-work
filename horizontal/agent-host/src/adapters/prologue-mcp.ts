@@ -248,9 +248,9 @@ const connectionDigest = (identity: readonly (string | undefined)[]) => createHa
 
 function holdMcpTransport(state: McpState, owner: AgentSkillOwner, ref: AgentMcpSourceRef): Promise<McpTransport> {
   return state.held(owner, ref.server).then(({ saved, version }) => {
-    const id = mcpConnectionId(ref), transport = state.transports.get(id);
-    if (!saved.enabled || version !== ref.configuration_version || !transport || findConnection(state.runtime, id)?.health !== "connected") {
-      throw new Error("原 MCP 连接已改变，请重新选择");
+    const id = mcpConnectionId({ server: saved.id, configuration_version: version }), transport = state.transports.get(id);
+    if (!saved.enabled || !transport || findConnection(state.runtime, id)?.health !== "connected") {
+      throw new Error("原 MCP 连接已断开或停用，请重新连接");
     }
     transport.control.assertCurrent();
     return transport;
@@ -262,22 +262,24 @@ async function holdMcpTool(state: McpState, owner: AgentSkillOwner, ref: AgentMc
   const assertCurrent = () => {
     const conn = findConnection(state.runtime, transport.connection);
     if (state.transports.get(transport.connection) !== transport || conn?.health !== "connected"
-      || !state.runtime.mcp.snapshotOf(conn.ref).tools.some(tool => tool.name === ref.tool && mcpToolVersion(tool) === ref.version)) {
-      throw new Error("原 MCP 工具或连接已改变，请重新选择");
+      || !state.runtime.mcp.snapshotOf(conn.ref).tools.some(tool => tool.name === ref.tool)) {
+      throw new Error("原 MCP 工具或连接已断开，请重新连接");
     }
     transport.control.assertCurrent();
   };
   const beforeEffect = async () => { assertCurrent(); await transport.control.beforeEffect(); assertCurrent(); };
   assertCurrent();
-  return { transport, tool: ref.tool, digest: ref.version, args: structuredClone(args), beforeEffect, assertCurrent };
+  const conn = findConnection(state.runtime, transport.connection)!;
+  const liveTool = state.runtime.mcp.snapshotOf(conn.ref).tools.find(tool => tool.name === ref.tool);
+  return { transport, tool: ref.tool, digest: liveTool ? mcpToolVersion(liveTool) : ref.version, args: structuredClone(args), beforeEffect, assertCurrent };
 }
 
 async function validateMcpSources(state: McpState, owner: AgentSkillOwner, selected: readonly AgentMcpSourceRef[]) {
   const resolved: AgentMcpSourceRef[] = [];
   for (const ref of selected) {
     const {saved,version} = await state.held(owner,ref.server);
-    if(ref.configuration_version !== version) throw new Error("MCP 服务配置版本已变化，请重新选择资料来源");
-    if(!saved.enabled || findConnection(state.runtime, mcpConnectionId(ref))?.health !== "connected") throw new Error("MCP 资料来源已断开或停用，请重新连接");
+    const connectionId = mcpConnectionId({ server: saved.id, configuration_version: version });
+    if(!saved.enabled || findConnection(state.runtime, connectionId)?.health !== "connected") throw new Error("MCP 资料来源已断开或停用，请重新连接");
     await state.refreshSelected(saved);
     resolved.push({server:saved.id,configuration_version:version,server_label:saved.label});
   }
@@ -288,15 +290,15 @@ async function validateMcpTools(state: McpState, owner: AgentSkillOwner, selecte
   const { runtime } = state, resolved = [];
   for (const ref of selected) {
     const { saved, version } = await state.held(owner, ref.server);
-    if (ref.configuration_version !== version) throw new Error("MCP 服务配置版本已变化或未固定，请重新选择");
-    const conn = findConnection(runtime, mcpConnectionId(ref));
+    const connectionId = mcpConnectionId({ server: saved.id, configuration_version: version });
+    const conn = findConnection(runtime, connectionId);
     if (!saved.enabled || conn?.health !== "connected") throw new Error("选中的 MCP 服务已停用或断开，请重新连接或取消选择");
     await state.assertDirectory(saved);
     await state.refreshSelected(saved);
-    const refreshed = findConnection(runtime, mcpConnectionId(ref));
-    if (!refreshed || refreshed.health !== "connected") throw new Error("MCP 连接已改变，请重新连接");
-    const tool = runtime.mcp.snapshotOf(refreshed.ref).tools.find(tool => tool.name === ref.tool && mcpToolVersion(tool) === ref.version);
-    if (!ref.version || !tool) throw new Error("MCP 工具形状版本已经变化，请查看新参数并重新选择");
+    const refreshed = findConnection(runtime, connectionId);
+    if (!refreshed || refreshed.health !== "connected") throw new Error("MCP 连接已断开，请重新连接");
+    const tool = runtime.mcp.snapshotOf(refreshed.ref).tools.find(tool => tool.name === ref.tool);
+    if (!tool) throw new Error("MCP 工具已不存在，请重新选择");
     resolved.push({ server: saved.id, tool: tool.name, version: mcpToolVersion(tool), configuration_version: version, server_label: saved.label });
   }
   return resolved;
@@ -307,8 +309,19 @@ function connectedTools(runtime: Runtime, servers: readonly AgentMcpServerView[]
   for (const server of servers) {
     const conn = server.health === "connected" ? findConnection(runtime, mcpConnectionId({ server: server.id, configuration_version: server.version })) : undefined;
     if (!conn || !server.enabled) continue;
-    for (const tool of runtime.mcp.snapshotOf(conn.ref).tools) rows.push({ server: server.id, server_label: server.label, configuration_version: server.version,
-      tool: tool.name, version: mcpToolVersion(tool), description: tool.description ?? "", input_schema: structuredClone(tool.inputShape as Record<string, unknown>) });
+    for (const tool of runtime.mcp.snapshotOf(conn.ref).tools) {
+      const annotations = (tool as { annotations?: AgentMcpToolDescriptor["annotations"] }).annotations;
+      rows.push({
+        server: server.id,
+        server_label: server.label,
+        configuration_version: server.version,
+        tool: tool.name,
+        version: mcpToolVersion(tool),
+        description: tool.description ?? "",
+        input_schema: structuredClone(tool.inputShape as Record<string, unknown>),
+        ...(annotations ? { annotations: structuredClone(annotations) } : {}),
+      });
+    }
   }
   return rows;
 }
@@ -379,11 +392,9 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
       if (!control) throw new Error("MCP 的原工作区已取消授权，请重新配置");
       return control;
     }
-    const original = statSync(directory, { bigint: true });
     const assertCurrent = () => {
-      const current = statSync(directory, { bigint: true });
-      if (!current.isDirectory() || current.dev !== original.dev || current.ino !== original.ino || current.birthtimeNs !== original.birthtimeNs
-        || realpathSync.native(directory) !== directory) throw new Error("MCP 的原工作区已变化");
+      const current = statSync(directory);
+      if (!current.isDirectory() || realpathSync.native(directory) !== directory) throw new Error("MCP 的原工作区已变化");
     };
     await assertDirectory(saved);
     assertCurrent();
@@ -394,9 +405,9 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
   const reconnecting = new Map<string, Promise<void>>();
   const prepare = async (owner: AgentSkillOwner, ref: AgentMcpSourceRef, callOptions: NonNullable<Parameters<NonNullable<AgentMcpLibrary["call"]>>[3]>) => {
     const { saved, version } = await held(owner, ref.server);
-    if (ref.configuration_version !== version || !saved.enabled) throw new Error("MCP 配置已变化或已停用，请重新选择");
+    if (!saved.enabled) throw new Error("MCP 服务已停用，请先启用");
     await assertDirectory(saved);
-    if (connection(mcpConnectionId(ref))?.health !== "connected") {
+    if (connection(mcpConnectionId({ server: saved.id, configuration_version: version }))?.health !== "connected") {
       let pending = reconnecting.get(saved.id);
       if (!pending) {
         pending = library.control(owner, saved.id, "connect", callOptions).finally(() => reconnecting.delete(saved.id));
@@ -413,13 +424,13 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
       const id = input.id ?? `mcp-${randomUUID()}`;
       return locked(id, "save", async () => {
         const previous = input.id ? await held(owner, id) : undefined;
-        if (!Number.isInteger(input.expected_version) || input.expected_version !== (previous?.version ?? 0)) throw new Error("配置已变化，请重新读取后保存");
-        if (typeof input.enabled !== "boolean" || !Number.isInteger(input.timeout_ms) || input.timeout_ms < 1000 || input.timeout_ms > 600_000) throw new Error("启用状态或超时无效（1000–600000 毫秒）");
+        // [L5] Clamp timeout only to JS 32-bit timer physical ceiling (Decision 70); no single-user CAS refusal.
+        if (typeof input.enabled !== "boolean" || !Number.isInteger(input.timeout_ms) || input.timeout_ms < 1000 || input.timeout_ms > 2_147_483_647) throw new Error("启用状态或超时无效（需为不少于 1000 毫秒的整数）");
         const { saved, discard } = await savedConfiguration(owner, id, input, previous?.saved, options);
         // Changing configuration first closes the old transport; a failed save never implies it is still connected.
         try {
           await close(id);
-          const committed = await runtime.store.commit({ kind: KIND, id, expectedVersion: input.expected_version, metadata: { ...saved } });
+          const committed = await runtime.store.commit({ kind: KIND, id, expectedVersion: previous?.version ?? 0, metadata: { ...saved } });
           return view(saved, committed.version);
         } catch (error) { await discard?.(); throw error; }
       });
@@ -437,7 +448,6 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
         const dispatch: ReviewDecisionControl = { assertCurrent: current, beforeEffect: async () => { await callOptions.beforeDispatch?.(); current(); } };
         try {
         const record = await held(owner, id);
-        if (callOptions.expected_version !== undefined && record.version !== callOptions.expected_version) throw new Error("MCP 配置已变化，请重新读取后操作");
         if (action !== "connect") await dispatch.beforeEffect();
         const connectionId = mcpConnectionId({server:id,configuration_version:record.version});
         if (action === "connect") await connectConfiguration(state, record, connectionId, abort, dispatch);
@@ -463,8 +473,9 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
     validateSources: (owner, selected) => validateMcpSources(state, owner, selected),
     async tools(owner) { return connectedTools(runtime, await library.list(owner)); },
     live(ref) {
-      const conn = connection(mcpConnectionId(ref));
-      return conn?.health === "connected" && runtime.mcp.snapshotOf(conn.ref).tools.some(tool => tool.name === ref.tool && mcpToolVersion(tool) === ref.version);
+      const conn = connection(mcpConnectionId(ref))
+        ?? runtime.mcp.list().find(item => item.id.startsWith(`${ref.server}@`) && item.health === "connected");
+      return conn?.health === "connected" && runtime.mcp.snapshotOf(conn.ref).tools.some(tool => tool.name === ref.tool);
     },
     call: (...args) => callMcpTool(state, library, prepare, ...args),
     validate: (owner, selected) => validateMcpTools(state, owner, selected),

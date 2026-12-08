@@ -1,11 +1,10 @@
 {
   "plugin_uuid": "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9",
-  "version": "2.0.0",
   "name": "Local Plugin Sample",
   "name_text": {
     "key": "notes.main.title"
   },
-  "kind": "integration",
+  "kind": "app",
   "publisher": {
     "publisher_id": "local-developer"
   },

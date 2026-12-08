@@ -50,9 +50,9 @@ export function integrationDeclarationProblems(manifest: { kind?: unknown; plugi
     return ref !== null && ("literal" in ref ? ref.literal.trim() !== ""
       : ref.args === undefined && ref.fallback === undefined && (ref.key.startsWith("common.") || manifest.ui?.locales !== undefined));
   };
-  if (presentations !== undefined && (!Array.isArray(presentations) || !presentations.length || presentations.length > 32
+  if (presentations !== undefined && (!Array.isArray(presentations) || !presentations.length
     || presentations.some(id => typeof id !== "string" || !INTEGRATION_ID.test(id)) || new Set(presentations).size !== presentations.length)) {
-    problems.push("source_presentations 必须是 1 到 32 个不重复的集成名字");
+    problems.push("source_presentations 必须是不为空且不重复的集成名字列表");
   }
   const serviceIds = new Set<string>();
   if (services !== undefined) {

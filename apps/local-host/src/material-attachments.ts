@@ -14,7 +14,7 @@ import { homeSqlitePath, openHomeBlockDatabase } from "@molis-ai/molis-work-stor
 import { extractHomeMaterial } from "./material-home.js";
 import { runMaterialWorker } from "./material-worker.js";
 import { activationPartition } from "./activation-partition.js";
-import { extractOoxmlText, OoxmlExtractionError } from "./assistant/ooxml-extract.js";
+import { extractOoxmlText, OOXML_LIMITS, OoxmlExtractionError } from "./assistant/ooxml-extract.js";
 
 /**
  * Conversation attachments (platform capability audit 2026-11-14 §6): what the person brings into a conversation, kept by the
@@ -73,10 +73,11 @@ function decoded(upload: MaterialUpload): { name: string; bytes: Buffer } {
   return { name, bytes };
 }
 
-/** A document's text, read by the platform's own readers, kept within the bound an attachment stores. */
+/** A document's text, read by the platform's own readers; keeps full extracted text up to the L5 OOM guard so chunked readers never lose trailing sections. */
 async function documentText(name: string, bytes: Buffer, signal: AbortSignal | undefined): Promise<{ text: string; meta: NonNullable<ConversationAttachment["text"]> }> {
   const extension = path.extname(name).toLowerCase();
-  const max = CONVERSATION_ATTACHMENT_LIMITS.text_chars;
+  // [L5] OOM guard matching OOXML_LIMITS.maxExpandedBytes (32 MiB) instead of prematurely truncating at 200K chars before chunked expansion.
+  const max = OOXML_LIMITS.maxExpandedBytes;
   if (extension === ".docx") {
     const { text: body } = await runMaterialWorker<{ text: string }>(
       "material-office-worker.js",

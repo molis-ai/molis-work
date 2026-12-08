@@ -1,4 +1,5 @@
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { finishCursorPage } from "@molis-ai/molis-work-plugin-sdk";
 import { scheduleErrors } from "./error.js";
 
 /** Fifty rows is Schedule's default page, not a limit on what a project may hold. */
@@ -10,8 +11,8 @@ export interface SchedulePageRequest extends Omit<PageRequest, "page_size"> {
 }
 
 export const pageFields = {
-  cursor: { type: ["string", "null"], maxLength: 2000 },
-  page_size: { anyOf: [{ type: "integer", minimum: 1 }, { type: "string", pattern: "^[1-9][0-9]{0,8}$" }] },
+  cursor: { type: ["string", "null"] },
+  page_size: { anyOf: [{ type: "integer", minimum: 1 }, { type: "string", pattern: "^[1-9][0-9]*$" }] },
 };
 
 const invalid = () => scheduleErrors.task_invalid("分页位置无效", undefined, { key: "schedule.error.page-invalid" });
@@ -34,8 +35,7 @@ export function cursorKey(request: SchedulePageRequest): string[] | null {
 
 /** `rows` holds up to one row past the page: it says whether another page follows. */
 export function finishPage<T>(rows: readonly T[], size: number, key: (row: T) => readonly string[]): Page<T> {
-  const more = rows.length > size;
-  return { items: more ? rows.slice(0, size) : rows, next_cursor: more ? JSON.stringify(key(rows[size - 1]!)) : null };
+  return finishCursorPage(rows, size, last => JSON.stringify(key(last)));
 }
 
 /** Compares two sort keys part by part; `descending` marks the parts sorted from high to low. */

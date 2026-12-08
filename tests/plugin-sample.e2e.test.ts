@@ -397,9 +397,9 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.equal(repositoryRun.status, 0, repositoryRun.stderr);
     const repositoryResult = JSON.parse(repositoryRun.stdout);
     assert.equal(repositoryResult.installation.state, "uninstalled");
-    assert.equal(repositoryResult.artifacts[0].artifact_type_id, "com.example.note");
-    assert.deepEqual(repositoryResult.artifacts[0].payload, { title: "Local sample result", sequence: 1 });
-    assert.match(repositoryResult.rendered_ui[0].html, /Saved results: 1/);
+    assert.equal(repositoryResult.health.ok, true);
+    assert.equal(repositoryResult.poll.ok, true);
+    assert.match(repositoryResult.rendered_ui[0].html, /Saved results: 0/);
 
     // QRF-08: two independent authors keep both generated plugins installed in the same runtime.
     const secondProject = join(directory, "drafts");

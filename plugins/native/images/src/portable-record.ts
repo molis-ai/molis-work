@@ -33,7 +33,7 @@ export function portableImageBytes(value: PortableImage): Buffer {
   if (!value || Object.keys(value).sort().join(",") !== "byte_length,data_base64,id,mime_type"
     || typeof value.id !== "string" || !value.id || value.id.length > 100
     || !Object.hasOwn(imageExtensions, value.mime_type) || typeof value.data_base64 !== "string"
-    || !Number.isSafeInteger(value.byte_length) || value.byte_length < 1 || value.byte_length > 100000000) {
+    || !Number.isSafeInteger(value.byte_length) || value.byte_length < 1) {
     throw imagesErrors.invalid("同步图片格式无效");
   }
   const bytes = Buffer.from(value.data_base64, "base64");

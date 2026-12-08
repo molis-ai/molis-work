@@ -1,11 +1,8 @@
-import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { arraySchema, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
+import { PAGE_REQUEST_PROPERTIES, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
+import { arraySchema, finishCursorPage, objectSchema } from "@molis-ai/molis-work-plugin-sdk";
 import { todoErrors } from "./error.js";
 
-export const pageFields = {
-  cursor: { type: ["string", "null"] },
-  page_size: { type: "integer", minimum: 1 },
-};
+export const pageFields = PAGE_REQUEST_PROPERTIES;
 export const pageOutput = (item: object) => objectSchema({ items: arraySchema(item), next_cursor: pageFields.cursor });
 
 /** Read a page plus one lookahead row. Fifty is Todo's default, not a collection limit. */
@@ -25,6 +22,6 @@ export function cursorKey(request: PageRequest, length?: number): string[] | nul
 }
 
 export function finishPage<R, T>(rows: readonly R[], size: number, key: (row: R) => readonly string[], item: (row: R) => T): Page<T> {
-  const more = rows.length > size;
-  return { items: (more ? rows.slice(0, size) : rows).map(item), next_cursor: more ? JSON.stringify(key(rows[size - 1]!)) : null };
+  const page = finishCursorPage(rows, size, last => JSON.stringify(key(last)));
+  return { items: page.items.map(item), next_cursor: page.next_cursor };
 }

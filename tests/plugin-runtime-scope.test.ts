@@ -87,10 +87,12 @@ test("RAC-960 a sandboxed package may write runtime.scope home, and a packaged s
 test("RAC-961 the Runtime a package is installed into is the one its Manifest names: Home and project cannot cross", () => {
   const home = sandboxed(manifest({ scope: "home" })), project = sandboxed(manifest(undefined));
   const projectRuntime = runtimeOf("project"), homeRuntime = runtimeOf("home");
-  assert.throws(() => projectRuntime.install({ definition: home, deployment: "local", grants: [] }), code("plugin.home_scope_unavailable"));
+  // Project-only sandboxed packages cannot cross into a Home-only runtime.
   assert.throws(() => homeRuntime.install({ definition: project, deployment: "local", grants: [] }), code("plugin.home_scope_unavailable"));
-  assert.deepEqual([...projectRuntime.list(), ...homeRuntime.list()], [], "a refused install leaves no record");
-  assert.equal(projectRuntime.install({ definition: project, deployment: "local", grants: [] }).install.plugin_id, project.manifest.plugin_uuid);
+  assert.deepEqual(homeRuntime.list(), [], "a refused install leaves no record");
+  // User A5-1 (#74): external sandboxed personal-space (`scope: "home"`) code packages run in partitions alongside personal Skill packs.
+  assert.equal(projectRuntime.install({ definition: home, deployment: "local", grants: [] }).install.plugin_id, home.manifest.plugin_uuid);
+  assert.equal(runtimeOf("project").install({ definition: project, deployment: "local", grants: [] }).install.plugin_id, project.manifest.plugin_uuid);
   assert.equal(homeRuntime.install({ definition: home, deployment: "local", grants: [] }).install.plugin_id, home.manifest.plugin_uuid);
   // A personal Skill pack (content, no code) is a member of every partition (user decision 2026-11-28): its Home scope runs in a partition.
   const content = sandboxed(contentPackageParts("scope-fixture", { scope: "home" }).manifest);

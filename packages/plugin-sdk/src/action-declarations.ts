@@ -55,13 +55,13 @@ function definitionProblems(raw: unknown, seen: Set<string>): string[] {
     ...backgroundJobProblems(key, raw.operation, action),
     ...trustedDecisionProblems(key, raw.operation, action),
     ...undoProblems(key, raw.operation, action),
-    ...searchSourceDeclarationProblems(key, action, raw.operation, canonicalSchema),
-    ...composerSourceDeclarationProblems(key, action, raw.operation, canonicalSchema),
-    ...fragmentOfferDeclarationProblems(key, action, raw.operation, canonicalSchema),
-    ...fileSourceDeclarationProblems(key, action, raw.operation, canonicalSchema),
-    ...placementDeclarationProblems(key, action, raw.operation, canonicalSchema),
+    ...searchSourceDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
+    ...composerSourceDeclarationProblems(key, action, raw.operation, canonicalSchema, protocolSchemaFits),
+    ...fragmentOfferDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
+    ...fileSourceDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
+    ...placementDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
     ...placementRelationProblems(key, action, raw.operation),
-    ...workExecutorDeclarationProblems(key, action, raw.operation, canonicalSchema),
+    ...workExecutorDeclarationProblems(key, action, raw.operation, protocolSchemaFits),
     ...workflowContentProblems(key, raw.operation, action),
     ...operationKindProblems(key, raw.operation, action),
     ...contextDeclarationProblems(key, raw.operation, action),
@@ -172,12 +172,21 @@ function referenceProblems(key: string, a: ActionBody): string[] {
 
 // ---- protocols that fix an action's input and output ------------------------------------------------------------------------
 
-// A reader accepts every protocol argument and guarantees the common result fields. Owners may describe more fields.
+// A reader accepts every protocol argument and guarantees the common result fields. Owners may describe more fields or annotations.
 function subjectSchemaFits(actual: unknown, expected: Record<string, unknown>, input: boolean): boolean {
   if (!isRecord(actual)) return false;
-  const declared = Array.isArray(actual.type) ? actual.type : [actual.type];
-  const types = Array.isArray(expected.type) ? expected.type : [expected.type];
-  if (!declared.length || !(input ? types.every(type => declared.includes(type)) : declared.every(type => types.includes(type)))) return false;
+  if (expected.const !== undefined && actual.const !== expected.const) return false;
+  if (Array.isArray(expected.enum)) {
+    if (!Array.isArray(actual.enum)) return false;
+    const expectedSet = new Set(expected.enum);
+    const actualSet = new Set(actual.enum);
+    if (input ? !expected.enum.every(v => actualSet.has(v)) : !actual.enum.every(v => expectedSet.has(v))) return false;
+  }
+  if (expected.type !== undefined) {
+    const declared = Array.isArray(actual.type) ? actual.type : [actual.type];
+    const types = Array.isArray(expected.type) ? expected.type : [expected.type];
+    if (!declared.length || !(input ? types.every(type => declared.includes(type)) : declared.every(type => types.includes(type)))) return false;
+  }
   if (isRecord(expected.items) && !subjectSchemaFits(actual.items, expected.items, input)) return false;
   if (!isRecord(expected.properties)) return true;
   const properties = actual.properties;
@@ -189,27 +198,33 @@ function subjectSchemaFits(actual: unknown, expected: Record<string, unknown>, i
     && (!input && !required.includes(key) && !(key in properties) || subjectSchemaFits(properties[key], field, input)));
 }
 
+/** Structural protocol schema check: tolerates added descriptions/annotations and omitted optional `output_schema`. */
+export function protocolSchemaFits(actual: unknown, expected: Record<string, unknown>, input: boolean): boolean {
+  if (!input && actual === undefined) return true;
+  return subjectSchemaFits(actual, expected, input);
+}
+
 function subjectProtocolProblems(key: string, operation: unknown, a: ActionBody): string[] {
   const problems: string[] = [];
   if (a.output_type === SUBJECT_STATE_TYPE) {
     if (operation !== "query" || a.scope !== "project" || a.kind !== "query" || !a.subject_kinds.length
-      || a.input_type !== SUBJECT_REFERENCE_TYPE || canonicalSchema(a.input_schema) !== canonicalSchema(SUBJECT_STATE_INPUT_SCHEMA)
-      || canonicalSchema(a.output_schema) !== canonicalSchema(SUBJECT_STATE_OUTPUT_SCHEMA)) {
+      || a.input_type !== SUBJECT_REFERENCE_TYPE || !protocolSchemaFits(a.input_schema, SUBJECT_STATE_INPUT_SCHEMA, true)
+      || !protocolSchemaFits(a.output_schema, SUBJECT_STATE_OUTPUT_SCHEMA, false)) {
       problems.push(`能力 ${key} 没有兑现对象状态协议 v1 的输入输出合同`);
     }
   } else if (a.output_type === SUBJECT_CONTEXT_TYPE || a.input_type === SUBJECT_REFERENCE_TYPE) {
     if (operation !== "query" || (a.scope !== "project" && a.scope !== "home") || a.kind !== "query" || !a.subject_kinds.length
       || a.input_type !== SUBJECT_REFERENCE_TYPE || a.output_type !== SUBJECT_CONTEXT_TYPE
-      || !subjectSchemaFits(a.input_schema, SUBJECT_CONTEXT_INPUT_SCHEMA, true)
-      || !subjectSchemaFits(a.output_schema, SUBJECT_CONTEXT_OUTPUT_SCHEMA, false)) {
+      || !protocolSchemaFits(a.input_schema, SUBJECT_CONTEXT_INPUT_SCHEMA, true)
+      || !protocolSchemaFits(a.output_schema, SUBJECT_CONTEXT_OUTPUT_SCHEMA, false)) {
       problems.push(`能力 ${key} 没有兑现对象上下文协议 v1 的输入输出合同`);
     }
   }
   if (a.input_type === SUBJECT_OFFERS_INPUT_TYPE || a.output_type === SUBJECT_OFFERS_OUTPUT_TYPE) {
     if (operation !== "query" || a.kind !== "query" || a.scope !== "project" || !a.subject_kinds.length
       || a.input_type !== SUBJECT_OFFERS_INPUT_TYPE || a.output_type !== SUBJECT_OFFERS_OUTPUT_TYPE
-      || canonicalSchema(a.input_schema) !== canonicalSchema(SUBJECT_OFFERS_INPUT_SCHEMA)
-      || canonicalSchema(a.output_schema) !== canonicalSchema(SUBJECT_OFFERS_OUTPUT_SCHEMA)) {
+      || !protocolSchemaFits(a.input_schema, SUBJECT_OFFERS_INPUT_SCHEMA, true)
+      || !protocolSchemaFits(a.output_schema, SUBJECT_OFFERS_OUTPUT_SCHEMA, false)) {
       problems.push(`能力 ${key} 没有兑现事项动作协议 v1 的输入输出合同`);
     }
   }
@@ -236,16 +251,16 @@ function homeProtocolProblems(key: string, operation: unknown, a: ActionBody): s
   if (a.input_type === WORK_EVENTS_INPUT_TYPE || a.output_type === WORK_EVENTS_OUTPUT_TYPE) {
     if (operation !== "query" || a.kind !== "query" || a.scope !== "project" || !a.subject_kinds.length
       || a.input_type !== WORK_EVENTS_INPUT_TYPE || a.output_type !== WORK_EVENTS_OUTPUT_TYPE
-      || canonicalSchema(a.input_schema) !== canonicalSchema(WORK_EVENT_WINDOW_SCHEMA)
-      || canonicalSchema(a.output_schema) !== canonicalSchema(WORK_EVENT_COLLECTION_SCHEMA)) {
+      || !protocolSchemaFits(a.input_schema, WORK_EVENT_WINDOW_SCHEMA, true)
+      || !protocolSchemaFits(a.output_schema, WORK_EVENT_COLLECTION_SCHEMA, false)) {
       problems.push(`${key} 首页事件查询必须使用完整规范合同`);
     }
   }
   if (a.input_type === DUE_REMINDERS_INPUT_TYPE || a.output_type === DUE_REMINDERS_OUTPUT_TYPE) {
     if (operation !== "query" || a.kind !== "query" || a.scope !== "home"
       || a.input_type !== DUE_REMINDERS_INPUT_TYPE || a.output_type !== DUE_REMINDERS_OUTPUT_TYPE
-      || canonicalSchema(a.input_schema) !== canonicalSchema(DUE_REMINDER_WINDOW_SCHEMA)
-      || canonicalSchema(a.output_schema) !== canonicalSchema(DUE_REMINDER_COLLECTION_SCHEMA)) {
+      || !protocolSchemaFits(a.input_schema, DUE_REMINDER_WINDOW_SCHEMA, true)
+      || !protocolSchemaFits(a.output_schema, DUE_REMINDER_COLLECTION_SCHEMA, false)) {
       problems.push(`${key} 到期提醒查询必须是 Home 范围、使用完整规范合同`);
     }
   }
@@ -260,16 +275,16 @@ function runsProtocolProblems(key: string, operation: unknown, a: ActionBody): s
   if (a.input_type === RUNS_OVERVIEW_INPUT_TYPE || a.output_type === RUNS_OVERVIEW_OUTPUT_TYPE) {
     if (operation !== "query" || a.kind !== "query" || (a.scope !== "home" && !(a.scope === "project" && readOnlyProblems(a) === null))
       || a.input_type !== RUNS_OVERVIEW_INPUT_TYPE || a.output_type !== RUNS_OVERVIEW_OUTPUT_TYPE
-      || canonicalSchema(a.input_schema) !== canonicalSchema(RUNS_WINDOW_SCHEMA)
-      || canonicalSchema(a.output_schema) !== canonicalSchema(RUNS_OVERVIEW_SCHEMA)) {
+      || !protocolSchemaFits(a.input_schema, RUNS_WINDOW_SCHEMA, true)
+      || !protocolSchemaFits(a.output_schema, RUNS_OVERVIEW_SCHEMA, false)) {
       problems.push(`${key} 运行概况查询必须是 Home 范围，或项目范围的只读查询，并使用完整规范合同`);
     }
   }
   if (a.input_type === RUN_DECISION_INPUT_TYPE || a.output_type === RUN_DECISION_OUTPUT_TYPE) {
     if (operation !== "command" || a.kind !== "operation" || (a.scope !== "home" && a.scope !== "project")
       || a.input_type !== RUN_DECISION_INPUT_TYPE || a.output_type !== RUN_DECISION_OUTPUT_TYPE
-      || canonicalSchema(a.input_schema) !== canonicalSchema(RUN_DECISION_SCHEMA)
-      || canonicalSchema(a.output_schema) !== canonicalSchema(RUN_DECIDED_SCHEMA)) {
+      || !protocolSchemaFits(a.input_schema, RUN_DECISION_SCHEMA, true)
+      || !protocolSchemaFits(a.output_schema, RUN_DECIDED_SCHEMA, false)) {
       problems.push(`${key} 错过的事的处理必须是命令、使用完整规范合同`);
     }
   }
@@ -336,8 +351,8 @@ function workflowContentProblems(key: string, operation: unknown, a: ActionBody)
   const role = w.role as WorkflowContentStation["role"];
   const schemas = WORKFLOW_CONTENT_SCHEMAS[role];
   const current = WORKFLOW_CONTENT_VERSIONS[role];
-  const inputOk = a.input_type === `molis.workflow.content.${role}.input.v${current}` && canonicalSchema(a.input_schema) === canonicalSchema(schemas.input);
-  const outputOk = a.output_type === `molis.workflow.content.${role}.output.v${WORKFLOW_CONTENT_OUTPUT_VERSIONS[role]}` && canonicalSchema(a.output_schema) === canonicalSchema(schemas.output);
+  const inputOk = a.input_type === `molis.workflow.content.${role}.input.v${current}` && protocolSchemaFits(a.input_schema, schemas.input as Record<string, unknown>, true);
+  const outputOk = a.output_type === `molis.workflow.content.${role}.output.v${WORKFLOW_CONTENT_OUTPUT_VERSIONS[role]}` && protocolSchemaFits(a.output_schema, schemas.output as Record<string, unknown>, false);
   const shapeOk = a.scope === "project" && a.audiences.includes("workflow") && operation === (role === "list" || role === "read" ? "query" : "command");
   if (inputOk && outputOk && shapeOk) return [];
   const gap = shapeOk && outputOk ? "输入" : shapeOk && inputOk ? "输出" : "输入输出";

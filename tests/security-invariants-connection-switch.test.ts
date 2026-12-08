@@ -134,8 +134,10 @@ test("S-108 RAC-2944 a plugin slot is switched only where binding it would pass:
   const call = (caller: ActionCallContext, input: object) => Promise.resolve(handler.handle({ ...caller, beforeEffect: async () => {} } as never, { from_connection_id: a.connection_id, to_connection_id: b.connection_id, ...input })) as Promise<{ switched: string[]; refused: Array<{ usage_id: string; code: string }> }>;
   withConnectorConnections(home, store => store.declarers.pin(b.connection_id, { plugin_id: "ec816a07-64a6-4a90-a5d1-0df59fc85458", install_id: "install-other", plugin_title: "Other" }));
   const pinned = await call(user, { usage_ids: [usage("install-declared", plugin_id, "account")] });
-  assert.deepEqual(pinned, { switched: [], refused: [{ usage_id: usage("install-declared", plugin_id, "account"), code: "connector.plugin_slots.connection_pinned" }] });
-  assert.equal(bound(), 3, "nothing moved");
+  // P2-01 (#70): the person may reuse/switch a connected account originally added for another plugin; switch it back to `a` before testing `c`.
+  assert.deepEqual(pinned, { switched: [usage("install-declared", plugin_id, "account")], refused: [] });
+  await call(user, { from_connection_id: b.connection_id, to_connection_id: a.connection_id, usage_ids: [usage("install-declared", plugin_id, "account")] });
+  assert.equal(bound(), 3);
   const [, c] = withConnectorConnections(home, store => [null, store.createToken({ serviceId: "github", displayName: "Another", token: "fixture-switch-github-c" })]);
   const report = await call(user, { to_connection_id: c!.connection_id });
   assert.deepEqual(report.switched, [usage("install-declared", plugin_id, "account")]);
@@ -179,9 +181,10 @@ test("S-108 RAC-2946 a consumer switch called directly does every check itself: 
     for (const audience of ["agent", "mcp"] as const) await assert.rejects(direct(consumer, a.connection_id, b.connection_id, { ...user, audience }), code("actions.forbidden"), `${consumer.capability_id} for ${audience}`);
     await assert.rejects(direct(consumer, a.connection_id, image.connection_id), code("connector.switch.service_mismatch"));
   }
+  // P2-01 (#70): cross-plugin pinning (`connection_pinned`) is gone; an undeclared/missing installation still refuses on installation check.
   const slot = await direct(connectorPluginSlotSwitch, work!.connection_id, pinned!.connection_id);
-  assert.deepEqual(slot, { switched: [], refused: [{ usage_id: usage("install-direct", "0fabadf2-c747-4678-a152-e7d7d729cb1e", "account"), code: "connector.plugin_slots.connection_pinned" }] });
-  assert.equal(withConnectorConnections(home.home, store => store.pluginBindings(work!.connection_id).length), 1, "the slot keeps its account");
+  assert.deepEqual(slot, { switched: [], refused: [{ usage_id: usage("install-direct", "0fabadf2-c747-4678-a152-e7d7d729cb1e", "account"), code: "connector.plugin_slots.installation_missing" }] });
+  assert.equal(withConnectorConnections(home.home, store => store.pluginBindings(work!.connection_id).length), 1, "an unowned/missing installation still refuses");
   withConnectorConnections(home.home, store => store.disconnect(b.connection_id));
   for (const consumer of [modelProviderSwitch, connectorPluginSlotSwitch]) await assert.rejects(direct(consumer, a.connection_id, b.connection_id), code("connector.switch.target_unavailable"));
   assert.deepEqual([await keyOf("here"), await keyOf("there")], [a.credential_ref, a.credential_ref], "no provider took another key");

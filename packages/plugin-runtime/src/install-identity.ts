@@ -125,9 +125,8 @@ function assertScopeFitsRuntime(manifest: PluginManifest, execution: "host" | "s
   if (declaredHome && execution === "host") {
     throw pluginErrors.home_scope_unavailable("Home 级插件在宿主进程里运行，只来自宿主自己的 Home 登记：请删掉 Manifest 的 runtime");
   }
-  if (runtimeScope === "project" && declaredHome && manifest.kind !== "content") {
-    throw pluginErrors.home_scope_unavailable("这个插件的 Manifest 声明了 runtime.scope: home，只能装进 Home，不能装进项目");
-  }
+  // User A5-1 (#74): external sandboxed code packages declaring `runtime.scope: "home"` may install into partition runtimes
+  // (Personal Space / projects), whereas a project-only sandboxed package still cannot install into a Home-only runtime.
   if (runtimeScope === "home" && execution === "sandbox" && !declaredHome) {
     throw pluginErrors.home_scope_unavailable("这个插件的 Manifest 没有声明 runtime.scope: home，只能装进项目，不能装进 Home");
   }

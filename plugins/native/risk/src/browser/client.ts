@@ -331,8 +331,6 @@ async function onAct(page: RiskPage, action: string, value: string, element: HTM
       await reviewCommand(page, "risk.review.cancel", {});
       return;
     }
-    // The task's reads are granted on Schedule's own page, by the person: the review opens that task there.
-    case "review-grants": page.host.openItem("schedule", value); return;
   }
 }
 

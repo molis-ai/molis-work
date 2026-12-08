@@ -1,6 +1,7 @@
 import { agentErrors } from "../errors.js";
 import { isTerminalOrReconcilingAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { type PrologueAdapterPorts, type PrologueControlPort, type PrologueModelConfiguration } from "./prologue.js";
+import { protocolSupportsKnob } from "./prologue-run-params.js";
 
 /**
  * Switch a live Run's later model calls to another configured model (the runtime takes it at its next model boundary).
@@ -30,8 +31,16 @@ export async function switchRunModel(input: {
   if (window !== undefined && nextWindow !== undefined && nextWindow < window) {
     refuse(`「${next!.model}」的上下文窗口比这一轮整理上下文所按的窗口小，换过去可能放不下`);
   }
-  if (frozen.thinking && next!.protocol !== "anthropic-compatible") refuse(`这一轮开着思考，「${next!.model}」的接口格式没有思考档`);
+  // Check target protocol support from the SDK's protocol capability registry rather than hardcoding Anthropic:
+  // rounds started with native `thinking` require a protocol supporting `thinking`, while rounds started on a
+  // `reasoningEffort`-based protocol (e.g. OpenAI-compatible) can switch to any protocol supporting reasoning or thinking.
+  const startUsesNativeThinking = protocolSupportsKnob(start!.protocol, "thinking");
+  const targetSupportsThinking = protocolSupportsKnob(next!.protocol, "thinking");
+  const targetSupportsReasoning = protocolSupportsKnob(next!.protocol, "reasoningEffort");
+  if (frozen.thinking && (startUsesNativeThinking ? !targetSupportsThinking : !(targetSupportsThinking || targetSupportsReasoning))) {
+    refuse(`这一轮开着思考，「${next!.model}」的接口格式没有思考档`);
+  }
   if (frozen.reasoning_effort && next!.reasoning_effort !== true) refuse(`这一轮选了思考力度，模型设置里没有标注「${next!.model}」可调思考力度`);
-  if (start!.prompt_cache && start!.prompt_cache !== "off" && next!.protocol !== start!.protocol) refuse("这一轮开着提示缓存，只能换同一种接口格式的模型");
+  if (start!.prompt_cache === "required" && next!.protocol !== start!.protocol) refuse("这一轮开着提示缓存，只能换同一种接口格式的模型");
   await control.switchModel!({ protocol: next!.protocol, endpoint: next!.endpoint, model: next!.model, credential_ref: next!.credential_ref }, () => input.requested(next!.model));
 }

@@ -189,7 +189,7 @@ function agentSkillProblems(agent: AgentManifest): Array<string | PluginDeclarat
   const problems: Array<string | PluginDeclarationProblem> = [];
   const skills = new Set<string>();
   for (const skill of agent.skills ?? []) {
-    if (!validToken(skill.skill_id) || !validVersion(skill.version)) {
+    if (!validToken(skill.skill_id)) {
       problems.push("Agent 方法声明不合法");
       continue;
     }

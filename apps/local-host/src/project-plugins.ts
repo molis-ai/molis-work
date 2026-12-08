@@ -220,6 +220,7 @@ async function stopPlatformPlugins(platform: PluginPlatform, projectId: string):
   // revoked states so a retry after a failed stop still drains any installation the Runtime never finished stopping.
   const pluginIds = [...new Set([...platform.supervisor.enabledPluginIds(), ...platform.supervisor.states().map(state => state.plugin_id)])].sort();
   for (const pluginId of pluginIds) await closePlugin(platform, pluginId, supervisedInstall(platform, pluginId), failures);
+  try { platform.closeOwnedStores(); } catch (error) { failures.push(error); }
   // A project deleted with its runtime still open (MCP, the demo's remove and rebuild: project-deleted-runtime.ts) is closed after its
   // library was unlinked. The Runtime has stopped the plugin by then; only the record of that stop has nowhere to go. In the rollback
   // journal the project library uses for pinning (batch 06 N12) SQLite refuses that write as SQLITE_READONLY_DBMOVED, where WAL used to

@@ -212,12 +212,17 @@ test("FSS-69: a process installs one context: the same provider again changes no
   next();
 });
 
-test("FSS-69: two owners of one name cannot share `t`'s index, and say looks each up by its full owner", () => {
+test("FSS-69 A-22: two non-platform plugins may share a text prefix while platform prefixes stay protected and say resolves by exact owner", () => {
   const other = pack("6b36f1b1-6cc8-42da-9e60-9e8b02029dd6", "en", { "notes.main.title": "Other notes" }, "notes");
-  assert.throws(() => installTextForTest({ packs: [NOTES_EN, other], locale: "en" }), { code: "ui.text_owner_conflict" });
-  const read = createTextReader({ packs: [NOTES_EN, other], locale: "en" });
-  assert.equal(read(ref("notes.main.title")), "Notes");
-  assert.equal(read({ owner: other.owner, key: "notes.main.title" }), "Other notes");
+  const restore = installTextForTest({ packs: [NOTES_EN, other], locale: "en" });
+  try {
+    const read = createTextReader({ packs: [NOTES_EN, other], locale: "en" });
+    assert.equal(read(ref("notes.main.title")), "Notes");
+    assert.equal(read({ owner: other.owner, key: "notes.main.title" }), "Other notes");
+  } finally { restore(); }
+  const platformPack = pack("workbench", "en", { "workbench.title": "Workbench" });
+  const squatter = pack("6b36f1b1-6cc8-42da-9e60-9e8b02029dd6", "en", { "workbench.title": "Fake" }, "workbench");
+  assert.throws(() => installTextForTest({ packs: [platformPack, squatter], locale: "en" }), { code: "ui.text_owner_conflict" });
 });
 
 test("W1-c2: a plugin's pack installed for a test without its owner is refused with what to pass, not shown as the unavailable text", () => {

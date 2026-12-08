@@ -29,8 +29,6 @@ export const gitChanged = (key: string, args?: TextArgs) => gitRefusal(key, args
 
 /** A writer's worktree (moved from the Host's `workspace_git.worktree.*`, batch 109-2). */
 export const gitWorktreeErrors = defineErrorCodes("git.worktree", {
-  unavailable: "invalid",
-  not_a_repository: "invalid",
   failed: "invalid",
   not_owned: "invalid",
   dirty: "invalid",

@@ -146,9 +146,9 @@ export function inspectPromptCacheChoice(
   return "这个 API 格式没有可以由我们打开的缓存断点，选不了「要求缓存支持」";
 }
 
-/** Why this provider cannot think, or null when it can. Only the Anthropic request shape carries a thinking field. */
+/** Why this provider cannot think, or null when it can. Text model formats (Anthropic thinking and OpenAI-compatible reasoning_effort) support it. */
 export function inspectThinkingChoice(provider: Pick<ModelProviderRecord, "api_format" | "thinking">): string | null {
-  if ((provider.thinking ?? "off") === "off" || provider.api_format === "anthropic-messages") return null;
+  if ((provider.thinking ?? "off") === "off" || TEXT_MODEL_API_FORMATS.includes(provider.api_format)) return null;
   return "这个 API 格式没有思考档可以打开，选不了「思考」";
 }
 

@@ -1,4 +1,4 @@
-import { ActionError, requireSynchronous, type ActionCallContext, type ActionDefinition, type ActionExecutionContext,
+import { ActionError, actionErrorFromAvailability, requireSynchronous, type ActionCallContext, type ActionDefinition, type ActionExecutionContext,
   type ActionAvailability, type ActionHandlerBinding, type ActionProvider, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
@@ -68,7 +68,7 @@ export function registerActionExecution({ registeredDefinition, providerSignal, 
       checkDecision?.check();
       if (registry.registrationToken(registeredDefinition) !== registration) throw new ActionError("actions.provider_changed", "能力已重新加载，不能继续原副作用");
       const available = availability(context);
-      if (!available.available) throw new ActionError(available.code, available.reason, { kind: available.kind });
+      if (!available.available) throw actionErrorFromAvailability(available);
       requireSynchronous(effects.assertCurrent?.(context, reference), "最终运行环境检查必须同步完成");
     });
     // Copy the context so a concurrent/nested invocation cannot replace this call's check.

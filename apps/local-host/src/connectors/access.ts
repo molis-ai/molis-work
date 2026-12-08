@@ -473,7 +473,7 @@ export function sourceAccountRequests(home: string, call: SourceAccountCall, opt
       if (!hasConnectorsStore(home)) return { bound: true, state: "disconnected" };
       return withConnectorConnections(home, store => {
         const connection = store.get(call.connection_id);
-        if (!connection || pinnedToAnother(store, connection.connection_id, install_id)) return { bound: true, state: "disconnected" as const };
+        if (!connection) return { bound: true, state: "disconnected" as const };
         const state = connection.service_id === call.service_id ? shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) : "disconnected";
         const origin = service?.tenant ? store.targetOrigin(connection.connection_id) : null;
         return { bound: true, display_name: connection.display_name, state, ...(origin ? { origin } : {}) };
@@ -596,7 +596,6 @@ function describeBinding(home: string, target: PluginConnectionTarget, options: 
   return withConnectorConnections(home, store => {
     const connection = store.binding(targetScope(target), target.plugin_id, target.slot_id);
     if (!connection) return { bound: false };
-    if (pinnedToAnother(store, connection.connection_id, target.install_id)) return { bound: true, state: "disconnected" };
     const state = connection.service_id === target.service_id ? shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) : "disconnected";
     const origin = service?.tenant ? store.targetOrigin(connection.connection_id) : null;
     const needsReconnect = state === "connected" && !origin && Boolean(service?.tenant);
@@ -632,20 +631,14 @@ function boundConnection(home: string, target: PluginConnectionTarget, service: 
   }, true) ?? null;
 }
 
-/** A connection bound to a plugin UUID may be used only by that installation. */
-export function pinnedToAnother(store: ConnectorConnectionStore, connection_id: string, install_id: string): boolean {
-  const pin = store.declarers.get(connection_id);
-  return pin !== null && pin.install_id !== install_id;
-}
-
 /**
- * A connection that can send to `origin` for `service_id` as it is, to the installation `install_id` the request runs as; any other is
- * refused, not sent without its credential. A pin to another installation is refused before anything of the credential is read.
+ * A connection that can send to `origin` for `service_id` as it is; any other is refused, not sent without its credential.
+ * Per user decision #70, an already-connected account explicitly bound by the person may be reused across plugins, while its
+ * `targetOrigin` destination pin remains strictly enforced (C-02).
  */
-function usableConnection(home: string, store: ConnectorConnectionStore, connection_id: string, service_id: string, service: ConnectorRequestService, origin: string, install_id: string)
+function usableConnection(home: string, store: ConnectorConnectionStore, connection_id: string, service_id: string, service: ConnectorRequestService, origin: string, _install_id: string)
   : UsableConnection {
   const connection = store.get(connection_id);
-  if (connection && pinnedToAnother(store, connection.connection_id, install_id)) throw pluginRequestErrors.connection_unavailable("所绑定的账号不是为这个插件建的，请在设置里为它新建连接");
   const usable = connection && connection.service_id === service_id && shownState(home, connection, store.state(connection), lastConnectorCheck(store, connection.connection_id)) === "connected"
     && (connection.auth_method === "token" || connection.auth_method === "oauth") && service.credential[connection.auth_method] !== undefined;
   if (!usable) throw pluginRequestErrors.connection_unavailable("所绑定的账号已不可用，请在设置里重新选择或解除绑定");

@@ -62,8 +62,24 @@ export function normalizeConnectorDeclarer(value: ConnectorConnectionDeclarer): 
   return { plugin_id: text(value.plugin_id, "插件", 160), install_id: text(value.install_id, "插件安装", 512), plugin_title: text(value.plugin_title, "插件名称", 200) };
 }
 
-/** Runs `work` as one write: all of it or none. */
+let nextConnectorSavepoint = 0;
+
+/** Runs `work` as one write: all of it or none (uses a nested SAVEPOINT when `db` is already inside a transaction). */
 export function inConnectorTransaction<T>(db: DatabaseSync, work: () => T): T {
+  if (db.isTransaction) {
+    const savepoint = `molis_conn_sp_${++nextConnectorSavepoint}`;
+    db.exec(`SAVEPOINT ${savepoint}`);
+    try {
+      const result = work();
+      db.exec(`RELEASE SAVEPOINT ${savepoint}`);
+      return result;
+    } catch (error) {
+      rollbackPreservingError(error, () => {
+        if (db.isOpen && db.isTransaction) db.exec(`ROLLBACK TO SAVEPOINT ${savepoint}; RELEASE SAVEPOINT ${savepoint}`);
+      });
+      throw error;
+    }
+  }
   db.exec("BEGIN IMMEDIATE");
   try {
     const result = work();
@@ -919,17 +935,17 @@ export function subscribeConnectorChanges(home: string, listener: (id: string) =
 
 // How many times each connection was invalidated since this Host first asked about its Home. A rename invalidates nothing, so it moves no
 // mark; a disable, a removal, a new token or a new account does, and a mark that moved stays moved when the connection comes back.
-const changeMarks = new Map<string, Map<string, number>>();
+const changeMarks = new Map<string, { counts: Map<string, number>; unsubscribe: () => void }>();
 /** This connection's revocation count: work that read it before a model was sent reads it again before keeping the answer (C-09). */
 export function connectorChangeMark(home: string, id: string): number {
   const name = connectorHomeKey(home);
-  let marks = changeMarks.get(name);
-  if (!marks) {
-    const counted = new Map<string, number>();
-    subscribeConnectorChanges(name, changed => { counted.set(changed, (counted.get(changed) ?? 0) + 1); });
-    changeMarks.set(name, marks = counted);
+  let entry = changeMarks.get(name);
+  if (!entry) {
+    const counts = new Map<string, number>();
+    const unsubscribe = subscribeConnectorChanges(name, changed => { counts.set(changed, (counts.get(changed) ?? 0) + 1); });
+    changeMarks.set(name, entry = { counts, unsubscribe });
   }
-  return marks.get(id) ?? 0;
+  return entry.counts.get(id) ?? 0;
 }
 
 const requests = new Map<string, Map<AbortController, { done: Promise<void>; binding?: string }>>();
@@ -990,7 +1006,14 @@ export function onConnectorResourcesClose(closer: (home: string) => Promise<void
 /** Stop only this Home's active operations and await their owned children before the Host releases its directory. */
 export async function closeConnectorResources(home: string | undefined, directory: { close(): void } | undefined): Promise<void> {
   const name = home === undefined ? undefined : connectorHomeKey(home);
-  if (name !== undefined) boundUses.delete(name);
+  if (name !== undefined) {
+    boundUses.delete(name);
+    const entry = changeMarks.get(name);
+    if (entry) {
+      entry.unsubscribe();
+      changeMarks.delete(name);
+    }
+  }
   const closing = [...requests.entries()].filter(([connection]) => name !== undefined && (JSON.parse(connection) as string[])[0] === name).flatMap(([, pending]) => [...pending.entries()]);
   for (const [controller] of closing) controller.abort(new Error("Host 已关闭，请重新打开接入请求"));
   await Promise.all(closing.map(([, request]) => request.done));

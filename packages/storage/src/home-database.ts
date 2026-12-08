@@ -4,7 +4,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { homeSqlitePath, openHomeSqliteDatabase } from "./home-sqlite.js";
 import { canonicalHome, createLibraryPool, openLibraryFile, type LibraryLease, type LibraryPool, type PartitionLibrary } from "./partition-library.js";
-import { assertExistingHomeSpace, assertExistingHomeSpacePreflight, describeSqliteSchema, idempotentSqliteSchema, storageErrors, type SqliteBaselineDatabase } from "./sqlite-baseline.js";
+import { assertExistingHomeSpace, assertExistingHomeSpacePreflight, describeSqliteSchema, idempotentSqliteSchema, onHeldHomeSqliteReleased, storageErrors, type SqliteBaselineDatabase } from "./sqlite-baseline.js";
 
 /**
  * The Home's 4 unified SQLite blocks (`SLIM-05`):
@@ -222,6 +222,14 @@ function poolOf(home: string): LibraryPool<HomeBlock, PartitionLibrary> {
   }
   return pool;
 }
+
+onHeldHomeSqliteReleased(covers => {
+  for (const [key, pool] of [...pools]) {
+    if (!covers(key)) continue;
+    pools.delete(key);
+    pool.dispose();
+  }
+});
 
 /**
  * The one way into a block (`tables.block`): checks the caller's tables are registered as they are given (`registerHomeTables`, by the Host's assembly),

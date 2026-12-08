@@ -1,4 +1,4 @@
-import { ActionError, bindActionHandler, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, bindActionHandler, requireSynchronous, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteBinding, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { actionErrorResponse, isCodedFailure } from "./errors.js";
 
@@ -66,7 +66,7 @@ export function bindOwnerPluginAction<Input, Output>(
   };
   return bindActionHandler(definition, async (input, caller) => {
     const owner = checkDependencies(caller);
-    if (!owner.available) throw new ActionError(owner.code, owner.reason, { kind: owner.kind });
+    if (!owner.available) throw actionErrorFromAvailability(owner);
     const beforeWrite = async () => {
       caller.signal?.throwIfAborted();
       if (!context.services?.actions) throw new ActionError("actions.unredeemed", "宿主未提供系统动作调用入口");
@@ -76,7 +76,7 @@ export function bindOwnerPluginAction<Input, Output>(
       const current = candidate && candidate.provider.plugin_install_id === context.install_id ? candidate : undefined;
       if (!current) throw new ActionError("actions.missing", "原插件动作已撤下，不能继续保存");
       await caller.validate_authority?.({ capability_id: definition.capability_id, provider_id: current.provider.provider_id });
-      if (!current.availability.available) throw new ActionError(current.availability.code, current.availability.reason, { kind: current.availability.kind });
+      if (!current.availability.available) throw actionErrorFromAvailability(current.availability);
       await caller.beforeEffect();
       for (const permission of definition.action.permissions) context.requireGrant(permission);
       requireSynchronous(caller.assert_authority_current?.(), "最终授权检查必须同步完成");

@@ -46,7 +46,7 @@ export class SqlitePluginPrivateStorage {
     return {
       get: key => {
         authorize(key);
-        const row = this.db.prepare("SELECT item_value FROM plugin_private_values WHERE install_id = ? AND item_key = ?")
+        const row = this.db.prepare(`SELECT item_value FROM ${this.table} WHERE install_id = ? AND item_key = ?`)
           .get(installId, key) as { item_value: string } | undefined;
         return row?.item_value ?? null;
       },
@@ -59,7 +59,7 @@ export class SqlitePluginPrivateStorage {
       },
       delete: key => {
         authorizeWrite(key);
-        return Number(this.db.prepare("DELETE FROM plugin_private_values WHERE install_id = ? AND item_key = ?")
+        return Number(this.db.prepare(`DELETE FROM ${this.table} WHERE install_id = ? AND item_key = ?`)
           .run(installId, key).changes) > 0;
       },
       compareAndSet: (key, expected, value) => {
@@ -69,7 +69,7 @@ export class SqlitePluginPrivateStorage {
         }
         // One conditional statement, including across separate DB connections.
         // Never emulate compare-and-set with a read followed by an unconditional write.
-        return compareAndSetPrivateValue(this.db,installId,key,expected,value);
+        return compareAndSetPrivateValue(this.db, installId, key, expected, value, this.table);
       },
     };
   }
@@ -88,19 +88,19 @@ export class SqlitePluginPrivateStorage {
     if (!/^system\.[a-z][a-z0-9_.-]*$/u.test(systemId)) throw pluginErrors.storage_denied("只有平台自己的提供方可以这样存值");
     const key = (value: string) => { if (typeof value !== "string" || value.length === 0) throw pluginErrors.storage_input_invalid("私有存储 key 必须为非空字符串"); return value; };
     return {
-      get: item => (this.db.prepare("SELECT item_value FROM plugin_private_values WHERE install_id = ? AND item_key = ?").get(systemId, key(item)) as { item_value: string } | undefined)?.item_value ?? null,
+      get: item => (this.db.prepare(`SELECT item_value FROM ${this.table} WHERE install_id = ? AND item_key = ?`).get(systemId, key(item)) as { item_value: string } | undefined)?.item_value ?? null,
       set: (item, value) => {
         if (typeof value !== "string") throw pluginErrors.storage_input_invalid("私有存储值必须编码为字符串");
-        this.db.prepare(`INSERT INTO plugin_private_values (install_id, item_key, item_value) VALUES (?, ?, ?)
+        this.db.prepare(`INSERT INTO ${this.table} (install_id, item_key, item_value) VALUES (?, ?, ?)
           ON CONFLICT (install_id, item_key) DO UPDATE SET item_value = excluded.item_value`).run(systemId, key(item), value);
       },
-      delete: item => Number(this.db.prepare("DELETE FROM plugin_private_values WHERE install_id = ? AND item_key = ?").run(systemId, key(item)).changes) > 0,
+      delete: item => Number(this.db.prepare(`DELETE FROM ${this.table} WHERE install_id = ? AND item_key = ?`).run(systemId, key(item)).changes) > 0,
     };
   }
 
   /** Read-only listing of one installation's private values for Host diagnostics and tests. */
   readInstallationData(installId: string): ReadonlyArray<{ item_key: string; item_value: string }> {
-    const statement = this.db.prepare("SELECT item_key, item_value FROM plugin_private_values WHERE install_id = ? ORDER BY item_key");
+    const statement = this.db.prepare(`SELECT item_key, item_value FROM ${this.table} WHERE install_id = ? ORDER BY item_key`);
     return ((statement.all?.(installId) ?? []) as Array<{ item_key: string; item_value: string }>).map(row => ({
       item_key: String(row.item_key),
       item_value: String(row.item_value),
@@ -109,6 +109,6 @@ export class SqlitePluginPrivateStorage {
 
   /** Called only by the owning Host after a non-retaining uninstall succeeds. */
   deleteInstallationData(installId: string): void {
-    this.db.prepare("DELETE FROM plugin_private_values WHERE install_id = ?").run(installId);
+    this.db.prepare(`DELETE FROM ${this.table} WHERE install_id = ?`).run(installId);
   }
 }

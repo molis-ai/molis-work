@@ -78,7 +78,7 @@ test("UPG3-02 the card gives each reason its own sentence and a reload only wher
   const card = (reason: OwnerUnavailableReason) =>
     renderOwnerUnavailableCard({ title: "Pages", reason, diagnostic_id: "D-3F9A2C81", reload_href: "/projects/p1/" });
   const sentences = new Set<string>();
-  for (const reason of ["upgrade_failed", "store_too_new", "structure_mismatch", "unreadable"] as const) {
+  for (const reason of ["store_too_new", "structure_mismatch", "unreadable"] as const) {
     const html = card(reason);
     assert.match(html, new RegExp(`data-owner-unavailable="${reason}"`, "u"));
     assert.match(html, /role="alert"/u);
@@ -86,7 +86,7 @@ test("UPG3-02 the card gives each reason its own sentence and a reload only wher
     assert.equal(/href="\/projects\/p1\/"/u.test(html), reason !== "store_too_new", `${reason}: a newer store stays refused however often it reloads`);
     sentences.add(/<p>([^<]+)<\/p>/u.exec(html)![1]!);
   }
-  assert.equal(sentences.size, 4, "each reason says its own sentence");
+  assert.equal(sentences.size, 3, "each reason says its own sentence");
 });
 
 test("UPG3-03 UPG3-02 a catalog from a newer version stops the project list in place: the Home's own pages still open, reads say unavailable, writes are refused, its bytes stay", { timeout: 60_000 }, async t => {

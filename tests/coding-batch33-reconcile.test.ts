@@ -13,8 +13,8 @@ import { codingProductHost } from "./fixtures/coding-product-host.js";
 const CODING_PREFIX = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 
 const placeIn = (system: string) => ({
-  board: system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)![1]!,
-  prefix: system.match(/格 (plan-\d+)\./)![1]!,
+  board: system.match(/Confirmed plan on conversation board (\S+):/)![1]!,
+  prefix: system.match(/cells (plan-\d+)\./)![1]!,
 });
 
 const versionIn = (messages: string) =>
@@ -45,7 +45,7 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
       if (full.includes("PROBE_STANDING") || full.includes("继续未完计划")) probeText += `\n${full}`;
       return cogniaModelResponse("已收到当前任务图现状。", 6);
     }
-    if (!full.includes("本轮确认计划在本对话的任务板")) return cogniaModelResponse("[]", 5);
+    if (!full.includes("Confirmed plan on conversation board")) return cogniaModelResponse("[]", 5);
     execTurn += 1;
     if (execTurn === 1) {
       ({ board: boardId, prefix: planPrefix } = placeIn(full));
@@ -129,7 +129,7 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
       task: "PROBE_STANDING 查看当前计划进展", intent: "discuss", workspace_id: workspaceId, provider_id: "fixture", model_id: "fixture-model",
     });
     assert.equal((await settle(standingRun.body.run.ref)).phase, "completed");
-    assert.match(probeText, /需核对（needs-reconciliation，命令结果未知待核对）/);
+    assert.match(probeText, /\[needs-reconciliation \(unknown command outcome\)\]/);
 
     const prematureAccept = await call(project.project_id, `${CODING_PREFIX}/sessions/${sid}/runs/${runId}/steps/step-1`, {
       action: "accepted", taskboard_id: initialBoard.taskboard_id, board_version: initialBoard.version, expected_revision: 0,
@@ -313,7 +313,7 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
     const sys = JSON.stringify((req as { system?: unknown }).system ?? "");
     const msgs = JSON.stringify(req.messages);
     const full = `${sys}\n${msgs}`;
-    if (!full.includes("本轮确认计划在本对话的任务板")) return cogniaModelResponse("[]", 5);
+    if (!full.includes("Confirmed plan on conversation board")) return cogniaModelResponse("[]", 5);
     turn += 1;
     if (phase === "exec1") {
       if (turn === 1) {

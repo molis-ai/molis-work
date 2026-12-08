@@ -1,4 +1,4 @@
-import { ActionError, type ActionAvailability, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, type ActionAvailability, type ActionErrorKind, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 
 /**
@@ -17,7 +17,7 @@ export interface ActionCandidate {
 export type ActionResolution =
   | { readonly kind: "found"; readonly descriptor: HostCapabilityDescriptor }
   | { readonly kind: "ambiguous"; readonly candidates: readonly ActionCandidate[] }
-  | { readonly kind: "refused"; readonly code: "actions.missing"; readonly reason: string };
+  | { readonly kind: "refused"; readonly code: "actions.missing"; readonly reason: string; readonly error_kind?: ActionErrorKind; readonly text_key?: string; readonly text_args?: Readonly<Record<string, string | number>> };
 
 export interface ActionResolutionSource {
   /** Every registration with this exact identity and version, in any project. */
@@ -106,7 +106,14 @@ export function requireResolvedAction(resolution: ActionResolution): HostCapabil
 
 export function resolutionError(resolution: Exclude<ActionResolution, { kind: "found" }>): ActionError {
   if (resolution.kind === "ambiguous") return ambiguityError(resolution.candidates);
-  return new ActionError(resolution.code, resolution.reason);
+  return actionErrorFromAvailability({
+    available: false,
+    code: resolution.code,
+    reason: resolution.reason,
+    ...(resolution.error_kind !== undefined ? { kind: resolution.error_kind } : {}),
+    ...(resolution.text_key !== undefined ? { text_key: resolution.text_key } : {}),
+    ...(resolution.text_args !== undefined ? { text_args: resolution.text_args } : {}),
+  });
 }
 
 /**

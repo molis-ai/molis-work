@@ -25,7 +25,7 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
     const system=JSON.stringify(body.system),messages=JSON.stringify(body.messages);
     // The user's B (specs/prologue-adoption §4.6.10): a round's plan is on the project's board, in its session's block,
     // its steps named with the plan's prefix.
-    const board=system.match(/本轮确认计划在本对话的任务板 (\S+) 上/)?.[1],prefix=system.match(/格 (plan-\d+)\./)?.[1];
+    const board=system.match(/Confirmed plan on conversation board (\S+):/)?.[1],prefix=system.match(/cells (plan-\d+)\./)?.[1];
     if(stage==='ordinary'){assert.equal(board,undefined);assert.ok(!body.tools.some((tool:any)=>tool.name==='board-read'||tool.name==='board-report'));return response('Ordinary task has no graph.');}
     assert.ok(board&&prefix,system);currentBoard=board;
     const version=Number([...messages.matchAll(/board (?:at|[^ ]+ at) version (\d+)/g)].at(-1)?.[1]||1);

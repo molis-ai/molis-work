@@ -11,7 +11,7 @@ import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { registerHomeTables } from "@molis-ai/molis-work-storage";
 import { simulatedPrincipal } from "./fixtures/principals.js";
 import { packageManifest } from "./fixtures/code-package.js";
-import { buildDraft, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type StudioBuildResult, type StudioDraft } from "@molis-ai/molis-work-plugin-studio";
+import { AGENT_STUDIO_STYLES, buildDraft, PLUGIN_STUDIO_HOME_TABLES, PLUGIN_STUDIO_PROVIDER_ID, pluginStudioActionProvider, StudioDrafts, type StudioBuildResult, type StudioDraft } from "@molis-ai/molis-work-plugin-studio";
 
 // The Host registers these at load (apps/local-host/src/home-stores.ts); this file opens bare Homes, so it registers them itself.
 registerHomeTables(PLUGIN_STUDIO_HOME_TABLES);
@@ -320,4 +320,30 @@ test("only the person deletes a draft today: an Agent, a workflow step and an ex
     assert.deepEqual(await service.invoke(person, reference("plugin_builder.drafts.delete"), { build_uuid: created.build_uuid }), { removed: true });
     assert.equal(existsSync(source), false);
   } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+test("P0-07: buildDraft packages skills/<id>/SKILL.md and nested references while skipping symlinks (C-03)", async () => {
+  const d = draft({
+    ...MINIMAL,
+    "skills/helper/SKILL.md": "---\nname: helper\ndescription: Helps the user.\n---\nFollow the checklist.\n",
+    "skills/helper/references/guide.md": "# Guide\n",
+  });
+  try {
+    symlinkSync(join(d.root, "skills/helper/SKILL.md"), join(d.root, "skills/helper/linked.md"));
+    const result = await buildDraft({ root: d.root, out: d.out });
+    assert.deepEqual(result.errors, []);
+    assert.equal(result.ok, true);
+    assert.ok(result.outputs.includes("skills/helper/SKILL.md"));
+    assert.ok(result.outputs.includes("skills/helper/references/guide.md"));
+    assert.equal(result.outputs.includes("skills/helper/linked.md"), false);
+    assert.match(readFileSync(join(d.out, "skills/helper/SKILL.md"), "utf8"), /Follow the checklist/);
+  } finally { d.done(); }
+});
+
+test("P0-08: AGENT_STUDIO_STYLES defines all 7 promised as-* @keyframes and respects prefers-reduced-motion", () => {
+  const required = ["as-arrive", "as-click", "as-pop", "as-rise", "as-shimmer", "as-wired", "as-wiring"] as const;
+  for (const name of required) {
+    assert.match(AGENT_STUDIO_STYLES, new RegExp(`@keyframes\\s+${name}\\b`, "u"), `missing @keyframes ${name}`);
+  }
+  assert.match(AGENT_STUDIO_STYLES, /@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)/u);
 });

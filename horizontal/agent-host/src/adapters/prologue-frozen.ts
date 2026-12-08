@@ -141,8 +141,8 @@ export function validateRunAttachments(request: AgentStartRequest, supportsImage
     ids.add(item.material_id);
   }
   const imageMaterials = request.image_materials ?? [];
-  if (imageMaterials.length > 6 || new Set(imageMaterials.map(item => item.material_id)).size !== imageMaterials.length
-    || imageMaterials.some(item => !item || item.attachment?.subject?.kind !== CONVERSATION_ATTACHMENT_SUBJECT_KIND || !/^image\//.test(String(item.media_type)))) throw new Error("图片过多、重复或格式无效");
+  if (new Set(imageMaterials.map(item => item.material_id)).size !== imageMaterials.length
+    || imageMaterials.some(item => !item || item.attachment?.subject?.kind !== CONVERSATION_ATTACHMENT_SUBJECT_KIND || !/^image\//.test(String(item.media_type)))) throw new Error("图片重复或格式无效");
   if (imageMaterials.length && !supportsImages) throw agentErrors.capability_unavailable("这个运行方式还不能把图片交给模型");
   return { textMaterials, imageMaterials };
 }

@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import { createHash } from "node:crypto";
 import { CONTENT_PACKAGE_FILES, type PluginDeclarationProblem, type PluginManifest, type PluginPackagePayload, type PluginLocalesDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { SKILL_LIMITS, SKILL_RESOURCE_FOLDERS, type PluginMethodDeclaration, type SkillAppliesTo, type SkillResourceDeclaration, type SkillResourceRole } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { SKILL_RESOURCE_FOLDERS, type PluginMethodDeclaration, type SkillAppliesTo, type SkillResourceDeclaration, type SkillResourceRole } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { ContentPackageDraft } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { completeContentPackagePayload } from "./content-package.js";
 import { refuseDeclarations } from "./declaration-problems.js";
@@ -95,9 +95,6 @@ export function contentPackagePayload(input: ContentPackageInput): PluginPackage
 
 /** The same Skill pack declaration and files, ready to hand to the Host's signing action. */
 export function contentPackageDraft(input: Omit<ContentPackageInput, "publisher">): ContentPackageDraft {
-  if (input.skills.length > SKILL_LIMITS.skillsPerPackage) {
-    refuseDeclarations([{ reason: `一个包至多 ${SKILL_LIMITS.skillsPerPackage} 个技能，这里有 ${input.skills.length} 个：请分成几个包，或少选几个` }]);
-  }
   const manifest = { plugin_uuid: input.plugin_uuid, name: input.name, ...(input.name_text !== undefined ? { name_text: input.name_text } : {}), ...(input.summary ? { summary: input.summary } : {}),
     ...(input.summary_text !== undefined ? { summary_text: input.summary_text } : {}),
     kind: "content", entrypoints: [], permissions: [],

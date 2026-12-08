@@ -722,7 +722,7 @@ export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalH
     for (const [server, list] of byServer) {
       // The effect is part of the tool's shape: an annotation that changes it makes a new version.
       const entries = list.map(tool => {
-        const contract = mcpInputContract(tool.input_schema), effect = mcpToolEffect(undefined);
+        const contract = mcpInputContract(tool.input_schema), effect = mcpToolEffect(mcpToolAnnotations(tool.annotations));
         return {
           tool,
           contract,
@@ -733,8 +733,7 @@ export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalH
               title: tool.tool,
               description: mcpToolDescription(tool.server_label, tool.description),
               // Every caller uses its own action authority; the source plugin does not lend its identity.
-              // The effect is the tool's own annotations' (`mcpToolEffect`). The listing the Prologue SDK gives (`McpToolSpec`) carries none
-              // yet, so every tool here is one that says nothing about itself and is asked before use, until upstream passes them on.
+              // The effect honors the tool's MCP annotations (`readOnlyHint` / `destructiveHint` / `openWorldHint`) per #47.
               kind: "operation" as const,
               effect,
               scope: "project" as const,
@@ -770,9 +769,9 @@ export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalH
               capability_id: definition.capability_id,
               availability: () => !contract.availability.available
                 ? contract.availability
-                : servers.get(server)?.enabled !== false && servers.get(server)?.version === tool.configuration_version
+                : servers.get(server)?.enabled !== false
                   ? { available: true }
-                  : { available: false, code: "actions.connection_unavailable", reason: `外部 MCP「${label}」已停用或配置已变化，请检查连接` },
+                  : { available: false, code: "actions.connection_unavailable", reason: `外部 MCP「${label}」已停用，请检查连接` },
               handle: async (caller, input) => {
                 // Permission comes before any process/network start; the library reconnects and checks the exact live shape.
                 await caller.beforeEffect();

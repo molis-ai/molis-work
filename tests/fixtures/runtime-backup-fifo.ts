@@ -92,8 +92,8 @@ function runFifoChild(mode: FifoChildMode, input: { home: string; plan: string; 
       child.kill("SIGKILL");
     };
     const abort = () => stop("abort");
-    child.stderr.setEncoding("utf8");
-    child.stderr.on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-2000); });
+    child.stderr!.setEncoding("utf8");
+    child.stderr!.on("data", (chunk: string) => { stderr = (stderr + chunk).slice(-2000); });
     child.on("message", (message: { type: string; code?: string }) => {
       if (stopped) return;
       if (message.type === "ready" && !ready) {

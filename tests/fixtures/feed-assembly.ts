@@ -16,7 +16,7 @@ import { attentionEntries } from "@molis-ai/molis-work-plugin-sdk";
 import { LocalSqliteJournal, LocalSqliteStorage, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import {
   FEED_DATABASE, FEED_PLUGIN_ID, FeedOutRuleStore, FeedSourceService, assembleFeedApplication, feedManifest,
-  type FeedApplication, type FeedApplicationPorts, type FeedArtifactProducer, type FeedSourceRecord, type FeedSourceSyncLease,
+  type FeedApplication, type FeedApplicationPorts, type FeedArtifactProducer, type FeedSourceSyncLease,
 } from "@molis-ai/molis-work-plugin-feed";
 import { fromProjectConnection, type FeedAttentionPort, type FeedLedgerPort } from "@molis-ai/molis-work-plugin-feed/store";
 import { createTestSourcePull, type TestSourcePullClient } from "./source-pull.js";
@@ -109,9 +109,9 @@ export function feedDatabaseOf(db: SqliteDatabase, projectId?: string): SqliteDa
     const opened = new LocalSqliteStorage(candidate);
     partitionFeedStores.set(db, opened);
     const originalClose = db.close.bind(db);
-    db.close = () => {
+    db.close = (() => {
       try { if (opened.db.open) opened.close(); } finally { originalClose(); }
-    };
+    }) as typeof db.close;
     return opened.db;
   }
   if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='feed_items'").get()) {

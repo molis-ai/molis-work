@@ -19,6 +19,7 @@ import { seedConfiguredModels } from "./configured-models.js";
 import { sameProjectBoards } from "./board-permission.js";
 import { loopbackModel, type LoopbackModelAnswer } from "@molis-ai/molis-work-test-kit";
 import { hostPluginPermits } from "./plugin-permits.js";
+import { testPluginPlatformHome } from "./plugin-home.js";
 
 /** The existing Coding effect fixture's real Plugin Runtime, Host and SDK composition, shared by recovery tests. */
 export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?: string; extraPlugins?: ReadonlyArray<{ definition: PluginDefinition; grants: string[] }>; wrapCoding?: (definition: PluginDefinition) => PluginDefinition;
@@ -54,19 +55,20 @@ export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?
   // a fixed version from the project's stores. The knowledge service's own reads are tested in tests/knowledge-*.test.ts.
   service.registerProvider({ provider: { provider_id: KNOWLEDGE_PROVIDER_ID, title: "项目资料", kind: "system" }, definitions: [knowledgeActions.read],
     handlers: [{ ...knowledgeActions.read, handle: (_caller, input) => {
-      const asked = input as KnowledgeReadRequest, reference = asked.subject.kind === "artifact" ? parseArtifactSubjectId(asked.subject.id) : null;
+      const asked = input as KnowledgeReadRequest, subject = typeof asked.subject === "string" ? null : asked.subject;
+      const reference = subject?.kind === "artifact" ? parseArtifactSubjectId(subject.id) : null;
       const record = reference && (artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, reference) ?? processItems.query.getArtifactVersion(DEMO_PROJECT_ID, reference));
-      if (!record) throw new ActionError("knowledge.unreadable", "这份资料现在读不到");
+      if (!subject || !record) throw new ActionError("knowledge.unreadable", "这份资料现在读不到");
       const text = JSON.stringify(record.payload).slice(0, asked.max_chars ?? 6_000);
-      return { subject: asked.subject, ref: null, revision: String(record.version), title: record.artifact_id, layer: "original", text, start: 0, end: text.length, start_line: 1, end_line: 1, total_lines: 1,
+      return { subject, ref: null, revision: String(record.version), title: record.artifact_id, layer: "original", text, start: 0, end: text.length, start_line: 1, end_line: 1, total_lines: 1,
         remaining: 0, owner_truncated: false, round_chars_left: null } satisfies KnowledgeReadResponse;
     } }] });
   if (!options.ownRoles) withoutRoles({ registry: service });
-  const platform = createPluginPlatform({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", db: store.db, artifacts, processItems, ui: new UiHost(), home: { directory: home, completeText: () => undefined },
-    actions: { registry: service, client: service, project_id: DEMO_PROJECT_ID }, capabilities: (options.wrapCapabilities ?? (client => client))(local.client(reference)),
-    localePacks: definition => registeredBuiltinText(definition.manifest), privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
+  const platform = createPluginPlatform({ project_id: DEMO_PROJECT_ID, actor_id: "web-user", db: store.db, artifacts, processItems, ui: new UiHost(), home: testPluginPlatformHome(home, () => undefined),
+    actions: { registry: service, client: service, project_id: DEMO_PROJECT_ID },
+    privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest),
     installDatabase: installs.db, partitionScope });
-  await platform.start([{ definition: registerHostCode((options.wrapCoding ?? (definition => definition))(createCodingPlugin())), grants: ["search:read", "goals:read", "goals:write", "artifact:read", "artifact:write", "knowledge:read", "model:read", "storage:private", "workspace:read", "review:git-worktree", "review:git-integration"] }, ...(options.extraPlugins ?? [])]);
+  await platform.start([{ definition: registerHostCode((options.wrapCoding ?? (definition => definition))(createCodingPlugin())), grants: ["search:read", "goals:read", "goals:write", "artifact:read", "artifact:write", "knowledge:read", "model:read", "storage:private", "workspace:read", "review:git-worktree", "review:git-integration"], localePacks: definition => registeredBuiltinText(definition.manifest) }, ...(options.extraPlugins ?? [])]);
   t.after(async () => { await platform.closeCoordination(); for (const id of platform.supervisor.enabledPluginIds()) { const active = platform.supervisor.state(id); platform.supervisor.revoke(id); if (active?.install_id) await platform.runtime.stop(active.install_id); }
     await local.close(); permits.close(); await adapter.close(); store.close(); installs.db.close(); await rm(home, { recursive: true, force: true }); });
   const router = platform.router(), prefix = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";

@@ -12,9 +12,19 @@
     "types": [
       "node"
     ],
+    "allowJs": true,
     "allowImportingTsExtensions": true
   },
+  "files": [
+    "../../packages/plugin-sdk/tooling/hosted-browser-text.d.ts",
+    "../../apps/workbench/src/browser/appearance-entry.ts",
+    "../../apps/workbench/src/browser/language-entry.ts"
+  ],
   "include": [
     "../../tests/**/*.ts"
+  ],
+  "exclude": [
+    "../../tests/fixtures/action-input-types.ts",
+    "../../tests/fixtures/ui-files-types.ts"
   ]
 }

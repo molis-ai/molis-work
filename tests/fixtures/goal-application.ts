@@ -286,7 +286,6 @@ export class GoalProjectApplication {
     return this.goalsStore.readOwnedEventsDescending(projectId, namespace).map(event => ({ ...event, type: event.type.slice(namespace.length), object_type: event.object_type.slice(namespace.length) }));
   }
 
-  readProjectGuidance(projectId: string) { return this.goalQueries.readProjectGuidance(projectId); }
   saveProjectApproval(project: string, actor: string, requiresPerson: boolean, reason: string) {
     return fixtureProjectRule(this.store, project, actor, requiresPerson, reason);
   }
@@ -325,6 +324,7 @@ export function ownedPartitionAttention(goalsStore: Pick<LocalSqliteStorage, "db
     detail: JSON.parse(String(row.detail_json)) as Record<string, unknown>, revision: Number(row.revision),
     created_at: String(row.created_at), updated_at: String(row.updated_at),
     completed_at: row.completed_at == null ? null : String(row.completed_at),
+    incarnation: String(row.incarnation ?? "1"),
   });
   return {
     query: {

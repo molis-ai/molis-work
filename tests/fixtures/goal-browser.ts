@@ -9,7 +9,7 @@ import { after, type TestContext } from "node:test";
 import { armPress, ChromeHarness, locateTestChrome, PRESS_ATTEMPTS, pressLanding, pressReadLost, type CdpListener, type ChromeContext, type PressBox } from "@molis-ai/molis-work-test-kit/browser";
 import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { DEMO_PROJECT_ID, MolisWorkLocalHost, projectActionAvailability, recordShippedEnabledConsentAtHome, type HostCompleteText, type WebServerOptions, BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, MolisWorkLocalHost, projectActionAvailability, recordShippedEnabledConsentAtHome, type HostCompleteText, type LocalWebCatalogRunner, type WebServerOptions, BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
 import { catalogFixtureBoard, openFixtureBoard, seedDemoGoals } from "./demo-seed.js";
 import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer } from "./local-web-core.js";
@@ -212,7 +212,7 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
   if (completion !== undefined || functions || workspaceFor || pluginFixtures) {
     localHost = new MolisWorkLocalHost({ homeDirectory: directory, completeText: completion, functions, workspaceFor, pluginFixtures,
       ...(projectId ? { actionAvailability: projectActionAvailability((options, operation) => withCatalog(options, operation), directory) } : {}) });
-    const withCatalog = localHost.configurePersonalPlanning(directory,
+    const withCatalog: LocalWebCatalogRunner = localHost.configurePersonalPlanning(directory,
       localHost.ensureWebCatalog(directory, openMolisWorkProjectCatalog).withCatalog);
   }
   server = createSingleHomeTestWebServer({ ...(catalogMode ? {} : { databasePath, projectId: DEMO_PROJECT_ID }), homeDirectory: directory, ...(localHost ? { localHost } : {}),

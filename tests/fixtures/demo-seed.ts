@@ -123,10 +123,10 @@ export async function seedDemoGoals(databasePath: string, projectId = DEMO_PROJE
     };
     await host.inspectActions(caller, project);
     const client = host.actionClient(project);
-    const existing = await client.invoke<{ items?: Array<{ goal_id?: string }> }>(caller, { capability_id: "goals.list" }, {});
+    const existing = await client.invoke(caller, { capability_id: "goals.list" }, {}) as { items?: Array<{ goal_id?: string }> };
     if (!existing.items?.some(goal => goal.goal_id === "V1")) {
-      const act: GoalsDemoAct = (capability, _version, input) =>
-        client.invoke(caller, { capability_id: capability }, input);
+      const act: GoalsDemoAct = <Result>(capability: string, _version: number, input: unknown) =>
+        client.invoke(caller, { capability_id: capability }, input) as Promise<Result>;
       const result = await seedGoalsDemo({
         act,
         providerId: GOALS_PLUGIN_ID,

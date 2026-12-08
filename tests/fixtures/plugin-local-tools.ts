@@ -40,7 +40,7 @@ export function localToolsProbe(name = "toolsprobe", declaration: PluginLocalToo
       contexts.push(context);
       return { kind: "app", views: [], actions: [
         { ...find, handle: () => client().find() },
-        { ...check, handle: (_caller, input) => client().isExecutable(input.path ?? "") },
+        { ...check, handle: (_caller, input) => client().isExecutable((input as { path?: string }).path ?? "") },
         { ...refresh, handle: () => client().refresh() },
       ] };
     } };

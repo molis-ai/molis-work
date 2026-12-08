@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { BUILTIN_PLUGIN_REGISTRY, BUILTIN_PLUGIN_IDS, molisWorkHostProjectReference, recordShippedEnabledConsentAtHome, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { BUILTIN_PLUGIN_REGISTRY, BUILTIN_PLUGIN_IDS, molisWorkHostProjectReference, recordShippedEnabledConsentAtHome, type LocalWebCatalogRunner, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { ProjectsModule } from "@molis-ai/molis-work-module-projects";
 import { LocalSqliteStorage } from "@molis-ai/molis-work-storage";
 
@@ -52,10 +52,8 @@ const protectedReads: Readonly<Record<string, (projectId: string) => { path: str
   "automation.recommendations.offers.get": projectId => ({ path: `/projects/${encodeURIComponent(projectId)}/api/automation/recommendations/offers`, method: "GET" }),
 };
 
-type CatalogRunner = <T>(options: { homeDirectory: string }, body: (catalog: { databasePath: string; projectsDirectory: string; getProject(id: string): { database_path: string } }) => T | Promise<T>) => Promise<T>;
-
 /** Put a project dump into a Home under its own id, through the catalog table's owner; neither data nor identity is rewritten. */
-export async function registerProjectCopy(host: MolisWorkLocalHost, home: string, withCatalog: CatalogRunner, databasePath: string, projectId: string, displayName: string): Promise<string> {
+export async function registerProjectCopy(host: MolisWorkLocalHost, home: string, withCatalog: LocalWebCatalogRunner, databasePath: string, projectId: string, displayName: string): Promise<string> {
   const copy = await host.configurePersonalPlanning(home, withCatalog)({ homeDirectory: home }, catalog => {
     let target: string;
     const storage = new LocalSqliteStorage(catalog.databasePath);

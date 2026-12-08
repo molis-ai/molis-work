@@ -26,12 +26,12 @@ export async function checkCreativePinAuthority(t: TestContext, owner: PinOwner)
   const archive = () => h.host.withProject(project.reference, ({ artifacts, store }) => [
     artifacts.query.listArtifactVersions(project.project_id, artifactId),
     store.eventCursor(project.project_id),
-    store.db.prepare<[], { n: number }>("SELECT count(*) AS n FROM artifacts_replica_changes").get()?.n,
+    (store.db.prepare("SELECT count(*) AS n FROM artifacts_replica_changes").get() as { n: number } | undefined)?.n,
   ]);
   const changes = () => {
     const library = openSqliteConnection(partitionLibraryFile(h.home, project.project_id, owner.manifest.plugin_uuid), { readonly: true });
     const namespace = pluginSyncNamespace(owner.manifest, owner.manifest.sync!.collections[0]!.id);
-    try { return library.prepare(`SELECT count(*) AS n FROM ${namespace}_replica_changes`).get()?.n; }
+    try { return (library.prepare(`SELECT count(*) AS n FROM ${namespace}_replica_changes`).get() as { n: number } | undefined)?.n; }
     finally { library.close(); }
   };
   const before = await read(id), artifactsBefore = await archive(), homeChanges = changes();

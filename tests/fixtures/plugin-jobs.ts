@@ -13,7 +13,7 @@ export function jobProbe(name = "jobprobe", scope: "home" | "project" = "home") 
   const probe = homeProbe(name), kept: PluginKeptJob[] = [], controls: PluginJobControl[] = [], noted: ActionExecutionContext[] = [], refused: unknown[] = [];
   const input = { type: "object", required: ["id"], properties: { id: { type: "string", minLength: 1 }, job: { type: "string" } } };
   const command = (suffix: string, audiences: ActionAudience[]): ActionDefinition<{ id: string; job?: string }, string> =>
-    ({ ...probe.save, capability_id: `${name}.${suffix}`, action: { ...probe.save.action, scope, audiences, permissions: ["storage:private"], input_schema: input } });
+    ({ ...probe.save, capability_id: `${name}.${suffix}`, action: { ...probe.save.action, scope, audiences, permissions: ["storage:private"], input_schema: input } }) as ActionDefinition<{ id: string; job?: string }, string>;
   const keep = command("keep", ["user", "mcp"]), note = command("note", ["plugin"]), mcpOnly = command("mcp-only", ["mcp"]);
   /** A query that tries to keep a job the same way. */
   const peek: typeof keep = { ...keep, capability_id: `${name}.peek`, operation: "query", action: { ...keep.action, kind: "query" } };

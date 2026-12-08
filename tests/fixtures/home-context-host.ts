@@ -19,7 +19,7 @@ export async function homeContextHost(t: TestContext) {
   });
   host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null,
     workspacesFor: project => withCatalog({ homeDirectory: home }, catalog => catalog.listWorkspaceDirectory(project)) });
-  const withCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
+  const withCatalog: typeof withMolisWorkProjectCatalog = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
   server = createSingleHomeTestWebServer({ homeDirectory: home, localHost: host });
   await new Promise<void>(resolve => server!.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address === "object");

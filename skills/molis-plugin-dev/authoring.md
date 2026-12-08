@@ -182,7 +182,7 @@ Built-in, Studio-authored, and installed plugins share identical UUID identity, 
 - **Functions judgments**: Declare `scenes` (local `id`, title, purpose, trigger, guidance, object type, finite choices) and invoke `context.services.scenes` directly under `scope_default`.
 - **Assistant review cards**: Declare `agent_scenario` (name, guidance, tools pointing to operations) and optional `review` metadata on commands. Assistant discovers capabilities via the unified catalog (receiving all same-name candidates to disambiguate); grants default to permanent unless `once` or manually revoked (`C-09`).
 - **Searchable Artifacts**: Declare `artifact_types` (`title`, `preview`, `searchable_fields`), publish via `context.services.artifacts.publish`, and route preview by plugin UUID.
-- **Image generation providers**: Declare four operations with `action_protocol: { kind: "image_generation", role }` (`services.list`, `generate`, `generations.get`, `image.read`) following `IMAGE_GENERATION_SCHEMAS`. [Four-role sample](../../tests/fixtures/signed-image-service.ts)
+- **Image generation providers**: Declare four operations with `action_protocol: { kind: "image_generation", role }` (`services.list`, `generate`, `generations.get`, `image.read`) following `IMAGE_GENERATION_SCHEMAS`. [Four-role contract](../../packages/contracts/src/platform/plugin-role-protocols.ts)
 
 ### Public Execution & Paging Helpers
 

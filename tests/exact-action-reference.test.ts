@@ -32,13 +32,11 @@ test("EXR-02 a provider id that names no provider is refused: blank, a control c
   assert.equal(parseExactActionReferences([{ capability_id: "mcp.tool.call", provider_id: "p".repeat(512) }]).length, 1);
 });
 
-test("EXR-03 SLIM-20-L1m exact selections keep all distinct references and validate their identities and versions", () => {
+test("EXR-03 SLIM-20-L1m exact selections keep all distinct references and validate their identities", () => {
   const ok = { capability_id: "mcp.tool.call", provider_id: "system.connectors#mcp:c" };
   const refused = (value: unknown) => assert.throws(() => parseExactActionReferences(value),
     (error: unknown) => error instanceof ActionError && error.code === "actions.reference_invalid");
   refused([{ ...ok, capability_id: "mcp tool#call" }]);
-  refused([{ ...ok, version: 0 }]);
-  refused([{ ...ok, version: 1.5 }]);
   refused([ok, ok]);
   const selected = Array.from({ length: 101 }, (_, index) => ({ ...ok, provider_id: `p#mcp:${index}` }));
   assert.deepEqual(parseExactActionReferences(selected), selected);

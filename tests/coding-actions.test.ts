@@ -43,7 +43,7 @@ test("Coding's business surface is redeemed by the project Runtime, owner-bound,
     assert.deepEqual(read.runs, []);
     const renamed = await client.invoke(owner, find("coding.update-session"), { session_id: created.session.session_id, title: "修复登录超时" }) as { session: { title: string } };
     assert.equal(renamed.session.title, "修复登录超时");
-    const update=find("coding.update-session");assert.equal(update.capability_id,"coding.update-session");
+    const update=find("coding.update-session");assert.equal(update.capability_id,"coding.sessions.update");
     for(const premise of [{},{expected_input_revision:1}])await assert.rejects(client.invoke(owner,update,{session_id:created.session.session_id,draft:'stale',...premise}),
       (error:{code?:string})=>error.code==='coding.inputs_changed');
     const saved=await client.invoke(owner,update,{session_id:created.session.session_id,draft:'留存当前输入',expected_input_revision:read.input_revision}) as {input_revision:number};
@@ -51,7 +51,7 @@ test("Coding's business surface is redeemed by the project Runtime, owner-bound,
     await assert.rejects(client.invoke(owner, find("coding.read-session"), { session_id: "missing" }), (error: { code?: string }) => error.code === "coding.session_unknown");
 
     // W2-18-CODING-CONTROL-VERSION-01, RC-01, AC-27-4, AC-28-5, RCPT-321: the expanded control schema has one current versionless capability.
-    const control = find("coding.control-run"); assert.equal(control.capability_id, "coding.control-run");
+    const control = find("coding.control-run"); assert.equal(control.capability_id, "coding.runs.control");
 
     // Other identities see the directory rows unavailable; starting rounds never reaches an Agent or MCP client at all.
     const external = (await client.discover({ ...owner, actor_id: "runtime:client", audience: "mcp" })).filter(row => row.provider.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8");

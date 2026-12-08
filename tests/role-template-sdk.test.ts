@@ -82,20 +82,20 @@ test("SPC-C06: tool lists preserve inheritance, explicit emptiness and Host name
 
 test("SPC-C06: action tools reuse exact parser rules and refuse extra fields", () => {
   const maxProvider = "🧪".repeat(256);
-  const actions = Array.from({ length: 100 }, (_, index) => ({ ...action, version: index + 1 }));
+  const actions = Array.from({ length: 100 }, (_, index) => ({ ...action, capability_id: `notes.list.${index + 1}` }));
   assert.deepEqual(inspectRoleTemplate({ ...draftRole, action_tools: actions }, draft), []);
   assert.deepEqual(inspectRoleTemplate({ ...draftRole, action_tools: [{ ...action, provider_id: maxProvider }] }, draft), []);
-  assert.deepEqual(inspectRoleTemplate({ ...draftRole, action_tools: [...actions, { ...action, version: 101 }] }, draft), []);
+  assert.deepEqual(inspectRoleTemplate({ ...draftRole, action_tools: [...actions, { ...action, capability_id: "notes.list.101" }] }, draft), []);
   assertProblem({ ...draftRole, action_tools: [action, action] }, "$.action_tools", /Duplicate/u);
   for (const reference of [
     { capability_id: action.capability_id },
     { ...action, capability_id: "bad capability" },
-    { ...action, version: Number.MAX_SAFE_INTEGER + 1 },
     { ...action, provider_id: `${maxProvider}x` },
     { ...action, provider_id: "system.connectors\u0000" },
   ]) {
     assertProblem({ ...draftRole, action_tools: [reference] }, "$.action_tools", /exact identity/u);
   }
+  assertProblem({ ...draftRole, action_tools: [{ ...action, version: 1 }] }, "$.action_tools[0].version", /不认识字段/u);
   assertProblem({ ...draftRole, action_tools: [{ ...action, approval: true }] }, "$.action_tools[0].approval", /不认识字段/u);
 });
 

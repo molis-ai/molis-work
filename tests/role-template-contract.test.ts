@@ -32,9 +32,9 @@ test("SPC-C06: SLIM-20-L1m tool selections may be omitted, null, empty or includ
   assertActionInput(ROLE_TEMPLATE_SCHEMA, { ...minimalTemplate, host_tools: null, action_tools: null });
   assertActionInput(ROLE_TEMPLATE_SCHEMA, { ...minimalTemplate, host_tools: [], action_tools: [] });
   const hostTools = Array.from({ length: 100 }, (_, index) => `tool-${index}`);
-  const actions = Array.from({ length: 100 }, (_, index) => ({ ...action, version: index + 1 }));
+  const actions = Array.from({ length: 100 }, (_, index) => ({ ...action, capability_id: `notes.list.${index + 1}` }));
   assertActionInput(ROLE_TEMPLATE_SCHEMA, { ...minimalTemplate, host_tools: hostTools, action_tools: actions });
-  const selected = { ...minimalTemplate, host_tools: [...hostTools, "extra"], action_tools: [...actions, { ...action, version: 101 }] };
+  const selected = { ...minimalTemplate, host_tools: [...hostTools, "extra"], action_tools: [...actions, { ...action, capability_id: "notes.list.101" }] };
   assert.deepEqual(assertActionInput(ROLE_TEMPLATE_SCHEMA, selected), selected);
 });
 

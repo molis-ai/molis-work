@@ -35,11 +35,15 @@ export function mcpBackgroundAuthority(
     let revokedError: Error | undefined;
     let stopListening: (() => void) | undefined;
 
+    const dispose = () => {
+      stopListening?.();
+      stopListening = undefined;
+    };
+
     const abortForRevocation = (error: Error) => {
       if (controller.signal.aborted) return;
       revokedError = error;
-      stopListening?.();
-      stopListening = undefined;
+      dispose();
       controller.abort(error);
     };
 
@@ -99,8 +103,7 @@ export function mcpBackgroundAuthority(
     try {
       check();
     } catch (error) {
-      stopListening?.();
-      stopListening = undefined;
+      dispose();
       throw error;
     }
     return Object.assign(async () => {
@@ -112,6 +115,6 @@ export function mcpBackgroundAuthority(
         assertMcpActionAuthority(retained, currentCatalog, permissions(), reference, activeFence);
       }
       check();
-    }, { assertCurrent: check, signal: controller.signal });
+    }, { assertCurrent: check, signal: controller.signal, dispose });
   };
 }

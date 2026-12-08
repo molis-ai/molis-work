@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { ActionError, type ActionCallContext, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionCallContext, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type PermissionRevokedEvent, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ActionService } from "@molis-ai/molis-work-kernel";
+import { createPluginBackgroundClient, runInPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { actionErrorFromResponse, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
 import { LocalHost, createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
@@ -283,4 +285,165 @@ test("P1-02 C-09 mcpSessionsRevokedBy matches client:use, service:connections:us
   assert.ok(onSpaceUseP1, "space:use:<id> matches MCP sessions");
   assert.equal(onSpaceUseP1!(clientSession), true);
   assert.equal(onSpaceUseP1!(otherProjectSession), false);
+});
+
+test("P1-02 C-09 UPS revocation synchronously aborts control.signal inside services.background.start() (through bound client) and normal completion disposes listener", async t => {
+  const { service, ...person } = permissions(t);
+  let activeListeners = 0;
+  const trackedService: UnifiedPermissionService = {
+    ...service,
+    onRevoked: listener => {
+      activeListeners++;
+      const stop = service.onRevoked(listener);
+      let stopped = false;
+      return () => {
+        if (stopped) return;
+        stopped = true;
+        activeListeners--;
+        stop();
+      };
+    },
+  };
+
+  const parentDef: ActionDefinition = {
+    capability_id: "bg.parent.start",
+    operation: "command",
+    action: {
+      title: "Start Parent",
+      description: "Delegate to child background job",
+      kind: "operation",
+      effect: "local_write",
+      scope: "project",
+      audiences: ["mcp"],
+      permissions: ["unknown:write"],
+      subject_kinds: [],
+      input_schema: { type: "object" },
+      output_schema: { type: "object" },
+      scheduling: "concurrent",
+    },
+  };
+  const statusDef: ActionDefinition = {
+    capability_id: "bg.child.status",
+    operation: "query",
+    action: {
+      title: "Child Status",
+      description: "Inspect background job status",
+      kind: "query",
+      effect: "read",
+      scope: "project",
+      audiences: ["mcp"],
+      permissions: ["unknown:write"],
+      subject_kinds: [],
+      input_schema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+      output_schema: { type: "object", properties: { id: { type: "string" }, state: { type: "string" } }, required: ["id", "state"] },
+    },
+  };
+  const childDef: ActionDefinition = {
+    capability_id: "bg.child.start",
+    operation: "command",
+    action: {
+      title: "Start Child",
+      description: "Start plugin background work",
+      kind: "operation",
+      effect: "local_write",
+      scope: "project",
+      audiences: ["mcp"],
+      permissions: ["unknown:write"],
+      subject_kinds: [],
+      input_schema: { type: "object", properties: { mode: { type: "string" } } },
+      output_schema: { type: "object", properties: { id: { type: "string" }, state: { type: "string" } }, required: ["id", "state"] },
+      scheduling: "concurrent",
+      background_job: { status: { capability_id: "bg.child.status" }, id: "id", input: "id", state: "state", done: ["done"], failed: ["failed"] },
+    },
+  };
+  const provider = { provider_id: "bg-plugin", title: "BG Plugin", kind: "plugin" as const, project_id: "a" };
+  const catalogViews: ActionView[] = [
+    { ...parentDef, provider, availability: { available: true } },
+    { ...childDef, provider, availability: { available: true } },
+    { ...statusDef, provider, availability: { available: true } },
+  ];
+
+  const actionService = new ActionService();
+  const background = createPluginBackgroundClient({
+    install_id: "install-bg-e2e",
+    installation_generation: "gen-1",
+    installationPermissions: ["unknown:write"],
+    assertActive: () => {},
+    requireGrant: () => {},
+  });
+  t.after(() => background.close());
+
+  const client: ActionCallContext = { ...caller, actor_id: "runtime:bg-e2e", project_id: "a", permissions: ["unknown:write"] };
+  await person.switch(client.actor_id, "a", true);
+  await person.action(client.actor_id, "a", catalogViews[0]!, true);
+  await person.action(client.actor_id, "a", catalogViews[1]!, true);
+  await person.action(client.actor_id, "a", catalogViews[2]!, true);
+
+  let entered = Promise.withResolvers<void>();
+  let hold = Promise.withResolvers<void>();
+  let capturedSignal: AbortSignal | undefined;
+  let abortEvents = 0;
+  let lastHandle: { result: Promise<unknown>; cancel(): void } | undefined;
+
+  const bound = bindActionClient(actionService, () => ({ ...client }));
+  actionService.registerProvider({
+    provider,
+    definitions: [parentDef, childDef, statusDef],
+    handlers: [
+      { ...parentDef, handle: (context, input) => bound.invoke(childDef, input as Record<string, unknown>, context) },
+      { ...statusDef, handle: () => ({ id: "job-1", state: "running" }) },
+      {
+        ...childDef,
+        handle: (context, input) => runInPluginAction(
+          { install_id: "install-bg-e2e", installation_generation: "gen-1", definition: childDef, caller: context, signal: context.signal },
+          async () => {
+            const mode = (input as { mode?: string } | undefined)?.mode ?? "hold";
+            lastHandle = await background.client.start(async control => {
+              capturedSignal = control.signal;
+              if (mode === "hold") {
+                control.signal?.addEventListener("abort", () => { abortEvents++; });
+                entered.resolve();
+                await hold.promise;
+              }
+              return "finished";
+            });
+            return { id: "job-1", state: "running" };
+          },
+        ),
+      },
+    ],
+  });
+
+  const invokeWithMcpAuthority = (mode: "hold" | "quick") => actionService.invoke({
+    ...client,
+    retain_background_authority: mcpBackgroundAuthority(
+      client,
+      () => trackedService,
+      catalogViews,
+      async () => catalogViews,
+      () => undefined,
+    ),
+  }, parentDef, { mode });
+
+  // 1. Revoking client:use synchronously aborts control.signal inside services.background.start() (no 200ms poll wait).
+  await invokeWithMcpAuthority("hold");
+  await entered.promise;
+  assert.equal(activeListeners, 1, "one UPS onRevoked listener is attached while background job runs");
+  assert.ok(capturedSignal && !capturedSignal.aborted, "control.signal is live while authorized");
+
+  await person.switch(client.actor_id, "a", false);
+  // Immediately after UPS revoke (0ms — before any 200ms poll timer), control.signal must already be aborted.
+  assert.equal(capturedSignal.aborted, true, "UPS revocation synchronously aborts control.signal inside services.background.start()");
+  assert.equal(abortEvents, 1, "abort listener fired synchronously upon UPS revocation");
+  assert.equal(activeListeners, 0, "revocation releases UPS onRevoked listener");
+  hold.resolve();
+  await assert.rejects(lastHandle!.result);
+
+  // 2. Normal completion disposes the retained authority and leaks zero onRevoked listeners.
+  await person.switch(client.actor_id, "a", true);
+  entered = Promise.withResolvers<void>();
+  hold = Promise.withResolvers<void>();
+  await invokeWithMcpAuthority("quick");
+  assert.equal(await lastHandle!.result, "finished");
+  assert.equal(activeListeners, 0, "normal background completion disposes UPS onRevoked listener with zero leak");
 });

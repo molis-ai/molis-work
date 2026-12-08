@@ -267,6 +267,8 @@ export interface RetainedActionAuthority {
   readonly assertCurrent: () => void;
   /** Cooperative cancellation signal wired to permission revocations when the authority runs in background (`C-09`). */
   readonly signal?: AbortSignal;
+  /** Release any revocation listener attached by this retained authority when the background job ends (`C-09`). */
+  readonly dispose?: () => void;
 }
 
 export interface ActionExecutionContext extends ActionCallContext, ActionPersonEntry {

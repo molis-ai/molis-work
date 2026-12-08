@@ -1,4 +1,4 @@
-import { ActionError, requireSynchronous, type ActionExecutionContext, type ActionLocale } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous, type ActionExecutionContext, type ActionLocale, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginBackgroundClient, PluginExecutionControl, PluginJobControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { currentPluginAction, inPluginInstance, pluginActionBeforeEffect, runInPluginAction, type PluginInstance } from "./action-scope.js";
@@ -44,31 +44,33 @@ export function createPluginBackgroundClient(gate: PluginInstance & {
       // Counted before the first wait: deleting the project also stops an execution still being accepted.
       active.set(controller, caller.project_id);
       let lifetime: ReturnType<typeof createExecutionLifetime>, control: ActionExecutionContext, check: () => void, running = true;
+      let authority: RetainedActionAuthority | undefined;
       try {
         await caller.beforeEffect();
         scope.caller.signal?.throwIfAborted(); assertActive(); scope.signal?.throwIfAborted(); controller.signal.throwIfAborted();
-        const authority = caller.retainBackgroundAuthority!();
+        authority = caller.retainBackgroundAuthority!();
         check = () => {
           if (!running) throw new ActionError("actions.expired", "这次后台执行已经结束");
           assertActive();
           for (const permission of definition.action.permissions) if (gate.installationPermissions.includes(permission)) gate.requireGrant(permission);
-          requireSynchronous(authority.assertCurrent(), "最终后台授权检查必须同步完成");
+          requireSynchronous(authority!.assertCurrent(), "最终后台授权检查必须同步完成");
         };
         check(); options.signal?.throwIfAborted();
-        lifetime = createExecutionLifetime({ signal: options.signal ? AbortSignal.any([controller.signal, options.signal]) : controller.signal,
+        const signals = [controller.signal, ...(options.signal ? [options.signal] : []), ...(authority.signal ? [authority.signal] : [])];
+        lifetime = createExecutionLifetime({ signal: signals.length === 1 ? signals[0]! : AbortSignal.any(signals),
           monitor: { intervalMs: 200, check } });
         control = { ...caller, signal: lifetime.signal, on_progress: undefined, original_input: undefined,
           retainAuthority: undefined, retainBackgroundAuthority: undefined, retain_background_authority: undefined,
           assert_authority_current: () => { lifetime.assertActive(); check(); },
-          beforeEffect: pluginActionBeforeEffect(async () => { lifetime.assertActive(); check(); await authority(); lifetime.assertActive(); check(); }, checked, lifetime.signal) };
-      } catch (error) { active.delete(controller); throw error; }
+          beforeEffect: pluginActionBeforeEffect(async () => { lifetime.assertActive(); check(); await authority!(); lifetime.assertActive(); check(); }, checked, lifetime.signal) };
+      } catch (error) { authority?.dispose?.(); active.delete(controller); throw error; }
       const pending = Promise.resolve().then(() => {
         control.assert_authority_current!();
         const run = (locale?: ActionLocale) => runInPluginAction({ ...scope, source: undefined, caller: { ...control, locale }, signal: control.signal, checked }, () => work({ signal: control.signal, beforeEffect: control.beforeEffect,
           assert_authority_current: control.assert_authority_current, page_context: control.page_context, locale, ...(control.project_id ? { project_id: control.project_id } : {}) }));
         return gate.withLocale ? gate.withLocale(run) : run(control.locale);
       }).then(value => { control.assert_authority_current!(); return value; });
-      const result = lifetime.wait(pending).finally(() => { running = false; active.delete(controller); lifetime.dispose(); });
+      const result = lifetime.wait(pending).finally(() => { running = false; active.delete(controller); lifetime.dispose(); authority?.dispose?.(); });
       // The handle may be stored before its owner attaches a handler; a late refusal must still be observed.
       void result.catch(() => undefined);
       return Object.freeze({ result, cancel: () => controller.abort(new ActionError("actions.cancelled", "后台执行已取消")) });

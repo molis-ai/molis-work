@@ -417,7 +417,6 @@ export const sessionsErrors = /* @__PURE__ */ defineErrorCodes("sessions", {
   source_unsupported: "unavailable",
   project_required: "invalid",
   project_unavailable: "invalid",
-  attribution_conflict: "conflict",
   cursor_invalid: "invalid",
   too_many_groups: "too_large",
 });

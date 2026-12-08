@@ -37,7 +37,7 @@ export function actionExecutionContext(context: ActionCallContext, reference: Ex
     const required = Object.freeze([...new Set(additionalPermissions)]);
     if (!required.every(permission => context.permissions.includes(permission))) throw new ActionError("actions.forbidden", "不能保留调用者没有的权限");
     const inherited = background ? context.retain_background_authority?.(references, required) : undefined;
-    const retainedContext = inherited ? { ...context, signal: undefined, assert_authority_current: inherited.assertCurrent,
+    const retainedContext = inherited ? { ...context, signal: inherited.signal, assert_authority_current: inherited.assertCurrent,
       validate_authority: () => inherited() } : context;
     // `audience` changes only how a target is seen (visibility and availability); the authority checks stay with the original caller.
     // A plugin calling as itself (`pluginPrincipalCall`) reaches each target as a new call of its own (batch 113 P 0a), pinned to that target
@@ -59,7 +59,13 @@ export function actionExecutionContext(context: ActionCallContext, reference: Ex
       };
     })()
       : pluginPrincipalCall(context) ? { ...retainedContext, allowed_actions: Object.freeze(references.map(ownProvider)) } : retainedContext;
-    const snapshots = references.map(source => captureActionRegistration(registry, resolve, ownProvider(source), viewed, required));
+    let snapshots: ReturnType<typeof captureActionRegistration>[];
+    try {
+      snapshots = references.map(source => captureActionRegistration(registry, resolve, ownProvider(source), viewed, required));
+    } catch (error) {
+      inherited?.dispose?.();
+      throw error;
+    }
     const check = () => {
         if (inherited) requireSynchronous(inherited.assertCurrent(), "最终后台授权检查必须同步完成");
         else context.signal?.throwIfAborted();
@@ -79,7 +85,11 @@ export function actionExecutionContext(context: ActionCallContext, reference: Ex
       if (background) for (const saved of snapshots) await effect?.(retainedContext, saved.reference);
       check();
     };
-    return Object.assign(guard, { assertCurrent: check });
+    return Object.assign(guard, {
+      assertCurrent: check,
+      ...(inherited?.signal ? { signal: inherited.signal } : {}),
+      ...(inherited?.dispose ? { dispose: inherited.dispose } : {}),
+    });
   };
   const parent = runningHandlerContext()?.current_action;
   return { ...context, retain_background_authority: undefined, current_action: Object.freeze({ capability_id: reference.capability_id, provider_id: reference.provider_id }),

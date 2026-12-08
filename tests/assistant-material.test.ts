@@ -102,10 +102,9 @@ test("new material that shares a Goal with a live work raises one merged notice;
   } finally { await local.close(); }
 });
 
-test("F-host-subsystems-07 ambiguous subject readers across multiple plugins are treated as unavailable rather than missing", async () => {
+test("F-host-subsystems-07 multi-plugin same-kind subject readers disambiguate unique owners and treat genuine ambiguity as unavailable rather than missing", async () => {
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   const project = { project_id: "project-ambiguous", storage_key: "memory:project-ambiguous" };
-  let readerCalls = 0;
   const noteReaderA = defineSubjectContextAction("fixture.notes_a.read", "note", "笔记 A", []);
   const noteReaderB = defineSubjectContextAction("fixture.notes_b.read", "note", "笔记 B", []);
   local.actionRegistry(project).registerProvider({
@@ -113,8 +112,11 @@ test("F-host-subsystems-07 ambiguous subject readers across multiple plugins are
     definitions: [noteReaderA],
     handlers: [{
       ...noteReaderA,
-      handle: () => {
-        readerCalls += 1;
+      handle: (_c, input) => {
+        const subjectId = (input as { subject_id: string }).subject_id;
+        if (subjectId === "n-colliding") {
+          return subjectContext({ subject: { kind: "note", id: subjectId }, revision: "1", title: "A Colliding Note", content: "body A" });
+        }
         throw Object.assign(new Error("not found in plugin A"), { code: "notes_a.not_found" });
       },
     }],
@@ -125,8 +127,11 @@ test("F-host-subsystems-07 ambiguous subject readers across multiple plugins are
     handlers: [{
       ...noteReaderB,
       handle: (_c, input) => {
-        readerCalls += 1;
-        return subjectContext({ subject: { kind: "note", id: (input as { subject_id: string }).subject_id }, revision: "1", title: "B Note", content: "body" });
+        const subjectId = (input as { subject_id: string }).subject_id;
+        if (subjectId === "n-error") {
+          throw Object.assign(new Error("permission denied in plugin B"), { code: "notes_b.forbidden" });
+        }
+        return subjectContext({ subject: { kind: "note", id: subjectId }, revision: "1", title: "B Note", content: "body B" });
       },
     }],
   });
@@ -142,12 +147,22 @@ test("F-host-subsystems-07 ambiguous subject readers across multiple plugins are
     }),
   }, "web-user");
   try {
+    // 1. SLIM-08 disambiguation: two plugins declare `note`, only Notes B owns `n1` -> resolves cleanly without false missing/unavailable.
     const work = store.create({ actor_id: "web-user", title: "多插件同名对象", scope: { kind: "project", project_id: project.project_id }, origin: null, project_ref: project });
     store.relations.link({ work_id: work.work_id, project_id: project.project_id }, "material", { kind: "note", id: "n1", revision: "1" }, "测试");
-    const objects = await service.reads.workObjects(work);
-    assert.equal(objects.length, 1);
-    assert.equal(objects[0]!.state, "unavailable", "ambiguous readers must not pick the wrong plugin and report missing");
+    const disambiguated = await service.reads.workObjects(work);
+    assert.equal(disambiguated.length, 1);
+    assert.equal(disambiguated[0]!.state, "current", "unique matching candidate across multi-plugin readers resolves cleanly");
+    assert.equal(disambiguated[0]!.title, "B Note");
     assert.equal(await service.notices.scanNewMaterial(), 0);
+
+    // 2. Genuine ambiguity (both readers return `n-colliding`) and non-missing failure (`n-error`) stay unavailable, never missing.
+    store.relations.link({ work_id: work.work_id, project_id: project.project_id }, "material", { kind: "note", id: "n-colliding", revision: "1" }, "冲突");
+    store.relations.link({ work_id: work.work_id, project_id: project.project_id }, "material", { kind: "note", id: "n-error", revision: "1" }, "无权");
+    const objects = await service.reads.workObjects(work);
+    assert.equal(objects.find(row => row.subject.id === "n-colliding")?.state, "unavailable", "colliding multi-plugin matches must stay unavailable rather than picking arbitrarily");
+    assert.equal(objects.find(row => row.subject.id === "n-error")?.state, "unavailable", "non-missing reader error must stay unavailable rather than reporting missing");
+
     store.addCard({
       card_id: "card-ambiguous-1",
       work_id: work.work_id,
@@ -164,13 +179,12 @@ test("F-host-subsystems-07 ambiguous subject readers across multiple plugins are
       editable: [],
       missing: [],
       status: "ready",
-      target: { kind: "note", id: "n1", revision: "1", title: "B Note" },
+      target: { kind: "note", id: "n-colliding", revision: "1", title: "B Note" },
       created_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     });
     await service.offers.sweep(work);
-    assert.equal(store.card(work.work_id, "card-ambiguous-1").status, "ready", "ambiguous reader must not falsely mark card target deleted/stale");
-    assert.equal(readerCalls, 0, "ambiguous subject_kind must not invoke either competing reader");
+    assert.equal(store.card(work.work_id, "card-ambiguous-1").status, "ready", "genuinely ambiguous reader must not falsely mark card target deleted/stale");
   } finally {
     service.continuations.close();
     await local.close();

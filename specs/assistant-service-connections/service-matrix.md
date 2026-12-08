@@ -1,6 +1,6 @@
 # 服务矩阵（第 61 批，2026-11-18）
 
-状态：第 61 批盘点及合后修复，负责人为第 61 批主会话。48 项服务按现行目录逐行对照，交接范围见 [§4](#gaps-for-62)。需求书见 [spec.md](spec.md)，历史逐方式盘点见 [coverage.md](coverage.md)。
+状态：第 61 批盘点及合后修复，负责人为第 61 批主会话。46 项服务按现行目录逐行对照（第 113 批 `SLIM-11` 已将 `typesafe`、`image-api` 并入统一模型供应商 `model-api`），交接范围见 [§4](#gaps-for-62)。需求书见 [spec.md](spec.md)，历史逐方式盘点见 [coverage.md](coverage.md)。
 
 
 > [!IMPORTANT]
@@ -8,7 +8,7 @@
 
 ## 1. 怎么读、从哪来
 
-- `homeConnectorDirectory` 在空 Home 列出 48 项，服务声明提供类别和线索。Feed 来源须同时有可绑定的服务槽和与服务 id 相符的来源集成。飞书、Lark、企业微信、Bitbucket 已声明来源集成，截至本次复核没有 Feed 的绑定槽。文档、固定记录读取及网页搜索归各适配器。目录入口见 [Host 实现](../../apps/local-host/src/connector-directory.ts)。
+- `homeConnectorDirectory` 在空 Home 列出 46 项，服务声明提供类别和线索。Feed 来源须同时有可绑定的服务槽和与服务 id 相符的来源集成。飞书、Lark、企业微信、Bitbucket 已声明来源集成，截至本次复核没有 Feed 的绑定槽。文档、固定记录读取及网页搜索归各适配器。目录入口见 [Host 实现](../../apps/local-host/src/connectors/directory.ts)。
 - `tests/service-matrix-doc.test.ts` 核对表里的服务、四种用途与技能类别和目录一致；加了服务或改了声明而没改这张表，测试会红。
 - **接入方式**：O = 账号登录（API OAuth），T = 贴密钥，C = 本机官方 CLI，M = 服务的 MCP。
 - **新 Home 里即可登录**：不配任何产品应用就能走完的方式。「MCP 登录」= 服务的 MCP 支持动态注册，点连接就能在浏览器里登录；API OAuth 要产品在服务方注册应用（ASC-47 的「产品应用配置未完成」），没配时界面照 §8.1 分开显示，不算用户没配。
@@ -18,8 +18,6 @@
 | 服务 | 目录 id | 接入方式 | 新 Home 里即可登录 | Feed 来源 | 导入文档 | 助理可读 | 网页搜索 | 技能类别 | 项目线索 | 声明方 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 模型 API | `model-api` | T | 贴密钥 |  |  |  |  | — | — | 平台 |
-| TypeSafe | `typesafe` | T | 贴密钥 |  |  |  |  | — | — | 平台 |
-| 图像模型 API | `image-api` | T | 贴密钥 |  |  |  |  | — | — | 平台 |
 | 远程 MCP | `mcp-bearer` | T、M | 贴密钥 |  |  |  |  | — | — | 平台 |
 | GitHub | `github` | O、C、T、M | 贴密钥、本机 CLI | ✓ |  | ✓ |  | `source-control`、`project-tracker` | 远端 `github.com`；文件 `.github/` | 官方集成插件 |
 | Gmail | `gmail` | O、T、M | 贴密钥 | ✓ |  | ✓ |  | `email` | — | 官方集成插件 |

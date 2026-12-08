@@ -34,7 +34,8 @@ test("PA-12: a tool find-tools hands over is declared from the next request on a
   let second: readonly OfferedTool[] = [];
   const f = await externalChecks(t, (turn, _messages, tools) => {
     if (turn === 2) second = tools;
-    return turn === 1 ? { tool: "find-tools", input: { query: "Job status" } }
+    // Upstream Prologue (39f6046db) ranks find-tools by OR-scored terms, so query the distinct word "status" (not shared "Job" / provider "Jobs").
+    return turn === 1 ? { tool: "find-tools", input: { query: "status" } }
       : turn === 2 ? { tool: toolTitled(tools, "Job status"), input: { job: "j-1" } }
       : { text: "作业 j-1 在运行。" };
   }, undefined, { lookups: BUILDER_LOOKUPS });

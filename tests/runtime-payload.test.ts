@@ -334,7 +334,7 @@ test("AC-T1-03 and AC-T1-04 load without node-pty and report its absence at term
       });
       assert.equal(loaded, 1);
 
-      const { ConnectorCliError, startCliLogin } = await import("./apps/local-host/dist/connector-cli.js");
+      const { ConnectorCliError, startCliLogin } = await import("./apps/local-host/dist/connectors/cli.js");
       await assert.rejects(startCliLogin(process.env.MOLIS_WORK_HOME, "github"), error => {
         assert.ok(error instanceof ConnectorCliError);
         assert.match(error.message, /缺少终端原生组件.*交互式 CLI 登录/);

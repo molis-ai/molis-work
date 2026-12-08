@@ -92,23 +92,30 @@ test("S-acceptance-person-decides APR-15: only the person's own page call accept
   await assert.rejects(call(person(a.project_id, { permissions: [] }), acceptanceActions.read, { subjects: [SUBJECT] }), code("actions.forbidden"));
 });
 
-test("S-acceptance-evidence-tier PWA-144: the tier of a check is the platform's own finding; a report cannot carry one, the person cannot report, and evidence the Agent Host does not confirm as the caller's own round stays the reporter's word and satisfies nothing", { timeout: 60_000 }, async t => {
+test("D-35 PWA-144: checks record truthful reporter/method/outcome without platform tiers; person cannot report, and cited unverified receipts still report factual gaps", { timeout: 60_000 }, async t => {
   const { a, call } = await rig(t);
   await call(person(a.project_id), acceptanceActions.set, { subject: SUBJECT, requirements: REQUIREMENTS });
   // A round the Agent Host does not know as this session's is not kept as where the version was made.
   await call(agent(a.project_id), acceptanceActions.deliver, { subject: SUBJECT, version: "v1", made_in: { run_id: "run-forged" } });
-  const report = { requirement_id: "r1", verdict: "supports", checked: { version: "v1" }, method: "跑了测试", observed: "全过", evidence: [{ kind: "command_receipt", run_id: "run-forged", call_id: "c1" }] };
-  await assert.rejects(call(person(a.project_id), acceptanceActions.report, { subject: SUBJECT, reports: [report] }), code("actions.forbidden", "actions.audience_denied", "actions.not_found"), "reporting is not the person's action");
+  const citedReport = { requirement_id: "r1", verdict: "supports", checked: { version: "v1" }, method: "跑了测试", observed: "全过", evidence: [{ kind: "command_receipt", run_id: "run-forged", call_id: "c1" }] };
+  await assert.rejects(call(person(a.project_id), acceptanceActions.report, { subject: SUBJECT, reports: [citedReport] }), code("actions.forbidden", "actions.audience_denied", "actions.not_found"), "reporting is not the person's action");
 
-  // A tier, a gap or a trusted flag the report states for itself is dropped before the handler (batch 113 W1-b); the tier stays the platform's finding.
+  // Extra forged tier/gap fields are dropped; a cited receipt that cannot be confirmed records a factual gap and no tier field exists.
   const view = await call(agent(a.project_id), acceptanceActions.report, { subject: SUBJECT, trusted: { tier: "machine_checked" },
-    reports: [{ ...report, tier: "machine_checked", gap: null, checked: { version: "v1", tier: "machine_checked" } }] });
+    reports: [{ ...citedReport, tier: "machine_checked", gap: null, checked: { version: "v1", tier: "machine_checked" } }] });
   const r1 = view.requirements[0]!;
-  assert.deepEqual([r1.check?.tier, r1.verified, r1.satisfied, r1.person], ["self_reported", false, false, "pending"]);
-  assert.ok(r1.gap && r1.gap !== "self_only", `a cited receipt that cannot be confirmed is a named gap (${r1.gap})`);
-  // An outside client naming its own session is no platform session: the same report through MCP-shaped delegation backs nothing either.
-  const outside = await call(agent(a.project_id, { audience: "workflow", principal: { kind: "workflow", workflow_id: "test-workflow" }, runtime_session_id: "session-1" }), acceptanceActions.report, { subject: SUBJECT, reports: [{ ...report, requirement_id: "r2" }] });
-  assert.deepEqual([outside.requirements[1]!.check?.tier, outside.requirements[1]!.gap, outside.complete], ["self_reported", "evidence_missing", false]);
+  assert.equal("tier" in (r1.check ?? {}), false, "no platform evidence tier field exists (D-35)");
+  assert.deepEqual([r1.check?.reported_by, r1.verified, r1.satisfied, r1.person], ["agent:fixture", false, false, "pending"]);
+  assert.equal(r1.gap, "wrong_object");
+
+  // Plain truthful report without extra evidence is accepted without self_only tier downgrading; requires_person still waits for the person.
+  const plain = await call(agent(a.project_id), acceptanceActions.report, { subject: SUBJECT, reports: [
+    { requirement_id: "r1", verdict: "supports", checked: { version: "v1" }, method: "逐项核对", observed: "三档并排正常" },
+    { requirement_id: "r2", verdict: "supports", checked: { version: "v1" }, method: "逐项核对", observed: "已准备预览" },
+  ] });
+  assert.deepEqual([plain.requirements[0]!.verified, plain.requirements[0]!.gap, plain.requirements[0]!.satisfied, plain.requirements[0]!.person], [true, null, true, "not_needed"]);
+  assert.deepEqual([plain.requirements[1]!.verified, plain.requirements[1]!.gap, plain.requirements[1]!.satisfied, plain.requirements[1]!.person], [true, null, false, "pending"]);
+  assert.equal(plain.complete, false, "requires_person requirement still waits for the person");
 });
 
 test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Assistant task and acceptance card, carry-over vs invalidation on re-delivery, expired request refusal, missing read permission refusal, and settled history reopen without Goals", { timeout: 90_000 }, async t => {
@@ -348,7 +355,7 @@ test("S-acceptance-person-decides concurrent same-request_key decide commits one
   assert.deepEqual([after.requirements[0]!.person, after.requirements[0]!.awaiting_voucher, after.requirements[0]!.satisfied], ["accepted", false, true]);
 });
 
-test("S-acceptance-evidence-tier EVD-14 EVD-41 EVD-42: real AgentHost weighs machine_checked, peer_reviewed, and evidence_unreadable; mid-flight revoke and abort write nothing", { timeout: 60_000 }, async t => {
+test("D-35 EVD-14 EVD-41 EVD-42: real AgentHost checks cited command/artifact evidence truthfully without tiers; mid-flight revoke and abort write nothing", { timeout: 60_000 }, async t => {
   const { home, a, host, call, read } = await rig(t);
   const composition = host.ensureAgentService(home, () => composeAgentHost({ localHost: host, homeDirectory: home, workspaceFor: () => null }));
   let onCheckRun: (() => Promise<void> | void) | undefined;
@@ -389,8 +396,8 @@ test("S-acceptance-evidence-tier EVD-14 EVD-41 EVD-42: real AgentHost weighs mac
     runtime_session_id: "s-reviewer", ...extra,
   });
   await call(person(a.project_id), acceptanceActions.set, { subject: SUBJECT, requirements: [
-    { id: "r-machine", statement: "机器核验通过", requires_person: false },
-    { id: "r-peer", statement: "同行复核通过", requires_person: false },
+    { id: "r-machine", statement: "命令核对通过", requires_person: false },
+    { id: "r-peer", statement: "成果核对通过", requires_person: false },
   ] });
   await call(worker(), acceptanceActions.deliver, { subject: SUBJECT, version: "v1", made_in: { run_id: "r-made" } });
 
@@ -413,33 +420,35 @@ test("S-acceptance-evidence-tier EVD-14 EVD-41 EVD-42: real AgentHost weighs mac
   }), code("actions.forbidden"));
   assert.equal((await read()).requirements[0]!.check, null, "mid-flight revoked report writes nothing");
 
-  // EVD-41: real AgentHost verifies command receipt -> machine_checked; failed command -> check_failed.
+  // EVD-41: real AgentHost verifies cited command receipt -> failed command records check_failed, passing command passes without tier.
   onCheckRun = undefined;
   const failedCmd = await call(worker(), acceptanceActions.report, {
     subject: SUBJECT,
     reports: [{ requirement_id: "r-machine", verdict: "supports", checked: { version: "v1" }, method: "test", observed: "fail", evidence: [{ kind: "command_receipt", run_id: "r-made", call_id: "c-fail" }] }],
   });
-  assert.deepEqual([failedCmd.requirements[0]!.check?.tier, failedCmd.requirements[0]!.check?.gap, failedCmd.requirements[0]!.verified], ["self_reported", "check_failed", false]);
+  assert.deepEqual([failedCmd.requirements[0]!.check?.gap, failedCmd.requirements[0]!.verified], ["check_failed", false]);
 
-  const machineOk = await call(worker(), acceptanceActions.report, {
+  const cmdOk = await call(worker(), acceptanceActions.report, {
     subject: SUBJECT,
     reports: [{ requirement_id: "r-machine", verdict: "supports", checked: { version: "v1" }, method: "test", observed: "pass", evidence: [{ kind: "command_receipt", run_id: "r-made", call_id: "c-pass" }] }],
   });
-  assert.deepEqual([machineOk.requirements[0]!.check?.tier, machineOk.requirements[0]!.check?.gap, machineOk.requirements[0]!.verified, machineOk.requirements[0]!.satisfied], ["machine_checked", null, true, true]);
+  assert.equal("tier" in (cmdOk.requirements[0]!.check ?? {}), false);
+  assert.deepEqual([cmdOk.requirements[0]!.check?.gap, cmdOk.requirements[0]!.verified, cmdOk.requirements[0]!.satisfied], [null, true, true]);
 
-  // EVD-42: unreadable artifact -> evidence_unreadable; another platform session with readable artifact -> peer_reviewed.
+  // EVD-42: unreadable artifact -> evidence_unreadable; readable artifact passes truthfully for any session.
   const unreadableArt = await call(reviewer(), acceptanceActions.report, {
     subject: SUBJECT,
     reports: [{ requirement_id: "r-peer", verdict: "supports", checked: { version: "v1" }, method: "review", observed: "missing", evidence: [{ kind: "artifact_version", artifact_id: "art-nonexistent", version: 1 }] }],
   });
-  assert.deepEqual([unreadableArt.requirements[1]!.check?.tier, unreadableArt.requirements[1]!.check?.gap, unreadableArt.requirements[1]!.verified], ["self_reported", "evidence_unreadable", false]);
+  assert.deepEqual([unreadableArt.requirements[1]!.check?.gap, unreadableArt.requirements[1]!.verified], ["evidence_unreadable", false]);
 
   const artCheck = await host.actionClient(a).invoke(reviewer(), { capability_id: "artifacts.read" }, { reference: { artifact_id: "art-evd", version: 1 } }) as { selected: unknown };
   assert.ok(artCheck.selected, "reviewer can read the registered artifact");
-  const peerOk = await call(reviewer(), acceptanceActions.report, {
+  const artOk = await call(reviewer(), acceptanceActions.report, {
     subject: SUBJECT,
     reports: [{ requirement_id: "r-peer", verdict: "supports", checked: { version: "v1" }, method: "review", observed: "good", evidence: [{ kind: "artifact_version", artifact_id: "art-evd", version: 1 }] }],
   });
-  assert.deepEqual([peerOk.requirements[1]!.check?.tier, peerOk.requirements[1]!.check?.gap, peerOk.requirements[1]!.verified, peerOk.requirements[1]!.satisfied], ["peer_reviewed", null, true, true]);
+  assert.equal("tier" in (artOk.requirements[1]!.check ?? {}), false);
+  assert.deepEqual([artOk.requirements[1]!.check?.gap, artOk.requirements[1]!.verified, artOk.requirements[1]!.satisfied], [null, true, true]);
 });
 

@@ -139,51 +139,27 @@ test("PEQ-16 a synced decision with an unvouched or non-trusted origin is refuse
   assert.equal(b.rows()[3], "[]", "even resolving as remote writes nothing");
 });
 
-test("S-acceptance-evidence-tier EVD-43: replicated checks and deliveries refuse forged tier/gap, missing or malformed evidence, and bad touches_json at both replica and SQLite CHECK layers", async t => {
+test("D-35 EVD-43: replicated checks and deliveries have no tier constraints, tolerate unknown extension fields (#105), and still refuse malformed JSON or invalid verdicts/gaps", async t => {
   const a = device(t), b = device(t), revision = { value: 0 };
   a.service.set(PROVIDER, { subject: SUBJECT, requirements: [{ id: "r1", statement: "通过检查", requires_person: false }] });
   await a.service.deliver(PROVIDER, { subject: SUBJECT, version: "v1" }, NO_EVIDENCE);
   await a.service.report(PROVIDER, { subject: SUBJECT, reports: [{ requirement_id: "r1", verdict: "supports", checked: { version: "v1" }, method: "跑测试", observed: "通过" }] }, NO_EVIDENCE);
   const first = a.replica.next()!;
   send(a, b, revision);
-  // Build a fresh baseline payload with 1 valid self_reported check to mutate against a clean device c.
+  // Build a fresh baseline payload with 1 valid tierless check to mutate against a clean device c.
   const basePayload = first.value as {
     space_id: string; project_id: string; created_at: string;
     requirements: Record<string, unknown>[]; deliveries: Record<string, unknown>[];
     checks: Record<string, unknown>[]; decisions: Record<string, unknown>[];
   };
   const baseCheck = basePayload.checks[0]!;
-  assert.deepEqual([baseCheck.tier, baseCheck.gap], ["self_reported", null]);
+  assert.equal("tier" in baseCheck, false);
+  assert.equal(baseCheck.gap, null);
 
   const mutations: Array<[string, (value: typeof basePayload) => void]> = [
-    ["unknown tier", v => { v.checks[0]!.tier = "verified"; }],
     ["unknown gap", v => { v.checks[0]!.gap = "whatever"; }],
-    ["unknown kind", v => { v.checks[0]!.kind = "manual"; }],
+    ["blank kind", v => { v.checks[0]!.kind = "   "; }],
     ["unknown verdict", v => { v.checks[0]!.verdict = "maybe"; }],
-    ["elevated tier with gap", v => {
-      v.checks[0]!.tier = "machine_checked"; v.checks[0]!.gap = "check_failed";
-      v.checks[0]!.reporter_session = "s-1"; v.checks[0]!.evidence_json = JSON.stringify([{ kind: "command_receipt", run_id: "r", call_id: "c" }]);
-    }],
-    ["machine_checked with empty evidence", v => {
-      v.checks[0]!.tier = "machine_checked"; v.checks[0]!.gap = null;
-      v.checks[0]!.reporter_session = "s-1"; v.checks[0]!.evidence_json = "[]";
-    }],
-    ["machine_checked without reporter_session", v => {
-      v.checks[0]!.tier = "machine_checked"; v.checks[0]!.gap = null;
-      v.checks[0]!.reporter_session = null; v.checks[0]!.evidence_json = JSON.stringify([{ kind: "command_receipt", run_id: "r", call_id: "c" }]);
-    }],
-    ["machine_checked with artifact only", v => {
-      v.checks[0]!.tier = "machine_checked"; v.checks[0]!.gap = null;
-      v.checks[0]!.reporter_session = "s-1"; v.checks[0]!.evidence_json = JSON.stringify([{ kind: "artifact_version", artifact_id: "a1", version: 1 }]);
-    }],
-    ["peer_reviewed with empty evidence", v => {
-      v.checks[0]!.tier = "peer_reviewed"; v.checks[0]!.gap = null;
-      v.checks[0]!.reporter_session = "s-2"; v.checks[0]!.evidence_json = "[]";
-    }],
-    ["peer_reviewed with command receipt", v => {
-      v.checks[0]!.tier = "peer_reviewed"; v.checks[0]!.gap = null;
-      v.checks[0]!.reporter_session = "s-2"; v.checks[0]!.evidence_json = JSON.stringify([{ kind: "command_receipt", run_id: "r", call_id: "c" }]);
-    }],
     ["malformed evidence_json", v => { v.checks[0]!.evidence_json = "{not json"; }],
     ["non-array evidence_json", v => { v.checks[0]!.evidence_json = "null"; }],
     ["unknown evidence ref kind", v => { v.checks[0]!.evidence_json = JSON.stringify([{ kind: "file_change", path: "a.ts" }]); }],
@@ -203,6 +179,15 @@ test("S-acceptance-evidence-tier EVD-43: replicated checks and deliveries refuse
     assert.equal(c.rows()[2], "[]", `no check written for: ${label}`);
   }
 
+  // Postel tolerant sync (#105) + D-35: unknown extension fields and custom check kinds are accepted without blocking.
+  const futurePayload = structuredClone(basePayload) as Record<string, unknown>;
+  futurePayload.future_ext = "v2";
+  (futurePayload.checks as Record<string, unknown>[])[0]!.kind = "custom_check";
+  (futurePayload.checks as Record<string, unknown>[])[0]!.future_flag = true;
+  const f = device(t);
+  f.replica.receive({ ...first, operationId: "evd43-future", revision: 1, value: futurePayload });
+  assert.equal(f.replica.conflicts().length, 0);
+
   // 113 SUP-08: how many evidence refs a check carries is the reporter's; a check with nine is taken whole, not refused.
   const nine = structuredClone(basePayload), e = device(t);
   nine.checks[0]!.evidence_json = JSON.stringify(Array.from({ length: 9 }, (_, i) => ({ kind: "artifact_version", artifact_id: `a${i}`, version: 1 })));
@@ -210,17 +195,17 @@ test("S-acceptance-evidence-tier EVD-43: replicated checks and deliveries refuse
   assert.equal(e.replica.conflicts().length, 0);
   assert.equal(JSON.parse(JSON.parse(e.rows()[2]!)[0].evidence_json).length, 9);
 
-  // Direct SQLite INSERT bypassing replica is still rejected by schema CHECK constraints.
+  // Direct SQLite INSERT bypassing replica still enforces valid JSON evidence and allows arbitrary check kinds (no tier/kind CHECK).
   const d = device(t);
   d.service.set(PROVIDER, { subject: SUBJECT, requirements: [{ id: "r1", statement: "通过检查", requires_person: false }] });
   await d.service.deliver(PROVIDER, { subject: SUBJECT, version: "v1" }, NO_EVIDENCE);
   const subjectNo = (d.store.db.prepare("SELECT subject_no FROM acceptance_subjects LIMIT 1").get() as { subject_no: number }).subject_no;
+  assert.doesNotThrow(() => d.store.db.prepare(
+    "INSERT INTO acceptance_checks (check_id,subject_no,clock,requirement_id,requirement_version,round,kind,verdict,gap,checked_version,method,observed,evidence_json,reporter_session,actor_id,reported_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+  ).run("free-kind", subjectNo, 1, "r1", 1, 1, "custom_kind", "supports", null, "v1", "m", "o", "[]", null, "a", at));
   assert.throws(() => d.store.db.prepare(
-    "INSERT INTO acceptance_checks (check_id,subject_no,clock,requirement_id,requirement_version,round,kind,verdict,tier,gap,checked_version,method,observed,evidence_json,reporter_session,actor_id,reported_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
-  ).run("bad-tier", subjectNo, 1, "r1", 1, 1, "engineering", "supports", "machine_checked", null, "v1", "m", "o", "[]", "s-1", "a", at), /CHECK constraint failed/i);
-  assert.throws(() => d.store.db.prepare(
-    "INSERT INTO acceptance_checks (check_id,subject_no,clock,requirement_id,requirement_version,round,kind,verdict,tier,gap,checked_version,method,observed,evidence_json,reporter_session,actor_id,reported_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
-  ).run("bad-json", subjectNo, 2, "r1", 1, 1, "engineering", "supports", "self_reported", null, "v1", "m", "o", "{bad", null, "a", at), /CHECK constraint failed/i);
+    "INSERT INTO acceptance_checks (check_id,subject_no,clock,requirement_id,requirement_version,round,kind,verdict,gap,checked_version,method,observed,evidence_json,reporter_session,actor_id,reported_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
+  ).run("bad-json", subjectNo, 2, "r1", 1, 1, "engineering", "supports", null, "v1", "m", "o", "{bad", null, "a", at), /CHECK constraint failed/i);
 });
 
 test("F-modules-server-09 acceptance replica refuses orphan checks and decisions before replacing rows", async t => {

@@ -8,9 +8,8 @@ CREATE TABLE acceptance_checks (
     requirement_id TEXT NOT NULL,
     requirement_version INTEGER NOT NULL,
     round INTEGER NOT NULL,
-    kind TEXT NOT NULL CHECK (kind IN ('engineering', 'hands_on')),
+    kind TEXT NOT NULL,
     verdict TEXT NOT NULL CHECK (verdict IN ('supports', 'contradicts')),
-    tier TEXT NOT NULL CHECK (tier IN ('self_reported', 'peer_reviewed', 'machine_checked')),
     gap TEXT CHECK (gap IS NULL OR gap IN ('evidence_missing', 'evidence_stale', 'wrong_object', 'evidence_unreadable', 'check_failed')),
     checked_version TEXT NOT NULL,
     method TEXT NOT NULL,
@@ -18,8 +17,7 @@ CREATE TABLE acceptance_checks (
     evidence_json TEXT NOT NULL CHECK (json_valid(evidence_json) AND json_type(evidence_json) = 'array'),
     reporter_session TEXT,
     actor_id TEXT NOT NULL,
-    reported_at TEXT NOT NULL,
-    CHECK (tier = 'self_reported' OR (gap IS NULL AND json_array_length(evidence_json) > 0 AND reporter_session IS NOT NULL AND length(trim(reporter_session)) > 0))
+    reported_at TEXT NOT NULL
   );
 CREATE TABLE acceptance_criteria (
     criterion_id TEXT PRIMARY KEY,
@@ -1426,7 +1424,7 @@ INSERT INTO acceptance_requirements VALUES(32,16,'imported-policy:WEB',1,'本项
 INSERT INTO acceptance_requirements VALUES(33,17,'WORKSPACE-C1',1,'用户不切窗口即可从 Goal 进入对应 Runtime','桌面主工作流可完成并保持 Goal 绑定',NULL,0,0,0,0,'migration:36','2026-10-04T20:13:22.300Z');
 INSERT INTO acceptance_requirements VALUES(34,17,'imported-policy:WORKSPACE',1,'本项目完成必须由用户验收',NULL,NULL,1,0,1,0,'migration:36','2026-10-04T20:13:22.300Z');
 INSERT INTO acceptance_deliveries VALUES(1,8,1,'goal-event:gevt-75b666e9-56d7-4929-b6d0-7474b5937be3',NULL,NULL,NULL,NULL,'mixed-runtime','2026-09-10T07:29:38.103Z');
-INSERT INTO acceptance_checks VALUES(1,'goal-check:080a315afb7a636c16fbaa249c2bc48c30b67681fd61d97e89d01ac3228fbc26',8,49,'MIXED-C1',1,1,'engineering','supports','self_reported',NULL,'goal-event:gevt-75b666e9-56d7-4929-b6d0-7474b5937be3','（Goals 的报告没有写核对方法）','（Goals 的报告没有写看到了什么）','[]',NULL,'mixed-runtime','2026-09-10T07:29:38.103Z');
+INSERT INTO acceptance_checks VALUES(1,'goal-check:080a315afb7a636c16fbaa249c2bc48c30b67681fd61d97e89d01ac3228fbc26',8,49,'MIXED-C1',1,1,'engineering','supports',NULL,'goal-event:gevt-75b666e9-56d7-4929-b6d0-7474b5937be3','（Goals 的报告没有写核对方法）','（Goals 的报告没有写看到了什么）','[]',NULL,'mixed-runtime','2026-09-10T07:29:38.103Z');
 INSERT INTO acceptance_decisions VALUES(1,'gedec-fe7294b3-8446-424e-9418-2932bb8027d9',8,51,'imported-policy:MIXED-OWNER',1,1,'goal-event:gevt-75b666e9-56d7-4929-b6d0-7474b5937be3','accepted',NULL,'trusted_decision','gedec-fe7294b3-8446-424e-9418-2932bb8027d9','existing-user','2026-09-10T08:08:53.175Z');
 INSERT INTO acceptance_replica_state VALUES(1,'59661cb880ee8dee69a9b1c82c21c489',0,0);
 INSERT INTO acceptance_criteria VALUES('ADOPTION-C1','ADOPTION','首次用户能独立完成一次从安装到推进的闭环','inspection','首次使用走查无阻断步骤',NULL,'[]');

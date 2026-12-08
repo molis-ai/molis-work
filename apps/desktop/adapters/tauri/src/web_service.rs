@@ -713,9 +713,7 @@ pub(crate) fn start_molis_work_web(
     };
     let mut command = Command::new(&bin);
     command.args(["--home", home.to_str().unwrap_or_default()]);
-    // C-06: the service gets only the allowed names, not everything the App was started with.
-    set_service_environment(&mut command, environment.join().unwrap_or_default())
-        .env("MOLIS_WORK_HOME", &home);
+    configure_web_service_environment(&mut command, environment.join().unwrap_or_default(), &home);
     let child = command
         .stdin(Stdio::null())
         .stdout(stdout)
@@ -735,8 +733,47 @@ pub(crate) fn start_molis_work_web(
     wait_for_owned_web(service_state, expected_port)
 }
 
+fn configure_web_service_environment(
+    command: &mut Command,
+    carried: std::collections::BTreeMap<String, String>,
+    home: &Path,
+) {
+    // C-06: the service gets only the allowed names, not everything the App was started with.
+    // C-07: inject the real desktop OS PID so ComputerHelper excludes our own window reliably.
+    set_service_environment(command, carried)
+        .env("MOLIS_WORK_HOME", home)
+        .env("MOLIS_WORK_DESKTOP_PID", std::process::id().to_string());
+}
+
 #[cfg(test)]
 mod embedded_runtime_version_tests {
+    #[test]
+    fn c07_web_service_environment_injects_real_desktop_pid() {
+        let mut command = std::process::Command::new("/usr/bin/env");
+        super::configure_web_service_environment(
+            &mut command,
+            std::collections::BTreeMap::new(),
+            std::path::Path::new("/tmp/molis-home-pid-test"),
+        );
+        let output = command.output().expect("spawn /usr/bin/env");
+        assert!(output.status.success());
+        let env_map: std::collections::BTreeMap<String, String> =
+            String::from_utf8(output.stdout)
+                .unwrap()
+                .lines()
+                .filter_map(|line| line.split_once('='))
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+        assert_eq!(
+            env_map.get("MOLIS_WORK_DESKTOP_PID").map(String::as_str),
+            Some(std::process::id().to_string().as_str())
+        );
+        assert_eq!(
+            env_map.get("MOLIS_WORK_HOME").map(String::as_str),
+            Some("/tmp/molis-home-pid-test")
+        );
+    }
+
     // RES-07: a Host the desktop starts takes 4173 while it is free, and a spare port while another
     // program holds it.
     #[test]

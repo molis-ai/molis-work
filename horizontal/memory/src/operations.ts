@@ -36,8 +36,6 @@ interface OperationMark extends OperationIdentity {
 }
 const PREFIX = "memory-operation:";
 function renewalDeadline(request: MemoryChangeRequest): string {
-  if (!Number.isSafeInteger(request.expected_version) || request.expected_version! < 1)
-    throw memoryErrors.invalid("续期需要页面所见的版本");
   if ([request.text, request.kind, request.classification, request.applies, request.to, request.version].some(value => value !== undefined))
     throw memoryErrors.invalid("续期只能修改截止时间，请单独提交其它修改");
   const value = request.expires_at, millis = typeof value === "string" ? Date.parse(value) : NaN;
@@ -226,7 +224,7 @@ export class MemoryOperations {
       const sameBinding = isDeepStrictEqual(existing.session_binding, session_binding);
       const globalRemoval = !sameBinding && globalRemovalContinuation(caller, request, existing, this.ledger.forgetting.read().decisions);
       if (existing.kind !== request.action || existing.memory_id !== request.memory_id || existing.formal_expires_at !== expiry || existing.restore_version !== restore_version || !sameBinding && !globalRemoval
-        || request.expected_version !== undefined && existing.expected_version !== request.expected_version
+        || request.action === "remove" && request.expected_version !== undefined && existing.expected_version !== request.expected_version
         || located && (existing.scope !== located.scope || existing.owner !== located.owner))
         throw memoryErrors.conflict("同一记忆操作号不能改变目标、动作、确认版本");
       // Closed child operations still refuse writes; the original purge receipt may finish its deletion projection.
@@ -236,7 +234,7 @@ export class MemoryOperations {
     const original = this.find(caller, `change:${request.memory_id}`);
     if (request.action === "restore" && original) throw memoryErrors.conflict("原恢复操作缺少所选历史版本，不能用本次选择继续");
     this.begin(caller, "change-request", { kind: request.action, scope: located.scope, owner: located.owner,
-      memory_id: request.memory_id, expected_version: request.expected_version ?? original?.expected_version ?? located.version,
+      memory_id: request.memory_id, expected_version: original?.expected_version ?? located.version,
       ...(session_binding ? { session_binding: structuredClone(session_binding) } : {}), ...(expiry === undefined ? {} : { formal_expires_at: expiry }),
       ...(restore_version === undefined ? {} : { restore_version }) });
   }

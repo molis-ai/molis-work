@@ -16,13 +16,9 @@ export class ProjectPluginMembershipService {
   }
 
   set(projectId: string, actorId: string, input: SetProjectPluginInput): VersionedProjectPluginMembership {
-    // Take the SQLite write lock before observing membership, even across catalog connections.
+    // Take the SQLite write lock before applying membership changes (no single-user CAS refusal).
     return this.repository.db.transaction(() => {
       const id = projectId.trim();
-      const current = this.readSnapshot(id);
-      if (current.revision !== input.expected_revision) {
-        throw new ActionError("actions.conflict", "项目插件成员已经变了，请刷新后再改");
-      }
       const change = { project_id: id, actor_id: actorId, plugin_id: input.plugin_id };
       if (input.enabled) this.records.addPlugin(change);
       else this.records.removePlugin(change);
@@ -47,10 +43,6 @@ export class ProjectPluginMembershipService {
     }
     return this.repository.db.transaction(() => {
       const id = partitionId.trim();
-      const current = this.readSnapshot(id);
-      if (current.revision !== input.expected_revision) {
-        throw new ActionError("actions.conflict", "这里启用的插件已经变了，请刷新后再改");
-      }
       for (const change of normalized) {
         const one = { project_id: id, actor_id: actorId, plugin_id: change.plugin_id };
         if (change.enabled) this.records.addPlugin(one);

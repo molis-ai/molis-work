@@ -501,6 +501,7 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
   async function submitRule(body) {
     const pid = activeProjectId();
     if (!pid || saving || !policy) return;
+    const previousChecked = Boolean(policy.project_default_requires_person);
     saving = true;
     ruleSwitch.disabled = true;
     ruleError.hidden = true;
@@ -513,7 +514,7 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
       paintRules();
     } catch (failure) {
       problem(ruleError, failure);
-      if (body.kind === "set") ruleSwitch.checked = Boolean(body.requires_person);
+      if (body.kind === "set") ruleSwitch.checked = previousChecked;
     } finally {
       saving = false;
       ruleSwitch.disabled = false;

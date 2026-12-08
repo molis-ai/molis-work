@@ -48,8 +48,8 @@ export const issuesActions = {
   list: action<IssueList, IssueListResult>("list", "查看问题列表", "read", object({ type, id, page_size: { type: "integer", minimum: 1, maximum: 100 }, cursor }, []), object({ items: { type: "array", items: object(properties) }, next_cursor: cursor })),
   read: action<{ id: string }, Issue>("read", "查看问题详情", "read", object({ id }), issue),
   create: action<IssueCreate, Issue>("create", "记录问题", "local_write", object({ title, type, description, images }, ["title", "type", "description"]), issue, undefined, { undo, result_subject: issueResult }),
-  update: action<IssueUpdate, Issue>("update", "修改问题", "local_write", object({ id, expected_version: version, title, type, description, images }, ["id", "expected_version"]), issue, undefined, { result_subject: issueResult }),
-  delete: action<IssueDelete, { id: string; deleted: true }>("delete", "删除问题", "destructive", object({ id, expected_version: version }), object({ id, deleted: { const: true } })),
+  update: action<IssueUpdate, Issue>("update", "修改问题", "local_write", object({ id, expected_version: version, title, type, description, images }, ["id"]), issue, undefined, { result_subject: issueResult }),
+  delete: action<IssueDelete, { id: string; deleted: true }>("delete", "删除问题", "destructive", object({ id, expected_version: version }, ["id"]), object({ id, deleted: { const: true } })),
 };
 export const ISSUES_ACTIONS = Object.values(issuesActions);
 /** Words and screenshots being edited on a saved record, checked as a capture's are; nothing about them is kept. */

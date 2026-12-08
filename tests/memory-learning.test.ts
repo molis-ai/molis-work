@@ -824,3 +824,21 @@ test("113-0b User 12-06 §5.2 real vendored SDK allows >16 drafts, >1000-char dr
   const accepted = await service.accept(person, longCandidate!.candidate_id, { expected_version: longCandidate!.version });
   assert.equal(accepted.memory!.text, longText);
 });
+
+test("P1-18 worthLearning supports Japanese and natural preference expressions while respecting Japanese opt-out", async t => {
+  const { service } = await memoryHome(t);
+  const work = inWork("ja-1", "日本語");
+  // Japanese standing wishes and durable facts
+  assert.equal(service.worthLearning(work, ["覚えておいて：PR は小さく保つ"]), true);
+  assert.equal(service.worthLearning(work, ["今後テストは毎回実行してください"]), true);
+  assert.equal(service.worthLearning(work, ["私の技術スタックは Rust です"]), true);
+  assert.equal(service.worthLearning(work, ["タブを使ってください"]), true);
+  // Natural English durable preferences and stack facts
+  assert.equal(service.worthLearning(work, ["My stack is Rust"]), true);
+  assert.equal(service.worthLearning(work, ["Please use tabs"]), true);
+  // Japanese opt-out prevents learning
+  assert.equal(service.worthLearning(work, ["これは覚えないでください"]), false);
+  assert.equal(service.worthLearning(work, ["今後テストを実行して、これは記憶しないで"]), false);
+  // One-off requests still do not trigger unnecessary formation calls
+  assert.equal(service.worthLearning(work, ["帮我总结一下这份材料"]), false);
+});

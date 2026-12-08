@@ -9,7 +9,6 @@ const columns = [
   "id", "title", "type", "description", "context_json", "images_json",
   "submitter_id", "entered_via", "created_at", "updated_at", "version",
 ] as const;
-const LIMIT = 100000000;
 type Row = Record<string, string | number | null>;
 
 export const issuesCollection: PluginSyncCollectionDefinition = {
@@ -35,7 +34,6 @@ export const issuesCollection: PluginSyncCollectionDefinition = {
       if (!row) return null;
       const value = { format: 1, spaceId: context.spaceId, record: row };
       validate(value, id, owner, context.spaceId);
-      size(value);
       return value;
     },
     apply(key, value) {
@@ -44,7 +42,6 @@ export const issuesCollection: PluginSyncCollectionDefinition = {
         db.prepare("DELETE FROM issues WHERE id=? AND submitter_id=?").run(id, owner);
         return;
       }
-      size(value);
       const row = validate(value, id, owner, context.spaceId);
       const current = db.prepare("SELECT submitter_id,version FROM issues WHERE id=?").get(id) as { submitter_id: string; version: number } | undefined;
       if (current && current.submitter_id !== owner) invalid("Issue 标识属于其他用户", "scope");
@@ -99,9 +96,6 @@ function parse(value: unknown): unknown {
   try { return JSON.parse(value); } catch { return invalid(); }
 }
 function stamp(value: unknown): boolean { return typeof value === "string" && Number.isFinite(Date.parse(value)); }
-function size(value: unknown): void {
-  if (Buffer.byteLength(JSON.stringify(value)) > LIMIT) invalid("Issue 记录超过账号容量上限（100 MB），原数据仍保留在本机", "limit");
-}
 function invalid(message = "Issue 同步数据不合法", code: Parameters<typeof syncError>[0] = "invalid"): never {
   throw syncError(code, message);
 }

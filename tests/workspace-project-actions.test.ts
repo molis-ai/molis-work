@@ -72,11 +72,8 @@ test("project directory changes commit from the revision read, repair only a mis
     const initial = await read();
     const output = initial.directories.filter(item => item.default);
     assert.equal(output.length, 1, "a new project has exactly its default working directory");
-    // A change without the revision the person read is refused, and so is one from a revision that is no longer current.
-    assert.equal((await change("add", { workspace_path: previousPath })).status, 400);
-    assert.equal((await change("add", { workspace_path: previousPath, expected_revision: "stale" })).status, 409);
-    assert.deepEqual(await read(), initial, "a refused change writes nothing");
-    const addedResponse = await change("add", { workspace_path: previousPath, expected_revision: initial.revision });
+    // P1-17: single-user local directory changes succeed without expected_revision or with a stale expected_revision.
+    const addedResponse = await change("add", { workspace_path: previousPath });
     assert.equal(addedResponse.status, 200, await addedResponse.clone().text());
     const added = await addedResponse.json() as Directories;
     const linked = added.directories.find(item => !item.default);
@@ -92,7 +89,7 @@ test("project directory changes commit from the revision read, repair only a mis
     assert.equal(missing.directories.find(item => item.workspace_id === linked.workspace_id)?.state, "missing");
     const nowhere = await change("repair", { workspace_id: linked.workspace_id, workspace_path: path.join(directory, "nowhere"), expected_revision: missing.revision });
     assert.equal(nowhere.status, 404, await nowhere.clone().text());
-    const repairResponse = await change("repair", { workspace_id: linked.workspace_id, workspace_path: repairedPath, expected_revision: missing.revision });
+    const repairResponse = await change("repair", { workspace_id: linked.workspace_id, workspace_path: repairedPath, expected_revision: "stale" });
     assert.equal(repairResponse.status, 200, await repairResponse.clone().text());
     const repaired = (await repairResponse.json() as Directories).directories.find(item => item.workspace_id === linked.workspace_id);
     assert.ok(repaired);

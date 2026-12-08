@@ -15,7 +15,7 @@ type Cell = string | number | null;
 type Row = Record<string, Cell>;
 const REQUIREMENT = ["requirement_id", "version", "statement", "expected", "part", "requires_person", "withdrawn", "position", "by_person", "actor_id", "created_at"] as const;
 const DELIVERY = ["round", "version", "summary", "touches_json", "made_in_session", "made_in_run", "actor_id", "delivered_at"] as const;
-const CHECK = ["check_id", "clock", "requirement_id", "requirement_version", "round", "kind", "verdict", "tier", "gap", "checked_version", "method", "observed", "evidence_json",
+const CHECK = ["check_id", "clock", "requirement_id", "requirement_version", "round", "kind", "verdict", "gap", "checked_version", "method", "observed", "evidence_json",
   "reporter_session", "actor_id", "reported_at"] as const;
 const DECISION = ["decision_id", "clock", "requirement_id", "requirement_version", "stands_round", "version", "decision", "note", "origin", "origin_ref", "actor_id", "decided_at"] as const;
 const TABLES = { requirements: REQUIREMENT, deliveries: DELIVERY, checks: CHECK, decisions: DECISION } as const;
@@ -32,9 +32,7 @@ export function acceptanceSyncKey(projectId: string, subject: { provider_id: str
   return JSON.stringify([projectId, ACCEPTANCE_JOURNAL, subject.provider_id, subject.subject.kind, subject.subject.id]);
 }
 
-const CHECK_KINDS = new Set(["engineering", "hands_on"]);
 const CHECK_VERDICTS = new Set(["supports", "contradicts"]);
-const CHECK_TIERS = new Set(["self_reported", "peer_reviewed", "machine_checked"]);
 const CHECK_GAPS = new Set(["evidence_missing", "evidence_stale", "wrong_object", "evidence_unreadable", "check_failed"]);
 const DECISIONS = new Set(["accepted", "returned"]);
 
@@ -49,19 +47,18 @@ function parseJson(raw: unknown): unknown {
 
 function validateEvidenceRef(ref: unknown): "artifact_version" | "command_receipt" {
   if (!isRecord(ref)) throw invalid();
-  const keys = Object.keys(ref);
   if (ref.kind === "artifact_version") {
-    if (keys.length !== 3 || !nonEmptyText(ref.artifact_id) || !positiveInt(ref.version)) throw invalid();
+    if (!nonEmptyText(ref.artifact_id) || !positiveInt(ref.version)) throw invalid();
     return "artifact_version";
   }
   if (ref.kind === "command_receipt") {
-    if (keys.length !== 3 || !nonEmptyText(ref.run_id) || !nonEmptyText(ref.call_id)) throw invalid();
+    if (!nonEmptyText(ref.run_id) || !nonEmptyText(ref.call_id)) throw invalid();
     return "command_receipt";
   }
   throw invalid();
 }
 
-/** Rejects tampered or malformed acceptance rows before they can enter SQLite or crash `store.rows()` JSON parsing (S-acceptance-evidence-tier, EVD-43). */
+/** Rejects malformed acceptance rows before they can enter SQLite or crash `store.rows()` JSON parsing (EVD-43). */
 function validateRow(table: Table, row: Row): void {
   if (table === "requirements") {
     if (!nonEmptyText(row.requirement_id) || !positiveInt(row.version) || !nonEmptyText(row.statement)
@@ -83,21 +80,15 @@ function validateRow(table: Table, row: Row): void {
   if (table === "checks") {
     if (!nonEmptyText(row.check_id) || !positiveInt(row.clock) || !nonEmptyText(row.requirement_id)
       || !positiveInt(row.requirement_version) || !positiveInt(row.round)
-      || typeof row.kind !== "string" || !CHECK_KINDS.has(row.kind)
+      || !nonEmptyText(row.kind)
       || typeof row.verdict !== "string" || !CHECK_VERDICTS.has(row.verdict)
-      || typeof row.tier !== "string" || !CHECK_TIERS.has(row.tier)
       || !(row.gap === null || (typeof row.gap === "string" && CHECK_GAPS.has(row.gap)))
       || !nonEmptyText(row.checked_version) || !nonEmptyText(row.method) || !nonEmptyText(row.observed)
       || !(row.reporter_session === null || nonEmptyText(row.reporter_session))
       || !nonEmptyText(row.actor_id) || !nonEmptyText(row.reported_at)) throw invalid();
     const evidence = parseJson(row.evidence_json);
     if (!Array.isArray(evidence)) throw invalid();
-    const kinds = evidence.map(validateEvidenceRef);
-    if (row.tier !== "self_reported") {
-      if (row.gap !== null || !nonEmptyText(row.reporter_session) || kinds.length === 0) throw invalid();
-      if (row.tier === "machine_checked" && !kinds.includes("command_receipt")) throw invalid();
-      if (row.tier === "peer_reviewed" && (kinds.includes("command_receipt") || !kinds.includes("artifact_version"))) throw invalid();
-    }
+    evidence.map(validateEvidenceRef);
     return;
   }
   if (!nonEmptyText(row.decision_id) || !positiveInt(row.clock) || !nonEmptyText(row.requirement_id)
@@ -110,9 +101,13 @@ function validateRow(table: Table, row: Row): void {
 function rowsOf(table: Table, input: unknown, columns: readonly string[]): Row[] {
   if (!Array.isArray(input)) throw invalid();
   return input.map(value => {
-    if (!isRecord(value) || Object.keys(value).length !== columns.length || !columns.every(column => Object.hasOwn(value, column))
-      || !Object.values(value).every(cell => cell === null || typeof cell === "string" || typeof cell === "number" && Number.isFinite(cell))) throw invalid();
-    const row = value as Row;
+    if (!isRecord(value) || !columns.every(column => Object.hasOwn(value, column))) throw invalid();
+    const row: Row = {};
+    for (const column of columns) {
+      const cell = value[column];
+      if (!(cell === null || typeof cell === "string" || (typeof cell === "number" && Number.isFinite(cell)))) throw invalid();
+      row[column] = cell;
+    }
     validateRow(table, row);
     return row;
   });
@@ -148,7 +143,7 @@ export function acceptanceReplica(db: ReplicaDatabase, projectId: string, spaceI
       requirements: local(no, "requirements"), deliveries: local(no, "deliveries"), checks: local(no, "checks"), decisions: local(no, "decisions") };
   };
   const parse = (input: unknown) => {
-    if (!isRecord(input) || Object.keys(input).length !== 7 || input.space_id !== spaceId || input.project_id !== projectId || typeof input.created_at !== "string") throw invalid();
+    if (!isRecord(input) || input.space_id !== spaceId || input.project_id !== projectId || typeof input.created_at !== "string") throw invalid();
     return { created_at: input.created_at, ...Object.fromEntries((Object.keys(TABLES) as Table[]).map(table => [table, rowsOf(table, input[table], TABLES[table])])) as Record<Table, Row[]> };
   };
   /** Requirements and deliveries: one copy must be the other's beginning. */

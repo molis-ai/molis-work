@@ -331,9 +331,13 @@ export function motionDuration(name = "--dur-move", fallback = 250): number { re
  */
 export const INTERACTION_CREDENTIAL_TTL_MS = 5_000;
 
+/** Prefix for a single-use child claim token correlated with an in-flight authenticated `interaction-claim`. */
+export const INTERACTION_CLAIM_PREFIX = "claim:";
+
 export interface InteractionCredential {
   readonly token: string;
   readonly expiresAt: number;
+  readonly claimId?: string;
 }
 
 export interface InteractionCredentialIssuerOptions {
@@ -343,7 +347,9 @@ export interface InteractionCredentialIssuerOptions {
 }
 
 export interface InteractionCredentialIssuer {
-  issue(): InteractionCredential;
+  issue(options?: { readonly claimId?: string }): InteractionCredential;
+  /** Bind a claim id onto an existing unbound active credential without extending its TTL or stockpiling. */
+  bindClaim(claimId: string): InteractionCredential | null;
   consume(token: unknown): boolean;
   revokeAll(): void;
   hasActive(): boolean;
@@ -351,6 +357,8 @@ export interface InteractionCredentialIssuer {
 
 export interface InteractionCredentialWallet {
   receive(credential: InteractionCredential): void;
+  /** Record a pending authenticated claim sent to the parent so same-tick actions correlate without FIFO races. */
+  beginClaim(claimId: string, ttlMs?: number): void;
   take(): string | undefined;
   hasValid(): boolean;
   clear(): void;
@@ -367,6 +375,10 @@ function defaultInteractionToken(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+function validClaimId(value: unknown): value is string {
+  return typeof value === "string" && value.length > 0 && value.length <= 128;
+}
+
 /** Parent-side issuer for one framed plugin view (holds at most one active single-use credential). */
 export function createInteractionCredentialIssuer(options: InteractionCredentialIssuerOptions = {}): InteractionCredentialIssuer {
   const ttlMs = options.ttlMs ?? INTERACTION_CREDENTIAL_TTL_MS;
@@ -379,15 +391,32 @@ export function createInteractionCredentialIssuer(options: InteractionCredential
   };
 
   return {
-    issue(): InteractionCredential {
-      const issued: InteractionCredential = { token: randomToken(), expiresAt: now() + ttlMs };
+    issue(issueOptions?: { readonly claimId?: string }): InteractionCredential {
+      const claimId = validClaimId(issueOptions?.claimId) ? issueOptions.claimId : undefined;
+      const issued: InteractionCredential = {
+        token: randomToken(),
+        expiresAt: now() + ttlMs,
+        ...(claimId !== undefined ? { claimId } : {}),
+      };
       current = issued;
       return issued;
     },
+    bindClaim(claimId: string): InteractionCredential | null {
+      prune();
+      if (!current || current.claimId !== undefined || !validClaimId(claimId)) return null;
+      current = { token: current.token, expiresAt: current.expiresAt, claimId };
+      return current;
+    },
     consume(token: unknown): boolean {
       prune();
-      if (typeof token !== "string" || !token || token.length > 128) return false;
-      if (!current || current.token !== token) return false;
+      if (typeof token !== "string" || !token || token.length > 128 + INTERACTION_CLAIM_PREFIX.length) return false;
+      if (!current) return false;
+      if (token.startsWith(INTERACTION_CLAIM_PREFIX)) {
+        const claimId = token.slice(INTERACTION_CLAIM_PREFIX.length);
+        if (!validClaimId(claimId) || current.claimId !== claimId) return false;
+      } else {
+        if (token.length > 128 || current.token !== token) return false;
+      }
       const valid = now() <= current.expiresAt;
       current = null;
       return valid;
@@ -403,37 +432,70 @@ export function createInteractionCredentialIssuer(options: InteractionCredential
 }
 
 /** Child-side closed-over credential holder (never exposed to untrusted plugin scripts). */
-export function createInteractionCredentialWallet(options: { readonly now?: () => number } = {}): InteractionCredentialWallet {
+export function createInteractionCredentialWallet(options: { readonly now?: () => number; readonly ttlMs?: number } = {}): InteractionCredentialWallet {
   const now = options.now ?? (() => Date.now());
+  const defaultTtlMs = options.ttlMs ?? INTERACTION_CREDENTIAL_TTL_MS;
   let held: InteractionCredential | null = null;
+  let pendingClaim: { readonly claimId: string; readonly expiresAt: number } | null = null;
+  const consumedClaims = new Set<string>();
 
   const prune = (): void => {
-    if (held && now() > held.expiresAt) held = null;
+    const t = now();
+    if (held && t > held.expiresAt) held = null;
+    if (pendingClaim && t > pendingClaim.expiresAt) pendingClaim = null;
   };
 
   return {
     receive(credential: InteractionCredential): void {
       if (!credential || typeof credential.token !== "string" || !credential.token || credential.token.length > 128
         || typeof credential.expiresAt !== "number" || !Number.isFinite(credential.expiresAt)) return;
+      if (validClaimId(credential.claimId) && consumedClaims.delete(credential.claimId)) {
+        // This claim was already consumed synchronously on the same gesture before the async reply arrived.
+        return;
+      }
       if (now() > credential.expiresAt) {
         held = null;
         return;
       }
-      held = { token: credential.token, expiresAt: credential.expiresAt };
+      if (validClaimId(credential.claimId) && pendingClaim?.claimId === credential.claimId) {
+        pendingClaim = null;
+      }
+      held = {
+        token: credential.token,
+        expiresAt: credential.expiresAt,
+        ...(validClaimId(credential.claimId) ? { claimId: credential.claimId } : {}),
+      };
+    },
+    beginClaim(claimId: string, ttlMs = defaultTtlMs): void {
+      if (!validClaimId(claimId)) return;
+      pendingClaim = { claimId, expiresAt: now() + ttlMs };
     },
     take(): string | undefined {
       prune();
-      if (!held) return undefined;
-      const token = held.token;
-      held = null;
-      return token;
+      if (held) {
+        const token = held.token;
+        held = null;
+        return token;
+      }
+      if (pendingClaim) {
+        const { claimId } = pendingClaim;
+        pendingClaim = null;
+        consumedClaims.add(claimId);
+        if (consumedClaims.size > 16) {
+          const oldest = consumedClaims.values().next().value;
+          if (oldest !== undefined) consumedClaims.delete(oldest);
+        }
+        return INTERACTION_CLAIM_PREFIX + claimId;
+      }
+      return undefined;
     },
     hasValid(): boolean {
       prune();
-      return held !== null;
+      return held !== null || pendingClaim !== null;
     },
     clear(): void {
       held = null;
+      pendingClaim = null;
     },
   };
 }

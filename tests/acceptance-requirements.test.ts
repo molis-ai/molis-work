@@ -96,7 +96,7 @@ async function delivered(t: TestContext) {
   return { home, service, world, readOne };
 }
 
-test("PWA-144 APR-14 each requirement shows what was checked, on which version, how and with what evidence; self-report alone, missing evidence, evidence of an earlier version and evidence of another object are saved and never pass, and the work being done hides none of them", async t => {
+test("D-35 PWA-144 APR-14 each requirement records truthful reporter, method, observed outcome and cited evidence without tiers; stale, wrong-object, unreadable or failed cited evidence stays a factual gap", async t => {
   const { service, world, readOne } = await delivered(t);
   const view = await service.report(agent(), { subject: SUBJECT, reports: [
     report("r1", "v3", { evidence: [receipt("c1"), { kind: "artifact_version", artifact_id: "shot", version: 1 }], method: "三种宽度截图比对" }),
@@ -108,34 +108,35 @@ test("PWA-144 APR-14 each requirement shows what was checked, on which version, 
 
   assert.equal(view.version, "v3"); assert.equal(view.round, 2);
   const r1 = item(view, "r1");
-  assert.deepEqual([r1.verified, r1.gap, r1.check?.tier, r1.check?.checked_version, r1.check?.method, r1.stands_on, r1.part], [true, null, "machine_checked", "v3", "三种宽度截图比对", "v3", "三档价格表"]);
+  assert.equal("tier" in (r1.check ?? {}), false);
+  assert.deepEqual([r1.verified, r1.gap, r1.check?.reported_by, r1.check?.checked_version, r1.check?.method, r1.stands_on, r1.part], [true, null, "agent:assistant", "v3", "三种宽度截图比对", "v3", "三档价格表"]);
   assert.deepEqual(r1.check?.evidence, [receipt("c1"), { kind: "artifact_version", artifact_id: "shot", version: 1 }]);
-  assert.deepEqual([r1.person, r1.satisfied], ["not_needed", true], "a requirement that does not need the person is satisfied by a machine check");
-  // The four gaps: each keeps its report, none passes, and each is the person's to accept or return.
+  assert.deepEqual([r1.person, r1.satisfied], ["not_needed", true]);
+  // D-35: r2 has no tier/self_only downgrade; r4/r5/r6 remain factual gaps.
   assert.deepEqual(["r2", "r4", "r5", "r6"].map(id => [item(view, id).gap, item(view, id).verified, item(view, id).satisfied, item(view, id).person]),
-    [["self_only", false, false, "pending"], ["evidence_stale", false, false, "pending"], ["wrong_object", false, false, "pending"], ["evidence_missing", false, false, "pending"]]);
-  assert.deepEqual([item(view, "r2").check?.tier, item(view, "r4").check?.checked_version, item(view, "r5").check?.tier, item(view, "r6").check], ["self_reported", "v2", "self_reported", null]);
-  // Machine-checked but the person's: verified, not satisfied.
+    [[null, true, true, "not_needed"], ["evidence_stale", false, false, "pending"], ["wrong_object", false, false, "pending"], ["evidence_missing", false, false, "pending"]]);
+  assert.deepEqual([item(view, "r2").check?.reported_by, item(view, "r4").check?.checked_version, item(view, "r5").check?.gap, item(view, "r6").check], ["agent:assistant", "v2", "wrong_object", null]);
+  // Verified but requires_person: still pending the person's acceptance.
   assert.deepEqual([item(view, "r3").verified, item(view, "r3").person, item(view, "r3").satisfied], [true, "pending", false]);
-  assert.deepEqual(view.counts, { total: 6, verified: 2, needs_person: 5, accepted: 0, satisfied: 1 });
+  assert.deepEqual(view.counts, { total: 6, verified: 3, needs_person: 4, accepted: 0, satisfied: 2 });
   assert.equal(view.complete, false, "two deliveries and a full round of reports do not make it complete");
 
-  // What cannot be established stays the reporter's word, with what was missing; the reporter cannot state its own tier.
-  const weigh = async (extra: Partial<AcceptanceReportInput>, caller = agent()) => item(await service.report(caller, { subject: SUBJECT, reports: [report("r6", "v3", extra)] }, world.ports(caller)), "r6");
-  assert.deepEqual([(await weigh({ evidence: [receipt("cfail")] })).gap, (await weigh({ evidence: [receipt("ctime")] })).gap], ["check_failed", "check_failed"]);
-  assert.equal((await weigh({ evidence: [receipt("clate")] })).gap, "wrong_object", "the round wrote again after the command ran");
-  assert.equal((await weigh({ evidence: [receipt("never")] })).gap, "evidence_missing", "no receipt under that id");
-  assert.equal((await weigh({ evidence: [receipt("c1", "run-9")] })).gap, "wrong_object", "a command of another round");
-  assert.equal((await weigh({ evidence: [receipt("c1")] }, agent("s-other"))).gap, "wrong_object", "another session did not make this version");
-  assert.equal((await weigh({ evidence: [receipt("c1")] }, agent(null))).gap, "evidence_missing", "a caller the Host bound to no session");
-  assert.equal((await weigh({ evidence: [{ kind: "artifact_version", artifact_id: "gone", version: 1 }, receipt("c1")] })).gap, "evidence_unreadable");
-  assert.equal((await weigh({ evidence: [{ kind: "artifact_version", artifact_id: "broken", version: 1 }] })).gap, "evidence_unreadable", "a lookup that fails is evidence that could not be read");
-  assert.deepEqual([(await weigh({ evidence: [{ kind: "artifact_version", artifact_id: "shot", version: 1 }] })).gap, item(await readOne(me(), SUBJECT), "r6").check?.tier], ["self_only", "self_reported"],
-    "a readable picture is still the reporter's own word");
-  assert.equal((await weigh({ checked: { version: "v9" } })).gap, "wrong_object", "a version that was never delivered");
-  const forged = await weigh({ ...({ tier: "machine_checked", gap: null } as object) });
-  assert.deepEqual([forged.verified, forged.check?.tier], [false, "self_reported"], "a tier written into the report is not read");
-  assert.equal((await weigh({ verdict: "contradicts", evidence: [receipt("c1")] })).gap, "contradicted");
+  // Factual checks on cited evidence still surface real gaps; readable artifacts and plain reports are never downgraded by tier.
+  const check = async (extra: Partial<AcceptanceReportInput>, caller = agent()) => item(await service.report(caller, { subject: SUBJECT, reports: [report("r6", "v3", extra)] }, world.ports(caller)), "r6");
+  assert.deepEqual([(await check({ evidence: [receipt("cfail")] })).gap, (await check({ evidence: [receipt("ctime")] })).gap], ["check_failed", "check_failed"]);
+  assert.equal((await check({ evidence: [receipt("clate")] })).gap, "wrong_object", "the round wrote again after the command ran");
+  assert.equal((await check({ evidence: [receipt("never")] })).gap, "evidence_missing", "no receipt under that id");
+  assert.equal((await check({ evidence: [receipt("c1", "run-9")] })).gap, "wrong_object", "a command of another round");
+  assert.equal((await check({ evidence: [receipt("c1")] }, agent("s-other"))).gap, "wrong_object", "another session did not make this version");
+  assert.equal((await check({ evidence: [receipt("c1")] }, agent(null))).gap, "evidence_missing", "a caller the Host bound to no session");
+  assert.equal((await check({ evidence: [{ kind: "artifact_version", artifact_id: "gone", version: 1 }, receipt("c1")] })).gap, "evidence_unreadable");
+  assert.equal((await check({ evidence: [{ kind: "artifact_version", artifact_id: "broken", version: 1 }] })).gap, "evidence_unreadable", "a lookup that fails is evidence that could not be read");
+  assert.equal((await check({ checked: { version: "v9" } })).gap, "wrong_object", "a version that was never delivered");
+  assert.deepEqual([(await check({ evidence: [{ kind: "artifact_version", artifact_id: "shot", version: 1 }] })).gap, item(await readOne(me(), SUBJECT), "r6").verified], [null, true],
+    "a readable artifact is accepted truthfully regardless of reporter session");
+  const forged = await check({ ...({ tier: "machine_checked", gap: null } as object) });
+  assert.equal("tier" in (forged.check ?? {}), false, "a tier written into the report is not stored");
+  assert.equal((await check({ verdict: "contradicts", evidence: [receipt("c1")] })).gap, "contradicted");
   // The earlier reports are all still there.
   assert.equal(item(await readOne(me(), SUBJECT), "r6").history.filter(entry => entry.type === "check").length, 13);
 
@@ -145,7 +146,7 @@ test("PWA-144 APR-14 each requirement shows what was checked, on which version, 
   // EVD-16 / MR21-09: several requirements citing the same commands of the same round ask the platform once in one report.
   const before = world.asked.length;
   const twice = await service.report(agent(), { subject: SUBJECT, reports: [report("r1", "v3", { evidence: [receipt("c1")] }), report("r3", "v3", { evidence: [receipt("c1")] })] }, world.ports(agent()));
-  assert.deepEqual([item(twice, "r1").check?.tier, item(twice, "r3").check?.tier], ["machine_checked", "machine_checked"]);
+  assert.deepEqual([item(twice, "r1").verified, item(twice, "r3").verified], [true, true]);
   assert.equal(world.asked.length - before, 1);
 });
 
@@ -169,7 +170,7 @@ test("PWA-145 that the work ran, what was verified and what the person accepted 
   ] }, ports);
   const a = item(checked, "a"), b = item(checked, "b"), c = item(checked, "c");
   assert.deepEqual([a.verified, a.person, a.satisfied], [true, "not_needed", true], "no approval gate is added where none was agreed");
-  assert.deepEqual([b.check?.kind, b.check?.tier, b.hands_on?.kind, b.hands_on?.tier, b.hands_on?.method], ["engineering", "machine_checked", "hands_on", "self_reported", "在预览里从头走了一遍"], "engineering evidence and the hands-on try are kept apart");
+  assert.deepEqual([b.check?.kind, b.check?.reported_by, b.hands_on?.kind, b.hands_on?.reported_by, b.hands_on?.method], ["engineering", "agent:assistant", "hands_on", "agent:assistant", "在预览里从头走了一遍"], "engineering evidence and the hands-on try are kept apart");
   assert.deepEqual([b.verified, b.person, b.satisfied], [true, "pending", false], "neither stands for the person's acceptance");
   assert.deepEqual([c.gap, c.person, c.satisfied], ["evidence_missing", "pending", false]);
   assert.deepEqual(checked.counts, { total: 3, verified: 2, needs_person: 2, accepted: 0, satisfied: 1 });
@@ -186,14 +187,14 @@ test("PWA-145 that the work ran, what was verified and what the person accepted 
   const tried = await service.report(agent(), { subject, reports: [report("a", "build-12", { kind: "hands_on", verdict: "contradicts", method: "点了构建产物", observed: "白屏" })] }, ports);
   assert.deepEqual([item(tried, "a").verified, item(tried, "a").gap, item(tried, "a").satisfied, item(tried, "b").satisfied], [false, "contradicted", false, true]);
 
-  // EVD-13: readable non-command evidence: the maker session and an unbound session stay self_reported; a different platform session yields peer_reviewed (contract-design §10.9 Q2).
+  // D-35: readable artifact evidence is accepted truthfully for any session (no tier split between maker, unbound, and peer).
   const readableArtifact = { kind: "artifact_version" as const, artifact_id: "art-c", version: 1 };
   const selfArtifact = await service.report(agent("s-maker"), { subject, reports: [report("c", "build-12", { evidence: [readableArtifact], observed: "自查文案" })] }, ports);
-  assert.deepEqual([item(selfArtifact, "c").check?.tier, item(selfArtifact, "c").verified], ["self_reported", false]);
+  assert.deepEqual([item(selfArtifact, "c").verified, item(selfArtifact, "c").satisfied], [true, true]);
   const unbound = await service.report(agent(null), { subject, reports: [report("c", "build-12", { evidence: [readableArtifact], observed: "无会话复查" })] }, world.ports(agent(null)));
-  assert.deepEqual([item(unbound, "c").check?.tier, item(unbound, "c").verified], ["self_reported", false]);
+  assert.deepEqual([item(unbound, "c").verified, item(unbound, "c").satisfied], [true, true]);
   const peer = await service.report(agent("s-other"), { subject, reports: [report("c", "build-12", { evidence: [readableArtifact], observed: "独立会话核对文案" })] }, world.ports(agent("s-other")));
-  assert.deepEqual([item(peer, "c").check?.tier, item(peer, "c").verified, item(peer, "c").satisfied], ["peer_reviewed", true, true]);
+  assert.deepEqual([item(peer, "c").verified, item(peer, "c").satisfied], [true, true]);
 });
 
 test("PWA-146 rework keeps every round: what was accepted and not touched stays accepted, only the returned and the changed are checked again, a gap is not closed by delivering again, a changed requirement is recorded apart from the fix, and a selection that moved is not applied", async t => {
@@ -237,8 +238,8 @@ test("PWA-146 rework keeps every round: what was accepted and not touched stays 
   const done = service.decide(me(), { subject: SUBJECT, version: "v4", accepts: [{ id: "r2", version: 1 }, { id: "r4", version: 1 }, { id: "r6", version: 1 }], returns: [] });
   assert.deepEqual([done.complete, done.counts.satisfied, item(done, "r4").decision?.version, item(done, "r2").decision?.version], [true, 6, "v3", "v4"], "an accepted item is recorded against the version it stands on");
   // Every round is still readable, in order, on the item itself.
-  assert.deepEqual(item(done, "r2").history.map(entry => entry.type === "check" ? `check ${entry.checked_version} ${entry.tier}` : entry.type === "decision" ? `${entry.decision} ${entry.version}` : entry.type === "delivery" ? `delivery ${entry.version}${entry.touched ? "" : " untouched"}` : `requirement v${entry.requirement_version}`),
-    ["requirement v1", "delivery v2", "delivery v3", "check v3 self_reported", "returned v3", "delivery v4", "check v4 machine_checked", "accepted v4"]);
+  assert.deepEqual(item(done, "r2").history.map(entry => entry.type === "check" ? `check ${entry.checked_version} ${entry.verdict}` : entry.type === "decision" ? `${entry.decision} ${entry.version}` : entry.type === "delivery" ? `delivery ${entry.version}${entry.touched ? "" : " untouched"}` : `requirement v${entry.requirement_version}`),
+    ["requirement v1", "delivery v2", "delivery v3", "check v3 supports", "returned v3", "delivery v4", "check v4 supports", "accepted v4"]);
   assert.deepEqual(item(done, "r5").history.filter(entry => entry.type === "requirement").map(entry => entry.type === "requirement" && [entry.requirement_version, entry.by_person]), [[1, false], [2, true]]);
   assert.ok(item(done, "r1").history.some(entry => entry.type === "delivery" && entry.version === "v4" && !entry.touched));
 });

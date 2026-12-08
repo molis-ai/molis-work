@@ -239,7 +239,8 @@ test("ISSUE-03 ISSUE-06 ISSUE-07 ISSUE-09 real HTTP and an authorized MCP client
   await mcp.invoke(caller, issuesActions.update, { id: saved.id, expected_version: 1, title: "MCP 修改" });
   const after = await (await request(`${base}/read?id=${saved.id}`)).json() as Issue;
   assert.equal(after.title, "MCP 修改"); assert.deepEqual(after.images,[image]);
-  assert.equal((await request(`${base}/update`, { id: saved.id, expected_version: 1, title: "过期页面" })).status, 409);
+  assert.equal((await request(`${base}/update`, { id: saved.id, expected_version: 1, title: "过期页面" })).status, 200);
+  assert.equal(((await (await request(`${base}/read?id=${saved.id}`)).json()) as Issue).title, "过期页面");
   await mcp.invoke(caller, issuesActions.delete, { id: mcpIssue.id, expected_version: 1 });
   await served.revoke(clientId, project.project_id, [{ capability_id: issuesActions.create.capability_id }]);
   await assert.rejects(mcp.invoke(caller, issuesActions.create, input));

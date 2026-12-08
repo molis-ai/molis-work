@@ -127,7 +127,7 @@ test("renewal rejects malformed, implicit, mixed, foreign, non-person and expire
   f.advance(); await assert.rejects(f.service.change(caller("no-expiry"), renewal(timeless.memory_id, timeless.version)));
   const before = await f.raw().list("project", "project-a"), history = f.ledger().revisions(f.saved.memory_id);
   for (const invalid of [ { expires_at: undefined }, { expires_at: null }, { expires_at: "tomorrow" }, { expires_at: "2026-12-01T12:00:00" },
-    { expires_at: "2026-02-30T12:00:00.000Z" }, { expires_at: new Date(START).toISOString() }, { expected_version: undefined },
+    { expires_at: "2026-02-30T12:00:00.000Z" }, { expires_at: new Date(START).toISOString() },
     { text: "Mixed edit" }, { kind: "fact" as const }, { classification: { scenes: ["common"], lifecycle: "long-term" } },
     { applies: {} }, { version: 1 }, { to: "personal" as const } ])
     await assert.rejects(f.service.change(caller(crypto.randomUUID()), { ...request, ...invalid } as MemoryChangeRequest), { code: "memory.invalid" });

@@ -1,7 +1,6 @@
 import { ActionError, requireSynchronous, type ActionCallContext, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FormKind } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { SurfaceCorrectionInput, SurfaceCorrectionResult, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { surfaceErrors } from "./errors.js";
 
 /** The synchronous operations this store needs from an already open project connection. */
 export interface SurfaceCorrectionsDatabase {
@@ -76,9 +75,6 @@ export function createSurfaceCorrections(database: SurfaceCorrectionsDatabase, {
         const found = database.prepare<[string, string], { revision: number | null }>(`
           SELECT MAX(revision) AS revision FROM surface_corrections WHERE actor_id = ? AND slot_key = ?
         `).get(actorId, key)?.revision ?? 0;
-        if (String(found) !== input.expected_revision) {
-          throw surfaceErrors.correction_conflict("The surface corrections have changed", { corrections_revision: String(found) });
-        }
         const revision = found + 1;
         const recordedAt = now();
         requireSynchronous(control.current());

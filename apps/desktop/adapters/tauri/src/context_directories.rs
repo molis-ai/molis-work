@@ -125,7 +125,7 @@ fn directory_name_for(id: &str, path: Option<&str>) -> String {
 
 fn status_list(
     records: &Records,
-    resolve: impl Fn(&str, Option<&DirectoryRecord>) -> DirectoryStatus,
+    mut resolve: impl FnMut(&str, Option<&DirectoryRecord>) -> DirectoryStatus,
 ) -> Vec<DirectoryStatus> {
     let mut statuses: Vec<DirectoryStatus> = DEFAULT_IDS
         .iter()
@@ -262,19 +262,31 @@ fn save_records(path: &Path, records: &Records) -> Result<(), String> {
     std::fs::rename(&temporary, path).map_err(|_| save_err())
 }
 
-fn status_for(id: &str, record: Option<&DirectoryRecord>) -> DirectoryStatus {
+fn status_for_with_refresh(
+    id: &str,
+    record: Option<&DirectoryRecord>,
+    on_refresh: &mut dyn FnMut(DirectoryRecord),
+) -> DirectoryStatus {
     let Some(record) = record else {
         return unconnected(id);
     };
     #[cfg(target_os = "macos")]
-    let access = crate::context_directories_macos::access(record).map(|scope| scope.path.clone());
+    let access = crate::context_directories_macos::access(record).map(|scope| {
+        if let Some(refreshed) = scope.refreshed.clone() {
+            on_refresh(refreshed);
+        }
+        scope.path.clone()
+    });
     #[cfg(not(target_os = "macos"))]
-    let access: Result<String, String> = Err(tr(
-        "文件夹授权目前仅支持 macOS 桌面应用。",
-        "Folder authorization is currently available only in the macOS desktop app.",
-        "フォルダーの許可は現在 macOS デスクトップアプリでのみ利用できます。",
-    )
-    .into());
+    let access: Result<String, String> = {
+        let _ = on_refresh;
+        Err(tr(
+            "文件夹授权目前仅支持 macOS 桌面应用。",
+            "Folder authorization is currently available only in the macOS desktop app.",
+            "フォルダーの許可は現在 macOS デスクトップアプリでのみ利用できます。",
+        )
+        .into())
+    };
     match access {
         Ok(path) => DirectoryStatus {
             id: id.into(),
@@ -291,6 +303,10 @@ fn status_for(id: &str, record: Option<&DirectoryRecord>) -> DirectoryStatus {
             message: Some(message),
         },
     }
+}
+
+fn status_for(id: &str, record: Option<&DirectoryRecord>) -> DirectoryStatus {
+    status_for_with_refresh(id, record, &mut |_| {})
 }
 
 async fn operation<T: Send + 'static>(
@@ -329,8 +345,20 @@ pub async fn context_directory_status(
     window: WebviewWindow,
 ) -> Result<Vec<DirectoryStatus>, String> {
     operation(app, window, |_, _, path| {
-        let records = load_records(path)?;
-        Ok(status_list(&records, status_for))
+        let mut records = load_records(path)?;
+        let mut refreshed: Vec<(String, DirectoryRecord)> = Vec::new();
+        let statuses = status_list(&records, |id, record| {
+            status_for_with_refresh(id, record, &mut |updated| {
+                refreshed.push((id.to_string(), updated));
+            })
+        });
+        if !refreshed.is_empty() {
+            for (id, updated) in refreshed {
+                records.insert(id, updated);
+            }
+            let _ = save_records(path, &records);
+        }
+        Ok(statuses)
     })
     .await
 }
@@ -423,18 +451,25 @@ pub async fn context_directory_preview(
         state
             .cancel_scan
             .store(false, std::sync::atomic::Ordering::SeqCst);
-        let records = load_records(path)?;
-        let record = records.get(&id).ok_or_else(|| {
-            tr(
-                "请先连接这个文件夹。",
-                "Connect this folder first.",
-                "先にこのフォルダーを接続してください。",
-            )
-        })?;
+        let mut records = load_records(path)?;
+        let record = records
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| {
+                tr(
+                    "请先连接这个文件夹。",
+                    "Connect this folder first.",
+                    "先にこのフォルダーを接続してください。",
+                )
+            })?;
         #[cfg(target_os = "macos")]
         {
             use tauri::Emitter;
-            let scope = crate::context_directories_macos::access(record)?;
+            let scope = crate::context_directories_macos::access(&record)?;
+            if let Some(updated) = scope.refreshed.clone() {
+                records.insert(id.clone(), updated);
+                let _ = save_records(path, &records);
+            }
             let progress_id = id.clone();
             crate::context_directory_files::preview_with_progress(
                 &scope.directory,
@@ -602,17 +637,24 @@ pub async fn context_directory_stage(
     valid_id(&id)?;
     valid_journey(&journey)?;
     operation(app, window, move |_, _, path| {
-        let records = load_records(path)?;
-        let record = records.get(&id).ok_or_else(|| {
-            tr(
-                "请先连接这个文件夹。",
-                "Connect this folder first.",
-                "先にこのフォルダーを接続してください。",
-            )
-        })?;
+        let mut records = load_records(path)?;
+        let record = records
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| {
+                tr(
+                    "请先连接这个文件夹。",
+                    "Connect this folder first.",
+                    "先にこのフォルダーを接続してください。",
+                )
+            })?;
         #[cfg(target_os = "macos")]
         {
-            let scope = crate::context_directories_macos::access(record)?;
+            let scope = crate::context_directories_macos::access(&record)?;
+            if let Some(updated) = scope.refreshed.clone() {
+                records.insert(id.clone(), updated);
+                let _ = save_records(path, &records);
+            }
             stage_on_host(&scope.directory, &journey, &file)
         }
         #[cfg(not(target_os = "macos"))]

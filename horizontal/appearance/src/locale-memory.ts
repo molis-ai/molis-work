@@ -5,12 +5,12 @@ import type { VersionedFile } from "@molis-ai/molis-work-storage";
 export const UI_LOCALE_RELATIVE_PATH = join("config", "ui-locale.json");
 const SCHEMA_VERSION = 1;
 
-/** The same file for the upgrade process (upgrade-chain-design §2.6): its version, steps and a strict read of the current format. */
+/** Postel-tolerant locale file reader: accepts any `schema_version` (including future versions) and ignores unknown keys. */
 export const UI_LOCALE_FILE: VersionedFile<{ readonly locale: string }> = {
   version: SCHEMA_VERSION, field: "schema_version",
   parse: (value) => {
-    const stored = value as { readonly schema_version?: unknown; readonly locale?: unknown } | null;
-    if (!stored || stored.schema_version !== SCHEMA_VERSION || typeof stored.locale !== "string") throw new Error("ui-locale.json is not a record of this version");
+    const stored = value as { readonly locale?: unknown } | null;
+    if (!stored || typeof stored !== "object" || typeof stored.locale !== "string") throw new Error("ui-locale.json is not a valid locale record");
     return { locale: stored.locale };
   },
 };
@@ -34,9 +34,9 @@ export function createLocaleMemory<Locale extends string>(home: string, options:
   let remembered: Remembered<Locale> | undefined;
 
   function parse(text: string): Remembered<Locale> {
-    const { schema_version: version, locale } = JSON.parse(text) as Record<string, unknown>;
-    if (typeof version === "number" && version > SCHEMA_VERSION) return { locale: null, newer: true };
-    if (version !== SCHEMA_VERSION || !options.isSupported(locale)) throw new Error("ui-locale.json is not a record of this version");
+    const stored = JSON.parse(text) as Record<string, unknown> | null;
+    const locale = stored && typeof stored === "object" ? stored.locale : undefined;
+    if (!options.isSupported(locale)) throw new Error("ui-locale.json does not contain a supported locale");
     return { locale, newer: false };
   }
 

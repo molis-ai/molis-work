@@ -55,8 +55,8 @@ test("PEQ-16 an assistant background task without Goals: item by item, and after
   assert.deepEqual(outcome(view), [
     { id: "r1", person: "accepted", carried: true, stands_on: "v1", recheck: null, satisfied: true },
     { id: "r2", person: "pending", carried: false, stands_on: "v2", recheck: null, satisfied: false },
-    { id: "r3", person: "pending", carried: true, stands_on: "v1", recheck: null, satisfied: false },
-  ], "r1 keeps its acceptance and r3 its (self-reported) check on v1; r2, reworked in v2, waits for the person");
+    { id: "r3", person: "not_needed", carried: true, stands_on: "v1", recheck: null, satisfied: true },
+  ], "r1 keeps its acceptance and r3 its truthful check on v1 without tier downgrade; r2, reworked in v2, waits for the person");
 });
 
 test("PEQ-16 the same steps on a Goal end the same way, and the words, checks and decisions are only in the platform's tables", async t => {

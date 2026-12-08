@@ -65,7 +65,7 @@ export function createPositionCorrections(root: HTMLElement, ports: {
   function confirm(input: SurfaceDisplayCorrection, anchor: HTMLElement) {
     dismiss();
     const dialog = doc.createElement("dialog");
-    const current = prompt = { dialog, revision: input.expected_revision, anchor };
+    const current = prompt = { dialog, revision: input.expected_revision ?? "", anchor };
     dialog.className = "mw-dialog home-peek";
     dialog.dataset.positionDialog = "";
     const label = surfaceCorrectionWord("confirm-reset");

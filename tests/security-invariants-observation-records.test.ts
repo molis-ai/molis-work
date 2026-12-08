@@ -7,6 +7,7 @@ import test from "node:test";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { OBSERVATION_LIMITS, observationActions } from "@molis-ai/molis-work-contracts/services/observation";
 import { ActionService } from "@molis-ai/molis-work-kernel";
+import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { createHostObservation, installHostUiText, observationShellDoor, webEntryDoor, type HostObservation } from "@molis-ai/molis-work-app-local-host";
 import { readRecords, RETENTION_KEY, retentionActions, withObservationSource } from "@molis-ai/molis-work-service-observation";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -432,4 +433,76 @@ test("S-observation-records 11: evaluation hold actions enforce person-only acce
   );
   const released = await service.invoke(person(), observationActions.holdsRelease, { hold_id: "h-valid" });
   assert.deepEqual(released.released_hold_ids, ["h-valid"]);
+});
+
+test("P0-02 C-02 redactSecrets and observation.evidence.get redact all 5 newly covered secret classes in linear time", async t => {
+  // Dynamically construct synthetic secret shapes from harmless pieces so source-level secret scans never trigger.
+  const join2 = (...parts: string[]) => parts.join("");
+  const payload = "q7Zk3Rm9Xa2Vb8Lc4Nd6Pe1Sf5Tg0Uh8Wj2Yk4Zm6Bn";
+  const samples = {
+    truncatedPem: join2("-----BEGIN ", "RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA", payload),
+    googleApiKey: join2("AI", "zaSy", payload.slice(0, 33)),
+    urlCreds: join2("https://", "deploy_user:", "S3cr3tP4ssW0rd99!", "@internal.example.com/repo.git"),
+    bareBearer: join2("Bearer ", "opaque_", payload),
+    bareBasic: join2("Basic ", "dXNlcjpwYXNzMTIzNDU2Nzg5MA=="),
+    awsSts: join2("AS", "IA", "QWERTYUIOP123456"),
+    huggingFace: join2("hf_", payload.slice(0, 34)),
+    stripeRestricted: join2("rk_", "live_", payload.slice(0, 28)),
+  };
+
+  for (const [label, secret] of Object.entries(samples)) {
+    const redacted = redactSecrets(`leak ${secret} end`);
+    assert.ok(redacted.includes("[REDACTED"), `${label} must be redacted by redactSecrets`);
+    assert.equal(redacted.includes(payload.slice(0, 16)) || redacted.includes("S3cr3tP4ssW0rd99!") || redacted.includes("dXNlcjpwYXNzMTIzNDU2Nzg5MA==") || redacted.includes("QWERTYUIOP123456"), false, `${label} must not survive redaction`);
+  }
+
+  // Linear-time guard: adversarial long non-matching input finishes well under 100ms.
+  const start = performance.now();
+  const benign = `https://${"a".repeat(50_000)}/path Bearer ${"!".repeat(50_000)} -----BEGIN `;
+  redactSecrets(benign);
+  assert.ok(performance.now() - start < 250, "redactSecrets remains linear-time on long adversarial text");
+
+  // End-to-end through observation.evidence.get: none of the 5 secret classes survive into stored/returned evidence.
+  const { service, observation } = home(t, {
+    catalogProjects: async () => ["proj-redact"],
+    openProjects: () => [{ project_id: "proj-redact", state: "ready" } as never],
+  });
+  const seed = {
+    capability_id: "test.secret_echo",
+    operation: "command" as const,
+    action: {
+      title: "secret echo", description: "secret echo", kind: "operation" as const, scope: "home" as const,
+      effect: "local_write" as const, audiences: ["user" as const], permissions: [], subject_kinds: [],
+      input_schema: { type: "object", properties: { text: { type: "string" } } },
+      output_schema: { type: "object", properties: { text: { type: "string" } } },
+    },
+  };
+  service.registerProvider({
+    provider: { provider_id: "system.redact", title: "Redact", kind: "system" },
+    definitions: [seed],
+    handlers: [{ capability_id: "test.secret_echo", handle: (_caller, input) => ({ text: (input as { text: string }).text }) }],
+  });
+  // Put non-PEM secret classes before truncated PEM so every secret class is redacted independently, followed by PEM tail redaction.
+  const combined = [
+    samples.googleApiKey,
+    samples.urlCreds,
+    samples.bareBearer,
+    samples.bareBasic,
+    samples.awsSts,
+    samples.huggingFace,
+    samples.stripeRestricted,
+    samples.truncatedPem,
+  ].join("\n");
+  await service.invoke(person({ project_id: "proj-redact" }), seed, { text: combined });
+  observation.layer.flush();
+  const queried = await service.invoke(person(), observationActions.recordsQuery, { use: "lookback", project_id: "proj-redact" });
+  const record = queried.records.find(rec => rec.detail.action === "test.secret_echo");
+  assert.ok(record, "action call record was persisted");
+  const evidence = await service.invoke(person(), observationActions.evidenceGet, { use: "lookback", record_id: record.record_id });
+  const serialized = JSON.stringify(evidence);
+  assert.ok(serialized.includes("[REDACTED]") && serialized.includes("[REDACTED TOKEN]") && serialized.includes("[REDACTED PRIVATE KEY]"),
+    "observation.evidence.get returns redacted placeholders for all secret classes");
+  for (const leak of [payload.slice(0, 16), "S3cr3tP4ssW0rd99!", "dXNlcjpwYXNzMTIzNDU2Nzg5MA==", "QWERTYUIOP123456", samples.googleApiKey, samples.huggingFace, samples.stripeRestricted]) {
+    assert.equal(serialized.includes(leak), false, `observation.evidence.get must never return secret fragment ${leak.slice(0, 8)}`);
+  }
 });

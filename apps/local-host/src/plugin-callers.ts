@@ -11,12 +11,33 @@ import { hostErrors } from "./host-errors.js";
  * withdrawn object (a stopped, disabled, uninstalled or revoked installation, a closed project, a Host restart) is not one.
  */
 const issued = new WeakMap<HostPluginCaller, { readonly held: ReadonlySet<string>; readonly current?: (permission: string) => boolean; readonly routes: Map<string, HostPluginCaller> }>();
+const activeIssued = new Set<WeakRef<HostPluginCaller>>();
 
 /** Registers a caller the Host built, with the permissions it holds; the returned release withdraws it and its routed copies. */
 export function issuePluginCaller(caller: HostPluginCaller, held: Iterable<string>, current?: (permission: string) => boolean): () => void {
   const entry = { held: new Set(held), current, routes: new Map<string, HostPluginCaller>() };
   issued.set(caller, entry);
-  return () => { for (const route of entry.routes.values()) issued.delete(route); issued.delete(caller); };
+  const ref = new WeakRef(caller);
+  activeIssued.add(ref);
+  return () => {
+    activeIssued.delete(ref);
+    for (const route of entry.routes.values()) issued.delete(route);
+    issued.delete(caller);
+  };
+}
+
+/** Active in-memory callers currently issued by the Host for `projectId`, without touching disk. */
+export function activeIssuedPluginCallers(projectId: string | null): readonly { readonly plugin_id: string; readonly manifest: PluginManifest; readonly grants: readonly string[] }[] {
+  const live: Array<{ readonly plugin_id: string; readonly manifest: PluginManifest; readonly grants: readonly string[] }> = [];
+  for (const ref of activeIssued) {
+    const caller = ref.deref();
+    const entry = caller ? issued.get(caller) : undefined;
+    if (!caller || !entry) { activeIssued.delete(ref); continue; }
+    if (caller.project_id !== projectId) continue;
+    try { caller.assertActive(); } catch { continue; }
+    live.push({ plugin_id: caller.plugin_id, manifest: caller.declaration.manifest, grants: [...entry.held] });
+  }
+  return live;
 }
 
 /** What a started plugin holds: the permissions its Manifest declares that its installation was also granted. */

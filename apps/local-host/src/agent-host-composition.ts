@@ -28,7 +28,7 @@ import type { PrepareProjectDirectory } from "./project-capabilities.js";
 import type { ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { readProjectGuidance } from "./project-guidance-actions.js";
 import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, type CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, exactActionView, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host.js";
@@ -563,6 +563,15 @@ async function holdCommandWorkspace(host: MolisWorkLocalHost, project: string, i
   if (!original?.folder || !original.folder.realpath_verified) return undefined;
   const output = original.folder.canonical_path, projectCurrent = host.holdAuthorizationProject(original.reference);
   if (!worktree && directory !== output) return undefined;
+  const floorCheck = host.permissions?.service.check({
+    scope: { kind: "partition", partitionId: project },
+    subject: { kind: "assistant" },
+    caller: { principal: { kind: "assistant" }, project_id: project },
+    capability: capability.dirRead(id),
+    effect: "read",
+    resourcePath: output,
+  });
+  if (floorCheck?.verdict === "deny" && floorCheck.floorId === "C-03") return undefined;
   const physical = () => {
     if (realpathSync.native(directory) !== directory) throw new ActionError("actions.conflict", "原命令目录的真实路径已变化");
     const state = statSync(directory, { bigint: true });

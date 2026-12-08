@@ -137,6 +137,35 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       pluginPermits?(context: ActionCallContext, definition: ActionDefinition, provider: ActionProvider): boolean;
     } = {}) {}
 
+  private scenePermitted(
+    context: ActionCallContext,
+    definition: ActionSceneDefinition,
+    provider: ActionProvider,
+    permissions: readonly string[],
+    effect: "read" | "local_write",
+  ): boolean {
+    if (!pluginPrincipalCall(context)) return permissions.every(permission => context.permissions.includes(permission));
+    if (this.effects.pluginPermits) {
+      return this.pluginPermits(context, {
+        capability_id: `scene:${definition.scene_id}`,
+        operation: effect === "read" ? "query" : "command",
+        action: {
+          title: definition.title,
+          description: definition.description,
+          kind: "operation",
+          effect,
+          scope: definition.scope,
+          audiences: ["plugin"],
+          permissions,
+          subject_kinds: [],
+          input_schema: definition.input_schema,
+          output_schema: definition.result_schema,
+        },
+      }, provider);
+    }
+    return permissions.every(permission => context.permissions.includes(permission));
+  }
+
   private pluginPermits(context: ActionCallContext, definition: ActionDefinition, provider: ActionProvider): boolean {
     try { return this.effects.pluginPermits?.(context, definition, provider) === true; } catch { return false; }
   }
@@ -294,14 +323,14 @@ export class ActionService implements ActionClient, ActionRegistryPort {
           const source = sourceAvailability(context);
           if (!source.available) return source;
           if (!handler.targets || !definition.configuration_permissions) return unavailable("actions.configuration_unavailable", "此场景未提供配置入口");
-          if (!definition.configuration_permissions.every(permission => context.permissions.includes(permission))) return unavailable("actions.forbidden", "缺少场景配置权限");
+          if (!this.scenePermitted(context, definition, frozenProvider, definition.configuration_permissions, "local_write")) return unavailable("actions.forbidden", "缺少场景配置权限");
           if (definition.scope === "project" && !context.project_id) return unavailable("actions.project_required", "请选择项目");
           return null;
         };
         const sceneAvailabilityPrecheck = (context: ActionCallContext): ActionAvailability | null => {
           const source = sourceAvailability(context);
           if (!source.available) return source;
-          if (!definition.permissions.every(p => context.permissions.includes(p))) return unavailable("actions.forbidden", "缺少场景权限");
+          if (!this.scenePermitted(context, definition, frozenProvider, definition.permissions, "read")) return unavailable("actions.forbidden", "缺少场景权限");
           if (definition.scope === "project" && !context.project_id) return unavailable("actions.project_required", "请选择项目");
           return null;
         };
@@ -700,14 +729,14 @@ export class ActionService implements ActionClient, ActionRegistryPort {
         ids.add(target.binding_id);
         const configurationAvailability = !view.configuration_availability.available ? view.configuration_availability
           : target.availability && !target.availability.available ? target.availability
-            : !view.definition.configuration_permissions!.every(permission => context.permissions.includes(permission))
+            : !this.scenePermitted(context, view.definition, view.provider, view.definition.configuration_permissions!, "local_write")
               ? unavailable("actions.forbidden", "缺少场景配置权限") : { available: true as const };
         result.push({ ...structuredClone(target), configuration_availability: configurationAvailability, scene_id: view.definition.scene_id, scene_version: view.definition.version,
           provider_id: view.provider.provider_id, project_id: view.definition.scope === "home" ? null : context.project_id,
           binding: ownBinding(bindings.find(b => b.binding_id === target.binding_id && bindingBelongsTo(b, scene, context)), scene),
           availability: !configurationAvailability.available ? configurationAvailability : !view.availability.available ? view.availability
             : target.activation_availability && !target.activation_availability.available ? target.activation_availability
-              : !(target.activation_permissions ?? []).every(permission => context.permissions.includes(permission)) ? unavailable("actions.forbidden", "缺少启用此位置所需的权限") : view.mismatch ? sceneMismatchUnavailable("actions.scene_incompatible", view.mismatch)
+              : !this.scenePermitted(context, view.definition, view.provider, target.activation_permissions ?? [], "local_write") ? unavailable("actions.forbidden", "缺少启用此位置所需的权限") : view.mismatch ? sceneMismatchUnavailable("actions.scene_incompatible", view.mismatch)
               : fn && !fn.availability.available ? fn.availability : { available: true },
         });
       }
@@ -727,14 +756,14 @@ export class ActionService implements ActionClient, ActionRegistryPort {
       assertAvailable(await (tryNonBlockingCall(scene.configurationAvailability, [context], { requireSynchronous: true }) ?? scene.configurationAvailability(context)));
       if (scene.provider.provider_id !== options.provider_id) throw new ActionError("actions.provider_changed", "消费场景的提供方已变化");
       if (!scene.handler.targets) throw new ActionError("actions.configuration_unavailable", "此场景尚未提供配置位置");
-      if (!scene.definition.configuration_permissions!.every(permission => context.permissions.includes(permission))) throw new ActionError("actions.forbidden", "缺少场景配置权限");
+      if (!this.scenePermitted(context, scene.definition, scene.provider, scene.definition.configuration_permissions!, "local_write")) throw new ActionError("actions.forbidden", "缺少场景配置权限");
       const target = (await scene.handler.targets(context)).find(target => target.binding_id === binding.binding_id);
       if (!target) throw new ActionError("actions.binding_missing", "原配置位置已不存在");
       if (target.availability) assertAvailable(target.availability);
       if (binding.enabled && target.activation_availability) assertAvailable(target.activation_availability);
       if (binding.enabled) {
         requiredPermissions.push(...target.activation_permissions ?? []);
-        if (!requiredPermissions.every(permission => context.permissions.includes(permission))) throw new ActionError("actions.forbidden", "缺少启用此位置所需的权限");
+        if (!this.scenePermitted(context, scene.definition, scene.provider, requiredPermissions, "local_write")) throw new ActionError("actions.forbidden", "缺少启用此位置所需的权限");
       }
       if (options.expected_revision !== undefined && target.revision !== options.expected_revision) throw new ActionError("actions.binding_changed", "配置已变化，请刷新后再试");
       // Even without a caller precondition, the owner must detect edits made after this read.
@@ -1170,7 +1199,8 @@ async function projectScenesAsync(context: ActionCallContext, declared: readonly
 
 function sceneVisible(s: RegisteredScene, c: ActionCallContext): boolean {
   return !!c.actor_id && (!s.provider.project_id || s.provider.project_id === c.project_id)
-    && (s.definition.permissions.every(p => c.permissions.includes(p))
+    && (pluginPrincipalCall(c)
+      || s.definition.permissions.every(p => c.permissions.includes(p))
       || Boolean(s.handler.targets && s.definition.configuration_permissions?.every(p => c.permissions.includes(p))));
 }
 /** A binding of this scene: its id, version and scope, and, when the binding names the scene's provider, that provider. */

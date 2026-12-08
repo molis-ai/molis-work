@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { ActionError, type ActionCallContext, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
-import { capability, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, type PermissionRevokedEvent, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { actionErrorFromResponse, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
 import { LocalHost, createHostPermissions, hostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
 import { resolveMcpActionContext, assertMcpActionAuthority, openByDefault, clientSubjectKey, settingsPerson } from "../apps/local-host/dist/mcp-client-calls.js";
+import { mcpBackgroundAuthority } from "../apps/local-host/dist/mcp-background-authority.js";
+import { mcpSessionsRevokedBy } from "../apps/local-host/dist/connectors/mcp-transport.js";
 
 import { hostOwnCall } from "./fixtures/principals.js";
 const caller: ActionCallContext = { actor_id: "runtime:client-a", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:client-a" }, permissions: [] };
@@ -220,4 +222,65 @@ test("S-irreversible-callers a permission-free system deletion or send is not op
   assert.equal(resolveMcpActionContext(client, [system("destructive")], service).allowed_actions?.length, 1, "the person grants it in 对外接入");
   await person.action(agent.actor_id, "a", system("external_send"), true);
   assert.equal(resolveMcpActionContext(agent, [system("external_send")], service).allowed_actions?.length, 1, "and for the built-in Agent");
+});
+
+test("P1-02 C-09 mcpBackgroundAuthority wires AbortController + UPS onRevoked and permanently fences revoked background work even after re-grant", async t => {
+  const { service, ...person } = permissions(t);
+  const action = view("project");
+  const ref = { capability_id: action.capability_id, provider_id: action.provider.provider_id };
+  const client: ActionCallContext = { ...caller, actor_id: "runtime:bg-client", project_id: "a", permissions: ["unknown:write"] };
+  await person.switch(client.actor_id, "a", true);
+  await person.action(client.actor_id, "a", action, true);
+
+  const retain = mcpBackgroundAuthority(
+    client,
+    () => service,
+    [action],
+    async () => [action],
+    () => undefined,
+  );
+  const retained = retain([ref], ["unknown:write"]);
+  assert.ok(retained.signal && !retained.signal.aborted, "retained authority owns a live AbortSignal");
+  await retained();
+  retained.assertCurrent();
+
+  // Revoke `client:use` (turn client switch off): retained AbortSignal aborts synchronously (`C-09`).
+  await person.switch(client.actor_id, "a", false);
+  assert.equal(retained.signal.aborted, true, "revoking client:use immediately aborts retained background signal");
+  assert.throws(() => retained.assertCurrent(), { code: "mcp.permission_revoked" });
+
+  // Re-granting `client:use` must NEVER revive the already-revoked background authority (revocation fence).
+  await person.switch(client.actor_id, "a", true);
+  assert.throws(() => retained.assertCurrent(), { code: "mcp.permission_revoked" }, "revoked background job cannot revive after re-grant");
+  await assert.rejects(() => retained(), { code: "mcp.permission_revoked" });
+});
+
+test("P1-02 C-09 mcpSessionsRevokedBy matches client:use, service:connections:use, space:cross, and space:use:*", () => {
+  const event = (cap: string, scopeKey: PermissionRevokedEvent["scopeKey"], subjectKey: string): PermissionRevokedEvent => ({
+    scopeKey, subjectKey, capability: cap, grantId: "g-1",
+  });
+  const pluginUuid = "7dbf91a7-59c1-407d-97e9-67ad0b76db20";
+  const clientSession = { id: "s1", project: "p1", subject: "mcp_client:codex" };
+  const pluginSession = { id: "s2", project: "p1", subject: `plugin:${pluginUuid}` };
+  const otherProjectSession = { id: "s3", project: "p2", subject: `plugin:${pluginUuid}` };
+
+  const onClientUse = mcpSessionsRevokedBy(event(capability.clientUse, "partition:p1", "mcp_client:codex"));
+  assert.ok(onClientUse, "client:use matches MCP sessions");
+  assert.equal(onClientUse!(clientSession), true);
+  assert.equal(onClientUse!(pluginSession), false);
+
+  const onConnectionsUse = mcpSessionsRevokedBy(event(capability.service("connections:use"), "partition:p1", `plugin:${pluginUuid}`));
+  assert.ok(onConnectionsUse, "service:connections:use matches MCP sessions");
+  assert.equal(onConnectionsUse!(pluginSession), true);
+  assert.equal(onConnectionsUse!(otherProjectSession), false);
+
+  const onSpaceCross = mcpSessionsRevokedBy(event(capability.spaceCross, "partition:personal", "space:personal"));
+  assert.ok(onSpaceCross, "space:cross matches MCP sessions");
+  assert.equal(onSpaceCross!(clientSession), true);
+  assert.equal(onSpaceCross!(otherProjectSession), true);
+
+  const onSpaceUseP1 = mcpSessionsRevokedBy(event(capability.spaceUse("p1"), "partition:personal", "space:personal"));
+  assert.ok(onSpaceUseP1, "space:use:<id> matches MCP sessions");
+  assert.equal(onSpaceUseP1!(clientSession), true);
+  assert.equal(onSpaceUseP1!(otherProjectSession), false);
 });

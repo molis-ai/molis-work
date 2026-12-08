@@ -89,7 +89,7 @@ export class ShelfPart {
       enabledPluginIds: () => this.active() ? [manifest.plugin_uuid] : [],
       activeInstance: pluginId => own(pluginId) && this.live() ? this.run?.instance : undefined,
       ensureStarted: async pluginId => own(pluginId) ? (await this.ready(), this.lifecycle.activeInstance!(pluginId)) : undefined,
-      grantsOf: pluginId => own(pluginId) && this.live() ? this.record.grants : undefined,
+      grantsOf: pluginId => own(pluginId) && this.active() ? this.record.grants : undefined,
     };
   }
 

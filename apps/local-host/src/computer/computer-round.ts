@@ -31,7 +31,10 @@ export function scopedDeskContext(desk: DeskContext, context: HostSurfaceContext
       const syntheticInput = op.startsWith("input.") || op === "file.give";
       const input = syntheticInput || op === "app.open";
       const usesWindow = input || op.startsWith("observe.") || op === "focused.field" || op === "probe.point" || op === "document";
-      const wire = usesWindow ? { ...params, expected_window: window } : params;
+      const withSelfPids = desk.selfPids && params.self_pids === undefined && (usesWindow || op === "app.state")
+        ? { ...params, self_pids: desk.selfPids() }
+        : params;
+      const wire = usesWindow ? { ...withSelfPids, expected_window: window } : withSelfPids;
       const result = await desk.helper.call<T>(op, wire, timeout, guard, () => {
         if (input) { assertCurrent(); dispatches++; sent = true; }
         requireSynchronous(onDispatch?.());

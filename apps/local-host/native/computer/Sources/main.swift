@@ -121,16 +121,16 @@ func handle(_ request: [String: Any]) {
             case "apps.running": return Observe.runningApps()
             case "apps.installed": return Observe.installedApps()
             case "app.open": return try Input.shared.openApp(params)
-            case "app.state": return try Observe.appState(params.int32("pid"))
-            case "observe.tree": return try Observe.tree(params.originalWindow(), maxNodes: params.optionalInt("max_nodes") ?? 600)
+            case "app.state": return try Observe.appState(params.int32("pid"), params: params)
+            case "observe.tree": return try Observe.tree(params.originalWindow(), maxNodes: params.optionalInt("max_nodes") ?? 600, selfPids: Input.selfPids(from: params))
             case "observe.screenshot":
                 return try params.capture { try Observe.screenshot(pid: $0.pid, rect: params.rect("rect"), scale: params.optionalDouble("scale") ?? 1, expected: $0) }
             case "observe.ocr":
                 return try params.capture { try Observe.ocr(pid: $0.pid, rect: params.rect("rect"), scale: params.optionalDouble("scale") ?? 2, expected: $0) }
             case "observe.menus": return try params.capture { try Observe.menus(pid: $0.pid, path: params.optionalStrings("path") ?? []) }
             case "probe.point": return try params.capture { _ in try Observe.probe(params.point("point")) }
-            case "focused.field": return try Observe.focusedField(params.originalWindow())
-            case "document": return try Observe.document(params.originalWindow())
+            case "focused.field": return try Observe.focusedField(params.originalWindow(), selfPids: Input.selfPids(from: params))
+            case "document": return try Observe.document(params.originalWindow(), selfPids: Input.selfPids(from: params))
             case "input.pointer": return try Input.shared.pointer(params)
             case "input.scroll": return try Input.shared.scroll(params)
             case "input.drag": return try Input.shared.drag(params)
@@ -159,7 +159,7 @@ extension Dictionary where Key == String, Value == Any {
     }
     func capture<T>(_ read: (WindowTarget) throws -> T) throws -> T {
         let target = try originalWindow()
-        return try target.capture { try read(target) }
+        return try target.capture(selfPids: Input.selfPids(from: self)) { try read(target) }
     }
     func string(_ name: String) throws -> String {
         guard let value = self[name] as? String, !value.isEmpty else { throw HelperError("helper.bad_params", "\(name) is required") }
@@ -209,6 +209,10 @@ if arguments.contains("--status") {
     let data = try! JSONSerialization.data(withJSONObject: Presence.shared.status(), options: [.prettyPrinted, .sortedKeys])
     print(String(data: data, encoding: .utf8)!)
     exit(0)
+}
+
+if let rawSelfPids = argument("--self-pids") {
+    Input.launchSelfPids = Input.parsePidList(rawSelfPids)
 }
 
 guard let socketPath = argument("--socket") else {

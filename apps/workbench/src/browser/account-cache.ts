@@ -2,11 +2,11 @@ import { accountCachePrefix } from '../account-cache-key.js';
 const PLUGIN_PAGE_PREFIX = 'molis-plugin-page:';
 /** Browser copies owned by the account UI; device preferences and unrelated origins' data are not account state. */
 const prefixes = [
-  'molis.assistant.', 'molis.characters.drafts:', PLUGIN_PAGE_PREFIX, 'molis-review-feedback:', 'molis-connectors-', 'molis.home-action:',
+  'molis.assistant.', 'molis.characters.drafts:', 'molis.discussion.draft:', PLUGIN_PAGE_PREFIX, 'molis-review-feedback:', 'molis-connectors-', 'molis.home-action:',
   'molis.work-line.', 'molis.mainline.', 'molis.home.decision:', 'molis.surface-unsettled:',
   'molis-work:plugin-retained:', 'molis-work:brief:',
 ];
-const keys = new Set(['molis-work:return-trips', 'molis-work:return-window', 'molis-work:return-window-handoff', 'molis-work-decision-receipt', 'molis-work:search-scope', 'molis-work:onboarding-intro', 'molis-work:arrived', 'molis-work:kit-package']);
+const keys = new Set(['molis-work:return-trips', 'molis-work:return-window', 'molis-work:return-window-handoff', 'molis-work-decision-receipt', 'molis-work:search-scope', 'molis-work:search-landing', 'molis-work:onboarding-intro', 'molis-work:arrived', 'molis-work:kit-package']);
 // Shell-rendered plugins and workbench views write molis-work-<namespace>:<key> directly into page storage.
 const owned = (key: string) => /^molis-work-[^:]+:/u.test(key) || keys.has(key) || prefixes.some(prefix => key.startsWith(prefix));
 
@@ -123,7 +123,8 @@ export function installAccountCache(scope: string): {clear(): Promise<void>; has
       if (!physicalKey.startsWith(prefix)) continue;
       const key = physicalKey.slice(prefix.length);
       if ((key.startsWith('molis-review-feedback:') || key.startsWith('molis.characters.drafts:')
-        || key.startsWith('molis-connectors-draft:') || key.startsWith('molis.work-line.parked:'))
+        || key.startsWith('molis.discussion.draft:') || key.startsWith('molis-connectors-draft:')
+        || key.startsWith('molis.work-line.parked:'))
         && nonempty(get.call(area, physicalKey))) return true;
     }
     // Before the tombstone's delete settles, a cache under this scope is the earlier page's, not a draft of this one.

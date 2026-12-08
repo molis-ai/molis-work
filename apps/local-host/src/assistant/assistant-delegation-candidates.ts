@@ -8,7 +8,7 @@ import { type ManifestTextResolver, providerTextOwner, type TextOwner, tryOwnedT
 import type { MolisWorkLocalHost } from "../project-host.js";
 import { directoryWordResolver } from "../ui-text-provider.js";
 import { assistantActionOwners } from "./assistant-action-delegation.js";
-import { actionKey, actionReference, assistantActionContext, assistantActionRows, assistantActionScope } from "./assistant-authority.js";
+import { actionKey, actionReference, assistantActionContext, assistantActionRows, assistantActionScope } from "./assistant-round-actions.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { assistantErrors } from "./assistant-errors.js";
 

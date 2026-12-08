@@ -10,7 +10,7 @@ import { pluginLibraryPath, pluginSubjectKey } from "@molis-ai/molis-work-contra
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
-import { openHomeSqliteFile, OWNER_FILES_DIRECTORY } from "@molis-ai/molis-work-storage";
+import { bindDatabaseSpace, ensureStorageSpace, openHomeSqliteFile, OWNER_FILES_DIRECTORY, personalStorageSpace } from "@molis-ai/molis-work-storage";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import {
   createHostPermissions,
@@ -82,13 +82,18 @@ const personCaller = (projectId: string | null = PROJECT_A): ActionExecutionCont
   beforeEffect: async () => undefined,
 } as ActionExecutionContext);
 
-function seedPredecessorPartition(home: string, partitionId: string, pluginUuid: string, note: string): { dbFile: string; filesDir: string } {
+function seedPredecessorPartition(home: string, partitionId: string, pluginUuid: string, note: string, options?: { readonly bindSpace?: boolean; readonly foreignSpace?: boolean }): { dbFile: string; filesDir: string } {
   const root = partitionRoot(home, partitionId);
   const librariesDir = join(root, "libraries");
   mkdirSync(librariesDir, { recursive: true });
   const dbFile = join(root, pluginLibraryPath(pluginUuid));
   const db = openHomeSqliteFile(dbFile);
   try {
+    if (options?.foreignSpace) {
+      bindDatabaseSpace(db, personalStorageSpace("https://auth.example.com", "molis-work", "foreign-account"));
+    } else if (options?.bindSpace !== false) {
+      bindDatabaseSpace(db, ensureStorageSpace(home));
+    }
     db.exec("PRAGMA journal_mode = WAL; CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, body TEXT NOT NULL);");
     db.prepare("INSERT OR REPLACE INTO notes (id, body) VALUES (?, ?)").run("n1", note);
   } finally {
@@ -531,4 +536,50 @@ test("S-predecessor-read writes zero grants on failed, refused, or cancelled ins
     `reloadInstalled:${PROJECT_A}:${okUuid}`,
   ]);
   assert.ok((await allGrantsFor(okUuid)).some(row => row.capability === capability.readPredecessor(PREDECESSOR_UUID) && row.effect === "allow"));
+});
+
+test("P1-08 C-11 pluginPredecessorFor enforces readDatabaseSpace match, cleans up FDs on failure, and reuses cached read-only handles", async t => {
+  const home = makeTempHome(t);
+  ensureStorageSpace(home);
+  const active = new Map<string, Set<string>>([
+    [PROJECT_A, new Set([SUCCESSOR_UUID])],
+    [PROJECT_B, new Set([SUCCESSOR_UUID])],
+  ]);
+  const permissions = makePermissions(t, home, active);
+  const manifest = baseManifest({ supersedes: PREDECESSOR_UUID });
+  await recordInstallConsent(permissions.service, manifest, PROJECT_A, personCaller(PROJECT_A));
+  await recordInstallConsent(permissions.service, manifest, PROJECT_B, personCaller(PROJECT_B));
+
+  // 1. Foreign-account predecessor DB (`C-11`) is refused with `actions.forbidden`.
+  seedPredecessorPartition(home, PROJECT_A, PREDECESSOR_UUID, "foreign-secret", { foreignSpace: true });
+  const handleA = pluginPredecessorFor({
+    home, partitionId: PROJECT_A, manifest, assertActive: () => {}, lifetime: new AbortController().signal, permissions: permissions.service,
+  });
+  assert.ok(handleA);
+  t.after(() => handleA.dispose());
+  assert.throws(() => handleA.client.database(), { code: "actions.forbidden" }, "foreign StorageSpace DB must be refused (C-11)");
+
+  // 2. Unbound predecessor DB (missing storage_space binding) is also refused fail-closed (`C-11`).
+  seedPredecessorPartition(home, PROJECT_B, PREDECESSOR_UUID, "unbound-secret", { bindSpace: false });
+  const handleB = pluginPredecessorFor({
+    home, partitionId: PROJECT_B, manifest, assertActive: () => {}, lifetime: new AbortController().signal, permissions: permissions.service,
+  });
+  assert.ok(handleB);
+  t.after(() => handleB.dispose());
+  assert.throws(() => handleB.client.database(), { code: "actions.forbidden" }, "unbound predecessor DB must be refused (C-11)");
+
+  // 3. Properly bound predecessor DB succeeds and reuses the same cached read-only handle across repeated `database()` calls.
+  const projectC = "project-predecessor-c";
+  active.set(projectC, new Set([SUCCESSOR_UUID]));
+  await recordInstallConsent(permissions.service, manifest, projectC, personCaller(projectC));
+  seedPredecessorPartition(home, projectC, PREDECESSOR_UUID, "legit-note");
+  const handleC = pluginPredecessorFor({
+    home, partitionId: projectC, manifest, assertActive: () => {}, lifetime: new AbortController().signal, permissions: permissions.service,
+  });
+  assert.ok(handleC);
+  t.after(() => handleC.dispose());
+  const db1 = handleC.client.database()!;
+  const db2 = handleC.client.database()!;
+  assert.equal(db1, db2, "repeated database() calls reuse the cached read-only handle");
+  assert.deepEqual(db1.get("SELECT body FROM notes WHERE id = ?", ["n1"]), { body: "legit-note" });
 });

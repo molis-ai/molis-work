@@ -268,7 +268,7 @@ test("SRB-14, SRB-15: a decision is one session's, made by the person, on a revi
   assert.throws(() => assertActionInput(input, { ...base, decision: { kind: "project", project_id: "p1", suggestion_accepted: "yes" } }), Error, "a mark that is not a boolean");
   for (const decision of [{ kind: "project" }, { kind: "clear", project_id: "p1" }, { kind: "directory" }]) assert.throws(() => assertActionInput(input, { ...base, decision }), Error, JSON.stringify(decision));
   assert.deepEqual(assertActionInput(input, { ...base, decision: { kind: "project", project_id: "p1", actor_id: "a" } }), { ...base, decision: { kind: "project", project_id: "p1" } }, "who decides is never the input's");
-  assert.throws(() => assertActionInput(input, { session_key: KEY, decision: { kind: "clear" } }), Error, "a decision without a revision");
+  assert.deepEqual(assertActionInput(input, { session_key: KEY, decision: { kind: "clear" } }), { session_key: KEY, decision: { kind: "clear" } }, "Decision 70 / P1-05: single-user decision succeeds without expected_revision");
   const decided = row({ state: "confirmed", project: PROJECT, basis: "suggestion_accepted", decided_at: "2026-11-07T00:00:00Z" });
   assert.ok(accepts(output(sessionsActions.attributionSet), { ...decided, attribution_revision: 3 }));
   const { attribution_revision: _revision, ...withoutRevision } = decided;

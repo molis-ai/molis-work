@@ -202,17 +202,23 @@ test("SRB-01 SRB-07 SRB-12: /api/sessions/scope projects 50-tool groups, readine
   assert.equal(betaList.sessions.length, 1);
   assert.equal(betaList.sessions[0]!.attribution.state, "confirmed");
 
-  // 6. Cross-project AI read toggle + revision conflict (409).
+  // 6. Cross-project AI read toggle succeeds without single-user CAS blocking (Decision 70 / P1-05).
   const betaPermitRow = scope1.project_ai_reads.find((r) => r.project.project_id === beta.project_id)!;
   const toggledOn = await home.web.post<ExternalSessionProjectAiRead>(
     `/projects/${beta.project_id}/api/sessions/project-ai-read`,
     { allowed: true, expected_revision: betaPermitRow.revision },
   );
   assert.equal(toggledOn.allowed, true);
-  await assert.rejects(
-    () => home.web.post(`/projects/${beta.project_id}/api/sessions/project-ai-read`, { allowed: false, expected_revision: betaPermitRow.revision }),
-    (err: { status?: number; code?: string }) => err.status === 409 && err.code === "sessions.scope_conflict",
+  const toggledOff = await home.web.post<ExternalSessionProjectAiRead>(
+    `/projects/${beta.project_id}/api/sessions/project-ai-read`,
+    { allowed: false, expected_revision: betaPermitRow.revision },
   );
+  assert.equal(toggledOff.allowed, false);
+  const toggledBackOn = await home.web.post<ExternalSessionProjectAiRead>(
+    `/projects/${beta.project_id}/api/sessions/project-ai-read`,
+    { allowed: true },
+  );
+  assert.equal(toggledBackOn.allowed, true);
 
   // 7. Manual discovery rerun and unsupported tool-search refusal (400/422 -> structured error).
   const disc = await home.web.post<{ queued: string[] }>("/api/sessions/discovery", { entry_id: "claude-code" });

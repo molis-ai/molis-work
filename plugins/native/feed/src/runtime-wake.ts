@@ -16,7 +16,9 @@ export const FEED_WAKE_OBJECT = "sources";
 export function feedWakeAction(tick: ActionDefinition): ActionDefinition<ScheduleWakeupInput, ScheduleWakeupReply> {
   return createActionDefinition<ScheduleWakeupInput, ScheduleWakeupReply>("feed.sources.wake", "local_write", {
     title: "拉取到期来源", description: "平台的定时器叫醒 Feed：拉取已到期的来源，并更新各来源的下次拉取时间",
-    audiences: ["plugin"], scheduling: "concurrent", invalidates: [], permissions: tick.action.permissions, subject_kinds: [],
+    audiences: ["plugin"], scheduling: "concurrent", invalidates: [], permissions: tick.action.permissions,
+    ...(tick.action.explicit_plugin_permissions ? { explicit_plugin_permissions: tick.action.explicit_plugin_permissions } : {}),
+    subject_kinds: [],
     execution: { timeout_ms: 660_000 },
     input_schema: { type: "object", properties: { job_id: text, plugin_id: text, capability_id: text, object_ref: text, due_at: text },
       required: ["job_id", "plugin_id", "capability_id", "object_ref", "due_at"] },

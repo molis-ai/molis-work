@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, subjectKeyOf, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { HostSurfaceContext, HostSurfaceDriver, HostSurfaceRefusal, HostSurfaceRoundEnd } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import type { ComputerActivity, ComputerControlMode, ComputerState } from "@molis-ai/molis-work-contracts/services/computer";
 import { defaultSelfPids, isMolisApp, isSelfProcess } from "./app-tiers.js";
@@ -21,6 +22,8 @@ interface ComputerDeskOptions {
   readonly live?: (sessionId: string) => boolean;
   /** Additional real OS PIDs belonging to Molis Work itself (C-07). */
   readonly selfPids?: () => readonly number[];
+  /** Subscribe to committed UPS revocations so revoking desktop control or the active target app triggers `panicStop()` immediately (`C-09`). */
+  readonly onRevoked?: (listener: (event: PermissionRevokedEvent) => void) => () => void;
 }
 
 /**
@@ -46,6 +49,7 @@ export class ComputerDesk implements DeskContext {
   private readonly contexts = new WeakMap<HostSurfaceContext, { readonly run_id: string | null; readonly project_id: string | null; readonly goal: string }>();
   /** The window title last read this round, and files this round handed over, took out, or saw as the document. */
   private readonly unsubscribe: () => void;
+  private readonly unsubscribeRevoked: () => void;
   private readonly surfaceDriver: ComputerDriver;
 
   // DeskContext data access (fields and arrows, not methods: the look-and-act side reads the desk's state through these).
@@ -56,7 +60,19 @@ export class ComputerDesk implements DeskContext {
     this.helper = options.helper;
     this.settings = options.settings;
     this.unsubscribe = options.helper.on(event => this.heard(event));
+    this.unsubscribeRevoked = options.onRevoked?.(event => this.revoked(event)) ?? (() => {});
     this.surfaceDriver = new ComputerDriver(this);
+  }
+
+  private revoked(event: PermissionRevokedEvent): void {
+    if (this.closed) return;
+    if (event.capability === capability.operateComputer) {
+      this.panicStop();
+      return;
+    }
+    if (this.targetApp && event.subjectKey === subjectKeyOf({ kind: "desktop_app", bundleId: this.targetApp.bundle_id })) {
+      this.panicStop();
+    }
   }
 
   assertCurrent(control: HostSurfaceContext): void {
@@ -296,7 +312,7 @@ export class ComputerDesk implements DeskContext {
   private async isMolisFront(pid: number): Promise<boolean> {
     if (isSelfProcess(pid, this.selfPids())) return true;
     try {
-      const state = await this.options.helper.call<AppState>("app.state", { pid });
+      const state = await this.options.helper.call<AppState>("app.state", { pid, self_pids: this.selfPids() });
       return isMolisApp({ bundle_id: state.bundle_id, name: state.name });
     } catch { return false; }
   }
@@ -305,7 +321,7 @@ export class ComputerDesk implements DeskContext {
     if (this.lease?.record_id) this.options.records.step(this.lease.record_id, { kind: "note", app: this.targetApp ? { bundle_id: this.targetApp.bundle_id, name: this.targetApp.name } : null, summary });
   }
 
-  close(): void { this.closed = true; this.monitorGeneration++; this.unsubscribe(); this.listeners.clear(); this.frameListeners.clear(); }
+  close(): void { this.closed = true; this.monitorGeneration++; this.unsubscribe(); this.unsubscribeRevoked(); this.listeners.clear(); this.frameListeners.clear(); }
 }
 
 function problemMessage(code: string): string {

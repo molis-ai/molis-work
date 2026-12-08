@@ -4,7 +4,10 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_RETAINED_KINDS } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { PERMISSION_WORDS, permissionTarget, permissionWords } from "@molis-ai/molis-work-app-workbench";
+import { packageInstallHtml, type PackageInstallSheet } from "../apps/workbench/dist/package-install-card.js";
+import { PLUGIN_RETAINED_ICONS, PLUGIN_RETAINED_WORDS } from "../apps/workbench/dist/settings-plugins.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { MemoryPluginConsentLedger } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -258,4 +261,43 @@ test("install preview and installedPluginViews localize manifest name_text and p
     ["storage:private", "私密保存笔记"],
     ["network:api.example.com", "连接到 api.example.com"],
   ]);
+});
+
+test("P1-08 & #449: home_library is retired, personal-space scope warning and supersedes predecessor consent render on install sheet", () => {
+  assert.equal((PLUGIN_RETAINED_KINDS as readonly string[]).includes("home_library"), false, "home_library removed from PLUGIN_RETAINED_KINDS");
+  assert.equal("home_library" in PLUGIN_RETAINED_ICONS, false, "home_library removed from PLUGIN_RETAINED_ICONS");
+  assert.equal("home_library" in PLUGIN_RETAINED_WORDS, false, "home_library removed from PLUGIN_RETAINED_WORDS");
+
+  const say = (key: string, values?: Record<string, string | number>) =>
+    values ? `${key}(${Object.entries(values).map(([k, v]) => `${k}=${v}`).join(",")})` : key;
+  const baseSheet: PackageInstallSheet = {
+    preview_id: "prev-1",
+    plugin_id: PACKAGE_PLUGIN_ID,
+    name: "Next Notes",
+    replacing: false,
+    runtime_scope: "project",
+    publisher: { label: "Studio" },
+    already_installed: false,
+    permissions: [{ permission: "storage:private", reason: "Store notes", fresh: true }],
+    jobs: [],
+  };
+
+  const projectHtml = packageInstallHtml(say, "Studio", { stage: "review", sheet: baseSheet, step: 0, note: "", busy: false, answered: false });
+  assert.equal(projectHtml.includes("data-personal-space-warning"), false, "project-scoped install omits personal-space warning");
+  assert.equal(projectHtml.includes("data-predecessor-notice"), false, "non-supersedes install omits predecessor notice");
+
+  const homeAndSupersedesHtml = packageInstallHtml(say, "Studio", {
+    stage: "review",
+    sheet: {
+      ...baseSheet,
+      runtime_scope: "home",
+      predecessor: { plugin_id: "11111111-1111-4111-8111-111111111111", name: "Old Notes", can_inherit_grants: true },
+    },
+    step: 0, note: "", busy: false, answered: false,
+  });
+  assert.ok(homeAndSupersedesHtml.includes("data-personal-space-warning"), "home-scoped install shows personal-space scope warning");
+  assert.ok(homeAndSupersedesHtml.includes("workbench.plugins.install.personal-space-scope-warning"));
+  assert.ok(homeAndSupersedesHtml.includes("data-predecessor-notice"), "supersedes install shows predecessor read consent notice");
+  assert.ok(homeAndSupersedesHtml.includes("Old Notes"));
+  assert.ok(homeAndSupersedesHtml.includes("data-inherit-predecessor-grants"), "opt-in predecessor grant inheritance checkbox rendered");
 });

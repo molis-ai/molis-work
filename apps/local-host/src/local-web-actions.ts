@@ -4,6 +4,7 @@ import { entryUserAction, webEntryMessage } from "./entry-user-action.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
 import { ActionError, READ_ONLY_EFFECTS, bindActionClient, narrowAllowedEffects, requireSynchronous, type ActionClient, type ActionCallContext, type ActionDefinition, type ActionProvider, type ActionReference, type BoundActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionUserAction } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { HostCapabilityDescriptor, LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
@@ -11,9 +12,9 @@ import { activeLocale, inLanguagePreview } from "./web-locale.js";
 import { LOCAL_OWNER_PERMISSIONS, localOwnerPermissionsOver } from "./local-owner-permissions.js";
 import type { PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { LocalProjectDatabase } from "./project-database.js";
-import { sameInstalledRelease } from "./installed-stage-identity.js";
 import { matchingActions } from "./local-host-types.js";
 import { actionPermission } from "./permission-host.js";
+import { spaceOf } from "./personal-space.js";
 
 type LocalActionMetadata = ReturnType<MolisWorkLocalHost["inspectActionMetadata"]>[number];
 
@@ -155,13 +156,32 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
   // provider the Plugin Runtime registered, built in or not, names its installation, and is reached through its grants alone.
   const scopeMatches = (provider: ActionProvider, scope: "home" | "project") =>
     (!provider.project_id || provider.project_id === reference?.project_id) && (scope === "home" || !!reference);
+  // Consult UnifiedPermissionService for explicit `deny` overrides on a plugin's action/scene (`C-09`, `P1-06`), while preserving
+  // `S-15` installation grant checks (`install.grants.includes`) without legacy `installation_generation` locks.
+  const deniedByPermissions = (provider: ActionProvider, cap: string): boolean => {
+    const permissions = host.permissions?.service;
+    if (!permissions || !provider.plugin_id) return false;
+    const scope = provider.project_id
+      ? { kind: "partition" as const, partitionId: spaceOf(provider.project_id) }
+      : { kind: "home" as const };
+    const principal = { kind: "plugin" as const, plugin_uuid: provider.plugin_id };
+    const decision = permissions.check({
+      scope,
+      subject: { kind: "plugin", pluginUuid: provider.plugin_id },
+      caller: { principal, project_id: provider.project_id ?? null },
+      capability: cap,
+      effect: "read",
+    });
+    return decision.verdict === "deny" && decision.reasonKey === "permissions.deny.explicit";
+  };
   const accept = (view: LocalActionMetadata, ownerCap: readonly string[]) => {
     if (!scopeMatches(view.provider, view.action.scope)) return false;
     if (ownerReaches(view.provider, view.action.permissions, ownerCap)) return true;
     const install = installOf(view.provider);
     return view.provider.kind === "plugin"
       && !!install && install.plugin_id === view.provider.plugin_id
-      && view.action.permissions.every(permission => install.grants.includes(permission));
+      && view.action.permissions.every(permission => install.grants.includes(permission))
+      && !deniedByPermissions(view.provider, capability.action(view.capability_id));
   };
   const accepted = catalog.filter(view => accept(view, builtinPermissions));
   // Scene-only plugins have no action from which to infer their local-user permissions.
@@ -172,7 +192,8 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
   const scenePermissions = scenes.flatMap(view => {
     const install = installOf(view.provider);
     if (!scopeMatches(view.provider, view.definition.scope) || view.provider.kind !== "plugin"
-      || !install || install.plugin_id !== view.provider.plugin_id) return [];
+      || !install || install.plugin_id !== view.provider.plugin_id
+      || deniedByPermissions(view.provider, capability.action(`scene:${view.definition.scene_id}`))) return [];
     return [...view.definition.permissions, ...view.definition.configuration_permissions ?? []].filter(permission => install.grants.includes(permission));
   });
   const owner = entry.stage_read;
@@ -215,8 +236,8 @@ function buildLocalWebAuthority(host: MolisWorkLocalHost, reference: LocalHostPr
       : host.shelf?.installation(installId) ?? undefined;
     const held = original && installOf(original.provider);
     if (!original || !install || !held || install.state !== "running" || install.plugin_id !== original.provider.plugin_id
-      || !sameInstalledRelease(held, install)
-      || !original.action.permissions.every(permission => install.grants.includes(permission))) {
+      || !original.action.permissions.every(permission => install.grants.includes(permission))
+      || deniedByPermissions(original.provider, capability.action(original.capability_id))) {
       throw localAuthorityRefused();
     }
   };

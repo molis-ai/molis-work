@@ -41,6 +41,7 @@ import { withConnectorConnections } from "./connectors/store.js";
 import { withConnectorProtocols, type ConnectorProtocolConfiguration } from "./connectors/store.js";
 import { refreshRefused } from "./connectors/store.js";
 import { hostTextGeneration, type HostTextGeneration } from "./host-complete-text.js";
+import { homePermissionServiceFor, onHomePermissionRevoked } from "./permission-host.js";
 import { createHostCodexProtocolsPort } from "./sessions-codex-rpc.js";
 import { createHostSessionFilesPort } from "./sessions-file-roots.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
@@ -500,6 +501,11 @@ export function createHostSessionsPorts(
     },
     suggester: createHostSessionsSuggester(homeDirectory, options.textGeneration),
     searchChanged: onSearchChanged,
+    permissions: {
+      listGrantsSync: query => homePermissionServiceFor(homeDirectory).listGrantsSync(query),
+      applySync: (caller, ops) => homePermissionServiceFor(homeDirectory).applySync(caller, ops),
+      onRevoked: listener => onHomePermissionRevoked(homeDirectory, listener),
+    },
     ...(options.clock ? { clock: options.clock } : {}),
   };
 

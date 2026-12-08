@@ -265,6 +265,8 @@ export interface RetainedActionAuthority {
   (): Promise<void>;
   /** Recheck original authority and registrations after a downstream action's final await. No handler lifetime is retained. */
   readonly assertCurrent: () => void;
+  /** Cooperative cancellation signal wired to permission revocations when the authority runs in background (`C-09`). */
+  readonly signal?: AbortSignal;
 }
 
 export interface ActionExecutionContext extends ActionCallContext, ActionPersonEntry {
@@ -348,6 +350,11 @@ export interface ActionMetadata {
   readonly execution?: ActionExecutionPolicy;
   readonly audiences: readonly ActionAudience[];
   readonly permissions: readonly string[];
+  /**
+   * Permissions that another plugin calling this action as itself must explicitly declare in its Manifest and hold (never bypassed by
+   * `scope_default`), e.g. actions exposing content pulled from the person's connected external private accounts (`U-01`).
+   */
+  readonly explicit_plugin_permissions?: readonly string[];
   readonly subject_kinds: readonly string[];
   /** Finite input targets and operations, or an explicit refusal of reusable automatic delegation. Unset keeps the original policy. */
   readonly delegation?: ActionDelegationDeclaration | "confirmation-only";

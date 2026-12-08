@@ -4,7 +4,7 @@ import type { AssistantMemory, AssistantMemoryCandidate, AssistantMemoryPrefs, A
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { assistantCandidate, assistantMemoryTools } from "./assistant-memory-tools.js";
-import { assistantActionContext } from "./assistant-authority.js";
+import { assistantActionContext } from "./assistant-round-actions.js";
 import type { MemoryChange, MemoryItem } from "@molis-ai/molis-work-contracts/services/memory";
 import type { MemoryCaller, MemoryService } from "@molis-ai/molis-work-service-memory";
 import { memoryInputSnapshots } from "../memory/memory-source-identity.js";

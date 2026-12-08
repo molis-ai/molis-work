@@ -209,7 +209,7 @@ export {
   isProjectOutputWorkspaceId, prepareProjectOutputDirectory, projectOutputContents, projectOutputDirectoryPath, projectOutputHash, projectOutputWorkspaceId,
   removeProjectOutputDirectory,
 } from "./project-output.js";
-export { listCatalogPartitions, listProjectDatabasePaths } from "./database-paths.js";
+export { listCatalogPartitions, listCatalogWorkspaceRoots, listProjectDatabasePaths } from "./database-paths.js";
 export {projectReplicationOwner,validatePortableProject,validateProjectSyncKey,projectPluginRequirements,installProjectReplicationJournal} from './portable-project.js';
 export type {PortableProject,ProjectReplicationOptions} from './portable-project.js';
 

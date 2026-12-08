@@ -4,6 +4,7 @@ import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/pl
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { MEMORY_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/memory";
 import { isIrreversible, requireSynchronous, type ActionCallContext, type ActionReference, type ActionView, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, type PermissionScope, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { readProjectGuidance } from "../project-guidance-actions.js";
 import { assertActionInput, currentCallId, newCallId } from "@molis-ai/molis-work-kernel";
@@ -17,7 +18,7 @@ import { assistantActionDelegation } from "./assistant-action-delegation.js";
 import { acceptanceSubjectOf } from "./assistant-line-actions.js";
 import type { assistantWorkConnections } from "./assistant-work-connections.js";
 
-/** The Assistant acts for the local person; its calls are audited as the Assistant's, and its grants are its own. */
+/** The Assistant acts for the local person; its calls are audited as the Assistant's, and its policy state lives in UnifiedPermissionService. */
 const ASSISTANT_ACTOR = LOCAL_PERSON_ACTOR_ID;
 
 function publishResult(publish: () => void, assertCurrent: () => void, capabilityId: string): void {
@@ -38,11 +39,36 @@ export const actionKey = (ref: Pick<ActionReference, "capability_id" | "provider
 
 export const actionReference = (view: Pick<ActionView, "capability_id" | "provider">) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
-export function assistantActionRows<View extends Omit<ActionView, "availability">>(catalog: readonly View[], caller: ActionCallContext, disabled: ReadonlySet<string>): View[] {
+function upsRefusesAssistantAction(
+  permissions: Pick<UnifiedPermissionService, "check"> | undefined,
+  view: Omit<ActionView, "availability">,
+  caller: ActionCallContext,
+): boolean {
+  if (!permissions) return false;
+  const scope: PermissionScope = view.action.scope === "home" || !caller.project_id
+    ? { kind: "home" }
+    : { kind: "partition", partitionId: caller.project_id };
+  const decision = permissions.check({
+    scope,
+    subject: { kind: "assistant" },
+    caller: { principal: { kind: "assistant" }, project_id: caller.project_id, ...(caller.call_id ? { call_id: caller.call_id } : {}) },
+    capability: capability.action(view.capability_id),
+    effect: view.action.effect,
+  });
+  return decision.verdict === "deny";
+}
+
+export function assistantActionRows<View extends Omit<ActionView, "availability">>(
+  catalog: readonly View[],
+  caller: ActionCallContext,
+  disabled: ReadonlySet<string>,
+  permissions?: Pick<UnifiedPermissionService, "check">,
+): View[] {
   return catalog.filter(view => view.action.audiences.includes("agent") && (!view.provider.project_id || view.provider.project_id === caller.project_id)
     // Memory reaches the Assistant through its own tools and owner checks.
     && view.provider.provider_id !== MEMORY_PROVIDER_ID
-    && !disabled.has(actionKey({ capability_id: view.capability_id, provider_id: view.provider.provider_id })));
+    && !disabled.has(actionKey({ capability_id: view.capability_id, provider_id: view.provider.provider_id }))
+    && !upsRefusesAssistantAction(permissions, view, caller));
 }
 
 export const assistantActionContext = (work: StoredWork, options: { call_id?: string; locale?: WebLocale; signal?: AbortSignal } = {}): ActionCallContext => ({
@@ -74,13 +100,14 @@ export function directEligible(view: ActionView, offered: readonly ActionView[],
 const invokeDirectly: ReturnType<typeof assistantWorkConnections> = (_action, _input, invoke) => invoke();
 
 /**
- * What the Assistant may call for a work: every action this Home offers to agents in the work's own scope (its
- * project's and the person's own), less the ones the person switched off for the Assistant. The person decided this
- * default on 2026-09-28; each write still stops at a review of its exact parameters, and the grants are the Assistant's
- * own — separate from Coding's and external agents'.
+ * Assistant round action adapter backed directly by `UnifiedPermissionService`: exposes every action this Home offers to agents
+ * in the work's scope, minus actions explicitly denied in UPS or switched off for the Assistant (`P1-06`).
  */
-export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectActions" | "inspectActionMetadata" | "actionClient" | "homeActionClient" | "prepareActionReview">
-  & Partial<Pick<MolisWorkLocalHost, "inspectOneActionMetadata" | "inspectPreparedActionMetadata" | "inspectPreparedOneActionMetadata" | "projectActionInstallations" | "shelf" | "connectorMcp">>, work: StoredWork, disabled: () => ReadonlySet<string>,
+export function assistantRoundActions(
+  localHost: Pick<MolisWorkLocalHost, "inspectActions" | "inspectActionMetadata" | "actionClient" | "homeActionClient" | "prepareActionReview">
+    & Partial<Pick<MolisWorkLocalHost, "inspectOneActionMetadata" | "inspectPreparedActionMetadata" | "inspectPreparedOneActionMetadata" | "projectActionInstallations" | "shelf" | "connectorMcp" | "permissions">>,
+  work: StoredWork,
+  disabled: () => ReadonlySet<string>,
   /** Records a suggestion for the person, checked against the capabilities offered now. */
   offer?: (offer: AgentActionOffer, views: readonly ActionView[], signal?: AbortSignal) => Promise<{ offer_id: string }>,
   /** Told after a command succeeded, with the action as offered, so the work can keep a relation to what it changed. */
@@ -95,13 +122,17 @@ export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectA
   confirmAlways?: () => ReadonlySet<string>,
   /** Told the moment a change is really handed to its owner (a stopped round's step that never was reads as not run). */
   dispatched?: (view: ActionView) => void,
-  pageContext?: () => ActionCallContext["page_context"], locale?: WebLocale,
+  pageContext?: () => ActionCallContext["page_context"],
+  locale?: WebLocale,
   /** The Skills the person named for this round (its materials): the round's frozen list, so a `manual` one can be read. */
   roundSkills: readonly SkillSelection[] = [],
   /** A delegated work's report of what it delivers against the requirements it was handed (absent when it was handed none). */
   delivery?: AgentDelivery,
   /** False when the person asked for this round without automatic Skills (「这次不用技能」): only the named ones can be read. */
-  autoSkills = true, holdActionPolicy?: (key: string, automatic?: boolean) => () => void, accountChoice = invokeDirectly): AgentStartAuthority {
+  autoSkills = true,
+  holdActionPolicy?: (key: string, automatic?: boolean) => () => void,
+  accountChoice = invokeDirectly,
+): AgentStartAuthority {
   const reference = work.project_ref;
   // This round's number: the request that sent the message when there is one, else a new one. The tools run later, in the Runtime's loop,
   // outside any scope, so the number goes into every call's context.
@@ -114,7 +145,9 @@ export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectA
     // The round's number lets the catalog add up the Skills the round reads of its own choice against their budget (SKL-02).
     skill_round: { consumer: "assistant", named: roundSkills, round: callId, ...(autoSkills ? {} : { auto: false as const }),
       ...(autoChars === undefined ? {} : { auto_chars: autoChars }) } });
-  const accepted = <View extends Omit<ActionView, "availability">>(catalog: readonly View[], caller: ActionCallContext) => assistantActionRows(catalog, caller, disabled());
+  const ups = () => localHost.permissions?.service;
+  const accepted = <View extends Omit<ActionView, "availability">>(catalog: readonly View[], caller: ActionCallContext) =>
+    assistantActionRows(catalog, caller, disabled(), ups());
   const inspectCatalog = (caller: ActionCallContext): Promise<readonly Omit<ActionView, "availability">[]> =>
     localHost.inspectPreparedActionMetadata ? localHost.inspectPreparedActionMetadata(caller, reference) : localHost.inspectActions(caller, reference);
   const inspectOneMetadata = async (caller: ActionCallContext, action: ActionReference): Promise<Omit<ActionView, "availability"> | undefined> => {
@@ -137,7 +170,7 @@ export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectA
     const allowed = accepted(await inspectCatalog(caller), caller);
     offered = allowed;
     return { ...assistantActionScope(caller, allowed),
-      // Re-read at dispatch: an action switched off, removed or no longer offered to agents after the round began is refused.
+      // Re-read at dispatch: an action switched off, removed or denied in UPS after the round began is refused.
       validate_authority: validateAuthority(caller, validate) };
   };
   const contextForOne = async (action: ActionReference, validate?: () => void | Promise<void>, signal?: AbortSignal, sessionId = work.session_id ?? undefined)
@@ -307,6 +340,9 @@ export function assistantAuthority(localHost: Pick<MolisWorkLocalHost, "inspectA
     },
   };
 }
+
+/** Alias retained for existing test fixtures importing `assistantAuthority` from `@molis-ai/molis-work-app-local-host`. */
+export const assistantAuthority = assistantRoundActions;
 
 /** The project's confirmed guidance as the project layer; personal work and unreadable guidance contribute nothing. */
 export async function assistantProjectPrompts(localHost: Pick<MolisWorkLocalHost, "actionClient">, work: StoredWork): Promise<AgentPromptText[]> {

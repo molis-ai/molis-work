@@ -14,7 +14,7 @@ import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { installHostUiText, LocalHost } from "@molis-ai/molis-work-app-local-host";
 import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
-import { actionKey, assistantAuthority } from "../apps/local-host/dist/assistant/assistant-authority.js";
+import { actionKey, assistantAuthority } from "../apps/local-host/dist/assistant/assistant-round-actions.js";
 import { roundParts } from "./fixtures/round-parts.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";

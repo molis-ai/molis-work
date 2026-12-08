@@ -287,7 +287,7 @@ test("RAC-77 W5-06-PLACE-03 a settings page's icon is its view's, also when foun
     navigation_id: "example", label: "Example", slots: [],
     surfaces: [{ surface_id: "settings", target_slot_id: "workbench.settings", format: "declarative-html" }],
   };
-  assert.equal(pluginSettingsNavItemsFrom([page])[0]?.icon, "settings", "a page whose view names no icon the Host knows shows the settings icon");
+  assert.equal(pluginSettingsNavItemsFrom([{ ...page, plugin_id: "example" }])[0]?.icon, "settings", "a page whose view names no icon the Host knows shows the settings icon");
 });
 
 // ---- making new and starting --------------------------------------------------------------------------------------------

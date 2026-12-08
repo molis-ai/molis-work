@@ -80,14 +80,25 @@ test("an unreadable Assistant store answers the common internal failure and reta
   const { releaseHeldHomeSqlite } = await import("@molis-ai/molis-work-storage");
   const { rm } = await import("node:fs/promises");
   releaseHeldHomeSqlite(home.home);
+  const checkpoint = new DatabaseSync(path);
+  try { checkpoint.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } finally { checkpoint.close(); }
+  const originalDatabase = await readFile(path);
   await mkdir(directory, { recursive: true });
   await Promise.all([`${path}-wal`, `${path}-shm`].map(sidecar => rm(sidecar, { force: true })));
   const badDatabase = Buffer.from("not a SQLite database");
   await writeFile(path, badDatabase);
-  const result = await answer(home, "/api/assistant/works");
-  assert.deepEqual([result.status, result.body.code], [500, "actions.execution_failed"]);
-  assert.match(String(result.body.error), /file is not a database|database disk image is malformed/u);
-  assert.deepEqual(await readFile(path), badDatabase, "a read failure does not replace the person's facts");
+  try {
+    const result = await answer(home, "/api/assistant/works");
+    assert.deepEqual([result.status, result.body.code], [500, "actions.execution_failed"]);
+    assert.match(String(result.body.error), /file is not a database|database disk image is malformed/u);
+    assert.deepEqual(await readFile(path), badDatabase, "a read failure does not replace the person's facts");
+  } finally {
+    // SLIM-05: restore unified home/home.db before openTestHome(t) closes ShelfPart and Host cleanly.
+    releaseHeldHomeSqlite(home.home);
+    await Promise.all([`${path}-wal`, `${path}-shm`].map(sidecar => rm(sidecar, { force: true })));
+    await writeFile(path, originalDatabase);
+    releaseHeldHomeSqlite(home.home);
+  }
 });
 
 // W3-02-G3-01/03: inject at the existing public Host port, with a real Store/full Send and a real model for recovery.

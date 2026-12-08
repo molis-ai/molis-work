@@ -84,15 +84,22 @@ test("Feed rule edits and deletion produce independent deltas", () => {
   } finally { a.close(); b.close(); }
 });
 
-test("Feed refuses a library whose declared synchronization baseline was removed without repairing data", () => {
+test("SLIM-05.5: Feed partition library reopens idempotently when a sync table is missing while preserving rules and refusing foreign spaces (C-11)", () => {
   const owner = fixture();
   try {
-    const rule = owner.rules.create(projectId, {name:'旧设备上的规则', match:{contains:'消息'}});
-    const namespace = pluginSyncNamespace(feedManifest, 'capture_rules');
+    const rule = owner.rules.create(projectId, { name: "旧设备上的规则", match: { contains: "消息" } });
+    const namespace = pluginSyncNamespace(feedManifest, "capture_rules");
+    const compiled = pluginSyncDatabaseDeclaration(feedManifest, FEED_DATABASE);
     owner.db.exec(`DROP TABLE "${namespace}_replica_changes"`);
-    const before = owner.db.prepare("SELECT sql FROM sqlite_master ORDER BY name").all();
-    assert.throws(()=>openPartitionPluginLibrary(owner.scope, owner.home, pluginSyncDatabaseDeclaration(feedManifest, FEED_DATABASE)));
-    assert.deepEqual(owner.db.prepare("SELECT sql FROM sqlite_master ORDER BY name").all(),before);
-    assert.equal(owner.rules.get(projectId,rule.rule_id).name,'旧设备上的规则');
-  } finally {owner.close();}
+    const reopened = openPartitionPluginLibrary(owner.scope, owner.home, compiled);
+    try {
+      const recreated = reopened.reader.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(`${namespace}_replica_changes`);
+      assert.ok(recreated, "idempotent open recreates the missing sync table");
+    } finally { reopened.close(); }
+    assert.equal(owner.rules.get(projectId, rule.rule_id).name, "旧设备上的规则", "existing rules are preserved");
+    // C-11: a foreign storage space is still refused intact.
+    const foreign = personalStorageSpace("http://127.0.0.1:8787", "work", "other-person");
+    owner.db.prepare("UPDATE molis_storage_space SET space_id = ?, descriptor = ? WHERE singleton = 1").run(foreign.spaceId, JSON.stringify(foreign));
+    assert.throws(() => openPartitionPluginLibrary(owner.scope, owner.home, compiled), /SPACE_OWNERSHIP_MISMATCH|space_ownership_mismatch/);
+  } finally { owner.close(); }
 });

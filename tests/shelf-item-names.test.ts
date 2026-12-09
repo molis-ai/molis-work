@@ -13,7 +13,7 @@ const withShelf = async (run: (home: string) => Promise<void>) => {
   try { await run(home); } finally { rmSync(home, { recursive: true, force: true }); }
 };
 
-test("决定 90: a file's name is stored whole, however long, and its copy on disk still fits the filesystem", () => withShelf(async (home) => {
+test("决定 91: a file's name is stored whole, however long, and its copy on disk still fits the filesystem", () => withShelf(async (home) => {
   const store = openTestShelfStore(home);
   const long = `${"报价单".repeat(120)}🙂.pdf`;
   const item = await store.admit({ filename: long, bytes: Buffer.from("%PDF-1.4") });
@@ -27,7 +27,7 @@ test("决定 90: a file's name is stored whole, however long, and its copy on di
   assert.equal(again?.name, long, "the whole name survives reopening the Home");
 }));
 
-test("决定 90: a typed title becomes the item's name as typed, slashes included; only the disk copy is renamed", () => withShelf(async (home) => {
+test("决定 91: a typed title becomes the item's name as typed, slashes included; only the disk copy is renamed", () => withShelf(async (home) => {
   const store = openTestShelfStore(home);
   const title = `Q3/Q4 复盘：${"一句很长的标题".repeat(40)}`;
   const item = await store.admitText("正文", title, false);
@@ -37,7 +37,7 @@ test("决定 90: a typed title becomes the item's name as typed, slashes include
   assert.equal(store.readFile(item.item_id).bytes.toString("utf8"), "正文");
 }));
 
-test("决定 90: a folder keeps its whole name, its children stay readable, and a name is still never a path (C-03)", () => withShelf(async (home) => {
+test("决定 91: a folder keeps its whole name, its children stay readable, and a name is still never a path (C-03)", () => withShelf(async (home) => {
   const store = openTestShelfStore(home);
   const name = `${"资料".repeat(150)}.v2`;
   const folder = await store.admitFolder({ name, entries: [{ relative: "chapter.txt", bytes: Buffer.from("章") }] });

@@ -49,7 +49,7 @@ test("the settings route refuses a half-written action and takes a good one", ()
   assert.ok(good.ok.shortcuts?.[0]?.id);
 });
 
-test("决定 90: a saved action keeps every action, its whole name and its whole instruction", () => {
+test("决定 91: a saved action keeps every action, its whole name and its whole instruction", () => {
   const name = "抽联系人并按公司分组".repeat(10);
   const prompt = `${"把材料里的每个联系人写成一行，列出姓名、公司、电话和邮箱。".repeat(200)}最后一句也在。`;
   const many = Array.from({ length: 45 }, (_, index) => ({ name: `${name}${index}`, prompt }));

@@ -290,6 +290,7 @@
     "workflows.permission.workflows-read.reason": "ワークフローと各実行の進捗を読み取るため",
     "workflows.permission.workflows-write.reason": "ワークフローを編集し、実行を開始して次のステップへ引き継ぐため",
     "workflows.permission.actions-delegate.reason": "あなたの権限で各ステップの内容読み書き、操作、判断ルールを実行するため",
+    "workflows.permission.feed-read.reason": "ワークフローが Feed を起点とする場合にメッセージを読み取るため",
     "workflows.permission.model-invoke.reason": "ワークフローの引き継ぎ時にモデルで内容を整理するため",
     "workflows.actions.list.title": "ワークフロー一覧",
     "workflows.actions.list.description": "現在のプロジェクトのワークフローを更新が新しい順にページごとに一覧表示し、各ステップの利用可否と連携できるプラグインも返します。",

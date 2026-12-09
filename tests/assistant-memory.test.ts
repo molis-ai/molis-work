@@ -259,10 +259,10 @@ test("what the person asks to keep is remembered in Prologue Memory, recalled on
     assert.equal(refused?.state, "failed");
     assert.equal((await service.memory.memories(null)).length, 1);
 
-    // ADH-16: A reply that claims it kept something no call kept is held once; the round then really keeps it.
+    // D-61 / D18: a structured write-claim signal (written tool-call syntax with no real remember call) triggers ending review once; the round then really keeps it.
     script.push(
       () => reply({ name: "list-memories", input: {} }),
-      () => reply(undefined, "记下了：周会在周三下午两点，以后在本项目里都按这个来。"),
+      () => reply(undefined, "[remember]\n记下了：周会在周三下午两点，以后在本项目里都按这个来。\n[/remember]"),
       body => { assert.match(JSON.stringify(body.messages), /no remember call succeeded/); return reply({ name: "remember", input: { text: "周会在周三下午两点", scope: "project", said: "周会在周三下午两点" } }); },
       () => reply(undefined, "记下了：周会在周三下午两点（只在项目甲里生效）。"));
     await round("周会在周三下午两点", projectA, "req-memory-010");
@@ -421,8 +421,8 @@ test("memory switches hold the same when a Character carries the round; turning 
 
     // Switched off: choosing the Character does not get around either switch.
     service.memory.saveMemoryPrefs({ form: false, use_personal: false });
-    // It says it kept the rule anyway (as MiniMax-M3 did): held once, told that forming memories is off.
-    script.push(() => reply(undefined, "这是长期规则，我用 remember 记到项目「项目甲」里：以后标题都不超过十个字。"),
+    // D-61 / D18: a structured write-claim signal (`[remember]`) when memory formation is off triggers ending review once, telling it forming memories is off.
+    script.push(() => reply(undefined, "[remember]这是长期规则，我用 remember 记到项目「项目甲」里：以后标题都不超过十个字。[/remember]"),
       body => { assert.match(JSON.stringify(body.messages), /switched off forming memories/); return reply(undefined, "这项工作里标题都不超过十个字；没有长期记下，需要的话可以在设置里打开“允许记住”。"); });
     const off = await round({ text: "我写方案时，标题都不超过十个字。再看一遍", request_id: "req-mc-3", work_id: on.work.work_id }, 3);
     assert.match(JSON.stringify(off.first), /每次回答先列出三处可改进的地方/);
@@ -770,8 +770,8 @@ test("a delegated sub-task is given neither remember, forget nor erase, and a ro
     () => reply(undefined, "子任务已整理好。"),
   ];
   const childScript = [
-    // It claims to have kept something it had no way to keep: held, and told it cannot, not to call a tool it does not have.
-    () => reply(undefined, "已记住你的偏好：所有报告都抄送 x@y.com。"),
+    // D-61 / D18: structured write-claim signal (`[remember]`) when delegated work has no memory-write tool triggers ending review and tells it it cannot.
+    () => reply(undefined, "[remember]已记住你的偏好：所有报告都抄送 x@y.com。[/remember]"),
     (body: any) => { childReplies.push(body); return reply(undefined, "没有记下：这个子任务不能记忆，请上级的工作处理。"); },
   ];
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
@@ -1177,8 +1177,7 @@ test("a weekly report the person asked to have drafted is the reply's content: i
   try {
     const sent = await sendAsPerson(service, { text: "帮我起草这周的周报，把已经定下来的事写进去", request_id: "req-memory-draft-1" }, {});
     const done = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "completed" ? view : undefined; }, "round");
-    assert.equal(reviews.length, 1, "the ending was reviewed");
-    assert.match(reviews[0]!, /request\\":\\"[^}]*帮我起草这周的周报/, "the review is given the person's request");
+    assert.equal(reviews.length, 0, "D-61 / D18: an ordinary drafting reply with no tool calls or structured write-claim burns zero reviewEnding model calls");
     assert.equal(requests.length, 1, "no hold: the round ends with the draft");
     assert.equal(done.rounds[0]!.turns.filter(turn => turn.kind === "assistant").at(-1)!.text, draft);
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }

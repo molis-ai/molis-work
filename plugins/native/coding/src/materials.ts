@@ -19,39 +19,22 @@ const codingMaterialErrors = defineErrorCodes("coding", { material_unreadable: "
  * as that exact version.
  */
 export interface CodingPickedMaterial { ref: MaterialRef; title: string }
-/**
- * A piece kept from a draft or queued round written before pieces had exact references (specs/batch-06-shared-tools/
- * current-version-adoption.md「Coding 私有值」): its old subject and title only, never a made-up version. It is read the way it was
- * then, through its owner (`knowledge.read`), and the round records no reference for it. It grants nothing a picked piece does not:
- * a picked piece outside the project's folders is read by its subject the same way.
- */
-export interface CodingRecordedMaterial { recorded: { kind: string; id: string }; title: string }
-export type CodingMaterial = CodingPickedMaterial | CodingRecordedMaterial;
+export type CodingMaterial = CodingPickedMaterial;
 
 export const CODING_MATERIALS_MAX = 200;
 export const CODING_INLINE_MATERIALS_MAX = 30;
 /** One material's text: the envelope around it stays under the runtime's 20,000 for a text resource. */
 const MATERIAL_TEXT_CHARS = 12_000;
-const TOKEN = /^[a-zA-Z0-9_.:-]{1,64}$/u;
-export const codingMaterialKey = (material: CodingMaterial) => "ref" in material
-  ? JSON.stringify([material.ref.subject.kind, material.ref.subject.id, material.ref.pin, material.ref.range ?? null])
-  : JSON.stringify(["recorded", material.recorded.kind, material.recorded.id]);
+export const codingMaterialKey = (material: CodingMaterial) =>
+  JSON.stringify([material.ref.subject.kind, material.ref.subject.id, material.ref.pin, material.ref.range ?? null]);
 const materialKey = codingMaterialKey;
-const subjectOf = (material: CodingMaterial) => "ref" in material ? material.ref.subject : material.recorded;
+const subjectOf = (material: CodingMaterial) => material.ref.subject;
 
-/**
- * The current shapes only: `{ ref, title }`, or a recorded piece `{ recorded, title }` kept by the project's adoption. A draft in the
- * earlier `{ kind, id, title }` shape is converted when the project is adopted (`adoptCodingPrivateValue`), never here.
- */
+/** Only exact material references (`{ ref, title }`) are accepted. */
 export function materialSelection(value: unknown): CodingMaterial[] {
   if (!Array.isArray(value) || value.length > CODING_MATERIALS_MAX) throw new Error(`材料选择无效，每轮最多 ${CODING_MATERIALS_MAX} 份`);
   const picks = value.map((item): CodingMaterial => {
     if (!item || typeof item !== "object" || typeof item.title !== "string" || item.title.length > 1000) throw new Error("材料无效，请重新选择");
-    if ("recorded" in item && !("ref" in item) && Object.keys(item).length === 2) {
-      const { kind, id } = (item.recorded ?? {}) as { kind?: unknown; id?: unknown };
-      if (typeof kind !== "string" || !TOKEN.test(kind) || typeof id !== "string" || !id || id.length > 2_000 || Object.keys(item.recorded).length !== 2) throw new Error("材料无效，请重新选择");
-      return { recorded: { kind, id }, title: (item.title as string).trim() || id };
-    }
     try { assertMaterialRef(item.ref); } catch { throw new Error("材料无效，请重新选择"); }
     return { ref: item.ref as MaterialRef, title: (item.title as string).trim() || (item.ref as MaterialRef).subject.id };
   });
@@ -73,7 +56,7 @@ export function savedMaterials(context: PluginStartContext, sessionId: string): 
 }
 
 /** The 成果 version a material is, when it is one; null for anything else (a live piece, a quote or a snapshot of a folder file). */
-export const materialArtifact = (material: CodingMaterial): ArtifactReference | null => "ref" in material && material.ref.pin.mode === "fixed" ? material.ref.pin.version : null;
+export const materialArtifact = (material: CodingMaterial): ArtifactReference | null => material.ref.pin.mode === "fixed" ? material.ref.pin.version : null;
 
 /** A 成果 version as a material, by its exact reference. */
 export const artifactMaterial = (version: ArtifactReference, title: string): CodingPickedMaterial =>
@@ -141,7 +124,7 @@ export async function resolveMaterials(context: PluginStartContext, materials: r
       // `materials.read` head returns the current revision, and `knowledge.read` asks only for the first 200 characters. A body is
       // read when the model actually continues reading it through the pointer in the directory.
       if (index < CODING_INLINE_MATERIALS_MAX) {
-        if ("ref" in material && (material.ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || material.ref.pin.mode === "snapshot")) {
+        if (material.ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || material.ref.pin.mode === "snapshot") {
           const read = await actions!.invoke(materialsActions.read, { ref: material.ref, mode: "text" }, control);
           assertMaterialUnchanged(read);
           const pair = fromMaterials(material, read);
@@ -151,7 +134,7 @@ export async function resolveMaterials(context: PluginStartContext, materials: r
           const pair = fromKnowledge(material, read);
           resolved.push({ material, ...pair });
         }
-      } else if ("ref" in material && (material.ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || material.ref.pin.mode === "snapshot")) {
+      } else if (material.ref.subject.kind === WORKSPACE_FILE_SUBJECT_KIND || material.ref.pin.mode === "snapshot") {
         const read = await actions!.invoke(materialsActions.read, { ref: material.ref, mode: "head" }, control);
         assertMaterialUnchanged(read);
         resolved.push({ material, overflow: overflowFromMaterials(material, read) });
@@ -232,7 +215,7 @@ function overflowFromKnowledge(material: CodingMaterial, read: KnowledgeReadResp
   const subjectLabel = read.ref ?? JSON.stringify(read.subject);
   return {
     title: read.title || material.title,
-    ...("ref" in material ? { material_ref: readRef(material.ref, read.revision) } : {}),
+    material_ref: readRef(material.ref, read.revision),
     ...(fixed ? { source_artifact_id: fixed.artifact_id, source_version: fixed.version } : {}),
     read_revision: read.revision,
     delivery: "on-demand",
@@ -291,7 +274,7 @@ function fromKnowledge(material: CodingMaterial, read: KnowledgeReadResponse): {
       material_id: inline.material_id,
       title,
       ...(inline.subject ? { subject: inline.subject } : {}),
-      ...("ref" in material ? { material_ref: readRef(material.ref, read.revision) } : {}),
+      material_ref: readRef(material.ref, read.revision),
       ...(inline.source_artifact_id !== undefined ? { source_artifact_id: inline.source_artifact_id, source_version: inline.source_version } : {}),
       read_revision: read.revision,
       delivery: "on-demand",
@@ -309,7 +292,7 @@ function envelope(
   meta: { delivery: "full" | "clipped"; total_chars: number; delivered_chars: number },
 ): AgentTextMaterial {
   const fixed = materialArtifact(material), subject = subjectOf(material);
-  const range = "ref" in material ? material.ref.range : undefined;
+  const range = material.ref.range;
   const rangeKey = range ? `#${JSON.stringify([range.anchor ?? null, range.line ?? null, range.length ?? null, range.page ?? null])}` : "";
   const key = `${subject.kind}:${subject.id}${rangeKey}`;
   // A fixed version keeps its own identity; anything else is named by its subject, and its version is the revision read.
@@ -320,8 +303,7 @@ function envelope(
     delivery: meta.delivery,
     total_chars: meta.total_chars,
     delivered_chars: meta.delivered_chars,
-    // A recorded piece never had an exact reference; the round says so rather than guess one from what it read now.
-    ...("ref" in material ? { material_ref: readRef(material.ref, revision) } : {}),
+    material_ref: readRef(material.ref, revision),
   };
   const result: AgentTextMaterial = fixed ? { ...plain, source_artifact_id: fixed.artifact_id, source_version: fixed.version } : plain;
   // Same envelope and bound as the model-facing adapter.

@@ -10,7 +10,7 @@
 
 1. **动作调用出口。** kernel 结算每一次动作调用时，把输入、结果、起止时间、处理器是否已开始、调用层级（`invocation_id`、`parent_invocation_id`）交给 `CallReports.observed`。宿主把它转给 `ObservationLayer.observed`，记成一行 `action.call`。什么情况留什么内容，见[设计 §7](../../specs/observation-collection/contract-design.md)。
 2. **平台服务的 sink。** 宿主装配时给每个服务一个只认它前缀的 `ObservationSink`。服务在一件事开始时（一轮 Agent 运行、一次唤醒、一次连接器拉取）`bind(origin)`，之后在回调里随时 `record(fact)`：即使那时动作的异步上下文已经结束，身份也不会丢。检索、读取与记忆写入是动作调用，随出口记，不另设 sink。
-3. **上报动作。** 外壳只经宿主签发入口凭据的界面阶段路由上报 `ui.*`；插件经 `services.actions.invoke` 调 `observation.report`（能不能调问统一权限服务，第 113 批 P），只能上报以自己 `plugin_id` 开头的事实。一次上报可带齐事实、来源与证据，内容在落盘前脱敏。宿主按上报者和 UTC 日，在入队前核算 20,000 条事实和 64 MiB 的预算。超过任一项，整次拒收并记录缺失数，业务动作可继续执行。字节覆盖完整上报的 UTF-8 JSON，包括 detail、subjects 和 evidence。
+3. **上报动作。** 外壳只经宿主签发入口凭据的界面阶段路由上报 `ui.*`；插件经 `services.actions.invoke` 调 `observation.report`（能不能调问统一权限服务，第 113 批 P），只能上报以自己 `plugin_id` 开头的事实。一次上报可带齐事实、来源与证据，内容在落盘前脱敏。L5-15（决定 87 `A4-1`）不设每日条数硬顶：宿主按上报者和 UTC 日在入队前核算 64 MiB 的 UTF-8 JSON 内容预算（覆盖 detail、subjects 与 evidence），超限整次拒收并记录缺失数，业务动作照常执行；观测库总量同时受 64 MiB 磁盘滚动上限约束，并默认启用 90 天滚动清理（滚出最旧非留存记录与无引用快照）。
 
 重加保留日历库触发的窗口刷新沿用 `scheduler.due_wakeup`，成功刷新记为 `no_action`。分区总览的后台重建完成后，`home.overview_rebuild` 只记成功刷新数和失败数。前台总览查询沿用动作出口的读取记录。
 
@@ -34,7 +34,7 @@
 
 - **统一读取动作**：页面、主动助理、效果评测、工作流、插件与 MCP 共用 `observation.records.query`（按 `work_ref`、`call_id`、`run_id`、`subject`、时间、平台版本或 `after_seq` 增量游标查询，返回 `kind`、`late` 与可选 `subject_status`）、`observation.evidence.get`（按 `record_id` 解封快照或核对主人版本引用）与 `observation.coverage.get`（查看覆盖登记、缺口与无活动区分）。
 - **跨项目与用途边界**：非本人受众只能读当前 `context.project_id`，不得跨项目或传 `use: "lookback"`；本人跨项目读取由宿主现算当前可读且未关闭的项目集合（`S-observation-records`）。关掉某项用途开关（`assistant`、`evaluation`、`export`）后，对应 `use` 的查询与证据读取立即拒 `observation.use_disabled`。
-- **暂停、保留期、手动清理与评测样本留存**：管理、偏好与留存动作（`settings.get/set`、`preferences.read/write`、`space.get`、`cleanup.preview/apply`、`holds.put/release/list`）仅对本人开放。其中 `observation.settings.set` 只负责暂停／恢复与 `uses` 用途开关，**明确拒绝**提交 `retention_mode` 与 `space_reminder_bytes`（报错 `observation.setting_invalid`）；清理期限（`observation.retention`）与容量提醒线（`observation.space_reminder`）必须先经 `observation.preferences.read` 取得所见版本，再经 `observation.preferences.write` 按版本提交保存。暂停记录前先刷完已入队记录并记下 `paused_at`，恢复时记一段 `by_rule: recording_paused` 缺口；自动到期清理与手动范围清理均在单事务内删除记录、回收无引用快照并记 `expired` 缺口，其中未过期 `evaluation_holds` 覆盖的记录及其关联快照豁免清理并计入 `preserved.evaluation_samples_count`；项目删除与插件清除仍优先删除；容量提醒线到达后只提醒不删记录、不阻断写入。
+- **暂停、保留期、手动清理与评测样本留存**：管理、偏好与留存动作（`settings.get/set`、`preferences.read/write`、`space.get`、`cleanup.preview/apply`、`holds.put/release/list`）仅对本人开放。其中 `observation.settings.set` 只负责暂停／恢复与 `uses` 用途开关，**明确拒绝**提交 `retention_mode` 与 `space_reminder_bytes`（报错 `observation.setting_invalid`）；清理期限（`observation.retention`，默认 `90` 天滚动清理）与容量提醒线（`observation.space_reminder`）必须先经 `observation.preferences.read` 取得所见版本，再经 `observation.preferences.write` 按版本提交保存。暂停记录前先刷完已入队记录并记下 `paused_at`，恢复时记一段 `by_rule: recording_paused` 缺口；90 天默认滚动清理、64 MiB 总磁盘滚动上限（`disk_cap`）与手动范围清理均在单事务内删除记录、回收无引用快照并记 `expired` 缺口，其中未过期 `evaluation_holds` 覆盖的记录及其关联快照豁免清理并计入 `preserved.evaluation_samples_count`；项目删除与插件清除仍优先删除；容量提醒线到达后只提醒不删记录、不阻断写入。
 
 <a id="observation-evidence"></a>
 

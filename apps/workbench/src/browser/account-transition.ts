@@ -20,7 +20,7 @@ async function byDeadline<T>(work: Promise<T>): Promise<T | 'late'> {
 }
 /** Why the page is prepared: the person switches accounts or signs out, or the page loads again in the same account (a language change). */
 export type TransitionPurpose = 'switch' | 'logout' | 'reload';
-interface AccountTransition {
+export interface AccountTransition {
   readonly preparing: boolean;
   page(root: HTMLElement, flush: (purpose: TransitionPurpose) => Promise<boolean | void>, dispose: () => void | Promise<void>, resume: () => void): () => void;
   changed(listener: () => void): () => void;

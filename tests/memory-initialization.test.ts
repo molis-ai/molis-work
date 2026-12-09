@@ -141,7 +141,7 @@ test("current complete saved preferences retain automatic writing, project overr
     extractionCalls++;
     return JSON.stringify({ drafts: [{ slot_id: slot, text: automatic.text, suggested_basis: "explicit",
       evidence: data.sources.map(source => ({ source_id: source.id, quote: source.text })) }] });
-  });
+  }, undefined, undefined, { includeMemoryExtract: true });
   for (let attempt = 0; attempt < 2; attempt++) {
     const env = await open(home);
     try {

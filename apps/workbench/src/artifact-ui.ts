@@ -45,6 +45,9 @@ export const ARTIFACT_WORKBENCH_STYLES = `${FILE_PREVIEW_STYLES}
   .artifact-detail h2 { font-size:15px; margin:24px 0 8px; }
   .artifact-document-preview { margin:24px 0 32px; min-width:0; }
   .artifact-document-preview h2 { font-size:15px; margin:24px 0 12px; }
+  .artifact-document-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+  .artifact-file-handlers { display:inline-flex; flex-wrap:wrap; gap:8px; }
+  .artifact-file-handlers[hidden] { display:none; }
   .artifact-document-body { white-space:pre-wrap; overflow-wrap:anywhere; font:inherit; line-height:1.75; }
   .artifact-document-source a { color:var(--blue-dark); text-underline-offset:3px; }
   .artifact-document-warnings { padding:12px 16px; border:1px solid var(--line); border-radius:7px; color:var(--muted); }

@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { LocalSqliteStorage, createFileSecretStore, peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
-import { IMAGE_MODEL_API_FORMATS, TEXT_MODEL_API_FORMATS, inspectPromptCacheChoice, type ModelProviderRecord, type ModelRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { TEXT_MODEL_API_FORMATS, inspectPromptCacheChoice, type ModelProviderRecord, type ModelRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { ConnectorConnectionRecord } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { ModelProviderStore, type ModelSecretPort, type ModelSecretTarget } from "./model-provider-store.js";
 import { assertOwnedCatalog, assertCurrentCatalog } from "./catalog-schema.js";
@@ -133,21 +133,6 @@ export function configuredTextModelSnapshot(home: string, store: ModelProviderSt
   const selected = store && selectConfiguredTextModel(home, store, selection);
   return selected && { ...selected, credential_snapshot: selected.provider.auth_mode === "none" ? null
     : runWithMolisWorkHome(home, () => peekSealedEntry(selected.provider.credential_ref)) };
-}
-
-/** Configured image providers (`openai-images` / `gemini-images`) in the unified ModelProviderStore, metadata-only (no Keychain unlock). */
-export function configuredImageProviders(home: string): Array<{ provider: ModelProviderRecord; connection_id: string | null; available: boolean }> {
-  const opened = openConfiguredModels(home);
-  if (!opened) return [];
-  try {
-    return opened.store.list()
-      .filter(provider => provider.enabled && IMAGE_MODEL_API_FORMATS.includes(provider.api_format))
-      .map(provider => {
-        if (provider.auth_mode === "none") return { provider, connection_id: null, available: true };
-        const credential = modelCredentialMetadata(home, provider);
-        return { provider, connection_id: credential.connection_id, available: credential.available };
-      });
-  } finally { opened.storage.close(); }
 }
 
 /** Metadata snapshot of the first enabled `typesafe` provider in the unified ModelProviderStore (never unlocks Keychain). */

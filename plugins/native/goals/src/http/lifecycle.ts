@@ -18,13 +18,11 @@ export function goalLifecycleRoutes(ports: GoalsRoutePorts): PluginRouteBinding[
     goalsRoute("goals.archive", ports, async (context) => {
       const body = context.body;
       if (typeof body.archived !== "boolean") return goalsFailure(new ActionError("actions.input_invalid", "archived 必须是 boolean"));
+      const reason = typeof body.reason === "string" ? body.reason.trim() : "";
       const result = await context.actions.invoke(goalsActions.archive, {
         goal_id: context.params.goalId!,
         archived: body.archived,
-        reason: String(
-          body.reason ??
-            (body.archived ? "用户从 Molis Work 归档 Goal" : "用户从 Molis Work 恢复归档 Goal"),
-        ),
+        ...(reason ? { reason } : {}),
         idempotency_key: String(body.idempotency_key ?? `web-archive-${randomUUID()}`),
       });
       return { status: 200, body: result };

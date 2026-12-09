@@ -244,3 +244,23 @@ test("a packaged sandboxed definition is never granted everything because the Ho
       assert.deepEqual(host.platform.runtime.list(), [], "nothing was installed, so nothing holds a permission");
     } finally { host.store.close(); }
   }));
+
+test("SLIM-03 defaultGrants preserves held grants across uninstall and reinstall of the same UUID instead of resetting them",
+  withDirectory(async directory => {
+    const first = hostProcess(directory);
+    const definition = build("1.0.0", [CORE, EXTRA]);
+    try {
+      const report = await first.platform.start([{ definition, grants: [CORE.permission] }]);
+      assert.deepEqual(report.running, [PLUGIN_ID]);
+      assert.deepEqual(first.grants(), [CORE.permission]);
+      await first.platform.runtime.uninstall(first.installId(), { retain_private_data: true });
+      assert.equal(first.platform.runtime.get(first.installId()).state, "uninstalled");
+    } finally { first.store.close(); }
+
+    const second = hostProcess(directory);
+    try {
+      const report = await second.platform.start([{ definition }]);
+      assert.deepEqual(report.running, [PLUGIN_ID]);
+      assert.deepEqual(second.grants(), [CORE.permission], "reinstalling via supervisor without explicit grants preserves the uninstalled UUID's held grants");
+    } finally { second.store.close(); }
+  }));

@@ -53,14 +53,20 @@ test('Coding child controls bind original run, keep acceptance separate, reject 
     assert.equal(unknown.status,400);
     assert.notDeepEqual(unknown.body,(await post({action:'stop',request_id:'stale-stop',child_run:{session_id:'child-session',run_id:'old-child-run'}})).body);
     assert.equal(cancels,1);
-    state='completed';assert.equal((await post({action:'needs-work',expected_revision:0,notes:''})).status,400);
-    assert.equal((await post({action:'needs-work',expected_revision:0,notes:'缺少文件依据'})).status,200);
-    assert.equal((await post({action:'accepted',expected_revision:0})).status,400);
+    // P1-07 & P1-06: rework notes are optional (only >4000 chars rejected) and self-verdict updates use LWW with previous_verdict for undo.
+    state='completed';
+    assert.equal((await post({action:'needs-work',notes:'x'.repeat(4001)})).status,400);
+    const blankVerdict=await post({action:'needs-work',expected_revision:0,notes:''});
+    assert.equal(blankVerdict.status,200);assert.equal((blankVerdict.body as {verdict:{revision:number;notes:string}}).verdict.revision,1);assert.equal((blankVerdict.body as {verdict:{notes:string}}).verdict.notes,'');
+    const updated=await post({action:'needs-work',expected_revision:0,notes:'缺少文件依据'});
+    assert.equal(updated.status,200);assert.equal((updated.body as {verdict:{revision:number};previous_verdict:{revision:number}}).verdict.revision,2);assert.equal((updated.body as {previous_verdict:{revision:number}}).previous_verdict.revision,1);
     await releaseProjectPlugins(store,DEMO_PROJECT_ID);store.close();store=new LocalProjectDatabase(dbPath);
-    assert.equal((await post({action:'accepted',expected_revision:0})).status,400,'revision and verdict persist after reopen');
-    assert.equal((await post({action:'accepted',expected_revision:1,notes:'已独立核对'})).status,200);
+    const accepted=await post({action:'accepted',expected_revision:0,notes:'已独立核对'});
+    assert.equal(accepted.status,200,'revision and verdict persist after reopen and advance monotonically');
+    assert.equal((accepted.body as {verdict:{revision:number};previous_verdict:{revision:number;status:string}}).verdict.revision,3);
+    assert.equal((accepted.body as {previous_verdict:{status:string}}).previous_verdict.status,'needs-work');
     assert.equal(state,'completed','verdict does not modify execution state');assert.equal(cancels,1,'verdict does not execute or stop again');
-    state='reconcile-required';assert.equal((await post({action:'accepted',expected_revision:2})).status,400);
+    state='reconcile-required';assert.equal((await post({action:'accepted',expected_revision:3})).status,400);
   }finally{await new Promise<void>(resolve=>server.close(()=>resolve()));await releaseProjectPlugins(store,DEMO_PROJECT_ID);store.close();rmSync(home,{recursive:true,force:true});}
 });
 

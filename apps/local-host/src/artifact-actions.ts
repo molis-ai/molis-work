@@ -6,6 +6,7 @@ import { createContextLedger, type ContextLedgerDatabase } from "@molis-ai/molis
 import { artifactLinkKinds, artifactLinkSubjectActions, artifactProducerSources } from "./artifact-type-registry.js";
 import { projectArtifactDeclaration } from "./declared-types.js";
 import { readProjectReference } from "./project-file-reference.js";
+import { workspacePathAuthorizer, type WorkspacePathCheck } from "./project-capabilities.js";
 import { hostErrors } from "./host-errors.js";
 import { openHomeSqliteFile, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { assertOwnPartitionFile } from "./partition-platform-services.js";
@@ -87,7 +88,7 @@ function mergedArtifactLedgerQuery(runtime: MolisWorkProjectRuntime, home: strin
   };
 }
 
-export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options: Pick<MolisWorkLocalHostOptions, "homeDirectory" | "workspaceFor" | "prepareDirectory">, client?: ActionClient): ActionProviderRegistration {
+export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options: Pick<MolisWorkLocalHostOptions, "homeDirectory" | "workspaceFor" | "prepareDirectory"> & { readonly checkWorkspacePath?: WorkspacePathCheck }, client?: ActionClient): ActionProviderRegistration {
   const home = options.homeDirectory ?? resolveConfiguredHome();
   const sources = () => artifactProducerSources(runtime.project_id);
   // The platform's own provider (PG-077): no plugin id, so no plugin's enablement gates it; the id is the one it was called by as a plugin.
@@ -130,13 +131,18 @@ export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options
         beforeDispatch: () => caller.beforeEffect(),
         beforeSave: () => caller.beforeEffect(),
       })),
-      openProjectReference: async input => {
+      openProjectReference: async (input, caller) => {
         const workspace = await options.workspaceFor?.(runtime.project_id);
         // A default location not made yet holds no file to open; nothing makes it (§3 「碰磁盘的调用方」).
         if (workspace && options.prepareDirectory && !(await options.prepareDirectory(runtime.project_id, workspace.workspace_id, "read")).exists) {
           throw hostErrors.project_reference_not_found("项目内引用文件不存在");
         }
-        const opened = openArtifactProjectReference({ readProjectReference }, { reference: input.reference, projectRoot: workspace?.canonical_path });
+        const effectiveCaller = caller ?? { principal: { kind: "system" as const }, project_id: runtime.project_id };
+        const authorizePath = workspace ? workspacePathAuthorizer(options.checkWorkspacePath, runtime.project_id, [workspace], effectiveCaller) : undefined;
+        const opened = openArtifactProjectReference(
+          { readProjectReference: (projectRoot, locator) => readProjectReference(projectRoot, locator, resourcePath => workspace && authorizePath?.(resourcePath, workspace.workspace_id)) },
+          { reference: input.reference, projectRoot: workspace?.canonical_path },
+        );
         return { filename: opened.fileName, content_base64: Buffer.from(opened.content).toString("base64") };
       },
     }),

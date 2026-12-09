@@ -455,7 +455,7 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
   };
   for (const permission of issuesManifest.permissions ?? []) addRef(permission.reason_text);
   for (const action of issuesManifest.actions ?? []) {
-    if (["issues.create", "issues.delete"].includes(action.capability_id)) issuesUsed.add(`issues.capability-library.${action.capability_id.replaceAll(".", "-")}-v1.title`);
+    if (["issues.create", "issues.delete"].includes(action.capability_id)) issuesUsed.add(`issues.capability-library.${action.capability_id.replaceAll(".", "-")}.title`);
     addRef(action.action.title_text);
     addRef(action.action.description_text);
   }

@@ -44,12 +44,14 @@ export interface WebPeriodicTask {
   readonly last_error: string | null;
 }
 
-/** Settings section discovered dynamically from a running plugin's Manifest `settings_entries` (PEQ-05/P1-1). */
+/** Settings section discovered dynamically from a running plugin's runtime Manifest (`ui.views[slot="settings"]` or `settings_entries`). */
 export interface DynamicPluginSettingsNavItem {
   readonly section_id: string;
   readonly plugin_id: string;
   readonly label: string;
   readonly icon?: import("@molis-ai/molis-work-plugin-sdk/ui").PluginIconName;
+  readonly order?: number;
+  readonly address?: { readonly query: string; readonly hash: string };
 }
 
 export interface MolisWorkSettingsView {

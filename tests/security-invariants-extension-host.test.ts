@@ -1,20 +1,25 @@
 import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, test } from "node:test";
+import { promisify } from "node:util";
 import { ActionError, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseDeclaration, PluginExecutionControl, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { StoppedServiceCalls, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import {
   assertCodeRoots, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, EXTENSION_HOST_LOG_LINE_CHARS, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
-  extensionHostStderrLines, isRoutedControl, joinPluginTransaction, pluginDatabaseClient, projectRouteControl, servicesUntilStopped,
-  type ExtensionHostLaunch,
+  extensionHostStderrLines, isRoutedControl, joinPluginTransaction, linuxIsolatedLaunch, pluginDatabaseClient, projectRouteControl, protectedLocalRoots,
+  seatbeltProfile, servicesUntilStopped, type ExtensionHostLaunch,
 } from "@molis-ai/molis-work-app-local-host";
+
+const execFileAsync = promisify(execFile);
 
 let home: string;
 let outside: string;
@@ -799,4 +804,302 @@ test("nonBlockingStub invokes synchronous worker functions without blocking Host
   } finally {
     Mailslot.prototype.take = origTake;
   }
+});
+
+/** Find index of an exact consecutive argument tuple before `--` so bwrap flag/target pairing is verified strictly. */
+function findBwrapTuple(args: readonly string[], ...tuple: readonly string[]): number {
+  const stop = args.indexOf("--");
+  const limit = stop === -1 ? args.length : stop;
+  for (let i = 0; i <= limit - tuple.length; i++) {
+    if (tuple.every((value, offset) => args[i + offset] === value)) return i;
+  }
+  return -1;
+}
+
+const runtimeUnavailable = (error: unknown): boolean =>
+  error instanceof ActionError && error.code === "extension_host.runtime_unavailable" && error.kind === "unavailable";
+
+test("SEC: C-03/C-04 linuxIsolatedLaunch fails closed without bwrap/unshare, refuses unshare with local:files, and pairs bwrap masks for secret dirs and real .env", async t => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "extension-host-linux-sandbox-")));
+  t.after(() => rm(base, { recursive: true, force: true }));
+
+  const fakeUserHome = join(base, "user-home");
+  const fakeSsh = join(fakeUserHome, ".ssh");
+  const fakeAws = join(fakeUserHome, ".aws");
+  const fakeGnupg = join(fakeUserHome, ".gnupg");
+  const testHome = join(base, "molis-home");
+  const allowed = join(testHome, "plugin-packages");
+  await mkdir(fakeSsh, { recursive: true });
+  await mkdir(fakeAws, { recursive: true });
+  await mkdir(fakeGnupg, { recursive: true });
+  await mkdir(allowed, { recursive: true });
+
+  const realEnvFiles = {
+    env: join(fakeUserHome, ".env"),
+    envLocal: join(fakeUserHome, ".env.local"),
+    envProd: join(fakeUserHome, ".env.production"),
+    namedEnv: join(fakeUserHome, "app.env"),
+    envExampleLocal: join(fakeUserHome, ".env.example.local"),
+  };
+  const preservedFiles = {
+    envExample: join(fakeUserHome, ".env.example"),
+    envSample: join(fakeUserHome, ".env.sample"),
+    envTemplate: join(fakeUserHome, ".env.template"),
+    envLocalExample: join(fakeUserHome, ".env.local.example"),
+    notes: join(fakeUserHome, "notes.txt"),
+  };
+  for (const file of [...Object.values(realEnvFiles), ...Object.values(preservedFiles)]) {
+    await writeFile(file, "content");
+  }
+
+  // 1. protectedLocalRoots includes secret dirs, Molis Home, and real .env files while excluding .env templates and ordinary files.
+  const protectedPaths = protectedLocalRoots(testHome, fakeUserHome);
+  for (const expected of [fakeSsh, fakeAws, fakeGnupg, testHome, ...Object.values(realEnvFiles)]) {
+    assert.ok(protectedPaths.includes(expected), `protectedLocalRoots must include ${expected}`);
+  }
+  for (const template of Object.values(preservedFiles)) {
+    assert.equal(protectedPaths.includes(template), false, `protectedLocalRoots must preserve ${template}`);
+  }
+
+  const node = "/usr/bin/node";
+  const nodeArgs = ["--permission", `--allow-fs-read=${allowed}`, "--allow-worker", "--no-addons", "extension-host.js"];
+  const filesNodeArgs = ["--permission", "--allow-fs-read=*", "--allow-fs-write=*", "--allow-worker", "--no-addons", "extension-host.js"];
+  const bwrap = { tool: "bwrap" as const, command: "/usr/bin/bwrap" };
+  const unshare = { tool: "unshare" as const, command: "/usr/bin/unshare" };
+
+  // 2. sandbox=null fails closed whenever network or filesystem isolation is needed; only network-only tier may run on Node --permission alone.
+  assert.throws(() => linuxIsolatedLaunch(node, nodeArgs, "/app", null), runtimeUnavailable);
+  assert.throws(() => linuxIsolatedLaunch(node, filesNodeArgs, "/app", null, { files: true }, { roots: [allowed], protectedPaths }), runtimeUnavailable);
+  assert.throws(() => linuxIsolatedLaunch(node, filesNodeArgs, "/app", null, { files: true, network: true }, { roots: [allowed], protectedPaths }), runtimeUnavailable);
+  const netOnlyNull = linuxIsolatedLaunch(node, nodeArgs, "/app", null, { network: true });
+  assert.deepEqual(netOnlyNull, { command: node, args: nodeArgs, cwd: "/app" });
+
+  // 3. unshare isolates network on the default tier, but refuses local:files (with or without network / protectedPaths) because it cannot mask C-03 paths.
+  const defaultUnshare = linuxIsolatedLaunch(node, nodeArgs, "/app", unshare);
+  assert.equal(defaultUnshare.command, "/usr/bin/unshare");
+  assert.deepEqual(defaultUnshare.args, ["-rn", "--", node, ...nodeArgs]);
+  assert.throws(() => linuxIsolatedLaunch(node, filesNodeArgs, "/app", unshare, { files: true }, { roots: [allowed], protectedPaths }), runtimeUnavailable);
+  assert.throws(() => linuxIsolatedLaunch(node, filesNodeArgs, "/app", unshare, { files: true, network: true }, { roots: [allowed], protectedPaths }), runtimeUnavailable);
+  assert.throws(() => linuxIsolatedLaunch(node, filesNodeArgs, "/app", unshare, { files: true }), runtimeUnavailable);
+  assert.deepEqual(linuxIsolatedLaunch(node, nodeArgs, "/app", unshare, { network: true }), { command: node, args: nodeArgs, cwd: "/app" });
+
+  // 4. bwrap default tier isolates network and binds root read-only.
+  const defaultBwrap = linuxIsolatedLaunch(node, nodeArgs, "/app", bwrap);
+  assert.equal(defaultBwrap.command, "/usr/bin/bwrap");
+  assert.ok(findBwrapTuple(defaultBwrap.args, "--unshare-net") >= 0);
+  assert.ok(findBwrapTuple(defaultBwrap.args, "--die-with-parent") >= 0);
+  assert.ok(findBwrapTuple(defaultBwrap.args, "--ro-bind", "/", "/") >= 0);
+  assert.ok(findBwrapTuple(defaultBwrap.args, "--dev", "/dev") >= 0);
+  assert.ok(findBwrapTuple(defaultBwrap.args, "--proc", "/proc") >= 0);
+  assert.deepEqual(defaultBwrap.args.slice(defaultBwrap.args.indexOf("--")), ["--", node, ...nodeArgs]);
+
+  // 5. bwrap + local:files pairs `--tmpfs <dir>` for secret dirs & Home, pairs `--ro-bind /dev/null <file>` for real .env files,
+  //    preserves .env templates, and re-exposes code roots read-only AFTER masking Home.
+  const bwrapFiles = linuxIsolatedLaunch(node, filesNodeArgs, "/app", bwrap, { files: true }, { roots: [allowed], protectedPaths });
+  assert.equal(bwrapFiles.command, "/usr/bin/bwrap");
+  assert.ok(findBwrapTuple(bwrapFiles.args, "--unshare-net") >= 0, "files-only keeps network isolated");
+  assert.ok(findBwrapTuple(bwrapFiles.args, "--bind", "/", "/") >= 0);
+  for (const dir of [fakeSsh, fakeAws, fakeGnupg, testHome]) {
+    assert.ok(findBwrapTuple(bwrapFiles.args, "--tmpfs", dir) >= 0, `expected consecutive [--tmpfs, ${dir}]`);
+  }
+  for (const envFile of Object.values(realEnvFiles)) {
+    assert.ok(findBwrapTuple(bwrapFiles.args, "--ro-bind", "/dev/null", envFile) >= 0, `expected consecutive [--ro-bind, /dev/null, ${envFile}]`);
+  }
+  for (const preserved of Object.values(preservedFiles)) {
+    assert.equal(bwrapFiles.args.includes(preserved), false, `template/ordinary file must not be masked: ${preserved}`);
+  }
+  const homeMaskIndex = findBwrapTuple(bwrapFiles.args, "--tmpfs", testHome);
+  const rootRebindIndex = findBwrapTuple(bwrapFiles.args, "--ro-bind", allowed, allowed);
+  assert.ok(homeMaskIndex >= 0 && rootRebindIndex > homeMaskIndex, "code root --ro-bind must come after Home --tmpfs");
+
+  // 6. bwrap + local:files + local:network omits --unshare-net while preserving every paired C-03 mask.
+  const bwrapFilesAndNet = linuxIsolatedLaunch(node, filesNodeArgs, "/app", bwrap, { files: true, network: true }, { roots: [allowed], protectedPaths });
+  assert.equal(bwrapFilesAndNet.command, "/usr/bin/bwrap");
+  assert.equal(findBwrapTuple(bwrapFilesAndNet.args, "--unshare-net"), -1);
+  assert.ok(findBwrapTuple(bwrapFilesAndNet.args, "--tmpfs", fakeSsh) >= 0);
+  assert.ok(findBwrapTuple(bwrapFilesAndNet.args, "--tmpfs", testHome) >= 0);
+  assert.ok(findBwrapTuple(bwrapFilesAndNet.args, "--ro-bind", "/dev/null", realEnvFiles.env) >= 0);
+  assert.ok(findBwrapTuple(bwrapFilesAndNet.args, "--ro-bind", "/dev/null", realEnvFiles.envLocal) >= 0);
+  assert.equal(bwrapFilesAndNet.args.includes(preservedFiles.envExample), false);
+  assert.ok(findBwrapTuple(bwrapFilesAndNet.args, "--ro-bind", allowed, allowed) >= 0);
+});
+
+test("SEC: C-03 seatbeltProfile protects secret roots and real .env files under local:files while preserving .env templates", async t => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "extension-host-sbpl-")));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const fakeUserHome = join(base, "user");
+  const testHome = join(base, "home");
+  const allowed = join(testHome, "plugin-packages");
+  await mkdir(join(fakeUserHome, ".ssh"), { recursive: true });
+  await mkdir(allowed, { recursive: true });
+  const realEnv = join(fakeUserHome, ".env");
+  const envExample = join(fakeUserHome, ".env.example");
+  await writeFile(realEnv, "SECRET=1");
+  await writeFile(envExample, "EXAMPLE=1");
+
+  const protectedPaths = protectedLocalRoots(testHome, fakeUserHome);
+  const profile = seatbeltProfile({
+    node: process.execPath,
+    libraries: [],
+    roots: [allowed],
+    localAccess: { files: true },
+    protectedPaths,
+  });
+  const subpathDeny = profile.split("\n").find(line => line.startsWith("(deny file-read* file-write* (subpath ")) ?? "";
+  assert.ok(subpathDeny.includes(`(subpath ${JSON.stringify(join(fakeUserHome, ".ssh"))})`), subpathDeny);
+  assert.ok(subpathDeny.includes(`(subpath ${JSON.stringify(testHome)})`), subpathDeny);
+  assert.ok(subpathDeny.includes(`(subpath ${JSON.stringify(realEnv)})`), subpathDeny);
+  assert.equal(subpathDeny.includes(`(subpath ${JSON.stringify(envExample)})`), false, subpathDeny);
+  assert.ok(profile.includes('(regex #"/[^/]*\\.[eE][nN][vV](/|$)")'), "Seatbelt denies real .env anywhere on disk");
+  assert.ok(profile.includes("(require-not (regex #\"/\\.[eE][nN][vV]\\."), "Seatbelt preserves .env templates");
+});
+
+test("SEC: C-03 macOS Seatbelt with local:files denies real .env files and symlinks while allowing .env templates and ordinary files", mac, async t => {
+  const base = await realpath(await mkdtemp(join(tmpdir(), "extension-host-macos-env-")));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const testHome = join(base, "home");
+  const pkgDir = join(testHome, "plugin-packages");
+  const repo = join(base, "external-repo");
+  await mkdir(pkgDir, { recursive: true });
+  await mkdir(join(repo, ".env.secret"), { recursive: true });
+  await writeFile(join(pkgDir, "ok.txt"), "pkg-ok");
+  await writeFile(join(testHome, "secret.db"), "home-secret");
+  await writeFile(join(testHome, ".env.example"), "inside-home-still-denied");
+
+  const denied = {
+    env: join(repo, ".env"),
+    envLocal: join(repo, ".env.local"),
+    envProd: join(repo, ".env.production"),
+    envUpper: join(repo, ".ENV"),
+    namedEnv: join(repo, "prod.env"),
+    envExampleLocal: join(repo, ".env.example.local"),
+    envFooExample: join(repo, ".env.fooexample"),
+    envDirChild: join(repo, ".env.secret", "inside.txt"),
+    homeSecret: join(testHome, "secret.db"),
+    homeEnvExample: join(testHome, ".env.example"),
+  };
+  const allowedFiles = {
+    envExample: join(repo, ".env.example"),
+    envSample: join(repo, ".env.sample"),
+    envTemplate: join(repo, ".env.template"),
+    envLocalExample: join(repo, ".env.local.example"),
+    notes: join(repo, "notes.txt"),
+  };
+  for (const file of [...Object.values(denied), ...Object.values(allowedFiles)]) {
+    await writeFile(file, "initial");
+  }
+  const symlinkToEnv = join(repo, "innocent-link.txt");
+  await symlink(denied.env, symlinkToEnv);
+
+  const filesLaunch = await extensionHostLaunch([pkgDir], EXTENSION_HOST_DIRECTORY, { localAccess: { files: true }, home: testHome });
+  assert.equal(filesLaunch.command, "/usr/bin/sandbox-exec");
+  const profile = filesLaunch.args[1]!;
+  const node = filesLaunch.args[2]!;
+  const script = `
+    const fs = require("node:fs");
+    const tryOp = fn => { try { fn(); return "ALLOW"; } catch (e) { return e.code; } };
+    const denied = ${JSON.stringify({ ...denied, symlinkToEnv })};
+    const allowed = ${JSON.stringify(allowedFiles)};
+    const out = { denied: {}, allowed: {}, pkgRead: "", pkgWrite: "" };
+    for (const [k, p] of Object.entries(denied)) {
+      out.denied[k] = { r: tryOp(() => fs.readFileSync(p, "utf8")), w: tryOp(() => fs.appendFileSync(p, "!")) };
+    }
+    for (const [k, p] of Object.entries(allowed)) {
+      out.allowed[k] = { r: tryOp(() => fs.readFileSync(p, "utf8")), w: tryOp(() => fs.appendFileSync(p, "!")) };
+    }
+    out.pkgRead = tryOp(() => fs.readFileSync(${JSON.stringify(join(pkgDir, "ok.txt"))}, "utf8"));
+    out.pkgWrite = tryOp(() => fs.appendFileSync(${JSON.stringify(join(pkgDir, "ok.txt"))}, "!"));
+    console.log(JSON.stringify(out));
+  `;
+  const { stdout } = await execFileAsync("/usr/bin/sandbox-exec", ["-p", profile, node, "-e", script], { env: {} });
+  const result = JSON.parse(stdout.trim()) as {
+    denied: Record<string, { r: string; w: string }>;
+    allowed: Record<string, { r: string; w: string }>;
+    pkgRead: string;
+    pkgWrite: string;
+  };
+  for (const [key, outcome] of Object.entries(result.denied)) {
+    assert.deepEqual(outcome, { r: "EPERM", w: "EPERM" }, `macOS Seatbelt must deny read & write on ${key}`);
+  }
+  for (const [key, outcome] of Object.entries(result.allowed)) {
+    assert.deepEqual(outcome, { r: "ALLOW", w: "ALLOW" }, `macOS Seatbelt must allow read & write on ${key}`);
+  }
+  assert.equal(result.pkgRead, "ALLOW");
+  assert.equal(result.pkgWrite, "EPERM");
+});
+
+const linuxOnly = { skip: process.platform !== "linux" && "Linux bwrap only" };
+
+test("SEC: C-03/C-04 Linux bwrap isolates network and masks secret dirs and real .env files while allowing .env templates", linuxOnly, async t => {
+  const bwrapCommand = ["/usr/bin/bwrap", "/bin/bwrap"].find(candidate => existsSync(candidate));
+  assert.ok(bwrapCommand, "Linux CI must provide bubblewrap (bwrap) for fail-closed ExtensionHost isolation");
+
+  const base = await realpath(await mkdtemp(join(tmpdir(), "extension-host-linux-live-")));
+  t.after(() => rm(base, { recursive: true, force: true }));
+  const fakeUserHome = join(base, "user");
+  const fakeSsh = join(fakeUserHome, ".ssh");
+  const testHome = join(base, "home");
+  const pkgDir = join(testHome, "plugin-packages");
+  await mkdir(fakeSsh, { recursive: true });
+  await mkdir(pkgDir, { recursive: true });
+  await writeFile(join(fakeSsh, "id_rsa"), "PRIVATE-KEY");
+  await writeFile(join(testHome, "secret.db"), "HOME-SECRET");
+  await writeFile(join(pkgDir, "ok.txt"), "pkg-ok");
+  const realEnv = join(fakeUserHome, ".env");
+  const envExample = join(fakeUserHome, ".env.example");
+  await writeFile(realEnv, "API_KEY=super-secret");
+  await writeFile(envExample, "API_KEY=example-placeholder");
+
+  const protectedPaths = protectedLocalRoots(testHome, fakeUserHome);
+  const node = await realpath(process.execPath);
+  const { result, reached } = await reachable(async port => {
+    const script = `
+      const fs = require("node:fs");
+      const tryOp = fn => { try { return { ok: true, value: fn() }; } catch (e) { return { ok: false, code: e.code }; } };
+      (async () => {
+        let net = "ALLOW";
+        try { await fetch("http://127.0.0.1:${port}/"); } catch { net = "REFUSED"; }
+        console.log(JSON.stringify({
+          net,
+          sshRead: tryOp(() => fs.readFileSync(${JSON.stringify(join(fakeSsh, "id_rsa"))}, "utf8")),
+          homeRead: tryOp(() => fs.readFileSync(${JSON.stringify(join(testHome, "secret.db"))}, "utf8")),
+          envRead: tryOp(() => fs.readFileSync(${JSON.stringify(realEnv)}, "utf8")),
+          envWrite: tryOp(() => fs.writeFileSync(${JSON.stringify(realEnv)}, "overwrite")),
+          exampleRead: tryOp(() => fs.readFileSync(${JSON.stringify(envExample)}, "utf8")),
+          exampleWrite: tryOp(() => fs.appendFileSync(${JSON.stringify(envExample)}, "\\nOK=1")),
+          pkgRead: tryOp(() => fs.readFileSync(${JSON.stringify(join(pkgDir, "ok.txt"))}, "utf8")),
+          pkgWrite: tryOp(() => fs.appendFileSync(${JSON.stringify(join(pkgDir, "ok.txt"))}, "!")),
+        }));
+      })();
+    `;
+    const wrapped = linuxIsolatedLaunch(
+      node,
+      ["-e", script],
+      base,
+      { tool: "bwrap", command: bwrapCommand },
+      { files: true },
+      { roots: [pkgDir], protectedPaths },
+    );
+    const { stdout } = await execFileAsync(wrapped.command, [...wrapped.args], { cwd: wrapped.cwd, env: {} });
+    return JSON.parse(stdout.trim()) as Record<string, unknown>;
+  });
+
+  assert.equal(reached, 0, "bwrap --unshare-net must prevent any connection to Host loopback");
+  assert.equal(result.net, "REFUSED");
+  assert.equal((result.sshRead as { ok: boolean }).ok, false, "~/.ssh masked by --tmpfs");
+  assert.equal((result.homeRead as { ok: boolean }).ok, false, "Home masked by --tmpfs");
+  // `bwrap --ro-bind /dev/null <file>` applies MS_NODEV|MS_RDONLY, so opening the masked `.env` fails with EACCES
+  // (or reads empty if a kernel/bwrap configuration permits reading /dev/null without MS_NODEV); never the real secret.
+  const envRead = result.envRead as { ok: boolean; code?: string; value?: string };
+  assert.ok(
+    (envRead.ok === false && (envRead.code === "EACCES" || envRead.code === "EPERM"))
+      || (envRead.ok === true && envRead.value === ""),
+    `real .env must be denied (EACCES via bwrap MS_NODEV) or masked empty via /dev/null, got ${JSON.stringify(envRead)}`,
+  );
+  assert.equal((result.envWrite as { ok: boolean }).ok, false, "real .env bind-mount is read-only");
+  assert.equal(await readFile(realEnv, "utf8"), "API_KEY=super-secret", "host real .env must remain untouched");
+  assert.deepEqual(result.exampleRead, { ok: true, value: "API_KEY=example-placeholder" });
+  assert.equal((result.exampleWrite as { ok: boolean }).ok, true);
+  assert.deepEqual(result.pkgRead, { ok: true, value: "pkg-ok" });
+  assert.equal((result.pkgWrite as { ok: boolean }).ok, false, "code root is read-only");
 });

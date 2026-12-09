@@ -7,13 +7,22 @@
  * Uses file-level Chrome reuse (`sharedGoalChrome`) and zero sleeps >= 500ms.
  */
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { capability, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey, type PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { PluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import {
+  molisWorkHostProjectReference,
+  pluginBindingScope,
+  readOriginalFile,
+  registerOriginalFile,
+  releaseOriginalFile,
+  withConnectorConnections,
+} from "@molis-ai/molis-work-app-local-host";
 import { LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { codeBundle, packageAuthor } from "./fixtures/code-package.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
@@ -310,7 +319,7 @@ async function openInstallHarness(t: TestContext) {
   return { browser, child, web, projectId, homeDirectory, host: browser.localHost, ask, answer, waitSheetReady, pressControl, captureShot, overview, runAction, humanPermCaller };
 }
 
-test("SLIM-07 SLIM-08 1-step workbench install sheet keeps UUID partition data and lasting grants across uninstall and reinstall", { timeout: 120_000 }, async t => {
+test("SLIM-03 SLIM-07 SLIM-08 1-step workbench install sheet keeps UUID partition data, lasting grants, original file registrations, and account bindings across uninstall and reinstall", { timeout: 120_000 }, async t => {
   const h = await openInstallHarness(t);
   if (!h) return;
   const publisher = packageAuthor("ledger-studio");
@@ -333,13 +342,26 @@ test("SLIM-07 SLIM-08 1-step workbench install sheet keeps UUID partition data a
   const before = await h.runAction<{ rows: Array<{ id: string; body: string }>; file: string | null }>(PREDECESSOR_UUID, "notes.read");
   assert.deepEqual(before, { rows: [{ id: "n1", body: "Kept across reinstall" }], file: "file:Kept across reinstall" });
 
+  // Register an original file and bind an installation slot + per-record slot under PREDECESSOR_UUID (SLIM-03).
+  const originalPath = join(h.homeDirectory, "kept-original.txt");
+  await writeFile(originalPath, "original bytes across reinstall");
+  const originalKey = { plugin_id: PREDECESSOR_UUID, install_id: PREDECESSOR_UUID, project_id: h.projectId, record_key: "doc-1" };
+  await registerOriginalFile(h.homeDirectory, originalKey, originalPath, async () => {});
+  const connection = withConnectorConnections(h.homeDirectory, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: randomUUID() }));
+  const installSlotScope = pluginBindingScope({ install_id: PREDECESSOR_UUID });
+  const recordSlotScope = pluginBindingScope({ install_id: PREDECESSOR_UUID, project_id: h.projectId, record_key: "rec-1" });
+  withConnectorConnections(h.homeDirectory, store => {
+    store.bind({ scopeId: installSlotScope, pluginId: PREDECESSOR_UUID, slotId: "account", serviceId: "github", connectionId: connection.connection_id });
+    store.bind({ scopeId: recordSlotScope, pluginId: PREDECESSOR_UUID, slotId: "feed", serviceId: "github", connectionId: connection.connection_id });
+  });
+
   // Verify lasting grant recorded in UnifiedPermissionService.
   const perms = h.host.permissions!.service;
   const subjectKey = pluginSubjectKey(PREDECESSOR_UUID);
   const grantsBefore = (await perms.listGrants(person(h.projectId), { subjectKey })).items;
   assert.ok(grantsBefore.some(g => g.capability === capability.service("terminal:run") && g.effect === "allow"), "install records lasting terminal:run grant");
 
-  // Uninstall keeping data: plugin leaves active list, while lasting grants are NEVER cleared (Decision 70).
+  // Uninstall keeping data: plugin leaves active list, while lasting grants, original files, and account bindings are NEVER cleared (Decision 70 / SLIM-03).
   const installedRow = (await h.overview()).plugins.find(row => row.plugin_id === PREDECESSOR_UUID)!;
   assert.ok(installedRow?.uninstall_target);
   await h.web.post(`/projects/${h.projectId}/api/plugin-trust/installed/uninstall`, {
@@ -348,8 +370,11 @@ test("SLIM-07 SLIM-08 1-step workbench install sheet keeps UUID partition data a
   assert.equal((await h.overview()).plugins.some(row => row.plugin_id === PREDECESSOR_UUID && row.state !== "uninstalled"), false);
   const grantsAfterUninstall = (await perms.listGrants(person(h.projectId), { subjectKey })).items;
   assert.ok(grantsAfterUninstall.some(g => g.capability === capability.service("terminal:run") && g.effect === "allow"), "Decision 70: uninstall never clears lasting grants");
+  assert.equal((await readOriginalFile(h.homeDirectory, originalKey)).toString("utf8"), "original bytes across reinstall", "SLIM-03: uninstall preserves original file registration");
+  assert.equal(withConnectorConnections(h.homeDirectory, store => store.binding(installSlotScope, PREDECESSOR_UUID, "account"))?.connection_id, connection.connection_id, "SLIM-03: uninstall preserves installation slot binding");
+  assert.equal(withConnectorConnections(h.homeDirectory, store => store.binding(recordSlotScope, PREDECESSOR_UUID, "feed"))?.connection_id, connection.connection_id, "SLIM-03: uninstall preserves per-record binding");
 
-  // Reinstall same UUID (identical or updated content) via install sheet: recovers partition DB & owner files seamlessly.
+  // Reinstall same UUID (identical or updated content) via install sheet: recovers partition DB, owner files, original file registrations, and account bindings seamlessly.
   await h.ask("reinstall-same-uuid", makePredecessorBundle(publisher, "Reinstalled build"));
   await h.waitSheetReady("review");
   await h.pressControl("confirm");
@@ -358,6 +383,19 @@ test("SLIM-07 SLIM-08 1-step workbench install sheet keeps UUID partition data a
 
   const afterReinstall = await h.runAction<{ rows: Array<{ id: string; body: string }>; file: string | null }>(PREDECESSOR_UUID, "notes.read");
   assert.deepEqual(afterReinstall, before, "same UUID recovers partition DB rows and owner files intact after reinstall");
+  assert.equal((await readOriginalFile(h.homeDirectory, originalKey)).toString("utf8"), "original bytes across reinstall", "SLIM-03: reinstall same UUID preserves original file readability");
+  assert.equal(withConnectorConnections(h.homeDirectory, store => store.binding(installSlotScope, PREDECESSOR_UUID, "account"))?.connection_id, connection.connection_id, "SLIM-03: reinstall same UUID preserves installation slot binding");
+  assert.equal(withConnectorConnections(h.homeDirectory, store => store.binding(recordSlotScope, PREDECESSOR_UUID, "feed"))?.connection_id, connection.connection_id, "SLIM-03: reinstall same UUID preserves per-record binding");
+
+  // Explicit revocation/unbind clears them cleanly.
+  await releaseOriginalFile(h.homeDirectory, originalKey, async () => {});
+  await assert.rejects(readOriginalFile(h.homeDirectory, originalKey), { code: "material.original.not_registered" });
+  withConnectorConnections(h.homeDirectory, store => {
+    store.unbind(installSlotScope, PREDECESSOR_UUID, "account");
+    store.unbind(recordSlotScope, PREDECESSOR_UUID, "feed");
+  });
+  assert.equal(withConnectorConnections(h.homeDirectory, store => store.binding(installSlotScope, PREDECESSOR_UUID, "account")), null);
+  assert.equal(withConnectorConnections(h.homeDirectory, store => store.binding(recordSlotScope, PREDECESSOR_UUID, "feed")), null);
 });
 
 test("S14 S-predecessor-read supersedes migration reads predecessor DB & files read-only via explicit consent and enforces C-09/C-10/C-12", { timeout: 120_000 }, async t => {

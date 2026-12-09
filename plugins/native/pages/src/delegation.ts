@@ -20,5 +20,5 @@ export const pagesDelegations = {
     { key: "associate", title_text: { key: "pages.delegation.associate" }, title: "关联目标", fields: ["goal_id"], targets: ["document", "goal"], when: "always" },
   ], control_fields: [] },
   delete: { targets: [document], operations: [{ key: "delete", title_text: { key: "pages.delegation.delete" }, title: "删除文档及评论", fields: [], targets: ["document"], when: "always" }], control_fields: [] },
-  discard: { targets: [document], operations: [{ key: "discard", title_text: { key: "pages.delegation.discard" }, title: "撤销新建并删除文档及评论", fields: [], targets: ["document"], when: "always" }], control_fields: ["expected_version"] },
+  discard: { targets: [document], operations: [{ key: "discard", title_text: { key: "pages.delegation.discard" }, title: "撤销新建并删除文档及评论", fields: [], targets: ["document"], when: "always" }], control_fields: ["creation_token"] },
 } satisfies Readonly<Record<string, ActionDelegationDeclaration>>;

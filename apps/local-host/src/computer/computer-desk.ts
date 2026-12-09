@@ -4,6 +4,7 @@ import { capability, subjectKeyOf, type PermissionRevokedEvent } from "@molis-ai
 import type { HostSurfaceContext, HostSurfaceDriver, HostSurfaceRefusal, HostSurfaceRoundEnd } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import type { ComputerActivity, ComputerControlMode, ComputerState } from "@molis-ai/molis-work-contracts/services/computer";
 import { defaultSelfPids, isMolisApp, isSelfProcess } from "./app-tiers.js";
+import type { DesktopActionRiskAssessor } from "./computer-action-risk.js";
 import { refused } from "./computer-errors.js";
 import { ComputerDriver, type AppState, type DeskContext, type Target } from "./computer-driver.js";
 import type { ComputerRecords } from "./computer-records.js";
@@ -24,6 +25,8 @@ interface ComputerDeskOptions {
   readonly selfPids?: () => readonly number[];
   /** Subscribe to committed UPS revocations so revoking desktop control or the active target app triggers `panicStop()` immediately (`C-09`). */
   readonly onRevoked?: (listener: (event: PermissionRevokedEvent) => void) => () => void;
+  /** AI risk assessor for desktop actions (C-08, Decision 88 / Ruling 28 D9). */
+  readonly assessActionRisk?: DesktopActionRiskAssessor;
 }
 
 /**
@@ -44,6 +47,7 @@ export class ComputerDesk implements DeskContext {
   private takeoverCount = 0;
   private lastPersonMove = 0;
   private readonly produced: string[] = [];
+  private readonly assessAborts = new Set<AbortController>();
   private readonly listeners = new Set<(state: ComputerState) => void>();
   private readonly frameListeners = new Set<(png: Buffer) => void>();
   private readonly contexts = new WeakMap<HostSurfaceContext, { readonly run_id: string | null; readonly project_id: string | null; readonly goal: string }>();
@@ -55,13 +59,34 @@ export class ComputerDesk implements DeskContext {
   // DeskContext data access (fields and arrows, not methods: the look-and-act side reads the desk's state through these).
   readonly helper: ComputerHelper;
   readonly settings: ComputerSettings;
+  readonly assessActionRisk?: DesktopActionRiskAssessor;
 
   constructor(private readonly options: ComputerDeskOptions) {
     this.helper = options.helper;
     this.settings = options.settings;
+    this.assessActionRisk = options.assessActionRisk
+      ? async (input, request) => {
+        const controller = new AbortController();
+        this.assessAborts.add(controller);
+        const signal = request?.signal ? AbortSignal.any([request.signal, controller.signal]) : controller.signal;
+        try {
+          return await options.assessActionRisk!(input, {
+            signal,
+            ...(request?.beforeDispatch ? { beforeDispatch: request.beforeDispatch } : {}),
+          });
+        } finally {
+          this.assessAborts.delete(controller);
+        }
+      }
+      : undefined;
     this.unsubscribe = options.helper.on(event => this.heard(event));
     this.unsubscribeRevoked = options.onRevoked?.(event => this.revoked(event)) ?? (() => {});
     this.surfaceDriver = new ComputerDriver(this);
+  }
+
+  private abortAssessments(reason: Error): void {
+    for (const controller of [...this.assessAborts]) controller.abort(reason);
+    this.assessAborts.clear();
   }
 
   private revoked(event: PermissionRevokedEvent): void {
@@ -106,7 +131,7 @@ export class ComputerDesk implements DeskContext {
     this.changed();
   };
 
-  pauseForPerson = (): void => { this.mode = "paused"; this.pausedReason = "person-input"; this.activityNow = null; this.changed(); };
+  pauseForPerson = (): void => { this.mode = "paused"; this.pausedReason = "person-input"; this.activityNow = null; this.abortAssessments(refused("person-present", "用户动了鼠标或键盘，助理暂停")); this.changed(); };
 
   // ── state the person sees ────────────────────────────────────────────────
 
@@ -161,14 +186,15 @@ export class ComputerDesk implements DeskContext {
   selfPids = (): readonly number[] => [...new Set([...defaultSelfPids(), ...(this.options.selfPids?.() ?? [])])];
 
   /** The person pauses the Assistant's use of the computer; every look and action is refused until they hand it back. */
-  pause(): void { this.mode = "paused"; this.pausedReason = "person"; this.activityNow = null; this.changed(); }
-  takeOver(): void { this.mode = "taken-over"; this.pausedReason = "person"; this.takeoverCount += 1; this.activityNow = null; this.changed(); }
+  pause(): void { this.mode = "paused"; this.pausedReason = "person"; this.activityNow = null; this.abortAssessments(refused("person-present", "用户已暂停电脑控制")); this.changed(); }
+  takeOver(): void { this.mode = "taken-over"; this.pausedReason = "person"; this.takeoverCount += 1; this.activityNow = null; this.abortAssessments(refused("person-present", "用户已接手电脑")); this.changed(); }
   /** C-07 panic stop: immediately interrupts desktop control, invalidates prior observations, and stops helper monitoring. */
   panicStop(): void {
     this.mode = "taken-over";
     this.pausedReason = "person";
     this.takeoverCount += 1;
     this.activityNow = null;
+    this.abortAssessments(refused("person-present", "用户触发紧急停止"));
     if (this.lease) this.lease.monitoredGeneration = undefined;
     const generation = ++this.monitorGeneration;
     void this.options.helper.call("monitor", { on: false }, undefined, () => {
@@ -190,6 +216,7 @@ export class ComputerDesk implements DeskContext {
   release(control: HostSurfaceContext, ended?: HostSurfaceRoundEnd): void {
     this.contexts.delete(control);
     if (this.lease?.control !== control) return;
+    this.abortAssessments(refused("driver-unavailable", "原轮次的电脑已释放"));
     const record = this.lease.record_id ? this.options.records.get(this.lease.record_id) : null;
     if (record) {
       const unfinished = record.steps.filter(step => step.kind === "refused" || step.kind === "failed" || step.kind === "declined").map(step => step.summary);
@@ -321,7 +348,7 @@ export class ComputerDesk implements DeskContext {
     if (this.lease?.record_id) this.options.records.step(this.lease.record_id, { kind: "note", app: this.targetApp ? { bundle_id: this.targetApp.bundle_id, name: this.targetApp.name } : null, summary });
   }
 
-  close(): void { this.closed = true; this.monitorGeneration++; this.unsubscribe(); this.unsubscribeRevoked(); this.listeners.clear(); this.frameListeners.clear(); }
+  close(): void { this.closed = true; this.monitorGeneration++; this.abortAssessments(refused("driver-unavailable", "电脑服务已关闭")); this.unsubscribe(); this.unsubscribeRevoked(); this.listeners.clear(); this.frameListeners.clear(); }
 }
 
 function problemMessage(code: string): string {

@@ -7,8 +7,6 @@ const goals_event_agreement = defineErrorCodes("goals.event_agreement", {
   invalid_change: "invalid",
   no_changes: "invalid",
   outcome_required: "invalid",
-  stale_config_version: "conflict",
-  stale_version: "conflict",
   unauthorized_change: "invalid",
 });
 
@@ -17,7 +15,6 @@ const goals_event_closure = defineErrorCodes("goals.event_closure", {
   expected_agreement_version_required: "invalid",
   expected_config_version_required: "invalid",
   invalid_kind: "invalid",
-  stale_version: "conflict",
 });
 
 const goals_event_concern = defineErrorCodes("goals.event_concern", {
@@ -66,7 +63,6 @@ const goals_event_progress = defineErrorCodes("goals.event_progress", {
   future_cursor: "invalid",
   invalid_cursor: "invalid",
   invalid_source: "invalid",
-  stale_goal: "conflict",
   summary_required: "invalid",
 });
 
@@ -86,14 +82,11 @@ export const stateErrors = {
   "goals.event_agreement.invalid_change": goals_event_agreement.invalid_change,
   "goals.event_agreement.no_changes": goals_event_agreement.no_changes,
   "goals.event_agreement.outcome_required": goals_event_agreement.outcome_required,
-  "goals.event_agreement.stale_config_version": goals_event_agreement.stale_config_version,
-  "goals.event_agreement.stale_version": goals_event_agreement.stale_version,
   "goals.event_agreement.unauthorized_change": goals_event_agreement.unauthorized_change,
   "goals.event_closure.cancelled": goals_event_closure.cancelled,
   "goals.event_closure.expected_agreement_version_required": goals_event_closure.expected_agreement_version_required,
   "goals.event_closure.expected_config_version_required": goals_event_closure.expected_config_version_required,
   "goals.event_closure.invalid_kind": goals_event_closure.invalid_kind,
-  "goals.event_closure.stale_version": goals_event_closure.stale_version,
   "goals.event_concern.accept_requires_user_decision": goals_event_concern.accept_requires_user_decision,
   "goals.event_concern.cross_goal_reference": goals_event_concern.cross_goal_reference,
   "goals.event_concern.cited_subject_invalid": goals_event_concern.cited_subject_invalid,
@@ -130,7 +123,6 @@ export const stateErrors = {
   "goals.event_progress.future_cursor": goals_event_progress.future_cursor,
   "goals.event_progress.invalid_cursor": goals_event_progress.invalid_cursor,
   "goals.event_progress.invalid_source": goals_event_progress.invalid_source,
-  "goals.event_progress.stale_goal": goals_event_progress.stale_goal,
   "goals.event_progress.summary_required": goals_event_progress.summary_required,
   "goals.event_resume.already_open": goals_event_resume.already_open,
   "goals.event_resume.not_resumable": goals_event_resume.not_resumable,

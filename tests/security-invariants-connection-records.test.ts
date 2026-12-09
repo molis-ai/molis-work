@@ -29,7 +29,7 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 const BAD_KEYS: readonly unknown[] = ["", "a/b", "a:b", "line\nbreak", "tab\there", "del\u007f", "x".repeat(129), 7, null];
 
 const manifest = {
-  plugin_uuid: PLUGIN, version: "1.0.0", name: "Connection records", kind: "app",
+  plugin_uuid: PLUGIN, name: "Connection records", kind: "app",
   publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [{ permission: "connections:use", reason: "连接服务测试声明" }],
   capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -331,13 +331,13 @@ test("S-71 RAC-470 deleting a project removes its per_record bindings, of every 
   assert.equal(withConnectorConnections(home, store => store.get(connection.connection_id))?.connection_id, connection.connection_id, "the account itself stays");
 });
 
-test("S-71 RAC-471 an installation's per_record bindings in one project are matched on the separators: never another installation's or project's", async t => {
+test("S-71 RAC-471 a project's per_record bindings are matched on the separators: never another project's or installation slot", async t => {
   const home = await mkdtemp(join(tmpdir(), "connection-records-install-")); t.after(() => rm(home, { recursive: true, force: true }));
   const connection = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub", token: BEARER_VALUE }));
   const rows = [[INSTALL, "p-1"], [`${INSTALL}x`, "p-1"], [INSTALL, "p-10"], [INSTALL, "p"]].map(([install_id, project_id]) => pluginBindingScope({ install_id: install_id!, project_id: project_id!, record_key: "src-1" }));
   for (const scope of [...rows, pluginBindingScope({ install_id: INSTALL })]) withConnectorConnections(home, store => store.bind({ scopeId: scope, pluginId: PLUGIN, slotId: "feed", serviceId: "github", connectionId: connection.connection_id }));
-  assert.equal(withConnectorConnections(home, store => store.forgetInstallationProjectBindings(INSTALL, "p-1")), 1);
-  assert.equal(withConnectorConnections(home, store => store.forgetInstallationProjectBindings(INSTALL, "p/1")), 0, "an id no scope can hold matches nothing");
+  assert.equal(withConnectorConnections(home, store => store.forgetProjectBindings("p-1")), 2);
+  assert.equal(withConnectorConnections(home, store => store.forgetProjectBindings("p/1")), 0, "an id no scope can hold matches nothing");
   const left = [...rows, pluginBindingScope({ install_id: INSTALL })].filter(scope => withConnectorConnections(home, store => store.binding(scope, PLUGIN, "feed")) !== null);
-  assert.deepEqual(left, [...rows.slice(1), pluginBindingScope({ install_id: INSTALL })]);
+  assert.deepEqual(left, [...rows.slice(2), pluginBindingScope({ install_id: INSTALL })]);
 });

@@ -2,6 +2,7 @@ import { ActionError, type ActionLocale } from "@molis-ai/molis-work-contracts/p
 import type { PluginDefinition, PluginInstanceRecord, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { createPluginBackgroundClient, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { onHomePermissionRevoked } from "./permission-host.js";
 import { runBackgroundWorkIn } from "./ui-locale-memory.js";
 import { outlivesCall } from "./extension-host/handle-lifetimes.js";
 
@@ -34,6 +35,7 @@ export function pluginBackgroundFor(definition: PluginDefinition, context: Plugi
     installationPermissions: definition.manifest.permissions.map(row => row.permission), withLocale,
     ...(declarations.length ? { jobs: { declarations, activation: jobs.activation ?? context, actor_id: jobs.actor_id, plugin_uuid: definition.manifest.plugin_uuid, ...(jobs.project_id ? { project_id: jobs.project_id } : {}),
       assertInstallationCurrent: installationCheck(jobs.record),
+      ...(home ? { subscribe: (onChange: () => void) => onHomePermissionRevoked(home, () => onChange()) } : {}),
       // Each job is an operation of its own: the call records name it, never the call that kept it.
       operation: run => withCallId(newCallId(), () => withLocale ? withLocale(run) : run()) } } : {}) });
   // A run and a kept job are the activation's, not the call's that made them: a plugin in the ExtensionHost cancels them from a later call.

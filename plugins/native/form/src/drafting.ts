@@ -15,7 +15,7 @@ import { FORM_DRAFT_QUESTIONS } from "./prompts.js";
  * model only asks choice questions: that is what every question card draws today.
  */
 export interface FormDraftRequest { id: string; prompt: string; interaction?: { interaction_id: string; values: unknown } }
-export type FormDraftResult = { status: "done"; form: FormRecord } | { status: "needs_input"; interaction: InteractionRequest };
+export type FormDraftResult = { status: "done"; form: FormRecord; raw_reply?: string } | { status: "needs_input"; interaction: InteractionRequest };
 
 const string = { type: "string" }, bool = { type: "boolean" }, index = { type: "integer", minimum: 0 };
 const askedQuestion = { type: "object", properties: { index, id: string, prompt: string, type: { const: "choice" }, required: bool, multiple: bool, allow_other: bool,
@@ -26,7 +26,7 @@ export const FORM_DRAFT_INPUT_SCHEMA = { type: "object", properties: { id: { typ
   prompt: { type: "string" }, interaction: { type: "object", properties: { interaction_id: { type: "string", minLength: 1, maxLength: 200 }, values: { type: "object" } },
     required: ["interaction_id", "values"] } }, required: ["id", "prompt"] };
 /** Done with the form as it now is (`form`), or the questions to answer first (`interaction`). One object, so an MCP tool returns it as it is. */
-export const formDraftOutputSchema = (record: Record<string, unknown>) => ({ type: "object", properties: { status: { enum: ["done", "needs_input"] }, form: record,
+export const formDraftOutputSchema = (record: Record<string, unknown>) => ({ type: "object", properties: { status: { enum: ["done", "needs_input"] }, form: record, raw_reply: string,
   interaction: { type: "object", properties: { interaction_id: string, why: string, note: string, questions: { type: "array", items: askedQuestion } },
     required: ["interaction_id", "why", "questions"] } }, required: ["status"] });
 const KEPT = 32, LIFETIME_MS = 24 * 60 * 60 * 1000;
@@ -124,7 +124,7 @@ export function createFormDrafting(ports: FormDraftPorts) {
   return {
     /** Drops an answered question set once its questions are stored. Until then the same card can be sent again. */
     forget(id: string | undefined) { if (id) kept.delete(id); },
-    async draft(input: FormDraftRequest, form: FormRecord, call: { signal?: AbortSignal; beforeEffect(): Promise<void> }): Promise<FormDraftResult | { status: "drafted"; questions: FormQuestionInput[] }> {
+    async draft(input: FormDraftRequest, form: FormRecord, call: { signal?: AbortSignal; beforeEffect(): Promise<void> }): Promise<FormDraftResult | { status: "drafted"; questions: FormQuestionInput[]; raw_reply?: string }> {
       forget();
       const prior = input.interaction ? answered(input, form) : null;
       const request = prior ? prior.row.prompt : input.prompt.trim();
@@ -132,9 +132,15 @@ export function createFormDrafting(ports: FormDraftPorts) {
       // The form's own questions stay on this computer: only the request and the answers go to the model.
       const answers = prior ? [...prior.row.earlier, ...heard(prior.row.questions, prior.answers)] : [];
       const data = { request, ...(answers.length ? { answers } : {}) };
-      const reply = parsed(await ports.completeText(instructed(FORM_DRAFT_QUESTIONS, fencedMaterials(data, "FORM_" + crypto.randomUUID().replaceAll("-", ""))), { signal: call.signal, beforeDispatch: call.beforeEffect }));
+      const raw = await ports.completeText(instructed(FORM_DRAFT_QUESTIONS, fencedMaterials(data, "FORM_" + crypto.randomUUID().replaceAll("-", ""))), { signal: call.signal, beforeDispatch: call.beforeEffect });
       call.signal?.throwIfAborted();
-      if (!reply) throw formErrors.invalid("模型没有返回有效题目，请调整提示后重试");
+      const reply = parsed(raw);
+      if (!reply) {
+        const preserved = raw.trim();
+        if (!preserved) throw formErrors.invalid("模型没有返回有效题目，请调整提示后重试");
+        // Non-interference (P1-07 / plugins-04): keep paid non-JSON model output as an editable draft rather than discarding it.
+        return { status: "drafted", questions: [{ type: "text", title: preserved, required: false }], raw_reply: preserved };
+      }
       if (reply.status === "needs_input") {
         // Asked again after an answer: shown like the first time, and what was answered before goes along with the next answer.
         const questions = asked(reply.questions), interaction_id = `draft-${crypto.randomUUID()}`;

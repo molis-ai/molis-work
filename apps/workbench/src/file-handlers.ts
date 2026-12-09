@@ -62,13 +62,6 @@ export function matchesMimePattern(pattern: string, mimeType: string): boolean {
   return false;
 }
 
-function supportsMode(handler: PluginFileHandlerDeclaration, mode: FileHandlerMode): boolean {
-  if (mode === "preview") return Boolean(handler.preview_view);
-  if (mode === "import") return Boolean(handler.import_action);
-  if (mode === "export") return Boolean(handler.export_action);
-  return Boolean(handler.preview_view || handler.import_action || handler.export_action);
-}
-
 /**
  * Returns every plugin `file_handlers` entry matching `file` (by extension and/or MIME type) and `mode`,
  * preserving plugin directory order so the caller can dispatch directly or let the person pick when multiple plugins match.
@@ -90,7 +83,10 @@ export function matchFileHandlers(
     const pluginName = "name" in entry && typeof entry.name === "string" ? entry.name : undefined;
 
     for (const handler of handlers) {
-      if (!supportsMode(handler, mode)) continue;
+      if (mode === "preview" && !handler.preview_view) continue;
+      if (mode === "import" && !handler.import_action) continue;
+      if (mode === "export" && !handler.export_action) continue;
+      if (mode === "any" && !handler.preview_view && !handler.import_action && !handler.export_action) continue;
       const matchedBy: ("extension" | "mime_type")[] = [];
       if (ext && Array.isArray(handler.extensions) && handler.extensions.some((candidate: string) => candidate.toLowerCase() === ext)) {
         matchedBy.push("extension");

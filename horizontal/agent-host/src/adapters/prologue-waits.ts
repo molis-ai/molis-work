@@ -10,8 +10,12 @@ interface WaitSessions {
   title(sessionId: string): Promise<string>;
 }
 
-/** How long the Host's own waits (a round queued behind another) may last: a week, like a request between sessions. */
-export const APP_WAIT_MS = 7 * 24 * 60 * 60 * 1000;
+/**
+ * Decision 88 (Ruling 28 D8): waits and cross-session envelopes never expire on a 7-day platform wall clock; they wait until
+ * settled or explicitly cancelled. `@prologue/sdk` requires a finite `deadlineMs` timestamp that serializes as ISO-8601, so
+ * we supply a 100-year horizon (safe for `Date#toISOString` and bounded inside the SDK's 1-hour timer slices).
+ */
+export const UNBOUNDED_WAIT_HORIZON_MS = 100 * 365 * 24 * 60 * 60 * 1000;
 
 const iso = (ms: number) => new Date(ms).toISOString();
 /** A continuation (and its step) held for the person: the wait failed or expired, or its result needs reconciling. */
@@ -160,7 +164,7 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions) {
       const nowMs = await now();
       const armed = await runtime.waits.arm({ session, reason, by: "app", arrangement: {
         scope: { board: at.board, node: at.node, generation: step.generation }, on: [{ kind: "node", board: work.board, node: work.node }],
-        mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep", deadlineMs: nowMs + APP_WAIT_MS, autoContinue: true,
+        mode: "all", until: "success", onFailure: "block", onEarlyContinue: "keep", deadlineMs: nowMs + UNBOUNDED_WAIT_HORIZON_MS, autoContinue: true,
       } }, nowMs);
       // No round of this session runs now: the step waits (a running round would hand it over when it ends).
       if (!armed.already && nodeOf(at.board, at.node)?.state === "running") await runtime.boards.transition({ ref: boardRef(at.board), nodeId: at.node, to: "waiting" });

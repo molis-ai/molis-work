@@ -424,7 +424,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
   }
 
   async upgrade(pluginId: string, definition?: PluginDefinition, options?: Omit<Parameters<PluginRuntimeApi["upgrade"]>[0], "install_id" | "definition" | "deployment">): Promise<PluginSupervisorState> {
-    const { grants, assertCurrent, previousManifest } = options ?? {};
+    const { grants, assertCurrent } = options ?? {};
     assertCurrent?.();
     const prior = this.#entries.get(pluginId), entry = definition ? { ...prior, definition: platformDefinition(definition) } : prior;
     const refuse = (installId: string | null, code: string, message: string): PluginSupervisorState => prior
@@ -454,7 +454,7 @@ export class PluginSupervisor implements PluginHostLifecycle {
         install_id: current.install_id,
         definition: entry.definition,
         deployment: entry.deployment ?? "local",
-        ...(grants ? { grants } : {}), assertCurrent, previousManifest,
+        ...(grants ? { grants } : {}), assertCurrent,
       });
       const receipt = off ? await move() : await this.#startingWith(pluginId, grants ?? current.grants, move);
       assertCurrent?.();

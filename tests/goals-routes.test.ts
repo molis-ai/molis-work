@@ -92,20 +92,28 @@ test("PG094-09: each plugin-prefix path reaches the route the Manifest declares 
   assert.throws(() => at("GET", "/goals/%E0%A4%A/event-state"), URIError);
 });
 
-test("PG094-09: a Goals binding answers refusals with the shared error body and the status of its kind", async () => {
-  const { ports, invocations } = stubPorts({ "goals.history.read": null });
-  const refused = await binding("goals.create", ports).handle(request("POST", {}, { title: "目标", owner: "someone" }));
-  assert.equal(refused.status, 400);
-  assert.equal((refused.body as { code?: string }).code, "actions.input_invalid");
+test("PG094-09: a Goals binding answers refusals with the shared error body and ignores undeclared extra fields (plugins-14)", async () => {
+  const { ports, invocations } = stubPorts({
+    "goals.history.read": null,
+    "goals.create": { goal: { goal_id: "g-1", project_id: "p", title: "目标", outcome: "" }, observed_event_cursor: 1, replayed: false },
+    "goals.note": { event_id: "e-1" },
+  });
+  // Required-field refusal still returns 400.
+  const blankTitle = await binding("goals.create", ports).handle(request("POST", {}, { title: "   " }));
+  assert.equal(blankTitle.status, 400);
+  assert.equal((blankTitle.body as { code?: string }).code, "actions.input_invalid");
+  // Extra unknown fields on goals.create and goals.event-note are ignored (stripped before invoking action).
+  const createdWithExtra = await binding("goals.create", ports).handle(request("POST", {}, { title: "目标", owner: "someone" }));
+  assert.equal(createdWithExtra.status, 201);
 
   const missing = await binding("goals.history-read", ports).handle(request("GET", { goalId: "goal-1", itemId: "h-1" }));
   assert.deepEqual(missing, { status: 404, body: { error: "历史记录不存在", code: "goals.event.not_found" } });
 
-  const unexpected = await binding("goals.event-note", ports).handle(request("POST", { goalId: "goal-1" }, { body: "便笺", extra: 1 }));
-  assert.equal((unexpected.body as { code?: string }).code, "goals.event_http.unexpected_field");
+  const noteWithExtra = await binding("goals.event-note", ports).handle(request("POST", { goalId: "goal-1" }, { body: "便笺", extra: 1 }));
+  assert.equal(noteWithExtra.status, 200);
   const closing = await binding("goals.event-close", ports).handle(request("POST", { goalId: "goal-1" }, { kind: "pause" }));
   assert.equal((closing.body as { code?: string }).code, "goals.event_closure.invalid_kind");
-  assert.deepEqual(invocations.map((call) => call.capability_id), ["goals.history.read"]);
+  assert.deepEqual(invocations.map((call) => call.capability_id), ["goals.create", "goals.history.read", "goals.note"]);
 });
 
 test("PG094-09: a Goals write reads its path parameter and its retry key from the body", async () => {

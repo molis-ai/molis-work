@@ -7,6 +7,8 @@ import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { AgentReviewQueue, PrologueApprovalBridge, createPrologueNodeAdapter, createPrologueSurfaces, type ProloguePending, type ReviewDecisionControl } from "@molis-ai/molis-work-service-agent-host";
 import type { HostSurfaceContext, HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
+import { ComputerDriver, type DeskContext, type DesktopActionRiskAssessor } from "@molis-ai/molis-work-app-local-host";
+import { desktopState } from "./fixtures/surface-target.js";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -500,6 +502,120 @@ test("APR-13 + Decision 70: an accepted permanent desktop-app choice persists in
   assert.equal(rows.filter(row => row.source?.kind === "policy" && row.source.owner === "agent.desktop-app").length, 1);
   const persisted = await f.queue.matchDesktopApp(f.owner.project_id, f.owner.plugin_id, review.document.round_allow.app);
   assert.ok(persisted, "Decision 70: permanent desktop-app allow persists after the run ends");
+});
+
+test("S-computer-action-risk C-08 D9: permanent UPS desktop grant auto-approves AI-reversible actions, while Japanese send and uncertain AI still require explicit approval", { timeout: 30_000 }, async t => {
+  const bundleId = "jp.naver.line.mac", appName = "LINE";
+  const frame: [number, number, number, number] = [0, 0, 800, 600];
+  const state = desktopState({
+    bundle_id: bundleId, name: appName, pid: 4, active: true, hidden: false, front_pid: 4,
+    window: { title: "Chat", frame, window_id: 1, document: "" },
+  });
+  const target = { bundle_id: bundleId, name: appName, pid: 4, verdict: { tier: "ask" as const, reason: "", built_in: true } };
+  const controls: Record<string, { name: string; role: string; fingerprint: string }> = {
+    "20,20": { name: "Unread", role: "AXTab", fingerprint: "fp-unread" },
+    "30,20": { name: "Archived", role: "AXTab", fingerprint: "fp-archived" },
+    "60,20": { name: "送信", role: "AXButton", fingerprint: "fp-send" },
+    "100,20": { name: "Continue", role: "AXButton", fingerprint: "fp-continue" },
+  };
+  const executed: string[] = [];
+  const assessor: DesktopActionRiskAssessor = async input => {
+    if (input.control_label === "Unread" || input.control_label === "Archived") return { irreversible: false, why: "" };
+    if (input.action.what === "key" && input.action.keys.join("+") === "Tab") return { irreversible: false, why: "" };
+    if (input.control_label === "送信") return { irreversible: true, why: "Clicking '送信' sends a chat message." };
+    return { irreversible: true, why: "Uncertain whether 'Continue' triggers an external action." };
+  };
+  const deskCtx: DeskContext = {
+    helper: {
+      async call<T>(op: string, payload?: Record<string, unknown>, _timeout?: number, beforeSend?: () => void, onDispatch?: () => void): Promise<T> {
+        beforeSend?.(); onDispatch?.();
+        if (op === "app.state" || op === "app.open") return state as T;
+        if (op === "observe.tree") return { window: { title: "Chat", frame }, nodes: [
+          { role: "AXTab", name: "Unread", depth: 0, frame: [10, 10, 20, 20] },
+          { role: "AXTab", name: "Archived", depth: 0, frame: [25, 10, 20, 20] },
+          { role: "AXButton", name: "送信", depth: 0, frame: [50, 10, 20, 20] },
+          { role: "AXButton", name: "Continue", depth: 0, frame: [90, 10, 20, 20] },
+        ], truncated: false, menus: [] } as T;
+        if (op === "observe.screenshot") return { png: Buffer.from("png").toString("base64"), included_pids: [4], password_fields: 0, masked: 0 } as T;
+        if (op === "probe.point") {
+          const [px, py] = (payload?.point as [number, number]) ?? [0, 0];
+          const hit = controls[`${px},${py}`];
+          return { window: { id: 1, pid: 4, title: "Chat" }, element: { pid: 4, name: hit?.name ?? "", role: hit?.role ?? "AXButton", fingerprint: hit?.fingerprint ?? "", name_truncated: false, window_title: "Chat" } } as T;
+        }
+        if (op === "input.key") { executed.push(`key:${(payload?.keys as string[] | undefined)?.join("+") ?? ""}`); return { done: true } as T; }
+        if (op === "input.pointer") {
+          const [px, py] = (payload?.point as [number, number]) ?? [0, 0];
+          executed.push(`click:${controls[`${px},${py}`]?.name ?? "unknown"}`);
+          return { done: true } as T;
+        }
+        throw new Error(op);
+      },
+    },
+    settings: { forbiddenIds: () => [] },
+    target: () => target,
+    setTarget: () => undefined,
+    takeovers: () => 0,
+    assertCurrent: () => undefined,
+    assertReady: () => undefined,
+    ready: async () => undefined,
+    readiness: async () => null,
+    mark: () => undefined,
+    activity: () => null,
+    recordStep: () => undefined,
+    emitFrame: () => undefined,
+    rememberProduced: () => undefined,
+    masked: () => true,
+    pauseForPerson: () => undefined,
+    pendingPersonMove: () => false,
+    changed: () => undefined,
+    describeRound: () => undefined,
+    noteRun: () => undefined,
+    release: () => undefined,
+    assessActionRisk: assessor,
+  };
+
+  let obs = "";
+  const f = await sdkFixture(t, new ComputerDriver(deskCtx).surface(), (body, turn) => {
+    if (turn === 0) return cogniaScriptedResponse({ name: "surface-list", input: {} });
+    if (turn === 1) return cogniaScriptedResponse({ name: "surface-observe", input: { target: targetId(body, "desktop"), kind: "accessibility-tree" } });
+    if (turn === 2) { obs = observationId(body); return cogniaScriptedResponse({ name: "surface-act", input: { observation: obs, do: "pointer", x: 20, y: 20 } }); }
+    if (turn === 3) return cogniaScriptedResponse({ name: "surface-act", input: { observation: obs, do: "key", keys: ["Tab"] } });
+    if (turn === 4) return cogniaScriptedResponse({ name: "surface-act", input: { observation: obs, do: "pointer", x: 30, y: 20 } });
+    if (turn === 5) return cogniaScriptedResponse({ name: "surface-act", input: { observation: obs, do: "pointer", x: 60, y: 20 } });
+    if (turn === 6) return cogniaScriptedResponse({ name: "surface-act", input: { observation: obs, do: "pointer", x: 100, y: 20 } });
+    return cogniaScriptedResponse();
+  });
+
+  const run = await f.adapter.start(f.request);
+  // Turn 2: first reversible click prompts with `round_allow`; user grants permanent UPS permission for LINE.
+  const firstCard = await until(async () => f.queue.list(f.owner.project_id, "pending")[0], "initial desktop review did not appear");
+  assert.ok(firstCard.document.kind === "tool-operation" && firstCard.document.round_allow?.app === bundleId);
+  await f.queue.respond({ review_id: firstCard.review_id, version: firstCard.reference.version, decision: "approve", actor_id: "person", remember: "permanent" });
+
+  // Turn 3 (AI-reversible Tab key) and Turn 4 (AI-reversible "Archived" click) auto-approve via UPS without prompting;
+  // Turn 5 (Japanese 「送信」) MUST stop for explicit approval with IRREVERSIBLE warning and no `round_allow`.
+  const sendCard = await until(
+    async () => f.queue.list(f.owner.project_id, "pending").find(row => row.review_id !== firstCard.review_id),
+    "Japanese 送信 action did not prompt for approval",
+  );
+  assert.equal(sendCard.document.kind, "tool-operation");
+  assert.equal(sendCard.document.round_allow, undefined, "irreversible Japanese send cannot offer round_allow");
+  assert.match(JSON.stringify(sendCard.document), /IRREVERSIBLE/u);
+  assert.deepEqual(executed, ["click:Unread", "key:Tab", "click:Archived"], "reversible actions ran automatically via UPS grant before 送信 paused");
+  await f.queue.respond({ review_id: sendCard.review_id, version: sendCard.reference.version, decision: "approve", actor_id: "person" });
+
+  // Turn 6 (uncertain AI verdict) MUST also stop for explicit approval (fail-closed) even with UPS grant active.
+  const uncertainCard = await until(
+    async () => f.queue.list(f.owner.project_id, "pending").find(row => row.review_id !== firstCard.review_id && row.review_id !== sendCard.review_id),
+    "uncertain AI action did not prompt for approval",
+  );
+  assert.equal(uncertainCard.document.kind, "tool-operation");
+  assert.equal(uncertainCard.document.round_allow, undefined);
+  assert.match(JSON.stringify(uncertainCard.document), /IRREVERSIBLE/u);
+  await f.queue.respond({ review_id: uncertainCard.review_id, version: uncertainCard.reference.version, decision: "reject", actor_id: "person" });
+
+  await f.finished(run.ref);
+  assert.deepEqual(executed, ["click:Unread", "key:Tab", "click:Archived", "click:送信"], "rejected uncertain action was never executed");
 });
 
 test("APR-13: the person reviews the entire long text including its tail before that exact text reaches the driver", { timeout: 30_000 }, async t => {

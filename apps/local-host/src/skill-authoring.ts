@@ -72,7 +72,7 @@ function checkedFields(input: SkillAuthoredFields): SkillAuthoredFields {
 }
 
 const declarationOf = (skillId: string, fields: SkillAuthoredFields): PluginMethodDeclaration => ({
-  skill_id: skillId, version: 1, name: fields.name, summary: cutHead(fields.description, SUMMARY_CHARS), tools: [], description: fields.description,
+  skill_id: skillId, name: fields.name, summary: cutHead(fields.description, SUMMARY_CHARS), tools: [], description: fields.description,
   ...(fields.when_not_to_use ? { when_not_to_use: fields.when_not_to_use } : {}), applies_to: fields.applies_to,
   ...(fields.argument_hint ? { argument_hint: fields.argument_hint } : {}), body: bodyPath(skillId),
 }) as PluginMethodDeclaration;

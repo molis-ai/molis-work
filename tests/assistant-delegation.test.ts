@@ -209,7 +209,7 @@ test("a work hands an independent part to a work of its own, waits for it, reads
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-test("a sub-task reports to the work that handed it over: its report is not held for the identifiers that work needs (D1②, ADH-17)", { timeout: 60_000 }, async t => {
+test("a sub-task reports to the work that handed it over: its report keeps identifiers while the parent's person-facing reply sanitizes them inline (D-61 / D18)", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-delegation-"));
   const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
   let childRequests = 0, parentStep = 0;
@@ -217,12 +217,11 @@ test("a sub-task reports to the work that handed it over: its report is not held
     () => reply({ name: "delegate-work", input: { title: "查能力", brief: "查一下能用哪些能力，交回结果。", acceptance: "列出能力" } }),
     () => reply({ name: "check-delegated-work", input: { wait_seconds: 20 } }),
     () => reply(undefined, "我用 check-delegated-work 看过了。"),
-    (body: unknown) => { assert.match(JSON.stringify(body), /internal identifiers \(check-delegated-work\)/, "the person's own work is still held for it"); return reply(undefined, "子任务已经交回结果。"); },
   ];
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(undefined, text), async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     if (JSON.stringify(body.messages).includes("委托的子任务")) { childRequests++; return reply(undefined, "用 find-capabilities 查过了：这里能新建待办。"); }
-    return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))(body);
+    return (parentScript[parentStep++] ?? (() => reply(undefined, "完成。")))();
   }));
   const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
   const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-delegation-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
@@ -238,7 +237,10 @@ test("a sub-task reports to the work that handed it over: its report is not held
     assert.equal(child.work.state, "completed");
     assert.equal(childRequests, 1, "the sub-task's report went back as it was");
     assert.deepEqual(child.rounds[0]!.activity.filter(item => item.verb === "auto-continue"), []);
-    assert.equal(parentStep, 4, "the parent's own reply was held once for the tool's name");
+    assert.equal(parentStep, 3, "D-61 / D18: parent reply is sanitized inline without denying or burning a rewrite turn");
+    const parentReply = done.rounds[0]!.turns.filter(turn => turn.kind === "assistant").at(-1)?.text ?? "";
+    assert.doesNotMatch(parentReply, /check-delegated-work/, "leaked tool identifier is redacted inline");
+    assert.match(parentReply, /\[redacted\]/);
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 

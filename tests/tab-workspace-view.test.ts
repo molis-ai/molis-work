@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
-import { CLIENT_SCRIPT, clientPluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-app-workbench";
+import { CLIENT_SCRIPT } from "@molis-ai/molis-work-app-workbench";
 
 interface Tab { id: string; plugin: string; kind: string; title: string; itemId?: string; view?: string; pinned?: boolean; groupId?: string }
 interface Pane { id: string; tabs: Tab[]; activeTabId: string | null; groups: Array<{ id: string; title: string; color: string; collapsed: boolean }>; viewPlugin: string | null }
@@ -26,7 +26,7 @@ interface Ops {
 // Call the exact rules shipped in the public browser program, including its grouped-ops composition.
 // This also catches a source implementation that was changed but left out of the shipped program.
 const syntax = ts.createSourceFile("workbench.js", CLIENT_SCRIPT, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-const names = new Set(["createTabWorkspaceOps", "withPluginGroups", "withSidePane", "withLayout", "settlePluginTabs", "isLoosePluginTab", "isCurrentTabWorkspace", "createPaneCloneRetention", "takeSearchHits", "placeLayoutMenu"]);
+const names = new Set(["createTabWorkspaceOps", "withPluginGroups", "withSidePane", "withLayout", "settlePluginTabs", "isLoosePluginTab", "isCurrentTabWorkspace", "prunePaneClones", "takeSearchHits", "placeLayoutMenu"]);
 const bodies = new Map<string, string>();
 const visit = (node: ts.Node): void => {
   if ((ts.isFunctionExpression(node) || ts.isFunctionDeclaration(node)) && node.name && names.has(node.name.text)) bodies.set(node.name.text, node.getText(syntax));
@@ -41,44 +41,48 @@ const fresh = (): Ops => compiled.withLayout(compiled.withSidePane(compiled.with
 const valid = (value: unknown): boolean => compiled.isCurrentTabWorkspace(value);
 const roundTrip = (state: State): State => JSON.parse(JSON.stringify(state));
 
-test("U1 hidden split panes prefer the view that was shown and keep the most recent copies within the frame budget", () => {
-  const plugin = (id: string, views: PluginDirectoryEntry["ui"]["views"]): PluginDirectoryEntry =>
-    ({ id, plugin_id: id, name: id, chosen: false, ui: { views } });
-  const nav = { view_id: "shelves", slot: "navigator", title: "Shelves" } as const;
-  const stage = { view_id: "reader", slot: "stage", title: "Reader" } as const;
-  const side = { view_id: "notes", slot: "side", title: "Notes" } as const;
-  const directory = clientPluginDirectory([
-    plugin("books", [nav, { ...stage, keep_alive: true }, side]),
-    plugin("notebook", [{ ...side, keep_alive: true }, stage]),
-    plugin("shelves", [side, { ...nav, keep_alive: true }]),
-  ]);
-  type Clone = { label: string };
-  const hidden = new Set<Clone>();
-  const retention = compiled.createPaneCloneRetention((id: string) => directory.find(entry => entry.id === id), (clone: Clone) => hidden.delete(clone));
-  const showThenHide = (label: string, id: string, view = "") => {
-    const clone = { label };
-    retention.show(clone, id, view);
-    hidden.add(clone);
-    return clone;
+test("D17 ui-03: prunePaneClones disposes closed tab clones while preserving all hidden open-tab frames with no eviction cap", () => {
+  const ops = fresh();
+  const state = ops.create();
+  const pane = ops.focused(state);
+  const openTabs: Tab[] = [];
+  for (let i = 1; i <= 8; i += 1) {
+    openTabs.push(ops.openItem(state, "notes", `item-${i}`, `Item ${i}`));
+  }
+  const activeTab = openTabs.at(-1)!;
+  type CloneNode = {
+    readonly id: string;
+    readonly dataset: { paneTab: string; paneKey: string };
+    hasAttribute(name: string): boolean;
   };
+  const makeClone = (id: string, paneTab: string, paneKey: string): CloneNode => ({
+    id,
+    dataset: { paneTab, paneKey },
+    hasAttribute: name => name === "data-pane-clone",
+  });
+  const hiddenClones = openTabs.slice(0, -1).map(tab => makeClone(`clone-${tab.id}`, tab.id, `item:notes:${tab.itemId}`));
+  const activeClone = makeClone(`clone-${activeTab.id}`, activeTab.id, `item:notes:${activeTab.itemId}`);
+  const viewClone = makeClone("clone-view", `${pane.id}:view`, "plugin:notes");
+  const closedClone = makeClone("clone-closed", "tab-closed-99", "item:notes:deleted");
+  const children: CloneNode[] = [...hiddenClones, activeClone, viewClone, closedClone];
+  const disposed: CloneNode[] = [];
 
-  const revisited = showThenHide("revisited notebook", "notebook");
-  const book = showThenHide("default reader", "books");
-  const notes = showThenHide("explicit notes", "notebook", side.view_id);
-  const shelves = showThenHide("default navigator", "shelves");
-  showThenHide("notebook with only its notes kept", "notebook");
-  showThenHide("ordinary notes in a book", "books", side.view_id);
-  retention.show(revisited, "notebook", "");
-  retention.prune([...hidden]);
-  assert.deepEqual(hidden, new Set([book, notes, shelves, revisited]), "opening stage, explicit side and opening navigator survive alongside the most recently seen ordinary copy");
+  const section = {
+    dataset: { tabPane: pane.id },
+    querySelector: (selector: string) => (selector === "[data-tab-pane-body]" ? { children } : null),
+  };
+  const pruneContext = vm.createContext({
+    __name: (value: unknown) => value,
+    panesEl: { querySelectorAll: (selector: string) => (selector === "[data-tab-pane]" ? [section] : []) },
+    paneById: (id: string) => (id === pane.id ? pane : null),
+    paneFrameKey: (targetPane: Pane) => targetPane.activeTabId || `${targetPane.id}:view`,
+    ops: { tabKey: (tab: Tab) => `item:${tab.plugin}:${tab.itemId}` },
+    disposeClone: (node: CloneNode) => { disposed.push(node); },
+  });
+  const prunePaneClones = vm.runInContext("(" + bodies.get("prunePaneClones")! + ")", pruneContext) as () => void;
+  prunePaneClones();
 
-  const nextBook = showThenHide("second book", "books");
-  retention.prune([...hidden]);
-  assert.deepEqual(hidden, new Set([book, notes, shelves, nextBook]));
-  const lastBook = showThenHide("third book", "books");
-  retention.show(book, "books", stage.view_id);
-  retention.prune([...hidden]);
-  assert.deepEqual(hidden, new Set([book, shelves, nextBook, lastBook]), "when every hidden view requests retention, revisiting the first book makes notes the oldest copy");
+  assert.deepEqual(disposed, [closedClone], "only closed-tab clones are disposed; all 7 hidden open-tab frames, active frame, and view frame survive without KEPT_PANE_FRAMES eviction");
 });
 
 test("RAC-2687 generic view is owned by the active item or the default plugin head in the exact pane", () => {

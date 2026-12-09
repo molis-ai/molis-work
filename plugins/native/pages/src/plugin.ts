@@ -30,6 +30,18 @@ export function createPagesPlugin(): PluginDefinition {
     if (!actions) throw new ActionError("actions.unredeemed", "宿主未提供动作服务");
     // The generation attempts this instance started (memory only); reads and writes of this instance share them.
     const attempts = new Map<string, boolean>();
+    let recovering = true;
+    try {
+      await database.transaction(
+        async () => {
+          if (!recovering) throw new ActionError("actions.plugin_unavailable", "文档启动恢复已结束");
+          context.requireGrant("storage:private");
+        },
+        transaction => { new PagesStore(transaction, partition, attempts).recoverExpiredGenerations(); },
+      );
+    } finally {
+      recovering = false;
+    }
     const readOnly: PagesSql = { get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters),
       run: () => { throw new ActionError("actions.execution_failed", "文档的读取不写入"); } };
     const stores: PagesStores = {

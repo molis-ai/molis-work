@@ -398,7 +398,7 @@ export interface GoalsCommandApi {
 export interface GoalsLifecycleApi {
   setArchived(
     projectId: string,
-    input: { goal_id: string; archived: boolean; reason: string },
+    input: { goal_id: string; archived: boolean; reason?: string },
     write: GoalsActorWrite,
   ): GoalArchiveResult;
   setTrashed(

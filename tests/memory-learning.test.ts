@@ -102,6 +102,9 @@ test("only once, only inferred, a background fact, words the person never said, 
   assert.deepEqual(await learn(inWork("work-5", "x"), { said: ["以后都用英文回复，这条不要记"], proposals: [{ ...riskFirst, text: "都用英文回复", quote: "以后都用英文回复" }] }), []);
   // A round in which the person said nothing costs no model call.
   assert.equal(service.worthLearning(inWork("work-6", "x"), ["帮我总结一下这份材料", "  "]), false);
+  // Rules about logs or files are not "don't remember": they reach the model like any other remark.
+  assert.equal(service.worthLearning(inWork("work-5", "x"), ["项目接口都走 v2 网关"]), true);
+  assert.equal(service.worthLearning(inWork("work-5", "x"), ["不要记录日志"]), true);
   // Learning from work switched off.
   service.savePrefs(person, "project", { learn_from_work: false });
   service.savePrefs(person, "personal", { learn_from_work: false });
@@ -830,7 +833,7 @@ test("whether a remark is worth keeping is the model's call in any language; onl
   const { service, learn } = await memoryHome(t);
   const work = inWork("plain-1", "PR");
   // No trigger words needed: plain statements in any language reach the formation model, which decides.
-  for (const said of ["PR 标题要英文", "Les titres de PR sont en anglais", "PR のタイトルは英語", "帮我总结一下这份材料"])
+  for (const said of ["PR 标题要英文", "Les titres de PR sont en anglais", "PR のタイトルは英語", "帮我总结一下这份材料", "Die Projekt-APIs laufen ueber Gateway v2"])
     assert.equal(service.worthLearning(work, [said]), true, said);
   const plain = "PR 标题要英文";
   const formed = await learn(work, { said: [plain], proposals: [{ text: plain, kind: "convention", scope: "project", basis: "explicit", quote: plain }] });
@@ -841,8 +844,9 @@ test("whether a remark is worth keeping is the model's call in any language; onl
   const vetoed = await learn(inWork("plain-2", "PR"), { said: ["PR 标题要英文，别记"], proposals: [{ text: plain, kind: "convention", scope: "project", basis: "explicit", quote: plain }] });
   assert.deepEqual(vetoed, []);
   assert.equal((await service.candidates(person, { scope: "project" })).length, 1, "the vetoed round added nothing");
-  // A look-alike that is not "don't remember" does not veto.
-  assert.equal(service.worthLearning(work, ["记得以后 PR 标题要英文，别忘了"]), true);
+  // Look-alikes that are not "don't remember" do not veto: a reminder, and rules about logs, files or secrets.
+  for (const said of ["记得以后 PR 标题要英文，别忘了", "不要记录日志", "Never store secrets in the repo", "ログを残さないで", "ファイルを保存しないで"])
+    assert.equal(service.worthLearning(work, [said]), true, said);
   // Structure only: an empty latest message never asks the model.
   assert.equal(service.worthLearning(work, []), false);
   assert.equal(service.worthLearning(work, [""]), false);

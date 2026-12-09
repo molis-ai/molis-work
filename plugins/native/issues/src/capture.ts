@@ -2,15 +2,15 @@ import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-c
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { validateIssueImages, type IssueImage } from "./images.js";
 import { nameIssue } from "./naming.js";
-import type { Issue, IssueStore, IssueType } from "./store.js";
+import type { CreatedIssue, Issue, IssueStore, IssueType } from "./store.js";
 
 /** Where the person was when they wrote it, as their page reported it (never proof of what was on screen). */
 interface IssuePage { url: string | null; title: string | null }
 export interface IssueDraft { draft_id: string; description: string; images?: IssueImage[]; page?: IssuePage }
 export interface IssueCapture { draft_id: string; title: string; type: IssueType }
 /** `needs_type`: the model gave a title but no type Issue knows; nothing is saved, and the person picks the type for that title. */
-export type IssueNamed = { status: "saved"; issue: Issue } | { status: "needs_input"; question: string } | { status: "needs_type"; title: string };
-interface HeldDraft { input: IssueDraft; expires: number; saved?: string; pending?: Promise<Issue>; naming?: Promise<IssueNamed> }
+export type IssueNamed = { status: "saved"; issue: CreatedIssue } | { status: "needs_input"; question: string } | { status: "needs_type"; title: string };
+interface HeldDraft { input: IssueDraft; expires: number; saved?: string; pending?: Promise<CreatedIssue>; naming?: Promise<IssueNamed> }
 // Long enough to come back to a capture that could not be named while the person was elsewhere.
 const lifetime = 2 * 60 * 60_000;
 const missing = () => new ActionError("actions.conflict", "这份录入草稿已失效，请在 Issue 里重新记录");
@@ -49,7 +49,7 @@ export class IssueCaptures {
     this.drafts.set(input.draft_id, { input: structuredClone(input), expires: Date.now() + lifetime });
     return { draft_id: input.draft_id };
   }
-  async capture(input: IssueCapture, caller: ActionExecutionContext, named?: () => void): Promise<Issue> {
+  async capture(input: IssueCapture, caller: ActionExecutionContext, named?: () => void): Promise<CreatedIssue> {
     const held = this.drafts.get(input.draft_id);
     if (!held || held.expires < Date.now()) throw missing();
     const already = await this.already(held, caller);
@@ -85,7 +85,7 @@ export class IssueCaptures {
     if (held.pending) { const saved = await held.pending; await caller.beforeEffect(); return this.store.read(saved.id); }
     return null;
   }
-  private async save(input: IssueCapture, held: HeldDraft, caller: ActionExecutionContext, named?: () => void): Promise<Issue> {
+  private async save(input: IssueCapture, held: HeldDraft, caller: ActionExecutionContext, named?: () => void): Promise<CreatedIssue> {
     // Only a draft cancelled or replaced meanwhile stops the save. Its lifetime running out while the model wrote does not: the answer
     // was paid for, and a draft being named or saved is never swept (113-6 ③ C11).
     const current = () => { if (this.drafts.get(input.draft_id) !== held) throw missing(); };

@@ -13,8 +13,9 @@ use objc2::msg_send;
 use objc2_app_kit::NSWorkspace;
 use objc2_foundation::MainThreadMarker;
 use std::ffi::c_void;
+use std::io::Read;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicPtr, Ordering};
 use std::sync::mpsc;
@@ -473,23 +474,56 @@ fn admit_page(url: &str, title: &str) -> Result<(), String> {
     shelf_http::admit_website(&resolved_title, url, &page).map(|_| ())
 }
 
-fn fetch_html(url: &str) -> Option<String> {
-    let output = Command::new("/usr/bin/curl")
-        .args([
-            "-fsSL",
-            "--max-time",
-            "20",
-            "-A",
-            "MolisWork/Shelf",
-            "--",
-            url,
-        ])
-        .output()
-        .ok()?;
-    if !output.status.success() {
+const FETCH_HTML_MAX_BYTES: u64 = 16 * 1024 * 1024;
+
+fn fetch_html_curl_args(url: &str, max_bytes: u64) -> Vec<String> {
+    vec![
+        "-fsSL".to_string(),
+        "--max-time".to_string(),
+        "20".to_string(),
+        "--max-filesize".to_string(),
+        max_bytes.to_string(),
+        "-A".to_string(),
+        "MolisWork/Shelf".to_string(),
+        "--".to_string(),
+        url.to_string(),
+    ]
+}
+
+fn read_bounded_utf8(reader: impl Read, max_bytes: u64) -> Option<String> {
+    let mut bytes = Vec::new();
+    reader.take(max_bytes + 1).read_to_end(&mut bytes).ok()?;
+    if bytes.len() as u64 > max_bytes {
         return None;
     }
-    String::from_utf8(output.stdout).ok()
+    String::from_utf8(bytes).ok()
+}
+
+fn fetch_html_with(program: &str, args: &[String], max_bytes: u64) -> Option<String> {
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let stdout = child.stdout.take()?;
+    let html = read_bounded_utf8(stdout, max_bytes);
+    if html.is_none() {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+    }
+    let status = child.wait().ok()?;
+    if !status.success() {
+        return None;
+    }
+    html
+}
+
+fn fetch_html(url: &str) -> Option<String> {
+    let args = fetch_html_curl_args(url, FETCH_HTML_MAX_BYTES);
+    fetch_html_with("/usr/bin/curl", &args, FETCH_HTML_MAX_BYTES)
 }
 
 fn browser_page(kind: BrowserKind, bundle: &str) -> Result<(String, String), bool> {
@@ -768,7 +802,10 @@ fn unregister() {
 
 #[cfg(test)]
 mod tests {
-    use super::{register_chord, HotKeyChord};
+    use super::{
+        fetch_html_curl_args, fetch_html_with, read_bounded_utf8, register_chord, HotKeyChord,
+        FETCH_HTML_MAX_BYTES,
+    };
     use std::ptr;
     #[test]
     fn d0061_unmodified_hotkey_is_refused_before_calling_carbon() {
@@ -779,5 +816,46 @@ mod tests {
         let (registered, reference) = register_chord(ptr::null_mut(), chord, 0, 1);
         assert!(!registered);
         assert!(reference.is_null());
+    }
+
+    #[test]
+    fn native03_fetch_html_enforces_curl_max_filesize_and_bounded_stream() {
+        let args = fetch_html_curl_args("https://example.com/page", FETCH_HTML_MAX_BYTES);
+        let pair = args
+            .windows(2)
+            .find(|window| window[0] == "--max-filesize")
+            .expect("curl args must include --max-filesize pair");
+        assert_eq!(pair[1], FETCH_HTML_MAX_BYTES.to_string());
+        assert_eq!(
+            args.last().map(String::as_str),
+            Some("https://example.com/page")
+        );
+
+        // Bounded stream reader accepts payloads up to max_bytes and refuses larger ones.
+        assert_eq!(
+            read_bounded_utf8("hello".as_bytes(), 5).as_deref(),
+            Some("hello")
+        );
+        assert!(read_bounded_utf8("hello!".as_bytes(), 5).is_none());
+
+        // Live subprocess streaming bound kills an oversized chunked-like producer cleanly.
+        let small = fetch_html_with(
+            "/bin/sh",
+            &["-c".into(), "printf '<html>ok</html>'".into()],
+            64,
+        );
+        assert_eq!(small.as_deref(), Some("<html>ok</html>"));
+        let oversized = fetch_html_with(
+            "/bin/sh",
+            &[
+                "-c".into(),
+                "dd if=/dev/zero bs=1024 count=64 2>/dev/null | tr '\\0' 'a'".into(),
+            ],
+            1024,
+        );
+        assert!(
+            oversized.is_none(),
+            "oversized response must be cut off and return None"
+        );
     }
 }

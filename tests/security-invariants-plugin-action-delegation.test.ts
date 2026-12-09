@@ -528,7 +528,7 @@ test("W5-01-DELEGATE-08 S-43 from the page, a plugin holding actions:delegate st
  * page of an installation that holds `actions:delegate` calls that installation's own action as the person. An installation without it
  * keeps what it had: its own grants, and nothing the person holds.
  */
-function pageProbe(name: string, delegate: boolean) {
+function pageProbe(name: string, delegate: boolean, extraPermissions: readonly string[] = []) {
   const id = testPluginUuid(`com.example.${name}`), contexts: PluginStartContext[] = [];
   const action: ActionDefinition<Directive, unknown> = { capability_id: `${name}.run`, operation: "command", action: {
     title: "Use the action directory from a page", description: "Reach another action from the page's own action", kind: "operation", effect: "local_write", scope: "project", scheduling: "concurrent",
@@ -538,7 +538,8 @@ function pageProbe(name: string, delegate: boolean) {
   const definition: PluginDefinition = { manifest: { plugin_uuid: id, name, kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "storage:private", reason: "Keep what the call returned" },
-      ...(delegate ? [{ permission: DELEGATE, reason: "Call other actions as the person who asked" }] : [])],
+      ...(delegate ? [{ permission: DELEGATE, reason: "Call other actions as the person who asked" }] : []),
+      ...extraPermissions.map(permission => ({ permission, reason: `Explicit ${permission}` }))],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [action],
   }, async start(context) {
     contexts.push(context);
@@ -870,4 +871,49 @@ test("113 P3b C-08 S-irreversible-callers an untrusted plugin iframe (setOffByPl
   });
   assert.notEqual((await page.run(erase)).status, 200, "turning off the action immediately refuses the iframe again (C-09)");
   assert.deepEqual(ran, [read.capability_id, erase.capability_id, send.capability_id, erase.capability_id]);
+});
+
+test("113.3 P1-03 U-01 S-15 S-43 a plugin page holding actions:delegate without feed:read cannot read private-account Feed items via directory delegation, while one declaring feed:read can", async t => {
+  const withoutFeed = pageProbe("pagedfeedno", true);
+  const withFeed = pageProbe("pagedfeedyes", true, ["feed:read"]);
+  const s = await openTestHome(t, { catalogPolicy: false, host: { pluginFixtures: { project: [withoutFeed.definition, withFeed.definition] } } });
+  const project = await s.createProject("Page delegated Feed U-01", ["feed"]);
+  const store = await s.host.withProject(project.reference, (runtime: { store: LocalProjectDatabase }) => runtime.store);
+  const source = createLocalFeedSourceService(store.db, project.project_id).register({ kind: "web_query", query: "u01-page-delegate", name: "Private Feed Source" }).source;
+  const item = createLocalFeedApplication(store.db).ingestItem({
+    source, externalId: "u01-secret-msg", title: "Private account email", summary: "Private summary", body: "Confidential external account body",
+    occurredAt: new Date().toISOString(), attention: false,
+  }).item;
+
+  await s.host.actionClient(project.reference).discover(await s.host.localPersonContext(project.reference));
+  const noFeedPage = await openedPage(s, project.project_id, withoutFeed);
+  const withFeedPage = await openedPage(s, project.project_id, withFeed);
+  const invokeFeed = (page: Awaited<ReturnType<typeof openedPage>>, probe: ReturnType<typeof pageProbe>, capability_id: string, input: Record<string, unknown>) =>
+    page.post("/api/host/plugin-page-actions", { reference: ref(probe.action), input: { op: "invoke", reference: { capability_id }, input } }, { "x-molis-plugin-page": page.page_id });
+
+  // 1. Plugin page with `actions:delegate` but WITHOUT `feed:read` is refused both `feed.content.list` and `feed.content.read` under U-01.
+  for (const [capability_id, input] of [["feed.content.list", {}], ["feed.content.read", { item_id: item.item_id }]] as const) {
+    const blocked = await invokeFeed(noFeedPage, withoutFeed, capability_id, input);
+    assert.notEqual(blocked.status, 200, `${capability_id} must be refused without feed:read`);
+    const body = await blocked.json() as { code?: string };
+    assert.ok(["actions.plugin_permission", "actions.dependency_missing"].includes(body.code ?? ""), `unexpected refusal code for ${capability_id}: ${body.code}`);
+  }
+  assert.equal(withoutFeed.delivered(), null, "no Feed item content was delivered to the plugin lacking feed:read");
+
+  // 2. Plugin page explicitly declaring + holding `feed:read` reads `feed.content.list` and `feed.content.read`.
+  const allowedList = await invokeFeed(withFeedPage, withFeed, "feed.content.list", {});
+  assert.equal(allowedList.status, 200, await allowedList.clone().text());
+  const allowedRead = await invokeFeed(withFeedPage, withFeed, "feed.content.read", { item_id: item.item_id });
+  assert.equal(allowedRead.status, 200, await allowedRead.clone().text());
+  assert.match(withFeed.delivered() ?? "", /Confidential external account body/);
+
+  // 3. Explicit deny in UPS immediately revokes the page-delegated Feed read (C-09).
+  await s.host.permissions!.service.patchToggle(
+    { principal: { kind: "human", entry: "workbench" }, project_id: project.project_id },
+    { scope: { kind: "partition", partitionId: project.project_id }, subjectKey: pluginSubjectKey(withFeed.id), capability: capability.action("feed.content.read"), enabled: false },
+  );
+  const revoked = await invokeFeed(withFeedPage, withFeed, "feed.content.read", { item_id: item.item_id });
+  assert.notEqual(revoked.status, 200, "explicit deny immediately blocks further page-delegated Feed reads");
+  const revokedBody = await revoked.json() as { code?: string };
+  assert.ok(["actions.plugin_permission", "actions.dependency_missing"].includes(revokedBody.code ?? ""), `unexpected revoke code: ${revokedBody.code}`);
 });

@@ -30,7 +30,7 @@ Desktop 是 Molis Work 在 macOS 上的“外壳和控制台”。它负责开�
 
 - 主窗口建窗时由 Tauri `initialization_script` 注入一行标记（`apps/desktop/adapters/tauri/src/main.rs` 的 `NATIVE_WINDOW_MARK`）：在任何页面脚本之前设 `globalThis.molisWorkNativeDesktop = true`，并给 `<html>` 挂 `data-native-desktop="true"`。只注入主框架，插件的 `srcdoc` 帧拿不到。
 - 页面头部的桌面脚本（`NATIVE_DESKTOP_BOOTSTRAP_SCRIPT`）只认这个标记：有标记才挂原生布局与窗口安全区；有 Tauri 桥（`__TAURI__`）才接原生账号、外部链接、置物架与全屏同步。浏览器里它什么都不做。
-- 地址不带任何桌面参数，Host 也不区分桌面请求：同一个地址在桌面与浏览器里渲染同一份 HTML，窗口拖动区属性（`data-tauri-drag-region`）一律写上，浏览器里不起作用。只在桌面才有的控件（如「运行与更新」里的回退按钮）随页面一起渲染、默认隐藏，由页面脚本在有 Tauri 桥时露出。
+- 地址不带任何桌面参数，Host 也不区分桌面请求：同一个地址在桌面与浏览器里渲染同一份 HTML，窗口拖动区属性（`data-tauri-drag-region`）一律写上，浏览器里不起作用。只在桌面才有的原生控件随页面一起渲染、默认隐藏，由页面脚本在有 Tauri 桥时露出。
 - 样式只认 `html[data-native-desktop="true"]`，不在 `body` 上另挂一份。
 
 ## 3. 与其他边界怎样合作

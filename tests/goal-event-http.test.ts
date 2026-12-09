@@ -115,7 +115,8 @@ test("HTTP event APIs persist intent, blank planning, typed reports, decisions a
     const bodyRes = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/events/${encodeURIComponent(timeline.items[0]!.event_id)}`);
     const body = await bodyRes.json() as { title: string; payload?: { piece?: string } };
     assert.ok(body.title);
-    const conflict = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-close`, {
+    // D6: local closeout with a stale expected version succeeds against current versions and returns previous_work_status for undo.
+    const staleClose = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-close`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -127,9 +128,9 @@ test("HTTP event APIs persist intent, blank planning, typed reports, decisions a
         kind: "complete", reason: "旧版本", expected_config_version: 0, expected_agreement_version: 0,
       }),
     });
-    assert.equal(conflict.status, 409);
-    const conflictBody = await conflict.json() as { code: string };
-    assert.equal(conflictBody.code, "goals.event_closure.stale_version");
+    assert.equal(staleClose.status, 200, await staleClose.clone().text());
+    const staleCloseBody = await staleClose.json() as { completion_applied: boolean; previous_work_status: string };
+    assert.equal(staleCloseBody.previous_work_status, "completed");
   } finally {
     store.close();
   }
@@ -302,6 +303,7 @@ test("HTTP writes persist typed reports, scoped concerns and closure through the
     });
     assert.equal(agree.status, 200, await agree.clone().text());
     // A requirement is not the agreement's to change: the route refuses the field instead of dropping it (contract-design §10.3).
+    // plugins-14: unknown extra keys on event-agree are ignored (not rejected as unexpected_field); with no outcome change it still reports no_changes.
     const naming = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-agree`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": "http-agree-requirement" },
@@ -312,7 +314,7 @@ test("HTTP writes persist typed reports, scoped concerns and closure through the
       }),
     });
     assert.equal(naming.status, 400, await naming.clone().text());
-    assert.equal((await naming.json() as { code: string }).code, "goals.event_http.unexpected_field");
+    assert.equal((await naming.json() as { code: string }).code, "goals.event_agreement.no_changes");
     app.setRequirements(BOARD, goalId, [{ requirement_id: "need", statement: "能读回刚才写入的事实" }]);
     const report = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-report`, {
       method: "POST",
@@ -686,6 +688,7 @@ test("HTTP event-agree rejects unknown fields with no write; a closure that leav
   const headers = { "content-type": "application/json", origin, "x-molis-work-control-token": TOKEN };
   try {
     const before = app.goalEvents.readState(BOARD, goalId);
+    // plugins-14 + D6: extra unknown keys on event-agree are ignored while valid outcome edits succeed and return previous_agreement for undo.
     const unknown = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-agree`, {
       method: "POST",
       headers: { ...headers, "x-molis-work-idempotency-key": "unknown-agree" },
@@ -696,12 +699,19 @@ test("HTTP event-agree rejects unknown fields with no write; a closure that leav
         independently_verified: true,
       }),
     });
-    assert.equal(unknown.status, 400);
-    const unknownBody = await unknown.json() as { code?: string };
-    assert.equal(unknownBody.code, "goals.event_http.unexpected_field");
+    assert.equal(unknown.status, 200, await unknown.clone().text());
+    const unknownBody = await unknown.json() as { agreement: { outcome: string }; previous_agreement?: { outcome: string } };
+    assert.equal(unknownBody.agreement.outcome, "新结果");
+    assert.equal(unknownBody.previous_agreement?.outcome, before.agreement.outcome);
+    // Restore original outcome (omitting expected versions) before testing closure.
+    const restored = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-agree`, {
+      method: "POST",
+      headers: { ...headers, "x-molis-work-idempotency-key": "restore-agree" },
+      body: JSON.stringify({ outcome: before.agreement.outcome }),
+    });
+    assert.equal(restored.status, 200, await restored.clone().text());
     const after = app.goalEvents.readState(BOARD, goalId);
     assert.equal(after.agreement.outcome, before.agreement.outcome);
-    assert.equal(after.observed_event_cursor, before.observed_event_cursor);
     // Left out, the closure stands on the versions as they are now: the later write wins.
     const omitted = await fetchProject(`${origin}/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/${encodeURIComponent(goalId)}/event-close`, {
       method: "POST",
@@ -1227,13 +1237,16 @@ test("W3-02-H-02 Goals HTTP saves stale configuration edits and leaves facts int
   assert.equal(saved.state.config.types.find(type => type.type_id === "note")?.name, "进展与证据");
   const empty = await post(configure, JSON.stringify({ idempotency_key: "empty", types: [] }));
   assert.equal(empty.status, 400);
-  assert.equal((await empty.json()).code, "goals.event_config.no_changes");
-  const conflict = await post("/" + encodeURIComponent(goalId) + "/event-close", JSON.stringify({ kind: "complete", reason: "按先前的配置收尾",
+  const emptyBody = await empty.json();
+  assert.equal(emptyBody.code, "goals.event_config.no_changes");
+  assert.equal(host.callLog!.find(emptyBody.call_id)[0]?.code, emptyBody.code, "the owner failure points to its actual diagnostic row");
+  // D6: stale expected_config_version on event-close succeeds against current versions instead of returning 409 stale_version.
+  const staleClose = await post("/" + encodeURIComponent(goalId) + "/event-close", JSON.stringify({ kind: "complete", reason: "按先前的配置收尾",
     expected_config_version: before.state.config.version, expected_agreement_version: saved.state.agreement.version }));
-  assert.equal(conflict.status, 409);
-  const stale = await conflict.json(); assert.equal(stale.code, "goals.event_closure.stale_version");
-  assert.deepEqual(stale.details, { current_version: saved.state.config.version, expected_version: before.state.config.version });
-  assert.equal(host.callLog!.find(stale.call_id)[0]?.code, stale.code, "the owner failure points to its actual diagnostic row");
+  assert.equal(staleClose.status, 200, await staleClose.clone().text());
+  const closedBody = await staleClose.json();
+  assert.equal(closedBody.previous_work_status, "open");
+  const afterClose = await facts();
   // An internal failure of the owner is made the way storage makes one: the journal refuses the write Goals' command ends with, so the
   // plugin's own transaction fails and rolls back (PG-094 S12: the Host holds no Goals object to swap a method on). The Home is thrown away.
   await host.withProject(project.reference, runtime => {
@@ -1241,5 +1254,5 @@ test("W3-02-H-02 Goals HTTP saves stale configuration edits and leaves facts int
   });
   const failed = await post(configure, JSON.stringify({ idempotency_key: "internal", types: [{ ...note, version: 3, name: "不会写入" }] }));
   assert.equal(failed.status, 500, await failed.clone().text()); assert.equal((await failed.json()).code, "actions.execution_failed");
-  assert.deepEqual(await facts(), saved, "no refused request writes a Goal event or state");
+  assert.deepEqual(await facts(), afterClose, "no refused request writes a Goal event or state");
 });

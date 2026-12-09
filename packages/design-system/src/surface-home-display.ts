@@ -1,7 +1,7 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { FormKind, OwnedPresentationObject, PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { HomeLayoutState, SurfaceCorrectionInput, SurfaceDescription, SurfaceInstallationRef, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
+import type { HomeCustomPageAsset, HomeLayoutState, SurfaceCorrectionInput, SurfaceDescription, SurfaceInstallationRef, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { PresentationFormValues } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** Display data attached to the workbench HTTP response. The composition contract itself still carries references. */
@@ -29,6 +29,8 @@ export interface SurfaceHomeDisplay extends SurfaceDescription {
   object_restore_available?: true;
   /** The home only, on a whole read: the person's layout (`surfaces.home-layout.read@1`). A slice keeps the one the page has. */
   layout?: HomeLayoutState;
+  /** The home only, on a whole read: actor-owned custom web block assets referenced by visible `custom_page` blocks. */
+  custom_pages?: Readonly<Record<string, HomeCustomPageAsset>>;
   display: {
     owners: Record<string, PresentationFormValues["ownerDisplay"]>;
     /** Where each owner's own page is in the shell (the key of its row on the start page), for the owners that have one. */

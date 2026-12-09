@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type PluginDatabaseTransaction, type PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -214,9 +215,37 @@ export class JellyStore {
     if (stored && "exceptions" in stored) for (const exception of Object.values(stored.exceptions)) if (exception.patch?.category_id) ids.add(exception.patch.category_id);
     return ids;
   }
+  /** Record a one-time creation token so only the call that made this item can discard it while unchanged (C-08, Decision 88 / Ruling 28 D1). */
+  keepItemCreation(item: Pick<JellyItem, "id" | "revision">): string {
+    const token = randomBytes(32).toString("base64url");
+    this.db.run(
+      "INSERT INTO jelly_item_creations (token, item_id, created_revision, created_at) VALUES (?, ?, ?, ?)",
+      [token, item.id, item.revision, new Date().toISOString()],
+    );
+    return token;
+  }
+  /** Take back a single entry just created: requires the one-time creation token and deletes only while unchanged (C-08, Decision 88 / Ruling 28 D1). */
+  discardItem(id: string, creationToken: string): void {
+    if (typeof creationToken !== "string" || !creationToken.trim()) {
+      throw jellyErrors.invalid("缺少有效的撤销新建凭据");
+    }
+    const row = this.db.get("SELECT item_id, created_revision FROM jelly_item_creations WHERE token = ?", [creationToken]);
+    if (!row || String(row.item_id) !== id) {
+      throw jellyErrors.not_found("这次新建的撤销凭据无效或已使用，没有撤销");
+    }
+    const before = this.require("item", id, "日程");
+    const createdRevision = Number(row.created_revision);
+    jellyAssert(before.revision === createdRevision, `「${before.title}」新建之后改过，没有撤销；需要时请在 Jelly 里自己删除`, jellyErrors.conflict);
+    const consumed = this.db.run("DELETE FROM jelly_item_creations WHERE token = ? AND item_id = ?", [creationToken, id]);
+    if (consumed.changes !== 1) {
+      throw jellyErrors.not_found("这次新建的撤销凭据无效或已使用，没有撤销");
+    }
+    this.delete("item", before.id, createdRevision);
+  }
   delete(kind: JellyRowKind, id: string, expected: number): void {
     const changed = this.db.run(`DELETE FROM ${JELLY_TABLES[kind]} WHERE id = ? AND revision = ?`, [id, expected]);
     if (changed.changes !== 1) this.conflict(kind, id);
+    if (kind === "item") this.db.run("DELETE FROM jelly_item_creations WHERE item_id = ?", [id]);
     updateJellyOverview(this.db, kind, id, null);
   }
   /** The row is gone or moved on: say which, and its revision now, so the page can reload that one row. */

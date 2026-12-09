@@ -32,7 +32,8 @@ function validReceipt(receipt: unknown) {
   const { key, layer, request_id, expected_revision, change } = receipt.request;
   const values = receipt.result.values;
   if (typeof key !== "string" || !shelfPreferenceKey(key) || layer !== "personal" || typeof request_id !== "string" || !request_id
-    || typeof expected_revision !== "string" || !expected_revision || !isRecord(change) || Object.keys(change).length !== 1
+    || (expected_revision !== undefined && (typeof expected_revision !== "string" || !expected_revision))
+    || !isRecord(change) || Object.keys(change).length !== 1
     || !(Object.hasOwn(change, "set") || change.inherit === true) || !Array.isArray(values) || values.length !== 1) return false;
   const saved = values[0];
   return isRecord(saved) && saved.key === key && saved.state === "ok" && typeof saved.revision === "string"
@@ -53,7 +54,9 @@ export function readCurrentCatalog(value: unknown): CatalogFile {
     || raw.items.some(item => !item || !Array.isArray(item.source_item_ids) || !Array.isArray(item.children)
       || !['done', 'failed'].includes(item.status) || !(item.failure_reason === null || typeof item.failure_reason === 'string')
       || typeof item.relative_path!=='string' || typeof item.copy_hash!=='string' || !/^(?:[a-f0-9]{64})?$/.test(item.copy_hash)
-      || !(item.origin_realpath===null||typeof item.origin_realpath==='string'))
+      || !(item.origin_realpath===null||typeof item.origin_realpath==='string')
+      || !(item.sensitive === undefined || typeof item.sensitive === 'boolean')
+      || !(item.reference_only === undefined || typeof item.reference_only === 'boolean'))
     || new Set(raw.items.map(item=>item.item_id)).size!==raw.items.length
     || raw.jobs.some(job => !job || !Array.isArray(job.item_ids) || !(job.option_id === null || typeof job.option_id === 'string') || typeof job.runtime !== 'string')
     || new Set(raw.jobs.map(job=>job.job_id)).size!==raw.jobs.length

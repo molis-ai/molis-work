@@ -14,8 +14,8 @@
 
 每个包目录：
 
-- `skills/<skill_id>/SKILL.md`：frontmatter 每个值一行，写明 `name`、`version`、`description`、`when_to_use`、`when_not_to_use`、`argument_hint` 和 `applies_to`；附带文件只放在 `references/`，正文写明什么时候读它。
-- `skills/<skill_id>/SKILL.<语言>.md`（可选）：这个技能正文的译文，只有正文、不写 frontmatter；打包时记进声明的 `locales`，宿主按调用方的语言取，没有就用默认语言的 `SKILL.md`。译文的名称、说明写在语言文件里。所有语言共用一个 `version`。
+- `skills/<skill_id>/SKILL.md`：frontmatter 每个值一行，写明 `name`、`description`、`when_to_use`、`when_not_to_use`、`argument_hint` 和 `applies_to`（Skill 无版本号）；附带文件只放在 `references/`，正文写明什么时候读它。
+- `skills/<skill_id>/SKILL.<语言>.md`（可选）：这个技能正文的译文，只有正文、不写 frontmatter；打包时记进声明的 `locales`，宿主按调用方的语言取，没有就用默认语言的 `SKILL.md`。译文的名称、说明写在语言文件里。
 - `pack-content.json`：发布时的选择（插件 id、版本、名称、摘要、发布者与范围）。`name_text`、`summary_text` 引用 `locales` 声明的随包语言文件。宿主读取签名包里的声明和词，不读取此源文件。
 - `locales/<语言>.json`：同一个包的显示词。技能目录按 `<主人>.skill.<skill_id>.<字段>` 读 `name`、`description`、`when-to-use`、`when-not-to-use`。没有对应词就显示技能声明的原文。参数提示沿用声明，技能正文来自它的 `SKILL.md`。
 

@@ -17,16 +17,6 @@ pub struct SelectedFile {
     bytes_base64: String,
 }
 
-/// Rejects any path inside the Molis Work Home directory (tokens, secrets, databases).
-pub(crate) fn is_blocked_home_path(canonical: &Path, home: &Path) -> bool {
-    if canonical.starts_with(home) {
-        return true;
-    }
-    home.canonicalize()
-        .ok()
-        .is_some_and(|real_home| canonical.starts_with(real_home))
-}
-
 /// Records canonical paths returned by `shelf_find_files` in a bounded short-lived allowlist.
 pub(crate) fn admit_search_results(paths: &[PathBuf]) {
     admit_search_results_with_home(
@@ -51,7 +41,7 @@ fn admit_search_results_with_home(paths: &[PathBuf], home: &Path, now: Instant) 
         let Ok(real) = path.canonicalize() else {
             continue;
         };
-        if is_blocked_home_path(&real, home) {
+        if crate::sensitive_path::is_sensitive_path(&real, home) {
             continue;
         }
         entries.retain(|(existing, _)| existing != &real);
@@ -190,7 +180,7 @@ fn read_selected_with(path: &Path, home: &Path, now: Instant) -> Result<Selected
     if real_meta.file_type().is_symlink() || !same_inode(&metadata, &real_meta) {
         return Err(not_allowed());
     }
-    if is_blocked_home_path(&real, home) || !is_admitted_path(&real, now) {
+    if crate::sensitive_path::is_sensitive_path(&real, home) || !is_admitted_path(&real, now) {
         return Err(not_allowed());
     }
     if metadata.len() > MAX_BYTES {
@@ -312,6 +302,62 @@ mod tests {
         assert!(read_selected_with(&fifo, &home, now).is_err());
         let fifo_fd = open_regular_nonblocking(&fifo).unwrap();
         assert!(!fifo_fd.metadata().unwrap().is_file());
+
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn selected_file_blocks_credential_paths_and_allows_templates_and_public_keys() {
+        let root = scratch_dir("credentials");
+        let home = root.join("home");
+        let ssh_dir = root.join(".ssh");
+        let aws_dir = root.join(".aws");
+        let gnupg_dir = root.join(".gnupg");
+        let project_dir = root.join("project");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::create_dir_all(&ssh_dir).unwrap();
+        std::fs::create_dir_all(&aws_dir).unwrap();
+        std::fs::create_dir_all(&gnupg_dir).unwrap();
+        std::fs::create_dir_all(&project_dir).unwrap();
+        let now = Instant::now();
+
+        let blocked = [
+            ssh_dir.join("id_rsa"),
+            ssh_dir.join("id_ed25519"),
+            aws_dir.join("credentials"),
+            gnupg_dir.join("secring.gpg"),
+            project_dir.join(".env"),
+            project_dir.join(".env.local"),
+            project_dir.join("private.pem"),
+            project_dir.join(".npmrc"),
+        ];
+        for path in &blocked {
+            std::fs::write(path, b"secret").unwrap();
+            admit_search_results_with_home(std::slice::from_ref(path), &home, now);
+            assert!(
+                read_selected_with(path, &home, now).is_err(),
+                "selected_file must refuse sensitive path: {}",
+                path.display()
+            );
+        }
+
+        let allowed = [
+            project_dir.join(".env.example"),
+            project_dir.join(".env.sample"),
+            project_dir.join(".env.template"),
+            project_dir.join("id_rsa.pub"),
+            project_dir.join("cert.pem"),
+            project_dir.join("chosen.txt"),
+        ];
+        for path in &allowed {
+            std::fs::write(path, b"safe").unwrap();
+            admit_search_results_with_home(std::slice::from_ref(path), &home, now);
+            assert!(
+                read_selected_with(path, &home, now).is_ok(),
+                "selected_file must allow non-sensitive path: {}",
+                path.display()
+            );
+        }
 
         std::fs::remove_dir_all(root).unwrap();
     }

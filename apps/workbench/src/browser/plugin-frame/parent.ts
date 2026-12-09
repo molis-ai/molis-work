@@ -201,7 +201,7 @@ function navigate(root: HTMLElement, message: Extract<FrameUp, { type: "link" }>
   const link = document.createElement("a"); link.href = url.pathname + url.search; link.hidden = true; root.append(link); link.click(); link.remove();
 }
 
-/** Shared S-47 per-frame once + 5 s cooldown for shell-reloading operations. */
+/** Per-frame once + 5 s cooldown for newly-installed surface fallback navigation in `openPlugin`. */
 function claimShellRefresh(storageScope: string, alreadyRefreshed: boolean): boolean {
   if (alreadyRefreshed) return false;
   // Parent-only key survives document reload; plugin storage cannot write outside its own prefix.
@@ -756,7 +756,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     if (message.type === "native-file-pick") { void pickFile(message); return; } else if (message.type.startsWith("composer-")) { composer(message as Extract<FrameUp, { type: `composer-${string}` }>); return; }
     if (message.type === "knowledge-pick") { pickMaterials(message); return; }
     if (message.type === "skill-pick") { pickSkill(message); return; }
-    if (["ui", "link", "refresh-shell", "navigate-own", "replace-own-url", "print", "download"].includes(message.type) && (!root.isConnected || !visible())) return;
+    if (["ui", "link", "navigate-own", "replace-own-url", "print", "download"].includes(message.type) && (!root.isConnected || !visible())) return;
     if (message.type === "navigate-own") {
       if (navigatedOwn || host.side) return;
       const target = typeof message.path === "string" ? ownProjectRouteUrl(message.path, route(""), pack.pageRoutes) : null;
@@ -833,11 +833,6 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
           if (fragmentReads.get(id) === controller) fragmentReads.delete(id);
         }
       })();
-      return;
-    }
-    if (message.type === "refresh-shell") {
-      // Kept: `UiPageView.refreshShell()` is a public contract whose whole-shell reload and S-47 once-per-frame cooldown are asserted (D0124).
-      if (claimReload()) location.reload();
       return;
     }
     if (message.type === "read-document") {

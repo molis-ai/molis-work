@@ -115,13 +115,14 @@ test("SPC-C01 109: different plugins may declare the same setting key, in one pa
   }
   await a.runtime.stop(record.install_id);
   assert.equal((await a.runtime.start(record.install_id)).install.state, "running", "starting again is not refused by the others' keys");
-  // Artifact names still have one owner across the Home: a second plugin with the same link kind is refused in either partition.
-  for (const partition of [a, b]) {
-    assert.throws(() => partition.install(definition("other-link", "sample.distinct", { link: "sample.output" })),
-      { code: "plugin.definition_conflict", message: /链接种类 sample\.output 已由/ });
+  // S-82 (User 2026-12-08 ruling, Decision 70): link kinds are also scoped by `(plugin_uuid, kind)`, so distinct plugins declaring the same link kind install and start cleanly.
+  for (const [label, partition] of [["other-link-a", a], ["other-link-b", b]] as const) {
+    const peer = partition.install(definition(label, "sample.distinct", { link: "sample.output" }));
+    assert.equal(peer.state, "installed");
+    assert.equal((await partition.runtime.start(peer.install_id)).install.state, "running");
   }
-  assert.throws(() => b.install(definition("delta", "sample.shared", { link: "sample.output" })), (error: unknown) =>
-    error instanceof ActionError && error.code === "plugin.definition_conflict" && !error.message.includes("设置键"), "the refusal names the link kind, never the setting key");
+  const delta = b.install(definition("delta", "sample.shared", { link: "sample.output" }));
+  assert.equal((await b.runtime.start(delta.install_id)).install.state, "running");
 });
 
 test("SPC-C01 109: a replacement may add a key another plugin declares, and keeps working whatever the other does", { timeout: 60_000 }, async t => {
@@ -148,7 +149,7 @@ test("SPC-C01 109-3: an unreadable partition library does not stop another parti
   try {
     assert.equal(a.install(definition("local", "sample.local")).state, "installed");
     assert.equal(a.install(definition("linked", "sample.linked", { link: "sample.unread" })).state, "installed");
-    assert.throws(() => a.install(definition("again", "sample.local", { link: "sample.unread" })),
-      { code: "plugin.definition_conflict", message: /链接种类 sample\.unread 已由/ }, "and artifact names are still checked across the Home");
+    assert.equal(a.install(definition("again", "sample.local", { link: "sample.unread" })).state, "installed",
+      "link kinds are scoped by (plugin_uuid, kind), so another plugin declaring the same link kind installs cleanly");
   } finally { await rename(aside, b.library); }
 });

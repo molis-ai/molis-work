@@ -36,27 +36,32 @@ test("W1-04: a command may declare a creation entry and an append, and a plain a
   assert.deepEqual(problems(object), [], "an append with no positions lands on the object itself");
 });
 
-test("W1-04: a creation entry is a stable id, a kind, words with limits and one to three examples", () => {
-  // A person's intake may take no text (then it needs no example) and may name where it starts (contract-design §2.3, §2.4); its message says so.
-  const wrong = `能力 ${KEY} 的创建入口声明无效：需要稳定的 id、对象种类、名称、动词、说明与一到三条示例（不收文字时可以没有），起点要有名称与提示，字段都有长度上限`;
-  // The id holds 50 (contract-design §2.1: room for the platform's `<station>.receive` and `<station>.create`), so 51 is one too many.
-  const notShaped = `能力 ${KEY} 的创建入口声明无效：需要稳定的 id、对象种类、名称、动词、说明与一到三条示例，字段都有长度上限`;
+test("W1-04 P1-10: a creation entry validates structure without arbitrary 40/240/3-example business text caps", () => {
+  const wrong = `能力 ${KEY} 的创建入口声明无效：需要稳定的 id、对象种类、名称、动词、说明与至少一条示例（不收文字时可以没有），起点要有名称与提示`;
+  const notShaped = `能力 ${KEY} 的创建入口声明无效：需要稳定的 id、对象种类、名称、动词、说明与示例`;
   for (const over of [
-    { intake_id: "Item" }, { intake_id: "1item" }, { intake_id: "" }, { intake_id: "i".repeat(51) }, { item_kind: "" },
-    { title: " " }, { title: "t".repeat(41) }, { verb: "" }, { describe: "d".repeat(241) },
-    { examples: [] }, { examples: ["a", "b", "c", "d"] }, { examples: ["x".repeat(121)] }, { examples: [""] },
+    { intake_id: "Item" }, { intake_id: "1item" }, { intake_id: "" }, { item_kind: "" },
+    { title: " " }, { verb: "" }, { describe: " " },
+    { examples: [] }, { examples: [""] },
     { effect: "removes" }, { multiple: "yes" }, { prepare: { capability_id: "" } }, { prepare: { capability_id: "example.prepare", provider_id: "other" } },
     { places: [] }, { places: ["main", "main"] }, { places: ["floating"] },
   ]) assert.deepEqual(problems(writing({ intake: intake(over) })), [wrong], JSON.stringify(over));
   assert.deepEqual(problems(writing({ intake: "todo" })), [notShaped]);
   assert.deepEqual(problems(writing({ intake: null })), [notShaped]);
+  // P1-10 / sweep-02: long non-empty titles, verbs, descriptions, examples and >3 examples are accepted cleanly at install time.
+  for (const longOk of [
+    { intake_id: "i".repeat(60) },
+    { title: "t".repeat(80), verb: "v".repeat(80), describe: "d".repeat(400) },
+    { examples: ["a", "b", "c", "d", "x".repeat(200)] },
+  ]) assert.deepEqual(problems(writing({ intake: intake(longOk) })), [], JSON.stringify(longOk));
 });
 
 test("PEQ-06 a creation entry's start has a name and a hint and nothing else, and sits only on a command", () => {
-  const wrong = `能力 ${KEY} 的创建入口声明无效：需要稳定的 id、对象种类、名称、动词、说明与一到三条示例（不收文字时可以没有），起点要有名称与提示，字段都有长度上限`;
+  const wrong = `能力 ${KEY} 的创建入口声明无效：需要稳定的 id、对象种类、名称、动词、说明与至少一条示例（不收文字时可以没有），起点要有名称与提示`;
   const START = { title: "New note", hint: "Write a note", open: { view_id: "app", panel: "editor" } };
   assert.deepEqual(problems(writing({ intake: intake({ start: START }) })), [], "a command's start is its blank intake");
-  for (const start of [{ title: "New note" }, { ...START, verb: "Add" }, "New note", { ...START, title: "N".repeat(81) }, { ...START, open: { view_id: "app" } }]) {
+  assert.deepEqual(problems(writing({ intake: intake({ start: { ...START, title: "N".repeat(120), hint: "H".repeat(300) } }) })), [], "long start title and hint are accepted");
+  for (const start of [{ title: "New note" }, { ...START, verb: "Add" }, "New note", { ...START, title: " " }, { ...START, open: { view_id: "app" } }]) {
     assert.deepEqual(problems(writing({ intake: intake({ start }) })), [wrong], JSON.stringify(start));
   }
   assert.deepEqual(problems(writing({ intake: intake({ start: START }), kind: "query", effect: "read" }, { operation: "query" })),

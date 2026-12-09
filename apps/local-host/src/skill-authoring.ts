@@ -10,7 +10,7 @@ import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext } f
 import { fencedMaterials, instructed, composeInstructedPrompt, type InstructedPrompt } from '@molis-ai/molis-work-contracts/platform/model-prompts';
 import { CONTENT_PACKAGE_FILES, type PluginAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { SKILL_LIMITS, type PluginMethodDeclaration, type SkillAppliesTo } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
-import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILL_DRAFT_INTENT_CHARS, skillErrors, type SkillAuthoredFields, type SkillAuthoredRemoveRequest, type SkillAuthoredRemoveResult,
+import { SKILL_AUTHORED_PLUGIN_UUIDS, skillErrors, type SkillAuthoredFields, type SkillAuthoredRemoveRequest, type SkillAuthoredRemoveResult,
   type SkillAuthoredSaveRequest, type SkillAuthoredSaveResult, type SkillFieldsProposal, type SkillScope } from '@molis-ai/molis-work-contracts/services/skills';
 import type { SkillCaseStore } from './agent-definitions/skill-cases.js';
 import { builtinActiveSkillScenes, skillAudienceActive } from './memory/memory-plugin-scene.js';
@@ -166,7 +166,7 @@ export async function draftSkill(intent: string, complete: HostTextForCommit | u
   resolve: (prompt: InstructedPrompt) => string = value => composeInstructedPrompt(value.instruction.body, value.data),
   declared: (appliesTo: unknown) => boolean = appliesTo => skillAudienceActive(appliesTo, builtinActiveSkillScenes())): Promise<SkillFieldsProposal> {
   const asked = intent.trim();
-  if (!asked || asked.length > SKILL_DRAFT_INTENT_CHARS) throw skillErrors.authored_invalid(`请用 1～${SKILL_DRAFT_INTENT_CHARS} 字说想让这个技能做什么`, { field: 'intent' });
+  if (!asked) throw skillErrors.authored_invalid('请说想让这个技能做什么', { field: 'intent' });
   if (!complete) throw textModelRequired('起草技能');
   await authority?.beforeDispatch?.();
   const answer = await complete(resolve(instructed(SKILL_DRAFT, fencedMaterials({ intent: asked }, randomBytes(8).toString('hex')))), authority);

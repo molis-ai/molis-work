@@ -13,7 +13,7 @@ import { isDeepStrictEqual } from "node:util";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { skillEntriesOf, type SkillAppliesTo } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { SKILL_REVISE_INSTRUCTION_CHARS, skillErrors,
+import { skillErrors,
   type SkillAuthoredFields, type SkillFieldsProposal, type SkillCase, type SkillCaseFields, type SkillCaseListRequest, type SkillCasePutRequest, type SkillCaseRemoveRequest, type SkillCatalogEntry,
   type SkillReviseRequest, type SkillScope, type SkillSourceFields, type SkillSourceReadRequest, type SkillSourceRef, type SkillTrial, type SkillTrialCell,
   type SkillTrialConsumer, type SkillTrialRunRequest, type SkillTrialVerdict } from "@molis-ai/molis-work-contracts/services/skills";
@@ -145,7 +145,7 @@ export class SkillWorkshop {
    */
   async revise(caller: ActionExecutionContext, input: SkillReviseRequest): Promise<SkillFieldsProposal> {
     const scopeRef = this.scopeRef(caller, input.scope), asked = input.instruction.trim();
-    if (!asked || asked.length > SKILL_REVISE_INSTRUCTION_CHARS) throw skillErrors.authored_invalid(`请用 1～${SKILL_REVISE_INSTRUCTION_CHARS} 字说怎么改`, { field: "instruction" });
+    if (!asked) throw skillErrors.authored_invalid("请说怎么改", { field: "instruction" });
     const scopeScenes = await this.ports.withSkills(caller, (_skills, scenes) => scenesForScope(scenes, scopeRef));
     const complete = this.model("改技能"), authority = { signal: caller.signal, beforeDispatch: caller.beforeEffect,
       onReceipt: observeHostTextUsage(this.home, caller, SKILL_REVISE.prompt_id) };

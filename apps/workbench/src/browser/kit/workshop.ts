@@ -40,7 +40,7 @@ function askRow(w: Workshop): string {
     : w.askAnswer !== undefined ? renderAlert({ title: improve("ask-answer-as-is"), body: w.askAnswer, tone: "info", className: "sk-ask-answer" }) : "";
   return renderAskRow({ id: "sk-ask", label: improve("ask-label"), placeholder: improve("ask-placeholder"), value: w.ask, go: button(improve("ask-go"), { type: "submit", disabled: w.saving }),
     ...(w.asking ? { busy: renderStatusMark({ label: improve("ask-busy"), tone: "progress", state: "running" }) } : {}), ...(after ? { after } : {}),
-    attrs: { "data-sk-ask": true }, inputAttrs: { "data-sk-ask-input": true, maxlength: 1000, readonly: w.saving } }) + failed;
+    attrs: { "data-sk-ask": true }, inputAttrs: { "data-sk-ask-input": true, readonly: w.saving } }) + failed;
 }
 
 function placeholders(w: Workshop, disabled: boolean): string {

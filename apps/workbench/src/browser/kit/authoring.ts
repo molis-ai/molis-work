@@ -12,7 +12,7 @@ import type { Fields } from "./editor.js";
 // sentence before a new Skill, the form's fields, what the form itself can tell, and whose a Skill is.
 
 type Field = keyof SkillAuthoredFields;
-export interface SkillWritingLimits { chars: number; intent: number }
+export interface SkillWritingLimits { chars: number }
 
 /** A new Skill before its form: the one sentence, and where it will live. */
 export interface Asking { scope: SkillScope; intent: string; busy?: boolean; failure?: string }
@@ -52,11 +52,11 @@ export const countOf = (body: string, limits: SkillWritingLimits) => {
 };
 
 /** The sentence before a new Skill's form: the assistant drafts from it, or the person writes it themself. */
-export function askingMarkup(a: Asking, limits: SkillWritingLimits, inProject: boolean): string {
+export function askingMarkup(a: Asking, inProject: boolean): string {
   const failed = a.failure ? renderAlert({ title: say("draft-failed"), body: a.failure, tone: "danger", role: "alert", className: "au-failure", attrs: { tabindex: -1 } }) : "";
   const scope = inProject ? toggles(say("where"), "scope", a.scope, [["project", say("scope-project")], ["home", say("scope-home")]], Boolean(a.busy)) : "";
   return `<div class="au-ask" data-au><h3 tabindex="-1" id="au-title">${esc(say("ask-title"))}</h3><p class="kit-note">${esc(say("ask-about"))}</p>${failed}
-    <textarea class="mw-textarea" data-slot="textarea" rows="4" maxlength="${limits.intent}" data-au-field="intent" aria-labelledby="au-title" placeholder="${esc(say("ask-placeholder"))}"${a.busy ? " disabled" : ""}>${esc(a.intent)}</textarea>
+    <textarea class="mw-textarea" data-slot="textarea" rows="4" data-au-field="intent" aria-labelledby="au-title" placeholder="${esc(say("ask-placeholder"))}"${a.busy ? " disabled" : ""}>${esc(a.intent)}</textarea>
     ${a.busy ? `<p class="au-drafting" role="status">${renderSpinner()}<span>${esc(say("drafting"))}</span></p>` : ""}${scope}
     <div class="au-actions">${button(say("draft"), { variant: "primary", icon: "sparkles", attrs: act("au-draft"), disabled: a.busy || !a.intent.trim() })}${button(say("write-myself"), { attrs: act("au-self"), disabled: a.busy })}${
       button(readText("common.control.cancel"), { variant: "ghost", attrs: act("au-drop"), disabled: a.busy })}</div></div>`;

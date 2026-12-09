@@ -324,8 +324,6 @@ export interface SkillAuthoredRemoveResult {
   /** How many of the person's own Skills this scope still has; at none, the package is uninstalled. */
   remaining: number;
 }
-/** Most characters of the sentence a first proposal of a Skill starts from. */
-export const SKILL_DRAFT_INTENT_CHARS = 1000;
 export interface SkillDraftRequest {
   intent: string;
 }
@@ -440,8 +438,6 @@ export interface SkillTrialRunRequest {
   fields: SkillAuthoredFields;
   case: SkillCaseFields;
 }
-/** Most characters of the sentence that tells the Assistant how to change the form. */
-export const SKILL_REVISE_INSTRUCTION_CHARS = 1000;
 export interface SkillReviseRequest {
   scope: SkillScope;
   fields: SkillAuthoredFields;
@@ -595,8 +591,8 @@ export const skillAuthoringActions = {
     output_schema: object({ skill_id: skillIdText, remaining: count }) } } as ActionDefinition<SkillAuthoredRemoveRequest, SkillAuthoredRemoveResult>,
   draft: { capability_id: "skills.authored.draft", operation: "query", action: { ...person, kind: "query" as const, effect: "read" as const,
     scheduling: "concurrent" as const, execution: { cost: "metered" as const }, permissions: [SKILLS_MANAGE_PERMISSION, "model:invoke"],
-    title: "起草一个技能", description: `本人用一句话（至多 ${SKILL_DRAFT_INTENT_CHARS} 字）说想让技能做什么，由文字模型起草名称、什么时候用、什么时候不用、给谁用和正文，交回表单由本人改；什么都不保存。没有配置文字模型时说明去哪里配置。`,
-    input_schema: inputSchemaFor<SkillDraftRequest>()(object({ intent: { type: "string", minLength: 1, maxLength: SKILL_DRAFT_INTENT_CHARS } })),
+    title: "起草一个技能", description: `本人用一句话说想让技能做什么，由文字模型起草名称、什么时候用、什么时候不用、给谁用和正文，交回表单由本人改；什么都不保存。没有配置文字模型时说明去哪里配置。`,
+    input_schema: inputSchemaFor<SkillDraftRequest>()(object({ intent: { type: "string", minLength: 1 } })),
     output_schema: proposalSchema } } as ActionDefinition<SkillDraftRequest, SkillFieldsProposal>,
 };
 
@@ -638,8 +634,8 @@ export const skillWorkshopActions = {
       ["scope", "fields", "case"])),
     output_schema: trialSchema } } as ActionDefinition<SkillTrialRunRequest, SkillTrial>,
   revise: { capability_id: "skills.authored.revise", operation: "query", action: { ...modelRead,
-    title: "让助理改技能", description: `本人用一句话（至多 ${SKILL_REVISE_INSTRUCTION_CHARS} 字）说正在写的技能怎么改，由文字模型按这句话改写字段，交回表单由本人看过再保存；什么都不保存。没有配置文字模型时说明去哪里配置。`,
-    input_schema: inputSchemaFor<SkillReviseRequest>()(object({ scope, fields: editingFields, instruction: { type: "string", minLength: 1, maxLength: SKILL_REVISE_INSTRUCTION_CHARS } })),
+    title: "让助理改技能", description: `本人用一句话说正在写的技能怎么改，由文字模型按这句话改写字段，交回表单由本人看过再保存；什么都不保存。没有配置文字模型时说明去哪里配置。`,
+    input_schema: inputSchemaFor<SkillReviseRequest>()(object({ scope, fields: editingFields, instruction: { type: "string", minLength: 1 } })),
     output_schema: proposalSchema } } as ActionDefinition<SkillReviseRequest, SkillFieldsProposal>,
   readSource: { capability_id: "skills.sources.read", operation: "query", action: { ...personRead,
     title: "读取技能的来源", description: "本人复制别的技能时按 ref 读它的字段和来源；或者按 skill_id 读自己那份的来源最新内容，并套上当初换掉的占位符。什么都不保存。",

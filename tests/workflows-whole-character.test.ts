@@ -72,27 +72,25 @@ async function setup() {
   return { state, call, close: async () => { store.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
-test("RAC-1892 a flow's name and a run's name are cut to 120 whole characters", async () => {
+test("RAC-1892 a flow's name and a run's name are kept as written", async () => {
   const { state, call, close } = await setup();
   try {
     const chain = { stations: [{ plugin: "feed" }, { plugin: "pages" }], links: [MANUAL] };
     const { workflow } = await call<{ workflow: Flow }>(w.create, { title: over("a", 120), chain });
-    assert.equal(workflow.title, kept("a", 120));
-    assert.equal((await call<{ workflow: Flow }>(w.get, { id: workflow.workflow_id })).workflow.title, kept("a", 120), "and that is what is stored");
+    assert.equal(workflow.title, over("a", 120));
+    assert.equal((await call<{ workflow: Flow }>(w.get, { id: workflow.workflow_id })).workflow.title, over("a", 120), "and that is what is stored");
 
-    // 200 emoji is 400 units: cut by unit it would be 60 emoji, cut by character it is 120.
     const renamed = await call<{ workflow: Flow }>(w.update, { id: workflow.workflow_id, revision: workflow.revision, title: "😀".repeat(200) });
-    assert.equal(renamed.workflow.title, "😀".repeat(120));
-    assert.equal((await call<{ workflow: Flow }>(w.create, { title: "😀".repeat(120), chain })).workflow.title, "😀".repeat(120));
+    assert.equal(renamed.workflow.title, "😀".repeat(200));
 
-    // What is not too long is as it was: blanks collapse, and an empty name becomes the default.
+    // Blanks collapse, and an empty name becomes the default.
     assert.equal((await call<{ workflow: Flow }>(w.create, { title: " 周报   十月 ", chain })).workflow.title, "周报 十月");
     assert.equal((await call<{ workflow: Flow }>(w.create, { title: "   ", chain })).workflow.title, "未命名流程");
 
     state.title = over("r", 120);
     const { instance } = await call<{ instance: Run }>(w.start, { id: workflow.workflow_id, item_id: "first" });
-    assert.equal(instance.title, kept("r", 120));
-    assert.equal((await call<{ instance: Run }>(w.instance, { id: instance.instance_id })).instance.title, kept("r", 120), "and that is what is stored");
+    assert.equal(instance.title, over("r", 120));
+    assert.equal((await call<{ instance: Run }>(w.instance, { id: instance.instance_id })).instance.title, over("r", 120), "and that is what is stored");
   } finally { await close(); }
 });
 

@@ -33,6 +33,8 @@ const PAGES_SCHEMA = `
   CREATE INDEX pages_generation_order ON page_generations(updated_at, request_id);
   -- What an edit by an agent or a workflow replaced, kept a while so the person can take that edit back (single use).
   CREATE TABLE page_changes (change_id TEXT PRIMARY KEY, page_id TEXT NOT NULL, to_version INTEGER NOT NULL, before_json TEXT NOT NULL, created_at TEXT NOT NULL);
+  -- One-time creation tokens for pages.discard (C-08, Decision 88 / Ruling 28 D1): binds discard to the exact creation call and version.
+  CREATE TABLE page_creations (token TEXT PRIMARY KEY, page_id TEXT NOT NULL, created_version INTEGER NOT NULL, created_at TEXT NOT NULL);
   CREATE TABLE page_imports (request_id TEXT PRIMARY KEY, request_hash TEXT NOT NULL, document_ids_json TEXT NOT NULL, created_at TEXT NOT NULL);
 `;
 /**

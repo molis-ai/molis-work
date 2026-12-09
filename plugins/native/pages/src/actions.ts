@@ -58,6 +58,7 @@ function promptMaterialsOf(inputs: readonly PagesInputSnapshot[], prior: PagesGe
   return prior.status === "completed" && prior.document_id ? null : prior.inputs;
 }
 const id = { type: "string", minLength: 1, pattern: "\\S" };
+const creationToken = { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" };
 const body = object({ type: { const: "doc" }, content: array({}) }, ["type"]);
 const pageProperties = { id, project_id: id, title: text, body, folder_id: text, starred: { type: "boolean" }, goal_id: text,
   artifact_id: text, artifact_version: { type: "integer", minimum: 0 }, created_at: text, updated_at: text, version: { type: "integer", minimum: 1 } };
@@ -166,14 +167,14 @@ export const pagesActions = {
   templates: define<InferActionInput<typeof pageInput>, Page<ReturnType<typeof pagesTemplateSummaries>[number]>>("templates", "文档模板", "分页查看可以用于创建文档的内置模板", "query", pageInput, pageOutput(object({ id, title: text, summary: text })), read),
   versions: define<InferActionInput<typeof versionsInput>, Page<number>>("versions.list", "固定版本列表", "从新到旧分页列出可读取的文档固定版本号", "query", versionsInput, pageOutput(fixedVersion), [...read, "artifact:read"]),
   get: withAction(define<{ id: string }, { document: PagesRecord }>("get", "读取文档", "读取当前项目里的一篇文档（标题、正文、所在文件夹和版本号）；只读。之后修改它时要带这里的 version", "query", object({ id }), object({ document: page }), read), DOCUMENT_GENERATION_PROTOCOL["document.get"]),
-  // A new document can be taken back while no one has changed it, so the Assistant may create one when asked without a confirmation.
-  // Only the call that made it can take it back: a retry under the same request id returns the document as it is now (maybe edited
-  // since) and carries no `created_version`, so the undo, which reads it, is not offered there.
-  create: withAction(define<WrittenFields & { template_id?: string; request_id?: string }, CreatedPagesDocument>("create", "新建文档", "在当前项目创建正文或使用内置模板；正文可用 markdown 给出，由 Pages 转换；带同一 request_id 重试同样的内容时返回第一次创建的那篇（这时没有 created_version，也就没有可撤销的新建），同一 request_id 换了内容会被拒绝", "local_write",
-    object({ ...writeFields, template_id: text, request_id: { type: "string", minLength: 1, maxLength: 160 } }, []), object({ document: page, created_version: version }, ["document"]), write),
-    { delegation: pagesDelegations.create, intake: PAGES_INTAKE, undo: { capability_id: "pages.discard", input: { id: "document.id", expected_version: "created_version" } } }),
-  // Taking a document back removes only what this call created, while nobody has changed it: an ordinary write (user ruling, 113 W1-d).
-  discard: withAction(define<{ id: string; expected_version: number }, { ok: true }>("discard", "撤销新建文档", "撤回刚新建的文档：只在它新建后没被改过时删除；改过就不删并说明", "local_write", object({ id, expected_version: version }), object({ ok: { const: true } }), write),
+  // A new document can be taken back while no one has changed it using the one-time creation_token this call issues (Decision 88 / Ruling 28 D1, C-08).
+  // Only the call that made it receives `creation_token`: a retry under the same request id returns the document as it is now (maybe edited
+  // since) and carries no `creation_token`, so the undo, which reads it, is not offered there.
+  create: withAction(define<WrittenFields & { template_id?: string; request_id?: string }, CreatedPagesDocument>("create", "新建文档", "在当前项目创建正文或使用内置模板；正文可用 markdown 给出，由 Pages 转换；只有本次真正新建才返回一次性 creation_token 供撤销，带同一 request_id 重试同样的内容时返回第一次创建的那篇且不返回 creation_token，同一 request_id 换了内容会被拒绝", "local_write",
+    object({ ...writeFields, template_id: text, request_id: { type: "string", minLength: 1, maxLength: 160 } }, []), object({ document: page, creation_token: creationToken }, ["document"]), write),
+    { delegation: pagesDelegations.create, intake: PAGES_INTAKE, undo: { capability_id: "pages.discard", input: { id: "document.id", creation_token: "creation_token" } } }),
+  // Taking a document back requires the one-time creation_token returned by pages.create and removes the document only while unchanged (Decision 88 / Ruling 28 D1, C-08).
+  discard: withAction(define<{ id: string; creation_token: string }, { ok: true }>("discard", "撤销新建文档", "撤回刚新建的文档：必须携带本次新建返回的一次性 creation_token，且只在新建后没被改过时删除；改过、凭据无效或已使用就不删并说明", "local_write", object({ id, creation_token: creationToken }), object({ ok: { const: true } }), write),
     { delegation: pagesDelegations.discard }),
   // An edit by an agent or a workflow keeps what it replaced (change_id), so the person can take it back while nothing changed since.
   update: withAction(define<WrittenFields & { id: string; read_version?: number; edited_blocks?: string[] }, { document: PagesRecord; change_id?: string | null }>("update", "修改文档", "修改文档，落在文档此刻的内容上；助理或流程的修改可用 pages.revert 撤回；正文可用 markdown 给出，由 Pages 转换。改正文时带上读取时的 version（read_version），并在 edited_blocks 列出你改过或新加的顶层段落的 attrs.id：读过之后别处也改了正文时按段落合并，只一边改的段落取那一边，别处新加的段落留下；两边改的是同一段且改得不同，留你的，紧跟着放另一处改的那一段（attrs.copy_of 标出它复制自哪一段）。不带 edited_blocks 时凡和此刻不同的段落都算你改的。不带 read_version 视为有意整篇替换，照写不合并。标题照给出的写", "local_write", object({ id, ...writeFields, read_version: version, edited_blocks: { type: "array", items: { type: "string", minLength: 1, maxLength: 80 }, maxItems: 20_000 } }, ["id"]), { type: "object", properties: { document: page, change_id: { type: ["string", "null"] } }, required: ["document"] }, write),
@@ -353,7 +354,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       return { ok: true };
     })),
     bind(pagesActions.discard, (input, caller) => ports.write(caller, store => {
-      store.discard(input.id, input.expected_version);
+      store.discard(input.id, input.creation_token);
       return { ok: true };
     })),
     bind(pagesActions.createFolder, (input, caller) => ports.write(caller, store => ({ folder: store.createFolder(input) }))),

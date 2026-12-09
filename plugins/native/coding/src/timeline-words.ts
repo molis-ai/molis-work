@@ -51,7 +51,7 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
   const tally = (entry: ReturnType<typeof kind>, count: number) => entry.tally === "" ? entry.verb
     : readText(`coding.call.${entry.key}.count`, { count, name: entry.verb });
   const failure = (key: string) => [(`coding.failure.${key}`), (`coding.failure.${key}.hint`)] as const;
-  // 兜底（决定 89）：运行时的失败原因只有文字时，按它自己的错误码归类；结果只决定给哪条说明，不做别的决定。
+  // 兜底（决定 90）：运行时的失败原因只有文字时，按它自己的错误码归类；结果只决定给哪条说明，不做别的决定。
   const FAILURES: Array<[RegExp, string, string]> = ([
     // The Host refused before sending (a Character disabled, a grant withdrawn): nothing reached the model.
     [/EFFECT_NOT_AUTHORIZED/, "not-authorized"],

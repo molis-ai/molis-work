@@ -55,8 +55,11 @@ test("RAC-32 all Lingguang business actions register before UI, enforce identity
       { title: "Bypass", body: "Must not write", request_id: "workflow:workflow-1:2" }), { code: "actions.forbidden" });
     assert.equal((await bound.invoke(actions.list, {})).items.length, 2);
     const edited = (await bound.invoke(actions.update, { id: spark.id, body: "Edited", expected_updated_at: spark.updated_at })).spark;
-    await assert.rejects(bound.invoke(actions.update, { id: spark.id, body: "Lost update", expected_updated_at: spark.updated_at }), { code: "lingguang.conflict" });
-    assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.body, "Edited");
+    // D6 LWW: a stale expected_updated_at baseline still saves cleanly and returns `previous` for undo.
+    const latestUpdate = await bound.invoke(actions.update, { id: spark.id, body: "Edited again", expected_updated_at: spark.updated_at });
+    assert.deepEqual(latestUpdate.previous, edited);
+    assert.equal(latestUpdate.spark.body, "Edited again");
+    assert.equal((await bound.invoke(actions.get, { id: spark.id })).spark.body, "Edited again");
     const store = openLingguangStore(home, "b");
     let foreign: string;
     try { foreign = store.create({ body: "Another project" }).id; } finally { store.close(); }
@@ -65,7 +68,7 @@ test("RAC-32 all Lingguang business actions register before UI, enforce identity
     await bound.invoke(actions.discard, { ids: [received.subject.id] });
     assert.deepEqual((await bound.invoke(actions.list, {})).items.map(row => row.id), [spark.id]);
     await host.closeProject(ref);
-    assert.deepEqual((await bound.invoke(actions.get, { id: spark.id })).spark, edited, "reopening Runtime retains original data");
+    assert.deepEqual((await bound.invoke(actions.get, { id: spark.id })).spark, latestUpdate.spark, "reopening Runtime retains original data");
   });
 });
 

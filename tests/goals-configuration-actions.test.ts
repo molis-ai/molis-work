@@ -125,7 +125,7 @@ test("APR-19 project rules share original history, live permissions and atomic p
     assert.equal(own.reason, "Retain stricter goal requirements");
     assert.deepEqual((await actions.invoke(goalsActions.policyResolve, { goal_id: "parent" })).policy, DEFAULT_GOAL_POLICY);
     assert.deepEqual((await actions.invoke(goalsActions.policyResolve, { goal_id: "child" })).policy, { human_approval: true });
-    const next = { kind: "set", scope: { kind: "project_default" }, requires_person: true, reason: "Require a person", expected_revision: first.revision };
+    const next = { kind: "set", scope: { kind: "project_default" }, requires_person: true, reason: "Require a person" };
     const stable = await snapshot();
     const asPlugin = await projectPluginCaller(host, ref, configurer, caller.permissions, { user_action: caller.user_action });
     // Invalid scope is refused with no write (empty reason is allowed per User 12-06 / Decision 70).
@@ -153,15 +153,17 @@ test("APR-19 project rules share original history, live permissions and atomic p
     assert.equal(saved.rules.find(rule => rule.id === original.id)?.state, "replaced");
     assert.equal(saved.rules.find(rule => rule.state === "active" && rule.scope.kind === "project_default")?.created_by, "web-user");
     assert.deepEqual(saved.rules.find(rule => rule.id === own.id), own);
-    await assert.rejects(page.change(next), { code: "actions.conflict" });
-    assert.deepEqual(await page.read(), saved);
+    // SUP-07 / D6: repeated local rule save succeeds LWW without CAS conflict.
+    const repeated = await page.change(next);
+    assert.equal(repeated.project_default_requires_person, true);
+    assert.deepEqual(await page.read(), repeated);
     assert.equal((await actions.invoke(goalsActions.policyResolve, { goal_id: "parent" })).policy.human_approval, true);
     denied.add(projectApprovalRuleActions.change.capability_id);
-    await assert.rejects(page.change({ ...next, expected_revision: saved.revision }), { code: "actions.plugin_disabled" });
+    await assert.rejects(page.change(next), { code: "actions.plugin_disabled" });
     await served.close(); await host.close();
     const restarted = new MolisWorkLocalHost({ homeDirectory: f.home, membersWithoutCatalog: "every shipped plugin", completeText: null, ...f.fixtures });
     const restartedWeb = await serveTestHost(t, { home: f.home, host: restarted });
-    try { assert.deepEqual(await projectRulesPage(restartedWeb, project.project_id).read(), saved); }
+    try { assert.deepEqual(await projectRulesPage(restartedWeb, project.project_id).read(), repeated); }
     finally { await restartedWeb.close(); await restarted.close(); }
   } finally { await served.close(); await f.close(); }
 });
@@ -208,8 +210,7 @@ test("Web relations and rules use live action policy for writes and selected pag
     assert.equal((await write(`/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/relations/${relation_id}/deactivate`, { reason: "Remove" }, "web-remove")).status, 200);
     const rulePath = "/api/settings/authorizations/project-rules?project=" + encodeURIComponent(project.project_id);
     const readRules = () => fetch(origin + rulePath, { headers: { "x-molis-work-control-token": token } });
-    const rules = await (await readRules()).json() as ProjectApprovalRulePage;
-    const policy = { kind: "set", scope: { kind: "project_default" }, requires_person: true, expected_revision: rules.revision, reason: "Require a person" };
+    const policy = { kind: "set", scope: { kind: "project_default" }, requires_person: true, reason: "Require a person" };
     const writeRule = () => fetch(origin + rulePath, { method: "POST", headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token,
       "x-molis-work-idempotency-key": randomUUID() }, body: JSON.stringify(policy) });
     denied.add(projectApprovalRuleActions.change.capability_id);

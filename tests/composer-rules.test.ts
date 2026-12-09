@@ -130,3 +130,35 @@ test("ARF-6 the Workbench sweeps past 500 live drafts, including framed drafts",
   assert.deepEqual(calls, [500, 1]);
   assert.deepEqual(removed, [gone]);
 });
+
+test("SLIM-17 A-12 framed srcdoc composers preserve offersSources parity and delegate to parentPicker", async () => {
+  const { runInNewContext } = await import("node:vm");
+  const { fileURLToPath } = await import("node:url");
+  const { buildSync } = await import("esbuild");
+  const script = buildSync({
+    entryPoints: [fileURLToPath(new URL("../packages/design-system/src/browser/composer-state.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "ComposerState",
+  }).outputFiles[0]!.text;
+  const pickerCalls: Array<{ mode: string; layer: string }> = [];
+  const framedWindow: Record<string, unknown> = {
+    top: {}, navigator: { platform: "MacIntel" },
+    document: { documentElement: { lang: "en" }, body: { dataset: { routePrefix: "/projects/p1" } } },
+    molisComposerSourcePicker: async (req: { mode: string; layer: string }) => { pickerCalls.push(req); return null; },
+    Object, Array, String, Number, Boolean, Promise, Map, Set, URL,
+  };
+  framedWindow.self = framedWindow;
+  framedWindow.globalThis = framedWindow;
+  assert.notEqual(framedWindow.self, framedWindow.top, "simulated srcdoc iframe has self !== top");
+  const state = runInNewContext(script + "; ComposerState", framedWindow) as {
+    composerBasics(options: { kind: "ai" | "plain"; labels: unknown; sources?: boolean }): { offersSources: boolean };
+    parentPicker(): ((req: { mode: "sources" | "mention"; layer: "ai" | "plain" }) => Promise<unknown>) | undefined;
+    framed?: unknown;
+  };
+  assert.equal(state.framed, undefined, "dead self !== top framed flag is removed");
+  assert.equal(state.composerBasics({ kind: "ai", labels: COMPOSER_AI_LABELS }).offersSources, true, "framed AI composer offers sources by default");
+  assert.equal(state.composerBasics({ kind: "plain", labels: COMPOSER_AI_LABELS, sources: true }).offersSources, true, "framed plain composer with sources: true offers sources");
+  assert.equal(state.composerBasics({ kind: "plain", labels: COMPOSER_AI_LABELS }).offersSources, false, "plain composer without sources opt-in still omits sources");
+  assert.equal(state.composerBasics({ kind: "ai", labels: COMPOSER_AI_LABELS, sources: false }).offersSources, false, "explicit sources: false is respected");
+  await state.parentPicker()?.({ mode: "sources", layer: "ai" });
+  assert.deepEqual(pickerCalls, [{ mode: "sources", layer: "ai" }]);
+});

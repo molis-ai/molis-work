@@ -46,8 +46,23 @@ test("SPC-02/03/07, ONB-22/28/30: preview, adopt, reopen and undo through the Ho
     assert.deepEqual((await user.invoke(a.library, {})).drafts, [{ title, source: draft.source }]);
     assert.deepEqual((await (await inProject(other.reference)).invoke(a.library, {})).drafts, []);
     await assert.rejects((await inProject(other.reference)).invoke(a.draftRead, { draft_id: draft.source.draft_id }), { code: "actions.missing" });
-    await assert.rejects(user.invoke(a.draftSave, { draft_id: draft.source.draft_id, expected_revision: draft.source.revision + 1, blueprint: body }), { code: "blueprints.step_conflict" });
-    const preview = () => user.invoke(a.preview, { source: draft.source, target: { kind: "current_project" }, part_ids: ["engine", "note"] });
+    await assert.rejects((await inProject(other.reference)).invoke(a.draftSave, { draft_id: draft.source.draft_id, blueprint: body }), { code: "actions.missing" });
+    // D6: local blueprint draft saves succeed last-write-wins even with a stale expected_revision and return previous for undo.
+    const edited = { ...body, title: { literal: "Weekly review (edited)" } };
+    const staleOverwrite = await user.invoke(a.draftSave, { draft_id: draft.source.draft_id, expected_revision: draft.source.revision + 9, blueprint: edited });
+    assert.equal(staleOverwrite.draft.source.revision, draft.source.revision + 1);
+    assert.deepEqual(staleOverwrite.draft.blueprint, edited);
+    assert.deepEqual(staleOverwrite.previous, draft, "overwritten draft is returned for one-click undo");
+    const restoredDraft = await user.invoke(a.draftSave, { draft_id: draft.source.draft_id, blueprint: staleOverwrite.previous!.blueprint });
+    assert.equal(restoredDraft.draft.source.revision, staleOverwrite.draft.source.revision + 1);
+    assert.deepEqual(restoredDraft.draft.blueprint, body);
+    // data-03: incomplete blueprint drafts save with non-blocking check warnings, while adoption preview still enforces validity.
+    const incompleteBody = { ...body, steps: [] } as unknown as Blueprint;
+    const savedIncomplete = await user.invoke(a.draftSave, { blueprint: incompleteBody });
+    assert.ok(savedIncomplete.warnings && savedIncomplete.warnings.length > 0, "incomplete draft returns check warnings instead of refusing save");
+    assert.deepEqual((await user.invoke(a.draftRead, { draft_id: savedIncomplete.draft.source.draft_id })).draft, savedIncomplete.draft);
+    await assert.rejects(user.invoke(a.preview, { source: savedIncomplete.draft.source, target: { kind: "current_project" }, part_ids: ["engine"] }), { code: "blueprints.part_unsupported" });
+    const preview = () => user.invoke(a.preview, { source: restoredDraft.draft.source, target: { kind: "current_project" }, part_ids: ["engine", "note"] });
     const first = await preview();
     assert.deepEqual(first.parts.map(p => p.decision), ["update", "skip"]);
     const owner = first.parts[0]!.candidates[0];
@@ -370,4 +385,58 @@ test("ONB-22/29/30: adopting a Shelf device preference from a project and contin
   assert.equal((await previewWheel()).parts[0]?.decision, "skip");
   const unavailable = await local.invoke(a.revert, { adoption_id: accepted.adoption_id, request_id: "after-stop" });
   assert.deepEqual(unavailable.undo.steps[0], { part_id: "engine", state: "skipped", reason: "owner_unavailable" });
+});
+
+test("P1-10: the scene library pages drafts and adoptions by cursor, so every record past the first page stays reachable", async () => {
+  const home = await mkdtemp(join(tmpdir(), "blueprint-library-pages-"));
+  const running = await open(home);
+  try {
+    const project = await running.web.createProject("Paged");
+    const caller = await running.host.localPersonContext(project.reference);
+    const user = bindActionClient(running.host.actionClient(project.reference), () => caller);
+    const count = 57;
+    const saved: string[] = [];
+    for (let index = 0; index < count; index++) {
+      const { draft } = await user.invoke(a.draftSave, { blueprint: { ...body, title: { literal: "Draft " + index } }, expected_revision: null });
+      saved.push(draft.source.draft_id);
+    }
+    const db = new DatabaseSync(homeSqlitePath(home, "home"));
+    try {
+      const add = db.prepare(`INSERT INTO adoptions (preview_id, actor_id, origin_project, project_id, preview_json, title_json, adoption_id, apply_request, selection_json)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+      for (let index = 0; index < count; index++) {
+        add.run("preview-" + index, caller.actor_id, caller.project_id, caller.project_id, JSON.stringify({ target: { kind: "current_project" } }),
+          JSON.stringify({ literal: "Adoption " + index }), "adoption-" + index, "request-" + index, "[]");
+      }
+    } finally { db.close(); }
+
+    const first = await user.invoke(a.library, {});
+    assert.equal(first.drafts.length, 50, "the owner's default page");
+    assert.equal(first.adoptions.length, 50);
+    assert.equal(first.drafts[0]!.source.draft_id, saved.at(-1), "newest first");
+    assert.ok(first.drafts_next_cursor && first.adoptions_next_cursor, "more follow on both lists");
+    const drafts = [...first.drafts.map(item => item.source.draft_id)], adoptions = [...first.adoptions.map(item => item.adoption_id)];
+    for (let cursor = first.drafts_next_cursor; cursor;) {
+      const page = await user.invoke(a.library, { drafts_cursor: cursor, page_size: 3 });
+      drafts.push(...page.drafts.map(item => item.source.draft_id));
+      cursor = page.drafts_next_cursor;
+    }
+    for (let cursor = first.adoptions_next_cursor; cursor;) {
+      const page = await user.invoke(a.library, { adoptions_cursor: cursor });
+      adoptions.push(...page.adoptions.map(item => item.adoption_id));
+      cursor = page.adoptions_next_cursor;
+    }
+    assert.deepEqual(drafts, [...saved].reverse(), "every draft once, newest first");
+    assert.deepEqual(adoptions, Array.from({ length: count }, (_, index) => "adoption-" + (count - 1 - index)), "every adoption once, newest first");
+    const whole = await user.invoke(a.library, { page_size: count });
+    assert.equal(whole.drafts.length, count);
+    assert.equal(whole.drafts_next_cursor, null, "the last page says none follow");
+    await assert.rejects(user.invoke(a.library, { drafts_cursor: "not-a-cursor" }), { code: "actions.input_invalid" });
+    const located = await user.invoke(a.library, { adoption_id: "adoption-3" });
+    assert.deepEqual(located.adoptions.map(item => item.adoption_id), ["adoption-3"]);
+    assert.equal(located.adoptions_next_cursor, null);
+  } finally {
+    await running.close();
+    await rm(home, { recursive: true, force: true });
+  }
 });

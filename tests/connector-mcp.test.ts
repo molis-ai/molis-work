@@ -20,6 +20,7 @@ import { MCP_MESSAGE_MAX_BYTES, MCP_PERSON_SUBJECT, callMcpConnectionTool as cal
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, actionReachesAudience, bindActionClient, isIrreversible, type ActionDefinition, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type CallPrincipal, type PermissionRevokedEvent, type PermissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
+import { mcpToolEffect } from "@molis-ai/molis-work-app-local-host";
 import { captureHostLog, stdioMcpLaunch, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { CATALOG_LOCAL_MCP_SERVERS } from "@molis-ai/molis-work-integration-catalog";
 import { createAgentConnectorPorts } from "../apps/local-host/dist/agent-connector-ports.js";
@@ -2438,4 +2439,12 @@ test("F-hc-07 S-10 remote MCP refuses literal loopback and private/metadata HTTP
     );
   }
   assert.equal(fetched, 0, "private literal HTTPS MCP endpoints never open a network request");
+});
+
+test("mcpToolEffect honors readOnlyHint, destructiveHint, and openWorldHint (defaulting omitted destructiveHint to destructive)", () => {
+  assert.equal(mcpToolEffect({ readOnlyHint: true }), "read");
+  assert.equal(mcpToolEffect({ destructiveHint: true }), "destructive");
+  assert.equal(mcpToolEffect({ destructiveHint: false, openWorldHint: false }), "local_write");
+  assert.equal(mcpToolEffect({ destructiveHint: false }), "external_send");
+  assert.equal(mcpToolEffect(undefined), "destructive");
 });

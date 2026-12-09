@@ -91,7 +91,7 @@ export function fixtureApprovals(store: LocalProjectDatabase, clock: () => Date,
 export function fixtureProjectRule(store: LocalProjectDatabase, project: string, actor: string, requiresPerson: boolean, reason: string) {
   const owner = projectApprovalRules(store.db, project);
   return store.db.transaction(() => owner.commit({ kind: "set", scope: { kind: "project_default" }, reason,
-    expected_revision: owner.read(false).revision, requires_person: requiresPerson }, actor, new Date().toISOString(), () => undefined)).immediate();
+    requires_person: requiresPerson }, actor, new Date().toISOString(), () => undefined)).immediate();
 }
 
 /**

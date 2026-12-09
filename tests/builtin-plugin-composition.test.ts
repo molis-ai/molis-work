@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { withPageText } from "./fixtures/page-text.js";
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
@@ -126,30 +125,15 @@ test('RAC-540 PG-070 every client is a bundle of its own: Git and Diff borrow no
   }
   for (const id of ['git', 'diff']) assert.notEqual(clients.get(id)?.factory, clients.get('coding')?.factory, `${id} has a client of its own`);
   for (const client of clients.values()) assert.equal(client.bundle, client.id, client.id);
-  // Coding calls Git's client, so the page loads its bundle before it mounts Coding's; Coding's files face is its own (WMD-05).
-  assert.deepEqual(clients.get('coding')?.assets, ['/assets/molis-work-plugins/git.js']);
+  // C-10 frame isolation: no plugin preloads another plugin's client bundle into its own srcdoc frame.
+  assert.deepEqual(clients.get('coding')?.assets, []);
+  for (const client of clients.values()) assert.deepEqual(client.assets, [], `${client.id} loads no foreign plugin bundle`);
 });
 
-test('RAC-541 W5-02-REG-08 a client gets the embeddable clients its Manifest names in ui.embedded_plugins, mounted as the plugin they belong to', () => {
-  const entry = futurePlugin();
-  const lentUuid = testPluginUuid('io.molis.work.lent');
-  const at = (id: string, order: number, workbench: Omit<PluginRegistration['workbench'], 'order' | 'contributions'>, uiOverrides: Partial<PluginRegistration['manifest']['ui']> = {}): PluginRegistration =>
-    ({ ...entry, project_plugin_id: id, manifest: { ...entry.manifest, plugin_uuid: testPluginUuid('io.molis.work.' + id), ui: { ...entry.manifest.ui, ...uiOverrides } }, workbench: { order, contributions: [], ...workbench } });
-  const user = at('user', 1, { clientFactory: `host => host.clients[${JSON.stringify(lentUuid)}]({ root: "r" })` }, { embedded_plugins: [lentUuid] });
-  const lent = at('lent', 2, { clientFactory: 'host => host.root + ":" + host.pluginId + ":" + host.pluginRoute("/x")' }, { views: [{ view_id: 'main', slot: 'navigator', title: 'Lent', embeddable: true }] });
-  const packs = pluginWorkbenchPacks([lent, user]);
-  const lentOwn = packs.find(pack => pack.project_plugin_id === 'lent');
-  assert.ok(lentOwn?.clientFactory, 'the used plugin ships a bundle of its own');
-  const used = packs.find(pack => pack.project_plugin_id === 'user');
-  assert.deepEqual(used?.clientAssets, ['/assets/molis-work-plugins/lent.js'], 'its bundle is loaded before the user mounts');
-  const factories: Record<string, unknown> = { lent: runInNewContext(`(${lentOwn?.clientFactory})`) };
-  assert.equal(runInNewContext(`(${used?.clientFactory})({ root: 'page', route: path => '/p' + path })`, { molisWorkbenchPluginFactories: factories }), `r:${lentUuid}:/p/api/plugins/${lentUuid}/x`, 'it mounts with its own plugin\'s identity, never the user\'s');
-  assert.throws(() => pluginWorkbenchPacks([user, { ...lent, workbench: { ...lent.workbench, clientFactory: undefined } }]), /user embeds lent, which has no clientFactory/);
-  // The build: Coding declares Git in ui.embedded_plugins and Git declares embeddable: true; the workbench has no Coding-specific script.
+test('RAC-541 C-10 every plugin renders in its own isolated frame without cross-plugin client injection', () => {
   const gitUuid = BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === 'git')!.manifest.plugin_uuid;
-  assert.ok(BUILTIN_PLUGIN_CATALOG.find(entry => entry.project_plugin_id === 'coding')?.manifest.ui.embedded_plugins?.includes(gitUuid));
-  assert.ok(pluginWorkbenchPacks().find(pack => pack.project_plugin_id === 'git')?.clientFactory, 'git');
-  assert.match(pluginWorkbenchClientAsset('coding') ?? '', new RegExp(`clients: \\{ "${gitUuid}": ports => .+ \\}`, 's'));
+  assert.ok(pluginWorkbenchPacks().find(pack => pack.project_plugin_id === 'git')?.clientFactory, 'git ships its own client bundle');
+  assert.doesNotMatch(pluginWorkbenchClientAsset('coding') ?? '', new RegExp(`clients: \\{ "${gitUuid}":`, 's'), 'Coding no longer receives spliced Git client factory');
   assert.doesNotMatch(pluginWorkbenchClientAsset('coding') ?? '', /"files": ports =>/);
 });
 

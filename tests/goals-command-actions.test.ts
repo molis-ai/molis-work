@@ -92,7 +92,9 @@ test("Goals work actions keep atomic reports, original receipts, user authority,
     assert.equal(await otherCaller.invoke(goalsActions.progressReceipt, { ...receiptQuery, actor_id } as never), null);
     await actions.invoke(goalsActions.create, { goal_id: "OTHER-GOAL", title: "另一个目标", idempotency_key: "other-goal" });
     assert.equal(await actions.invoke(goalsActions.progressReceipt, { ...receiptQuery, goal_id: "OTHER-GOAL" }), null);
-    await assert.rejects(actions.invoke(goalsActions.progress, { ...progress, idempotency_key: "stale-progress", expected_goal_cursor: before }));
+    // D6 / P1-06 (#2829): a progress summary written against an older Goal cursor is not refused; the latest write is recorded.
+    const staleProgress = await actions.invoke(goalsActions.progress, { ...progress, idempotency_key: "stale-progress", expected_goal_cursor: before });
+    assert.equal(staleProgress.progress_summary.actor_id, actor_id);
     const opened = await actions.invoke(goalsActions.concern, { goal_id, idempotency_key: "open", action: "open", title: "补齐说明",
       statement: "交付还需复查", blocks_closure: true, scope: { requirement_ids: ["human"] } });
     const asked = await actions.invoke(goalsActions.requestDecision, { goal_id, idempotency_key: "ask", purpose: "action",

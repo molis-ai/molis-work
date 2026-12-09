@@ -1,4 +1,5 @@
 import type { UiPageFiles, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { TakeInteractionCredential } from "./interaction-credential.js";
 import type { FrameScope, FrameUp } from "./types.js";
 
@@ -69,9 +70,6 @@ const activePrintCleanup = new WeakMap<FrameScope, () => void>();
 
 export const PRINT_DOCUMENT_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; font-src 'none'; frame-src 'none'; object-src 'none'; child-src 'none'; base-uri 'none'; form-action 'none'; navigate-to 'none'";
 
-function escapePrintAttr(value: string): string {
-  return value.replace(/[&<>"']/gu, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!);
-}
 
 function isSafePrintMediaUrl(value: string): boolean {
   return /^(?:data:|blob:)/iu.test(value.trim());
@@ -130,7 +128,7 @@ export function sanitizePrintHtml(html: string): string {
     scrubPrintNode(doc.documentElement);
     const lang = doc.documentElement.getAttribute("lang");
     const dir = doc.documentElement.getAttribute("dir");
-    const htmlAttrs = (lang ? ` lang="${escapePrintAttr(lang)}"` : "") + (dir ? ` dir="${escapePrintAttr(dir)}"` : "");
+    const htmlAttrs = (lang ? ` lang="${escapeHtml(lang)}"` : "") + (dir ? ` dir="${escapeHtml(dir)}"` : "");
     const head = doc.head ? doc.head.innerHTML : "";
     const body = doc.body ? doc.body.innerHTML : "";
     return `<!doctype html><html${htmlAttrs}><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${PRINT_DOCUMENT_CSP}">${head}</head><body>${body}</body></html>`;

@@ -1,4 +1,4 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SidePanelPrimitives } from "./side-panel.js";
 
 /**
@@ -76,7 +76,7 @@ export const SIDE_COMPUTER_SCRIPT = String.raw`(() => {
   const view=$('[data-computer-view]'),canvas=$('[data-computer-canvas]'),cover=$('[data-computer-cover]'),marker=$('[data-computer-marker]');
   const strip=$('[data-computer-strip]'),appEl=$('[data-computer-app]'),activityEl=$('[data-computer-activity]'),controls=root.querySelectorAll('[data-computer-action]');
   const statusBox=$('[data-computer-status]'),live=$('[data-computer-live]'),approval=$('[data-computer-approval]');
-  const esc=(value)=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+  const esc=${escapeHtml};
   const ctx=canvas.getContext('2d');
   const projectId=document.body.dataset.projectId||'';
   const routePrefix=document.body.dataset.routePrefix||(projectId?'/projects/'+encodeURIComponent(projectId):'');

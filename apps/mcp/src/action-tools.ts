@@ -3,6 +3,7 @@ import { ActionError, type ActionCallContext, type ActionClient, type ActionRefe
   type ActionSchema, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { McpProtocolPorts, McpToolDefinition } from "./protocol.js";
 import { formatMcpToolError } from "./tool-error.js";
+import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** Stable public names; neither install identity nor catalog order changes them. */
 export function actionMcpToolName(reference: ActionReference): string {
@@ -78,11 +79,9 @@ export function actionMcpToolDefinition(view: ActionView, name = actionMcpToolNa
   };
 }
 
-function mcpLanguage(locale: string | undefined): "zh" | "en" | "ja" {
-  const base = locale?.trim().toLowerCase().split("-")[0];
-  if (!base || base === "zh") return "zh";
-  if (base === "ja") return "ja";
-  return "en";
+const MCP_LANGUAGES = ["zh", "en", "ja"] as const;
+function mcpLanguage(locale: string | undefined): (typeof MCP_LANGUAGES)[number] {
+  return locale?.trim() ? matchLocale(locale, MCP_LANGUAGES, "en") : "zh";
 }
 
 function providerNote(locale: string | undefined, title: string): string {

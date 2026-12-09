@@ -19,6 +19,7 @@ import {
   type GoalEventUnmetReason,
   type GoalEventWorkStatus,
 } from "../contract/goals.js";
+import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { withinCharacters } from "../text-length.js";
 
 export function parseGoalEventSystemPayload(raw: Record<string, unknown>): GoalEventSystemPayload {
@@ -253,7 +254,7 @@ export function parseGoalProgressSource(raw: unknown): GoalProgressArtifactSourc
   const source = raw as Partial<GoalProgressArtifactSource>;
   if (typeof source.artifact_id !== "string" || !source.artifact_id.trim() || !withinCharacters(source.artifact_id, 1000)
     || !Number.isInteger(source.version) || source.version! < 1 || typeof source.title !== "string" || !source.title.trim() || !withinCharacters(source.title, 1000)
-    || !source.origin || typeof source.origin.plugin_id !== "string" || !/^[a-z][a-z0-9.-]{0,99}$/.test(source.origin.plugin_id)
+    || !source.origin || typeof source.origin.plugin_id !== "string" || !isPluginUuid(source.origin.plugin_id)
     || typeof source.origin.item_id !== "string" || !source.origin.item_id.trim() || !withinCharacters(source.origin.item_id, 1000)) return undefined;
   return { artifact_id: source.artifact_id, version: source.version!, title: source.title,
     origin: { plugin_id: source.origin.plugin_id, item_id: source.origin.item_id } };

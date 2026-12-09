@@ -1,6 +1,7 @@
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { directoryForHome } from "./plugin-directory-service.js";
 import { perPartitionPlugins } from "./partition-plugin-host.js";
@@ -53,7 +54,7 @@ async function selectDirectory(context: WebRequestContext, project?: LocalHostPr
   try {
     if (!serverOptions.homeDirectory) throw new ActionError("actions.unavailable", "这个 Host 没有 Home，不能授权目录");
     const body = await readLocalWebBody(request);
-    if (!body || Object.keys(body).some(key => key !== "plugin_id") || typeof body.plugin_id !== "string" || !body.plugin_id || body.plugin_id.length > 200)
+    if (!body || Object.keys(body).some(key => key !== "plugin_id") || !isPluginUuid(body.plugin_id))
       throw new ActionError("actions.input_invalid", "请指定请求目录的插件，目录由系统选择器选择");
     const page = pluginPageRequest(request);
     if (page && (page.plugin_id !== body.plugin_id || page.project_id !== (project?.project_id ?? null))) throw new ActionError("actions.forbidden", "页面不能为其他插件或项目请求目录");

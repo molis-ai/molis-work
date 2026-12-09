@@ -130,6 +130,15 @@ export function projectPluginJudge(
   };
 }
 
+/**
+ * Whether a `projectPluginJudge` refusal means "switched off in this project" (`actions.plugin_disabled`). An uninstalled or
+ * Home-disabled package is not: its Runtime answers for it (its routes are gone, its calls refused), as before `P0-1`.
+ */
+export function switchedOffInProject(verdict: boolean | undefined, pluginId: string, homeDirectory: string | undefined): boolean {
+  if (verdict !== false) return false;
+  return reachEntry(pluginId) !== undefined || !homeDirectory || installedPackageMembershipMap(homeDirectory).get(pluginId)?.available !== false;
+}
+
 const DISABLED_IN_PROJECT: ActionAvailability = { available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件" };
 
 /**
@@ -156,13 +165,13 @@ export function projectActionAvailability(withCatalog: LocalWebCatalogRunner, ho
         && !!action.provider.plugin_install_id && action.provider.project_id === undefined
         && entry !== undefined && !("manifest" in entry);
       if (entry) return homeRuntime ? { available: true } : DISABLED_IN_PROJECT;
-      if (action.provider.project_id !== undefined && isPluginUuid(pluginId) && installedPackageMembershipMap(homeDirectory).has(pluginId)) {
+      if (action.provider.project_id !== undefined && isPluginUuid(pluginId) && installedPackageMembershipMap(homeDirectory).get(pluginId)?.available === true) {
         return DISABLED_IN_PROJECT;
       }
       return { available: true };
     }
     if (!entry && !isPluginUuid(pluginId)) return { available: true };
-    return judge?.(pluginId) === false ? DISABLED_IN_PROJECT : { available: true };
+    return switchedOffInProject(judge?.(pluginId), pluginId, homeDirectory) ? DISABLED_IN_PROJECT : { available: true };
   };
   const live = (caller: ActionCallContext, action: Pick<ActionView, "provider">): ActionAvailability | Promise<ActionAvailability> => {
     const pluginId = action.provider.plugin_id;

@@ -576,10 +576,6 @@ function installedPackageRecovery(ctx: {
 }) {
   async function restore(record: PluginInstanceRecord, assertCurrent?: () => void): Promise<void> {
     const restoreKey = JSON.stringify([ctx.homeKey, ctx.projectId, record.plugin_id]);
-    const inFlight = activeRestores.get(restoreKey);
-    if (inFlight && !assertCurrent) {
-      await inFlight.catch(() => {});
-    }
     const run = async (): Promise<void> => {
       assertCurrent?.();
       const release = ctx.releaseFor(record.plugin_id);
@@ -620,13 +616,14 @@ function installedPackageRecovery(ctx: {
         throw new ActionError('actions.plugin_unavailable', platform.supervisor.state(record.plugin_id)?.message ?? '安装插件未能恢复');
       }
     };
-    const tracked = run();
     if (!assertCurrent) {
+      // One chain per (home, partition, plugin): every caller runs after the previous one settles, so none overwrites another's start.
+      const tracked = (activeRestores.get(restoreKey) ?? Promise.resolve()).catch(() => {}).then(run);
       activeRestores.set(restoreKey, tracked);
       try { await tracked; } finally { if (activeRestores.get(restoreKey) === tracked) activeRestores.delete(restoreKey); }
       return;
     }
-    await tracked;
+    await run();
   }
 
   return {

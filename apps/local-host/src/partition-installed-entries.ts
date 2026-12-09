@@ -42,7 +42,8 @@ const entryCache = new Map<string, { readonly stamp: string; readonly entry: Plu
 
 /** Drops cached `PluginPlatformEntry` definitions for `home` (or one `pluginId` in `home`). */
 export function forgetInstalledPackageEntry(home: string, pluginId?: string): void {
-  const prefix = pluginId ? `${home}\0${pluginId}\0` : `${home}\0`;
+  if (pluginId) { entryCache.delete(`${home}\0${pluginId}`); return; }
+  const prefix = `${home}\0`;
   for (const key of [...entryCache.keys()]) if (key.startsWith(prefix)) entryCache.delete(key);
 }
 

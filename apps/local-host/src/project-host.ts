@@ -91,14 +91,14 @@ import { hostBlueprints } from "./blueprint-host.js";
 import { projectRuntimeSettingProvider } from "./project-runtime-setting-actions.js";
 import { pluginDataActionProvider } from "./plugin-data-export.js";
 import { stateMachineRegistryProvider } from "./state-machine-registry.js";
-import { registerProjectCapabilities, type PrepareProjectDirectory } from "./project-capabilities.js";
-import { actionPermission, createHostPermissions, hostEnabledPlugins, recordHomeEnabledConsent, recordInstallConsent, servicePermission, type EnabledPlugins, type HostPermissions } from "./permission-host.js";
+import { registerProjectCapabilities, type PrepareProjectDirectory, type WorkspacePathCheck } from "./project-capabilities.js";
+import { actionPermission, catalogWorkspaceRoots, createHostPermissions, hostEnabledPlugins, recordHomeEnabledConsent, recordInstallConsent, servicePermission, type EnabledPlugins, type HostPermissions } from "./permission-host.js";
 import { currentProjectPluginPlatforms, declarePartitionPlugins, projectPluginsActiveWorkCount, projectPluginsHaveWork, refreshRunningProjectPlugins, releaseProjectPlugins, startPartitionPluginInstance } from "./project-plugins.js";
 import { projectMaterialsProvider } from "./system-materials-actions.js";
 import type { LocalHostProjectClient, LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ProjectDirectories, ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionExecutionContext, type ActionSubject, type BoundActionClient, type ActionClient, type ActionDefinition, type ActionProviderRegistration, type ActionReference, type ActionRegistryPort, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, permissionSubjectOf, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { HostActionClient, HostSceneClient } from "./local-host-types.js";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { createSearchHost, type SearchHost } from "./search-actions.js";
@@ -249,6 +249,8 @@ export class MolisWorkLocalHost {
   /** The Home's one permission service, available once a Home is bound to the Host. */
   /** A Host with no Home answers from a permission service held in memory until a Home is bound (batch 113 P3: no plugin call goes unasked). */
   private homelessPermissions?: HostPermissions;
+  /** Live workspace roots scoped strictly to one synchronous Host UPS path check (`C-03`), never cached across awaits (`C-09`). */
+  private activeWorkspaceRoots?: { readonly partitionId: string; readonly workspaceId: string; readonly roots: readonly string[] };
   get permissions(): HostPermissions | undefined { return this.permissionHome?.permissions ?? this.homelessPermissions; }
   private readonly callReports = hostCallReports(this, () => this.personalPlanningHome);
   /** Partitions opened solely by a single-plugin due wakeup without starting their project platform (S-partition-wake-scope). */
@@ -301,8 +303,9 @@ export class MolisWorkLocalHost {
               placement: () => this.placement, now: clock }));
             add(projectRuntimeSettingProvider(reference.project_id, store.db,
               () => this.agents?.service.agentHost.descriptors() ?? [], () => this.agents?.service.ready));
-            add(openProjectWorkspaceProvider(runtime, catalogOwner, this.actionClient(reference), clock, options.directoriesFor));
-            add(artifactActionProvider(runtime, options, this.actionClient(reference))); add(projectMaterialsProvider(runtime, this.actionClient(reference), options));
+            add(openProjectWorkspaceProvider(runtime, catalogOwner, this.actionClient(reference), clock, options.directoriesFor, this.checkWorkspacePath));
+            add(artifactActionProvider(runtime, { ...options, checkWorkspacePath: this.checkWorkspacePath }, this.actionClient(reference)));
+            add(projectMaterialsProvider(runtime, this.actionClient(reference), { ...options, checkWorkspacePath: this.checkWorkspacePath }));
             add(projectGuidanceActionProvider(reference.project_id, store.db, clock));
             if (options.homeDirectory) add(charactersActionProvider(runtime, { ...options, homeDirectory: options.homeDirectory }, () => this.agents?.service.charactersCatalog(runtime), () => this.shelf?.records() ?? [], this.permissions?.service));
             if (options.homeDirectory) add(homeActionProvider(options.homeDirectory, reference.project_id,
@@ -346,7 +349,7 @@ export class MolisWorkLocalHost {
       projectArtifacts: projectId => { const open = this.host.openRuntimes().find(runtime => runtime.project_id === projectId);
         return open ? { api: open.artifacts, process: open.processItems } : undefined; } });
     if (homeStorage) this.ensureHomePermissions(homeStorage.home, homeStorage.owner);
-    else this.homelessPermissions = createHostPermissions(undefined, this.enabledPlugins());
+    else this.homelessPermissions = createHostPermissions(undefined, this.enabledPlugins(), { workspaceRoots: this.workspaceRootsFor(undefined) });
     if (options.homeDirectory) this.systemFunctions = new SystemFunctionsActions(this.host.actionRegistry(), options.homeDirectory, options.functions ?? {}, caller => {
       const project = caller.project_id ? this.host.projects().find(row => row.project_id === caller.project_id) : undefined;
       if (caller.project_id && !project) throw new ActionError("actions.scope_mismatch", "判断目录缺少当前项目运行环境");
@@ -371,7 +374,7 @@ export class MolisWorkLocalHost {
     if (home) platform.push(hostBlueprints(home, this, () => this.catalogRunner, callerClient,
       async () => (await readyAgentHost(this.plugins))?.descriptors() ?? []));
     const workspaceProviders = registerProjectCapabilities(this.host,
-      { workspaceFor: options.workspaceFor, workspacesFor: options.workspacesFor, prepareDirectory: options.prepareDirectory });
+      { workspaceFor: options.workspaceFor, workspacesFor: options.workspacesFor, prepareDirectory: options.prepareDirectory, checkWorkspacePath: this.checkWorkspacePath });
     this.projectCatalogActions = registerHostPlatformProviders(this.host, platform, catalogOwner, () => this.prepareHomeActions(), this.callReports,
       [...workspaceProviders, ...(this.recommendations ? [automationRecommendationProvider()] : [])],
       (caller, projectId, enabled) => this.recordEnabledConsent(caller, projectId, enabled));
@@ -439,6 +442,39 @@ export class MolisWorkLocalHost {
     return hostEnabledPlugins({ projects: this.host, shelf: () => this.shelf, beside: partitionId => [...this.besidePartitions.get(partitionId) ?? []] });
   }
 
+  private workspaceRootsFor(home: string | undefined): (partitionId: string, workspaceId?: string) => readonly string[] {
+    const catalogRoots = home ? catalogWorkspaceRoots(home) : undefined;
+    return (partitionId, workspaceId) => {
+      const active = this.activeWorkspaceRoots;
+      if (active && active.partitionId === partitionId && (workspaceId === undefined || active.workspaceId === workspaceId)) {
+        return active.roots;
+      }
+      return catalogRoots ? catalogRoots(partitionId, workspaceId) : [];
+    };
+  }
+
+  private readonly checkWorkspacePath: WorkspacePathCheck = ({ projectId, workspaceId, folders, caller, resourcePath }) => {
+    const service = this.permissions?.service;
+    if (!service) return undefined;
+    const roots = folders
+      .filter(item => item.workspace_id === workspaceId && item.realpath_verified)
+      .map(item => item.canonical_path);
+    const previous = this.activeWorkspaceRoots;
+    this.activeWorkspaceRoots = { partitionId: projectId, workspaceId, roots };
+    try {
+      return service.check({
+        scope: { kind: "partition", partitionId: projectId },
+        subject: permissionSubjectOf(caller.principal),
+        caller,
+        capability: capability.dirRead(workspaceId),
+        effect: "read",
+        resourcePath,
+      });
+    } finally {
+      this.activeWorkspaceRoots = previous;
+    }
+  };
+
   /** A service can bind its owned Home after construction. Its actions share the Host's grant index and revocations. */
   ensureHomePermissions(homeDirectory: string, owner: StorageOwner): HostPermissions {
     if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local Host 已关闭");
@@ -448,7 +484,7 @@ export class MolisWorkLocalHost {
       return this.permissionHome.permissions;
     }
     assertStorageOwner(agentRuntimeDirectory(home), owner);
-    const permissions = createHostPermissions(home, this.enabledPlugins());
+    const permissions = createHostPermissions(home, this.enabledPlugins(), { workspaceRoots: this.workspaceRootsFor(home) });
     this.permissionHome = { home, permissions };
     // The Home bound now answers from here on; what the Host held in memory before it is let go.
     const homeless = this.homelessPermissions;

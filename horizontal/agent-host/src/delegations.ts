@@ -25,9 +25,9 @@ export interface WorkDelegationGrant {
   readonly expires_at: string | null;
 }
 export interface WorkDelegationChange {
-  readonly expected_version: number;
+  readonly expected_version?: number;
   readonly id: string;
-  readonly revision: number;
+  readonly revision?: number;
 }
 export interface WorkDelegationInvalidation {
   readonly subject: AgentDelegationSubject;
@@ -66,10 +66,9 @@ const assertControl = (control: ReviewDecisionControl) => requireSynchronous(con
 function assertStorageVersion(state: StoredDelegationState | undefined, expected: number): void {
   if (!Number.isSafeInteger(expected) || expected < 0 || (state?.storage_version ?? 0) !== expected) throw agentErrors.delegation_changed("授权已变化，请按当前范围重新决定");
 }
-function selectedAt(state: StoredDelegationState | undefined, token: WorkDelegationChange): AgentDelegationSelection {
-  assertStorageVersion(state, token.expected_version);
+function selectionForShrink(state: StoredDelegationState | undefined, token: WorkDelegationChange): AgentDelegationSelection {
   const row = currentDelegation(state);
-  if (!row || row.id !== token.id || row.revision !== token.revision) throw agentErrors.delegation_changed("当前授权已变化");
+  if (!row || row.id !== token.id) throw agentErrors.delegation_changed("当前授权已变化");
   return row;
 }
 function newDelegationState(subject: AgentDelegationSubject): StoredDelegationState {
@@ -263,7 +262,7 @@ export class WorkDelegationStore {
     await this.read(fixed);
     if (request && token) {
       await request.control.beforeEffect(); assertControl(request.control);
-      selectedAt(this.#states.get(key), token);
+      selectionForShrink(this.#states.get(key), token);
     }
     if (this.#closed) throw agentErrors.delegation_ended("授权服务已关闭");
     await this.#cancellations.settle(key);
@@ -342,7 +341,8 @@ export class WorkDelegationStore {
     return this.#mutating(key, async receipts => {
       const current = await this.#load(key, fixed); this.#open(key, current);
       if (!current) throw agentErrors.delegation_changed("当前授权已变化");
-      const row = selectedAt(current, token);
+      const row = selectionForShrink(current, token);
+      if (row.revoked_at !== null) throw agentErrors.delegation_changed("当前授权已撤销，授权已变化");
       const next = { ...update(row), revision: row.revision + 1 };
       await control.beforeEffect(); assertControl(control); this.#open(key, current);
       receipts.push(...this.#invalidate(key, fixed, current, "selection"));

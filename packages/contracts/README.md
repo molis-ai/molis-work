@@ -100,6 +100,7 @@ node scripts/run-tests.mjs tests/plugin-authoring.test.ts
 - 公开入口：`@molis-ai/molis-work-contracts`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/package`。
 - 依赖：不依赖任何工作区包，也不依赖 App、业务实现、数据库或网络客户端（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 2 节）；所有包都依赖它。
 - 不变量：
+  - `expected_*` 冲突拒写封闭白名单（决定 88 / 裁定 28 D6 / `P1-06`，代码常量 `EXPECTED_VERSION_CAS_WHITELIST` 见 `src/platform/actions.ts`）：仅允许 **权限授予（`grant`）**、**受保护本人验收决定（`S-acceptance-person-decides`）** 与 **C-12 云端多端同步真并发冲突** 保留因过时 `expected_version` / `expected_revision` / `expected_content_hash` 拒写的语义；其余一切单机写动作均将 `expected_*` 视为可选观察/合并基线（单人保存不因过时版本阻断，权限收窄/撤权与停止核销尤不得被过时版本挡回，取消/撤权止写统一由 `beforeEffect()` 守卫 `C-09`）。
   - 公开状态表在 `/platform/state-vocabulary`，消费者的状态类型从它派生。家族由 `/platform/ui` 提供。 回归见 [security-invariants-state-machine-declarations.test.ts](../../tests/security-invariants-state-machine-declarations.test.ts)。
   - `PluginConsentRecord` 只有常开以外的三种声明同意（默认连线、默认输入组、本机目录）；插件包按空间安装与运行，没有跨空间的项目同意。
   - 不依赖任何其他工作区包；按显式子路径导出，不做根 barrel。

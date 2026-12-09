@@ -14,7 +14,7 @@ const input = { runtime_id: "fixture", session_id: "own-session", run_id: "own-r
 
 function registered() {
   const host = new AgentHost({ permissions: testPermissionService() }), handlers = new Map<string, Function>();
-  const revised: Array<{ run: unknown; amendment: AgentStepAmendment; version: number; actor: string }> = [];
+  const revised: Array<{ run: unknown; amendment: AgentStepAmendment; version: number | undefined; actor: string }> = [];
   // The round's own record: one supplement it read, one taken back, one it has received and not read yet.
   const turns = [{ turn_id: "t1", kind: "user", text: "顺便覆盖注册", steer: { id: "in-read", state: "read" } }, { turn_id: "t2", kind: "user", text: "算了", steer: { id: "in-withdrawn", state: "withdrawn" } },
     { turn_id: "t3", kind: "user", text: "再加个登出", steer: { id: "in-received", state: "received" } }];
@@ -23,7 +23,7 @@ function registered() {
     async read() { return { turns: structuredClone(turns) }; },
     collaboration: {
       async read() { return []; }, serveStarts() { return () => {}; }, async control() { throw new Error("not in this test"); },
-      async revise(run: AgentRunRef, amendment: AgentStepAmendment, version: number, actor: string) { revised.push({ run, amendment, version, actor }); return { taskboard_id: "p", plan: 1, version: version + 1, terminal: false, nodes: [] }; },
+      async revise(run: AgentRunRef, amendment: AgentStepAmendment, version: number | undefined, actor: string) { revised.push({ run, amendment, version, actor }); return { taskboard_id: "p", plan: 1, version: (version ?? 0) + 1, terminal: false, nodes: [] }; },
     },
   } as unknown as AgentRuntimeAdapter;
   host.register(adapter);
@@ -52,7 +52,7 @@ test("revise is a plugin's action, and its schema refuses a change of the wrong 
     { ...input, amendment: { kind: "skip", node: "step-2", reason: "x" } });
   assert.deepEqual(assertActionInput(action.input_schema, { ...input, actor_id: "someone-else" }), input);
   const { expected_version: _version, ...without } = input;
-  refused(without);
+  assert.deepEqual(assertActionInput(action.input_schema, without), without, "expected_version is optional (P1-06)");
   // RCPT-349: a new step may name one supplement, by its id only; nothing else takes one.
   refused({ ...input, amendment: { kind: "insert", after: "step-1", title: "t", acceptance: "a", origin: "" } });
   refused({ ...input, amendment: { kind: "insert", after: "step-1", title: "t", acceptance: "a", origin: ["in-read"] } });

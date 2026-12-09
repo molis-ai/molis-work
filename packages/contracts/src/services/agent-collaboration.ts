@@ -136,7 +136,7 @@ export interface AgentCollaborationPort {
   serveStarts(starter: AgentContinuationStarter): () => void;
   control(project: string, control: AgentCollaborationControl, actorId: string): Promise<AgentCollaborationSessionView>;
   /** A person changes a round's plan on the board; `expectedVersion` is the board version they saw. */
-  revise(run: AgentRunRef, amendment: AgentStepAmendment, expectedVersion: number, actorId: string): Promise<AgentStepBoard>;
+  revise(run: AgentRunRef, amendment: AgentStepAmendment, expectedVersion: number | undefined, actorId: string): Promise<AgentStepBoard>;
   /** The Host's own works on their conversations' boards (an Assistant Work and the parts it hands out); absent where the runtime keeps none. */
   boards?: AgentConversationBoardPort;
 }
@@ -233,7 +233,7 @@ const SESSION_VIEWS_OUTPUT = {
 
 export interface AgentCollaborationReadInput { runtime_id: string; session_id?: string }
 export type AgentCollaborationControlInput = AgentCollaborationControl & { runtime_id: string };
-export interface AgentCollaborationReviseInput { runtime_id: string; session_id: string; run_id: string; amendment: AgentStepAmendment; expected_version: number }
+export interface AgentCollaborationReviseInput { runtime_id: string; session_id: string; run_id: string; amendment: AgentStepAmendment; expected_version?: number }
 
 /** A step of the round's plan: a confirmed step (`step-N`) or one a person inserted (`user-N`). */
 const STEP = { type: "string", pattern: "^(step|user)-\\d{1,3}$" } as const;
@@ -280,9 +280,9 @@ export const agentCollaborationActions = {
   /** The person changes a round's plan: the change is a report on the board itself; the confirmed plan is never rewritten. */
   revise: {
     capability_id: "agent.collaboration.revise", operation: "command",
-    action: { title: "调整一轮的计划", description: "用户在任务图上调整这一轮的计划：跳过、插入、调顺序、改派、给受阻的步骤做决定、报自己负责的步骤的结果；按看到的版本提交，别人先改了就拒绝。", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
+    action: { title: "调整一轮的计划", description: "用户在任务图上调整这一轮的计划：跳过、插入、调顺序、改派、给受阻的步骤做决定、报自己负责的步骤的结果；单机编辑直接作用于最新计划图，可选 expected_version 仅作观察信息。", kind: "operation", scope: "project", effect: "local_write", scheduling: "concurrent",
       audiences: ["plugin"], permissions: [], subject_kinds: [],
-      input_schema: { type: "object", required: ["runtime_id", "session_id", "run_id", "amendment", "expected_version"], properties: {
+      input_schema: { type: "object", required: ["runtime_id", "session_id", "run_id", "amendment"], properties: {
         runtime_id: { type: "string", minLength: 1 }, session_id: { type: "string", minLength: 1 }, run_id: { type: "string", minLength: 1 },
         amendment: AMENDMENT, expected_version: { type: "integer", minimum: 1 } } },
       output_schema: { type: "object", required: ["board"], properties: { board: { type: "object", required: ["version", "nodes"] } } } },

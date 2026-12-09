@@ -158,7 +158,7 @@ function defaultOutputOf(
 /**
  * The after-write checkers of the project's authorized workspaces (specs/prologue-adoption §6.0p.13): the person's own two
  * actions, called as the person. This route only adapts the form: it checks nothing itself and answers a refusal with the
- * action's own code, so a stale version is a 409 and an invalid checker a 400 with the action's words.
+ * action's own code, so an invalid checker is a 400 with the action's words.
  */
 export const projectWriteCheckersRoute: WebRoute<ProjectRuntimeContext> = { id: "project-write-checkers", handle: async ({ request, response, url, options, localHost, hostReference }) => {
   if (url.pathname !== "/api/project-settings/write-checkers" || !options.project || !["GET", "POST"].includes(request.method ?? "")) return false;

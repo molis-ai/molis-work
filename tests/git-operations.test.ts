@@ -65,9 +65,9 @@ test("decision 91: a commit message goes to Git as written, however long; only i
   const commit = await prepareGitOperation(workspace, (await readGitSummary(workspace)).revision, { action: "commit", message: "\n  " + message + "  \n" });
   assert.equal(valueOf(commit.fields.find(field => labelOf(field) === "提交说明")!), message, "the review shows the message as written");
   await commit.execute();
-  // Git's own default cleanup (`commit -F -`, the one form the Host lets through) still tidies trailing spaces and blank lines.
-  const body = (await git("log", "-1", "--format=%B")).stdout;
-  assert.ok(body.startsWith("标题 🟢 a*b_c") && body.includes("# 不是注释") && body.includes("长🟢".repeat(4000)), "every line of the message is in the commit");
+  // `--cleanup=verbatim`: Git keeps the message byte for byte (line endings, blank lines, a line starting with "#").
+  const raw = (await git("cat-file", "commit", "HEAD")).stdout;
+  assert.ok(raw.endsWith("\n\n" + message), "the commit holds exactly the message as written");
 });
 
 test("commit, branch, push and PR run only as reviewed, against the repository as it was when prepared", { timeout: 60_000 }, async () => {

@@ -23,10 +23,10 @@ const slideFields = { id: text, title: text, bullets: array(text), notes: text, 
 const slide = object({ ...slideFields, added_at_version: { type: "integer", minimum: 0 }, changed_at_version: { type: "integer", minimum: 0 }, copy_of: text }, Object.keys(slideFields));
 const recordFields = { id, project_id: id, title: text, description: text, color_primary: color, color_background: color, color_text: color,
   slides: array(slide), created_at: text, updated_at: text, version, artifact_id: text, artifact_version: { type: "integer", minimum: 0 } };
-const record = object({ ...recordFields, publication_pending: object({ version, source_version: version }) }, Object.keys(recordFields));
+const record = object({ ...recordFields, publication_pending: object({ version, source_version: version }), untitled: { const: true } }, Object.keys(recordFields));
 const changed = object({ presentation: record }), identity = { id };
 const read = ["ppt:read"], write = ["ppt:read", "ppt:write"];
-const outlineInput = object({ ...identity, read_version: version, text: { ...text, minLength: 1, maxLength: 20000 }, page_id: { ...id, maxLength: 200 }, replace: { type: "boolean" } }, ["id"]);
+const outlineInput = object({ ...identity, read_version: version, text: { ...text, minLength: 1 }, page_id: { ...id, maxLength: 200 }, replace: { type: "boolean" } }, ["id"]);
 type OutlineDocument = { id: string; title: string; updated_at: string | null };
 type Identity = { id: string };
 /** Exactly one source: pasted text, or a Pages document read with the caller's own authority. */
@@ -107,8 +107,8 @@ function applyOutline(store: PptStore, input: { id: string; replace?: boolean },
   const parsed = slidesFromMarkdown(markdown, current.title);
   const kept = replace || isBlank(current) ? [] : current.slides.map(slide => ({ id: slide.id, title: slide.title, bullets: slide.bullets, notes: slide.notes }));
   const slides = [...kept, ...parsed.slides];
-  const untitled = current.title === "未命名演示稿" && parsed.title && parsed.title !== current.title;
-  const presentation = store.update(input.id, { slides, ...(untitled ? { title: parsed.title } : {}) });
+  const named = current.untitled && parsed.title && parsed.title !== current.title;
+  const presentation = store.update(input.id, { slides, ...(named ? { title: parsed.title } : {}) });
   return { presentation, slide_count: parsed.slides.length };
 }
 

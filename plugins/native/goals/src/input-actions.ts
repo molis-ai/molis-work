@@ -38,8 +38,8 @@ const bound = object({ binding_id: text, goal_id: text, subject, title: text, st
 /** Bind a live object (with what was read of it, when known), or a version the platform's materials service fixed, by its exact reference. */
 type GoalBindInput = { goal_id: string; subject: { kind: string; id: string }; title: string; read_revision?: string } | { goal_id: string; ref: MaterialRef; title?: string };
 const bindInput = { oneOf: [
-  object({ goal_id: identifier, subject, title: { ...identifier, maxLength: 200 }, read_revision: { ...identifier, maxLength: 200 } }, ["goal_id", "subject", "title"]),
-  object({ goal_id: identifier, ref: MATERIAL_REF_SCHEMA, title: { ...identifier, maxLength: 200 } }, ["goal_id", "ref"]),
+  object({ goal_id: identifier, subject, title: identifier, read_revision: { ...identifier, maxLength: 200 } }, ["goal_id", "subject", "title"]),
+  object({ goal_id: identifier, ref: MATERIAL_REF_SCHEMA, title: identifier }, ["goal_id", "ref"]),
 ] };
 /** What was read of a live object, kept as a digest only when it is the sha256 of its content; a size or nothing is not a check. */
 const digestOf = (revision: string | undefined) => revision && /^[0-9a-f]{64}$/u.test(revision) ? `sha256:${revision}` : null;
@@ -157,7 +157,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
       const existing = active().find(item => item.goal_id === value.goal_id && item.subject.kind === GOAL_MATERIAL_SNAPSHOT_SOURCE && item.subject.id === locator);
       const shown = (item: GoalBoundObject) => ({ ...item, subject: { kind: value.ref.subject.kind, id: value.ref.subject.id }, ref: read.ref, readable: true });
       if (existing) return { binding: shown(existing), replayed: true };
-      const record: GoalInputBindingRecord = { binding_id: crypto.randomUUID(), project_id: projectId, goal_id: value.goal_id, input_name: [...(value.title || read.title)].slice(0, 200).join(""),
+      const record: GoalInputBindingRecord = { binding_id: crypto.randomUUID(), project_id: projectId, goal_id: value.goal_id, input_name: value.title || read.title,
         source_type: GOAL_MATERIAL_SNAPSHOT_SOURCE, source_ref: locator, snapshot_digest: read.read_revision, state: "confirmed",
         reason: "用户关联的固定资料", created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
       inputs.register(record);
@@ -173,7 +173,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
         requireGoal(value.goal_id);
         const existing = active().find(item => item.goal_id === value.goal_id && item.subject.kind === value.subject.kind && item.subject.id === value.subject.id);
         if (existing) return { binding: existing, replayed: true };
-        const record: GoalInputBindingRecord = { binding_id: crypto.randomUUID(), project_id: projectId, goal_id: value.goal_id, input_name: [...value.title].slice(0, 200).join(""),
+        const record: GoalInputBindingRecord = { binding_id: crypto.randomUUID(), project_id: projectId, goal_id: value.goal_id, input_name: value.title,
           source_type: GOAL_PLUGIN_OBJECT_SOURCE, source_ref: goalPluginObjectRef(value.subject), snapshot_digest: digestOf(value.read_revision), state: "confirmed",
           reason: "用户关联的资料", created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
         inputs.register(record);
@@ -194,7 +194,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
       if (existing) return { binding: view(existing), replayed: true };
       // The person decides what a Goal took as input, also through the source owner's action they called (`personAsked`); everyone else proposes.
       const record: GoalInputBindingRecord = { binding_id: `${kept.receipt}${crypto.randomUUID()}`, project_id: projectId, goal_id: value.goal_id,
-        input_name: [...value.name].slice(0, 200).join(""), source_type: kept.source_type, source_ref: locator, snapshot_digest: value.snapshot_digest,
+        input_name: value.name, source_type: kept.source_type, source_ref: locator, snapshot_digest: value.snapshot_digest,
         state: person ? "confirmed" : "proposed",
         reason: value.reason?.trim() ?? "", created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
       inputs.register(record);

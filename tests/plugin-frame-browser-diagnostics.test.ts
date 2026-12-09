@@ -1705,3 +1705,72 @@ test("B-10 a record asked of a page opens through its handler, or else through i
   assert.equal(await replaced, false, "a later selection answers the earlier one: not shown");
   assert.equal(observers.size, 0, "nothing is left watching the page");
 });
+
+// 决定 91: a plugin page's own report of what is in hand crosses the frame whole, however long: a 100,000-character selection
+// reaches the context bar as the page sent it (the bridge copies it as data, nothing more).
+test("a plugin frame's focus report with a 100,000-character selection reaches the workbench whole", async () => {
+  const bundled = buildSync({
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/context.ts", import.meta.url))],
+    bundle: true, format: "iife", globalName: "frameContextMod", platform: "browser", write: false,
+  }).outputFiles[0]!.text;
+  class Custom { constructor(readonly type: string, readonly init: { detail: unknown }) {} }
+  const sandbox: Record<string, unknown> = { CustomEvent: Custom, KeyboardEvent: class {}, navigator: { platform: "MacIntel" }, document: { addEventListener() {}, removeEventListener() {} }, window: {} };
+  runInNewContext(bundled, sandbox);
+  const { frameContext } = sandbox.frameContextMod as { frameContext(...args: unknown[]): (message: unknown) => Promise<void> };
+  const reported: unknown[] = [];
+  const root = { dispatchEvent: (event: Custom) => { reported.push(JSON.parse(JSON.stringify(event.init.detail))); return true; }, getAttribute: () => null };
+  const frame = { getBoundingClientRect: () => ({ left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 }) };
+  const scope = { alive: true, visible: true, own() {}, listen() { return () => undefined; } };
+  const receive = frameContext({ postMessage() {} }, scope, root, frame, "plugin-a", "page-1");
+  const selected = "选中的原文".repeat(20_000);
+  const focus = { context_id: "c1", activity: "selecting", granularity: "range", object: { kind: "doc", id: "d1" }, targets: [{ kind: "text_range", text: selected }] };
+  await receive({ type: "context-report", report: "focus", value: focus });
+  assert.equal(reported.length, 1, "the report reaches the workbench");
+  const got = reported[0] as { plugin_id: string; targets: Array<{ text: string }> };
+  assert.equal(got.targets[0]!.text, selected, "the whole selection arrives");
+  assert.equal(got.plugin_id, "plugin-a", "the plugin is the frame's own, whatever the page says");
+});
+
+test("P1-10 a framed page's oversized assistant context and storage writes are kept, and a refused one is answered to the page, never dropped", () => {
+  const bundle = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/frame-writes.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "FrameWrites" }).outputFiles[0]!.text;
+  const writes: {
+    frameAssistantContext(value: string | null, pluginId: string): { context: string | null; refusal?: { type: string; of: string; code: string; message: string } };
+    writeFrameStorage(storage: () => Pick<Storage, "getItem" | "setItem" | "removeItem">, prefix: string, message: { type: "storage"; area: "localStorage" | "sessionStorage"; key: string; value: string | null }):
+      { type: string; of: string; code: string; message: string; area?: string; key?: string; current?: string | null } | null;
+  } = runInNewContext(bundle + "; FrameWrites", {});
+  const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value));
+
+  const large = JSON.stringify({ object: { id: "doc-1" }, text: "x".repeat(64_000) });
+  const kept = writes.frameAssistantContext(large, "plugin-a");
+  assert.equal(kept.refusal, undefined, "a large context is the page's to say: no size refusal");
+  assert.deepEqual(JSON.parse(kept.context!), { ...JSON.parse(large), plugin_id: "plugin-a" });
+  assert.deepEqual(plain(writes.frameAssistantContext(null, "plugin-a")), { context: null }, "a cleared context clears it");
+  for (const bad of ["{not json", "[1,2]", "\"text\""]) {
+    const answer = plain(writes.frameAssistantContext(bad, "plugin-a"));
+    assert.equal(answer.context, null);
+    assert.equal(answer.refusal?.type, "frame-refused");
+    assert.equal(answer.refusal?.of, "context");
+    assert.equal(answer.refusal?.code, "workbench.frame_context_invalid");
+  }
+
+  const values = new Map<string, string>();
+  let quota = Number.POSITIVE_INFINITY;
+  const storage = {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { if (value.length > quota) throw new Error("QuotaExceededError"); values.set(key, value); },
+    removeItem: (key: string) => { values.delete(key); },
+  };
+  const longKey = "k".repeat(2_000), bigValue = "v".repeat(2 * 1024 * 1024);
+  assert.equal(writes.writeFrameStorage(() => storage, "p:", { type: "storage", area: "localStorage", key: longKey, value: bigValue }), null, "the platform sets no key or value size");
+  assert.equal(values.get("p:" + longKey), bigValue);
+  quota = 10;
+  assert.deepEqual(plain(writes.writeFrameStorage(() => storage, "p:", { type: "storage", area: "localStorage", key: longKey, value: "w".repeat(11) })),
+    { type: "frame-refused", of: "storage", code: "workbench.frame_storage_write_failed", message: "QuotaExceededError", area: "localStorage", key: longKey, current: bigValue },
+    "a write the browser refuses is answered with what is actually kept");
+  assert.equal(writes.writeFrameStorage(() => storage, "p:", { type: "storage", area: "sessionStorage", key: longKey, value: null }), null);
+  assert.equal(values.has("p:" + longKey), false);
+  const off = plain(writes.writeFrameStorage(() => { throw new Error("SecurityError"); }, "p:", { type: "storage", area: "localStorage", key: "k", value: "v" }));
+  assert.equal(off?.code, "workbench.frame_storage_write_failed", "storage turned off is answered too");
+  assert.equal(off?.current, null);
+});

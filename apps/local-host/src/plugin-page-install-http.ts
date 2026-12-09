@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import {
   ActionError,
   defineErrorCodes,
@@ -18,8 +19,8 @@ import type { WebRequestContext } from "./web-route-table.js";
 // own actions (`plugins.install.preview@1`, `plugins.install.confirm@1`, S-84) made as the person: the package is verified there, and
 // nothing a page says is taken for what it may do. The page's authority fences every call; a page that has closed installs nothing.
 
-/** A package carries the plugin's code and files, base64 inside the bundle; the settings door and the command line take the same. */
-export const PAGE_INSTALL_MAX_BYTES = 24 * 1024 * 1024;
+/** [L5-02] The package travels base64 inside the JSON body, so this body limit (`SKILL_LIMITS.packageBytes`, 64 MiB) is what bounds it. */
+export const PAGE_INSTALL_MAX_BYTES = SKILL_LIMITS.packageBytes;
 
 export const pageInstallErrors = defineErrorCodes("host.package_install", {
   preview_unknown: "not_found",

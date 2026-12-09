@@ -1,20 +1,5 @@
-import type { ContractDescriptor } from "../platform/package.js";
 import type { ActionDefinition } from "../platform/actions.js";
 import type { AgentRunRef, AgentMemoryExecutionControl } from "./agent-host.js";
-
-/**
- * What a person, or the Host on their behalf, tells a running Agent round, and what the round's runtime says became of
- * it (specs/ai-input-receipts §3, §6.2). The runtime owns the facts (received, in the context, read, not read,
- * withdrawn); this file describes them in Molis's words. Nothing here carries authority: a supplement is information to
- * the model, never an approval.
- */
-export const servicesAgentInputsContract = {
-  contractId: "io.molis.work.service.agent-inputs.v1",
-  kind: "service",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "specs/ai-input-receipts/spec.md",
-} as const satisfies ContractDescriptor;
 
 /**
  * Who wrote a supplement. Only `person` is the person's own words. `host` is the Host relaying something on their behalf
@@ -41,7 +26,6 @@ export interface AgentOriginalInputDraft {
 export interface AgentOriginalInput extends Omit<AgentOriginalInputDraft, "input_id"> {
   readonly ref: AgentOriginalInputRef;
 }
-
 
 /**
  * When a supplement reaches the model (specs/ai-input-receipts §4.1). `next-boundary`: after the reply or batch of tools

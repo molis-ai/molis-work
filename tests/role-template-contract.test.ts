@@ -43,8 +43,8 @@ test("SPC-C06: title and instructions are required and use their declared wire t
   assertRejected({ title: minimalTemplate.title }, /\/ required/);
   assertRejected({ ...minimalTemplate, title: "Summarizer" }, /\/title type/);
   assertRejected({ ...minimalTemplate, instructions: 1 }, /\/instructions type/);
-  assertActionInput(ROLE_TEMPLATE_SCHEMA, { ...minimalTemplate, instructions: "x".repeat(20_000) });
-  assertRejected({ ...minimalTemplate, instructions: "x".repeat(20_001) }, /\/instructions maxLength/);
+  // Long instructions are kept as written (A7).
+  assertActionInput(ROLE_TEMPLATE_SCHEMA, { ...minimalTemplate, instructions: "x".repeat(20_001) });
 });
 
 test("SPC-C06: injected identity and unknown data are dropped from a template (W1-b)", () => {

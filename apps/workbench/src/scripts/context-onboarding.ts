@@ -342,7 +342,7 @@ ${CONTEXT_ONBOARDING_TAKE_PART}
     // The same sentence the chooser will show once the project exists: the first paragraph that says something (a heading is a title), as plain words.
     const first = String(summary || '').split(/\n\s*\n/).map(p => p.split('\n').filter(line => !/^\s*#{1,6}\s/.test(line)).join(' ').replace(/\*\*([^*]+)\*\*/g,'$1').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/\s*\[S\d+\]/g,'').replace(/\x60([^\x60]+)\x60/g,'$1').replace(/\s+/g,' ').trim()).find(Boolean) || '';
     return '<div class="ob-preview" aria-label="' + esc(globalThis.t.text("workbench.context-onboarding.how-new-project-will-look")) + '"><article class="mw-brief" data-slot="brief"><p class="mw-brief__kicker"><span>' + esc(kicker) + '</span></p><h1 class="mw-brief__title ob-project-name">' + esc(name) + '</h1>'
-      + (first ? '<p class="mw-brief__desc">' + esc(first.length > 240 ? first.slice(0, 239) + '…' : first) + '</p>' : '<p class="mw-brief__desc is-missing">' + glyph('info') + '<span>' + globalThis.t.text("workbench.context-onboarding.no-description-yet-open-project-add-line-its") + '</span></p>')
+      + (first ? '<p class="mw-brief__desc">' + esc(first) + '</p>' : '<p class="mw-brief__desc is-missing">' + glyph('info') + '<span>' + globalThis.t.text("workbench.context-onboarding.no-description-yet-open-project-add-line-its") + '</span></p>')
       + '<section class="mw-brief__focus is-empty"><div><h2>' + globalThis.t.text("workbench.context-onboarding.no-goals-yet") + '</h2><p>' + globalThis.t.text("workbench.context-onboarding.write-first-goal-once-open-project-ask-assistant") + '</p></div></section>'
       + '<div class="mw-brief__cols"><section class="mw-brief__sec"><h2>' + nextHtml.title + '</h2>' + nextHtml.body + '</section></div></article></div>';
   }
@@ -663,8 +663,6 @@ ${CONTEXT_ONBOARDING_BLANK_NAME_PART}
   /* ───────── What the person does ───────── */
   const root = frame;
   root.addEventListener('input',e=>{
-    // 项目名称封顶 120 个字（码点）：maxlength 按 UTF-16 单元数，含两单元字的名称只能写到 60 个字。
-    if(e.target.id==='cx-project-title'||e.target.id==='cx-blank-name'){const chars=[...e.target.value];if(chars.length>120)e.target.value=chars.slice(0,120).join('');}
     if(e.target.id==='cx-project-title'||e.target.id==='cx-summary-editor'){preserveEdits();const preview=app.querySelector('.ob-project-name');if(preview&&e.target.id==='cx-project-title')preview.textContent=e.target.value.trim()||globalThis.t.text("workbench.context-onboarding.new-project");return;}
     if(e.target.id==='cx-blank-name'){updateBlankName(e.target);return;}
     if(e.target.dataset.field&&e.target.tagName!=='SELECT'){

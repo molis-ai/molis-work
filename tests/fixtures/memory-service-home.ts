@@ -13,6 +13,7 @@ import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger, type
 import { memoryExtractor, memoryRuntimePolicy, prologueMemoryBackend, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { parseFencedMaterials } from "./fenced-materials.js";
 import { sameProjectBoards } from "./board-permission.js";
+import { testPermissionService } from "./test-permissions.js";
 
 type Generation = NonNullable<ReturnType<NonNullable<Parameters<typeof memoryExtractor>[1]>>>;
 /** A bounded model response, passed through the production registered prompt, schema and extractor before the real SDK. */
@@ -100,7 +101,7 @@ export async function memoryServiceHome(t: Pick<TestContext, "after" | "mock">, 
   const open = async () => {
     storageOwner = acquireStorageOwner(join(home, "agent-runtime"));
     ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
-    adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+    adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: { ...memoryRuntimePolicy(() => owner, options.extractor ?? (options.generate ? memoryExtractor(home, () => options.generate) : undefined)), ...(options.sources ? { sources: options.sources } : {}),
         promotion: { policy: "memory.write-gate", version: 1, decide: (caller, request) => service.promotion.decide(caller, request) } }, modelConfiguration: async () => { throw new Error("Memory fixture does not call a model"); } });
     service = new MemoryService({ backend: backend(), ledger, timeZone: "Asia/Shanghai",

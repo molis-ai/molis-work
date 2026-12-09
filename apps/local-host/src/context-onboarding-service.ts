@@ -51,6 +51,8 @@ import { descriptionFromSummary, setProjectDescription } from "./project-arrival
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { hostLog } from "./host-log.js";
+import { contextOnboardingErrors } from "./context-onboarding-errors.js";
+import { PrologueInferenceError } from "@molis-ai/molis-work-service-agent-host";
 import type { OnboardingMaterialKind, OnboardingTaker } from "./onboarding-takers.js";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 
@@ -508,7 +510,7 @@ async function summarizeContext(
       // The round did not get shorter, so another one would not end. Every note stays staged as the model wrote it (decision 70: paid
       // for); a retry, the person's choice, asks again only for the batches whose notes were no shorter than what they read.
       checkpoint.redo = notes.filter(note => !note.shrank).map(note => note.key); checkpoint.completed = 0; save();
-      throw new Error("模型未能归纳长材料：这一轮的笔记没有比原文短。写好的笔记都已保留；重试只重新整理没变短的几批，也可以更换模型。");
+      throw contextOnboardingErrors.notes_not_shorter("模型未能归纳长材料：这一轮的笔记没有比原文短。写好的笔记都已保留；重试只重新整理没变短的几批，也可以更换模型。");
     }
     evidence = () => noteEvidence(home, journey.id, notes);
   }
@@ -530,7 +532,7 @@ async function summarizeContext(
  */
 export function parseContextSummary(raw: string, references: ContextReference[]): NonNullable<ContextJourney["summary"]> {
   const text = raw.trim();
-  if (!text) throw new Error("模型没有返回正文，材料已保留，可重试");
+  if (!text) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回正文，材料已保留，可重试");
   const heading = /^#{1,6}[ \t]+([^\r\n]+)\r?\n([\s\S]*\S[\s\S]*)$/u.exec(text);
   const titled = heading && !exceedsCharacters(heading[1]!.trim(), 120) ? heading : null;
   const body = titled ? titled[2]!.trim() : text;

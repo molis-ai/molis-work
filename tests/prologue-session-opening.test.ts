@@ -13,6 +13,7 @@ import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-ho
 import type { AgentRunView, AgentRunHandle } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { REVIEW_EVIDENCE } from "./fixtures/review-evidence.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createNodeHost } = await import(requireSdk.resolve("@prologue/sdk/node"));
@@ -42,7 +43,7 @@ async function fixture() {
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot: home, modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`, model: "scripted", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
+  const open = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: home, modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`, model: "scripted", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
   const start = (adapter: Awaited<ReturnType<typeof open>>, session: { runtime_id: string; session_id: string }, task: string) => adapter.start({ ...owner, session, workspace: "none", role_id: "reader", role, task });
   return { home, requests, open, start, async close() { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(home, { recursive: true, force: true }); } };
 }

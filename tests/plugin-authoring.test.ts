@@ -183,10 +183,13 @@ test("create --kind app escapes --name markup, packs bundled index.mjs + prompts
   const projectDir = join(work, "field-tracker");
   const created = await createPluginProject({
     directory: projectDir,
-    name: 'Field <Tracker> & "App"',
+    name: 'Field <Tracker>  & "App"',
     kind: "app",
   });
   const pluginId = created.plugin_id;
+  // 决定 91: the manifest keeps the name exactly as typed; only the locale copy below is fitted to the HTML-safe locale format (C-05).
+  const typedManifest = JSON.parse(await readFile(join(projectDir, "manifest.json"), "utf8")) as { name: string };
+  assert.equal(typedManifest.name, 'Field <Tracker>  & "App"');
 
   const enLocale = JSON.parse(await readFile(join(projectDir, "locales/en.json"), "utf8")) as { messages: Record<string, string> };
   const titleText = enLocale.messages[`${pluginId}.main.title`] ?? "";

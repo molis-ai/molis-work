@@ -44,7 +44,7 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
     // Each wait is preceded by a board-open: the first round adds the step, the read-only second round takes it up again.
     const steps = [[3, { name: "board-open", input: { id: "setup", title: "接入库存来源", onFailure: "block-for-human" } }]] as Array<readonly [number, ScriptedCall]>;
     if (scenario === "read-only") steps.push([6, { name: "board-open", input: { node: "setup" } }]);
-    const firstReadTurn = scenario === "read-only" ? 8 : 5, firstReadRequest = firstReadTurn + (scenario === "read-only" ? 2 : 1);
+    const firstReadTurn = scenario === "read-only" ? 8 : 5;
     const reply = (body: Record<string, unknown>, turn: number) => {
       if (turn === 1) return { name: "find-capabilities", input: { query: "准备本地 MCP" } };
       if (turn === 2) return call("change-capability", "connectors.local.prepare", "system.connectors", setup);
@@ -61,15 +61,11 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
         if (turn === 6) return wait();
         return "按最新要求继续等待，接好后只读取。";
       }
-      // ASC-28 ASC-34: the real failure said setup was done, then only promised a read. The existing one-time guard
-      // must continue this round; waiting replies above must not be held merely because they describe a later read.
-      if (scenario === "read-only" && turn === firstReadTurn) return "接入已完成。现在按你的最新要求，只读取 `inventory://quarter`，不保存任何 Pages 文档。";
-      const stage = turn - firstReadTurn - (scenario === "read-only" ? 1 : 0);
+      // ASC-34: the continuation reads under the person's latest wording. A plain reply that only promises a read carries no
+      // structured write-claim signal and is not reviewed or held (D-61 / D18), so the round reads straight away here.
+      const stage = turn - firstReadTurn;
       if (stage === 0) {
-        if (scenario === "read-only") {
-          assert.match(JSON.stringify(body.messages), new RegExp(latest));
-          assert.match(JSON.stringify(body.messages), /Your last message only said what you would do next and called no tool/);
-        }
+        if (scenario === "read-only") assert.match(JSON.stringify(body.messages), new RegExp(latest));
         return { name: "find-capabilities", input: { query: "读取 MCP 资源" } };
       }
       if (stage === 1) {
@@ -92,11 +88,7 @@ for (const scenario of ["save", "read-only", "recover"] as const) {
       }
       return "已用原来读到的库存完成保存。";
     };
-    const model = await connectorAssistantModel(t, home.home, takingUpSteps(reply, steps), given => {
-      if (scenario !== "read-only" || model.requests.length !== firstReadRequest) return [];
-      assert.match(given, /接入已完成。现在按你的最新要求/);
-      return ["will_do"];
-    }, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
+    const model = await connectorAssistantModel(t, home.home, takingUpSteps(reply, steps), undefined, home.host.configurePersonalPlanning(home.home, withMolisWorkProjectCatalog));
     const sent = await home.web.post<AssistantSendResult>(prefix + "/api/assistant/send", { text: "接入库存来源，读取 inventory://quarter 并保存到 Pages", request_id: crypto.randomUUID() });
     const read = () => server.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${sent.work.work_id}`);
     const approved = new Set<string>();

@@ -14,6 +14,7 @@ import { isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { createNodeRuntime, prologueEffects } from "@molis-ai/molis-work-service-agent-host/testing";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const require = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createRuntime } = await import(require.resolve("@prologue/sdk"));
@@ -76,7 +77,7 @@ test("#2693 a keyless model is refused past this machine with its own reason, an
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.keyless.test", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), modelConfiguration: async () => { throw new Error("unused"); } });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.keyless.test", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), modelConfiguration: async () => { throw new Error("unused"); } });
   const probe = (endpoint: string) => adapter.inference.probeModel({ protocol: "openai-compatible", endpoint, model: "local", credential_ref: "",
     resolveCredential: () => null, timeout_ms: 10_000 });
   try {
@@ -106,7 +107,7 @@ test("Host structured generation exposes real Run progress and receipts; an answ
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.structured.test", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), modelConfiguration: async () => { throw new Error("unused"); } });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.structured.test", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), modelConfiguration: async () => { throw new Error("unused"); } });
   try {
     const generate = hostTextGeneration({ homeDirectory: home, env: { MOLIS_WORK_TEXT_API_KEY: "fixture-key",
       MOLIS_WORK_TEXT_API_FORMAT: "openai-chat-completions", MOLIS_WORK_TEXT_BASE_URL: `http://127.0.0.1:${address.port}/v1`, MOLIS_WORK_TEXT_MODEL: "selected" },

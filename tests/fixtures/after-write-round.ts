@@ -8,6 +8,7 @@ import type { AgentReviewRequest, AgentWriteChecker } from "@molis-ai/molis-work
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { sameProjectBoards } from "./board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./test-permissions.js";
 
 export type Turn = { readonly tool: string; readonly input: Readonly<Record<string, unknown>>; readonly id?: string } | { readonly text: string };
 export const write = (path: string, text: string, id?: string): Turn => ({ tool: "write", input: { path, text }, ...(id ? { id } : {}) });
@@ -45,9 +46,9 @@ export async function afterWriteRound(t: TestContext, setup: { readonly checkers
     emit("message_stop", {});
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   });
-  const queue = new AgentReviewQueue();
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   let authorized = true;
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.after-write.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "molis.after-write.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only",
     checks: { workspaceAt: async (projectId, path) => authorized && projectId === OWNER.project_id && path === project ? "app" : undefined } });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });

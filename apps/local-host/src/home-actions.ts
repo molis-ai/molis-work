@@ -73,7 +73,7 @@ export const homeDockScene: ActionSceneDefinition = {
   description: "根据首页事项内容推荐下一步，保留判断记录，由用户选择执行。",
   trigger: "插件事项到达或用户重新判断；按所选规则声明的对象类型适用", scope: "project", subject_kinds: [],
   permissions: ["home:read", "model:invoke"], configuration_permissions: ["home:write"], event_schema: subjectSchema,
-  input_schema: { type: "object", properties: { content: { type: "string", minLength: 1, maxLength: 8000 } }, required: ["content"] },
+  input_schema: { type: "object", properties: { content: { type: "string", minLength: 1 } }, required: ["content"] },
   result_type: "molis.behavior-recommendation.v1", recommendation_source: "subject-offers",
   ...(HOME_DOCK_DEFAULT_RULE ? { default_rule: HOME_DOCK_DEFAULT_RULE } : {}),
   // The shared scene service checks the rule's complete finite set against the
@@ -216,8 +216,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
       const offers = (await prepareOffers(subject, caller, request_id)).filter(offer => keys.includes(offer.recommendation_key!));
       if (!offers.length) throw new ActionError("actions.subject_unavailable", "此事项当前没有规则可推荐的动作");
       const options = "\n\n当前可选动作：\n" + offers.map(offer => `${offer.recommendation_key}: ${offer.title}`).join("\n");
-      if (options.length >= 8000) throw new ActionError("actions.input_too_large", "当前动作选项超出判断输入容量，请缩小规则的推荐范围");
-      const content = context.content.slice(0, Math.max(0, 8000 - options.length)) + options;
+      const content = context.content + options;
       return { input: { content }, state: { ...context, request_id, offers } satisfies HomeSubjectState };
     },
     consume: (caller, _input, result, execution) => record(caller, execution.state as HomeSubjectState, execution.binding,

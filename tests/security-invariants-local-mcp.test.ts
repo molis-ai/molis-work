@@ -10,6 +10,7 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import { McpProcessGroupTransport, MolisWorkLocalHost, acquireHomeOwner, callMcpConnectionTool, endLeftoverMcpProcessGroups, connectLocalMcp, connectorLocalActions, connectorManagementActions, connectorProtocolSecrets, mcpSessionOwner, withConnectorConnections, withConnectorProtocols, type ConnectorProtocolConfiguration, type McpSessionOwner } from "@molis-ai/molis-work-app-local-host";
 import type { CallPrincipal, PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { hostChildEnvironment, inheritableEnvironment, startupCodeGroup } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { runDirectoryPickerCommand } from "../apps/local-host/dist/directory-picker.js";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 import { packageAuthor } from "./fixtures/package-author.js";
 import { contentBundle } from "./fixtures/content-package.js";
@@ -415,6 +416,24 @@ test("C-06 S-36 an inherited environment loses the Host's own settings, secrets 
   for (const name of [...hostOnly, ...launch]) assert.equal(decided[name], undefined, name);
   for (const name of [...redirect, "npm_config_userconfig"]) assert.equal(decided[name], source[name], name);
   assert.equal(decided.PATH, "/usr/bin:/opt/person/bin");
+});
+
+// A platform program started by the Host itself (here the system folder window's runner, one of the fixed programs: osascript, zenity,
+// powershell, plutil, otool, launchctl, ps, security, the material helper) actually receives the scrubbed environment, not the Host's own.
+test("C-06 S-36 a program the platform fixes itself starts without the Host's own settings, secrets and provider keys", async () => {
+  const planted = { MOLIS_WORK_FIXTURE_SETTING: "host-only", FIXTURE_SECRET: "host-only", MINIMAX_API_KEY: "host-only", TYPESAFE_API_KEY: "host-only", FIXTURE_PERSON_SETTING: "kept" };
+  const original = Object.fromEntries(Object.keys(planted).map(name => [name, process.env[name]]));
+  Object.assign(process.env, planted);
+  try {
+    const result = await runDirectoryPickerCommand(process.execPath, ["-e", "process.stdout.write(JSON.stringify(process.env))"]);
+    assert.equal(result.code, 0);
+    const env = JSON.parse(result.stdout) as Record<string, string>;
+    for (const name of ["MOLIS_WORK_FIXTURE_SETTING", "FIXTURE_SECRET", "MINIMAX_API_KEY", "TYPESAFE_API_KEY"]) assert.equal(env[name], undefined, name);
+    assert.equal(Object.keys(env).some(name => name.toUpperCase().startsWith("MOLIS_WORK_")), false, "no MOLIS_WORK_* setting reaches the child");
+    assert.equal(env.FIXTURE_PERSON_SETTING, "kept", "the person's own setting is kept");
+  } finally {
+    for (const [name, value] of Object.entries(original)) { if (value === undefined) delete process.env[name]; else process.env[name] = value; }
+  }
 });
 
 test("S-36 a local launch declaring a runtime family's search path or setting is refused, on launch and on preparing, before any program starts", async t => {

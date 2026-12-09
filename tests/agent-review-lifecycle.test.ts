@@ -4,6 +4,7 @@ import test from "node:test";
 import { execFileSync } from "node:child_process";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const request = (id: string): AgentReviewRequest => ({
   review_id: id, reference: { owner: { kind: "agent-review", project_id: "project", plugin_id: "review-plugin", install_id: "install" }, id, version: "proposal-1" }, project_id: "project", plugin_id: "review-plugin", run: null,
@@ -20,7 +21,7 @@ function ask(queue: AgentReviewQueue, id: string, holds = () => true) {
 }
 
 test("BL-359 APR-07: terminal reviews cannot dispatch their old handler, be registered again or consume twice", async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
   try {
     for (const kind of ["reject", "cancel", "approve"] as const) {
       const calls = ask(queue, kind);
@@ -38,7 +39,7 @@ test("BL-359 APR-07: terminal reviews cannot dispatch their old handler, be regi
 test("BL-359 APR-13: untouched reviews wait for a decision or cancellation across clock changes", async t => {
   const now = new Date("2026-11-13T00:00:00Z");
   t.mock.timers.enable({ apis: ["Date", "setTimeout"], now });
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
   try {
     const calls = ask(queue, "decide");
     const cancelledCalls = ask(queue, "cancel");
@@ -56,7 +57,7 @@ test("BL-359 APR-13: untouched reviews wait for a decision or cancellation acros
 });
 
 test("BL-359 S-50: unknown and delivery failure retain original settlement provenance until the real outcome", async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
   const events: Array<{ id: string; outcome: string; recipient: string | null }> = [];
   queue.observeSettlement((review, receipt, origin) => events.push({ id: review.review_id,
     outcome: receipt.effect_uncertain ? "unknown" : receipt.effect_settled ? "succeeded" : "failed",
@@ -85,7 +86,7 @@ test("BL-359 S-50: unknown and delivery failure retain original settlement prove
 });
 
 test("BL-359: closing a queue withdraws pending decisions and refuses a new request", async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
   ask(queue, "pending");
   queue.close(); queue.close();
   assert.equal(queue.receipt("pending")?.status, "cancelled");
@@ -94,7 +95,7 @@ test("BL-359: closing a queue withdraws pending decisions and refuses a new requ
 });
 
 test("BL-359 S-50: observers see the original authority and cannot leave one attached after synchronous cancellation", async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
   try {
     let responding: Promise<unknown> | undefined;
     queue.observe(review => {

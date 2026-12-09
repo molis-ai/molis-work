@@ -96,7 +96,6 @@ export const MATERIALS_PROVIDER_ID = "system.materials";
 
 /** Its four output ports: the folder being read, a fixed text before and after, and a fixed selection. `before` and `after` share one type. */
 export const MATERIALS_PORTS = Object.freeze({ files: "files", before: "before", after: "after", selection: "selection" } as const);
-export type MaterialsPort = typeof MATERIALS_PORTS[keyof typeof MATERIALS_PORTS];
 
 /** The one registration of the platform as a producer: what it may write and which ports it offers. */
 export const SYSTEM_MATERIALS_SOURCE: SystemOutputSource = Object.freeze({
@@ -119,7 +118,6 @@ export const SYSTEM_MATERIALS_SOURCE: SystemOutputSource = Object.freeze({
 /** The platform producers a Manifest may name as a port's `default_source` and a binding may read from: today only the materials service. */
 export const SYSTEM_OUTPUT_SOURCES: readonly SystemOutputSource[] = Object.freeze([SYSTEM_MATERIALS_SOURCE]);
 export const systemOutputSource = (pluginId: string): SystemOutputSource | undefined => SYSTEM_OUTPUT_SOURCES.find(source => source.plugin_id === pluginId);
-
 
 /** One of the project's folders as the materials service shows it; `handle` is the folder's id, never a path. */
 export interface MaterialsWorkspace { workspace_id: string; name: string; handle: string }

@@ -18,6 +18,7 @@ import { join as m_draft_references_join } from "node:path";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // S-26 (docs/system/SECURITY-INVARIANTS.md): a reference a person picked is used only while its owner still hands it to them.
 
@@ -76,7 +77,7 @@ test("S-26 a reference answer the Host cannot confirm never reaches the run", { 
   let verdict: { label: string } | null = null;
   const start = async (confirm: boolean) => {
     requests.length = 0;
-    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "e66e3a68-2cc7-4c4b-8e0b-b5f26861a6ee", appVersion: "1.0.0" }, storageRoot: join(home, `sdk-${confirm}`), reviewQueue: new AgentReviewQueue(),
+    const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "e66e3a68-2cc7-4c4b-8e0b-b5f26861a6ee", appVersion: "1.0.0" }, storageRoot: join(home, `sdk-${confirm}`), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
       questionTypes: ["choice", "reference"],
       ...(confirm ? { readReferences: async (owner: { project_id: string; actor_id: string }, picked: readonly { kind: string; id: string }[], kinds: readonly string[]) => {
         asked.push({ owner, picked, kinds }); return picked.map(() => verdict); } } : {}),

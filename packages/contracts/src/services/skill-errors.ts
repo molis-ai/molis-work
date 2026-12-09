@@ -26,8 +26,6 @@ export const skillErrors = defineErrorCodes("skills", {
   authored_unknown: "not_found",
   /** A field is empty or over its limit (`details.field`). */
   authored_invalid: "invalid",
-  /** This scope's package is full (`SKILL_LIMITS.skillsPerPackage`). */
-  authored_full: "conflict",
   /** A known answer is empty or over its field limit, or `case_id` is not the Skill's (`details.field`). */
   case_invalid: "invalid",
 });

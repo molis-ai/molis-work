@@ -136,10 +136,3 @@ export interface HostSurfaceDriver {
   /** Desktop: the run id, known only once the round's run has started (after the surface was attached). */
   noteRun?(context: HostSurfaceContext, runId: string): void;
 }
-
-/** The side panel reports who drives the page; the Agent Host tells it when a round starts and stops acting. */
-export interface HostSurfaceActivity {
-  readonly session_id: string | null;
-  readonly summary: string;
-  readonly point: { readonly x: number; readonly y: number } | null;
-}

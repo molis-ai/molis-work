@@ -1,16 +1,7 @@
 import { PAGE_REQUEST_PROPERTIES, type PageRequest } from "../platform/refresh.js";
 import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
-import type { ContractDescriptor } from "../platform/package.js";
-import type { ActionDefinition, ActionSubject } from "../platform/actions.js";
+import type { ActionDefinition } from "../platform/actions.js";
 import { MATERIAL_REF_SCHEMA, type MaterialRef } from "../platform/project-materials.js";
-
-export const servicesPlacementContract = {
-  contractId: "io.molis.work.service.placement.v1",
-  kind: "service",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "specs/archive/work-placement/spec.md",
-} as const satisfies ContractDescriptor;
 
 export const PLACEMENT_PROVIDER_ID = "system.placement";
 export const PLACEMENT_READ_PERMISSION = "placement:read";
@@ -188,8 +179,6 @@ export const placementAttachActions = {
       attach_to: nullable(object({ kind: kindSchema, id })), request_id: id }, ["station", "project_id", "request_id"]),
     output_schema: object({ object: PLACED_OBJECT_SCHEMA, title: { type: "string" }, location, open, attached_key: { type: ["string", "null"] } }) } } as ActionDefinition<PlacementCreateRequest, PlacementConvertResponse & { attached_key: string | null }>,
 };
-
-export type PlacementSubject = ActionSubject;
 
 /** Frozen, owner-interpreted saved data. No execution or storage handle is a transferable asset. */
 export interface ProjectCopyAsset { readonly key:string; readonly value:unknown }

@@ -409,28 +409,28 @@ test("BL-1017: the test's own error stays first when cleanup also fails, and eve
   assert.equal(await closeAfter(async () => {}, async () => "kept"), "kept", "a passing body keeps its result");
 });
 
-// The heading of a record is the first 80 characters of what was said, as whole characters (an emoji is one): never half of one, never short of 80.
+// Decision 91: the heading of a record is the whole of what was said, never a cut of it (an acknowledgement's note stays within its schema).
 const HEADINGS = [
-  { name: "the 80th character is a two-unit one", said: "a".repeat(79) + "😀" + "尾".repeat(10), heading: "a".repeat(79) + "😀" },
-  { name: "100 two-unit characters", said: "😀".repeat(100), heading: "😀".repeat(80) },
-  { name: "exactly 80 two-unit characters", said: "😀".repeat(80), heading: "😀".repeat(80) },
-  { name: "short", said: "接口先做完", heading: "接口先做完" },
+  { name: "the 80th character is a two-unit one", said: "a".repeat(79) + "😀" + "尾".repeat(10), note: true, ack: true },
+  { name: "300 two-unit characters", said: "😀".repeat(300), note: true, ack: true },
+  { name: "short", said: "接口先做完", note: true, ack: true },
+  { name: "multi-line, far beyond the old 80", said: `第一行 😀\n第二行\n${"长".repeat(5000)}`, note: true, ack: false },
 ];
 
-test("RAC-1889 the heading of a note and of an acknowledgement is its first 80 whole characters", { timeout: 120_000 }, async t => {
+test("RAC-1889 the heading of a note and of an acknowledgement is the whole of what was said", { timeout: 120_000 }, async t => {
   const r = await hostRig("heading");
   const mcp = mcpRuntimeCaller(r.project_id, "runtime:claude-code", "heading-session-1");
   await closeAfter(r.close, async () => {
     const goal_id = "ACK-HEADING", first = await r.newGoal(goal_id);
     const headingOf = async (event_id: string) => (await r.events(goal_id)).find(event => event.event_id === event_id)?.title;
     for (const [index, c] of HEADINGS.entries()) {
-      await t.test(`note: ${c.name}`, async () => {
+      if (c.note) await t.test(`note: ${c.name}`, async () => {
         const noted = await r.person.invoke(goalsActions.note, { goal_id, body: c.said, idempotency_key: `note-${index}` });
-        assert.equal(await headingOf(noted.event_id), c.heading);
+        assert.equal(await headingOf(noted.event_id), c.said);
       });
-      await t.test(`acknowledgement: ${c.name}`, async () => {
+      if (c.ack) await t.test(`acknowledgement: ${c.name}`, async () => {
         const said = await r.actions.invoke(mcp, goalsActions.acknowledge, { ...r.input(goal_id, first.event_id, await r.cursor(goal_id), `ack-${index}`), note: c.said }) as { event_id: string };
-        assert.equal(await headingOf(said.event_id), c.heading);
+        assert.equal(await headingOf(said.event_id), c.said);
       });
     }
   });

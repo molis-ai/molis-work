@@ -77,9 +77,9 @@ export function characterNativeExecution(options: { home: string; actorId: strin
     async launch(content, input, control) {
       if (!content.import_snapshot) throw characterErrors.invalid("此角色不是从外部 AI 工具导入的");
       const snapshot = content.import_snapshot;
-      const incomplete = snapshot.skills.filter(skill => skill.reason?.startsWith("部分资源未读取"));
+      const incomplete = snapshot.skills.filter(skill => skill.incomplete);
       if (incomplete.length) throw characterErrors.invalid(`以下技能资源未完整导入：${incomplete.map(skill => skill.name).join("、")}。请检查来源更新、修复读取问题或取消选择后重新导入；系统不会使用不完整的包启动任务。`);
-      if (typeof input.task !== "string" || !input.task.trim() || input.task.length > 20_000) throw characterErrors.invalid("请填写本次任务（最多 20000 字）");
+      if (typeof input.task !== "string" || !input.task.trim()) throw characterErrors.invalid("请填写本次任务");
       if (typeof input.request_id !== "string" || !/^[a-zA-Z0-9-]{20,80}$/.test(input.request_id)) throw characterErrors.invalid("执行请求标识无效");
       const workspace = (await options.workspaces()).find(item => item.workspace_id === input.workspace_id);
       if (!workspace) throw characterErrors.invalid("请选择当前项目已添加的目录");

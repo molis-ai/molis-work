@@ -3,6 +3,7 @@ import type { Server } from "node:http";
 import { createConnection, createServer } from "node:net";
 import { join } from "node:path";
 import { atomicWriteFileSync } from "@molis-ai/molis-work-storage";
+import { DEFAULT_HOST_PORT, LOOPBACK_BIND_HOST, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { HostPresence, RUN_DIRECTORY } from "./host-presence.js";
 import { hostLog } from "./host-log.js";
 
@@ -14,9 +15,10 @@ import { hostLog } from "./host-log.js";
 const ENDPOINT_FILE = "endpoint.json";
 const ENDPOINT_SCHEMA_VERSION = 1;
 
-export const DEFAULT_HOST_PORT = 4173;
 export const SPARE_HOST_PORT_MIN = 4174;
 export const SPARE_HOST_PORT_MAX = 4199;
+/** The ports the Host tries, as a person reads them in a message. */
+export const HOST_PORT_SPAN = `${DEFAULT_HOST_PORT}–${SPARE_HOST_PORT_MAX}`;
 export const HOST_CANDIDATE_PORTS: readonly number[] = Array.from(
   { length: SPARE_HOST_PORT_MAX - DEFAULT_HOST_PORT + 1 },
   (_, index) => DEFAULT_HOST_PORT + index,
@@ -46,9 +48,9 @@ function tcpPortListening(port: number, host: string): Promise<boolean> {
  * Runs a connect check first so wildcard listeners (`0.0.0.0:port` or `[::]:port`) on macOS are detected
  * even though `SO_REUSEADDR` would otherwise allow binding `127.0.0.1:port` on top of them.
  */
-export async function isLoopbackPortAvailable(port: number, host = "127.0.0.1"): Promise<boolean> {
+export async function isLoopbackPortAvailable(port: number, host = LOOPBACK_BIND_HOST): Promise<boolean> {
   if (await tcpPortListening(port, host)) return false;
-  if (host === "127.0.0.1" && await tcpPortListening(port, "::1")) return false;
+  if (host === LOOPBACK_BIND_HOST && await tcpPortListening(port, "::1")) return false;
   return new Promise(resolve => {
     const probe = createServer();
     probe.unref();
@@ -62,7 +64,7 @@ export async function isLoopbackPortAvailable(port: number, host = "127.0.0.1"):
 /** Unified port negotiation across LaunchAgent, CLI, and Desktop (102-2): prefer 4173, fall back to 4174–4199. */
 export async function selectAvailableHostPort(
   ports: readonly number[] = HOST_CANDIDATE_PORTS,
-  host = "127.0.0.1",
+  host = LOOPBACK_BIND_HOST,
 ): Promise<number | null> {
   for (const port of ports) {
     if (await isLoopbackPortAvailable(port, host)) return port;
@@ -105,7 +107,7 @@ export function readHostEndpoint(homeDirectory: string, running: (processId: num
 /** The default Host address for this Home: the address file's port, or 4173 when there is none. `MOLIS_WORK_WEB_URL` still comes first (the callers check it). */
 export function homeHostUrl(homeDirectory: string | undefined): string {
   const endpoint = homeDirectory ? readHostEndpoint(homeDirectory) : null;
-  return `http://127.0.0.1:${endpoint?.port ?? 4173}`;
+  return loopbackOrigin(endpoint?.port ?? DEFAULT_HOST_PORT);
 }
 
 /**

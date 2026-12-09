@@ -16,7 +16,7 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { ErrorCode, type JSONRPCMessage, McpError, type RequestId, ResourceListChangedNotificationSchema, ToolListChangedNotificationSchema, isJSONRPCErrorResponse, isJSONRPCRequest, isJSONRPCResultResponse } from "@modelcontextprotocol/sdk/types.js";
 import { type ActionCallContext, ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalMcpLaunch as DriverLocalMcpLaunch, LocalMcpLaunchInput } from "@molis-ai/molis-work-contracts/platform/integration-drivers";
-import { inheritableEnvironment, isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { hostChildEnvironment, inheritableEnvironment, isStartupCodeVariable } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { isLoopbackHttpOrigin, isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { type CallPrincipal, capability, type PermissionRevokedEvent, permissionSubjectOf, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginMcpMethodDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
@@ -252,7 +252,7 @@ const ledgerDirectory = (home: string) => join(home, "connectors", "mcp-process-
 
 /** When a process started, as `ps` shows it (`lstart`, whitespace collapsed); null when it is not running. Paired with the pid it names one process. */
 async function startedAt(pid: number): Promise<string | null> {
-  try { return (await run("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8" })).stdout.trim().replace(/\s+/gu, " ") || null; }
+  try { return (await run("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", env: hostChildEnvironment(process.env), shell: false })).stdout.trim().replace(/\s+/gu, " ") || null; }
   catch { return null; }
 }
 
@@ -338,7 +338,7 @@ function isLeftoverLeader(row: McpProcessGroup, line: string): boolean {
 async function endIfOurs(row: McpProcessGroup): Promise<void> {
   if (await startedAt(row.pid) !== row.started) return;
   let listed: string;
-  try { listed = (await run("ps", ["-ww", "-o", "pgid=,command=", "-p", String(row.pid)], { encoding: "utf8" })).stdout; }
+  try { listed = (await run("ps", ["-ww", "-o", "pgid=,command=", "-p", String(row.pid)], { encoding: "utf8", env: hostChildEnvironment(process.env), shell: false })).stdout; }
   catch { return; /* not running */ }
   const match = /^\s*(\d+)\s+(.*)$/su.exec(listed.trim());
   if (!match || Number(match[1]) !== row.pid || !isLeftoverLeader(row, match[2] ?? "")) return;

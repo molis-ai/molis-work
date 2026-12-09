@@ -412,7 +412,7 @@ function applyResponseRepair(state: PrologueStreamState, frame: PrologueEvent, a
     // One answer in several calls: what the model writes next joins the text it was cut off in.
     state.continuing = true;
     const sequence = state.next_sequence++;
-    state.activity.push({ call_id: `model-continue-${sequence}`, name: "接着写", target: "回答",
+    state.activity.push({ call_id: `model-continue-${sequence}`, name: "continue-writing", target: "回答",
       state: "completed", summary: "回答写到单次输出上限，已让模型从断开处接着写", at, sequence });
     return true;
   }
@@ -420,7 +420,7 @@ function applyResponseRepair(state: PrologueStreamState, frame: PrologueEvent, a
     // The round said what it would do and did nothing: the Host let it continue, once. Shown, not hidden.
     closeStreaming(state);
     const sequence = state.next_sequence++;
-    state.activity.push({ call_id: `model-held-${sequence}`, name: "自动续做", target: "上一段只说了要做什么，没有实际执行",
+    state.activity.push({ call_id: `model-held-${sequence}`, name: "auto-continue", target: "上一段只说了要做什么，没有实际执行",
       state: "completed", summary: "这一轮只说明了接下来要做什么、没有调用工具，已让它接着实际去做（每轮最多一次）", at, sequence });
     state.phase = "running";
     return true;
@@ -428,7 +428,7 @@ function applyResponseRepair(state: PrologueStreamState, frame: PrologueEvent, a
   if (event.reason !== "tool-not-declared") return false;
   closeStreaming(state);
   const sequence = state.next_sequence++;
-  state.activity.push({ call_id: `model-repair-${sequence}`, name: "工具调用纠正", target: "未开放的工具",
+  state.activity.push({ call_id: `model-repair-${sequence}`, name: "tool-call-repair", target: "未开放的工具",
     state: "completed", summary: "已拦下这批调用并加入纠正要求",
     output: "这批工具请求均未执行，纠正要求已加入本轮上下文；已有结果保留。后续仍受预算与停止控制，是否恢复成功以实际执行结果为准。", at, sequence });
   state.phase = "running";
@@ -606,14 +606,14 @@ function applyCompactionStarted(state: PrologueStreamState, _event: PrologueEven
   updateUsage(state);
   closeStreaming(state);
   const sequence = state.next_sequence++;
-  state.activity.push({ call_id: `context-compaction-${sequence}`, name: "上下文整理", target: "保留历史原文",
+  state.activity.push({ call_id: `context-compaction-${sequence}`, name: "compaction", target: "保留历史原文",
     state: "started", summary: "正在选择继续任务所需的原文片段", output: "正在整理较早上下文；原始会话与执行记录保留。", at, sequence });
   state.phase = "compacting";
   return true;
 }
 
 function applyCompactionEnded(state: PrologueStreamState, event: PrologueEvent, at: string | null): boolean {
-  const activity = [...state.activity].reverse().find(item => item.name === "上下文整理" && item.state === "started");
+  const activity = [...state.activity].reverse().find(item => item.name === "compaction" && item.state === "started");
   const succeeded = event.type === "compacted";
   const skipped = event.type === "compaction-skipped";
   if (activity && (succeeded || skipped) && event.usageRecorded === true) state.compaction_unaccounted = Math.max(0, state.compaction_unaccounted - 1);

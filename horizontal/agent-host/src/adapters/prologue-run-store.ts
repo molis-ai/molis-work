@@ -236,7 +236,7 @@ export class PrologueRunStore {
       if (event.type === "completed" && ports.endedOnPromise?.(ref.run_id, ref.session_id)) {
         record.state.ended_without_acting = true;
         const sequence = record.state.next_sequence++;
-        record.state.activity.push({ call_id: `model-end-${sequence}`, name: "只说未做", target: "续做后仍没有执行", state: "failed",
+        record.state.activity.push({ call_id: `model-end-${sequence}`, name: "ended-on-promise", target: "续做后仍没有执行", state: "failed",
           summary: "这一轮只说了接下来要做什么，续做一次后仍没有调用任何工具：什么都没有执行", at, sequence });
       }
       // An effect the Run is stopped on goes in front of the user before

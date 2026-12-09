@@ -14,6 +14,7 @@ import { isValidStoryPoints } from "../execution-plan.js";
  */
 export type StepFact =
   | { kind: "confirm-done" | "rerun"; at_ms: number; note: string; reported: boolean }
+  | { kind: "unblock"; at_ms: number; note: string; reported: true }
   | { kind: "skip" | "remove-scope"; at_ms: number }
   | { kind: "estimate"; at_ms: number; story_points: AgentStoryPoints | null; reason?: string }
   | { kind: "progress"; at_ms: number; progress: number; basis: string };

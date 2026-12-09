@@ -108,7 +108,7 @@ const stepBoardOutput = shape(["taskboard_id", "plan", "version", "terminal", "n
     completed_unestimated_leaves: number, removed_scope_leaves: number, removed_scope_points: number }),
   nodes: list(shape(["id", "state", "reports"], {
     id: string, state: { enum: ["not-started", "ready", "running", "waiting", "succeeded", "failed", "cancelled", "blocked", "needs-reconciliation"] },
-    reports: list(shape(["note", "at_ms"], { note: string, at_ms: number, by: shape(["kind", "label"], { kind: { enum: ["session", "subtask", "person", "handover", "other"] }, label: string, title: string }), inputs: objects })),
+    reports: list(shape(["note", "at_ms"], { note: string, at_ms: number, by: shape(["kind", "label"], { kind: { enum: ["session", "subtask", "person", "handover", "other"] }, label: string, title: string }), handover: { const: true }, inputs: objects, decision: { enum: ["confirm-done", "rerun", "unblock"] } })),
     owner: shape(["kind", "label"], { kind: { enum: ["session", "subtask", "person", "none", "other"] }, label: string, title: string, subagent_id: string, actor_id: string, expired: { const: true } }),
     title: string, depends_on: strings, parent_id: string, inserted: { type: "boolean" }, origins: objects,
     story_points: { anyOf: [{ type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER }, { type: "null" }] }, estimate_source: { enum: ["agent", "human"] }, estimate_reason: string,

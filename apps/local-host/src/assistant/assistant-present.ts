@@ -194,10 +194,9 @@ export const TOOL_ACTIVITY_VERBS: Readonly<Record<string, string>> = {
 };
 /** What the Host itself did to a round, shown as activity. */
 const HOST_ACTIVITY_VERBS: Readonly<Record<string, string>> = {
-  // The Host let a round that only announced its next step continue; the runtime condensed a long work's context.
-  "自动续做": "auto-continue", "上下文整理": "compact",
-  // It ended still only saying what it would do, after its one continuation: nothing was done.
-  "只说未做": "ended-on-promise",
+  // The Host's own activities, by the ids it gives them: it let a round that only announced its next step continue, the
+  // runtime condensed a long work's context, and a round ended still only saying what it would do after its one continuation.
+  "auto-continue": "auto-continue", compaction: "compact", "ended-on-promise": "ended-on-promise",
 };
 const ACTIVITY_VERBS: Readonly<Record<string, string>> = { ...TOOL_ACTIVITY_VERBS, ...HOST_ACTIVITY_VERBS };
 

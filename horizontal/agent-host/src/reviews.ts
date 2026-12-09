@@ -183,9 +183,9 @@ function commandCapability(request: AgentReviewRequest): string | null {
 function onceGrantTarget(request: AgentReviewRequest): { scope: PermissionScope; subject: PermissionSubject; capability: string; effect: EffectClass } {
   const doc = request.document;
   if (doc.kind === "tool-operation" && doc.tool === "surface-act") {
-    const siteField = doc.fields.find(f => f.key === "site" || f.label === "网站");
+    const siteField = doc.fields.find(f => f.key === "site");
     if (siteField && /^https?:\/\/[^/?#\s]+$/u.test(siteField.value)) {
-      const isUpload = doc.fields.some(f => f.key === "warning" || f.label === "注意");
+      const isUpload = doc.fields.some(f => f.key === "warning");
       return {
         scope: { kind: "home" },
         subject: { kind: "browser", origin: siteField.value },
@@ -193,7 +193,7 @@ function onceGrantTarget(request: AgentReviewRequest): { scope: PermissionScope;
         effect: "external_send",
       };
     }
-    const appId = doc.round_allow?.app ?? doc.fields.find(f => f.key === "app" || f.label === "应用")?.value;
+    const appId = doc.round_allow?.app ?? doc.fields.find(f => f.key === "app")?.value;
     if (appId) {
       return {
         scope: { kind: "home" },

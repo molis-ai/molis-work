@@ -709,7 +709,7 @@ const reviewValue = (key: string, value: unknown, declared?: ReadableProperty) =
 
 function inputField(key: string, value: unknown, declared?: ReadableProperty): ToolReviewField {
   const label = actionFieldLabelSource(key, declared), words = reviewValue(key, value, declared);
-  return { label: label.label, value: cutWithEllipsis(words, 4000, { prefixLength: 4000 }), presentation: {
+  return { key: label.defaultKey ?? key, label: label.label, value: cutWithEllipsis(words, 4000, { prefixLength: 4000 }), presentation: {
     ...(label.defaultKey ? { label: [reviewText("field." + label.defaultKey)] } : {}),
     ...(typeof value === "boolean" ? { value: booleanWords(value) } : {}),
     ...(typeof value === "string" ? { subject: true } : {}),

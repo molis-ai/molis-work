@@ -251,6 +251,9 @@ interface ParsedNodeMetrics {
 
 type Decision = Extract<StepFact, { kind: "confirm-done" | "rerun" }>;
 const isDecision = (fact: StepFact): fact is Decision => fact.kind === "confirm-done" || fact.kind === "rerun";
+/** Every fact a report of the person's carries as its `decision`: a reconcile, or letting a blocked step go on. */
+type Decided = Extract<StepFact, { kind: "confirm-done" | "rerun" | "unblock" }>;
+const isDecided = (fact: StepFact): fact is Decided => isDecision(fact) || fact.kind === "unblock";
 
 /** A rerun decided on a step that had succeeded, whose new cell is not on the board yet: the old success does not count. */
 function isUnreplacedPreRerunSuccess(chain: readonly TaskNode[], decision: Decision | undefined): boolean {
@@ -335,11 +338,11 @@ export function shape(
     const chain = stepChain(board, place, id);
     const origNode = chain[0] ?? activeNode;
     const metrics = parseNodeMetrics(chain, place, stepFacts, unknownStepIds);
-    const decisions = (stepFacts?.[id] ?? []).filter(isDecision);
+    const facts = (stepFacts?.[id] ?? []).filter(isDecided);
     const chainReports = chain.flatMap(entry => entry.reports);
     // A decision that wrote a report marks the last report the person made at that moment (any first steps come before it).
-    const decided = new Map<number, Decision["kind"]>();
-    for (const one of decisions) {
+    const decided = new Map<number, Decided["kind"]>();
+    for (const one of facts) {
       if (!one.reported) continue;
       let at = chainReports.length - 1;
       while (at >= 0 && !(chainReports[at]!.human && chainReports[at]!.atMs === one.at_ms)) at--;
@@ -358,7 +361,7 @@ export function shape(
         };
       }),
       // A decision that changed nothing on the board (confirming a step already done) still shows, and still counts.
-      ...decisions.filter(one => !one.reported).map(one => ({
+      ...facts.filter(isDecision).filter(one => !one.reported).map(one => ({
         note: decisionNote(one), at_ms: one.at_ms, by: { kind: "person" as const, label: "用户" }, decision: one.kind,
       })),
     ].sort((a, b) => a.at_ms - b.at_ms);
@@ -603,7 +606,9 @@ async function amendPlan(
     }
     case "unblock": {
       if (target!.state !== "blocked") throw new Error("这一步没有受阻");
-      await report(target!.id, `用户决定：${text(amendment.note, "决定", 500)}`, "ready");
+      const note = text(amendment.note, "决定", 500), at = Date.now();
+      await report(target!.id, `用户决定：${note}`, "ready", at);
+      await record(target!.id, { kind: "unblock", at_ms: at, note, reported: true });
       break;
     }
     case "move": {

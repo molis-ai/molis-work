@@ -180,6 +180,6 @@ test("packed SDK: 回答被输出上限截断时接着写，几段连成一条�
     assert.equal(bodies.length, 2);
     assert.ok(JSON.stringify(bodies[1].messages).includes("计划第一段，"), "the cut-off part goes back so the model knows where it stopped");
     assert.deepEqual(view.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text), ["计划第一段，计划第二段。"], "one answer, not two");
-    assert.ok(view.activity.some(item => item.name === "接着写"), "the continuation is shown, not hidden");
+    assert.ok(view.activity.some(item => item.name === "continue-writing"), "the continuation is shown, not hidden");
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });

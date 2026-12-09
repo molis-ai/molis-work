@@ -14,10 +14,10 @@ import type { OverviewLibrary } from "@molis-ai/molis-work-service-search";
 import { isHomePluginStoreRefusal, openHomePluginStore, readHomePluginInstallations } from "./home-plugin-store.js";
 import { hostLog } from "./host-log.js";
 import { isPersonalScopePackage } from "./installed-release.js";
-import { forgetInstalledPackageEntry, installedPackageEntry, installedPackagePluginIds } from "./partition-installed-entries.js";
+import { forgetInstalledPackageEntry, readInstalledPackageEntries } from "./partition-installed-entries.js";
 import { pluginStopReason } from "./plugin-stop-words.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { PartitionPluginAssembly, partitionPluginScope, type PartitionPluginLease, type PartitionWakeReason } from "./partition-plugin-assembly.js";
+import { PartitionPluginAssembly, type PartitionPluginLease, type PartitionStopReason, type PartitionWakeReason } from "./partition-plugin-assembly.js";
 import { notePartitionInstalls, pluginInstallRecords } from "./plugin-install-records.js";
 import { BUILTIN_PLUGIN_REGISTRY, builtinPluginByManifestId, PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
 import {
@@ -28,7 +28,7 @@ import { onAttentionChangeOf } from "./attention-changes.js";
 import type { PluginPlatform, PluginPlatformEntry } from "./plugin-platform.js";
 import { pluginReachable, projectReachablePlugins } from "./project-action-availability.js";
 import { bindDeclaredDefaults } from "./plugin-default-bindings.js";
-import { partitionPluginMembers, readPartitionPluginMembershipSet, type PartitionPluginMembers, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
+import { partitionPluginMembers, type PartitionPluginMembers, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
 import type { LocalProjectDatabase } from "./project-database.js";
 import type { ProjectPluginPorts } from "./project-plugins.js";
 import { REMINDER_LATE_MS, tellPartitionReminder } from "./partition-reminders.js";
@@ -209,8 +209,8 @@ export function partitionPluginMembershipChanged(home: string, pluginId: string,
   }
   if (host?.services) host.services.pluginDisabled(installId, partitionId);
   else forgetInstallationPlatformRecords(home, installId, partitionId, { dataGoes: false, installedElsewhere: true });
-  if (host) {
-    void host.stopDormant(pluginId, partitionId).catch(error => {
+  if (host && !host.isPartitionOpen(partitionId)) {
+    void host.stopPlugin(pluginId, partitionId).catch(error => {
       hostLog.warn("plugins", "partition_plugin_stop_failed", error, { plugin_id: pluginId, partition_id: partitionId });
     });
   }
@@ -287,15 +287,18 @@ export class PartitionPluginHost {
   readonly assembly: PartitionPluginAssembly<PartitionPluginInstance>;
   services: PartitionPlatformServices | undefined;
   closed = false;
+  /** Single unified per-partition declaration table: built-ins, fixtures, and available Home-installed external code packages (`P0-1 / host-01`). */
   private readonly entries = new Map<string, PluginPlatformEntry>();
+  /** IDs explicitly declared via `declare()` (built-ins and Host fixtures), kept separate only so installed-package sync never overwrites or evicts them. */
+  private readonly declaredIds = new Set<string>();
+  /** Live SQLite stamp of Home's `plugin_runtime_installs` at the last `syncInstalledEntries()` pass. */
+  private installedStamp: string | null | undefined = undefined;
   /** Ports of the partitions opened now, with the `open` lease each enabled plugin holds there. */
   private readonly open = new Map<string, { ports: ProjectPluginPorts; leases: Map<string, PartitionPluginLease>; off: Map<string, () => void> }>();
   /** Why a plugin did not start in a partition the last time it was asked to; cleared when it starts. */
   private readonly failures = new Map<string, { reason: string; code: string | null; details?: Readonly<Record<string, number>> }>();
   /** Kept-failed instances whose initial start crashed (`keepFailedInstallation`), keyed by `[pluginId, partitionId]` → `installation_generation`. */
   private readonly incompleteStarts = new Map<string, string | null>();
-  /** Packages' own (package, partition) instances (ruling (b)), keyed as the assembly keys its own. */
-  private readonly packaged = new Map<string, { install_id: string; ready: Promise<PartitionPluginInstance>; current?: PartitionPluginInstance }>();
   private installs: ReturnType<typeof openHomePluginStore> | undefined;
   private opener: PartitionOpener | undefined;
   private sweep: NodeJS.Timeout | undefined;
@@ -304,39 +307,24 @@ export class PartitionPluginHost {
   private readonly releasing = new Map<string, number>();
   /** Each running partition's event buses, given to every instance started there. */
   private readonly peers = new Map<string, PartitionPeers>();
+  /**
+   * Package installs in flight, keyed by `[pluginId, partitionId]` (count of holders). The install owns that instance until it commits and
+   * makes the package a member (`enableHere`), so a membership round meanwhile does not take it for one that left the partition.
+   */
+  private readonly installing = new Map<string, number>();
 
   constructor(readonly home: string, private readonly startInstance: StartInstance) {
     this.assembly = new PartitionPluginAssembly<PartitionPluginInstance>({
       home,
-      partitioned: pluginId => this.entries.has(pluginId) || this.hasPackaged(pluginId),
-      members: async partitionId => {
-        const base = (await this.members(partitionId)).members;
-        const extra = new Set(this.packagedPluginsIn(partitionId));
-        try {
-          const installed = readHomePluginInstallations(this.home, undefined, { availableOnly: true });
-          if (installed.length > 0) {
-            const read = await readPartitionPluginMembershipSet(
-              this.home,
-              partitionId,
-              this.open.get(partitionId)?.ports.membersWithoutCatalog === "every shipped plugin",
-            );
-            if (read.state === "known") {
-              for (const row of installed) {
-                const pluginId = row.manifest.plugin_uuid;
-                if (!read.value.disabled.has(pluginId) && (read.value.members.has(pluginId) || isPersonalScopePackage(row.manifest))) extra.add(pluginId);
-              }
-            } else if (read.state === "every") {
-              for (const row of installed) extra.add(row.manifest.plugin_uuid);
-            }
-          }
-        } catch { /* unreadable install store stays fail-closed */ }
-        return extra.size ? [...new Set([...base, ...extra])] : base;
+      partitioned: pluginId => {
+        this.syncInstalledEntries();
+        return this.entries.has(pluginId);
       },
+      members: async partitionId => (await this.members(partitionId)).members,
       installation: pluginId => {
+        this.syncInstalledEntries();
         const entry = this.entries.get(pluginId);
         if (entry) return { install_id: installIdentity(entry.definition.manifest) };
-        const pkg = this.packagedEntry(pluginId);
-        if (pkg) return { install_id: pkg.install_id };
         try {
           const found = readHomePluginInstallations(this.home, undefined, { availableOnly: true, pluginId })[0];
           return found ? { install_id: found.install_id } : null;
@@ -349,40 +337,39 @@ export class PartitionPluginHost {
     });
   }
 
-  private packagedEntry(pluginId: string): { install_id: string; partition_id: string; current?: PartitionPluginInstance } | undefined {
-    for (const [key, entry] of this.packaged) {
-      const [id, partitionId] = JSON.parse(key) as [string, string];
-      if (id === pluginId) return { install_id: entry.install_id, partition_id: partitionId, current: entry.current };
-    }
-    return undefined;
-  }
-
-  private hasPackaged(pluginId: string): boolean {
-    if (this.packagedEntry(pluginId)) return true;
-    try {
-      return readHomePluginInstallations(this.home, undefined, { availableOnly: true, pluginId }).length > 0;
-    } catch {
-      return false;
-    }
-  }
-
-  private packagedPluginsIn(partitionId: string): string[] {
-    const found = new Set<string>();
-    for (const key of this.packaged.keys()) {
-      const [pluginId, part] = JSON.parse(key) as [string, string];
-      if (part === partitionId) found.add(pluginId);
-    }
-    return [...found];
-  }
-
   /** The plugins this Host runs per partition, as the project's start reads them (scope and trust already applied). */
   declare(entries: readonly PluginPlatformEntry[]): void {
-    for (const entry of entries) this.entries.set(entry.definition.manifest.plugin_uuid, entry);
+    for (const entry of entries) {
+      const id = entry.definition.manifest.plugin_uuid;
+      this.declaredIds.add(id);
+      this.entries.set(id, entry);
+    }
   }
 
-  /** Resolves a declared built-in/fixture entry or derives one from Home's installed code packages. */
-  private entryOf(pluginId: string, partitionId: string | null = null): PluginPlatformEntry | undefined {
-    return this.entries.get(pluginId) ?? installedPackageEntry(this.home, pluginId, partitionId);
+  /**
+   * Synchronizes available Home-installed external code packages into the single `this.entries` table (`P0-1 / host-01`).
+   * Called at Home startup (`declarePartitionPlugins`) and lazily whenever `plugin_runtime_installs` changes on disk (O(1) stamp check when unchanged).
+   */
+  syncInstalledEntries(force = false): void {
+    if (this.closed) return;
+    const synced = readInstalledPackageEntries(this.home, force ? undefined : this.installedStamp);
+    if (synced.unchanged) return;
+    this.installedStamp = synced.stamp;
+    for (const id of [...this.entries.keys()]) {
+      if (!this.declaredIds.has(id) && !synced.entries.has(id)) {
+        this.entries.delete(id);
+        forgetInstalledPackageEntry(this.home, id);
+      }
+    }
+    for (const [id, entry] of synced.entries) {
+      if (!this.declaredIds.has(id)) this.entries.set(id, entry);
+    }
+  }
+
+  /** Resolves any per-partition plugin entry (built-in, fixture, or installed external code package) from the unified `this.entries` table. */
+  private entryOf(pluginId: string): PluginPlatformEntry | undefined {
+    this.syncInstalledEntries();
+    return this.entries.get(pluginId);
   }
 
   async prepareSyncOwner(pluginId: string): Promise<void> {
@@ -401,19 +388,27 @@ export class PartitionPluginHost {
       record: () => this.closed ? null : pluginInstallRecords(this.installDatabase()).get(installId) };
   }
 
-  /** The plugins run as their own (plugin, partition) instance (declared built-ins/fixtures plus available Home-installed packages). */
-  plugins(): readonly string[] { return [...new Set([...this.entries.keys(), ...installedPackagePluginIds(this.home)])]; }
+  /** The plugins run as their own (plugin, partition) instance (built-ins, fixtures, and available Home-installed packages in one table). */
+  plugins(): readonly string[] {
+    this.syncInstalledEntries();
+    return [...this.entries.keys()];
+  }
+
+  /** Whether this partition is currently held open by the Host. */
+  isPartitionOpen(partitionId: string): boolean {
+    return this.open.has(partitionId);
+  }
 
   /** The Home's one install database (`plugin-runtime.db`), opened once and shared across this Home's partition instances. */
   installDb() { return this.installDatabase(); }
 
   /** The Manifest of a plugin this Host runs per partition (both declared built-ins and installed packages). */
   manifestOf(pluginId: string): PluginPlatformEntry["definition"]["manifest"] | undefined {
-    const declared = this.entries.get(pluginId)?.definition.manifest;
-    if (declared) return declared;
-    for (const [key, entry] of this.packaged) {
-      if ((JSON.parse(key) as string[])[0] !== pluginId) continue;
-      const manifest = entry.current?.platform.supervisor.manifest(pluginId);
+    const entry = this.entryOf(pluginId);
+    if (entry) return entry.definition.manifest;
+    for (const { plugin_id: id, partition_id: part } of this.assembly.instances()) {
+      if (id !== pluginId) continue;
+      const manifest = this.assembly.started(id, part)?.platform.supervisor.manifest(pluginId);
       if (manifest) return manifest;
     }
     try {
@@ -434,9 +429,10 @@ export class PartitionPluginHost {
 
   /**
    * Every plugin whose installation is this Home's and whose lifecycle is each partition's: the built-in ones that keep a library in each
-   * partition, and any other declared here. Known before any of them started, so a partition's records read the same either way.
+   * partition, declared fixtures, and available installed packages. Known before any of them started, so a partition's records read the same either way.
    */
   partitionPlugins(): ReadonlySet<string> {
+    this.syncInstalledEntries();
     return new Set([...PARTITION_BUILT_INS, ...this.entries.keys()]);
   }
 
@@ -527,7 +523,7 @@ export class PartitionPluginHost {
         const builtin = builtinPluginByManifestId(manifest.plugin_uuid);
         if (builtin) {
           if (!pluginReachable(builtin, partitionReach.reachable)) return;
-        } else if (!this.entries.has(manifest.plugin_uuid)
+        } else if (!this.declaredIds.has(manifest.plugin_uuid)
           && !partitionReach.reachable.has(manifest.plugin_uuid)
           && !(isPersonalScopePackage(manifest) && !partitionReach.disabled.has(manifest.plugin_uuid))) {
           return;
@@ -535,6 +531,7 @@ export class PartitionPluginHost {
       }
       candidates.set(manifest.plugin_uuid, { install_id: entryInstallId, manifest });
     };
+    this.syncInstalledEntries();
     for (const entry of PLATFORM_PLUGIN_REGISTRATIONS) offer(installIdentity(entry.manifest), entry.manifest);
     for (const entry of this.entries.values()) offer(installIdentity(entry.definition.manifest), entry.definition.manifest);
     try {
@@ -551,9 +548,16 @@ export class PartitionPluginHost {
     return libraries;
   }
 
-  /** Resolve the enabled plugins through the membership policy for this partition. */
+  /** Resolve enabled plugins (built-ins, fixtures, and installed packages) through one unified membership read (`P0-1 / host-01`). */
   private async members(partitionId: string): Promise<PartitionPluginMembers> {
-    return partitionPluginMembers(this.home, partitionId, [...this.entries.keys()], this.open.get(partitionId)?.ports.membersWithoutCatalog === "every shipped plugin");
+    this.syncInstalledEntries();
+    return partitionPluginMembers(
+      this.home,
+      partitionId,
+      this.entries,
+      this.declaredIds,
+      this.open.get(partitionId)?.ports.membersWithoutCatalog === "every shipped plugin",
+    );
   }
 
   private installDatabase() {
@@ -569,18 +573,8 @@ export class PartitionPluginHost {
 
   private async start(scope: import("./partition-plugin-assembly.js").PartitionPluginScope, reason: PartitionWakeReason): Promise<PartitionPluginInstance> {
     if (this.closed || this.releasing.has(scope.partition_id)) throw new ActionError("actions.plugin_unavailable", "分区正在关闭");
-    let entry = this.entries.get(scope.plugin_id);
-    if (!entry) {
-      const packagedKey = JSON.stringify([scope.plugin_id, scope.partition_id]);
-      const running = this.packaged.get(packagedKey);
-      if (running) {
-        const instance = await running.ready;
-        // Borrow handle: releasing a due/overview lease does not tear down the open partition's packaged instance.
-        return { platform: instance.platform, stop: async () => {}, updateObservers: () => instance.updateObservers() };
-      }
-      entry = installedPackageEntry(this.home, scope.plugin_id, scope.partition_id);
-      if (!entry) throw new ActionError("actions.plugin_unavailable", "这个插件还不按分区运行");
-    }
+    const entry = this.entryOf(scope.plugin_id);
+    if (!entry) throw new ActionError("actions.plugin_unavailable", "这个插件还不按分区运行");
     const entries = [entry];
     const run = async (ports: ProjectPluginPorts) => {
       if (this.closed || this.releasing.has(scope.partition_id)) throw new ActionError("actions.plugin_unavailable", "分区正在关闭");
@@ -610,95 +604,100 @@ export class PartitionPluginHost {
   /** The instance this plugin runs on in this partition, if it is running; never starts one. */
   platform(pluginId: string, partitionId: string): PluginPlatform | undefined {
     return this.assembly.started(pluginId, partitionId)?.platform
-      ?? this.packagedPlatform(pluginId, partitionId)
       ?? this.platforms(partitionId).find(platform => platform.supervisor.state(pluginId) !== null || platform.hasInstanceRecord(pluginId));
   }
 
   /**
-   * A package's own (package, partition) instance when it keeps a library in each partition (ruling (b), batch 109-3): opened bare while
-   * its partition is open, for the partition's installed-plugin host to install, restore and upgrade the package on; never in the main-library
-   * group. It stops with its partition, when the package comes off there, and when the Host closes.
+   * Opens or reuses a `(plugin, partition)` instance inside the single `this.assembly` while its partition is open (`P0-1 / host-01`):
+   * seamlessly reuses an already-running (including cold-woken) instance with the same `installId`, or starts a bare instance for package
+   * lifecycle management (`install`, `disabled`-overlay restore, `upgrade`, `uninstall`) with an open lease tracked on the partition.
    */
-  async packagedInstance(pluginId: string, partitionId: string, installId: string): Promise<PluginPlatform> {
-    const key = JSON.stringify([pluginId, partitionId]);
-    const existing = this.packaged.get(key);
-    if (existing) {
-      const instance = await existing.ready;
-      if (existing.install_id === installId) return instance.platform;
-      // The package was installed again under a new installation: its old instance goes first.
-      await this.stopSigned(pluginId, partitionId);
-      return this.packagedInstance(pluginId, partitionId, installId);
-    }
+  async openPluginInstance(pluginId: string, partitionId: string, installId: string): Promise<PluginPlatform> {
     if (this.closed || this.releasing.has(partitionId)) throw new ActionError("actions.plugin_unavailable", "分区正在关闭");
     const opened = this.open.get(partitionId);
     if (!opened) throw new ActionError("actions.plugin_unavailable", "这个分区现在没有打开");
-    // Stop any idle cold-woken assembly instance for this external package before the open partition owns its instance.
-    if (!this.entries.has(pluginId) && this.assembly.hasActiveOrStarting(pluginId, partitionId)) {
-      await this.assembly.stopPlugin(pluginId, partitionId);
-    }
-    const scope = partitionPluginScope(this.home, partitionId, pluginId, installId);
-    const entry: { install_id: string; ready: Promise<PartitionPluginInstance>; current?: PartitionPluginInstance } = { install_id: installId,
-      ready: this.startInstance(opened.ports, scope, [], this.installDatabase(), this.partitionPeers(partitionId), { keepFailedInstallation: true }) };
-    this.packaged.set(key, entry);
-    try {
-      entry.current = await entry.ready;
-    } catch (error) {
-      if (this.packaged.get(key) === entry) this.packaged.delete(key);
-      throw error;
-    }
-    if (this.closed || this.releasing.has(partitionId) || this.packaged.get(key) !== entry) {
-      await entry.current.stop().catch(() => {});
+    const { handle, lease } = await this.assembly.attach(pluginId, partitionId, installId, async scope => {
+      if (this.closed || this.releasing.has(partitionId) || this.open.get(partitionId) !== opened) {
+        throw new ActionError("actions.plugin_unavailable", "分区正在关闭");
+      }
+      const instance = await this.startInstance(opened.ports, scope, [], this.installDatabase(), this.partitionPeers(partitionId), { keepFailedInstallation: true });
+      if (this.closed || this.releasing.has(partitionId) || this.open.get(partitionId) !== opened) {
+        await instance.stop().catch(() => {});
+        throw new ActionError("actions.plugin_unavailable", "分区正在关闭");
+      }
+      storeHosts.set(opened.ports.store, this);
+      return instance;
+    });
+    if (this.closed || this.releasing.has(partitionId) || this.open.get(partitionId) !== opened) {
+      lease.release();
+      if (!this.open.has(partitionId)) await this.assembly.stopPlugin(pluginId, partitionId).catch(() => {});
       throw new ActionError("actions.plugin_unavailable", "分区正在关闭");
     }
-    return entry.current.platform;
+    if (opened.leases.has(pluginId)) lease.release();
+    else opened.leases.set(pluginId, lease);
+    return handle.platform;
   }
 
-  /** The package's own instance in this partition while it runs; never starts one. */
-  packagedPlatform(pluginId: string, partitionId: string): PluginPlatform | undefined {
-    return this.packaged.get(JSON.stringify([pluginId, partitionId]))?.current?.platform;
+  /**
+   * A package is being installed (or upgraded, or enabled from another partition) into this partition: until the answer is called, the
+   * partition's membership rounds leave its instance to that install, which becomes a member only once it commits (`P0-1 / host-01`). A
+   * finished install is a member then; one that did not finish took its own start back and is stopped by the next round.
+   */
+  holdInstall(pluginId: string, partitionId: string): () => void {
+    const key = JSON.stringify([pluginId, partitionId]);
+    this.installing.set(key, (this.installing.get(key) ?? 0) + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const remaining = (this.installing.get(key) ?? 1) - 1;
+      if (remaining <= 0) this.installing.delete(key);
+      else this.installing.set(key, remaining);
+    };
   }
 
-  /** Stops a cold-woken `assembly` instance in a closed partition once the plugin is disabled there (`C-09`). */
-  stopDormant(pluginId: string, partitionId: string): Promise<void> {
-    if (this.open.has(partitionId) || !this.assembly.hasActiveOrStarting(pluginId, partitionId)) return Promise.resolve();
-    return this.assembly.stopPlugin(pluginId, partitionId);
-  }
-
-  /** Stops a package's own instances (`packaged` and cold-woken `assembly`), in one partition or in all of them (but `except`). */
-  async stopSigned(pluginId: string | undefined, partitionId?: string, except?: string): Promise<void> {
+  /** Stops a plugin's unified `assembly` instances, in one partition or across all partitions (optionally skipping `except`), and refreshes cached package entries (`C-09`). */
+  async stopPlugin(pluginId: string | undefined, partitionId?: string, except?: string, reason: PartitionStopReason = "plugin"): Promise<void> {
     forgetInstalledPackageEntry(this.home, pluginId);
-    const failures: unknown[] = [];
-    for (const [key, entry] of [...this.packaged]) {
-      const [plugin, partition] = JSON.parse(key) as [string, string];
-      if ((pluginId !== undefined && plugin !== pluginId) || (partitionId !== undefined && partition !== partitionId) || partition === except) continue;
-      this.packaged.delete(key);
-      let instance: PartitionPluginInstance;
-      try { instance = await entry.ready; } catch { continue; }
-      try { await instance.stop(); } catch (error) { failures.push(error); }
+    this.installedStamp = undefined;
+    if (pluginId !== undefined && !this.declaredIds.has(pluginId) && partitionId === undefined && except === undefined) {
+      this.entries.delete(pluginId);
     }
-    if (pluginId !== undefined && partitionId !== undefined && partitionId !== except) {
-      if (!this.entries.has(pluginId) && this.assembly.hasActiveOrStarting(pluginId, partitionId)) {
-        try { await this.assembly.stopPlugin(pluginId, partitionId); } catch (error) { failures.push(error); }
+    const releaseOpenLease = (plugin: string, part: string) => {
+      const opened = this.open.get(part);
+      opened?.leases.get(plugin)?.release();
+      opened?.leases.delete(plugin);
+    };
+    if (pluginId !== undefined && partitionId !== undefined) {
+      if (partitionId === except) return;
+      releaseOpenLease(pluginId, partitionId);
+      if (this.assembly.hasActiveOrStarting(pluginId, partitionId)) {
+        await this.assembly.stopPlugin(pluginId, partitionId, reason);
       }
-    } else if (pluginId !== undefined && partitionId === undefined && except === undefined) {
-      if (!this.entries.has(pluginId)) {
-        try { await this.assembly.stopPlugin(pluginId); } catch (error) { failures.push(error); }
-      }
-    } else {
-      for (const { plugin_id: plugin, partition_id: partition } of this.assembly.instances()) {
-        if (this.entries.has(plugin) || (pluginId !== undefined && plugin !== pluginId)
-          || (partitionId !== undefined && partition !== partitionId) || partition === except) continue;
-        try { await this.assembly.stopPlugin(plugin, partition); } catch (error) { failures.push(error); }
-      }
+      return;
+    }
+    if (pluginId !== undefined && except === undefined) {
+      for (const part of this.open.keys()) releaseOpenLease(pluginId, part);
+      await this.assembly.stopPlugin(pluginId, undefined, reason);
+      return;
+    }
+    const failures: unknown[] = [];
+    for (const { plugin_id: plugin, partition_id: part } of this.assembly.instances()) {
+      if ((pluginId !== undefined && plugin !== pluginId)
+        || (partitionId !== undefined && part !== partitionId)
+        || part === except) continue;
+      releaseOpenLease(plugin, part);
+      try { await this.assembly.stopPlugin(plugin, part, reason); } catch (error) { failures.push(error); }
     }
     if (failures.length === 1) throw failures[0];
     if (failures.length) throw new AggregateError(failures, "插件实例停止失败");
   }
 
-  /** Every (plugin, partition) instance running in this partition, installed packages' own among them. */
+  /** Every `(plugin, partition)` instance running in this partition (built-ins, fixtures, and installed packages from one `assembly`). */
   platforms(partitionId: string): PluginPlatform[] {
-    return [...this.plugins().flatMap(pluginId => this.assembly.started(pluginId, partitionId)?.platform ?? []),
-      ...[...this.packaged].flatMap(([key, entry]) => (JSON.parse(key) as string[])[1] === partitionId && entry.current ? [entry.current.platform] : [])];
+    return this.assembly.instances()
+      .filter(item => item.partition_id === partitionId)
+      .flatMap(item => this.assembly.started(item.plugin_id, partitionId)?.platform ?? []);
   }
 
   /** Sum of domain journal cursors across every running plugin instance in this partition (`databases.partition`). */
@@ -715,8 +714,9 @@ export class PartitionPluginHost {
 
   /** Hands every running instance of this partition the observers its entry points brought. */
   updateObservers(partitionId: string): void {
-    for (const pluginId of this.plugins()) this.assembly.started(pluginId, partitionId)?.updateObservers();
-    for (const [key, entry] of this.packaged) if ((JSON.parse(key) as string[])[1] === partitionId) entry.current?.updateObservers();
+    for (const item of this.assembly.instances()) {
+      if (item.partition_id === partitionId) this.assembly.started(item.plugin_id, partitionId)?.updateObservers();
+    }
   }
 
   /** Why the plugin is not running in this partition, when it was asked to and failed. */
@@ -846,12 +846,20 @@ export class PartitionPluginHost {
         }
         continue;
       }
-      if (!read.known) continue;
+      // Not a member yet because its install has not committed: that install owns the instance (`holdInstall`).
+      if (!read.known || this.installing.has(key)) continue;
       this.failures.delete(key);
       this.incompleteStarts.delete(key);
-      const running = held !== undefined || this.assembly.hasActiveOrStarting(pluginId, partitionId);
-      held?.release();
-      opened.leases.delete(pluginId);
+      const existing = this.assembly.started(pluginId, partitionId);
+      const stoppedDisabledOverlay = !this.declaredIds.has(pluginId)
+        && existing !== undefined
+        && existing.platform.supervisor.state(pluginId)?.status !== "running"
+        && existing.platform.runtime.list().some(row => row.plugin_id === pluginId && row.state === "disabled");
+      const running = !stoppedDisabledOverlay && (held !== undefined || this.assembly.hasActiveOrStarting(pluginId, partitionId));
+      if (!stoppedDisabledOverlay) {
+        held?.release();
+        opened.leases.delete(pluginId);
+      }
       if (running) {
         try {
           waited = true;
@@ -865,7 +873,7 @@ export class PartitionPluginHost {
       const alreadyOff = opened.off.has(pluginId);
       if (running || !alreadyOff) this.pluginDisabled(pluginId, partitionId);
       const entry = this.entries.get(pluginId);
-      if (entry && !alreadyOff && this.open.get(partitionId) === opened && !this.releasing.has(partitionId)) {
+      if (entry && this.declaredIds.has(pluginId) && !alreadyOff && this.open.get(partitionId) === opened && !this.releasing.has(partitionId)) {
         opened.off.set(pluginId, registerPluginOffHere(opened.ports.actions.registry, entry.definition.manifest,
           { provider_id: providerOf(entry), plugin_install_id: installIdentity(entry.definition.manifest), project_id: partitionId }));
       }
@@ -873,11 +881,11 @@ export class PartitionPluginHost {
     return unfinished;
   }
 
-  /** The plugin was taken out of a partition: its due entries and overview rows there go now. */
+  /** The plugin was taken out of a partition: its due entries and overview rows there go now (built-ins and external packages alike). */
   private pluginDisabled(pluginId: string, partitionId: string): void {
-    const entry = this.entries.get(pluginId);
-    if (!entry) return;
-    const installId = installIdentity(entry.definition.manifest);
+    const manifest = this.manifestOf(pluginId);
+    if (!manifest) return;
+    const installId = installIdentity(manifest);
     if (this.services) this.services.pluginDisabled(installId, partitionId);
     else forgetInstallationPlatformRecords(this.home, installId, partitionId, { dataGoes: false, installedElsewhere: true });
   }
@@ -897,13 +905,7 @@ export class PartitionPluginHost {
       }
       for (const key of [...this.failures.keys()]) if ((JSON.parse(key) as string[])[1] === partitionId) this.failures.delete(key);
       for (const key of [...this.incompleteStarts.keys()]) if ((JSON.parse(key) as string[])[1] === partitionId) this.incompleteStarts.delete(key);
-      const settled = await Promise.allSettled([
-        this.stopSigned(undefined, partitionId),
-        this.assembly.stopPartition(partitionId),
-      ]);
-      const stopErrors = settled.flatMap(item => item.status === "rejected" ? [item.reason] : []);
-      if (stopErrors.length === 1) throw stopErrors[0];
-      if (stopErrors.length > 1) throw new AggregateError(stopErrors, "分区插件实例停止失败");
+      await this.assembly.stopPartition(partitionId);
       if (this.peers.get(partitionId)?.empty) this.peers.delete(partitionId);
       // Made by a bare project platform (no Host started the services): nothing keeps it once its last partition closed.
       if (!this.services && this.open.size === 0 && this.assembly.instances().length === 0) await this.close();
@@ -933,7 +935,6 @@ export class PartitionPluginHost {
     this.open.clear();
     const failures: unknown[] = [];
     void this.services?.timer.close();
-    await this.stopSigned(undefined).catch(error => { failures.push(error); });
     await this.assembly.close().catch(error => { failures.push(error); });
     await this.services?.timer.drain().catch(error => { failures.push(error); });
     try { this.services?.close(); } catch (error) { failures.push(error); }

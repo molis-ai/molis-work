@@ -1,3 +1,4 @@
+import { cleanTeamCopyValue } from './team-project-copy.js';
 import { databaseStamp } from './sync-status-revision.js';
 import { join } from 'node:path';
 import { realpathSync } from 'node:fs';
@@ -47,7 +48,7 @@ function combineSourcePorts(ports:ReadonlyMap<string,CopyPort>):ProjectCopyOwner
 }
 
 /** Production copy composition. A request can see only selected local roots and its freshly reserved personal targets. */
-export function projectCopyContent(input:{sourceHome:string;targetHome:string;targetSpaceId:string;sourceWithCatalog:LocalWebCatalogRunner;targetCatalog:SyncCatalogReader}):Pick<LocalProjectsCopyContext,'extraSources'|'extraTarget'|'missingOwners'>{
+export function projectCopyContent(input:{sourceHome:string;targetHome:string;targetSpaceId:string;personalSourceSpaceId?:string;sourceWithCatalog:LocalWebCatalogRunner;targetCatalog:SyncCatalogReader}):Pick<LocalProjectsCopyContext,'extraSources'|'extraTarget'|'missingOwners'>{
   const {targetSpaceId,sourceWithCatalog,targetCatalog}=input;
   const sourceHome=realpathSync(input.sourceHome),targetHome=realpathSync(input.targetHome);
   let sourceTitles=new Map<string,string>();
@@ -140,6 +141,7 @@ export function projectCopyContent(input:{sourceHome:string;targetHome:string;ta
   };
   const artifactScope=(home:string,spaceId:string,direction:'source'|'target',check:()=>void,onlyProject?:string)=>({
     home,spaceId,sourceHome,direction,authorize:check,
+    ...(input.personalSourceSpaceId ? {teamFilter:cleanTeamCopyValue} : {}),
     authorizeSource(id:string){check();sourceProject(id);},
     withDatabase<T>(id:string,run:(db:LocalSqliteStorage['db'],options:ReturnType<typeof artifactStoreOptions>)=>T):T{
       if(onlyProject!==undefined&&id!==onlyProject)throw denied();
@@ -162,7 +164,7 @@ export function projectCopyContent(input:{sourceHome:string;targetHome:string;ta
     const hasArtifact=(projectId:string,asset:string,version:number)=>{
       project(projectId);
       const file=database(home,spaceId,'source',projectId,member);
-      try{return createArtifactReplication(file.db,{projectId,spaceId,authorize:member},artifactStoreOptions(file)).read(asset)?.versions.some(row=>row.version===version)??false;}
+      try{return createArtifactReplication(file.db,{projectId,spaceId,authorize:member,teamCopyTarget:!!input.personalSourceSpaceId && direction==='target'},artifactStoreOptions(file)).read(asset)?.versions.some(row=>row.version===version)??false;}
       finally{file.close();}
     };
     return {spaceId,direction,authorize:member,project,canUploadProject:projectId=>{project(projectId);return true;},hasArtifact,
@@ -185,7 +187,7 @@ export function projectCopyContent(input:{sourceHome:string;targetHome:string;ta
     async extraSources(projectIds,check){
       check();
       const space=readStorageSpace(sourceHome);
-      if(space?.kind!=='local')throw denied();
+      if(!space || (input.personalSourceSpaceId ? space.kind!=='personal' || space.spaceId!==input.personalSourceSpaceId : space.kind!=='local'))throw denied();
       sourceTitles=await sourceWithCatalog({homeDirectory:sourceHome},catalog=>new Map(catalog.listPartitions().filter(row=>projectIds.includes(row.project_id)&&!catalog.recycle.isRecycled(row.project_id)).map(row=>[row.project_id,row.display_name])));
       check();
       if(sourceTitles.size!==projectIds.length)throw denied();
@@ -202,6 +204,7 @@ export function projectCopyContent(input:{sourceHome:string;targetHome:string;ta
       })}];
       try{
         for (const binding of platformOwners) {
+          if (input.personalSourceSpaceId && binding.id===PROJECT_APPROVAL_RULE_COPY_OWNER) continue;
           const ports = new Map<string, CopyPort>();
           for (const projectId of sourceTitles.keys()) {
             const port = platformPort(binding, sourceHome, space.spaceId, projectId, 'source', check);

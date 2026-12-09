@@ -6,7 +6,7 @@ use wasm_bindgen::JsValue;
 use worker::D1Database;
 
 const DENIED: Failure = Failure(403, "TEAM_PERSONAL_ASSET");
-const CATALOG: &str = r#"["io.molis.work.module.projects.v1","molis","official-project-catalog-binding","projects",1]"#;
+pub(crate) const CATALOG: &str = r#"["io.molis.work.module.projects.v1","molis","official-project-catalog-binding","projects",1]"#;
 const GUIDANCE: &str =
     r#"["system.project-guidance","molis","official-project-guidance-binding","guidance",1]"#;
 

@@ -51,6 +51,26 @@ pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> A
     }
     trace.enter("dispatch");
     let value = match (req.method(), url.path()) {
+        (Method::Post, "/v1/team/copy-access") => {
+            let team = team.as_ref().ok_or(Failure(400, "TEAM_ID_REQUIRED"))?;
+            team.grant("work.project.create")?;
+            let input = body(&mut req).await?;
+            fields(&input, &["bytes", "plugins"])?;
+            if input["plugins"]
+                .as_bool()
+                .ok_or(Failure(400, "INVALID_FIELD"))?
+            {
+                team.grant("work.plugin.manage")?;
+            }
+            let bytes = crate::validation::integer(&input, "bytes")?;
+            let mut quota = quota::read(&db, &space, limit).await?;
+            let used = quota["usedBytes"]
+                .as_i64()
+                .ok_or(Failure(503, "INVALID_STORAGE"))?;
+            require(bytes <= limit - used, 413, "SYNC_QUOTA_EXCEEDED")?;
+            quota["teamId"] = json!(team.id);
+            Ok(quota)
+        }
         (Method::Get, "/v1/team/status") => {
             let team = team.as_ref().ok_or(Failure(400, "TEAM_ID_REQUIRED"))?;
             let bearer = req

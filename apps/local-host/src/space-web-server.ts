@@ -28,6 +28,9 @@ import { cloudServiceEndpoint } from './cloud-service-endpoint.js';
 import { createPersonalSync } from './personal-sync.js';
 import type { LocalWebCatalogRunner } from './web-project-settings.js';
 import {serveSpaceSync} from './space-sync-http.js';
+import { revokeCachedTeamIm } from './cloud-im-client.js';
+import { homeSqlitePath, readStorageSpace } from '@molis-ai/molis-work-storage';
+import { checkTeamCopyAccess } from './team-project-copy.js';
 import { projectCopyContent } from './personal-copy-content.js';
 import { resolveConfiguredHome } from "./product-home.js";
 import { acquireUpgradedHomeOwner, closeHostResourceSteps, ensureHomeStorageOwner, retainInitializationCleanup } from './home-storage-lifetime.js';
@@ -56,6 +59,8 @@ function refuseTeamWrite(response: ServerResponse) {
 /** The action gateways resolve their operation against the Host's live action availability policy. */
 function readOnlyBusinessRequest(method: string|undefined, path: string) {
   if(method==='GET'||method==='HEAD')return true;
+  // The legacy UI uses POST for the room lookup. Only the bound project's lookup is a read.
+  if (method==='POST' && /^\/projects\/([^/]+)\/api\/cloud-im\/projects\/\1\/room$/u.test(path)) return true;
   const route=path.replace(/^\/projects\/[^/]+(?=\/api\/)/u,'');
   return method==='POST' && (route===ACTION_GATEWAY_PATH || route==='/api/host/plugin-page-actions'
     || route==='/api/host/plugin-pages' || route==='/api/host/plugin-page-check' || route==='/api/host/plugin-page-files' || route==='/api/host/plugin-page-drafts' || route==='/api/host/plugin-realtime'
@@ -217,6 +222,12 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
   async function handleRevocation(lease: PersonalAccountLease, space: StorageSpace) {
     lease.assertCurrent();
     const teamHome=replicaHome(home,lease,space), personalHome=replicaHome(home,lease,accountSpace(lease));
+    if(space.teamId && fs.existsSync(homeSqlitePath(personalHome,'home'))) {
+      const personal=accountSpace(lease);
+      if(fs.realpathSync(personalHome)!==personalHome || readStorageSpace(personalHome)?.spaceId!==personal.spaceId) throw new Error('SPACE_OWNERSHIP_MISMATCH');
+      if (surfaces.has(personal.spaceId)) revokeCachedTeamIm(personalHome,space.teamId);
+      else bootstrapSpace(personalHome,personal,undefined,()=>revokeCachedTeamIm(personalHome,space.teamId!));
+    }
     if(!fs.existsSync(teamHome))return;
     unmarked.set(teamHome,personalHome);
     const selected=selectedAccountSpace(lease).spaceId===space.spaceId;
@@ -387,7 +398,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
           signal: AbortSignal.any([initialLease.signal, auth.cloudSignal()]) } };
       }, readOnly)
       : undefined;
-    const core=runWithMolisWorkHome(directory,()=>createCore({...coreOptions,controlToken:token,teamReadOnly:readOnly,teamRealtime,webSessions:options.webSessions,accountRegistration:space.kind!=='local',localWorkbench:space.kind==='local',...(selected.session?{account:{environment:selected.session.auth.config,session:selected.session.auth.sessions}}:{}),mcpCredentialHomeDirectory:home,runtimeIntegrationService:options.runtimeIntegrationService,webServiceManager:options.webServiceManager,installationDiagnostics:options.installationDiagnostics,...(initialLease?{...(space.kind==='personal'?{cloudImLease:initialLease}:{}),isNativeAccountRequest:request=>!!account.context(request,true),assertAccountCurrent:()=>{if(stopping)throw new ActionError("actions.unavailable","服务正在关闭。");initialLease.assertCurrent();if(selectedAccountSpace(initialLease).spaceId!==space.spaceId)throw new Error('SPACE_CHANGED');}}:{})}));
+    const core=runWithMolisWorkHome(directory,()=>createCore({...coreOptions,controlToken:token,teamReadOnly:readOnly,teamRealtime,webSessions:options.webSessions,accountRegistration:space.kind!=='local',localWorkbench:space.kind==='local',...(selected.session?{account:{environment:selected.session.auth.config,session:selected.session.auth.sessions}}:{}),mcpCredentialHomeDirectory:home,runtimeIntegrationService:options.runtimeIntegrationService,webServiceManager:options.webServiceManager,installationDiagnostics:options.installationDiagnostics,...(initialLease?{cloudImLease:initialLease,isNativeAccountRequest:request=>!!account.context(request,true),assertAccountCurrent:()=>{if(stopping)throw new ActionError("actions.unavailable","服务正在关闭。");initialLease.assertCurrent();if(selectedAccountSpace(initialLease).spaceId!==space.spaceId)throw new Error('SPACE_CHANGED');}}:{})}));
     core.address=address;
     result={home:directory,space,token,server:core,readOnly,teamRealtime,users:new Map(),connections:new Map(),responses:new Map()};
     if(space.kind!=='local'){
@@ -470,7 +481,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     return true;
   };
   const copyContextFor = async (selected: SelectedSpace, request: IncomingMessage, response: ServerResponse) => {
-    if (selected.space.kind !== 'personal' || !withCatalog || !selected.session) return null;
+    if (selected.space.kind === 'local' || !withCatalog || !selected.session) return null;
     if (account.preparing()) throw new ActionError('actions.conflict', '正在处理旧页面的未保存内容，请稍候。');
     const entry = await surface(selected);
     const valid = attach(entry, request);
@@ -482,10 +493,17 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     if (!identity) return null;
     const targetSpaceId = selected.space.spaceId;
     const targetWithCatalog = entry.server.withSyncCatalog ?? withCatalog;
-    const content=entry.server.readSyncCatalog ? projectCopyContent({sourceHome:home,targetHome:entry.home,targetSpaceId,
+    const lease=selected.session.auth.accountLease();
+    const teamId=selected.space.teamId;
+    const personal=accountSpace(lease);
+    const sourceHome=teamId ? replicaHome(home,lease,personal) : home;
+    if(teamId && (!entry.server.readSyncCatalog || fs.realpathSync(sourceHome)!==sourceHome)) throw new Error('SPACE_DIRECTORY_UNSAFE');
+    const team=teamId ? {id:teamId,sourceSpaceId:personal.spaceId,admit:(bytes:number,plugins:boolean)=>checkTeamCopyAccess(lease,teamId,bytes,plugins)} : undefined;
+    if(team) await team.admit(0,false);
+    const content=entry.server.readSyncCatalog ? projectCopyContent({sourceHome,personalSourceSpaceId:team?.sourceSpaceId,targetHome:entry.home,targetSpaceId,
       sourceWithCatalog:withCatalog,targetCatalog:entry.server.readSyncCatalog}) : {};
     return {
-      sourceHome: home,
+      sourceHome, team,
       targetHome: entry.home,
       targetSpaceId,
       actorId: identity.userId,
@@ -494,6 +512,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
       ...content,
       quota:async()=>{const service=await syncFor(selected,request);return await service?.readQuotaObservation()??null;},
       authorize: () => {
+        if (team && entry.readOnly()) throw new Error('TEAM_SYNC_READ_ONLY');
         if (response.destroyed || response.writableEnded) throw new ActionError('actions.forbidden', '请求已关闭。');
         if (stopping) throw new ActionError('actions.unavailable', '服务正在关闭。');
         if (account.preparing()) throw new ActionError('actions.conflict', '正在处理旧页面的未保存内容，请稍候。');
@@ -690,14 +709,17 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
             url,
             spaceId: selected.space.spaceId,
             local: selected.space.kind === 'local',
+            team: selected.space.kind === 'team',
             readOnly: () => surfaces.get(selected.space.spaceId)?.readOnly()===true,
             expired: () => Boolean(selected.session?.auth.expired()),
             service: () => syncFor(selected, request),
             copy: () => copyContextFor(selected, request, response),
           });
-          if (request.method === 'POST' && url.pathname === '/api/sync/copy/execute' && response.statusCode === 200 && selected.space.kind === 'personal') {
+          if (request.method === 'POST' && url.pathname === '/api/sync/copy/execute' && response.statusCode === 200 && selected.space.kind !== 'local') {
             const targetSpaceId = selected.space.spaceId;
-            if (!notifySyncChange(targetSpaceId)) {
+            if (selected.space.kind==='team') {
+              void syncFor(selected, request).then(service=>service?.run()).catch(()=>undefined);
+            } else if (!notifySyncChange(targetSpaceId)) {
               void resume(request).then(() => { notifySyncChange(targetSpaceId); });
             }
           }

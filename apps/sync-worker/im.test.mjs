@@ -1,19 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {discussionAuthority} from './fixtures/team-im.mjs';
 import {cloudFixture} from './testing.mjs';
 
 test('project discussions authenticate each operation and atomically replay sends across Homes', async t => {
-  const roles = new Map([['alice', 'OWNER'], ['bob', 'MEMBER']]);
-  let disabled = false;
-  const tenant = 'team1';
-  const f = await cloudFixture(t, { imAuth(req, Response) {
-    const user = req.headers.get('Authorization')?.slice(7);
-    const url = new URL(req.url);
-    const team = {tenantId:tenant,myRole:roles.get(user),status:disabled?'DISABLED':'ACTIVE'};
-    if(url.pathname === '/api/v1/users/me')return Response.json({data:{user:{userId:user,displayName:user.toUpperCase(),issuer:url.origin},session:{applicationId:'work'}}});
-    if(url.pathname === '/api/v1/tenants')return Response.json({data:{items:roles.has(user)?[team]:[],nextCursor:null}});
-    if(url.pathname !== '/api/v1/tenants/team1' || !roles.has(user))return Response.json({error:{code:'FORBIDDEN'}},{status:403});
-    return disabled?Response.json({error:{code:'TENANT_DISABLED'}},{status:403}):Response.json({data:team});
+  const {state,teamAuth}=discussionAuthority();
+  const tenant='team1';
+  const f=await cloudFixture(t,{teamAuth,imAuth(req,Response){
+    const user=req.headers.get('Authorization')?.slice(7);
+    return Response.json({data:{user:{userId:user,displayName:user.toUpperCase(),issuer:new URL(req.url).origin},session:{applicationId:'work'}}});
   }});
   const share=await f.call('/v1/im/shares','alice',{tenantId:tenant,localProjectId:'p',title:'Team'});
   assert.equal(share.status,200);
@@ -61,11 +56,22 @@ test('project discussions authenticate each operation and atomically replay send
     t.diagnostic(plan); assert.match(plan,/SEARCH.*INDEX/); assert.doesNotMatch(plan,/SCAN|TEMP B-TREE/);
   }
   assert.equal((await f.call('/v1/im/shares/revoke','bob',{tenantId:tenant,projectId})).status,403);
-  disabled=true;
+  state.grants['work.im.post'].MEMBER='NONE';
+  assert.equal((await f.call(base+'messages','bob',{clientId:'denied',body:'no'})).status,403);
+  await ok('bootstrap','bob');
+  state.grants['work.im.read'].MEMBER='NONE';
+  assert.equal((await f.call(base+'messages','bob')).status,403);
+  state.grants['work.im.read'].MEMBER='ALL';
+  state.seat=false;
+  assert.equal((await (await f.call(base+'changes?afterSequence=0','bob')).json()).error,'TEAM_SEAT_REVOKED');
+  state.seat=true;state.active=false;
+  await ok('bootstrap','bob');
+  assert.equal((await (await f.call(base+'messages','alice',{clientId:'ro',body:'no'})).json()).error,'TEAM_SYNC_READ_ONLY');
+  state.active=true;state.disabled=true;
   assert.equal((await f.call(base+'bootstrap','bob')).status,403);
-  await ok('bootstrap','alice');
+  assert.equal((await f.call(base+'bootstrap','alice')).status,403);
   assert.equal((await f.call(base+'messages','alice',{clientId:'no',body:'no'})).status,403);
-  disabled=false; roles.delete('bob');
+  state.disabled=false; state.roles.delete('bob');
   assert.equal((await f.call(base+'bootstrap','bob')).status,403);
   assert.equal((await f.call(base+'messages','bob',{clientId:'no',body:'no'})).status,403);
   assert.equal((await f.call('/v1/im/shares/revoke','alice',{tenantId:tenant,projectId})).status,204);

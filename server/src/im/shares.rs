@@ -3,6 +3,7 @@ use super::*;
 /// A local project ID is only meaningful inside its owner's account.
 /// Publishing the same local ID from another account yields a distinct share.
 pub(super) async fn handle(
+    env: &Env,
     auth: &Credentials,
     db: &D1Database,
     user: &User,
@@ -16,7 +17,7 @@ pub(super) async fn handle(
             .find(|(k, _)| k == "tenantId")
             .map(|(_, v)| v.into_owned())
             .ok_or(Failure(400, "INVALID_TENANT"))?;
-        access::team(auth, &tenant, false).await?;
+        access::team(env, auth, &tenant, access::READ).await?;
         let result=db.prepare("SELECT project_id AS projectId,title,owner_id AS ownerId FROM im_project_shares WHERE tenant_id=? ORDER BY project_id").bind(&[tenant.into()])?.all().await?;
         return Ok(Response::from_json(
             &json!({"projects":result.results::<Value>()?}),
@@ -34,7 +35,7 @@ pub(super) async fn handle(
                     .as_bytes(),
             )
             .await?;
-            access::team(auth, tenant, true).await?;
+            access::team(env, auth, tenant, access::MANAGE).await?;
             db.prepare("INSERT INTO im_project_shares(tenant_id,project_id,owner_id,title) VALUES(?,?,?,?) ON CONFLICT(tenant_id,project_id) DO UPDATE SET title=excluded.title WHERE owner_id=excluded.owner_id")
                 .bind(&[tenant.into(),(&id).into(),(&user.id).into(),title.into()])?.run().await?;
             Ok(Response::from_json(
@@ -43,9 +44,9 @@ pub(super) async fn handle(
         }
         "/v1/im/shares/revoke" => {
             let project = string(input, "projectId", 500)?;
-            access::team(auth, tenant, true).await?;
-            db.prepare("DELETE FROM im_project_shares WHERE tenant_id=? AND project_id=? AND owner_id=? RETURNING project_id")
-                .bind(&[tenant.into(),project.into(),(&user.id).into()])?.first::<Value>(None).await?.ok_or(Failure(403,"FORBIDDEN"))?;
+            access::team(env, auth, tenant, access::MANAGE).await?;
+            db.prepare("DELETE FROM im_project_shares WHERE tenant_id=? AND project_id=? RETURNING project_id")
+                .bind(&[tenant.into(),project.into()])?.first::<Value>(None).await?.ok_or(Failure(403,"FORBIDDEN"))?;
             Ok(Response::empty()?.with_status(204))
         }
         _ => Err(Failure(404, "NOT_FOUND")),

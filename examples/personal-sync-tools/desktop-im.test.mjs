@@ -4,6 +4,7 @@ import http from "node:http";
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
+import { discussionAuthority } from "../../apps/sync-worker/fixtures/team-im.mjs";
 import { cloudFixture } from "../../apps/sync-worker/testing.mjs";
 import { openGoalBrowser } from "../../tests/fixtures/goal-browser.ts";
 
@@ -22,9 +23,9 @@ test("two desktop Homes share discussions, pause polling, recover offline sends 
   timeout: 180000,
 }, async (t) => {
   const tokens = new Map(["alice", "bob"].map((user) => ["Bearer " + randomUUID(), user]));
-  const members = new Set(tokens.values()),
-    calls = [];
-  const tenant = { tenantId: "team", name: "Shared team", myRole: "MEMBER", status: "ACTIVE" };
+  const { state, teamAuth } = discussionAuthority();
+  const calls = [];
+  const tenant = { tenantId: "team1", name: "Shared team", myRole: "MEMBER", status: "ACTIVE" };
   const auth = await listen(
     t,
     http.createServer((req, res) => {
@@ -35,6 +36,10 @@ test("two desktop Homes share discussions, pause polling, recover offline sends 
   const f = await cloudFixture(t, {
     authOrigin: auth,
     mode: "local",
+    teamAuth: {...teamAuth, member(req, R) {
+      const user = tokens.get(req.headers.get("Authorization"));
+      return teamAuth.member(new Request(req.url, {headers:{Authorization:"Bearer " + user}}), R);
+    }},
     imAuth(req, R) {
       const user = tokens.get(req.headers.get("Authorization"));
       if (!user) return R.json({}, { status: 401 });
@@ -42,7 +47,7 @@ test("two desktop Homes share discussions, pause polling, recover offline sends 
         return R.json({
           data: { user: { issuer: auth, userId: user, displayName: user }, session: { applicationId: "work" } },
         });
-      return members.has(user) ? R.json({ data: tenant }) : R.json({ error: { code: "FORBIDDEN" } }, { status: 403 });
+      return R.json({error:{code:"NOT_FOUND"}}, {status:404});
     },
   });
   let online = true;
@@ -119,7 +124,7 @@ test("two desktop Homes share discussions, pause polling, recover offline sends 
     await b.click('[data-side-tab="discussion"]');
     await b.waitFor(doc + '?.querySelector("[data-cloud-settings]:not([hidden])")', 25000);
     await b.evaluate(doc + '.querySelector("[data-cloud-settings]").setAttribute("open","")');
-    await b.waitFor(doc + '?.querySelector("[data-cloud-team]")?.value==="team"');
+    await b.waitFor(doc + '?.querySelector("[data-cloud-team]")?.value==="team1"');
     return Object.assign(b, { home, token });
   }
   const a = await open("alice");
@@ -181,7 +186,7 @@ test("two desktop Homes share discussions, pause polling, recover offline sends 
   }
   assert.deepEqual(leaks, []);
   await send(b, "keep this private draft", false);
-  members.delete("bob");
+  state.roles.delete("bob");
   await b.waitFor(doc + " && !" + doc + ".querySelector('[data-stream=\"group\"]')", 15000);
   assert.equal(await b.evaluate(doc + '.querySelector("textarea")?.value'), "keep this private draft");
   const afterRevoke = polls();

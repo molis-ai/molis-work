@@ -1,3 +1,4 @@
+import { cloudDiscussionForeground } from "./cloud.js";
 import { imFailureText } from "./error-text.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ImRoomState, ImThreadState, ImMessagePage, ImRoomList, ImReadState } from '@molis-ai/molis-work-contracts/services/im';
@@ -6,11 +7,12 @@ import type { ImBaseCtx, ImCtx } from './controller-types.js';
 /** Keeping the page in step with the server: the event stream, the refresh cycle and older-history paging. */
 export function createImSync(base: ImBaseCtx, context: () => ImCtx): Pick<ImCtx, 'connectEvents' | 'scheduleRefresh' | 'refresh' | 'history'> {
   const { s, v, q, api, subscribe, merge, latest } = base;
+  const paused = () => base.cloud.active() && (s.authLost || !cloudDiscussionForeground(s.hostVisible));
   function connectEvents() {
     const c = context();
     s.events?.close();
     s.events = null;
-    if (!s.roomId || base.cloud.active() && (s.authLost || !s.hostVisible || document.hidden || !document.hasFocus() && !parent.document.hasFocus()))
+    if (!s.roomId || paused())
       return;
     const captured = s.roomId;
     s.events = subscribe(c.pathFor(s.roomId), {
@@ -76,11 +78,12 @@ export function createImSync(base: ImBaseCtx, context: () => ImCtx): Pick<ImCtx,
   }
   function scheduleRefresh() {
     clearTimeout(s.refreshTimer);
+    if (paused()) return;
     s.refreshTimer = setTimeout(() => void refresh(), 100);
   }
   async function refresh() {
     const c = context();
-    if (!s.roomId)
+    if (!s.roomId || paused())
       return;
     if (s.refreshing) {
       s.refreshAgain = true;
@@ -90,8 +93,8 @@ export function createImSync(base: ImBaseCtx, context: () => ImCtx): Pick<ImCtx,
     const version = s.epoch, r = s.roomId, t = s.threadId;
     try {
       const [listing, state, group, read, thread] = await Promise.all([
-        api<ImRoomList>('/rooms'), api<ImRoomState>(c.pathFor(r)), latest(c.pathFor(r), s.groupMessages, s.groupPage, () => s.epoch === version), api<ImReadState>(c.pathFor(r) + '/read'),
-        t ? Promise.all([api<ImThreadState>(c.pathFor(r, t)), latest(c.pathFor(r, t), s.threadMessages, s.threadPage, () => s.epoch === version)]) : null,
+        api<ImRoomList>('/rooms'), api<ImRoomState>(c.pathFor(r)), latest(c.pathFor(r), s.groupMessages, s.groupPage, () => s.epoch === version && !paused()), api<ImReadState>(c.pathFor(r) + '/read'),
+        t ? Promise.all([api<ImThreadState>(c.pathFor(r, t)), latest(c.pathFor(r, t), s.threadMessages, s.threadPage, () => s.epoch === version && !paused())]) : null,
       ]);
       if (version !== s.epoch)
         return;

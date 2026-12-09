@@ -1,6 +1,11 @@
 import type { UiRequest, UiRequestInit } from "@molis-ai/molis-work-contracts/platform/ui";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
+// The Host remains focused while focus moves between its controls and the discussion iframe.
+export function cloudDiscussionForeground(panelVisible: boolean) {
+  return panelVisible && !document.hidden && !parent.document.hidden && parent.document.hasFocus();
+}
+
 export function cloudDiscussion() {
   const project = new URLSearchParams(location.search).get("project");
   const request =
@@ -19,13 +24,14 @@ export function cloudDiscussion() {
     if (!request || !panel) return;
     const state = await call<{
       available: boolean;
+      teamProject?: boolean;
       linked?: boolean;
       revoked?: boolean;
       drafts?: string[];
       room?: string;
       member?: string;
     }>("/state");
-    panel.hidden = !state.available;
+    panel.hidden = !state.available || Boolean(state.teamProject);
     active = Boolean(state.linked || state.revoked);
     if (!state.available) return;
     const team = panel.querySelector<HTMLSelectElement>("[data-cloud-team]")!,

@@ -58,9 +58,9 @@ async fn auth_data(
     }
 }
 
-pub(super) struct Team {
+pub(crate) struct Team {
     pub id: String,
-    pub entitlement: TenantEntitlement,
+    pub(super) entitlement: TenantEntitlement,
     role: String,
     grants: Value,
 }
@@ -105,13 +105,23 @@ impl Team {
                     error
                 }
             })?;
-        let mut policy = auth_data(env, auth, "", path == "/v1/realtime").await?;
+        let mut policy = auth_data(
+            env,
+            auth,
+            "",
+            matches!(path, "/v1/realtime" | "/v1/team/copy-access") || path.starts_with("/v1/im/"),
+        )
+        .await?;
         Ok(Self {
             id,
             role,
             entitlement,
             grants: policy["grants"].take(),
         })
+    }
+
+    pub(crate) fn read_only(&self) -> bool {
+        self.entitlement.read_only()
     }
 
     pub fn space_id(&self, auth: &Credentials) -> ApiResult<String> {

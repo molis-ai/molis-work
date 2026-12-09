@@ -27,24 +27,41 @@ pub(super) async fn search(db: &D1Database, room: &str, url: &Url) -> ApiResult<
 }
 
 pub(super) async fn authorized(
+    env: &Env,
     auth: &Credentials,
     db: &D1Database,
     id: &str,
-    write: bool,
-) -> ApiResult<Value> {
-    let row=db.prepare(format!("SELECT {ROOM} FROM im_rooms r WHERE id=? AND EXISTS(SELECT 1 FROM im_project_shares a WHERE a.tenant_id=r.tenant_id AND a.project_id=r.project_id)"))
-        .bind(&[id.into()])?.first::<Value>(None).await?.ok_or(Failure(403,"FORBIDDEN"))?;
-    access::team(
-        auth,
-        row["tenantId"]
-            .as_str()
-            .ok_or(Failure(503, "INVALID_STORAGE"))?,
-        write,
-    )
-    .await?;
-    Ok(row)
+    capability: &str,
+) -> ApiResult<(Value, String)> {
+    let row = db
+        .prepare(format!("SELECT {ROOM} FROM im_rooms WHERE id=?"))
+        .bind(&[id.into()])?
+        .first::<Value>(None)
+        .await?
+        .ok_or(Failure(403, "FORBIDDEN"))?;
+    let tenant = row["tenantId"]
+        .as_str()
+        .ok_or(Failure(503, "INVALID_STORAGE"))?;
+    let project = row["projectId"]
+        .as_str()
+        .ok_or(Failure(503, "INVALID_STORAGE"))?;
+    let team = access::team(env, auth, tenant, capability).await?;
+    let space = team.space_id(auth)?;
+    db.prepare(access::PROJECT)
+        .bind(&[
+            tenant.into(),
+            project.into(),
+            (&space).into(),
+            crate::sync::CATALOG.into(),
+        ])?
+        .first::<Value>(None)
+        .await?
+        .ok_or(Failure(403, "FORBIDDEN"))?;
+    Ok((row, space))
 }
+
 pub(super) async fn ensure(
+    env: &Env,
     auth: &Credentials,
     db: &D1Database,
     user: &User,
@@ -52,12 +69,31 @@ pub(super) async fn ensure(
 ) -> ApiResult<Response> {
     let tenant = string(v, "tenantId", 500)?;
     let project = string(v, "projectId", 500)?;
-    access::team(auth, tenant, true).await?;
-    let args = [tenant.into(), project.into(), (&user.id).into()];
-    let set=db.batch(vec![
-        db.prepare("INSERT INTO im_rooms(id,tenant_id,project_id,title,created_by,created_at,updated_at) SELECT lower(hex(randomblob(16))),?1,?2,title,?3,unixepoch(),unixepoch() FROM im_project_shares WHERE tenant_id=?1 AND project_id=?2 ON CONFLICT(tenant_id,project_id) DO NOTHING").bind(&args)?,
-        db.prepare(format!("SELECT {ROOM} FROM im_rooms WHERE tenant_id=?1 AND project_id=?2 AND EXISTS(SELECT 1 FROM im_project_shares WHERE tenant_id=?1 AND project_id=?2)")).bind(&args[..2])?
+    let team = access::team(env, auth, tenant, access::READ).await?;
+    let space = team.space_id(auth)?;
+    let args = [
+        tenant.into(),
+        project.into(),
+        space.into(),
+        crate::sync::CATALOG.into(),
+        (&user.id).into(),
+    ];
+    let select = format!(
+        "SELECT {ROOM} FROM im_rooms WHERE tenant_id=?1 AND project_id=?2 AND EXISTS ({})",
+        access::PROJECT
+    );
+    let read = || db.prepare(&select).bind(&args[..4]);
+    if let Some(room) = read()?.first::<Value>(None).await? {
+        return Ok(Response::from_json(&room)?);
+    }
+    require(!team.read_only(), 409, "TEAM_SYNC_READ_ONLY")?;
+    write_mode::require_write(env)?;
+    let sets = db.batch(vec![
+        db.prepare(format!("INSERT INTO im_rooms(id,tenant_id,project_id,title,created_by,created_at,updated_at)
+            SELECT lower(hex(randomblob(16))),?1,?2,title,?5,unixepoch(),unixepoch() FROM ({}) WHERE true LIMIT 1
+            ON CONFLICT(tenant_id,project_id) DO NOTHING",access::PROJECT)).bind(&args)?,
+        read()?,
     ]).await?;
-    let room = rows(&set[1])?.pop().ok_or(Failure(403, "FORBIDDEN"))?;
+    let room = rows(&sets[1])?.pop().ok_or(Failure(403, "FORBIDDEN"))?;
     Ok(Response::from_json(&room)?)
 }

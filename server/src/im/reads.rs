@@ -1,6 +1,7 @@
 use super::*;
 pub(super) async fn advance(
     db: &D1Database,
+    guard: D1PreparedStatement,
     room: &str,
     user: &User,
     v: &Value,
@@ -19,7 +20,7 @@ pub(super) async fn advance(
     let advance=db.prepare("INSERT INTO im_read_positions(user_id,room_id,target,sequence,updated_at) SELECT ?1,?2,?3,?4,unixepoch() WHERE (?5 IS NULL OR EXISTS(SELECT 1 FROM im_threads WHERE id=?5 AND room_id=?2)) AND (?4=0 OR EXISTS(SELECT 1 FROM im_messages WHERE room_id=?2 AND thread_id IS ?5 AND sequence=?4)) ON CONFLICT(user_id,room_id,target) DO UPDATE SET sequence=MAX(im_read_positions.sequence,excluded.sequence),updated_at=excluded.updated_at RETURNING target,sequence")
         .bind(&[(&user.id).into(),room.into(),target.into(),(seq as f64).into(),thread.map(wasm_bindgen::JsValue::from).unwrap_or(wasm_bindgen::JsValue::NULL)])?;
     let sets = db
-        .batch(vec![access::project_guard(db, room)?, advance])
+        .batch(vec![guard, advance])
         .await
         .map_err(access::transaction_error)?;
     let row = sets[1]

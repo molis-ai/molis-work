@@ -15,7 +15,7 @@ import { discussionSurfaces, type DiscussionProjectLookup } from "./im-discussio
 import { localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
 
 /** Only the IM surface is mounted here; the shared server owns identity and transport. */
-export function createLocalImServer(homeDirectory: string, projectFor?: DiscussionProjectLookup, localHost?: MolisWorkLocalHost, cloud?: CloudImClient) {
+export function createLocalImServer(homeDirectory: string, projectFor?: DiscussionProjectLookup, localHost?: MolisWorkLocalHost, cloud?: CloudImClient, teamSpace=false) {
   let resources: ReturnType<typeof initialize> | null = null;
   let stopping = false;
 
@@ -43,6 +43,11 @@ export function createLocalImServer(homeDirectory: string, projectFor?: Discussi
       }
       const connect = url.pathname.match(/^\/projects\/([^/]+)\/api\/im\/connect$/);
       if (!connect && url.pathname !== "/im" && !url.pathname.startsWith("/im/")) return false;
+      if (teamSpace && (connect || url.pathname.startsWith("/im/api"))) {
+        response.writeHead(403, {"content-type":"application/json","cache-control":"no-store"});
+        response.end(JSON.stringify({error:readErrorWord("common.error.forbidden")}));
+        return true;
+      }
       if (stopping) {
         response.writeHead(503, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
         response.end(JSON.stringify({ code: "im.stopping", error: readErrorWord("common.error.service-stopping") }));

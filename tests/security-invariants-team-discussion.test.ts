@@ -30,6 +30,7 @@ test("S-team-discussion a delayed submit after revocation cannot enqueue or send
     switch (new URL(input).pathname) {
       case "/v1/im/shares": return Response.json({projectId: "remote"});
       case "/v1/im/rooms/ensure": return Response.json(room);
+      case "/v1/im/rooms/room/changes": return new Response(null,{status:304});
       case "/v1/im/rooms/room/bootstrap": return Response.json({room, threads: [], messages: [], reads: []});
       case "/v1/im/rooms/room/messages":
         sends.push(JSON.parse(String(init?.body)).clientId);
@@ -70,4 +71,44 @@ test("S-team-discussion a delayed submit after revocation cannot enqueue or send
   } finally {
     db.close();
   }
+});
+
+test("T5 confirmed seat withdrawal closes streams and clears only that tenant's cached rooms", async t => {
+  const { CloudImClient } = await import("../apps/local-host/dist/cloud-im-client.js");
+  const { mkdtempSync, rmSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { EventEmitter } = await import("node:events");
+  const { ensureStorageSpace, releaseHeldHomeSqlite } = await import("@molis-ai/molis-work-storage");
+  const home = mkdtempSync(join(tmpdir(), "team-im-cache-"));
+  ensureStorageSpace(home);
+  const client = new CloudImClient(home, "https://sync.test", {
+    userId: "alice", authOrigin: "https://auth.test", applicationId: "work",
+    signal: new AbortController().signal, assertCurrent() {}, async accessToken() { return "fixture"; },
+  });
+  t.after(() => { client.close(); releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
+  client.cache(c => {
+    for (const [id, tenant] of [["a", "one"], ["b", "one"], ["c", "two"]] as const) {
+      c.bind(id, {id, projectId:id, tenantId:tenant, title:id, lastSequence:1});
+      c.save(id, [{id:"m", roomId:id, sequence:1, body:"private", clientId:"sent", threadId:null, authorUserId:"alice",
+        authorDisplayName:"Alice", createdAt:1, quoteId:null, sharedMessageId:null}], [{id:"t", title:"private", sourceMessageId:null, createdAt:1}], 1);
+      c.read(id,"main",1);
+      c.enqueue(id,"draft","messages",{body:"private"},"private");
+    }
+  });
+  const ended = deferred();
+  const stream = Object.assign(new EventEmitter(), {writeHead(){}, write(){return true;}, end(){ended.resolve();}});
+  t.mock.method(globalThis, "fetch", async () => Response.json({error:"TEAM_SEAT_REVOKED"}, {status:403}));
+  client.watch(client.cache(c=>c.link("a")!), stream as unknown as http.ServerResponse);
+  await ended.promise;
+  client.cache(c => {
+    for (const id of ["a","b","c"]) {
+      const retained = id === "c";
+      assert.equal(c.link(id)?.revoked, retained ? 0 : 1);
+      assert.equal(c.messages(id,"",99).length, Number(retained));
+      assert.equal(c.threads(id).length, Number(retained));
+      assert.equal(Object.keys(c.positions(id)).length, Number(retained));
+      assert.equal(c.pending(id).length, Number(retained));
+      assert.deepEqual(c.drafts(id), []);
+    }
+  });
 });

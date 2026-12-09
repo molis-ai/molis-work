@@ -254,7 +254,7 @@ export function judgmentState(focus: SurfaceFocus, extras: JudgmentStateExtras =
       if (focus.surroundings?.heading_path.length && !mine) lines.push(`[Location] ${focus.surroundings.heading_path.map(item => take("heading path", item, LIMITS.heading)).join(" › ")}`);
       focus.targets.slice(0, 4).forEach((target, index) => {
         const role = target.role ? ` (${target.role})` : "";
-        lines.push(`[Selection ${index + 1}${role}] ${mine ? hidden : `${take(`selection ${index + 1}`, target.text, LIMITS.target)}${target.truncated ? " (truncated)" : ""}`}`);
+        lines.push(`[Selection ${index + 1}${role}] ${mine ? hidden : `${take(`selection ${index + 1}`, target.text, LIMITS.target)}`}`);
       });
       if (focus.surroundings?.before && !mine) lines.push(`[Before] ${take("before", focus.surroundings.before, LIMITS.around)}`);
       if (focus.surroundings?.after && !mine) lines.push(`[After] ${take("after", focus.surroundings.after, LIMITS.around)}`);
@@ -281,7 +281,7 @@ export function judgmentState(focus: SurfaceFocus, extras: JudgmentStateExtras =
       if (focus.surroundings?.heading_path.length && !mine) lines.push(`【位置】${focus.surroundings.heading_path.map(item => take("見出しパス", item, LIMITS.heading)).join(" › ")}`);
       focus.targets.slice(0, 4).forEach((target, index) => {
         const role = target.role ? `（${target.role}）` : "";
-        lines.push(`【選択内容 ${index + 1}${role}】${mine ? hidden : `${take(`選択内容 ${index + 1}`, target.text, LIMITS.target)}${target.truncated ? "（省略）" : ""}`}`);
+        lines.push(`【選択内容 ${index + 1}${role}】${mine ? hidden : `${take(`選択内容 ${index + 1}`, target.text, LIMITS.target)}`}`);
       });
       if (focus.surroundings?.before && !mine) lines.push(`【直前】${take("直前", focus.surroundings.before, LIMITS.around)}`);
       if (focus.surroundings?.after && !mine) lines.push(`【直後】${take("直後", focus.surroundings.after, LIMITS.around)}`);
@@ -308,7 +308,7 @@ export function judgmentState(focus: SurfaceFocus, extras: JudgmentStateExtras =
       if (focus.surroundings?.heading_path.length && !mine) lines.push(`【所在位置】${focus.surroundings.heading_path.map(item => take("标题路径", item, LIMITS.heading)).join(" › ")}`);
       focus.targets.slice(0, 4).forEach((target, index) => {
         const role = target.role ? `（${target.role}）` : "";
-        lines.push(`【选中内容 ${index + 1}${role}】${mine ? hidden : `${take(`选中内容 ${index + 1}`, target.text, LIMITS.target)}${target.truncated ? "（已截断）" : ""}`}`);
+        lines.push(`【选中内容 ${index + 1}${role}】${mine ? hidden : `${take(`选中内容 ${index + 1}`, target.text, LIMITS.target)}`}`);
       });
       if (focus.surroundings?.before && !mine) lines.push(`【前文】${take("前文", focus.surroundings.before, LIMITS.around)}`);
       if (focus.surroundings?.after && !mine) lines.push(`【后文】${take("后文", focus.surroundings.after, LIMITS.around)}`);

@@ -7,7 +7,7 @@ export const MEMORY_EDITORS_CLIENT_SCRIPT = String.raw`({ L, el, button, paint, 
   scope, busy, reader, removing }) => {
   function textEditor(text, save, done) {
     const form = el("form", "memory-editor");
-    const area = el("textarea", "mw-input memory-editor-text"); area.value = text; area.maxLength = 400; area.rows = 2; area.setAttribute("aria-label", globalThis.t.text("workbench.settings-memory.memory-2"));
+    const area = el("textarea", "mw-input memory-editor-text"); area.value = text; area.rows = 2; area.setAttribute("aria-label", globalThis.t.text("workbench.settings-memory.memory-2"));
     const row = el("div", "memory-editor-actions");
     const ok = button(globalThis.t.text("workbench.settings-memory.save"), "mw-btn--primary"); ok.type = "submit";
     const cancel = button(globalThis.t.text("workbench.settings-memory.cancel"), "mw-btn--ghost");
@@ -99,13 +99,13 @@ export const MEMORY_EDITORS_CLIENT_SCRIPT = String.raw`({ L, el, button, paint, 
 
   function itemEditor(item, onSave) {
     const form = el("form", "memory-editor");
-    const area = el("textarea", "mw-input memory-editor-text"); area.value = item ? item.text : ""; area.maxLength = 400; area.rows = 2; area.required = true;
+    const area = el("textarea", "mw-input memory-editor-text"); area.value = item ? item.text : ""; area.rows = 2; area.required = true;
     area.placeholder = globalThis.t.text("workbench.settings-memory.one-sentence-that-reads-its-own-e-g"); area.setAttribute("aria-label", globalThis.t.text("workbench.settings-memory.memory-2"));
     const fields = el("div", "memory-editor-fields");
     const kind = el("select", "mw-select"); kind.setAttribute("aria-label", globalThis.t.text("workbench.settings-memory.kind"));
     Object.keys(item ? FORMAL_KIND : KIND).forEach((key) => { const option = el("option", "", globalThis.t.text((item ? FORMAL_KIND : KIND)[key])); option.value = key; kind.append(option); });
     kind.value = item ? item.kind : (scope() === "project" ? "convention" : "preference");
-    const task = el("input", "mw-input"); task.maxLength = 200; task.placeholder = globalThis.t.text("workbench.settings-memory.applies-when-optional-e-g-writing-weekly-reports"); task.setAttribute("aria-label", globalThis.t.text("workbench.settings-memory.applies-when"));
+    const task = el("input", "mw-input"); task.placeholder = globalThis.t.text("workbench.settings-memory.applies-when-optional-e-g-writing-weekly-reports"); task.setAttribute("aria-label", globalThis.t.text("workbench.settings-memory.applies-when"));
     task.value = item && item.applies && item.applies.task ? item.applies.task : "";
     fields.append(kind, task);
     const row = el("div", "memory-editor-actions");

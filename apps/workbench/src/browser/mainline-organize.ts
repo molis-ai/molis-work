@@ -36,7 +36,7 @@ function renderCard(view: MainlineViewResponse, groupId: string, itemId: string,
 function renderColumn(view: MainlineViewResponse, group: MainlineGroup, selected: ReadonlySet<string>, canDelete: boolean, renamingId: string | null): string {
   const name = groupDisplayName(group);
   const head = renamingId === group.group_id
-    ? `<form class="ml-organize-add" data-org-rename-form="${e(group.group_id)}"><input class="mw-input ml-create-input" type="text" data-org-rename-input value="${e(name)}" maxlength="200" required>${renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.save-name"), attrs: { type: "submit", "data-org-rename-submit": "" } })}</form>`
+    ? `<form class="ml-organize-add" data-org-rename-form="${e(group.group_id)}"><input class="mw-input ml-create-input" type="text" data-org-rename-input value="${e(name)}" required>${renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.save-name"), attrs: { type: "submit", "data-org-rename-submit": "" } })}</form>`
     : `<strong>${e(name)} (${group.items.length})</strong>`
       + `<button class="ml-icon-btn" type="button" data-org-group-rename="${e(group.group_id)}" aria-label="${e(uiText.text("workbench.mainline.rename-group"))}" title="${e(uiText.text("workbench.mainline.rename-group"))}">${icon("edit")}</button>`
       + (canDelete ? `<button class="ml-icon-btn" type="button" data-org-group-delete="${e(group.group_id)}" aria-label="${e(uiText.text("workbench.mainline.delete-group"))}" title="${e(uiText.text("workbench.mainline.delete-group"))}">${icon("x")}</button>` : "");
@@ -68,7 +68,7 @@ export function createMainlineOrganizeDialog(ports: OrganizePorts) {
       + renderButton({ variant: "ghost", size: "sm", label: uiText.text("common.control.close"), attrs: { "data-org-close": "" } })
       + `</header>`
       + `<div class="ml-organize-toolbar">`
-      + `<form class="ml-organize-add" data-org-add-group><input class="mw-input ml-create-input" type="text" data-org-add-input maxlength="200" placeholder="${e(uiText.text("workbench.mainline.add-group-placeholder"))}" aria-label="${e(uiText.text("workbench.mainline.add-group"))}">`
+      + `<form class="ml-organize-add" data-org-add-group><input class="mw-input ml-create-input" type="text" data-org-add-input placeholder="${e(uiText.text("workbench.mainline.add-group-placeholder"))}" aria-label="${e(uiText.text("workbench.mainline.add-group"))}">`
       + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.add-group"), attrs: { type: "submit", "data-org-add-submit": "" } })
       + `</form>`
       + `<div class="ml-organize-batch" data-org-batch${selected.size ? "" : " hidden"}><span data-org-batch-label>${e(uiText.text("workbench.mainline.move-selected-to", { n: selected.size }))}</span>${batchTargets}</div>`

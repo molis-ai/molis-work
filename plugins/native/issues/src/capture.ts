@@ -25,7 +25,7 @@ export class IssueCaptures {
   private readonly drafts = new Map<string, HeldDraft>();
   constructor(private readonly store: IssueStore) {}
   async prepare(input: IssueDraft, caller: ActionExecutionContext): Promise<{ draft_id: string }> {
-    if (!/^[0-9a-f-]{36}$/.test(input.draft_id) || typeof input.description !== "string" || [...input.description].length > 100000
+    if (!/^[0-9a-f-]{36}$/.test(input.draft_id) || typeof input.description !== "string"
       || !input.description.trim() && !input.images?.length) throw new ActionError("actions.input_invalid", "请描述问题或添加图片");
     if (input.page !== undefined && !(input.page && text(input.page.url, 500) && text(input.page.title, 200))) throw new ActionError("actions.input_invalid", "记录页面格式不正确");
     validateIssueImages(input.images ?? []);

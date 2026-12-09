@@ -21,7 +21,7 @@
 
 ## 已退役的旧接口（严禁再引用）
 
-第 113 批（`113-4 ②`）已彻底删除旧共享项目库 `ScheduleService`、`services.scheduler`（`PluginScheduleClient`）、Manifest `background.wakeups`、30 秒全项目轮询定时器以及旧 Builder 迁移兼容逻辑。详情与写法示例见 [`skills/molis-plugin-dev/partitions.md`](../../skills/molis-plugin-dev/partitions.md#overview-projection--due-reminders)。
+第 113 批（`113-4 ②`）已彻底删除旧共享项目库 `ScheduleService`、`services.scheduler`（`PluginScheduleClient`）、Manifest `background.wakeups`、30 秒全项目轮询定时器以及旧 Builder 迁移兼容逻辑。详情与写法示例见 [`skills/molis-plugin-dev/elements.md`](../../skills/molis-plugin-dev/elements.md)。
 
 ## 不拥有
 

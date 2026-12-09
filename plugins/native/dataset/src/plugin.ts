@@ -10,7 +10,7 @@ import { promoteDataset } from "./promote.js";
 import { DATASET_INSTRUCTIONS } from "./prompts.js";
 
 /**
- * Datasets as a Plugin Runtime plugin, one instance per partition (docs/system/RUNTIME-MIGRATION.md 5.3). Its library is that
+ * Datasets as a Plugin Runtime plugin, one instance per partition. Its library is that
  * partition's own `dataset` library (`databases.partition`); the 成果 it pins, the model and the actions it routes come from the Runtime's services.
  */
 export function createDatasetPlugin(): PluginDefinition {

@@ -198,11 +198,6 @@ export interface CandidateTarget { connectionId: string; expectedRevision: strin
 /** What a passed check read, kept with the connection once it is saved (the first check of that version, §13.2). */
 export interface CandidateCheck { checked_at: string; account?: { login: string; account_id?: string } }
 
-/** Keys this check can ask about: the services whose account a key alone can read (§13.2); others are checked where they are used. */
-export function candidateCheckable(serviceId: string): boolean {
-  return accountDriver(serviceId) !== undefined;
-}
-
 /**
  * Where a replacement key may go (S-connector-candidate-key): a tenant's service is pinned to the site its connection was made for (BL-595), and a candidate
  * naming another site is refused here, before any request carries it. Read before the check sends anything.

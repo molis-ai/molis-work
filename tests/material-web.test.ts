@@ -8,11 +8,11 @@ import { join } from 'node:path';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { shelfActions, SHELF_ACTION_PERMISSIONS } from '@molis-ai/molis-work-module-shelf/surface';
-import { readMaterialWebsite } from '../apps/local-host/src/material-web.js';
+import { readMaterialLocalPage } from '@molis-ai/molis-work-app-local-host';
 import { shelfStoreProvider, openTestShelfStore, testShelfRoot } from './shelf-direct-actions.js';
 
-/** The Host's own page reader behind Shelf, as the Home instance's materials service runs it. */
-const hostShelf = (home: string) => shelfStoreProvider(() => openTestShelfStore(home, { readWebsite: readMaterialWebsite }));
+/** The Host's C-04-safe loopback page reader behind Shelf in local fixture tests. */
+const hostShelf = (home: string) => shelfStoreProvider(() => openTestShelfStore(home, { readWebsite: readMaterialLocalPage }));
 
 async function fixture(t: test.TestContext) {
   const home = await mkdtemp(join(tmpdir(), 'material-web-'));
@@ -61,10 +61,10 @@ async function fixture(t: test.TestContext) {
 
 test('Host web extraction shares HTML semantics, preserves plaintext, follows bounded redirects and performs no implicit module fetch', async t => {
   const f = await fixture(t);
-  const result = await readMaterialWebsite(f.origin + '/redirect');
+  const result = await readMaterialLocalPage(f.origin + '/redirect');
   assert.equal(result.title, '网页 & 材料'); assert.match(result.text, /## 正文\n\n中文 🙂/);
   assert.doesNotMatch(result.text, /导航|隐藏|秘密脚本/); assert.equal(result.coverage.status, 'partial');
-  assert.equal((await readMaterialWebsite(f.origin + '/plain')).text, 'literal <tag> &amp;');
+  assert.equal((await readMaterialLocalPage(f.origin + '/plain')).text, 'literal <tag> &amp;');
   const before = f.requests();
   const pure = await f.store().admitUrl(f.origin + '/page');
   assert.equal(f.requests(), before); assert.match(f.store().readFile(pure.item_id).bytes.toString(), /没有抓到正文/);
@@ -75,14 +75,14 @@ test('Host web extraction shares HTML semantics, preserves plaintext, follows bo
   await f.service.invoke(f.caller, shelfActions.admit, { text: f.origin + '/page' });
   assert.equal(f.requests(), linked, 'admit@2 keeps a link as a link and fetches nothing');
   const count = f.requests();
-  await assert.rejects(readMaterialWebsite(f.origin + '/loop'), { code: 'material.redirect' }); assert.equal(f.requests() - count, 6);
-  await assert.rejects(readMaterialWebsite('file:///etc/passwd'), { code: 'material.url' });
-  await assert.rejects(readMaterialWebsite(f.origin.replace('http://', 'http://person:secret@')), { code: 'material.url' });
+  await assert.rejects(readMaterialLocalPage(f.origin + '/loop'), { code: 'material.redirect' }); assert.equal(f.requests() - count, 6);
+  await assert.rejects(readMaterialLocalPage('file:///etc/passwd'), { code: 'material.local_page.not_local' });
+  await assert.rejects(readMaterialLocalPage(f.origin.replace('http://', 'http://person:secret@')), { code: 'material.local_page.not_local' });
 });
 
 for (const path of ['/large', '/gzip'] as const) test(`Host capture bounds decoded bytes and closes ${path} instead of silently saving a prefix`, { timeout: 15_000 }, async t => {
   const f = await fixture(t);
-  await assert.rejects(readMaterialWebsite(f.origin + path), { code: 'material.too_large' });
+  await assert.rejects(readMaterialLocalPage(f.origin + path), { code: 'material.too_large' });
   await f.closed;
   if (path === '/large') assert.ok(f.sentBytes() < 6 * 1024 * 1024, 'the Host stops the producing response instead of downloading it all');
   const result = await f.service.invoke(f.caller, shelfActions.capture, { url: f.origin + path }) as { item: { item_id: string } };
@@ -138,19 +138,19 @@ test('a bounded text extraction keeps its partial-content notice in the saved Sh
 
 test('Host enforces the real 12-second deadline and cancels the unfinished response', { timeout: 20_000 }, async t => {
   const f = await fixture(t), start = performance.now();
-  await assert.rejects(readMaterialWebsite(f.origin + '/hold'), { code: 'material.timeout' });
+  await assert.rejects(readMaterialLocalPage(f.origin + '/hold'), { code: 'material.timeout' });
   await f.closed; assert.ok(performance.now() - start < 16_000);
 });
 
 test('a redirect repeats the current dispatch guard before sending another request', async t => {
   const f = await fixture(t); let checks = 0;
-  await assert.rejects(readMaterialWebsite(f.origin + '/redirect', { beforeDispatch: () => { if (++checks === 2) throw new Error('revoked between hosts'); } }), /revoked between hosts/);
+  await assert.rejects(readMaterialLocalPage(f.origin + '/redirect', { beforeDispatch: () => { if (++checks === 2) throw new Error('revoked between hosts'); } }), /revoked between hosts/);
   assert.equal(f.requests(), 1);
 });
 
 test('cancel while the dispatch guard waits returns promptly and never sends a late HTTP request', async t => {
   const f = await fixture(t), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), controller = new AbortController();
-  const pending = readMaterialWebsite(f.origin + '/page', { signal: controller.signal, beforeDispatch: async () => { entered.resolve(); await release.promise; } });
+  const pending = readMaterialLocalPage(f.origin + '/page', { signal: controller.signal, beforeDispatch: async () => { entered.resolve(); await release.promise; } });
   const rejected = assert.rejects(pending, { name: 'AbortError' });
   try {
     await entered.promise; controller.abort(); await rejected;

@@ -252,6 +252,7 @@ function statusToErrorKey(status: number): CommonErrorKey {
 }
 
 /**
+ * 兜底（决定 89）：只读没有文案键的报错原文，结果只会换成通用说法，从不驱动业务决定。
  * Layer 2 detector: recognizes raw technical strings (Prologue error codes, SYNC_*, AJV schema paths,
  * raw network/driver/OS errors, stack traces, file paths, hardcoded fallback) and maps them to a warm
  * `common.error.*` key. Returns null when the message is already clean user-facing prose.
@@ -333,6 +334,7 @@ function classifyTechnicalMessage(message: string): CommonErrorKey | null {
   return null;
 }
 
+// 兜底（决定 89）：报错没有文案键时，判断原文是否与界面语言一致；不一致只换成通用说法。
 const QUOTED_SEGMENTS = /「[^」]*」|『[^』]*』|“[^”]*”|《[^》]*》|"[^"]*"|(?<!\w)'[^']*'(?!\w)|`[^`]*`/gu;
 const NEUTRAL_PROPER_NOUNS = /\b(?:Molis Work|Molis|JSON|HTTP|HTTPS|URL|URI|API|MCP|OAuth|ID|MB|KB|GB|UTF-8|CSV|PDF|PNG|SVG|HTML|CSS|DOM|SSE|WS|tokens?|GitHub|Slack|Linear|Notion|Google|OpenAI|Anthropic|Gemini|Claude)\b/giu;
 const ENGLISH_PROSE_WORD = /\b(?:is|are|was|were|be|been|being|has|have|had|do|does|did|can|could|will|would|may|might|must|not|no|can['’]t|couldn['’]t|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|doesn['’]t|didn['’]t|won['’]t|don['’]t|the|a|an|this|that|these|those|your|you|it|its|for|with|from|into|by|to|in|on|of|at|as|or|and|but|if|while|when|during|before|after|already|still|yet|only|cannot|unable|failed|missing|found|updated|changed|deleted|moved|locked|expired|invalid|denied|refused|blocked|closed|stopped|canceled|cancelled|required|available|unavailable|exceeded|reached|unexpected|try|check|refresh|please)\b/iu;

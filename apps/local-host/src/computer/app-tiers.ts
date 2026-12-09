@@ -76,6 +76,7 @@ const FORBIDDEN_IDS: Readonly<Record<string, string>> = {
   "com.unionpay.chsp": "支付应用",
 };
 
+// 词表：守 C-07（决定 89）；命中只会让助理不看不动，从不据此放行；精确的应用 ID 见 FORBIDDEN_IDS。
 const FORBIDDEN_NAME = /password|密码|1password|bitwarden|keepass|lastpass|dashlane|enpass|keeper|nordpass|proton pass|roboform|strongbox|keychain|钥匙串|\bbank\b|银行|\bpay\b|支付|钱包|wallet|alipay|paypal|unionpay|云闪付|证券|securities|broker|股票|基金|信用卡|robinhood|coinbase|binance|crypto|ledger live|trezor|富途|futu|老虎证券|雪球|同花顺|东方财富/iu;
 const FORBIDDEN_ID = /bank|alipay|paypal|wallet|unionpay|securities|password|keychain/iu;
 

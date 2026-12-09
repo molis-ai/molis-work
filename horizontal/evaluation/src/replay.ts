@@ -21,6 +21,7 @@ export interface EvaluationReplayContext {
 
 export type EvaluationReplayScenario = (context: EvaluationReplayContext) => Promise<void>;
 
+// 词表：守 C-08（决定 89）；按能力 ID 的命名兜底拦外发，只会多拦，从不据此放行。
 // Kept on purpose, including when the action has a view: not every action that sends content out declares `external_send` yet (built-in
 // image generation and web search are not marked), so the declared effect alone cannot hold the isolation boundary. Deleting this table
 // together with the inventory of `external` is BL-external-flag-and-replay-patterns (T line / 113-8).

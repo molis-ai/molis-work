@@ -21,8 +21,10 @@ const SETTLE_MS = 600;
 const TREE_TEXT_BUDGET = 22_000;
 
 /** Words on a control or menu item that mean the step cannot be taken back. */
+// 词表：守 C-08（决定 89）；命中只会先问本人，从不据此放行。
 const IRREVERSIBLE_WORDS = /发送|send\b|提交|submit|删除|delete|移到废纸篓|move to trash|清空|empty trash|抹掉|erase|付款|支付|\bpay\b|购买|buy\b|purchase|下单|place order|转账|transfer|发布|publish|\bpost\b|回复全部|reply all|签署|sign\b|确认订单|checkout|永久/iu;
 /** Apps where Return in a text field sends a message. */
+// 词表：守 C-08（决定 89）；命中只会先问本人，从不据此放行。
 const MESSAGING_APP = /微信|wechat|messages|信息|mail|邮件|slack|telegram|discord|钉钉|dingtalk|飞书|lark|\bqq\b|whatsapp|signal|teams|outlook|spark|airmail/iu;
 
 export interface TreeNode {

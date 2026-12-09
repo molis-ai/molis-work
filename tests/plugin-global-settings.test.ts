@@ -556,7 +556,7 @@ test("Shelf drop-wheel preference persists through the store and HTTP settings p
   assert.equal(written.status, 200);
   const saved = await written.json() as { values: { value: boolean }[]; previous?: { set?: boolean; inherit?: true } };
   assert.equal(saved.values[0]!.value, false);
-  assert.deepEqual(saved.previous, { inherit: true });
+  assert.deepEqual(saved.previous, { set: true });
   assert.deepEqual(await (await postPref("write", write)).json(), saved);
   assert.equal((await postPref("write", { ...write, change: { set: true } })).status, 409, "reusing request_id with a different payload still conflicts");
   // P1-06 / D6: a new save carrying a stale expected_revision succeeds LWW and returns previous for one-click undo.

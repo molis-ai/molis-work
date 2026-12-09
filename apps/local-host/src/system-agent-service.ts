@@ -100,11 +100,13 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         // Work delegations and board access both ask the Host's one unified permission service (batch 113 P3b).
         permissions: localHost.permissions?.service,
         boardPermission: hostBoardPermission(localHost.permissions?.service),
-        resolveCredential: ref => models(store => {
-          const provider = store?.list().find(entry => entry.credential_ref === ref);
-          if (provider) return store!.resolveConfiguration({ provider_id: provider.provider_id })?.api_key ?? null;
-          return connectors.resolveMcpCredential(ref);
-        }),
+        resolveCredential: (ref, channel) => {
+          if (channel === "mcp") return connectors.resolveMcpCredential(ref);
+          return models(store => {
+            const provider = store?.list().find(entry => entry.credential_ref === ref);
+            return provider ? store?.resolveConfiguration({ provider_id: provider.provider_id })?.api_key ?? null : null;
+          });
+        },
       },
     });
     // Memory lives in this runtime: the platform memory is registered with it (specs/archive/memory-system §5.2).

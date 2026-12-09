@@ -248,12 +248,12 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
       const rows=[...byFolder.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([folder,rows])=>(folder?'<p class="side-files-folder">'+esc(folder)+'</p>':'')+rows.map(item=>{
         const on=current&&current.source===source.id&&current.kind===item.subject.kind&&current.id===item.subject.id;
         const state=stateText(stateOf(item.subject.kind,item.subject.id));
-        return '<button class="side-files-row" type="button" data-side-file data-source="'+esc(source.id)+'" data-kind="'+esc(item.subject.kind)+'" data-id="'+esc(item.subject.id)+'" aria-current="'+(on?'true':'false')+'">'+icons.file+'<span>'+esc(item.title)+'</span>'+(state?'<small class="side-files-state">'+esc(state)+'</small>':'')+'<small>'+esc(sizeText(item.size))+'</small></button>';
+        return '<button class="side-files-row" type="button" data-side-file data-source="'+esc(source.id)+'" data-kind="'+esc(item.subject.kind)+'" data-id="'+esc(item.subject.id)+'" aria-current="'+(on?'true':'false')+'">'+icons.file+'<span title="'+esc(item.title)+'">'+esc(item.title)+'</span>'+(state?'<small class="side-files-state">'+esc(state)+'</small>':'')+'<small>'+esc(sizeText(item.size))+'</small></button>';
       }).join('')).join('');
       return '<section class="side-files-group"><h3>'+esc(source.title)+'</h3>'+(held.error?'<p class="side-files-note">'+esc(held.error)+'</p>':'')+rows+(held.next&&!query?'<button class="mw-btn mw-btn--ghost mw-btn--sm side-files-more" type="button" data-side-files-more="'+esc(source.id)+'">'+esc(globalThis.t.text("workbench.side-panel-files.load-more"))+'</button>':'')+'</section>';
     }).join('');
     // Pieces found by their content and cards (knowledge.search: what an agent asking the same words finds), above the names that match.
-    const hits=query&&found&&found.query===query?found.cards.map(card=>'<button class="side-files-row side-files-hit" type="button" data-knowledge-hit data-kind="'+esc(card.subject.kind)+'" data-id="'+esc(card.subject.id)+'" data-surface="'+esc(card.open?.surface||'')+'" data-open="'+esc(card.open?.id||'')+'">'+icons.file+'<span><strong>'+esc(card.title)+'</strong><em>'+esc(card.hint||card.brief||'')+'</em></span><small>'+esc(card.plugin_title)+'</small></button>').join(''):'';
+    const hits=query&&found&&found.query===query?found.cards.map(card=>'<button class="side-files-row side-files-hit" type="button" data-knowledge-hit data-kind="'+esc(card.subject.kind)+'" data-id="'+esc(card.subject.id)+'" data-surface="'+esc(card.open?.surface||'')+'" data-open="'+esc(card.open?.id||'')+'">'+icons.file+'<span><strong title="'+esc(card.title)+'">'+esc(card.title)+'</strong><em>'+esc(card.hint||card.brief||'')+'</em></span><small>'+esc(card.plugin_title)+'</small></button>').join(''):'';
     const hitGroup=hits?'<section class="side-files-group"><h3>'+esc(globalThis.t.text("workbench.side-panel-files.found-content"))+'</h3>'+hits+'</section>':'';
     const searching=query&&query.length>=2&&(!found||found.query!==query);
     list.innerHTML=(hitGroup+groups)||'<p class="side-files-note">'+esc(searching?globalThis.t.text("workbench.side-panel-files.searching-contents"):query?globalThis.t.text("workbench.side-panel-files.nothing-found"):sources.length?globalThis.t.text("workbench.side-panel-files.these-plugins-have-no-pieces-yet"):globalThis.t.text("workbench.side-panel-files.no-pieces"))+'</p>';
@@ -363,7 +363,7 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
     const request=current={source:sourceId,kind,id};paint();show(true);reader.close();
     // The file shown is the object a selection in it is about: what is in hand on the right (context-landing.ts); one it could not read is not.
     if(source?.plugin_id)body.dataset.assistantContext=JSON.stringify({plugin_id:source.plugin_id,object:{kind,id,title:item?.title||''}});else delete body.dataset.assistantContext;
-    title.textContent=item?.title||globalThis.t.text("workbench.side-panel-files.files");
+    title.textContent=item?.title||globalThis.t.text("workbench.side-panel-files.files");title.title=title.textContent;
     const stamp=item?.updated_at?document.createElement('time'):null;
     if(stamp){stamp.dateTime=item.updated_at;stamp.textContent=wordsAt(stamp.dateTime);}
     const details=[source?.title,stamp,sizeText(item?.size)].filter(Boolean);
@@ -391,7 +391,7 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
   const safeUrl=(url)=>typeof url==='string'&&(/^\/(?![\/\\])/.test(url)||/^data:image\/(png|jpeg|gif|webp);base64,/.test(url))?url:'';
   const openGiven=(given)=>{
     current={source:'',kind:'',id:given.id||given.title||''};paint();show(true);reader.close();delete body.dataset.assistantContext;cardBox.hidden=true;
-    title.textContent=given.title||globalThis.t.text("workbench.side-panel-files.files");meta.textContent=given.meta||'';setOpen(given.open||null);body.scrollTop=0;
+    title.textContent=given.title||globalThis.t.text("workbench.side-panel-files.files");title.title=title.textContent;meta.textContent=given.meta||'';setOpen(given.open||null);body.scrollTop=0;
     paintFileHandlers(fileTargetOf({title:given.title,media_type:given.media_type},null));
     render({title:given.title||'',media_type:given.media_type||'text/plain',encoding:'utf8',data:given.text||'',url:safeUrl(given.url),truncated:!!given.truncated,source_url:given.source_url||''},given.problem||'');
   };

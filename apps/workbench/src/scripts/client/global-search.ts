@@ -223,8 +223,8 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
       const rows = group.items.map((item) => {
         const shortcut = index < 9 ? "<kbd>⌘" + (index + 1) + "</kbd>" : "";
         const body = item.kind === "hit"
-          ? '<span class="global-search-hit-main"><span class="global-search-hit-title">' + escapeHtml(item.title) + "</span>" + snippetHtml(item.hit) + "</span>"
-          : '<span class="global-search-hit-title">' + escapeHtml(item.title) + "</span>";
+          ? '<span class="global-search-hit-main"><span class="global-search-hit-title" title="' + escapeHtml(item.title) + '">' + escapeHtml(item.title) + "</span>" + snippetHtml(item.hit) + "</span>"
+          : '<span class="global-search-hit-title" title="' + escapeHtml(item.title) + '">' + escapeHtml(item.title) + "</span>";
         const kind = item.kind === "hit" ? item.hit.subject.kind : item.kind;
         const html = '<button class="global-search-hit' + (item.kind === "hit" ? " is-content" : "") + '" type="button" role="option" tabindex="-1" id="global-search-hit-' + index + '" data-global-search-hit="' + index + '" data-global-search-id="' + escapeHtml(item.id) + '" data-global-search-kind="' + escapeHtml(kind) + '" aria-selected="' + String(index === selected) + '">' + body + '<span class="global-search-hit-plugin">' + escapeHtml(item.plugin) + "</span>" + shortcut + "</button>";
         index += 1;

@@ -63,10 +63,12 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
     for (const task of tasks) {
       const row = node("a", undefined, "background-task"); row.href = hrefFor(task); row.dataset.state = task.state;
       const head = node("span", undefined, "background-task-head");
-      head.append(node("span", task.title, "background-task-title"), node("time", when(task.updated_at)));
+      // A plugin's title arrives whole (决定 90): the row shortens it on screen only; hovering shows it all, opening the task shows the rest.
+      const title = node("span", task.title, "background-task-title"); title.title = task.title;
+      head.append(title, node("time", when(task.updated_at)));
       const detail = node("span", undefined, "background-task-detail");
-      detail.append(node("span", [task.step, ...task.details].filter(Boolean).map(phrase => phrase.text).join(" · ")));
-      if (task.project_id !== projectId) detail.append(node("span", task.project_name, "background-task-project"));
+      const said = [task.step, ...task.details].filter(Boolean).map(phrase => phrase.text).join(" · "), step = node("span", said); step.title = said; detail.append(step);
+      if (task.project_id !== projectId) { const project = node("span", task.project_name, "background-task-project"); project.title = task.project_name; detail.append(project); }
       row.append(head, detail);
       row.addEventListener("click", (event) => {
         if (task.project_id !== projectId || event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -94,7 +96,7 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
           } catch (error) { commands.set(id, { state: "failed", error }); }
           finally { render(); }
         });
-        line.append(node("span", globalThis.t.text("workbench.attention.background-command"), "background-task-command-label"), node("code", command.summary), stop);
+        line.append(node("span", globalThis.t.text("workbench.attention.background-command"), "background-task-command-label"), Object.assign(node("code", command.summary), { title: command.summary }), stop);
         list.append(line, feedback);
       }
     }

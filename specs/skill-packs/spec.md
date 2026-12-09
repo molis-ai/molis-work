@@ -4,6 +4,8 @@
 
 ### 第 113 批 X 线 · 目录与安装身份
 
+> **2026-12-08 架构校准（[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70) / [决定 88 补充 A3](../slimming-and-unified-permissions/spec.md#ruling-28-supplement)）**：第 `113-5` 与 `113.3` 已彻底移除运行期签名、插件版本号与 Skill 整数 `version` 字段；下文提及的 Manifest `id`/`version`/签名与按精确版本冻结均属历史记录，现行 Skill 永远只留最新版、保存即生效，修改权归 `UnifiedPermissionService`（`asset:edit:skill:<id>`）。
+
 决定 70 以插件 UUID 标识安装，技能目录按实际启用状态、资源和授权回答能否使用。此次改动沿用现有安装器和目录。安装账本、分区库归属、版本切换和共享的 `SkillRef` 类型由并行批次负责。调用方与事实主人必须能在同一次变更中切换；仍需发布者证明的边界继续执行原检查。
 
 - **XD-01** 能力包来源由宿主从安装记录生成，包含包名、UUID 和发布者显示名。能力包与技能详情页不显示“受信发布者”等等级。用户能否导出整包由宿主实际持有的内容包决定。

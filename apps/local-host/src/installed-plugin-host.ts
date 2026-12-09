@@ -605,6 +605,12 @@ function installedPackageRecovery(ctx: {
         await ctx.expose(release);
         return;
       }
+      // Its start in this instance already failed and the Runtime recorded it (the partition's own round starts members first): a crashed or
+      // quarantined installation comes back only through an explicit restart or release (`C-09`), and the reason kept is that first failure's.
+      if (liveRow && liveRow.package_digest === record.package_digest && (liveRow.state === 'crashed' || liveRow.state === 'quarantined') && liveState?.status === 'failed') {
+        ctx.registerPrompts(release, 'disabled');
+        throw new ActionError('actions.plugin_unavailable', liveState.message ?? '安装插件未能恢复');
+      }
       const definition = ctx.definition(release);
       const report = await platform.start([{ definition, grants: record.grants }], { assertCurrent });
       assertCurrent?.();

@@ -826,8 +826,12 @@ export class PartitionPluginHost {
           // An uninstalled plugin (`plugin.revoked`) or a pre-existing crashed/quarantined install (`plugin.state_invalid`) is
           // intentionally held back rather than an incomplete enable: recovery requires an explicit POST restart/release, never a GET refresh.
           if (startedPlatform && startedState?.status === "failed" && startedState.code !== "plugin.revoked" && startedState.code !== "plugin.state_invalid") {
-            const generation = startedState.install_id ? (() => { try { return startedPlatform.runtime.get(startedState.install_id).installation_generation; } catch { return null; } })() : null;
-            this.incompleteStarts.set(key, generation);
+            // Only a built-in's (or fixture's) crashed open start is an incomplete enable the next round retries. An installed package's crash is
+            // its installation's: it comes back only through an explicit restart or release (`C-09`) and keeps the reason of this failure.
+            if (this.declaredIds.has(pluginId)) {
+              const generation = startedState.install_id ? (() => { try { return startedPlatform.runtime.get(startedState.install_id).installation_generation; } catch { return null; } })() : null;
+              this.incompleteStarts.set(key, generation);
+            } else this.incompleteStarts.delete(key);
             unfinished.push({ plugin_id: pluginId, desired_enabled: true, reason: startedState.message ?? uiText.text("workbench.project-plugin-stages.start-failed") });
           } else {
             this.incompleteStarts.delete(key);

@@ -3,8 +3,19 @@ import { StringDecoder } from "node:string_decoder";
 import { constants, promises as fs } from "node:fs";
 import { createHash } from "node:crypto";
 import path from "node:path";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { parseFilePath, type WorkspaceFileQuery, type WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+
+/** Optional host path authorization passed by the Host so every workspace read/list/window/check enforces UPS `C-03` before opening disk entries. */
+export interface WorkspaceFileReadOptions {
+  /**
+   * Invoked with the resolved canonical path and `workspace_id` before any file/directory is opened
+   * (and before returning `missing` for an absent entry inside the root, avoiding credential existence oracles).
+   * Throwing `ActionError` propagates the exact refusal; returning `false` refuses as `{ outcome: "denied" }`.
+   */
+  readonly authorizePath?: (resourcePath: string, workspaceId: string) => boolean | void;
+}
 
 /** A file's content as a reference's `read_revision`: the sha256 of its bytes, the same as `knowledge.read`'s revision. */
 export function fingerprintWorkspaceFile(content: Uint8Array): string {
@@ -13,16 +24,44 @@ export function fingerprintWorkspaceFile(content: Uint8Array): string {
 
 const inside = (root: string, value: string) => value === root || value.startsWith(root + path.sep);
 
-/** The path under a linked folder, or null when the folder was replaced, a segment is a symlink, or the real path leaves the folder. */
-async function targetInside(root: string, segments: readonly string[]): Promise<string | null> {
+type ResolvedTarget =
+  | { readonly kind: "found"; readonly path: string }
+  | { readonly kind: "missing"; readonly path: string }
+  | { readonly kind: "denied" };
+
+/**
+ * Resolves `segments` under a linked folder's canonical `root`: refuses a replaced `root`, any symlink segment, or any
+ * real path leaving `root`; returns the canonical real path when present, or the canonical-ancestor candidate path when
+ * absent so `authorizePath` can enforce `C-03` before returning `missing`.
+ */
+async function resolveTargetInside(root: string, segments: readonly string[]): Promise<ResolvedTarget> {
   // A replaced directory or a symlink is not the directory the user linked.
-  if (!path.isAbsolute(root) || await fs.realpath(root) !== root) return null;
-  let target = root;
-  for (const segment of segments) {
-    target = path.join(target, segment);
-    if ((await fs.lstat(target)).isSymbolicLink()) return null;
+  if (!path.isAbsolute(root) || await fs.realpath(root) !== root) return { kind: "denied" };
+  let current = root;
+  for (let index = 0; index < segments.length; index += 1) {
+    const next = path.join(current, segments[index]!);
+    try {
+      if ((await fs.lstat(next)).isSymbolicLink()) return { kind: "denied" };
+      current = next;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (code === "ENOENT" || code === "ENOTDIR") {
+        const base = await fs.realpath(current);
+        if (!inside(root, base)) return { kind: "denied" };
+        const candidate = path.resolve(base, ...segments.slice(index));
+        return inside(root, candidate) ? { kind: "missing", path: candidate } : { kind: "denied" };
+      }
+      throw error;
+    }
   }
-  return inside(root, await fs.realpath(target)) ? target : null;
+  const real = await fs.realpath(current);
+  return inside(root, real) ? { kind: "found", path: real } : { kind: "denied" };
+}
+
+function authorizeResolved(resolved: ResolvedTarget, workspaceId: string, options?: WorkspaceFileReadOptions): "found" | "missing" | "denied" {
+  if (resolved.kind === "denied") return "denied";
+  if (options?.authorizePath?.(resolved.path, workspaceId) === false) return "denied";
+  return resolved.kind;
 }
 
 export type WorkspaceFileCheck =
@@ -32,15 +71,23 @@ export type WorkspaceFileCheck =
 
 /**
  * Whether a file is there, its size, and with `hash` its fingerprint, under the checks `readWorkspaceFile` makes (the folder's real path,
- * each segment by `lstat`, `O_NOFOLLOW`). The bytes are hashed a chunk at a time. A concurrent change invalidates the comparison. Called only after the caller was found to be allowed to read the folder.
+ * each segment by `lstat`, `O_NOFOLLOW`, and optional Host UPS `C-03` path check). The bytes are hashed a chunk at a time. A concurrent change invalidates the comparison. Called only after the caller was found to be allowed to read the folder.
  */
-export async function checkWorkspaceFile(query: { workspace_id: string; path: readonly string[] }, workspaces: readonly ProjectWorkspaceRef[], hash: boolean): Promise<WorkspaceFileCheck> {
+export async function checkWorkspaceFile(
+  query: { workspace_id: string; path: readonly string[] },
+  workspaces: readonly ProjectWorkspaceRef[],
+  hash: boolean,
+  options?: WorkspaceFileReadOptions,
+): Promise<WorkspaceFileCheck> {
   const segments = parseFilePath(query.path);
   const workspace = workspaces.find(item => item.workspace_id === query.workspace_id && item.realpath_verified);
   if (!workspace) return { outcome: "denied" };
   try {
-    const target = await targetInside(workspace.canonical_path, segments);
-    if (!target) return { outcome: "denied" };
+    const resolved = await resolveTargetInside(workspace.canonical_path, segments);
+    const status = authorizeResolved(resolved, workspace.workspace_id, options);
+    if (status === "denied") return { outcome: "denied" };
+    if (status === "missing") return { outcome: "missing" };
+    const target = (resolved as Extract<ResolvedTarget, { kind: "found" }>).path;
     const file = await fs.open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
       const before = await file.stat();
@@ -55,12 +102,14 @@ export async function checkWorkspaceFile(query: { workspace_id: string; path: re
         used += bytesRead;
       }
       const after = await file.stat(), named = await fs.lstat(target);
-      if (named.isSymbolicLink() || await targetInside(workspace.canonical_path, segments) !== target) return { outcome: "denied" };
+      const again = await resolveTargetInside(workspace.canonical_path, segments);
+      if (named.isSymbolicLink() || again.kind !== "found" || again.path !== target) return { outcome: "denied" };
       if (after.ino !== named.ino || after.dev !== named.dev || before.size !== after.size
         || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) return { outcome: "changed" };
       return { outcome: "file", size: used, fingerprint: digest.digest("hex") };
     } finally { await file.close(); }
   } catch (error) {
+    if (error instanceof ActionError) throw error;
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ENOENT" || code === "ENOTDIR") return { outcome: "missing" };
     if (["EACCES", "EPERM", "ELOOP"].includes(code ?? "")) return { outcome: "denied" };
@@ -72,6 +121,7 @@ export async function checkWorkspaceFile(query: { workspace_id: string; path: re
 export async function readWorkspaceFile(
   query: WorkspaceFileQuery,
   workspaces: readonly ProjectWorkspaceRef[],
+  options?: WorkspaceFileReadOptions,
 ): Promise<WorkspaceFileResult> {
   const segments = parseFilePath(query.path, query.kind === "directory");
   if (query.kind !== "directory" && query.kind !== "text" && query.kind !== "bytes") throw new Error("文件读取方式无效");
@@ -79,8 +129,11 @@ export async function readWorkspaceFile(
   if (!workspace) return { outcome: "denied" };
   const root = workspace.canonical_path;
   try {
-    const target = await targetInside(root, segments);
-    if (!target) return { outcome: "denied" };
+    const resolved = await resolveTargetInside(root, segments);
+    const status = authorizeResolved(resolved, workspace.workspace_id, options);
+    if (status === "denied") return { outcome: "denied" };
+    if (status === "missing") return { outcome: "missing" };
+    const target = (resolved as Extract<ResolvedTarget, { kind: "found" }>).path;
     if (query.kind === "directory") {
       if (!(await fs.lstat(target)).isDirectory()) return { outcome: "unsupported" };
       const entries: Extract<WorkspaceFileResult, { outcome: "directory" }>["entries"][number][] = [];
@@ -126,7 +179,8 @@ export async function readWorkspaceFile(
         }
       }
       const after = await file.stat(), named = await fs.lstat(target);
-      if (named.isSymbolicLink() || await targetInside(root, segments) !== target) return { outcome: "denied" };
+      const again = await resolveTargetInside(root, segments);
+      if (named.isSymbolicLink() || again.kind !== "found" || again.path !== target) return { outcome: "denied" };
       if (after.ino !== named.ino || after.dev !== named.dev || before.size !== after.size
         || before.mtimeMs !== after.mtimeMs || before.ctimeMs !== after.ctimeMs) return { outcome: "changed" };
       const fingerprint = hash.digest("hex");
@@ -138,6 +192,7 @@ export async function readWorkspaceFile(
       return { outcome: "text", text: parts.join(""), fingerprint, mode: after.mode & 0o100 ? "100755" : "100644" };
     } finally { await file.close(); }
   } catch (error) {
+    if (error instanceof ActionError) throw error;
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ENOENT" || code === "ENOTDIR") return { outcome: "missing" };
     if (["EACCES", "EPERM", "ELOOP"].includes(code ?? "")) return { outcome: "denied" };
@@ -166,19 +221,26 @@ function wholeCharacters(bytes: Buffer): number {
 
 /**
  * One window of a text file from `from` (or its start), under the checks `readWorkspaceFile` makes, each window again: the folder's real
- * path, every segment by `lstat`, `O_NOFOLLOW`, and the file before and after the read. A window starts where the last one ended and
+ * path, every segment by `lstat`, `O_NOFOLLOW`, optional Host UPS `C-03` path check, and the file before and after the read. A window starts where the last one ended and
  * belongs to the same file only while its device, inode, size and change times are those `from` was read with; otherwise `changed`.
  * Called only after the caller was found to be allowed to read the folder.
  */
-export async function readWorkspaceWindow(query: { workspace_id: string; path: readonly string[] }, from: WorkspaceWindowPosition | null,
-  workspaces: readonly ProjectWorkspaceRef[]): Promise<WorkspaceWindowResult> {
+export async function readWorkspaceWindow(
+  query: { workspace_id: string; path: readonly string[] },
+  from: WorkspaceWindowPosition | null,
+  workspaces: readonly ProjectWorkspaceRef[],
+  options?: WorkspaceFileReadOptions,
+): Promise<WorkspaceWindowResult> {
   const segments = parseFilePath(query.path);
   const workspace = workspaces.find(item => item.workspace_id === query.workspace_id && item.realpath_verified);
   if (!workspace) return { outcome: "denied" };
   const root = workspace.canonical_path;
   try {
-    const target = await targetInside(root, segments);
-    if (!target) return { outcome: "denied" };
+    const resolved = await resolveTargetInside(root, segments);
+    const status = authorizeResolved(resolved, workspace.workspace_id, options);
+    if (status === "denied") return { outcome: "denied" };
+    if (status === "missing") return { outcome: "missing" };
+    const target = (resolved as Extract<ResolvedTarget, { kind: "found" }>).path;
     const file = await fs.open(target, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
     try {
       const before = await file.stat();
@@ -193,7 +255,8 @@ export async function readWorkspaceWindow(query: { workspace_id: string; path: r
         used += read.bytesRead;
       }
       const after = await file.stat(), named = await fs.lstat(target);
-      if (await fs.realpath(root) !== root || !inside(root, await fs.realpath(target)) || named.isSymbolicLink()) return { outcome: "denied" };
+      const again = await resolveTargetInside(root, segments);
+      if (named.isSymbolicLink() || again.kind !== "found" || again.path !== target) return { outcome: "denied" };
       if (after.ino !== named.ino || after.dev !== named.dev || used !== bytes.length || `${after.dev}:${after.ino}:${after.size}:${after.mtimeMs}:${after.ctimeMs}` !== observed) return { outcome: "changed" };
       const kept = offset + used < before.size ? wholeCharacters(bytes) : used, content = bytes.subarray(0, kept);
       if (content.includes(0)) return { outcome: "binary" };
@@ -204,6 +267,7 @@ export async function readWorkspaceWindow(query: { workspace_id: string; path: r
       return { outcome: "window", text, start, size: before.size, observed, next: end < before.size ? { offset: end, utf16: start + text.length, observed } : null };
     } finally { await file.close(); }
   } catch (error) {
+    if (error instanceof ActionError) throw error;
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ENOENT" || code === "ENOTDIR") return { outcome: "missing" };
     if (["EACCES", "EPERM", "ELOOP"].includes(code ?? "")) return { outcome: "denied" };

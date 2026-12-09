@@ -76,7 +76,7 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
   await served.host.withProject(project.reference, runtime => {
     const app = goalApplicationOf(runtime);
     const read = app.goalEvents.readState;
-    let stateReads = 0;
+    let stateReads = 0, goalReads = 0;
     const mock = t.mock.method(app.goalEvents, "readState", function (this: typeof app.goalEvents, ...input: Parameters<typeof read>) {
       if (input[0] === project.project_id) stateReads++;
       return read.apply(this, input);
@@ -89,7 +89,7 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
         board: { initializeBoard: input => app.initializeBoard(input) },
         collection: { snapshot, events, goals: app.goalQueries, inputs: app.goalInputs, eventWork: app.goalEvents },
         readSearchHeaders: app.goalsQuery.searchHeaders,
-        readGoal: goalId => app.goalQueries.getGoal(project.project_id, goalId),
+        readGoal: goalId => { goalReads++; return app.goalQueries.getGoal(project.project_id, goalId); },
         readContract: goalId => app.goalQueries.readGoalContract(project.project_id, goalId),
         deliverables: {
           ledger: { query: { get: () => null, list: () => [], history: () => [] }, commands: { put: () => { throw new Error("unused"); }, remove: () => null } },
@@ -114,6 +114,11 @@ test("RAC-2682 SSC-14 IUI-03 the declared stage reads the same presentation stat
       const missing = stageHandler.handle(execution, { goal_id: "missing-stage-goal" }) as { selected: unknown };
       assert.equal(missing.selected, null);
       assert.equal(stateReads, collectionReads, "stage capture takes no additional event-state reads for unselected Goals");
+      const namesHandler = handlers.find(handler => handler.capability_id === goalsActions.linkSubjects.capability_id)!;
+      goalReads = 0;
+      const named = namesHandler.handle(execution, { ids: [goal.goal_id] }) as { objects: Array<{ id: string }> };
+      assert.deepEqual(named.objects.map(item => item.id), [goal.goal_id]);
+      assert.equal(goalReads, 1, "BL-986: naming a current Goal reads it once, not once to check it and again for its title");
     } finally {
       mock.mock.restore();
     }

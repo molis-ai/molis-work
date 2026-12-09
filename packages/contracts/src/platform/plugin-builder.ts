@@ -6,4 +6,3 @@ export interface BuildDependency {
 export interface BuildDependencyLock { version: 1; registry: 'https://registry.npmjs.org'; requested: Record<string, string>; packages: BuildDependency[] }
 export type BuildGateId = 'G1' | 'G2' | 'G3' | 'G4' | 'G5' | 'G6';
 export interface BuildGate { id: BuildGateId; passed: boolean; detail: string }
-export interface BuildCheckResult { passed: boolean; gates: BuildGate[]; bundlePath?: string; dependencies?: BuildDependencyLock }

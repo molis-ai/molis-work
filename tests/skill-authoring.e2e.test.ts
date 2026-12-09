@@ -85,7 +85,7 @@ test("SKP-11 PWA-14 PWA-103 SKL-41-2-AU-10 B42-F02 B42-F06 B42-F07 Skill authors
   await page.wait("document.querySelector('#au-name')?.value === '每周周报' && document.activeElement?.id === 'sk-title'", { describe: state });
   assert.equal(await page.evaluate("!!document.querySelector('[data-kit-body] .mw-list-detail')"), false, "the list folds away while the form is open");
   assert.match(await text(".sk-work__live"), /保存后就开始用/);
-  assert.match(await text("[data-au-count]"), /4 \/ 500 行/);
+  assert.match(await text("[data-au-count]"), /4 行/);
   assert.match(await text("[data-sk-bar]"), /保存/);
   assert.deepEqual(await mine(), [], "nothing is saved before the person saves");
   await page.click(act("au-applies", "both"));

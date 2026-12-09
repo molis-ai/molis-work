@@ -13,6 +13,7 @@ import { roundParts } from "./fixtures/round-parts.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 installHostUiText();
 
@@ -27,7 +28,7 @@ const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
  */
 async function fixture(t: TestContext, name: string, children: string[], options: { refuse?: () => string | undefined } = {}) {
   const home = await mkdtemp(join(tmpdir(), `molis-handback-${name}-`));
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "board", storage_key: "memory:project" };
   const releases = new Map(children.map(title => [title, Promise.withResolvers<void>()]));
   const later: string[] = [];
@@ -46,8 +47,8 @@ async function fixture(t: TestContext, name: string, children: string[], options
     later.push(raw);
     return reply(undefined, "已核对子任务的结果，汇总好了。");
   }));
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: `be1771d4-198c-4b0a-ac9f-c3ce5688b8a1${name}`, appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: `be1771d4-198c-4b0a-ac9f-c3ce5688b8a1${name}`, appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
@@ -264,9 +265,9 @@ test("W2-18-HANDBACK-RESTART-01: a part's round that ended just before the Host 
   assert.equal(exit.signal, "SIGKILL", `the Host was killed at the step's write: ${JSON.stringify({ exit, said })}\n${stderr.slice(-2000)}`);
   const later: string[] = [];
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => { later.push(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)); return reply(undefined, "已核对子任务的结果，汇总好了。"); });
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "08cc60c4-83a1-4a7e-86f1-3f8418845fc1", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "08cc60c4-83a1-4a7e-86f1-3f8418845fc1", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const db = new DatabaseSync(database), store = new AssistantStore(db);

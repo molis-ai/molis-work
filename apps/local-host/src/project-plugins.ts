@@ -274,8 +274,10 @@ export function declarePartitionPlugins(home: string): void {
   const fixtures = fixtureDeclarationsFor(home, "project").filter(entry => !builtinIds.has(entry.definition.manifest.plugin_uuid));
   // Execution checks for fixtures belong to their partition's opening (`openPartitionPlugins`).
   const sandboxFixtures = new Set(fixtures.filter(entry => entry.definition.execution === "sandbox").map(entry => entry.definition));
-  partitionPluginHostFor(home, startPartitionPluginInstance).declare([...builtins, ...fixtures].filter(({ definition }) =>
+  const host = partitionPluginHostFor(home, startPartitionPluginInstance);
+  host.declare([...builtins, ...fixtures].filter(({ definition }) =>
     !sandboxFixtures.has(definition)));
+  host.syncInstalledEntries();
 }
 
 /**
@@ -304,7 +306,7 @@ async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectP
   const live = () => released.has(record) ? undefined : existingPartitionPluginHost(home);
   const ids = new Set(all.map(entry => entry.definition.manifest.plugin_uuid));
   record.partitions = {
-    runs: pluginId => ids.has(pluginId) || !!live()?.packagedPlatform(pluginId, partitionId),
+    runs: pluginId => ids.has(pluginId) || !!live()?.platform(pluginId, partitionId),
     platform: pluginId => live()?.platform(pluginId, partitionId),
     platforms: () => live()?.platforms(partitionId) ?? [],
     failure: pluginId => live()?.failure(pluginId, partitionId),

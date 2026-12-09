@@ -22,6 +22,7 @@ import type {
 import type { AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 
 import { hostOwnClient } from "./fixtures/principals.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 /**
  * C4 的接线证明：组合根用 registerAction 把 Agent Host 的动作接进宿主，
  * 插件经动作真的够得到它。在此之前这条注册入口只有测试在调用。
@@ -36,7 +37,7 @@ const ownerInvocation = () => ({ consumer: "plugin", plugin: { project_id: "proj
   beforeEffect: async () => {}, assertAuthorityCurrent() {} });
 
 test("Run review reads refresh original receipts and isolate project, session, run and producer without granting approval", async () => {
-  const host = new AgentHost({ reviews: new AgentReviewQueue({ decisions: reviewDecisionStorage().store }) }), adapter = readOnlyAdapter("reviews"), session = { runtime_id: "reviews", session_id: "session-1" }, run = { session_id: "session-1", run_id: "r" };
+  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }) }), adapter = readOnlyAdapter("reviews"), session = { runtime_id: "reviews", session_id: "session-1" }, run = { session_id: "session-1", run_id: "r" };
   const original = adapter.readSession.bind(adapter);
   adapter.readSession = async () => ({ ...await original(session), runs: [run] }); host.register(adapter);
   const handlers = new Map<string, Function>(); let refreshes = 0, unavailable = false;
@@ -67,7 +68,7 @@ test("Run review reads refresh original receipts and isolate project, session, r
 // reviews are that round's own. A reviewed integration that names the round as its source is the Git plugin's operation (`services.reviews`, run
 // null): Coding reads it through Git's `git.writers.integration.results@1`, and the round's reviews never carry it, whoever's installation it is.
 test("DEL-07 S-50: run reviews carry only the round's own reviews, never a plugin operation that names the round as its source", async () => {
-  const host = new AgentHost({ reviews: new AgentReviewQueue({ decisions: reviewDecisionStorage().store }) }), adapter = readOnlyAdapter("reviews"), session = { runtime_id: "reviews", session_id: "session-1" }, run = { session_id: "session-1", run_id: "r" };
+  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }) }), adapter = readOnlyAdapter("reviews"), session = { runtime_id: "reviews", session_id: "session-1" }, run = { session_id: "session-1", run_id: "r" };
   const original = adapter.readSession.bind(adapter);
   adapter.readSession = async () => ({ ...await original(session), runs: [run] }); host.register(adapter);
   const handlers = new Map<string, Function>();
@@ -125,7 +126,7 @@ test("组合根把 Agent Host 接进宿主之后，插件经动作够得到它",
   });
   const store = new LocalProjectDatabase(join(directory, "plugins.db"));
   try {
-    const agentHost = new AgentHost();
+    const agentHost = new AgentHost({ permissions: testPermissionService() });
     agentHost.register(readOnlyAdapter("fixture-read-only"));
 
     // 这一步就是原先缺的那一环：生产装配调用注册入口
@@ -177,7 +178,7 @@ test("组合根把 Agent Host 接进宿主之后，插件经动作够得到它",
 });
 
 test('checkpoint capability enforces current project, authorized roots and declared writable roles', async () => {
-  const agentHost=new AgentHost(),adapter=readOnlyAdapter('checkpoints');let prepared=0;
+  const agentHost=new AgentHost({ permissions: testPermissionService() }),adapter=readOnlyAdapter('checkpoints');let prepared=0;
   const cp={checkpoint_id:'cp',session_id:'session-1',created_at:'2026-09-20T00:00:00Z',label:'a',directory:{canonical_path:'/allowed',realpath_verified:true}};
   Object.assign(adapter,{checkpoints:{list:async()=>[cp,{...cp,checkpoint_id:'foreign-root',directory:{...cp.directory,canonical_path:'/other'}}],prepareRewind:async()=>{prepared++;return {review_id:'pending'};}}});
   agentHost.register(adapter);
@@ -197,7 +198,7 @@ test('checkpoint capability enforces current project, authorized roots and decla
 });
 
 test("recovery capabilities bind project and exact session/run before allowing closure", async () => {
-  const agentHost = new AgentHost(), adapter = readOnlyAdapter("recovery");
+  const agentHost = new AgentHost({ permissions: testPermissionService() }), adapter = readOnlyAdapter("recovery");
   let closes = 0;
   const session = { runtime_id: "recovery", session_id: "session-1" }, run = { session_id: "session-1", run_id: "owned" };
   const readSession = adapter.readSession.bind(adapter);

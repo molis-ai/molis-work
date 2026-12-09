@@ -11,6 +11,7 @@ import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { createPrologueCheckpoints } from "../horizontal/agent-host/dist/adapters/prologue-checkpoints.js";
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 const requireSdk = createRequire(new URL('../horizontal/agent-host/package.json', import.meta.url));
 const { createRuntime } = await import(requireSdk.resolve('@prologue/sdk'));
 const { createNodeHost } = await import(requireSdk.resolve('@prologue/sdk/node'));
@@ -29,7 +30,7 @@ async function fixture(beforeCancel?: () => Promise<void>) {
   const boot = async () => {
     runtime = await createRuntime({ app: { appId: 'molis.checkpoint.test', appVersion: '1.0.0' }, host: createNodeHost({ storageRoot: join(root, 'sdk') }),
       preset: 'local-agent', posture: { sandbox: 'workspace-write' }, rules: [{ source: 'user', effect: 'allow', kinds: ['mutate-local'] }] });
-    queue = new AgentReviewQueue({ decisions: sources.store });
+    queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: sources.store });
     checkpoints = createPrologueCheckpoints({ runtime: { ...runtime, effects: { ...runtime.effects,
       cancel: async (ref: Parameters<Parameters<typeof createPrologueCheckpoints>[0]["runtime"]["effects"]["cancel"]>[0]) => { await beforeCancel?.(); return runtime.effects.cancel(ref); },
       inspectDispatch: async (ref: Parameters<Parameters<typeof createPrologueCheckpoints>[0]["runtime"]["effects"]["inspectDispatch"]>[0]) => {

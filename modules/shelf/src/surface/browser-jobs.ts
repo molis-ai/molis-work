@@ -18,7 +18,10 @@ export interface ShelfRouteJobView {
 interface TrackedJob {
   readonly job_id: string;
   readonly controller: AbortController;
+  readonly disposeRetained: () => void;
+  readonly recordSettled: () => void;
   status: ShelfRouteJobStatus;
+  settled: boolean;
   job?: ShelfJobRecord;
   result?: ShelfItemRecord | null;
   error_status?: number;
@@ -45,6 +48,12 @@ export class ShelfRouteJobRegistry {
     const job_id = `sjob_${randomUUID()}`;
     const controller = new AbortController();
     const retained = execution?.retainBackgroundAuthority?.();
+    let disposed = false;
+    const disposeRetained = () => {
+      if (disposed) return;
+      disposed = true;
+      try { retained?.dispose?.(); } catch { /* already released */ }
+    };
     const signal = retained?.signal ? AbortSignal.any([controller.signal, retained.signal]) : controller.signal;
     const bgControl: PluginExecutionControl = {
       signal,
@@ -60,16 +69,22 @@ export class ShelfRouteJobRegistry {
       ...(execution?.page_context ? { page_context: execution.page_context } : {}),
     };
 
-    const entry: TrackedJob = { job_id, controller, status: "running" };
-    this.entries.set(job_id, entry);
-
-    const markSettled = () => {
-      retained?.dispose?.();
+    const recordSettled = () => {
+      if (entry.settled) return;
+      entry.settled = true;
       this.settledOrder.push(job_id);
       while (this.settledOrder.length > MAX_SETTLED_JOBS) {
         const oldest = this.settledOrder.shift();
         if (oldest && this.entries.get(oldest)?.status !== "running") this.entries.delete(oldest);
       }
+    };
+
+    const entry: TrackedJob = { job_id, controller, disposeRetained, recordSettled, status: "running", settled: false };
+    this.entries.set(job_id, entry);
+
+    const markSettled = () => {
+      disposeRetained();
+      recordSettled();
       this.notify();
     };
 
@@ -96,7 +111,7 @@ export class ShelfRouteJobRegistry {
         }
         markSettled();
       },
-    );
+    ).finally(disposeRetained);
 
     return { job_id, status: "running" };
   }
@@ -122,6 +137,8 @@ export class ShelfRouteJobRegistry {
       entry.error_status = 409;
       entry.error_body = { code: "shelf.cancelled", error: "任务已取消" };
       entry.controller.abort(shelfErrors.cancelled("任务已取消"));
+      entry.disposeRetained();
+      entry.recordSettled();
       this.notify();
     }
     return this.read(jobId);
@@ -133,6 +150,7 @@ export class ShelfRouteJobRegistry {
         entry.status = "cancelled";
         entry.controller.abort(shelfErrors.cancelled("任务已取消"));
       }
+      entry.disposeRetained();
     }
     this.entries.clear();
     this.settledOrder.length = 0;

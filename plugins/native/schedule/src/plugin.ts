@@ -22,7 +22,7 @@ export function createSchedulePlugin(): PluginDefinition {
     partitionSync: syncBindings,
     agent_prompts: schedulePrompts,
     async start(context) {
-      for (const grant of scheduleManifest.permissions) context.requireGrant(grant.permission);
+      // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
       const projectId = context.project_id, services = context.services, actions = services?.actions;
       if (!projectId || !actions?.dependencies || !services?.database || !services.installations || !services.notifications || !services.background) {
         throw new ActionError("actions.unredeemed", "定时任务需要独立分区库、安装目录、通知与后台服务");

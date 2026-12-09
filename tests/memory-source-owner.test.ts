@@ -19,6 +19,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { endingReviewAnswer } from "./fixtures/ending-review.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const actor = LOCAL_PERSON_ACTOR_ID, coding = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", project = "source-project";
 const sourceRef = (session: string, input: string, kind = "original"): AgentMemorySourceRef => ({
@@ -81,7 +82,7 @@ async function sourceHome(t: test.TestContext, response: (turn: number) => Respo
     env: { MOLIS_WORK_TEXT_API_KEY: "fixture-loopback-only", MOLIS_WORK_TEXT_BASE_URL: model.base + "/formation/v1", MOLIS_WORK_TEXT_MODEL: "fixture" } });
   assert.ok(generate);
   const open = async () => {
-    adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+    adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: { ...memoryRuntimePolicy(() => policy, memoryExtractor(home, () => generate)), sources: { ...sources, check: async (caller, request) => { const result = await sources.check(caller, request); await afterSourceCheck?.(); return result; }, resolve: async (caller, request) => { const result = await sources.resolve(caller, request); await afterSourceRead?.(); return result; } }, promotion: { policy: "memory.write-gate", version: 1,
         decide: (caller, request) => service.promotion.decide(caller, request)  } },
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: model.base + "/v1/messages", model: "fixture", credential_ref: "fixture",

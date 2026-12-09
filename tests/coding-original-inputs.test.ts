@@ -15,6 +15,7 @@ import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-m
 import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pageTextScript } from "./fixtures/page-text.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 type Environment = Awaited<ReturnType<typeof codingProductHost>>;
@@ -226,10 +227,10 @@ test("the shipped Coding input sender retains a failed command's identity and ex
 
 test("a plugin start DTO cannot claim person without the protected Host authority, or change the offered words", async () => {
   const root = await mkdtemp(join(tmpdir(), "coding-original-authority-")); let models = 0;
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "coding.original.authority", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "coding.original.authority", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => { models++; throw new Error("not reached"); } });
   try {
-    const host = new AgentHost(); host.register(adapter);
+    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
     const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installation", actor_id: "person" };
     const directory = { canonical_path: root, realpath_verified: true }, session = await adapter.createSession({ ...owner, directory, title: "Original authority" });
     const original = { input_id: randomUUID(), text: "原话", written_by: "person" as const, occurred_at: new Date().toISOString() };

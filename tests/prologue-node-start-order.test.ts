@@ -10,6 +10,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter, languageServers
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /** How the Host finds a program (`agent-host-composition.ts`): absolute `PATH` entries only. */
 const findProgram = (name: string): string | null => resolveLocalExecutable(name, process.env.PATH ?? "");
@@ -23,10 +24,10 @@ test("W4-06-01: refusing overlapping child directories leaves no durable plan or
   await mkdir(parent);
   const app = { appId: "c4f281cc-b800-4cd1-a0c1-49f31f035569", appVersion: "1.0.0" };
   let credentialExchanges = 0;
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app, storageRoot, reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot, reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }), resolveCredential: () => { credentialExchanges++; return "test-only"; } });
   try {
-    const host = new AgentHost(); host.register(adapter);
+    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
     const manifest = structuredClone(codingAgentManifest), role = manifest.roles.find(role => role.role_id === "coordinator")!;
     role.subagent_workspaces = "required"; role.execution = "read-only";
     role.host_tools = ["read-file", "dispatch-subagent", "await-subagents", "board-read", "board-open", "board-report"];
@@ -126,16 +127,16 @@ test("CORE-01 CORE-16: setup failure before startAgentRun cleans up code-intelli
   const fakeLsp = join(fileURLToPath(new URL(".", import.meta.url)), "fixtures/fake-format-lsp-server.mjs");
   const app = { appId: "8e54560e-cd49-40b3-b43e-599ffc9f28f1", appVersion: "1.0.0" };
   let credentialCalls = 0;
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,
     app,
     storageRoot,
-    reviewQueue: new AgentReviewQueue(),
+    reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     codeIntelligence: { findProgram, servers: languageServersFrom({ servers: [{ extensions: [".go"], command: process.execPath, args: [fakeLsp], languageId: "go" }] }) },
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: "https://1.1.1.1/v1/messages", model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => { credentialCalls++; throw new Error("setup-credential-boom"); },
   });
   try {
-    const host = new AgentHost(); host.register(adapter);
+    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: "Failed setup" });
     await assert.rejects(

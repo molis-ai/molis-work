@@ -44,9 +44,10 @@ export interface FramePack { id: string; plugin_id: string; view_id?: string; bu
   recordRow?: { selector: string; idDataset: string };
   searchRow?: { selector: string; idDataset: string };
   projection?: string;
-  authorization?: { page_id: string; storage_scope: string; team_drafts?: true; refresh?: PageRefreshScope } }
+  authorization?: { page_id: string; storage_scope: string; team_drafts?: true; realtime?: true; refresh?: PageRefreshScope } }
 export interface FrameConfig {
   teamDrafts?: boolean;
+  realtime?: boolean;
   task?: Readonly<Record<string, string>>;
   mount: UiClientMount | null;
   appearance?: AppearanceProjection;

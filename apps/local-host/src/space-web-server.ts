@@ -23,6 +23,8 @@ import { MCP_CONTEXT_PATH } from './mcp-context-envelope.js';
 import { handleHomeMaintenanceHttp, HOME_MAINTENANCE_PATH } from './home-maintenance-gateway.js';
 import { MANAGEMENT_ACTION_PATH } from './management-action-client.js';
 import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from './action-gateway.js';
+import { PluginRealtimeRooms } from './plugin-realtime.js';
+import { cloudServiceEndpoint } from './cloud-service-endpoint.js';
 import { createPersonalSync } from './personal-sync.js';
 import type { LocalWebCatalogRunner } from './web-project-settings.js';
 import {serveSpaceSync} from './space-sync-http.js';
@@ -36,7 +38,7 @@ import { readErrorWord } from './ui-error-words.js';
 import { resolveWebLocale, runWithLocale } from './web-locale.js';
 
 interface Surface {
-  home:string; space:StorageSpace; token:string; server:SpaceWebSurface; readOnly():boolean;
+  home:string; space:StorageSpace; token:string; server:SpaceWebSurface; readOnly():boolean; teamRealtime?: PluginRealtimeRooms;
   releaseAuthority?:()=>void;
   finishBootstrap?:()=>void;
   users:Map<string,()=>boolean>; connections:Map<Duplex,()=>boolean>; responses:Map<ServerResponse,()=>boolean>;
@@ -56,7 +58,7 @@ function readOnlyBusinessRequest(method: string|undefined, path: string) {
   if(method==='GET'||method==='HEAD')return true;
   const route=path.replace(/^\/projects\/[^/]+(?=\/api\/)/u,'');
   return method==='POST' && (route===ACTION_GATEWAY_PATH || route==='/api/host/plugin-page-actions'
-    || route==='/api/host/plugin-pages' || route==='/api/host/plugin-page-check' || route==='/api/host/plugin-page-files' || route==='/api/host/plugin-page-drafts'
+    || route==='/api/host/plugin-pages' || route==='/api/host/plugin-page-check' || route==='/api/host/plugin-page-files' || route==='/api/host/plugin-page-drafts' || route==='/api/host/plugin-realtime'
     || route==='/api/search/query' || route==='/api/search/references' || route==='/api/search/open')
     || method==='DELETE' && /^\/api\/host\/plugin-pages\/[^/]+$/u.test(route);
 }
@@ -260,6 +262,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
   function observeTeamMode(choice: NonNullable<typeof teamChoice>, spaceId: string, readOnly: boolean) {
     if (choice !== teamChoice || choice.readOnly===readOnly)return;
     choice.readOnly=readOnly;
+    surfaces.get(spaceId)?.teamRealtime?.refreshMode();
     if(readOnly) {
       const entry=surfaces.get(spaceId);
       if(entry) {
@@ -374,9 +377,19 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     const coreOptions=space.kind==='local'?{...options,homeDirectory:directory}:{homeDirectory:directory};
     const token=tokenFor(selected);
     const readOnly=()=>space.kind==='team' && (!teamChoice || teamChoice.owner!==initialLease?.signal || teamChoice.id!==space.teamId || teamChoice.readOnly);
-    const core=runWithMolisWorkHome(directory,()=>createCore({...coreOptions,controlToken:token,teamReadOnly:readOnly,webSessions:options.webSessions,accountRegistration:space.kind!=='local',localWorkbench:space.kind==='local',...(selected.session?{account:{environment:selected.session.auth.config,session:selected.session.auth.sessions}}:{}),mcpCredentialHomeDirectory:home,runtimeIntegrationService:options.runtimeIntegrationService,webServiceManager:options.webServiceManager,installationDiagnostics:options.installationDiagnostics,...(initialLease?{...(space.kind==='personal'?{cloudImLease:initialLease}:{}),isNativeAccountRequest:request=>!!account.context(request,true),assertAccountCurrent:()=>{if(stopping)throw new ActionError("actions.unavailable","服务正在关闭。");initialLease.assertCurrent();if(selectedAccountSpace(initialLease).spaceId!==space.spaceId)throw new Error('SPACE_CHANGED');}}:{})}));
+    const teamRealtime = initialLease && selected.session && space.kind === 'team' && space.teamId
+      ? new PluginRealtimeRooms(() => {
+        const auth = selected.session!.auth, endpoint = cloudServiceEndpoint();
+        initialLease.assertCurrent();
+        if (!endpoint || stopping || auth.expired() || !isAccountReady(space.spaceId)
+          || selectedAccountSpace(initialLease).spaceId !== space.spaceId) throw new Error('SPACE_CHANGED');
+        return { endpoint, teamId: space.teamId!, lease: { ...initialLease,
+          signal: AbortSignal.any([initialLease.signal, auth.cloudSignal()]) } };
+      }, readOnly)
+      : undefined;
+    const core=runWithMolisWorkHome(directory,()=>createCore({...coreOptions,controlToken:token,teamReadOnly:readOnly,teamRealtime,webSessions:options.webSessions,accountRegistration:space.kind!=='local',localWorkbench:space.kind==='local',...(selected.session?{account:{environment:selected.session.auth.config,session:selected.session.auth.sessions}}:{}),mcpCredentialHomeDirectory:home,runtimeIntegrationService:options.runtimeIntegrationService,webServiceManager:options.webServiceManager,installationDiagnostics:options.installationDiagnostics,...(initialLease?{...(space.kind==='personal'?{cloudImLease:initialLease}:{}),isNativeAccountRequest:request=>!!account.context(request,true),assertAccountCurrent:()=>{if(stopping)throw new ActionError("actions.unavailable","服务正在关闭。");initialLease.assertCurrent();if(selectedAccountSpace(initialLease).spaceId!==space.spaceId)throw new Error('SPACE_CHANGED');}}:{})}));
     core.address=address;
-    result={home:directory,space,token,server:core,readOnly,users:new Map(),connections:new Map(),responses:new Map()};
+    result={home:directory,space,token,server:core,readOnly,teamRealtime,users:new Map(),connections:new Map(),responses:new Map()};
     if(space.kind!=='local'){
       const current=result;
       let bootstrapping=true;current.finishBootstrap=()=>{bootstrapping=false;};

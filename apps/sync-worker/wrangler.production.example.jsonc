@@ -2,7 +2,10 @@
   // Copy beside this file as wrangler.production.jsonc, then replace the D1, private R2, Auth and application placeholders.
   // This file alone does not create a Worker or database.
   "name": "molis-work-sync-production",
-  "main": "dist/index.js",
+  "main": "src/realtime-worker.mjs",
+  "compatibility_flags": ["enable_ctx_exports"],
+  "durable_objects": {"bindings":[{"name":"REALTIME_ROOMS","class_name":"RealtimeRoom"}]},
+  "migrations": [{"tag":"realtime-v1","new_sqlite_classes":["RealtimeRoom"]}],
   "compatibility_date": "2026-09-19",
   "workers_dev": true,
   "preview_urls": false,

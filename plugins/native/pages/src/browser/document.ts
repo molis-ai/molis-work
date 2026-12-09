@@ -3,6 +3,7 @@ import { publishContext, syncEditorChrome } from "./context.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { said, statusOf } from "./dom.js";
 import { adoptSaved, closeEditor, draftOf, enqueueSave, fillEditor, remember, storeDocument } from "./editor.js";
+import { readTeamPage } from "./shared.js";
 import { renderList } from "./list.js";
 import { noteFailure, showNote } from "./notes.js";
 import type { PagesVersionDiffResult } from "../version-diff.js";
@@ -18,6 +19,7 @@ export async function loadList(page: PagesPage) {
   const payload = await page.api<ListAnswer>("GET", "");
   if (seq !== page.listSeq) return;
   page.records = [...(payload.documents || [])];
+  if (page.sharedPreview && !page.records.some(row => row.id === page.sharedPreview!.id)) page.records.push(page.sharedPreview);
   page.folders = [...(payload.folders || [])];
   renderList(page);
   const open = page.sel;
@@ -53,7 +55,7 @@ export async function save(page: PagesPage): Promise<PagesRecord | null> {
 
 /** A change was made: say so, and save it after a short quiet. */
 export function queueSave(page: PagesPage) {
-  if (page.unshowable) return;
+  if (page.unshowable || page.roomReadOnly) return;
   page.statusEl.textContent = uiText.text("pages.status.saving"); page.statusEl.dataset.mwState = "saving";
   page.editRev += 1;
   page.dirty = true;
@@ -63,7 +65,7 @@ export function queueSave(page: PagesPage) {
 }
 
 export async function persist(page: PagesPage) {
-  if (!page.sel || page.unshowable) return;
+  if (!page.sel || page.unshowable || page.roomReadOnly) return;
   do { await save(page); } while (page.sel && (page.saveTimer || page.dirty));
 }
 
@@ -317,7 +319,10 @@ export function bindDocument(page: PagesPage) {
     void (async () => {
       if (page.sel && (page.saveTimer || page.dirty)) await persist(page);
       if (seq !== page.selectionSeq) return;
-      const payload = await page.api<DocumentAnswer>("GET", pageTail(id));
+      const payload = await page.api<DocumentAnswer>("GET", pageTail(id)).catch(async error => {
+        if (statusOf(error) !== 404 || !page.host.realtime) throw error;
+        return { document: await readTeamPage(page, id) };
+      });
       if (seq !== page.selectionSeq) return;
       // Reading the destination can take time. The still-visible draft may have changed meanwhile.
       if (page.sel && (page.saveTimer || page.dirty)) await persist(page);

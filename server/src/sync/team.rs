@@ -18,10 +18,16 @@ extern "C" {
         tenant: &str,
         bearer: &str,
         token_hash: &str,
+        live_policy: bool,
     ) -> Promise;
 }
 
-async fn auth_data(env: &Env, auth: &Credentials, tenant: &str) -> ApiResult<Value> {
+async fn auth_data(
+    env: &Env,
+    auth: &Credentials,
+    tenant: &str,
+    live_policy: bool,
+) -> ApiResult<Value> {
     let token_hash = hex::encode(Sha256::digest(auth.bearer().as_bytes()));
     let value = JsFuture::from(document(
         env,
@@ -30,6 +36,7 @@ async fn auth_data(env: &Env, auth: &Credentials, tenant: &str) -> ApiResult<Val
         tenant,
         auth.bearer(),
         &token_hash,
+        live_policy,
     ))
     .await
     .map_err(|_| AUTH_ERROR)?
@@ -83,7 +90,7 @@ impl Team {
             400,
             "INVALID_TENANT",
         )?;
-        let member = auth_data(env, auth, &id).await?;
+        let member = auth_data(env, auth, &id, false).await?;
         require(member["status"] == "ACTIVE", 403, "TENANT_DISABLED")?;
         let role = member["myRole"].as_str().ok_or(AUTH_ERROR)?.to_owned();
         let entitlement = billing::tenant(env, auth.bearer(), &id)
@@ -98,7 +105,7 @@ impl Team {
                     error
                 }
             })?;
-        let mut policy = auth_data(env, auth, "").await?;
+        let mut policy = auth_data(env, auth, "", path == "/v1/realtime").await?;
         Ok(Self {
             id,
             role,

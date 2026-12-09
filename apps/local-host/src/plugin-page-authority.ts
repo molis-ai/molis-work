@@ -218,7 +218,7 @@ export class PluginPageAuthority {
     };
   }
 
-  open(pluginId: string, projectId: string | null, actorId: string, assertScope?: AssertPageScope, selected?: PageSelection, requestedViewId?: string): { page_id: string; storage_scope: string; team_drafts?: true; refresh: PageRefreshScope } {
+  open(pluginId: string, projectId: string | null, actorId: string, assertScope?: AssertPageScope, selected?: PageSelection, requestedViewId?: string): { page_id: string; storage_scope: string; realtime?: true; team_drafts?: true; refresh: PageRefreshScope } {
     const candidates = [...this.activations].filter(item => item.manifest.plugin_uuid === pluginId && item.actor_id === actorId);
     const activation = selected ? candidates.find(item => item.install_id === selected.install_id && item.project_id === selected.project_id
       && item.instance?.installation_generation === selected.installation_generation
@@ -242,7 +242,7 @@ export class PluginPageAuthority {
     if (!owner) throw new ActionError("actions.unavailable", "打开的插件页面过多，请关闭不用的页面");
     const refreshOwner = this.owners.get(activation)!;
     this.pages.set(id, { origin_page, refreshOwner, activation, embedded, project_id: projectId, requests: new Set(), owner, match, assertScope, selection: selected });
-    return { page_id: id, ...(this.teamDrafts ? {team_drafts: true as const} : {}), refresh: { origin_page, activation: refreshOwner.generation, partition_id: activation.project_id, embedded: embedded.map(item => item.manifest.plugin_uuid),
+    return { page_id: id, ...(this.teamDrafts && projectId && manifest.realtime?.rooms === true ? {realtime: true as const} : {}), ...(this.teamDrafts ? {team_drafts: true as const} : {}), refresh: { origin_page, activation: refreshOwner.generation, partition_id: activation.project_id, embedded: embedded.map(item => item.manifest.plugin_uuid),
       ...(view ? { view: { view_id: view.view_id, refresh: view.refresh, ...(action ? { action: { capability_id: action.capability_id, version: action.version } } : {}) } } : {}) }, storage_scope: `${this.storageScope}:${activation.install_id}:${activation.project_id ?? "home"}` };
   }
 
@@ -420,6 +420,8 @@ export class PluginPageAuthority {
     const directory = request.method === "POST" && pathname === "/api/host/directory-grants";
     const action = Boolean(page.activation.invoke) && request.method === "POST" && pathname === "/api/host/plugin-page-actions";
     const files = request.method === "POST" && pathname === "/api/host/plugin-page-files" && page.activation.resolveFiles;
+    const realtime = this.teamDrafts && page.project_id && page.activation.manifest.realtime?.rooms === true
+      && (request.method === 'GET' || request.method === 'POST') && pathname === '/api/host/plugin-realtime';
     const checkOnly = request.method === "POST" && pathname === "/api/host/plugin-page-check";
     // An isolated page's related Assistant works are the action `assistant.works.related` now (PG-057), through the page's action gateway.
     const objectRead = request.method === "POST" && pathname === "/api/placement/describe";
@@ -445,7 +447,7 @@ export class PluginPageAuthority {
     const reviewChoice = contextual !== undefined && request.headers["x-molis-plugin-page"] === undefined && Boolean(page.project_id)
       && (request.method === "GET" && ["/api/agent/reviews", "/api/agent/reviews/recovery", "/api/agent/reviews/permission"].includes(pathname)
         || request.method === "POST" && ["/api/agent/reviews/decide", "/api/agent/reviews/recovery", "/api/agent/reviews/permission"].includes(pathname));
-    if (contextual !== undefined ? !contextChoice && !draftChoice && !workspaceChoice && !reviewChoice && !slotChoice && !taskGrantsChoice && !installChoice && !surfaceSlot : !route && !invalidate && !directory && !action && !files && !checkOnly && !objectRead) throw refused();
+    if (contextual !== undefined ? !contextChoice && !draftChoice && !workspaceChoice && !reviewChoice && !slotChoice && !taskGrantsChoice && !installChoice && !surfaceSlot : !realtime && !route && !invalidate && !directory && !action && !files && !checkOnly && !objectRead) throw refused();
     const permission = directory ? "directory:read" : workspaceChoice ? "workspace:read" : route?.permission ?? undefined;
     const controller = new AbortController();
     const pageCurrent = () => {

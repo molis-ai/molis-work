@@ -2,7 +2,10 @@
   // Existing test resources. No credentials or Auth placeholder values belong here.
   "name": "molis-work-test",
   "account_id": "200c8682734af6babc8d4ae4afaff221",
-  "main": "dist/index.js",
+  "main": "src/realtime-worker.mjs",
+  "compatibility_flags": ["enable_ctx_exports"],
+  "durable_objects": {"bindings":[{"name":"REALTIME_ROOMS","class_name":"RealtimeRoom"}]},
+  "migrations": [{"tag":"realtime-v1","new_sqlite_classes":["RealtimeRoom"]}],
   "compatibility_date": "2026-09-19",
   "workers_dev": false,
   "preview_urls": false,

@@ -12,6 +12,7 @@ mod policy;
 mod policy_store;
 mod protocol;
 mod quota;
+mod realtime;
 mod retention;
 mod round;
 mod routes;

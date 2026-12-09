@@ -46,7 +46,7 @@ export function syncScheduler(run: () => void, inflight: () => boolean, retryDel
       wakeAt = 0;
       clear();
     },
-    notifyLocalChange() {
+    notifyChange() {
       if (!enabled || wakeAt) return;
       emptyRounds = 0;
       // Keep the first change as the deadline. Reserve time for discovery and upload

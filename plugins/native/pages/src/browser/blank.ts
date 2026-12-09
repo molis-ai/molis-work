@@ -71,5 +71,9 @@ export function closingBlank(page: PagesPage) {
 /** Leaving by the workbench hiding this page: the blank document goes like any other. */
 export function bindBlank(page: PagesPage) {
   const lifetime = page.lifetime = page.host.mountPluginClient?.(page.bench);
-  lifetime?.whenVisible(() => () => { if (lifetime.alive && !document.hidden) leaveBlank(page); });
+  lifetime?.whenVisible(() => () => {
+    if (!lifetime.alive) page.closeRoom?.();
+    else if (!document.hidden) leaveBlank(page);
+  });
+  window.addEventListener?.("pagehide", event => { if (!event.persisted) page.closeRoom?.(); });
 }

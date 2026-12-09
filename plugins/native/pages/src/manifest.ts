@@ -20,6 +20,7 @@ const PAGES_IMPORT_BYTES = 15_000_000;
 export const pagesManifest: PluginManifest = {
   plugin_uuid: PAGES_PLUGIN_ID,
   sync: pagesSyncDeclaration,
+  realtime: { rooms: true },
   presentation: pagesPresentation,
   version: "0.1.0",
   name: "Pages",

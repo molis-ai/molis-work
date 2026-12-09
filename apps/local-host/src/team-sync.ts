@@ -1,6 +1,7 @@
 import type { StorageSpace, TeamRevocationCode } from '@molis-ai/molis-work-contracts/platform/storage';
 import { readStorageSpace } from '@molis-ai/molis-work-storage';
 import { syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-module-sync-replication';
+import { watchTeamHints } from './team-realtime-socket.js';
 import { createPersonalCatalogRegistration } from './personal-catalog-sync.js';
 import { createProjectGuidanceSyncRegistration } from './personal-project-approval-sync.js';
 import { assertProjectSyncChildren } from './project-sync-children.js';
@@ -41,6 +42,7 @@ export async function createTeamSync(input: {
   for (const registration of registrations) { await registration.refresh(); check(); }
   service = new LocalPersonalSync({
     home, spaceId: space.spaceId, endpoint, registrations,
+    subscribeChanges: (signal, wake) => watchTeamHints({ endpoint, teamId, lease: { ...lease, assertCurrent: check } }, signal, wake),
     authority: {...lease, assertCurrent: check, team: {id: teamId, readOnly: input.readOnly, revoke(reason) {
       if (revoked) return;
       revoked = reason;

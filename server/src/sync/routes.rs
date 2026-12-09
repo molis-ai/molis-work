@@ -27,6 +27,9 @@ fn batch_items(input: &Value) -> ApiResult<Option<&[Value]>> {
 
 pub(super) async fn dispatch(mut req: Request, env: Env, trace: &mut Trace) -> ApiResult<Response> {
     let url = req.url()?;
+    if url.path() == "/internal/realtime/access" {
+        return super::realtime::access(&req, &env, &url).await;
+    }
     if url.path() == "/health" && req.method() == Method::Get {
         return Ok(Response::from_json(&json!({"ok":true}))?);
     }

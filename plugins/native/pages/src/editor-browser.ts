@@ -31,6 +31,12 @@ import { createBlockForms, createTextForms } from "./editor-popup-forms.js";
 import { createEditorAi } from "./editor-ai.js";
 import { handlePagesClick, handlePagesTextInput, handlePagesTripleClick, pagesDomEvents, pagesNodeViews } from "./editor-view-props.js";
 
+import { editorRoom } from "./realtime-room.js";
+import { peerCursorPlugin } from "./realtime-presence.js";
+export { readSharedPage } from "./realtime-join.js";
+export function confirmedForSave(handle: PagesEditorHandle) { return editorRoom(handle.view)?.confirm() ?? true; }
+export function publishTitle(handle: PagesEditorHandle, title: string) { editorRoom(handle.view)?.setTitle(title); }
+export { connectPageEditor } from "./realtime-room.js";
 export { mountComments } from "./comment-side-client.js";
 export { bindComments } from "./comment-editor-client.js";
 export { emptyDoc, pagesSchema };
@@ -196,6 +202,7 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
     keymap({ Escape: selectEnclosingBlock }),
     pagesFocusPlugin({ onFocus: options.onFocus }),
     blockIdsPlugin(options.translate),
+    peerCursorPlugin(options.translate),
     ...(options.plugins ?? []),
   ];
 
@@ -215,8 +222,12 @@ export function mount(host: HTMLElement, options: PagesEditorMountOptions = {}):
     }),
     nodeViews: pagesNodeViews(options, openCalloutStyle),
     dispatchTransaction(tr) {
-      const next = view.state.apply(tr);
+      const session = editorRoom(view);
+      if (tr.docChanged && session && !session.writable && !session.applying) return;
+      const previous = view.state;
+      const next = previous.apply(tr);
       view.updateState(next);
+      session?.updated(previous.doc, next.doc, !previous.selection.eq(next.selection));
       previews.update(view);
       options.onTools?.();
       if (tr.docChanged) options.onChange?.();
@@ -260,7 +271,9 @@ export function focusStart(handle: PagesEditorHandle): void {
 }
 
 export function getDoc(handle: PagesEditorHandle): unknown {
-  return pagesNodeJSON(handle.view.state.doc);
+  const body = pagesNodeJSON(handle.view.state.doc);
+  const checkpoint = editorRoom(handle.view)?.checkpoint;
+  return checkpoint ? { ...body, room_checkpoint: checkpoint } : body;
 }
 
 /** Whether a stored body is one this editor can show as it is (an empty body is). */

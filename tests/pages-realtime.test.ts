@@ -1,0 +1,232 @@
+/// <reference path="../packages/plugin-sdk/tooling/hosted-browser-text.d.ts" />
+import assert from "node:assert/strict";
+import test from "node:test";
+import { DatabaseSync } from "node:sqlite";
+import { readSharedPage } from "../plugins/native/pages/dist/realtime-join.js";
+import { PagesStore, PAGES_DATABASE } from "../plugins/native/pages/dist/store.js";
+import { readTeamPage } from "../plugins/native/pages/src/browser/shared.js";
+import type { PlacementPutInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { EditorState, type Transaction } from "prosemirror-state";
+import type { RealtimeBridge, RealtimeEvent, RealtimeMessage, RealtimeParticipant } from "@molis-ai/molis-work-contracts/platform/realtime";
+import { pagesSchema as schema } from "../plugins/native/pages/dist/schema.js";
+import { applyPageEdits, pageEdits } from "../plugins/native/pages/dist/realtime-blocks.js";
+import { connectPageEditor, editorRoom, pageOperations, PageReplica } from "../plugins/native/pages/dist/realtime-room.js";
+import { cursorAt, cursorDecorations, peerCursorPlugin, peerCursors, readCursor } from "../plugins/native/pages/dist/realtime-presence.js";
+
+const page = (...blocks: [string, string][]) => schema.node("doc", null, blocks.map(([id, text]) =>
+  schema.node("paragraph", { id }, text ? schema.text(text) : undefined)));
+const alice: RealtimeParticipant = { kind: "human", userId: "alice", id: "session-a" };
+const ai: RealtimeParticipant = { kind: "ai", userId: "lee", initiator: "lee", id: "bot-b" };
+const tick = () => new Promise<void>(resolve => queueMicrotask(resolve));
+
+test("Pages replays queued edits over a remote insertion and recovers the same document after acknowledgement", () => {
+  const initial = page(["a", "ab"], ["b", "notes"]);
+  const a = new PageReplica(initial), b = new PageReplica(page(["stale", "old local copy"]));
+  const local = { edits: pageEdits(initial, page(["a", "aLb"], ["b", "notes"])) };
+  const remote = { edits: pageEdits(initial, page(["a", "aRb"], ["b", "done"])) };
+  for (const replica of [a, b]) replica.receive("seed", { seed: initial.toJSON() });
+  a.enqueue("local", local);
+  for (const replica of [a, b]) replica.receive("remote", remote);
+  assert.equal(a.document().textContent, "aRLbdone");
+  for (const replica of [a, b]) replica.receive("local", local);
+  assert.ok(a.document().eq(b.document()));
+  assert.equal(b.document().textContent, "aRLbdone");
+});
+
+test("reopening preserves an independent store write and only submits what changed since its recorded checkpoint", () => {
+  const first = page(["a", "a"], ["b", "b"]);
+  const checkpoint = page(["a", "first"], ["b", "b"]);
+  const store = page(["a", "first!"], ["b", "b"]);
+  const remote = page(["a", "first"], ["b", "remote"]);
+  const recover = (local: typeof first) => {
+    const room = new PageReplica(local, "1");
+    room.receive("0", { seed: first.toJSON() });
+    room.receive("1", { edits: pageEdits(first, checkpoint) });
+    room.receive("2", { edits: pageEdits(checkpoint, remote) });
+    return { room, edits: room.recover() };
+  };
+  const { room, edits } = recover(store);
+  assert.deepEqual(edits.map(edit => edit.id), ["a"]);
+  room.enqueue("3", { edits });
+  assert.equal(room.document().textContent, "first!remote");
+  assert.deepEqual(recover(checkpoint).edits, []);
+  assert.deepEqual(recover(remote).edits, []);
+});
+
+test("overlapping rewrites preserve both blocks with stable identities on replay; block moves and deletions use ids", () => {
+  const initial = page(["a", "old"], ["b", "two"], ["c", "three"]);
+  const current = page(["a", "first"], ["b", "two"], ["c", "three"]);
+  const operation = { edits: pageEdits(initial, page(["c", "three"], ["a", "second"])) };
+  const combined = applyPageEdits(current, operation, "edit");
+  assert.deepEqual(Array.from({ length: combined.childCount }, (_, i) => combined.child(i).textContent), ["three", "first", "second"]);
+  assert.equal(combined.lastChild?.attrs.copy_of, "a");
+  assert.ok(combined.eq(applyPageEdits(current, operation, "edit")));
+});
+
+test("a block-relative remote range follows reordering and displays the authenticated AI initiator", () => {
+  const doc = page(["a", "one"], ["b", "two"]);
+  const payload = { anchor: cursorAt(doc, 6), head: cursorAt(doc, 8) };
+  const cursor = readCursor(ai, payload);
+  assert.ok(cursor);
+  let label = "";
+  const marks = cursorDecorations(page(["b", "two"], ["a", "one"]), [cursor], (key, args) => {
+    label = key + "/" + args?.name;
+    return label;
+  }).find();
+  assert.deepEqual(marks.map(mark => [mark.from, mark.to]), [[1, 3], [3, 3]]);
+  assert.equal(label, "pages.realtime.ai/lee");
+  assert.equal(readCursor(ai, null), null);
+});
+
+test("a teammate with an empty library joins by ID, materializes the accepted log once, and can join read-only without writing", async () => {
+  const id = crypto.randomUUID(), from = page(["b", "start"]), next = page(["b", "start writing"]);
+  const db = new DatabaseSync(":memory:");
+  db.exec(PAGES_DATABASE.schema);
+  const store = new PagesStore({
+    get: (sql, args = []) => db.prepare(sql).get(...args),
+    all: (sql, args = []) => db.prepare(sql).all(...args),
+    run: (sql, args = []) => db.prepare(sql).run(...args),
+  }, "project");
+  let readOnly = true, writes = 0;
+  const host = { projectId: () => "project", realtime: { open(room, after, receive) {
+    assert.equal(room, id); assert.equal(after, 0);
+    receive({ type: "op", id: "seed", seq: 1, participant: alice, value: { seed: from.toJSON(), title: "Notes" } });
+    receive({ type: "op", id: "edit", seq: 2, participant: ai, value: { edits: pageEdits(from, next) } });
+    receive({ type: "ready", readOnly });
+    return { send() {}, close() {} };
+  } } satisfies RealtimeBridge, invokeAction(ref: { capability_id: string }, input: PlacementPutInput) {
+    assert.equal(ref.capability_id, "pages.placement.put");
+    writes++;
+    store.putRecord(input.record, input.request_id, input.target_id);
+  } };
+  const context = { host, Editor: { readSharedPage }, api: () => ({ document: store.get(id) }) } as unknown as Parameters<typeof readTeamPage>[0];
+  try {
+    assert.equal((await readTeamPage(context, id)).title, "Notes");
+    assert.equal(writes, 0); assert.equal(store.list().length, 0);
+    readOnly = false;
+    const local = await readTeamPage(context, id);
+    assert.equal(local.id, id); assert.equal(writes, 1);
+    assert.ok(schema.nodeFromJSON(local.body).eq(next));
+    assert.equal(local.body.room_checkpoint, "edit");
+    store.update(id, { title: "Locally renamed" });
+    assert.equal((await readTeamPage(context, id)).title, "Locally renamed");
+    assert.equal(store.list().length, 1);
+  } finally { db.close(); }
+});
+
+test("a disconnected editor queues human typing, merges missed server operations, and disables stale AI authorization", async () => {
+  const base = page(["b", "ab"]);
+  let receive!: (event: RealtimeEvent) => void, wake!: () => void;
+  const reconnected = new Promise<void>(resolve => { wake = resolve; });
+  const sent: RealtimeMessage[] = [], offsets: number[] = [];
+  const host: { realtime: RealtimeBridge } = { realtime: { open(_room, after, listener) {
+    offsets.push(after);
+    receive = listener;
+    if (offsets.length > 1) wake();
+    return { send: frame => sent.push(frame), close() {} };
+  } } };
+  const view = { state: EditorState.create({ doc: base }), dispatch(tr: Transaction) {
+    const before = view.state;
+    view.state = before.apply(tr);
+    editorRoom(editor)?.updated(before.doc, view.state.doc, !before.selection.eq(view.state.selection));
+  } };
+  const editor = view as unknown as Parameters<typeof connectPageEditor>[0];
+  const close = connectPageEditor(editor, host, "document", () => {});
+  try {
+    await tick();
+    receive({ type: "op", id: "seed", seq: 1, participant: alice, value: { seed: base.toJSON() } });
+    receive({ type: "ready", readOnly: false, aiAllowed: true, participant: alice });
+    await tick();
+    const room = editorRoom(editor)!;
+    assert.ok(room.canUseAi);
+    receive({ type: "disconnected" });
+    await tick();
+    assert.equal(room.canUseAi, false);
+    view.dispatch(view.state.tr.insertText("L", 2));
+    assert.equal(await room.confirm(), false);
+    await reconnected;
+    assert.deepEqual(offsets, [0, 1]);
+    receive({ type: "op", seq: 2, id: "remote", participant: ai, value: { edits: pageEdits(base, page(["b", "aRb"])) } });
+    receive({ type: "ready", readOnly: false, aiAllowed: false, participant: alice });
+    await tick();
+    const pending = sent.find(frame => frame.type === "op");
+    assert.ok(pending && !pending.ai);
+    receive({ type: "op", seq: 3, id: pending.id, participant: alice, value: pending.value });
+    await tick();
+    assert.equal(view.state.doc.textContent, "aRLb");
+    assert.equal(await room.confirm(), true);
+    assert.equal(room.canUseAi, false);
+  } finally { close(); }
+});
+
+test("the editor consumes room replay, shows/removes peer cursors, and sends accepted AI changes in attributed chunks", async () => {
+  const initial = page(["a", "old"]);
+  const sent: RealtimeMessage[] = [];
+  let receive!: (event: RealtimeEvent) => void, locked = false, closed = false;
+  const bridge: RealtimeBridge = { open(id, after, handler) {
+    assert.equal(id, "document-17"); assert.equal(after, 0);
+    receive = handler;
+    return { send: frame => sent.push(frame), close: () => { closed = true; } };
+  } };
+  const view = {
+    state: EditorState.create({ doc: initial, plugins: [peerCursorPlugin()] }),
+    dispatch(tr: Transaction) { view.state = view.state.apply(tr); },
+  };
+  const editor = view as unknown as Parameters<typeof connectPageEditor>[0];
+  const close = connectPageEditor(editor, { realtime: bridge }, "document-17", state => { locked = state; });
+  await tick();
+  assert.equal(locked, true);
+  receive({ type: "ready", participant: alice, readOnly: false, aiAllowed: true });
+  await tick();
+  assert.equal(locked, false);
+  const seed = sent.find(frame => frame.type === "op")!;
+  receive({ type: "op", id: seed.id, seq: 1, participant: alice, value: seed.value });
+  receive({ type: "presence", participant: ai, value: { anchor: cursorAt(initial, 1), head: cursorAt(initial, 3) } });
+  await tick();
+  assert.equal(peerCursors.getState(view.state)?.length, 1);
+  const session = editorRoom(editor)!;
+  session.aiPresence(true);
+  session.aiWriting = true;
+  const rewritten = page(["a", "new"], ["b", "another paragraph"]);
+  session.updated(initial, rewritten, false);
+  session.aiWriting = false;
+  session.aiPresence(false);
+  const chunks = sent.filter(frame => frame.type === "op" && frame.ai);
+  assert.equal(chunks.length, 2);
+  let confirmed = false;
+  void session.confirm().then(ok => { confirmed = ok; });
+  await tick();
+  assert.equal(confirmed, false, "the local store must not save an unacknowledged AI result");
+  let seq = 1;
+  for (const frame of chunks) {
+    assert.equal(frame.type, "op");
+    if (frame.type === "op") receive({ type: "op", id: frame.id, seq: ++seq, participant: ai, value: frame.value });
+  }
+  receive({ type: "leave", participant: ai });
+  await tick();
+  await tick();
+  assert.equal(confirmed, true);
+  assert.ok(view.state.doc.eq(rewritten));
+  assert.equal(peerCursors.getState(view.state)?.length, 0);
+  assert.ok(sent.some(frame => frame.type === "presence" && frame.ai && frame.value === null));
+  assert.equal(pageOperations(initial, rewritten, false).length, 1);
+  session.aiWriting = true;
+  session.updated(rewritten, page(["a", "declined"], ["b", "another paragraph"]), false);
+  session.aiWriting = false;
+  const rejected = sent.at(-1)!;
+  assert.equal(rejected.type, "op");
+  if (rejected.type === "op") receive({ type: "error", code: "TEAM_AI_DENIED", id: rejected.id });
+  await tick();
+  assert.equal(session.writable, true);
+  assert.equal(session.canUseAi, false);
+  assert.ok(view.state.doc.eq(rewritten));
+  receive({ type: "ready", readOnly: true, participant: alice });
+  await tick();
+  const prior = sent.length;
+  assert.equal(locked, true);
+  session.aiPresence(true);
+  session.updated(rewritten, initial, false);
+  assert.equal(sent.length, prior);
+  close();
+  assert.equal(closed, true);
+});

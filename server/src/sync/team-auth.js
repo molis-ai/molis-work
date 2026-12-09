@@ -26,11 +26,11 @@ function membership(data, tenant) {
   return data;
 }
 
-async function revalidate(cache, key, member, load, decode) {
+async function revalidate(cache, key, member, load, decode, live = false) {
   const now = Date.now();
   const old = cache.get(key);
   if (old?.pending) return old.pending;
-  if (!member && old?.expires > now) return old.result;
+  if (!member && !live && old?.expires > now) return old.result;
   const previous = old?.expires > now || !member ? old : undefined;
   const pending = (async () => {
     const response = await load(previous?.etag);
@@ -82,7 +82,7 @@ async function confirmedAbsence(origin, bearer, tenant) {
   }
 }
 
-export async function teamAuthDocument(env, origin, app, tenant, bearer, tokenHash) {
+export async function teamAuthDocument(env, origin, app, tenant, bearer, tokenHash, livePolicy = false) {
   let cache = authorities.get(env);
   if (!cache) authorities.set(env, cache = new Map());
   if (tenant) {
@@ -98,5 +98,5 @@ export async function teamAuthDocument(env, origin, app, tenant, bearer, tokenHa
   return JSON.stringify(await revalidate(cache, JSON.stringify([origin, app]), false,
     etag => env.AuthInternal.fetch(new Request(origin + '/internal/v1/role-policies/molis-work', {
       redirect: 'manual', headers: {'X-Molis-Internal-Secret': env.AUTH_INTERNAL_SECRET, ...(etag && {'If-None-Match': etag})},
-    })), policy));
+    })), policy, livePolicy));
 }

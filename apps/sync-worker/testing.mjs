@@ -46,13 +46,20 @@ export async function cloudFixture(t,{authOrigin='https://auth.example.test',mod
     // Auth v1 identity shape: the Worker reads data.user.{userId,issuer} and data.session.applicationId.
     return Response.json({data:{user:{issuer:new URL(authOrigin).origin,userId:user,displayName:user,email:null},session:{applicationId:user==='wrong-app'?'other':'work'}}});
   }};
+  options.modulesRoot = fileURLToPath(new URL('../../', import.meta.url));
+  options.modules.unshift(...['./src/realtime-worker.mjs','../../server/src/realtime/room.mjs','../../server/src/realtime/protocol.mjs'].map(path => ({
+    type:'ESModule', path:fileURLToPath(new URL(path, import.meta.url)),
+  })));
+  options.durableObjects = {REALTIME_ROOMS:{className:'RealtimeRoom', useSQLite:true}};
+  options.compatibilityFlags = ['enable_ctx_exports'];
   // When a Worker rejects Content-Length before reading a large upload,
   // workerd can close the local HTTP/1 socket while undici is still writing.
   // Drain a separate branch in the test harness. The actual handler still sees
   // the original headers and stream, and must return its real status and body.
   if (drainUpload) options.modules.unshift({
     type:'ESModule', path:fileURLToPath(new URL('./dist/test-upload.js',import.meta.url)),
-    contents:`import Worker from './index.js';
+    contents:`import Worker from '../src/realtime-worker.mjs';
+      export {RealtimeRoom, RealtimeAuthority} from '../src/realtime-worker.mjs';
       export default class extends Worker {async fetch(request) {
         const copy = request.clone();
         const [response] = await Promise.all([

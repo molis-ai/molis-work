@@ -7,6 +7,7 @@ import { toggleFolder } from "./list.js";
 import { closeCreate, closeMore, closeMove, openMove, toggleCreate, toggleMore } from "./menus.js";
 import { ask, askName, noteFailure } from "./notes.js";
 import type { PagesPage } from "./page.js";
+import { readTeamPage } from "./shared.js";
 import { pageTail } from "./request.js";
 import type { DocumentAnswer } from "./types.js";
 
@@ -91,6 +92,14 @@ async function menuClick(page: PagesPage, event: MouseEvent, hit: Hit): Promise<
     closeCreate(page);
     page.templateFolderId = "";
     page.templateDialog?.showModal();
+    return true;
+  }
+  if (hit("[data-pages-join]")) {
+    closeCreate(page);
+    await askName(page, uiText.text("pages.realtime.id"), "", async value => {
+      const shared = await readTeamPage(page, value.trim());
+      await openDocument(page, shared);
+    });
     return true;
   }
   if (hit("[data-pages-new-folder]")) {

@@ -49,6 +49,7 @@ function bindFields(page: PagesPage) {
   const { titleInput, titleEl, searchInput, goalSelect } = page;
   titleInput.addEventListener("input", () => {
     if (titleEl) titleEl.textContent = titleInput.value || uiText.text("pages.doc.name");
+    if (page.editor && page.host.realtime) page.Editor.publishTitle(page.editor, titleInput.value);
     queueSave(page);
   });
   titleInput.addEventListener("keydown", (event) => {

@@ -21,7 +21,7 @@ export const ASSISTANT_PAGE_MESSAGES_PART = String.raw`  /* ─── What plugi
         typeof raw.object.version === "number" || typeof raw.object.version === "string" ? { version: raw.object.version } : {}) : null;
     const mats = Array.isArray(raw.materials) ? raw.materials.filter((item) => item && typeof item.title === "string" && typeof item.text === "string" && item.text)
       .map((item) => bringText(whole(item.title, 200), item.text, oneText)) : [];
-    return { message_id: raw.message_id, purpose: raw.purpose, source, object, text: typeof raw.text === "string" ? whole(raw.text.trim(), 8000) : "", materials:mats,
+    return { message_id: raw.message_id, purpose: raw.purpose, source, object, text: typeof raw.text === "string" ? raw.text.trim() : "", materials:mats,
       work_id: typeof raw.work_id === "string" && raw.work_id ? raw.work_id : null, executor: typeof raw.executor === "string" && raw.executor ? raw.executor.slice(0, 200) : null, thread: tidyThread(raw.thread) };
   };
   const delegatedMaterials = new WeakSet();

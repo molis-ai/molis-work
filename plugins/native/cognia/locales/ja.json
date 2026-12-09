@@ -26,7 +26,7 @@
     "cognia.ai.query-hint": "質問のキーワードで現在の分野を検索し、関連する資料を最大 5 件まで参照します。",
     "cognia.ai.question": "質問または整理の方向性",
     "cognia.ai.select-between": "異なる資料を 1〜5 件選んでください",
-    "cognia.ai.synthesize-hint": "選択した資料の固定バージョンのみがモデルに送信されます（最大 100,000 文字）。",
+    "cognia.ai.synthesize-hint": "選択した資料の固定バージョンのみがモデルに送信されます。",
     "cognia.confirm.delete-domain": "この分野を削除しますか？含まれる資料は「未分類」に移動します。",
     "cognia.confirm.delete-source": "この取り込み元と現在の資料を削除しますか？過去の固定バージョンはそのまま残ります。",
     "cognia.confirm.remove-draft": "この下書きを一覧から外しますか？保存済みの資料はそのまま残ります。",

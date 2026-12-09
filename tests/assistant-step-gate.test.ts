@@ -9,6 +9,7 @@ import { AssistantService, AssistantStore, assistantBackgroundTasks, installHost
 import { ASSISTANT_NEXT_STEP_REVIEW, ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 installHostUiText();
 
@@ -19,8 +20,8 @@ installHostUiText();
 /** A work whose wait has ended and whose continuation may go on, as the runtime reports it; every start the Host makes is counted. */
 async function rig(t: TestContext, name: string) {
   const directory = await mkdtemp(join(tmpdir(), `assistant-step-gate-${name}-`));
-  const host = new AgentHost({ reviews: new AgentReviewQueue() });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: `io.molis.step-gate-${name}`, appVersion: "1.0.0" }, storageRoot: directory,
+  const host = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService() }) });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: `io.molis.step-gate-${name}`, appVersion: "1.0.0" }, storageRoot: directory,
     modelConfiguration: async () => null, resolveCredential: () => null });
   host.register(adapter);
   let starter: AgentContinuationStarter | undefined, starts = 0;

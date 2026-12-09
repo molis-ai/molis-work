@@ -25,7 +25,7 @@ Todo 把每件还要做的待办写成平台总览表的一行 `task`（`src/ove
 
 每条仍需处理的待办及其未确认提醒都写入总览。关闭或删除该待办时只移除它自己的投影。
 
-- 负责：待办的记录、状态、三种日期（截止、计划处理、提醒）、来源与形成原因、关联、修改记录与撤销、视图、搜索与对象读取、批量处理、分区之间带走一件待办或一份整理批次；总览表里的待办行与到期时的提醒内容、首页事项；整理结果（候选、依据、与已有待办的关系、忽略与已处理的记忆）及其审阅与采用；整理方法（登记的指令 `todo.organize.basic`）。
+- 负责：待办的记录、状态、三种日期（截止、计划处理、提醒）、来源与形成原因、关联、修改记录与撤销、视图、搜索与对象读取、批量处理、分区之间带走一件待办或一份整理批次；总览表里的待办行与到期时的提醒内容、首页事项；整理结果（候选、依据、与已有待办的关系、忽略与已处理的记忆）及其审阅与采用；整理方法（登记的指令 `todo.organize.basic`）；快速输入里一句话的日期读取（登记的指令 `todo.dates.read`，动作 `todo.dates.read`）。
 - 不负责：一件待办在哪个分区（平台的放置服务）、到期登记与唤醒（平台）、助理对话与任务推进（Assistant 可发起整理，Todo 在 [organize-actions.ts](src/organize-actions.ts) 组装提示、经宿主模型端口提取并校验候选，在 [organize.ts](src/organize.ts) 保存整理批次及采用结果）、Goal 与业务结果、提醒的送达渠道、材料正文（只存引用）。
 - 公开入口：`@molis-ai/molis-work-plugin-todo`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；插件协议 `@molis-ai/molis-work-contracts/platform/plugin`，数据合同 `@molis-ai/molis-work-plugin-todo/contract`（`src/contract.ts`）；别的使用方按动作 id 调用，就地声明自己用到的字段，不 import 它。
 - 依赖：`@molis-ai/molis-work-contracts`、`@molis-ai/molis-work-plugin-sdk`（`defineErrorCodes`，错误码都是 `todo.<原因>`，状态由错误种类决定，Todo 不自带状态表）。方向：只依赖合同、SDK 与声明过的 Module/Service/UI 包；不导入另一个插件的实现（[包边界规则](../../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节）。
@@ -40,9 +40,10 @@ Todo 把每件还要做的待办写成平台总览表的一行 `task`（`src/ove
   - 新建带 `request_id` 时同一请求重试不重复创建；请求号按调用者分别记、各分区各自一份（整理结果的请求号同理），别的调用者用了同一个号是另一次请求，不会拿到别人的待办。
   - 已落库的旧请求号不迁移、不回退匹配：按调用者与项目分别记之前写入 `todo_requests` 和 `todo_batches.request_id` 的行存的是原始请求号，现在的键是 `[调用者, 请求号]`，旧行不再命中。后果：升级前已转过的 Inbox／灵光条目（`inbox:<id>`、`lingguang:<id>`，也含改走创作入口之前的 `intake` 以外的请求号）再转一次会新建一条待办，升级前发出的整理请求重试也不再去重；升级后新写入的请求照常去重。旧行只是不再命中，读取与整理都不会因它报错，`todo_requests` 的旧行随它所属待办的删除或撤销一并清掉；这是按“没有旧数据”处理的取舍，不另写回退匹配或改写旧行的逻辑。
   - 整理只产生待确认的候选，不直接新建或修改待办；依据必须能在原文里找到，原文没写的日期只作建议，用户手动改过的字段只作冲突提示——采用时按待办此刻的状态再判断，整理之后才改的字段同样不被覆盖。
-  - 截止日期和时间按原文说法与写下时间确定性换算；候选、新建、原项的更新与受保护字段使用同一结果，不采用模型的日期算术。没有写时间就不补时刻，有歧义时只给建议日期。
+  - 日期“模型理解、代码计算”：模型（任何语言）只说出日期原话的意思——结构化的日期表达（绝对日期，或以天、周、月为基准的偏移加星期几或几号，可带时间，及“截止前”“提醒我”与歧义说明），具体哪天由 [date-reading.ts](src/date-reading.ts) 按写下时间（材料的时间或本人此刻的本地时间）算出，不采用模型的日期算术，也不用任何语言的词表判断意思。整理时候选、新建、原项的更新与受保护字段使用同一结果；没有写时间就不补时刻，模型说有歧义或材料没有时间可算时只给建议日期。
+  - 快速输入在停止输入约一秒后请模型读这一句的日期（`todo.dates.read`，只读不写），读出的日期以可去掉的标签显示；再打字会作废还没回来的旧回答；提交从不等待读取，没有标签就按原文保存、不带日期；没有可用模型时同样照常保存。
   - 保存失败或标题为空会阻止离开与后续动作，保留编辑器各字段；明确确认重新读取或删除才丢弃。删除会先等正在派出的保存结束，之后不再派出该项的保存。
   - 选中文本的“记成待办”是 `todo.items.create` 上的创建入口（`intake`，context-program W4-1）：`todo.fragment.offers` 只做它的 `prepare`，从选区确定地算出整份输入（来源文本与对象固定在这时），浮条不再从它单独出选项。因为声明了 `undo`（`todo.changes.revert`），点一下就直接建，完成卡片上有「打开」「撤销」；同一请求号只建一条，之后在别处改过就拒绝撤销、不删也不改。
   - 项目被删除时它的分区连同 Todo 的库一起删掉（确认框里的标签是 `databases.partition.deletion`）；别的分区的待办不受影响，插件的代码不参与。
 - 改动后必跑：`node scripts/run-tests.mjs tests/todo-actions.test.ts tests/todo-organize.test.ts tests/todo-plugin.test.ts tests/translation-check.test.ts tests/todo.e2e.test.ts tests/contextual-create.test.ts tests/context-onboarding-todo.test.ts tests/project-deletion-owners.test.ts tests/action-error-model.test.ts tests/action-error-edges.test.ts tests/todo-replication.test.ts tests/todo-agent-declaration.test.ts tests/assistant-reminders.test.ts tests/web-route-table.test.ts`
-- 相关手册：[skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md)、[continuity.md](../../../skills/molis-plugin-dev/continuity.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
+- 相关手册：[skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。

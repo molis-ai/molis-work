@@ -36,7 +36,7 @@ export type RoundLedger = () => readonly AgentTurnView[];
 
 /** Collaboration port as the runtime passes it to the adapter, carrying the round's input ledger for origin verification. */
 export type PlanCollaborationPort = Omit<AgentCollaborationPort, "revise"> & {
-  revise(run: AgentRunRef, amendment: AgentStepAmendment, expectedVersion: number, actorId: string, ledger: RoundLedger): Promise<AgentStepBoard>;
+  revise(run: AgentRunRef, amendment: AgentStepAmendment, expectedVersion: number | undefined, actorId: string, ledger: RoundLedger): Promise<AgentStepBoard>;
 };
 
 /** Confirmed plan cells on a conversation's board (`plan-<revision>.<step>`), projected back to plan step ids for callers. */
@@ -540,7 +540,7 @@ async function amendPlan(
   runtime: Runtime,
   place: PlanPlace,
   amendment: AgentStepAmendment,
-  expectedVersion: number,
+  _expectedVersion: number | undefined,
   actor: string,
   roundSession: ExactRef<"session"> | undefined,
   ledger: RoundLedger,
@@ -553,7 +553,6 @@ async function amendPlan(
   if (amendment.kind !== "reconcile" && finished(board, place, reconciledSteps, unknownStepIds)) {
     throw new Error("任务图已经结束，不能再调整；请调整计划后开始新一轮");
   }
-  if (planVersion(board, place, reconciledSteps) !== expectedVersion) throw new Error("任务图刚刚有更新，请刷新后再调整");
   const text = (value: string, label: string, max: number) => { const trimmed = value.trim(); if (!trimmed || trimmed.length > max) throw new Error(`${label}不能为空，且不超过 ${max} 字`); return trimmed; };
   const exactNode = (id: string) => { const found = board.nodes.find(entry => entry.id === id); if (!found || !planStep(found, place)) throw new Error("找不到这个步骤"); return found; };
   const node = (id: string) => {
@@ -770,7 +769,7 @@ export function createConfirmedPlanBoards(
       const unknown = await unknownStepsOf?.(place, run.session_id);
       return shape(runtime, runtime.boards.get(place.ref), place, run.session_id, alive, attempt.reconciled_steps, unknown);
     },
-    async amend(run: AgentRunRef, amendment: AgentStepAmendment, expectedVersion: number, actor: string, ledger: RoundLedger): Promise<AgentStepBoard> {
+    async amend(run: AgentRunRef, amendment: AgentStepAmendment, expectedVersion: number | undefined, actor: string, ledger: RoundLedger): Promise<AgentStepBoard> {
       const attempt = await original(run), place = await placeFor(run, attempt);
       if (!place) throw new Error("这一轮没有确认计划的任务图");
       const unknown = await unknownStepsOf?.(place, run.session_id);

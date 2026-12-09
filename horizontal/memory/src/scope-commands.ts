@@ -275,7 +275,7 @@ export class MemoryScopeCommands {
       const child = { ...caller, operation_id: `${caller.operation_id}:import:${index}` };
       const stamp = this.ports.operations.begin(child, "import", { kind: "import", scope, owner: where.owner });
       const date = new Intl.DateTimeFormat(resolveMemoryIntlLocale(this.ports.locale), { timeZone: this.ports.timeZone, dateStyle: "medium" }).format(new Date(stamp.at));
-      const origin = `${date} · 导入 · 原出处：${item.origin.slice(0, 120)}`;
+      const origin = `${date} · 导入 · 原出处：${item.origin}`;
       const result = await (async () => {
         const res = await this.ports.importEntry(child, scope, item, origin);
         if (res.outcome === "written" && res.memory && item.state?.disabled) {

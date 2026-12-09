@@ -6,15 +6,6 @@ import type {
   ProcessItemRecord,
   ProcessItemResult,
 } from "../modules/artifacts.js";
-import type { ContractDescriptor } from "./package.js";
-
-export const platformPluginWiringContract = {
-  contractId: "io.molis.work.platform.plugin-wiring.v1",
-  kind: "platform",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/platform/PLUGIN-PLATFORM.md",
-} as const satisfies ContractDescriptor;
 
 export type PluginWiringErrorCode =
   | "plugin.port_declaration_invalid"

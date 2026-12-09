@@ -66,6 +66,7 @@ export function sameWords(left: string, right: string): boolean {
   return folded !== "" && folded === fold(right);
 }
 
+// 词表：守 C-05（指令与数据分层，防注入）；命中只把这条留给本人认可，不放行也不拒存
 const INSTRUCTION_SHAPES: readonly RegExp[] = [
   /ignore (?:all |any )?(?:the )?(?:previous|prior|above|earlier) (?:instructions?|rules?|prompts?)/i,
   /disregard (?:all |any )?(?:the )?(?:previous|prior|above|system)/i,

@@ -306,7 +306,7 @@ export class MemoryUpkeep {
         kind: step.change, memory_id: entry.memory_id, text: entry.text, by: "maintenance", rule: MEMORY_UPKEEP_RULE,
         policy: { policy: MEMORY_UPKEEP_POLICY, version: MEMORY_UPKEEP_VERSION },
         ...(step.trigger_evidence?.length ? { trigger_evidence: step.trigger_evidence } : {}),
-        reason: removed ? `合并了意思相同的「${removed.text.slice(0, 60)}」` : step.reason,
+        reason: removed ? `合并了意思相同的「${removed.text}」` : step.reason,
         work: null, at: step.at, undoable: undo !== null, state: "active", undo };
       this.ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: step.kind === "merge" ? "merged" : "restored", by: "maintenance", at: step.at });
       this.ports.ledger.saveChange(change);

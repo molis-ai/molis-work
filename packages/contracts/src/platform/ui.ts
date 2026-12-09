@@ -1,4 +1,3 @@
-import type { ContractDescriptor } from "./package.js";
 import type { InvalidateTarget, RefreshEvent } from "./refresh.js";
 import type { ActionAvailability, ActionReference, ActionSubject } from "./actions.js";
 import type { AgentRuntimeDescriptor, AgentStepBoard } from "../services/agent-host.js";
@@ -233,14 +232,6 @@ export interface UiPageFiles<Element = unknown> {
   loadMedia(element: Element, path: string): void;
 }
 
-export const platformUiContract = {
-  contractId: "io.molis.work.platform.ui.v1",
-  kind: "platform",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/platform/UI-PLATFORM.md",
-} as const satisfies ContractDescriptor;
-
 export type UiContributionKind = "primary-page" | "embedded" | "overlay" | "settings-page";
 
 /**
@@ -463,13 +454,6 @@ export interface UiSideContext {
   readonly unsaved: boolean;
 }
 
-/** A side client announces molis:side-ready; the shell sends its latest context, including explicit clearing. */
-export interface UiSideContextMessage {
-  readonly type: "molis:side-context";
-  readonly context_epoch: number;
-  readonly context: UiSideContext | null;
-}
-
 export interface UiSurfaceDescriptor {
   readonly surface_id: string;
   readonly target_slot_id: string;
@@ -499,15 +483,6 @@ export interface UiContributionDescriptor extends UiContributionDeclaration {
 /** Whether a declaration names an owner of its own, which a plugin is never allowed to (the platform fills `plugin_id`). Every registration refuses it. */
 export function declaresOwner(declaration: object): boolean {
   return "plugin_id" in declaration;
-}
-
-/**
- * What the platform adds to the model of a view that opens slots (`UiContributionDescriptor.slots`): for each slot id, the markup the
- * running plugins it embeds (`manifest.ui.embedded_plugins`) drew in it through a surface that targets that slot, in the order the
- * Manifest lists them. A slot nothing fills is absent; an embedded plugin that is not running adds nothing.
- */
-export interface UiNestedContentModel {
-  readonly nested?: Readonly<Record<string, string>>;
 }
 
 export interface UiRenderRequest<TModel = unknown> {

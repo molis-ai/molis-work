@@ -1,14 +1,5 @@
 import type { ArtifactReference } from "./artifact-reference.js";
-import type { ContractDescriptor } from "../platform/package.js";
 import type { TextRef } from "../platform/ui-text.js";
-
-export const modulesArtifactsContract = {
-  contractId: "io.molis.work.module.artifacts.v1",
-  kind: "module",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/modules/artifacts.md",
-} as const satisfies ContractDescriptor;
 
 export type ArtifactJsonValue =
   | null

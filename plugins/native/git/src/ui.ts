@@ -41,7 +41,7 @@ export function renderGitBrowserDirectory(): string {
       <form class="git-sc-form" data-git-pr-form hidden>
         <p class="git-sc-note" data-git-pr-support></p>
         <label class="mw-field"><span class="mw-field__label">${uiText("git.pr.base")}</span><select class="mw-select" data-git-pr-base aria-label="${uiText("git.pr.base-label")}"></select></label>
-        <label class="mw-field"><span class="mw-field__label">${uiText("git.pr.title")}</span><input class="mw-input" data-git-pr-title maxlength="256"></label>
+        <label class="mw-field"><span class="mw-field__label">${uiText("git.pr.title")}</span><input class="mw-input" data-git-pr-title></label>
         <label class="mw-field"><span class="mw-field__label">${uiText("git.pr.body")}</span><textarea class="mw-textarea" rows="4" data-git-pr-body></textarea></label>
         <label class="mw-check-row"><input class="mw-check" type="checkbox" data-git-pr-draft><span>${uiText("git.pr.draft")}</span></label>
         <button class="mw-btn mw-btn--secondary" type="button" data-git-pr-create disabled>${uiText("git.pr.toggle")}</button>
@@ -111,9 +111,6 @@ export const gitUiDescriptor: UiContributionDeclaration = {
   surfaces: [
     { surface_id: "changes", target_slot_id: "workbench.directory", format: "declarative-html" },
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
-    // The browser the Coding page embeds (`ui.embedded_plugins`): the slots are the ones that page opens, by their ids.
-    { surface_id: "browser-directory", target_slot_id: "coding.companion-directory", format: "declarative-html" },
-    { surface_id: "browser-result", target_slot_id: "coding.companion-result", format: "declarative-html" },
   ],
   slots: [],
 };
@@ -125,8 +122,6 @@ export const gitUiContribution: UiContribution<GitUiModel | CompanionStageModel>
     switch (request.surface) {
       case "workbench": return renderGitStage(model);
       case "changes": return "view" in request.model ? renderGitChanges(request.model) : renderGitBrowserDirectory();
-      case "browser-directory": return renderGitBrowserDirectory();
-      case "browser-result": return renderGitBrowserResult();
       default: return renderGitChanges(request.model as GitUiModel);
     }
   },

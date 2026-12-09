@@ -156,9 +156,7 @@ export class LingguangStore {
   update(id: string, patch: { title?: string; body?: string; expected_updated_at?: string }): LingguangSpark {
     return this.transaction(() => {
       const current = this.get(id);
-      if (patch.expected_updated_at !== undefined && current.updated_at !== patch.expected_updated_at) {
-        throw lingguangErrors.conflict("这条灵光已在别处修改，请重新打开后再编辑");
-      }
+      // D6 non-interference: single-user local saves use LWW; `expected_updated_at` is an optional observation baseline.
       if (current.status !== "inbox") throw lingguangErrors.invalid("丢掉的灵光不能再改");
       const body = patch.body !== undefined ? patch.body : current.body;
       const title = patch.title !== undefined ? (normalizeTitle(patch.title, body) || "未命名灵光") : current.title;
@@ -389,17 +387,13 @@ function fingerprint(...parts: string[]): string {
 }
 
 function normalizeTitle(value: string, body: string): string {
-  const title = value.trim();
-  if ([...title].length > 80) throw lingguangErrors.invalid("标题须为 1 到 80 个字");
-  if (title) return title;
-  const fallback = body.trim().split(/\r?\n/u)[0]?.trim() ?? "";
-  return [...fallback].slice(0, 80).join("");
+  // A title left empty becomes the body's whole first line (decision 91); the page shortens it only in display.
+  return value.trim() || (body.trim().split(/\r?\n/u)[0]?.trim() ?? "");
 }
 
 function normalizeChat(value: string): string {
   const text = value.trim();
   if (!text) throw lingguangErrors.invalid("先写下要接着说的话");
-  if ([...text].length > 2000) throw lingguangErrors.invalid("这句话须为 1 到 2000 个字");
   return text;
 }
 

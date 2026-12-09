@@ -127,12 +127,15 @@ test("scene-only plugin receives exact MCP configuration grants through existing
     await grant(management.disable);
     await assert.rejects(actions.invoke({ ...caller, project_id: "foreign-project" }, actionRef(management.disable), payload()));
     await assert.rejects(actions.invoke(caller, { ...actionRef(management.disable), provider_id: "foreign-provider" }, payload()));
-    await assert.rejects(actions.invoke(caller, actionRef(management.disable), { ...payload(), expected_revision: null }), { code: "actions.binding_changed" });
-    assert.equal(current()?.revision, revision);
+    // D6: stale caller expected_revision succeeds LWW; re-enable so the unload check below verifies state preservation.
+    await actions.invoke(caller, actionRef(management.disable), { ...payload(), expected_revision: null });
+    assert.equal(current()?.enabled, false);
+    await actions.invoke(caller, actionRef(management.enable), payload());
+    const afterReenable = current()!.revision;
     await runtime.stop(installed.install_id);
     assert.equal((await actions.discover(caller)).some(view => view.provider.provider_id === installed.plugin_id), false);
     assert.equal((await call(management.disable, payload())).result.isError, true);
-    assert.equal(current()?.revision, revision, "unloading removes generated actions, not original user configuration");
+    assert.equal(current()?.revision, afterReenable, "unloading removes generated actions, not original user configuration");
     await runtime.start(installed.install_id);
     assert.equal((await call(management.disable, payload())).result.isError, false);
     assert.equal(current()?.enabled, false);

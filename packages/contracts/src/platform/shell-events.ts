@@ -2,10 +2,10 @@ import type { ActionSubject } from "./action-subject.js";
 import type { InvalidateTarget, InvalidateTopic, PluginRefreshPolicy } from "./refresh.js";
 
 /**
- * Platform state a shell page shows: the Home's appearance, the sync status, and connection authorizations (a login a page is
- * waiting for ended, connected or not).
+ * Platform state a shell page shows: the Home's appearance, the sync status, connection authorizations (a login a page is
+ * waiting for ended, connected or not), live Assistant work / subtask updates, and discussion / cloud-IM updates.
  */
-export type PlatformShellTopic = "appearance" | "sync" | "connections";
+export type PlatformShellTopic = "appearance" | "sync" | "connections" | "assistant" | "cloud-im" | "discussion";
 
 /** Host-to-shell frames on the shared SSE stream. Only the shell sees partition and installation identities. */
 export type ShellEventFrame =
@@ -53,7 +53,6 @@ export interface PageRefreshScope {
   readonly origin_page: string;
   readonly activation: string;
   readonly partition_id: string | null;
-  readonly embedded: readonly string[];
   /** The specific manifest view rendered by this grant. A page without one still receives self. */
   readonly view?: { readonly view_id: string; readonly action?: { readonly capability_id: string }; readonly refresh?: PluginRefreshPolicy };
 }

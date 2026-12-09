@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import type { InvalidateTarget, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pptActions as actions, pptContentActions, PPT_ACTION_PERMISSIONS, PPT_CLIENT_FACTORY_SCRIPT, pptUiContribution, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { slideContent, type PptRecord } from "@molis-ai/molis-work-plugin-ppt/contract";
@@ -156,6 +157,23 @@ test("PPT outline: pasted Markdown becomes slides locally; the model path needs 
   assert.equal((await f.bound.invoke(actions.list, {})).ai_available, false);
 });
 
+test("PPT outline: only a deck the store left unnamed takes the outline's title, whatever its title says", async t => {
+  const f = await fixture(t);
+  const { presentation: unnamed } = await f.bound.invoke(actions.create, {});
+  assert.equal(unnamed.untitled, true);
+  // The page saves the whole draft, the title it read included: that keeps the deck unnamed.
+  const saved = await f.bound.invoke(actions.update, { id: unnamed.id, title: unnamed.title, description: "说明" });
+  assert.equal(saved.presentation.untitled, true);
+  assert.equal((await f.bound.invoke(actions.outline, { id: unnamed.id, text: "# 新标题\n## 一页" })).presentation.title, "新标题");
+  // A title the person typed, even one that reads like the default, is theirs.
+  const { presentation: lookalike } = await f.bound.invoke(actions.create, { title: unnamed.title });
+  assert.equal(lookalike.untitled, undefined);
+  assert.equal((await f.bound.invoke(actions.outline, { id: lookalike.id, text: "# 新标题\n## 一页" })).presentation.title, unnamed.title);
+  // Clearing the title makes a deck unnamed again.
+  const cleared = await f.bound.invoke(actions.update, { id: lookalike.id, title: "  " });
+  assert.equal(cleared.presentation.untitled, true);
+});
+
 test("PPT outline from a Pages document reads it through Pages' own actions with the caller's authority", async t => {
   const f = await fixture(t);
   const both = bindActionClient(f.client, () => ({ ...f.caller, permissions: [...new Set([...PPT_ACTION_PERMISSIONS, ...PAGES_ACTION_PERMISSIONS])] }));
@@ -223,6 +241,18 @@ test("RAC-1619 / C14: an outline preserves full deck title, slide title, bullets
   assert.equal(slide!.title, "页" + wide(100), "an outline keeps the full slide title");
   assert.deepEqual(slide!.bullets, bullets, "an outline keeps >12 bullets and full bullet text");
   assert.equal(slide!.notes, "注" + wide(2500), "an outline keeps the full speaker notes");
+});
+
+test("decision 91: an outline far past 20,000 characters lands whole, and each line's text keeps its Markdown characters", async t => {
+  const f = await fixture(t);
+  const { presentation } = await f.bound.invoke(actions.create, {});
+  const long = "长🟢".repeat(15_000);
+  const text = ["# **Q4** 回顾", "## snake_case_name 与 a*b", "- 见 [链接](https://example.invalid) 和 `code`", "- ~~删除线~~ " + long, "> 备注 _重点_"].join("\n");
+  assert.ok([...text].length > 20_000);
+  const outlined = (await f.bound.invoke(actions.outline, { id: presentation.id, text })).presentation;
+  assert.equal(outlined.title, "**Q4** 回顾");
+  assert.deepEqual([outlined.slides[0]!.title, outlined.slides[0]!.bullets, outlined.slides[0]!.notes],
+    ["snake_case_name 与 a*b", ["见 [链接](https://example.invalid) 和 `code`", "~~删除线~~ " + long], "备注 _重点_"]);
 });
 
 test("RAC-1883: the .pptx file name keeps 80 whole characters of the deck title, never half of one", async t => {
@@ -598,4 +628,30 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
   assert.ok(rowB, "deck B remains listed");
   rowB.dispatchEvent(new Event("click", { bubbles: true }));
   await waitUntil(() => titleInput.value === "演示 B", "deck B opened cleanly");
+});
+
+test("P1-34 plugins-05: denying only model:invoke on PPT in UPS still lets PPT start and serve list/create/update while refusing model-backed outline_ai", async t => {
+  const { host, createProject } = await openTestHome(t, {
+    host: { completeText: async () => "# AI 标题\n## 第一页\n- 要点一" },
+  });
+  const { reference: ref } = await createProject("PPT partial grant", ["ppt", "pages"]);
+  const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS };
+  // Ensure the project is closed before recording the explicit UPS deny so PPT starts fresh with only `model:invoke` denied.
+  await host.closeProject(ref);
+  await host.permissions!.service.patchToggle(
+    { principal: { kind: "human", entry: "workbench" }, project_id: ref.project_id },
+    { scope: { kind: "partition", partitionId: ref.project_id }, subjectKey: `plugin:${PPT_PLUGIN_ID}`, capability: capability.service("model:invoke"), enabled: false },
+  );
+  const client = host.actionClient(ref);
+  const { presentation } = await client.invoke(caller, actions.create, { title: "无模型演示" }) as { presentation: PptRecord };
+  assert.equal(presentation.title, "无模型演示");
+  const listed = await client.invoke(caller, actions.list, {}) as { items: PptRecord[] };
+  assert.deepEqual(listed.items.map(item => item.id), [presentation.id]);
+  const updated = await client.invoke(caller, actions.update, { id: presentation.id, title: "仍可编辑" }) as { presentation: PptRecord };
+  assert.equal(updated.presentation.title, "仍可编辑");
+  // Lazy per-use check must still refuse model-backed outline_ai while model:invoke is denied.
+  await assert.rejects(
+    () => client.invoke(caller, actions.outlineAi, { id: presentation.id, text: "整理成三页" }),
+    (error: unknown) => error instanceof ActionError && error.code === "actions.plugin_permission",
+  );
 });

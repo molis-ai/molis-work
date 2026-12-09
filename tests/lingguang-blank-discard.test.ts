@@ -597,49 +597,28 @@ async function titleKeptFrom(page: Awaited<ReturnType<typeof mounted>>, name: st
   return made()?.body.title as string | undefined;
 }
 
-test("RAC-1841 the 转为待办 button's title, taken from the body's first line, is cut at 80 characters, never half of one", async () => {
-  // 80 units would end on half of the 40th 🟢 (U+1F7E2, two units each). lingguang.create counts characters, 80 of them, and the workbench takes a title up to
-  // 200 units, so 80 characters (at most 160 units) arrive whole.
+test("RAC-1841 the 转为待办 button carries the whole first line as its title and the whole spark as its text (decision 91)", async () => {
   const page = await mounted([spark("OLD", "想法", "第一行")]);
   try {
     const button = page.part("[data-lingguang-todo]");
     await page.fire(click("[data-lingguang-id]", { lingguangId: "OLD" }));
-    await page.write({ title: "", body: "a" + "🟢".repeat(100) + "\n后面" });
-    assert.equal(button.dataset.contextTitle, "a" + "🟢".repeat(79), "the first line cut at 80 characters: 'a' and 79 🟢");
-    await page.write({ body: "🟢".repeat(80) + "尾" });
-    assert.equal(button.dataset.contextTitle, "🟢".repeat(80), "80 characters are 160 units, all kept");
+    await page.write({ title: "", body: "a" + "🟢".repeat(500) + "\n后面" });
+    assert.equal(button.dataset.contextTitle, "a" + "🟢".repeat(500), "the whole first line");
+    await page.write({ title: "ab", body: "第一行\n" + "🟢".repeat(5000) });
+    assert.equal(button.dataset.contextText, "ab\n第一行\n" + "🟢".repeat(5000), "the whole spark, past the old 3000-unit cut");
   } finally { page.restore(); }
 });
 
-test("RAC-1842 the 转为待办 button's text is cut at 3000 units and never ends on half of a character", async () => {
-  // The workbench takes this text up to 4000 units (apps/workbench/src/browser/plugin-frame/intake.ts:26), so the bound stays 3000 units, not 3000 characters (up to
-  // 6000 units, which it would cut again). Unit 3000 can fall between the two units of a 🟢 (U+1F7E2): that half is left out.
-  const page = await mounted([spark("OLD", "想法", "第一行")]);
+test("RAC-1843 a file's reading is kept as a spark under the reading's whole title", async () => {
+  const page = await mounted([], { reading: { text: "正文", title: "a" + "🟢".repeat(300) } });
   try {
-    const button = page.part("[data-lingguang-todo]");
-    await page.fire(click("[data-lingguang-id]", { lingguangId: "OLD" }));
-    const text = () => button.dataset.contextText!;
-    await page.write({ title: "ab", body: "x".repeat(5000) });
-    assert.deepEqual([text().length, text() === "ab\n" + "x".repeat(2997)], [3000, true], "plain text is cut at 3000 units");
-    await page.write({ body: "🟢".repeat(2000) });
-    assert.deepEqual([text().length, text() === "ab\n" + "🟢".repeat(1498)], [2999, true], "a cut between the two units of a 🟢 leaves that half out: 'ab', a line break and 1498 whole 🟢");
-    await page.write({ title: "abc" });
-    assert.deepEqual([text().length, text() === "abc\n" + "🟢".repeat(1498)], [3000, true], "a cut right after a whole 🟢 keeps all of it");
+    assert.equal(await titleKeptFrom(page, "笔记.md"), "a" + "🟢".repeat(300), "the whole title");
   } finally { page.restore(); }
 });
 
-test("RAC-1843 a file's reading is kept as a spark under the reading's own title cut at 80 characters, never half of one", async () => {
-  // The Host gives a title of up to 200 characters; a spark's title is at most 80. 80 units would end on half of the 40th 🟢.
-  const page = await mounted([], { reading: { text: "正文", title: "a" + "🟢".repeat(100) } });
-  try {
-    assert.equal(await titleKeptFrom(page, "笔记.md"), "a" + "🟢".repeat(79), "'a' and 79 🟢: 80 characters");
-  } finally { page.restore(); }
-});
-
-test("RAC-1844 a file's reading with no title of its own is kept under the file's name cut at 80 characters, never half of one", async () => {
-  // The name without its extension is 79 'a', a 🟢 and three more characters: unit 80 falls between the two units of the 🟢.
+test("RAC-1844 a file's reading with no title of its own is kept under the file's whole name without its extension", async () => {
   const page = await mounted([], { reading: { text: "正文" } });
   try {
-    assert.equal(await titleKeptFrom(page, "a".repeat(79) + "🟢尾尾尾.md"), "a".repeat(79) + "🟢", "79 'a' and the 🟢: 80 characters");
+    assert.equal(await titleKeptFrom(page, "a".repeat(79) + "🟢尾尾尾.md"), "a".repeat(79) + "🟢尾尾尾", "the whole name");
   } finally { page.restore(); }
 });

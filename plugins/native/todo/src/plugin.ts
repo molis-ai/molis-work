@@ -5,6 +5,7 @@ import type { PluginDefinition, PluginRouteRequest, PluginStartContext } from "@
 import { createTodoActionHandlers, todoActions } from "./actions.js";
 import { todoManifest } from "./manifest.js";
 import { todoOrganizeActions } from "./organize-actions.js";
+import { todoDateActions } from "./date-actions.js";
 import { todoSkills, todoPrompts } from "./roles.js";
 import { TODO_INSTRUCTIONS } from "./prompts.js";
 import { TodoStore, type TodoStores } from "./store.js";
@@ -18,7 +19,7 @@ import { todoUiContribution } from "./ui.js";
  */
 export function createTodoPlugin(): PluginDefinition {
   return { manifest: todoManifest, partitionSync: syncBindings, agent_prompts: todoPrompts, instructions: TODO_INSTRUCTIONS, methods: todoSkills, async start(context) {
-    for (const permission of todoManifest.permissions) context.requireGrant(permission.permission);
+    // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database;
     if (!database) throw new ActionError("actions.unredeemed", "宿主未提供待办库");
     const stores: TodoStores = {
@@ -61,6 +62,7 @@ function todoRoutes(context: PluginStartContext) {
     route(todoActions.batch, "todo.batch", fields),
     route(todoActions.revert, "todo.revert", fields),
     route(todoActions.dueReminders, "todo.reminders", ({ query }) => page(query)),
+    route(todoDateActions.read, "todo.dates.read", fields),
     route(todoOrganizeActions.list, "todo.organize.list", ({ query }) => ({ ...page(query), ...(query.status === "all" ? { status: "all" } : {}) })),
     route(todoOrganizeActions.get, "todo.organize.get", id),
     route(todoOrganizeActions.apply, "todo.organize.apply", identified),

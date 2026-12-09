@@ -328,8 +328,8 @@ const toolsOf = (content: CharacterRoleContent): Pick<CharacterOriginalEntry, "h
 export function normalizeMemberSections(values: Partial<SectionValue>): Partial<SectionValue> {
   const result: Partial<SectionValue> = {};
   if (values.work_style !== undefined) {
-    if (!values.work_style || typeof values.work_style.instructions !== "string" || values.work_style.instructions.length > 20_000) {
-      throw characterErrors.invalid("角色指令最多 20000 字符");
+    if (!values.work_style || typeof values.work_style.instructions !== "string") {
+      throw characterErrors.invalid("角色指令须为文字");
     }
     result.work_style = { instructions: values.work_style.instructions };
   }

@@ -478,7 +478,10 @@ test("unknown Runtime scene exposes actual configuration targets and preserves o
     await service.bind(context, value, { provider_id: target.provider_id, expected_revision: null });
     assert.equal(current()?.title, "实际客户反馈规则"); assert.equal(current()?.href, "/real-settings");
     assert.equal(current()?.function.provider_id, provider.provider_id);
-    await assert.rejects(service.bind(context, value, { provider_id: target.provider_id, expected_revision: null }), { code: "actions.binding_changed" });
+    // D6: a caller supplying a stale expected_revision succeeds LWW (while intra-request TOCTOU below is still enforced).
+    const beforeStale = current()!.revision!;
+    await service.bind(context, value, { provider_id: target.provider_id, expected_revision: null });
+    assert.notEqual(current()?.revision, beforeStale);
     needsActivation = true;
     const activationCaller = { ...context, permissions: [...context.permissions, "notes:activate"] };
     await setInstallGrant(runtime, installed.install_id, "notes:activate", true);
@@ -506,14 +509,13 @@ test("unknown Runtime scene exposes actual configuration targets and preserves o
     await service.bind(context, value, latest);
     assert.equal(current()?.enabled, true);
     const pause = { ...current()!, enabled: false };
-    await assert.rejects(service.bind(context, pause, { ...latest, expected_revision: "concurrent-edit" }), { code: "actions.binding_changed" });
     await assert.rejects(service.bind(context, pause, { ...latest, before_write: () => {
       db.prepare("UPDATE config SET revision = 'edit-during-pause' WHERE id = 'real-slot' AND revision = ?").run(pause.revision!);
     } }), { code: "fixture.conflict" });
     assert.equal(current()?.revision, "edit-during-pause");
     assert.equal(current()?.enabled, true);
-    await service.bind(context, pause, latest);
-    assert.equal(current()?.enabled, false);
+    await service.bind(context, pause, { ...latest, expected_revision: "concurrent-edit" });
+    assert.equal(current()?.enabled, false, "D6: stale caller revision succeeds LWW once no concurrent edit races inside the call");
     repository.save({ ...runtime.get(installed.install_id), grants: [] });
     assert.equal((await service.targets(context, fn))[0]!.availability.available, false);
     await runtime.stop(installed.install_id);

@@ -32,19 +32,19 @@ type Edit = { title: string; body: string; domain_id?: string | null };
 type MaterialRef = { id: string; revision: number };
 type AiInput = { material_ids?: string[]; material_refs?: MaterialRef[]; question?: string; domain_id?: string };
 type Workspace = Page<Summary> & { context_complete: boolean; domains: readonly Domain[]; sources: readonly Source[]; drafts: readonly Omit<Draft, "body" | "references">[]; ai_available: boolean; ai_runtime: string | null; ai_unavailable_reason: string | null; limits: typeof COGNIA_LIMITS };
-const aiFields = { question: { ...s.id, maxLength: 2000 }, domain_id: s.text };
+const aiFields = { question: { ...s.text, minLength: 1 }, domain_id: s.text };
 export const cogniaActions = {
   workspace: define<Filters & PageRequest, Workspace>("workspace.get", "读取 Cognia 知识库", "按搜索词、领域和来源读取资料摘要、领域、来源及待审阅草稿", "query", objectSchema({ ...pageFields, query: { ...s.text, maxLength: 500 }, domain_id: s.text, source_id: s.text }, []), objectSchema({ items: arraySchema(s.summary), next_cursor: pageFields.cursor, context_complete: { type: "boolean" }, domains: arraySchema(s.domain), sources: arraySchema(s.source), drafts: arraySchema(s.draftSummary), ai_available: { type: "boolean" }, ai_runtime: nullableSchema(s.text), ai_unavailable_reason: nullableSchema(s.text), limits: objectSchema(Object.fromEntries(Object.keys(COGNIA_LIMITS).map(key => [key, s.integer]))) })),
   search: define<Filters & PageRequest & { query: string }, Page<Summary>>("material.search", "搜索 Cognia 资料", "只读搜索已导入知识，按游标返回匹配资料的固定版本与正文前 600 字符；不读取任意路径", "query", objectSchema({ ...pageFields, query: { ...s.id, pattern: "\\S" }, domain_id: s.text, source_id: s.text }, ["query"]), objectSchema({ items: arraySchema(s.summary), next_cursor: pageFields.cursor })),
   read: define<{ id: string; revision?: number }, ReturnType<CogniaStore["detail"]>>("material.get", "读取 Cognia 资料", "读取当前或指定固定版本、原文、链接及来源引用；指定版本在当前资料删除后仍可读取", "query", s.readInput, s.detail),
   download: define<{ id: string; revision?: number }, { data: string; filename: string; mime: string }>("material.download", "下载 Cognia 原始文件", "返回指定资料版本的原始字节 Base64、文件名及 MIME；内容是不可信资料", "query", s.readInput, objectSchema({ data: s.text, filename: s.text, mime: s.text })),
-  createDomain: define<{ name: string }, { domain: Domain }>("domain.create", "新建知识领域", "创建领域；同名领域返回原有身份", "local_write", objectSchema({ name: { ...s.id, maxLength: 120 } }), objectSchema({ domain: s.domain })),
-  updateDomain: define<{ id: string; name: string }, { domain: Domain }>("domain.update", "重命名知识领域", "修改原领域名称，保留资料引用", "local_write", objectSchema({ id: s.id, name: { ...s.id, maxLength: 120 } }), objectSchema({ domain: s.domain })),
+  createDomain: define<{ name: string }, { domain: Domain }>("domain.create", "新建知识领域", "创建领域；同名领域返回原有身份", "local_write", objectSchema({ name: { ...s.text, minLength: 1 } }), objectSchema({ domain: s.domain })),
+  updateDomain: define<{ id: string; name: string }, { domain: Domain }>("domain.update", "重命名知识领域", "修改原领域名称，保留资料引用", "local_write", objectSchema({ id: s.id, name: { ...s.text, minLength: 1 } }), objectSchema({ domain: s.domain })),
   deleteDomain: define<{ id: string }, { deleted: true }>("domain.delete", "删除知识领域", "将原领域资料、来源和草稿转为未分类；保留资料版本，移除该领域待提交预览", "destructive", objectSchema({ id: s.id }), s.deleted),
-  updateSource: define<{ id: string; name: string }, { source: Source }>("source.update", "重命名导入来源", "修改导入来源显示名称；手工与知识库内置来源不可修改", "local_write", objectSchema({ id: s.id, name: { ...s.id, maxLength: 200 } }), objectSchema({ source: s.source })),
+  updateSource: define<{ id: string; name: string }, { source: Source }>("source.update", "重命名导入来源", "修改导入来源显示名称；手工与知识库内置来源不可修改", "local_write", objectSchema({ id: s.id, name: { ...s.text, minLength: 1 } }), objectSchema({ source: s.source })),
   deleteSource: define<{ id: string }, { deleted: true }>("source.delete", "删除导入来源", "删除来源及当前资料和预览；保留已引用的固定资料版本", "destructive", objectSchema({ id: s.id }), s.deleted),
   createMaterial: define<Edit, { material: Material }>("material.create", "新建手工资料", "在原知识库保存一份手工文本资料，建立第一个版本", "local_write", objectSchema(s.materialInput, ["title", "body"]), objectSchema({ material: s.material })),
-  updateMaterial: define<Edit & { id: string; etag?: string }, { material: Material }>("material.update", "修改知识资料", "修改资料并新增版本；导入的资料改后标为本机已改，再次导入时保留本机版本", "local_write", objectSchema({ id: s.id, etag: { ...s.id, pattern: '^[a-f0-9]{64}$' }, ...s.materialInput }, ["id", "title", "body"]), objectSchema({ material: s.material })),
+  updateMaterial: define<Edit & { id: string; etag?: string }, { material: Material; previous: Material }>("material.update", "修改知识资料", "修改资料并新增版本（默认以最后写入为准并返回修改前版本供撤销，etag 仅作可选观察基线）；导入的资料改后标为本机已改，再次导入时保留本机版本", "local_write", objectSchema({ id: s.id, etag: { ...s.id, pattern: '^[a-f0-9]{64}$' }, ...s.materialInput }, ["id", "title", "body"]), objectSchema({ material: s.material, previous: s.material })),
   deleteMaterial: define<{ id: string }, { deleted: true }>("material.delete", "删除当前资料", "删除当前资料，已保存的固定版本引用仍有效", "destructive", objectSchema({ id: s.id }), s.deleted),
   preview: define<ImportInput, { preview: Preview }>("import.preview", "预览文件导入", "校验上传的原始文件 Base64 并保存导入预览；locator 仅用于来源标识，不读取本机路径", "local_write", objectSchema({ ...s.importFields, files: s.files, locator: s.text }, ["kind", "name", "files"]), objectSchema({ preview: s.preview })),
   scan: define<{ grant_id: string; path: string }, Scan>("directory.scan", "读取已授权的本机资料目录", "读取人在 Host 里授权过的目录下的相对路径；跳过符号链接、隐藏及不支持的文件，遵守文件与批次大小限制", "query", objectSchema({ grant_id: { ...s.id, maxLength: 200 }, path: { ...s.id, maxLength: 2000 } }, ["grant_id", "path"]), objectSchema({ locator: s.text, name: s.text, files: s.files }), ["directory:read"], true, undefined, undefined, ["user"]),
@@ -90,7 +90,11 @@ export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHand
     bind(cogniaActions.updateSource, (input, caller) => ports.write(caller, store => ({ source: store.renameSource(input.id, input.name) }))),
     bind(cogniaActions.deleteSource, (input, caller) => ports.write(caller, store => { store.deleteSource(input.id); return { deleted: true }; })),
     bind(cogniaActions.createMaterial, (input, caller) => ports.write(caller, store => ({ material: store.createMaterial(input) }))),
-    bind(cogniaActions.updateMaterial, (input, caller) => ports.write(caller, store => ({ material: store.updateMaterial(input.id, input,input.etag) }))),
+    bind(cogniaActions.updateMaterial, (input, caller) => ports.write(caller, store => {
+      const previous = store.read(input.id);
+      const material = store.updateMaterial(input.id, input, input.etag);
+      return { material, previous };
+    })),
     bind(cogniaActions.deleteMaterial, (input, caller) => ports.write(caller, store => { store.deleteMaterial(input.id); return { deleted: true }; })),
     bind(cogniaActions.preview, (input, caller) => ports.write(caller, store => ({ preview: store.preview({ ...input, locator: input.locator ?? "upload" }) }))),
     bind(cogniaActions.scan, (input, caller) => ports.scan(input.grant_id, input.path, caller.signal)),

@@ -190,7 +190,8 @@ function parseCapability(args: Record<string, unknown>): CapabilityArgs {
  * into it; the call is refused with the capability's contract instead, as any other input that does not match it.
  */
 function gatewayInput(view: ActionView, args: CapabilityArgs): unknown {
-  if (args.beside.length) throw new ActionError("actions.input_invalid", `输入不符合能力合同：${args.beside.join(", ")} written beside the capability's identity, not inside input`);
+  if (args.beside.length) throw new ActionError("actions.input_invalid", `输入不符合能力合同：${args.beside.join(", ")} written beside the capability's identity, not inside input`,
+    { text_key: "common.error.invalid" });
   return capabilityInput(view, args.input);
 }
 
@@ -389,7 +390,7 @@ function gatewayToolDefinitions(timeoutMs: number) {
     tool(DELIVERY_TOOLS.report, DELIVERY_REPORT.description, DELIVERY_REPORT.input, "external_send"),
     tool(MEMORY_TOOLS.remember, "Store a preference, project background, fact summary, or experience the person explicitly asked to keep as reference data (not standing project rules, procedures, or one-off choices). What they ask to keep is kept, a password included; erase-from-memory takes a passage out again. Pass expires_at for time-limited items and replaces to supersede an existing memory id. Report what was actually saved, its scope, or that it stayed a pending suggestion.",
       { type: "object", required: ["text", "scope", "said"], properties: {
-        text: { type: "string", description: "What to keep. Recorded directly as the person's own words only when it matches one whole message they sent in this work verbatim (case, width, whitespace, quote style, and one trailing period may differ); any rewrite or summary becomes a suggestion awaiting approval." },
+        text: { type: "string", description: "What to keep. When it appears verbatim (case, width, whitespace, quote style and one trailing period may differ) inside exactly one message the person sent in this work, that whole message is recorded directly as their own words, never a cut piece; a rewrite, or text found in none or in several of their messages, becomes a suggestion awaiting approval." },
         scope: { type: "string", enum: ["personal", "project", "character"], description: "personal: all their work; project: this project only; character: work carried by the current Character only." },
         said: { type: "string", description: "The person's exact message this rests on (pointer only; verified against the Host's saved copy)." },
         kind: { type: "string", enum: ["preference", "convention", "fact", "experience"], description: "preference | convention (reference practice, not a project rule) | fact | experience. Default: preference (personal) or convention (project)." },

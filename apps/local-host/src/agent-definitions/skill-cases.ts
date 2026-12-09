@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { rollbackPreservingError, type openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
-import { SKILL_CASES_MAX, skillErrors, type SkillCase, type SkillCaseFields, type SkillLineage } from "@molis-ai/molis-work-contracts/services/skills";
+import { type SkillCase, type SkillCaseFields, type SkillLineage } from "@molis-ai/molis-work-contracts/services/skills";
 
 // The known answers of the person's own Skills and the sources of their copies (specs/skill-packs/authoring-path-design.md §3): two
 // tables of the Agent definitions store, read and written only here. The Skill itself is the scope's package of own Skills, which the
@@ -60,8 +60,8 @@ export class SkillCaseStore {
   }
 
   /**
-   * Adds a known answer, or changes one of the owner's own; `missing` when `case_id` is not the owner's. The count is checked where it is
-   * written, and so is the owner: `assertOwner` runs inside the write, so a Skill removed while the caller waited gets no answer.
+   * Adds a known answer, or changes one of the owner's own; `missing` when `case_id` is not the owner's.
+   * `assertOwner` runs inside the write, so a Skill removed while the caller waited gets no answer.
    */
   putCase(owner: string, fields: SkillCaseFields, caseId: string | undefined, assertOwner: () => void): SkillCase | "missing" {
     return this.transaction(() => {
@@ -71,7 +71,6 @@ export class SkillCaseStore {
           .run(fields.title, fields.task, fields.material ?? null, fields.expected, caseId, owner);
         return Number(changed.changes) === 1 ? this.cases(owner).find(item => item.case_id === caseId)! : "missing";
       }
-      if (this.cases(owner).length >= SKILL_CASES_MAX) throw skillErrors.case_invalid(`一个技能至多 ${SKILL_CASES_MAX} 个已知答案`, { field: "case_id" });
       const id = `case-${randomUUID()}`;
       this.db.prepare("INSERT INTO skill_cases(case_id,owner_ref,title,task,material,expected,created_at) VALUES (?,?,?,?,?,?,?)")
         .run(id, owner, fields.title, fields.task, fields.material ?? null, fields.expected, this.now().toISOString());

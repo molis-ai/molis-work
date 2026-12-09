@@ -29,8 +29,8 @@ function renderDrawer(): string {
       <div class="mw-form__body mw-scroll roles-drawer__body">
         <section class="roles-dsec" aria-labelledby="roles-way-title">
           <div class="roles-dsec__head"><h3 id="roles-way-title">${uiText("workbench.roles.way")}</h3><span data-character-way-state></span></div>
-          <label class="roles-field" data-character-title-field><span class="roles-field__k">${uiText("workbench.characters.name")}</span><input class="mw-input" data-character-title maxlength="120" autocomplete="off" placeholder="${uiText("workbench.roles.name-example")}"></label>
-          <label class="roles-field"><span class="mw-sr-only">${uiText("workbench.roles.way")}</span><textarea class="mw-input" data-character-instructions maxlength="20000" rows="7" placeholder="${uiText("workbench.roles.way-placeholder")}"></textarea></label>
+          <label class="roles-field" data-character-title-field><span class="roles-field__k">${uiText("workbench.characters.name")}</span><input class="mw-input" data-character-title autocomplete="off" placeholder="${uiText("workbench.roles.name-example")}"></label>
+          <label class="roles-field"><span class="mw-sr-only">${uiText("workbench.roles.way")}</span><textarea class="mw-input" data-character-instructions rows="7" placeholder="${uiText("workbench.roles.way-placeholder")}"></textarea></label>
         </section>
         <section class="roles-dsec" aria-labelledby="roles-tools-title">
           <div class="roles-dsec__head"><h3 id="roles-tools-title">${uiText("workbench.roles.tools")}</h3><span data-character-tools-state></span></div>

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { AgentReviewQueue, createPrologueNodeAdapter, type PrologueModelConfiguration } from "@molis-ai/molis-work-service-agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /**
  * The person's model controls on a round (specs/prologue-adoption §4.3): a reasoning effort goes out on every model call
@@ -59,7 +60,7 @@ async function fixture(t: import("node:test").TestContext, models: Record<string
     return reply(body, requests.length);
   }, "/route/");
   const routed = (configuration: PrologueModelConfiguration | undefined) => configuration && { ...configuration, endpoint: loopback + configuration.endpoint.slice("https://".length) };
-  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.model-controls-test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
+  const open = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.model-controls-test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async selection => routed(models[selection?.model_id ?? "small"]) ?? null,
     resolveCredential: ref => `secret-of-${ref}` });
   const adapter = await open();

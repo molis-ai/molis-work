@@ -4,7 +4,6 @@ import { type ScheduleJobRecord, type ScheduleRegisterInput, type ScheduleWakeup
 import type { ScheduleTaskDatabase } from "./tasks.js";
 import { isScheduleJobNotFound, scheduleErrors } from "./error.js";
 import { SCHEDULE_PLUGIN_ID } from "./manifest.js";
-import { jobTitle } from "./job-title.js";
 
 export const SCHEDULE_REMINDER_WAKEUP = "schedule.reminder.wakeup";
 const DAY = 86_400_000;
@@ -104,13 +103,13 @@ export function createScheduleReminders(options: {
     add(identity: ReminderIdentity, input: ReminderInput): { reminderId: string } {
       const now = options.now?.() ?? Date.now(), repeat = input.repeat ?? "none", due = reminderDueAt(input.at, now);
       if (!["none", "daily", "weekly"].includes(repeat)) throw scheduleErrors.job_invalid("未知的提醒重复方式", undefined, { key: "schedule.error.repeat-unknown" });
-      if (typeof input.text !== "string" || !input.text.trim() || [...input.text].length > 200) throw scheduleErrors.job_invalid("提醒文字需要 1 到 200 字", undefined, { key: "schedule.error.reminder-text-length" });
+      if (typeof input.text !== "string" || !input.text.trim()) throw scheduleErrors.job_invalid("请写下提醒文字", undefined, { key: "schedule.error.reminder-text-missing" });
       return db.transaction(() => {
         const descriptor = authorize(identity);
         makeRoomForReminder(db, schedule, identity.pluginId);
         const id = randomUUID();
         const job = schedule.register({ plugin_id: SCHEDULE_PLUGIN_ID, capability_id: SCHEDULE_REMINDER_WAKEUP, object_ref: id,
-          title: jobTitle(input.text), due_at: due, recurrence: repeat === "none" ? { kind: "once" } : { kind: "interval", interval_ms: repeat === "daily" ? DAY : 7 * DAY } });
+          title: input.text, due_at: due, recurrence: repeat === "none" ? { kind: "once" } : { kind: "interval", interval_ms: repeat === "daily" ? DAY : 7 * DAY } });
         saveNewScheduleReminder(db, { id, projectId: options.projectId, pluginId: identity.pluginId, installationId: identity.installationId,
           pluginTitle: descriptor.title, link: descriptor.link, text: input.text, jobId: job.job_id, jobOwner: SCHEDULE_PLUGIN_ID, repeat, at: due });
         return { reminderId: id };

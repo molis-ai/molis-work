@@ -125,7 +125,6 @@ function guardedContextCatalog(catalog: Parameters<Parameters<LocalWebCatalogRun
     unbindRuntimeContext: input => { check(); return catalog.unbindRuntimeContext(input); },
     rejectRuntimeContextSuggestion: input => { check(); return catalog.rejectRuntimeContextSuggestion(input); },
     createProjectAndBindRuntimeContext: input => { check(); return catalog.createProjectAndBindRuntimeContext(input, check); },
-    deleteProject: input => { check(); return catalog.deleteProject(input); },
   };
 }
 

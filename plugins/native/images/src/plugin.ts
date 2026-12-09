@@ -13,7 +13,7 @@ import { imagesUiContribution } from "./ui.js";
 export function createImagesPlugin(): PluginDefinition {
   const services = new WeakMap<Parameters<PluginDefinition["start"]>[0], ImagesService>();
   return { manifest: imagesManifest, partitionSync: syncBindings, async start(context) {
-    context.requireGrant("storage:private");
+    // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const { database, ownerFiles, imageGeneration, background, personSettings, due, ui } = context.services ?? {};
     if (!database || !ownerFiles || !imageGeneration || !background || !personSettings) throw new ActionError("actions.unredeemed", "宿主未提供图片运行服务");
     const connections = new ImagesConnections(personSettings);

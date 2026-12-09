@@ -128,19 +128,17 @@ test("RAC-1034 W6-02 BL-755 a project's supervisor keeps uninstall, restarts a l
     await noModel();
 
     // POLICY 7.8, install means grant: a Host-build plugin holds every permission its Manifest declares. An installation whose record lost
-    // one (only the Runtime's own grant() can do that now) is refused that read, and the next start of the Host build puts it back. Since
-    // batch 109 no check before the start refuses it: Pages' start reaches the read it lacks and is refused there (a crash, the system's stop).
+    // one (only the Runtime's own grant() can do that now) is refused that read, and the next start of the Host build puts it back. P1-34
+    // (#2836): the start no longer checks every grant up front, so Pages starts; the read it lacks is refused where it is used.
     const narrowedGrants = pagesInstall.grants.filter(permission => permission !== "pages:read");
     const reopened = await pagesAt.platform();
     await reopened.runtime.stop(pagesInstall.install_id);
     reopened.runtime.grant(pagesInstall.install_id, narrowedGrants);
-    await assert.rejects(reopened.runtime.start(pagesInstall.install_id), { code: "plugin.grant_denied" });
-    assert.equal(await answer(pages.titles(served.web, pagesAt.routes, pagesAt.call)), "503 actions.plugin_unavailable", "Pages: nothing of the narrowed installation answers its read");
+    await reopened.runtime.start(pagesInstall.install_id);
+    assert.equal(await answer(pages.titles(served.web, pagesAt.routes, pagesAt.call)), "400 plugin.grant_denied", "Pages: the narrowed installation's read is refused where it is used");
     const person = await served.host.localPersonContext(project.reference);
     const isRead = (view: { provider: { plugin_id?: string }; capability_id: string }) => view.provider.plugin_id === pages.plugin_id && view.capability_id === "pages.list";
     assert.equal((await served.host.actionClient(project.reference).discover(person)).some(isRead), false, "the person's actual directory hides a read that this installation does not hold");
-    // Inspection keeps the same caller: the installation that did not start published no action, so not even the withdrawn read is there.
-    assert.equal((await served.host.inspectActions(person, project.reference)).some(isRead), false, "a refused start publishes nothing to inspect");
     await served.shut();
     served = await serve(home);
     scheduleAt = viewOf(served, project, schedule); pagesAt = viewOf(served, project, pages);

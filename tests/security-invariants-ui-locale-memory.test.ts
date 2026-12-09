@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createLocaleMemory, UI_LOCALE_FILE } from "../horizontal/appearance/dist/locale-memory.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -173,4 +174,27 @@ test("S-ui-locale-memory FSS-20 a commit waiting for its body cannot survive rev
   assert.ok([0, 403].includes(await finished), "the revoked transport must close or refuse");
   assert.equal(readUiLocale(f.home), null);
   assert.equal(existsSync(join(f.home, UI_LOCALE_RELATIVE_PATH)), false);
+});
+
+test("locale-memory tolerates schema_version 2 and unknown fields without reporting errors", () => {
+  const home = mkdtempSync(join(os.tmpdir(), "locale-memory-v2-"));
+  try {
+    const target = join(home, UI_LOCALE_RELATIVE_PATH);
+    mkdirSync(join(home, "config"), { recursive: true });
+    writeFileSync(target, JSON.stringify({ schema_version: 2, locale: "ja", written_by: "future-version" }));
+    assert.deepEqual(UI_LOCALE_FILE.parse({ schema_version: 2, locale: "ja", extra: true }), { locale: "ja" });
+    const errors: unknown[] = [];
+    const memory = createLocaleMemory(home, {
+      defaultLocale: "zh",
+      isSupported: (v): v is "zh" | "en" | "ja" => v === "zh" || v === "en" || v === "ja",
+      readFailed: (_file, error) => errors.push(error),
+      writeFailed: () => {},
+      writeSucceeded: () => {},
+    });
+    assert.equal(memory.read(), "ja");
+    assert.equal(memory.lastUsed(), "ja");
+    assert.deepEqual(errors, []);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
 });

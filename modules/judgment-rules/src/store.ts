@@ -4,7 +4,6 @@ import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import {
   FUNCTIONS_DEFAULT_MODEL,
-  FUNCTIONS_MAX_SAMPLES,
   type JudgmentRuleDraftPatch,
   type JudgmentRuleRecord,
   type JudgmentRuleSample,
@@ -213,9 +212,6 @@ export class FunctionsStore {
   addSample(id: string, input: { label?: string; input: string }): JudgmentRuleRecord {
     return this.immediate(() => {
       const current = this.require(id);
-      if (current.samples.length >= FUNCTIONS_MAX_SAMPLES) {
-        throw functionsErrors.invalid(`每个函数最多 ${FUNCTIONS_MAX_SAMPLES} 条样例`);
-      }
       const sample: JudgmentRuleSample = {
         id: crypto.randomUUID(),
         label: normalizeSampleLabel(input.label, current.samples.length),
@@ -322,7 +318,7 @@ export class FunctionsStore {
 
 function readSamples(value: unknown): JudgmentRuleSample[] {
   if (value === undefined) return [];
-  if (!Array.isArray(value) || value.length > FUNCTIONS_MAX_SAMPLES) throw functionsErrors.invalid("样例无效");
+  if (!Array.isArray(value)) throw functionsErrors.invalid("样例无效");
   return value.map((item, index) => {
     const sample = item as Partial<JudgmentRuleSample> | null;
     if (!sample || typeof sample.id !== "string" || !sample.id || typeof sample.input !== "string"

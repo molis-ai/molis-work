@@ -10,6 +10,7 @@ import { APPEARANCE_READ_PERMISSION, APPEARANCE_WRITE_PERMISSION, appearanceSele
   type UiAppearanceApplyInput, type UiAppearanceSelection } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { APPEARANCE_HOME_TABLES, createAppearanceOwner, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
+import { isSelection } from "../horizontal/appearance/dist/state.js";
 import { ensureStorageSpace, personalStorageSpace, registerHomeTables, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 
 registerHomeTables(APPEARANCE_HOME_TABLES);
@@ -285,4 +286,13 @@ test("F-horiz-runtime-33 C-09 a personal-space write keeps ActionError and Abort
   assert.deepEqual(JSON.parse(after.selection_json!), baseline);
   assert.equal(before?.sync_json, null);
   assert.notEqual(after.sync_json, null, "the personal space's journal is written in the same transaction as the value");
+});
+
+test("appearance isSelection tolerates unknown extension fields", () => {
+  assert.equal(isSelection({
+    skin: { id: "paper", revision: 1, future_skin_hint: "x" },
+    font: { policy: "follow-skin", future_font_hint: 2 },
+    mono: null,
+    future_root_field: true,
+  }), true);
 });

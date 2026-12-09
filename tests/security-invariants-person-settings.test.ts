@@ -203,3 +203,17 @@ test("F-horiz-runtime-36 sync apply upgrades an existing non-portable row to por
     assert.equal(settingsA.get(person, INSTALL, portableDecl, "mode"), null);
   });
 }));
+
+test("PersonSettings set succeeds without expected_revision and with stale expected_revision", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "person-settings-local-cas-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const personSettings = openPersonSettings(dir);
+  t.after(() => personSettings.close());
+  const psCaller: ActionCallContext = {
+    actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], project_id: null,
+  };
+  const psDecl: PluginPersonSettingsDeclaration = { keys: [{ key: "theme", kind: "preference", portable: true }] };
+  const psOwner = { install_id: "inst-1", plugin_id: "plugin-1" };
+  assert.equal(personSettings.set(psCaller, psOwner, psDecl, "theme", "light").revision, 1);
+  assert.equal(personSettings.set(psCaller, psOwner, psDecl, "theme", "dark", { expected_revision: 0 }).revision, 2);
+});

@@ -777,7 +777,7 @@ test("the gate judges the text against the messages the Host saved when it gives
     // Already kept above from a cut of the same message: the same memory, still theirs.
     assert.ok(result.outcome === "written" || result.outcome === "duplicate", text);
     assert.deepEqual([result.memory?.source, result.memory?.basis], ["said", "explicit"], text);
-    assert.equal(result.memory!.evidence[0]!.text, message.trim().slice(0, 200));
+    assert.equal(result.memory!.evidence[0]!.text, message.trim(), "their message whole, however long (decision 90)");
     assert.match(result.memory!.origin, /你说：“/);
   }
 
@@ -945,6 +945,10 @@ test("what is kept as theirs is the message as they wrote it, not the model's ve
   const long = `A${" ".repeat(300)}B${" ".repeat(200)}C`;
   const written = await memory.write(work(4), { scope: "personal", text: "a b c", said: "x" }, { originals: [long] });
   assert.deepEqual([written.outcome, written.memory?.text], ["written", long]);
+  // Decision 90: what is shown as their words is their words whole: the evidence, the provenance and the recent change carry no cut of it.
+  assert.deepEqual(written.memory!.evidence.map(item => item.text), [long]);
+  assert.ok(written.memory!.origin.endsWith(`你说：“${long}”`));
+  assert.equal((await memory.changes(person(), { scope: "personal" })).find(item => item.change_id === written.change_id)?.reason, `你说：“${long}”`);
   assert.deepEqual((await memory.list(person(), { scope: "personal" })).items.map(item => item.text).sort(), [long, "Reply in Chinese only."].sort());
 });
 

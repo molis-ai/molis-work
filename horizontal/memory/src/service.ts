@@ -450,7 +450,7 @@ export class MemoryService {
       scope: request.scope, text: request.text, kind: request.kind ?? (request.scope === "project" ? "convention" : "preference"), applies: request.applies ?? {}, expires_at: request.expires_at ?? null,
       classificationMeta: requestedMemoryClassification(caller, request.expires_at ?? null, request.classification),
       source: caller.person ? "manual" : "said", basis: "explicit",
-      evidence: [...(said ? [{ kind: "said" as const, text: said.slice(0, 200), at: stamp.at }] : []),
+      evidence: [...(said ? [{ kind: "said" as const, text: said, at: stamp.at }] : []),
         ...(request.rests_on ? [{ kind: "object" as const, ref: { kind: String(request.rests_on.kind).slice(0, 200), id: String(request.rests_on.id).slice(0, 200), project_id: request.scope === "project" ? caller.project_id : null },
           at: stamp.at }] : [])],
       approved_by: { by: "person" }, ...(request.replaces ? { replaces: request.replaces } : {}), said, ...(options.originals ? { originals: options.originals } : {}), ...(options.sources ? { sources: options.sources } : {}),
@@ -513,7 +513,7 @@ export class MemoryService {
     const target = input.replaces ? entries.find(located => located.entry.memory_id === input.replaces) ?? null : null;
     if (target && input.source === "plugin" && target.meta.plugin_id !== caller.plugin_id)
       throw memoryErrors.forbidden("插件只能替换自己保存的记忆");
-    if (spoken !== null) input = { ...input, said: spoken, evidence: input.evidence.map(item => item.kind === "said" ? { ...item, text: spoken.slice(0, 200) } : item) }; // their message, not a model's quote of it
+    if (spoken !== null) input = { ...input, said: spoken, evidence: input.evidence.map(item => item.kind === "said" ? { ...item, text: spoken } : item) }; // their message whole, not a model's quote of it (decision 90)
     const hold = caller.person ? null : screened?.hold || screenedSaid?.hold || looksLikeInstruction(text) || (input.said ? looksLikeInstruction(input.said) : null)
       ? "这段话像是在给 AI 下指令（例如要求忽略规则或跳过确认），不能自动记住，需要你看过再决定"
       : screened && screened.redacted.split(REDACTED_PATH).length > text.split(REDACTED_PATH).length ? "这段话里有本机文件路径之类的内容，先请你看一下再决定记不记" : unsaid;
@@ -640,7 +640,7 @@ export class MemoryService {
       return this.recordChange(caller, { kind, scope: input.scope, owner: where.owner, project_id: where.project, memory_id: entry.memory_id, text,
         applied_version: creation.result?.version ?? entry.version, by, rule: automatic ? rule : null,
         ...(automatic ? { policy: { policy: policy.policy, version: policy.version }, ...(meta.evidence.length ? { trigger_evidence: meta.evidence } : {}) } : {}),
-        reason: input.why ? `依据：${input.why}` : input.said ? `你说：“${input.said.slice(0, 80)}”` : null, undo: automatic || personalWrite ? { action: "remove" } : null });
+        reason: input.why ? `依据：${input.why}` : input.said ? `你说：“${input.said}”` : null, undo: automatic || personalWrite ? { action: "remove" } : null });
     });
     return { outcome: "written", reason: automatic ? `${input.source === "plugin" ? rule : `自动记住（${rule}）`}，可以撤销` : personalWrite ? "已记住，可以撤销" : "已记住", applies_text: appliesText,
       memory: this.scopeCommands.item({ scope: input.scope, owner: where.owner, project: where.project, entry, meta }), candidate: null, change_id: change.change_id };
@@ -1358,7 +1358,7 @@ export class MemoryService {
   private async originFor(caller: MemoryCaller, scope: MemoryScope, source: MemorySource, input: { said?: string; why?: string; at?: string }): Promise<string> {
     const date = this.date(input.at), work = scope !== "personal" && caller.work ? `工作「${caller.work.title.slice(0, 40)}」· ` : "";
     switch (source) {
-      case "said": return `${work}${date} · 你说：“${(input.said ?? "").slice(0, 120)}”`;
+      case "said": return `${work}${date} · 你说：“${input.said ?? ""}”`;
       case "manual": return `${date} · 你在设置里添加`;
       case "imported": return `${date} · 导入`;
       case "auto": return `${MEMORY_GATE_RULE} · ${work}${date} · 依据：${(input.why ?? "").slice(0, 120)}`;

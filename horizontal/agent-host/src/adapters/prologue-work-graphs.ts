@@ -74,13 +74,22 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
    * the round's attempt on the same step at the same moment, so a conflict is read again: only a step that ended or
    * moved on meanwhile is left alone.
    */
-  const endAs = async (graph: string, nodeId: string, generation: number, type: TerminalRunState, note: string) => {
+  const endAs = async (graph: string, nodeId: string, generation: number, type: TerminalRunState, note: string, assertCurrent?: () => void) => {
     const ref = boardRef(graph);
+    const withdrawn = () => {
+      if (!assertCurrent) return false;
+      try { assertCurrent(); return false; } catch { return true; }
+    };
     for (let tries = 0; ; tries++) {
+      if (withdrawn()) return;
       const node = runtime.boards.get(ref).nodes.find(one => one.id === nodeId);
       if (!node || ENDED.includes(node.state) || node.generation !== generation || node.assignee?.kind !== "session") return;
       // A step handed back to the work's session by a restart is ready again: under way first, then ended.
-      if (node.state === "ready") await runtime.boards.transition({ ref, nodeId, to: "running", scope: { node: nodeId, generation } });
+      if (node.state === "ready") {
+        if (withdrawn()) return;
+        await runtime.boards.transition({ ref, nodeId, to: "running", scope: { node: nodeId, generation } });
+      }
+      if (withdrawn()) return;
       try {
         await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId, by: undefined, session: node.assignee, atMs: Date.now(),
           note, to: type === "completed" ? "succeeded" : type === "failed" ? "failed" : "cancelled", scope: { node: nodeId, generation } });
@@ -164,11 +173,11 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
       else if (step.state === "needs-reconciliation") await runtime.boards.transition({ ref, nodeId: ROOT, to: "ready" });
       return { board: at.board, node: ROOT };
     },
-    /** A round on a work's graph ended: a part's step ends the same way; the work's root stays open. */
-    ended(run: ExactRef<"run">, type: TerminalRunState): void {
+    /** A round on a work's graph ended: a part's step ends the same way; the work's root stays open. Rechecks `assertCurrent` before writing (`C-09`). */
+    ended(run: ExactRef<"run">, type: TerminalRunState, assertCurrent?: () => void): void {
       const at = runtime.boards.attemptOf(run);
       if (!at || at.node === ROOT) return;
-      void isWorkGraph(at.board.id).then(work => work ? endAs(at.board.id, at.node, at.generation, type, `这一轮结束：${type}`) : undefined)
+      void isWorkGraph(at.board.id).then(work => work ? endAs(at.board.id, at.node, at.generation, type, `这一轮结束：${type}`, assertCurrent) : undefined)
         .catch(error => { if (!NOT_OURS.includes(codeOf(error))) failed(error, at.board.id, at.node); });
     },
     /**

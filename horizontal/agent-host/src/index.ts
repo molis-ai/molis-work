@@ -178,6 +178,8 @@ export interface AgentStartAuthority {
   disposeDispatch?(): void;
   /** Persistent owner fence, synchronous with an approval save or SDK answer. */
   assertBeforeDispatch?(): void;
+  /** Aborted synchronously on caller revocation or plugin disable to stop the live SDK run immediately (`C-09`). */
+  revocationSignal?: AbortSignal;
   /** Told as the round is handed to the runtime, after every check made before the hand-off (`AgentStartExecution.handing`). */
   handing?(): void;
   /** Stable work identity resolved by the protected work owner. The request carries no such authority. */
@@ -558,7 +560,7 @@ export class AgentHost implements AgentHostApi {
         ...(compaction ? { compaction } : {}), ...(endingReview ? { ending_review: { prompt: endingReview } } : {}),
         host_tools: hostTools,
       },
-    }, { beforeStart, assertBeforeStart, beforeDispatch, assertBeforeDispatch, disposeDispatch, ...(authority.handing ? { handing: authority.handing } : {}),
+    }, { beforeStart, assertBeforeStart, beforeDispatch, assertBeforeDispatch, disposeDispatch, ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
       ...(workspace === "business" && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
         { role_id: role.role_id, execution, host_tools: hostTools, character }, request).subagentGateway } : {}),
       ...(delegation ? { delegation: structuredClone(delegation) } : {}),

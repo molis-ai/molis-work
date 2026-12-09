@@ -50,6 +50,7 @@ export const SHELF_HOME_ROUTES = [
   { route_id: "shelf.material.save", method: "POST", path: "/items/:item_id/project-material", max_body_bytes: WRITE_BYTES },
   { route_id: "shelf.edit", method: "POST", path: "/items/:item_id/edit", max_body_bytes: WRITE_BYTES },
   { route_id: "shelf.job", method: "POST", path: "/jobs", max_body_bytes: WRITE_BYTES },
+  { route_id: "shelf.job.read", method: "GET", path: "/jobs/:job_id" },
   { route_id: "shelf.job.cancel", method: "POST", path: "/jobs/:job_id/cancel", max_body_bytes: WRITE_BYTES },
   { route_id: "shelf.clipboard", method: "POST", path: "/clipboard", max_body_bytes: WRITE_BYTES },
   { route_id: "shelf.clipboard.delete", method: "POST", path: "/clipboard/:clip_id/delete", max_body_bytes: WRITE_BYTES },

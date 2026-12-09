@@ -1,57 +1,105 @@
-# Publishes the roadmap claim board (issue #1743) as a static file, so the public
-# progress page at molis-ai.github.io/molis-work does not depend on the shared,
-# per-IP limit of the unauthenticated GitHub API.
-#
-# The issue's title and body are never interpolated into a command: they only
-# reach disk as JSON written by the script.
-
-name: Roadmap board sync
+name: Roadmap panorama
 
 on:
-  issues:
-    types: [edited]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'specs/post-anticorruption-roadmap/**'
+      - 'tooling/roadmap-panorama/**'
+      - '.github/workflows/roadmap-board-sync.yml'
+  push:
+    branches: [main]
+    paths:
+      - 'specs/post-anticorruption-roadmap/**'
+      - 'tooling/roadmap-panorama/**'
+      - '.github/workflows/roadmap-board-sync.yml'
+  schedule:
+    # Refresh the open PR evidence even when the roadmap itself has not changed.
+    - cron: '17 * * * *'
   workflow_dispatch:
 
-permissions:
-  contents: write
-  issues: read
+permissions: {}
 
-# A later edit replaces a run that is still waiting, so the last write has the
-# newest body. A run in progress is left to finish.
 concurrency:
-  group: roadmap-board-sync
+  group: roadmap-panorama-${{ github.event.pull_request.number || 'publish' }}
   cancel-in-progress: false
 
 jobs:
-  sync:
-    if: github.event_name == 'workflow_dispatch' || github.event.issue.number == 1743
+  build:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
-      # Pinned: this job holds a write token, and gh-pages is pushed without review.
-      # Changing the script means changing this hash, which goes through a PR.
       - uses: actions/checkout@v6
         with:
-          ref: db6a671053776b808bae3f28fa3cfa713cfd5d6b
-          path: pages
+          # A queued or retried event must always use the latest merged inputs.
+          ref: ${{ github.event_name == 'pull_request' && github.sha || 'main' }}
           persist-credentials: false
-      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
-          ref: board-data
-          path: board
-      - name: Write board.json
+          node-version: 24.15.0
+      - name: Read open pull requests
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 -I pages/tools/board_json.py board/board.json
-      - name: Commit if changed
-        working-directory: board
         run: |
-          git add board.json
-          if git diff --cached --quiet; then
-            echo "board.json is unchanged"
-            exit 0
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&base=main&per_page=100" \
+            --jq '.[] | {number,title,branch:.head.ref,login:.user.login,isDraft:.draft}' > "$RUNNER_TEMP/open-prs.jsonl"
+      - name: Generate and check the site
+        run: |
+          sh tooling/roadmap-panorama/render.sh "$RUNNER_TEMP/open-prs.jsonl" "$RUNNER_TEMP/site"
+          python3 -B -m unittest discover -s tooling/roadmap-panorama -p 'test_*.py'
+          PANORAMA_HTML="$RUNNER_TEMP/site/index.html" node --test tooling/roadmap-panorama/status.test.cjs
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: panorama
+          path: ${{ runner.temp }}/site/index.html
+          if-no-files-found: error
+          retention-days: 2
+
+  publish:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pages: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: gh-pages
+      - uses: actions/download-artifact@v4
+        with:
+          name: panorama
+          path: ${{ runner.temp }}/panorama
+      - name: Publish the verified HTML and request a Pages build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp "$RUNNER_TEMP/panorama/index.html" index.html
+          git add -- index.html
+          if ! git diff --cached --quiet; then
+            git -c user.name='github-actions[bot]' \
+                -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+                commit -m 'Refresh roadmap panorama'
+            git push origin HEAD:gh-pages
           fi
-          git -c user.name="github-actions[bot]" \
-              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-              commit -m "Update roadmap board"
-          git push origin HEAD:board-data
+          # Pushes made with GITHUB_TOKEN do not automatically trigger branch Pages builds.
+          # A retry after a successful push must also recover a missing or failed deployment.
+          pages_head=$(git rev-parse HEAD)
+          latest=$(gh api "repos/$GITHUB_REPOSITORY/pages/builds/latest" --jq '[.commit,.status] | join(" ")')
+          if [ "$latest" != "$pages_head built" ]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" >/dev/null
+          fi
+          for attempt in $(seq 1 40); do
+            status=$(gh api "repos/$GITHUB_REPOSITORY/pages/builds/latest" --jq '[.commit,.status] | join(" ")')
+            case "$status" in
+              "$pages_head built") exit 0 ;;
+              "$pages_head errored") echo "Pages build failed for $pages_head" >&2; exit 1 ;;
+            esac
+            sleep 8
+          done
+          echo "Timed out waiting for Pages to build $pages_head" >&2
+          exit 1

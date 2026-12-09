@@ -52,6 +52,8 @@
 
 [BL-plugin-library-recursive-query](backlog/BL-plugin-library-recursive-query.md) 记把递归查询照拒（S-59）从项目库扩到插件自己的 Home 库与分区库，所有插件同一条。
 
+[BL-hardcoding-remediation](backlog/BL-hardcoding-remediation.md) 记写死与不灵活逻辑整改（插件一条路、截断与上限、结构化输出、时间与地区、一份事实一个主人等 8 组），方案见 [hardcoding-remediation](hardcoding-remediation/spec.md)。
+
 第 113 批收口完成后集中优化波的架构清理项见 [BL-post113-giant-unit-refactor-and-pr-advisory](backlog/BL-post113-giant-unit-refactor-and-pr-advisory.md)（巨型类与超长客户端函数拆分及非阻断 PR 增量提醒）、[BL-post113-local-host-slimming-and-narrow-exports](backlog/BL-post113-local-host-slimming-and-narrow-exports.md)（`apps/local-host` 瘦身与拆 `export *` 窄入口）及 [BL-post113-platform-plugin-names-and-reload-cleanup](backlog/BL-post113-platform-plugin-names-and-reload-cleanup.md)（清零剩余平台点名插件与工作台非语言切换 `location.reload()` 改局部刷新）。
 
 ### 状态与状态机

@@ -169,6 +169,43 @@ CI 中能挡合并的三大阻断命令与当前 8 项健康护栏（按[决定 
 | **`L5-15`** | `horizontal/observation/src/report.ts`、`writer.ts` | 64 MiB 磁盘容量 + 90 天滚动清理（无每日条数顶） | 共享观测库磁盘防爆 |
 | **`L5-16`** | `apps/local-host/src/native-plugin-http.ts` 及同步 JSON 路由 | 本地同步缓冲 JSON 请求体 256 KiB | 宿主派发前整包缓冲内存护栏 |
 
+### 4.6 写死与不灵活逻辑：谁说了算就由谁定
+
+**什么算写死**：换一个插件、语言、时区、模型、端口、项目类型或数据量，就得改代码或会悄悄出错的逻辑。整改方案、逐条盘点与分批见 [`specs/hardcoding-remediation/spec.md`](../../specs/hardcoding-remediation/spec.md)。
+
+**按归属取值，不在代码里替主人定**：
+
+| 规则 | 不要 | 改成 |
+| --- | --- | --- |
+| **R1 平台不分插件出身** | 平台读 `shippedParts()` / `PLATFORM_PLUGIN_REGISTRATIONS` / `BUILTIN_PLUGIN_*` / `builtinPluginBy*` 决定行为；`manifest.kind === "native"` 当「自带」；在提示词、JSON 预设、正则、合同枚举里写插件名或 UUID | 经统一插件目录读该分区全部生效 Manifest（自带、外装、创作台同一条路），只认 `plugin_uuid`；装卸启停经事件失效 |
+| **R2 量由调用方定，截断要说出来** | 平台写死业务条数、字数、轮次、并发、保留期；超时强杀调用方没要求的工作；`slice` / `LIMIT` 后不留痕迹 | 请求字段或 Manifest 声明预算，不声明就不计时（参照 `PluginModelRequest.timeout_ms`）；列表用游标分页；给模型的长文本用统一截断标记并附可读回的引用 |
+| **R2′ 本人输入一字不改** | 本人打的字在存储、发给模型、交给别的插件、以「你说的」显示前被截断、剥前缀或改写 | 原样保存与传递；超长按结构处理（改为材料引用、分页） |
+| **R3 判断交给模型，算数交给代码** | 解析模型自由文本（剥代码块、扫大括号、取首行）；手调权重与阈值做业务判断；只认拉丁字母和汉字的私有分词 | 插件传 `output` schema、平台模块用 `structured`；检索候选走存储层全文索引，相关性交给模型；代码只算条数、预算与日期 |
+| **R4 自己写的事存字段** | 用显示文案、`label`、默认标题、`error.message` 当身份或状态；把「未命名…」这类显示文字存进数据 | 存 `key` / `kind` / `code` / `untitled` 等字段，显示时 `t(key)`（与词表一节同源） |
+| **R5 一个事实一个主人** | 在第二处复制文件类型、跳过目录、服务、站点、浏览器列表、回环判断、端口号 | 查主人的口：`platform/loopback`、`homeHostUrl()`、材料提取登记、集成目录、外部工具登记 |
+| **R6 语言与地区由运行时决定** | `lang === "zh"` 二元分支；三语内联表默认 `zh`；`toISOString().slice(0,10)` 当「今天」；写死时区、`+08:00`、周一开头、`zh-CN` | `t()` 与语言包；本地日期与地区工具；回落用 `DEFAULT_WEB_LOCALE`；模型可见文字英文单份 + `reply_language`（第 127 批） |
+| **R7 环境变量只给开发和测试** | 环境变量悄悄覆盖本人在界面上的选择；部署配置缺失时回落到 `dev` | 只在开发与测试档位生效；部署档位缺失时报错（`C-02` / `C-06` 的环境净化清单需要点名密钥名，保留） |
+
+```ts
+// BAD：平台只认构建里带的插件，外装插件声明的页面路由 404
+return matchDeclaredPageRoute(shippedParts().map(entry => entry.manifest), url.pathname, url.searchParams);
+
+// BAD：悄悄截断，助理以为看全了调用点
+const lines = list.slice(0, 50).map(describeLocation);
+
+// GOOD：分区内所有生效插件一条路；列表交回游标与省略数
+return matchDeclaredPageRoute(effectivePluginManifests(partition), url.pathname, url.searchParams);
+return { items: page.items, next_cursor: page.next_cursor, omitted: page.omitted };
+```
+
+**R8 保留的写死逐处注明**：守 `C-xx`、`L5-xx`（平台常量须在 [§4.5 登记表](#45-平台常量--cl5-依据登记表a7)有依据）、第三方固定格式兜底、单向否决、目录数据（模型模板、集成端点）、有决定出处的产品预设、`C-10` 进程内信任，可以保留；每处旁边一行注释写明属于哪种。
+
+**评审与测试**：
+
+- PR「开工前检查」逐处列出本 PR 新增或保留的写死值（`文件:行 → R8 哪种`），没有写「无」。违反本节归入单轮聚焦评审第 ④ 类硬阻断（[批次执行手册第六节](../../specs/post-anticorruption-roadmap/reference/batch-runbook.md)）。
+- 测行为并加「换场景」用例：装一个声明同样字段的外装插件、界面切到 `ja` 且 `TZ=America/Los_Angeles`、数据超过一页、模型回复多带一段说明文字。不写锁死具体数值或清单的脆测（三不写）。
+- 不加扫描源码正则的机械门禁（三不写第 ③ 条）；审查可用方案附录 B 的「写死逻辑审查 Prompt」。
+
 ---
 
 ## 5. 类型、静态质量与测试防腐

@@ -64,6 +64,7 @@ CI 里能挡合并的检查只剩守 `C-01..C-12` 或防真实损毁的护栏（
 
 - 页面里跨模块的 DOM `CustomEvent` 在 `packages/contracts/src/platform/dom-events.ts` 登记，与发它的代码同一个改动（[UI Platform](../platform/UI-PLATFORM.md#页面里的事件与状态归属)）。
 - 不加兼容标记与历史格式读取（`legacy`、`compat`、`backfill`），开发前阶段零迁移（[合同变更流程](CONTRACT-CHANGES.md)第 3 节）。
+- 不写死该由别人定的事：平台不按插件出身分支、不定业务上限、不悄悄截断、不改本人输入、不抠模型自由文本、不复制别人的清单与地址、不写死语言与时区；保留的写死值逐处注明属于哪种例外，并在 PR 里列出（[防腐规范 §4.6](CODE-QUALITY-AND-ANTICORRUPTION.md#46-写死与不灵活逻辑谁说了算就由谁定)）。
 - 改公开 API（contracts 子路径、插件 SDK、包的 `./contract`）在 PR 里写对调用方的影响；不再有 API 快照要刷新。
 - 内核核心不导入情境排序，情境排序保持纯函数（[`packages/kernel/README.md`](../../packages/kernel/README.md)）。
 - 动作输入用 `InferActionInput<typeof schema>` 推导，不新增处理器输入 `as` 强转。

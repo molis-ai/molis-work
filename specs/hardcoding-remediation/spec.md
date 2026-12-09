@@ -1,0 +1,401 @@
+# 写死与不灵活逻辑整改方案（Hardcoding Remediation）
+
+状态：方案已定（第 9 节 Q1–Q4 已于 2026-12-08 拍板，Q5 待定），按第 7 节分批开工。
+- 盘点基于 main `55c2e7b63e`（2026-12-08），2026-12-09 按 main `9dfc41a4cd` 与在途 PR 对账；
+- 行号以盘点提交为准，开工前按 Step 0 以实码复核；
+- 逐条清单见 [inventory.md](inventory.md)，待办登记见 [BL-hardcoding-remediation](../backlog/BL-hardcoding-remediation.md)。
+
+验收编号：不适用（本文是整改总方案，验收落在各子 PR 自己的测试与第 10 节复查）。
+需求维护：Claude（本会话）。类型：底层与架构（主）、横向能力、多个插件。
+前置与关系：是[决定 89](../post-anticorruption-roadmap/reference/decisions.md)「词表只守安全底线与必要兜底」的扩展——把同一条思路从「词表」推广到所有写死逻辑。
+
+## 白话说明
+
+**这件事做什么。** 系统里有很多「换个场景就得改代码，或者悄悄出错」的写法：只对自带插件生效的路径、平台替插件定死的条数和时长、悄悄截断的数据、只认中文和北京时间的逻辑、插件自己从模型的回复里抠 JSON、同一份清单在十几处各写一份。这份方案把它们按「谁说了算」归位，补上缺的几个平台能力，定下以后的写法，并在改的同一个 PR 里删掉旧代码。
+
+**解决什么问题。** 外装插件拿不到自带插件的待遇（声明的页面打不开、观测登记不生效、同步来的项目永远显示「缺插件」）；助理和用户看到的内容被悄悄截掉而不自知；日文用户拿到中文提示词，美洲用户晚上看到的是「明天」；加一个新模型、新来源、新端口都要改好几处代码。
+
+**做完能看到什么。** 用户：外装插件和自带插件一样好用；长内容不再悄悄少一截，要么给全、要么告诉你还剩多少；不同语言、不同时区都对。开发者：平台只认 Manifest，不认插件出身；要模型判断就传 schema；上限由调用方或用户定；同一份事实只写一处。
+
+**不在本方案里（已有归属）。**
+
+| 已有归属 | 覆盖内容 |
+| --- | --- |
+| 词表整改 PR #2796、#2797、#2798、#2799、#2800、#2810、#2824 | 记忆触发词、待办日期、自动化推荐关键词、复查关键词、计划步骤前缀、停止原因、编码续轮标记、审查卡按中文标签认目标 |
+| 「批次外 4 处」清理会话 | 「能力执行失败」类别、连接器按报错原文重试、「部分资源未读取」、「未命名演示稿」 |
+| [第 127 批](../post-anticorruption-roadmap/reference/batches/127.md)（[提示词治理](../prompt-governance/spec.md)） | 提示词英文单份、删 `body_by_locale`、`reply_language` 单点注入、`model_description`、内联三语提示词、`ui-error-words` 三语转译 |
+| [BL-post113-platform-plugin-names-and-reload-cleanup](../backlog/BL-post113-platform-plugin-names-and-reload-cleanup.md) | `platform-plugin-names.json` 剩余点名清零、workbench 非语言切换的 `location.reload()` |
+
+本方案第 7 节 G 组只列 127 批**没有写到**的模型可见文本，建议并入 127 的范围，不另开批。
+
+**113.3 整改中已合或在途、与本方案重叠的（2026-12-09 对账）。** 这些 PR 合入后复核，没改干净的回到本方案对应组：
+
+| PR | 覆盖本方案的 |
+| --- | --- |
+| #2802（已合） | 插件设置页与观测登记改读运行时 Manifest（原 A1 观测、A4 设置页） |
+| #2801 | 分区插件宿主与项目插件判定认外装包（A2 可达性的一部分） |
+| #2809 | 产物类型与链接种类按 `(plugin_uuid, id)` 区分（P1 的一部分） |
+| #2808（已合） | 删 `refreshShell`（`location.reload()` 例外） |
+| #2815（已合） | 平台墙钟强杀：VCS、来源拉取、连接器 CLI、起草、图像、推理（C3 大部分；MCP 传输与连接器动作的 30 秒不在其中） |
+| #2793 | 桌面操控不可逆判定改为 AI 风险判断 |
+| #2821、#2825 | 复查改看结构化信号；记忆学习去掉关键词门 |
+
+## 1. 现状（盘点摘要）
+
+四个方向的完整清单与逐条出处见[附录 A](#附录-a盘点清单)。这里只给数字。
+
+| 类别 | 规模 | 最典型的一处 |
+| --- | --- | --- |
+| 自带插件独有的路径 | local-host 约 130 处、workbench 约 47 处引用编译期登记表；`shippedParts()` 19 个文件，其中约一半只读自带插件 | `page-routes.ts:10` 只按自带插件匹配页面路由，外装插件声明的页面 404 |
+| 两套插件身份 | 7 处「短 key 或 UUID」双查 | `builtinPluginByProjectKey(k) ?? builtinPluginByManifestId(k)` |
+| 悄悄截断 | 约 15 处 `slice(0,N)` / `slice(-N)` / `LIMIT N`，无标记、无游标 | `assistant-inputs.ts:167` 材料截 4000 字、整条截 2 万字 |
+| 平台替插件定的上限与强杀 | 约 10 处业务上限、约 12 处固定超时 | `prologue-run-start.ts:34` 合同只要 ≥1，主机拒绝 >100 轮 |
+| 插件抠模型的自由文本 | 8 处 | 插件模型合同只有 `"text" \| "json"`，传不了 schema |
+| 时间与地区 | 「今天」按 UTC 算 6 处；`+08:00` 示例 5 处；周一开头 2 处 | `work-records/common.ts:64` |
+| 一份事实多处写 | 文件类型、跳过目录清单约 13 份；本地域名后缀 5 份；回环判断 5 处；端口 4173 字面量 6 处；服务列表 6 处 | `apps/server/src/main.ts:34` 默认连 4173，宿主端口回退后连错 |
+| 手调权重与只认拉丁字母加汉字的分词 | 5 处私有排序 | 记忆召回 `service.ts:173`，日文假名、韩文切不出词 |
+| 环境变量悄悄改行为 | 3 处 | `TYPESAFE_API_KEY` 覆盖用户在界面选的连接 |
+
+## 2. 总原则：每件事归位到「谁说了算」
+
+判断标准只有一句：**换一个插件、语言、时区、模型、端口、项目类型或数据量，如果就得改代码或会悄悄出错，就是写死。**
+
+| 这件事 | 由谁说了算 | 平台做什么 | 不准 |
+| --- | --- | --- | --- |
+| 插件有什么、要什么 | 插件的 Manifest，按 `plugin_uuid` 识别 | 读**所有生效插件**的 Manifest，一条路 | 只读编译期登记表；按出身分支 |
+| 多少、多久、几轮 | 调用方的请求、插件的 Manifest，或用户设置 | 只守 `L5` 物理底线；不设上限时不计时 | 平台写死业务上限；悄悄截断 |
+| 是不是、像不像、配不配 | 模型，输出结构化 schema | 传 schema、校验、交回结构化值；代码只算数 | 正则抠自由文本；手调权重做业务判断 |
+| 系统自己做过什么 | 写入时就存的字段 | 读字段，显示时 `t(key)` | 先写一句话再读回来当状态 |
+| 一个事实 | 它唯一的主人（[SSOT 矩阵](../../docs/SSOT-MATRIX.md)） | 主人提供查询口，其他人只查 | 复制一份清单自己维护 |
+| 语言、时区、地区格式 | 运行时：界面语言、`reply_language`、本人或系列的时区 | 统一的本地日期与地区工具 | `zh` 默认、UTC 当本地、`+08:00`、写死 `zh-CN` |
+
+## 3. 后续开发规范（新增手册条文）
+
+已随本方案的文档 PR 写入[防腐规范 §4.6「写死与不灵活逻辑」](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#46-写死与不灵活逻辑谁说了算就由谁定)（词表一节随 #2800 合入）。手册里是精简版，下面是完整说明。每条写法都是「禁止 → 改为 → 例外」，并配错误与正确写法的代码对照。
+
+**R1 平台不分插件出身。**
+- 禁止：平台代码直接读 `shippedParts()`、`PLATFORM_PLUGIN_REGISTRATIONS`、`BUILTIN_PLUGIN_*`、`builtinPluginBy*` 来决定行为；用 `manifest.kind === "native"` 当「自带」；在提示词、JSON 预设、正则、合同枚举里写插件名或 UUID。
+- 改为：一律经统一插件目录（P1）读生效 Manifest；平台只认 `plugin_uuid`。
+- 例外：生成登记表本身；`C-10` 进程隔离；只在界面显示的 `official` 标签。
+
+**R2 量由调用方定，截断必须说出来。**
+- 禁止：平台写死业务条数、字数、轮次、并发、保留期上限；超时强杀调用方没要求的工作；`slice` 后不留痕迹。
+- 改为：请求字段或 Manifest 字段声明预算；不声明就不计时（参照 `PluginModelRequest.timeout_ms` 的写法：不填就没有自己的时钟）；列表用游标分页；给模型的长文本用 P4 的统一截断标记，附可读回的引用。
+- **本人输入一字不改**（用户 2026-12-09 要求）：本人打的字在存储、发给模型、交给别的插件、以「你说的」显示时，不截断、不剥前缀、不改写。超长时按结构处理（改为材料引用、分页），不悄悄截短；只在显示时缩短、全文一键可见的，另行提出，不自行假定。
+- 例外：`L5` 物理与 DoS 底线（写明是哪一条）；`C-xx` 安全底线。
+
+**R3 判断交给模型，算数交给代码。**（决定 89 的延伸）
+- 禁止：解析模型自由文本（剥代码块、扫大括号、取首行、正则抓「Score: N」）；手调权重和阈值做业务判断；私写只认拉丁字母和汉字的分词。
+- 改为：插件用 `output: { schema }`（P2），平台模块用 `structured`；检索候选走存储层全文索引（P10），相关性交给模型挑；代码只负责条数、预算和日期推算。
+
+**R4 自己写的事存字段。**（词表一节已有，这里补两种常见形态）
+- 禁止：用显示文案、`label`、默认标题、`error.message` 当身份或状态；把「未命名…」这类显示文字存进数据。
+- 改为：存 `key`、`kind`、`code`、`untitled: true` 等字段，显示时 `t(key)`。
+
+**R5 一个事实一个主人。**
+- 禁止：在第二处复制文件类型、跳过目录、服务列表、站点列表、浏览器列表、回环判断、端口号、厂商环境变量名。
+- 改为：查主人提供的口（P6、P7、P8、P9）。
+
+**R6 语言与地区由运行时决定。**
+- 禁止：`lang === "zh"` 二元分支；三语内联表默认 `zh`；`toISOString().slice(0,10)` 当「今天」；写死时区、`+08:00`、周一开头、`zh-CN` 或 `en-US`；按地区写死服务（搜索引擎、字幕语言）。
+- 改为：`t()` 与语言包；统一的本地日期与地区工具（P5）；回落用 `DEFAULT_WEB_LOCALE`，不写死 `zh`。
+- 模型可见文本按 127 批：英文单份 + `reply_language`。
+
+**R7 环境变量只给开发和测试用。**
+- 禁止：环境变量悄悄覆盖用户在界面上的选择；部署配置缺失时回落到 `dev`。
+- 例外：`C-02` / `C-06` 的环境净化清单需要点名密钥名，保留。
+- 改为：环境变量只在开发与测试档位生效；部署档位缺失时报错（fail closed）。
+
+**R8 保留的写死逐处注明。**
+- 每处保留的写死值或清单旁写一行注释，标明属于哪种：`C-xx` / `L5-xx` / 第三方固定格式兜底 / 单向否决 / 目录数据 / 产品预设（附决定编号）。
+
+**评审与测试要求。**
+- PR 模板「开工前检查」新增一项：逐处列出本 PR **新增或保留**的写死值（`文件:行 → 属于 R8 哪种`），没有就写「无」。
+- 写进批次执行手册第六节的「六类硬阻断」第 ④ 类（不干涉原则）。评审子代理照这张清单检查，可直接用盘点时那段「写死逻辑审查 Prompt」，见附录 B。
+- 测试测行为，并加一条「换场景」用例：
+  - 装一个外装插件，声明同样的字段；
+  - 界面切到 `ja`，`TZ=America/Los_Angeles`；
+  - 数据量超过一页；
+  - 模型回复多带一段说明文字。
+- **不写**锁死具体数值或清单的测试，**不加**扫描源码的正则门禁（违反「三不写」）。现有 `platform-plugin-names` 门禁不改。
+
+**同步入口（已随同一个 PR 落地）。** `AGENTS.md` 第二节「插件大一统」一条加一句；`DEVELOPMENT-REQUIREMENTS.md` 评审规矩；PR 模板；批次执行手册第六节第 ④ 类；`molis-plugin-dev` Skill 与 `molis-prologue-ai` Skill 的 Good vs Bad 表（英文）。
+
+## 4. 代码边界：谁可以知道什么
+
+| 层 | 可以知道 | 不可以知道 |
+| --- | --- | --- |
+| `packages/contracts` | 协议词、Manifest 字段、`L5` 数值、回环与地址的唯一来源 | 插件名、厂商名（`C-02` 净化清单除外）、以插件命名的枚举（如 `coding-basics`） |
+| `packages/plugin-sdk` | 合同、给插件用的通用工具（本地日期、分页、schema 输出） | 宿主内部实现、具体插件 |
+| `apps/local-host` 与 `horizontal/*`、`modules/*`（平台） | 生效 Manifest（经 P1）、安全底线、用户设置 | 插件出身（除 `C-10` 与显示标签）、插件名与 UUID、业务上限 |
+| `horizontal/agent-host` | 唯一的 `@prologue/sdk` 消费方；模型请求形状；工具标签 | 具体插件；中文工具标签与中文指引（改英文，归 127） |
+| `horizontal/prompts`（127 新建） | 全部模型可见的平台文字，英文单份 | 界面文案 |
+| `apps/workbench` | 宿主在运行时下发的插件目录与界面声明 | 编译期的自带插件目录（`BUILTIN_PLUGIN_CATALOG` 只能当首屏占位，不能当事实） |
+| `plugins/official-integrations` | 具体站点、服务与厂商的接入（含 B 站、小红书抓取） | ——（宿主不再内置站点抓取） |
+| 插件 | 自己的业务、上限、刷新策略、提示词 | 别的插件的来源种类与业务词（如 Inbox 抄 Feed 的组织来源集合，Todo 枚举里写 `lingguang`） |
+
+**仍可保留的「自带」差别，只有两种：**
+1. 进程内代码（`C-10` 的信任边界），例如进程内客户端工厂、同步的代码绑定。前提是同一能力对所有插件都有声明式路径。
+2. 安装确认环节。自带插件随构建「已经确认过」，外装插件在安装时确认；确认之后，两者待遇相同。这和[瘦身与统一权限规范](../slimming-and-unified-permissions/spec.md)里用户裁定的第 69、74、133 条方向一致。
+
+## 5. 平台能力：要补的原语
+
+每项都写明主人、合同变化和消费方。标 ★ 的是 Wave 0 薄合同（<200 行），先合，后面的波才能并行。
+
+| 编号 | 能力 | 主人 | 合同 / 接口 | 取代什么 |
+| --- | --- | --- | --- | --- |
+| **P1** | **统一插件目录**：`effectivePluginManifests(partition)` 返回该分区所有生效插件（自带、外装、创作台）的 Manifest，按 `plugin_uuid` 去重，装、卸、启、停时发 `plugin.changed` 失效事件；workbench 从宿主下发的目录读 | `apps/local-host` 的 `plugin-registry`（与 `installedArtifacts.effective` 合并） | 内部接口；workbench 的目录载荷走现有页面数据通道 | 19 处 `shippedParts()`、`artifact-type-registry.ts:154` 与 `onboarding-takers.ts:37` 里各写一份的「自带 + 外装合并」、`BUILTIN_PLUGIN_REGISTRY` 双查 |
+| **P1b** | **单一身份**：平台只认 `plugin_uuid`；`project_plugin_id` 短 key 只留给生成登记表和人看的路径段 | `contracts/modules/projects` | ★ 字段语义收窄，原地改全部消费者（零兼容） | 7 处双查链 |
+| **P2** | **插件模型 schema 输出**：`PluginModelRequest.output` 改为 `"text" \| { schema, name }`，宿主原样转成 `structured` | `contracts/platform/plugin-model.ts` → `host-complete-text.ts` | ★ 合同改字段，`"json"` 直接替换（零兼容） | 8 处剥代码块、扫大括号、取首行 |
+| **P3** | **预算声明面**：服务请求带 `timeout_ms` / `max_*`（不填则不计时、不设上限）；插件级默认放 Manifest `limits`；助理级放用户设置 | 各服务主人；Manifest 归 `contracts/platform/plugin-manifest` | ★ Manifest 增可选 `limits` | VCS 10 秒 / 120 秒、MCP 30 秒、起草 120 秒、来源拉取 15 秒、写入检查 60 秒上限、100 轮上限 |
+| **P4** | **截断即告知**：统一的 `{ items, next_cursor, omitted? }` 分页约定（扩展现有 `action-subjects` 的 `truncated` + `next_cursor`）；给模型的长文本用 agent-host 一个函数加统一标记（英文，含被省略的量和可读回的引用） | `contracts/platform` + `horizontal/agent-host` | ★ 约定与一个工具函数 | 约 15 处静默 `slice` / `LIMIT` |
+| **P5** | **本地日期与地区工具**：`localDate(tz?)`、`weekStart(locale)`（`Intl.Locale.getWeekInfo` 加回落）、按 `reply_language` 排序的语言偏好 | `packages/plugin-sdk`（提升 `todo/src/dates.ts:localDate`） | 新导出 | 6 处 UTC「今天」、2 处周一开头 |
+| **P6** | **地址唯一来源**：`platform/loopback` 增 `isLocalOnlyHostname`、`loopbackOrigin(port)`；`apps/server` 与 `apps/mcp` 用 `homeHostUrl()` 读宿主地址文件 | `contracts/platform/loopback` + `host-endpoint` | ★ 新导出 | 5 处回环判断、5 份后缀清单、6 处 4173 |
+| **P7** | **材料提取能力登记**：一个查询口返回「能读哪些文件类型、跳过哪些目录」 | `contracts/services/materials`（当前这个文件里自己就有两份清单） | 新导出，删掉其余副本 | 约 13 份清单 |
+| **P8** | **集成目录补字段**：每个集成声明 `category`（组织 / 个人）、界面种类、`document_import` 能力；B 站、小红书的抓取迁到 `plugins/official-integrations`，作为声明式来源 | 集成目录（`plugin-sdk/integration-declarations`） | ★ 增可选字段 | Feed 的 35 个服务手写列表、Feed 与 Inbox 的组织集合、产物库 3 处外部来源白名单、宿主内置站点抓取 |
+| **P9** | **外部工具适配器登记**：`EXTERNAL_TOOLS` 条目带 `session_env`、`argv_template`、`plugin_index`，类型从数据推出 | `contracts/platform/external-tools` | 合同改为数据驱动 | `runtime-context.ts`、`character-native-execution.ts` 等按工具名的 if 链 |
+| **P10** | **统一检索**：记忆、Cognia、连接器摘要复用 `packages/storage` 的全文索引，统一分词，覆盖假名、韩文、带音标的拉丁字母 | `packages/storage` | 内部 | 5 处私有分词与排序 |
+
+## 6. 合理调用链
+
+每条链只有一条路。左边是正确写法，右边是要删的绕路。
+
+**a. 平台读插件声明**
+```
+平台服务 → effectivePluginManifests(partition)            ✗ shippedParts() / BUILTIN_PLUGIN_* / builtinPluginBy*
+        → manifest.<字段>（page_routes、observation.coverage、
+          subject_offer_choices、runtime.scope、memory_scene、ui.*、sync）
+        ← plugin.changed 事件失效缓存                       ✗ 首次读取后缓存到重启
+```
+
+**b. 插件要模型判断**
+```
+插件 → ctx.model.complete({ system: 已登记提示词, output: { schema } })   ✗ output:"json" 后自己剥代码块、扫括号
+     → local-host 插件模型服务 → host-complete-text（structured）
+     → agent-host / Prologue → 宿主按 schema 校验 → 交回 value
+插件代码 → 只做推算（日期、条数、合并）
+```
+
+**c. 平台模块要模型判断**
+```
+模块 → horizontal/prompts.resolve(id)（英文单份）+ reply_language 单点注入（127）
+     → host-complete-text（structured）                       ✗ 内联三语、按界面语言挑版本、按汉字猜语言
+```
+
+**d. 长数据**
+```
+给人：生产方 → { items, next_cursor, omitted? } → 界面「加载更多 / 还剩 N 条」   ✗ slice(0,N)、LIMIT N
+给模型：生产方 → agent-host 截断函数 → 「…省略 N 字，可用 <ref> 读回」          ✗ 静默截断
+大载荷：BlobHandle / 流式（§5.4 (a)）
+```
+
+**e. 预算与超时**
+```
+调用方 signal ──┐
+请求 timeout_ms ─┼→ 服务（不填就不计时）→ 只守 L5 底线                       ✗ 服务自带 AbortSignal.timeout(30_000)
+Manifest limits ─┘     MCP：用调用方 signal + 进度续期（SDK 的 resetTimeoutOnProgress）
+助理级上限 → 用户设置（第 9 节 Q1）
+```
+
+**f. 状态与文案**
+```
+写：动作 → 结构化字段（kind / code / decision / untitled） → 库
+读：库 → 字段判断 → 界面 t(key) / ActionError(code, text_key) → 出口转译
+                                         ✗ 写一句中文再 startsWith / === 读回
+```
+
+**g. 地址**
+```
+任何进程 → platform/loopback（判断与拼接）+ homeHostUrl()（宿主实际端口）   ✗ "127.0.0.1:4173" 字面量、自写正则
+```
+
+**h. 一份事实**
+```
+消费方 → 主人的查询口（P7 材料、P8 集成目录、P9 外部工具、FTS）           ✗ 复制一份清单
+```
+
+## 7. 整改项与分批（Step 0）
+
+**模式定级**：
+- 整体是多波次。A 组改共享枢纽 `apps/local-host` 的插件装配，单主人栈式推进（Mode L）。
+- 涉及权限与 `C-08` 的项按 Mode C 走（A3、C6、H 组）。
+- 其余按「一插件 / 一独立功能 = 一个小 PR」并行（Mode P）。
+
+### Wave 0：薄合同（各 <200 行，先合）
+
+| PR | 内容 | 模式 |
+| --- | --- | --- |
+| W0-1 | P2 插件模型 `output: { schema }` 合同与宿主透传 | S |
+| W0-2 | P4 分页与截断约定 + agent-host 截断函数 | S |
+| W0-3 | P6 回环工具补齐 | S |
+| W0-4 | P3 Manifest `limits` 可选字段（字段集按第 9 节结论） | C（合同） |
+| W0-5 | P8 集成目录 `category` 等可选字段 | S |
+| W0-6 | **规范入宪**：防腐规范 §4.6、PR 模板、执行手册第六节、两套 Skill、`AGENTS.md` 一句。纯文档，**随本方案同一个 PR 提交**，后面的 PR 都按它审 | S |
+
+### Wave 1：并行整改
+
+**A 组 · 插件一条路**（Mode L，local-host 单主人，按序叠）
+1. A1：新建 P1，先换只读消费者，并修两个现成 bug：
+   - 换掉：判断规则目标、状态机作用域、记忆场景（改成事件失效，删「重启后生效」）；观测登记已由 #2802 改读 Manifest，A1 只把它换到 P1 口上；
+   - 修 bug：同步来的项目永远报第三方插件「未安装」（`project-catalog.ts:259`）；伙伴插件只看自带插件（`:172`）。
+2. A2：页面路由与可达性：`page-routes.ts`、`web-project-pages.ts`、`web-project-platform-routes.ts`、`project-action-availability.ts`。
+3. A3（Mode C）：本人权限与启用同意改为按「已确认安装」一条规则（`local-owner-permissions.ts:65`、`native-content-permissions.ts:7`、`permission-host.ts:664`）。第 9 节 Q3 定后做。
+4. A4：workbench 改读运行时目录，涉及导航面板、深链别名、搜索行、记录行、样式特性（设置页已由 #2802 完成）。合同枚举 `coding-basics` / `coding-companions` 改中性名。
+5. A5：P1b 单一身份，删双查链。
+6. A6：同步集合改为声明式、平台适配器执行（工作量最大，可排在本方案最后）。
+
+顺带清零（并入 A1 或 A4）：
+- 提示词里的「Coding」显示名：`prologue-surfaces.ts:286,293`、`system-prompts.ts:34`、`taskboard-prompt.ts:17`、`assistant-review-words.ts:26`，改为按能力描述；
+- `knowledge/common.ts:57` 的 `/coding/` 正则；
+- 送给模型的 `official` 字段：`prologue-action-gateway.ts:58,467`；
+- `default-project-plugins.json` 里写的 Schedule UUID（第 9 节 Q5）。
+
+**B 组 · 结构化输出**（等 W0-1，Mode P，各一个小 PR）
+- B1 待办整理、B2 表单起草、B3 编码计划（与 #2810 已改的 blockers 部分对齐）、B4 Cognia、B5 数据集；
+- B6 宿主侧：`skill-workshop.ts:75`、`skill-authoring.ts:180` 直接用 `structured`；
+- B7 编码兜底提交说明：`click-commit.ts:27` 改读 #2824 的每轮记录。
+
+**C 组 · 截断与上限**（等 W0-2 / W0-4）
+- C1 助理输入：草稿不再拒存；选区与附带材料不再截断，按 Q2 改为材料引用（本人输入一字不改）；子任务汇报与交接说明改为引用加统一截断标记。
+- C2 列表分页：代码引用 50 条、项目文件 2000 个先截后分页、工作视图 30 轮、40 条关系、IM 搜索、蓝图、通知。
+- C3 超时：VCS、起草、来源拉取、连接器 CLI 等由 #2815 按决定 88（D8）处理；#2815 已合入；本方案只做它没覆盖的——MCP 传输与连接器动作的 30 秒、写入检查器的 60 秒上限，以及 #2815 合入后复核仍剩的固定强杀。
+- C4 助理预算：删 100 轮上限；委派、追问、自动续做、Prologue 运行配置（`prologue-node-port.ts:92`）按第 9 节 Q1 改。
+- C5 用户配置不被挤掉：第 51 条关注规则（`assistant-followups.ts:375`）、剪贴板 10 条、动作日志保留、选择器把插件请求的 `max` 压到 30。
+- C6（Mode C）：批准前 diff 只显示 600 行（`agent-review-surface.ts:409`），加「看完整改动」，满足 `C-08` 的知情批准。
+- C7：任务结束汇报重试 5 次后静默放弃（`assistant-task-reports.ts:53`），改为退避不放弃，或告诉本人。
+
+**D 组 · 时间与地区**（等 P5，Mode P）
+- D1：UTC「今天」→ `localDate`，涉及工作记录、Goals 动量、Jelly、Pages、工作流（各插件一个小 PR）。
+- D2：时间示例 `+08:00` 改为占位，偏移量来自本轮时区上下文（Schedule、Todo、助理规则）。
+- D3：周首日、PPT 的 `lang`、字幕语言按界面语言排序、内置浏览器搜索引擎改为本人设置。
+- D4：工作流模板占位符改 ASCII（`{title}`、`{body}`），界面显示本地化标签；输出不再剥 `标题：` 前缀。
+- D5：本地协作续接页的 `zh-CN` 与无 `t()`（`modules/local-collab/public/`）。
+- D6：存进数据的「未命名文档 / 文件夹」改为空标题加显示期 `t()`（Pages、工作流、判断规则）。
+
+**E 组 · 一份事实一个主人**
+- E1：P7 材料提取登记，删 12 份副本。
+- E2：P8 集成目录：Feed 服务列表、Feed 与 Inbox 组织集合、产物库来源白名单、Todo 来源枚举改为开放的 `{ plugin_id, label_ref }`。
+- E3：B 站、小红书抓取迁到官方集成（含 `Chrome/126` UA 与字幕质量阈值）。
+- E4：P9 外部工具登记。
+- E5：P6 地址：4173 字面量、回环判断、后缀清单、同步 `8788` 与协作 `4187` 改读配置。
+- E6：桌面货架的浏览器检测从 `BrowserKind` 推出（Rust，走 native-checks）。
+- E7：工作台连接器分组改为由目录声明，删 `model-api` / `mcp-bearer` 特判。
+
+**F 组 · 检索与判断**（等相关在途 PR 合入）
+- F1：记忆召回（等 #2798）：候选走 P10，权重与 0.85 合并阈值改为模型挑选加用户可调（第 9 节 Q4）。
+- F2：项目推荐先按项目登记的目录匹配工作区路径，再交给模型，不再按名字模糊打分。
+- F3：自动化推荐的技术栈表（等 #2797）：技能和角色声明 `project_hints`，或由模型匹配。
+- F4：编码环境检查与 `@` 提及的符号提取改用 code-intelligence 的语言服务。
+- F5：Cognia 与连接器摘要的私有排序改走 P10。
+
+**G 组 · 模型可见文本**（并入 127，不另开）
+补进 127 范围、127 现有文档没写到的：
+- 工具标签「读取 / 不可撤回 / 修改」（`prologue-action-tools.ts:108`）；
+- 桌面操控的观察文本与中文选择器「按钮:保存」（`computer-driver.ts:54`、`computer-act.ts:3`），改为按 AX role 识别；
+- 助理每轮材料与委派说明（`assistant-round-materials.ts`、`assistant-dispatch.ts`、`assistant-delegation.ts`）；
+- 「问题」插件的 `title_language` 按文字猜语言（`issues/src/naming.ts:26`）；
+- Shelf 摘要提示词按「中文字数」计长度；
+- 默认判断规则与角色指令里的中文。
+
+**H 组 · 环境变量**（Mode C）
+- `TYPESAFE_API_KEY` 与 `MINIMAX_API_KEY` 只在开发与测试档位生效，不再覆盖本人在界面选的连接。合同里的 `HOST_CREDENTIAL_NAMES`（`local-process.ts:163`）是 `C-02` 的子进程环境净化清单，**保留**并补 R8 注释；
+- 两个密钥都不再读时，同 PR 删掉对应名字；
+- Cloudflare Worker 缺发布档位时报错，不再回落到 `dev`（`worker.ts:56`）。
+
+### 依赖与撞车
+
+- **共享枢纽**：A 组与 C1 / C4 都改 `apps/local-host`，但文件不重叠（A 组在插件装配，C 组在 assistant）。可以并行；若 Step 0 实码发现同一导出，按序先后合入。
+- **agent-host**：C4、G 组、A 组顺带项都碰它，排在 #2800 → #2810 → #2824 之后。
+- 建议顺序：W0-6（规范）→ 其余 W0 → A1、B、D、E 并行 → C → F → A3 / A6 收尾。
+
+## 8. 无用代码清理（每个 PR 同步删，不留尾巴）
+
+按 Zero Dead Code，每项整改在**同一个 PR** 里删掉：
+
+| 整改 | 同 PR 删除 |
+| --- | --- |
+| A 组 | 只读自带插件的分支；`builtinMarks`；`sceneAfterRestart` 与「重启后生效」文案；`builtinPluginByProjectKey ?? builtinPluginByManifestId` 双查；编译期 `OWN_DIRECTORY_SURFACES` / `SURFACE_ALIAS_MAP`；过时注释（如「只有本构建的 Home 插件在 Home 运行」）；以插件命名的样式特性枚举 |
+| B 组 | 各插件的剥代码块、扫括号、取首行函数；`output: "json"` 取值（由 schema 取代）；`skill-workshop.ts` 的 `parsedJson`。不符合 schema 时仍交回付费文本并标 `json_invalid`，这一条保留 |
+| C 组 | 被移除的常量（`MAX_TEXT` 的草稿用法、`LIST_MAX_FILES`、`MAX_RESULTS`、`DELEGATION_LIMITS` 等）；锁死这些数值的测试；三语「过长」错误词条 |
+| D 组 | 各插件私写的 `todayStr`；`+08:00` 示例；中文模板占位符与 `标题：` 剥离；存进数据的默认中文标题 |
+| E 组 | 约 12 份文件类型与跳过目录副本、4 份后缀清单、4 处回环判断、5 处 4173 字面量；`FEED_ACCOUNT_SERVICES`；`EXTERNAL_DOCUMENT_SOURCES` 三处；Inbox 抄的组织集合；宿主里的 B 站、小红书抓取；按工具名的 if 链 |
+| F 组 | `KIND_WEIGHT` / `SOURCE_WEIGHT` 等手调权重（若改由模型挑选）；4 个私有分词函数；编码 `mentions.ts` 的符号正则；`dependencySignals` 表 |
+| G 组 | 中文工具标签、中文选择器的角色名映射、`title_language` |
+| H 组 | 生产路径上的 `MINIMAX_API_KEY` 分支与环境变量覆盖界面选择的分支（`HOST_CREDENTIAL_NAMES` 属 `C-02` 净化清单，宿主还读这些密钥就保留） |
+
+每个 PR 还要检查：
+- 死错误码、三语死词条（127-4c 落地后由 CI 报错，之前手查）；
+- 文档与包 README 里对旧字段、旧上限的描述；
+- 只为旧写法存在的测试（按「三不写」删，PR 里列理由）。
+
+## 9. 要你定的事
+
+以下几条会改变你能感觉到的行为，或者涉及权限，需要你拍板。其余按原则直接做。
+
+**2026-12-08 弹窗已定（Q1–Q4 均选推荐项）**：
+- Q1：助理上限改为设置里可调，默认值不变，删掉单次 100 轮上限；
+- Q2：长材料发送时改为引用；
+- Q3：外装插件安装确认后与自带插件同待遇；
+- Q4：记忆召回改为索引找候选、模型挑选，接受每轮多一次模型调用。
+
+Q5 尚未定。
+
+- **Q1 助理自己能干多久。** 现在写死：最多 5 个子任务、追问 2 次、自动续做 8 轮、单次最多 100 轮。
+  - 推荐：改成设置里可调，默认值不变，单次的 100 轮上限删掉。
+  - 另一种：全部取消上限，只保留随时手动停和久跑提醒。
+- **Q2 很长的输入。** 现在超过 2 万字的草稿存不了，附带材料超过 4000 字会被悄悄截掉。
+  - 草稿一律能存：按「不拒存草稿」原则直接改。
+  - 推荐：发送时长材料改为引用，助理需要时自己去读全文，并且知道原文有多长。
+  - 另一种：照旧截断，但在消息里注明「已截断」。
+- **Q3 外装插件的权限待遇。** 现在自带插件启用时自动记同意，本人也自动拥有它全部动作的权限；外装插件只有安装授予的部分。
+  - 推荐：一条规则，安装确认过就一样，这是第 69、74、133 条已定的方向。
+  - 另一种：反过来，自带插件也逐项确认。
+- **Q4 记忆召回。** 现在按手调的分数挑出 16 条记忆给助理。
+  - 推荐：改成先用全文索引找候选、再让模型挑。代价是每轮多一次模型调用。
+  - 另一种：只修分词（支持日文和韩文），分数规则不动。
+- **Q5 新项目默认带 Schedule。**
+  - 推荐：这条预设从平台模块挪到发行配置。新项目仍然默认带 Schedule，只是平台代码里不再出现它的 UUID。
+  - 另一种：保持现状，作为产品预设注明出处。
+
+**不改的**：
+- 现有门禁和 CI 不改，不加新的源码扫描门禁；
+- `C-01..C-12` 与 `L5` 底线一个不放宽。
+
+## 10. 验收
+
+- **行为验收**：
+  - 装一个外装测试插件，声明 `page_routes`、`observation.coverage`、`subject_offer_choices`、`memory_scene` 和 `ports`，全部生效且不用重启；
+  - 同步来的项目能正确显示第三方插件是否已装。
+- **地区验收**：界面切到 `ja`、`TZ=America/Los_Angeles` 时，日期、周、示例时间都对；提示词、工具标签全英文（127 联动）。
+- **截断验收**：超过一页的数据都有「还剩 N 条」或游标；给模型的长文本带省略标记。
+- **结构化验收**：模型回复前后多一段说明文字时，插件拿到的结构化值不变。
+- **复查**：用附录 B 的 Prompt 对 main 再跑一次，高影响项为零；保留的写死值都带 R8 注释。
+
+## 附录 A：盘点清单
+
+见 [inventory.md](inventory.md)：四类共约 110 条，每条有位置、写死了什么、会坏在哪、归属组和当前状态（待做 / 已合 / 在途 / 127 / 例外）。
+
+## 附录 B：写死逻辑审查 Prompt
+
+可直接贴给新会话或评审子代理。审 PR 时把最后一行换成「审当前分支相对 origin/main 的 diff」。
+
+```text
+你是 Molis Work 仓库的「写死与不灵活逻辑」审查员。只读，不改代码。先读 AGENTS.md、docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md（§4.1–4.6、§5.4）、决定 89、specs/hardcoding-remediation/spec.md。
+
+判断标准：换一个插件、语言、时区、模型、端口、项目类型或数据量，如果就得改代码或会悄悄出错，就是写死。按 spec 第 3 节 R1–R7 逐类查，每类都要真的去搜：
+R1 平台按插件出身分支或点名插件（含提示词显示名、JSON 预设、正则子串、合同枚举）
+R2 业务上限、固定超时强杀、静默截断
+R3 解析模型自由文本、手调权重、私有分词
+R4 显示文案或 error.message 当身份或状态
+R5 同一份清单、地址、端口在多处各写一份
+R6 语言二元分支、UTC 当本地、写死时区或地区
+R7 环境变量悄悄覆盖用户选择
+
+可以保留的例外：C-01..C-12、L5、第三方固定格式兜底、单向否决、目录数据、有决定出处的产品预设、C-10 进程内信任。保留项必须带 R8 注释，没有注释的算问题。
+
+每条都要打开前后文核实；查清仓库里是否已有对应的口（统一插件目录、schema 输出、分页约定、loopback、材料登记、集成目录）却没用。排除 vendor/、node_modules/、dist/、测试、scripts/、tooling/、specs/、docs/；和已开 PR 重复的标「已在处理」。
+
+输出：按影响排序，不超过 25 条的表格：位置(path:line) | 写死了什么(≤2 行原文) | 决定什么 | 换场景会坏在哪 | 静默还是显式 | 例外与否 | 改法。然后列同类模式的出现次数（附搜索命令），最后用白话写 3–5 条「建议先动」，并按 Step 0 说明能否拆成小 PR。不提迁移或兼容方案，不建议新增源码正则门禁。
+
+范围：整个仓库，基于最新 origin/main（先 git fetch，写明提交）。
+```

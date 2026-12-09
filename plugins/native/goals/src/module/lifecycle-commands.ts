@@ -19,7 +19,7 @@ export class GoalLifecycleCommands implements GoalsLifecycleApi {
 
   setArchived(
     projectId: string,
-    input: { goal_id: string; archived: boolean; reason: string },
+    input: { goal_id: string; archived: boolean; reason?: string },
     write: GoalsActorWrite,
   ): GoalArchiveResult {
     return this.archive.setArchived(projectId, input, write);
@@ -27,7 +27,7 @@ export class GoalLifecycleCommands implements GoalsLifecycleApi {
 
   setTrashed(
     projectId: string,
-    input: { goal_id: string; trashed: boolean; reason: string },
+    input: { goal_id: string; trashed: boolean; reason?: string },
     write: GoalsActorWrite,
   ): GoalTrashResult & { replayed: boolean; observed_event_cursor: number } {
     return this.archive.setTrashed(projectId, input, write);

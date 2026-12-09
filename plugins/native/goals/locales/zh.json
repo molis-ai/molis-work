@@ -905,8 +905,6 @@
     "goals.dialogs-client.create-failed": "创建失败",
     "goals.dialogs-client.create-failed-retry": "创建失败，请检查输入后重试",
     "goals.lifecycle-client.action-failed": "操作失败",
-    "goals.lifecycle-client.archive-reason": "在 Molis Work 中手动归档目标",
-    "goals.lifecycle-client.restore-reason": "在 Molis Work 中恢复已归档的目标",
     "goals.page-refresh.update-failed": "无法更新目标页面",
     "goals.page-refresh.state-incomplete": "页面状态不完整，请刷新后重试",
     "goals.refresh-client.data-incomplete": "页面数据不完整，请刷新后重试",

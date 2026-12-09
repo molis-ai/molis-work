@@ -13,29 +13,6 @@ import type {
   GovernanceProvenanceApi,
 } from "./contract/governance-collaboration.js";
 
-const GOAL_TREE_ITEM_KEYS = new Set([
-  "item_id",
-  "kind",
-  "operation",
-  "payload",
-  "source_refs",
-  "reason",
-  "explanation",
-  "confidence",
-  "affected_objects",
-  "requires_user_confirmation",
-  "supersedes_item_id",
-]);
-const GOAL_TREE_GOAL_KEYS = new Set([
-  "title", "outcome", "why", "business_logic", "priority", "goal_id", "requirements",
-]);
-const GOAL_TREE_RELATION_CREATE_KEYS = new Set([
-  "from_goal_id", "to_goal_id", "type", "reason",
-]);
-const GOAL_TREE_RELATION_DEACTIVATE_KEYS = new Set([
-  "from_goal_id", "to_goal_id", "type", "reason", "relation_id",
-]);
-const GOAL_TREE_REQUIREMENT_KEYS = new Set(["requirement_id", "statement", "human_decision_required"]);
 const GOAL_TREE_WRITE_AFFECTED_OBJECT_TYPES = new Set<ProposalAffectedObject["object_type"]>([
   "goal",
   "relation",
@@ -150,18 +127,6 @@ export class GoalTreeProposalNormalizer {
     };
   }
   
-  private rejectUnknownKeys(
-    value: Record<string, unknown>,
-    allowed: Set<string>,
-    code: TreeErrorCode,
-    label: string,
-  ): void {
-    const unexpected = Object.keys(value).filter((key) => !allowed.has(key));
-    if (unexpected.length) {
-      throw treeErrors[code](`${label}不能使用未许可字段：${unexpected.join("、")}`);
-    }
-  }
-
   private parseGoalTreeWriteItem(item: unknown, itemIndex: number): {
     item_id?: string;
     kind: "goal" | "relation";
@@ -175,7 +140,6 @@ export class GoalTreeProposalNormalizer {
       throw treeErrors["goals.goal_tree_proposal.kind_invalid"](`第 ${itemIndex + 1} 个条目只能是 goal（create）或 relation（part_of/depends_on 的 create/deactivate）`);
     }
     const raw = item as Record<string, unknown>;
-    this.rejectUnknownKeys(raw, GOAL_TREE_ITEM_KEYS, "goals.goal_tree_proposal.payload_unknown", `第 ${itemIndex + 1} 个条目`);
     if (raw.kind !== "goal" && raw.kind !== "relation") {
       throw treeErrors["goals.goal_tree_proposal.kind_invalid"](`第 ${itemIndex + 1} 个条目只能是 goal（create）或 relation（part_of/depends_on 的 create/deactivate）`);
     }
@@ -241,7 +205,6 @@ export class GoalTreeProposalNormalizer {
   }
 
   private goalCreatePayload(payload: Record<string, unknown>, itemIndex: number): GoalTreeGoalCreatePayload {
-    this.rejectUnknownKeys(payload, GOAL_TREE_GOAL_KEYS, "goals.goal_tree_proposal.payload_unknown", `第 ${itemIndex + 1} 个 Goal 条目`);
     const location = `第 ${itemIndex + 1} 个 Goal 条目`;
     if (!Object.prototype.hasOwnProperty.call(payload, "title")) {
       throw treeErrors["goals.goal_tree_proposal.goal_title_required"](`${location}需要标题`);
@@ -285,7 +248,6 @@ export class GoalTreeProposalNormalizer {
         throw treeErrors["goals.goal_tree_proposal.payload_shape_invalid"](`${location}的要求必须是对象`);
       }
       const row = requirement as Record<string, unknown>;
-      this.rejectUnknownKeys(row, GOAL_TREE_REQUIREMENT_KEYS, "goals.goal_tree_proposal.payload_unknown", `第 ${itemIndex + 1} 个 Goal 要求`);
       if (typeof row.statement !== "string" || !row.statement.trim()) {
         throw treeErrors["goals.goal_tree_proposal.payload_shape_invalid"](`${location}的第 ${requirementIndex + 1} 条要求 statement 必须是非空字符串`);
       }
@@ -324,7 +286,6 @@ export class GoalTreeProposalNormalizer {
   }
 
   private relationCreatePayload(payload: Record<string, unknown>, itemIndex: number): GoalTreeRelationCreatePayload {
-    this.rejectUnknownKeys(payload, GOAL_TREE_RELATION_CREATE_KEYS, "goals.goal_tree_proposal.payload_unknown", `第 ${itemIndex + 1} 个关系条目`);
     const location = `第 ${itemIndex + 1} 个关系条目`;
     const missing = [
       ...(typeof payload.from_goal_id !== "string" || !payload.from_goal_id.trim() ? ["from_goal_id"] : []),
@@ -346,7 +307,6 @@ export class GoalTreeProposalNormalizer {
   }
 
   private relationDeactivatePayload(payload: Record<string, unknown>, itemIndex: number): GoalTreeRelationDeactivatePayload {
-    this.rejectUnknownKeys(payload, GOAL_TREE_RELATION_DEACTIVATE_KEYS, "goals.goal_tree_proposal.payload_unknown", `第 ${itemIndex + 1} 个关系条目`);
     const location = `第 ${itemIndex + 1} 个关系条目`;
     const reason = this.relationReason(payload, location);
     const hasRelationId = Object.prototype.hasOwnProperty.call(payload, "relation_id");

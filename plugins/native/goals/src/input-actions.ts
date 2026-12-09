@@ -181,7 +181,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
       });
     } },
     { ...goalsInputActions.confirm, handle: (caller, input) => {
-      const value = input as { goal_id: string; source: { kind: "feed_item"; id: string }; name: string; snapshot_digest: string; reason: string };
+      const value = input as { goal_id: string; source: { kind: "feed_item"; id: string }; name: string; snapshot_digest: string; reason?: string };
       if (!goalExists(value.goal_id)) throw new ActionError("goals.not_found", "找不到这个目标");
       const kept = CONFIRMED_SOURCES[value.source.kind];
       const locator = `${kept.locator}${value.source.id}`;
@@ -196,7 +196,7 @@ export function createGoalsInputActionHandlers(projectId: string, inputs: Pick<G
       const record: GoalInputBindingRecord = { binding_id: `${kept.receipt}${crypto.randomUUID()}`, project_id: projectId, goal_id: value.goal_id,
         input_name: [...value.name].slice(0, 200).join(""), source_type: kept.source_type, source_ref: locator, snapshot_digest: value.snapshot_digest,
         state: person ? "confirmed" : "proposed",
-        reason: value.reason, created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
+        reason: value.reason?.trim() ?? "", created_by: goalActor(caller).actor_id, created_at: new Date().toISOString() };
       inputs.register(record);
       return { binding: view(record), replayed: false };
     } },

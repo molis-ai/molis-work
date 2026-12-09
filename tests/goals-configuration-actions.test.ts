@@ -94,7 +94,7 @@ test("relation actions preserve original receipts, direction, history, graph rul
       const recovered = await execute(); assert.equal(recovered.replayed, false);
       assert.deepEqual(await execute(), { ...recovered, replayed: true });
     }
-    await actions.invoke(goalsActions.trash, { goal_id: "other", trashed: true, reason: "Remove unused goal", user_confirmed: true, idempotency_key: "trash" });
+    await actions.invoke(goalsActions.trash, { goal_id: "other", trashed: true, reason: "Remove unused goal", idempotency_key: "trash" });
     const stable = await snapshot();
     await assert.rejects(actions.invoke(goalsActions.relationAdd, { ...input, to_goal_id: "other", idempotency_key: "trashed" }));
     assert.deepEqual(await snapshot(), stable);

@@ -20,10 +20,11 @@ export class GoalArchiveCommands {
 
   setArchived(
     projectId: string,
-    input: { goal_id: string; archived: boolean; reason: string },
+    input: { goal_id: string; archived: boolean; reason?: string },
     write: GoalsActorWrite,
   ): GoalArchiveResult {
-    const hash = requestHash({ project_id: projectId, ...input });
+    const reasonText = input.reason?.trim() ?? "";
+    const hash = requestHash({ project_id: projectId, ...input, reason: reasonText });
     return this.context.repository.immediate(() => {
       const replay = this.context.replay<Omit<GoalArchiveResult, "replayed">>(
         projectId,
@@ -54,7 +55,7 @@ export class GoalArchiveCommands {
         type: input.archived ? "goal.archived" : "goal.restored",
         objectType: "goal",
         objectId: input.goal_id,
-        reason: input.reason,
+        reason: reasonText,
         payload: { active_goal_cleared: activeGoalCleared },
         at: now,
       });

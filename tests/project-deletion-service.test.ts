@@ -11,6 +11,8 @@ import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { WebSocket } from "ws";
 import { createHash, randomUUID } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { RuntimeProjectApplicationApi } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { createMcpRuntimeContextHandlers } from "@molis-ai/molis-work-app-mcp";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { LocalMcpServer, LocalProjectDatabase, ProjectDeletionService, createWebCatalogAccess, createMolisWorkLocalHost, installHostUiText, molisWorkHostProjectReference, runWithLocale, type ProjectDeletionPorts } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
@@ -650,4 +652,47 @@ test("P2-6 finalizeExpiredPersonalProject replays committed deletion receipts by
     }, { authorize() {}, assertChildrenSettled() {} }),
     { code: "catalog.deletion_idempotency_conflict" },
   );
+});
+
+test("localhost-10 Decision 88 D2 RuntimeProjectApplicationApi omits deleteProject so MCP deletion goes solely through ProjectDeletionService", async () => {
+  type RuntimeCatalogHasDeleteProject = "deleteProject" extends keyof RuntimeProjectApplicationApi ? true : false;
+  const hasDeleteProject: RuntimeCatalogHasDeleteProject = false;
+  assert.equal(hasDeleteProject, false, "RuntimeProjectApplicationApi must not expose raw catalog.deleteProject");
+
+  const deletedInputs: Array<{ project_id: string; delete_confirmed: boolean; idempotency_key: string }> = [];
+  const runtimeContext = { runtime_id: "codex", stable_work_context_id: "session-d2", host_declares_stable: true };
+  const runtimeHost = { homeDirectory: "/tmp/unused", runtimeContext };
+  const catalog: RuntimeProjectApplicationApi = {
+    resolveRuntimeContext: () => ({ status: "unbound", reason: "no_binding", context: runtimeContext, suggestions: [], projects: [], connection: null } as never),
+    listProjects: () => [],
+    listPartitions: () => [],
+    bindRuntimeContext: () => { throw new Error("unexpected bind"); },
+    unbindRuntimeContext: () => { throw new Error("unexpected unbind"); },
+    rejectRuntimeContextSuggestion: () => { throw new Error("unexpected reject"); },
+    createProjectAndBindRuntimeContext: async () => { throw new Error("unexpected create"); },
+  };
+  assert.equal("deleteProject" in catalog, false, "RuntimeProjectApplicationApi instance carries no deleteProject bypass");
+
+  let cleared = 0;
+  const handlers = createMcpRuntimeContextHandlers({
+    catalogs: { withCatalog: async (_home, op) => op(catalog) },
+    connection: { connection: null, explicit: false, observe: () => "current", clear: () => { cleared++; }, accept: () => undefined },
+    requireHost: () => runtimeHost,
+    actorFor: () => "runtime:codex",
+    presentResolution: async () => "{}",
+    deleteProject: async (input) => {
+      deletedInputs.push(input);
+      return { replayed: false, deletion: { deletion_id: "del-d2", project_id: input.project_id, cleanup_state: "complete" } } as never;
+    },
+    createError: (code, message) => new ActionError(code, message),
+  });
+
+  const reply = JSON.parse(await handlers.molis_work_v1_project_delete(
+    { project_id: "proj-d2", delete_confirmed: true, idempotency_key: "key-d2" },
+    { runtimeSessionId: null, runtimeSessionIdSource: null },
+  )) as { deletion: { project_id: string; cleanup_state: string } };
+  assert.equal(reply.deletion.project_id, "proj-d2");
+  assert.equal(reply.deletion.cleanup_state, "complete");
+  assert.deepEqual(deletedInputs, [{ project_id: "proj-d2", delete_confirmed: true, idempotency_key: "key-d2" }]);
+  assert.equal(cleared, 1);
 });

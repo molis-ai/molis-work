@@ -64,5 +64,20 @@ test("plan changes are checked, applied through the Host's revise action, and to
     const skippedNoReason = await post({ amendment: { kind: "skip", node: "step-2", reason: "  " }, expected_version: 6 });
     assert.equal(skippedNoReason.status, 200, "a skip reason is optional (Decision 70)");
     assert.deepEqual(amendments[3], { amendment: { kind: "skip", node: "step-2", reason: "用户跳过" }, version: 6 });
+    // P1-07: progress basis and unblock/resolve/reconcile notes are all optional (only max length is enforced).
+    assert.equal((await post({ amendment: { kind: "progress", node: "step-1", progress: 0.5, basis: "x".repeat(301) }, expected_version: 6 })).status, 400);
+    assert.equal((await post({ amendment: { kind: "unblock", node: "step-1", note: "x".repeat(501) }, expected_version: 6 })).status, 400);
+    const progressNoBasis = await post({ amendment: { kind: "progress", node: "step-1", progress: 0.5, basis: "" }, expected_version: 6 });
+    assert.equal(progressNoBasis.status, 200, JSON.stringify(progressNoBasis.body));
+    assert.deepEqual(amendments[4], { amendment: { kind: "progress", node: "step-1", progress: 0.5, basis: "用户更新进度" }, version: 6 });
+    const unblockNoNote = await post({ amendment: { kind: "unblock", node: "step-1" }, expected_version: 6 });
+    assert.equal(unblockNoNote.status, 200, JSON.stringify(unblockNoNote.body));
+    assert.deepEqual(amendments[5], { amendment: { kind: "unblock", node: "step-1", note: "用户决定继续" }, version: 6 });
+    const resolveNoNote = await post({ amendment: { kind: "resolve", node: "step-1", state: "succeeded", note: "  " }, expected_version: 6 });
+    assert.equal(resolveNoNote.status, 200, JSON.stringify(resolveNoNote.body));
+    assert.deepEqual(amendments[6], { amendment: { kind: "resolve", node: "step-1", state: "succeeded", note: "用户标记完成" }, version: 6 });
+    const reconcileNoNote = await post({ amendment: { kind: "reconcile", node: "step-1", action: "rerun" }, expected_version: 6 });
+    assert.equal(reconcileNoNote.status, 200, JSON.stringify(reconcileNoNote.body));
+    assert.deepEqual(amendments[7], { amendment: { kind: "reconcile", node: "step-1", action: "rerun", note: "用户决定重新运行" }, version: 6 });
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
 });

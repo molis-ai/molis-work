@@ -1,5 +1,4 @@
 import { inputSchemaFor } from "../platform/action-input.js";
-import { compareCodeUnits } from "../platform/json.js";
 import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES, type PageRequest } from "../platform/refresh.js";
 import { ACTION_REFERENCE_SCHEMA, ACTION_SUBJECT_SCHEMA, BACKGROUND_TASK_DECISION_SCHEMA, BACKGROUND_TASK_SCHEMA, OPEN_TARGET_SCHEMA, WORK_EVENT_SCHEMA, WORK_EVENT_SOURCE_SCHEMA, WORK_EVENT_WINDOW_SCHEMA, defineErrorCodes,
   type ActionDefinition, type ActionReference, type ActionSubject, type BackgroundTask, type BackgroundTaskAnswer, type BackgroundTaskCollection, type BackgroundTaskCommand, type BackgroundTaskDecision, type OpenTarget, type WorkEvent, type WorkEventCollection,
@@ -475,6 +474,8 @@ export function placedWorkLineEvent(event: WorkLineEvent, bySubject: ReadonlyMap
 
 /** Keep a partial line in the same order as a complete read. */
 export function rankWorkLineEvents(events: WorkLineEvent[]): WorkLineEvent[] {
+  // The Workbench browser program inlines this function's source, so the comparator lives inside it rather than imported.
+  const compareCodeUnits = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
   const ahead = (event: WorkLineEvent) => event.scheduled_at ?? event.occurred_at;
   const order: Record<WorkLineEvent["wing"], (a: WorkLineEvent, b: WorkLineEvent) => number> = {
     done: (a, b) => compareCodeUnits(b.occurred_at, a.occurred_at),

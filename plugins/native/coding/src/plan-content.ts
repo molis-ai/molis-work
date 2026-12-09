@@ -42,7 +42,7 @@ export function parseCodingPlan(value: unknown, defaultEstimateSource?: "agent" 
     return value.trim();
   };
   // The planner lists what is unresolved, [] when nothing is: "none" is the empty list, never a word to recognise
-  // (decision 89). A person's edit sends the field's text as it stands.
+  // (decision 90). A person's edit sends the field's text as it stands.
   const blockersOf = (value: unknown): string => {
     if (!Array.isArray(value)) return text(value ?? "", "coding.field.plan-blockers", 2000, true);
     const items = value.map(item => text(item, "coding.field.plan-blockers", 2000, true)).filter(Boolean);

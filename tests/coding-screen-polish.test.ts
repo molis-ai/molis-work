@@ -109,7 +109,7 @@ test("POLISH-24 增减行还没读到时只写改了几个文件；没改文件�
   assert.doesNotMatch(bare, /mw-btn--primary/, "没有下一步要做的事，就没有实心主键");
 });
 
-test("决定 89：「只说没做」跟着宿主的结论走，不看回复开头的措辞", () => {
+test("决定 90：「只说没做」跟着宿主的结论走，不看回复开头的措辞", () => {
   const base = { ref: { run_id: "r-said" }, phase: "completed", started_at: "2026-11-18T10:00:00.000Z", ended_at: "2026-11-18T10:00:02.000Z", activity: [] };
   const promised = footer({ ...base, ended_without_acting: true, turns: [{ kind: "assistant", text: "Let me read the login files first." }] } as FooterRun);
   assert.match(promised, /data-coding-nudge="r-said"/, "宿主判定只说没做，就给「让它接着做」，不管它用什么语言说");

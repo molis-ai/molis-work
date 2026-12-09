@@ -107,7 +107,7 @@ function describe(_L: PlanPorts["translate"], parent: HTMLElement, content: Codi
 const shape = (content: Partial<CodingPlanContent> | undefined) => JSON.stringify({ title: content?.title || "", steps: (content?.steps || []).map(step => ({ title: step.title || "", acceptance: step.acceptance || "", ...(step.after ? { after: step.after } : {}), ...(step.parent !== undefined ? { parent: step.parent } : {}), ...(step.story_points !== undefined ? { story_points: step.story_points } : {}), ...(step.estimate_reason ? { estimate_reason: step.estimate_reason } : {}) })), blockers: content?.blockers || "", change_reason: content?.change_reason || "" });
 
 // A step's waits are earlier step numbers typed in its field: empty keeps the default (the step before). Waiting for none is
-// its own checkbox, never a word typed into the field (decision 89).
+// its own checkbox, never a word typed into the field (decision 90).
 const afterOf = (text: string): number[] | undefined => {
   const value = text.trim();
   return value ? value.split(/[\s,，、]+/).filter(Boolean).map(Number) : undefined;

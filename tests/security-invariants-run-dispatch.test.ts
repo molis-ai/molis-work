@@ -549,7 +549,7 @@ test("P1-15 ai-05 C-09: unified tool-before hook blocks local SDK tools session-
     }
     return cogniaScriptedResponse();
   });
-  const permissions = testPermissionService(t);
+  const permissions = testPermissionService();
   const adapter = await createPrologueNodeAdapter({
     permissions,
     boardPermission: sameProjectBoards,

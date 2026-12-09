@@ -23,6 +23,7 @@ import type {
 } from "./contract.js";
 import { ShelfAdmissions } from "./admissions.js";
 import { ShelfCatalogAccess, sha256, publicItem, type StoredItem } from "./catalog.js";
+import type { ShelfGarbageCollectionResult } from "./file-gc.js";
 import { CLIPBOARD_LIMIT, ShelfClipboard } from "./clipboard-store.js";
 import { ShelfCopies } from "./copies.js";
 import { isStaleJob } from "./job-registry.js";
@@ -109,7 +110,19 @@ export class ShelfStore {
   admitText(body: string, title = "粘贴文字", capture = true, control?: ShelfExecutionControl): Promise<ShelfItemRecord> { return this.admissions.admitText(body, title, capture, control); }
   async admitUrl(url: string, control?: ShelfExecutionControl): Promise<ShelfItemRecord> { return (await this.captureUrl(url, control)).item; }
   captureUrl(url: string, control?: ShelfExecutionControl): Promise<ShelfWebsiteReceipt> { return this.admissions.captureUrl(url, control); }
-  initialize(): Promise<void> { return this.access.files.write(writer => initializeShelfFiles(writer, this.access.from(writer))); }
+  async initialize(): Promise<void> {
+    await this.access.files.write((writer) => {
+      initializeShelfFiles(writer, this.access.from(writer));
+      this.access.collectLocal(writer);
+    });
+  }
+  async collectGarbage(): Promise<ShelfGarbageCollectionResult> {
+    const local = await this.access.files.write((writer) => this.access.collectLocal(writer));
+    const syncCollector = this.access.collect();
+    if (!syncCollector) return local;
+    const syncRemoved = syncCollector();
+    return { removed: local.removed + syncRemoved, visited: local.visited, done: local.done };
+  }
   seedSample(): Promise<ShelfItemRecord> { return this.admissions.seedSample(); }
   useAsMaterial(itemId: string): Promise<ShelfItemRecord> { return this.admissions.useAsMaterial(itemId); }
 
@@ -142,7 +155,7 @@ function assertSyncIdle(catalog: CatalogFile, key: string, root: string): void {
   if (catalog.jobs.some(job => job.status === 'running' && !isStaleJob(job, root) && (identity.kind === 'job' ? job.job_id === identity.id : job.item_ids.includes(identity.id) || job.item_id === identity.id || job.result_item_id === identity.id))) throw shelfErrors.conflict('材料或任务正在使用中，稍后再同步', {sync_waiting:true});
 }
 export function openShelfReplica(root: string, sync: ShelfSyncOptions) {
-  const catalog = createShelfCatalog(sync, (value, key) => assertSyncIdle(value, key, root));
+  const catalog = createShelfCatalog(sync, (value, key) => assertSyncIdle(value, key, root), root);
   if (!catalog.replica) throw shelfErrors.invalid('本地空间未启用置物架同步');
   return shelfHomeReplica(catalog.replica, catalog.collect);
 }

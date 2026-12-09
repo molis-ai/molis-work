@@ -63,7 +63,12 @@ for (const stop of ["cancel", "revoke", "withdraw", "copy-change", "job-cancel"]
       } else {
         await rejected;
         assert.deepEqual((await store.snapshot()).results, before);
-        assert.deepEqual(await readdir(join(home, "plugin-files", "system.shelf", "jobs", job.job_id, "output")), []);
+        const jobDir = join(home, "plugin-files", "system.shelf", "jobs", job.job_id);
+        if (stop === "job-cancel") {
+          assert.equal(existsSync(jobDir), false, "explicit job cancellation removes the job directory and its frozen inputs");
+        } else {
+          assert.deepEqual(await readdir(join(jobDir, "output")), []);
+        }
       }
       assert.deepEqual((await store.snapshot()).running_jobs, []);
       if (stop === "copy-change") await writeFile(copy, pdf);

@@ -135,7 +135,7 @@ CI 中能挡合并的三大阻断命令与当前 8 项健康护栏（按[决定 
 
 | 条目 / 出处 | 现行长期口径或例外 |
 | --- | --- |
-| **`#117` & `A2`（`C-09` 三条封闭例外）** | 取消/撤权/停用后零业务写盘，全仓仅限 `S-35`（跨分区移动被拒回退）、`S-95`（共用 OAuth 刷新写回）、`S-18`（起步被拒回写当次任务板格状态与原因码）三条封闭例外；`S-52` 与 `S-account-refresh` 按 `A2` 收紧为严格零写，不增第 4 条（[口径二十八补充](../../specs/slimming-and-unified-permissions/spec.md#ruling-28-supplement)）。 |
+| **`#117` & `A2`（`C-09` 四条封闭例外）** | 取消/撤权/停用后零业务写盘，全仓仅限 `S-35`（跨分区移动被拒回退）、`S-95`（共用 OAuth 刷新写回）、`S-18`（起步被拒回写当次任务板格状态与原因码）、`S-subtask-stop-record`（本人停止的一轮只记「被停止了」状态，用户 2026-12-09 裁定）四条封闭例外；`S-52` 与 `S-account-refresh` 按 `A2` 收紧为严格零写（[口径二十八补充](../../specs/slimming-and-unified-permissions/spec.md#ruling-28-supplement)）。 |
 | **`#90` & `D6`（本机保存不阻断）** | 仅「授予权限」与「验收决定」核精确版本；其余本机并发保存一律成功（可合并则三方合并，不可合并则两版都留 + 一键撤销），等待模型/外部服务后先过 `beforeEffect()` 守 `C-09`（[口径二十八 D6](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
 | **`#38` & `D5`（关联仓库凭据文件）** | 关联项目目录内的真实 `.env`、私钥与 `~/.ssh` 对 AI、工作流、插件与外部 MCP 一律以 `C-03` 拒绝；本人亲手打开照常（[口径二十八 D5](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
 | **`#122` & `D4`（个人空间未勾选对 AI 例外）** | 个人空间跨空间勾选未开时，助理、工作流与外部 MCP 工具仍可按既有权限读个人空间资产，只拦插件调用方（[口径二十八 D4](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |

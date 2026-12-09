@@ -3,6 +3,7 @@ import type { PluginSyncCollectionDefinition, PluginSyncBusinessDatabase } from 
 import { parsePayload } from './sync.js';
 import { parseBlockStamps, stampBody } from './block-merge.js';
 import { parsePagesBody } from './document.js';
+import { isGenerationLeaseActive } from './store-generations.js';
 
 /** A document or folder is keyed by the partition its library belongs to (bound by the Host, never a column), its kind and its id. */
 export const pagesTracking: PluginSyncCollectionDefinition["tracking"] = [
@@ -45,7 +46,7 @@ export function pagesCollection(projectId: string): PluginSyncCollectionDefiniti
       caller.project(projectId); caller.authorize();
       const table=kind==='folder'?'folders':'pages';
       if(db.prepare("SELECT 1 FROM pages WHERE id=? AND publication_pending_json IS NOT NULL").get(id)
-        ||db.prepare("SELECT 1 FROM page_generations WHERE json_extract(record_json,'$.status')='running' LIMIT 1").get())throw syncError('busy','请先完成或恢复文档生成、成果发布');
+        ||hasActiveRunningGeneration(db))throw syncError('busy','请先完成或恢复文档生成、成果发布');
       if(value===null){
         if(kind==='folder'&&db.prepare('SELECT 1 FROM pages WHERE folder_id=? LIMIT 1').get(id))throw syncError('dependencies','等待文件夹内文档更新');
         db.prepare('DELETE FROM '+table+' WHERE id=?').run(id);
@@ -76,6 +77,18 @@ export function pagesCollection(projectId: string): PluginSyncCollectionDefiniti
     },
   };
  }};
+}
+
+function hasActiveRunningGeneration(db:PluginSyncBusinessDatabase):boolean{
+ const rows=db.prepare("SELECT updated_at, record_json FROM page_generations WHERE json_extract(record_json,'$.status')='running'").all();
+ return rows.some(row=>{
+  try{
+   const parsed=JSON.parse(String(row.record_json)) as {updated_at?:unknown};
+   return isGenerationLeaseActive(typeof parsed.updated_at==='string'?parsed.updated_at:String(row.updated_at));
+  }catch{
+   return isGenerationLeaseActive(String(row.updated_at));
+  }
+ });
 }
 
 function dependencyFolder(db:PluginSyncBusinessDatabase,folderId:unknown){

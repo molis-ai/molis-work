@@ -68,9 +68,10 @@ function envelope(schema: ActionSchema, field: string, action: ActionReference):
  * One action as an MCP tool. A tool whose name carries its provider (`actionMcpToolNames`) says which provider it is in its description,
  * so a client choosing between two same-named tools reads whose each one is.
  */
-export function actionMcpToolDefinition(view: ActionView, name = actionMcpToolName(view), named?: { readonly qualified: boolean; readonly locale?: string }): McpToolDefinition {
+export function actionMcpToolDefinition(view: ActionView, name = actionMcpToolName(view), named?: { readonly qualified: boolean }): McpToolDefinition {
   const metadata = view.action;
-  const description = named?.qualified ? `${metadata.description}\n\n${providerNote(named.locale, view.provider.title)}` : metadata.description;
+  // Tool descriptions are for the model: one English copy, whatever the caller's language.
+  const description = named?.qualified ? `${metadata.description}\n\nProvider: ${view.provider.title}` : metadata.description;
   return { name, description,
     inputSchema: objectSchema(metadata.input_schema) ? structuredClone(metadata.input_schema) : envelope(metadata.input_schema, "input", view),
     ...(metadata.output_schema ? { outputSchema: objectSchema(metadata.output_schema)
@@ -83,11 +84,6 @@ function mcpLanguage(locale: string | undefined): "zh" | "en" | "ja" {
   if (!base || base === "zh") return "zh";
   if (base === "ja") return "ja";
   return "en";
-}
-
-function providerNote(locale: string | undefined, title: string): string {
-  const lang = mcpLanguage(locale);
-  return lang === "zh" ? `提供方：${title}` : lang === "ja" ? `提供元：${title}` : `Provider: ${title}`;
 }
 
 function mcpUnavailableError(locale: string | undefined): ActionError {
@@ -141,7 +137,7 @@ export function createActionMcpPorts(options: {
     get tools() {
       const caller = context();
       return catalog(caller).then(entries => [...entries].filter(([, named]) => named.view.availability.available)
-        .map(([name, named]) => actionMcpToolDefinition(named.view, name, { qualified: named.qualified, locale: caller.locale })));
+        .map(([name, named]) => actionMcpToolDefinition(named.view, name, { qualified: named.qualified })));
     },
     async callTool(name, arguments_) {
       const caller = context();

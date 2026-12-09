@@ -2,7 +2,7 @@ import { assistantWorkPermission, holdAssistantWorkLifetime } from "./assistant-
 import { requireSynchronous, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentRunRef, AgentSubagentCommand, AgentSubagentConversation, AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSdkSubtaskReview } from "@molis-ai/molis-work-contracts/services/assistant";
-import { subagentExecution, waitForSubagentChange } from "@molis-ai/molis-work-service-agent-host";
+import { subagentExecution } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { sessionRef, type AssistantServicePorts } from "./assistant-service-shared.js";
 import { ownerOf } from "./assistant-round-start.js";
@@ -16,8 +16,9 @@ const resultNoticeKey = (parent: AgentRunRef, childId: string, attemptId: string
 /** The Assistant's SDK children use the same Host owner as Coding, addressed through their original Work and parent Run. */
 export class AssistantSdkSubtasks {
   private noticing?: Promise<void>;
-  constructor(private readonly store: AssistantStore, private readonly actorId: string, private readonly ports: Pick<AssistantServicePorts, "host" | "authority">,
-    private readonly result: (parent: StoredWork, title: string, key: string) => void) {}
+  constructor(private readonly store: AssistantStore, private readonly actorId: string, private readonly ports: Pick<AssistantServicePorts, "host" | "authority" | "onProgress">,
+    private readonly result: (parent: StoredWork, title: string, key: string) => void,
+    private readonly watchSubagent?: (parentRun: AgentRunRef, childId: string) => void) {}
   private async original(workId: string, parentRunId?: string) {
     const work = this.store.get(this.actorId, workId), adapter = (await this.ports.host()).adapter("prologue");
     if (!work.session_id) throw assistantErrors.scope("原助理会话不可读取");
@@ -105,13 +106,6 @@ export class AssistantSdkSubtasks {
     if (!port.checkRequest) throw assistantErrors.unsupported("当前运行时不能核对原请求");
     return port.checkRequest(run!, childId, requestId, this.actorId);
   }
-  async wait(workId: string, parentRunId: string, childId: string, since: string | null, timeout: number, signal: AbortSignal) {
-    const { work, run, port } = await this.original(workId, parentRunId);
-    const { version, view } = await waitForSubagentChange(port, run!, childId, since, timeout, signal);
-    const presented = version === since ? { version } : { version, ...await this.present(work, view) };
-    this.current(work);
-    return presented;
-  }
   private current(work: StoredWork): void {
     const now = this.store.get(this.actorId, work.work_id);
     if (now.archived || now.session_id !== work.session_id || now.executor.kind !== "assistant" || now.delegated_by?.taken_back_at)
@@ -146,9 +140,12 @@ export class AssistantSdkSubtasks {
       port.assertCurrent!(run!, childId, input.child_run);
     };
     const control = { beforeEffect: async () => { await caller.beforeEffect(); await execution.beforeStart?.(); current(); }, assertCurrent: current };
-    return await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId,
+    const receipt = await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId,
       ...(input.note ? { note: cutHead(String(input.note), 2000) } : {}), ...(input.remember ? { remember: input.remember } : {}),
       ...(input.lifespan ? { lifespan: input.lifespan } : {}) }, control);
+    this.watchSubagent?.(run!, childId);
+    this.ports.onProgress?.();
+    return receipt;
     } finally { entry.release(); }
   }
 
@@ -167,10 +164,13 @@ export class AssistantSdkSubtasks {
       || caller.original.input_id !== input.request_id || caller.original.text !== text)) throw assistantErrors.scope("缺少这次本人输入的原件证明");
     const authority = await this.ports.authority(work), parent = await adapter.read(run!);
     const execution = subagentExecution(authority, "prologue", parent.frozen, { actor_id: this.actorId, project_id: ownerOf(work) });
-    return await port.command(run!, childId, input, { actor_id: this.actorId, original_text: text, execution: { ...execution, delegation: assistantWorkPermission(work),
+    const outcome = await port.command(run!, childId, input, { actor_id: this.actorId, original_text: text, execution: { ...execution, delegation: assistantWorkPermission(work),
       beforeStart: async () => { await caller.beforeEffect(); await execution.beforeStart?.(); assertInput(); },
       assertBeforeStart: () => { requireSynchronous(caller.assertCurrent(), "最终授权检查必须同步完成"); execution.assertBeforeStart?.(); assertInput(); },
     } });
+    this.watchSubagent?.(run!, childId);
+    this.ports.onProgress?.();
+    return outcome;
     } finally { entry.release(); }
   }
 }

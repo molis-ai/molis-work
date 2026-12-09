@@ -20,6 +20,8 @@ type Ports = {
   store: AssistantStore; actorId: string; host(): Promise<AgentHost>;
   start(work: StoredWork, text: string, current: () => boolean, continuedFrom?: AgentRunRef): Promise<{ run_id?: string } | unknown>;
   changed(work: StoredWork, current: () => boolean): Promise<void>;
+  /** A live run, subagent, or board changed: signal the Home's `/api/events` SSE stream. */
+  onProgress?(): void;
   /** A notice for the person (the work stopped going on by itself), raised once per key. */
   notify?(work: StoredWork, text: { label: ReturnType<typeof assistantWords>; original: string }, key: string): void;
 };
@@ -122,13 +124,60 @@ export class AssistantContinuations {
     return true;
   }
   watch(work: StoredWork, run: AgentRunRef): void {
-    void this.ports.host().then(host => {
+    void this.ports.host().then(async host => {
       if (this.stopped.signal.aborted) return;
-      let off: (() => void) | undefined, ended = false;
-      const finish = () => { if (ended) return; ended = true; queueMicrotask(() => { off?.(); if (off) this.observers.delete(off); });
-        if (!this.stopped.signal.aborted) void this.ports.changed(work, () => !this.stopped.signal.aborted).catch(() => undefined); };
-      off = host.adapter(RUNTIME).observe(run, view => { if (isTerminalAgentPhase(view.phase)) finish(); });
-      if (ended) off(); else this.observers.add(off);
+      const adapter = host.adapter(RUNTIME);
+      const stops: Array<() => void> = [];
+      let ended = false, replaying = true;
+      const cleanup = () => { for (const stop of stops.splice(0)) { try { stop(); } catch { /* ignore */ } } this.observers.delete(cleanup); };
+      const finish = () => {
+        if (ended) return;
+        ended = true;
+        this.ports.onProgress?.();
+        queueMicrotask(cleanup);
+        if (!this.stopped.signal.aborted) void this.ports.changed(work, () => !this.stopped.signal.aborted).catch(() => undefined);
+      };
+      const progress = () => { if (!replaying && !ended) this.ports.onProgress?.(); };
+      const offRun = adapter.observe(run, view => {
+        if (isTerminalAgentPhase(view.phase)) finish();
+        else progress();
+      });
+      stops.push(offRun);
+      replaying = false;
+      if (ended) { cleanup(); return; }
+      this.observers.add(cleanup);
+      const graph = work.delegated_by?.taskboard_id ?? work.taskboard_id;
+      if (graph) {
+        try { const offBoard = adapter.collaboration?.boards?.watch(graph, progress); if (offBoard) stops.push(offBoard); }
+        catch { /* no graph to hear */ }
+      }
+      if (adapter.subagents?.subscribe) {
+        try {
+          const offSub = await adapter.subagents.subscribe(run, progress);
+          if (ended || this.stopped.signal.aborted) offSub(); else stops.push(offSub);
+        } catch { /* subagent subscription optional */ }
+      }
+    }).catch(() => undefined);
+  }
+  /** Observe a resumed SDK subagent conversation on `/api/events` SSE until its child run settles or the service closes. */
+  watchSubagent(parentRun: AgentRunRef, childId: string): void {
+    void this.ports.host().then(async host => {
+      if (this.stopped.signal.aborted) return;
+      const port = host.adapter(RUNTIME).subagents;
+      if (!port?.subscribe) return;
+      let off: (() => void) | undefined, done = false;
+      const cleanup = () => { if (done) return; done = true; off?.(); this.observers.delete(cleanup); };
+      const checkDone = async () => {
+        if (done || this.stopped.signal.aborted) return;
+        this.ports.onProgress?.();
+        if (!port.conversation) return;
+        const view = await port.conversation(parentRun, childId).catch(() => null);
+        if (view && isTerminalAgentPhase(view.phase)) cleanup();
+      };
+      off = await port.subscribe(parentRun, () => { void checkDone(); });
+      if (done || this.stopped.signal.aborted) { off(); return; }
+      this.observers.add(cleanup);
+      this.ports.onProgress?.();
     }).catch(() => undefined);
   }
   /** What may go on now among this person's works, taken up once each (the runtime asks again only after a round). */

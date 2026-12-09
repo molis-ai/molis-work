@@ -688,6 +688,22 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
       if (state.eventsRoomId === state.room.id) return;
       closeEvents();
     }
+    if (typeof globalThis.molisWorkSubscribeShellEvents === "function") {
+      let lost = false;
+      state.events = globalThis.molisWorkSubscribeShellEvents({
+        frame: (frame) => {
+          if (frame.kind === "reset" || (frame.kind === "platform" && (frame.topic === "discussion" || frame.topic === "cloud-im"))) {
+            scheduleRefresh();
+          }
+        },
+        status: (status) => {
+          if (status === "lost") lost = true;
+          else if (status === "open" && lost) { lost = false; scheduleRefresh(); }
+        },
+      });
+      state.eventsRoomId = state.room.id;
+      return;
+    }
     const src = new EventSource("/im/api/rooms/" + encodeURIComponent(state.room.id) + "/events");
     const onChange = () => { scheduleRefresh(); };
     for (const type of ["ready", "reset", "change"]) src.addEventListener(type, onChange);

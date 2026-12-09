@@ -67,15 +67,12 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
   await browser.evaluate(OPEN_DETAILS);
   await browser.evaluate(`(() => { const input=document.querySelector('[data-assistant-composer] .mw-composer__input');input.value='main draft stays';input.dispatchEvent(new Event('input',{bubbles:true})); })()`);
   if (place === "home" && source === "sdk") {
-    // B59-FIX-03: an unchanged Assistant wait does not project the original question and review widgets again.
+    // P1-11 / localhost-02: retired SDK subtask /wait long-polling endpoint returns 404; live updates arrive over `/api/events` SSE.
     const sdkTasks = current?.sdk_subtasks;
     assert.ok(sdkTasks && "children" in sdkTasks && sdkTasks.children[0]?.state === "completed");
     const child = sdkTasks.children[0]!;
     const waitPath = base + "/works/" + sent.work.work_id + "/sdk-subtasks/" + child.parent_run.run_id + "/" + child.subagent_id + "/wait?timeout=0";
-    const wait = (suffix = "") => browser.evaluate<{ version: string; conversation?: unknown }>(`fetch(${JSON.stringify(waitPath + suffix)}).then(r=>r.json())`);
-    const first = await wait();
-    assert.ok(first.version && first.conversation);
-    assert.deepEqual(await wait("&since=" + encodeURIComponent(first.version)), { version: first.version });
+    assert.equal(await browser.evaluate<number>(`fetch(${JSON.stringify(waitPath)}).then(r=>r.status)`), 404);
 
     // SAI-04/11: the first load is still pending when its parent is closed; a late error cannot reopen it.
     const held = Promise.withResolvers<{ requestId: string; session: string | undefined }>();

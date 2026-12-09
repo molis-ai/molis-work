@@ -1,7 +1,7 @@
 /**
  * What the person really said, for recording a memory as “the person said so” (source `said`, shown as 「你说过」). Deterministic: the same
  * texts always give the same answer and no model is asked here. Whether the person asked to keep something is the model's call (it calls
- * `remember` instead of suggesting, in any wording or language: 「记住：…」「帮我记一下…」“remember that…”「覚えて…」, decision 89); whose words
+ * `remember` instead of suggesting, in any wording or language: 「记住：…」「帮我记一下…」“remember that…”「覚えて…」, decision 90); whose words
  * they are is this file's.
  *
  * The text the model asks to keep must be found, word for word, in exactly one message the person wrote, as the Host saved it. The only
@@ -24,7 +24,7 @@ export const UNSAID = "要记的内容在你这次发的消息里找不到原话
 /** Why what an Agent writes through the `memory.write` action is only suggested: the Host holds none of the person's messages to Agent work, so its own quote is no message. */
 export const UNCHECKED = "宿主没有保存你对这个 Agent 说过的话，没法核对这是不是你的原话，所以不记作你说的，先作为建议请你看一下";
 
-// 词表：单向否决（决定 89）；命中只让系统少做（这一轮不学、这条不记），从不触发记忆；提示词同时要求模型对任何语言的「不要记」一条不提。
+// 词表：单向否决（决定 90）；命中只让系统少做（这一轮不学、这条不记），从不触发记忆；提示词同时要求模型对任何语言的「不要记」一条不提。
 // 只收说「记忆本身」的词（记/记住/记下、remember、覚え/記憶），不收「记录、保存、store、残す」这类也用来说日志和文件的词，免得挡住「不要记录日志」这样的长期约定。
 export const DO_NOT_REMEMBER = /(?:不要|别|不用|无需|不必)(?:帮我)?(?:记住|记下|记)(?![得录])|(?:don['’]?t|do not|never)\s+(?:remember|keep\s+(?:this|that|it)?\s*in\s+(?:your\s+)?memory)|覚え(?:ないで|なくていい|なくてよい|るな)|記憶(?:しないで|しなくていい|しなくてよい|するな|不要)/iu;
 

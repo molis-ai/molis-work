@@ -267,7 +267,7 @@ test("the gate records 'said' only when the text is the quote whole: a clause ad
     assert.equal(result.memory!.evidence[0]!.text, said);
   }
 
-  // Words cut out of their message: what is kept is the message whole, so the ban the cut dropped stays with it (decision 89: whether they asked is the model's call, the words are theirs).
+  // Words cut out of their message: what is kept is the message whole, so the ban the cut dropped stays with it (decision 90: whether they asked is the model's call, the words are theirs).
   for (const [index, [text, said]] of [["Use emojis", "Don't use emojis please"], ["自动归档旧文件", "以后不要自动归档旧文件"]].entries()) {
     const result = await keep(memory, work(50 + index), { scope: "personal", text, said });
     assert.deepEqual([result.outcome, result.memory?.text, result.memory?.source], ["written", said, "said"], text);
@@ -777,7 +777,7 @@ test("the gate judges the text against the messages the Host saved when it gives
     // Already kept above from a cut of the same message: the same memory, still theirs.
     assert.ok(result.outcome === "written" || result.outcome === "duplicate", text);
     assert.deepEqual([result.memory?.source, result.memory?.basis], ["said", "explicit"], text);
-    assert.equal(result.memory!.evidence[0]!.text, message.trim(), "their message whole, however long (decision 90)");
+    assert.equal(result.memory!.evidence[0]!.text, message.trim(), "their message whole, however long (decision 91)");
     assert.match(result.memory!.origin, /你说：“/);
   }
 
@@ -792,7 +792,7 @@ test("the gate judges the text against the messages the Host saved when it gives
   assert.equal(none.outcome, "candidate", "no saved message at all does not fall back on the quote the model gives");
 });
 
-test("decision 89: asked to keep it in any wording or language, the person's message is kept directly and can be taken back; 'don't remember' keeps nothing; words not theirs wait", { timeout: 60_000 }, async t => {
+test("decision 90: asked to keep it in any wording or language, the person's message is kept directly and can be taken back; 'don't remember' keeps nothing; words not theirs wait", { timeout: 60_000 }, async t => {
   const env = await memoryHome(t);
   const memory = await env.open();
   const work = (n: number) => assistant("project-a", { work_id: `asked-${n}`, title: `工作 ${n}` });
@@ -945,7 +945,7 @@ test("what is kept as theirs is the message as they wrote it, not the model's ve
   const long = `A${" ".repeat(300)}B${" ".repeat(200)}C`;
   const written = await memory.write(work(4), { scope: "personal", text: "a b c", said: "x" }, { originals: [long] });
   assert.deepEqual([written.outcome, written.memory?.text], ["written", long]);
-  // Decision 90: what is shown as their words is their words whole: the evidence, the provenance and the recent change carry no cut of it.
+  // Decision 91: what is shown as their words is their words whole: the evidence, the provenance and the recent change carry no cut of it.
   assert.deepEqual(written.memory!.evidence.map(item => item.text), [long]);
   assert.ok(written.memory!.origin.endsWith(`你说：“${long}”`));
   assert.equal((await memory.changes(person(), { scope: "personal" })).find(item => item.change_id === written.change_id)?.reason, `你说：“${long}”`);

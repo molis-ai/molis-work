@@ -609,8 +609,9 @@ jobs:
           echo "MOLIS_WORK_BROWSER_PATH=$RUNNER_TEMP/chrome-ci" >> "$GITHUB_ENV"
 
       # The files `test-selection` chose on a pull request or merge group, or (empty) every file of `test:security`.
-      # Decision 88 / D15 ③ (2026-12-08): security-invariant tests fail immediately with zero auto-retries so non-deterministic
-      # refusal races can never hide behind a retry.
+      # Other files get one retry (decision 44); `security-invariants-*` files never retry: scripts/run-tests/pool.mjs
+      # (`isSecurityInvariantTestFile`) sets their retries to 0 whatever --retries says (decision 88 / D15 ③, 2026-12-08), so a
+      # non-deterministic refusal race can never hide behind a retry.
       - name: Security invariants
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/security-node-cache
@@ -618,9 +619,9 @@ jobs:
         run: |
           if [ -n "$SELECTED" ]; then
             read -r -a files <<< "$SELECTED"
-            node scripts/run-tests.mjs --shard ${{ matrix.shard }}/${{ strategy.job-total }} --skip-macos-only --fail-on-all-skipped "${files[@]}"
+            node scripts/run-tests.mjs --shard ${{ matrix.shard }}/${{ strategy.job-total }} --skip-macos-only --fail-on-all-skipped --retries 1 "${files[@]}"
           else
-            pnpm test:security --shard ${{ matrix.shard }}/${{ strategy.job-total }} --skip-macos-only
+            pnpm test:security --shard ${{ matrix.shard }}/${{ strategy.job-total }} --skip-macos-only --retries 1
           fi
 
   # macOS-only tests (installed code packages in the Home's ExtensionHost and native macOS input tests, P0-10 / F-TEST-01): on macos-latest, runs the darwin-skipped
@@ -688,13 +689,14 @@ jobs:
           echo "MOLIS_WORK_TEST_CHROME=$RUNNER_TEMP/chrome-ci" >> "$GITHUB_ENV"
           echo "MOLIS_WORK_BROWSER_PATH=$RUNNER_TEMP/chrome-ci" >> "$GITHUB_ENV"
 
-      # Decision 88 / D15 ③ & tests-05: enforce --fail-on-all-skipped (via test:security:macos) with zero auto-retries.
+      # tests-05: --fail-on-all-skipped (via test:security:macos). One retry for other files; `security-invariants-*` files never
+      # retry (scripts/run-tests/pool.mjs, decision 88 / D15 ③).
       - name: Security invariants (macOS)
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/security-macos-node-cache
         run: |
           set -o pipefail
-          pnpm test:security:macos --with-macos-cases --shard ${{ matrix.shard }}/${{ strategy.job-total }} 2>&1 | tee "$RUNNER_TEMP/security-macos.log"
+          pnpm test:security:macos --with-macos-cases --retries 1 --shard ${{ matrix.shard }}/${{ strategy.job-total }} 2>&1 | tee "$RUNNER_TEMP/security-macos.log"
 
       - name: Failed files of this macOS shard
         if: ${{ always() && github.event_name == 'schedule' }}

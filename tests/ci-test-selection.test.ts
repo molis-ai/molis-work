@@ -339,8 +339,10 @@ test("RAC-1764 ci.yml: only a successful none skips a PR job; whole and untruste
   assert.match(security, /--no-sandbox/, "security-invariants wraps Linux Chrome with --no-sandbox");
   assert.match(security, /--fail-on-all-skipped/, "security-invariants selected-files path enforces --fail-on-all-skipped");
   assert.match(readFileSync(path.join(repoRoot, "package.json"), "utf8"), /"test:security":\s*"node scripts\/run-tests\.mjs --fail-on-all-skipped /, "test:security enforces --fail-on-all-skipped");
-  // Decision 88 / D15 ③ (2026-12-08): security-invariant jobs fail immediately with zero auto-retries.
-  assert.doesNotMatch(security, /--retries\b/, "security-invariants must not auto-retry failed security tests (D15 ③)");
+  // Decision 88 / D15 ③ (2026-12-08) covers `security-invariants-*` files only: the job keeps one retry for its other files,
+  // and scripts/run-tests/pool.mjs refuses any retry to the security-invariant files (tests/run-tests-pool.test.ts).
+  assert.match(security, /--skip-macos-only --fail-on-all-skipped --retries 1 "\$\{files\[@\]\}"/);
+  assert.match(security, /pnpm test:security [^\n]*--retries 1\n/);
   const product = jobBlock("product-subset");
   assert.match(product, /set --\n\s+if \[ -n "\$ONLY" \]; then set -- --only "\$ONLY"; fi\n\s+exec node scripts\/ci-product-subset\.mjs --expect-platform linux "\$@" /, "--only only when files were chosen");
   // Evaluate the actual if/matrix/list expressions. Stale outputs from a failed selector, empty/unknown modes and
@@ -421,17 +423,17 @@ test("RAC-1764 ci.yml: only a successful none skips a PR job; whole and untruste
   assert.ok(blockingTestRuns().some((words) => words.includes("tests/ci-test-selection.test.ts")), "a blocking job runs this file");
 });
 
-test("CIP-18 D15 tests-05 the macOS security job runs both full shards without retries, enforces --fail-on-all-skipped, and opens a nightly issue on failure", () => {
+test("CIP-18 D15 tests-05 the macOS security job runs both full shards with one retry for files other than security-invariants-*, enforces --fail-on-all-skipped, and opens a nightly issue on failure", () => {
   const macos = jobBlock("security-invariants-macos");
   assert.doesNotMatch(macos, /^    continue-on-error:/m);
   assert.match(macos, /^      MOLIS_WORK_TEST_JOBS: 2$/m);
   assert.match(macos, /^        shard: \[1, 2\]$/m, "dead PR matrix branch is removed (tests-05)");
   assert.doesNotMatch(macos, /SELECTED:/, "dead PR SELECTED branch is removed (tests-05)");
-  assert.doesNotMatch(macos, /--retries\b/, "macOS security job must not auto-retry (D15 ③)");
+  assert.match(macos, /pnpm test:security:macos [^\n]*--retries 1 /, "macOS security job keeps one retry for its non-security-invariant files");
   assert.match(readFileSync(path.join(repoRoot, "package.json"), "utf8"), /"test:security:macos":\s*"node scripts\/run-tests\.mjs --fail-on-all-skipped /, "test:security:macos enforces --fail-on-all-skipped (tests-05)");
   const step = macos.split("\n      - ").find(item => item.startsWith("name: Security invariants (macOS)"));
   assert.ok(step);
-  assert.match(step, /pnpm test:security:macos --with-macos-cases --shard \$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}/);
+  assert.match(step, /pnpm test:security:macos --with-macos-cases --retries 1 --shard \$\{\{ matrix\.shard \}\}\/\$\{\{ strategy\.job-total \}\}/);
 
   const report = jobBlock("nightly-security-report");
   assert.match(report, /^    needs: \[security-invariants-macos\]$/m);

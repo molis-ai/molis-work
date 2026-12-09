@@ -21,6 +21,7 @@ import { ASSISTANT_FOLLOW_UP_ACTIONS, registerAssistantRuleActions } from "../ap
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
@@ -40,13 +41,13 @@ function reply(text = "好的。"): Response {
 
 test("a standing request is kept by Prologue's durable queue: it runs once per due time, a busy work skips, a missed time is reported and not replayed", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-followups-"));
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "board", storage_key: "memory:project" };
   const requests: any[] = [];
   let hold: Promise<void> | null = null;
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => { if (hold) await hold; requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array))); return reply("今天完成了三件事。"); }));
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-followups-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-followups-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
@@ -151,13 +152,13 @@ test("BSH-09 a daily time keeps the person's wall-clock time across a daylight-s
 
 test("archiving a work puts its timed rounds away: queued times are cancelled, a time that still arrives starts nothing, and a round in progress blocks it", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-followups-archive-"));
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "board", storage_key: "memory:project" };
   const requests: any[] = [];
   let hold: Promise<void> | null = null;
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => reply(text), async (_url: unknown, init: RequestInit) => { if (hold) await hold; requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array))); return reply("好的。"); }));
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-followups-archive-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-followups-archive-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));

@@ -13,6 +13,7 @@ import { AgentReviewQueue, createPrologueNodeAdapter, reviewProposalVersion } fr
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { gitAuthority, gitIntent } from "./fixtures/plugin-operation-intents.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 const held = gitAuthority("git-index");
 const exec = promisify(execFile);
 
@@ -112,8 +113,8 @@ for (const applied of [false, true]) test(`Git recovery ${applied ? 'retains unc
   const context = contextOf(() => grants);
   let queue!: AgentReviewQueue, adapter!: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, calls = 0;
   const start = async () => {
-    queue = new AgentReviewQueue();
-    adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: 'molis.git.recovery.test', appVersion: '1.0.0' }, storageRoot: path.join(root, 'sdk'), reviewQueue: queue,
+    queue = new AgentReviewQueue({ permissions: testPermissionService() });
+    adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: 'molis.git.recovery.test', appVersion: '1.0.0' }, storageRoot: path.join(root, 'sdk'), reviewQueue: queue,
       modelConfiguration: async () => { throw new Error('manual Git recovery does not request a model'); } });
   };
   const observe = async (request: AgentReviewRequest) => {

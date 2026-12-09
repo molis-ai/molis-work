@@ -12,6 +12,7 @@ import { memoryServiceHome } from "./fixtures/memory-service-home.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { currentMemoryOptions } from "./fixtures/current-memory.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const caller = (operation_id: string): MemoryCaller => ({ actor_id: "memory-owner", project_id: "project-a", consumer: "ui",
   current_scene: "coding", purpose: "management", person: true, operation_id });
@@ -91,8 +92,8 @@ async function fixture(t: TestContext, character?: { project_id: string; owner: 
     let adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>;
     try {
       ledger = openMemoryLedger({ homeDirectory: home, storageOwner });
-      pending = createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId, appVersion: "0.0.0" }, storageRoot, storageOwner,
-        reviewQueue: new AgentReviewQueue(), memory, modelConfiguration: async () => null as never, resolveCredential: () => null });
+      pending = createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId, appVersion: "0.0.0" }, storageRoot, storageOwner,
+        reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }), memory, modelConfiguration: async () => null as never, resolveCredential: () => null });
       adapter = await pending;
     } catch (failure) { await close(); throw failure; }
     const backend = prologueMemoryBackend(async () => adapter.memory!);

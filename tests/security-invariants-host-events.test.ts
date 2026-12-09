@@ -19,6 +19,7 @@ import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { deferred } from "./fixtures/home-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // S-54: a host event (X-6) goes only to the installation it is addressed to — for `host.review.settled@1`, the one that asked for
 // the review — or, for a broadcast such as `host.workspace.changed@1`, to each installation of the project that holds the type's
@@ -89,7 +90,7 @@ async function platform(t: TestContext, extra: ReturnType<typeof probe>[] = [], 
   const running = createPluginPlatform({ actions, project_id: DEMO_PROJECT_ID, actor_id: "tester", db: store.db, journal: store,
     artifacts: new ArtifactsModule(ports), processItems: new ProcessItemsModule(ports), ui: new UiHost(),
     privateStorageFor: (context, manifest) => privateStorage.forPlugin(context, manifest), home: null });
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store }), forwarder = reviewSettlementForwarder(running.hostEvents);
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }), forwarder = reviewSettlementForwarder(running.hostEvents);
   queue.observe(review => queue.registerDecisionHandler(review.review_id, async (_input, commit) => commit()));
   forwarder.update(listener => observeReviewSettlements(queue, DEMO_PROJECT_ID, listener, places));
   const failures: PluginEventDeliveryFailure[] = [];

@@ -7,6 +7,7 @@ import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { KIT_TOOL_ORIGINS } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import { BUSINESS_HOST_TOOLS, SKILL_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // CPK-07 (specs/capability-pack/contract-design.md §5): every Agent tool is in one set in the Agent Host, aligned with the vendored SDK's own
 // tools, and a role naming a tool outside it is not available — shown when the plugin is assembled, and refused before a round starts.
@@ -40,7 +41,7 @@ test("CPK-07: the tool set matches the SDK's tools — each runtime tool exists 
 
 test("CPK-07: the contract's two tool lists, and every role of the built-in plugins, name only tools in the set", () => {
   assert.deepEqual([...BUSINESS_HOST_TOOLS, ...SKILL_TOOLS].filter(name => !isAgentTool(name)), []);
-  const host = new AgentHost(); host.register(probe());
+  const host = new AgentHost({ permissions: testPermissionService() }); host.register(probe());
   for (const { manifest } of BUILTIN_PLUGIN_CATALOG) {
     if (!manifest.agent) continue;
     const named = [...manifest.agent.roles, ...manifest.agent.subagents?.roles ?? []].flatMap(role => role.host_tools ?? []);
@@ -51,7 +52,7 @@ test("CPK-07: the contract's two tool lists, and every role of the built-in plug
 
 test("CPK-07: a role or a child role naming a tool outside the set is not available, and its round is refused before the runtime starts", async () => {
   const starts: unknown[] = [];
-  const host = new AgentHost(); host.register(probe(() => { starts.push(1); }));
+  const host = new AgentHost({ permissions: testPermissionService() }); host.register(probe(() => { starts.push(1); }));
   const manifest: AgentManifest = { directory_input_port: "project", prompts: [], roles: [
     { role_id: "reader", name: "Reader", host_tools: ["read-file", "web-search"] },
     { role_id: "lead", name: "Lead", host_tools: ["read-file"] },

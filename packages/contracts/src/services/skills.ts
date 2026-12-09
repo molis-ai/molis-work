@@ -565,8 +565,8 @@ export const skillImportActions = {
     output_schema: object({ plugin_id: text }) } } as ActionDefinition<SkillImportConfirmRequest, SkillImportConfirmResult>,
 };
 
-const authoredFields = { name: { type: "string", minLength: 1, maxLength: 80 }, description: { type: "string", minLength: 1, maxLength: SKILL_LIMITS.descriptionChars },
-  when_not_to_use: { type: "string", maxLength: SKILL_LIMITS.whenChars }, argument_hint: { type: "string", maxLength: SKILL_LIMITS.argumentHintChars },
+const authoredFields = { name: { type: "string", minLength: 1 }, description: { type: "string", minLength: 1 },
+  when_not_to_use: { type: "string" }, argument_hint: { type: "string" },
   applies_to: appliesTo, body: { type: "string", minLength: 1, maxLength: SKILL_LIMITS.bodyChars } } as const;
 const authoredRequired = ["name", "description", "applies_to", "body"] as const;
 /** A model's proposal of the form's fields, whole (`SkillFieldsProposal`). */

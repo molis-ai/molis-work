@@ -21,9 +21,8 @@ export function inspectRoleTemplate(value: unknown, options: RoleTemplateInspect
   }
   const problems = unexpectedFields(value, fields, "$");
   const { title, instructions, host_tools, action_tools, skills, materials, outputs, works_with } = value;
-  const limit = fields.instructions.maxLength;
-  if (typeof instructions !== "string" || instructions.length > limit) {
-    problems.push({ path: "$.instructions", reason: `角色正文必须是字符串，最长 ${limit} 个 UTF-16 单位` });
+  if (typeof instructions !== "string") {
+    problems.push({ path: "$.instructions", reason: "角色正文必须是字符串" });
   }
   problems.push(...inspectText(title, "$.title", options));
   if (materials !== undefined) problems.push(...inspectText(materials, "$.materials", options));
@@ -39,8 +38,8 @@ export function inspectCharacterTemplateAdoption(input: CharacterTemplateAdoptio
   const problems = inspectRoleTemplate(input.template, { source: "draft" });
   if (problems.length > 0) return problems.map(problem => ({ ...problem, path: `$.template${problem.path?.slice(1) ?? ""}` }));
   const title = input.template.title;
-  if ("literal" in title && title.literal.trim().length > 0 && title.literal.length <= 120) return [];
-  return [{ path: "$.template.title", reason: "角色标题不能为空，最长 120 个 UTF-16 单位" }];
+  if ("literal" in title && title.literal.trim().length > 0) return [];
+  return [{ path: "$.template.title", reason: "角色标题不能为空" }];
 }
 
 function unexpectedFields(value: Record<string, unknown>, allowed: Readonly<Record<string, unknown>>, path: string): PluginDeclarationProblem[] {

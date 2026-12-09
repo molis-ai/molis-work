@@ -119,14 +119,13 @@ const ROUTES: RouteMaker[] = [
       let next: AgentSessionMessage;
       if (body.action === "accept" || body.action === "reject") {
         if (letter.to_session !== mine) throw codingFailure("coding.server.receiver-only-accept");
-        if (body.action === "reject" && !reason) throw codingFailure("coding.server.decline-reason");
         if (ended) return lateOnly(actions, record.runtime_id, letter, view.state, body.action === "accept" ? "accepted" : "rejected", reason);
         if (body.action === "accept") {
           if (view.state !== "delivered") throw codingFailure("coding.server.delegation-not-waiting", { state: { key: DELEGATION_STATE_KEY[view.state] } });
           next = await act("accept");
-        } else if (view.state === "delivered") next = await act("reject", { note: reason });
+        } else if (view.state === "delivered") next = await act("reject", reason ? { note: reason } : {});
         // Accepted, not started yet: turning it down after all ends it the same way.
-        else if (view.state === "accepted") next = await act("cancel", { event: "rejected", note: reason });
+        else if (view.state === "accepted") next = await act("cancel", { event: "rejected", ...(reason ? { note: reason } : {}) });
         else throw codingFailure("coding.server.started-no-decline");
       } else if (body.action === "deliver") {
         if (letter.from_session !== mine) throw codingFailure("coding.server.sender-only-resend");
@@ -178,15 +177,15 @@ const ROUTES: RouteMaker[] = [
       if (!delivery || !reply) throw codingFailure("coding.server.delivery-missing");
       if (delivery.state !== "sent") throw codingFailure("coding.server.delivery-handled");
       const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+      if (reason.length > 2000) throw codingFailure("coding.server.note-2000");
       if (body.decision !== "accept" && body.decision !== "reject") throw codingFailure("coding.server.delivery-decision");
-      if (body.decision === "reject" && !reason) throw codingFailure("coding.server.delivery-reason");
       if (DELEGATION_ENDED.includes(view.state)) return lateOnly(actions, record.runtime_id, letter, view.state, body.decision === "accept" ? "delivery-accepted" : "delivery-rejected", reason);
       const on = (id: string, action: AgentPeopleMessageAction, detail: { event?: string; note?: string; attachments?: AgentMessageAttachment[] } = {}) =>
         actions.invoke(agent.actOnPeopleMessage, [record.runtime_id, id, action, detail]);
       const handed = delivery.artifact ? [asAttachment(delivery.artifact)] : [];
       if (body.decision === "reject") {
-        await on(reply.message_id, "reject", { note: reason });
-        await on(letter.message_id, "record", { event: "delivery-rejected", note: reason, attachments: handed });
+        await on(reply.message_id, "reject", reason ? { note: reason } : {});
+        await on(letter.message_id, "record", { event: "delivery-rejected", ...(reason ? { note: reason } : {}), attachments: handed });
       } else {
         if (!delivery.artifact) throw codingFailure("coding.server.delivery-empty");
         // The delivered fixed version, read the way every material is, by its exact reference.

@@ -96,19 +96,18 @@ const sessionLink = (coop: Coop, side: Side | null | undefined) => side?.title
   ? button(coop, uiText.text("coding.coop.quoted", { title: sessionTitle(side.title) }), "ghost", () => void coop.ports.openSession(side.session_id, sessionTitle(side.title)))
   : el("span", uiText.text("coding.coop.gone"), "coding-coop-gone");
 
-/** A form that asks why, then hands the reason to the handler. */
+/** A form that asks for an optional note, then hands it to the handler. */
 function reasonForm(coop: Coop, label: string, confirm: string, handler: (reason: string) => unknown) {
   const form = el("form", "", "coding-coop-reason"), input = el("textarea", "", "mw-textarea"), send = el("button", confirm, "mw-btn mw-btn--secondary");
   input.rows = 2;
   input.maxLength = 2000;
-  input.required = true;
   input.setAttribute("aria-label", label);
   input.placeholder = label;
   send.type = "submit";
   form.append(input, send);
   coop.ports.lifetime.listen(form, "submit", event => {
     event.preventDefault();
-    if (input.value.trim()) void handler(input.value.trim());
+    void handler(input.value.trim());
   });
   return form;
 }

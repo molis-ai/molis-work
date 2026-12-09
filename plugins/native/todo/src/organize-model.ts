@@ -2,7 +2,7 @@ import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { fencedMaterials, instructed, type InstructedPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { TODO_ORGANIZE_MATERIAL_CHARS, type TodoCandidate, type TodoCandidateKind, type TodoItem, type TodoMaterialFailure } from "./contract.js";
 import { isTodoDate, isTodoTime, localDate } from "./dates.js";
-import { parseTodoQuickText } from "./quick-parse.js";
+import { resolveTodoDate, todoDateExpression, wallClock, type TodoDateExpression } from "./date-reading.js";
 
 /** A material as the caller hands it: text already read from its owner, with where it came from. */
 export interface TodoOrganizeMaterial {
@@ -51,33 +51,17 @@ export function passageFound(excerpt: string, text: string): boolean {
   return pieces.filter(piece => hay.includes(piece)).length / pieces.length >= 0.8;
 }
 
-const ABSOLUTE_DATE = /\d{1,2}月\d{1,2}[日号]|\d{4}-\d{1,2}-\d{1,2}/u;
-
 /**
- * Read a date phrase the material wrote against when the material was written, without the model: the model's
- * arithmetic is not trusted for "周四" or "下周一". Returns null when the phrase is not a date this reader knows.
- * `ambiguous` says why the reading cannot be taken as the due date (no time on the material, "下周X" said on a Sunday).
+ * The day the model's reading of a date phrase names, counted against when the material was written: the model says what
+ * "周四" or "next Monday" means, the day is counted here. `ambiguous` says why the reading cannot be taken as the due date:
+ * the model's own note (two fair readings), or a relative day in a material with no time to count from.
  */
-export function readDatePhrase(phrase: string, receivedAt: string | null | undefined, today: string): { date: string; time: string | null; ambiguous: string | null } | null {
-  const received = wallClock(receivedAt);
-  const absolute = ABSOLUTE_DATE.test(phrase);
-  const anchor = received ?? new Date(`${today}T12:00:00`);
-  const part = parseTodoQuickText(phrase, anchor).parts[0];
-  if (!part) return null;
-  let ambiguous: string | null = null;
-  if (!absolute && !received) ambiguous = `材料没有写时间，“${phrase}”按今天算是 ${part.date}`;
-  else if (!absolute && anchor.getDay() === 0 && /下下?周|下星期|下礼拜/u.test(phrase)) ambiguous = `“${phrase}”是周日说的，可能指 ${part.date}，也可能再晚一周`;
-  return { date: part.date, time: part.time, ambiguous };
-}
-
-/**
- * The writer's own wall clock: "今天" in a mail sent 2026-09-28 10:05+08:00 is the 28th wherever it is read.
- * The written date and time are taken as they are, without converting to this computer's time zone.
- */
-function wallClock(value: string | null | undefined): Date | null {
-  if (!value || !Number.isFinite(Date.parse(value))) return null;
-  const written = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}))?/u.exec(value.trim());
-  return written ? new Date(Number(written[1]), Number(written[2]) - 1, Number(written[3]), Number(written[4] ?? 12), Number(written[5] ?? 0)) : new Date(value);
+export function readDueWhen(phrase: string, when: TodoDateExpression, writtenAt: string | null | undefined, today: string): { date: string; time: string | null; ambiguous: string | null } | null {
+  const received = wallClock(writtenAt);
+  const reading = resolveTodoDate(when, received ?? new Date(`${today}T12:00:00`));
+  if (!reading) return null;
+  const ambiguous = when.ambiguity ?? (when.kind !== "date" && !received ? `材料没有写时间，“${phrase}”按今天算是 ${reading.date}` : null);
+  return { ...reading, ambiguous };
 }
 
 const STAMP = /(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})日?(?:[T\s]*(\d{1,2})[:：](\d{2}))?/gu;
@@ -208,16 +192,17 @@ export function parseOrganizeOutput(raw: string, materials: readonly TodoOrganiz
     const uncertain = (Array.isArray(value.uncertain) ? value.uncertain : []).map((entry: unknown) => text(entry, 200)).filter(Boolean);
     const due = value.due && typeof value.due === "object" ? value.due : {};
     const phrase = text(due.phrase, 60) || null;
+    const when = todoDateExpression(due.when && typeof due.when === "object" ? { ...due.when, ambiguity: due.ambiguity } : null);
     const quoted = phrase !== null && evidence.some((entry: { material: number }) => normalizeForMatch(materials[entry.material - 1]!.text).includes(normalizeForMatch(phrase)));
     let dueDate = isTodoDate(due.date) ? due.date as string : null;
     let dueTime = isTodoTime(due.time) ? due.time as string : null;
     let suggested = isTodoDate(value.suggested_date) ? value.suggested_date as string : null;
     if (phrase && quoted) {
-      // The phrase decides the date, read against the material it came from; the model's own arithmetic does not.
+      // The model's reading of the phrase decides the date, counted against the material it came from; the model's own arithmetic does not.
       // Every evidence material that uses the phrase reads it against its own time; if they disagree, it is ambiguous.
       const sources = [...new Set(evidence.map((entry: { material: number }) => entry.material))].map(index => materials[index - 1]!)
         .filter((material: TodoOrganizeMaterial) => normalizeForMatch(material.text).includes(normalizeForMatch(phrase)));
-      const readings = sources.map((material: TodoOrganizeMaterial) => readDatePhrase(phrase, phraseWrittenAt(material, phrase), today)).filter(Boolean) as NonNullable<ReturnType<typeof readDatePhrase>>[];
+      const readings = when ? sources.map((material: TodoOrganizeMaterial) => readDueWhen(phrase, when, phraseWrittenAt(material, phrase), today)).filter(Boolean) as NonNullable<ReturnType<typeof readDueWhen>>[] : [];
       const dates = [...new Set(readings.map(entry => entry.date))];
       const reading = dates.length > 1
         ? { ...readings.at(-1)!, ambiguous: `不同材料里的“${phrase}”对应不同日期（${dates.join("、")}），请确认` }
@@ -231,7 +216,7 @@ export function parseOrganizeOutput(raw: string, materials: readonly TodoOrganiz
         dueDate = reading.date;
         dueTime = reading.time;
       } else if (dueDate) {
-        // A phrase no rule can turn into a day ("这周", "月中") does not become a due date on the model's word.
+        // A phrase that names no single day ("这周", "月中") does not become a due date on the model's word.
         suggested = suggested ?? dueDate;
         dueDate = null;
         dueTime = null;

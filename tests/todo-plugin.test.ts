@@ -33,7 +33,7 @@ test("UPP-04 Todo is a plugin of each partition like any other: on the rail afte
   assert.equal(homeStores().get("todo"), undefined, "Todo keeps nothing in the Home");
 }));
 
-test("RAC-131 a project's page mounts the Todo stage once, from the Home runtime, and the client bundle still parses with the quick-entry reader in it", { timeout: 60_000 }, async t => {
+test("RAC-131 a project's page mounts the Todo stage once, from the Home runtime, and the client bundle still parses", { timeout: 60_000 }, async t => {
   const { request, project } = await serveHomeRuntime(t);
   const here = await project("待办页面", ["todo"]);
   const page = await request(`/projects/${encodeURIComponent(here.project_id)}/`);
@@ -53,7 +53,6 @@ test("RAC-131 a project's page mounts the Todo stage once, from the Home runtime
   assert.ok(client, "Todo's client is served on its own");
   assert.doesNotThrow(() => new Function(client));
   assert.match(client, /data-todo=workbench/);
-  assert.match(TODO_CLIENT_FACTORY_SCRIPT, /大后天/, "the quick-entry reader is in the bundle");
   assert.doesNotMatch(TODO_CLIENT_FACTORY_SCRIPT, /window\.confirm|window\.alert|window\.prompt/);
   assert.match(TODO_CLIENT_FACTORY_SCRIPT, /data-assistant-context/);
   assert.match(TODO_CLIENT_FACTORY_SCRIPT, /isComposing/, "输入法确认候选词时按回车不提交");
@@ -164,7 +163,7 @@ test("待办整理师 and both organizing methods are registered with the Host w
   const todo = homeAgentDefinitions(home).registrations().filter(entry => entry.owner_id === "e09bb1cc-e709-492a-a1f8-b27ed89514c8");
   assert.equal(todo.length, 1);
   assert.deepEqual(todo[0]!.roles!.map(role => [role.name, role.workspace, role.execution]), [["待办整理师", "business", "operate"]]);
-  assert.deepEqual(todo[0]!.prompts!.map(prompt => prompt.prompt_id).sort(), ["todo-organizer", "todo.organize.basic", "todo.organize.organizer"]);
+  assert.deepEqual(todo[0]!.prompts!.map(prompt => prompt.prompt_id).sort(), ["todo-organizer", "todo.dates.read", "todo.organize.basic", "todo.organize.organizer"]);
   // “整理待办” is offered to other Agents (the Assistant, 待办整理师 as a Character) with business tools only (Decision 70: versionless Skills).
   assert.deepEqual(todo[0]!.methods!.map(method => [method.skill_id, method.version, method.tools]), [
     ["todo-organize", undefined, ["find-capabilities", "read-capability", "change-capability", "ask-user"]],

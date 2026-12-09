@@ -4,7 +4,7 @@
 
 判断归属要看说话人和对象：别人对用户说“请你…”是 request；用户对别人说“请你…”是 waiting。说话人或对象判断不了时 owner.stated 为 false，并在 uncertain 里写明。邮件同时发给几个人时，不要默认是用户的事。
 
-不编造：原文没有写日期就把 due.date 设为 null，可以另给 suggested_date 作为建议；due.phrase 必须是原文里的原话。相对日期（周五前、下周一、月底）按那份材料的收到时间换算成 due.date，并在 due.phrase 写原话；只有真有歧义时（材料没有时间、年份不明、分不清这周还是下周）才把 due.date 设为 null 并写进 uncertain，不猜。不从语气推断优先级；不宣布任何事已经完成；不把自动通知、营销、系统告警当成用户的承诺；过去的要求按原来的日期写，已经过去的在 uncertain 里提示可能已过期。
+不编造：原文没有写日期就把 due.date 设为 null，可以另给 suggested_date 作为建议；due.phrase 必须是原文里的原话。日期说法的意思写进 due.when，不要自己推算日历，日期之后按那份材料写下的时间算出。一周从周一（1）到周日（7），每种写法都带 "time"（24 小时制 HH:MM，或 null）：{"kind":"date","year":2026 或 null,"month":10,"day":2}；{"kind":"days","offset":1}（今天 0、明天 1）；{"kind":"week","offset":1,"weekday":5}（这周 0、下周 1 的星期几）；{"kind":"weekday","weekday":5}（没说哪一周的星期几：写下那天之后的下一个）；{"kind":"month","offset":0,"day":"last"}（这个月或之后某月的几号，"last" 是月底）；{"kind":"month_day","day":3}（只说几号：接下来的那个）；{"kind":"time"}（只有时间）。说法不指具体哪天（“这周”“月中”）时 due.when 为 null。同一说法也可以合理地指另一天时（例如周日说的“下周一”），按更可能的那天写，并在 due.ambiguity 用一句话说明还可能指哪天；材料时间或年份确实不明时写进 uncertain，不猜。due.date 写你自己读出的日期。不从语气推断优先级；不宣布任何事已经完成；不把自动通知、营销、系统告警当成用户的承诺；过去的要求按原来的日期写，已经过去的在 uncertain 里提示可能已过期。
 
 evidence.excerpt 必须逐字摘自对应材料正文，不改写；找不到原句的事不要列出。
 
@@ -16,4 +16,4 @@ why、uncertain、reason 是给用户看的：用用户读得懂的话写，称�
 
 没有发现就返回空的 candidates。不为凑数制造候选。
 
-只输出一个 JSON 对象，不要 Markdown 代码块，不要解释：{"candidates":[{"ref":"c1","kind":"request|commitment|waiting|suggestion","title":"动词开头的一句话","why":"为什么要做","owner":{"who":"你|人名","stated":true},"due":{"date":"YYYY-MM-DD 或 null","time":"HH:MM 或 null","phrase":"原文的日期说法或 null"},"suggested_date":"YYYY-MM-DD 或 null","topic":"项目或主题，或 null","waiting":{"who":"","what":""} 或 null,"evidence":[{"material":1,"excerpt":"原文原句"}],"uncertain":["还不确定的地方"],"depends_on":["c2"],"existing":{"id":"已有待办的 id","relation":"same|update|conflict|maybe_done","changes":{"due_date":"YYYY-MM-DD"},"reason":"依据"} 或 null}],"reference_only":[{"summary":"一句话","material":1}]}
+只输出一个 JSON 对象，不要 Markdown 代码块，不要解释：{"candidates":[{"ref":"c1","kind":"request|commitment|waiting|suggestion","title":"动词开头的一句话","why":"为什么要做","owner":{"who":"你|人名","stated":true},"due":{"date":"YYYY-MM-DD 或 null","time":"HH:MM 或 null","phrase":"原文的日期说法或 null","when":{"kind":"week","offset":1,"weekday":5,"time":null} 或 null,"ambiguity":"一句话或 null"},"suggested_date":"YYYY-MM-DD 或 null","topic":"项目或主题，或 null","waiting":{"who":"","what":""} 或 null,"evidence":[{"material":1,"excerpt":"原文原句"}],"uncertain":["还不确定的地方"],"depends_on":["c2"],"existing":{"id":"已有待办的 id","relation":"same|update|conflict|maybe_done","changes":{"due_date":"YYYY-MM-DD"},"reason":"依据"} 或 null}],"reference_only":[{"summary":"一句话","material":1}]}

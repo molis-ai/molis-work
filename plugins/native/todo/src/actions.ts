@@ -13,6 +13,7 @@ import { todoFlags, type TodoFlag } from "./views.js";
 import { createTodoSearchHandlers, todoSearchActions } from "./search.js";
 import { createTodoWorkEventsHandler, todoWorkEventsAction } from "./work-events.js";
 import { createTodoOrganizeHandlers, todoOrganizeActions } from "./organize-actions.js";
+import { createTodoDateHandlers, todoDateActions } from "./date-actions.js";
 import { TodoOrganizer } from "./organize.js";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import { todoOnboardingActions } from "./onboarding-drafts.js";
@@ -158,7 +159,7 @@ export const todoActions = {
   composerPick: todoSearchActions.pick,
   fragmentOffers: defineFragmentOffersAction("todo.fragment.offers", [FRAGMENT_ANY_OBJECT], "选中的内容可以记成待办", [...TODO_READ], []),
 };
-export const TODO_ACTIONS: readonly ActionDefinition[] = [...Object.values(todoActions), ...Object.values(todoOrganizeActions), ...Object.values(todoOnboardingActions)];
+export const TODO_ACTIONS: readonly ActionDefinition[] = [...Object.values(todoActions), ...Object.values(todoOrganizeActions), ...Object.values(todoOnboardingActions), ...Object.values(todoDateActions)];
 
 /**
  * The complete `todo.items.create` input for a fragment of anything (specs/archive/contextual-interaction §10 P2); pure over the fragment and the caller's project. The
@@ -195,7 +196,7 @@ export interface TodoActionPorts extends TodoStores {
   today?(): string;
   /** The current instant, for reminders; tests pin it. */
   now?(): Date;
-  /** The Host's text model for organizing; absent when none is configured. */
+  /** The Host's text model for organizing and reading quick-entry dates; absent when none is configured. */
   completeText?(prompt: InstructedPrompt, options: { signal?: AbortSignal }): Promise<string>;
   modelAvailability?(): ActionAvailability;
 }
@@ -213,6 +214,7 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
   const { read } = ports;
   const write = notifyingWrites(ports, ports.ui);
   const deleteItem = notifyingWrites(ports, ports.ui, deleteTopics);
+  const modelAvailability = (): ActionAvailability => ports.modelAvailability?.() ?? (ports.completeText ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" });
   return [
     bind(todoActions.list, (input, caller) => read(store => {
       const access = todoAccess(caller);
@@ -260,8 +262,8 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
     bind(todoActions.placementRemove, (input, caller) => write(caller, store => ({ subject: input.subject, removed: input.subject.kind === TODO_BATCH_SUBJECT_KIND
       ? new TodoOrganizer(store).removeCarriedBatch(input.subject.id, input.revision) : store.removeCarried(input.subject.id, input.revision) }))),
     createTodoWorkEventsHandler(read, ports.now),
-    ...createTodoOrganizeHandlers({ read, write, today: ports.today, completeText: ports.completeText, access: todoAccess,
-      modelAvailability: () => ports.modelAvailability?.() ?? (ports.completeText ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" }) }),
+    ...createTodoOrganizeHandlers({ read, write, today: ports.today, completeText: ports.completeText, access: todoAccess, modelAvailability }),
+    ...createTodoDateHandlers({ completeText: ports.completeText, modelAvailability, now: ports.now }),
     ...createTodoSearchHandlers(read),
   ];
 }

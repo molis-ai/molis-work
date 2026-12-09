@@ -45,6 +45,7 @@ export const todoManifest: PluginManifest = {
     { route_id: "todo.batch", method: "POST", path: "/batch", max_body_bytes: TODO_BODY_BYTES },
     { route_id: "todo.revert", method: "POST", path: "/revert", max_body_bytes: TODO_BODY_BYTES },
     { route_id: "todo.reminders", method: "GET", path: "/reminders" },
+    { route_id: "todo.dates.read", method: "POST", path: "/dates/read", max_body_bytes: TODO_BODY_BYTES },
     { route_id: "todo.organize.list", method: "GET", path: "/organize" },
     { route_id: "todo.organize.get", method: "GET", path: "/organize/:id" },
     { route_id: "todo.organize.apply", method: "POST", path: "/organize/:id/apply", max_body_bytes: TODO_BODY_BYTES },

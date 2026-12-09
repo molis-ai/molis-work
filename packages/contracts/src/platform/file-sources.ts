@@ -34,7 +34,7 @@ export interface FileEntry {
   updated_at: string | null;
   open: SearchOpenTarget | null;
 }
-export interface FileEntriesPage { entries: FileEntry[]; next_cursor: string | null; collection_revision: string }
+export interface FileEntriesPage { entries: FileEntry[]; next_cursor: string | null; collection_revision: string; omitted?: number }
 
 export interface FileContentInput { subject: ActionSubject }
 export interface FileContent {
@@ -63,7 +63,7 @@ export const FILE_ENTRY_SCHEMA = { type: "object", properties: {
   size: { type: ["integer", "null"], minimum: 0 }, updated_at: nullableText, open,
 }, required: ["subject", "revision", "title", "folder", "media_type", "size", "updated_at", "open"] };
 export const FILE_ENTRIES_OUTPUT_SCHEMA = { type: "object", properties: { entries: { type: "array", items: FILE_ENTRY_SCHEMA },
-  next_cursor: nullableText, collection_revision: { ...id } }, required: ["entries", "next_cursor", "collection_revision"] };
+  next_cursor: nullableText, collection_revision: { ...id }, omitted: { type: "integer", minimum: 0 } }, required: ["entries", "next_cursor", "collection_revision"] };
 export const FILE_CONTENT_INPUT_SCHEMA = { type: "object", properties: { subject: ACTION_SUBJECT_SCHEMA }, required: ["subject"] } as const;
 export const FILE_CONTENT_OUTPUT_SCHEMA = { type: "object", properties: {
   subject: ACTION_SUBJECT_SCHEMA, revision: { ...id }, title: { type: "string", minLength: 1 }, media_type: mediaType,

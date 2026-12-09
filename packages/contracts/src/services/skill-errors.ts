@@ -28,6 +28,6 @@ export const skillErrors = defineErrorCodes("skills", {
   authored_invalid: "invalid",
   /** This scope's package is full (`SKILL_LIMITS.skillsPerPackage`). */
   authored_full: "conflict",
-  /** A known answer is empty or over its limit, the Skill has `SKILL_CASES_MAX` already, or `case_id` is not the Skill's (`details.field`). */
+  /** A known answer is empty or over its field limit, or `case_id` is not the Skill's (`details.field`). */
   case_invalid: "invalid",
 });

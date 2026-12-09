@@ -68,4 +68,17 @@ test("the page's preview renderer is the design system's own, producing the same
   assert.doesNotMatch(renderFilePreview(files[0]!, primitives), /<b>|<script>/);
   assert.match(renderFilePreview(files[2]!, primitives), /Only the beginning is shown\./u);
   assert.match(renderFilePreview(files[3]!, primitives), /This kind of file can’t be previewed here; download it to open it\./u);
+
+  // sweep-02 / P1-10: a 600-row CSV never drops rows 501..600 silently; both server & client render explicit omitted notice.
+  const csv600 = {
+    title: "big.csv",
+    media_type: "text/csv",
+    encoding: "utf8" as const,
+    data: ["col1,col2", ...Array.from({ length: 600 }, (_, i) => `r${i + 1},v${i + 1}`)].join("\n"),
+    truncated: false,
+  };
+  const serverHtml = renderFilePreviewHtml(csv600, primitives);
+  assert.equal(renderFilePreview(csv600, primitives), serverHtml);
+  assert.match(serverHtml, /file-preview-truncated[^>]*data-omitted-rows="100"/u);
+  assert.match(serverHtml, /Only the beginning is shown\./u);
 });

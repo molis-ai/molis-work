@@ -225,7 +225,7 @@ export class BrowserHost {
     try { pid = Number(fs.readFileSync(this.pidFile, "utf8")); } catch { return; }
     if (!Number.isInteger(pid) || pid <= 1) return;
     try {
-      const { stdout: command } = await run("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8" });
+      const { stdout: command } = await run("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8", env: hostChildEnvironment(process.env), shell: false });
       if (!command.includes(`--user-data-dir=${this.profile}`)) return;
     } catch { return; /* not running */ }
     // It still holds the person's recent sign-ins in memory: ask it to quit through its own DevTools endpoint, so it

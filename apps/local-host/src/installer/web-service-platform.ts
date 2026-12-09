@@ -2,6 +2,7 @@ import { readTextOrNull } from "../file-reads.js";
 import { unboundConfirmation, type ConfirmationAuthority } from "./confirmation-authority.js";
 import { installerErrors } from "./errors.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
@@ -120,7 +121,7 @@ ${args}
 
 async function runCommand(file: string, args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
   try {
-    const result = await execFileAsync(file, args, { encoding: "utf8" });
+    const result = await execFileAsync(file, args, { encoding: "utf8", env: hostChildEnvironment(process.env), shell: false });
     return { code: 0, stdout: result.stdout, stderr: result.stderr };
   } catch (error) {
     const failure = error as Error & { code?: number | string; stdout?: string; stderr?: string };

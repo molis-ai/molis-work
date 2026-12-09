@@ -68,4 +68,4 @@ CI 里能挡合并的检查只剩守 `C-01..C-12` 或防真实损毁的护栏（
 - 内核核心不导入情境排序，情境排序保持纯函数（[`packages/kernel/README.md`](../../packages/kernel/README.md)）。
 - 动作输入用 `InferActionInput<typeof schema>` 推导，不新增处理器输入 `as` 强转。
 - 评审截图写进被忽略的 `.impeccable/qa/review/`，`docs/` 不放原始采集与开发机路径，根目录新条目在 PR 里写明为什么不能放在别处（[仓库卫生](REPOSITORY-HYGIENE.md)）。
-- Biome（`pnpm lint`）的空 `catch`、`as unknown as`、浮动 promise、显式 `any`、`console`、`debugger` 是编辑器与本机提醒，不进 CI。
+- Biome（`pnpm lint`）的空 `catch`、`as unknown as`、浮动 promise、显式 `any`、`console`、`debugger` 是编辑器与本机提醒，不进 CI；`pnpm lint:ci` 的绝对语法树规则（不用 `window.confirm/alert/prompt`、交付代码不声明 `legacy*`/`compat*`/`backfill*` 名字）挡 CI（决定 89，`tooling/gates/README.md`「Static checks」）。

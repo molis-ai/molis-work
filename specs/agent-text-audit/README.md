@@ -55,11 +55,11 @@ Repeated rules are merged. Counts are current violations on main that a new chec
 
 | Slice | Check | Replaces text in | Current violations / caveat |
 | --- | --- | --- | --- |
-| P2-a type | Action input via `InferActionInput<typeof schema>`, no handler `input as X` | AGENTS.md §4, plugin-dev, 6 READMEs | about 78 `input as` sites in plugins/modules/horizontal |
+| P2-a type | Action input via `InferActionInput<typeof schema>`, no handler `input as X` | AGENTS.md §4, plugin-dev, 6 READMEs | 230 `input as` sites (recounted in P2) |
 | P2-a type | Typed `dispatch/listen` keyed by the `dom-events.ts` registry; raw `new CustomEvent` not allowed across modules | AGENTS.md §4, design-ui, 8 READMEs | 117 files use `new CustomEvent` |
 | P2-a type | `concurrent` actions get a `beforeEffect` token type needed by write APIs | AGENTS.md §4, PR template | Design needed; must keep the three C-09 exceptions |
 | P2-a type | Identity (`actor_*`, `partition_id`, `project_id`) not allowed in action input types | Goals/permissions READMEs, plugin-dev | — |
-| P2-b manifest-schema | Reject `version` / `compatible_from` / `upgrade_compatibility`; reject `runtime.scope: "home"` for directory plugins; reserved permission prefixes | AGENTS.md §2/§4, plugin-dev | `parsePluginManifest` accepts `scope "home"` today (`tests/plugin-runtime-scope.test.ts:31`) |
+| P2-b manifest-schema | Reject `version` / `compatible_from` / `upgrade_compatibility`; reject `runtime.scope: "home"` for directory plugins; reserved permission prefixes | AGENTS.md §2/§4, plugin-dev | Already enforced; see the P2 outcome below |
 | P2-c boundary-check | kernel core ↛ `contextual`; workbench product ↛ `./board`; shelf ↛ `node:fs`; apps ↛ business DB; `apps/local-host/src/index.ts` no `export *`; module entries export no `*Repository/*Store` | PACKAGE-BOUNDARIES, CODE-QUALITY, kernel/workbench/shelf READMEs | Several rules were retired by decision 70 (K1–K5); bringing them back needs the new decision record |
 | P2-c boundary-check | Grant/approval/TTL tables owned only by `horizontal/permissions` (through `table-owners.json`) | AGENTS.md §2, permissions README | A file-name ban on `*-authority/-policy/-grants.ts` is weak: 18 such non-test files already exist outside permissions |
 | P2-d grit-lint | No `window.confirm/alert/prompt`; no `location.reload()`; loopback literals only from `contracts/platform/loopback`; no zh/en binary branches or hard-coded locale formats; no `legacy*/compat*/backfill*` identifiers; no test sleep > 500 ms | AGENTS.md §2/§3/§4, design-ui, plugin-dev, many READMEs | `location.reload` 2 files; loopback literals 12 files; legacy identifiers 0. CSS rules (raw hex, `!important`) depend on Biome Grit CSS support and need checking |
@@ -67,6 +67,32 @@ Repeated rules are merged. Counts are current violations on main that a new chec
 | P2-e health-check | Paths and test files cited in agent docs exist | — | Borderline under 三不写 ③ (it scans docs); needs a decision |
 | P2-f settings-hook | Deny `pkill`/`killall`, bare `git stash`; ask before `git push` / `gh pr create` / vendor edits / `~/.molis-work` | AGENTS.md §1/§3, PARALLEL-DEVELOPMENT | Supplement only; the red-line text stays in AGENTS.md |
 | generate | "改动后必跑" lists → `affected-tests.mjs`; HOME-DATA tables; package inventory; GLOSSARY plugin table | READMEs, HOME-DATA, PACKAGE-BOUNDARIES, GLOSSARY | — |
+
+## P2 outcome (2026-12-08)
+
+What landed (decision 89):
+
+- `pnpm lint:ci` runs `tooling/gates/lint/ci/biome.jsonc` in CI (step "Lint rules that block" in the `checks` job) and in `pnpm t1`. Two Grit rules, absolute, shipping code only, zero hits today:
+  - `no-window-dialog`: no `window` / `globalThis` / `self` `.confirm` / `.alert` / `.prompt`.
+  - `no-compat-name`: no declared `legacy*` / `compat*` / `backfill*` name. It reads declarations only, so `document.compatMode` is not reported. Tests are left out, because they may build an old shape to prove it is refused; 25 test names would match.
+- `pnpm t1` chains build, affected tests, health, boundaries, `lint:ci` and the secret scan.
+- `tests/ci-check-selection.test.ts` asserts that the lint step always runs.
+- Docs kept in sync: `tooling/gates/README.md`, `AGENTS.md` §3, `DEVELOPMENT-REQUIREMENTS.md`.
+
+What the recheck dropped or found already enforced:
+
+| Candidate | Outcome | Why |
+| --- | --- | --- |
+| Manifest `version` / `upgrade_compatibility` | Already enforced | Built-in Manifests are typed `PluginManifest`, which has no such field, so `tsc` refuses one. Three test fixtures still carry the dead fields: `tests/plugin-events.test.ts`, `tests/functions-authoring-actions.test.ts`, `tests/security-invariants-connection-changed.test.ts` |
+| Directory plugin `runtime.scope "home"` | Already enforced | `catalogProblems` in `apps/local-host/src/plugin-registry.ts` refuses it at load. `parsePluginManifest` accepts it because sandboxed packages use it legitimately (S-80) |
+| Reserved permission prefixes | Already enforced | `parsePluginManifest` calls `isReservedCapability` |
+| ActionError prefix = owner package | Dropped | Prefixes name the owning service, not the package: contracts declares about 15 service prefixes and local-host 14. An absolute check needs an owner table, and decision 70 deleted `error-owners.json`. P3 fixes the AGENTS.md wording instead |
+| Loopback literals only from `contracts/platform/loopback` | Dropped | About 40 hits are legitimate: URL-parse bases, Ollama and LM Studio templates, the OAuth localhost alias, Seatbelt profiles |
+| No `location.reload()` | Dropped | Both hits (`language-entry.ts`, `plugin-frame/parent.ts`) are deliberate product behaviour |
+| Test sleep > 500 ms | Deferred | Three hits to fix first (`plugin-platform-composition.test.ts`, `fixtures/sync-visibility-poll.mjs`, `touch-targets.ts`) |
+| Handler `input as X` | Deferred to its own slice | 230 sites; it needs a typed handler-registration API first |
+| Typed `CustomEvent` dispatcher | Deferred to its own slice | 117 files |
+| `.claude/settings.json` ask/deny rules | Not written | Writing the file was refused in this session. The user adds it or approves it separately |
 
 ## Stale citations found (verified)
 

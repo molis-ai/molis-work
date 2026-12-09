@@ -453,20 +453,15 @@ test("cancel needs no fake evidence; ordinary reports do not resume; stale versi
       }),
       (error: unknown) => error instanceof ActionError && error.code === "goals.event_resume.already_open",
     );
-    assert.throws(
-      () => data.app.goalEvents.submitClosure({
-        project_id: BOARD, goal_id: goalId, actor_id: "runtime-1", actor_kind: "runtime", idempotency_key: "stale-close",
-        kind: "complete", reason: "旧版本", expected_config_version: 0, expected_agreement_version: 0,
-      }),
-      (error: unknown) => {
-        // I3-01: stale closure is rejected before changing any completion facts.
-        assert.ok(error instanceof ActionError);
-        assert.equal(error.code, "goals.event_closure.stale_version");
-        assert.equal(error.kind, "conflict");
-        assert.deepEqual(error.details, { current_version: versions(data.app, goalId).expected_config_version, expected_version: 0 });
-        return true;
-      },
-    );
+    // D6: local closure with stale expected versions applies against current versions instead of throwing stale_version.
+    const staleAttempt = data.app.goalEvents.submitClosure({
+      project_id: BOARD, goal_id: goalId, actor_id: "runtime-1", actor_kind: "runtime", idempotency_key: "stale-close",
+      kind: "complete", reason: "旧版本", expected_config_version: 0, expected_agreement_version: 0,
+    });
+    assert.equal(staleAttempt.recorded, true);
+    assert.equal(staleAttempt.completion_applied, false);
+    assert.equal(staleAttempt.previous_work_status, "open");
+    assert.equal(staleAttempt.closure.config_version, versions(data.app, goalId).expected_config_version);
     personAccepts(data.app, goalId, "accept-can", ["can-req"]);
     const first = data.app.goalEvents.submitClosure({
       project_id: BOARD, goal_id: goalId, actor_id: "runtime-1", actor_kind: "runtime", idempotency_key: "close-retry",
@@ -705,24 +700,21 @@ test("agreement CAS uses the version that changes; unrelated types keep a valid 
     });
     // The intent's outcome is version 1; requirements are on the platform and write no agreement version (batch 44).
     assert.equal(first.agreement.version, 2);
-    const second = attempt(() => data.app.goalEvents.setAgreement({
+    // D6: local agreement save with stale expected_agreement_version succeeds LWW and returns previous_agreement for undo.
+    const second = data.app.goalEvents.setAgreement({
       project_id: BOARD, goal_id: goalId, actor_id: "web-user", actor_kind: "user", idempotency_key: "agree-2",
       expected_config_version: first.agreement.version, expected_agreement_version: 1, outcome: "仍基于旧版本的覆盖写入",
-    }));
-    assert.equal(second.accepted, false);
-    assert.equal((second as { code: string }).code, "goals.event_agreement.stale_version");
-    // I3-01: inspect the public error itself as well as the existing failure summary.
-    assert.throws(() => data.app.goalEvents.setAgreement({
-      project_id: BOARD, goal_id: goalId, actor_id: "web-user", actor_kind: "user", idempotency_key: "agree-2",
-      expected_config_version: first.agreement.version, expected_agreement_version: 1, outcome: "仍基于旧版本的覆盖写入",
-    }), (error: unknown) => {
-      assert.ok(error instanceof ActionError);
-      assert.equal(error.code, "goals.event_agreement.stale_version");
-      assert.equal(error.message, "当前约定版本已是 2，不能用期望版本 1 覆盖");
-      assert.equal(error.kind, "conflict");
-      assert.deepEqual(error.details, { current_version: 2, expected_version: 1 });
-      return true;
     });
+    assert.equal(second.agreement.version, 3);
+    assert.equal(second.agreement.outcome, "仍基于旧版本的覆盖写入");
+    assert.equal(second.previous_agreement?.version, 2);
+    assert.equal(second.previous_agreement?.outcome, "第一个已保存的具体结果约定");
+    // One-click undo using previous_agreement restores the prior outcome cleanly.
+    const undone = data.app.goalEvents.setAgreement({
+      project_id: BOARD, goal_id: goalId, actor_id: "web-user", actor_kind: "user", idempotency_key: "agree-undo",
+      outcome: second.previous_agreement!.outcome,
+    });
+    assert.equal(undone.agreement.version, 4);
     assert.equal(data.app.goalEvents.readState(BOARD, goalId).agreement.outcome, "第一个已保存的具体结果约定");
 
     const decided = data.app.goalEvents.recordTrustedDecision({
@@ -2075,19 +2067,16 @@ test("RAC-342: in the real assembly a second goals.*@v stands beside Goals under
   } finally { await host.close(); }
 });
 
-test("R-GOALS-OWNER-02: create-intent rejects unpermitted fields before facts or an idempotency receipt, then the same intent succeeds once", () => {
+test("R-GOALS-OWNER-02: create-intent ignores undeclared extra fields (plugins-14) without persisting them and replays idempotently", () => {
   const data = fixture();
   try {
-    const input = { project_id: BOARD, title: "合法意图", actor_id: "runtime-1", actor_kind: "runtime" as const, idempotency_key: "intent-owner-rejection" };
-    const before = boardSnapshot(data.store, BOARD), events = data.store.readEventsDescending(BOARD);
-    const unpermitted = { ...input, injected_identity: "another-person" };
-    assert.throws(() => data.app.goalEvents.createIntent(unpermitted),
-      { code: "goals.intent.unexpected_field", kind: "invalid", message: "不能使用未许可字段：injected_identity", details: { fields: ["injected_identity"] } });
-    assert.deepEqual(boardSnapshot(data.store, BOARD), before);
-    assert.deepEqual(data.store.readEventsDescending(BOARD), events);
-    const created = data.app.goalEvents.createIntent(input);
+    const input = { project_id: BOARD, title: "合法意图", actor_id: "runtime-1", actor_kind: "runtime" as const, idempotency_key: "intent-owner-postel" };
+    const withExtra = { ...input, injected_identity: "another-person" };
+    const created = data.app.goalEvents.createIntent(withExtra);
     assert.equal(created.replayed, false);
+    assert.equal(created.goal.title, "合法意图");
     const after = boardSnapshot(data.store, BOARD), afterEvents = data.store.readEventsDescending(BOARD);
+    assert.doesNotMatch(JSON.stringify(afterEvents), /injected_identity|another-person/);
     const replay = data.app.goalEvents.createIntent(input);
     assert.equal(replay.replayed, true);
     assert.equal(replay.goal.goal_id, created.goal.goal_id);
@@ -2277,14 +2266,55 @@ test("BP goals manual completion: the person's own completion takes effect with 
     assert.equal(ruled.completion_applied, false);
     assert.ok(ruled.unmet_reasons.some((item) => item.code === "goals.event_closure.human_approval_required"));
 
-    // Stale versions given explicitly are still refused before any write.
+    // D6: stale expected versions on closure succeed against current versions while project approval rule still applies.
+    const staleRule = data.app.goalEvents.submitClosure({
+      project_id: BOARD, goal_id: ruleGoal, actor_id: "user-1", actor_kind: "user", idempotency_key: "rule-stale", kind: "complete",
+      person_entry: true, expected_config_version: 0, expected_agreement_version: 99,
+    });
+    assert.equal(staleRule.recorded, true);
+    assert.equal(staleRule.completion_applied, false);
+    assert.equal(staleRule.previous_work_status, "open");
+    assert.ok(staleRule.unmet_reasons.some((item) => item.code === "goals.event_closure.human_approval_required"));
+  } finally {
+    close(data);
+  }
+});
+
+test("P1-07: human user resolves and overturns Concerns without manual supporting event IDs while Runtime still requires evidence", () => {
+  const data = fixture();
+  try {
+    const goalId = data.app.goalEvents.createIntent({
+      project_id: BOARD, title: "人工问题处理无需硬填事件 ID", outcome: "结果明确",
+      actor_id: "user-1", actor_kind: "user", idempotency_key: "concern-human-goal",
+    }).goal.goal_id;
+    const openedA = data.app.goalEvents.applyConcern({
+      project_id: BOARD, goal_id: goalId, actor_id: "runtime-1", actor_kind: "runtime", idempotency_key: "open-a",
+      action: "open", title: "风险 A", statement: "需要人工确认", scope: { action: "complete" }, blocks_closure: true,
+    });
+    const openedB = data.app.goalEvents.applyConcern({
+      project_id: BOARD, goal_id: goalId, actor_id: "runtime-1", actor_kind: "runtime", idempotency_key: "open-b",
+      action: "open", title: "风险 B", statement: "需要人工确认", scope: { action: "complete" }, blocks_closure: false,
+    });
+    // Runtime still must cite supporting events or a trusted decision.
     assert.throws(
-      () => data.app.goalEvents.submitClosure({
-        project_id: BOARD, goal_id: ruleGoal, actor_id: "user-1", actor_kind: "user", idempotency_key: "rule-stale", kind: "complete",
-        person_entry: true, expected_config_version: 0, expected_agreement_version: 99,
+      () => data.app.goalEvents.applyConcern({
+        project_id: BOARD, goal_id: goalId, actor_id: "runtime-1", actor_kind: "runtime", idempotency_key: "runtime-no-ev",
+        action: "resolve", concern_id: openedA.concern.concern_id,
       }),
-      (error: unknown) => error instanceof ActionError && error.code === "goals.event_closure.stale_version",
+      (error: unknown) => error instanceof ActionError && error.code === "goals.event_concern.evidence_required",
     );
+    // Human user resolves and overturns directly without reason or supporting_event_ids.
+    const resolved = data.app.goalEvents.applyConcern({
+      project_id: BOARD, goal_id: goalId, actor_id: "user-1", actor_kind: "user", idempotency_key: "user-resolve-a",
+      action: "resolve", concern_id: openedA.concern.concern_id,
+    });
+    assert.equal(resolved.concern.status, "resolved");
+    assert.equal(resolved.concern.resolution_reason, "");
+    const overturned = data.app.goalEvents.applyConcern({
+      project_id: BOARD, goal_id: goalId, actor_id: "user-1", actor_kind: "user", idempotency_key: "user-overturn-b",
+      action: "overturn", concern_id: openedB.concern.concern_id,
+    });
+    assert.equal(overturned.concern.status, "overturned");
   } finally {
     close(data);
   }

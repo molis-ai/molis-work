@@ -41,25 +41,25 @@ export class GoalEventStateAgreement {
       cited_decision_id: input.cited_decision_id ?? null,
     });
     return this.core.mutate(input, "set_goal_event_agreement", hash, (goal, actorKind) => {
-      // Both versions are optional (BP goals agreement versions optional): given, a stale one is refused; left out, the later write wins.
-      const expectedAgreement = input.expected_agreement_version == null
-        ? this.records.owner.latestAgreement(goal.goal_id)?.version ?? 0
-        : requiredVersion(
+      // D6: version fields are optional observation baselines only; local agreement saves use LWW and return previous_agreement for undo.
+      if (input.expected_agreement_version != null) {
+        requiredVersion(
           input.expected_agreement_version,
           "goals.event_agreement.expected_agreement_version_required",
           "约定更新的 expected_agreement_version 必须是非负整数",
         );
-      const expectedConfig = input.expected_config_version == null ? this.host.configVersion(goal.goal_id) : requiredVersion(
-        input.expected_config_version,
-        "goals.event_agreement.expected_config_version_required",
-        "约定更新的 expected_config_version 必须是非负整数",
-      );
-      this.core.assertAgreementVersion(goal, expectedAgreement, "goals.event_agreement.stale_version");
-      const currentConfig = this.host.configVersion(goal.goal_id);
-      if (expectedConfig !== currentConfig) {
-        throw goalErrors["goals.event_agreement.stale_config_version"](`当前配置版本已是 ${currentConfig}，不能用期望版本 ${expectedConfig} 覆盖`, { current_version: currentConfig, expected_version: expectedConfig });
       }
+      if (input.expected_config_version != null) {
+        requiredVersion(
+          input.expected_config_version,
+          "goals.event_agreement.expected_config_version_required",
+          "约定更新的 expected_config_version 必须是非负整数",
+        );
+      }
+      const currentConfig = this.host.configVersion(goal.goal_id);
       const current = this.records.owner.latestAgreement(goal.goal_id);
+      const requirementCount = this.host.requirementLinks(goal.goal_id).length;
+      const previousAgreement = agreementView(current, requirementCount, goal.outcome);
       const currentOutcome = current?.outcome?.trim() || goal.outcome.trim();
       const change = compactChange(normalizeAgreementChange(input.outcome != null ? { outcome: input.outcome } : {}), currentOutcome);
       if (isEmptyChange(change, currentOutcome)) {
@@ -99,9 +99,10 @@ export class GoalEventStateAgreement {
         recorded: true as const,
         agreement: agreementView(
           this.records.owner.latestAgreement(goal.goal_id),
-          this.host.requirementLinks(goal.goal_id).length,
+          requirementCount,
           refreshed.outcome,
         ),
+        previous_agreement: previousAgreement,
       };
     });
   }

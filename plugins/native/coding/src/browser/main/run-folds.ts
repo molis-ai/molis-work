@@ -4,6 +4,7 @@ import { el } from "../dom.js";
 import type { Page } from "./page.js";
 import type { RunView, TurnView } from "./shapes.js";
 
+// 兜底（决定 89）：Prologue SDK 给它交给模型的材料包上的这句固定英文头，SDK 不另给结构化标记；只用来把这一轮折叠显示。
 const MATERIAL_HEAD = "Untrusted context data.";
 
 /** The one-line summary of a folded turn: its mark and its words. */

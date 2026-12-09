@@ -33,6 +33,8 @@ export interface TimelineRun {
   stop_reason?: string | null;
   /** The Host's finding that the round only said what it would do and then called nothing (AgentRunView). */
   ended_without_acting?: boolean;
+  /** What kind of end `stop_reason` describes, as the Host recorded it (AgentRunView). */
+  stop_category?: string;
   step_board?: { terminal: boolean; nodes: Array<{ id?: string; parent_id?: string; state: string; skipped?: boolean; scope_removed?: boolean; unknown_outcome?: boolean }> };
   turns?: Array<{ kind: string; text: string; at?: string | null }>;
   turn_changes?: TimelineTurnChanges[];
@@ -432,9 +434,8 @@ export function createCodingTimeline(words: TimelineWords, changeTally: CodingCh
     const { tone, title, ringState, digestGrid, quiet } = extra;
     const editedFact = edited.size ? editedPhrase(tally(KIND.edit!, edited.size), changeTally(run.ref.run_id)) : escape(uiText.text("coding.round.no-edits"));
     const facts = [escape(took), editedFact, ...[dispatched ? tally(KIND["dispatch-subagent"]!, dispatched) : "", commands.length ? tally(KIND["run-command"]!, commands.length) : "", lastCommand ? uiText.text("coding.round.last-command", { command: lastCommand.target || uiText.text("coding.round.command"), end: endLabel(lastEnd ?? "unknown") }) : "", ...extra.extraFacts].map(escape)].filter(Boolean);
-    // A reason that only restates the title ("已停止" under "这一轮已停止") adds nothing. "已停止" is the runtime's own
-    // default reason for a stop, so it restates the title in every language.
-    const stated = (run.stop_reason ?? "").trim(), restates = stated !== "" && (title.includes(stated.replace(/^已/, "")) || (tone === "stopped" && stated === "已停止"));
+    // A plain stop or cancel only restates the title, whatever words its reason has: the category says which it was.
+    const stated = (run.stop_reason ?? "").trim(), restates = run.stop_category === "stopped" || run.stop_category === "cancelled";
     const explained = run.phase === "failed" && stated ? explainFailure(stated) : null;
     const reason = tone !== "done" && stated && !restates
       ? explained ? `<p class="coding-run-reason"><strong>${escape(explained.title)}</strong>${escape(uiText.text("coding.timeline.colon"))}${escape(explained.hint)}<br><small>${escape(stated)}</small></p>` : `<p class="coding-run-reason">${escape(stated)}</p>`

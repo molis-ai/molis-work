@@ -86,7 +86,7 @@ test("RC-07: 计划的原任务是开始规划的那句话；续上的规划轮�
 test("继续计划时带上你在任务图上留下的决定、跳过与插入，并让模型按决定直接做", () => {
   const board = { taskboard_id: "b", plan: 1, version: 7, terminal: false, nodes: [
     { id: "step-1", title: "加小节标题", state: "succeeded", dependsOn: [], reports: [{ note: "已完成", at_ms: 1 }] },
-    { id: "step-2", title: "写一条记录", state: "ready", dependsOn: ["step-1"], reports: [{ note: "blocked：两种措辞", at_ms: 2 }, { note: "用户决定：用候选 B，措辞保持原样", at_ms: 3, by: { kind: "person", label: "用户" } }] },
+    { id: "step-2", title: "写一条记录", state: "ready", dependsOn: ["step-1"], reports: [{ note: "blocked：两种措辞", at_ms: 2 }, { note: "用户决定：用候选 B，措辞保持原样", at_ms: 3, by: { kind: "person", label: "用户" }, decision: "unblock" }] },
     { id: "step-3", title: "补 README", state: "cancelled", dependsOn: ["step-2"], reports: [{ note: "用户跳过：下个 PR 再写", at_ms: 4, by: { kind: "person", label: "用户" } }] },
     // Who wrote a report is the board's own field: a holder's note that opens like a person's is not the person's.
     { id: "step-4", title: "收尾", state: "ready", dependsOn: ["step-3"], reports: [{ note: "用户说可以跳过", at_ms: 5, by: { kind: "session", label: "本会话" } }] },
@@ -96,6 +96,10 @@ test("继续计划时带上你在任务图上留下的决定、跳过与插入�
   assert.match(next.task, /「补 README」（step-3）：已取消；用户跳过：下个 PR 再写/);
   assert.doesNotMatch(next.task, /用户说可以跳过/);
   assert.match(next.task, /按这个决定直接做，不要再把它报告为受阻或再问我/);
+  // Only the Host's record of the person letting the step go on counts as that decision, not a note that reads like one.
+  const lookalike = { ...board, nodes: board.nodes.map(node => node.id === "step-2" ? { ...node, reports: node.reports.map(report => ({ ...report, decision: undefined })) } : node) };
+  const plain = codingContinuation({ number: 2, run: run({ phase: "completed", stop_reason: undefined, activity: [], command_outputs: [], step_board: lookalike } as never), reviews: [], commands: [], plan_unfinished: true });
+  assert.doesNotMatch(plain.task, /按这个决定直接做/);
   assert.doesNotMatch(next.task, /blocked：两种措辞/, "only the person's own notes travel, not the model's earlier reports");
 });
 

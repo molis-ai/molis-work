@@ -20,6 +20,7 @@ import { sameProjectBoards } from "./board-permission.js";
 import { loopbackModel, type LoopbackModelAnswer } from "@molis-ai/molis-work-test-kit";
 import { hostPluginPermits } from "./plugin-permits.js";
 import { testPluginPlatformHome } from "./plugin-home.js";
+import { testPermissionService } from "./test-permissions.js";
 
 /** The existing Coding effect fixture's real Plugin Runtime, Host and SDK composition, shared by recovery tests. */
 export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?: string; extraPlugins?: ReadonlyArray<{ definition: PluginDefinition; grants: string[] }>; wrapCoding?: (definition: PluginDefinition) => PluginDefinition;
@@ -32,14 +33,14 @@ export async function codingSdkRuntime(t: TestContext, options: { modelEndpoint?
   // The model Coding lists comes from the Home's provider catalog through `services.model` (PG-047), as it does in the Host.
   await seedConfiguredModels(home, [{ provider_id: "fixture", model_id: "fixture" }]);
   seedDemoBoard(file);
-  const store = new LocalProjectDatabase(file), sessions = codingSessions(home, DEMO_PROJECT_ID), reviews = new AgentReviewQueue();
+  const store = new LocalProjectDatabase(file), sessions = codingSessions(home, DEMO_PROJECT_ID), reviews = new AgentReviewQueue({ permissions: testPermissionService() });
   // Coding keeps its sessions in its own library in the project's partition (`databases.partition`), so it starts as the per-partition
   // assembly starts it: with the Home's install table and the scope of its one partition.
   const installs = openHomePluginStore(home), partitionScope = partitionPluginScope(home, DEMO_PROJECT_ID, codingManifest.plugin_uuid, installIdentity(codingManifest));
   // The model answers what the test sets with `answerModel`; until then a model request is a test failure.
   let modelAnswer: LoopbackModelAnswer = () => { throw new Error("this test expects no model request"); };
   const ownModel = options.modelEndpoint ? undefined : await loopbackModel(t, (url, init) => modelAnswer(url, init));
-  const makeAdapter = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "b3f0ad52-9285-4941-8d46-aefac5365824", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: reviews,
+  const makeAdapter = () => createPrologueNodeAdapter({ permissions: reviews.permissions, boardPermission: sameProjectBoards, app: { appId: "b3f0ad52-9285-4941-8d46-aefac5365824", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: reviews,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: options.modelEndpoint ?? ownModel!, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter = await makeAdapter(), agentHost = new AgentHost({ reviews }); agentHost.register(adapter);
   const permits = hostPluginPermits("4195638c-0ef3-4d89-9f95-e97baad5e8c8");

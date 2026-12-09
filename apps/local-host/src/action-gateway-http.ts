@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { withCallId } from "@molis-ai/molis-work-kernel";
 import { ACTION_GATEWAY_OPERATION_HEADER, ACTION_GATEWAY_OPERATIONS, ACTION_GATEWAY_PATH, actionGatewayHomeId, isGatewayCallId, type ActionGatewayOperation } from "./action-gateway.js";
 import { recordedCallIdField } from "./call-id-response.js";
@@ -145,7 +146,7 @@ function parseGatewayCapability(value: unknown): ActionReference {
  */
 const OPERATION_BYTES: Readonly<Record<Exclude<ActionGatewayOperation, "account.connect">, number>> = {
   discover: 16 * 1024 * 1024, discoverOne: 16 * 1024 * 1024, invoke: 16 * 1024 * 1024, "management.invoke": 16 * 1024 * 1024,
-  "plugin.install": 24 * 1024 * 1024,
+  "plugin.install": SKILL_LIMITS.packageBytes,
   "home.snapshot": 64 * 1024, "context.describe": 64 * 1024, "context.tool": 64 * 1024, "context.restore": 64 * 1024, "context.alias": 64 * 1024,
 };
 

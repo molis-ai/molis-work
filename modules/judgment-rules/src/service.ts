@@ -240,7 +240,7 @@ export class FunctionsService {
   private async evaluate(record: JudgmentRuleRecord, input: string, signal?: AbortSignal): Promise<TypeSafeEvaluateResult> {
     signal?.throwIfAborted();
     const state = input.trim();
-    if (!state) throw functionsErrors.invalid("请写下试跑输入");
+    if (!state) throw functionsErrors.invalid("试跑输入不能为空");
     assertReadyToEvaluate(record);
     const result = await this.provider.evaluate(this.resolveApiKey(), record, state, signal);
     signal?.throwIfAborted();

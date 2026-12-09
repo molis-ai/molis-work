@@ -14,6 +14,7 @@ import type { AgentReviewRequest, AgentReviewDecisions } from "@molis-ai/molis-w
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /** 宿主的审查队列走 HTTP：只有宿主能决定，而且批准不等于已发生。 */
 
@@ -43,7 +44,7 @@ function pending(reviewId: string, projectId = BOARD): AgentReviewRequest {
 
 async function fixture(observe?: import("@molis-ai/molis-work-app-local-host").AgentReviewHttpPorts["observe"], entry: Pick<import("@molis-ai/molis-work-app-local-host").AgentReviewHttpPorts, "computerHolder" | "now" | "assertAccountCurrent"> = {}, sessions?: WebSessions) {
   const { AgentHost: Host } = await import("@molis-ai/molis-work-service-agent-host");
-  const agentHost = new Host({ reviews: new AgentReviewQueue({ decisions: reviewDecisionStorage().store }) }), host = await hostForReviews();
+  const agentHost = new Host({ reviews: new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }) }), host = await hostForReviews();
   const server = createServer((request, response) => {
     const url = new URL(request.url ?? "/", "http://127.0.0.1");
     sessions?.bind(request, "review-fixture-control", response);
@@ -483,7 +484,7 @@ test("F-hc-11: /api/agent/reviews/decide rechecks account currency after refresh
   // Unscoped entry point must also enforce assertAccountCurrent and preserve 503.
   const host = await hostForReviews();
   const { AgentHost: Host } = await import("@molis-ai/molis-work-service-agent-host");
-  const unscopedAgentHost = new Host({ reviews: new AgentReviewQueue({ decisions: reviewDecisionStorage().store }) });
+  const unscopedAgentHost = new Host({ reviews: new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }) });
   let unscopedEffects = 0;
   unscopedAgentHost.reviews.request(pending("unscoped-acct", ASSISTANT_PERSONAL_OWNER));
   unscopedAgentHost.reviews.registerDecisionHandler("unscoped-acct", async (_input, commit) => {

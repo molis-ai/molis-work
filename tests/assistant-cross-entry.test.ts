@@ -17,6 +17,7 @@ import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-respons
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 async function until<T>(read: () => Promise<T | undefined>, what: string): Promise<T> {
   const deadline = Date.now() + 20_000;
@@ -30,8 +31,8 @@ async function until<T>(read: () => Promise<T | undefined>, what: string): Promi
 // W3-09-1-01: only the model response is scripted; the SDK, gateway, review, Host, owner and operation log are real.
 test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals retain the original round's diagnostic number", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), project = await home.createProject("Assistant cross entry", ["schedule"]);
-  const queue = new AgentReviewQueue(), agent = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "02c544e8-8776-4387-ad86-0499e451bde4", appVersion: "1.0.0" }, storageRoot: join(home.home, "assistant-sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agent = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "02c544e8-8776-4387-ad86-0499e451bde4", appVersion: "1.0.0" }, storageRoot: join(home.home, "assistant-sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   agent.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
@@ -102,8 +103,8 @@ for (const failure of ["disabled", "invalid"] as const) test(`W3-09-2-01 assista
   const offered = await home.host.inspectActions({ actor_id: "web-user", audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["schedule:write"] }, project.reference);
   const create = offered.find(view => view.capability_id === subject.create.capability_id); assert.ok(create);
   if (failure === "disabled") await home.web.delete(`/api/settings/projects/${encodeURIComponent(project.project_id)}/plugins`, { plugin_id: "schedule", expected_revision: await projectPluginRevision(home.web, project.project_id) });
-  const queue = new AgentReviewQueue(), agent = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: `d8a16355-fdbf-4d3a-92f4-5fed89e74624${failure}`, appVersion: "1.0.0" }, storageRoot: join(home.home, "preflight-sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), agent = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: `d8a16355-fdbf-4d3a-92f4-5fed89e74624${failure}`, appVersion: "1.0.0" }, storageRoot: join(home.home, "preflight-sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   agent.register(adapter);
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);

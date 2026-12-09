@@ -8,6 +8,7 @@ import { parseAgentRunBudget, type AgentRunBudget, type AgentRunView } from "@mo
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 function toolResponse(): Response {
   const events: string[] = [];
@@ -67,7 +68,7 @@ for (const mode of ["output", "thinking", "total", "turns", "duration"] as const
     });
     return mode === "total" || mode === "turns" ? toolResponse() : cogniaModelResponse("Finished", 7);
   });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "185e0e91-4a73-48ba-8cff-af333d4446fe", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "185e0e91-4a73-48ba-8cff-af333d4446fe", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", ...(mode === "thinking" ? { thinking: "adaptive" as const } : {}) }), resolveCredential: () => "fixture-only" });
   try {
     const owner = { project_id: "board", plugin_id: "fixture", install_id: "install", actor_id: "owner", directory: { canonical_path: home, realpath_verified: true } };

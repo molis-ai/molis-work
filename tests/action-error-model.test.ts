@@ -35,6 +35,7 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { serveNativeHttp } from "./fixtures/native-http.js";
 import { hostErrorResponse } from "./fixtures/host-error-response.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // specs/archive/repository-anti-corruption W3-02-A: one error model. An error is a code, a message, and optionally a kind and details; the code
 // says whose it is (`<owner>.<reason>`), the kind says what sort of failure it is, and the transport derives the status from the kind.
@@ -762,7 +763,7 @@ test("classifyPrologueStopReason is the single canonical stop-category classifie
 
 test("GET /api/agent/reviews guarantees stable structured field.key on tool-operation review documents", async () => {
   installHostUiText();
-  const queue = new AgentReviewQueue();
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const agentHost = new AgentHost({ reviews: queue });
   const localHost = new MolisWorkLocalHost();
   const browserDoc = presentToolReview(

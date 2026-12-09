@@ -143,7 +143,7 @@ export function pruneSceneMap(
 
 export function normalizeName(value: string): string {
   const name = value.trim();
-  if (!name || name.length > 80) throw functionsErrors.invalid("名称须为 1 到 80 个字");
+  if (!name) throw functionsErrors.invalid("名称不能为空");
   return name;
 }
 
@@ -153,19 +153,17 @@ export function normalizeDraftInstructions(value: string): string {
 
 function normalizeInstructions(value: string): string {
   const instructions = normalizeDraftInstructions(value);
-  if (!instructions) throw functionsErrors.invalid("请写下说明");
+  if (!instructions) throw functionsErrors.invalid("说明不能为空");
   return instructions;
 }
 
 export function normalizeSampleLabel(value: string | undefined, index: number): string {
-  const label = (value ?? "").trim() || `样例 ${index + 1}`;
-  if (label.length > 40) throw functionsErrors.invalid("样例名称须为 1 到 40 个字");
-  return label;
+  return (value ?? "").trim() || `样例 ${index + 1}`;
 }
 
 export function normalizeSampleInput(value: string): string {
   const input = value.trim();
-  if (!input) throw functionsErrors.invalid("请写下样例输入");
+  if (!input) throw functionsErrors.invalid("样例输入不能为空");
   return input;
 }
 
@@ -185,16 +183,12 @@ function normalizeChoice(value: JudgmentRuleCriteria, requireDescriptions: boole
     if (seen.has(key)) throw functionsErrors.invalid(`选项 key 重复：${key}`);
     seen.add(key);
     const description = String(item.description ?? "").trim();
-    if (description.length > 500) {
-      throw functionsErrors.invalid("每个选项需要 1 到 500 字的说明");
-    }
     if (requireDescriptions && !description) {
-      throw functionsErrors.invalid("每个选项需要 1 到 500 字的说明");
+      throw functionsErrors.invalid("每个选项需要填写说明");
     }
     return { key, description };
   });
   if (criteria.length < 2) throw functionsErrors.invalid("Choice 至少需要两个选项");
-  if (criteria.length > 32) throw functionsErrors.invalid("Choice 最多 32 个选项");
   return criteria;
 }
 
@@ -204,9 +198,6 @@ function normalizeNoul(value: JudgmentRuleCriteria, requireComplete: boolean): N
     : {};
   const true_description = String(row.true_description ?? "").trim();
   const false_description = String(row.false_description ?? "").trim();
-  if (true_description.length > 500 || false_description.length > 500) {
-    throw functionsErrors.invalid("判断标准须为 1 到 500 个字");
-  }
   if (requireComplete && !true_description && !false_description) {
     // Noul criteria are optional at TypeSafe; instructions already required.
   }
@@ -218,16 +209,12 @@ function normalizeScore(value: JudgmentRuleCriteria, requireComplete: boolean): 
     throw functionsErrors.invalid("Score 档位须是文字列表");
   }
   const levels = (value as readonly string[]).map((item) => item.trim());
-  if (levels.some((item) => item.length > 500)) {
-    throw functionsErrors.invalid("每个档位需要 1 到 500 字的说明");
-  }
   if (requireComplete && (levels.length < 2 || levels.some((item) => !item))) {
     throw functionsErrors.invalid("Score 至少需要两个写了说明的档位");
   }
   if (!requireComplete && levels.length < 2) {
     throw functionsErrors.invalid("Score 至少需要两个档位");
   }
-  if (levels.length > 32) throw functionsErrors.invalid("Score 最多 32 个档位");
   return levels;
 }
 

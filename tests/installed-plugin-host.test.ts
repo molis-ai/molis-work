@@ -20,7 +20,7 @@ import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import type { ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { projectInstallation } from './fixtures/installed-package-host.js';
 import { ensureInstalledPlugins, releaseInstalledPlugins } from '../apps/local-host/dist/installed-plugin-host.js';
-import { existingPartitionPluginHost, partitionPluginScope, runningPartitionPlatformServices, withConnectorConnections } from '@molis-ai/molis-work-app-local-host';
+import { existingPartitionPluginHost, partitionPluginScope, projectActionAvailability, runningPartitionPlatformServices, withConnectorConnections } from '@molis-ai/molis-work-app-local-host';
 import { openTestHome } from './fixtures/test-home.js';
 import { ref as actionRef } from './fixtures/home-sandbox.js';
 import { FEED_PLUGIN_ID } from '@molis-ai/molis-work-plugin-feed';
@@ -1389,12 +1389,12 @@ test('P0-1 host-01: installed external app plugin wakes onDue while its partitio
   // Enabled external package is judged reachable in its partition.
   assert.equal(home.host.currentProjectPluginReach(project.project_id)?.(pluginId), true);
 
-  // Close the partition completely so no open `packaged` instance exists.
+  // Close the partition completely so no open instance remains in the unified assembly.
   await home.host.closeProject(project.reference);
   assert.equal(home.host.projects().some(row => row.project_id === project.project_id), false, 'project is closed');
-  assert.equal(existingPartitionPluginHost(home.home)?.packagedPlatform(pluginId, project.project_id), undefined, 'no open packaged instance remains');
+  assert.equal(existingPartitionPluginHost(home.home)?.platform(pluginId, project.project_id), undefined, 'no open plugin instance remains');
 
-  // Fire the Home due timer while the partition is closed: external package must cold-wake and run `onDue`.
+  // Fire the Home due timer while the partition is closed: external package must cold-wake through the unified entries+assembly path and run `onDue`.
   const services = runningPartitionPlatformServices(home.home);
   assert.ok(services, 'partition platform services are running');
   await services.timer.fire(new Date(dueAt.getTime() + 1000));
@@ -1408,17 +1408,36 @@ test('P0-1 host-01: installed external app plugin wakes onDue while its partitio
     db.close();
   }
 
-  // C-09: `stopSigned` must tear down cold-woken external package instances held in `assembly`, not just open `packaged` ones.
+  // Opening the partition while the cold-woken external package is alive seamlessly reuses the exact same assembly platform (no packaged split).
   const partitionHost = existingPartitionPluginHost(home.home);
-  assert.ok(partitionHost?.platform(pluginId, project.project_id), 'cold-woken external package instance is active in assembly');
-  await partitionHost!.stopSigned(pluginId, project.project_id);
-  assert.equal(partitionHost!.platform(pluginId, project.project_id), undefined, 'stopSigned stops cold-woken external assembly instance');
+  const coldPlatform = partitionHost?.platform(pluginId, project.project_id);
+  assert.ok(coldPlatform, 'cold-woken external package instance is active in unified assembly');
+  await home.host.inspectActions(person, project.reference);
+  assert.equal(partitionHost!.platform(pluginId, project.project_id), coldPlatform, 'openPartition reuses the unified assembly instance without killing it');
+  assert.equal(partitionHost!.plugins().includes(pluginId), true, 'external package lives in unified entries/plugins table');
 
-  // Disabling the external package in this partition flips `projectPluginJudge` to `false` (no overview/sync leakage).
+  // C-09: `stopPlugin` tears down cold-woken unified external assembly instances cleanly.
+  const dueAt2 = new Date(dueAt.getTime() + 60_000);
+  await client.invoke(person, { capability_id: scheduleAction, provider_id: pluginId }, { entry_key: 'dormant-2', due_at: dueAt2.toISOString() });
+  await home.host.closeProject(project.reference);
+  await services.timer.fire(new Date(dueAt2.getTime() + 1000));
+  assert.ok(partitionHost!.platform(pluginId, project.project_id), 'cold-woken external instance is active before stopPlugin');
+  await partitionHost!.stopPlugin(pluginId, project.project_id);
+  assert.equal(partitionHost!.platform(pluginId, project.project_id), undefined, 'stopPlugin stops unified external assembly instance');
+
+  // Unified `projectActionAvailability` enforces partition membership for external packages just like built-in plugins (`P0-1 / host-01`).
+  const actionAvail = projectActionAvailability(home.withCatalog, home.home);
+  const extView = { provider: { provider_id: pluginId, title: 'Dormant due package', kind: 'plugin' as const, plugin_id: pluginId, project_id: project.project_id } };
+  assert.deepEqual(await actionAvail(person, extView), { available: true });
+
+  // Disabling the external package in this partition flips BOTH `projectPluginJudge` and `projectActionAvailability` to disabled.
   await home.withCatalog({ homeDirectory: home.home }, catalog => {
     catalog.setPartitionPluginDisabled(project.project_id, pluginId, LOCAL_PERSON_ACTOR_ID, true);
   });
   assert.equal(home.host.currentProjectPluginReach(project.project_id)?.(pluginId), false);
+  const disabledAvail = await actionAvail(person, extView);
+  assert.equal(disabledAvail.available, false);
+  assert.equal(disabledAvail.code, 'actions.plugin_disabled');
 
   // C-09: Re-enabling in the partition restores reachability, then disabling/uninstalling at Home level flips reachability back to `false`
   // even while `project_plugins` still retains the UUID.

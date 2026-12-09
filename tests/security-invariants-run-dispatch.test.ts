@@ -12,6 +12,7 @@ import { isTerminalAgentPhase, type AgentStartExecution } from "@molis-ai/molis-
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 type NodeHostModule = {
@@ -61,12 +62,12 @@ async function until<T>(read: () => Promise<T | undefined>, message: string): Pr
 }
 
 async function fixture(t: TestContext, tool: "run-command" | "start-command", execution: AgentStartExecution) {
-  const root = await mkdtemp(join(tmpdir(), "molis-run-dispatch-")), queue = new AgentReviewQueue();
+  const root = await mkdtemp(join(tmpdir(), "molis-run-dispatch-")), queue = new AgentReviewQueue({ permissions: testPermissionService() });
   let requests = 0;
   const modelEndpoint = await loopbackModel(t, async () => ++requests === 1
     ? cogniaScriptedResponse({ name: tool, input: { executable: "node", argv: ["-e", "require('node:fs').writeFileSync('effect.txt','executed')"] } })
     : cogniaScriptedResponse(undefined, "Finished checking the command receipt."));
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "f71341ff-d63d-4c26-8d1f-0b9b1c5def59", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "f71341ff-d63d-4c26-8d1f-0b9b1c5def59", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
@@ -131,7 +132,7 @@ test("APR-07/08/11: the original command is reused across rounds and restart; ch
   const permissionDb = memoryPermissionDatabase();
   const permissions = createPermissionService({ database: permissionDb.database, host: { enabled: () => true, holdsPermission: () => false, pathFloor: () => undefined } });
   const make = async () => {
-    const queue = new AgentReviewQueue();
+    const queue = new AgentReviewQueue({ permissions: testPermissionService() });
     const adapter = await createPrologueNodeAdapter({ permissions, boardPermission: sameProjectBoards, app: { appId: "c00c6e3a-7b6e-497c-bf8e-97a11a85bd26", appVersion: "1.0.0" },
       storageRoot: join(root, "runtime"), reviewQueue: queue,
       checks: { holdCommandWorkspace: async (project, id, path) => {
@@ -381,7 +382,7 @@ test("APR-11: interactive spawns are fail-closed without control, with revoked n
 test("APR-11: an async final Run fence is refused before a model request", { timeout: 20_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-run-sync-fence-")); let requests = 0;
   const modelEndpoint = await loopbackModel(t, async () => { requests++; return cogniaScriptedResponse(); });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "856a8af6-3d90-409b-ab28-ce0a93f7131b", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "856a8af6-3d90-409b-ab28-ce0a93f7131b", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "fixture", actor_id: "person" };
@@ -548,11 +549,13 @@ test("P1-15 ai-05 C-09: unified tool-before hook blocks local SDK tools session-
     }
     return cogniaScriptedResponse();
   });
+  const permissions = testPermissionService();
   const adapter = await createPrologueNodeAdapter({
+    permissions,
     boardPermission: sameProjectBoards,
     app: { appId: "7a1d5cb4-9530-4bc8-b310-0f4f1db7c010", appVersion: "1.0.0" },
     storageRoot: join(root, "runtime"),
-    reviewQueue: new AgentReviewQueue(),
+    reviewQueue: new AgentReviewQueue({ permissions }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only",
   });

@@ -87,8 +87,8 @@ export interface RenderedStagePage {
   readonly after_global_search: string;
 }
 
-/** A foreign embedded owner never inherits the enclosing page's publisher. */
-export function withoutPagePublisher(model: unknown): unknown {
+/** The model a stage draws from never carries the enclosing page's publisher. */
+function withoutPagePublisher(model: unknown): unknown {
   if (!model || typeof model !== "object" || !("page" in model)) return model;
   const { page: _page, ...own } = model;
   return own;

@@ -19,6 +19,7 @@ import { artifactPreview } from "./fixtures/artifact-preview.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { deferred } from "./fixtures/home-runtime.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // S-18: the platform services a plugin writes through ask the original caller of the action the plugin runs for themselves, in
 // the same turn as the write. What the plugin hands them (a wait of its own, or none) cannot stand in for that caller, and a
@@ -343,7 +344,7 @@ test("S-18 action callback mutations cannot rewrite original-input proof or eras
     assert.deepEqual(context.original_input, expected, "the plugin's mutable callback view cannot alter the Host's text, authorship, use or nested Action identity");
     // Public AgentHost admission still sees the Host's proof, so rewriting the callback's view cannot authorize a forged personal start.
     // No adapter is installed: provenance must refuse before any runtime or model can be reached.
-    await assert.rejects(new AgentHost().start("prologue", { project_id: DEMO_PROJECT_ID, actor_id: context.actor_id, plugin_id: ID,
+    await assert.rejects(new AgentHost({ permissions: testPermissionService() }).start("prologue", { project_id: DEMO_PROJECT_ID, actor_id: context.actor_id, plugin_id: ID,
       install_id: original.install_id, session: { session_id: "never-started", runtime_id: "prologue" },
       directory: { canonical_path: tmpdir(), realpath_verified: true }, role_id: "probe", task: "forged personal words",
       original_input: { input_id: expected.input_id, text: "forged personal words", written_by: "person", occurred_at: expected.occurred_at } },

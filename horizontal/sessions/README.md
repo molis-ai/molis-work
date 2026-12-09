@@ -4,7 +4,7 @@ Home 级外部 AI 开发工具会话横向服务：管理允许读取的工具�
 
 ## `@session` 按需读取与授权模型
 
-- **统一权限单开关收口**：外部会话读取授权统一收口于 `UnifiedPermissionService` 的单开关（`sessions:read`，默认长期有效，手动关闭即时触发 `onRevoked` 阻断后续读取与写入，`C-09`），取代碎片授权逻辑。
+- **统一权限单开关收口**：外部会话读取授权统一收口于 `UnifiedPermissionService` 的单开关（`sessions:read`，默认长期有效，手动关闭即时触发 `onRevoked` 阻断后续读取与写入，`C-09`）；`SessionsService` 构造期强制要求注入 `permissions` 端口（缺失即拒 `actions.unavailable`，零私建内存回退）。
 - **`@session` 按需带入实时脱敏正文**：在助理或对话中通过 `@session` 引用某条外部会话时，服务在校验读取范围与当前项目 AI 读取许可后，直接从源文件按需流式读取实时正文并经脱敏边界（`C-02`）带入上下文；检索支持按需扫描源文件或本机脱敏临时索引，仍严格受范围、项目 AI 许可与脱敏边界约束，原文绝不落盘持久化至 `home/home.db` 或系统全文索引。
 
 ## 开发要求

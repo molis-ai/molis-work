@@ -17,6 +17,7 @@ const actionToolsModule = () => import('../horizontal/agent-host/dist/adapters/p
 import { response, until } from "./fixtures/prologue-reviewed-tool.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /**
  * A core LocalHost has no permission service; the Host's own is put beside it (in memory), so what the Agent may call is that service's
@@ -50,8 +51,8 @@ test("APR-08: fixed SDK action reviews follow the action's current allow and ign
     const tool = body.tools.find(tool => tool.description.includes("Write a reviewed note")); assert.ok(tool);
     return response(tool.name, { text: "fixed proposal" });
   });
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.review.action-generation", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "molis.review.action-generation", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   t.after(async () => { await adapter.close(); queue.close(); await local.close(); db.close(); await rm(home, { recursive: true, force: true }); });
@@ -126,8 +127,8 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
       assert.equal(tool.input_schema.type, "object"); assert.equal(tool.input_schema.properties.input.type, "array"); return response(tool.name, { input: [] }); }
     return response();
   });
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "0c2219f9-e946-44cc-b2bf-6b2810f4e6d0", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const make = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "0c2219f9-e946-44cc-b2bf-6b2810f4e6d0", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   let adapter = await make(); host.register(adapter);
   try {
@@ -235,9 +236,9 @@ test("C-09 real SDK keeps callers separate and stops a read round while its orig
     if (nextCall) { const key = nextCall; nextCall = null; return response(body.tools.find((tool: any) => tool.description.includes("Read caller")).name, { key }); }
     return response();
   });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "50355048-2099-4074-ae27-5a8f3c6d539c", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "50355048-2099-4074-ae27-5a8f3c6d539c", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
-  const host = new AgentHost(); host.register(adapter);
+  const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
   const owner = { project_id: "p", plugin_id: "caller", install_id: "i", actor_id: "user" }, directory = { canonical_path: home, realpath_verified: true };
   const authority = async (actor: string): Promise<AgentStartAuthority> => {
     const caller = { actor_id: actor, audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: "p", permissions: [] };
@@ -274,7 +275,7 @@ test("C-09 real SDK keeps callers separate and stops a read round while its orig
 });
 
 test("APR-08/C-08 a stopped fixed write keeps its original SDK receipt unknown after an unverified late failure", async t => {
-  const root = await mkdtemp(join(tmpdir(), "fixed-action-receipt-")), queue = new AgentReviewQueue();
+  const root = await mkdtemp(join(tmpdir(), "fixed-action-receipt-")), queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const view: ActionView = { capability_id: "notes.save", operation: "command",
     provider: { kind: "plugin", provider_id: "notes", title: "Notes" }, availability: { available: true },
     action: { kind: "operation", title: "Write one note", description: "Write one reviewed note", effect: "local_write",
@@ -287,7 +288,7 @@ test("APR-08/C-08 a stopped fixed write keeps its original SDK receipt unknown a
     const tool = body.tools.find(item => item.description.includes(view.action.description)); assert.ok(tool);
     return response(tool.name, {});
   });
-  const adapter = await createPrologueNodeAdapter({ app: { appId: "molis.test.fixed-receipt", appVersion: "1.0.0" },
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, app: { appId: "molis.test.fixed-receipt", appVersion: "1.0.0" },
     storageRoot: join(root, "sdk"), boardPermission: sameProjectBoards, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
   const entered = Promise.withResolvers<void>(), late = Promise.withResolvers<unknown>();

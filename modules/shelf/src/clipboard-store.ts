@@ -5,6 +5,7 @@ import { clipFingerprint, clipTitleFor, isConcealedClipboard, isHttpUrl } from "
 import { shelfErrors } from "./errors.js";
 
 export const CLIPBOARD_LIMIT = 10;
+
 function isFileUrl(text: string): boolean {
   return /^file:/iu.test(text);
 }

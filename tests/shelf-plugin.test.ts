@@ -26,6 +26,7 @@ import {
   SHELF_CLIENT_FACTORY_SCRIPT,
   SHELF_UI_CONTRIBUTION_ID,
   renderShelfWorkbench as drawShelfWorkbench,
+  shelfAiPorts,
   shelfManifest,
   shelfSurface,
   shelfUiContribution,
@@ -926,5 +927,74 @@ test("C-08 local-mode bounded garbage collector reclaims orphaned files, obsolet
     assert.equal(existsSync(bootOrphanFile), false);
     assert.equal(existsSync(join(shelfRoot, "jobs", "job_boot0001_12345678")), false);
     assert.equal(reopened.readFile(sample.item_id).bytes.toString("utf8"), "keep me");
+  });
+});
+
+test("P1-10 / data-15 Shelf removes 30/40/2000 shortcut caps, keeps >256 KiB UTF-8 clipboard intact, and marks truncated AI output", async () => {
+  await withHome(async (home) => {
+    const store = openTestShelfStore(home, { extract: extractMaterial });
+    // 1. Shortcuts: >30 shortcuts with >40-char name and >2000-char prompt persist without silent slicing.
+    const longName = "超长快捷动作名称".repeat(8); // 64 chars > 40
+    const longPrompt = "详细转换规则说明。".repeat(300); // 2700 chars > 2000
+    const shortcuts = Array.from({ length: 35 }, (_, idx) => ({
+      id: `sc_${idx + 1}`,
+      name: idx === 34 ? longName : `动作 ${idx + 1}`,
+      kinds: ["text" as const],
+      prompt: idx === 34 ? longPrompt : `提示词 ${idx + 1}`,
+    }));
+    const actionOrder = [...store.settings().action_order, ...shortcuts.map(s => `shortcut:${s.id}`)];
+    const nextActionBar = { shortcuts, action_order: actionOrder, hidden_actions: [] as string[] };
+    await store.preferences.withWriteTransaction({ owner_id: "shelf", actor_id: "person", project_id: null }, tx => {
+      tx.writeChange({ key: "shelf.action_bar", layer: "personal", change: { set: nextActionBar } }, false);
+      const after = tx.readCurrent("shelf.action_bar");
+      tx.saveReceipt({ key: "shelf.action_bar", layer: "personal", request_id: "req-a7-shortcuts" }, {
+        request: { key: "shelf.action_bar", layer: "personal", request_id: "req-a7-shortcuts", change: { set: nextActionBar } },
+        result: { values: [{ key: "shelf.action_bar", state: "ok", value: nextActionBar, source: "personal", revision: after.revision }] },
+      });
+    });
+    const saved = store.settings();
+    assert.equal(saved.shortcuts.length, 35, "31st-35th shortcuts must not be silently dropped");
+    assert.equal(saved.shortcuts[34]!.name, longName, "shortcut name >40 chars must not be silently sliced");
+    assert.equal(saved.shortcuts[34]!.prompt, longPrompt, "shortcut prompt >2000 chars must not be silently sliced");
+
+    // 2. Clipboard: >256 KiB multi-byte UTF-8 text is kept whole without mid-character UTF-8 corruption.
+    const bigUtf8 = "中🚀".repeat(50_000); // ~350 KiB > 256 KiB
+    const clip = await store.addClipboard(bigUtf8);
+    assert.ok(clip);
+    assert.equal(clip.body, bigUtf8, ">256 KiB UTF-8 clipboard text must not be silently cut");
+    assert.equal(clip.body.includes("\uFFFD"), false, "clipboard must never produce U+FFFD replacement chars");
+
+    // 3. Shelf AI stop reason: truncated model reply surfaces explicit truncation notice in coverage and deliverable text.
+    const filesMap = new Map<string, Uint8Array>([["run/note.txt", Buffer.from("原文内容")]]);
+    const ai = shelfAiPorts(
+      {
+        choices: () => [{ provider_id: "p1", model_id: "m1", label: "Model 1", vision: false, reasoning_effort: false }],
+        availability: () => ({ available: true }),
+        complete: async () => ({
+          text: "这是被截断的翻译前文",
+          stop_reason: "max_tokens",
+          truncated: true,
+          validateResult: () => {},
+        }),
+      },
+      { extract: extractMaterial },
+    );
+    const out = await ai.generate(
+      {
+        recipe: "translate",
+        option_id: "zh",
+        selection: { provider_id: "p1", model_id: "m1" },
+        root: "run",
+        sources: [{ relative_path: "note.txt", name: "note.txt", kind: "text", mime: "text/plain" }],
+        files: {
+          read: (rel) => filesMap.get(rel) ?? null,
+          stat: (rel) => filesMap.has(rel) ? { kind: "file", byte_length: filesMap.get(rel)!.byteLength } : null,
+          list: () => [],
+        },
+      },
+      {},
+    );
+    assert.ok(out.coverage?.some(note => note.includes("长度上限")), "truncated AI reply must record explicit coverage notice");
+    assert.ok(out.text.includes("材料覆盖说明") && out.text.includes("长度上限"), "deliverable text must explicitly notify truncation");
   });
 });

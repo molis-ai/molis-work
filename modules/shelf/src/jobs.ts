@@ -60,7 +60,7 @@ export class ShelfJobs {
 
     const staged = await stageJob(this.access, plan, newId("job"));
     const controller = new AbortController(), key = jobKey(this.access.root, staged.jobId);
-    // No run-wide timer: each step has its own limit (extraction, the model call), and the person can cancel at any time.
+    // No run-wide timer: extraction has its own limit, the model call runs until it answers, and the person can cancel at any time.
     const lifetime = createExecutionLifetime({ signal: control?.signal ? AbortSignal.any([control.signal, controller.signal]) : controller.signal });
     activeJobs.set(key, controller);
     const state: JobOutcomeState = {};

@@ -12,6 +12,7 @@ import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /** How the Host finds a program (`agent-host-composition.ts`): absolute `PATH` entries only. */
 const findProgram = (name: string): string | null => resolveLocalExecutable(name, process.env.PATH ?? "");
@@ -301,8 +302,8 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
     return doneText("Coordinator finished.");
   });
 
-  const queue = new AgentReviewQueue();
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "69f9c557-42a5-442c-861b-475bf17058bc", appVersion: "1.0.0" },
     storageRoot: join(runtimeDir, "sdk"),
     reviewQueue: queue,

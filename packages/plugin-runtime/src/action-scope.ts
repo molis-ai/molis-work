@@ -442,6 +442,12 @@ export function assertPluginRoutePermissions(): void {
   if (route) assertPluginPermissionChecks(route);
 }
 
+/** Whether `value` is the active route call's Host-issued execution control, so ExtensionHost IPC preserves its Host identity. */
+export function isActivePluginRouteControl(value: unknown): boolean {
+  const route = routes.getStore();
+  return !!route && route.caller !== undefined && route.caller === value;
+}
+
 function checkedPermissionResult(scope: object, result: unknown): unknown {
   const check = () => assertPluginPermissionChecks(heldKey(scope));
   if (typeof (result as { then?: unknown } | null | undefined)?.then === "function") {

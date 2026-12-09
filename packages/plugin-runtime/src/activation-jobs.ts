@@ -115,13 +115,12 @@ export function createActivationJobs(gate: ActivationJobGate) {
     // Having passed once is not enough: a call cancelled or revoked since its check keeps nothing.
     assertCapturedPluginActionCurrent(scope, gate);
     // Capture the originating call's authority so cancelling or revoking that call or its MCP grant immediately aborts the kept job (C-09, A2).
+    // When `retainBackgroundAuthority()` is supplied (HTTP routes, MCP, ActionService), follow its retained signal & check directly
+    // rather than mixing in the transient HTTP request socket signal (which aborts on normal HTTP 200 completion).
     const retained = scope.caller.retainBackgroundAuthority?.();
-    const signal = retained?.signal && scope.caller.signal
-      ? AbortSignal.any([retained.signal, scope.caller.signal])
-      : retained?.signal ?? scope.caller.signal;
+    const signal = retained ? retained.signal : scope.caller.signal;
     const assertCurrent = retained
       ? () => {
-        scope.caller.signal?.throwIfAborted();
         requireSynchronous(retained.assertCurrent(), "后台作业原调用授权检查必须同步完成");
       }
       : () => {

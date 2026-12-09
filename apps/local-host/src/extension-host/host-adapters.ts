@@ -14,6 +14,7 @@
  */
 import { randomBytes } from "node:crypto";
 import type { PluginDatabase, PluginDatabaseTransaction, PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { isActivePluginRouteControl } from "@molis-ai/molis-work-plugin-runtime";
 import { isRoutedControl } from "../plugin-actions-client.js";
 import { pluginDatabaseWrites, type PluginDatabaseWrites } from "../plugin-database-client.js";
 import type { ExtensionHostDatabaseBridge, ExtensionHostTransaction } from "./database-bridge-types.js";
@@ -62,8 +63,8 @@ export function sendDatabaseBridges(): void {
     const channel = (binding as { readonly channel?: string } | undefined)?.channel ?? "";
     const writes = pluginDatabaseWrites(value);
     if (writes) return { tag: "database", form: databaseBridge(value as PluginDatabase, writes, channel) };
-    if (channel && isRoutedControl(value)) {
-      const token = registerRouteControl(channel, value, onDrop);
+    if (channel && (isRoutedControl(value) || isActivePluginRouteControl(value))) {
+      const token = registerRouteControl(channel, value as PluginExecutionControl, onDrop);
       return { tag: "route_control", form: { token, ...value } };
     }
     return undefined;

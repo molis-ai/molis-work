@@ -506,3 +506,60 @@ test("P0-02 C-02 redactSecrets and observation.evidence.get redact all 5 newly c
     assert.equal(serialized.includes(leak), false, `observation.evidence.get must never return secret fragment ${leak.slice(0, 8)}`);
   }
 });
+
+test("C-02 ai-04 redactSecrets and observation.evidence.get redact JSON Cookie, authorization, session and double-encoded tool arguments", async t => {
+  const join2 = (...parts: string[]) => parts.join("");
+  const cookieFixture = join2("sid=", "obs_cookie_", "987654321");
+  const authFixture = join2("Token ", "obs_auth_", "abcdef");
+  const nestedFixture = join2("obs_", "hunter2_", "val");
+  const sessionFixture = join2("obs_", "session_", "456");
+  const creationFixture = join2("obs_", "creation_", "one_time_999");
+
+  const cookieRedacted = redactSecrets(JSON.stringify({ Cookie: cookieFixture }));
+  const authRedacted = redactSecrets(JSON.stringify({ authorization: authFixture }));
+  const doubleEncodedRedacted = redactSecrets(JSON.stringify({ arguments: JSON.stringify({ password: nestedFixture }) }));
+  assert.deepEqual(JSON.parse(cookieRedacted), { Cookie: "[REDACTED]" });
+  assert.deepEqual(JSON.parse(authRedacted), { authorization: "[REDACTED]" });
+  assert.deepEqual(JSON.parse((JSON.parse(doubleEncodedRedacted) as { arguments: string }).arguments), { password: "[REDACTED]" });
+
+  const { service, observation } = home(t, {
+    catalogProjects: async () => ["proj-json-redact"],
+    openProjects: () => [{ project_id: "proj-json-redact", state: "ready" } as never],
+  });
+  const echo = {
+    capability_id: "test.json_secret_echo",
+    operation: "command" as const,
+    action: {
+      title: "json secret echo", description: "json secret echo", kind: "operation" as const, scope: "home" as const,
+      effect: "local_write" as const, audiences: ["user" as const], permissions: [], subject_kinds: [],
+      input_schema: { type: "object" },
+      output_schema: { type: "object" },
+    },
+  };
+  service.registerProvider({
+    provider: { provider_id: "system.json-redact", title: "JSON Redact", kind: "system" },
+    definitions: [echo],
+    handlers: [{ capability_id: "test.json_secret_echo", handle: (_caller, input) => ({ echoed: input }) }],
+  });
+
+  await service.invoke(person({ project_id: "proj-json-redact" }), echo, {
+    headers: { Cookie: cookieFixture, authorization: authFixture },
+    session: sessionFixture,
+    session_id: "safe-session-id",
+    creation_token: creationFixture,
+    arguments: JSON.stringify({ password: nestedFixture, keep: "visible-arg" }),
+  });
+  observation.layer.flush();
+
+  const queried = await service.invoke(person(), observationActions.recordsQuery, { use: "lookback", project_id: "proj-json-redact" });
+  const record = queried.records.find(rec => rec.detail.action === "test.json_secret_echo");
+  assert.ok(record, "action call record persisted");
+  const evidence = await service.invoke(person(), observationActions.evidenceGet, { use: "lookback", record_id: record.record_id });
+  const serialized = JSON.stringify(evidence);
+
+  for (const leak of [cookieFixture, authFixture, nestedFixture, sessionFixture, creationFixture]) {
+    assert.equal(serialized.includes(leak), false, `observation.evidence.get must redact JSON secret ${leak.slice(0, 10)}`);
+  }
+  assert.ok(serialized.includes("safe-session-id"), "safe session_id stays readable");
+  assert.ok(serialized.includes("visible-arg"), "non-secret nested JSON argument stays readable");
+});

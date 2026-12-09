@@ -96,9 +96,9 @@ const isDecision = (view: ActionView) => view.action.input_type === RUN_DECISION
 const referenceOf = (view: ActionView): Required<ActionReference> => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 const codeOf = (error: unknown) => error instanceof ActionError ? error.code : "actions.execution_failed";
 
-/** One slow Home owner cannot keep the panel waiting. */
-async function beforeDeadline<T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
-  const lifetime = createExecutionLifetime({ signal, timeout: { milliseconds: 2_000, reason: new ActionError("actions.timeout", "首页读取超时，请重试") } });
+/** Waits until the Home owner answers or the caller's signal cancels the read (Decision 88 / D8: no platform wall-clock cutoff). */
+async function untilCancelled<T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const lifetime = createExecutionLifetime({ signal });
   try {
     lifetime.assertActive();
     return await lifetime.wait(work(lifetime.signal));
@@ -126,7 +126,7 @@ export async function runtimeOverview(ports: RuntimeOverviewPorts, signal?: Abor
       const views = (await client.discover()).filter(view => isOverview(view) && view.action.scope === "home");
       await Promise.all(views.map(async view => {
         if (!view.availability.available) { unavailable.push({ project_id: null, provider_id: view.provider.provider_id, code: view.availability.code }); return; }
-        try { take(await beforeDeadline(signal, async () => client.invoke(referenceOf(view), window(null, view.provider.provider_id))), null, view.provider.provider_id); }
+        try { take(await untilCancelled(signal, async () => client.invoke(referenceOf(view), window(null, view.provider.provider_id))), null, view.provider.provider_id); }
         catch (error) { signal?.throwIfAborted(); unavailable.push({ project_id: null, provider_id: view.provider.provider_id, code: codeOf(error) }); }
       }));
     }).catch((error: unknown) => { signal?.throwIfAborted(); unavailable.push({ project_id: null, provider_id: null, code: codeOf(error) }); }),

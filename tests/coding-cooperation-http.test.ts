@@ -85,12 +85,17 @@ test("委派与交付走会话间的信：只由对应一方推进，发送即�
 
     assert.equal((await call(`/sessions/A/delegations/${id}`, "POST", { action: "accept" })).status, 400, "only the receiving session accepts");
     assert.equal((await call(`/sessions/${C}/delegations/${id}`, "POST", { action: "cancel" })).status, 400, "only the asking session cancels");
-    assert.equal((await call(`/sessions/${C}/delegations/${id}`, "POST", { action: "reject" })).status, 400, "a refusal says why");
+    // P1-07: rejecting a delegation with no reason is allowed (test on a separate delegation so `id` stays open for delivery tests).
+    const declinedMade = await call("/sessions/A/delegations", "POST", { title: "可选理由", task: "直接拒绝无需理由" });
+    assert.equal(declinedMade.status, 200, JSON.stringify(declinedMade.body));
+    const declinedRes = await call(`/sessions/${declinedMade.body.session.session_id}/delegations/${declinedMade.body.delegation.delegation_id}`, "POST", { action: "reject" });
+    assert.equal(declinedRes.status, 200, JSON.stringify(declinedRes.body));
+    assert.equal(declinedRes.body.delegation.state, "rejected");
     assert.equal((await call(`/sessions/${C}/delegations/${id}/deliveries`, "POST", { run_id: "r1", kind: "report" })).status, 400, "nothing to deliver before a round ran");
 
     const started = await call(`/sessions/${C}/runs`, "POST", { task: target.draft, intent: "execute", provider_id: "p", model_id: "m", workspace_id: "w" });
     assert.equal(started.status, 200, JSON.stringify(started.body));
-    let seen = (await call(`/sessions/A/delegations`)).body.outgoing[0];
+    let seen = (await call(`/sessions/A/delegations`)).body.outgoing.find((item: { delegation_id: string }) => item.delegation_id === id);
     assert.equal(seen.state, "committing");
     assert.deepEqual(seen.receipts.map((receipt: { event: string }) => receipt.event), ["submitted", "delivered", "accepted", "started"]);
     assert.equal(seen.receipts[2].note, "发送第一轮即视为接受");
@@ -99,15 +104,21 @@ test("委派与交付走会话间的信：只由对应一方推进，发送即�
     assert.equal(first.status, 200, JSON.stringify(first.body));
     const delivery = first.body.delegation.deliveries[0];
     assert.equal(delivery.artifact.artifact_id, `coding-report:${encodeURIComponent(C)}:r1`, "the round's report was fixed and handed over");
-    assert.equal((await call(`/sessions/A/delegations/${id}/deliveries/${delivery.delivery_id}`, "POST", { decision: "reject" })).status, 400);
-    const back = await call(`/sessions/A/delegations/${id}/deliveries/${delivery.delivery_id}`, "POST", { decision: "reject", reason: "缺少跨习惯的用例" });
+    // P1-07: returning a delivery without a reason is allowed; returning with a reason still surfaces it to the receiver.
+    const backNoReason = await call(`/sessions/A/delegations/${id}/deliveries/${delivery.delivery_id}`, "POST", { decision: "reject" });
+    assert.equal(backNoReason.status, 200, JSON.stringify(backNoReason.body));
+    assert.equal(backNoReason.body.delegation.state, "committing");
+    assert.equal((await call(`/sessions/${C}/delegations`)).body.incoming.deliveries[0].reason, undefined);
+    const retryDeliver = await call(`/sessions/${C}/delegations/${id}/deliveries`, "POST", { run_id: "r1", kind: "report", note: "再发一次" });
+    assert.equal(retryDeliver.status, 200, JSON.stringify(retryDeliver.body));
+    const back = await call(`/sessions/A/delegations/${id}/deliveries/${retryDeliver.body.delegation.deliveries[1].delivery_id}`, "POST", { decision: "reject", reason: "缺少跨习惯的用例" });
     assert.equal(back.body.delegation.state, "committing", "a returned delivery leaves the work with the other session");
     const incoming = (await call(`/sessions/${C}/delegations`)).body.incoming;
-    assert.equal(incoming.deliveries[0].reason, "缺少跨习惯的用例", "the receiving side sees why");
+    assert.equal(incoming.deliveries[1].reason, "缺少跨习惯的用例", "the receiving side sees why");
 
     await call(`/sessions/${C}/runs`, "POST", { task: "补上跨习惯的用例", intent: "execute", provider_id: "p", model_id: "m", workspace_id: "w" });
     const second = await call(`/sessions/${C}/delegations/${id}/deliveries`, "POST", { run_id: "r2", kind: "report", note: "补了跨习惯" });
-    const again = second.body.delegation.deliveries[1];
+    const again = second.body.delegation.deliveries[2];
     const taken = await call(`/sessions/A/delegations/${id}/deliveries/${again.delivery_id}`, "POST", { decision: "accept" });
     assert.equal(taken.status, 200, JSON.stringify(taken.body));
     assert.equal(taken.body.delegation.state, "completed");
@@ -120,16 +131,16 @@ test("委派与交付走会话间的信：只由对应一方推进，发送即�
     assert.equal(late.status, 400); assert.match(late.body.error, /这次操作只记录，不改变结果/);
 
     await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); store = new LocalProjectDatabase(dbPath);
-    seen = (await call(`/sessions/A/delegations`)).body.outgoing[0];
+    seen = (await call(`/sessions/A/delegations`)).body.outgoing.find((item: { delegation_id: string }) => item.delegation_id === id);
     assert.equal(seen.state, "completed", "state survives a restart");
     assert.deepEqual(seen.receipts.map((receipt: { event: string; recorded_only?: boolean }) => receipt.event + (receipt.recorded_only ? "*" : "")),
-      ["submitted", "delivered", "accepted", "started", "delivery-sent", "delivery-rejected", "delivery-sent", "delivery-accepted", "cancelled*"]);
+      ["submitted", "delivered", "accepted", "started", "delivery-sent", "delivery-rejected", "delivery-sent", "delivery-rejected", "delivery-sent", "delivery-accepted", "cancelled*"]);
     const related = (await call(`/sessions/A/delegations`)).body.related;
-    assert.deepEqual(related.map((item: { session_id: string; relation: string[] }) => [item.session_id, item.relation]), [[C, ["你委派给它", "你引用了它的成果"]]]);
+    assert.ok(related.some((item: { session_id: string; relation: string[] }) => item.session_id === C && JSON.stringify(item.relation) === JSON.stringify(["你委派给它", "你引用了它的成果"])));
     // What the delivery was is on the reply: the fixed report it carried, and why the first was returned.
     const replies = box.list({ from: session("sdk-1") });
     assert.deepEqual(replies.map((reply: any) => [reply.kind, reply.inReplyTo.id, reply.state, reply.attachments[0].id]),
-      [["reply", id, "rejected", `coding-report:${encodeURIComponent(C)}:r1`], ["reply", id, "completed", `coding-report:${encodeURIComponent(C)}:r2`]]);
+      [["reply", id, "rejected", `coding-report:${encodeURIComponent(C)}:r1`], ["reply", id, "rejected", `coding-report:${encodeURIComponent(C)}:r1`], ["reply", id, "completed", `coding-report:${encodeURIComponent(C)}:r2`]]);
 
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); rmSync(root, { recursive: true, force: true }); }
 });

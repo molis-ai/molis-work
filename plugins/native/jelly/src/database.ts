@@ -12,6 +12,8 @@ export const JELLY_DATABASE: PartitionPluginDatabaseDeclaration = { version: 1, 
     start_date TEXT NOT NULL, end_date TEXT NOT NULL, start_time INTEGER, end_time INTEGER, time_zone TEXT NOT NULL, reminder_minutes INTEGER CHECK (reminder_minutes BETWEEN 0 AND 10080), notes TEXT NOT NULL,
     completed_at TEXT, revision INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
   CREATE INDEX jelly_items_dates ON jelly_items (start_date, end_date);
+  -- One-time creation tokens for jelly.item.discard (C-08, Decision 88 / Ruling 28 D1): binds discard to the exact creation call and revision.
+  CREATE TABLE jelly_item_creations (token TEXT PRIMARY KEY, item_id TEXT NOT NULL, created_revision INTEGER NOT NULL, created_at TEXT NOT NULL);
   CREATE TABLE jelly_series (id TEXT PRIMARY KEY, title TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN ('task', 'event')), category_id TEXT NOT NULL,
     start_date TEXT NOT NULL, end_date TEXT NOT NULL, start_time INTEGER, end_time INTEGER, time_zone TEXT NOT NULL, reminder_minutes INTEGER CHECK (reminder_minutes BETWEEN 0 AND 10080), notes TEXT NOT NULL,
     weekdays TEXT NOT NULL, until TEXT, exceptions TEXT NOT NULL, completions TEXT NOT NULL, revision INTEGER NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);

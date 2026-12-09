@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { crc32 } from "node:zlib";
 import { MolisWorkLocalHost, molisWorkHostProjectReference, openHomePluginStore, readHomePluginInstallations, resolveWebControlToken, captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { createDesktopWebCore } from "@molis-ai/molis-work-app-desktop";
-import { issuesActions, ISSUES_PLUGIN_ID, type Issue } from "@molis-ai/molis-work-plugin-issues";
+import { issuesActions, ISSUES_PLUGIN_ID, type CreatedIssue, type Issue } from "@molis-ai/molis-work-plugin-issues";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openReadOnlyHomeSqlite } from "@molis-ai/molis-work-storage";
 import { SqlitePluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
@@ -131,7 +131,8 @@ test("ISSUE-01 ISSUE-02 Issues starts once per project, keeps its records there 
     const stop = bus.subscribe(bus.cursor, frame => {
       if (frame.kind === "invalidate" && frame.plugin_uuid === ISSUES_PLUGIN_ID && frame.partition_id === "a") delivered.resolve(frame);
     });
-    const saved = await host.actionClient(a.reference).invoke(user("a"), issuesActions.create, input) as Issue;
+    const { creation_token: savedToken, ...saved } = await host.actionClient(a.reference).invoke(user("a"), issuesActions.create, input) as CreatedIssue;
+    assert.equal(typeof savedToken, "string");
     try {
       const frame = await delivered.promise;
       assert.deepEqual(frame.topics, ["self"]);
@@ -232,9 +233,11 @@ test("ISSUE-03 ISSUE-06 ISSUE-07 ISSUE-09 real HTTP and an authorized MCP client
   const granted = Object.values(issuesActions).filter(action => action.action.audiences.includes("mcp"));
   await served.grant(clientId, project.project_id, granted.map(action => ({ capability_id: action.capability_id })));
   const { client: mcp, caller } = await served.mcp(clientId, project.project_id);
-  const created = await mcp.invoke(caller, issuesActions.create, { ...input, title: "MCP 录入", images:[image] }) as Issue;
+  const { creation_token: mcpToken, ...created } = await mcp.invoke(caller, issuesActions.create, { ...input, title: "MCP 录入", images:[image] }) as CreatedIssue;
+  assert.equal(typeof mcpToken, "string");
   const mcpIssue = await host.actionClient(project.reference).invoke(user(project.project_id), issuesActions.read, { id: created.id }) as Issue;
   assert.deepEqual(created, mcpIssue); assert.deepEqual(mcpIssue.images,[image]);
+  assert.equal("creation_token" in mcpIssue, false, "issues.read never discloses creation_token");
   assert.equal(mcpIssue.submitter_id, LOCAL_PERSON_ACTOR_ID); assert.equal(mcpIssue.entered_via, "mcp"); assert.equal(mcpIssue.context.page, null);
   await mcp.invoke(caller, issuesActions.update, { id: saved.id, expected_version: 1, title: "MCP 修改" });
   const after = await (await request(`${base}/read?id=${saved.id}`)).json() as Issue;

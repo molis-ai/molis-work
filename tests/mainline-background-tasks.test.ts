@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { backgroundTaskRow, backgroundTaskRows } from "@molis-ai/molis-work-service-mainline";
-import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { backgroundTaskRow, backgroundTaskRows, readBackgroundTasks } from "@molis-ai/molis-work-service-mainline";
+import { ActionError, bindActionClient, defineBackgroundTasksAction, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MAINLINE_CONTROL_PERMISSION, MAINLINE_PROVIDER_ID, MAINLINE_READ_PERMISSION, mainlineActions, type BackgroundTaskDecideRequest, type BackgroundTaskRow, type BackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import type { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { backgroundPlugin, backgroundRig } from "./fixtures/home-background-plugin.js";
@@ -48,6 +48,38 @@ test("SUP-09 the task table keeps every decision, change and detail in the provi
   const expectedCommand = { ...command, action: { ...command.action, provider_id: source.provider_id } };
   assert.deepEqual(rows, [{ ...task("held", report, [expectedCommand]), source, origin,
     id: JSON.stringify([source.provider_id, source.capability_id, "homebg_task", "held"]) }]);
+});
+
+test("D8 readBackgroundTasks does not cut off a slow healthy provider at 2s and still propagates caller AbortSignal", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const slowDef = defineBackgroundTasksAction("slow.tasks", ["homebg_task"], "Slow tasks", ["homebg:read"]);
+  const slowView = {
+    ...slowDef,
+    provider: { provider_id: "plugin:slow", title: "Slow", kind: "plugin" },
+    availability: { available: true },
+  } as never;
+  const client: ActionClient = {
+    discover: async () => [slowView],
+    invoke: async (ctx: ActionCallContext) => {
+      await new Promise<void>((resolve, reject) => {
+        const timer = setTimeout(resolve, 10_000);
+        ctx.signal?.addEventListener("abort", () => { clearTimeout(timer); reject(ctx.signal!.reason); }, { once: true });
+      });
+      return { source: SOURCE, tasks: [task("slow-job")] };
+    },
+  } as never;
+  const pending = readBackgroundTasks(person("p1"), client);
+  await Promise.resolve(); await Promise.resolve();
+  t.mock.timers.tick(10_000);
+  const result = await pending;
+  assert.deepEqual(result.issues, []);
+  assert.deepEqual(result.tasks.map(row => row.subject.id), ["slow-job"]);
+
+  const cancel = new AbortController();
+  const aborted = readBackgroundTasks(person("p1", undefined, { signal: cancel.signal }), client);
+  await Promise.resolve(); await Promise.resolve();
+  cancel.abort(new Error("mainline cancelled"));
+  await assert.rejects(aborted, /mainline cancelled/);
 });
 
 test("S-49 WLHR-01 WLHR-02: only the page gets the original proposal and only the current task can answer it outside the quiet period", { timeout: 90_000 }, async t => {

@@ -193,26 +193,6 @@ export function projectBindingsWhere(project_id: string): { readonly where: stri
   return { where: "substr(scope_id, 1, ?) = ? AND instr(scope_id, ?) > 0", parameters: [INSTALLATION.length, INSTALLATION, PROJECT + project_id + RECORD] };
 }
 
-/**
- * The rows of one installation's `per_record` bindings in one project: scopes starting `plugin-installation:<install>/project:<project>/record:`.
- * The separators end both ids, so installation `abc` never matches `abcd` and project `p-1` never `p-10`. `null` when no scope can hold them.
- */
-export function installationProjectBindingsWhere(install_id: string, project_id: string): { readonly where: string; readonly parameters: readonly (string | number)[] } | null {
-  if (!part(install_id) || !part(project_id)) return null;
-  const prefix = INSTALLATION + install_id + PROJECT + project_id + RECORD;
-  return { where: "substr(scope_id, 1, ?) = ?", parameters: [prefix.length, prefix] };
-}
-
-/**
- * Every binding of one installation, in every project: its installation slot's scope exactly, and the `per_record` scopes that start
- * `plugin-installation:<install>/`. The separator ends the id, so installation `abc` never matches `abcd`. `null` when no scope can hold them.
- */
-export function installationBindingsWhere(install_id: string): { readonly where: string; readonly parameters: readonly (string | number)[] } | null {
-  if (!part(install_id)) return null;
-  const slot = INSTALLATION + install_id, prefix = slot + "/";
-  return { where: "(scope_id = ? OR substr(scope_id, 1, ?) = ?)", parameters: [slot, prefix.length, prefix] };
-}
-
 /** The one place a binding scope is read back; `null` for a scope that is not a plugin's (`home`, a built-in consumer's). */
 export function parsePluginBindingScope(scope: string): PluginBindingTarget | null {
   if (!scope.startsWith(INSTALLATION)) return null;
@@ -669,34 +649,16 @@ export class ConnectorConnectionStore {
     return row ? connectionFromRow(row) : null;
   }
 
-  /** A deleted project's `per_record` bindings, of every plugin (S-57 extension X4); the accounts themselves stay. */
+  /** A deleted project's `per_record` bindings, of every plugin (S-71); the accounts themselves stay. */
   forgetProjectBindings(projectId: string): number {
     const match = projectBindingsWhere(projectId);
     return forgetBindings(this.db, match, this.onBindingChange);
   }
 
   /**
-   * One installation's `per_record` bindings in one project, when it is uninstalled there (S-57 extension X4). Its installation slot's
-   * binding is shared by every project the same installation id is in, and stays until the person unbinds it.
-   */
-  forgetInstallationProjectBindings(installId: string, projectId: string): number {
-    const match = installationProjectBindingsWhere(installId, projectId);
-    return forgetBindings(this.db, match, this.onBindingChange);
-  }
-
-  /**
-   * Every binding of one installation, in every project: its installation slot's and all its `per_record` ones. Taken when the last
-   * installation of that `install_id` is uninstalled (BL-596); the accounts themselves stay.
-   */
-  forgetInstallationBindings(installId: string): number {
-    const match = installationBindingsWhere(installId);
-    return forgetBindings(this.db, match, this.onBindingChange);
-  }
-
-  /**
    * The plugins' bindings, each read back from its scope: installation slots and `per_record` ones, of every connection or of one. A caller
-   * asks which installations have any, to see which are still installed (BL-596), or what one connection is bound to, which the platform
-   * reports as its uses (`connectors.plugin_slot.usages`, T-121). A scope that is not a plugin's is a built-in consumer's, not listed.
+   * asks what one connection is bound to, which the platform reports as its uses (`connectors.plugin_slot.usages`, T-121). A scope that is
+   * not a plugin's is a built-in consumer's, not listed.
    */
   pluginBindings(connectionId?: string): Array<PluginBindingTarget & { plugin_id: string; slot_id: string }> {
     return connectorBindingRows(this.db, connectionId).flatMap(row => { const target = parsePluginBindingScope(row.scope_id); return target ? [{ ...target, plugin_id: row.plugin_id, slot_id: row.slot_id }] : []; });

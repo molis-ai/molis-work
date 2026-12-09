@@ -153,7 +153,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn batch_envelope_bounds_and_account_fields() {
+    fn batch_envelope_bounds_and_postel_extra_fields() {
         assert_eq!(batch_items(&json!({"mutation": {}})).unwrap(), None);
         for count in [1, 20] {
             assert_eq!(
@@ -176,9 +176,14 @@ mod tests {
             batch_items(&json!({"changes": vec![1; 21]})),
             Err(Failure(413, "CHANGE_BATCH_TOO_LARGE"))
         );
+        // Postel tolerant read (P1-09 / native-01): unknown extra fields on batch envelopes are ignored
+        // (`space` is always derived from authenticated Access, never request body).
         assert_eq!(
-            batch_items(&json!({"changes": [1], "space": "other"})),
-            Err(Failure(400, "INVALID_FIELDS"))
+            batch_items(&json!({"changes": [1], "futureField": "v2", "space": "other"}))
+                .unwrap()
+                .unwrap()
+                .len(),
+            1
         );
     }
 }

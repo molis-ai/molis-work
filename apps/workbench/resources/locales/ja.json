@@ -7084,7 +7084,6 @@
     "workbench.settings-plugins.library": "専用ライブラリ",
     "workbench.settings-plugins.files-saved": "保存したファイル",
     "workbench.settings-plugins.network-credentials-used": "使用したネットワーク認証情報",
-    "workbench.settings-plugins.account-connections": "アカウント接続の紐付け",
     "workbench.settings-plugins.agree": "同意",
     "workbench.settings-plugins.agree-detail": "以降プロジェクトを開くと自動で接続されます。ここからいつでも取り消せます。",
     "workbench.settings-plugins.agree-q": "{plugin}が既定でプラットフォームの{source}サービスから「{source_port}」を読み取ることに同意しますか？",

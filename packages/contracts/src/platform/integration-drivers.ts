@@ -1,4 +1,4 @@
-import type { ConnectorCallControl, ConnectorMethodOption } from "../services/connector-host.js";
+import type { ConnectorMethodOption } from "../services/connector-host.js";
 import type { WebSearchResult } from "../services/web-search.js";
 import type { ImportedDocumentWarning } from "../modules/artifacts.js";
 import type { IntegrationProviderPort, PluginDefinition } from "./plugin.js";
@@ -36,13 +36,13 @@ export interface IntegrationDrivers {
   readonly mailbox?: MailboxDriver;
 }
 
-/** What the Host gives the integrations it builds: a provider for each source's binding, and the clock. */
+/** What the Host gives the integrations it builds: a provider override slot (for tests), and the clock. */
 export interface IntegrationHostPorts {
   /**
-   * The provider of one source's binding: `own`, over the connection the binding names. A Host that brings its own provider (a test)
-   * answers for every integration instead, asked by the integration's id.
+   * The provider of one source's binding: answered by a Host that brings its own provider override (a test), asked by the
+   * integration's id. Production official integrations run confined in ExtensionHost (`extension-entry.ts`) over `control.account`.
    */
-  provider(integration_id: string, own: (account: ConnectorSourceAccount, binding: IntegrationBinding) => IntegrationProviderPort): (binding: IntegrationBinding) => IntegrationProviderPort;
+  provider(integration_id: string): (binding: IntegrationBinding) => IntegrationProviderPort;
   readonly now?: () => Date;
 }
 /** An integration as the Host starts it, with the words of its connection guides. */
@@ -56,18 +56,6 @@ export type IntegrationConnectionGuide = Pick<ConnectorMethodOption, "kind" | "s
   readonly connected_note?: PluginConnectionWord;
   readonly links: readonly PluginConnectionLink[];
 };
-
-/** The account a source reads: the Host owns the connection, its credential and every refresh. */
-export interface ConnectorSourceAccount {
-  /** The credential now; `none` without a usable connection, `needs_auth` when the service must be authorized again. */
-  credential(control: ConnectorCallControl, forceRefresh?: boolean): Promise<{ ok: true; token: string } | { ok: false; status: "none" | "needs_auth" }>;
-  /** A fresh token after the service refused the last one; `null` when there is nothing to refresh with. A refresh that fails throws. */
-  refreshed(control: ConnectorCallControl): Promise<string | null>;
-  /** What the connection keeps beside its token (an authorized site); `undefined` when it keeps nothing. */
-  context(): Record<string, string> | undefined;
-  /** Whether the binding names a connection at all. */
-  readonly bound: boolean;
-}
 
 /** A credential in hand (a check, a preview, a key not saved yet), sent only through `fetch` when the Host gives one. */
 export interface AccountAccess {

@@ -9,7 +9,7 @@ import { PagesGenerationStore } from "./store-generations.js";
 import { pagesTemplateById } from "./templates.js";
 import { PAGES_DATABASE } from "./database.js";
 import { PAGES_SUBJECT_KIND as PAGES_DOCUMENT_KIND, readPagesPresentation } from "./presentation.js";
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { allItems, pageSize, readPage } from "./pagination.js";
 import type { RecordChange } from "./refresh.js";
@@ -50,8 +50,8 @@ interface PagesReplay {
   readonly changed: string;
   /** Said when a document the request made has since been deleted. */
   readonly removed: string;
-  /** Called once the request is answered from what it made before, instead of making the documents again. */
-  readonly onReplay?: () => void;
+  /** Called inside the same transaction when new documents were just created (not replayed). */
+  readonly onCreate?: (documents: readonly PagesRecord[]) => void;
 }
 
 const IMPORT_REPLAY: PagesReplay = { changed: "这次导入的文件、选择或文件夹已改变，请重新预览后导入", removed: "这批导入已完成，但部分文档已删除；不会重新创建" };
@@ -174,7 +174,6 @@ export class PagesStore extends PagesGenerationStore {
             throw error;
           }
         });
-        replay.onReplay?.();
         return documents;
       }
       const folder_id = normalizeFolderId(input.folder_id, this);
@@ -184,6 +183,7 @@ export class PagesStore extends PagesGenerationStore {
       }));
       this.db.run("INSERT INTO page_imports (request_id, request_hash, document_ids_json, created_at) VALUES (?, ?, ?, ?)",
         [input.request_id, input.request_hash, JSON.stringify(documents.map((document) => document.id)), new Date().toISOString()]);
+      input.replay?.onCreate?.(documents);
       return documents;
     });
   }
@@ -290,6 +290,7 @@ export class PagesStore extends PagesGenerationStore {
       if (row.publication_pending_json) throw pagesErrors.publication_pending("上次成果保存还没完成，请先在原位置继续保存，再移动");
       if (String(row.version) !== revision) throw pagesErrors.conflict("文档刚被修改，请重新读取后再移动");
       this.db.run("DELETE FROM page_changes WHERE page_id = ?", [id]);
+      this.db.run("DELETE FROM page_creations WHERE page_id = ?", [id]);
       this.db.run("DELETE FROM pages_editor_versions WHERE id = ?", [id]);
       const removed = this.db.run("DELETE FROM pages WHERE id = ? AND version = ?", [id, row.version as number]).changes === 1;
       if (removed) this.changed?.("document", id);
@@ -298,9 +299,30 @@ export class PagesStore extends PagesGenerationStore {
   }
 
   delete(id: string): void {
-    this.get(id);
-    this.db.run("DELETE FROM pages WHERE id = ?", [id]);
-    this.changed?.("document", id);
+    this.atomically(() => {
+      this.get(id);
+      this.db.run("DELETE FROM page_creations WHERE page_id = ?", [id]);
+      this.db.run("DELETE FROM pages WHERE id = ?", [id]);
+      this.changed?.("document", id);
+    });
+  }
+
+  /** Create a document and record a one-time creation token atomically in the ledger (C-08, Decision 88 / Ruling 28 D1). */
+  createTracked(input: Parameters<PagesStore["create"]>[0]): { document: PagesRecord; creation_token: string } {
+    return this.atomically(() => {
+      const document = this.create(input);
+      return { document, creation_token: this.keepCreation(document) };
+    });
+  }
+
+  /** Record a one-time creation token so only the call that made this document can discard it while unchanged (C-08, Decision 88 / Ruling 28 D1). */
+  keepCreation(document: Pick<PagesRecord, "id" | "version">): string {
+    const token = randomBytes(32).toString("base64url");
+    this.db.run(
+      "INSERT INTO page_creations (token, page_id, created_version, created_at) VALUES (?, ?, ?, ?)",
+      [token, document.id, document.version, new Date().toISOString()],
+    );
+    return token;
   }
 
   /** Keep what an edit replaced, so it can be taken back while nothing changed since; returns the change's id. */
@@ -320,13 +342,29 @@ export class PagesStore extends PagesGenerationStore {
     return restored;
   }
 
-  /** Take back a document just created: removed only while it is still the version it was created at, so no later edit is lost. */
-  discard(id: string, expectedVersion: number): void {
-    const current = this.get(id);
-    if (current.version !== expectedVersion) throw pagesErrors.conflict(`《${current.title || "未命名"}》在新建之后改过（现在是第 ${current.version} 版），没有撤销；需要时请在 Pages 里自己删除`);
-    const result = this.db.run("DELETE FROM pages WHERE id = ? AND version = ?", [id, expectedVersion]);
-    if (result.changes !== 1) throw pagesErrors.conflict("文档刚被修改，没有撤销");
-    this.changed?.("document", id);
+  /** Take back a document just created: requires the one-time creation token and deletes only while unchanged (C-08, Decision 88 / Ruling 28 D1). */
+  discard(id: string, creationToken: string): void {
+    if (typeof creationToken !== "string" || !creationToken.trim()) {
+      throw pagesErrors.invalid("缺少有效的撤销新建凭据");
+    }
+    this.atomically(() => {
+      const row = this.db.get("SELECT page_id, created_version FROM page_creations WHERE token = ?", [creationToken]);
+      if (!row || String(row.page_id) !== id) {
+        throw pagesErrors.not_found("这次新建的撤销凭据无效或已使用，没有撤销");
+      }
+      const current = this.get(id);
+      const createdVersion = Number(row.created_version);
+      if (current.version !== createdVersion) {
+        throw pagesErrors.conflict(`《${current.title || "未命名"}》在新建之后改过（现在是第 ${current.version} 版），没有撤销；需要时请在 Pages 里自己删除`);
+      }
+      const consumed = this.db.run("DELETE FROM page_creations WHERE token = ? AND page_id = ?", [creationToken, id]);
+      if (consumed.changes !== 1) {
+        throw pagesErrors.not_found("这次新建的撤销凭据无效或已使用，没有撤销");
+      }
+      const result = this.db.run("DELETE FROM pages WHERE id = ? AND version = ?", [id, createdVersion]);
+      if (result.changes !== 1) throw pagesErrors.conflict("文档刚被修改，没有撤销");
+      this.changed?.("document", id);
+    });
   }
 
   extract(id: string): { document: PagesRecord; cards: number; created: PagesRecord[] } {

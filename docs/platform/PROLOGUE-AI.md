@@ -53,7 +53,7 @@ page → plugin HTTP route (forwards only)
   → createPrologueInference (horizontal/agent-host/src/adapters/prologue-inference.ts): temporary session, SDK collectRun,
     cancellation and timeout
   → Prologue Runtime → provider
-  ← the handler checks the document version is unchanged, then hands the candidate text back to the page
+  ← the handler runs beforeEffect() (C-09 cancellation/revocation gate), then hands the candidate text back to the page (local saves merge or keep both rather than refusing on single-user CAS)
 ```
 
 ### Coding drafts and Cognia single calls
@@ -172,7 +172,7 @@ handle: async (caller, input) => {
   const result = await services.model!.complete(instructed(SUMMARIZE, note.body));
   await caller.beforeEffect();                                        // ask again before writing
   result.validateResult();                                            // synchronous check of the call and model binding
-  return saveSummary(input.id, result.text, note);                    // commit against the version read
+  return saveSummary(input.id, result.text, note);                    // merge against snapshot baseline or keep both (no single-user CAS refusal)
 },
 ```
 
@@ -360,7 +360,7 @@ If one question has no answer, fill that in before adding any rule.
 
 ### 12.3 Fixed steps or AI judgment: choose by uncertainty and risk
 
-Write as fixed steps: format-fixed transforms (context compaction lets the model choose source coordinates and the Host copies them verbatim, 13.3); transactional commits (read snapshot → model → `beforeEffect` → commit by version, section 4); workflows the person defined (the Workflows plugin's steps); confirmations the product requires (write tools always go through the review queue).
+Write as fixed steps: format-fixed transforms (context compaction lets the model choose source coordinates and the Host copies them verbatim, 13.3); guarded writes (read snapshot → model → `beforeEffect` → merge/keep-both on local edits; exact version checks apply only to protected person decisions and `C-12` cloud sync, section 4); workflows the person defined (the Workflows plugin's steps); confirmations the product requires (write tools always go through the review queue).
 
 Leave to AI judgment: exploration, creation, analysis, how to split multi-step work and whether to delegate, whether something is worth a reminder, whether to ask the person.
 

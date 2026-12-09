@@ -28,6 +28,10 @@ export function reconcileSurfaceRows(root: HTMLElement, html: string, retainedMa
       let node = candidate;
       if (candidate.matches(retained)) {
         if (old && retainedMarkup.get(old) === retainedMarkup.get(candidate)) node = old;
+      } else if (old && candidate.matches("[data-home-custom-slot]") && old.matches("[data-home-custom-slot]")
+        && old.getAttribute("data-home-custom-slot") === candidate.getAttribute("data-home-custom-slot")) {
+        // Keep the live custom-block slot element (and its mounted srcdoc iframe) intact across repaints.
+        node = old;
       } else if (old?.isEqualNode(candidate)) node = old;
       else if (old && id !== null && candidate.matches(branch)) {
         for (const attr of [...old.attributes]) if (!candidate.hasAttribute(attr.name)) old.removeAttribute(attr.name);

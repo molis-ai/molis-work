@@ -1,7 +1,7 @@
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { codeOf, isAbort, statusOf } from "./dom.js";
 import { issueNote, type IssueNote } from "./note.js";
-import type { Issue, IssuesHost, IssuesPage, PageReport, Pending, QuestionResult, SavedResult, TitledResult } from "./types.js";
+import type { CreatedIssue, Issue, IssuesHost, IssuesPage, PageReport, Pending, QuestionResult, SavedResult, TitledResult } from "./types.js";
 
 const t = globalThis.t;
 
@@ -63,9 +63,14 @@ export function installCapture(page: IssuesPage): void {
     state.rows = [issue, ...state.rows.filter((row) => row.id !== issue.id)];
     state.fresh = issue.id;
   };
-  // Undo takes the record back while nobody has changed it, and returns the words to an empty composer.
-  const undo = async (issue: Issue, item: Pending) => {
-    await page.api("discard", { id: issue.id, expected_version: issue.version });
+  // Keep the one-time creation_token strictly in the Undo closure, never in list state.
+  const splitToken = (created: CreatedIssue): { record: Issue; token?: string } => {
+    const { creation_token: token, ...record } = created;
+    return token ? { record, token } : { record };
+  };
+  // Undo takes the record back while nobody has changed it using the one-time creation_token (Decision 88 / Ruling 28 D1), and returns the words to an empty composer.
+  const undo = async (issue: Issue, item: Pending, creationToken: string) => {
+    await page.api("discard", { id: issue.id, creation_token: creationToken });
     state.rows = state.rows.filter((row) => row.id !== issue.id);
     page.render();
     if (!el.desc.value.trim() && !state.images.length) {
@@ -79,11 +84,12 @@ export function installCapture(page: IssuesPage): void {
       await restored;
     } else page.toast(t.text("issues.capture.undone"));
   };
-  const saved = (item: Pending, issue: Issue) => {
+  const saved = (item: Pending, created: CreatedIssue) => {
+    const { record, token } = splitToken(created);
     drop(item);
-    add(issue);
+    add(record);
     page.render();
-    page.toast(t.text("issues.capture.recorded", { title: issue.title }), t.text("issues.capture.undo"), () => undo(issue, item));
+    page.toast(t.text("issues.capture.recorded", { title: record.title }), token ? t.text("issues.capture.undo") : "", token ? () => undo(record, item, token) : null);
   };
   // Retires an unfinished draft. It may have been saved meanwhile: then that record is the result.
   const release = async (item: Pending) => {
@@ -137,13 +143,15 @@ export function installCapture(page: IssuesPage): void {
     el.desc.focus();
     try { await cleared; await organize(item); } catch (error) { attention(item, messageOf(error)); }
   };
-  const settled = async (item: Pending, issue: Issue, original?: Pending) => {
+  const settled = async (item: Pending, created: CreatedIssue, original?: Pending) => {
+    const { record, token } = splitToken(created);
     drop(item);
-    add(issue);
+    add(record);
     state.current = null;
     state.editing = false;
     await page.back();
-    page.toast(t.text("issues.capture.recorded", { title: issue.title }), original ? t.text("issues.capture.undo") : "", original ? () => undo(issue, original) : null);
+    const canUndo = Boolean(original && token);
+    page.toast(t.text("issues.capture.recorded", { title: record.title }), canUndo ? t.text("issues.capture.undo") : "", canUndo ? () => undo(record, original!, token!) : null);
   };
   page.keep = async (item, data) => {
     const already = await release(item);
@@ -154,7 +162,7 @@ export function installCapture(page: IssuesPage): void {
     page.remember();
     const id = item.id;
     await page.api("prepare", { draft_id: id, description: data.description, images: data.images, ...(item.page ? { page: item.page } : {}) });
-    const issue = await page.api<Issue>("capture", { draft_id: id, title: data.title, type: data.type });
+    const issue = await page.api<CreatedIssue>("capture", { draft_id: id, title: data.title, type: data.type });
     await settled(item, issue, item);
   };
   page.redo = async (item) => {

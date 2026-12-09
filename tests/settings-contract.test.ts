@@ -48,8 +48,10 @@ test("SPC-C01: public settings action definitions carry the fixed schemas, types
 
 test("SPC-C01: settings inputs and observations are checked at the action schema, and an identity in the input never reaches the owner", () => {
   const input = { key: entry.key, layer: "personal", expected_revision: "seen", request_id: "retry", change: { set: null } };
+  const withoutRevision = { key: entry.key, layer: "personal", request_id: "retry-no-rev", change: { set: 1 } };
   assertActionInput(SETTINGS_READ_INPUT_SCHEMA, { keys: [entry.key] });
   assertActionInput(SETTINGS_WRITE_INPUT_SCHEMA, input);
+  assertActionInput(SETTINGS_WRITE_INPUT_SCHEMA, withoutRevision);
   assertActionInput(SETTINGS_WRITE_INPUT_SCHEMA, { ...input, change: { inherit: true } });
   for (const bad of [
     { ...input, change: { inherit: false } }, { ...input, change: { set: null, inherit: true } }, { ...input, change: {} },
@@ -60,6 +62,9 @@ test("SPC-C01: settings inputs and observations are checked at the action schema
 
   const unavailable = { key: entry.key, revision: "seen", state: "unavailable", reason: "Waiting for setup" };
   assertActionInput(SETTINGS_READ_OUTPUT_SCHEMA, { values: [unavailable] });
+  assertActionInput(SETTINGS_READ_OUTPUT_SCHEMA, { values: [unavailable], previous: { set: 1 } });
+  assertActionInput(SETTINGS_READ_OUTPUT_SCHEMA, { values: [unavailable], previous: { inherit: true } });
+  assert.throws(() => assertActionInput(SETTINGS_READ_OUTPUT_SCHEMA, { values: [unavailable], previous: { inherit: false } }), { code: "actions.input_invalid" });
   assert.throws(() => assertActionInput(SETTINGS_READ_OUTPUT_SCHEMA, { values: [{ ...unavailable, value: 0 }] }), { code: "actions.input_invalid" });
   assert.throws(() => assertActionInput(SETTINGS_READ_OUTPUT_SCHEMA, { values: [{ ...unavailable, reason: "" }] }), { code: "actions.input_invalid" });
 });

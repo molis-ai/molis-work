@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import type { ActionCallContext, ActionDefinition, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { type ConnectorMethodOption, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { LOCAL_SEARCH_PATH_SYNTAX, type NodePty, hostSearchPath, hostSearchPathNow, loadNodePty, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { type CliDriver, builtinCliDrivers } from "../builtin-drivers.js";
@@ -35,9 +36,8 @@ function definition(service: string): CliDriver {
   return value;
 }
 function clean(raw: string): string {
-  return raw.replace(/\x1b\[[0-?]*[ -/]*[@-~]/gu, "").replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/gu, "")
-    .replace(/((?:access_token|refresh_token|client_secret|api_key)\s*[=:]\s*)[^\s&,]+/giu, "$1[redacted]")
-    .replace(/\b(?:gh[pousr]_|github_pat_|xox[baprs]-|sk_(?:live|test)_|rk_(?:live|test)_)[A-Za-z0-9_-]+/gu, "[redacted]").slice(-32_768);
+  const plain = raw.replace(/\x1b\[[0-?]*[ -/]*[@-~]/gu, "").replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/gu, "");
+  return redactSecrets(plain).replace(/\b(?:sk|rk)_test_[A-Za-z0-9_-]+/gu, "[REDACTED TOKEN]").slice(-32_768);
 }
 function safeValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(safeValue);
@@ -257,7 +257,7 @@ function cliLoginPty(): NodePty {
   }
 }
 
-type LoginJob = { home: string; service: string; configure: boolean; status: "running" | "succeeded" | "failed"; output: string; submitted: string[]; input: (value: string) => void; kill: () => void; timer: ReturnType<typeof setTimeout> };
+type LoginJob = { home: string; service: string; configure: boolean; status: "running" | "succeeded" | "failed"; output: string; submitted: string[]; input: (value: string) => void; kill: () => void };
 const jobs = new Map<string, LoginJob>();
 /** Only fixed, official login commands run in the terminal; no submitted shell or arguments. */
 export async function startCliLogin(home: string, service: string, request?: { id?: string; configure?: boolean; environment?: Record<string, string>; beforeEffect(): void | Promise<void>; complete?(signal: AbortSignal): Promise<unknown> }) {
@@ -280,7 +280,7 @@ export async function startCliLogin(home: string, service: string, request?: { i
       cancelled = true; job.status = "failed"; kill();
       killTimer ??= setTimeout(() => kill("SIGKILL"), 1000); killTimer.unref();
     };
-    const job: LoginJob = { home: resolve(home), service, configure: request?.configure === true, status: "running", output: "", submitted: Object.values(environment), input: value => child.write(value), kill: stop, timer: setTimeout(stop, 10 * 60_000) };
+    const job: LoginJob = { home: resolve(home), service, configure: request?.configure === true, status: "running", output: "", submitted: Object.values(environment), input: value => child.write(value), kill: stop };
     jobs.set(id, job); signal.addEventListener("abort", stop, { once: true });
     child.onData(data => {
       let output = job.output + data;
@@ -288,7 +288,7 @@ export async function startCliLogin(home: string, service: string, request?: { i
       job.output = clean(output);
     });
     child.onExit(({ exitCode }) => {
-      clearTimeout(job.timer); clearTimeout(killTimer); signal.removeEventListener("abort", stop);
+      clearTimeout(killTimer); signal.removeEventListener("abort", stop);
       void (async () => {
         try {
           if (exitCode !== 0 || cancelled || signal.aborted) { job.status = "failed"; return; }

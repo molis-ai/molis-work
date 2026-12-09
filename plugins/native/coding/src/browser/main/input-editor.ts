@@ -38,7 +38,7 @@ export function mountInputEditor(page: Page) {
   refs.inputEditor = codingInputs({
     ...s.ports, root, path: sessionPath, storageKey: id => draftKey(page, id),
     localDraft: refs.draft.local, localQuestions, note: q("[data-coding-input-status]"),
-    editing: id => id === s.current && refs.draft.owns(id) && (document.activeElement === input || !!document.activeElement?.closest("[data-coding-question]") || q("[data-coding-input-status]").contains(document.activeElement) || !!root.querySelector("[data-coding-input-dialog][open]")),
+    editing: id => id === s.current && refs.draft.owns(id) && (document.activeElement === input || !!document.activeElement?.closest("[data-coding-question]") || q("[data-coding-input-status]").contains(document.activeElement)),
     replace: (id, value) => {
       const changed = JSON.stringify(localQuestions(id)) !== JSON.stringify(value.question_drafts);
       refs.draft.adopt(id, value.draft);

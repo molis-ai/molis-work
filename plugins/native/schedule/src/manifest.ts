@@ -71,6 +71,11 @@ export const scheduleManifest: PluginManifest = {
   databases: { partition: SCHEDULE_DATABASE },
   // Its upcoming runs, written to `molis_overview_rows` inside Schedule's own WAL partition DB.
   overview_projection: { kinds: ["scheduled_run"] },
+  observation: {
+    coverage: [
+      { fact: `${SCHEDULE_PLUGIN_ID}.task_turn`, entries: ["plugin"], state: "complete" },
+    ],
+  },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "schedule" },
     help: {
       default_topic: "page",

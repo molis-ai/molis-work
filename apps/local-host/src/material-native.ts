@@ -183,7 +183,7 @@ export async function extractNativeMaterial(source: MaterialSource, options: Mat
     const args = ["extract", input];
     if (options.ocrLanguages) args.push("--languages", options.ocrLanguages.join(","));
     const pending = run(helper, args, {
-      timeout: options.timeoutMs ?? 120_000,
+      ...(options.timeoutMs !== undefined ? { timeout: options.timeoutMs } : {}),
       maxBuffer: 20 * 1024 * 1024,
       encoding: "utf8",
       windowsHide: true,

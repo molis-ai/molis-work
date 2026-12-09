@@ -20,10 +20,10 @@ export interface ObservationLayerOptions {
   readonly keys: (hasEvidence: () => boolean) => ObservationKeys;
   readonly flushDelayMs?: number;
   readonly batchRows?: number;
-  /** Additional coverage plan entries declared by installed plugins. */
-  readonly extraCoverage?: readonly CoveragePlanEntry[];
-  /** Plugin ids whose observation records belong to the `"flow"` bucket. */
-  readonly flowOwners?: ReadonlySet<string>;
+  /** Additional coverage plan entries declared by installed plugins (static or resolved dynamically at read time). */
+  readonly extraCoverage?: readonly CoveragePlanEntry[] | (() => readonly CoveragePlanEntry[]);
+  /** Plugin ids whose observation records belong to the `"flow"` bucket (static or resolved dynamically at read time). */
+  readonly flowOwners?: ReadonlySet<string> | (() => ReadonlySet<string>);
 }
 
 /**

@@ -39,6 +39,7 @@ export const issuesCollection: PluginSyncCollectionDefinition = {
     apply(key, value) {
       const id = decode(key);
       if (value === null) {
+        db.prepare("DELETE FROM issue_creations WHERE issue_id=? AND submitter_id=?").run(id, owner);
         db.prepare("DELETE FROM issues WHERE id=? AND submitter_id=?").run(id, owner);
         return;
       }

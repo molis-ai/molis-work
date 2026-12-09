@@ -4,7 +4,7 @@ import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/p
 import { issueActionHandlers, issuesActions } from "./actions.js";
 import type { IssueCapture, IssueDraft } from "./capture.js";
 import { issuesManifest } from "./manifest.js";
-import { IssueStore, type IssueCreate, type IssueDelete, type IssueList, type IssueUpdate } from "./store.js";
+import { IssueStore, type IssueCreate, type IssueDelete, type IssueDiscard, type IssueList, type IssueUpdate } from "./store.js";
 import type { IssueNamingInput } from "./naming.js";
 import { issuesUiContribution } from "./ui.js";
 import { issuesSkills } from "./skills.js";
@@ -20,7 +20,7 @@ export function createIssuesPlugin(): PluginDefinition {
       bindPluginActionRoute(context, issuesActions.nameDraft, request => request.body as { draft_id: string }),
       bindPluginActionRoute(context, issuesActions.suggestName, request => request.body as IssueNamingInput),
       bindPluginActionRoute(context, issuesActions.capture, request => request.body as IssueCapture),
-      bindPluginActionRoute(context, issuesActions.discard, request => request.body as IssueDelete),
+      bindPluginActionRoute(context, issuesActions.discard, request => request.body as IssueDiscard),
       bindPluginActionRoute(context, issuesActions.list, request => ({
         ...(request.query.type ? { type: request.query.type as IssueList["type"] } : {}),
         ...(request.query.id !== undefined ? { id: request.query.id } : {}),

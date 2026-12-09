@@ -140,7 +140,7 @@ export const COMPUTER_ACTION_RISK = defineInstructionPrompt({
 });
 
 /**
- * A new Assistant work is named by the text model in the background (decision 90 rule 4): an automatic title of its own, never the
+ * A new Assistant work is named by the text model in the background (decision 91 rule 4): an automatic title of its own, never the
  * person's request cut short. The person can rename the work; their name is never replaced.
  */
 export const ASSISTANT_WORK_TITLE = defineInstructionPrompt({

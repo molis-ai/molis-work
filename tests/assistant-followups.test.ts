@@ -93,7 +93,7 @@ test("a standing request is kept by Prologue's durable queue: it runs once per d
     assert.match(noticeText(service.notices.notices(null).find(notice => notice.work_id === sent.work.work_id && /错过/.test(noticeText(notice)))!), /错过了「每天六点汇总」/);
     assert.ok(Date.parse(missed!.next_at!) > Date.now(), "the next time is in the future");
     await assert.rejects(service.followUps.save({ work_id: sent.work.work_id, text: "x", at: "2026-09-01T00:00:00.000Z", label: "过去" }), /之后/);
-    // Decision 90: what the person asks a timed round to do, and what they call it, are kept as written; past a Send's length it is refused, not cut.
+    // Decision 91: what the person asks a timed round to do, and what they call it, are kept as written; past a Send's length it is refused, not cut.
     const long = `每天看一眼 🟢\n${"细节🟢\n".repeat(3_900)}到此为止`, longLabel = `每天看一眼 🟢${"说法".repeat(200)}`;
     const kept = await service.followUps.save({ work_id: sent.work.work_id, text: `  ${long}  `, at: new Date(Date.now() + 3600_000).toISOString(), label: longLabel });
     assert.deepEqual([kept.text, kept.label], [long, longLabel]);

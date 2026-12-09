@@ -6,7 +6,7 @@ const MAX_DRAFT = 20_000;
 
 /**
  * Half-written answers, kept with the work they belong to (not a table of their own: the work's record already travels
- * with it, and a question's draft ends with its work). Every one is kept (decision 90); an answered question's goes.
+ * with it, and a question's draft ends with its work). Every one is kept (decision 91); an answered question's goes.
  */
 export class AssistantQuestionDrafts {
   constructor(private readonly ports: { store: AssistantStore; actorId: string; fail(code: string, message: string): Error }) {}

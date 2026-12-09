@@ -96,7 +96,7 @@ export function checkMaterials(value: unknown): AssistantMaterial[] {
         ...(item.source ? { source: { surface: cutHead(String(item.source.surface), 80), ...(item.source.plugin_id ? { plugin_id: String(item.source.plugin_id) } : {}), ...(item.source.title ? { title: String(item.source.title) } : {}) } } : {}),
         ...(typeof item.text === "string" ? { text: cutHead(item.text, 600) } : {}) };
     }
-    // Text the page brings itself goes whole, whichever page sent it (decision 90): the round splits a long one into parts. Only the
+    // Text the page brings itself goes whole, whichever page sent it (decision 91): the round splits a long one into parts. Only the
     // Send's total is refused, with its reason.
     total += item.text?.length ?? 0;
     if (total > MAX_MATERIAL_TEXT) throw assistantErrors.invalid("材料正文合计过长，请只带需要的片段");

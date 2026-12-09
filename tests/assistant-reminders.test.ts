@@ -65,7 +65,7 @@ test("a reminder that fell due in a partition is told once, where to open it, un
   }
 });
 
-// Decision 90: the entry's name as the person wrote it is kept whole in the saved notice text and the open target (a page shortens it on screen only).
+// Decision 91: the entry's name as the person wrote it is kept whole in the saved notice text and the open target (a page shortens it on screen only).
 test("a reminder title is kept whole in the notice text and the open target, however long", () => {
   const clock = new Date("2026-09-29T09:04:00Z");
   const store = new AssistantStore(new DatabaseSync(":memory:"), () => clock);

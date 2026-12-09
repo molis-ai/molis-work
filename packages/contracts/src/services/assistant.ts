@@ -205,7 +205,7 @@ export interface AssistantObjectRef {
 export interface AssistantContextSnapshot {
   source: AssistantSurfaceRef;
   object?: AssistantObjectRef;
-  /** The selected text, whole as the page read it (decision 90); `truncated`: the page could read only part of the selection. */
+  /** The selected text, whole as the page read it (decision 91); `truncated`: the page could read only part of the selection. */
   selection?: { text: string; truncated?: boolean };
   /** The object has edits not yet saved: a selection or excerpt from it is a draft, not the saved version. */
   unsaved?: boolean;
@@ -225,7 +225,7 @@ export interface AssistantLanding {
   position: "cursor" | "selection" | "end" | "object";
   /** The headings above the place, outermost first. */
   heading_path?: string[];
-  /** Bounded text just before and after the place; for `selection`, the text that is selected, whole (decision 90). */
+  /** Bounded text just before and after the place; for `selection`, the text that is selected, whole (decision 91). */
   before?: string;
   after?: string;
   selected?: string;
@@ -815,7 +815,7 @@ export interface AssistantThreadDraft {
 export interface AssistantThreadContext {
   title: string;
   revision: string;
-  /** The document and its comment thread as the owner reads them, whole: the Host hands them to the round in parts, never cut (decision 90). */
+  /** The document and its comment thread as the owner reads them, whole: the Host hands them to the round in parts, never cut (decision 91). */
   text: string;
   truncated: boolean;
   message: { message_id: string; body: string; request_id: string };

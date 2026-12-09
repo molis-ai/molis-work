@@ -53,8 +53,8 @@ test("W2-18-A4-VIEW-01 a work's view holds exactly the AssistantWork fields, wha
   assert.equal(needsChoice.character_selection_required, true);
 });
 
-// Decision 90: nothing the person did is dropped from a work. Its rounds are read a page at a time, and every half-written answer stays.
-test("decision 90 a work's own rounds are paged, never dropped, and every half-written answer is kept", async t => {
+// Decision 91: nothing the person did is dropped from a work. Its rounds are read a page at a time, and every half-written answer stays.
+test("decision 91 a work's own rounds are paged, never dropped, and every half-written answer is kept", async t => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   t.after(() => db.close());
   const host = { adapter: () => ({ readSession: async () => null, read: async () => null }), reviews: { list: () => [] } };

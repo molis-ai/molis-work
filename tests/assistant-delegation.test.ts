@@ -41,7 +41,7 @@ function reply(tool?: { name: string; input: unknown }, text = "好的。"): Res
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 }
 
-// The text a part is handed goes whole (decision 90): past one material's size the round splits it into parts; only a Send's total is refused.
+// The text a part is handed goes whole (decision 91): past one material's size the round splits it into parts; only a Send's total is refused.
 const { material_text_chars: ONE_TEXT, round_materials: MOST_TEXTS, round_text_chars: ALL_TEXT } = CONVERSATION_ATTACHMENT_LIMITS;
 const INTERVIEW = "用户说每周要手工对账两小时。" + "补".repeat(ONE_TEXT);
 

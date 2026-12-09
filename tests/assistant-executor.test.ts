@@ -340,8 +340,8 @@ async function eventually<T>(read: () => T, ready: (value: T) => boolean): Promi
   return read();
 }
 
-// Decision 90: what the person typed is never cut. Long texts with two-unit characters and line breaks travel whole.
-test("decision 90 a new work starts named by the whole request, an automatic title replaces it only while the person has not renamed it, and the task carries the request, selection and material whole", async () => {
+// Decision 91: what the person typed is never cut. Long texts with two-unit characters and line breaks travel whole.
+test("decision 91 a new work starts named by the whole request, an automatic title replaces it only while the person has not renamed it, and the task carries the request, selection and material whole", async () => {
   let answer: string | null = null;
   const gate = { open: Promise.withResolvers<void>() };
   const asked: string[] = [];
@@ -379,7 +379,7 @@ test("decision 90 a new work starts named by the whole request, an automatic tit
   assert.deepEqual([store.get("web-user", closed.work.work_id).title, store.get("web-user", closed.work.work_id).revision], ["第三件事", before]);
 });
 
-test("decision 90 handing a work to a plugin carries every request the person made, each whole", async () => {
+test("decision 91 handing a work to a plugin carries every request the person made, each whole", async () => {
   const { exec, store, service, plugin } = fixture();
   const work = store.create({ actor_id: "web-user", title: "长工作", scope: { kind: "project", project_id: "project" }, origin: null, project_ref: PROJECT_REF });
   const requests = Array.from({ length: 12 }, (_, index) => `第 ${index + 1} 个要求 🟢\n${"说明🟢\n".repeat(1_000)}`);

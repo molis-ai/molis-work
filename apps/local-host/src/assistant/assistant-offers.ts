@@ -76,7 +76,7 @@ function checkPreparedCard(card: AssistantPreparedCard | undefined, fail: (code:
   const missing = card.missing === undefined ? undefined : Array.isArray(card.missing)
     ? card.missing.map(item => ({ field: text(item?.field, "缺少的字段", 120), question: text(item?.question, "要问的问题", 300) })) : null;
   if (missing === null) throw fail("assistant.invalid", "缺少的字段写法不对");
-  // What the card brings along: as many as one Send carries, said and not dropped; the person's selected text goes whole (decision 90)
+  // What the card brings along: as many as one Send carries, said and not dropped; the person's selected text goes whole (decision 91)
   // and the round splits a long one into parts.
   const most = CONVERSATION_ATTACHMENT_LIMITS.round_materials;
   const materials = card.materials === undefined ? undefined : Array.isArray(card.materials) && card.materials.length <= most

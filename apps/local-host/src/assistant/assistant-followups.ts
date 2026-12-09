@@ -124,7 +124,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
   async save(input: { work_id: string; text: string; at: string; repeat?: AssistantFollowUp["repeat"]; label: string; time_zone?: string }, control?: AgentActionReviewControl): Promise<AssistantFollowUp> {
     const { ports } = this, work = ports.work(String(input?.work_id ?? ""));
     if (work.reply_target || work.archived) throw assistantErrors.state("评论回复或已归档工作不能添加定时");
-    // Kept as written (decision 90). What the round is asked goes as one Send, so it keeps a Send's own length.
+    // Kept as written (decision 91). What the round is asked goes as one Send, so it keeps a Send's own length.
     const text = typeof input.text === "string" ? input.text.trim() : "";
     const label = typeof input.label === "string" ? input.label.trim() : "";
     if (!text || !label) throw assistantErrors.invalid("定时要写明到时让助理做什么，以及一句说法");
@@ -325,7 +325,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
    */
   tellReminder(reminder: PartitionReminder): boolean {
     const time_zone = this.ports.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-    // The entry's name as the person wrote it, kept and sent whole (decision 90); a page shortens a long one on screen only.
+    // The entry's name as the person wrote it, kept and sent whole (decision 91); a page shortens a long one on screen only.
     const title = reminder.title;
     const key = reminder.interrupted
       ? (reminder.late ? "workbench.assistant-notice.reminder-interrupted-missed" : "workbench.assistant-notice.reminder-interrupted")

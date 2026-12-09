@@ -108,7 +108,7 @@ export class AssistantMaterialAccess {
    * `room` is how much text the Send still has room for: a document that does not fit is refused (`assistant.limit`) before it is kept.
    */
   async readAttachment(input: { name: string; data: string; room?: number }, control: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void> } = {}): Promise<ChunkedAssistantMaterial> {
-    // The person's file name as they gave it (decision 90); the platform's attachment owner checks it.
+    // The person's file name as they gave it (decision 91); the platform's attachment owner checks it.
     const name = typeof input?.name === "string" ? input.name.trim() : "";
     if (!name || typeof input.data !== "string" || !input.data) throw assistantErrors.invalid("没有收到文件");
     const attachments = this.attachments;

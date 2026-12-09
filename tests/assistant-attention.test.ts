@@ -88,7 +88,7 @@ test("a round that finishes while the person is elsewhere raises one notice; the
     assert.deepEqual(service.notices.notices("coding"), [], "seen is settled");
     assert.throws(() => service.followUps.saveRule({ kind: "pause", surfaces: [], except: [], label: "没有结束时间" }), /结束时间/);
     assert.throws(() => service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: [], label: "" }), /说法/);
-    // Decision 90: the person's words for a rule are kept as written, however long.
+    // Decision 91: the person's words for a rule are kept as written, however long.
     const said = `写文档时不提醒 🟢\n${"除非很急".repeat(200)}`;
     const rule = service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: [], label: ` ${said} ` }).at(-1)!;
     assert.equal(rule.label, said);

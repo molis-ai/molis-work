@@ -32,7 +32,7 @@ export function checkLanding(context: AssistantContextSnapshot): { landing?: Ass
     || typeof value.plugin_id !== "string" || typeof value.position !== "string" || !Object.hasOwn(WHERE, value.position)
     || !object || object.kind !== value.object.kind || object.id !== value.object.id
     || hasExternalSessionContext(context) || isExternalSessionObject(value.object) || value.plugin_id === SESSIONS_SURFACE_ID) return {};
-  // The headings, the object's name and what the person selected go whole (decision 90); only the text around the place is a window the page bounds.
+  // The headings, the object's name and what the person selected go whole (decision 91); only the text around the place is a window the page bounds.
   const headings = Array.isArray(value.heading_path) ? value.heading_path.filter((item): item is string => typeof item === "string") : [];
   const [before, after] = [around(value.before), around(value.after)];
   const selected = typeof value.selected === "string" && value.selected ? value.selected : null;

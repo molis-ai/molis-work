@@ -149,7 +149,7 @@ export class AssistantDispatch {
 
   /** What the executor is told when the Assistant hands it a work: the person's requests, where it got to, and its objects. */
   private async handoverBrief(work: StoredWork): Promise<string> {
-    // Every request the person made here, each as they wrote it (decision 90): the executor reads them whole in its task.
+    // Every request the person made here, each as they wrote it (decision 91): the executor reads them whole in its task.
     const asked = this.store.rounds(work.work_id).filter(round => round.executor !== "plugin").map(round => `- ${round.text}`);
     const part = work.session_id ? await this.link.assistantPart(work).catch(() => null) : null;
     const reply = part?.rounds.at(-1)?.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n").slice(-1500) ?? "";

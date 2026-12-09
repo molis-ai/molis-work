@@ -52,7 +52,7 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   hostForDraftPermissions?(): Promise<AgentHost | undefined>;
   /** The language the person last used, read when a round no page started begins. Absent: such a round is told no language. */
   lastLocale?(): WebLocale;
-  /** Names a new work with the text model, in the background (decision 90 rule 4). Absent: a work keeps the request it started with as its title. */
+  /** Names a new work with the text model, in the background (decision 91 rule 4). Absent: a work keeps the request it started with as its title. */
   workTitle?: import("./assistant-work-title.js").AssistantWorkTitler;
   /** `namedSkills` and `autoSkills` are the round's own (`skill_round`): the Skills the person named, and false for 「这次不用技能」. */
   /** `origin`: a card the person pressed, or a round the Host started itself (`byHost`), which is not the person asking for anything. */
@@ -119,7 +119,7 @@ export interface AssistantCaller {
   /**
    * The comment's document and thread as their owner read them for this reply, recorded with the round. Set by the discussion controller,
    * never read from HTTP input: it is not text a page brings, so a Send's material budget does not count it, and the round gets it whole
-   * in parts (`threadReplyMaterials`, decision 90).
+   * in parts (`threadReplyMaterials`, decision 91).
    */
   thread_context?: import("@molis-ai/molis-work-contracts/services/assistant").AssistantMaterial;
   beforeStart?: () => Promise<void>;

@@ -159,7 +159,7 @@ export class AssistantInputs {
   }
 
   /**
-   * A supplement reaches a running round as text; its materials go with it, marked as data. Everything goes whole (decision 90): the
+   * A supplement reaches a running round as text; its materials go with it, marked as data. Everything goes whole (decision 91): the
    * runtime keeps a supplement as it is, it does not cut it to a material's size.
    */
   compose(text: string, materials: AssistantMaterial[], context: AssistantContextSnapshot | null): string {

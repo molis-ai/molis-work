@@ -1,5 +1,5 @@
 /**
- * The Assistant names a new work with the Home's text model in the background (`assistant.work-title`, decision 90): a loopback
+ * The Assistant names a new work with the Home's text model in the background (`assistant.work-title`, decision 91): a loopback
  * model that scripts a round's turns tells that request apart by the registered instruction's opening, in either shipped language,
  * and answers it without spending one of the round's turns.
  */

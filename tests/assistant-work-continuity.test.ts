@@ -333,8 +333,8 @@ test("STRIP-05: the Host keeps a landing only in the object the Send carries and
   } finally { await f.close(); }
 });
 
-// Decision 90: what the person selected at the landing goes to the round whole, in parts the runtime takes, and its headings and object name stay as written.
-test("decision 90 a landing keeps the selection, headings and object name whole and reaches the round in parts that join back to it", async () => {
+// Decision 91: what the person selected at the landing goes to the round whole, in parts the runtime takes, and its headings and object name stay as written.
+test("decision 91 a landing keeps the selection, headings and object name whole and reaches the round in parts that join back to it", async () => {
   const selected = "选中的文字 🟢\n".repeat(9_000), headings = ["第一章 🟢", "一节", "二节", "三节", "四节", "五节", `很长的小节标题${"题".repeat(300)}`];
   const title = `对象🟢${"名".repeat(300)}`;
   const object = { kind: "note", id: "n1", title };

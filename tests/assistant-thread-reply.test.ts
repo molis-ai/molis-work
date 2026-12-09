@@ -279,9 +279,9 @@ test("PAS-04 PAS-05 PAS-10 BL-974: real Host and Prologue keep replies in the or
   }
 });
 
-// Decision 90: however long the commented document and its thread are, the Host keeps the owner's context whole and hands it to the round
+// Decision 91: however long the commented document and its thread are, the Host keeps the owner's context whole and hands it to the round
 // in whole-character parts that join back to it; nothing is refused or cut for its length.
-test("decision 90 an over-long comment context is kept whole and reaches the round in parts that lose nothing", async t => {
+test("decision 91 an over-long comment context is kept whole and reaches the round in parts that lose nothing", async t => {
   const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
   t.after(() => db.close());
   const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw new Error("no runtime in this test"); }, authority: async () => { throw new Error("no authority in this test"); } }, "web-user");

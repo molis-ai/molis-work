@@ -572,7 +572,7 @@ test("P1 #4 / U-LIM: the round receives its complete catalog, changes the person
     assert.deepEqual(deliveredUndoTitles(), Array.from({ length: 300 }, (_, idx) => `${longUndoTitle}-${idx}`));
     assert.ok(store.undos("web-user", workC.work_id).every(u => u.told));
 
-    // Case D (U-LIM, decision 90): a text past one material's bound sent straight to the Send entry is kept and given to the round
+    // Case D (U-LIM, decision 91): a text past one material's bound sent straight to the Send entry is kept and given to the round
     // whole, in parts, under the title it came with.
     const { material_text_chars: one } = CONVERSATION_ATTACHMENT_LIMITS;
     const longText = "长🟢\n".repeat(Math.ceil((one + 10) / 4));

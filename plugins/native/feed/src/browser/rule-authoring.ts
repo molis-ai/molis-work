@@ -68,7 +68,7 @@ export function feedRules(page: FeedPage) {
     if (current === "keyword" && !contains) throw new Error(uiText.text("feed.rule-authoring.enter-keyword-preview-matching-messages"));
     if (current === "natural" && !instructions) throw new Error(uiText.text("feed.rule-authoring.describe-messages-want-capture-first"));
     if (current === "existing" && !selected) throw new Error(uiText.text("feed.rule-authoring.choose-rule"));
-    return { mode: current, instructions, contains, judgment: selected ? JSON.parse(selected) as ActionReference : null, name: value(section, "data-feed-out-rule-name") || contains || instructions.slice(0, 40), admission: value(section, "data-feed-out-rule-admission") || "suggest" };
+    return { mode: current, instructions, contains, judgment: selected ? JSON.parse(selected) as ActionReference : null, name: value(section, "data-feed-out-rule-name") || contains || instructions, admission: value(section, "data-feed-out-rule-admission") || "suggest" };
   };
   const ensureDraft = async (section: HTMLElement, rule: RuleInput) => {
     const check = page.guard(), saved = state(section), content = JSON.stringify({ name: rule.name, instructions: rule.instructions });

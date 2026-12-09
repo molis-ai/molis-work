@@ -12,7 +12,7 @@ export function renderAgentReviewRecovery(view: AgentReviewRecoveryView, escape:
     ${observation ? `<p>${escape(uiText.text("workbench.agent-review.recovery-observed", { at: date(observation.observed_at, "datetime") }))}</p>` : ""}
     <button class="mw-btn" type="button" data-review-recheck>${uiText("workbench.agent-review.recheck")}</button>
     ${view.receipt.effect_uncertain ? `<p>${uiText("workbench.agent-review.recovery-hint")}</p>
-      <label class="mw-field"><span class="mw-field__label">${uiText("workbench.agent-review.recovery-reason")}</span><textarea class="mw-textarea" data-slot="textarea" data-review-recovery-reason aria-label="${uiText("workbench.agent-review.recovery-reason")}" maxlength="2000" rows="3" ${view.can_confirm_not_happened ? "" : "disabled"}></textarea></label>
+      <label class="mw-field"><span class="mw-field__label">${uiText("workbench.agent-review.recovery-reason")}</span><textarea class="mw-textarea" data-slot="textarea" data-review-recovery-reason aria-label="${uiText("workbench.agent-review.recovery-reason")}" rows="3" ${view.can_confirm_not_happened ? "" : "disabled"}></textarea></label>
       <button class="mw-btn" type="button" data-review-confirm-not ${view.can_confirm_not_happened ? "" : "disabled"}>${uiText("workbench.agent-review.close-not-happened")}</button>` : ""}
     <p data-review-recovery-error role="alert"></p>
   </section>`;

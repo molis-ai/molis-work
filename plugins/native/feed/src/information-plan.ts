@@ -1,7 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { objectSchema, redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { cutCharacters, cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ActionError, bindActionHandler, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -38,7 +37,7 @@ export const feedInformationPlanAction: ActionDefinition<PlanInput, FeedInformat
     title: "起草信息处理方案", description: "根据当前项目的 Feed 与 Inbox 提出筛选或写作方案；不会执行方案中的操作",
     kind: "query", effect: "read", scope: "project", scheduling: "concurrent", execution: { cost: "metered" }, audiences: ["user"], permissions: ["feed:read", "inbox:read", "model:invoke"], subject_kinds: [],
     required_actions: [FEED_STAGE_INBOX_READ],
-    input_schema: { type: "object", properties: { prompt: { type: "string", minLength: 1, maxLength: 4000 }, selected_item_id: { type: "string", maxLength: 200 } }, required: ["prompt"] },
+    input_schema: { type: "object", properties: { prompt: { type: "string", minLength: 1 }, selected_item_id: { type: "string", maxLength: 200 } }, required: ["prompt"] },
     output_schema: objectSchema({ message: text, action: { anyOf: [{ type: "null" },
       objectSchema({ kind: { const: "configure_filter" }, source_id: text, sample_item_id: text, name: text, instructions: text }),
       objectSchema({ kind: { const: "draft_pages" }, entry_keys: { type: "array", items: text }, title: text, instructions: text }),
@@ -69,22 +68,21 @@ export interface FeedInformationPlanState {
 }
 
 /**
- * The person's request and this project's state, bounded, as the data after Feed's registered instruction: at most 20 enabled
- * sources, 20 recent items and 20 open Inbox entries, with titles and source names cut to 200 whole characters (a cut never keeps half
- * of a two-unit character) and summaries to 1,000.
+ * The person's request and this project's state as the data after Feed's registered instruction: at most 20 enabled sources, 20 recent
+ * items and 20 open Inbox entries, each title, summary and source name whole (secrets redacted, C-02).
  */
 export function feedInformationPlanContext(state: FeedInformationPlanState, projectId: string, input: PlanInput) {
   const recent = state.items.slice(0, ITEM_LIMIT);
   const open = state.attention_entries.filter(entry => entry.subject_type === "feed_item" && ACTIVE.has(entry.status)).slice(0, INBOX_LIMIT);
   const titleOf = (itemId: string) => recent.find(item => item.item_id === itemId)?.title ?? state.titleOf(itemId) ?? "";
-  const items = recent.map(item => ({ id: item.item_id, source_id: item.source_id ?? "", title: cutCharacters(redactSecrets(item.title), 200), summary: cutHead(redactSecrets(item.summary ?? ""), 1000) }));
+  const items = recent.map(item => ({ id: item.item_id, source_id: item.source_id ?? "", title: redactSecrets(item.title), summary: redactSecrets(item.summary ?? "") }));
   // Feed's own entries, named by Inbox's key for them: that is what Inbox's writing action takes.
-  const inbox = open.map(entry => ({ entry_key: attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: entry.entry_id }), item_id: entry.subject_id, title: cutCharacters(redactSecrets(titleOf(entry.subject_id)), 200) }));
+  const inbox = open.map(entry => ({ entry_key: attentionEntryKey({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: entry.entry_id }), item_id: entry.subject_id, title: redactSecrets(titleOf(entry.subject_id)) }));
   return { project_id: projectId, selected_item_id: items.some(item => item.id === input.selected_item_id) ? input.selected_item_id : null,
-    sources: state.sources.filter(source => source.enabled).slice(0, SOURCE_LIMIT).map(source => ({ source_id: source.source_id, name: cutCharacters(redactSecrets(source.name), 200) })), items, inbox };
+    sources: state.sources.filter(source => source.enabled).slice(0, SOURCE_LIMIT).map(source => ({ source_id: source.source_id, name: redactSecrets(source.name) })), items, inbox };
 }
 
-/** The instruction's data: the bounded state fenced as untrusted data, then the person's words. */
+/** The instruction's data: the project's state fenced as untrusted data, then the person's words. */
 export const feedInformationPlanData = (context: ReturnType<typeof feedInformationPlanContext>, prompt: string): string =>
   [fencedMaterials(context, randomBytes(8).toString("hex")), `用户请求：${redactSecrets(prompt)}`].join("\n\n");
 

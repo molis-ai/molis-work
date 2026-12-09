@@ -14,7 +14,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 
 /**
- * docs/system/RUNTIME-MIGRATION.md section 6, item 10 for Workflows: the "project deleted" step clears the workflows and their runs of the
+ * Workflows: the "project deleted" step clears the workflows and their runs of the
  * deleted project and nothing of another project, whether or not the plugin is running, and a step that failed finishes when the same
  * deletion is sent again. The step is the partition's own library (`databases.partition`, U2), which the platform removes whole with its journals.
  */

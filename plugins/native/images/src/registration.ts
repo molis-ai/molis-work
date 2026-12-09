@@ -1,4 +1,4 @@
-import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { BuiltinPluginWorkbench, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { IMAGES_PROJECT_PLUGIN_ID, imagesManifest, imagesUiContribution, IMAGES_STYLES, IMAGES_CLIENT_FACTORY_SCRIPT, createImagesPlugin } from "./index.js";
 
 /**
@@ -6,14 +6,17 @@ import { IMAGES_PROJECT_PLUGIN_ID, imagesManifest, imagesUiContribution, IMAGES_
  * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
  */
 export const registration: PluginRegistration = {
-  project_plugin_id: IMAGES_PROJECT_PLUGIN_ID,
-  project_runtime: { create: createImagesPlugin,
-    package_name: "@molis-ai/molis-work-plugin-images", factory_export: "createImagesPlugin" },
   manifest: imagesManifest,
-  workbench: {
-    order: 2,
-    contributions: [imagesUiContribution],
-    stylesheet: IMAGES_STYLES,
-    clientFactory: IMAGES_CLIENT_FACTORY_SCRIPT,
-  },
+  create: createImagesPlugin,
+  package_name: "@molis-ai/molis-work-plugin-images",
+  factory_export: "createImagesPlugin",
+};
+
+/** This plugin's own workbench entry: its key inside a project, its stage contributions, frame stylesheet and page client. */
+export const workbench: BuiltinPluginWorkbench = {
+  project_plugin_id: IMAGES_PROJECT_PLUGIN_ID,
+  order: 2,
+  contributions: [imagesUiContribution],
+  stylesheet: IMAGES_STYLES,
+  clientFactory: IMAGES_CLIENT_FACTORY_SCRIPT,
 };

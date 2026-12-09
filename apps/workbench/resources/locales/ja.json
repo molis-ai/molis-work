@@ -2794,7 +2794,6 @@
     "workbench.context-onboarding-renderer.start-existing-work": "既存の作業から始める",
     "workbench.context-onboarding-renderer.start-what-re-working": "今進めている作業から始めましょう。",
     "workbench.context-onboarding-service.part-k-n": " · 第{k} / {n}部",
-    "workbench.context-onboarding-service.project-title": "プロジェクト：{title}",
     "workbench.context-onboarding-service.sources": "資料ソース",
     "workbench.context-onboarding-service.title-work-summary": "{title} · 作業サマリー",
     "workbench.context-onboarding-service.todos-found-while-getting-started": "開始時に整理したTodo",

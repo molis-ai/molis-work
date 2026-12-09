@@ -79,7 +79,7 @@ test("a confirmed source becomes the Goal's input receipt, once, under the calle
       [["proposed", "runtime:confirmer:session"], ["proposed", "runtime:confirmer:session"], ["proposed", "runtime:confirmer:session"]]);
     assert.equal((await receipts("INPUT-GOAL")).find(item => item.binding_id === runtime.binding.binding_id)?.state, "proposed", "the Agent's earlier call proposed too");
 
-    // The receipt is strict on write: the digest is a sha256 of the form the owner computes, and the texts are bounded; nothing is written when one fails.
+    // The receipt is strict on write: the digest is a sha256 of the form the owner computes and the reason is bounded; nothing is written when one fails.
     const kept = (await receipts("INPUT-GOAL")).length;
     const refused = { code: "actions.input_invalid" };
     for (const snapshot_digest of ["", "anything", "a".repeat(64), `sha256:${"a".repeat(63)}`, `sha256:${"a".repeat(65)}`, `sha256:${"A".repeat(64)}`, `sha256:${"g".repeat(64)}`, `sha256:${"a".repeat(64)}\n`, `md5:${"a".repeat(64)}`])
@@ -94,7 +94,6 @@ test("a confirmed source becomes the Goal's input receipt, once, under the calle
     assert.equal((await receipts("INPUT-GOAL")).find(item => item.binding_id === omittedReason.binding.binding_id)?.reason, "");
     const keptAfterOptional = (await receipts("INPUT-GOAL")).length;
     await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "item-long-reason" }, reason: "因".repeat(301) }), refused);
-    await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "item-long-name" }, name: "名".repeat(201) }), refused);
     await assert.rejects(bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "i".repeat(201) } }), refused);
     assert.equal((await receipts("INPUT-GOAL")).length, keptAfterOptional);
     const longest = await bound.invoke(goalsActions.inputsConfirm, { ...input, source: { kind: "feed_item", id: "i".repeat(200) }, name: "名".repeat(200), reason: "因".repeat(300) });
@@ -183,14 +182,14 @@ test("an input an Agent proposed waits for the person, who alone accepts it, and
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-// A name is kept to 200 whole characters, as the action schemas count them (an emoji is one): never cut between the two halves of one, never short of 200.
+// Decision 91: a name is stored exactly as given, however long.
 const NAMES = [
-  { name: "the 200th unit is half of a character", given: "a" + "😀".repeat(150), kept: "a" + "😀".repeat(150) },
-  { name: "200 two-unit characters", given: "😀".repeat(200), kept: "😀".repeat(200) },
-  { name: "short", given: "名字", kept: "名字" },
+  { name: "the 200th unit is half of a character", given: "a" + "😀".repeat(150) },
+  { name: "multi-line, far beyond the old 200", given: `第一行 😀\n第二行 ${"名".repeat(3000)}` },
+  { name: "short", given: "名字" },
 ];
 
-test("RAC-1888 a bound name and a confirmed name keep every character the schema let in, with no half of one at the end", { timeout: 60_000 }, async t => {
+test("RAC-1888 a bound name and a confirmed name are stored whole, as given", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "goals-input-names-"));
   const project = await withCatalog({ homeDirectory: home }, c => c.createProject({ display_name: "Names", actor_id: "user" }));
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
@@ -203,13 +202,13 @@ test("RAC-1888 a bound name and a confirmed name keep every character the schema
     for (const [index, c] of NAMES.entries()) {
       await t.test(`bind: ${c.name}`, async () => {
         const made = await bound.invoke(goalsActions.inputsBind, { goal_id: "NAME-GOAL", subject: { kind: "presentation", id: `deck-${index}` }, title: c.given });
-        assert.equal(made.binding.title, c.kept);
-        assert.equal(await stored(made.binding.binding_id), c.kept);
+        assert.equal(made.binding.title, c.given);
+        assert.equal(await stored(made.binding.binding_id), c.given);
       });
       await t.test(`confirm: ${c.name}`, async () => {
         const made = await bound.invoke(goalsActions.inputsConfirm, { goal_id: "NAME-GOAL", source: { kind: "feed_item", id: `item-${index}` }, name: c.given, snapshot_digest: `sha256:${"c".repeat(64)}`, reason: "用户确认该输入" });
-        assert.equal(made.binding.name, c.kept);
-        assert.equal(await stored(made.binding.binding_id), c.kept);
+        assert.equal(made.binding.name, c.given);
+        assert.equal(await stored(made.binding.binding_id), c.given);
       });
     }
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }

@@ -364,7 +364,7 @@ const rootEl=document.documentElement;
 const setTheme=v=>{rootEl.dataset.theme=v;rootEl.style.colorScheme=v};
 try{const v=localStorage.getItem(THEME_KEY);if(v==='light'||v==='dark')setTheme(v)}catch(e){}
 const D=/*DATA*/null;
-const STAGES=[['0','阶段 0','收口'],['1','阶段 1','基础路径与共同设计'],['2','阶段 2','个人工作完整可用'],['3','阶段 3','持续工作与创作'],['4','阶段 4','复杂场景与最终收口'],['S','服务端批','开工时间另定，01～128 不等它']];
+const STAGES=[['0','阶段 0','收口'],['1','阶段 1','基础路径与共同设计'],['2','阶段 2','个人工作完整可用'],['3','阶段 3','持续工作与创作'],['4','阶段 4','复杂场景与最终收口'],['S','服务端与发行','开工条件见各批路线书']];
 const STATUS={unknown:'待核实',wait:'等前置',open:'可领',doing:'已认领',pause:'暂停',done:'已完成',skip:'无需处理'};
 const OPTIONAL_STATUS=new Set(['pause','skip']);
 const REPO='https://github.com/molis-ai/molis-work';
@@ -385,7 +385,7 @@ const stName=Object.fromEntries(STAGES.map(s=>[s[0],s[1]]));
 const stateOf=id=>D.state[id]||'wait';
 function statusText(batch,status){
   if(status==='open' && batch.remainingParts.length)return '部分可领';
-  if(status==='unknown' && batch.toCheck?.length)return '前置已满足 · 核对进展';
+  if(status==='unknown' && batch.toCheck?.length)return (batch.toCheck.length===batch.items.length-batch.merged-batch.skipped?'前置已满足':'部分步骤前置已满足')+' · 核对进展';
   return STATUS[status];
 }
 function claimTag(item){return item.who || ''}
@@ -444,7 +444,7 @@ function layout(stage){
   const seen=new Set();const lv=id=>{if(mem[id]!=null)return mem[id];if(seen.has(id))return 0;seen.add(id);const v=1+Math.max(-1,...byId[id].pre.filter(p=>set.has(p)).map(lv));seen.delete(id);return mem[id]=v};
   own.forEach(b=>lv(b.id));
   const max=Math.max(0,...Object.values(mem));
-  if(set.has(D.final))mem[D.final]=max+(max>0&&own.some(b=>b.id!==D.final&&mem[b.id]===max)?1:0);
+  if(set.has(D.final)&&own.some(b=>b.id!==D.final))mem[D.final]=max+1;
   const cols=[];own.forEach(b=>(cols[mem[b.id]]=cols[mem[b.id]]||[]).push(b.id));
   const pos={};cols.forEach(c=>c.forEach((id,i)=>pos[id]=i));
   for(let pass=0;pass<6;pass++){

@@ -85,7 +85,15 @@ def read_batch(path, reviewed_ids, stages, sha):
         items.append(item)
     if not items or len({item['id'] for item in items}) != len(items):
         raise ValueError(f'{b} 的交付项缺失或编号重复')
-    return dict(title=clean(head[2]), stage=stage, intro=clean(intro),
+    section = re.search(r'^## 交付与前置\s*\n(.*?)(?=^## |\Z)',text,re.S|re.M)
+    # The two aggregate gates put additional scheduling rules in bullets outside 该项前置.
+    # Keep these separate from descriptions and PR history.
+    gate_notes = []
+    for bullet in re.split(r'^- ',section[1] if section else '',flags=re.M)[1:]:
+        bullet = re.split(r'^\|',bullet,maxsplit=1,flags=re.M)[0]
+        if re.search('前置|等待|改指|不等|依赖|关口|全部|收齐',bullet):
+            gate_notes.append(re.sub(r'[\s*`]','',bullet))
+    return dict(title=clean(head[2]), stage=stage, intro=clean(intro), _gate=fingerprint('\n'.join(gate_notes)),
                 ask=clean(ask.lstrip('：: ')), items=items, _common=common_text, _common_source=common_source,
                 url=f'https://github.com/molis-ai/molis-work/blob/{sha}/specs/post-anticorruption-roadmap/reference/batches/{path.name}')
 
@@ -260,6 +268,9 @@ def resolve_nodes(batches, nodes, review, moved, cross_changed):
         approved = u in exceptions and exceptions[u] == source_key(n, batch, u in moved)
         notes = []
         changes = sorted(cross_changed.get(b,set()) | cross_changed.get('*',set()))
+        gate_changed = u in review.get('gates',{}) and review['gates'][u] != batch['_gate']
+        if gate_changed:
+            notes.append('阶段关口的排期说明已更新，需核对原汇总范围')
         if changes:
             n['cross'] = changes
             notes.append('跨批排期有改动，核对 dependencies.md'+(' #'+changes[0] if changes[0] else ''))
@@ -276,7 +287,7 @@ def resolve_nodes(batches, nodes, review, moved, cross_changed):
                 notes.append('共同前置有未核实的变化，请核对批次文件')
         elif changed_common and common_hash:
             notes.append('原共同前置已移除，请核对受影响的步骤')
-        n['reviewedSource'] = approved and not changed_common and not changes
+        n['reviewedSource'] = approved and not changed_common and not changes and not gate_changed
         if approved and not changed_common and u not in review['clauses']:
             ds = list(legacy)
         else:
@@ -308,7 +319,7 @@ def resolve_nodes(batches, nodes, review, moved, cross_changed):
                     ds,_ = extract_clauses(items[0]['_raw'],b,anchors,by_batch,moved)
                 else:
                     ds = []
-        if changes:
+        if changes or gate_changed:
             # Hide superseded curated edges. Show only the current row's independent claims.
             try:
                 ds = parse_prereq(items[0]['_raw'],b,anchors,by_batch,batch['_common'],moved) if len(items)==1 else []

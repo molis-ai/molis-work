@@ -115,7 +115,7 @@ red = [[p,u] for u in nodes if u not in (M1,FINAL) for p in sorted(parents[u])
 for b in batch.values():
     if b['_common'] and any(re.search(r'共用本批(?:全部)?前置|本批前置|本专项共同前置',i.get('prereq','')) for i in b['items']):
         b['common'] = clean(re.sub(r'\n\s*-\s*',' ',b['_common'])).replace('`','')
-    for key in ('_common','_common_source','stage'):
+    for key in ('_common','_common_source','_gate','stage'):
         del b[key]
     for item in b['items']:
         del item['_raw'], item['_anchors']

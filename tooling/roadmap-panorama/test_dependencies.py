@@ -90,6 +90,14 @@ class RoadmapSync(unittest.TestCase):
         self.assertEqual(graph['57']['deps'],[['201.2','h',0]])
         self.assertEqual(graph['90']['deps'],[['201.1','h',0]])
         self.assertIn('dependencyReview',graph['57'])
+        self.batch('90',[('1','仅在原条件下等待')])
+        self.review['gates']={'90':fingerprint('')}
+        (self.gen/'reviewed-inputs.json').write_text(json.dumps(self.review))
+        path=self.source/'batches/90.md'
+        path.write_text(path.read_text().replace('| 交付项 |','- **排期补充**：关口只等新分片\n| 交付项 |'))
+        final=self.build()['90']
+        self.assertEqual(final['deps'],[])
+        self.assertIn('关口',final['dependencyReview'])
 
     def test_cross_batch_prose_change_is_scoped_across_old_new_targets_and_formatting(self):
         original='<a id="sequence"></a>\n\n| **201** | 等 202-1 |\n'

@@ -6,7 +6,7 @@ import sys
 
 tools = Path(__file__).resolve().parent
 sys.path.insert(0,str(tools))
-from data import N, MAP, STAGE, MOVED
+from data import N, MAP, STAGE, MOVED, M1, FINAL
 from roadmap import assign_nodes, catalog, cross_sections, fingerprint, indexes, owner, review_rule
 
 parser = argparse.ArgumentParser(description=__doc__)
@@ -32,4 +32,6 @@ else:
         u = args.node
         record, clause = review_rule(u,nodes[u],batches[owner(u)],anchors,by_batch,set(MOVED))
         result = {'exceptions':{u:record},'clauses':{u:clause}}
+        if u in (M1,FINAL):
+            result['gates'] = {u:batches[u]['_gate']}
 print(json.dumps(result,ensure_ascii=False,indent=2))

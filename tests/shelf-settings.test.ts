@@ -244,10 +244,20 @@ test("ONB-22/29 Shelf writes only the declared device group, restores inheritanc
       const fallback=await result(key);
       assert.ok(fallback.state==="ok");assert.equal(fallback.source,"provider_default",key);
       assert.deepEqual(fallback.value,initial.state==="ok" && initial.value,key);
-      assert.deepEqual(restored,{values:[fallback]});
-      assert.deepEqual(await write.handle(caller,request),{values:[current]});
+      assert.deepEqual(restored,{values:[fallback],previous:{set:value}});
+      assert.deepEqual(await write.handle(caller,request),{values:[current],previous:{inherit:true}});
       assert.deepEqual(await result(key),fallback);
     }
+    // P1-06 / D6: two sequential writes carrying the same stale expected_revision (or omitting it) both succeed and return previous for undo.
+    const staleRev = (await result("shelf.drop_wheel")).revision;
+    const firstWheel = await write.handle(caller, { key: "shelf.drop_wheel", layer: "personal", expected_revision: staleRev, request_id: "lww-1", change: { set: false } }) as import("@molis-ai/molis-work-contracts/platform/settings").SettingsValues;
+    assert.deepEqual(firstWheel.previous, { inherit: true });
+    const secondWheel = await write.handle(caller, { key: "shelf.drop_wheel", layer: "personal", expected_revision: staleRev, request_id: "lww-2", change: { set: true } }) as import("@molis-ai/molis-work-contracts/platform/settings").SettingsValues;
+    assert.deepEqual(secondWheel.previous, { set: false });
+    const undoneWheel = await write.handle(caller, { key: "shelf.drop_wheel", layer: "personal", request_id: "lww-undo", change: secondWheel.previous! }) as import("@molis-ai/molis-work-contracts/platform/settings").SettingsValues;
+    assert.deepEqual(undoneWheel.previous, { set: true });
+    assert.equal(undoneWheel.values[0]?.state === "ok" && undoneWheel.values[0].value, false);
+    await write.handle(caller, { key: "shelf.drop_wheel", layer: "personal", request_id: "lww-reset", change: { inherit: true } });
     const catalog=join(home,"plugin-files", "system.shelf","catalog.json"), before=readFileSync(catalog,"utf8");
     for(const [key,value] of [["shelf.model",{provider_id:"missing",model_id:"no-model"}],["shelf.action_bar",{hidden:[]}]] as const) {
       const current=await result(key);

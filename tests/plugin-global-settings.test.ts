@@ -554,10 +554,20 @@ test("Shelf drop-wheel preference persists through the store and HTTP settings p
   const write = { key: wheel, layer: "personal", expected_revision: observed.values[0]!.revision, change: { set: false }, request_id: "wheel-off" };
   const written = await postPref("write", write);
   assert.equal(written.status, 200);
-  const saved = await written.json() as {values: {value: boolean}[]};
+  const saved = await written.json() as { values: { value: boolean }[]; previous?: { set?: boolean; inherit?: true } };
   assert.equal(saved.values[0]!.value, false);
+  assert.deepEqual(saved.previous, { inherit: true });
   assert.deepEqual(await (await postPref("write", write)).json(), saved);
-  assert.equal((await postPref("write", { ...write, request_id: "stale", change: { set: true } })).status, 409);
+  assert.equal((await postPref("write", { ...write, change: { set: true } })).status, 409, "reusing request_id with a different payload still conflicts");
+  // P1-06 / D6: a new save carrying a stale expected_revision succeeds LWW and returns previous for one-click undo.
+  const staleWrite = await postPref("write", { ...write, request_id: "stale", change: { set: true } });
+  assert.equal(staleWrite.status, 200);
+  const overwritten = await staleWrite.json() as { values: { value: boolean }[]; previous?: { set?: boolean; inherit?: true } };
+  assert.equal(overwritten.values[0]!.value, true);
+  assert.deepEqual(overwritten.previous, { set: false });
+  const undone = await postPref("write", { key: wheel, layer: "personal", request_id: "undo-stale", change: overwritten.previous! });
+  assert.equal(undone.status, 200);
+  assert.equal(((await undone.json()) as { values: { value: boolean }[] }).values[0]!.value, false);
   assert.equal(openTestShelfStore(homeDirectory).settings().drop_wheel_enabled, false);
   const reread = await (await fetch(`${origin}/api/platform/shelf/settings`)).json() as { drop_wheel_enabled: boolean };
   assert.equal(reread.drop_wheel_enabled, false);

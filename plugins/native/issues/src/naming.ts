@@ -1,5 +1,4 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials, instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelClient, PluginModelImage } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -27,9 +26,8 @@ const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hang
 export const titleLanguage = (description: string): "zh" | "en" | "ja" =>
   KANA.test(description) ? "ja" : !CJK.test(description) && /[A-Za-z]/.test(description) ? "en" : "zh";
 
-/** Titles and questions are one line of at most 200 characters (what a record and a page hold): the first line of a longer answer, cut to fit. */
-const LINE_MAX = 200;
-const firstLine = (value: unknown): string => typeof value === "string" ? cutCharacters(value.trim().split(/\r?\n|\r/u)[0]!.trim(), LINE_MAX).trim() : "";
+/** Titles and questions are one line: the whole first line of a longer answer. */
+const firstLine = (value: unknown): string => typeof value === "string" ? value.trim().split(/\r?\n|\r/u)[0]!.trim() : "";
 
 /**
  * The model's answer as Issue takes it: a paid answer is kept wherever it gives something usable. The title is its first line; a type

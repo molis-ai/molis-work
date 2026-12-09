@@ -18,9 +18,12 @@ export interface CreatePluginProjectInput {
   publisher_id?: string;
 }
 
-/** Strips HTML markup characters (`<>&"'`) so author `--name` values always pass `ui.locale_markup` (`P2-10`). */
-function sanitizeLocaleName(value: string): string {
-  return value.replaceAll("&", " and ").replaceAll("<", "(").replaceAll(">", ")").replaceAll('"', "").replaceAll("'", "").replace(/\s+/g, " ").trim() || "Local Plugin Sample";
+/**
+ * C-05: the locale copy of `--name` only, because locale words go straight into HTML and may not hold `<>&"'` (`ui.locale_markup`, `P2-10`).
+ * The manifest and README keep the name exactly as given (决定 90).
+ */
+function localeCopyOfName(value: string): string {
+  return value.replaceAll("&", " and ").replaceAll("<", "(").replaceAll(">", ")").replaceAll('"', "").replaceAll("'", "").trim() || "Local Plugin Sample";
 }
 
 /** The sample's words, one file per language (`locales/<language>.json`, trilingual en/zh/ja by default); values must not contain `<>&"'`. */
@@ -85,7 +88,7 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
   }
   const input = { ...given, plugin_id: given.plugin_id ?? randomUUID(), publisher_id: given.publisher_id ?? "local" };
   const name = given.name?.trim();
-  const safeLocaleName = name ? sanitizeLocaleName(name) : undefined;
+  const safeLocaleName = name ? localeCopyOfName(name) : undefined;
   // The scaffold keys its words by the plugin's own UUID (its ui.locales.text_prefix); an author may rename the prefix to a short word.
   const owner = input.plugin_id;
   const directory = resolve(input.directory);

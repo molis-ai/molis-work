@@ -13,6 +13,7 @@ import { ObservationLayer, observationKeys, readRecords, snapshotText } from "@m
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { observationBlock } from "./fixtures/observation-block.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // OCL-01, OCL-03, OCL-05, OCL-06 (specs/observation-collection/spec.md; contract-design §4): an Agent round is recorded by agent-host through the
 // recorder the Host binds when the round starts, from the runtime's own events, joined to the call that started it. Real Node, HTTP and
@@ -44,7 +45,7 @@ async function round(t: test.TestContext, observeRun: (start: { owner: typeof ow
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), observeRun,
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), observeRun,
     modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/chat/completions`, model: "scripted", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });
   t.after(async () => {
@@ -158,9 +159,9 @@ test("OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent ar
     if (parentCalls === 2 && ref) return reply("", { name: "await-subagents", input: { refs: [ref], mode: "all" } });
     return reply("Delegated and done.");
   });
-  const queue = new AgentReviewQueue(), root = join(home, "work");
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), root = join(home, "work");
   await mkdir(root); await writeFile(join(root, "sample.txt"), "CHILD FILE");
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "f7e68f29-be72-4729-9737-7e4751bf746c", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "f7e68f29-be72-4729-9737-7e4751bf746c", appVersion: "1.0.0" }, storageRoot: join(home, "runtime"), reviewQueue: queue,
     observeRun: start => layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: start.owner.actor_id, project_id: start.owner.project_id, install_id: start.owner.install_id }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); layer.close(); await rm(home, { recursive: true, force: true }); });

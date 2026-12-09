@@ -5,6 +5,7 @@ import type { AgentFrozenCharacter, AgentSessionRef, AgentStartRequest, AgentRun
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 function fixture() {
   // The person's original as Characters resolves it now (role-service-design §5): the caller names a stable choice, never a version.
@@ -19,7 +20,7 @@ function fixture() {
   const request: AgentStartRequest = { session: { runtime_id: "probe", session_id: "s" }, project_id: "board", plugin_id: "caller", install_id: "i", actor_id: "user",
     task: "Read the repository.", role_id: "reader", directory: { canonical_path: "/tmp/ws", realpath_verified: true }, character: { kind: "personal", character_id: "profile" } };
   const captured: AgentStartRequest[] = []; let cancelled = 0, widen = false, previous: AgentFrozenCharacter | null = null;
-  const host = new AgentHost();
+  const host = new AgentHost({ permissions: testPermissionService() });
   host.register({ descriptor: { runtime_id: "probe", display_name: "Probe", provider_version: "1", supports_action_tools: true, capabilities: { ...emptyCapabilityMatrix(), "run.start": "supported", skills: "supported" } },
     async readSession(session: AgentSessionRef) { return { session, owner: { project_id: "board", plugin_id: "caller", install_id: "i", actor_id: "user" }, title: "Read", runs: [], latest_run: previous ? { ref: { run_id: "r0", session_id: "s" }, frozen: { character: previous } } : null } as never; },
     async start(input: AgentStartRequest) {

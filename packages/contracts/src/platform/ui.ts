@@ -1,4 +1,3 @@
-import type { ContractDescriptor } from "./package.js";
 import type { InvalidateTarget, RefreshEvent } from "./refresh.js";
 import type { ActionAvailability, ActionReference, ActionSubject } from "./actions.js";
 import type { AgentRuntimeDescriptor, AgentStepBoard } from "../services/agent-host.js";
@@ -233,14 +232,6 @@ export interface UiPageFiles<Element = unknown> {
   loadMedia(element: Element, path: string): void;
 }
 
-export const platformUiContract = {
-  contractId: "io.molis.work.platform.ui.v1",
-  kind: "platform",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/platform/UI-PLATFORM.md",
-} as const satisfies ContractDescriptor;
-
 export type UiContributionKind = "primary-page" | "embedded" | "overlay" | "settings-page";
 
 /**
@@ -461,13 +452,6 @@ export interface UiSideContext {
   readonly object_ref: { readonly kind: string; readonly id: string; readonly title?: string; readonly version?: string | number };
   readonly revision: string | number | null;
   readonly unsaved: boolean;
-}
-
-/** A side client announces molis:side-ready; the shell sends its latest context, including explicit clearing. */
-export interface UiSideContextMessage {
-  readonly type: "molis:side-context";
-  readonly context_epoch: number;
-  readonly context: UiSideContext | null;
 }
 
 export interface UiSurfaceDescriptor {

@@ -199,8 +199,8 @@ export interface SessionsPorts {
   };
   suggester: (() => SessionAttributionSuggester | null) | SessionAttributionSuggester | null;
   searchChanged(): void;
-  /** UnifiedPermissionService adapter owning session source read scopes (`sessions:scope:*`) and project AI read permits (`sessions:read`). */
-  permissions?: SessionPermissionsPort;
+  /** Required UnifiedPermissionService adapter owning session source read scopes (`sessions:scope:*`) and project AI read permits (`sessions:read`). */
+  permissions: SessionPermissionsPort;
   clock?: () => Date;
 }
 

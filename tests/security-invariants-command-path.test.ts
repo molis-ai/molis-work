@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /**
  * S-38 (docs/system/SECURITY-INVARIANTS.md): an Agent's command names a bare executable, and the Host finds it only through
@@ -57,8 +58,8 @@ async function approvedFakecheck(t: TestContext, path: (dirs: { outside: string 
     emit("message_stop", {});
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   });
-  const queue = new AgentReviewQueue();
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.command-path-test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.command-path-test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });
   const saved = process.env.PATH;

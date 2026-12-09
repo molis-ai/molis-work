@@ -41,6 +41,7 @@ import {
 
 import { createUiRequest } from "@molis-ai/molis-work-ui-host";
 import type { UiRequestCall } from "@molis-ai/molis-work-contracts/platform/ui";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 installHostUiText();
 /** The Host whose action service carries the person's decisions (B9): one for this file, in a temporary Home. */
@@ -95,7 +96,7 @@ function pending(reviewId: string, projectId: string, sessionId: string): AgentR
 }
 
 test("the review HTTP follows the holding round", async () => {
-  const agentHost = new AgentHost({ reviews: new AgentReviewQueue({ decisions: reviewDecisionStorage().store }) }), host = await hostForReviews();
+  const agentHost = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }) }), host = await hostForReviews();
   let now = 5_000;
   const holder = { sessionId: "hold", projectId: "project-a" };
   const server = createServer((request, response) => {
@@ -141,7 +142,7 @@ test("switching a desktop app is asked about, not denied before a confirm card e
 });
 
 test("no project selected still lists and decides the personal round's confirm", async () => {
-  const agentHost = new AgentHost({ reviews: new AgentReviewQueue({ decisions: reviewDecisionStorage().store }) }), host = await hostForReviews();
+  const agentHost = new AgentHost({ reviews: new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }) }), host = await hostForReviews();
   let now = 10_000;
   const holder = { sessionId: "hold", projectId: null as string | null };
   const server = createServer((request, response) => {

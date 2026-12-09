@@ -35,6 +35,7 @@ import { endingReviewAnswer, reviewAnswer } from "./fixtures/ending-review.js";
 import { roundParts } from "./fixtures/round-parts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
@@ -56,7 +57,7 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-"));
   const notes = new DatabaseSync(":memory:");
   notes.exec("CREATE TABLE notes (body TEXT NOT NULL, project TEXT NOT NULL, actor TEXT NOT NULL, audit TEXT)");
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "project", storage_key: "memory:project" };
   const seen: unknown[] = [];
   /** The call number each action handler was given, in the order the tools ran. */
@@ -75,8 +76,8 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
     const next = script[turn++] ?? (() => reply());
     return next(body, init);
   });
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => options.model === false ? null : ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     // The background jobs the works follow are looked at with the work's authority, as the Host wires it (agent-work-authority.ts).
     resolveCredential: () => "fixture-only", checks: { workAuthority: at => service.jobs.authority(at) } });
@@ -97,7 +98,7 @@ test("APR-07/12: a real business review restores its saved person source without
     () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "must remain unwritten" } } }),
   ]);
   let restored: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
-  const history = new AgentReviewQueue();
+  const history = new AgentReviewQueue({ permissions: testPermissionService() });
   try {
     const sent = await f.service.send({ text: "Prepare a note", request_id: "source-000001" }, { project_ref: f.project });
     const view = await until(async () => { const value = await f.service.read(sent.work.work_id); return value.reviews.length ? value : undefined; }, "business review");
@@ -113,7 +114,7 @@ test("APR-07/12: a real business review restores its saved person source without
     assert.deepEqual(receipt.source, { kind: "person", actor_id: "web-user" });
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
     await f.adapter.close(); f.queue.close();
-    restored = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: history, modelConfiguration: async () => null });
+    restored = await createPrologueNodeAdapter({ permissions: history.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: history, modelConfiguration: async () => null });
     await history.refresh("project");
     const saved = history.get(pending.review_id), decision = history.receipt(pending.review_id);
     assert.deepEqual(saved?.reference, original.reference); assert.deepEqual(saved?.document, original.document);
@@ -286,7 +287,7 @@ for (const decision of ["approve", "reject"] as const) test(`APR-07/12: ordinary
   ]);
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   let closing: Promise<void> | undefined, answering: ReturnType<AgentReviewQueue["respond"]> | undefined;
-  const history = new AgentReviewQueue(); let restored: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
+  const history = new AgentReviewQueue({ permissions: testPermissionService() }); let restored: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
   try {
     const sent = await f.service.send({ text: "Prepare a note", request_id: `close-saved-${decision}` }, { project_ref: f.project });
     const view = await until(async () => { const value = await f.service.read(sent.work.work_id); return value.reviews.length ? value : undefined; });
@@ -299,7 +300,7 @@ for (const decision of ["approve", "reject"] as const) test(`APR-07/12: ordinary
     await new Promise(resolve => setTimeout(resolve, 20)); assert.equal(closed, false, "the accepted decision retains its original owner and storage");
     release.resolve(); const receipt = await answering; await closing;
     assert.deepEqual(receipt.source, { kind: "person", actor_id: "person" }); assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
-    restored = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: history, modelConfiguration: async () => null });
+    restored = await createPrologueNodeAdapter({ permissions: history.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: history, modelConfiguration: async () => null });
     await history.refresh("project");
     assert.equal(history.receipt(review.review_id)?.status, decision === "approve" ? "approved" : "rejected");
     assert.deepEqual(history.receipt(review.review_id)?.source, { kind: "person", actor_id: "person" });
@@ -774,7 +775,7 @@ test("APR-08/11: an owner reply after adapter shutdown cannot write through its 
       await returnReceipt.promise;
       return { saved: true };
     } }] });
-  const history = new AgentReviewQueue();
+  const history = new AgentReviewQueue({ permissions: testPermissionService() });
   try {
     const sent = await f.service.send({ text: "Save before close", request_id: "close-receipt-01" }, { project_ref: f.project });
     const pending = await until(async () => (await f.service.read(sent.work.work_id)).reviews[0], "approval");
@@ -782,7 +783,7 @@ test("APR-08/11: an owner reply after adapter shutdown cannot write through its 
     await entered.promise;
     await f.service.control(sent.work.work_id, { kind: "stop" });
     await f.adapter.close();
-    next = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: history, modelConfiguration: async () => null });
+    next = await createPrologueNodeAdapter({ permissions: history.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(f.home, "sdk"), reviewQueue: history, modelConfiguration: async () => null });
     returnReceipt.resolve();
     await until(() => f.store.unsettled("web-user", sent.work.work_id).some(change => change.state === "completed") || undefined, "the old action owner's reply");
     await history.refresh(f.project.project_id);
@@ -1312,8 +1313,8 @@ type RegisteredTool = NonNullable<NonNullable<Parameters<ObservedSdk["sessions"]
 /** Pause the SDK when the adapter hands it the round's tools. Refusing the open tears down that same round. */
 async function registeredAction(t: TestContext, sdk: () => ObservedSdk, mode: "gateway" | "fixed", view: ActionView, client: AgentActionClient) {
   const root = await mkdtemp(join(tmpdir(), "registered-round-action-"));
-  const queue = new AgentReviewQueue();
-  const adapter = await createPrologueNodeAdapter({ storageRoot: root, app: { appId: "molis.test.round-tools", appVersion: "1.0.0" },
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, storageRoot: root, app: { appId: "molis.test.round-tools", appVersion: "1.0.0" },
     boardPermission: sameProjectBoards, reviewQueue: queue, modelConfiguration: async () => ({
       protocol: "anthropic-compatible", endpoint: "http://127.0.0.1", model: "fixture", credential_ref: "fixture",
     }) });
@@ -2238,7 +2239,7 @@ test("SLIM-20-L1g BL-1076 memory lookup returns complete bodies and can resume a
 });
 
 test("assistantAuthority discoverOne, check and validate_authority avoid full discover and inspectActions while enforcing live revocation", async t => {
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "project", storage_key: "memory:project" };
   let writes = 0, unrelatedAvailability = 0;
   const unrelated: ActionDefinition = { ...count, capability_id: "fixture.notes.unrelated" };

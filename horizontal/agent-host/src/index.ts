@@ -396,8 +396,16 @@ export class AgentHost implements AgentHostApi {
   /** The person's edits of registered prompts, looked up when a run starts. Absent means every prompt runs as shipped. */
   readonly #prompts: AgentPromptResolver | undefined;
 
-  constructor(options: { reviews?: AgentReviewQueue; prompts?: AgentPromptResolver; permissions?: import("@molis-ai/molis-work-contracts/platform/permissions").UnifiedPermissionService } = {}) {
-    this.reviews = options.reviews ?? new AgentReviewQueue(options.permissions ? { permissions: options.permissions } : {});
+  constructor(options:
+    | { reviews: AgentReviewQueue; prompts?: AgentPromptResolver; permissions?: import("@molis-ai/molis-work-contracts/platform/permissions").UnifiedPermissionService }
+    | { reviews?: undefined; prompts?: AgentPromptResolver; permissions: import("@molis-ai/molis-work-contracts/platform/permissions").UnifiedPermissionService }) {
+    if (options?.reviews) {
+      this.reviews = options.reviews;
+      if (options.permissions) this.reviews.bindPermissions(options.permissions);
+    } else {
+      if (!options?.permissions) throw agentErrors.review_not_permitted("AgentHost 需要 UnifiedPermissionService 或已绑定权限服务的审查队列");
+      this.reviews = new AgentReviewQueue({ permissions: options.permissions });
+    }
     this.#prompts = options.prompts;
   }
 

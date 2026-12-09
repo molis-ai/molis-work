@@ -26,7 +26,6 @@ const workspaceErrors = defineErrorCodes("catalog.context", {
 
 export const projectCatalogErrors = { ...projectErrors, ...workspaceErrors };
 
-
 export const modulesProjectsContract = {
   contractId: "io.molis.work.module.projects.v1",
   kind: "module",
@@ -262,11 +261,6 @@ export interface RunDirectories {
   read: string[];
   /** A read-write folder of the project, or one of the Host's own worktrees of the default directory. */
   execution: { kind: "folder"; workspace_id: string } | { kind: "worktree"; worktree_id: string };
-}
-
-export interface CreateProjectInput {
-  display_name: string;
-  actor_id: string;
 }
 
 /**
@@ -624,9 +618,3 @@ export const materialOriginActions = {
       output_type: "materials.origins" },
   } as ActionDefinition<{ items: MaterialOriginQuery[] }, { items: MaterialOriginAnswer[] }>,
 };
-
-/** Explicit projection: catalog records also contain other projects' memberships. */
-export function projectWorkspaceRef(value: ProjectWorkspaceRef): ProjectWorkspaceRef {
-  return { workspace_id: value.workspace_id, canonical_path: value.canonical_path,
-    realpath_verified: value.realpath_verified, display_name: value.display_name };
-}

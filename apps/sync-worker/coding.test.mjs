@@ -1,3 +1,4 @@
+import { testPermissionService } from "../../tests/fixtures/test-permissions.ts";
 import {runtimePersonalSync} from '../../tests/fixtures/runtime-personal-sync.ts';
 import {codingSessions} from '../../tests/fixtures/coding-sessions.ts';
 import test from 'node:test';
@@ -36,7 +37,7 @@ test('S-116 PCSYNC-15/22/23 actual Coding sessions and complete saved plans cros
   await source.inputs.write(noEffect,id,0,{draft:task,question_drafts:{question:'Full unsent answer '+index}});
  }
  const identity={project_id:project.project_id,plugin_id:codingManifest.plugin_uuid,install_id:'coding-source',actor_id:'web-user'};
- const adapter=await createPrologueNodeAdapter({app:{appId:'io.molis.work',appVersion:'0.0.0'},storageRoot:join(homes[0],'agent-runtime'),modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'fixture-only'});
+ const adapter=await createPrologueNodeAdapter({permissions:testPermissionService(),app:{appId:'io.molis.work',appVersion:'0.0.0'},storageRoot:join(homes[0],'agent-runtime'),modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'fixture-only'});
  t.after(()=>adapter.close());
  const runtime=await adapter.createSession({...identity,workspace:'business',title:'Actual saved SDK conversation'});
  await source.setRuntimeSession(noEffect,project.project_id,'saved-session-0',runtime.session_id,'2026-10-19T00:01:00Z');

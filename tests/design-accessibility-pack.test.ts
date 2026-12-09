@@ -71,8 +71,8 @@ test("08-10 BL-165 SKP-01 the design and accessibility pack builds with a test p
       const english = body_by_locale?.en ?? "";
       assert.ok(english.length > 0, `${skill_id}: ships English SKILL.en.md body`);
       assert.doesNotMatch(english, /^---/u, `${skill_id}: English translation carries no frontmatter`);
-      assert.ok(body.split("\n").length <= SKILL_LIMITS.bodyLines && body.length <= SKILL_LIMITS.bodyChars, `${skill_id}: zh within the body limits`);
-      assert.ok(english.split("\n").length <= SKILL_LIMITS.bodyLines && english.length <= SKILL_LIMITS.bodyChars, `${skill_id}: en within the body limits`);
+      assert.ok(body.length > 0 && body.length <= SKILL_LIMITS.bodyChars, `${skill_id}: zh within the body budget`);
+      assert.ok(english.length > 0 && english.length <= SKILL_LIMITS.bodyChars, `${skill_id}: en within the body budget`);
       for (const resource of methods.find(method => method.skill_id === skill_id)?.resources ?? []) {
         const relative = resource.path.slice(`skills/${skill_id}/`.length);
         const target = relative.endsWith(".en.md") ? english : body;

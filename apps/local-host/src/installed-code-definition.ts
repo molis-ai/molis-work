@@ -33,7 +33,7 @@ export interface CodeDefinitionPorts {
   /** The Home's ExtensionHost (optionally for an approved `local_access` tier). */
   host(localAccess?: LocalAccessPolicy): Promise<ExtensionHost>;
   /** Resolve approved `local_access` (`local:files`/`local:network`) from `UnifiedPermissionService`, when declared. */
-  localAccess?(manifest: PluginManifest): Promise<LocalAccessPolicy | undefined>;
+  localAccess?(manifest: PluginManifest, projectId?: string | null): Promise<LocalAccessPolicy | undefined>;
   /** Hold the definition's Agent declarations while an instance runs; the returned function withdraws them. */
   hold?(definition: PluginDefinition, installId: string): (() => void) | undefined;
 }
@@ -98,9 +98,9 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
   const passiveKey = `${own}/partition-sync`;
   let passiveLoaded: PluginDefinition | undefined, passiveLoading: Promise<void> | undefined;
 
-  const resolveHost = async (): Promise<ExtensionHost> => {
+  const resolveHost = async (projectId?: string | null): Promise<ExtensionHost> => {
     const access = manifest.local_access?.files || manifest.local_access?.network
-      ? await ports.localAccess?.(manifest)
+      ? await ports.localAccess?.(manifest, projectId)
       : undefined;
     return ports.host(access);
   };
@@ -116,7 +116,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
 
   async function load(instance: Instance): Promise<void> {
     if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
-    const activeHost = await resolveHost();
+    const activeHost = await resolveHost(instance.context.project_id);
     if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
     instance.host = activeHost;
     const loaded = await activeHost.load(instance.key, entry, about, spec.passive ? { passive: true } : undefined);
@@ -233,7 +233,7 @@ function extensionCodeDefinition(spec: ExtensionCodeSpec, ports: CodeDefinitionP
       instances.set(key, instance);
       let withdraw: (() => void) | undefined;
       try {
-        const activeHost = await resolveHost();
+        const activeHost = await resolveHost(context.project_id);
         // Stopped while the Host was being reached: no worker was loaded for it yet, and none is.
         if (instance.stopped) throw pluginStopped(manifest.plugin_uuid);
         instance.host = activeHost;
@@ -333,8 +333,8 @@ export interface InstalledDefinitionPorts {
   holdAgentDefinitions?(definition: PluginDefinition, installId: string): (() => void) | undefined;
   /** The Home's ExtensionHost, where every code package runs alongside shipped built-ins. */
   extensionHost?(localAccess?: LocalAccessPolicy): Promise<ExtensionHost>;
-  /** Resolve approved `local_access` (`local:files` / `local:network`) from `UnifiedPermissionService`. */
-  localAccess?(manifest: PluginManifest): Promise<LocalAccessPolicy | undefined>;
+  /** Resolve approved `local_access` (`local:files` / `local:network`) from `UnifiedPermissionService` for the active partition (or Home). */
+  localAccess?(manifest: PluginManifest, projectId?: string | null): Promise<LocalAccessPolicy | undefined>;
 }
 
 /** The words of each definition built from a stored package, keyed by the definition the Runtime holds. */

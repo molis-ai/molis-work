@@ -1,10 +1,11 @@
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { PERSONAL_SPACE_PROJECT_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import {
-  ASSET_MANAGE_PERMISSIONS, ASSISTANT_ON_REQUEST, capability as capabilities, editableAssetKindOf, isDirectHuman, permissionScopeKey, subjectKeyOf,
+  ASSET_MANAGE_PERMISSIONS, ASSISTANT_ON_REQUEST, capability as capabilities, editableAssetKindOf, isDirectHuman, permissionScopeKey, permissionSubjectOf, subjectKeyOf,
   type EffectClass, type PermissionCheckRequest, type PermissionDecision, type PermissionDenyFloor, type PermissionScope, type PermissionScopeKey,
-  type PermissionSubject,
+  type PermissionSubject, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ASSISTANT_PERSONAL_OWNER } from "@molis-ai/molis-work-contracts/services/assistant";
 
 /**
  * What only the Host knows, asked through one port handed in when the service is built: never from the request or a caller's input (C-05).
@@ -116,17 +117,107 @@ function sameSpace(request: PermissionCheckRequest): boolean {
 /**
  * C-11 between spaces: only where the personal space ticked the other one, or by the person's own hand. Across accounts is held by the Home
  * itself: one service serves one Home, and one Home is one account's (StorageSpace), so every scope it sees is the same account's.
+ *
+ * Scope boundary (Decision 88 D4, user 2026-12-08): this floor governs partition-to-partition cross-space data access (e.g. reading another
+ * partition's overview or records), where the personal-space switch gates both AI and plugins. Personal-owned Home-registered assets
+ * (`action.space === "personal"`, Home-wide Skills, and connected services) follow the companion single authoritative policy right below
+ * (`canReachPersonalSpaceAsset` / `personalSpacePluginAllowed`), which exempts the person and all AI callers (assistant, workflow, external MCP)
+ * and gates only plugin callers.
  */
 function crossFloor(request: PermissionCheckRequest, person: boolean, grants: GrantLookup): PermissionDecision | undefined {
   const target = request.scope.kind === "partition" ? request.scope.partitionId : undefined, from = request.caller.project_id;
   if (target === undefined || from === null || target === from) return undefined;
-  // The person's own cross-project push, move, reference or ⌘K jump is an act of theirs, ticked or not (§2.3 4); the switch is for AI and plugins.
+  // The person's own cross-project push, move, reference or ⌘K jump is an act of theirs, ticked or not (§2.3 4);
+  // for partition-to-partition access the switch gates AI and plugins (personal-space assets exempt AI per Decision 88 D4 below).
   if (person) return undefined;
   if (from === PERSONAL_SPACE_PROJECT_ID || target === PERSONAL_SPACE_PROJECT_ID) {
     return personalAllows(from === PERSONAL_SPACE_PROJECT_ID ? target : from, grants) ? undefined : deny("cross_space_not_allowed", "cross_space");
   }
   // Two ordinary spaces stay apart.
   return deny("cross_space_not_allowed", "cross_space");
+}
+
+/**
+ * How a personal-space asset gates plugin callers (Decision 88 D4, user 2026-12-08):
+ * - Person and AI callers (assistant, workflow, external MCP) are ALWAYS exempt for personal-space assets, even when the personal
+ *   space has not ticked the caller's project (`D4`: upgrades `#2627` to a user ruling). Only plugin callers are gated.
+ * - `"own_space_only"` (`action.space === "personal"`: Assistant rules, judgment rules, plugin drafts):
+ *   not in the reverse direction of the personal-space switch; only a plugin running in the personal space itself
+ *   (`normalizePersonalSpace(projectId) === PERSONAL_SPACE_PROJECT_ID`) may reach them (still subject to UPS enablement in
+ *   `partition:personal`, `C-09`). Plugins of any other space (ticked or not) or in no space are refused (`C-11`).
+ * - `"tick_shared"` (reverse direction of the personal-space switch: Home-wide Skills and connected services):
+ *   Home-scoped plugins (`projectId === null`) and personal-space plugins may reach them; a plugin in another space `own`
+ *   reaches them only while enabled in `own` (`C-09`) AND ticked by the personal space (`C-11`, queried through UPS `crossFloor`).
+ */
+export type PersonalSpaceAssetMode = "own_space_only" | "tick_shared";
+
+/** The Assistant's personal work is owned by `"home"`; as a space it is the personal space (`C-11`). */
+export const normalizePersonalSpace = (projectId: string): string =>
+  projectId === ASSISTANT_PERSONAL_OWNER ? PERSONAL_SPACE_PROJECT_ID : projectId;
+
+/**
+ * Decision 88 D4 (user 2026-12-08): person and AI callers (assistant, workflow, external MCP) are exempt from personal-space
+ * asset gating; only plugin callers are gated.
+ */
+export function isPersonalSpaceAssetExempt(caller: Pick<ActionCallContext, "audience" | "principal">): boolean {
+  return caller.audience !== "plugin" || caller.principal?.kind !== "plugin";
+}
+
+/**
+ * Single authoritative UPS gate for a plugin subject reaching a personal-space asset (Decision 88 D4, `C-11`, `C-09`).
+ * Consumed by both `actionPermission` (`"own_space_only"` for `action.space === "personal"`) and
+ * `canReachPersonalSpaceAsset` / `pluginReachesPersonalSpace` (`"tick_shared"` for Home-wide Skills and connected services).
+ */
+export function personalSpacePluginAllowed(
+  service: Pick<UnifiedPermissionService, "check"> | undefined,
+  plugin: { readonly pluginUuid: string; readonly projectId: string | null; readonly callId?: string },
+  capabilityId: string,
+  mode: PersonalSpaceAssetMode,
+): boolean {
+  const own = plugin.projectId ? normalizePersonalSpace(plugin.projectId) : null;
+  if (mode === "own_space_only") {
+    return own === PERSONAL_SPACE_PROJECT_ID;
+  }
+  if (!own || own === PERSONAL_SPACE_PROJECT_ID) return true;
+  if (!service) return false;
+  const principal = { kind: "plugin", plugin_uuid: plugin.pluginUuid } as const;
+  const read = capabilities.action(capabilityId);
+  const enabledHere = service.check({
+    scope: { kind: "partition", partitionId: own },
+    subject: permissionSubjectOf(principal),
+    caller: { principal, project_id: own, call_id: plugin.callId },
+    capability: read,
+    effect: "read",
+  }).verdict === "allow";
+  const spaceAI = { kind: "assistant" } as const;
+  return enabledHere && service.check({
+    scope: { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID },
+    subject: permissionSubjectOf(spaceAI),
+    caller: { principal: spaceAI, project_id: own, call_id: plugin.callId },
+    capability: read,
+    effect: "read",
+  }).verdict === "allow";
+}
+
+/**
+ * Single authoritative UPS check for whether `caller` can reach a personal-space asset (Decision 88 D4, `C-11`, `C-09`):
+ * person, assistant, workflow, and external MCP callers always return `true`; plugin callers are gated by `personalSpacePluginAllowed`.
+ */
+export function canReachPersonalSpaceAsset(
+  service: Pick<UnifiedPermissionService, "check"> | undefined,
+  caller: ActionCallContext,
+  capabilityId: string,
+  mode: PersonalSpaceAssetMode = "tick_shared",
+): boolean {
+  if (isPersonalSpaceAssetExempt(caller)) return true;
+  const principal = caller.principal;
+  if (principal?.kind !== "plugin") return true;
+  return personalSpacePluginAllowed(
+    service,
+    { pluginUuid: principal.plugin_uuid, projectId: caller.project_id, callId: caller.call_id },
+    capabilityId,
+    mode,
+  );
 }
 
 /**

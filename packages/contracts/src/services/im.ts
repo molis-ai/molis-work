@@ -1,4 +1,3 @@
-import type { ActionSubject } from "../platform/action-subjects.js";
 
 /** Shared group chat DTOs. Runtime Sessions are a separate product. */
 export interface ImMember {
@@ -47,8 +46,6 @@ export interface ImThread {
   reply_count: number;
   latest_reply: string | null;
 }
-
-export interface ImSessionState { member: ImMember | null }
 export interface ImRoomList { rooms: ImRoom[] }
 export interface ImRoomState { room: ImRoom; members: ImMember[]; threads: ImThread[] }
 export interface ImThreadState { thread: ImThread; context: ImMessage[] }
@@ -68,16 +65,9 @@ export interface ImChange {
 
 /** Each POST carries a fresh stable client_id, reused only for that exact operation. */
 export interface ImMutation { client_id: string }
-export interface ImMarkReadInput extends ImMutation { message_id: string }
-export interface ImSessionInput extends ImMutation { display_name: string }
-export interface ImCreateRoomInput extends ImMutation { title: string }
-export interface ImJoinInput extends ImMutation { token: string }
 /** One explicit generation/rotation intent. Reuse both fields after an uncertain response. */
 export interface ImRotateInviteInput extends ImMutation { token: string }
 export const IM_MESSAGE_SUBJECT_LIMIT = 8;
-export interface ImCreateThreadInput extends ImMutation { title: string; source_message_id?: string; body?: string; subjects?: ActionSubject[] }
-export interface ImSendInput extends ImMutation { body: string; quote_id?: string; subjects?: ActionSubject[] }
-export interface ImShareInput extends ImMutation { message_id: string; body?: string }
 
 /**
  * All paths start with /im/api. GET /session first establishes an anonymous

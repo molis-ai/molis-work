@@ -1,6 +1,6 @@
 # 个人助理的完整 Computer Use
 
-状态：等真机验收（2026-10-20 交接，见下节）。能力切片 CU-G05～G12 已合入 main（[#721](https://github.com/molis-ai/molis-work/pull/721)，选择器不编译正则的跟进 [#735](https://github.com/molis-ai/molis-work/pull/735)，S-25）：一轮 60 步、观察压缩、效果与卡住检测、树不够时的落点裁剪、窗口菜单切换、Vision OCR 兜底、按名称与角色定位、10 场景评测骨架；门禁与全量 CU-G13 由 CI 证明（§9.1）。还差真机：跨应用二十步、Shelf 带截图、五类拒绝（CU-G02～G04），CU-G06、G08、G10 的真实数据，以及同进程 sheet 的打开/保存用例（用户 2026-10-18 选 A：独立进程的面板继续拒绝），都按 [acceptance-runbook.md](acceptance-runbook.md) 等这台 Mac 空闲时由用户安排（BL-325）；真机做完后索引与归档（CU-G14）。2026-10-09 的最小真机切片见 §5，2026-10-10～12 的真机走查与几次全量对照见 §7、§8。目标原文见 [goal-prompt.md](goal-prompt.md)，收尾任务书见 [goal-prompt-wrapup.md](goal-prompt-wrapup.md)。
+状态：暂停待真机验收（2026-10-20 交接停下，2026-12-08 核对：余项待真机验收与归档，另按决定 88 D9 桌面操控不可逆风险判定已改由 AI 判断并移除词表）。能力切片 CU-G05～G12 已合入 main（[#721](https://github.com/molis-ai/molis-work/pull/721)，选择器不编译正则的跟进 [#735](https://github.com/molis-ai/molis-work/pull/735)，S-25）：一轮 60 步、观察压缩、效果与卡住检测、树不够时的落点裁剪、窗口菜单切换、Vision OCR 兜底、按名称与角色定位、10 场景评测骨架；门禁与全量 CU-G13 由 CI 证明（§9.1）。还差真机：跨应用二十步、Shelf 带截图、五类拒绝（CU-G02～G04），CU-G06、G08、G10 的真实数据，以及同进程 sheet 的打开/保存用例（用户 2026-10-18 选 A：独立进程的面板继续拒绝），都按 [acceptance-runbook.md](acceptance-runbook.md) 等这台 Mac 空闲时由用户安排（BL-325）；真机做完后索引与归档（CU-G14）。2026-10-09 的最小真机切片见 §5，2026-10-10～12 的真机走查与几次全量对照见 §7、§8。目标原文见 [goal-prompt.md](goal-prompt.md)，收尾任务书见 [goal-prompt-wrapup.md](goal-prompt-wrapup.md)。
 
 ## 交接（2026-10-20）
 

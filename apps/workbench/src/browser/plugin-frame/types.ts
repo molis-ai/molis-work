@@ -256,6 +256,9 @@ export type FrameDown =
   | { type: "interaction-credential"; token: string; expiresAt: number; claimId?: string }
   | { type: "interaction-credential-clear" }
   | { type: "storage-sync"; area: "localStorage" | "sessionStorage"; key: string; newValue: string | null }
+  /** A `context` or `storage` message the page sent was not taken (P1-10); `code` is prefixed `workbench.`. A storage refusal carries the value actually kept. */
+  | { type: "frame-refused"; of: "context"; code: string; message: string }
+  | { type: "frame-refused"; of: "storage"; code: string; message: string; area: "localStorage" | "sessionStorage"; key: string; current: string | null }
   | { type: "toolbar-action"; id: string; event?: string; action_id?: string }
   | { type: "collapse" } | { type: "dispose" };
 

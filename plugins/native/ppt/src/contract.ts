@@ -46,4 +46,6 @@ export interface PptRecord {
   readonly artifact_id: string;
   readonly artifact_version: number;
   readonly publication_pending?: { readonly version: number; readonly source_version: number };
+  /** The deck still has the store's default title (nobody gave it one), so an outline's own title may name it. */
+  readonly untitled?: true;
 }

@@ -4,7 +4,7 @@
 
 **提供：** 外部会话索引、目录关系缓存、来源进度、读取范围与项目 AI 读取开关、本人归属决定与模型归属建议；系统动作（提供方 `system.sessions`）`sessions.list`、`sessions.history.read`、`sessions.history.authorize`、`sessions.scope.read`、`sessions.scope.set`、`sessions.project_ai_read.set`、`sessions.discovery.run`、`sessions.attribution.set`、`sessions.attribution.suggest`、`sessions.tool.search`、`sessions.connector.usages`，以及系统搜索来源 `sessions.search.entries` 与助理单轮读取 `sessions.subject.read`。需求与合同见 [sessions-rebuild/spec.md](../../specs/sessions-rebuild/spec.md) 与 [contract-design.md](../../specs/sessions-rebuild/contract-design.md)。
 
-**不拥有：** 外部会话的对话全文、执行状态与原工具配置（始终归原外部工具）；项目的身份与文件夹设置（归 `modules/projects`）；远端或 CLI 连接与账号凭据（归宿主连接器存储 `apps/local-host/src/connectors/`）；终端进程与回放（归 `horizontal/runtime-host`）。`<Home>/external-sessions/external-sessions.db` 只存索引、目录缓存、读取范围、项目 AI 读取开关、归属决定与归属建议；**不存对话全文**。标题可以取自工具标题或首条用户消息的短摘要，AI 建议会缓存模型给出的短引文（`evidence`）；这两类短摘要不是转录副本。
+**不拥有：** 外部会话的对话全文、执行状态与原工具配置（始终归原外部工具）；项目的身份与文件夹设置（归 `modules/projects`）；远端或 CLI 连接与账号凭据（归宿主连接器存储 `apps/local-host/src/connectors/`）；终端进程与回放（归 `horizontal/runtime-host`）。Home 块 `home`（`<Home>/home/home.db`，见 [HOME-DATA.md](../system/HOME-DATA.md)）只存索引、目录缓存、读取范围、项目 AI 读取开关、归属决定与归属建议；**不存对话全文**。标题可以取自工具标题或首条用户消息的短摘要，AI 建议会缓存模型给出的短引文（`evidence`）；这两类短摘要不是转录副本。
 
 ## 来源与只读边界
 

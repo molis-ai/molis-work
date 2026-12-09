@@ -17,7 +17,7 @@ import * as artifactsModule from "@molis-ai/molis-work-module-artifacts";
 import * as functionsModule from "@molis-ai/molis-work-module-judgment-rules";
 import * as integrationCatalog from "@molis-ai/molis-work-integration-catalog";
 import { OVERVIEW_PROVIDER_ID, overviewReadAction } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorResponse, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { serveNativeHttp } from "./fixtures/native-http.js";
 
@@ -480,6 +480,43 @@ test("the project-reference route answers by kind, and an escape that does not d
   assert.deepEqual([bad.status, bad.body.code], [400, "host.project_reference_invalid"]);
   failure.current = new Error("读取失败");
   assert.deepEqual([(await get("project%3A%2F%2Fa.md")).status], [500]);
+});
+
+// ---- 5b. The Host's error edge reads the generic and the input-mismatch sentences by their keys, never by their words --------------
+
+test("the Host edge tells the generic failure and a contract mismatch by the key they name, and an owner's sentence that reads the same is the owner's", async () => {
+  const kernel = await import("@molis-ai/molis-work-kernel");
+  const mismatch = (() => { try { kernel.assertActionInput({ type: "object" }, "not an object"); } catch (error) { return error; } assert.fail("refused"); })();
+  const cases: Record<string, (response: ServerResponse, request: IncomingMessage) => void> = {
+    // A plugin's body for a failure with nothing of its own to say, as it arrives from its process.
+    "/generic": (response) => { const { status, body } = actionErrorResponse("a thrown string"); hostModule.sendLocalWebJson(response, status, body); },
+    "/whole-input": (response, request) => hostModule.sendUnhandledWebError(response, mismatch, request),
+    "/owner-generic-words": (response) => hostModule.sendLocalWebJson(response, 500, { error: "能力执行失败", code: "actions.execution_failed" }),
+    "/owner-contract-words": (response) => hostModule.sendLocalWebJson(response, 400, { error: "输入不符合能力合同：标题还没写", code: "notes.invalid" }),
+  };
+  const server = await serveNativeHttp(async (request, response, url) => {
+    const handler = cases[url.pathname];
+    if (!handler) return false;
+    hostModule.runWithLocale((url.searchParams.get("locale") ?? "zh") as never, () => handler(response, request));
+    return true;
+  });
+  try {
+    const raw = (mismatch as Error).message;
+    for (const locale of ["zh", "en", "ja"] as const) {
+      const generic = await server.post(`/generic?locale=${locale}`, "{}");
+      assert.deepEqual([generic.status, generic.body.code, generic.body.text_key], [500, "actions.execution_failed", "common.error.internal"], locale);
+      assert.notEqual(generic.body.error, "能力执行失败", `${locale}: the generic sentence is read from its key`);
+      const whole = await server.post(`/whole-input?locale=${locale}`, "{}");
+      assert.deepEqual([whole.status, whole.body.code, whole.body.text_key], [400, "actions.input_invalid", "common.error.invalid"], locale);
+      assert.notEqual(whole.body.error, raw, `${locale}: the kernel's sentence is not shown, its key is`);
+    }
+    // The same words without the key: in Chinese they are the owner's sentence and are kept; in en/ja they are only the wrong language.
+    assert.equal((await server.post("/owner-generic-words?locale=zh", "{}")).body.error, "能力执行失败");
+    assert.equal((await server.post("/owner-contract-words?locale=zh", "{}")).body.error, "输入不符合能力合同：标题还没写");
+    assert.doesNotMatch(String((await server.post("/owner-contract-words?locale=en", "{}")).body.error), /\p{Script=Han}/u);
+  } finally {
+    await server.close();
+  }
 });
 
 // ---- 6. Nothing of the old shape is left -----------------------------------------------------------------------------

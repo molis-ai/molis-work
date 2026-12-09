@@ -243,6 +243,18 @@ test("RAC-1619 / C14: an outline preserves full deck title, slide title, bullets
   assert.equal(slide!.notes, "注" + wide(2500), "an outline keeps the full speaker notes");
 });
 
+test("decision 91: an outline far past 20,000 characters lands whole, and each line's text keeps its Markdown characters", async t => {
+  const f = await fixture(t);
+  const { presentation } = await f.bound.invoke(actions.create, {});
+  const long = "长🟢".repeat(15_000);
+  const text = ["# **Q4** 回顾", "## snake_case_name 与 a*b", "- 见 [链接](https://example.invalid) 和 `code`", "- ~~删除线~~ " + long, "> 备注 _重点_"].join("\n");
+  assert.ok([...text].length > 20_000);
+  const outlined = (await f.bound.invoke(actions.outline, { id: presentation.id, text })).presentation;
+  assert.equal(outlined.title, "**Q4** 回顾");
+  assert.deepEqual([outlined.slides[0]!.title, outlined.slides[0]!.bullets, outlined.slides[0]!.notes],
+    ["snake_case_name 与 a*b", ["见 [链接](https://example.invalid) 和 `code`", "~~删除线~~ " + long], "备注 _重点_"]);
+});
+
 test("RAC-1883: the .pptx file name keeps 80 whole characters of the deck title, never half of one", async t => {
   // pptxFilename in src/pptx.ts clips only the exported filename at 80 whole Unicode characters for POSIX filename safety.
   const f = await fixture(t), wide = (count: number) => "🟢".repeat(count);

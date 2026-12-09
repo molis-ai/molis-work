@@ -2,6 +2,7 @@ import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentDraftTextResult, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { HISTORY_DIGEST_MARKER, HISTORY_DIGEST_TASK_HEAD } from "./continuation.js";
 import { roundTask, type CodingRunView } from "./rounds.js";
+import type { AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { activeLeafSteps } from "./recovery-parts.js";
 
 /**
@@ -36,6 +37,21 @@ const clip = (text: string, size: number) => {
   const flat = text.trim();
   return cutWithEllipsis(flat, size, { prefixLength: size });
 };
+/**
+ * The person's words are never cut (decision 90): a digest quotes a request or supplement whole when it fits, and
+ * otherwise says where it is whole — in the material every digest round carries (`earlierWordsMaterial`).
+ */
+export const EARLIER_WORDS_TITLE = "前面各轮你说过的话（原话全文）";
+const quote = (text: string, room: number) => text.length <= room ? text : `（原话 ${text.length} 字，全文在材料「${EARLIER_WORDS_TITLE}」里）`;
+
+/** Every earlier round's request and supplements, whole, for the model to read when the digest points to them. */
+export function earlierWordsMaterial(runs: readonly CodingRunView[]): AgentTextMaterial | null {
+  if (!runs.length) return null;
+  const sections = runs.map((run, index) => [`## 第 ${index + 1} 轮`, `要求：\n${roundTask(run)}`,
+    ...run.turns.filter(turn => turn.kind === "user" && turn.steer && turn.text.trim()).map(turn => `补充（输入 ${turn.steer!.id}）：\n${turn.text}`)].join("\n\n"));
+  return { material_id: `coding-earlier-words-${runs.at(-1)!.ref.run_id}`, title: EARLIER_WORDS_TITLE, text: sections.join("\n\n") };
+}
+
 const changedFiles = (run: AgentRunView) =>
   [...new Set(run.activity.filter(item => ["edit", "write"].includes(item.name) && item.state === "completed" && item.target).map(item => item.target!))];
 
@@ -68,7 +84,7 @@ function roundVerificationFacts(run: AgentRunView): {
   const staleAfterEdit = lastEditIndex >= 0 && lastPassIndex >= 0 && lastEditIndex > lastPassIndex;
   const unfinishedSteps = activeLeafSteps(run.step_board?.nodes ?? [])
     .filter(node => node.unknown_outcome || !["succeeded", "cancelled"].includes(node.state))
-    .map(node => `${node.title ? `「${clip(node.title, 60)}」` : node.id}（${node.unknown_outcome ? "needs-reconciliation" : node.state}）`);
+    .map(node => `${node.title ? `「${node.title}」` : node.id}（${node.unknown_outcome ? "needs-reconciliation" : node.state}）`);
   return { failedCommands, unknownCommands, staleAfterEdit, unfinishedSteps };
 }
 
@@ -79,7 +95,7 @@ function round(run: CodingRunView, number: number, detailed: boolean): string {
   const phaseLabel = run.phase === "completed"
     ? (verify.unknownCommands.length ? "本轮结束，含待核对结果" : verify.unfinishedSteps.length ? "本轮结束，计划未做完" : PHASE.completed)
     : (PHASE[run.phase] ?? run.phase);
-  const lines = [`第 ${number} 轮（${phaseLabel}）`, `- 要求：${clip(asked, detailed ? 1500 : 300)}`];
+  const lines = [`第 ${number} 轮（${phaseLabel}）`, `- 要求：${quote(asked.trim(), detailed ? 1500 : 300)}`];
   if (answer.trim()) lines.push(`- 结论：${clip(answer, detailed ? 3000 : 600)}`);
   if (files.length) lines.push(`- 改动文件：${files.slice(0, 20).join("、")}${files.length > 20 ? ` 等 ${files.length} 个` : ""}`);
   if (verify.failedCommands.length) lines.push(`- 失败命令：${verify.failedCommands.slice(0, 8).join(" | ")}`);
@@ -108,11 +124,11 @@ function standingSupplements(runs: readonly AgentRunView[]): Array<{ round: numb
 function standingSection(runs: readonly AgentRunView[]): string {
   const entries = standingSupplements(runs);
   if (!entries.length) return "";
-  let lines = entries.map(entry => `- 用户在第 ${entry.round} 轮补充（输入 ${entry.input_id}）：“${clip(entry.text, STANDING_LIMIT / 2)}”`);
+  let lines = entries.map(entry => `- 用户在第 ${entry.round} 轮补充（输入 ${entry.input_id}）：${entry.text.length <= STANDING_LIMIT / 2 ? `“${entry.text}”` : quote(entry.text, 0)}`);
   const left: string[] = [];
   while (lines.length > 1 && lines.reduce((sum, line) => sum + line.length + 1, 0) > STANDING_LIMIT) { left.push(entries[left.length]!.input_id); lines = lines.slice(1); }
   return [`用户在执行中补充过、仍然有效的话（原话，按发送顺序；后面说的与前面冲突时以后说的为准）：`,
-    ...(left.length ? [`- 更早的 ${left.length} 条因篇幅没有带入：输入 ${left.join("、")}`] : []), ...lines].join("\n");
+    ...(left.length ? [`- 更早的 ${left.length} 条因篇幅没有写在这里（原话全文在材料「${EARLIER_WORDS_TITLE}」里）：输入 ${left.join("、")}`] : []), ...lines].join("\n");
 }
 
 /** The digest of every earlier round, newest in most detail, fitted to a fixed size by shortening the oldest first. */
@@ -130,10 +146,10 @@ function recordsAccount(runs: readonly CodingRunView[]): string {
   let parts = runs.map((run, index) => round(run, index + 1, detailed.has(run)));
   let omitted = 0;
   const size = () => head.length + standing.length + parts.reduce((sum, part) => sum + part.length + 2, 0);
-  // Oldest rounds give way first: shortened to their request, then left out with a count, never silently.
-  for (let index = 0; size() > LIMIT && index < parts.length - 3; index++) parts[index] = `第 ${index + 1} 轮（${PHASE[runs[index]!.phase] ?? runs[index]!.phase}）要求：${clip(roundTask(runs[index]!), 80)}`;
+  // Oldest rounds give way first: to one line pointing at their words, then left out with a count, never silently and never cut.
+  for (let index = 0; size() > LIMIT && index < parts.length - 3; index++) parts[index] = `第 ${index + 1} 轮（${PHASE[runs[index]!.phase] ?? runs[index]!.phase}）：要求的原话全文在材料「${EARLIER_WORDS_TITLE}」里`;
   while (size() > LIMIT && parts.length > 3) { parts = parts.slice(1); omitted++; }
-  return [head, ...(standing ? [standing] : []), ...(omitted ? [`更早的 ${omitted} 轮从略。`] : []), ...parts].join("\n\n");
+  return [head, ...(standing ? [standing] : []), ...(omitted ? [`更早的 ${omitted} 轮从略（这些轮你说过的话全文在材料「${EARLIER_WORDS_TITLE}」里）。`] : []), ...parts].join("\n\n");
 }
 
 /** The account a digest round carried ahead of its own request, as Coding recorded it when the round started. */
@@ -157,8 +173,9 @@ export function historySummaryMaterial(runs: readonly CodingRunView[]): string {
   const head = previous ? `此前的摘要（概括第 1–${from} 轮）：\n${clip(previous, 24_000)}` : "", standing = standingSection(runs);
   const size = () => head.length + standing.length + parts.reduce((sum, part) => sum + part.length + 2, 0);
   for (let index = 0; size() > MATERIAL_LIMIT && index < parts.length - 3; index++) parts[index] = round(later[index]!, from + index + 1, false);
-  while (size() > MATERIAL_LIMIT && parts.length > 3) { parts = parts.slice(1); omitted++; }
-  return [head, standing, ...(omitted ? [`之后又有 ${omitted} 轮从略。`] : []), ...parts].filter(Boolean).join("\n\n").slice(0, MATERIAL_LIMIT);
+  // Whole rounds give way, never a cut through the middle of what the person said.
+  while (size() > MATERIAL_LIMIT && parts.length > 1) { parts = parts.slice(1); omitted++; }
+  return [head, standing, ...(omitted ? [`之后又有 ${omitted} 轮从略。`] : []), ...parts].filter(Boolean).join("\n\n");
 }
 
 /** The model's summary as the digest a round carries, with the Host's own facts beside it. */

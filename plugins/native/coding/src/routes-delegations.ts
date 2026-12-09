@@ -11,7 +11,7 @@ import { bodyOf } from "./route-selections.js";
 import { roundReport } from "./routes-changesets.js";
 import type { CodingExecution } from "./routes.js";
 import { text } from "./run-inputs.js";
-import { codingSessionTitleFrom } from "./session-title.js";
+import { DEFAULT_SESSION_TITLE } from "./session-title.js";
 import type { CodingSessionRecord } from "./store.js";
 import { projectFolders } from "./project-folders.js";
 import type { PluginActionClient, PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -93,7 +93,7 @@ const ROUTES: RouteMaker[] = [
     return route("coding.delegate", async (request, api, execution, beforeWrite) => {
       const actions = codingActions(a.context, beforeWrite);
       const record = selected(a, request, execution), body = bodyOf(request);
-      const task = text(body.task, "coding.field.delegation-task", 20_000), title = text(body.title ?? codingSessionTitleFrom(task), "coding.field.delegation-title", 80);
+      const task = text(body.task, "coding.field.delegation-task", 20_000), title = text(body.title ?? DEFAULT_SESSION_TITLE, "coding.field.delegation-title", 80);
       const materials = materialSelection(body.materials ?? []);
       await resolveMaterials(context, materials, codingActionControl(beforeWrite));
       const mine = await runtimeSessionOf(a, record, api!, execution, beforeWrite);
@@ -147,7 +147,7 @@ const ROUTES: RouteMaker[] = [
       const record = selected(a, request, execution), body = bodyOf(request);
       const { letter, view, mine } = await delegationOf(a, record, execution, text(request.params.delegationId, "coding.field.delegation"), body.expected_revision, actions);
       if (letter.to_session !== mine) throw codingFailure("coding.server.receiver-only-deliver");
-      const runId = text(body.run_id, "coding.field.delivery-run", 200), note = typeof body.note === "string" ? body.note.trim().slice(0, 2000) : "";
+      const runId = text(body.run_id, "coding.field.delivery-run", 200), note = typeof body.note === "string" ? body.note.trim() : "";
       const kind: "report" | "changeset" = body.kind === "changeset" ? "changeset" : body.kind === "report" ? "report" : (() => { throw codingFailure("coding.server.deliver-kind"); })();
       if (["received", "delivered", "accepted"].includes(view.state)) throw codingFailure("coding.server.deliver-run-first");
       if (DELEGATION_ENDED.includes(view.state)) return lateOnly(actions, record.runtime_id, letter, view.state, "delivery-sent", note);

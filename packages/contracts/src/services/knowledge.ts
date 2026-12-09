@@ -349,7 +349,7 @@ export const knowledgeActions = {
   list: { capability_id: "knowledge.list", operation: "query", action: { ...metadata,
     title: "列出项目资料", description: "看项目里有哪些资料：按来源列出每份资料的卡片（标题、简介、关键词、整理出的分节数、更新时间），最新的在前（给了 related_to 时，含有这段话里一些词的在前），可按来源插件或类型过滤、翻页，并给出各来源的份数。不返回原文，不占本轮读原文的额度；只列调用者现在能读的。",
     input_schema: { type: "object", properties: { plugins: { type: "array", items: token }, kinds: { type: "array", items: token },
-      limit: { type: "integer", minimum: 1 }, offset: count, related_to: { type: "string", minLength: 1, maxLength: 2000 } } },
+      limit: { type: "integer", minimum: 1 }, offset: count, related_to: { type: "string", minLength: 1 } } },
     output_schema: { type: "object", properties: { pieces: { type: "array", items: listEntry }, total: count,
       sources: { type: "array", items: { type: "object", properties: { plugin_id: text, plugin_title: text, count }, required: ["plugin_id", "plugin_title", "count"] } },
       listing: { type: "boolean" } }, required: ["pieces", "total", "sources", "listing"] } } } as ActionDefinition<KnowledgeListRequest, KnowledgeListResponse>,

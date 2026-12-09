@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { codingHistoryDigest, historySummaryMaterial, summaryDigest, nextHistoryMode, roundRequest, roundTask, saveRound, withRound, codingContinuation, HISTORY_DIGEST_MARKER, CONTINUATION_MARKER, type CodingRunView,
+import { codingHistoryDigest, earlierWordsMaterial, historySummaryMaterial, summaryDigest, nextHistoryMode, roundRequest, roundTask, saveRound, withRound, codingContinuation, HISTORY_DIGEST_MARKER, CONTINUATION_MARKER, type CodingRunView,
   codingRunForDisplay, codingRunSummary, codingSessionUsage, summaryCache, summariesFingerprint } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 
@@ -30,15 +30,18 @@ test("摘要有上限：最旧的轮次先缩成一行，再整体从略并写�
   const long = "很长的结论。".repeat(1_000);
   const shortened = codingHistoryDigest(Array.from({ length: 60 }, (_, i) => run(i + 1, { answer: long })), "下一步");
   assert.ok(shortened.length <= 24_000 + 200, `digest stays bounded (${shortened.length})`);
-  assert.match(shortened, /\n\n第 1 轮（已完成）要求：第 1 个问题\n\n/, "the oldest round is shortened to its request");
+  // Decision 90: a shortened round points at the person's words, whole in the material, never a cut of them.
+  assert.match(shortened, /\n\n第 1 轮（已完成）：要求的原话全文在材料「前面各轮你说过的话（原话全文）」里\n\n/, "the oldest round points at its words");
+  const words = earlierWordsMaterial(Array.from({ length: 60 }, (_, i) => run(i + 1, { answer: long })))!;
+  assert.match(words.text, /## 第 1 轮\n\n要求：\n第 1 个问题/, "the words are in the material whole");
   assert.ok(!/从略/.test(shortened), "nothing is left out while shortening is enough");
   for (const n of [58, 59, 60]) assert.match(shortened, new RegExp(`第 ${n} 轮（已完成）\\n- 要求`), `round ${n} stays detailed`);
   assert.ok(shortened.endsWith("\n\n【本轮任务】\n下一步"));
   const omitted = codingHistoryDigest(Array.from({ length: 1_500 }, (_, i) => run(i + 1, { answer: long })), "下一步");
   assert.ok(omitted.length <= 24_000 + 200, `still bounded (${omitted.length})`);
-  const left = Number(/更早的 (\d+) 轮从略。/.exec(omitted)?.[1]);
+  const left = Number(/更早的 (\d+) 轮从略（这些轮你说过的话全文在材料「[^」]+」里）。/.exec(omitted)?.[1]);
   assert.ok(left > 0, "rounds that no longer fit are counted, never silently dropped");
-  assert.match(omitted, new RegExp(`\\n\\n第 ${left + 1} 轮（已完成）要求`), "the digest resumes right after the omitted rounds");
+  assert.match(omitted, new RegExp(`\\n\\n第 ${left + 1} 轮（已完成）：要求的原话全文`), "the digest resumes right after the omitted rounds");
   assert.match(omitted, /第 1500 轮（已完成）\n- 要求/);
 });
 
@@ -62,7 +65,7 @@ test("RCPT-101/102 补充太多放不下时，最早的让位并写明条数和�
   const many = run(1, { turns: [{ turn_id: "t", kind: "user", text: "问题", at: null },
     ...Array.from({ length: 40 }, (_, i) => ({ turn_id: `in-${i}`, kind: "user", text: `补充 ${i} ` + "很长".repeat(300), at: null, steer: { id: `in-${i}`, state: "read" } }))] } as never);
   const digest = codingHistoryDigest([many], "下一步");
-  const left = /- 更早的 (\d+) 条因篇幅没有带入：输入 ([^\n]+)/.exec(digest);
+  const left = /- 更早的 (\d+) 条因篇幅没有写在这里（原话全文在材料「[^」]+」里）：输入 ([^\n]+)/.exec(digest);
   assert.ok(left, "the cut is said");
   const count = Number(left[1]);
   assert.deepEqual(left[2]!.split("、"), Array.from({ length: count }, (_, i) => `in-${i}`), "named, oldest first");

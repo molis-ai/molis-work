@@ -202,6 +202,7 @@ export const codingManifest: PluginManifest = {
     { route_id: "coding.compact-next", method: "POST", path: "/sessions/:sessionId/compact" },
     { route_id: "coding.delegations", method: "GET", path: "/sessions/:sessionId/delegations" },
     { route_id: "coding.delegate", method: "POST", path: "/sessions/:sessionId/delegations" },
+    { route_id: "coding.session-title", method: "POST", path: "/sessions/:sessionId/title/auto" },
     { route_id: "coding.delegation-action", method: "POST", path: "/sessions/:sessionId/delegations/:delegationId" },
     { route_id: "coding.delegation-deliver", method: "POST", path: "/sessions/:sessionId/delegations/:delegationId/deliveries" },
     { route_id: "coding.delegation-decide", method: "POST", path: "/sessions/:sessionId/delegations/:delegationId/deliveries/:deliveryId" },

@@ -33,6 +33,7 @@
     "coding.agent-prompt.coding-history-summary.purpose": "これまでのターン記録から、次のターンに引き継ぐ要約を作成します",
     "coding.agent-prompt.coding-history-summary.title": "引き継ぎ要約",
     "coding.agent-prompt.coding-history-summary.used-by-1": "Coding の引き継ぎ要約",
+    "coding.agent-prompt.coding-session-title.used-by-1": "Coding の会話タイトル",
     "coding.agent-prompt.coding-planner.title": "プランナー",
     "coding.agent-prompt.coding-reader.title": "コード読解",
     "coding.agent-prompt.coding-reviewer.title": "コードレビュー",

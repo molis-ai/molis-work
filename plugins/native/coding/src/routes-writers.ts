@@ -92,7 +92,7 @@ const ROUTES: RouteMaker[] = [
           child_run, request_id, ...(body.action === "stop" ? { kind: "stop" as const }
             : body.action === "extend-budget" ? { kind: "extend-budget" as const, attempts: typeof body.extend_attempts === "number" ? body.extend_attempts : 3 }
               : { kind: "retry" as const, source: body.source === "check-failed" || body.source === "model-error" ? body.source : "user-requested",
-                ...(typeof body.reason === "string" ? { reason: body.reason.slice(0, 2000) } : {}) }),
+                ...(typeof body.reason === "string" ? { reason: body.reason } : {}) }),
         }]);
         if (result.state === "unknown") throw codingFailure("coding.subtask.unknown");
         if (result.state === "not-applied") throw codingFailure("coding.subtask.unavailable");

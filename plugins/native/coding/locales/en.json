@@ -33,6 +33,7 @@
     "coding.agent-prompt.coding-history-summary.purpose": "Summarize existing turn records for the next turn",
     "coding.agent-prompt.coding-history-summary.title": "Continuation summary",
     "coding.agent-prompt.coding-history-summary.used-by-1": "Coding handoff summary",
+    "coding.agent-prompt.coding-session-title.used-by-1": "Coding conversation title",
     "coding.agent-prompt.coding-planner.title": "Planner",
     "coding.agent-prompt.coding-reader.title": "Code reader",
     "coding.agent-prompt.coding-reviewer.title": "Code reviewer",

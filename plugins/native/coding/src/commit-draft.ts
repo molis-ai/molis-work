@@ -18,19 +18,23 @@ function fileDiff(review: { before_text: string | null; after_text: string }): s
 export const COMMIT_DRAFT_ROUNDS = 6;
 const LIMIT = 58_000, PER_FILE = 4_000;
 
-/** The plan, the person's requests, conclusions, and applied diffs. The oldest rounds are dropped first. */
+/**
+ * The plan, the person's requests, conclusions, and applied diffs. The person's requests go whole (decision 90): past the
+ * size the oldest rounds give way first, then the diffs of the round left, never a cut through what the person asked.
+ */
 export function commitDraftMaterial(input: { planTitle?: string; rounds: ReadonlyArray<{ number: number; run: CodingRunView; change: CodingChangeSet }> }): string {
   const clip = (text: string, max: number) => text.length > max ? text.slice(0, max) + "\n… (rest omitted)" : text;
-  const round = ({ number, run, change }: { number: number; run: CodingRunView; change: CodingChangeSet }) => {
+  const round = ({ number, run, change }: { number: number; run: CodingRunView; change: CodingChangeSet }, diffs = true) => {
     const answer = run.turns.filter(turn => turn.kind === "assistant").at(-1)?.text.trim() ?? "";
     const files = change.files.filter(file => file.review.execution === "applied").map(file =>
-      `#### ${file.path} (${file.kind}, +${file.added_lines} −${file.removed_lines})\n${clip(fileDiff(file.review), PER_FILE)}`);
-    return [`### Round ${number}`, `Request: ${clip(roundTask(run).trim(), 600)}`, `Conclusion: ${clip(answer, 500)}`, "Changes:", ...files].join("\n");
+      `#### ${file.path} (${file.kind}, +${file.added_lines} −${file.removed_lines})${diffs ? `\n${clip(fileDiff(file.review), PER_FILE)}` : ""}`);
+    return [`### Round ${number}`, `Request: ${roundTask(run).trim()}`, `Conclusion: ${clip(answer, 500)}`, "Changes:", ...files].join("\n");
   };
   const head = input.planTitle ? [`Plan: ${input.planTitle}`] : [];
-  let parts = input.rounds.map(round);
-  while (parts.length > 1 && [...head, ...parts].join("\n\n").length > LIMIT) parts = parts.slice(1);
-  return clip([...head, ...parts].join("\n\n"), LIMIT);
+  let rounds = [...input.rounds];
+  const joined = (diffs: boolean) => [...head, ...rounds.map(entry => round(entry, diffs))].join("\n\n");
+  while (rounds.length > 1 && joined(true).length > LIMIT) rounds = rounds.slice(1);
+  return joined(true).length > LIMIT ? joined(false) : joined(true);
 }
 
 /** The model's reply as a commit message: without a code fence it may have added anyway. */

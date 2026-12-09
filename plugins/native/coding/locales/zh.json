@@ -33,6 +33,7 @@
     "coding.agent-prompt.coding-history-summary.purpose": "根据已有轮次记录整理供下一轮使用的摘要",
     "coding.agent-prompt.coding-history-summary.title": "接续摘要",
     "coding.agent-prompt.coding-history-summary.used-by-1": "Coding 接续摘要",
+    "coding.agent-prompt.coding-session-title.used-by-1": "Coding 会话标题",
     "coding.agent-prompt.coding-planner.title": "规划者",
     "coding.agent-prompt.coding-reader.title": "代码阅读",
     "coding.agent-prompt.coding-reviewer.title": "代码审查",

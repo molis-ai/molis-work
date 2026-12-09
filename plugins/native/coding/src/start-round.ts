@@ -14,7 +14,7 @@ import { codingDraft } from "./drafts.js";
 import { CODING_RUN_UPDATED_EVENT } from "./events.js";
 import { resolveGoalContext } from "./goal-context.js";
 import { WRITER_SPLIT_HEAD } from "./writer-split.js";
-import { nextHistoryMode, writeHistoryDigest, type HistoryDigest } from "./history-digest.js";
+import { nextHistoryMode, writeHistoryDigest, type HistoryDigest, earlierWordsMaterial } from "./history-digest.js";
 import { knowledgeCatalogMaterial, withKnowledgeTools } from "./knowledge-tools.js";
 import { autoSkillMaterial, autoSkillsOf, withSkillTools } from "./skill-tools.js";
 import { materialSelection, resolveMaterials, savedMaterials } from "./materials.js";
@@ -33,7 +33,6 @@ import { skillSelection, mcpSelection, mcpSources, savedActions } from "./route-
 import type { CodingExecution } from "./routes.js";
 import { startDelegation } from "./delegation-dispatch.js";
 import { roundImages, chosenEffort, text } from "./run-inputs.js";
-import { codingSessionTitleFrom, DEFAULT_SESSION_TITLE } from "./session-title.js";
 import { nextUpdatedAt, type CodingSessionRecord } from "./store.js";
 import { continuedBody } from "./waits.js";
 import { codingWriterAssignments } from "./writers.js";
@@ -318,10 +317,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     return earlier = await Promise.all(runs.map((ref, index) =>
       index === runs.length - 1 && latest ? Promise.resolve(latest) : codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view))));
   };
-  const priorRefs = record.runtime_session_id ? await sessionRuns() : [];
   let { history, reason: historyReason } = record.runtime_session_id ? nextHistoryMode(await latestRun(), context.services?.storage?.get(`compact-next:${record.session_id}`) === "1") : { history: "session" as const, reason: undefined };
-  // A session given its runtime session before it ran (a delegation's letters need one) still starts with its first round.
-  const firstRound = !record.runtime_session_id || !priorRefs.length;
   // The digest is written by the round's own model from the rounds' records, building on the one the latest digest
   // round carried; the call runs beside the project's other operations. If it cannot be written, the Host's own
   // record-based digest carries the round and the page says why. Either way it is written once per round.
@@ -329,13 +325,13 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   const digestFor = async () => digest ??= await writeHistoryDigest(await earlierRuns(), task,
     material => codingDraft(context, { purpose: "整理前面的对话", prompt: CODING_HISTORY_SUMMARY.prompt_id, material, model_selection: { provider_id: model.provider_id, model_id: model.model_id } }, beforeWrite), beforeWrite,
     usage => recordDigestUsage(context, record.session_id, usage));
-  const start = async (mode: "session" | "digest") => codingActions(a.context, beforeWrite).invoke(agent.startRun, [record.runtime_id, { session, directory, task: mode === "digest" ? (await digestFor()).text : task, ...(original_input ? { original_input } : {}), ...(continued_from ? { continued_from } : {}), role_id: role, text_materials, ...(image_materials.length ? { image_materials } : {}), character, ...(character_skill_ids === undefined ? {} : {character_skill_ids}), ...(subagent_workspaces.length ? { subagent_workspaces } : {}),
+  const start = async (mode: "session" | "digest") => codingActions(a.context, beforeWrite).invoke(agent.startRun, [record.runtime_id, { session, directory, task: mode === "digest" ? (await digestFor()).text : task, ...(original_input ? { original_input } : {}), ...(continued_from ? { continued_from } : {}), role_id: role, text_materials: mode === "digest" ? [...text_materials, ...[earlierWordsMaterial(await earlierRuns())].filter(item => item !== null)] : text_materials, ...(image_materials.length ? { image_materials } : {}), character, ...(character_skill_ids === undefined ? {} : {character_skill_ids}), ...(subagent_workspaces.length ? { subagent_workspaces } : {}),
     ...(plan ? { execution_plan: { source: plan.confirmed!, title: plan.content.title, steps: executionSteps(plan.content) } } : {}),
     ...(continueOf !== undefined ? { continue_plan_of: continueOf } : {}),
     // A round queued behind another conversation takes over the cell that waited (named by its wait).
     ...(typeof body.queued_wait_id === "string" ? { queued_wait_id: body.queued_wait_id } : {}),
     // Listed in the project's work by the name the person sees (a new session is named from its first task).
-    session_title: firstRound && record.title === DEFAULT_SESSION_TITLE ? codingSessionTitleFrom(task) : record.title,
+    session_title: record.title,
     ...(mode === "digest" ? { history: "digest" as const } : {}),
     // What waits in the session comes in with the round: asked for the next round, or unread when its round ended (specs/ai-input-receipts §4.8).
     queued: "carry", ...(body.resume_answer ? { resume_answer: body.resume_answer as import("@molis-ai/molis-work-contracts/services/agent-host").AgentStartRequest["resume_answer"] } : {}),
@@ -359,10 +355,9 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     if (codeRevision) context.services!.storage!.set(`code-revision:${record.session_id}:${run.ref.run_id}`, codeRevision);
     pinCharacter?.();
     const cleared_input_revision=!plan&&savedInput.draft===body.task&&await execution.sessions.inputs.clearIfUnchanged(beforeWrite,record.session_id,savedInput.revision)?savedInput.revision+1:undefined;
-    // A session named by default takes its name from the first task, the way a person would label it.
-    // The name and the running state are one write: the directory never shows the new name beside the old state.
+    // An untitled session keeps its marker here; the page asks the model for a title once the round has started (routes-session-title.ts).
     const latest = execution.sessions.get(projectId, record.session_id);
-    await execution.sessions.roundStarted(beforeWrite, projectId, record.session_id, nextUpdatedAt(latest.updated_at), firstRound ? { from: DEFAULT_SESSION_TITLE, to: codingSessionTitleFrom(task) } : null);
+    await execution.sessions.roundStarted(beforeWrite, projectId, record.session_id, nextUpdatedAt(latest.updated_at), null);
     // How this round was started, so a round woken later (an answer arrived) starts the same way.
     // A round woken later is a plain round in the same way of working: without the plan it ran or the directory split.
     // A round continued from a breakpoint goes on with the task it continues, not the continuation's own wording.

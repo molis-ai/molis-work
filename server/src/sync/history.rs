@@ -9,11 +9,10 @@ use worker::{D1Database, Method, Request, Response};
 fn query(req: &Request, allowed: &[&str]) -> ApiResult<Value> {
     let mut values = serde_json::Map::new();
     for (key, value) in req.url()?.query_pairs() {
-        require(
-            allowed.contains(&key.as_ref()) && !values.contains_key(key.as_ref()),
-            400,
-            "INVALID_FIELDS",
-        )?;
+        if !allowed.contains(&key.as_ref()) {
+            continue;
+        }
+        require(!values.contains_key(key.as_ref()), 400, "INVALID_FIELDS")?;
         values.insert(key.into_owned(), Value::String(value.into_owned()));
     }
     Ok(Value::Object(values))

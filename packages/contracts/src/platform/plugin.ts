@@ -262,8 +262,7 @@ export interface PluginRuntimeApi {
     retain_private_data?: boolean;
   }): PluginLifecycleReceipt;
   /** Explicit, user-triggered replacement of the same plugin UUID's content (decision 70: no version order), after the grant check. */
-  upgrade(input: { install_id: string; definition: PluginDefinition; deployment?: PluginDeployment; grants?: string[]; assertCurrent?: () => void;
-    previousManifest?: PluginManifest }): Promise<PluginLifecycleReceipt>;
+  upgrade(input: { install_id: string; definition: PluginDefinition; deployment?: PluginDeployment; grants?: string[]; assertCurrent?: () => void }): Promise<PluginLifecycleReceipt>;
   /**
    * Replaces what a stopped installation holds, within what its Manifest declares. Install means grant (user decision 2026-11-28): an
    * install already holds every declared permission and the person has no switch after installing; this is the Runtime's own step.

@@ -131,7 +131,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
         return store.update(input.id, { questions: [...latest.questions, ...result.questions] });
       });
       drafting.forget(input.interaction?.interaction_id);
-      return { status: "done" as const, form };
+      return { status: "done" as const, form, ...(result.raw_reply !== undefined ? { raw_reply: result.raw_reply } : {}) };
     }, { availability: () => ports.modelAvailability() }),
     bind(formActions.submit, (input, caller) => answerWrite(caller, store => ({ submission: store.submit(input.id, input.answers, { requestId: input.request_id, source: submissionSource(caller, input.source) }) }))),
     bind(formActions.close, (input, caller) => changedWrite(caller, store => ({ form: store.closeCollection(input.id) }))),

@@ -110,7 +110,7 @@ export const ROLE_TEMPLATE_SCHEMA = {
   type: "object",
   properties: {
     title: ROLE_TEXT_REF_SCHEMA,
-    instructions: { type: "string", maxLength: 20_000 },
+    instructions: { type: "string" },
     host_tools: { type: ["array", "null"], items: { type: "string" } },
     action_tools: {
       type: ["array", "null"],

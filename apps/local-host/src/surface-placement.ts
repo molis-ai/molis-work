@@ -104,7 +104,7 @@ export async function prepareSurfacePlacement(context: SurfaceProjectContext, bo
   const { spaces } = await client.invoke(action("spaces"), {}, controlFor(context, valid));
   const used = new Set(description.associations.flatMap(edge => edge.type === "used_in" && edge.target.kind === "project" ? [edge.target.project_id] : []));
   const choices = description.can.use_in_project ? spaces.filter(space => space.kind === "project" && space.project_id !== description.location?.project_id
-    && space.project_id !== bound.source.project_id && !used.has(space.project_id)).slice(0, 30)
+    && space.project_id !== bound.source.project_id && !used.has(space.project_id))
     .map(space => placementChoice(binding, { project: space.project_id, name: space.title })) : [];
   valid();
   return { title: uiText.text("workbench.placement.use-project-2"), description: uiText.text("workbench.placement.stays-place-project-only-gets-link", { place: description.location?.title ?? uiText.text("workbench.placement.its-current-location") }), choices };

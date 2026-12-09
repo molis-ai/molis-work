@@ -309,8 +309,6 @@ export interface SkillAuthoredRemoveResult {
   /** How many of the person's own Skills this scope still has; at none, the package is uninstalled. */
   remaining: number;
 }
-/** Most characters of the sentence a first proposal of a Skill starts from. */
-export const SKILL_DRAFT_INTENT_CHARS = 1000;
 export interface SkillDraftRequest {
   intent: string;
 }
@@ -351,7 +349,6 @@ export interface SkillLineage {
   replacements: Record<string, string>;
 }
 
-export const SKILL_CASE_LIMITS = { titleChars: 80, taskChars: 4000, materialChars: 8000, expectedChars: 8000 } as const;
 /** A known answer: a task, the material it was done on, and the result the person accepted. Trying a Skill against it shows how the form does. */
 export interface SkillCaseFields {
   title: string;
@@ -426,8 +423,6 @@ export interface SkillTrialRunRequest {
   fields: SkillAuthoredFields;
   case: SkillCaseFields;
 }
-/** Most characters of the sentence that tells the Assistant how to change the form. */
-export const SKILL_REVISE_INSTRUCTION_CHARS = 1000;
 export interface SkillReviseRequest {
   scope: SkillScope;
   fields: SkillAuthoredFields;
@@ -550,8 +545,8 @@ export const skillImportActions = {
     output_schema: object({ plugin_id: text }) } } as ActionDefinition<SkillImportConfirmRequest, SkillImportConfirmResult>,
 };
 
-const authoredFields = { name: { type: "string", minLength: 1, maxLength: 80 }, description: { type: "string", minLength: 1, maxLength: SKILL_LIMITS.descriptionChars },
-  when_not_to_use: { type: "string", maxLength: SKILL_LIMITS.whenChars }, argument_hint: { type: "string", maxLength: SKILL_LIMITS.argumentHintChars },
+const authoredFields = { name: { type: "string", minLength: 1 }, description: { type: "string", minLength: 1 },
+  when_not_to_use: { type: "string" }, argument_hint: { type: "string" },
   applies_to: appliesTo, body: { type: "string", minLength: 1, maxLength: SKILL_LIMITS.bodyChars } } as const;
 const authoredRequired = ["name", "description", "applies_to", "body"] as const;
 /** A model's proposal of the form's fields, whole (`SkillFieldsProposal`). */
@@ -581,13 +576,13 @@ export const skillAuthoringActions = {
     output_schema: object({ skill_id: skillIdText, remaining: count }) } } as ActionDefinition<SkillAuthoredRemoveRequest, SkillAuthoredRemoveResult>,
   draft: { capability_id: "skills.authored.draft", operation: "query", action: { ...person, kind: "query" as const, effect: "read" as const,
     scheduling: "concurrent" as const, execution: { cost: "metered" as const }, permissions: [SKILLS_MANAGE_PERMISSION, "model:invoke"],
-    title: "起草一个技能", description: `本人用一句话（至多 ${SKILL_DRAFT_INTENT_CHARS} 字）说想让技能做什么，由文字模型起草名称、什么时候用、什么时候不用、给谁用和正文，交回表单由本人改；什么都不保存。没有配置文字模型时说明去哪里配置。`,
-    input_schema: inputSchemaFor<SkillDraftRequest>()(object({ intent: { type: "string", minLength: 1, maxLength: SKILL_DRAFT_INTENT_CHARS } })),
+    title: "起草一个技能", description: `本人用一句话说想让技能做什么，由文字模型起草名称、什么时候用、什么时候不用、给谁用和正文，交回表单由本人改；什么都不保存。没有配置文字模型时说明去哪里配置。`,
+    input_schema: inputSchemaFor<SkillDraftRequest>()(object({ intent: { type: "string", minLength: 1 } })),
     output_schema: proposalSchema } } as ActionDefinition<SkillDraftRequest, SkillFieldsProposal>,
 };
 
-const caseFields = { title: { type: "string", minLength: 1, maxLength: SKILL_CASE_LIMITS.titleChars }, task: { type: "string", minLength: 1, maxLength: SKILL_CASE_LIMITS.taskChars },
-  material: { type: "string", maxLength: SKILL_CASE_LIMITS.materialChars }, expected: { type: "string", minLength: 1, maxLength: SKILL_CASE_LIMITS.expectedChars } } as const;
+const caseFields = { title: { type: "string", minLength: 1 }, task: { type: "string", minLength: 1 },
+  material: { type: "string" }, expected: { type: "string", minLength: 1 } } as const;
 const caseRequired = ["title", "task", "expected"] as const;
 const caseId = { type: "string", minLength: 1, maxLength: 80 } as const;
 const caseSchema = object({ ...caseFields, case_id: caseId }, [...caseRequired, "case_id"]);
@@ -624,8 +619,8 @@ export const skillWorkshopActions = {
       ["scope", "fields", "case"])),
     output_schema: trialSchema } } as ActionDefinition<SkillTrialRunRequest, SkillTrial>,
   revise: { capability_id: "skills.authored.revise", operation: "query", action: { ...modelRead,
-    title: "让助理改技能", description: `本人用一句话（至多 ${SKILL_REVISE_INSTRUCTION_CHARS} 字）说正在写的技能怎么改，由文字模型按这句话改写字段，交回表单由本人看过再保存；什么都不保存。没有配置文字模型时说明去哪里配置。`,
-    input_schema: inputSchemaFor<SkillReviseRequest>()(object({ scope, fields: editingFields, instruction: { type: "string", minLength: 1, maxLength: SKILL_REVISE_INSTRUCTION_CHARS } })),
+    title: "让助理改技能", description: `本人用一句话说正在写的技能怎么改，由文字模型按这句话改写字段，交回表单由本人看过再保存；什么都不保存。没有配置文字模型时说明去哪里配置。`,
+    input_schema: inputSchemaFor<SkillReviseRequest>()(object({ scope, fields: editingFields, instruction: { type: "string", minLength: 1 } })),
     output_schema: proposalSchema } } as ActionDefinition<SkillReviseRequest, SkillFieldsProposal>,
   readSource: { capability_id: "skills.sources.read", operation: "query", action: { ...personRead,
     title: "读取技能的来源", description: "本人复制别的技能时按 ref 读它的字段和来源；或者按 skill_id 读自己那份的来源最新内容，并套上当初换掉的占位符。什么都不保存。",

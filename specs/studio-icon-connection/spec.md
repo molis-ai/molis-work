@@ -1,6 +1,6 @@
 # 创作台生成插件的图标与原处连接卡
 
-状态：已在 7988a165cb 的独立工作树实施。真实模型完成了两条简报的设计，签名样例的安装和浏览器操作已通过。外壳视觉对照有差异，见下文。
+状态：已退役（2026-12-08 核对：本文基于旧阶段式创作台与签名安装包，已被第 113 批[决定 70](../post-anticorruption-roadmap/reference/decisions.md#decision-70)／`113-5` 与[决定 87](../post-anticorruption-roadmap/reference/decisions.md#decision-87) `A3` 取代，仅作历史记录；现行 `ui.icon` 与连接声明见 [`skills/molis-plugin-dev/elements.md`](../../skills/molis-plugin-dev/elements.md) 与 [`114.md`](../post-anticorruption-roadmap/reference/batches/114.md)）。原记录：已在 7988a165cb 的独立工作树实施。真实模型完成了两条简报的设计，签名样例的安装和浏览器操作已通过。外壳视觉对照有差异，见下文。
 
 1. BL-1049。细化与修订设计时，设计者按用途从 SDK 提供的 PLUGIN_ICON_NAMES 选 icon，宿主校验并写入签名包 stage 视图。项目舞台和外壳导航读取该视图。已有无图标的包沿用外壳默认值。
 2. BL-1057。生成插件的提交部件可以声明连接槽，平台把连接卡画在发起处。服务账号支持按安装或记录绑定，个人空间图片目标沿用平台的图片账号和地址核对。服务、权限和允许的操作由签名包声明与现行 C2 路由核对。连接成功后仅继续当次提交，保留输入。取消、失败或发起处失效时停止。凭据只在外壳和宿主之间流转。

@@ -176,7 +176,7 @@ export class PluginRouteRouter {
       .find((candidate) => candidate.route_id === match.route_id);
     if (!binding) {
       // Redemption refuses this shape at start; should it happen anyway the caller did nothing wrong, and the call fails closed.
-      return actionErrorResponse(new ActionError("actions.execution_failed", "能力执行失败"));
+      return actionErrorResponse(new ActionError("actions.execution_failed", "能力执行失败", { text_key: "common.error.internal" }));
     }
 
     const lifetime = match.stream ? createExecutionLifetime({ signal: input.execution?.signal }) : undefined;

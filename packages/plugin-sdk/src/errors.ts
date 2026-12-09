@@ -15,11 +15,17 @@ const STATUS_KIND = new Map(ACTION_ERROR_KIND_NAMES.map(kind => [KIND_STATUS[kin
 /** The code of a failure that has none of ours: it is a bug or an outage, not a mistake of the caller. */
 const FALLBACK_CODE = "actions.execution_failed";
 const FALLBACK_MESSAGE = "能力执行失败";
+/** The shared words such a failure names, so every exit (the Host's included) tells the generic sentence by its key, never by its words. */
+const FALLBACK_TEXT_KEY = "common.error.internal";
 
 /** Resolve the generic failure fallback in the active UI locale when a UI text context is installed. */
 function fallbackMessage(): string {
-  return trySharedUiText("common.error.internal") ?? FALLBACK_MESSAGE;
+  return trySharedUiText(FALLBACK_TEXT_KEY) ?? FALLBACK_MESSAGE;
 }
+
+/** A failure that says only the generic sentence: our fallback code naming the fallback words. */
+const isGenericFailure = (failure: { code?: unknown; text_key?: unknown } | undefined): boolean =>
+  failure?.code === FALLBACK_CODE && failure.text_key === FALLBACK_TEXT_KEY;
 
 export interface ActionErrorBody {
   /** The message, in the language the exit's `translate` hook gives it (none by default). */
@@ -87,12 +93,15 @@ export function actionHttpStatus(error: unknown): number {
 export function actionErrorBody(error: unknown, options: ActionErrorBodyOptions = {}): ActionErrorBody {
   const failure = codedFailure(error);
   const raw = failure?.message || (error instanceof Error && error.message) || "";
-  const message = !raw || (raw === FALLBACK_MESSAGE && !options.translate) ? fallbackMessage() : raw;
+  const code = failure?.code ?? FALLBACK_CODE;
+  // A failure of no owner with nothing to say: the generic sentence, named by its key.
+  const words = !raw && code === FALLBACK_CODE ? { text_key: FALLBACK_TEXT_KEY } : textOf(failure);
+  const message = !raw || (isGenericFailure(failure) && !options.translate) ? fallbackMessage() : raw;
   return {
     error: options.translate ? options.translate(message) : message,
-    code: failure?.code ?? FALLBACK_CODE,
+    code,
     ...(failure && isRecord(failure.details) ? { details: { ...failure.details } } : {}),
-    ...textOf(failure),
+    ...words,
   };
 }
 
@@ -115,6 +124,7 @@ export function actionErrorFromResponse(status: number, body: unknown): ActionEr
   const kind = STATUS_KIND.get(status) ?? (status >= 400 && status < 500 ? "invalid" : "internal");
   const code = isModelCode(answer.code) ? answer.code : FALLBACK_CODE;
   const raw = typeof answer.error === "string" && answer.error !== "" ? answer.error : "";
-  const message = !raw || raw === FALLBACK_MESSAGE ? fallbackMessage() : raw;
-  return new ActionError(code, message, { kind, ...(isRecord(answer.details) ? { details: answer.details } : {}), ...textOf(answer) });
+  const words = !raw && code === FALLBACK_CODE ? { text_key: FALLBACK_TEXT_KEY } : textOf(answer);
+  const message = !raw || isGenericFailure({ code, ...words }) ? fallbackMessage() : raw;
+  return new ActionError(code, message, { kind, ...(isRecord(answer.details) ? { details: answer.details } : {}), ...words });
 }

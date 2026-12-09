@@ -407,11 +407,8 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
   const stackRoot = document.querySelector("[data-work-stack]");
   if (stackRoot) new MutationObserver(syncPrimaryYield).observe(stackRoot, { childList: true, subtree: true, attributes: true });
 
-  const formatTime = (iso) => {
-    if (!iso) return "";
-    try { return globalThis.format?.date ? globalThis.format.date(iso, "time") : String(iso).slice(11, 16); }
-    catch { return String(iso).slice(11, 16); }
-  };
+  // In the person's language and zone; a time that does not read shows as it was written (format.date never throws for one).
+  const formatTime = (iso) => iso ? globalThis.format.date(String(iso), "time") : "";
 
   const bridges = new Map();
   const bridgeFor = (container) => {

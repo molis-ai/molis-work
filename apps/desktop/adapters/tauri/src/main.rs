@@ -19,6 +19,7 @@ mod personal_session;
 mod runtime;
 mod runtime_env;
 mod selected_file;
+mod sensitive_path;
 #[cfg(target_os = "macos")]
 mod shelf_clipboard_macos;
 #[cfg(target_os = "macos")]
@@ -805,7 +806,7 @@ fn found_file(
         return None;
     }
     let real = candidate.canonicalize().ok()?;
-    if selected_file::is_blocked_home_path(&real, molis_home) {
+    if sensitive_path::is_sensitive_path(&real, molis_home) {
         return None;
     }
     let name = real
@@ -1802,6 +1803,64 @@ mod tests {
             found_file(&root, &molis_home, &root).is_none(),
             "a folder is not a file"
         );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn p1_19_c03_found_file_blocks_sensitive_credential_paths() {
+        use super::found_file;
+
+        let root = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("molis-found-sensitive-{}", std::process::id()));
+        let molis_home = root.join("molis-home");
+        let ssh_dir = root.join(".ssh");
+        let aws_dir = root.join(".aws");
+        let gnupg_dir = root.join(".gnupg");
+        let project_dir = root.join("project");
+        std::fs::create_dir_all(&molis_home).unwrap();
+        std::fs::create_dir_all(&ssh_dir).unwrap();
+        std::fs::create_dir_all(&aws_dir).unwrap();
+        std::fs::create_dir_all(&gnupg_dir).unwrap();
+        std::fs::create_dir_all(&project_dir).unwrap();
+
+        let blocked = [
+            ssh_dir.join("id_rsa"),
+            ssh_dir.join("id_ed25519"),
+            ssh_dir.join("config"),
+            aws_dir.join("credentials"),
+            gnupg_dir.join("secring.gpg"),
+            project_dir.join(".env"),
+            project_dir.join(".env.local"),
+            project_dir.join("private.pem"),
+            project_dir.join(".npmrc"),
+        ];
+        for path in &blocked {
+            std::fs::write(path, "secret").unwrap();
+            assert!(
+                found_file(path, &molis_home, &root).is_none(),
+                "found_file must block sensitive path: {}",
+                path.display()
+            );
+        }
+
+        let allowed = [
+            project_dir.join(".env.example"),
+            project_dir.join(".env.sample"),
+            project_dir.join(".env.template"),
+            project_dir.join("id_rsa.pub"),
+            project_dir.join("cert.pem"),
+            project_dir.join("notes.md"),
+        ];
+        for path in &allowed {
+            std::fs::write(path, "safe").unwrap();
+            assert!(
+                found_file(path, &molis_home, &root).is_some(),
+                "found_file must allow non-sensitive path: {}",
+                path.display()
+            );
+        }
         std::fs::remove_dir_all(&root).unwrap();
     }
 

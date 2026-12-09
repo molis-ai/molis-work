@@ -83,7 +83,7 @@ export class ShelfCopies {
       else {writer.mkdir(path.posix.dirname(relative));writer.writeFile(relative,bytes,'create');}
       item.relative_path=relative;item.copy_hash=digest;
       item.size_bytes = bytes.byteLength;
-      item.preview_text = previewFor(item.kind, bytes);
+      item.preview_text = item.sensitive ? null : previewFor(item.kind, bytes);
       saveCatalog(writer, catalog);
       return publicItem(item);
     });

@@ -53,7 +53,9 @@ export function readCurrentCatalog(value: unknown): CatalogFile {
     || raw.items.some(item => !item || !Array.isArray(item.source_item_ids) || !Array.isArray(item.children)
       || !['done', 'failed'].includes(item.status) || !(item.failure_reason === null || typeof item.failure_reason === 'string')
       || typeof item.relative_path!=='string' || typeof item.copy_hash!=='string' || !/^(?:[a-f0-9]{64})?$/.test(item.copy_hash)
-      || !(item.origin_realpath===null||typeof item.origin_realpath==='string'))
+      || !(item.origin_realpath===null||typeof item.origin_realpath==='string')
+      || !(item.sensitive === undefined || typeof item.sensitive === 'boolean')
+      || !(item.reference_only === undefined || typeof item.reference_only === 'boolean'))
     || new Set(raw.items.map(item=>item.item_id)).size!==raw.items.length
     || raw.jobs.some(job => !job || !Array.isArray(job.item_ids) || !(job.option_id === null || typeof job.option_id === 'string') || typeof job.runtime !== 'string')
     || new Set(raw.jobs.map(job=>job.job_id)).size!==raw.jobs.length

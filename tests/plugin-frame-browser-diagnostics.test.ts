@@ -1255,7 +1255,7 @@ test("X1-04 C-11/D-13 the page port filters by installation, partition, view, or
     bundle: true, write: false, platform: "browser", format: "iife", globalName: "RefreshPort" }).outputFiles[0]!.text;
   const notice: (frame: ShellEventFrame, grant: PageRefreshScope, plugin: string, visible: boolean) => Omit<RefreshEvent, "signal"> | undefined =
     runInNewContext(script + "; RefreshPort.viewRefreshNotice");
-  const grant = { origin_page: "mine", activation: "current", partition_id: "personal", embedded: ["embedded"], view: { view_id: "list" } };
+  const grant = { origin_page: "mine", activation: "current", partition_id: "personal", view: { view_id: "list" } };
   const frame = { kind: "invalidate" as const, plugin_uuid: "owner", partition_id: "project", topics: ["self" as const], seq: 1 };
   assert.equal(notice(frame, grant, "owner", true), undefined);
   assert.equal(notice({ ...frame, partition_id: "personal" }, { ...grant, partition_id: "project" }, "owner", true), undefined);
@@ -1266,10 +1266,106 @@ test("X1-04 C-11/D-13 the page port filters by installation, partition, view, or
   assert.equal(notice({ ...own, topics: ["view:list"] }, grant, "owner", true)?.trigger, "invalidated");
   assert.equal(notice({ ...own, topics: ["view:other"] }, grant, "owner", true), undefined);
   assert.equal(notice({ ...own, plugin_uuid: "other" }, grant, "owner", true), undefined);
-  assert.equal(notice({ ...own, plugin_uuid: "embedded" }, grant, "owner", true)?.trigger, "invalidated");
-  assert.equal(notice({ ...own, plugin_uuid: "embedded", topics: ["search"] }, grant, "owner", true), undefined);
   assert.equal(notice({ kind: "reset", seq: 9 }, grant, "owner", false), undefined);
   assert.deepEqual(JSON.parse(JSON.stringify(notice({ kind: "reset", seq: 9 }, grant, "owner", true))), { trigger: "invalidated" });
+});
+
+test("SLIM-17 A-12 S-composer-source-call framed local composer sources cross MessagePort with gesture check and own near.plugin_id", async () => {
+  const parentScript = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/composer-parent.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "ComposerParent" }).outputFiles[0]!.text;
+  const childScript = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/composer-child.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "ComposerChild" }).outputFiles[0]!.text;
+  const requests: Array<{ url: string; body: unknown; headers?: Record<string, string> }> = [];
+  const abortSignals: AbortSignal[] = [];
+  const parentGlobal: Record<string, unknown> = {
+    window: {}, document: { body: { hasAttribute: () => false }, querySelector: () => null },
+    AbortController, AbortSignal, DOMException, Promise, Map, Set, JSON, Error, Object, Array, String, Number, Boolean,
+    molisWorkRequest: async (url: string, init: { body?: unknown; headers?: Record<string, string>; signal?: AbortSignal }) => {
+      requests.push({ url, body: init.body, headers: init.headers });
+      if (init.signal) abortSignals.push(init.signal);
+      if (url.endsWith("/api/host/plugin-page-check")) return { ok: true };
+      if (url.endsWith("/api/composer/sources")) return { sources: [{ capability_id: "todo.pick", provider_id: "p-todo", provider: "Todo", title: "Tasks" }] };
+      if (url.endsWith("/api/composer/pick")) return { items: [{ title: "Item 1", ref: { subject: { kind: "todo", id: "1" }, pin: { mode: "current" } } }] };
+      if (url.endsWith("/api/search/query")) return { hits: [{ title: "Hit 1" }] };
+      throw new Error("unexpected url " + url);
+    },
+  };
+  parentGlobal.window = parentGlobal; parentGlobal.globalThis = parentGlobal;
+  const childGlobal: Record<string, unknown> = {
+    window: {}, AbortController, AbortSignal, DOMException, Promise, Map, Set, JSON, Error, Object, Array, String, Number, Boolean,
+  };
+  childGlobal.window = childGlobal; childGlobal.globalThis = childGlobal;
+  const { pageComposerSources } = runInNewContext(parentScript + "; ComposerParent", parentGlobal) as {
+    pageComposerSources: (
+      port: MessagePort, scope: { alive: boolean; visible: boolean; signal: AbortSignal; assertCurrent(s?: AbortSignal): void; own(fn: () => void): void },
+      frame: { hidden: boolean }, pack: { plugin_id: string }, pageId: string, route: (p: string) => string, visible: () => boolean,
+      consumeGesture: (credential?: unknown) => boolean,
+    ) => (msg: unknown) => void;
+  };
+  const { childComposerSources } = runInNewContext(childScript + "; ComposerChild", childGlobal) as {
+    childComposerSources: (
+      port: MessagePort, scope: { alive: boolean; own(fn: () => void): void }, takeCredential: () => string | undefined,
+    ) => void;
+  };
+  const channel = new MessageChannel();
+  const parentLife = new AbortController(), parentDisposers: Array<() => void> = [], childDisposers: Array<() => void> = [];
+  let frameVisible = true, nextCredential: string | undefined = "gesture-1";
+  const parentHandler = pageComposerSources(
+    channel.port1,
+    { alive: true, get visible() { return frameVisible; }, signal: parentLife.signal, assertCurrent(s) { if (s?.aborted) throw new Error("aborted"); }, own(fn) { parentDisposers.push(fn); } },
+    { get hidden() { return !frameVisible; } },
+    { plugin_id: "frame-own-uuid" },
+    "page-1",
+    (p) => "/projects/p1" + p,
+    () => frameVisible,
+    (cred) => typeof cred === "string" && cred.startsWith("gesture-"),
+  );
+  channel.port1.addEventListener("message", (event) => parentHandler(event.data));
+  channel.port1.start();
+  childComposerSources(
+    channel.port2,
+    { alive: true, own(fn) { childDisposers.push(fn); } },
+    () => { const value = nextCredential; nextCredential = undefined; return value; },
+  );
+  channel.port2.start();
+  const bridged = childGlobal.molisComposerSources as <T>(path: string, body: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
+  assert.equal(typeof bridged, "function", "framed child exposes molisComposerSources bridge");
+  try {
+    const listed = await bridged<{ sources: Array<{ capability_id: string }> }>("/api/composer/sources", { layer: "plain" });
+    assert.equal(listed.sources[0]?.capability_id, "todo.pick");
+    assert.equal(requests[0]?.url, "/projects/p1/api/host/plugin-page-check");
+    assert.equal(requests[0]?.headers?.["x-molis-plugin-page"], "page-1");
+    assert.equal(requests[1]?.url, "/projects/p1/api/composer/sources");
+    assert.equal(requests[1]?.headers, undefined, "parent calls person-scoped sources route without plugin page header");
+
+    // Pick request forces near.plugin_id to frame's own plugin_id, stripping spoofed foreign plugin_id & extra keys.
+    nextCredential = "gesture-2";
+    const picked = await bridged<{ items: Array<{ title: string }> }>("/api/composer/pick", {
+      layer: "ai", capability_id: "todo.pick", provider_id: "p-todo", query: "q", limit: 10,
+      near: { kind: "note", id: "n1", plugin_id: "spoofed-foreign-uuid" }, extra: "dropped",
+    });
+    assert.equal(picked.items[0]?.title, "Item 1");
+    assert.deepEqual(JSON.parse(JSON.stringify(requests[3]?.body)), {
+      layer: "ai", capability_id: "todo.pick", provider_id: "p-todo", query: "q", limit: 10,
+      near: { kind: "note", id: "n1", plugin_id: "frame-own-uuid" },
+    });
+
+    // Missing gesture credential is refused fail-closed without calling the Host.
+    const countBefore = requests.length;
+    await assert.rejects(bridged("/api/composer/sources", { layer: "ai" }), { message: "Sources unavailable" });
+    assert.equal(requests.length, countBefore, "no Host call without user gesture");
+
+    // Hidden frame is also refused fail-closed even with a gesture token.
+    frameVisible = false;
+    nextCredential = "gesture-3";
+    await assert.rejects(bridged("/api/search/query", { query: "abc" }), { message: "Sources unavailable" });
+    assert.equal(requests.length, countBefore);
+  } finally {
+    parentDisposers.forEach((fn) => fn());
+    childDisposers.forEach((fn) => fn());
+    channel.port1.close();
+    channel.port2.close();
+  }
 });
 
 test("X1-05 the SDK serializes each handler, merges hidden work and aborts on unsubscribe", async () => {

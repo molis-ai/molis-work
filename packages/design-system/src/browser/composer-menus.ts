@@ -3,7 +3,7 @@ import type { SearchHit, SearchQueryResponse } from "@molis-ai/molis-work-contra
 import type { ComposerMention } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { narrowComposerCommands, renderComposerAddMenu, renderComposerCommands, renderComposerDeliveryMenu, renderComposerMention, renderComposerPick } from "../composer-parts.js";
 import { composerDeliveries } from "../composer-rules.js";
-import { http, mac, route, type Composer, type Source } from "./composer-state.js";
+import { mac, sourcesHttp, type Composer, type Source } from "./composer-state.js";
 
 /**
  * The composer's menus (§3.3): ＋ (files, the registered sources, the page's commands that add something), `/` typed on an empty
@@ -96,7 +96,7 @@ export function composerMenus(c: Composer): ComposerMenus {
       // Read on every opening (BL-composer-source-refresh): a source switched off, removed or no longer granted leaves the menu the
       // next time it opens. What was read last is shown meanwhile, and the menu is drawn again only when the list changed.
       const before = JSON.stringify(c.sources ?? null);
-      http()?.<{ sources: Source[] }>(route("/api/composer/sources"), { body: { layer: options.kind }, signal })
+      sourcesHttp()?.<{ sources: Source[] }>("/api/composer/sources", { layer: options.kind }, signal)
         .then((found) => { c.sources = found.sources; }, () => { c.sources = "unavailable"; })
         .then(() => { if (!signal.aborted && !c.picking && !c.typed && c.open === addMenu() && JSON.stringify(c.sources) !== before) drawAdd(false); });
     },
@@ -114,9 +114,9 @@ export function composerMenus(c: Composer): ComposerMenus {
       c.picking = { source, query: "" };
       drawAdd();
       const ask = (words: string, wait: number) => later(() => c.picking?.source === source, wait, () => void c.queries.latest(
-        (aborted) => { const near = options.near?.(); return http()!<{ items: ComposerPickItem[] }>(route("/api/composer/pick"), { signal: aborted, body: {
+        (aborted) => { const near = options.near?.(); return sourcesHttp()!<{ items: ComposerPickItem[] }>("/api/composer/pick", {
           layer: options.kind, capability_id: source.capability_id, provider_id: source.provider_id, query: words, limit: 20,
-          ...(near ? { near: { ...near, plugin_id: near.plugin_id || c.root.closest<HTMLElement>("[data-plugin-owner]")?.dataset.pluginOwner || document.body.dataset.pluginId } } : {}) } }); },
+          ...(near ? { near: { ...near, plugin_id: near.plugin_id || c.root.closest<HTMLElement>("[data-plugin-owner]")?.dataset.pluginOwner || document.body.dataset.pluginId } } : {}) }, aborted); },
         (found) => { if (c.picking?.source === source) { c.picking.found = found.items; redrawPick(source); } },
         () => { if (c.picking?.source === source) { c.picking.found = c.fill(labels.unavailable, { name: `${source.provider} · ${source.title}` }); redrawPick(source); } },
       ));
@@ -143,7 +143,7 @@ export function composerMenus(c: Composer): ComposerMenus {
       const draw = () => { if (c.mention === now) { show(menu, renderComposerMention(labels, mentionRows(now.found), glyph), false); c.mention = now; } };
       draw();
       later(() => c.mention === now, 250, () => void c.queries.latest(
-        (aborted): Promise<readonly (SearchHit | ComposerMention)[]> => own ? own(words, aborted) : http()!<SearchQueryResponse>(route("/api/search/query"), { signal: aborted, body: { query: words, scope: "all", limit: 8 } }).then((found) => found.hits),
+        (aborted): Promise<readonly (SearchHit | ComposerMention)[]> => own ? own(words, aborted) : sourcesHttp()!<SearchQueryResponse>("/api/search/query", { query: words, scope: "all", limit: 8 }, aborted).then((found) => found.hits),
         (found) => { now.found = found; draw(); },
         (error) => { now.found = own && error instanceof Error && error.message ? error.message : c.fill(labels.unavailable, { name: "@" }); draw(); },
       ));

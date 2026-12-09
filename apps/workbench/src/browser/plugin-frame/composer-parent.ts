@@ -1,7 +1,8 @@
 import type { ComposerControl, ComposerDraftAdapter, ComposerFileFact, ComposerHandle, ComposerOptions, ComposerOutcome } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { PLUGIN_ICON_NAMES, type MwComposerAiLabels, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { BarReceiver, BridgedOutcome, ComposerCalls, ComposerDown, ComposerOp, ComposerSnapshot, ComposerUp } from "./composer-bridge.js";
+import type { BarReceiver, BridgedOutcome, ComposerCalls, ComposerDown, ComposerOp, ComposerSnapshot, ComposerSourcePath, ComposerSourceUp, ComposerUp } from "./composer-bridge.js";
 import { parentComposerReadiness } from "./composer-readiness.js";
+import { fallbackGestureCheck, type FrameGestureCheck } from "./interaction-credential.js";
 import type { FramePack, FrameScope } from "./types.js";
 
 /* ─── The bar's receivers: one per framed page that gave an AI composer; the one in front takes the bar's input ─── */
@@ -330,6 +331,7 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
   // Shown or hidden (another tab, another pane), the bar may have to change hands.
   scope.whenVisible(() => { changed(); return changed; });
   return (message: ComposerUp) => {
+    if (message.type === "composer-source-request" || message.type === "composer-source-abort") return;
     if (!Number.isSafeInteger(message.id) || message.id <= 0) return;
     if (message.type === "composer-state") {
       const next = bounded(message.snapshot);
@@ -374,4 +376,83 @@ function boxAct(message: ComposerUp, bound: ComposerHandle, field: HTMLTextAreaE
     if (bound.materials().some(item => item.kind === "material")) { bound.focus(); return; }
     field.closest(".mw-composer")?.querySelector<HTMLButtonElement>("[data-composer-send]")?.click();
   }
+}
+
+const COMPOSER_SOURCE_PATHS = new Set<ComposerSourcePath>(["/api/composer/sources", "/api/composer/pick", "/api/search/query"]);
+
+function sanitizeSourceBody(path: ComposerSourcePath, raw: unknown, pluginId: string): Record<string, unknown> | null {
+  try {
+    const body = record(raw);
+    if (path === "/api/composer/sources") {
+      return { layer: body.layer === "plain" ? "plain" : "ai" };
+    }
+    if (path === "/api/composer/pick") {
+      const near = body.near === undefined || body.near === null ? null : record(body.near);
+      const limit = typeof body.limit === "number" && Number.isFinite(body.limit) ? body.limit : 20;
+      return {
+        layer: body.layer === "plain" ? "plain" : "ai",
+        capability_id: text(body.capability_id),
+        provider_id: text(body.provider_id),
+        query: typeof body.query === "string" ? body.query : "",
+        limit,
+        // Always stamp the frame's own plugin_id so a framed page can never claim another owner's near object (S-composer-source-call).
+        ...(near ? { near: { kind: text(near.kind), id: text(near.id), plugin_id: pluginId } } : {}),
+      };
+    }
+    const limit = typeof body.limit === "number" && Number.isFinite(body.limit) ? body.limit : 8;
+    return { query: typeof body.query === "string" ? body.query : "", scope: "all", limit };
+  } catch { return null; }
+}
+
+/**
+ * Parent-side bridge for local framed composers' `+` sources, picks and `@` search (`SLIM-17` / `A-12`, `S-composer-source-call`):
+ * requires a visible frame, a real user gesture credential, and a live page grant (`plugin-page-check`), rewrites `near.plugin_id`
+ * to this frame's own plugin, and runs the person-scoped route from the trusted parent document.
+ */
+export function pageComposerSources(
+  port: MessagePort,
+  scope: FrameScope,
+  frame: HTMLIFrameElement,
+  pack: FramePack,
+  pageId: string,
+  route: (path: string) => string,
+  visible: () => boolean,
+  consumeGesture: FrameGestureCheck = fallbackGestureCheck,
+): (message: ComposerSourceUp) => void {
+  const active = new Map<number, AbortController>();
+  const cancel = (call: number) => { active.get(call)?.abort(); active.delete(call); };
+  scope.own(() => { for (const call of [...active.keys()]) cancel(call); });
+  return (message: ComposerSourceUp) => {
+    const call = message.call;
+    if (!Number.isSafeInteger(call) || call <= 0) return;
+    if (message.type === "composer-source-abort") { cancel(call); return; }
+    if (active.has(call)) return;
+    const reply = (payload: { value?: unknown; error?: string }) => {
+      if (scope.alive) port.postMessage({ type: "composer-source-answer", call, ...payload } satisfies ComposerDown);
+    };
+    if (!COMPOSER_SOURCE_PATHS.has(message.path) || !pageId || !scope.visible || !visible() || frame.hidden || !consumeGesture(message.credential)) {
+      reply({ error: "Sources unavailable" });
+      return;
+    }
+    const sanitized = sanitizeSourceBody(message.path, message.body, pack.plugin_id);
+    if (!sanitized) { reply({ error: "Invalid source request" }); return; }
+    const controller = new AbortController();
+    active.set(call, controller);
+    void (async () => {
+      try {
+        const signal = AbortSignal.any([scope.signal, controller.signal]);
+        await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, signal, headers: { "x-molis-plugin-page": pageId } });
+        scope.assertCurrent(signal);
+        const value = await molisWorkRequest(route(message.path), { body: sanitized, scope, signal });
+        scope.assertCurrent(signal);
+        if (active.get(call) === controller) reply({ value });
+      } catch (error) {
+        if (active.get(call) === controller && !controller.signal.aborted) {
+          reply({ error: error instanceof Error ? error.message : "Sources unavailable" });
+        }
+      } finally {
+        if (active.get(call) === controller) active.delete(call);
+      }
+    })();
+  };
 }

@@ -523,7 +523,6 @@ const BLOCKS: ReadonlyArray<readonly [string, (manifest: BlockFixture) => void]>
   ["agent", manifest => { manifest.agent = agentOf(); }],
   ["actions", manifest => { manifest.actions = []; }],
   ["action_scenes", manifest => { manifest.action_scenes = []; }],
-  ["ui.embedded_plugins", manifest => { manifest.ui.embedded_plugins = ["0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb"]; }],
   ["ui.views", manifest => { manifest.ui.views = []; }],
 ];
 
@@ -579,9 +578,6 @@ const SHAPE_RULES: ReadonlyArray<{ rule: string; input: unknown; code: ManifestC
   { rule: "a process item type with schema_version 0", input: declarationManifest({ process_items: { produces: [{ artifact_type_id: "example.item", schema_version: 0 }], consumes: [] } }), code: "plugin.manifest_invalid", message: "类型必须声明 type ID 与正整数 schema_version" },
   { rule: "ui that is not an object", input: declarationManifest({ ui: "x" }), code: "plugin.manifest_invalid", message: "ui 必须为对象" },
   { rule: "ui.contributions that is not a list of strings", input: declarationManifest({ ui: { contributions: [1] } }), code: "plugin.manifest_invalid", message: "ui.contributions 必须为非空字符串数组（可为空数组）" },
-  { rule: "embedded plugins naming itself", input: declarationManifest({ ui: { contributions: [], embedded_plugins: [DECLARATION_PLUGIN_ID] } }), code: "plugin.manifest_invalid", message: "ui.embedded_plugins 必须为不含自身、重复项的插件 UUID" },
-  { rule: "embedded plugins listing one twice", input: declarationManifest({ ui: { contributions: [], embedded_plugins: ["0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb", "0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb"] } }), code: "plugin.manifest_invalid", message: "ui.embedded_plugins 必须为不含自身、重复项的插件 UUID" },
-  { rule: "embedded plugins naming something that is not a plugin id", input: declarationManifest({ ui: { contributions: [], embedded_plugins: ["other"] } }), code: "plugin.manifest_invalid", message: "ui.embedded_plugins 必须为不含自身、重复项的插件 UUID" },
   { rule: "background that is not an object", input: declarationManifest({ background: [] }), code: "plugin.declaration_invalid", message: "background 必须为对象" },
   { rule: "background with a field it does not know", input: declarationManifest({ background: { jobs: [JOB], extra: 1 } }), code: "plugin.declaration_invalid", message: "background 不认这些字段：extra" },
   { rule: "background without jobs", input: declarationManifest({ background: { jobs: [] } }), code: "plugin.declaration_invalid", message: "background.jobs 至少要声明一项" },
@@ -617,7 +613,7 @@ test("Manifest shape: a current Manifest with every optional block spelled out p
   const input = declarationManifest({
     permissions: [...ARTIFACT_PERMISSIONS, { permission: "surface:browser", reason: "Show a site", origins: ["https://example.com", "http://localhost:3000"] }],
     artifacts: CONSUMES_INPUT, actions: [OUTPUT_PREVIEW], process_items: { produces: [], consumes: [] }, ports: portsOf(),
-    ui: { contributions: [], embedded_plugins: ["0274a02e-b2b8-4eaa-9fc4-b04dc5c037fb"] },
+    ui: { contributions: [] },
   });
   assert.equal(manifestProblems(input), "");
   assert.deepEqual(parsePluginManifest(input), input);

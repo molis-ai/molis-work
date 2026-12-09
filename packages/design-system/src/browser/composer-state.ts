@@ -13,6 +13,8 @@ import { composerGenerations } from "../composer-rules.js";
  */
 
 export type Request = <T>(url: string, init: { body?: unknown; signal?: AbortSignal }) => Promise<T>;
+export type SourcesPath = "/api/composer/sources" | "/api/composer/pick" | "/api/search/query";
+export type SourcesRequest = <T>(path: SourcesPath, body: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
 /**
  * One row of the strip. `key` names it while it lives, so the row keeps its element through its states (VUX-18); `file` is what was
  * added, kept for 重试 (`retry`: the page could not read it this time, so trying again may help); `thumb` is a picture's own preview.
@@ -49,9 +51,14 @@ export interface Composer {
 }
 
 export const mac = /Mac|iP(hone|ad|od)/.test(navigator.platform);
-export const framed = self !== top;
 export const http = () => (globalThis as { molisWorkRequest?: Request }).molisWorkRequest;
 export const route = (path: string) => (document.body.dataset.routePrefix || "") + path;
+export const sourcesHttp = (): SourcesRequest | undefined => {
+  const bridged = (globalThis as { molisComposerSources?: SourcesRequest }).molisComposerSources;
+  if (bridged) return bridged;
+  const request = http();
+  return request ? <T>(path: SourcesPath, body: Record<string, unknown>, signal?: AbortSignal) => request<T>(route(path), { body, signal }) : undefined;
+};
 export const storage = () => localStorage;
 
 /** What a mount knows before anything is drawn: its options and how it words things. */
@@ -60,7 +67,7 @@ export function composerBasics(options: ComposerOptions): ComposerBasics {
   const lang = document.documentElement.lang || undefined;
   const fill: Fill = (text, values) => formatMessage(text, Object.entries(values).map(([name, value]) => ({ name, kind: "text", text: value })), lang);
   const ai = options.kind === "ai" ? options : null;
-  return { options, labels: options.labels, ai, fill, lang, offersSources: !framed && (options.sources ?? Boolean(ai)) };
+  return { options, labels: options.labels, ai, fill, lang, offersSources: options.sources ?? Boolean(ai) };
 }
 
 /** The state a new mount starts with; the parts fill in `paint` and `close`. */

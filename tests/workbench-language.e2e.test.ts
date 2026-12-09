@@ -171,40 +171,39 @@ test("S-ui-text-page FSS-08 stopping the real plugin during the opening locale b
   assert.equal(await b.evaluate("document.querySelector('[data-work-surface=issues]').dataset.uiClientState"), "failed", "the frame is denied its config and says so");
 });
 
-// Since batch 06 Coding embeds Git (and Diff) but not the retired Files: its files face is its own and reads through the platform,
-// so Files' words no longer reach its frame.
-test("S-ui-text-page FSS-37 Coding receives only the words of its actual embedded Git instance and its own files face", { timeout: 120_000 }, async t => {
+// C-10 frame isolation: Coding runs strictly in its own srcdoc frame without spliced Git HTML or Git's text pack.
+test("S-ui-text-page FSS-37 C-10 Coding receives only its own text pack and never another plugin's HTML or words", { timeout: 120_000 }, async t => {
   const b = await openGoalBrowser(t, "seeded", undefined, null, undefined, undefined, { chrome }); if (!b) return;
   const child = await pluginFrameBrowser(t, b, "coding");
   const route = "/projects/" + b.projectId + "/?openPlugin=coding";
   await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/locale?lang=zh&next=" + encodeURIComponent(route) }, b.sessionId));
   await child.waitFor("typeof t === 'function'", 25000);
-  assert.deepEqual(await child.evaluate("[!!document.querySelector('[data-coding-workbench]'), !!document.querySelector('[data-git-browser]'), !!document.querySelector('[data-coding-files-face]'), !document.querySelector('[data-files-browser]')]"), [true, true, true, true]);
+  assert.deepEqual(await child.evaluate("[!!document.querySelector('[data-coding-workbench]'), !document.querySelector('[data-git-browser]'), !!document.querySelector('[data-coding-files-face]'), !document.querySelector('[data-files-browser]')]"), [true, true, true, true]);
   const words = "[t.text('git.commit.plain'),t.text('coding.files.reading'),t.text('files.reader.copy'),t.text('issues.when.minutes-ago',{count:1})]";
-  assert.deepEqual(await child.evaluate(words), ["提交", "正在读取…", "这句话暂时显示不了", "这句话暂时显示不了"]);
+  assert.deepEqual(await child.evaluate(words), ["这句话暂时显示不了", "正在读取…", "这句话暂时显示不了", "这句话暂时显示不了"]);
   await chooseEnglishInSettings(t, b);
   // Rule 93: the frame loads again. Its new document is English as served, before its client has put the words (`t`) in place
   // and connected; on a slow machine that is a while, so the words are read once the client is there, as they were at first.
   await child.waitFor("document.documentElement.lang === 'en' && typeof t === 'function'", 25000);
   await child.clientReady(25000);
-  assert.deepEqual(await child.evaluate(words), ["Commit", "Reading…", "This text cannot be shown right now", "This text cannot be shown right now"]);
+  assert.deepEqual(await child.evaluate(words), ["This text cannot be shown right now", "Reading…", "This text cannot be shown right now", "This text cannot be shown right now"]);
   await child.evaluate("document.querySelector('[data-coding-face=files]').click()");
-  await child.waitFor("!document.querySelector('[data-git-browser]').hidden && !document.querySelector('[data-git-refresh]').disabled && !document.querySelector('[data-coding-files-face]').hidden");
+  await child.waitFor("!document.querySelector('[data-coding-files-face]').hidden");
   await b.evaluate(`(() => {
     const transport = window.molisWorkUiTransport;
     window.finishCompanionReads = [];
     window.molisWorkUiTransport = (url, init) => {
-      if (new URL(url).pathname.endsWith("/api/host/plugin-page-actions") && ["git.state", "projects.workspace.files.read"].includes(JSON.parse(init.body).reference?.capability_id)) {
+      if (new URL(url).pathname.endsWith("/api/host/plugin-page-actions") && JSON.parse(init.body).reference?.capability_id === "projects.workspace.files.read") {
         return new Promise(resolve => window.finishCompanionReads.push(() => resolve(transport(url, init))));
       }
       return transport(url, init);
     };
   })()`);
   try {
-    await child.evaluate("document.querySelector('[data-git-refresh]').click(); document.querySelector('[data-coding-files-refresh]').click()");
-    await b.waitFor("finishCompanionReads.length >= 2");
-    assert.deepEqual(await child.evaluate("[document.querySelector('[data-git-status]').textContent, document.querySelector('[data-coding-files-status]').textContent]"),
-      ["Reading Git…", "Reading…"], "the actual Git client and Coding's files face consume their own words");
+    await child.evaluate("document.querySelector('[data-coding-files-refresh]').click()");
+    await b.waitFor("finishCompanionReads.length >= 1");
+    assert.equal(await child.evaluate("document.querySelector('[data-coding-files-status]').textContent"),
+      "Reading…", "Coding's own files face consumes Coding's own words");
   } finally { await b.evaluate("finishCompanionReads.splice(0).forEach(finish => finish())"); }
 });
 

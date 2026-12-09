@@ -1,7 +1,8 @@
 import type { ComposerMaterial } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { ComposerChip, ComposerCommand, ComposerControl, ComposerFileFact, ComposerHandle, ComposerNotice, ComposerOptions, ComposerOutcome } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import type { BridgedCommand, BridgedControl, ComposerCalls, ComposerDown, ComposerSnapshot, ComposerUp } from "./composer-bridge.js";
+import type { BridgedCommand, BridgedControl, ComposerCalls, ComposerDown, ComposerSnapshot, ComposerSourcePath, ComposerUp } from "./composer-bridge.js";
 import { childComposerReadiness } from "./composer-readiness.js";
+import type { TakeInteractionCredential } from "./interaction-credential.js";
 import type { FrameScope } from "./types.js";
 
 const STYLE = "[data-composer-remote]{display:none!important}";
@@ -84,11 +85,64 @@ function applyBarColumn(width: number, left?: number): void {
 }
 
 /**
+ * Bridges local framed composers' `+` sources, picks and `@` search over the frame's private MessagePort (`SLIM-17` / `A-12`).
+ * Each request carries the child wallet's single-use user-interaction credential so the parent verifies visibility, gesture,
+ * live page grant, and `near.plugin_id` ownership before calling person-scoped routes (`S-composer-source-call`).
+ */
+export function childComposerSources(port: MessagePort, scope: FrameScope, takeCredential?: TakeInteractionCredential): void {
+  let sequence = 0;
+  const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void; cleanup(): void }>();
+  const listen = (event: MessageEvent<ComposerDown>) => {
+    const message = event.data;
+    if (!message || message.type !== "composer-source-answer") return;
+    const entry = pending.get(message.call);
+    if (!entry) return;
+    pending.delete(message.call);
+    entry.cleanup();
+    if (message.error !== undefined) entry.reject(new Error(message.error));
+    else entry.resolve(message.value);
+  };
+  port.addEventListener("message", listen);
+  const request = <T>(path: ComposerSourcePath, body: Record<string, unknown>, signal?: AbortSignal): Promise<T> =>
+    new Promise<T>((resolve, reject) => {
+      if (!scope.alive) { reject(new DOMException("View closed", "AbortError")); return; }
+      if (signal?.aborted) { reject(signal.reason || new DOMException("Aborted", "AbortError")); return; }
+      const call = ++sequence;
+      const onAbort = () => {
+        if (!pending.delete(call)) return;
+        if (scope.alive) port.postMessage({ type: "composer-source-abort", call } satisfies ComposerUp);
+        reject(signal?.reason || new DOMException("Aborted", "AbortError"));
+      };
+      const cleanup = () => signal?.removeEventListener("abort", onAbort);
+      pending.set(call, { resolve: value => resolve(value as T), reject, cleanup });
+      signal?.addEventListener("abort", onAbort, { once: true });
+      const credential = takeCredential?.();
+      try {
+        port.postMessage({ type: "composer-source-request", call, path, body, ...(credential !== undefined ? { credential } : {}) } satisfies ComposerUp);
+      } catch (error) {
+        pending.delete(call);
+        cleanup();
+        reject(error instanceof Error ? error : new Error("Invalid source request"));
+      }
+    });
+  const target = globalThis as { molisComposerSources?: typeof request };
+  target.molisComposerSources = request;
+  scope.own(() => {
+    port.removeEventListener("message", listen);
+    for (const entry of [...pending.values()]) { entry.cleanup(); entry.reject(new DOMException("View closed", "AbortError")); }
+    pending.clear();
+    if (target.molisComposerSources === request) delete target.molisComposerSources;
+  });
+}
+
+/**
  * The page's side of the one input (composer-bridge.ts): `window.molisComposer` for an AI composer becomes a receiver of the bar
  * when the frame is in a workbench pane with one. The page keeps its handle and its options; the root it gave stays hidden, its
- * text box a copy of the bar's. Every other composer (a comment's, one in a side view) is drawn in the page as before.
+ * text box a copy of the bar's. Every other composer (a comment's, one in a side view) is drawn in the page as before, and reaches
+ * sources through the parent MessagePort (`childComposerSources`).
  */
-export function childComposer(port: MessagePort, scope: FrameScope, bar: boolean): void {
+export function childComposer(port: MessagePort, scope: FrameScope, bar: boolean, takeCredential?: TakeInteractionCredential): void {
+  childComposerSources(port, scope, takeCredential);
   const local = window.molisComposer;
   if (!bar || !local) return;
   let sequence = 0, live = 0;
@@ -181,7 +235,7 @@ export function childComposer(port: MessagePort, scope: FrameScope, bar: boolean
     };
     const listen = (event: MessageEvent<ComposerDown>) => {
       const message = event.data;
-      if (!message || message.id !== id || gone) return;
+      if (!message || message.type === "composer-source-answer" || message.id !== id || gone) return;
       if (message.type === "composer-ready") { readiness.answer(message); return; }
       if (message.type === "composer-text") { mirror(message.text); return; }
       if (message.type === "composer-materials") { materials = message.materials; files = message.files ?? []; ai.onMaterials?.(); changed(); return; }

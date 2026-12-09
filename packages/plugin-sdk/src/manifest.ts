@@ -163,13 +163,6 @@ export function parsePluginManifest(input: unknown): PluginManifest {
     throw pluginErrors.declaration_invalid("ui.translations 已取消：界面文字请放在 locales/<语言>.json 并声明 ui.locales，请删掉这一项");
   }
   if (ui.commands !== undefined) throw pluginErrors.declaration_invalid("ui.commands 已取消：没有界面调用插件的命令，请删掉这一项（BL-363）");
-  if (ui.embedded_plugins !== undefined) {
-    strings(ui.embedded_plugins, "ui.embedded_plugins");
-    const ids = ui.embedded_plugins as string[];
-    if (ids.some(id => !isPluginUuid(id) || id === manifest.plugin_uuid) || new Set(ids).size !== ids.length) {
-      invalid("ui.embedded_plugins 必须为不含自身、重复项的插件 UUID");
-    }
-  }
 
   const parsed = input as PluginManifest;
   assertDeclarations(parsed, ui);

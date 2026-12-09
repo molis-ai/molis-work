@@ -25,7 +25,9 @@ import { firstScreen, paint } from "./composer-view.js";
  *   only. While a menu opened by typing (`/`, `@`) is open, ↑ ↓ choose in it and Enter or Tab takes the row (composer-menus.ts).
  * - Every mount is a generation: mounting the same root again or `destroy` aborts the last one's signal, and whatever comes back
  *   for it later (an outcome, an upload, a pick, a draft read) is dropped. A page that takes the root away calls `destroy` first.
- * - A framed plugin page has no route to the sources (S-composer-source-call): its composer lists only its own files and commands.
+ * - Top-level and framed (`srcdoc`) composers share the same `offersSources` semantics (`SLIM-17` / `A-12`); inside a `srcdoc` plugin
+ *   frame, source listing/picking/search cross the frame's parent `MessagePort` bridge (`molisComposerSources`) rather than calling
+ *   Workbench routes directly from the opaque frame (`S-composer-source-call`).
  * - Drafts a deleted project or a removed plugin leaves are swept by composer-sweep.ts, in the Workbench document's own script.
  */
 

@@ -156,7 +156,7 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     });
   }
   const updateAppearance = frameAppearance(config.origin, config.appearance, scope);
-  childComposer(port, scope, config.bar);
+  childComposer(port, scope, config.bar, credentials.take);
   childIntake(port, scope, credentials.take); childMaterialsPicker(port, scope, credentials.take); childSkillPicks(port, scope, credentials.take);
   childContext(port, scope, root); ui.surfaceFocus({ surfaceOnly: true });
   globalThis.EventSource = pageEventSource(scope, config.origin);

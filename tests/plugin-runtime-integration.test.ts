@@ -302,7 +302,6 @@ test("J1A-01/02: a current owner crash code persists, revokes the live instance 
   const definition: PluginDefinition = { manifest: probeManifest(pluginId),
     async start(context) { live = context; return probeContribution(pluginId); }, async stop() {} };
   const id = runtime.install({ definition, deployment: "local" }).install.install_id;
-  runtime.grant(id, [PROBE_PERMISSION]);
   await runtime.start(id);
   const previous = live!;
   await runtime.reportCrash(id, "plugin.executor_failed");

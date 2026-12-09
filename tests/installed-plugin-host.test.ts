@@ -20,7 +20,9 @@ import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import type { ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { projectInstallation } from './fixtures/installed-package-host.js';
 import { ensureInstalledPlugins, releaseInstalledPlugins } from '../apps/local-host/dist/installed-plugin-host.js';
-import { runningPartitionPlatformServices, withConnectorConnections } from '@molis-ai/molis-work-app-local-host';
+import { existingPartitionPluginHost, partitionPluginScope, runningPartitionPlatformServices, withConnectorConnections } from '@molis-ai/molis-work-app-local-host';
+import { openTestHome } from './fixtures/test-home.js';
+import { ref as actionRef } from './fixtures/home-sandbox.js';
 import { FEED_PLUGIN_ID } from '@molis-ai/molis-work-plugin-feed';
 import { createOwnScheduleJobs, SCHEDULE_OPERATION_WAKEUP } from '@molis-ai/molis-work-plugin-schedule';
 import { fireScheduleDue, openScheduleDatabase } from './fixtures/schedule-runtime.js';
@@ -1311,4 +1313,103 @@ for (const [order, gonePluginId, keptPluginId] of [
     await rig.host.close().catch(error => { if (!(error instanceof AggregateError)) throw error; });
     await rm(home, { recursive: true, force: true });
   }
+});
+
+test('P0-1 host-01: installed external app plugin wakes onDue while its partition is closed and respects partition membership in projectPluginJudge', { timeout: 60_000 }, async t => {
+  const pluginId = 'b1c2d3e4-5678-4abc-8def-112233445566';
+  const scheduleAction = 'dormant.due.schedule';
+  const bundle = codeBundle(packageAuthor(), (files, manifest) => {
+    manifest.databases = {
+      partition: {
+        version: 1,
+        schema: 'CREATE TABLE IF NOT EXISTS due_log (entry_key TEXT PRIMARY KEY, delivered_at TEXT NOT NULL);',
+        read_permission: 'storage:private',
+        write_permission: 'storage:private',
+      },
+    };
+    manifest.actions = [{
+      capability_id: scheduleAction,
+      operation: 'command',
+      action: {
+        local_id: 'due.schedule',
+        title: 'Schedule dormant due',
+        description: 'Register a due entry to wake while closed',
+        kind: 'operation',
+        effect: 'local_write',
+        scope: 'project',
+        audiences: ['user'],
+        permissions: [],
+        subject_kinds: [],
+        input_schema: { type: 'object', properties: { entry_key: { type: 'string' }, due_at: { type: 'string' } }, required: ['entry_key', 'due_at'] },
+        output_schema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] },
+      },
+    }];
+    files[PLUGIN_PACKAGE_FILES.entry] = `export default {
+      start(context) {
+        return {
+          kind: 'app',
+          views: [],
+          actions: [{
+            capability_id: ${JSON.stringify(scheduleAction)},
+            version: 1,
+            handle: (_caller, input) => {
+              context.services.due.register({ entry_key: input.entry_key, due_at: input.due_at });
+              return { ok: true };
+            },
+          }],
+          async onDue(delivery, dueContext) {
+            await context.services.database.transaction(dueContext.beforeEffect, tx => {
+              tx.run('INSERT OR REPLACE INTO due_log (entry_key, delivered_at) VALUES (?, ?)', [delivery.entry_key, delivery.delivered_at]);
+            });
+            return { reminder: null };
+          },
+        };
+      },
+    };\n`;
+  }, { pluginId, name: 'Dormant due package' });
+
+  const home = await openTestHome(t);
+  const project = await home.createProject('Dormant external due', []);
+  const person = {
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    project_id: project.project_id,
+    audience: 'user' as const,
+    principal: { kind: 'human' as const, entry: 'workbench' as const },
+    permissions: [...PLUGIN_INSTALL_PERMISSIONS, 'storage:private'],
+    user_action: { source: 'management' as const, conversation_ref: 'host01', message_ref: 'install-dormant' },
+  };
+  const client = home.host.actionClient(project.reference);
+  const preview = await client.invoke(person, actionRef(pluginInstallActions.preview), { bundle }) as { preview_id: string };
+  await client.invoke(person, actionRef(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
+
+  const dueAt = new Date(Date.now() + 10 * 60_000);
+  await client.invoke(person, { capability_id: scheduleAction, provider_id: pluginId }, { entry_key: 'dormant-1', due_at: dueAt.toISOString() });
+
+  // Enabled external package is judged reachable in its partition.
+  assert.equal(home.host.currentProjectPluginReach(project.project_id)?.(pluginId), true);
+
+  // Close the partition completely so no open `packaged` instance exists.
+  await home.host.closeProject(project.reference);
+  assert.equal(home.host.projects().some(row => row.project_id === project.project_id), false, 'project is closed');
+  assert.equal(existingPartitionPluginHost(home.home)?.packagedPlatform(pluginId, project.project_id), undefined, 'no open packaged instance remains');
+
+  // Fire the Home due timer while the partition is closed: external package must cold-wake and run `onDue`.
+  const services = runningPartitionPlatformServices(home.home);
+  assert.ok(services, 'partition platform services are running');
+  await services.timer.fire(new Date(dueAt.getTime() + 1000));
+
+  const scope = partitionPluginScope(home.home, project.project_id, pluginId, pluginId);
+  const db = new DatabaseSync(scope.libraryPath(), { readOnly: true });
+  try {
+    const rows = db.prepare('SELECT entry_key FROM due_log ORDER BY entry_key').all() as Array<{ entry_key: string }>;
+    assert.deepEqual(rows.map(row => row.entry_key), ['dormant-1'], 'closed-partition due wake delivered onDue to external package');
+  } finally {
+    db.close();
+  }
+
+  // Disabling the external package in this partition flips `projectPluginJudge` to `false` (no overview/sync leakage).
+  await home.withCatalog({ homeDirectory: home.home }, catalog => {
+    catalog.setPartitionPluginDisabled(project.project_id, pluginId, LOCAL_PERSON_ACTOR_ID, true);
+  });
+  assert.equal(home.host.currentProjectPluginReach(project.project_id)?.(pluginId), false);
 });

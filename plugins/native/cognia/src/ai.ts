@@ -1,15 +1,14 @@
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { COGNIA_ANSWER } from "./prompts.js";
 import { randomUUID } from "node:crypto";
-import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { COGNIA_LIMITS, cogniaErrors, requireCognia, stringField, type Draft, type Reference } from "./types.js";
+import { cogniaErrors, requireCognia, stringField, type Draft, type Reference } from "./types.js";
 import type { CogniaStores } from "./store.js";
 export interface CogniaAiPorts { runtimeLabel?: string; unavailableReason?: string; completeText?: (prompt: InstructedPrompt, options?: { signal?: AbortSignal; beforeDispatch?: () => Promise<void> }) => Promise<string>; signal?: AbortSignal; beforeEffect?: () => Promise<void> }
 export async function generateCogniaDraft(stores: CogniaStores, input: Record<string, unknown>, ports: CogniaAiPorts): Promise<Draft> {
   requireCognia(ports.completeText, ports.unavailableReason ?? "尚未配置文字模型。请在宿主配置文字模型后重试；导入、搜索和阅读仍可使用。", cogniaErrors.model_unavailable);
   requireCognia(input.mode === "synthesize" || input.mode === "query", "整理方式无效");
   const mode = input.mode;
-  const question = input.mode === "query" ? stringField(input.question, "请输入问题", 2000) : typeof input.question === "string" && input.question.trim() ? stringField(input.question, "问题过长，请缩短到 2000 字符以内", 2000) : "整理共同主题、差异、结论与证据不足的部分";
+  const question = input.mode === "query" ? stringField(input.question, "请输入问题") : typeof input.question === "string" && input.question.trim() ? input.question.trim() : "整理共同主题、差异、结论与证据不足的部分";
   ports.signal?.throwIfAborted();
   const materials = stores.read(store => {
     let materials;
@@ -34,15 +33,14 @@ export async function generateCogniaDraft(stores: CogniaStores, input: Record<st
   });
   requireCognia(materials.every(m => m.role !== "attachment"), "附件未做文字提取，请选择 Markdown 或文本材料");
   const references: Reference[] = materials.map((m, i) => ({ label: "S" + (i + 1), material_id: m.id, revision: m.revision, title: m.title, path: m.path, body: m.body }));
-  requireCognia(references.reduce((n, r) => n + r.body.length, 0) <= COGNIA_LIMITS.ai_characters, "选中材料超过 100,000 字符，请缩小选择；内容未被截断。", cogniaErrors.too_large);
   const prompt = instructed(COGNIA_ANSWER, `用户任务：${JSON.stringify(question)}\n${fencedMaterials(references, "MATERIALS_" + randomUUID())}`);
   const raw = await ports.completeText(prompt, { signal: ports.signal, beforeDispatch: ports.beforeEffect });
   requireCognia(!ports.signal?.aborted, "生成已取消，未保存草稿", cogniaErrors.cancelled);
-  // A paid answer is kept as a draft for the person to review: without a `# title` the question names it, and a citation of a source that
-  // was not given is dropped; an answer citing none of its sources is kept and says so (`uncited`).
+  // A paid answer is kept as a draft for the person to review: without a `# title` the question's whole first line names it (shortened
+  // only in display), and a citation of a source that was not given is dropped; an answer citing none of its sources is kept and says so (`uncited`).
   const heading = /^#[ \t]+([^\r\n]*)(?:\r?\n([\s\S]*))?$/u.exec(raw.trim());
   const asked = typeof input.question === "string" && input.question.trim() ? question.trim().split(/\r?\n|\r/u)[0]!.trim() : materials.map(m => m.title).join(" / ");
-  const title = cutCharacters(heading?.[1]?.trim() || asked, 500).trim();
+  const title = heading?.[1]?.trim() || asked;
   const cited = (heading ? heading[2] ?? "" : raw).replace(/\[S(\d+)\]/gu, marker => references.some(r => "[" + r.label + "]" === marker) ? marker : "");
   const body = cited.trim();
   requireCognia(body, "模型没有返回正文，未保存草稿；请重试。", cogniaErrors.model_invalid);

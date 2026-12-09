@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { ActionError, objectLink, type ActionCallContext, type ActionSceneClient, type ActionSceneDefinition, type ActionSceneConfigureOptions, type ActionSceneBinding, type ActionSceneHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type JudgmentRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { FEED_OPEN_OPTION_ID, INBOX_ADMIT_OPTION_ID, SYSTEM_INBOX_ADMIT_FUNCTION_KEY } from "./scene-options.js";
@@ -12,7 +11,7 @@ export const feedCaptureScene: ActionSceneDefinition = {
   trigger: "来源产生或更新消息，或用户要求处理已有消息", scope: "project", subject_kinds: ["feed_item"],
   permissions: ["feed:read", "model:invoke"], configuration_permissions: ["feed:write"],
   event_schema: { type: "object", properties: { item_id: { type: "string", minLength: 1 }, rule_id: { type: "string", minLength: 1 } }, required: ["item_id", "rule_id"] },
-  input_schema: { type: "object", properties: { content: { type: "string", minLength: 1, maxLength: 8000 } }, required: ["content"] },
+  input_schema: { type: "object", properties: { content: { type: "string", minLength: 1 } }, required: ["content"] },
   result_type: "molis.behavior-recommendation.v1",
   default_rule: { function_key: SYSTEM_INBOX_ADMIT_FUNCTION_KEY, name: "是否进 Inbox", instructions: "看这条消息要不要进 Inbox。", subject_kinds: ["feed_item"],
     options: [{ key: INBOX_ADMIT_OPTION_ID, description: "进入 Inbox" }, { key: FEED_OPEN_OPTION_ID, description: "留在 Feed" }] },
@@ -47,12 +46,9 @@ export interface FeedCaptureScenePorts {
   record(item: FeedItemRecord, rule: FeedOutRuleRecord, binding: ActionSceneBinding, result: { status: "ok" | "needs_review"; suggested_behavior_ids: string[]; error_code?: string },
     caller: ActionCallContext, current: boolean): JudgmentRecord | Promise<JudgmentRecord>;
 }
-const FEED_CAPTURE_CONTENT_MAX = 8000;
+// The whole item goes to the rule; only secrets are redacted (C-02).
 export const feedCaptureContent = (item: FeedItemRecord) =>
-  cutHead(
-    redactSecrets([item.title, item.summary, item.body ?? "", ...item.materials.map(material => material.content ?? "")].filter(Boolean).join("\n")),
-    FEED_CAPTURE_CONTENT_MAX,
-  );
+  redactSecrets([item.title, item.summary, item.body ?? "", ...item.materials.map(material => material.content ?? "")].filter(Boolean).join("\n"));
 export function feedCaptureSubjectRevision(item: FeedItemRecord): string {
   return createHash("sha256").update(JSON.stringify([item.revision, feedCaptureContent(item)])).digest("hex");
 }

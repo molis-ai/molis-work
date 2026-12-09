@@ -32,6 +32,9 @@ test("PWA-155 Images' tasks report to the Assistant: a running generation, and o
     ["failed", "failed", "assistant", "没有生成出来", [uiText.text("images.failure.no_image")], []],
   ]);
   assert.equal(tasks[1]!.updated_at, ago(60_000), "an ended row is dated by when it ended: its report key is that end");
+  // Decision 91: the row's title is the person's whole prompt; the panel shortens it in display.
+  const prompt = "第一行 🟢\n" + "长".repeat(2000);
+  assert.equal(imagesBackgroundTasksOf([job("long", "running", null, { prompt })], NOW).tasks[0]!.title, prompt);
 });
 
 // BL-b32 ①: a failed job stores a reason code, and the reader's language puts it into words: an English reader sees no stored Chinese.

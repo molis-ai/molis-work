@@ -28,10 +28,10 @@ export interface AgentWriteCheckerList {
   checkers: Array<Required<AgentWriteChecker>>;
 }
 
-/** What the person saves for one workspace: the whole list, against the version they read. */
+/** What the person saves for one workspace: the whole list; `expected_version` is optional/informational. */
 export interface AgentWriteCheckerSave {
   workspace_id: string;
-  expected_version: number;
+  expected_version?: number;
   checkers: AgentWriteChecker[];
 }
 
@@ -50,8 +50,8 @@ export interface AgentWriteCheckNote {
 /** Where the lists are kept: one per project and workspace. Only the Agent Host reads and writes it. */
 export interface AgentWriteCheckerStore {
   read(projectId: string, workspaceId: string): Promise<AgentWriteCheckerList>;
-  /** Refused when `expectedVersion` is not the version kept now. */
-  save(projectId: string, workspaceId: string, expectedVersion: number, checkers: Array<Required<AgentWriteChecker>>): Promise<AgentWriteCheckerList>;
+  /** Single-user local save applies directly against the latest stored version; `expectedVersion` is optional/informational. */
+  save(projectId: string, workspaceId: string, expectedVersion: number | undefined, checkers: Array<Required<AgentWriteChecker>>): Promise<AgentWriteCheckerList>;
 }
 
 const text = (max: number) => ({ type: "string", minLength: 1, maxLength: max, pattern: "^[^\\u0000-\\u001f]+$" }) as const;
@@ -83,9 +83,9 @@ export const agentWriteCheckerActions = {
   } as ActionDefinition<Record<string, never>, { lists: AgentWriteCheckerList[] }>,
   save: {
     capability_id: "agent.write_checkers.save", operation: "command",
-    action: { title: "保存写后检查器", description: "替换一个已授权工作区的整份写后检查器清单；带上读取时的版本，版本过时就不保存", kind: "operation", effect: "local_write", scope: "project",
+    action: { title: "保存写后检查器", description: "替换一个已授权工作区的整份写后检查器清单；单机保存按最新状态直接生效，可选 expected_version 仅作观察信息", kind: "operation", effect: "local_write", scope: "project",
       audiences: ["user"], permissions: ["projects:settings"], subject_kinds: ["project"],
-      input_schema: { type: "object", required: ["workspace_id", "expected_version", "checkers"], properties: {
+      input_schema: { type: "object", required: ["workspace_id", "checkers"], properties: {
         workspace_id: workspaceId, expected_version: { type: "integer", minimum: 0 }, checkers: { type: "array", maxItems: 20, items: checker } } },
       output_schema: list },
   } as ActionDefinition<AgentWriteCheckerSave, AgentWriteCheckerList>,

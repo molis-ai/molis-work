@@ -77,7 +77,7 @@ export function checkMaterials(value: unknown): AssistantMaterial[] {
         throw assistantErrors.invalid(`第 ${index + 1} 份材料格式无效`);
       }
       const capability = { capability_id: cutHead(cap.capability_id, 200), provider_id: cutHead(cap.provider_id, 200), title: cutHead(cap.title, 200) };
-      return { material_id: cutHead(String(item.material_id || `m${index + 1}`), 80), kind: "capability" as const, title: `用：${capability.title}`, explicit: true, capability,
+      return { material_id: cutHead(String(item.material_id || `m${index + 1}`), 80), kind: "capability" as const, title: capability.title, explicit: true, capability,
         text: `用户指定这一轮用这个能力：「${capability.title}」（capability_id ${capability.capability_id}，provider_id ${capability.provider_id}）。先用 find-capabilities 核对它的参数再用；会改变数据的照常请用户确认；它现在不可用就如实说明，不要换别的能力。` };
     }
     // An image the person added: only the reference the platform gave when it kept the picture as a conversation attachment.
@@ -104,7 +104,7 @@ export function checkMaterials(value: unknown): AssistantMaterial[] {
       if (item.kind !== "object" || !item.object || !reference) throw assistantErrors.invalid(`第 ${index + 1} 份材料格式无效`);
       return { material_id: cutHead(String(item.material_id || `m${index + 1}`), 80), kind: "object" as const, title: cutHead(item.title, 200), explicit: true, reference,
         object: { kind: String(item.object.kind).slice(0, 80), id: cutHead(String(item.object.id), 200), ...(item.object.title ? { title: cutHead(String(item.object.title), 200) } : {}) },
-        ...(item.source ? { source: { surface: cutHead(String(item.source.surface), 80), ...(item.source.plugin_id ? { plugin_id: cutHead(String(item.source.plugin_id), 120) } : {}), ...(item.source.title ? { title: cutHead(String(item.source.title), 200) } : {}) } } : {}),
+        ...(item.source ? { source: { surface: cutHead(String(item.source.surface), 80), ...(item.source.plugin_id ? { plugin_id: String(item.source.plugin_id) } : {}), ...(item.source.title ? { title: cutHead(String(item.source.title), 200) } : {}) } } : {}),
         ...(typeof item.text === "string" ? { text: cutHead(item.text, 600) } : {}) };
     }
     // Text the page brings itself: the same one rule as every other way in, whichever page sent it, then counted as far as it goes.
@@ -112,7 +112,7 @@ export function checkMaterials(value: unknown): AssistantMaterial[] {
     total += brought?.text.length ?? 0;
     if (total > MAX_MATERIAL_TEXT) throw assistantErrors.invalid("材料正文合计过长，请只带需要的片段");
     return { material_id: cutHead(String(item.material_id || `m${index + 1}`), 80), kind: item.kind, title: brought?.title ?? cutHead(item.title, 200), explicit: item.explicit,
-      ...(item.source ? { source: { surface: cutHead(String(item.source.surface), 80), ...(item.source.plugin_id ? { plugin_id: cutHead(String(item.source.plugin_id), 120) } : {}), ...(item.source.title ? { title: cutHead(String(item.source.title), 200) } : {}) } } : {}),
+      ...(item.source ? { source: { surface: cutHead(String(item.source.surface), 80), ...(item.source.plugin_id ? { plugin_id: String(item.source.plugin_id) } : {}), ...(item.source.title ? { title: cutHead(String(item.source.title), 200) } : {}) } } : {}),
       ...(item.object ? { object: { kind: String(item.object.kind).slice(0, 80), id: cutHead(String(item.object.id), 200), ...(item.object.version !== undefined ? { version: item.object.version } : {}), ...(item.object.title ? { title: cutHead(String(item.object.title), 200) } : {}) } } : {}),
       ...(brought ? { text: brought.text } : {}), ...(item.draft ? { draft: true } : {}) };
   });

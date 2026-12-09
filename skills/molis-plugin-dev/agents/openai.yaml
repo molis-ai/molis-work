@@ -1,4 +1,0 @@
-interface:
-  display_name: "Molis Work Plugin Dev"
-  short_description: "Build Molis Work plugins end to end: objects and moments, Manifest, stage/island UI, HTTP, client, Host wiring, MCP, events, ports, integrations, sync, and CLI"
-  default_prompt: "Use $molis-plugin-dev to design or implement this Molis Work plugin end to end."

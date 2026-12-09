@@ -86,13 +86,17 @@ test("APR-11/13: current work chooses one source, stronger modes survive revoke 
   f.store.assertCurrent(subject, renewed.epoch, change(renewed));
 });
 
-test("H1/APR-11: stale or widened narrowing cannot restore a removed row; reinstall keeps stable delegation key", async () => {
+test("H1/APR-11: stale or widened narrowing cannot restore a removed row, while stale strict narrowing succeeds and grant retains CAS; reinstall keeps stable delegation key", async () => {
   const f = fixture(), original = await f.store.grant(subject, grant(), control);
   const fewer = [{ ...scope, operations: [scope.operations[0]!] }];
   const narrow = await f.store.narrow(subject, change(original), { mode: "automatic", scopes: fewer, expires_at: null }, control);
-  await assert.rejects(f.store.narrow(subject, change(original), { mode: "automatic", scopes: [scope], expires_at: null }, control), /授权已变化/);
+  // Stale grant MUST still be refused (whitelisted permission-grant CAS, Decision 88 / P1-06).
+  await assert.rejects(f.store.grant(subject, grant(0), control), /授权已变化/);
+  // Stale narrowing cannot widen or restore a removed row (`delegationScopesNarrow` checks against live state).
+  await assert.rejects(f.store.narrow(subject, change(original), { mode: "automatic", scopes: [scope], expires_at: null }, control), /只能收窄/);
   await assert.rejects(f.store.narrow(subject, change(narrow), { mode: "automatic", scopes: [scope], expires_at: null }, control), /只能收窄/);
-  const confirm = await f.store.narrow(subject, change(narrow), { mode: "confirm", scopes: fewer, expires_at: null }, control);
+  // Stale strict narrowing (tightening mode/scopes) succeeds without being bounced by stale storage_version (P1-06).
+  const confirm = await f.store.narrow(subject, change(original), { mode: "confirm", scopes: fewer, expires_at: null }, control);
   await assert.rejects(f.store.narrow(subject, change(confirm), { mode: "automatic", scopes: fewer, expires_at: null }, control), /只能收窄/);
   assert.equal(f.calls.write, 3, "all refused mutations leave persisted state unchanged");
   assert.equal((await f.restart().permission(subject)).mode, "confirm");

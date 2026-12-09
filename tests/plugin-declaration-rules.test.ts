@@ -318,7 +318,7 @@ const MANIFEST_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unk
   { rule: "conforming methods", manifest: declarationManifest({ methods: [method()] }), expected: "" },
   { rule: "methods that are not a list", manifest: declarationManifest({ methods: {} }), expected: "方法声明必须是列表" },
   { rule: "a method with a bad id", manifest: declarationManifest({ methods: [method({ skill_id: "Bad Id" })] }), expected: "方法声明不合法" },
-  { rule: "a versionless method parses cleanly (Decision 70 / P1-16)", manifest: declarationManifest({ methods: [method({ version: undefined })] }), expected: "" },
+  { rule: "a method with retired version is rejected (User A3 / DOC-05)", manifest: declarationManifest({ methods: [method({ version: 1 })] }), expected: '方法 summarize 不能写 "version"' },
   { rule: "a method twice", manifest: declarationManifest({ methods: [method(), method()] }), expected: "方法重复：summarize" },
   { rule: "a method without a name", manifest: declarationManifest({ methods: [method({ name: " " })] }), expected: "方法 summarize 需要名称（80 字以内）" },
   { rule: "a method with a name over 80 characters", manifest: declarationManifest({ methods: [method({ name: "n".repeat(81) })] }), expected: "方法 summarize 需要名称（80 字以内）" },
@@ -359,7 +359,7 @@ const MANIFEST_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unk
 
 function method(over: Part = {}): Part {
   // C-3: `description` and `applies_to` are required in Manifest methods (SKP-08).
-  return { skill_id: "summarize", version: 1, name: "Summarize", summary: "Summarizes what the person selected", tools: ["find-capabilities"],
+  return { skill_id: "summarize", name: "Summarize", summary: "Summarizes what the person selected", tools: ["find-capabilities"],
     description: "When the person asks to summarize what they selected", applies_to: "assistant", ...over };
 }
 /** A plugin's own Agent's Skill: the same declaration without what only `methods` write. */
@@ -430,7 +430,7 @@ const AGENT_RULES: ReadonlyArray<{ rule: string; agent: Part; ports?: Part; expe
   { rule: "conforming characters", agent: agentOf({ characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } }), expected: "" },
   { rule: "a compaction prompt that is not declared", agent: agentOf({ compaction: { prompt_id: "nowhere", above_tokens: 1000 } }), expected: "Agent 压缩 Prompt nowhere 未声明" },
   { rule: "a compaction threshold of 0", agent: agentOf({ compaction: { prompt_id: "reader", above_tokens: 0 } }), expected: "Agent 压缩阈值无效" },
-  { rule: "a skill with a bad id", agent: agentOf({ skills: [{ skill_id: "Bad", version: 1, name: "Bad", summary: "x", tools: ["t"] }] }), expected: "Agent 方法声明不合法" },
+  { rule: "a skill with a bad id", agent: agentOf({ skills: [{ skill_id: "Bad", name: "Bad", summary: "x", tools: ["t"] }] }), expected: "Agent 方法声明不合法" },
   { rule: "a skill twice", agent: agentOf({ skills: [agentSkill(), agentSkill()] }), expected: "Agent 方法重复：summarize" },
   { rule: "a skill without tools", agent: agentOf({ skills: [agentSkill({ tools: [] })] }), expected: "Agent 方法 summarize 必须声明可用工具" },
   { rule: "a sub-Agent parent that is not a declared role", agent: withChild({}, { subagents: { parent_role_ids: ["nowhere"], roles: [] } }), expected: "子 Agent 父角色 nowhere 未声明" },

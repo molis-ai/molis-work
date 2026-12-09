@@ -31,7 +31,9 @@ export function projectDatabases(home: string, space?: StorageSpace): readonly s
   if (!entryAt(file)) return [];
   assertPlainDatabaseFiles(file);
   const paths = readSqliteStore(file, db => {
-    if (catalogSchemaVersion(db) !== CATALOG_BASELINE.version) return [];
+    if (catalogSchemaVersion(db) !== CATALOG_BASELINE.version) {
+      throw storageErrors.schema_structure_mismatch("项目目录库结构与当前版本不符，无法读取项目路径", { path: CATALOG });
+    }
     assertCatalogOwner(catalogOwner(db), file);
     if (space && JSON.stringify(readDatabaseSpace(db)) !== JSON.stringify(space)) {
       throw storageErrors.space_ownership_mismatch("目录库的空间与当前 Home 不一致", { path: CATALOG });

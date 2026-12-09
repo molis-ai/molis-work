@@ -30,7 +30,7 @@ const CONNECTOR = "sources:pull_connector", SECRET_VALUE = "fixture-token-value-
 const code = (expected: string) => (error: unknown) => error instanceof ActionError && error.code === expected;
 
 const manifest = {
-  plugin_uuid: PLUGIN, version: "1.0.0", name: "Connector source", kind: "app",
+  plugin_uuid: PLUGIN, name: "Connector source", kind: "app",
   publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [{ permission: CONNECTIONS, reason: "连接服务测试声明" }, { permission: CONNECTOR, reason: "账号来源测试声明" }],
   capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },

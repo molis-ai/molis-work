@@ -363,7 +363,7 @@ test('ASR-02/03 web login binds the installation account and stale browser cooki
     const another=await fetch(origin+'/api/personal/status',{headers:{Cookie:preLoginCookie}});assert.equal((await another.json()).identity,null);
     assert.equal((await(await fetch(origin+'/api/personal/status')).json()).identity,null);
     assert.doesNotMatch(JSON.stringify(await status()),/access_token|refresh_token|synthetic-access|synthetic-refresh/,'account controls never return installation credentials');
-    const legacy=await fetch(origin+'/account',{redirect:'manual'});assert.equal(legacy.status,303);assert.equal(legacy.headers.get('location'),'/');
+    const legacy=await fetch(origin+'/account',{redirect:'manual'});assert.equal(legacy.status,404,'retired /account bookmark redirect removed');
     const prepare=async(intent:'switch'|'logout')=>{
       await status('?page=flow');const start=await post('/api/personal/prepare?action=start&page=flow&intent='+intent);assert.equal(start.status,200);
       const {id}=await start.json();const ack=await post('/api/personal/prepare?action=ack&page=flow&id='+id);assert.equal((await ack.json()).ready,true);return '&page=flow&preparation='+id;
@@ -380,7 +380,7 @@ test('ASR-02/03 web login binds the installation account and stale browser cooki
     const logoutPrepared=await prepare('logout');const logout=await post('/api/personal/logout?returnTo=%2Fprojects%2Fdemo'+logoutPrepared);
     assert.deepEqual(await logout.json(),{signedOut:true,remoteRevoked:true,redirectTo:'/projects/demo'});
     assert.equal((await status()).identity,null);assert.match(logout.headers.get('set-cookie')!,/molis-work-session=;.*Max-Age=0/);
-    const unsafe=await post('/api/personal/local?returnTo=https%3A%2F%2Fevil.test');assert.equal(unsafe.status,400,'ASR-02 an anonymous business workspace is not available');assert.equal(unsafe.headers.get('location'),null);
+    const unsafe=await post('/api/personal/local?returnTo=https%3A%2F%2Fevil.test');assert.equal(unsafe.status,404,'ASR-02 retired /api/personal/local route is not served');assert.equal(unsafe.headers.get('location'),null);
   }finally{
     await new Promise<void>(resolve=>server.close(()=>resolve()));await new Promise<void>(resolve=>upstream.close(()=>resolve()));
     names.forEach((name,i)=>{if(old[i]===undefined)delete process.env[name];else process.env[name]=old[i];});rmSync(home,{recursive:true,force:true});
@@ -395,7 +395,7 @@ test('AC-T5-03 and AC-T5-04: account page reports missing or invalid config and 
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
   const address=server.address();assert.ok(address&&typeof address==='object');const origin=`http://127.0.0.1:${address.port}`;
   try{
-    const account=await fetch(`${origin}/account`,{redirect:'manual'});assert.equal(account.status,303);
+    const account=await fetch(`${origin}/account`,{redirect:'manual'});assert.equal(account.status,404);
     const html=await(await fetch(origin)).text();assert.match(html,/data-account-entry/);assert.match(html,/api\/personal\/login/);assert.doesNotMatch(html,/data-account-link/);
     assert.doesNotMatch(html,/refresh_token|access_token/);
     const expectedStatus={configured:false,identity:null,accountChanged:false,ready:false,switching:false};
@@ -439,18 +439,17 @@ test('ASR-02 first launch shows the login entry and refuses an anonymous busines
   try{
     const first=await fetch(origin+'/?desktop=1',{redirect:'manual'});
     assert.notEqual(first.headers.get('location'),'/welcome?desktop=1');
-    const welcome=await fetch(origin+'/welcome',{redirect:'manual'});assert.equal(welcome.status,303);assert.equal(welcome.headers.get('location'),'/');
+    const welcome=await fetch(origin+'/welcome',{redirect:'manual'});assert.equal(welcome.status,404,'retired /welcome redirect returns 404');
     const html=await(await fetch(origin+'/')).text();assert.match(html,/data-account-entry/);assert.match(html,/api\/personal\/login/);assert.doesNotMatch(html,/data-account-link/);assert.doesNotMatch(html,/欢迎使用 molis-work/);
     const bad=await fetch(origin+'/api/personal/local',{method:'POST',headers:{Origin:'https://attacker.example'},body:'{}'});
     assert.equal(bad.status,403);
     const choice=await fetch(origin+'/api/personal/local?desktop=1',{method:'POST',headers:{Origin:origin,'content-type':'application/json','x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'test-local-choice-001'},body:'{}'});
-    assert.equal(choice.status,400);assert.equal(choice.headers.get('set-cookie'),null);
-    assert.match((await choice.json()).error,/不能切换匿名工作区/);
+    assert.equal(choice.status,404);assert.equal(choice.headers.get('set-cookie'),null);
     const headers={};
     const status=await fetch(origin+'/api/personal/status',{headers});
     assert.deepEqual(await status.json(),{configured:true,identity:null,accountChanged:false,ready:false,switching:false});
     const denied=await fetch(origin+'/api/settings/projects',{headers});assert.equal(denied.status,401,'anonymous installation control never reaches business data');
-    const account=await fetch(origin+'/account',{headers,redirect:'manual'});assert.equal(account.headers.get('location'),'/');
+    const account=await fetch(origin+'/account',{headers,redirect:'manual'});assert.equal(account.status,404);
     assert.equal(existsSync(join(home,'security','secrets.key')),false,'onboarding and local account must not open credentials');
     const next=await fetch(origin+'/',{headers,redirect:'manual'});assert.notEqual(next.headers.get('location'),'/welcome');
     assert.equal(existsSync(join(home,'security','secrets.key')),false,'local use must not create credential material');

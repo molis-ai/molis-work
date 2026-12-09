@@ -63,7 +63,7 @@ const SCHEDULED_OPERATIONS_SCHEMA_SQL = `
 const SCHEDULE_MISSED_RUNS_COLUMNS = `schedule_missed_runs (
     run_id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK (kind IN ('task', 'operation', 'reminder')),
     ref TEXT NOT NULL, title TEXT NOT NULL, due_at TEXT NOT NULL, missed_at TEXT NOT NULL,
-    decision TEXT CHECK (decision IN ('run_now', 'skip')), decided_at TEXT
+    decision TEXT NOT NULL CHECK (decision IN ('run_now', 'skip')), decided_at TEXT NOT NULL
   )`;
 const SCHEDULE_MISSED_RUNS_SCHEMA_SQL = `CREATE TABLE IF NOT EXISTS ${SCHEDULE_MISSED_RUNS_COLUMNS};`;
 

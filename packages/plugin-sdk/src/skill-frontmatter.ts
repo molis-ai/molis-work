@@ -11,14 +11,12 @@ const FIELD = /^([A-Za-z_][A-Za-z0-9_-]*):(?:[ \t]+(.*))?$/u;
 /** The longest `summary`, as `inspectSkillDeclarations` counts it. */
 const SUMMARY_UNITS = 300;
 /** The keys this reading takes. Each is written with underscores, as in the declaration: `argument-hint` is not `argument_hint`. */
-const KEYS = new Set(["name", "version", "summary", "description", "when_to_use", "when_not_to_use", "applies_to", "user_invocable", "argument_hint", "native_only_reason", "tools", "connector_categories"]);
+const KEYS = new Set(["name", "summary", "description", "when_to_use", "when_not_to_use", "applies_to", "user_invocable", "argument_hint", "native_only_reason", "tools", "connector_categories"]);
 
 type Scalar = string | number | boolean;
 type Value = Scalar | Scalar[];
 
 export interface SkillFrontmatterOptions {
-  /** The Skill's version when the caller decides it (an import counts it up, §4.3); otherwise the frontmatter's, else 1. */
-  version?: number;
   /** The files under `references/`, `scripts/`, `assets/`, with their sizes and digests, as the packer measured them. */
   resources?: SkillResourceDeclaration[];
   /**
@@ -45,7 +43,7 @@ export function skillDeclarationFromFrontmatter(markdown: string, options: Skill
   const text = (key: string) => { const value = fields.get(key); return value === undefined ? undefined : typeof value === "string" ? value : String(value); };
   const description = text("description"), summary = text("summary") ?? (description === undefined ? undefined : cutHead(description, SUMMARY_UNITS));
   const declaration: AgentSkillDeclaration = {
-    skill_id, ...(options.version !== undefined ? { version: options.version } : typeof fields.get("version") === "number" ? { version: fields.get("version") as number } : {}), name: skill_id, summary: summary ?? "",
+    skill_id, name: skill_id, summary: summary ?? "",
     tools: listOf(fields.get("tools")) ?? [],
     ...optional("description", description), ...optional("when_to_use", text("when_to_use")), ...optional("when_not_to_use", text("when_not_to_use")),
     ...optional("applies_to", (fields.get("applies_to") as AgentSkillDeclaration["applies_to"]) ?? options.applies_to),

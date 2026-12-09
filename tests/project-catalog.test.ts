@@ -101,6 +101,14 @@ test("opening a future catalog fails without rewriting its schema or project fac
         && error.details?.path === join("projects", "catalog.db"),
     );
 
+    assert.throws(
+      () => projectDatabases(home),
+      (error: unknown) =>
+        error instanceof ActionError
+        && error.code === "storage.schema_structure_mismatch"
+        && error.details?.path === join("projects", "catalog.db"),
+    );
+
     const preserved = openTestSqlite(databasePath, { readonly: true });
     try {
       assert.equal(

@@ -178,7 +178,7 @@ Since `113-2` (decision 70) a check may block a merge only if it holds a `C-01..
 
 Developers and coding agents write code by the Skills and handbooks; when those lag behind the code, old patterns get copied into new code.
 
-- Inventory: the three development Skills (`skills/molis-plugin-dev/`, `skills/molis-design-ui/`, `skills/molis-prologue-ai/`), `AGENTS.md`, [CODE-QUALITY-AND-ANTICORRUPTION.md](../system/CODE-QUALITY-AND-ANTICORRUPTION.md), [DEVELOPMENT-REQUIREMENTS.md](../system/DEVELOPMENT-REQUIREMENTS.md), each package README's development requirements, the `docs/platform/` handbooks and the review prompts in `docs/prompts/`.
+- Inventory: the development Skills (`skills/molis-plugin-dev/`, `skills/molis-prologue-ai/`), `DESIGN.md`, `AGENTS.md`, [CODE-QUALITY-AND-ANTICORRUPTION.md](../system/CODE-QUALITY-AND-ANTICORRUPTION.md), [DEVELOPMENT-REQUIREMENTS.md](../system/DEVELOPMENT-REQUIREMENTS.md), each package README's development requirements, the `docs/platform/` handbooks and the review prompts in `docs/prompts/`.
 - Runtime consumers: Plugin Studio uses the plugin development guidance in its builder prompt; verify changes in the Isolated Test Sandbox.
 - Consistency: interfaces, fields, paths and commands in the Skills exist in the code; examples compile or run; the Skills do not contradict each other.
 - Final rewritten Skills and handbooks are a single English copy; no overturned rule remains.

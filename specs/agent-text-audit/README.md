@@ -92,7 +92,7 @@ What the recheck dropped or found already enforced:
 | Test sleep > 500 ms | Deferred | Three hits to fix first (`plugin-platform-composition.test.ts`, `fixtures/sync-visibility-poll.mjs`, `touch-targets.ts`) |
 | Handler `input as X` | Deferred to its own slice | 230 sites; it needs a typed handler-registration API first |
 | Typed `CustomEvent` dispatcher | Deferred to its own slice | 117 files |
-| `.claude/settings.json` ask/deny rules | Not written | Writing the file was refused in this session. The user adds it or approves it separately |
+| `.claude/settings.json` ask/deny rules | Landed (user approved 2026-12-08) | Deny `pkill`, `killall`, bare `git stash` / `git stash pop`. Ask before `git push`, `gh pr create` / `merge`, `gh release`, version bumps, `vendor/` edits, and any read or write under `~/.molis-work`. This is a supplement only: the red-line text stays in AGENTS.md. `.claude/` is a new root entry, and it is the place Claude Code reads project settings from |
 
 ## Stale citations found (verified)
 

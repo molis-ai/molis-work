@@ -59,7 +59,7 @@ Inbox 通过 `pages.generations.get/list`、`pages.get` 和 `pages.generate` 读
   - 导入、模板选择、命名和确认弹窗复用 `mw-dialog--form`：内容单独滚动，底部操作始终留在弹窗内；长列表、展开预览、错误提示和矮窗口不把按钮推到裁切区域。导入与交互回归见 `tests/pages-actions.e2e.test.ts`。
   - 新建、导入打开和提取返回时，先核对正在编辑的文档与本次编辑状态；新输入通过原版本保存，提取与输入冲突时保留草稿并明确报错，不用返回值确认未显示过的编辑。
   - 不支持的正文结构只读保留；返回、导入打开、发布、提取、导出和打印不把编辑器占位正文写回或当成原文。图片读取、写作候选及卡片浮层属于打开它们的文档；切文档结束这些资源，同文档的延迟图片沿原插入位置映射。
-  - Markdown 与静态 HTML 保留表格单元格的所有段落和任务、日程、引用的可见文字；多篇合成沿现有 1500 个字符的节选范围，材料保留对象、版本与截断标记，成稿说明节选并链接原 Pages。
+  - Markdown 与静态 HTML 保留表格单元格的所有段落和任务、日程、引用的可见文字；多篇合成交给 `pages.generate` 每篇的完整正文（标题与全部文字），材料保留对象与版本，成稿附上全部原文并链接原 Pages；材料合起来超过单文档正文上限（`MAX_BODY_CHARS`）时在调用模型前以 `pages.body_too_large` 拒绝并说明原因。
   - HTTP 的项目由 Host 绑定，query 或 body 声明不同项目会拒绝；`pages.update` 带 `read_version` 与 `edited_blocks`，落后时按块合并而不是被拒。
   - Markdown 转文档正文只经公开动作 `pages.documents.body_from_markdown`（只读转换，输入 `{ markdown }` 至多 1,000,000 字符，输出 `{ body }`，权限 `pages:read`，受众只有 `user`，`subject_kinds: []`，所以不进 MCP 工具名单，Agent 与工作流程也调不到）：宿主的项目引导（`context-onboarding-service.ts`）用它，不 import `blocksFromMarkdown` 或 ProseMirror；转换后超过单文档正文上限（`MAX_BODY_CHARS`，1,500,000 编码字符）返回 `pages.body_too_large`，不截断，调用方按自己的策略（引导是减半重试）处理。
   - 生成按请求保存材料快照；缺模型明确拒绝，不生成占位文稿。
@@ -90,4 +90,4 @@ Inbox 通过 `pages.generations.get/list`、`pages.get` 和 `pages.generate` 读
 
 评论回归：`node scripts/run-tests.mjs tests/pages-comments.test.ts tests/assistant-thread-reply.test.ts`。第二项经过真实 Host/Prologue（本机流式模型夹具）。
 
-评论浏览器控制器位于现有 Pages 编辑器资源包。目录工厂用 getter 提供当前编辑器状态；侧栏文档在挂载前加载同一份已声明的客户端依赖，首次独立打开侧栏也可用。草稿键、所属插件请求、来源检查与上下文 epoch 保持不变（PAS-14）。评论输入框不写 `maxlength`（它按 UTF-16 单元数，🟢 这样的字算两个）：`src/comment-side-client.ts` 的 `input` 处理函数先把草稿按字数封顶在 20000 个字再读它，和动作 schema（`src/comment-actions.ts`）、库（`src/comments-store.ts`）同一个单位，改这个上限三处一起改（RAC-1974～1977）。
+评论浏览器控制器位于现有 Pages 编辑器资源包。目录工厂用 getter 提供当前编辑器状态；侧栏文档在挂载前加载同一份已声明的客户端依赖，首次独立打开侧栏也可用。草稿键、所属插件请求、来源检查与上下文 epoch 保持不变（PAS-14）。评论、块备注与引用的原文按输入原样整段保存，输入框、动作 schema（`src/comment-actions.ts`）和库（`src/comments-store.ts`）都不设字数上限、不截断；只去掉首尾空白。交给助理的评论上下文受宿主 100,000 单位上限约束：正文与较早的讨论各取至多 30,000 单位并标明只取了部分，引用原文不截断，放不下时明确拒绝。

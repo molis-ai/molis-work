@@ -2859,7 +2859,6 @@
     "workbench.context-onboarding-renderer.start-existing-work": "从已有工作开始",
     "workbench.context-onboarding-renderer.start-what-re-working": "从你正在做的事开始。",
     "workbench.context-onboarding-service.part-k-n": " · 第 {k} / {n} 部分",
-    "workbench.context-onboarding-service.project-title": "项目：{title}",
     "workbench.context-onboarding-service.sources": "资料来源",
     "workbench.context-onboarding-service.title-work-summary": "{title} · 工作摘要",
     "workbench.context-onboarding-service.todos-found-while-getting-started": "开始使用时整理的待办",

@@ -38,7 +38,7 @@ const clip = (text: string, size: number) => {
   return cutWithEllipsis(flat, size, { prefixLength: size });
 };
 /**
- * The person's words are never cut (decision 90): a digest quotes a request or supplement whole when it fits, and
+ * The person's words are never cut (decision 91): a digest quotes a request or supplement whole when it fits, and
  * otherwise says where it is whole — in the material every digest round carries (`earlierWordsMaterial`).
  */
 export const EARLIER_WORDS_TITLE = "前面各轮你说过的话（原话全文）";

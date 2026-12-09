@@ -30,7 +30,7 @@ test("摘要有上限：最旧的轮次先缩成一行，再整体从略并写�
   const long = "很长的结论。".repeat(1_000);
   const shortened = codingHistoryDigest(Array.from({ length: 60 }, (_, i) => run(i + 1, { answer: long })), "下一步");
   assert.ok(shortened.length <= 24_000 + 200, `digest stays bounded (${shortened.length})`);
-  // Decision 90: a shortened round points at the person's words, whole in the material, never a cut of them.
+  // Decision 91: a shortened round points at the person's words, whole in the material, never a cut of them.
   assert.match(shortened, /\n\n第 1 轮（已完成）：要求的原话全文在材料「前面各轮你说过的话（原话全文）」里\n\n/, "the oldest round points at its words");
   const words = earlierWordsMaterial(Array.from({ length: 60 }, (_, i) => run(i + 1, { answer: long })))!;
   assert.match(words.text, /## 第 1 轮\n\n要求：\n第 1 个问题/, "the words are in the material whole");

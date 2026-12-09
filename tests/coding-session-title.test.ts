@@ -29,7 +29,7 @@ async function harness(title: string, drafted: string) {
   return { db, sessions, drafts, call };
 }
 
-test("decision 90: an untitled session is named by the model from its first request, which is handed over whole", async () => {
+test("decision 91: an untitled session is named by the model from its first request, which is handed over whole", async () => {
   const { db, sessions, drafts, call } = await harness(DEFAULT_SESSION_TITLE, "修复登录重试导致的测试失败\n（多余的一行）");
   try {
     const named = await call();
@@ -40,7 +40,7 @@ test("decision 90: an untitled session is named by the model from its first requ
   } finally { db.close(); }
 });
 
-test("decision 90: a session the person already named keeps its name and no title is drafted", async () => {
+test("decision 91: a session the person already named keeps its name and no title is drafted", async () => {
   const { db, drafts, call } = await harness("我自己起的名字", "不该用到");
   try {
     assert.equal((await call()).session.title, "我自己起的名字");

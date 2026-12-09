@@ -12,7 +12,7 @@ import { DEFAULT_SESSION_TITLE } from "./session-title.js";
 const titleOf = (text: string) => cutWithEllipsis(text.trim().split("\n")[0]!.replace(/^["'“”「」『』]+|["'“”「」『』]+$/gu, "").trim(), 60, { unit: "characters" });
 
 /**
- * A session still under its untitled marker gets a title the model writes from the person's first request (decision 90):
+ * A session still under its untitled marker gets a title the model writes from the person's first request (decision 91):
  * the request stays whole where it is and is never cut into a title. A session the person already named keeps its name,
  * and so does one renamed while the model wrote. The page asks once the first round has started; a failure leaves the
  * marker, which the person can rename.

@@ -19,7 +19,7 @@ export const COMMIT_DRAFT_ROUNDS = 6;
 const LIMIT = 58_000, PER_FILE = 4_000;
 
 /**
- * The plan, the person's requests, conclusions, and applied diffs. The person's requests go whole (decision 90): past the
+ * The plan, the person's requests, conclusions, and applied diffs. The person's requests go whole (decision 91): past the
  * size the oldest rounds give way first, then the diffs of the round left, never a cut through what the person asked.
  */
 export function commitDraftMaterial(input: { planTitle?: string; rounds: ReadonlyArray<{ number: number; run: CodingRunView; change: CodingChangeSet }> }): string {

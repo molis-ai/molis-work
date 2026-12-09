@@ -18,7 +18,7 @@ export const CODING_HISTORY_SUMMARY = defineInstructionPrompt({
   ...promptBody("coding.history-summary"),
 });
 
-/** A name for a conversation, written by the model: the person's first request stays whole and is never cut into a title (decision 90). */
+/** A name for a conversation, written by the model: the person's first request stays whole and is never cut into a title (decision 91). */
 export const CODING_SESSION_TITLE = defineInstructionPrompt({
   owner_id: OWNER, prompt_id: "coding.session-title", version: 1, title: "会话标题",
   purpose: "根据第一条请求给编码会话起一个可修改的标题，原话不动", used_by: [{ key: "coding.agent-prompt.coding-session-title.used-by-1", fallback: "Coding 会话标题" }],

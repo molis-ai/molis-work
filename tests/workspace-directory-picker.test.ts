@@ -45,6 +45,12 @@ test("W2-18-DIRECTORY-PICKER-01 actual child stdout, cancellation, failure, miss
   assert.equal((await runDirectoryPickerCommand(path.join(tmpdir(), "molis-picker-executable-does-not-exist"), [])).missing, true);
   const timeout = await runDirectoryPickerCommand(process.execPath, ["-e", "setInterval(() => {}, 1000)"], 50);
   assert.equal(timeout.timedOut, true);
+  // D8: default call (timeoutMs omitted) waits until cancelled by signal rather than imposing a 5-minute wall clock.
+  const cancelledSignal = new AbortController();
+  const pendingCancel = runDirectoryPickerCommand(process.execPath, ["-e", "setInterval(() => {}, 1000)"], undefined, cancelledSignal.signal);
+  setTimeout(() => cancelledSignal.abort(new Error("picker cancelled")), 20);
+  const aborted = await pendingCancel;
+  assert.equal(aborted.code, 1);
 });
 
 test("system folder window returns an existing absolute directory and ignores a trailing slash", async () => {

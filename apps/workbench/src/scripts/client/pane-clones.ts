@@ -136,29 +136,8 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
       });
     }
   };
-  function createPaneCloneRetention(placeOf, disposeClone) {
-    const KEPT_PANE_FRAMES = 4;
-    const shown = new WeakMap();
-    let useOrder = 0;
-    return {
-      show(node, plugin, view) {
-        shown.set(node, { plugin, view: view || placeOf(plugin)?.opening_view, lastUse: ++useOrder });
-      },
-      prune(hiddenClones) {
-        if (hiddenClones.length <= KEPT_PANE_FRAMES) return;
-        const ranked = hiddenClones.map(node => {
-          const last = shown.get(node);
-          const keepAlive = !!last && placeOf(last.plugin)?.keep_alive_views.includes(last.view) === true;
-          return { node, keepAlive, lastUse: last?.lastUse ?? 0 };
-        });
-        ranked.sort((a, b) => Number(b.keepAlive) - Number(a.keepAlive) || b.lastUse - a.lastUse)
-          .slice(KEPT_PANE_FRAMES).forEach(({ node }) => disposeClone(node));
-      },
-    };
-  }
-  const paneCloneRetention = createPaneCloneRetention(placeOf, disposeClone);
-  const prunePaneClones = () => {
-    const hiddenClones = [];
+  // Decision 88 / D17: hidden open-tab clones are never evicted on a frame-count cap; only closed tabs are disposed.
+  function prunePaneClones() {
     panesEl.querySelectorAll("[data-tab-pane]").forEach((section) => {
       const pane = paneById(section.dataset.tabPane);
       const activeKey = pane ? paneFrameKey(pane) : null;
@@ -172,15 +151,10 @@ export const TAB_WORKSPACE_CLONES_PART = `  const surfaceTemplates = new Map();
         const isViewClone = tabKey === pane.id + ":view";
         const isActive = Boolean(tabKey && tabKey === activeKey && (!isViewClone || node.dataset.paneKey === activePaneKey));
         const kept = isActive || Boolean(tabKey && (pane.tabs.some((item) => item.id === tabKey) || isViewClone));
-        if (!kept) {
-          disposeClone(node);
-          return;
-        }
-        if (!isActive) hiddenClones.push(node);
+        if (!kept) disposeClone(node);
       });
     });
-    paneCloneRetention.prune(hiddenClones);
-  };
+  }
   const loadArtifactClone = async (surface, itemId) => {
     const routeFn = typeof host.route === "function" ? host.route : (p) => p;
     const base = routeFn("/artifacts");

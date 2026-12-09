@@ -96,6 +96,7 @@ export function shelfStorePorts(store: (localPages?: boolean) => ShelfStore, ava
     clipboardToMaterial: (clipId, control) => store(control?.localPages).clipboardToMaterial(clipId, control),
     deleteClipboard: clipId => store().deleteClipboard(clipId),
     writeCopy: (itemId, text, expectedContentHash) => store().writeCopy(itemId, text, expectedContentHash),
+    findItem: itemId => store().findItem(itemId),
     readFile: itemId => store().readFile(itemId),
   } satisfies ShelfActionPorts & { remember: typeof remember };
 }

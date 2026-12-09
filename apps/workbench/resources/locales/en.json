@@ -7804,7 +7804,6 @@
     "workbench.settings-plugins.library": "Its library",
     "workbench.settings-plugins.files-saved": "Files it saved",
     "workbench.settings-plugins.network-credentials-used": "Network credentials it used",
-    "workbench.settings-plugins.account-connections": "Account connections",
     "workbench.settings-plugins.agree": "Agree",
     "workbench.settings-plugins.agree-detail": "It connects on its own when you open a project; you can revoke it here at any time.",
     "workbench.settings-plugins.agree-q": "Let {plugin} read “{source_port}” from the platform’s {source} service by default?",

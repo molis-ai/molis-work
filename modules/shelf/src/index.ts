@@ -1,4 +1,5 @@
 export { openShelfReplica } from './store.js';
+export type { ShelfGarbageCollectionResult } from './file-gc.js';
 export { SHELF_DOCUMENT_PATH, type ShelfSyncOptions } from './sync-catalog.js';
 export { createShelfSyncContent } from './sync-content.js';
 export { shelfErrors, isShelfFailure, type ShelfFailure } from "./errors.js";

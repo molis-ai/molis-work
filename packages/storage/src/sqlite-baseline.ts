@@ -26,7 +26,6 @@ export interface SqliteBaseline {
 export const storageErrors = defineErrorCodes("storage", {
   space_ownership_mismatch: "forbidden",
   schema_version_mismatch: "invalid",
-  schema_structure_mismatch: "invalid",
 });
 
 /** What a refusal may show about where the store is: never the absolute path. */
@@ -48,9 +47,6 @@ export function sqliteVersionRefusal(path: string, found: number, expected: numb
 
 export const isSqliteVersionRefusal = (error: unknown): error is ActionError =>
   error instanceof ActionError && error.code === "storage.schema_version_mismatch";
-
-export const isSqliteSchemaStructureMismatch = (error: unknown): error is ActionError =>
-  error instanceof ActionError && error.code === "storage.schema_structure_mismatch";
 
 /** Rewrites plain `CREATE TABLE/INDEX/TRIGGER/VIEW` DDL into idempotent `IF NOT EXISTS` form. */
 export function idempotentSqliteSchema(schema: string): string {

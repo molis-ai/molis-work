@@ -145,7 +145,7 @@ Molis Work 直接注册、暂停、恢复和同步公开 RSS/Atom、网页查询
 - Molis Work 是 pull-based 平台：Runtime 自己读取和回传，不由 Molis Work 分发任务；所有 Goal 都走事件入口。
 - 项目默认工作规则属于项目设置，不混在单条 Goal 的完整记录里；单条 Goal 只能增加自己的额外要求。全局设置默认先进入项目，不把 AI Runtime 或 coding 工具当成所有项目的默认语境。
 - V1 不包含云端多租户、复杂权限系统、第三方项目管理同步和完整 Runtime 运维。
-- Actor 身份在 V1 可先采用本地声明身份；更强凭据属于后续能力。
+- 用户身份以中央账号登录为准；各入口的可信调用者身份由宿主注入 `ActionCallContext`，不接受本地自声明身份（[决定 88 补充 A8](specs/slimming-and-unified-permissions/spec.md#ruling-28-supplement)）。
 
 ## Brand Commitments
 

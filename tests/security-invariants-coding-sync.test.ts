@@ -58,12 +58,13 @@ test('S-116 PCSYNC-22/23 Coding saved metadata and complete plans travel through
  assert.throws(()=>f.replicas[0]!.next(),{code:'storage.sync_busy'},'a terminal SDK transition stays pending until its complete history is captured; private cache polling alone adds no portable body');
 });
 
-test('S-116 PCSYNC-12/22 saved input clocks reject old editors after adoption and accepted runs never clear newer typing',async t=>{
+test('S-116 PCSYNC-12/22 saved input clocks advance monotonically after adoption and accepted runs never clear newer typing',async t=>{
  const f=await fixture(t);(await f.create(0));(await f.stores[0]!.inputs.write(noEffect,'session',0,{draft:'First input'}));f.send();
  (await f.stores[1]!.inputs.write(noEffect,'session',1,{draft:'My concurrent typing'}));(await f.stores[0]!.inputs.write(noEffect,'session',1,{draft:'Other device input',question_drafts:{q:'All answer text'}}));const event=f.send(2);
  f.replicas[1]!.resolve(event.key,'remote',2);assert.deepEqual(f.stores[1]!.inputs.read('session'),{draft:'Other device input',question_drafts:{q:'All answer text'},revision:3});
- (await assert.rejects(async ()=>(await f.stores[1]!.inputs.write(noEffect,'session',2,{draft:'Stale text'})),{code:'coding.inputs_changed'}));
- const next=(await f.stores[1]!.inputs.write(noEffect,'session',3,{draft:'Typing after accepted run'}));assert.equal(next.revision,4);
+ // D6 / S-117: local write with a stale premise succeeds LWW, never lowers the high-water mark, and returns previous for undo.
+ const next=(await f.stores[1]!.inputs.write(noEffect,'session',2,{draft:'Typing after accepted run'}));
+ assert.equal(next.revision,4);assert.deepEqual(next.previous,{draft:'Other device input',question_drafts:{q:'All answer text'},revision:3});
  assert.equal((await f.stores[1]!.inputs.clearIfUnchanged(noEffect,'session',3)),false);assert.equal(f.stores[1]!.inputs.read('session').draft,'Typing after accepted run');
  assert.equal((await f.stores[1]!.inputs.clearIfUnchanged(noEffect,'session',4)),true);assert.deepEqual(f.stores[1]!.inputs.read('session'),{draft:'',question_drafts:{q:'All answer text'},revision:5});
 });

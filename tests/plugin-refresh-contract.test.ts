@@ -14,6 +14,8 @@ import { DECLARATION_PLUGIN_ID, declarationManifest } from "./fixtures/declarati
 // SLIM-20 / C-11. Adding either key to the public SDK type makes this constraint fail at compile time.
 type MustBeAbsent<Keys extends never> = Keys;
 export type InvalidationScopeComesFromTheCaller = MustBeAbsent<Extract<"plugin_uuid" | "partition_id", keyof InvalidateTarget>>;
+// Decision 88 / D10: `refreshShell` is removed from `UiPageView`; plugins refresh via `invalidate(target)` and `onRefresh`.
+export type RefreshShellRemovedFromUiPageView = MustBeAbsent<Extract<"refreshShell", keyof UiPluginClientHost["view"]>>;
 
 // SLIM-20: both the subscription and its handler are required on the public refresh port.
 type WithRefreshHandler<Args extends [handler: (event: RefreshEvent) => void | Promise<void>]> = Args;

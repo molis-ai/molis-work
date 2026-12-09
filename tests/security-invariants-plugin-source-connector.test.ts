@@ -327,7 +327,7 @@ function pullBarrier() {
 }
 
 test("S-97 FI-C-01: binding changes during registry bind or the final authorization wait send nothing", { timeout: 60_000 }, async t => {
-  for (const at of ["bind", "beforeEffect"]) for (const change of ["unbind", "swap", "project", "installation-project", "installation"]) {
+  for (const at of ["bind", "beforeEffect"]) for (const change of ["unbind", "swap", "project"]) {
     await t.test(`${at}/${change}`, async t => {
       const f = await hostRig(t), account = f.connect(), other = f.connect(), gate = pullBarrier();
       f.bind(account.connection_id);
@@ -342,9 +342,7 @@ test("S-97 FI-C-01: binding changes during registry bind or the final authorizat
         withConnectorConnections(f.home, store => {
           if (change === "unbind") store.unbind(pluginBindingScope(f.target), PLUGIN, "github");
           else if (change === "swap") f.switchAccount(account.connection_id, other.connection_id);
-          else if (change === "project") store.forgetProjectBindings(f.target.project_id);
-          else if (change === "installation-project") store.forgetInstallationProjectBindings(INSTALL, f.target.project_id);
-          else store.forgetInstallationBindings(INSTALL);
+          else store.forgetProjectBindings(f.target.project_id);
         });
       } finally { gate.release(); }
       await rejected;

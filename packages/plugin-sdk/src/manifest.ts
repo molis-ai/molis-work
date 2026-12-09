@@ -32,6 +32,7 @@ import { pageRouteProblems } from "./page-routes.js";
 import { subjectContextProblems } from "./subject-context.js";
 import { settingsReadActions, stageDataPlacementProblems, uiIconDeclarationProblems, viewPlacementProblems } from "./view-placement-declarations.js";
 import { fileHandlerDeclarationProblems } from "./file-handler-declarations.js";
+import { observationDeclarationProblems } from "./observation-declarations.js";
 import { isPluginUuid } from "./plugin-uuid.js";
 import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { partitionDeclarationProblems } from "./partition-declarations.js";
@@ -233,6 +234,7 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   problems.push(...uiIconDeclarationProblems(ui.icon, "ui.icon"));
   problems.push(...inspectViewDeclarations(parsed, ui));
   problems.push(...fileHandlerDeclarationProblems(parsed));
+  problems.push(...observationDeclarationProblems(parsed));
   problems.push(...pageRouteProblems(parsed));
   problems.push(...subjectContextProblems(parsed));
   problems.push(...localeDeclarationProblems(parsed));

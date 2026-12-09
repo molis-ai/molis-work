@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { applySqliteBaseline, describeSqliteSchema, HOME_BLOCKS, homeDatabaseMismatch, homeSqlitePath, readDatabaseSpace, ensureStorageSpace, releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, describeSqliteSchema, homeSqlitePath, readDatabaseSpace, ensureStorageSpace, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import { openCharacters } from "@molis-ai/molis-work-module-characters";
 import { cogniaManifest } from "@molis-ai/molis-work-plugin-cognia";
-import { HomeConsentLedger, MolisWorkLocalHost, MolisWorkProjectCatalog, homeStores, openHomePluginStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host";
+import { HOME_DATABASE_TABLES, HomeConsentLedger, MolisWorkLocalHost, MolisWorkProjectCatalog, homeStores, openHomePluginStore, readHomePluginInstallations } from "@molis-ai/molis-work-app-local-host";
 
 const shape = (sql: string) => { const db = new DatabaseSync(":memory:"); try { db.exec(sql); return describeSqliteSchema(db); } finally { db.close(); } };
 const libraries = homeStores().stores.flatMap(store => store.library ? [[store.path, store.library.baseline] as const] : []);
@@ -35,14 +35,23 @@ for (const [name, baseline] of libraries) {
   });
 }
 
-// Listing home.db tables opens nothing (113-4 lazy opening), so a wrong entry in the Host's list no longer fails the Host's import: this works
-// the whole list out, as the first backup or open would, and any refusal (a name two owners take, a statement that cannot run twice or makes
-// no table) fails here instead.
-test("SLIM-05 113-4② every table in the Host's HOME_DATABASE_TABLES, in every block, works out without a refusal", () => {
-  const db = new DatabaseSync(":memory:");
-  try {
-    for (const block of HOME_BLOCKS) assert.equal(homeDatabaseMismatch(block, db), undefined, block);
-  } finally { db.close(); }
+// Listing home.db tables opens nothing (113-4 lazy opening), so every entry in HOME_DATABASE_TABLES is validated and
+// created idempotently here against a real temporary Home without any :memory: schema comparison (D7 / data-05).
+test("SLIM-05 D7 every table in the Host's HOME_DATABASE_TABLES, in every block, initializes cleanly and idempotently", t => {
+  const home = mkdtempSync(join(tmpdir(), "home-database-tables-"));
+  t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
+  for (const tables of HOME_DATABASE_TABLES) {
+    withHomeDatabase(home, tables, ({ reader }) => {
+      assert.equal(reader.prepare("PRAGMA integrity_check").get()!.integrity_check, "ok", `${tables.owner} (${tables.block})`);
+    });
+  }
+  // Reopening every block after release stays idempotent with zero errors.
+  releaseHeldHomeSqlite(home);
+  for (const tables of HOME_DATABASE_TABLES) {
+    withHomeDatabase(home, tables, ({ reader }) => {
+      assert.ok(Object.keys(describeSqliteSchema(reader).tables).length > 0, `${tables.owner} (${tables.block})`);
+    });
+  }
 });
 
 // RAC-44 (library version and shape kept when Cognia moved to a Home Runtime): since batch 108 Cognia's library lives in each partition

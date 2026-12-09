@@ -37,6 +37,7 @@ export const jellyCollection: PluginSyncCollectionDefinition = {
       apply(key, value) {
         const { kind, id } = parse(key), table = JELLY_TABLES[kind];
         if (value === null) {
+          if (kind === "item") db.prepare("DELETE FROM jelly_item_creations WHERE item_id = ?").run(id);
           db.prepare(`DELETE FROM ${table} WHERE id = ?`).run(id);
           updateJellyOverview(overview, kind, id, null);
           return;

@@ -1,16 +1,54 @@
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import type { PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ShelfAdmitInput } from "./contract.js";
 import { newId, now, saveCatalog, sha256, type CatalogFile, type StoredItem } from "./catalog.js";
 import { readLocalShelfCatalog } from './files-catalog.js';
+import { shelfErrors } from "./errors.js";
 import { classify, mimeFor, previewFor } from "./item-names.js";
 import { SAMPLE_PDF_TEXT, createExtractablePdf } from "./pdf.js";
 
 export const SAMPLE_NAME = "试用示例.pdf";
 
-/** Writes the copy and puts its row first in the catalog, saved by the same write. */
+/** Writes the copy (or stores a reference-only row for oversized files, D12) and puts its row first in the catalog. */
 export function shelveItem(writer: PluginOwnerFilesWriter, catalog: CatalogFile, input: ShelfAdmitInput, filename: string, bytes: Buffer, preparedPreview?: string | null): StoredItem {
   const kind = classify(filename, input.mime ?? "");
   const itemId = newId("item");
+  const sensitive = input.sensitive === true || isCredentialPath(filename);
+  const referenceOnly = input.reference_only === true;
+  if (referenceOnly) {
+    const sizeBytes = input.size_bytes;
+    if (typeof sizeBytes !== "number" || !Number.isSafeInteger(sizeBytes) || sizeBytes <= 0) {
+      throw shelfErrors.invalid("仅引用材料缺少有效的文件大小");
+    }
+    const item: StoredItem = {
+      item_id: itemId,
+      ...(input.artifact_source ? { artifact_source: structuredClone(input.artifact_source) } : {}),
+      group: "material",
+      kind,
+      name: filename,
+      relative_path: "",
+      mime: input.mime || mimeFor(kind, filename),
+      size_bytes: sizeBytes,
+      origin_hash: "",
+      copy_hash: "",
+      origin_realpath: null,
+      hidden: false,
+      created_at: now(),
+      source_item_id: null,
+      source_item_ids: [],
+      job_id: null,
+      preview_text: null,
+      status: "done",
+      failure_reason: null,
+      children: [],
+      reference_only: true,
+      ...(sensitive ? { sensitive: true } : {}),
+    };
+    catalog.items.unshift(item);
+    catalog.seeded_sample = true;
+    saveCatalog(writer, catalog);
+    return item;
+  }
   const relative = `files/${itemId}/${filename}`;
   writer.writeFile(relative, bytes, "create");
   const item: StoredItem = {
@@ -30,10 +68,11 @@ export function shelveItem(writer: PluginOwnerFilesWriter, catalog: CatalogFile,
     source_item_id: null,
     source_item_ids: [],
     job_id: null,
-    preview_text: preparedPreview ?? previewFor(kind, bytes),
+    preview_text: sensitive ? null : (preparedPreview ?? previewFor(kind, bytes)),
     status: "done",
     failure_reason: null,
     children: [],
+    ...(sensitive ? { sensitive: true } : {}),
   };
   catalog.items.unshift(item);
   catalog.seeded_sample = true;

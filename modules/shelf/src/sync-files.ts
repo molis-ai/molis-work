@@ -16,8 +16,12 @@ export function shelfPortableBytes(file: ShelfPortableFile): Buffer {
   if (bytes.byteLength !== file.size || shelfFileDigest(bytes) !== file.digest) throw shelfErrors.hash_changed('Shelf 文件字节摘要不匹配，原内容已保留');
   return bytes;
 }
-export function readShelfPortableFiles(port: Files, relative: string, record: ShelfPortableRecord): ShelfPortableFile[] {
-  if (!relative) { if (record.copy_hash !== '' || record.size_bytes !== 0) throw shelfErrors.invalid_file('Shelf 材料缺少原文件定位'); return []; }
+export function readShelfPortableFiles(port: Files, relative: string, record: ShelfPortableRecord & { reference_only?: boolean }): ShelfPortableFile[] {
+  if (!relative) {
+    if (record.reference_only === true && record.copy_hash === '') return [];
+    if (record.copy_hash !== '' || record.size_bytes !== 0) throw shelfErrors.invalid_file('Shelf 材料缺少原文件定位');
+    return [];
+  }
   const entries = record.kind === 'folder' ? record.children.map(child=>({ relative: child.relative, source: path.join(relative,child.relative), size: child.size_bytes }))
     : [{ relative: record.name, source: relative, size: record.size_bytes }];
   const files = entries.map(entry => {

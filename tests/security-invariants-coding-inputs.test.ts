@@ -10,30 +10,36 @@ const data=<T>(result:Awaited<ReturnType<Fixture['call']>>):T=>{assert.equal(res
 const configuration={intent:'discuss',workspace_id:'work',provider_id:'fixture',model_id:'fixture'};
 type Saved={draft:string;question_drafts:Record<string,unknown>;input_revision:number;configuration:unknown};
 
-// S-117, PCS-S6: the normal Action/HTTP path refuses missing or old premises before changing other preferences.
-test('Coding input edits require the original revision and preserve independent settings on refusal',async t=>{
+// S-117 (Decision 88 / Ruling 28 D6): local draft saves use last-write-wins with previous_inputs for undo,
+// while invalid payloads/revisions are rejected cleanly before changing other preferences.
+test('Coding local draft saves use last-write-wins with undo and preserve independent settings on invalid input',async t=>{
  const fixture=await codingSdkRuntime(t);await fixture.create('A');
  const url='/sessions/A',questions={question:{answers:[{question:1,indexes:[2]}]}};
  assert.equal(data<Saved>(await fixture.call(url)).input_revision,0);
- for(const expected of [undefined,1]){
-  const refused=await fixture.call(url,{draft:'unaccepted',configuration,...(expected===undefined?{}:{expected_input_revision:expected})},'PATCH');
-  assert.equal(refused?.status,409);assert.equal((refused!.body as {code:string}).code,'coding.inputs_changed');
- }
- for(const expected of [-1,0.5])assert.equal((await fixture.call(url,{draft:'invalid premise',expected_input_revision:expected},'PATCH'))?.status,400);
+ for(const expected of [-1,0.5])assert.equal((await fixture.call(url,{draft:'invalid premise',configuration,expected_input_revision:expected},'PATCH'))?.status,400);
  const untouched=data<Saved>(await fixture.call(url));assert.equal(untouched.draft,'');assert.equal(untouched.configuration,null);
- const saved=data<{input_revision:number}>(await fixture.call(url,{draft:'original',question_drafts:questions,configuration,expected_input_revision:0},'PATCH'));
+ // Saving without expected_input_revision succeeds directly (no single-user CAS gate).
+ const saved=data<{input_revision:number;previous_inputs?:{draft:string;question_drafts:Record<string,unknown>;revision:number}}>(await fixture.call(url,{draft:'original',question_drafts:questions,configuration},'PATCH'));
  assert.equal(saved.input_revision,1);
+ assert.deepEqual(saved.previous_inputs,{draft:'',question_drafts:{},revision:0});
  const invalid=await fixture.call(url,{draft:'must not write',question_drafts:[],expected_input_revision:1},'PATCH');assert.equal(invalid?.status,400);
  for(const bad of [{mcp_sources:[{}]},{mcp_tools:[{}]},{mcp_tools:[{server:'s',tool:'t',version:'v'}]},{skills:[{}]},{budget:{tokens:1}},{title:''}]){
   const refused=await fixture.call(url,{draft:'invalid mixed request',expected_input_revision:1,configuration:{...configuration,intent:'execute'},...bad},'PATCH');
   assert.equal(refused?.status,400,JSON.stringify(refused));
   const after=data<Saved>(await fixture.call(url));assert.equal(after.draft,'original');assert.equal(after.input_revision,1);assert.deepEqual(after.configuration,configuration);
  }
- const stale=await fixture.call(url,{draft:'old editor',question_drafts:{},configuration:{...configuration,intent:'execute'},expected_input_revision:0},'PATCH');assert.equal(stale?.status,409);
- const retained=data<Saved>(await fixture.call(url));assert.equal(retained.draft,'original');assert.deepEqual(retained.question_drafts,questions);assert.deepEqual(retained.configuration,configuration);
- assert.equal(data<{input_revision:number}>(await fixture.call(url,{draft:'original',question_drafts:questions,expected_input_revision:1},'PATCH')).input_revision,1);
- assert.equal(data<{input_revision:number}>(await fixture.call(url,{title:'rename only'},'PATCH')).input_revision,1);
- assert.equal(data<{input_revision:number}>(await fixture.call(url,{draft:'',expected_input_revision:1},'PATCH')).input_revision,2);
+ // A save carrying a stale expected_input_revision succeeds LWW, monotonically advances input_revision, and returns previous_inputs for one-click undo.
+ const overwritten=data<{input_revision:number;previous_inputs?:{draft:string;question_drafts:Record<string,unknown>;revision:number}}>(await fixture.call(url,{draft:'later editor',question_drafts:{},configuration:{...configuration,intent:'execute'},expected_input_revision:0},'PATCH'));
+ assert.equal(overwritten.input_revision,2);
+ assert.deepEqual(overwritten.previous_inputs,{draft:'original',question_drafts:questions,revision:1});
+ // One-click undo restores the previous draft and question_drafts cleanly.
+ const undone=data<{input_revision:number}>(await fixture.call(url,{draft:overwritten.previous_inputs!.draft,question_drafts:overwritten.previous_inputs!.question_drafts,configuration},'PATCH'));
+ assert.equal(undone.input_revision,3);
+ const restored=data<Saved>(await fixture.call(url));assert.equal(restored.draft,'original');assert.deepEqual(restored.question_drafts,questions);assert.deepEqual(restored.configuration,configuration);
+ const noOp=data<{input_revision:number;previous_inputs?:unknown}>(await fixture.call(url,{draft:'original',question_drafts:questions,expected_input_revision:3},'PATCH'));
+ assert.equal(noOp.input_revision,3);assert.equal(noOp.previous_inputs,undefined);
+ assert.equal(data<{input_revision:number}>(await fixture.call(url,{title:'rename only'},'PATCH')).input_revision,3);
+ assert.equal(data<{input_revision:number}>(await fixture.call(url,{draft:'',expected_input_revision:3},'PATCH')).input_revision,4);
  const empty=data<Saved>(await fixture.call(url));assert.equal(empty.draft,'');assert.deepEqual(empty.question_drafts,questions);
 });
 

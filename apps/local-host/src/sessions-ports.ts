@@ -424,7 +424,7 @@ export function createHostSessionsSuggester(
         const outputSchema = buildSuggestionOutputSchema(input.groups.length, input.projects.length);
         const wrapped = instructed(SESSIONS_SUGGEST, fencedMaterials(input, `MATERIALS_${randomUUID()}`));
         const prompt = resolveModelPrompt(homeDirectory, wrapped, SESSIONS_SUGGEST.prompt_id);
-        // The Host's clock ends only the wait for an answer; the reply is sized by the model's window, not by a number of ours (D-30).
+        // Waits until cancelled by the caller's signal (Decision 88 / D8); the reply is sized by the model's window (D-30).
         const result = await generate(prompt, {
           structured: { mode: "local", name: "session_attribution_suggestions", schema: outputSchema },
           signal, maxOutputTokens: "model-window", beforeDispatch,

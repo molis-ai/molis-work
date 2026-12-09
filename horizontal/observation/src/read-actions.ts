@@ -127,9 +127,15 @@ function toObservationRecord(row: StoredRecordRow): ObservationRecord {
 export interface ReadActionDeps {
   readonly env: ObservationEnvironment;
   readonly writer: ObservationWriter;
-  readonly extraCoverage?: readonly CoveragePlanEntry[];
-  readonly flowOwners?: ReadonlySet<string>;
+  readonly extraCoverage?: readonly CoveragePlanEntry[] | (() => readonly CoveragePlanEntry[]);
+  readonly flowOwners?: ReadonlySet<string> | (() => ReadonlySet<string>);
 }
+
+const resolveExtraCoverage = (value: ReadActionDeps["extraCoverage"]): readonly CoveragePlanEntry[] =>
+  typeof value === "function" ? value() : (value ?? []);
+
+const resolveFlowOwners = (value: ReadActionDeps["flowOwners"]): ReadonlySet<string> | undefined =>
+  typeof value === "function" ? value() : value;
 
 /**
  * Resolve subjects once per call: a page of records often carries the same object more than once,
@@ -221,6 +227,7 @@ export async function handleRecordsQuery(
   const kindFilter = input.kinds && input.kinds.length > 0 ? new Set(input.kinds) : undefined;
   const emptyKinds = input.kinds !== undefined && input.kinds.length === 0;
 
+  const flowOwners = resolveFlowOwners(deps.flowOwners);
   const { collected, recording } = deps.writer.withDatabaseForAction(db => {
     let maxSeenOccurredAt: string | null = null;
     if (input.after_seq !== undefined && input.after_seq > 0) {
@@ -252,7 +259,7 @@ export async function handleRecordsQuery(
             source_class: row.source_class,
             provider_id: row.provider_id,
             ...(operation ? { operation } : {}),
-          }, deps.flowOwners);
+          }, flowOwners);
           const lagLate = Date.parse(row.received_at) - Date.parse(row.occurred_at) > LATE_ARRIVAL_LAG_MS;
           const outOfOrderLate = maxSeenOccurredAt !== null && row.occurred_at < maxSeenOccurredAt;
           if (maxSeenOccurredAt === null || row.occurred_at > maxSeenOccurredAt) maxSeenOccurredAt = row.occurred_at;
@@ -431,6 +438,8 @@ export async function handleCoverageGet(
     return stored;
   });
   const scope = await authorizeObservationScope(deps.env, caller, input);
+  const extraCoverage = resolveExtraCoverage(deps.extraCoverage);
+  const flowOwners = resolveFlowOwners(deps.flowOwners);
   return deps.writer.withDatabaseForAction(db => {
     const covFilter = coverageProjectFilter(scope);
     const recFilter = recordsProjectFilter(scope);
@@ -465,8 +474,8 @@ export async function handleCoverageGet(
       deps.env.platformVersion,
       baselineSince,
       defaultProjectId,
-      deps.extraCoverage,
-      deps.flowOwners,
+      extraCoverage,
+      flowOwners,
     );
 
     const gapWhere: string[] = [];
@@ -490,8 +499,8 @@ export async function handleCoverageGet(
       fact: row.fact,
       entry: row.entry,
       project_id: row.project_id,
-      kind: classifyCoverageKind(row.owner, row.fact, row.entry, deps.flowOwners),
-      scope_group: classifyScopeGroup(row.owner, row.entry, deps.flowOwners),
+      kind: classifyCoverageKind(row.owner, row.fact, row.entry, flowOwners),
+      scope_group: classifyScopeGroup(row.owner, row.entry, flowOwners),
       state: row.state,
       started_at: row.started_at,
       ended_at: row.ended_at,

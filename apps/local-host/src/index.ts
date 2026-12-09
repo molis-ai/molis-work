@@ -376,6 +376,14 @@ export { ComputerDesk } from "./computer/computer-desk.js";
 export { ComputerSettings } from "./computer/computer-settings.js";
 export { listVerifiableComputerApps, type DiscoveredComputerApp } from "./computer/computer-apps.js";
 export { ComputerDriver, type DeskContext } from "./computer/computer-driver.js";
+export {
+  createDesktopActionRiskAssessor,
+  parseDesktopActionRiskVerdict,
+  preAssessDesktopAction,
+  type DesktopActionRiskAssessor,
+  type DesktopActionRiskInput,
+  type DesktopActionRiskResult,
+} from "./computer/computer-action-risk.js";
 export { HelperConnection } from "./computer/helper-connection.js";
 export { BrowserHost } from "./browser/browser-host.js";
 export { createBrowserSurfaceDriver } from "./browser/surface-driver.js";
@@ -431,7 +439,7 @@ export { directoryForHome, type DirectoryGrantService } from "./plugin-directory
 export { DIRECTORY_READ_PERMISSION } from "./plugin-service-permissions.js";
 export {
   createVcsInstall, createVcsReadClient, createVcsWriteClient, pluginVcsFor, pluginVcsInstall, spawnVcsProcess, vcsEnvironment,
-  VCS_GIT_MINIMUM, VCS_OUTPUT_LIMIT, VCS_READ_TIMEOUT_MS, VCS_WRITE_TIMEOUT_MS,
+  VCS_GIT_MINIMUM, VCS_OUTPUT_LIMIT,
   type VcsDirectoryPort, type VcsInstall, type VcsInstallOptions, type VcsProcessPort, type VcsProcessRequest, type VcsProcessResult, type VcsReadCall,
   type VcsReviewBinding, type VcsSourceRunCaller, type VcsSourceRunPort, type VcsWriteClientInput,
 } from "./plugin-vcs-service.js";
@@ -481,7 +489,7 @@ export { HostPresence, currentHostPresence, PRESENCE_HEARTBEAT_MS, PRESENCE_SLEE
 export { attachHostPresence, DEFAULT_HOST_PORT, homeHostUrl, HOST_CANDIDATE_PORTS, isLoopbackPortAvailable, readHostEndpoint, removeHostEndpoint, selectAvailableHostPort, SPARE_HOST_PORT_MAX, SPARE_HOST_PORT_MIN, writeHostEndpoint } from "./host-endpoint.js";
 export { residentHostAddress } from "./resident-host-request.js";
 export { webEntryDoor, webEntryProvider, type WebEntryDoor, type WebEntryCall } from "./web-entry-actions.js";
-export { createHostObservation, observationPluginDataCleared, type HostObservation } from "./observation-host.js";
+export { createHostObservation, observationPluginDataCleared, runtimeObservationCoverage, type HostObservation } from "./observation-host.js";
 export { dueWakeupRecord, partitionLifecycleRecords, pluginStartNotices } from "./partition-observation.js";
 export { registerEvaluationReplayScenario, type HostEvaluationOwner } from "./evaluation-host.js";
 export type { GrantChangedBy } from "./observation-grants.js";

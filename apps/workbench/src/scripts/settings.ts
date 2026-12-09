@@ -223,8 +223,11 @@ export const SETTINGS_PLUGIN_FRAME_CLIENT_SCRIPT = `
           if (prev) { mountedByRoot.delete(frameRoot); prev.dispose(); }
           frameRoot.querySelectorAll(":scope > iframe[data-plugin-frame]").forEach(node => node.remove());
           frameRoot.removeAttribute("data-ui-client-state");
+          const source = frameRoot.dataset.pluginPageSource;
           const id = frameRoot.dataset.pluginClient || frameRoot.dataset.settingsSurface || "";
-          const base = packs[id] || { id, plugin_id: frameRoot.dataset.pluginOwner || "", bundle: id, assets: [] };
+          const base = source
+            ? { id: frameRoot.dataset.settingsSurface || id, plugin_id: frameRoot.dataset.installedPlugin || frameRoot.dataset.pluginOwner || "", bundle: "installed-plugin", assets: [], projection: source }
+            : packs[id] || { id, plugin_id: frameRoot.dataset.pluginOwner || "", bundle: id, assets: [] };
           const pack = frameRoot.dataset.pluginStatic === "true" ? { ...base, static: true } : base;
           const prefix = frameRoot.dataset.settingsRoutePrefix || "";
           let rootScope = null;

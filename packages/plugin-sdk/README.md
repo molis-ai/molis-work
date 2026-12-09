@@ -51,7 +51,7 @@
 
 ## 设置
 
-插件设置页优先通过 Manifest 的 `settings_entries` 声明可序列化条目，并注册对应的 `settings.read` / `settings.write` 动作（合同见 `@molis-ai/molis-work-contracts/platform/settings`）；写入动作携带 `request_id` 并在事务内回读生效值。需要自定义交互时可声明 `slot: "settings"` 视图。
+插件设置页优先通过 Manifest 的 `settings_entries` 声明可序列化条目，并注册对应的 `settings.read` / `settings.write` 动作（合同见 `@molis-ai/molis-work-contracts/platform/settings`）；写入动作携带 `request_id` 并在事务内回读生效值，采用后写覆盖（`expected_revision` 为可选观察字段，不以单人 CAS 拒写）并返回被覆盖层的原值 `previous` 供一键撤销。需要自定义交互时可声明 `slot: "settings"` 视图。
 
 ## 场景包正文
 
@@ -74,7 +74,7 @@
 
 | 子路径 | 职责与核心导出 |
 | --- | --- |
-| `.`（[src/index.ts](src/index.ts)） | `definePlugin`、`definePollingIntegrationPlugin`、`parsePluginManifest`、`manifestAdvisories`、`defineAction`、`bindActionHandler`、`defineErrorCodes`、`pageByKey`、`redactSecrets`、`canonicalJsonText`、`objectLink` 等 |
+| `.`（[src/index.ts](src/index.ts)） | `definePlugin`、`definePollingIntegrationPlugin`、`parsePluginManifest`、`manifestAdvisories`、`defineAction`、`bindActionHandler`、`defineErrorCodes`、`pageByKey`、`redactSecrets`、`SECRET_TOKEN_PATTERNS`、`canonicalJsonText`、`objectLink` 等 |
 | `/ui` | 纯字符串 HTML 部件（`icon`、`renderPluginStageShell`、`renderButton`、`renderAlert`、`renderComposer`、`renderPresentationForm` 等）与文字/外观工具（`t`、`say`、`format`、`parseLocalePack`、`resolveManifestText`），零 DOM / Node 依赖 |
 | `/browser` | 零 import 浏览器 DOM 工具（`placeFloating`、`followScroll`、`requiredQuery`、`pluginRequest`、`jsonComparisonText`） |
 | `/page-drafts` | `DraftStore`、`formDraft`、`saveOnDraftFlush`：绑定平台 `host.drafts` 与 `molis-work:draft-flush` 离开前保存流程（10 秒确认机制、仅保存文本草稿、不存密码/隐藏项） |

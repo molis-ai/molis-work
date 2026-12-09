@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { SECRET_TOKEN_PATTERNS } from "@molis-ai/molis-work-plugin-sdk";
 import { readWholeMaterial } from "./material-extraction.js";
 import type { ContextReference, ContextSourceKind, HeldSecretMaterial, ImportFile, SecretSendDecision } from "./context-onboarding-store.js";
 import { diskFull, readStagedFile, stageContextText, stageContextUpload, unreadableReason } from "./context-onboarding-staging.js";
@@ -27,16 +28,7 @@ function secretMaterialKey(kind: ContextSourceKind, filePath: string, sha256: st
 
 const SECRET_FILENAME_RE = /^(?:\.env(?:\.(?!(?:example|sample|template)$).+)?|.*\.(?:pem|key|p12|pfx|keystore|jks)|id_(?:rsa|ed25519|ecdsa|dsa)(?:\.pub)?|credentials.*\.json|service[-_]account.*\.json|client_secret.*\.json|secrets?\..+|(?:.*\b)?(?:tokens?|apikeys?|credentials)(?:[._-][a-z0-9_-]+)*\.(?:json|ya?ml|toml|ini|conf|cfg|properties|txt|env)|.*\.tfstate(?:\..+)?|.*\.tfvars|\.(?:npmrc|netrc|pypirc|pgpass)|auth\.json)$/iu;
 const PEM_KEY_RE = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|$)/gu;
-const KNOWN_TOKEN_PATTERNS: ReadonlyArray<{ label: string; pattern: RegExp }> = [
-  { label: "API_TOKEN", pattern: /\bsk-(?:proj-|ant-|live-|test-)?[A-Za-z0-9_-]{20,}\b/gu },
-  { label: "GITHUB_TOKEN", pattern: /\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/gu },
-  { label: "GITHUB_PAT", pattern: /\bgithub_pat_[A-Za-z0-9_]{24,}\b/gu },
-  { label: "AWS_ACCESS_KEY_ID", pattern: /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/gu },
-  { label: "GOOGLE_API_KEY", pattern: /\bAIza[0-9A-Za-z_-]{32,}\b/gu },
-  { label: "SLACK_TOKEN", pattern: /\bxox[baprs]-[0-9A-Za-z-]{16,}\b/gu },
-  { label: "STRIPE_LIVE_KEY", pattern: /\b(?:rk|pk)_live_[0-9A-Za-z]{20,}\b/gu },
-  { label: "NPM_TOKEN", pattern: /\bnpm_[A-Za-z0-9]{20,}\b/gu },
-];
+const SECRET_TOKEN_REPLACE_RE = new RegExp(SECRET_TOKEN_PATTERNS.map(({ pattern }) => pattern.source).join("|"), "gu");
 const SECRET_ASSIGNMENT_RE = /(?:^|[\s,{:/])["']?([A-Za-z0-9_.-]*(?:API[_-]?KEY|SECRET[_-]?KEY|PRIVATE[_-]?KEY|ENCRYPTION[_-]?KEY|SIGNING[_-]?KEY|MASTER[_-]?KEY|ACCESS[_-]?KEY|CLIENT[_-]?SECRET|WEBHOOK[_-]?SECRET|JWT[_-]?SECRET|SESSION[_-]?SECRET|APP[_-]?SECRET|AUTH[_-]?SECRET|COOKIE[_-]?SECRET|NEXTAUTH[_-]?SECRET|ACCESS[_-]?TOKEN|REFRESH[_-]?TOKEN|AUTH[_-]?TOKEN|BEARER[_-]?TOKEN|SESSION[_-]?TOKEN|BOT[_-]?TOKEN|API[_-]?TOKEN|_authToken|_password|_auth|DATABASE_URL|REDIS_URL|MONGODB_URI|PASSWORD|PASSWD|DB_PASS)|(?:[A-Za-z0-9_.-]+[_.-])?(?:SECRET|PASS(?:WORD)?|TOKEN))["']?\s*(?:=|:)\s*(?:"([^"\r\n]{4,})"|'([^'\r\n]{4,})'|([^\s"',;}{()#]{4,})(?!\s*\())/gimu;
 const CREDENTIAL_URI_RE = /\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|rediss|amqp):\/\/[^:\s/@]+:([^@\s/]{3,})@[^\s"']+/giu;
 const NETRC_PASSWORD_RE = /\bmachine\s+\S+[\s\S]{0,160}?\bpassword\s+([^\s#\r\n]{4,})/giu;
@@ -54,9 +46,8 @@ export function detectMaterialSecret(filePath: string, text: string): { reason: 
   const byName = SECRET_FILENAME_RE.test(filename);
   if (PEM_KEY_RE.test(text)) names.add("PRIVATE_KEY");
   PEM_KEY_RE.lastIndex = 0;
-  for (const { label, pattern } of KNOWN_TOKEN_PATTERNS) {
+  for (const { label, pattern } of SECRET_TOKEN_PATTERNS) {
     if (pattern.test(text)) names.add(label);
-    pattern.lastIndex = 0;
   }
   for (const match of text.matchAll(SECRET_ASSIGNMENT_RE)) {
     const keyName = match[1]?.trim() ?? "";
@@ -90,9 +81,7 @@ export function detectMaterialSecret(filePath: string, text: string): { reason: 
  */
 export function stripMaterialSecrets(text: string): string {
   let out = text.replace(PEM_KEY_RE, "[PRIVATE_KEY_REDACTED]");
-  for (const { pattern } of KNOWN_TOKEN_PATTERNS) {
-    out = out.replace(pattern, "<REDACTED>");
-  }
+  out = out.replace(SECRET_TOKEN_REPLACE_RE, "<REDACTED>");
   out = out.replace(CREDENTIAL_URI_RE, (full, pass: string) => full.replace(`:${pass}@`, ":<REDACTED>@"));
   out = out.replace(/\b(password|account)\s+(?!<REDACTED>)([^\s#\r\n]+)/giu, "$1 <REDACTED>");
   out = out.replace(/^([^:\s#]+:\d+:[^:\s]+:[^:\s]+:)(?!<REDACTED>)([^\r\n#]+)(\s*#.*)?$/gmu, "$1<REDACTED>$3");

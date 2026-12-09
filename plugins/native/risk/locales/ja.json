@@ -162,7 +162,7 @@
     "risk.actions.update.title": "リスクを編集",
     "risk.actions.update.description": "未解決リスクの指定項目を更新します。最後に保存した内容が反映されます。クローズ済みリスクは再開後に編集できます。",
     "risk.actions.status-set.title": "リスクの状態を変更",
-    "risk.actions.status-set.description": "リスクの状態をオープン、緩和中、受容済み、クローズに変更し、メモも残せます。クローズ時は予定された見直しも削除します。",
+    "risk.actions.status-set.description": "リスクの状態をオープン、緩和中、受容済み、クローズに変更し、メモも残せます。クローズ時は予定された見直しタスクと会話履歴も完全に削除され、元に戻せません。",
     "risk.actions.links-add.title": "リスクに対象を関連付ける",
     "risk.actions.links-add.description": "閲覧権限のある項目を存在確認のうえでこのリスクに関連付けます。すでに関連付けられている項目は重複しません。",
     "risk.actions.links-remove.title": "リスクの関連付けを解除",

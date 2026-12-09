@@ -19,6 +19,7 @@ mod personal_session;
 mod runtime;
 mod runtime_env;
 mod selected_file;
+mod sensitive_path;
 #[cfg(target_os = "macos")]
 mod shelf_clipboard_macos;
 #[cfg(target_os = "macos")]
@@ -41,7 +42,7 @@ use std::sync::{
     Mutex,
 };
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tauri::{
     image::Image,
     menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
@@ -89,6 +90,8 @@ impl TrayState {
 
 const APP_OWNED_WEB_FAILURES_BEFORE_RECOVERY: u8 = 2;
 const MANAGED_WEB_FAILURES_BEFORE_FALLBACK: u8 = 10;
+const HEALTH_POLL_BASE_SECS: u64 = 2;
+const HEALTH_RECOVERY_BACKOFF_MAX_SECS: u64 = 60;
 
 /// The menu-bar icon, a template image so it follows the menu bar's light or dark.
 fn menu_bar_icon() -> Image<'static> {
@@ -603,6 +606,34 @@ fn should_attempt_web_recovery(consecutive_failures: u8, owns_web_child: bool) -
     consecutive_failures >= threshold
 }
 
+/// Exponential backoff after failed recovery attempts (`2s -> 4s -> 8s -> 16s -> 32s -> 60s` cap),
+/// resetting immediately to the normal `2s` health poll once the Host is healthy or recovered (`native-06`).
+fn web_health_poll_interval(failed_recoveries: u32) -> Duration {
+    if failed_recoveries == 0 {
+        return Duration::from_secs(HEALTH_POLL_BASE_SECS);
+    }
+    let shift = failed_recoveries.min(5);
+    let secs = HEALTH_POLL_BASE_SECS
+        .saturating_mul(1_u64 << shift)
+        .min(HEALTH_RECOVERY_BACKOFF_MAX_SECS);
+    Duration::from_secs(secs)
+}
+
+fn sleep_unless_shutting_down(state: &WebServiceState, total: Duration) -> bool {
+    let deadline = Instant::now() + total;
+    loop {
+        if state.shutting_down.load(Ordering::Acquire) {
+            return true;
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            return false;
+        }
+        let remaining = deadline.saturating_duration_since(now);
+        thread::sleep(remaining.min(Duration::from_millis(250)));
+    }
+}
+
 fn is_molis_work_web_url(url: &Url) -> bool {
     host_port::is_host_url(url)
 }
@@ -680,16 +711,20 @@ fn start_web_health_monitor(app: tauri::AppHandle, resource_dir: Option<PathBuf>
         .name("molis-work-web-health".into())
         .spawn(move || {
             let mut consecutive_failures = 0_u8;
+            let mut failed_recoveries = 0_u32;
             let log = host_log::path(&web_service::molis_work_home());
             loop {
-                thread::sleep(Duration::from_secs(2));
                 let service_state = app.state::<WebServiceState>();
-                if service_state.shutting_down.load(Ordering::Acquire) {
+                if sleep_unless_shutting_down(
+                    service_state.inner(),
+                    web_health_poll_interval(failed_recoveries),
+                ) {
                     break;
                 }
                 host_log::rotate_if_full(&log, host_log::MAX_BYTES);
                 if web_healthy() {
                     consecutive_failures = 0;
+                    failed_recoveries = 0;
                     continue;
                 }
                 consecutive_failures = consecutive_failures.saturating_add(1);
@@ -711,6 +746,9 @@ fn start_web_health_monitor(app: tauri::AppHandle, resource_dir: Option<PathBuf>
                 });
                 if recovered {
                     consecutive_failures = 0;
+                    failed_recoveries = 0;
+                } else {
+                    failed_recoveries = failed_recoveries.saturating_add(1);
                 }
             }
         });
@@ -805,7 +843,7 @@ fn found_file(
         return None;
     }
     let real = candidate.canonicalize().ok()?;
-    if selected_file::is_blocked_home_path(&real, molis_home) {
+    if sensitive_path::is_sensitive_path(&real, molis_home) {
         return None;
     }
     let name = real
@@ -1712,6 +1750,22 @@ mod tests {
     }
 
     #[test]
+    fn native06_web_health_monitor_backs_off_exponentially_after_failed_recoveries() {
+        use std::time::Duration;
+        assert_eq!(super::web_health_poll_interval(0), Duration::from_secs(2));
+        assert_eq!(super::web_health_poll_interval(1), Duration::from_secs(4));
+        assert_eq!(super::web_health_poll_interval(2), Duration::from_secs(8));
+        assert_eq!(super::web_health_poll_interval(3), Duration::from_secs(16));
+        assert_eq!(super::web_health_poll_interval(4), Duration::from_secs(32));
+        assert_eq!(super::web_health_poll_interval(5), Duration::from_secs(60));
+        assert_eq!(super::web_health_poll_interval(12), Duration::from_secs(60));
+        assert_eq!(
+            super::web_health_poll_interval(u32::MAX),
+            Duration::from_secs(60)
+        );
+    }
+
+    #[test]
     fn desktop_exit_stops_only_the_web_process_owned_by_this_app() {
         let state = WebServiceState::default();
         assert!(!stop_owned_web_service(&state));
@@ -1802,6 +1856,64 @@ mod tests {
             found_file(&root, &molis_home, &root).is_none(),
             "a folder is not a file"
         );
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn p1_19_c03_found_file_blocks_sensitive_credential_paths() {
+        use super::found_file;
+
+        let root = std::env::temp_dir()
+            .canonicalize()
+            .unwrap()
+            .join(format!("molis-found-sensitive-{}", std::process::id()));
+        let molis_home = root.join("molis-home");
+        let ssh_dir = root.join(".ssh");
+        let aws_dir = root.join(".aws");
+        let gnupg_dir = root.join(".gnupg");
+        let project_dir = root.join("project");
+        std::fs::create_dir_all(&molis_home).unwrap();
+        std::fs::create_dir_all(&ssh_dir).unwrap();
+        std::fs::create_dir_all(&aws_dir).unwrap();
+        std::fs::create_dir_all(&gnupg_dir).unwrap();
+        std::fs::create_dir_all(&project_dir).unwrap();
+
+        let blocked = [
+            ssh_dir.join("id_rsa"),
+            ssh_dir.join("id_ed25519"),
+            ssh_dir.join("config"),
+            aws_dir.join("credentials"),
+            gnupg_dir.join("secring.gpg"),
+            project_dir.join(".env"),
+            project_dir.join(".env.local"),
+            project_dir.join("private.pem"),
+            project_dir.join(".npmrc"),
+        ];
+        for path in &blocked {
+            std::fs::write(path, "secret").unwrap();
+            assert!(
+                found_file(path, &molis_home, &root).is_none(),
+                "found_file must block sensitive path: {}",
+                path.display()
+            );
+        }
+
+        let allowed = [
+            project_dir.join(".env.example"),
+            project_dir.join(".env.sample"),
+            project_dir.join(".env.template"),
+            project_dir.join("id_rsa.pub"),
+            project_dir.join("cert.pem"),
+            project_dir.join("notes.md"),
+        ];
+        for path in &allowed {
+            std::fs::write(path, "safe").unwrap();
+            assert!(
+                found_file(path, &molis_home, &root).is_some(),
+                "found_file must allow non-sensitive path: {}",
+                path.display()
+            );
+        }
         std::fs::remove_dir_all(&root).unwrap();
     }
 

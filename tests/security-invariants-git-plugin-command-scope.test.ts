@@ -748,3 +748,29 @@ test("S-53 asking where Git keeps its configuration fails without a temporary di
   const again = await client.run(v.diff);
   assert.equal(again.exit_code, 0, again.stderr);
 });
+
+test("D8 VCS processes run without platform wall-clock timeouts and still terminate immediately on AbortSignal cancellation", async t => {
+  const v = await vetFixture(t);
+  const seen: VcsProcessRequest[] = [];
+  const install = createVcsInstall({
+    plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "i-d8-vcs", project_id: "p1", programs: ["git"], environment: { ...cleanEnv, HOME: v.home },
+    directories: { async workspace() { return { path: v.repo, writable: true }; } },
+    process: request => { seen.push(request); return spawnVcsProcess(request); },
+    assertInstall: () => {},
+  });
+  t.after(() => install.dispose());
+  const bound: VcsReadCall = { project_id: "p1", origin: { kind: "background", entry: "background", actor_id: "plugin:920e5488-c8d1-41dc-a336-5bcfd3581a69", project_id: "p1" },
+    check: () => {}, beforeEffect: async () => {}, open: () => true };
+  const client = createVcsReadClient(install, () => bound);
+  const result = await client.run(v.diff);
+  assert.equal(result.exit_code, 0, result.stderr);
+  assert.ok(seen.length > 0 && seen.every(req => req.timeout_ms === undefined), "no platform 10s/120s timeout_ms is imposed on VCS probes or runs");
+
+  // Cooperative AbortSignal cancellation still terminates a long-running child process cleanly.
+  const cancel = new AbortController();
+  const pending = spawnVcsProcess({
+    program: process.execPath as never, argv: ["-e", "setInterval(() => {}, 1000)"], cwd: v.repo, env: {}, purpose: "run", signal: cancel.signal,
+  });
+  setTimeout(() => cancel.abort(new Error("user cancelled vcs")), 20);
+  await assert.rejects(pending, { code: "vcs.cancelled" });
+});

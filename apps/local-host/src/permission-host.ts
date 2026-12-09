@@ -470,20 +470,23 @@ export function actionPermission(service: () => UnifiedPermissionService | undef
   return (caller, definition, provider) => {
     const principal = caller.principal;
     const plugin = principal?.kind === "plugin" ? principal.plugin_uuid : undefined;
-    // The plugins this call passes through besides its principal: the one whose action directory handed it on (`delegated_by`) and the
-    // ones whose running actions it is made inside (`enclosing_plugins`). Each is asked about what the action names (C-11: only narrows).
+    const pagePlugin = setOffByPluginPage(caller);
+    // The plugins this call passes through besides its principal: the one whose action directory handed it on (`delegated_by`), the
+    // plugin page that set it off (`setOffByPluginPage`), and the ones whose running actions it is made inside (`enclosing_plugins`).
+    // Each is asked about what the action names (C-11: only narrows).
     const through = [...new Set([caller.delegated_by, ...(caller.enclosing_plugins ?? [])])]
       .filter((id): id is string => id !== undefined && id !== plugin && id !== provider.plugin_id);
+    const pageOutsideProvider = pagePlugin !== undefined && pagePlugin !== plugin && pagePlugin !== provider.plugin_id ? pagePlugin : undefined;
     if (plugin === undefined) {
       // This port answers a plugin's own call and a call a plugin handed on (`delegated_by`). Any other call (a person's, an Agent's or a
       // workflow's own, even one that names outer plugins, which the Host never builds) is not one it answers for, so it is refused (PW-7).
       if (caller.delegated_by === undefined) return false;
       // Handed on: the original caller's to hold, asked here only of the plugins it passes through. Handed back into the delegating plugin's
       // own actions (its scene, its page through its directory) there is no other plugin to ask: the caller's own permissions decide (C-11).
-      if (through.length === 0) return true;
+      if (through.length === 0 && pageOutsideProvider === undefined) return true;
     }
     const own = plugin !== undefined && provider.plugin_id === plugin;
-    if (own && through.length === 0) return true;
+    if (own && through.length === 0 && pageOutsideProvider === undefined) return true;
     const permissions = service();
     if (!permissions) return false;
     const space = caller.project_id ? spaceOf(caller.project_id) : null;
@@ -492,8 +495,7 @@ export function actionPermission(service: () => UnifiedPermissionService | undef
     // stored allow, and any other passes on the space's default unless the person turned it off for that plugin, so no plugin spends one call
     // deeper what it does not hold. The person's act in the Host's trusted UI that a plugin only hands on: the person's own, so only what the
     // person turned off for a plugin it passed through, or that plugin no longer being enabled, refuses it (option 1).
-    const askedOf = [...(plugin !== undefined && !own ? [plugin] : []), ...through];
-    const pagePlugin = setOffByPluginPage(caller);
+    const askedOf = [...new Set([...(plugin !== undefined && !own ? [plugin] : []), ...(pageOutsideProvider ? [pageOutsideProvider] : []), ...through])];
     const personsOwnAct = plugin === undefined && pagePlugin === undefined;
     for (const permission of definition.action.permissions) {
       const effect = hostServiceEffect(permission);
@@ -501,15 +503,18 @@ export function actionPermission(service: () => UnifiedPermissionService | undef
       if (personsOwnAct ? askedOf.some(pluginUuid => refusedTo(permissions, pluginUuid, space, permission, effect))
         : askedOf.some(pluginUuid => !holdsService(permissions, pluginUuid, space, permission, effect))) return false;
     }
-    // A call set off by an untrusted plugin `srcdoc` iframe (`setOffByPluginPage(caller) !== undefined`, 统筹 12-05 security review:
-    // "Host cannot prove the person clicked") must pass `UnifiedPermissionService.check()` under every plugin it passes through
-    // (`pagePlugin` + `through`) before reaching another provider's irreversible (`destructive` / `external_send`) action (`C-08`, `C-11`, `C-09`).
+    // Actions declaring `explicit_plugin_permissions` (Decision 87 A2 / U-01, e.g. private-account Feed reads) never pass via `scope_default`:
+    // EVERY non-provider plugin in the chain (`plugin`, `pagePlugin`, `through`) must explicitly declare and hold those permissions (`C-11`),
+    // regardless of action effect or whether the call was delegated. Independently, an untrusted plugin `srcdoc` iframe (`pagePlugin !== undefined`)
+    // must pass `UnifiedPermissionService.check()` under every plugin in the chain before reaching another provider's irreversible
+    // (`destructive` / `external_send`) action (`C-08`, `C-11`, `C-09`).
     const requiredPermissions = definition.action.explicit_plugin_permissions?.length ? definition.action.explicit_plugin_permissions : undefined;
-    const checkedPlugins = plugin !== undefined
+    const effectChecked = plugin !== undefined
       ? (own ? [] : [plugin])
       : pagePlugin !== undefined && isIrreversible(definition.action.effect)
         ? [...new Set([pagePlugin, ...through])].filter(id => id !== provider.plugin_id)
         : [];
+    const checkedPlugins = requiredPermissions ? [...new Set([...effectChecked, ...askedOf])] : effectChecked;
     if (checkedPlugins.length === 0) return true;
     // The person's own things are not in the reverse direction of the personal space's switch (统筹 12-05 ruling 2): a plugin working in any
     // other space, ticked or not, and a Home plugin called from one, is refused here before the service is asked.
@@ -518,15 +523,19 @@ export function actionPermission(service: () => UnifiedPermissionService | undef
     const target = definition.action.space === "personal" ? PERSONAL_SPACE_PROJECT_ID : definition.action.space === "home" ? null : space;
     // A directory asks every row: within one pass the same question is answered once. A check before an effect runs outside any pass and asks afresh.
     const requiredKey = requiredPermissions ? requiredPermissions.join(",") : "";
+    const effectCheckedSet = new Set(effectChecked);
     return checkedPlugins.every(pluginUuid => {
       const asPlugin = { kind: "plugin", plugin_uuid: pluginUuid } as const;
-      return rememberInDirectoryPass(permissions, `action\0${pluginUuid}\0${space ?? ""}\0${target ?? ""}\0${definition.capability_id}\0${definition.action.effect}\0${requiredKey}\0${caller.call_id ?? ""}`,
+      const checkedEffect = effectCheckedSet.has(pluginUuid) || !(personsOwnAct && isIrreversible(definition.action.effect))
+        ? definition.action.effect
+        : "read";
+      return rememberInDirectoryPass(permissions, `action\0${pluginUuid}\0${space ?? ""}\0${target ?? ""}\0${definition.capability_id}\0${checkedEffect}\0${requiredKey}\0${caller.call_id ?? ""}`,
         () => permissions.check({
           scope: target ? { kind: "partition", partitionId: target } : { kind: "home" },
           subject: permissionSubjectOf(asPlugin),
           caller: { principal: asPlugin, project_id: space, call_id: caller.call_id },
           capability: capability.action(definition.capability_id),
-          effect: definition.action.effect,
+          effect: checkedEffect,
           ...(requiredPermissions ? { requiredPermissions } : {}),
         }).verdict === "allow");
     });

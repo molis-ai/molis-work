@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hostCompleteText, type HostTextOptions, type HostTextReceipt } from "@molis-ai/molis-work-app-local-host";
+import { hostCompleteText, hostTextGeneration, type HostTextOptions, type HostTextReceipt } from "@molis-ai/molis-work-app-local-host";
 import { PrologueInferenceError, windowOutputCeiling, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
 import { markDispatchRefusal } from "../horizontal/agent-host/dist/inference.js";
 import { composeInstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
@@ -72,7 +72,7 @@ test("bounded text uses Prologue's native protocol, fixed model, endpoint and cr
     assert.equal(input.model, "chosen-model");
     assert.equal(input.prompt, "original material");
     assert.equal(input.max_output_tokens, 5000);
-    assert.equal(input.timeout_ms, 120_000);
+    assert.equal(input.timeout_ms, 2_147_483_647);
     assert.equal(await input.resolveCredential(input.credential_ref), "private-fixture-key");
     assert.equal(await input.resolveCredential("unrelated-ref"), null);
     return "  result  ";
@@ -83,7 +83,7 @@ test("bounded text uses Prologue's native protocol, fixed model, endpoint and cr
 });
 
 test("SUP-06 a request sized by the model window and waiting until cancelled: no Host clock, the reply sized from the window, the person's signal ends it", async () => {
-  const seen: { max_output_tokens: number; timeout_ms: number; signal?: AbortSignal }[] = [];
+  const seen: { max_output_tokens: number; timeout_ms?: number; signal?: AbortSignal }[] = [];
   let release: (() => void) | undefined;
   const complete = hostCompleteText({ env: env(), resolveInference: resolver(async input => {
     seen.push({ max_output_tokens: input.max_output_tokens, timeout_ms: input.timeout_ms, ...(input.signal ? { signal: input.signal } : {}) });
@@ -244,4 +244,121 @@ test("a revocation detected after the model response keeps the caller's reason",
   const refused = new Error("RESEARCH_AUTHORITY_REVOKED"); let checks = 0;
   const complete = hostCompleteText({ env: env(), resolveInference: resolver(async () => "result") })!;
   await assert.rejects(complete("material", { beforeDispatch: async () => { if (++checks === 2) throw refused; } }), error => error === refused);
+});
+
+test("D8 host text inference has no 120s wall-clock cutoff during >130s streaming and preserves partial paid output on cancel when requested", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let waitArmed = Promise.withResolvers<void>();
+  const generate = hostTextGeneration({
+    env: env(),
+    resolveInference: async () => ({
+      async completeTextResult(input) {
+        input.onProgress?.({ type: "started", run_ref: { kind: "run", id: "stream-long", revision: 1 } });
+        let text = "";
+        for (const chunk of ["第一段，", "第二段，", "第三段。"]) {
+          await new Promise<void>(resolve => {
+            setTimeout(resolve, 45_000);
+            waitArmed.resolve();
+          });
+          if (input.signal?.aborted) {
+            if (input.keep_partial_on_cancel && text) {
+              return { value: text, kept: "cancelled" as const, configuredModel: input.model, state: "completed" as const, run_ref: { kind: "run" as const, id: "stream-long", revision: 1 }, reportedModels: [], usage: [] };
+            }
+            throw input.signal.reason;
+          }
+          text += chunk;
+          input.onProgress?.({ type: "text-delta", text: chunk });
+        }
+        return { value: text, configuredModel: input.model, state: "completed" as const, run_ref: { kind: "run" as const, id: "stream-long", revision: 1 }, reportedModels: [], usage: [] };
+      },
+      async completeText() { assert.fail("unused"); },
+      async generateImages() { assert.fail("unused"); },
+      async evaluateTypeSafe() { assert.fail("unused"); },
+      async probeModel() { assert.fail("unused"); },
+    }),
+  })!;
+
+  // Default call (omitted timeoutMs) streaming across 135s (>120s) completes intact.
+  const longRun = generate("long prompt");
+  for (let step = 0; step < 3; step++) {
+    await waitArmed.promise;
+    waitArmed = Promise.withResolvers<void>();
+    t.mock.timers.tick(45_000);
+  }
+  const finished = await longRun;
+  assert.equal(finished.value, "第一段，第二段，第三段。");
+  assert.equal(finished.kept, undefined);
+
+  // Explicit cancellation mid-stream with keepPartialOnCancel preserves the streamed prefix as kept("cancelled").
+  const cancel = new AbortController();
+  waitArmed = Promise.withResolvers<void>();
+  const partialRun = generate("partial prompt", { signal: cancel.signal, keepPartialOnCancel: true });
+  await waitArmed.promise;
+  waitArmed = Promise.withResolvers<void>();
+  t.mock.timers.tick(45_000);
+  await waitArmed.promise;
+  cancel.abort(new Error("user stopped"));
+  t.mock.timers.tick(45_000);
+  const partial = await partialRun;
+  assert.deepEqual([partial.value, partial.kept], ["第一段，", "cancelled"]);
+});
+
+test("D8 hostTextGeneration wired to real createPrologueInference returns kept('cancelled') on mid-stream cancel and still refuses on C-09 beforeDispatch revocation", async () => {
+  const { createPrologueInference } = await import("../horizontal/agent-host/dist/adapters/prologue-inference.js");
+  let emitStream: ((event: { type: string; text?: string }) => void) | undefined;
+  let streamReady = Promise.withResolvers<void>();
+  const runtime = {
+    sessions: {
+      create: async () => ({
+        startRun: async () => ({
+          ref: { kind: "run" as const, id: "e2e-d8", revision: 1 },
+          cancel: async () => {},
+          subscribe(emit: (event: { type: string; text?: string }) => void) {
+            emitStream = emit;
+            streamReady.resolve();
+            return () => {};
+          },
+        }),
+        archive: async () => {},
+      }),
+    },
+  };
+  const inference = createPrologueInference(runtime as never, async () => ({ ref: "cred" as never, assertCurrent: async () => {} }), (_guard, work) => work());
+  try {
+    const generate = hostTextGeneration({ env: env(), resolveInference: async () => inference })!;
+
+    // 1. Mid-stream cancel with keepPartialOnCancel + passing beforeDispatch returns kept("cancelled").
+    let revoked = false;
+    const cancel = new AbortController();
+    const receipts: string[] = [];
+    const pendingPartial = generate("write draft", {
+      signal: cancel.signal,
+      keepPartialOnCancel: true,
+      beforeDispatch: () => { if (revoked) throw new Error("C09_AUTHORITY_REVOKED"); },
+      onReceipt: r => receipts.push(r.state),
+    });
+    await streamReady.promise;
+    emitStream!({ type: "text-delta", text: "已收到的付费片段" });
+    cancel.abort(new Error("user clicked stop"));
+    const partial = await pendingPartial;
+    assert.deepEqual([partial.value, partial.kept, receipts], ["已收到的付费片段", "cancelled", ["cancelled"]]);
+
+    // 2. Mid-stream C-09 revocation in beforeDispatch rejects with caller's exact error (never claims "没有发给模型" or returns revoked partial text).
+    emitStream = undefined;
+    streamReady = Promise.withResolvers<void>();
+    const revokedCancel = new AbortController();
+    const pendingRevoked = generate("write draft 2", {
+      signal: revokedCancel.signal,
+      keepPartialOnCancel: true,
+      beforeDispatch: () => { if (revoked) throw new Error("C09_AUTHORITY_REVOKED"); },
+    });
+    await streamReady.promise;
+    emitStream!({ type: "text-delta", text: "must-not-return" });
+    revoked = true;
+    revokedCancel.abort(new Error("revoked stop"));
+    await assert.rejects(pendingRevoked, (error: unknown) =>
+      error instanceof Error && error.message === "C09_AUTHORITY_REVOKED" && !error.message.includes("没有发给模型"));
+  } finally {
+    await inference.close();
+  }
 });

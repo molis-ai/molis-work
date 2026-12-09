@@ -2,12 +2,10 @@ import { observationPluginDataCleared } from "./observation-host.js";
 import { reconcileSkillSettings } from "./agent-definitions/skill-settings-lifecycle.js";
 import { pluginErrors, type PluginInstallationCleanup, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { forgetDeclaredRulesIn, forgetInstallJudgmentsIn } from "@molis-ai/molis-work-module-judgment-rules";
-import { forgetInstallationBindings, forgetInstallationProjectBindings, installationIdsWithBindings } from "./connectors/access.js";
-import { forgetInstallationOriginalFiles } from "./material-original-files.js";
 import { closeInstallationMcpSessions } from "./connectors/mcp-transport.js";
 import { forgetInstallationAttachments } from "./material-attachments.js";
 import { hostLog } from "./host-log.js";
-import { installedIdentities, installedIn, readHolders, sameInstallScope, type InstallHolders, type InstallScope } from "./plugin-holders.js";
+import { installedIn, readHolders, sameInstallScope, type InstallHolders, type InstallScope } from "./plugin-holders.js";
 import { forgetPluginImageBindings, hasPluginImageBindings } from "./plugin-image-generation-service.js";
 import { removePluginOwnerFiles, type PluginOwnerFilesScope } from "./plugin-sandbox-owner-files.js";
 import { noteRetained } from "./uninstall-retained.js";
@@ -29,9 +27,9 @@ function pluginHeldElsewhereExcluding(holders: InstallHolders, pluginId: string,
 }
 
 /**
- * An installation's authorization in this project (or its Home-level activation): original-file registrations, and in a project the
- * accounts bound to its records (BL-356). Every uninstall drops these even when private data is kept; a reinstall needs a new file
- * selection and binding. Files and accounts themselves stay. The installation slots go with the last installation of the same identity (BL-596).
+ * Runtime cleanup on uninstall: clears Skill settings, closes live MCP sessions (C-09), withdraws runtime platform records, and drops
+ * retained data when `dataGoes` is true. Original-file registrations and account bindings are lasting authorizations keyed by plugin UUID
+ * (Decision 70 / SLIM-03) and are NEVER cleared on uninstall or reinstall — only on explicit user revocation/unbind or project deletion.
  * The default rules the plugin declared and the judgments it recorded are data, not authorization: they go only when the data goes
  * (`dataGoes`, by default what the record says), never with an uninstall that keeps the data (RAC-503).
  * `holders` is the step's one read of the Home (`readHolders`), made by the entry that runs this: every decision here is taken on it.
@@ -42,8 +40,6 @@ export function forgetInstallationRecords(scope: PluginOwnerFilesScope, record: 
   // Home's own layer included (a personal Skill pack's, user decision 2026-11-28).
   const settingsScope = record.state === "uninstalled" ? "home" : scope.project_id ?? "home";
   reconcileSkillSettings(scope.home.directory, settingsScope, record.install_id, null);
-  forgetInstallationOriginalFiles(scope.home.directory, record.plugin_id, record.install_id, scope.project_id ?? null);
-  forgetInstallationConnections(scope.home.directory, record.install_id, scope.project_id ? { kind: "project", project_id: scope.project_id } : { kind: "home" }, holders);
   void closeInstallationMcpSessions(scope.home.directory, record); // Its open MCP sessions close now, in every project (C-09).
   forgetInstallationPlatformRecords(scope.home.directory, record.install_id, scope.project_id, { dataGoes: false, installedElsewhere: true });
   if (dataGoes) void forgetRetainedInstallationRecords(scope.home.directory, scope.project_id, record, holders)
@@ -70,51 +66,6 @@ export function forgetRetainedInstallationRecords(home: string, projectId: strin
   const installedElsewhere = installedElsewhereExcluding(holders, record.install_id, excludeScopes);
   forgetRetainedPlatformRecords(home, record.install_id, projectId ?? undefined, installedElsewhere);
   return forgetInstallationAttachments(home, record.plugin_id, record.install_id, projectId);
-}
-
-/**
- * The accounts an uninstallation was bound to: in a project, the ones it used for each of its records there; and, when no other
- * place has the same installation (`install_id`, the same in every project and the Home) still installed, all the rest, its installation
- * slots and its record bindings under every project (BL-596). While one place keeps it, the slots stay: they are shared. A Home that cannot
- * be read all the way through keeps them (a binding left is an unused row; one taken from an installation still in use is not).
- * Only `forgetInstallationRecords` runs this, once per uninstall: what it kept and told the person is not decided again later in the same
- * uninstall (B27-UN-02). An uninstall that did not finish keeps them too; the next install of the identity, a project's deletion or the next
- * uninstall takes them.
- */
-function forgetInstallationConnections(home: string, installId: string, scope: InstallScope, holders: InstallHolders): void {
-  if (scope.kind === "project") forgetInstallationProjectBindings(home, installId, scope.project_id);
-  const installed = holders && installedIn(holders, { scope, install_id: installId });
-  if (installed && !installed.has(installId)) forgetInstallationBindings(home, installId);
-  // Kept: said so to the person taking it off (BL-915), only when it has any binding to keep.
-  else if (installationIdsWithBindings(home).includes(installId)) {
-    noteRetained(scope.kind === "project" ? scope.project_id : null, installId, { kind: "installation_binding", reason: installed ? "other_holder" : "inventory_unavailable" });
-  }
-}
-
-/**
- * A first install of an identity in a scope. Bindings an earlier last uninstall could not take (it kept them because the Home could not be
- * read all the way through) must not come back to the new installation: when no place has the identity installed they go first; while
- * one place has it installed, its slots are that place's and stay (BL-596). Nothing is read unless the identity has a binding. A Home that
- * still cannot be read refuses the install, as the installs that name things do: it is not guessed whether the old bindings are in use.
- * The refusal says why, so the person mends the library rather than retrying: every attempt is refused until it can be read.
- * `holders` gives the entry's one read of the Home (a reinstall's, already made) or makes it (a first install's, only now that it is needed).
- */
-export function forgetLeftoverInstallationBindings(home: string, installId: string, scope: InstallScope, holders: () => InstallHolders): void {
-  if (!installationIdsWithBindings(home).includes(installId)) return;
-  const read = holders(), installed = read && installedIn(read, { scope, install_id: installId });
-  if (!installed) throw pluginErrors.executor_failed("Home 里有插件库读不了（日志 installation_holders_unreadable），不能确认这个插件早先留下的连接绑定还有没有安装在用；修好那个库后再装");
-  if (!installed.has(installId)) forgetInstallationBindings(home, installId);
-}
-
-/**
- * After a project's deletion: the bindings of every installation that is no longer installed anywhere. The deleted project is already out of
- * the catalog, so its installations do not count, and its library is never read. Bindings an earlier uninstall left behind go in the same pass.
- */
-export function forgetOrphanedInstallationBindings(home: string): void {
-  const bound = installationIdsWithBindings(home);
-  if (bound.length === 0) return;
-  const installed = installedIdentities(home);
-  if (installed) for (const installId of bound) if (!installed.has(installId)) forgetInstallationBindings(home, installId);
 }
 
 /**

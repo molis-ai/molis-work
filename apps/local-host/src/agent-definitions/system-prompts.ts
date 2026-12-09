@@ -120,3 +120,13 @@ export const SESSIONS_SUGGEST = defineInstructionPrompt({
   purpose: "用户在外部会话页点“让 AI 建议归属”时，根据未归档目录组的目录尾名与会话标题，在当前项目里推荐可能对应的项目；只出建议，由用户确认归档", used_by: [{ key: "workbench.agent-sessions-prompt.sessions-attribution-suggest.used-by-1", fallback: "外部会话" }],
   ...promptBody("sessions.attribution.suggest"),
 });
+
+/** Desktop action risk gate (C-08, Decision 88 / Ruling 28 D9): protected English prompt that cannot be overridden. */
+export const COMPUTER_OWNER = "system:computer";
+export const COMPUTER_ACTION_RISK = defineInstructionPrompt({
+  owner_id: COMPUTER_OWNER, prompt_id: "computer.action-risk", version: 1, title: "桌面操作风险判断",
+  purpose: "在桌面操控执行前判断单步操作是否可撤回，或存在外发、删除、提交、支付等不可逆风险；受安全策略保护不可覆盖",
+  used_by: [{ literal: "电脑控制" }],
+  override_policy: "protected",
+  ...readLocalizedMarkdown(new URL("../../prompts/", import.meta.url), "computer.action-risk", [], file => readFileSync(file, "utf8")),
+});

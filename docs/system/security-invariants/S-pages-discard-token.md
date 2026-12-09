@@ -1,0 +1,5 @@
+# S-pages-discard-token
+
+| ID | 不变量（拒绝什么） | 代码位置 | 测试（CI 里跑） | 测试（只在本机跑） |
+| --- | --- | --- | --- | --- |
+| S-pages-discard-token | Pages 撤销新建（`pages.discard`，`C-08`，决定 88 / 口径二十八 D1）只能删除当次 `pages.create` 刚建且之后从未改过的文档：新建时在 `page_creations` 账本写入 256 位随机一次性 `creation_token` 并仅返回给当次创建调用方（`request_id` 重放、读取与列表绝不返回凭据）；调用 `pages.discard` 缺少凭据、凭据伪造／跨文档／已消费、或文档在新建后已修改／已删除时一律拒绝且零行删除，成功删除时在同一事务内销毁凭据。 | `plugins/native/pages/src/database.ts`（`page_creations`）；`plugins/native/pages/src/store.ts`（`PagesStore.createTracked`、`PagesStore.keepCreation`、`PagesStore.discard`、`PagesStore.delete`、`PagesStore.removeCarried`）；`plugins/native/pages/src/create-document.ts`（`createPagesDocument`）；`plugins/native/pages/src/actions.ts`（`pagesActions.create`、`pagesActions.discard`）；`plugins/native/pages/src/delegation.ts`（`pagesDelegations.discard`） | `tests/security-invariants-pages-delegation.test.ts`「C-08 S-pages-discard-token: pages.discard requires the one-time creation token」 | `tests/pages-actions.test.ts`「a new document can be taken back only while unchanged」「C-08 pages.discard refuses non-creators, cross-document tokens, and replayed tokens with zero rows deleted」 |

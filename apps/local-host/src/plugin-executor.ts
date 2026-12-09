@@ -15,8 +15,8 @@ import { runWithPluginText } from "./web-locale.js";
 import { forgetPluginAgentDefinitions } from "./plugin-instructions.js";
 import { removePluginOwnerFiles } from "./plugin-sandbox-owner-files.js";
 import type { PluginDependencyCheck } from "./plugin-actions-client.js";
-import { discardInstallationOwnerData, forgetInstallationRecords, forgetLeftoverInstallationBindings, forgetHomeChoicesOf } from "./plugin-installation-cleanup.js";
-import { readHolders, type InstallHolders } from "./plugin-holders.js";
+import { discardInstallationOwnerData, forgetInstallationRecords, forgetHomeChoicesOf } from "./plugin-installation-cleanup.js";
+import { readHolders } from "./plugin-holders.js";
 import type { SurfaceInstallRegistry } from "./surface-installation.js";
 import { awaitPluginStopHook, type PluginStopExecution } from "./plugin-stop-hook.js";
 
@@ -120,26 +120,13 @@ export class PluginHostExecutor implements PluginExecutor {
       // Its image slots are the plugin's, in the Home: they go once no project has it installed (RAC-2631).
       forgetHomeChoicesOf({ home: this.options.home, project_id: this.options.project_id }, record, holders);
     }
-    // File registrations and record bindings are authorization, removed on every uninstall even when private data is kept (BL-356).
+    // Original-file registrations and account bindings are lasting authorizations (Decision 70 / SLIM-03) and survive uninstall/reinstall.
+    // Runtime records, live MCP sessions (C-09), Skill settings, and (when `!retain_private_data`) retained data are cleared here.
     forgetInstallationRecords({ home: this.options.home, project_id: this.options.project_id }, record, holders);
-  }
-
-  prepareReinstall(record: PluginInstanceRecord): void {
-    const holders = this.holders(record.install_id);
-    forgetInstallationRecords({ home: this.options.home, project_id: this.options.project_id }, record, holders);
-    this.forgetLeftovers(record.install_id, () => holders);
-  }
-
-  prepareNewInstall(installId: string): void {
-    this.forgetLeftovers(installId, () => this.holders(installId));
-  }
-
-  private forgetLeftovers(installId: string, holders: () => InstallHolders): void {
-    if (this.options.home) forgetLeftoverInstallationBindings(this.options.home.directory, installId, { kind: "project", project_id: this.options.project_id }, holders);
   }
 
   /** This step's one read of the Home's installations (`readHolders`); none without a Home, where nothing it decides is reached. */
-  private holders(installId: string): InstallHolders {
+  private holders(installId: string) {
     return this.options.home ? readHolders(this.options.home.directory, installId) : null;
   }
 

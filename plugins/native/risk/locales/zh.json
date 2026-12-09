@@ -162,7 +162,7 @@
     "risk.actions.update.title": "修改风险",
     "risk.actions.update.description": "修改未关闭风险的指定字段，以最后一次保存为准；已关闭的风险需先重新打开。",
     "risk.actions.status-set.title": "改风险状态",
-    "risk.actions.status-set.description": "把风险切换为打开、缓解中、已接受或已关闭，并可附一句说明；关闭时会一并删除它的定时复查。",
+    "risk.actions.status-set.description": "把风险切换为打开、缓解中、已接受或已关闭，并可附一句说明；关闭时会永久删除它的定时复查和对话记录，无法恢复。",
     "risk.actions.links-add.title": "给风险关联内容",
     "risk.actions.links-add.description": "把你有权查看的项目内容关联到这条风险；关联前会核对内容存在且可读，已关联的不会重复添加。",
     "risk.actions.links-remove.title": "取消风险的关联",

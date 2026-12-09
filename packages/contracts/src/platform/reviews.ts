@@ -109,9 +109,24 @@ export interface ReviewTarget {
   readonly version: string;
 }
 
+/**
+ * Objective evidence attached to a review requirement (no grading tiers; AGENTS「验收证据不分档」):
+ * either a factual check report stating who reported it, what method ran (with platform command receipts when present),
+ * its objective verdict and any gap, or an immutable reference to a prior trusted decision by the person.
+ */
 export type ReviewEvidence = { readonly target: ReviewTarget } & (
-  | { readonly tier: "self_reported" | "machine_checked" | "peer_reviewed" }
-  | { readonly tier: "person_accepted"; readonly decision: ReviewDecisionReference }
+  | {
+      readonly kind: "check";
+      readonly reported_by: string;
+      readonly method: string;
+      readonly verdict: "supports" | "contradicts";
+      readonly gap: string | null;
+      readonly command_receipts?: readonly { readonly run_id: string; readonly call_id: string }[];
+    }
+  | {
+      readonly kind: "person_decision";
+      readonly decision: ReviewDecisionReference;
+    }
 );
 
 export interface ReviewRequirement {

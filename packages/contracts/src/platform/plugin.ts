@@ -235,10 +235,6 @@ export interface PluginExecutor {
   stop(definition: PluginDefinition, context: PluginStartContext): Promise<void>;
   /** The installation is uninstalled and its row saved: remove what the Host kept for it (PG-051 Q1 b). Must be idempotent: uninstall retries call this again, including after a cleanup failure or a completed uninstall. */
   uninstalled?(record: PluginInstanceRecord, cleanup: PluginInstallationCleanup): Promise<void> | void;
-  /** Synchronous, idempotent revocation of an earlier uninstalled record's authorization before a reinstall registers code or saves its row, even when private data is kept. Hosts owning installation authorization supply this hook; it must not remove private data. A throw refuses the reinstall. */
-  prepareReinstall?(record: PluginInstanceRecord): void;
-  /** Synchronous, idempotent. Before an install that has no earlier row in this executor's scope registers code or saves its row: the Host drops what other places' earlier installations of the same `install_id` left in its own keeping and nothing still installed uses (BL-596). A throw refuses the install. */
-  prepareNewInstall?(installId: string): void;
   /** Synchronous, idempotent Host cleanup of the earlier uninstalled `record`. With `retain_private_data: false`, before a reinstall registers code or saves a new row: remove its owner files (only when `cleanup.owner_files`), then private KV; a throw refuses the reinstall. With retained data and explicit `discard_kept_data`, called after the replacement row is saved as before; the Host's existing kept-data handling remains responsible for private KV. */
   keptDataDiscarded?(record: PluginInstanceRecord, cleanup: PluginInstallationCleanup): void;
 }
@@ -266,8 +262,7 @@ export interface PluginRuntimeApi {
     retain_private_data?: boolean;
   }): PluginLifecycleReceipt;
   /** Explicit, user-triggered replacement of the same plugin UUID's content (decision 70: no version order), after the grant check. */
-  upgrade(input: { install_id: string; definition: PluginDefinition; deployment?: PluginDeployment; grants?: string[]; assertCurrent?: () => void;
-    previousManifest?: PluginManifest }): Promise<PluginLifecycleReceipt>;
+  upgrade(input: { install_id: string; definition: PluginDefinition; deployment?: PluginDeployment; grants?: string[]; assertCurrent?: () => void }): Promise<PluginLifecycleReceipt>;
   /**
    * Replaces what a stopped installation holds, within what its Manifest declares. Install means grant (user decision 2026-11-28): an
    * install already holds every declared permission and the person has no switch after installing; this is the Runtime's own step.

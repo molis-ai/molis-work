@@ -9,9 +9,11 @@ import { homeButton, homeReadAt, homeWord, isPlacementControl, renderHome, rende
 import { createPositionCorrections } from "./project-position-corrections.js";
 import { positionMenuKey } from "./project-position-menu.js";
 import { createPositionPeek } from "./project-position-peek.js";
+import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HomeLayout, HomeLayoutState } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import type { FormKind } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { editLayout, homeBlocks, layoutWord, rowOverridesOf, type LayoutEdit } from "./project-home-layout.js";
+import { mountCustomPageBlock, type CustomPageBlockAsset, type CustomPageBlockHost, type CustomPageBlockRefreshDetail, type MountedCustomPageBlock } from "./project-home-custom-block.js";
 
 import type { installRenderers } from "./mainline-ui.js";
 
@@ -43,6 +45,10 @@ interface HomeHost {
   routePrefix?: string;
   /** Trusted shell control headers for generated-page API calls. */
   headers?(): Record<string, string>;
+  /** Optional custom-page block asset loader when an asset is not already embedded on `SurfaceHomeDisplay.custom_pages`. */
+  readCustomPage?(assetId: string, signal: AbortSignal): Promise<CustomPageBlockAsset | null>;
+  /** Optional trusted action bridge for a mounted custom-page block; fails closed if absent. */
+  invokeCustomAction?(reference: ActionReference, input: unknown, signal: AbortSignal): Promise<unknown>;
 }
 type ClickResult = { kind: "stage" | "settings" } | { kind: "peek"; row: SurfaceHomeRowDisplay }
   | { kind: "invoked"; stage?: unknown; retry_open?: HomeControl["target"] } | { kind: "enabled" };
@@ -228,8 +234,115 @@ export function mountHome(host: HomeHost) {
     drop();
   };
   const releaseText = (old: SurfaceHomeDisplay | null) => releaseHomeText(host, old);
+  // Custom page blocks (`kind: "custom_page"`): lazy-mounted inside opaque `srcdoc` iframes on viewport intersection (ui-04, C-05/C-10).
+  type MountedCustomSlot = { assetId: string; signature: string; slot: HTMLElement; abort: AbortController; mounted?: MountedCustomPageBlock };
+  type PendingCustomSlot = { blockId: string; assetId: string; signature: string; slot: HTMLElement; asset?: CustomPageBlockAsset };
+  const mountedCustomBlocks = new Map<string, MountedCustomSlot>();
+  const pendingCustomSlots = new Map<Element, PendingCustomSlot>();
+  const customBlockSignature = (asset: CustomPageBlockAsset | undefined, assetId: string) =>
+    asset ? JSON.stringify([asset.asset_id, asset.title, asset.html, asset.css, asset.js]) : `remote:${assetId}`;
+  const customBlockHost = (): CustomPageBlockHost => ({
+    async readData(query, signal) {
+      if (query && typeof query === "object" && (query as { refresh?: unknown }).refresh === true) {
+        const fresh = await host.read<SurfaceHomeDisplay>("", {}, signal);
+        return { groups: fresh.groups, rows: fresh.display.rows, owners: fresh.display.owners };
+      }
+      return { groups: display?.groups ?? [], rows: display?.display.rows ?? [], owners: display?.display.owners ?? {} };
+    },
+    invokeAction(reference, input, signal) {
+      if (host.invokeCustomAction) return host.invokeCustomAction(reference, input, signal);
+      const err = new Error("Custom block action invocation is not enabled on this host") as Error & { code?: string };
+      err.code = "actions.forbidden";
+      return Promise.reject(err);
+    },
+  });
+  const disposeCustomBlock = (blockId: string) => {
+    const existing = mountedCustomBlocks.get(blockId);
+    if (!existing) return;
+    mountedCustomBlocks.delete(blockId);
+    existing.abort.abort();
+    existing.mounted?.dispose();
+  };
+  let customBlockObserver: IntersectionObserver | null = null;
+  const activateCustomBlock = (entry: PendingCustomSlot) => {
+    const current = mountedCustomBlocks.get(entry.blockId);
+    if (current && current.slot === entry.slot && current.signature === entry.signature) return;
+    disposeCustomBlock(entry.blockId);
+    const abort = new AbortController();
+    const record: MountedCustomSlot = { assetId: entry.assetId, signature: entry.signature, slot: entry.slot, abort };
+    mountedCustomBlocks.set(entry.blockId, record);
+    void (async () => {
+      try {
+        const asset = entry.asset ?? (host.readCustomPage ? await host.readCustomPage(entry.assetId, abort.signal) : null);
+        if (!asset || abort.signal.aborted || mountedCustomBlocks.get(entry.blockId) !== record || !entry.slot.isConnected) return;
+        const mounted = await mountCustomPageBlock({ container: entry.slot, asset, host: customBlockHost(), signal: abort.signal });
+        if (abort.signal.aborted || mountedCustomBlocks.get(entry.blockId) !== record) { mounted.dispose(); return; }
+        record.mounted = mounted;
+      } catch {
+        if (mountedCustomBlocks.get(entry.blockId) === record) mountedCustomBlocks.delete(entry.blockId);
+      }
+    })();
+  };
+  const ensureCustomBlockObserver = () => {
+    if (customBlockObserver || typeof IntersectionObserver !== "function") return customBlockObserver;
+    customBlockObserver = new IntersectionObserver(entries => {
+      for (const item of entries) {
+        if (!item.isIntersecting) continue;
+        const pending = pendingCustomSlots.get(item.target);
+        if (!pending) continue;
+        pendingCustomSlots.delete(item.target);
+        customBlockObserver?.unobserve(item.target);
+        activateCustomBlock(pending);
+      }
+    });
+    return customBlockObserver;
+  };
+  const disposeCustomBlocks = () => {
+    customBlockObserver?.disconnect();
+    customBlockObserver = null;
+    pendingCustomSlots.clear();
+    for (const blockId of [...mountedCustomBlocks.keys()]) disposeCustomBlock(blockId);
+  };
+  const refreshCustomBlocks = (detail: CustomPageBlockRefreshDetail) => {
+    for (const entry of mountedCustomBlocks.values()) entry.mounted?.dispatchRefresh(detail);
+  };
+  const syncCustomBlocks = (result: SurfaceHomeDisplay) => {
+    const liveIds = new Set<string>();
+    const assets = result.custom_pages ?? {};
+    for (const section of groups.querySelectorAll<HTMLElement>("[data-home-custom-block]")) {
+      const blockId = section.dataset.homeCustomBlock;
+      const assetId = section.dataset.homeCustomAsset;
+      const slot = section.querySelector<HTMLElement>("[data-home-custom-slot]");
+      if (!blockId || !assetId || !slot) continue;
+      const asset = Object.hasOwn(assets, assetId) ? assets[assetId] : undefined;
+      if (!asset && !host.readCustomPage) continue;
+      liveIds.add(blockId);
+      const signature = customBlockSignature(asset, assetId);
+      const existing = mountedCustomBlocks.get(blockId);
+      if (existing && existing.slot === slot && existing.signature === signature) continue;
+      if (existing) disposeCustomBlock(blockId);
+      const pending: PendingCustomSlot = { blockId, assetId, signature, slot, asset };
+      const observer = ensureCustomBlockObserver();
+      if (observer) {
+        pendingCustomSlots.set(slot, pending);
+        observer.observe(slot);
+      } else {
+        activateCustomBlock(pending);
+      }
+    }
+    for (const [slot, pending] of [...pendingCustomSlots.entries()]) {
+      if (!liveIds.has(pending.blockId) || !slot.isConnected) {
+        customBlockObserver?.unobserve(slot);
+        pendingCustomSlots.delete(slot);
+      }
+    }
+    for (const blockId of [...mountedCustomBlocks.keys()]) {
+      if (!liveIds.has(blockId)) disposeCustomBlock(blockId);
+    }
+  };
   /** Takes the painted page off: its words' grants end, and nothing of it can be pressed. */
   function drop() {
+    disposeCustomBlocks();
     releaseText(display);
     display = null;
     controls.clear();
@@ -245,6 +358,7 @@ export function mountHome(host: HomeHost) {
       layout: result.layout?.layout ?? null, canUndo: result.layout?.can_undo ?? false, adjusting,
       settingsHref: section => host.settingsHref?.(section) ?? "#" }, corrections.rendering(result));
     reconcileSurfaceRows(groups, page.column, rowMarkup);
+    syncCustomBlocks(result);
     margin.innerHTML = page.margin;
     if (version) version.innerHTML = page.version;
   }
@@ -288,6 +402,7 @@ export function mountHome(host: HomeHost) {
         display = merged;
         dirtySlices.delete(key);
         paint(display); primary.apply(); corrections.afterPaint();
+        refreshCustomBlocks({ trigger: "invalidate", plugin_uuid: owner });
         if (inspected?.read.state === "ok") offers.refresh();
       }
     } catch (error) {
@@ -353,11 +468,13 @@ export function mountHome(host: HomeHost) {
       if (!before) {
         placement.close(false);
         paint(result);
+        refreshCustomBlocks({ trigger: "manual" });
       } else {
         // Nothing shown changed, but the page was read again: re-arm corrections and update the margin timestamp.
         corrections.rendering(result);
         const read = margin.querySelector(".mw-first-page__margin-head small");
         if (read) read.textContent = homeReadAt(new Date().toISOString());
+        refreshCustomBlocks({ trigger: "manual" });
       }
       primary.apply();
       corrections.afterPaint();

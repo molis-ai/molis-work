@@ -1,11 +1,11 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import { createSyncConflictState, isRecord, readFields } from '@molis-ai/molis-work-plugin-sdk';
+import { createSyncConflictState, isRecord, readFields, SECRET_TOKEN_PATTERNS } from '@molis-ai/molis-work-plugin-sdk';
 import { createSqliteReplica, namespacedReplicaDatabase, replicaMarkSql, replicaSchemaSql, type ReplicaDatabase } from './replica.js';
 
 const invalid = () => new ActionError('actions.input_invalid', '个人配置的同步内容无效，原内容已保留');
 const refuse = (): never => { throw invalid(); };
 const secretName = /(?:^|[_ .-])(?:password|passwd|secrets?|tokens?|credentials?|api[_ -]?keys?|private[_ -]?keys?|authorization|keychain)(?:$|[_ .-])/iu;
-const secretValue = /-----BEGIN [^-\r\n]*PRIVATE KEY-----|\b(?:Bearer\s+[A-Za-z0-9._~+/=-]{12,}|(?:gh[pousr]_|github_pat_|sk-(?:proj-)?)[A-Za-z0-9_-]{16,}|AIza[A-Za-z0-9_-]{35}|AKIA[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b|\b(?:password|passwd|secret|token|credentials?|api[_ -]?key|private[_ -]?key)["']?\s*[:=]\s*["']?[^\s"',;}]{4,}/iu;
+const secretValue = /-----BEGIN [^-\r\n]*PRIVATE KEY-----|\b(?:Bearer\s+[A-Za-z0-9._~+/=-]{12,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b|\b(?:password|passwd|secret|token|credentials?|api[_ -]?key|private[_ -]?key)["']?\s*[:=]\s*["']?[^\s"',;}]{4,}/iu;
 const physicalPath = /(?:^|[\s="'`([,:])(?:file:\/\/|~[\\/]|[a-z]:[\\/]|\\\\|\/(?!\/)[^\s/]+(?:\/[^\s]*|(?=$|[\s"'`,)])))/iu;
 
 /** The owner checks the DTO's meaning. This common guard also rejects unsafe text in otherwise valid fields. */
@@ -14,7 +14,10 @@ export function assertPortableConfig(value: unknown, maximumBytes?: number): voi
   const inspect = (item: unknown, depth: number): void => {
     if (++nodes > 20_000 || depth > 24) throw invalid();
     if (typeof item === 'string') {
-      if ((maximumBytes !== undefined && Buffer.byteLength(item) > maximumBytes) || physicalPath.test(item) || secretValue.test(item)) throw invalid();
+      if ((maximumBytes !== undefined && Buffer.byteLength(item) > maximumBytes)
+        || physicalPath.test(item)
+        || secretValue.test(item)
+        || SECRET_TOKEN_PATTERNS.some(({ pattern }) => pattern.test(item))) throw invalid();
       return;
     }
     if (item === null || typeof item === 'boolean' || typeof item === 'number' && Number.isFinite(item)) return;

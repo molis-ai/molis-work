@@ -11,7 +11,7 @@ import { resolveConfiguredHome } from "./product-home.js";
 import { createSourcePullRuntime, type SourcePullRuntime } from "./source-pull-runtime.js";
 import type { PluginDatabaseConnection } from "./plugin-database-client.js";
 import { builtinRepositoryReader, type ResearchGit } from "./builtin-drivers.js";
-import { GIT, VCS_WRITE_TIMEOUT_MS, spawnVcsProcess, vcsEnvironment } from "./plugin-vcs-service.js";
+import { GIT, spawnVcsProcess, vcsEnvironment } from "./plugin-vcs-service.js";
 import { forgetIntelligenceOperations, type IntelligenceCollectResult } from "./search-intelligence-client.js";
 import { buildSourcePullIntent, sourcePullFingerprint } from "./source-pull-intent.js";
 import { createSourceVocabulary } from "./source-vocabulary.js";
@@ -168,7 +168,8 @@ export function createSourcePullPort(options: SourcePullPortOptions): PluginSour
     forget: operationIds => forgetIntelligenceOperations(options.db, operationIds),
     async readRepository(request, run) {
       run.current();
-      const result = await builtinRepositoryReader()(home, request, { signal: run.signal, git: options.git ?? hostRepositoryGit });
+      const git: ResearchGit = options.git ?? ((directory, args) => hostRepositoryGit(directory, args, run.signal));
+      const result = await builtinRepositoryReader()(home, request, { signal: run.signal, git });
       run.current();
       return result;
     },
@@ -183,10 +184,10 @@ const REPOSITORY_OUTPUT_LIMIT = 16 * 1024 * 1024;
  * of `PATH`, the platform's environment (`vcsEnvironment`: the Host's own variables and the start-up code group gone, the person's
  * `GIT_CONFIG_GLOBAL`/`SYSTEM` kept, no prompts), and discovery stopped at the cache folder. A driver never starts a program itself.
  */
-const hostRepositoryGit: ResearchGit = async (directory, args) => {
+const hostRepositoryGit = async (directory: string, args: readonly string[], signal?: AbortSignal): Promise<string> => {
   const result = await spawnVcsProcess({ program: GIT, argv: ["-C", directory, ...args], cwd: directory, purpose: "probe",
-    env: vcsEnvironment(process.env, { ceiling: path.dirname(directory), configuration: [] }), timeout_ms: VCS_WRITE_TIMEOUT_MS,
-    output_limit: REPOSITORY_OUTPUT_LIMIT });
+    env: vcsEnvironment(process.env, { ceiling: path.dirname(directory), configuration: [] }),
+    ...(signal ? { signal } : {}), output_limit: REPOSITORY_OUTPUT_LIMIT });
   if (result.exit_code !== 0) throw new Error(`git ${args[0] ?? ""} failed (${result.exit_code}): ${result.stderr.trim()}`);
   return result.stdout;
 };

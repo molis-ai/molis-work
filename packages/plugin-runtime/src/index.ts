@@ -177,7 +177,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       return this.receipt("install", moved, false);
     }
     const grants = installationGrants(owner ? manifest : input.definition.manifest, owner, input.grants);
-    prepareInstallationData(this.executor, installId, current, record => this.installationCleanup(record));
+    prepareInstallationData(this.executor, current, record => this.installationCleanup(record));
     this.register(input.definition);
     if (current && current.state !== "uninstalled") {
       if (current.deployment === input.deployment && sameStrings(current.grants, grants)) {

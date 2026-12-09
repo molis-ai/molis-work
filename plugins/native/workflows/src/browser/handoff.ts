@@ -98,7 +98,7 @@ function handoffBox(page: WorkflowsPage, run: Run, index: number) {
   if (!step.pending && ui.handoff?.index === index && ui.handoff.mode === "manual") {
     const draft = ui.handoff.draft;
     return `<form class="wf-manual" data-wf-manual><header><strong>${esc(uiText.text("workflows.manual.hand-to", { next }))}</strong><span class="wf-muted">${esc(uiText.text("workflows.manual.hint"))}</span></header>`
-      + `<label class="mw-field"><span class="mw-field__label">${esc(uiText.text("workflows.field.title"))}</span><input class="mw-input" name="title" maxlength="200" value="${esc(draft.title)}"${busy ? " disabled" : ""}></label>`
+      + `<label class="mw-field"><span class="mw-field__label">${esc(uiText.text("workflows.field.title"))}</span><input class="mw-input" name="title" value="${esc(draft.title)}"${busy ? " disabled" : ""}></label>`
       + `<label class="mw-field"><span class="mw-field__label">${esc(uiText.text("workflows.field.body"))}</span><textarea class="mw-textarea" name="body" data-fit rows="5"${busy ? " disabled" : ""}>${esc(draft.body)}</textarea></label>`
       + `<footer><span class="wf-kbd-hint"><kbd class="mw-kbd">${esc(MOD)} ↵</kbd>${esc(uiText.text("workflows.manual.hand-over"))}<kbd class="mw-kbd">Esc</kbd>${esc(uiText.text("workflows.manual.not-now"))}</span>`
       + `<button class="mw-btn mw-btn--secondary" type="button" data-wf-action="handoff-cancel"${busy ? " disabled" : ""}>${esc(uiText.text("workflows.manual.not-now"))}</button>`

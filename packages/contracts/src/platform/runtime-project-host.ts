@@ -1,4 +1,4 @@
-import type { ProjectRecord, DeleteProjectInput, ProjectDeletionResult } from "../modules/projects.js";
+import type { ProjectRecord } from "../modules/projects.js";
 import type {
   RuntimeWorkContext, RuntimeProjectSuggestionClue, MolisWorkRuntimeContextResolution,
   BindRuntimeWorkContextInput, UnbindRuntimeWorkContextInput, MolisWorkRuntimeContextUnbindResult,
@@ -41,7 +41,6 @@ export interface RuntimeProjectApplicationApi {
   unbindRuntimeContext(input: UnbindRuntimeWorkContextInput): MolisWorkRuntimeContextUnbindResult;
   rejectRuntimeContextSuggestion(input: RejectRuntimeContextSuggestionInput): MolisWorkRuntimeContextSuggestionRejectionResult;
   createProjectAndBindRuntimeContext(input: CreateAndBindRuntimeContextInput): Promise<MolisWorkRuntimeContextResolution>;
-  deleteProject(input: DeleteProjectInput): Promise<ProjectDeletionResult>;
 }
 
 export interface RuntimeProjectCatalogProvider {

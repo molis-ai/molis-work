@@ -261,7 +261,11 @@ function registerLifecycleActions<Context>(register: <Input, Output>(definition:
 const inProject = (caller: HostPluginCaller): caller is HostPluginCaller & { readonly project_id: string } => caller.project_id !== null;
 
 function invocationAuthority(authority: AgentStartAuthority, invocation: HostCapabilityInvocation, caller?: HostPluginCaller): AgentStartAuthority {
+  // A Host whose authority carries a revocation signal decides how the caller's stop reaches the round (it already follows the caller);
+  // without one, the caller's own stop ends it.
+  const revocationSignal = authority.revocationSignal ?? caller?.signal;
   return { ...authority,
+    ...(revocationSignal ? { revocationSignal } : {}),
     beforeStart: async () => { await authority.beforeStart?.(); await invocation.beforeEffect(); },
     assertBeforeStart: () => { requireSynchronous(authority.assertBeforeStart?.(), "最终授权检查必须同步完成"); invocation.assertAuthorityCurrent(); },
     assertBeforeDispatch: () => { caller?.assertActive(); requireSynchronous(authority.assertBeforeDispatch?.(), "最终授权检查必须同步完成"); },

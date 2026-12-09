@@ -10,8 +10,8 @@ import { partitionRoot } from '@molis-ai/molis-work-module-projects';
 import { homeSqlitePath, openOverviewIndex } from '@molis-ai/molis-work-storage';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition } from '@molis-ai/molis-work-contracts/platform/actions';
-import { pluginPackageDigest, PluginRuntime, SqlitePluginRuntimeRepository } from '@molis-ai/molis-work-plugin-runtime';
-import { OVERVIEW_PROVIDER_ID, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, PLUGIN_PACKAGE_FILES, overviewReadAction, type OverviewReadResult, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL, pluginManifestDigest, pluginPackageDigest, PluginRuntime, PluginSupervisor, readInstalledManifest, SqlitePluginRuntimeRepository, type PluginOwners } from '@molis-ai/molis-work-plugin-runtime';
+import { OVERVIEW_PROVIDER_ID, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, PLUGIN_PACKAGE_FILES, overviewReadAction, type OverviewReadResult, type PluginDefinition, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { LocalProjectDatabase } from '@molis-ai/molis-work-app-local-host';
 import { seedDemoBoard, DEMO_PROJECT_ID, runningPluginDirectory } from '@molis-ai/molis-work-app-local-host';
 import { closeHomeExtensionHost, HomeConsentLedger, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginPackageStore, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions, readKeptPackage, readPartitionPrivateValues, releaseProjectPlugins } from '@molis-ai/molis-work-app-local-host';
@@ -20,7 +20,9 @@ import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import type { ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { projectInstallation } from './fixtures/installed-package-host.js';
 import { ensureInstalledPlugins, releaseInstalledPlugins } from '../apps/local-host/dist/installed-plugin-host.js';
-import { runningPartitionPlatformServices, withConnectorConnections } from '@molis-ai/molis-work-app-local-host';
+import { existingPartitionPluginHost, partitionPluginScope, projectActionAvailability, runningPartitionPlatformServices, withConnectorConnections } from '@molis-ai/molis-work-app-local-host';
+import { openTestHome } from './fixtures/test-home.js';
+import { ref as actionRef } from './fixtures/home-sandbox.js';
 import { FEED_PLUGIN_ID } from '@molis-ai/molis-work-plugin-feed';
 import { createOwnScheduleJobs, SCHEDULE_OPERATION_WAKEUP } from '@molis-ai/molis-work-plugin-schedule';
 import { fireScheduleDue, openScheduleDatabase } from './fixtures/schedule-runtime.js';
@@ -928,12 +930,10 @@ for (const choice of ['catalog-failure', 'disable', 'disable-enable'] as const)
     } finally { release.resolve(); await releaseBoard(store, DEMO_PROJECT_ID); store.close(); await closeHomeExtensionHost(home); await rm(home, { recursive: true, force: true }); }
   });
 
-test("S-71 RAC-865 the creator host's uninstall of the only installation the Home can see takes its slot and its record bindings, never those of an identity that begins like it", sandboxTimeout, async () => {
+test("S-71 SLIM-03 RAC-865 the creator host's uninstall preserves the plugin's installation slot and record bindings across uninstall and reinstall until explicitly unbound", sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-connection-bindings-'));
   const fixture = await publishedFixture(home, 'first'), copy = join(home, 'second.sqlite');
   await copyFile(fixture.databasePath, copy);
-  // Two projects whose ids are a prefix pair, outside any catalog: the Home sees no other place that has the installation, so it goes
-  // with this uninstall. Whether the slot stays while another project installs it is S-71 RAC-861 (security-invariants-installation-bindings.test.ts).
   const projects = [DEMO_PROJECT_ID, DEMO_PROJECT_ID + '0'], stores = [fixture.databasePath, copy].map(path => new LocalProjectDatabase(path));
   const install_id = fixture.install.install_id, pluginId = fixture.release.pluginId;
   const bearer = 'fixture-bearer-value-for-s72';
@@ -947,10 +947,13 @@ test("S-71 RAC-865 the creator host's uninstall of the only installation the Hom
   try {
     const [one, two] = await Promise.all(stores.map((store, index) => ensureInstalledPlugins({ store, projectId: projects[index]!, homeDirectory: home })));
     await one.lifecycle('uninstall', fixture.release, { keepData: true });
-    assert.deepEqual(left(), neighbour, 'the installation went with its slot and both records; the identity that only begins like it stays');
+    assert.deepEqual(left(), [...mine, ...neighbour], 'Decision 70 / SLIM-03: uninstall preserves the plugin slot and record bindings');
     // Batch 109-3: the Home holds one installation, which both libraries see; the uninstall took it, so the second project has none to take.
     await assert.rejects(two.lifecycle('uninstall', fixture.release, { keepData: false }), /还没有安装/);
-    assert.deepEqual(left(), neighbour);
+    assert.deepEqual(left(), [...mine, ...neighbour]);
+    // Explicit user unbind clears only this plugin's unbound scopes; neighbour stays untouched.
+    for (const scope of mine) withConnectorConnections(home, store => store.unbind(scope, pluginId, 'feed'));
+    assert.deepEqual(left(), neighbour, 'explicit unbind removes only the unbound scopes, never a neighbouring identity');
   } finally { for (const [index, store] of stores.entries()) { await releaseBoard(store, projects[index]!); store.close(); } await closeHomeExtensionHost(home); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -1311,4 +1314,220 @@ for (const [order, gonePluginId, keptPluginId] of [
     await rig.host.close().catch(error => { if (!(error instanceof AggregateError)) throw error; });
     await rm(home, { recursive: true, force: true });
   }
+});
+
+test('P0-1 host-01: installed external app plugin wakes onDue while its partition is closed and respects partition membership in projectPluginJudge', { timeout: 60_000 }, async t => {
+  const pluginId = 'b1c2d3e4-5678-4abc-8def-112233445566';
+  const scheduleAction = 'dormant.due.schedule';
+  const bundle = codeBundle(packageAuthor(), (files, manifest) => {
+    manifest.databases = {
+      partition: {
+        version: 1,
+        schema: 'CREATE TABLE IF NOT EXISTS due_log (entry_key TEXT PRIMARY KEY, delivered_at TEXT NOT NULL);',
+        read_permission: 'storage:private',
+        write_permission: 'storage:private',
+      },
+    };
+    manifest.actions = [{
+      capability_id: scheduleAction,
+      operation: 'command',
+      action: {
+        local_id: 'due.schedule',
+        title: 'Schedule dormant due',
+        description: 'Register a due entry to wake while closed',
+        kind: 'operation',
+        effect: 'local_write',
+        scope: 'project',
+        audiences: ['user'],
+        permissions: [],
+        subject_kinds: [],
+        input_schema: { type: 'object', properties: { entry_key: { type: 'string' }, due_at: { type: 'string' } }, required: ['entry_key', 'due_at'] },
+        output_schema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] },
+      },
+    }];
+    files[PLUGIN_PACKAGE_FILES.entry] = `export default {
+      start(context) {
+        return {
+          kind: 'app',
+          views: [],
+          actions: [{
+            capability_id: ${JSON.stringify(scheduleAction)},
+            version: 1,
+            handle: (_caller, input) => {
+              context.services.due.register({ entry_key: input.entry_key, due_at: input.due_at });
+              return { ok: true };
+            },
+          }],
+          async onDue(delivery, dueContext) {
+            await context.services.database.transaction(dueContext.beforeEffect, tx => {
+              tx.run('INSERT OR REPLACE INTO due_log (entry_key, delivered_at) VALUES (?, ?)', [delivery.entry_key, delivery.delivered_at]);
+            });
+            return { reminder: null };
+          },
+        };
+      },
+    };\n`;
+  }, { pluginId, name: 'Dormant due package' });
+
+  const home = await openTestHome(t);
+  const project = await home.createProject('Dormant external due', []);
+  const person = {
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    project_id: project.project_id,
+    audience: 'user' as const,
+    principal: { kind: 'human' as const, entry: 'workbench' as const },
+    permissions: [...PLUGIN_INSTALL_PERMISSIONS, 'storage:private'],
+    user_action: { source: 'management' as const, conversation_ref: 'host01', message_ref: 'install-dormant' },
+  };
+  const client = home.host.actionClient(project.reference);
+  const preview = await client.invoke(person, actionRef(pluginInstallActions.preview), { bundle }) as { preview_id: string };
+  await client.invoke(person, actionRef(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
+
+  const dueAt = new Date(Date.now() + 10 * 60_000);
+  await client.invoke(person, { capability_id: scheduleAction, provider_id: pluginId }, { entry_key: 'dormant-1', due_at: dueAt.toISOString() });
+
+  // Enabled external package is judged reachable in its partition.
+  assert.equal(home.host.currentProjectPluginReach(project.project_id)?.(pluginId), true);
+
+  // Close the partition completely so no open instance remains in the unified assembly.
+  await home.host.closeProject(project.reference);
+  assert.equal(home.host.projects().some(row => row.project_id === project.project_id), false, 'project is closed');
+  assert.equal(existingPartitionPluginHost(home.home)?.platform(pluginId, project.project_id), undefined, 'no open plugin instance remains');
+
+  // Fire the Home due timer while the partition is closed: external package must cold-wake through the unified entries+assembly path and run `onDue`.
+  const services = runningPartitionPlatformServices(home.home);
+  assert.ok(services, 'partition platform services are running');
+  await services.timer.fire(new Date(dueAt.getTime() + 1000));
+
+  const scope = partitionPluginScope(home.home, project.project_id, pluginId, pluginId);
+  const db = new DatabaseSync(scope.libraryPath(), { readOnly: true });
+  try {
+    const rows = db.prepare('SELECT entry_key FROM due_log ORDER BY entry_key').all() as Array<{ entry_key: string }>;
+    assert.deepEqual(rows.map(row => row.entry_key), ['dormant-1'], 'closed-partition due wake delivered onDue to external package');
+  } finally {
+    db.close();
+  }
+
+  // Opening the partition while the cold-woken external package is alive seamlessly reuses the exact same assembly platform (no packaged split).
+  const partitionHost = existingPartitionPluginHost(home.home);
+  const coldPlatform = partitionHost?.platform(pluginId, project.project_id);
+  assert.ok(coldPlatform, 'cold-woken external package instance is active in unified assembly');
+  await home.host.inspectActions(person, project.reference);
+  assert.equal(partitionHost!.platform(pluginId, project.project_id), coldPlatform, 'openPartition reuses the unified assembly instance without killing it');
+  assert.equal(partitionHost!.plugins().includes(pluginId), true, 'external package lives in unified entries/plugins table');
+
+  // C-09: `stopPlugin` tears down cold-woken unified external assembly instances cleanly.
+  const dueAt2 = new Date(dueAt.getTime() + 60_000);
+  await client.invoke(person, { capability_id: scheduleAction, provider_id: pluginId }, { entry_key: 'dormant-2', due_at: dueAt2.toISOString() });
+  await home.host.closeProject(project.reference);
+  await services.timer.fire(new Date(dueAt2.getTime() + 1000));
+  assert.ok(partitionHost!.platform(pluginId, project.project_id), 'cold-woken external instance is active before stopPlugin');
+  await partitionHost!.stopPlugin(pluginId, project.project_id);
+  assert.equal(partitionHost!.platform(pluginId, project.project_id), undefined, 'stopPlugin stops unified external assembly instance');
+
+  // Unified `projectActionAvailability` enforces partition membership for external packages just like built-in plugins (`P0-1 / host-01`).
+  const actionAvail = projectActionAvailability(home.withCatalog, home.home);
+  const extView = { provider: { provider_id: pluginId, title: 'Dormant due package', kind: 'plugin' as const, plugin_id: pluginId, project_id: project.project_id } };
+  assert.deepEqual(await actionAvail(person, extView), { available: true });
+
+  // Disabling the external package in this partition flips BOTH `projectPluginJudge` and `projectActionAvailability` to disabled.
+  await home.withCatalog({ homeDirectory: home.home }, catalog => {
+    catalog.setPartitionPluginDisabled(project.project_id, pluginId, LOCAL_PERSON_ACTOR_ID, true);
+  });
+  assert.equal(home.host.currentProjectPluginReach(project.project_id)?.(pluginId), false);
+  const disabledAvail = await actionAvail(person, extView);
+  assert.equal(disabledAvail.available, false);
+  assert.equal(disabledAvail.code, 'actions.plugin_disabled');
+
+  // C-09: Re-enabling in the partition restores reachability, then disabling/uninstalling at Home level flips reachability back to `false`
+  // even while `project_plugins` still retains the UUID.
+  await home.withCatalog({ homeDirectory: home.home }, catalog => {
+    catalog.setPartitionPluginDisabled(project.project_id, pluginId, LOCAL_PERSON_ACTOR_ID, false);
+  });
+  assert.equal(home.host.currentProjectPluginReach(project.project_id)?.(pluginId), true);
+  withInstalls(home.home, rows => {
+    const record = rows.list().find(item => item.plugin_id === pluginId);
+    assert.ok(record, 'Home install record exists');
+    rows.save({ ...record, state: 'disabled' });
+  });
+  assert.equal(home.host.currentProjectPluginReach(project.project_id)?.(pluginId), false, 'Home-disabled package is refused even when still in project_plugins');
+  withInstalls(home.home, rows => {
+    const record = rows.list().find(item => item.plugin_id === pluginId);
+    assert.ok(record);
+    rows.save({ ...record, state: 'uninstalled', package_digest: undefined });
+  });
+  assert.equal(home.host.currentProjectPluginReach(project.project_id)?.(pluginId), false, 'Home-uninstalled package is refused even when still in project_plugins');
+});
+
+test('readInstalledManifest returns a deeply frozen manifest and PluginSupervisor.restart honors release_quarantine during concurrent plain restart', async t => {
+  const repoDb = new DatabaseSync(':memory:');
+  t.after(() => repoDb.close());
+  repoDb.exec(PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL);
+  const repo = new SqlitePluginRuntimeRepository(repoDb);
+  const sampleManifest: PluginManifest = {
+    plugin_uuid: '11111111-1111-4111-8111-111111111111',
+    name: 'Frozen Sample',
+    kind: 'app',
+    publisher: { publisher_id: 'local' },
+    entrypoints: [{ deployment: 'local', entrypoint: './index.mjs' }],
+    permissions: [],
+    capabilities: { provides: [] },
+    artifacts: { produces: [], consumes: [] },
+    ui: { contributions: [] },
+  };
+  const now = new Date().toISOString();
+  const sampleRecord = {
+    install_id: 'inst-frozen',
+    installation_generation: 'g1',
+    plugin_id: sampleManifest.plugin_uuid,
+    publisher_id: 'local',
+    manifest_digest: pluginManifestDigest(sampleManifest),
+    deployment: 'local' as const,
+    selected_entrypoint: './index.mjs',
+    grants: [] as string[],
+    execution: 'sandbox' as const,
+    state: 'installed' as const,
+    recovery_count: 0,
+    last_error_code: null,
+    installed_at: now,
+    updated_at: now,
+    uninstalled_at: null,
+    retain_private_data: false,
+  };
+  repo.save(sampleRecord, sampleManifest);
+  const loaded = readInstalledManifest(repoDb, sampleRecord);
+  assert.ok(loaded);
+  assert.equal(Object.isFrozen(loaded), true);
+  assert.equal(Object.isFrozen(loaded.publisher), true);
+  assert.throws(() => { (loaded as { name: string }).name = 'mutated'; }, TypeError);
+
+  const noOwners: PluginOwners = {
+    ids: new Set(),
+    owns: () => false,
+    ruleKeyOwners: () => new Map(),
+    textPrefixOwners: () => new Map(),
+  };
+  let shouldFail = true;
+  const flakyGate = Promise.withResolvers<void>();
+  const flakyDef: PluginDefinition = {
+    manifest: { ...sampleManifest, plugin_uuid: '22222222-2222-4222-8222-222222222222' },
+    async start() {
+      await flakyGate.promise;
+      if (shouldFail) throw new Error('boom');
+      return { kind: 'app', actions: [] };
+    },
+  };
+  const supRuntime = new PluginRuntime(undefined, undefined, { owners: noOwners, maxRecoveryAttempts: 1 });
+  const supervisor = new PluginSupervisor(supRuntime);
+  flakyGate.resolve();
+  await supervisor.start([{ definition: flakyDef, grants: [] }]);
+  await supervisor.restart(flakyDef.manifest.plugin_uuid);
+  assert.equal(supervisor.state(flakyDef.manifest.plugin_uuid)?.code, 'plugin.quarantined');
+  shouldFail = false;
+  const [plain, released] = await Promise.all([
+    supervisor.restart(flakyDef.manifest.plugin_uuid),
+    supervisor.restart(flakyDef.manifest.plugin_uuid, { release_quarantine: true }),
+  ]);
+  assert.equal(plain.status, 'failed');
+  assert.equal(released.status, 'running', 'explicit release_quarantine: true was not swallowed by concurrent plain restart');
 });

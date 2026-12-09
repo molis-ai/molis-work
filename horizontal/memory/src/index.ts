@@ -6,7 +6,7 @@ export { MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, MEMORY_GATE_RULE, MEMORY_UPKEE
 export { purgeProjectMemories } from "./purge-project.js";
 export { defaultPrefs, completePrefs, isCompletePrefs, consumerAccess, formationAllowed, CONSUMER_LABELS, PLUGIN_DEFAULT_KINDS, PLUGIN_PROJECT_DEFAULT_KINDS, pluginDefaultKinds } from "./prefs.js";
 export { recallKeywords, keywordScore, sameText, sameWords, looksLikeInstruction } from "./text.js";
-export { quotedFrom, theirWords } from "./spoken.js";
+export { quotedFrom, theirMessage, theirWords } from "./spoken.js";
 
 export type { MemoryPageLimits } from "./management-pages.js";
 

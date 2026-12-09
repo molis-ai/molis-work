@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { createPeriodicTasks } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 // W4-09 (roadmap §4.11): the Host's periodic tasks are registered in one place, shown in 设置 › 诊断, and gone when the server stops.
@@ -68,4 +69,64 @@ test("W4-09-02: starting and stopping the server again and again leaves no inter
       assert.equal(intervals.live.size, 0, `round ${round}: every interval the server started is cleared when it stops`);
     } finally { intervals.restore(); }
   }
+});
+
+test("P1-33 localhost-07 C-09: PeriodicTask.run receives an AbortSignal that aborts on stop() and on individual task removal", async () => {
+  const periodic = createPeriodicTasks();
+  let startedA!: () => void;
+  const runAStarted = new Promise<void>(resolve => { startedA = resolve; });
+  let signalA: AbortSignal | undefined;
+  let errorCountA = 0;
+
+  let startedB!: () => void;
+  const runBStarted = new Promise<void>(resolve => { startedB = resolve; });
+  let signalB: AbortSignal | undefined;
+  let errorCountB = 0;
+
+  const unsubscribeA = periodic.every({
+    id: "task-a",
+    title: "Task A",
+    owner: "test",
+    intervalMs: 60_000,
+    run(signal) {
+      signalA = signal;
+      startedA();
+      return new Promise<void>((_resolve, reject) => {
+        if (signal.aborted) { reject(signal.reason); return; }
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    },
+    onError() { errorCountA += 1; },
+  });
+  periodic.every({
+    id: "task-b",
+    title: "Task B",
+    owner: "test",
+    intervalMs: 60_000,
+    run(signal) {
+      signalB = signal;
+      startedB();
+      return new Promise<void>((_resolve, reject) => {
+        if (signal.aborted) { reject(signal.reason); return; }
+        signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+      });
+    },
+    onError() { errorCountB += 1; },
+  });
+
+  periodic.wake();
+  await Promise.all([runAStarted, runBStarted]);
+  assert.ok(signalA && !signalA.aborted, "task A starts with an active AbortSignal");
+  assert.ok(signalB && !signalB.aborted, "task B starts with an active AbortSignal");
+
+  // Removing task A aborts only task A without affecting task B.
+  unsubscribeA();
+  assert.equal(signalA.aborted, true, "removing task A aborts its in-flight run");
+  assert.equal(signalB.aborted, false, "sibling task B remains active");
+
+  // Stopping the registry aborts task B so stop() resolves promptly instead of hanging.
+  await periodic.stop();
+  assert.equal(signalB.aborted, true, "stop() aborts in-flight task B");
+  assert.equal(errorCountA, 0, "aborting on task removal does not report spurious onError");
+  assert.equal(errorCountB, 0, "aborting on stop() does not report spurious onError");
 });

@@ -1,0 +1,14 @@
+// molis/no-window-dialog: the browser's own dialogs, `window.confirm(...)`, `window.alert(...)`, `window.prompt(...)` (and the same
+// through `globalThis` or `self`). They block the page, ignore the skin, the language and the host's focus handling. A workbench page
+// uses `pageConfirm()`; a plugin page uses `host.confirm` / `host.prompt` (skills/molis-design-ui). A CI rule (`pnpm lint:ci`).
+language js(typescript);
+
+`$global.$dialog($args)` as $call where {
+  $global <: or { `window`, `globalThis`, `self` },
+  $dialog <: or { `confirm`, `alert`, `prompt` },
+  register_diagnostic(
+    span = $call,
+    message = "molis/no-window-dialog: use pageConfirm() in workbench pages or host.confirm / host.prompt in plugin pages.",
+    severity = "error"
+  )
+}

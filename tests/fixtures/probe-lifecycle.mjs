@@ -45,7 +45,7 @@ try {
   const owner = async () => await host.localPersonContext(ref);
   const discovered = async () => (await host.actionClient(ref).discover(await owner()))
     .filter(view => view.provider.plugin_id === PLUGIN_ID).map(view => view.capability_id).sort();
-  const methods = () => homeAgentDefinitions(home).methods().filter(method => method.owner_id === PLUGIN_ID).map(method => `${method.skill_id}@${method.version}`);
+  const methods = () => homeAgentDefinitions(home).methods().filter(method => method.owner_id === PLUGIN_ID).map(method => method.skill_id);
   const platform = () => host.withProject(ref, runtime => runningPluginPlatform(runtime.store, projectId, PLUGIN_ID));
   const installation = async () => {
     const record = (await platform())?.runtime.list().find(item => item.plugin_id === PLUGIN_ID)

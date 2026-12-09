@@ -46,6 +46,13 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
         const value = stringValue(body[key]);
         if (value) input[key] = value;
       }
+      if (body.sensitive === true) input.sensitive = true;
+      if (body.reference_only === true) {
+        input.reference_only = true;
+        if (typeof body.size_bytes === "number" && Number.isSafeInteger(body.size_bytes) && body.size_bytes >= 0) {
+          input.size_bytes = body.size_bytes;
+        }
+      }
       const admitted = await call(shelfActions.admit, input);
       // The desktop shell hands the original's path to the Host beside the copy; the copy stays on the shelf if registering it fails.
       if (body.original !== true || !input.filename) return withShelf(admitted);
@@ -66,7 +73,7 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
         return [{ relative, bytes_base64: encoded, ...(mime ? { mime } : {}) }];
       });
       if (!entries.length) return { status: 400, body: { error: "这个文件夹里没有可以加入的文件" } };
-      return withShelf(await call(shelfActions.admitFolder, { name, entries }));
+      return withShelf(await call(shelfActions.admitFolder, { name, entries, ...(request.body.sensitive === true ? { sensitive: true } : {}) }));
     },
     "shelf.hide": async ({ params }) => {
       if (!params.item_id) return { status: 404, body: { error: "这份材料不在架子上" } };
@@ -85,8 +92,12 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
     "shelf.edit": async ({ params, request }) => {
       if (!params.item_id) return { status: 404, body: { error: "这份材料不在架子上" } };
       if (typeof request.body.text !== "string") return { status: 400, body: { error: "请输入要保存的文字" } };
-      return withShelf(await call(shelfActions.edit, { item_id: params.item_id, text: request.body.text,
-        expected_content_hash: stringValue(request.body.expected_content_hash) }));
+      const expectedHash = stringValue(request.body.expected_content_hash);
+      return withShelf(await call(shelfActions.edit, {
+        item_id: params.item_id,
+        text: request.body.text,
+        ...(expectedHash ? { expected_content_hash: expectedHash } : {}),
+      }));
     },
     "shelf.job": async ({ request }) => {
       const recipe = stringValue(request.body.recipe) as ShelfRecipeId;

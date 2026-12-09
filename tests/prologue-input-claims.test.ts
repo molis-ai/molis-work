@@ -11,6 +11,7 @@ import { AgentReviewQueue, applyRunEvent, createPrologueNodeAdapter, emptyProlog
 import type { AgentRunView, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /** The runtime's own projection, resolved the way the Host resolves its SDK. */
 interface RuntimeReceipt { steerId: string; state: string; key?: string; questions?: Array<{ pending: string; state: string }> }
@@ -48,8 +49,8 @@ test("RCPT-302 a real round's questions about its supplements reach the run view
     if (round === 2) return sse({ tool: { name: "ask-user", input: { why: "日志要改成中文吗？", about: ids.logs } } }, round);
     return sse({ text: "完成。" }, round);
   });
-  const queue = new AgentReviewQueue();
-  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.input-claims.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const make = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "molis.input-claims.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only" });
   let adapter = await make();
   const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" }, directory = { canonical_path: project, realpath_verified: true };
@@ -149,7 +150,7 @@ test("RCPT-303 the step board carries the inputs a report refers to", { timeout:
     if (round === 3) return sse({ tool: { name: "board-report", input: { board: place.board, node: `${place.prefix}.step-1`, state: "running", note: "按补充先写文档", version, inputs: [input] } } }, round);
     return sse({ text: "记下了。" }, round);
   });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.input-origins.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "molis.input-origins.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only" });
   const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
   const plan = { source: { artifact_id: "plan-a", version: 1 }, title: "改 a.ts", steps: [{ id: "step-1", title: "改 a.ts", acceptance: "测试通过" }] };

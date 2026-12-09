@@ -90,7 +90,7 @@ const sqlOf = (tx: { get(sql: string, parameters?: readonly never[]): unknown; r
  */
 export function createInboxPlugin(): PluginDefinition {
   return { manifest: inboxManifest, async start(context) {
-    for (const permission of inboxManifest.permissions) context.requireGrant(permission.permission);
+    // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const projectId = context.project_id, services = context.services;
     const attention = services?.attention, database = services?.database, scenes = services?.scenes, judgments = services?.judgments, own = services?.actions, directory = own?.directory;
     if (!projectId) throw new ActionError("actions.scope_mismatch", "Inbox 只属于一个项目");

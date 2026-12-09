@@ -39,6 +39,7 @@ Home 插件的 `PluginDatabaseDeclaration` / `PluginDatabase` 从 `platform/plug
 | [src/platform/plugin-package.ts](src/platform/plugin-package.ts) | 插件包与包内文件：代码包 `PLUGIN_PACKAGE_FILES`、内容包 `CONTENT_PACKAGE_FILES`（无插件版本号、无运行期签名） |
 | [src/platform/json.ts](src/platform/json.ts) | `JsonValue` 与 `JsonSchema`；`platform/json` 子路径的入口 |
 | [src/platform/app-host.ts](src/platform/app-host.ts) | Host Client 与 capability 契约 |
+| [src/platform/loopback.ts](src/platform/loopback.ts) | 本机地址的唯一一份（S-09）：判定（`isLoopbackHostname`、`isLoopbackHttpUrl`、`isLoopbackHttpOrigin`、`loopbackHost`、`isPersonalNetworkAddress`）与构造（`LOOPBACK_BIND_HOST`、`LOOPBACK_HOSTNAMES`、`DEFAULT_HOST_PORT`、`loopbackOrigin(port, { hostname?, scheme? })`）；无依赖、无副作用 |
 | [src/platform/local-process.ts](src/platform/local-process.ts) | C-06 的环境变量名单（`launch`、`redirect` 两组，`startupCodeGroup`、`isStartupCodeVariable`）与本机程序继承的环境（`hostChildEnvironment`、`inheritableEnvironment`、`absoluteSearchPath`）；无依赖、无副作用，Host 与 Agent 宿主共用一份 |
 | [package.json](package.json) | 完整公共 exports |
 
@@ -79,7 +80,7 @@ node scripts/run-tests.mjs tests/plugin-authoring.test.ts
 
 插件同步集合/快照合同从 `/platform/plugin` 导出；spaceId 级配置格式从 `/modules/sync-replication` 导出。校验不负责授权、持久化或传输，详见[同步接入规范](../../skills/molis-plugin-dev/sync.md)。
 
-`/platform/settings` 提供设置条目、读写输入及共用返回的合同。动作输入只携带设置键和修改内容，主人和项目从可信上下文获得。写入动作携带 `request_id` 并在同一事务内回读生效值，可选 `revision` 仅用于三方合并基线或多端同步防覆盖，不以单人 CAS 阻断单机保存或丢弃已生成的付费 AI 成果；取消与撤权止写由 `beforeEffect()` 统一守卫（`C-09`）。接入见 [SDK 的设置说明](../plugin-sdk/README.md#设置)。
+`/platform/settings` 提供设置条目、读写输入及共用返回的合同。动作输入只携带设置键和修改内容，主人和项目从可信上下文获得。写入动作携带 `request_id` 并在同一事务内回读生效值，同时返回被覆盖层的原值 `previous` 供一键撤销；可选 `expected_revision` 仅作为观察/三方合并基线，不以单人 CAS 阻断单机保存或丢弃已生成的付费 AI 成果；取消与撤权止写由 `beforeEffect()` 统一守卫（`C-09`）。按决定 88（裁定 28 D6）的封闭白名单评审规则，本机 `expected_revision` / `expected_version` 冲突拒写**仅允许**用于 `grant`（权限授予）、`acceptance`（本人验收决定，`S-acceptance-person-decides`）以及 `C-12` 多端云同步真并发冲突。接入见 [SDK 的设置说明](../plugin-sdk/README.md#设置)。
 
 `/platform/blueprints` 提供场景包正文的 `Blueprint`、`BlueprintPart` 和 `BlueprintProposal`。正文的校验由 SDK 共用，场景身份由外层调用方给出。见 [SDK 的场景包正文说明](../plugin-sdk/README.md#场景包正文)。
 
@@ -100,6 +101,7 @@ node scripts/run-tests.mjs tests/plugin-authoring.test.ts
 - 公开入口：`@molis-ai/molis-work-contracts`（`src/index.ts`，经 `dist` 导出，不深入 `src/` 导入）；合同 `@molis-ai/molis-work-contracts/platform/package`。
 - 依赖：不依赖任何工作区包，也不依赖 App、业务实现、数据库或网络客户端（[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 2 节）；所有包都依赖它。
 - 不变量：
+  - `expected_*` 冲突拒写封闭白名单（决定 88 / 裁定 28 D6 / `P1-06`，代码常量 `EXPECTED_VERSION_CAS_WHITELIST` 见 `src/platform/actions.ts`）：仅允许 **权限授予（`grant`）**、**受保护本人验收决定（`S-acceptance-person-decides`）** 与 **C-12 云端多端同步真并发冲突** 保留因过时 `expected_version` / `expected_revision` / `expected_content_hash` 拒写的语义；其余一切单机写动作均将 `expected_*` 视为可选观察/合并基线（单人保存不因过时版本阻断，权限收窄/撤权与停止核销尤不得被过时版本挡回，取消/撤权止写统一由 `beforeEffect()` 守卫 `C-09`）。
   - 公开状态表在 `/platform/state-vocabulary`，消费者的状态类型从它派生。家族由 `/platform/ui` 提供。 回归见 [security-invariants-state-machine-declarations.test.ts](../../tests/security-invariants-state-machine-declarations.test.ts)。
   - `PluginConsentRecord` 只有常开以外的三种声明同意（默认连线、默认输入组、本机目录）；插件包按空间安装与运行，没有跨空间的项目同意。
   - 不依赖任何其他工作区包；按显式子路径导出，不做根 barrel。

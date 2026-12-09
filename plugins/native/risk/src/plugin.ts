@@ -16,7 +16,7 @@ import { riskUiContribution } from "./ui.js";
  */
 export function createRiskPlugin(): PluginDefinition {
   return { manifest: riskManifest, methods: riskMethods, partitionSync: riskSyncBindings, async start(context) {
-    for (const permission of riskManifest.permissions) context.requireGrant(permission.permission);
+    // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const projectId = context.project_id, database = context.services?.database, directory = context.services?.actions?.directory;
     if (!projectId) throw new ActionError("actions.scope_mismatch", "风险只属于一个项目");
     if (!database || !directory) throw new ActionError("actions.unredeemed", "风险需要插件库与动作目录服务");

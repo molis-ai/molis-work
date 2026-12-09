@@ -353,7 +353,7 @@ test("SPC-15 S-skill-import a retained 9.0.0 makes the final import exceed the b
   const preview = async () => await h.client.invoke(person, skillImportActions.preview, { source: { kind: "runtime", runtime_id: "claude-code" } }) as SkillImportPreview;
   const pluginId = (await preview()).package.plugin_id, body = Buffer.from(markdown);
   const pack = { plugin_uuid: pluginId, name: `从 ${externalTool("claude-code").display_name} 导入的技能`, scope: "project" as const };
-  const retained = contentPackageDraft({ ...pack, skills: [skillFromFolder(new Map([["SKILL.md", body]]), { version: 9 })] });
+  const retained = contentPackageDraft({ ...pack, skills: [skillFromFolder(new Map([["SKILL.md", body]]))] });
   const { preview_id } = await h.client.invoke(person, pluginInstallActions.preview, { bundle: { payload: completeContentPackagePayload(retained, { publisher_id: "Example" }) } }) as { preview_id: string };
   await h.client.invoke(person, pluginInstallActions.confirm, { preview_id, consent: true });
   await h.control("uninstall", { plugin_id: pluginId, keep_data: true });

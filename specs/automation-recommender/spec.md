@@ -27,17 +27,17 @@ Molis 的扩展面很多：hooks、技能包、MCP/连接器、子代理/角色�
 
 ## 3. 扫描与建议
 
-### 3.1 扫描信号
+### 3.1 扫描看什么
 
-| 信号 | 看什么 | 影响 |
-| --- | --- | --- |
-| 语言/框架 | `package.json`、`pyproject.toml`、`Cargo.toml`、`go.mod`、锁文件 | hooks、LSP、技能包 |
-| 测试 | Jest/Vitest/pytest/Playwright 配置、`tests/` | 测试 hook、测试子代理 |
-| 质量工具 | ESLint/Biome/Ruff/Prettier/tsc | 写后 lint/format/typecheck hook |
-| CI | `.github/workflows`、`.gitlab-ci.yml` | PR 评审、CI 修复、批准门 |
-| 已有配置 | `.molis/`、`.claude/`、`AGENTS.md`、`CLAUDE.md` | 避免重复建议 |
-| 外部系统 | 连接器/官方集成、`.mcp.json` | MCP/连接器建议 |
-| 项目类型 | 前端/后端/数据/文档/研究 | 技能包与子代理 |
+扫描只看固定位置的路径，不读正文进报告；技能和角色是否适合由文字模型看这些证据判断（§7），宿主不再按词给项目贴类别标签。
+
+| 证据 | 看什么 |
+| --- | --- |
+| 语言与依赖 | `package.json`、`pyproject.toml`、`requirements.txt`、`Cargo.toml`、`go.mod`、锁文件；清单里声明的依赖名只给模型，不进报告 |
+| 测试与质量工具 | `tests/` 等测试目录，Jest/Vitest/Playwright/pytest、ESLint/Biome/Prettier/tsc 的配置文件 |
+| CI | `.github/workflows`、`.gitlab-ci.yml` |
+| 已有配置 | `.molis/`、`.claude/`、`AGENTS.md`、`CLAUDE.md`、`.mcp.json`（用于避免重复建议） |
+| 外部系统 | 服务声明的 `project_hints` 命中的文件、依赖与 Git 主机（连接建议，§7） |
 
 ### 3.2 建议格式
 
@@ -106,4 +106,5 @@ Molis 的扩展面很多：hooks、技能包、MCP/连接器、子代理/角色�
 - **开启动作。** 「开启所选」先在原卡显示本次选择、来源、发布者、版本、声明工具和用法。本人确认后，Host 用原项目、原工作与卡片修订派发 `automation.adoption.adopt@1`。技能按选择开启，连接经 `connectors.setup.prepare@1` 准备并由本人在原处完成，「以后别再提」写项目偏好。开技能的修订与可撤销回执一起记录。有权限时，后一步失败会撤回本次开启的技能与本次新建、尚未开始的授权请求。取消或撤权后停止后续步骤，已开启的技能可以在工作里由本人用新请求撤销，已有授权请求可在重新接入时继续。撤销只恢复本次开启且仍停在原修订的技能，并说明保留项。规则见 [S-automation-adoption](../../docs/system/security-invariants/S-automation-adoption.md)。
 - **什么时候说。** 项目页打开约 1.5 秒后问一次 `automation.recommendations.offer@1`，页面可见期间每 30 秒再查，返回可见时补查。同人同项目的多个标签页共用 30 秒间隔与进行中的扫描。出现以前没说过的技能或连接才放卡，按「新的在前、证据强的在前」最多 3 项，连接最多 1 项。放卡时 Dock 亮一次。`config/automation-offers.json` 按人、项目与项目身份存已提示记录与开启回执，随项目删除。
 - **连接候选。** 服务声明 `project_hints`（`git_hosts`、`files`、`dependencies`）。扫描读根目录文件名、实际依赖字段和 Git 远端段落里的主机名。证据只保留匹配的线索。冷进入项目时也可从内置说明取得候选，扫描保持只读。
+- **技能与角色候选。** 是否适合这个项目由文字模型判断（`system:automation/automation.fit`，英文单份，理由按回复语言写）：模型看项目证据（目录名、路径和清单里声明的依赖名，不含文件正文）和候选自己的名称、说明与适用时机，逐条回答适不适合、一句理由和所依据的证据。同一候选、同一证据、同一指令与回复语言的判断留在内存里，再看不重问；重启后再问一次。没有文字模型或这次没答出来时，这些候选不推荐，报告里如实写「需要文字模型判断」（`judgment-unavailable`），不退回按词匹配。助理每 30 秒的后台查看不重问上次没答出来的候选，本人打开建议时才重问。
 - **证据。** `tests/automation-adoption.test.ts` 覆盖项目线索、去重、采用、连接只准备、补偿与恢复。`tests/security-invariants-automation-adoption.test.ts` 覆盖拒绝路径。隔离 Home 操作见[第 61 批复核修复](../archive/batch-61-audit-fixes/spec.md)。操作卡字段名的多语言合同跟随第 62 批 G-11。

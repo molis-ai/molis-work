@@ -21,7 +21,7 @@ const sha256 = (bytes: string | Buffer) => createHash("sha256").update(bytes).di
 
 function skill(over: Json = {}): Json {
   return {
-    skill_id: SKILL, version: 1, name: "会议纪要", summary: "把一次会议整理成纪要", tools: ["find-capabilities", "ask-user"],
+    skill_id: SKILL, name: "会议纪要", summary: "把一次会议整理成纪要", tools: ["find-capabilities", "ask-user"],
     description: "用户要整理会议、写纪要或列会后待办时使用。", when_to_use: "会后整理", applies_to: "both", user_invocable: true,
     argument_hint: "<会议名称>", body: BODY_PATH, connector_categories: ["calendar"],
     resources: [{ path: TEMPLATE_PATH, role: "reference", media_type: "text/markdown", bytes: Buffer.byteLength(TEMPLATE), sha256: sha256(TEMPLATE) }],
@@ -76,7 +76,7 @@ test("SKC-01: a plugin with only declarations parses, without entrypoints, and t
   parsePluginManifest(contentManifest({ name_text: { literal: "Meeting skills" }, summary: "会议用的技能", runtime: { scope: "home" },
     ui: { contributions: [], locales: { default: "zh", available: ["zh", "en"], text_prefix: "meeting-skills" } } }));
   const read = parseContentPackage(contentPackage());
-  assert.deepEqual(read.skills, [{ skill_id: SKILL, version: 1, body: BODY }]);
+  assert.deepEqual(read.skills, [{ skill_id: SKILL, body: BODY }]);
   assert.equal(read.manifest.plugin_uuid, "b45c6ecd-d01c-48c9-aca9-56ddef7c3945");
 });
 
@@ -89,7 +89,7 @@ test("FSS-53 SKC-03 content language files must match the signed package declara
   const files = [...entries, file(pathOf("zh"), zh), file(pathOf("en"), en)];
   const read = parseContentPackage(contentPackage(manifest, files));
   assert.deepEqual(read.locale_files, { [pathOf("zh")]: zh, [pathOf("en")]: en });
-  assert.deepEqual(read.skills, [{ skill_id: SKILL, version: 1, body: BODY }]);
+  assert.deepEqual(read.skills, [{ skill_id: SKILL, body: BODY }]);
   assert.ok(refused(() => parseContentPackage(contentPackage(manifest, files.slice(0, -1)))).some(problem => problem.path === pathOf("en")));
   assert.ok(refused(() => parseContentPackage(contentPackage(manifest, [...files, file(pathOf("de"), words("de", "Meeting"))]))).some(problem => problem.path === pathOf("de")));
   assert.ok(refused(() => parseContentPackage(contentPackage(manifest, [...files.slice(0, -1), file(pathOf("en"), words("en", "Meeting", "io.other.meeting-skills"))]))).some(problem => problem.path === pathOf("en")));
@@ -267,19 +267,20 @@ test("SKC-03: a body missing from the package is refused, pointing at the Skill 
   assert.deepEqual(problems, [{ skill_id: SKILL, path: BODY_PATH, reason: "包里找不到" }]);
 });
 
-test("SKC-03: a body over the line or character limit is refused", () => {
-  const lines = "行\n".repeat(SKILL_LIMITS.bodyLines + 1), chars = "字".repeat(MAX_SKILL_BODY_CHARS + 1);
-  for (const [body, reason] of [[lines, `正文超过 ${SKILL_LIMITS.bodyLines} 行`], [chars, `正文超过 ${MAX_SKILL_BODY_CHARS} 字`], ["  \n", "正文是空的"]] as const) {
+test("SKC-03: a body over Prologue's character budget or empty is refused; >500 lines passes (A7)", () => {
+  const chars = "字".repeat(MAX_SKILL_BODY_CHARS + 1);
+  for (const [body, reason] of [[chars, `正文超过 ${MAX_SKILL_BODY_CHARS} 字`], ["  \n", "正文是空的"]] as const) {
     const problems = refused(() => parseContentPackage(contentPackage(contentManifest(), [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest())), file(BODY_PATH, body), file(TEMPLATE_PATH, TEMPLATE)])));
     assert.deepEqual(problems, [{ skill_id: SKILL, path: BODY_PATH, reason }]);
   }
-  // Exactly at the limits it passes.
-  parseContentPackage(contentPackage(contentManifest(), [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest())), file(BODY_PATH, "行\n".repeat(SKILL_LIMITS.bodyLines)), file(TEMPLATE_PATH, TEMPLATE)]));
+  // Over 500 lines within bodyChars passes cleanly after A7 removed non-L5 bodyLines cap.
+  parseContentPackage(contentPackage(contentManifest(), [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest())), file(BODY_PATH, "行\n".repeat(520)), file(TEMPLATE_PATH, TEMPLATE)]));
 });
 
-test("SKC-03: a declared description over 1024 characters is refused", () => {
-  const problems = refused(() => parsePluginManifest(contentManifest({ methods: [skill({ description: "说".repeat(SKILL_LIMITS.descriptionChars + 1) })] })));
-  assert.deepEqual(reasons(problems), [`方法 ${SKILL} 的 description 限 1～${SKILL_LIMITS.descriptionChars} 字`]);
+test("SKC-03: long description/when_to_use/argument_hint are accepted (A7); empty values remain refused", () => {
+  parsePluginManifest(contentManifest({ methods: [skill({ description: "说".repeat(1200), when_to_use: "用".repeat(600), argument_hint: "参".repeat(120) })] }));
+  const empty = refused(() => parsePluginManifest(contentManifest({ methods: [skill({ description: "   " })] })));
+  assert.deepEqual(reasons(empty), [`方法 ${SKILL} 的 description 不能为空`]);
 });
 
 test("SKC-03: a missing resource, or one whose size or digest differs from its declaration, is refused", () => {
@@ -318,11 +319,11 @@ test("SKC-03: a sandbox or other package is not read as a content package", () =
 
 test("a plugin's own Agent may not write applies_to, user_invocable or argument_hint", () => {
   const agent = { roles: [{ role_id: "writer", name: "Writer", workspace: "none" }], prompts: [{ prompt_id: "writer", version: 1 }],
-    skills: [{ skill_id: "draft", version: 1, name: "Draft", summary: "Draft it", tools: ["read"], applies_to: "coding", user_invocable: false, argument_hint: "x" }] };
+    skills: [{ skill_id: "draft", name: "Draft", summary: "Draft it", tools: ["read"], applies_to: "coding", user_invocable: false, argument_hint: "x" }] };
   const problems = refused(() => parsePluginManifest(declarationManifest({ agent })));
   // Each problem points at the Skill, as a method's does (contract-design §4.2), not only its words.
   assert.deepEqual(problems, ["applies_to", "user_invocable", "argument_hint"].map(key => ({ skill_id: "draft", reason: `Agent 方法 draft 不能写 ${key}：只有给别的 Agent 的方法（methods）才写` })));
-  const bare = { skill_id: "draft", version: 1, name: "Draft", summary: "Draft it", tools: [] };
+  const bare = { skill_id: "draft", name: "Draft", summary: "Draft it", tools: [] };
   const twice = refused(() => parsePluginManifest(declarationManifest({ agent: { ...agent, skills: [bare, bare] } })));
   assert.deepEqual(twice, [
     { skill_id: "draft", reason: "Agent 方法 draft 必须声明可用工具" },
@@ -330,15 +331,15 @@ test("a plugin's own Agent may not write applies_to, user_invocable or argument_
     { skill_id: "draft", reason: "Agent 方法 draft 必须声明可用工具" },
   ]);
   // SKC-03 with C-3: in `agent.skills` the new fields stay optional; a plugin's own Agent writes none of them and parses.
-  parsePluginManifest(declarationManifest({ agent: { ...agent, skills: [{ skill_id: "draft", version: 1, name: "Draft", summary: "Draft it", tools: ["read"] }] } }));
+  parsePluginManifest(declarationManifest({ agent: { ...agent, skills: [{ skill_id: "draft", name: "Draft", summary: "Draft it", tools: ["read"] }] } }));
 });
 
 test("SKC-03 SKC-06: a plugin's own Agent Skill and a method it offers other Agents may not share one id (capability-pack contract-design §2.2)", () => {
   // A plugin's own round reads its own Skills without the catalog's three states: under a shared id it would read, as its own, a method
   // the person keeps off or manual in the catalog. So the Manifest is refused, pointing at that id.
   const agent = { roles: [{ role_id: "writer", name: "Writer", workspace: "none" }], prompts: [{ prompt_id: "writer", version: 1 }],
-    skills: [{ skill_id: "draft", version: 1, name: "Draft", summary: "Draft it", tools: ["read"] }] };
-  const method = { skill_id: "draft", version: 1, name: "Draft", summary: "Draft it", tools: [], description: "要起草时用。", applies_to: "both" };
+    skills: [{ skill_id: "draft", name: "Draft", summary: "Draft it", tools: ["read"] }] };
+  const method = { skill_id: "draft", name: "Draft", summary: "Draft it", tools: [], description: "要起草时用。", applies_to: "both" };
   const problems = refused(() => parsePluginManifest(declarationManifest({ agent, methods: [method] })));
   assert.deepEqual(problems, [{ skill_id: "draft", reason: "Agent 方法 draft 与 methods 里的方法同名：自己的方法和给别的 Agent 的方法不能用同一个 skill_id" }]);
   // Named once however often it repeats, and only the shared id: the other method is fine.
@@ -348,7 +349,7 @@ test("SKC-03 SKC-06: a plugin's own Agent Skill and a method it offers other Age
 });
 
 test("SKP-08 SKC-03: a method in Manifest methods must say when to pick it and which built-in Agent may", () => {
-  const plain = { skill_id: "plain", version: 1, name: "Plain", summary: "Plain method", tools: [] };
+  const plain = { skill_id: "plain", name: "Plain", summary: "Plain method", tools: [] };
   const problems = refused(() => parsePluginManifest(declarationManifest({ methods: [plain] })));
   assert.deepEqual(problems, [
     { skill_id: "plain", reason: "方法 plain 要写 description：什么时候用它" },
@@ -356,8 +357,9 @@ test("SKP-08 SKC-03: a method in Manifest methods must say when to pick it and w
   ]);
   assert.deepEqual(reasons(refused(() => parsePluginManifest(declarationManifest({ methods: [{ ...plain, applies_to: "assistant" }] })))), ["方法 plain 要写 description：什么时候用它"]);
   assert.deepEqual(reasons(refused(() => parsePluginManifest(declarationManifest({ methods: [{ ...plain, description: "要整理时用。" }] })))), ["方法 plain 要写 applies_to：assistant、both，或一个插件在 Manifest 申报的场景名（如 coding）"]);
-  // A key outside the declaration is named, and an id too long to be a folder name is refused.
+  // A key outside the declaration (including retired Skill `version`) is named, and an id too long to be a folder name is refused.
   assert.deepEqual(reasons(refused(() => parsePluginManifest(declarationManifest({ methods: [{ ...plain, description: "要整理时用。", applies_to: "both", purpose: "旧写法" }] })))), ["方法 plain 不能写 \"purpose\""]);
+  assert.deepEqual(reasons(refused(() => parsePluginManifest(declarationManifest({ methods: [{ ...plain, description: "要整理时用。", applies_to: "both", version: 1 }] })))), ["方法 plain 不能写 \"version\""]);
   // The key is the author's text: quoted, and cut to 200 units, as every outside key in a refusal (C-1 `quoted`).
   const long = "k".repeat(300);
   assert.deepEqual(reasons(refused(() => parsePluginManifest(declarationManifest({ methods: [{ ...plain, description: "要整理时用。", applies_to: "both", [long]: 1 }] })))), [`方法 plain 不能写 ${JSON.stringify(`${"k".repeat(200)}…`)}`]);
@@ -375,11 +377,11 @@ test("skillDeclarationFromFrontmatter turns a SKILL.md into the declaration the 
   ].join("\n");
   const resources = [{ path: "skills/weekly-review/references/a.md", role: "reference" as const, media_type: "text/markdown", bytes: 1, sha256: "a".repeat(64) }];
   assert.deepEqual(skillDeclarationFromFrontmatter(markdown, { resources }), {
-    skill_id: "weekly-review", version: 2, name: "weekly-review", summary: "写周度复盘；当用户要周报时使用。", tools: ["find-capabilities", "ask-user"],
+    skill_id: "weekly-review", name: "weekly-review", summary: "写周度复盘；当用户要周报时使用。", tools: ["find-capabilities", "ask-user"],
     description: "写周度复盘；当用户要周报时使用。", when_to_use: "一周结束时", applies_to: "both", user_invocable: true, argument_hint: "<周期，可选>",
     body: "skills/weekly-review/SKILL.md", resources, connector_categories: ["project-tracker"],
   });
-  assert.equal(skillDeclarationFromFrontmatter(markdown, { version: 5 }).version, 5);
+  assert.equal("version" in skillDeclarationFromFrontmatter(markdown, { resources }), false, "A3: Skills are versionless");
 });
 
 test("skillDeclarationFromFrontmatter refuses what the Manifest check refuses, and values it cannot read", () => {

@@ -116,9 +116,11 @@ export async function resolveAssistantDelegationChoices(host: MolisWorkLocalHost
   const checks = new Set<() => void>(), scopes: AgentDelegationScope[] = [];
   const assertCurrent = () => { for (const check of checks) check(); };
   if (!choices.length) return { candidates: [], scopes, assertCurrent, displayCandidates: () => [] };
+  const permissions = host.permissions?.service;
+  if (!permissions) throw assistantErrors.authority("权限服务尚未装配，无法解析助理授权候选项");
   const base = assistantActionContext(work, { call_id: caller.call_id, locale: caller.locale, signal: caller.signal });
   const metadata = await host.inspectPreparedActionMetadata(base, work.project_ref);
-  const context = assistantActionScope(base, assistantActionRows(metadata, base, store.disabledActions(work.actor_id)));
+  const context = assistantActionScope(base, assistantActionRows(metadata, base, store.disabledActions(work.actor_id), permissions));
   const catalog = work.project_ref ? await host.actionClient(work.project_ref, false).discover(context) : await host.homeActionClient().discover(context);
   const owners = await assistantActionOwners(host, work, catalog), targets = new CandidateTargets(owners);
   const asked = new Map(catalog.map(view => [actionKey(actionReference(view)), view]));

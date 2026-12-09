@@ -6,7 +6,7 @@ import { renderMaterialsStage } from "./materials-stage.js";
 import { renderUnavailablePluginStage, type UnavailablePluginStage } from "./unavailable-plugin-stage.js";
 import { pluginSurfaceClients, deferredSurfaceClients } from "./plugin-workbench.js";
 import { HOST_FRAMED_SURFACES, WORKBENCH_SURFACE_CATALOG } from "./host-surfaces.js";
-import { listPluginSettingsNavItems } from "./plugin-settings-catalog.js";
+import { directorySettingsNavItems, listPluginSettingsNavItems } from "./plugin-settings-catalog.js";
 import type { UiRenderRequest, WorkbenchDocumentRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 
 import type { PluginIconName as PageIcon } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -113,6 +113,8 @@ export interface WorkbenchShellPageView {
    * and installed at run time alike (W5-06 余项 2). Absent means a page drawn with no Runtime, which reads the built-in catalog's.
    */
   plugin_directory?: PluginDirectory;
+  /** Dynamically discovered settings nav items for running non-built-in plugins. */
+  dynamic_plugin_settings?: readonly import("./settings-view.js").DynamicPluginSettingsNavItem[];
   project: ShellProject | null;
   projects: ShellProject[];
   route_prefix: string;
@@ -229,7 +231,11 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
   const { readText, escapeHtml, icon, renderIconSprite, renderDesktopProjectChrome, renderProjectCorner } = owners;
   const { page, parts, offered, initialDesktopDirectory, directoryEmpty } = selection;
   const appearance = owners.appearance?.current();
-  const settingsDirectory = `${renderSettingsDirectorySection(primitives, enabledPlugins)}${view.project ? renderProjectSettingsDirectorySection(primitives) : ""}`;
+  const dynamicSettings = [
+    ...directorySettingsNavItems(enabledPlugins, directory),
+    ...(view.dynamic_plugin_settings ?? []),
+  ];
+  const settingsDirectory = `${renderSettingsDirectorySection(primitives, enabledPlugins, dynamicSettings)}${view.project ? renderProjectSettingsDirectorySection(primitives) : ""}`;
   const settingsSurfaces = `${renderSettingsWorkSurface(primitives, `${view.route_prefix || ""}/?settings=appearance`,
     appearance && owners.appearance ? { current: appearance, choices: owners.appearance.choices() } : undefined)}${view.project ? renderProjectSettingsWorkSurface({ ...primitives, projectDeletionLabels: owners.projectDeletionLabels }, view.project) : ""}`;
   const defer = deferredSurfaces(enabledPlugins, view, directory);

@@ -13,9 +13,10 @@ import type { LocalHostProjectReference, LocalHostStatus } from "@molis-ai/molis
 import { OBSERVATION_PROVIDER_ID, observationActions, type ObservationService } from "@molis-ai/molis-work-contracts/services/observation";
 import { createLazyFileSecretStore } from "@molis-ai/molis-work-storage";
 import { OBSERVATION_HOME_TABLES, ObservationLayer, observationKeys, purgeObservationPluginFile, type CoveragePlanEntry, type ObservationEnvironment, type PluginPurge } from "@molis-ai/molis-work-service-observation";
-import type { PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { readHomePluginInstallations } from "./home-plugin-store.js";
 import { hostLog } from "./host-log.js";
-import { shippedParts } from "./plugin-registry.js";
+import { shippedPartByManifestId, shippedParts } from "./plugin-registry.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 import { WORK_RECORDS_PRIORITY, projectDeletedHooksFor } from "./project-deleted-hooks.js";
 import { observationShellDoor } from "./observation-shell-entry.js";
@@ -83,6 +84,45 @@ export function hostObservationPorts(
     withOpenProject: (reference, fn) => host.withExistingRuntime(reference, fn),
     actionClientFor: reference => reference ? localHost.actionClient(reference) : localHost.homeActionClient(),
   };
+}
+
+/**
+ * Collects runtime observation coverage declarations from shipped parts and all available installed plugins in this Home
+ * (`PluginManifest.observation.coverage`, S22 / ai-03). Enforces per-plugin fact prefix isolation and deduplicates by `(owner, fact)`.
+ */
+export function runtimeObservationCoverage(home: string): {
+  readonly extraCoverage: readonly CoveragePlanEntry[];
+  readonly flowOwners: ReadonlySet<string>;
+} {
+  const extraCoverage: CoveragePlanEntry[] = [];
+  const flowOwners = new Set<string>();
+  const seenFacts = new Set<string>();
+  const collect = (manifest: PluginManifest | undefined) => {
+    const entries = manifest?.observation?.coverage;
+    if (!manifest || !entries?.length) return;
+    const owner = `plugin:${manifest.plugin_uuid}`;
+    const prefix = `${manifest.plugin_uuid}.`;
+    for (const entry of entries) {
+      if (typeof entry?.fact !== "string" || !entry.fact.startsWith(prefix) || !Array.isArray(entry.entries) || !entry.entries.length) continue;
+      const key = `${owner}\u0000${entry.fact}`;
+      if (seenFacts.has(key)) continue;
+      seenFacts.add(key);
+      extraCoverage.push({
+        owner,
+        fact: entry.fact,
+        entries: entry.entries,
+        state: entry.state,
+        ...(entry.reason ? { reason: entry.reason } : {}),
+        ...(entry.record_kind ? { record_kind: entry.record_kind } : {}),
+      });
+      if (entry.record_kind === "flow") flowOwners.add(manifest.plugin_uuid);
+    }
+  };
+  for (const part of shippedParts()) collect(part.manifest);
+  for (const installed of readHomePluginInstallations(home, id => shippedPartByManifestId(id)?.manifest, { availableOnly: true })) {
+    collect(installed.manifest);
+  }
+  return { extraCoverage, flowOwners };
 }
 
 export function createHostObservation(home: string, ports: HostObservationPorts = {}): HostObservation {
@@ -182,26 +222,17 @@ export function createHostObservation(home: string, ports: HostObservationPorts 
   };
   const secrets = createLazyFileSecretStore(home);
   const automaticSecrets = createLazyFileSecretStore(home, { keychain: "cached" });
-  const extraCoverage: CoveragePlanEntry[] = [];
-  const flowOwners = new Set<string>();
-  for (const registration of shippedParts()) {
-    for (const entry of registration.observation?.coverage ?? []) {
-      extraCoverage.push({
-        owner: `plugin:${registration.manifest.plugin_uuid}`,
-        fact: entry.fact,
-        entries: entry.entries,
-        state: entry.state,
-        ...(entry.reason ? { reason: entry.reason } : {}),
-        ...(entry.record_kind ? { record_kind: entry.record_kind } : {}),
-      });
-      if (entry.record_kind === "flow") flowOwners.add(registration.manifest.plugin_uuid);
-    }
-  }
-  const layer = new ObservationLayer({ home, env, extraCoverage, flowOwners, keys: hasEvidence => {
-    const automatic = observationKeys(automaticSecrets, hasEvidence), explicit = observationKeys(secrets, hasEvidence);
-    // Recording must not ask to unlock unrelated credentials. Explicit evidence reads retain the original access path.
-    return { digest: automatic.digest, seal: automatic.seal, open: explicit.open };
-  } });
+  const layer = new ObservationLayer({
+    home,
+    env,
+    extraCoverage: () => runtimeObservationCoverage(home).extraCoverage,
+    flowOwners: () => runtimeObservationCoverage(home).flowOwners,
+    keys: hasEvidence => {
+      const automatic = observationKeys(automaticSecrets, hasEvidence), explicit = observationKeys(secrets, hasEvidence);
+      // Recording must not ask to unlock unrelated credentials. Explicit evidence reads retain the original access path.
+      return { digest: automatic.digest, seal: automatic.seal, open: explicit.open };
+    },
+  });
   const bound = layer.actions(caller => { observationShellDoor.entryOf(caller); });
   let closed = false, stepDown = () => {};
   // The block's deletion step for the work records (OBSERVATION_HOME_TABLES.forgetProject), taken over to drop what waits in the queue first.

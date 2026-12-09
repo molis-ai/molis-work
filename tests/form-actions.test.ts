@@ -453,3 +453,40 @@ test("113-6 Form lists and responses continue past a deleted anchor and count an
   assert.equal(remaining.next_cursor, null);
   assert.equal(remaining.analysis.submission_count, 56);
 });
+
+test("P1-07 draft choice questions with 0 or 1 option save cleanly; publish enforces >= 2 options", async t => {
+  const f = await fixture(t);
+  const { invoke } = f;
+  const { form: created } = await invoke("create", { title: "未完成草稿" });
+
+  // Saving choice/dropdown questions with 0 or 1 option succeeds cleanly as a draft.
+  const withZero = (await invoke("update", {
+    id: created.id,
+    questions: [
+      { id: "q0", type: "singleChoice", title: "还没写选项", options: [] },
+      { id: "q1", type: "multiChoice", title: "只有一个选项", options: [{ id: "o1", label: "选项甲" }] },
+      { id: "q2", type: "dropdown", title: "下拉空选项", options: [] },
+    ],
+  })).form as FormRecord;
+  assert.deepEqual(withZero.questions.map(q => [q.type, q.options?.length]), [
+    ["singleChoice", 0],
+    ["multiChoice", 1],
+    ["dropdown", 0],
+  ]);
+
+  // Completeness validation lives strictly on publish.
+  await assert.rejects(f.bound.invoke(actions.publish, { id: created.id }), { code: "form.invalid" });
+  assert.equal((await invoke("get", { id: created.id })).form.status, "draft");
+
+  // Completing the options allows publish to succeed.
+  await invoke("update", {
+    id: created.id,
+    questions: [
+      { id: "q0", type: "singleChoice", title: "已补齐", options: [{ id: "a", label: "甲" }, { id: "b", label: "乙" }] },
+      { id: "q1", type: "multiChoice", title: "已补齐", options: [{ id: "o1", label: "选项甲" }, { id: "o2", label: "选项乙" }] },
+      { id: "q2", type: "dropdown", title: "已补齐", options: [{ id: "d1", label: "一" }, { id: "d2", label: "二" }] },
+    ],
+  });
+  const published = (await invoke("publish", { id: created.id })).form as FormRecord;
+  assert.equal(published.status, "published");
+});

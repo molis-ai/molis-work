@@ -74,7 +74,10 @@ export async function handleBlueprintHttp(request: IncomingMessage, response: Se
     if (request.method === "GET") {
       const id = url.searchParams.get("id");
       const previewId = url.searchParams.get("preview");
-      if (path === "library") sendLocalWebJson(response, 200, await client.invoke(a.library, id ? { adoption_id: id } : previewId ? { preview_id: previewId } : {}));
+      if (path === "library") {
+        const page = { drafts_cursor: url.searchParams.get("drafts_cursor"), adoptions_cursor: url.searchParams.get("adoptions_cursor") };
+        sendLocalWebJson(response, 200, await client.invoke(a.library, id ? { adoption_id: id } : previewId ? { preview_id: previewId } : page));
+      }
       else if (path === "draft" && id) sendLocalWebJson(response, 200, await client.invoke(a.draftRead, { draft_id: id }));
       else if (path === "events" && id) await progress(host, client, response, id, reference?.project_id ?? null, assertCurrent, url.searchParams.get("open"));
       else sendLocalWebJson(response, 404, {});

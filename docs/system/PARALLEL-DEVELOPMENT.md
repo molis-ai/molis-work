@@ -107,7 +107,7 @@ Rules when a Contract / Foundation PR must edit a hub:
 ## 3. Merging
 
 - **Sync by merging, not rebasing.** Bring `origin/main` into a branch with `git merge origin/main`, build once, and run T1 targeted checks only if shared code changed.
-- **Single-pass focused review before queuing.** Run one focused review pass on the finalized PR head checking only three blocking criteria: ① `C-01..C-12` hard security boundaries; ② hub-file / frozen-contract boundary compliance; ③ functional closure with zero dead code left behind. Do not bounce PRs back and forth for stylistic nitpicks.
+- **Single-pass focused review before queuing.** Run one focused review pass on the finalized PR head checking the six canonical blocking criteria defined in [`CODE-QUALITY-AND-ANTICORRUPTION.md` §1.3](CODE-QUALITY-AND-ANTICORRUPTION.md#13-防线前移与单轮聚焦评审) and [`batch-runbook.md`](../../specs/post-anticorruption-roadmap/reference/batch-runbook.md) (`C-01..C-12` hard security boundaries, three-question runtime-restriction admission, single-chain `UnifiedPermissionService`, non-interference and zero plugin hardcoding, hub-file / frozen-contract / package boundaries, and functional closure with zero dead code & anti-slippage brittle-test compliance). Do not bounce PRs back and forth for stylistic nitpicks.
 - **Tiered full-suite policy (Decision 85).** Routine feature, plugin, and specialist PRs **do not** run the **14-shard** `full-suite` workflow (section 7; ratified at 14 CI shards + 62 core E2E tests). Changes to the shared core (`packages/contracts`, `packages/kernel`, `packages/plugin-sdk`, `packages/plugin-runtime`, `horizontal/agent-host`, `modules/`, the `apps/local-host` assembly and the `apps/workbench` shell) run the full suite only when swapping core engines (`packages/storage`, `packages/kernel`, `@prologue/sdk`), at stage gates (`57`/`76`/`90`), or via the nightly `main` run (when run, it may be no redder than `main`, [decision 44](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-44)). Linux security shards enforce a hard Chrome preflight and `--fail-on-all-skipped` so missing browsers or silently skipped suites never turn green.
 - **Scoped merge queue & batching.** Under Decision 85, `merge_group` in `.github/workflows/ci.yml` honors `test-selection` (`none` skips, `some` runs only affected shards/files, `whole` or selector faults fail closed to complete shards). Queue green PRs with `gh pr merge <number> --squash` and let the merge queue batch non-conflicting PRs together.
 - **No CI polling loops.** Never run foreground `sleep` + `gh pr checks` loops. After queuing or opening a PR, move directly to the next lane or stacked branch.
@@ -129,7 +129,7 @@ Follow the strict **three-tier testing discipline (`T0` / `T1` / `T2`)** to elim
 | Tier | When | Exact Commands | Budget | Forbidden |
 | --- | --- | --- | --- | --- |
 | **T0 · Inner coding loop** | Editing & debugging | `pnpm --filter <pkg> run build` (or `pnpm --filter <pkg> exec tsc --noEmit`) + `node --test <single-unit-test>` (or `node scripts/run-tests.mjs` on 1–3 non-browser unit files, which bypasses the global slot) | **2–10 s** | Full `pnpm build`, `scripts/affected-tests.mjs`, `pnpm health:check`, multi-file suites |
-| **T1 · Pre-review handoff** | Once per finalized PR (and once after batching review fixes) | `pnpm build` + `node scripts/affected-tests.mjs --run` + `pnpm health:check` + `pnpm secrets:check` | **2–3 min** | Re-running T1 after every tiny edit |
+| **T1 · Pre-review handoff** | Once per finalized PR (and once after batching review fixes) | `pnpm build` + `node scripts/affected-tests.mjs --run` + `pnpm health:check` + `pnpm boundary:check` + `pnpm secrets:check` | **2–3 min** | Re-running T1 after every tiny edit |
 | **T2 · Full suite** | Nightly `main`, stage gates (`57`/`76`/`90`), or core engine swaps (`storage`/`kernel`/`@prologue/sdk`) | `.github/workflows/full-suite.yml` (CI only, never locally) | Async / gate | Adding `full-suite` label to routine PRs |
 
 - **Incremental & single-package builds.** Write `pnpm --filter <package> run build` (`--filter` before `run`) during T0. Full `pnpm build` is incremental via `node_modules/.cache/molis-work-build/`; run it only at T1.
@@ -167,7 +167,7 @@ Run `pnpm dev:efficiency` (`scripts/dev-efficiency-audit.mjs`, non-blocking, `<1
 | What changed | What to run |
 | --- | --- |
 | A package's source (T0 coding loop) | Single-package build + that package's unit test (`node --test`), using `createIsolatedPluginHarness` for plugins |
-| A finalized lane PR (T1 handoff) | `pnpm build`, `node scripts/affected-tests.mjs --run`, `pnpm health:check`, `pnpm secrets:check` |
+| A finalized lane PR (T1 handoff) | `pnpm build`, `node scripts/affected-tests.mjs --run`, `pnpm health:check`, `pnpm boundary:check`, `pnpm secrets:check` |
 | UI text or a language file | `tests/i18n.test.ts` and `pnpm health:check` |
 | UI / browser flow | Only the affected golden browser E2E file(s) |
 | Model calls, prompts, Skills or dynamic context assembly | The prompt/agent unit tests and matching `C-01..C-12` security tests (see [skills/molis-prologue-ai/SKILL.md](../../skills/molis-prologue-ai/SKILL.md)) |

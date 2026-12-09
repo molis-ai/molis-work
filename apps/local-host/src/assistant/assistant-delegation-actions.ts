@@ -120,11 +120,13 @@ export function keptScopes(current: readonly AgentDelegationScope[], selection: 
 async function change(ports: Ports, offered: AgentDelegationUpdateInput | AgentDelegationModeInput | AgentDelegationNarrowInput, caller: ActionExecutionContext, operation: "change" | "settle" = "change") {
   const input = structuredClone(offered), held = workAccess(ports, input, caller), store = await originalPermissions(ports);
   const state = await store.read(held.subject), row = currentSelection(state);
-  const token = { expected_version: input.expected_version, id: input.id, revision: input.revision };
   const control = changeControl(caller, () => { held.assertCurrent(); held.owner.permissionTransitions.assertWorkPermissionTransitionFree(input.work_id); });
-  if (!state || state.storage_version !== token.expected_version || !row || row.id !== token.id || row.revision !== token.revision) {
+  // Only `grant` retains strict `storage_version` CAS (Decision 88 / P1-06). Narrowing, revoking, tightening mode, and settling
+  // apply against the active selection's live state (still enforcing `row.id` match and strict scope-subset / mode-rank rules).
+  if (!state || !row || row.id !== input.id) {
     throw new ActionError("actions.conflict", "工作权限已变化，请按当前权限重新决定", { details: { current: projection(store, held.subject, state) } });
   }
+  const token = { expected_version: state.storage_version, id: row.id, revision: row.revision };
   if (operation === "settle") return projection(store, held.subject, await store.settle(held.subject, { token, control }));
   if (!("mode" in input)) return projection(store, held.subject, await store.revoke(held.subject, token, control));
   const { scopes, expires_at } = "keep" in input ? { scopes: keptScopes(row.scopes, input.keep), expires_at: input.expires_at }

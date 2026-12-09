@@ -6,13 +6,7 @@ import { GITHUB_MARK } from "./mark.js";
 
 /** What GitHub asks of the Host, within the catalog's declaration (D3 A): its notifications source, reading its account, and a published research library at a pinned revision. */
 export const githubDrivers = {
-  integrations: ({ provider, now }) => [createGithubIntegrationPlugin({ now, providerFor: provider("github", account => createGithubProvider({
-    allowFixture: false,
-    resolveToken: async control => {
-      const credential = await account.credential(control);
-      return credential.ok ? credential.token : null;
-    },
-  })) })],
+  integrations: ({ provider, now }) => [createGithubIntegrationPlugin({ now, providerFor: provider("github") })],
   accounts: { github: {
     check: "source",
     identity: async ({ token, fetch }) => {

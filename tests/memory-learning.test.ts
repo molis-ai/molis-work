@@ -17,6 +17,7 @@ import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 function newProjectConvention(prompt: string): string {
   const data = parseFencedMaterials<{
@@ -100,8 +101,11 @@ test("only once, only inferred, a background fact, words the person never said, 
   // “Don't remember this”: nothing is formed at all.
   assert.equal(service.worthLearning(inWork("work-5", "x"), ["以后都用英文回复，这条不要记"]), false);
   assert.deepEqual(await learn(inWork("work-5", "x"), { said: ["以后都用英文回复，这条不要记"], proposals: [{ ...riskFirst, text: "都用英文回复", quote: "以后都用英文回复" }] }), []);
-  // A round without a standing wish costs no model call.
-  assert.equal(service.worthLearning(inWork("work-6", "x"), ["帮我总结一下这份材料"]), false);
+  // A round in which the person said nothing costs no model call.
+  assert.equal(service.worthLearning(inWork("work-6", "x"), ["帮我总结一下这份材料", "  "]), false);
+  // Rules about logs or files are not "don't remember": they reach the model like any other remark.
+  assert.equal(service.worthLearning(inWork("work-5", "x"), ["项目接口都走 v2 网关"]), true);
+  assert.equal(service.worthLearning(inWork("work-5", "x"), ["不要记录日志"]), true);
   // Learning from work switched off.
   service.savePrefs(person, "project", { learn_from_work: false });
   service.savePrefs(person, "personal", { learn_from_work: false });
@@ -149,7 +153,8 @@ test("the drawing-out sends one registered instruction and the person's original
   assert.equal(bad.ran, true); assert.equal(bad.formation?.outcome, "failed"); assert.deepEqual(bad.learned, []);
   assert.equal((await service.candidates(person, { scope: "all" })).length, 1);
   const before = sent.length;
-  assert.equal((await learnFromWork(service, { caller: inWork("work-3", "x"), said: ["帮我读一下这份材料"] })).ran, false);
+  // A round in which the person said nothing asks no model; what they did say is the model's to judge.
+  assert.equal((await learnFromWork(service, { caller: inWork("work-3", "x"), said: [" "] })).ran, false);
   assert.equal(sent.length, before);
   // D-18: a long statement is drawn out from whole, not given up on past 1,500 characters.
   const long = "以后周报都把风险放最前面，" + "背景说明。".repeat(400);
@@ -306,7 +311,7 @@ async function queuedLearning(t: test.TestContext) {
   const observedSources = (sources: ReturnType<typeof memorySources>): ReturnType<typeof memorySources> => ({ ...sources,
     check: async (caller, request) => { if (extracted) { const before = beforeCandidateWrite; beforeCandidateWrite = undefined; before?.(); } return sources.check(caller, request); } });
   const open = async () => {
-    const value = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
+    const value = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner,
       memory: { ...memoryRuntimePolicy(() => policyOwner, memoryExtractor(home, () => generate)), sources: observedSources(memorySources(home, () => ({ adapter, policy: policyOwner,
         sourceAllowed: (actor, scope, owner, refs) => service.sourceAllowed(actor, scope, owner, refs),
         sessionAllowed: async owner => owner.actor_id === LOCAL_PERSON_ACTOR_ID && owner.project_id === "project-q4"
@@ -825,20 +830,25 @@ test("113-0b User 12-06 §5.2 real vendored SDK allows >16 drafts, >1000-char dr
   assert.equal(accepted.memory!.text, longText);
 });
 
-test("P1-18 worthLearning supports Japanese and natural preference expressions while respecting Japanese opt-out", async t => {
-  const { service } = await memoryHome(t);
-  const work = inWork("ja-1", "日本語");
-  // Japanese standing wishes and durable facts
-  assert.equal(service.worthLearning(work, ["覚えておいて：PR は小さく保つ"]), true);
-  assert.equal(service.worthLearning(work, ["今後テストは毎回実行してください"]), true);
-  assert.equal(service.worthLearning(work, ["私の技術スタックは Rust です"]), true);
-  assert.equal(service.worthLearning(work, ["タブを使ってください"]), true);
-  // Natural English durable preferences and stack facts
-  assert.equal(service.worthLearning(work, ["My stack is Rust"]), true);
-  assert.equal(service.worthLearning(work, ["Please use tabs"]), true);
-  // Japanese opt-out prevents learning
-  assert.equal(service.worthLearning(work, ["これは覚えないでください"]), false);
-  assert.equal(service.worthLearning(work, ["今後テストを実行して、これは記憶しないで"]), false);
-  // One-off requests still do not trigger unnecessary formation calls
-  assert.equal(service.worthLearning(work, ["帮我总结一下这份材料"]), false);
+test("whether a remark is worth keeping is the model's call in any language; only an empty round, no place, or 'don't remember' stops it", { timeout: 60_000 }, async t => {
+  const { service, learn } = await memoryHome(t);
+  const work = inWork("plain-1", "PR");
+  // No trigger words needed: plain statements in any language reach the formation model, which decides.
+  for (const said of ["PR 标题要英文", "Les titres de PR sont en anglais", "PR のタイトルは英語", "帮我总结一下这份材料", "Die Projekt-APIs laufen ueber Gateway v2"])
+    assert.equal(service.worthLearning(work, [said]), true, said);
+  const plain = "PR 标题要英文";
+  const formed = await learn(work, { said: [plain], proposals: [{ text: plain, kind: "convention", scope: "project", basis: "explicit", quote: plain }] });
+  assert.deepEqual(formed.map(item => item.outcome), ["candidate"], "a plain statement is offered to formation and becomes a suggestion");
+  // "Don't remember", anywhere in the round and in any of the covered wordings, vetoes the round before the model is asked.
+  for (const said of [["PR 标题要英文，别记"], ["别记这个", "PR 标题要英文"], ["これは覚えないでください"], ["Use tabs, but don't remember that"]])
+    assert.equal(service.worthLearning(work, said), false, said.join(" / "));
+  const vetoed = await learn(inWork("plain-2", "PR"), { said: ["PR 标题要英文，别记"], proposals: [{ text: plain, kind: "convention", scope: "project", basis: "explicit", quote: plain }] });
+  assert.deepEqual(vetoed, []);
+  assert.equal((await service.candidates(person, { scope: "project" })).length, 1, "the vetoed round added nothing");
+  // Look-alikes that are not "don't remember" do not veto: a reminder, and rules about logs, files or secrets.
+  for (const said of ["记得以后 PR 标题要英文，别忘了", "不要记录日志", "Never store secrets in the repo", "ログを残さないで", "ファイルを保存しないで"])
+    assert.equal(service.worthLearning(work, [said]), true, said);
+  // Structure only: an empty latest message never asks the model.
+  assert.equal(service.worthLearning(work, []), false);
+  assert.equal(service.worthLearning(work, [""]), false);
 });

@@ -331,7 +331,7 @@ test("RAC-1085 a call the platform withdrew by aborting it keeps nothing of the 
   const withdrawals: Record<string, unknown> = {
     "a stopped plugin instance": new ActionError("actions.plugin_unavailable", "插件实例已停止"),
     "an authority its monitor saw lost": new Error("调用已失去授权"),
-    "a connection changed under it": new Error("连接已改变，请重新执行"),
+    "a connection changed under it": new ActionError("connector.request.changed", "连接已改变，请重新执行", { kind: "conflict" }),
   };
   const cancellations: Record<string, unknown> = {
     "a cancelled action call": new ActionError("actions.cancelled", "调用连接已断开"),
@@ -487,7 +487,7 @@ const codeOf = (reason: unknown) => reason instanceof ActionError ? reason.code 
  */
 function pageRequest(t: TestContext, home: string) {
   let lost = false;
-  const manifest = { plugin_uuid: target.plugin_id, version: "1.0.0", name: "Shared refresh", kind: "app",
+  const manifest = { plugin_uuid: target.plugin_id, name: "Shared refresh", kind: "app",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: [],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } } as PluginManifest;
   const pages = pluginPagesFor(home);

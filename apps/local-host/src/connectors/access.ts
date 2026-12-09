@@ -198,11 +198,6 @@ export interface CandidateTarget { connectionId: string; expectedRevision: strin
 /** What a passed check read, kept with the connection once it is saved (the first check of that version, §13.2). */
 export interface CandidateCheck { checked_at: string; account?: { login: string; account_id?: string } }
 
-/** Keys this check can ask about: the services whose account a key alone can read (§13.2); others are checked where they are used. */
-export function candidateCheckable(serviceId: string): boolean {
-  return accountDriver(serviceId) !== undefined;
-}
-
 /**
  * Where a replacement key may go (S-connector-candidate-key): a tenant's service is pinned to the site its connection was made for (BL-595), and a candidate
  * naming another site is refused here, before any request carries it. Read before the check sends anything.
@@ -334,33 +329,17 @@ export const pluginRequestErrors = defineErrorCodes("connector.plugin_requests",
 
 /**
  * The scope an installation slot's bindings live under (connector-host `pluginBindingScope` writes every plugin scope). `install_id` is
- * the installation identity (`installIdentity`: the plugin UUID), the same in every project and after a
- * reinstall, so a binding follows the plugin until it is unbound (the uninstall gap is listed under S-57); another plugin's claim to
- * the same plugin id never reads it.
+ * the installation identity (`installIdentity`: the plugin UUID), the same in every project and across uninstall/reinstall
+ * (Decision 70 / SLIM-03), so a binding stays keyed to `plugin_uuid` until explicitly unbound by the person; another plugin never reads it.
  */
 export function pluginSlotScope(install_id: string): string {
   return pluginBindingScope({ install_id });
 }
 
-/** A deleted project's `per_record` bindings, of every plugin (S-57 extension X4); a Home that never saved an account has none. */
+/** A deleted project's `per_record` bindings, of every plugin (S-71); a Home that never saved an account has none. */
 export function forgetProjectConnectionBindings(home: string, project_id: string): void {
   void closeProjectMcpSessions(home, project_id); // Its open MCP sessions close with it (C-09).
   if (hasConnectorsStore(home)) withConnectorConnections(home, store => store.forgetProjectBindings(project_id));
-}
-
-/** An installation's `per_record` bindings in a project it is uninstalled from (S-57 extension X4). */
-export function forgetInstallationProjectBindings(home: string, install_id: string, project_id: string): void {
-  if (hasConnectorsStore(home)) withConnectorConnections(home, store => store.forgetInstallationProjectBindings(install_id, project_id));
-}
-
-/** Every binding of one installation, in every project: its installation slot's and all its `per_record` ones (BL-596). The accounts stay. */
-export function forgetInstallationBindings(home: string, install_id: string): void {
-  if (hasConnectorsStore(home)) withConnectorConnections(home, store => store.forgetInstallationBindings(install_id));
-}
-
-/** The installations that have any plugin binding at all (BL-596); none when the Home never saved an account. */
-export function installationIdsWithBindings(home: string): string[] {
-  return withConnectorConnections(home, store => [...new Set(store.pluginBindings().map(binding => binding.install_id))], true) ?? [];
 }
 
 /** A target's scope: an installation slot's, or a `per_record` slot's, which is also the call's project's and the record's (S-71 provisional). */

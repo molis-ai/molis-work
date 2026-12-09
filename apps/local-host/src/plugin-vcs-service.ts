@@ -43,8 +43,6 @@ import {
  * cancelled or revoked, that `beforeEffect` passes and that the directory is still the one it resolved (S-103 ②).
  */
 
-export const VCS_READ_TIMEOUT_MS = 10_000;
-export const VCS_WRITE_TIMEOUT_MS = 120_000;
 export const VCS_OUTPUT_LIMIT = 8 * 1024 * 1024;
 const KILL_GRACE_MS = 2_000;
 /** The first git that reads `--end-of-options` in every subcommand of the allow-list (`rev-parse` learned it in 2.31). */
@@ -58,7 +56,8 @@ export interface VcsProcessRequest {
   readonly cwd: string;
   readonly env: Readonly<Record<string, string>>;
   readonly stdin?: string;
-  readonly timeout_ms: number;
+  /** Optional caller deadline; omitted waits until the process exits, exceeds `output_limit`, or `signal` aborts (Decision 88 / D8). */
+  readonly timeout_ms?: number;
   /** Bytes of standard output and error together before the run is stopped; `VCS_OUTPUT_LIMIT` when not given. */
   readonly output_limit?: number;
   readonly signal?: AbortSignal;
@@ -121,7 +120,7 @@ export interface VcsInstallOptions {
 
 // ── Process and environment ─────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** `child_process.spawn` without a shell: output capped (`output_limit`, 8 MiB by default), SIGTERM at the deadline or on the signal, SIGKILL after a grace. */
+/** `child_process.spawn` without a shell: output capped (`output_limit`, 8 MiB by default), SIGTERM on `signal` (or optional caller deadline), SIGKILL after a grace. */
 export const spawnVcsProcess: VcsProcessPort = request => new Promise((resolve, reject) => {
   let settled = false;
   const settle = (done: () => void) => { if (!settled) {
@@ -140,8 +139,8 @@ export const spawnVcsProcess: VcsProcessPort = request => new Promise((resolve, 
     kill = setTimeout(() => child.kill("SIGKILL"), KILL_GRACE_MS);
     kill.unref();
   };
-  const deadline = setTimeout(() => stop("timeout"), request.timeout_ms);
-  deadline.unref();
+  const deadline = request.timeout_ms === undefined ? undefined : setTimeout(() => stop("timeout"), request.timeout_ms);
+  deadline?.unref();
   const onAbort = () => stop("cancelled");
   request.signal?.addEventListener("abort", onAbort, { once: true });
   if (request.signal?.aborted) onAbort();
@@ -345,7 +344,7 @@ class VcsExecutor {
     try {
       const cwd = await this.tempRoot();
       const result = await this.process({ program, argv: ["--version"], cwd, env: vcsEnvironment(this.environment(), { ceiling: cwd, configuration: [] }),
-        timeout_ms: VCS_READ_TIMEOUT_MS, purpose: "probe" });
+        purpose: "probe" });
       if (result.exit_code !== 0) return false;
       if (program === "gh") return true;
       const match = /git version (\d+)\.(\d+)/u.exec(result.stdout);
@@ -403,7 +402,7 @@ class VcsExecutor {
     this.alive(call);
     return this.process({ program: GIT, argv: [...VCS_GIT_PREFIX, ...args], cwd: place.root,
       env: vcsEnvironment(this.environment(), { ceiling: path.dirname(place.root), configuration: [...NO_HOOKS, ...NO_SIGNATURES, ...(options.configuration ?? [])], ...(options.indexFile ? { indexFile: options.indexFile } : {}) }),
-      timeout_ms: VCS_READ_TIMEOUT_MS, ...(call.signal ? { signal: call.signal } : {}), purpose: "probe" });
+      ...(call.signal ? { signal: call.signal } : {}), purpose: "probe" });
   }
 
   /** The real top level is the place itself: a repository found above it, or one whose configuration moves the work tree, is refused. */
@@ -523,7 +522,7 @@ class VcsExecutor {
     const ask = async (name: string): Promise<string[] | null> => {
       try {
         const result = await this.process({ program: GIT, argv: ["var", name], cwd, env: vcsEnvironment(environment, { ceiling: cwd, configuration: [] }),
-          timeout_ms: VCS_READ_TIMEOUT_MS, purpose: "probe" });
+          purpose: "probe" });
         return result.exit_code === 0 ? result.stdout.split("\n").filter(Boolean).map(file => path.resolve(cwd, file)) : null;
       } catch {
         asked = false;
@@ -554,7 +553,7 @@ class VcsExecutor {
     env.GIT_CONFIG_SYSTEM = devNull;
     try {
       const result = await this.process({ program: GIT, argv: ["config", "--null", "--list", "--show-origin", "--show-scope"], cwd, env,
-        timeout_ms: VCS_READ_TIMEOUT_MS, purpose: "probe" });
+        purpose: "probe" });
       if (result.exit_code !== 0 && result.exit_code !== 1) return [];
       const tokens = result.stdout.split("\0"), files = new Set<string>();
       for (let index = 0; index + 2 < tokens.length; index += 3) {
@@ -665,7 +664,7 @@ class VcsExecutor {
       started = true;
       const program = plan.program;
       const start = () => this.process({ program, argv: program === GIT ? [...VCS_GIT_PREFIX, ...argv] : argv, cwd: place.root, env,
-        ...(typeof input.stdin === "string" ? { stdin: input.stdin } : {}), timeout_ms: writing ? VCS_WRITE_TIMEOUT_MS : VCS_READ_TIMEOUT_MS,
+        ...(typeof input.stdin === "string" ? { stdin: input.stdin } : {}),
         ...(call.signal ? { signal: call.signal } : {}), purpose: "run" });
       const result = effecting ? await this.effect(call, start) : await start();
       this.record(call, { program: plan.program, args: argv, mode: plan.mode, outcome: result.exit_code === 0 ? "succeeded" : "failed", exit_code: result.exit_code });

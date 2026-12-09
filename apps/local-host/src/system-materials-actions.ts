@@ -36,9 +36,9 @@ export interface SystemMaterialsPorts {
   /** The running plugin platform's wiring graph, or null when the project's plugins are not running (then nothing is handed on). */
   wiring(): Promise<PluginInputGraph | null>;
   /** One window of a long text file in a folder this project grants; absent where the Host reads no folders. */
-  windows?(query: { workspace_id: string; path: readonly string[] }, from: WorkspaceWindowPosition | null): Promise<WorkspaceWindowResult>;
+  windows?(caller: ActionExecutionContext, query: { workspace_id: string; path: readonly string[] }, from: WorkspaceWindowPosition | null): Promise<WorkspaceWindowResult>;
   /** A whole picture or PDF in a folder this project grants, for the side panel's preview; absent where the Host reads no folders. */
-  bytes?(query: { workspace_id: string; path: readonly string[] }): Promise<WorkspaceFileResult>;
+  bytes?(caller: ActionExecutionContext, query: { workspace_id: string; path: readonly string[] }): Promise<WorkspaceFileResult>;
 }
 
 /** Who a window cursor is for and where it reads next: the project, the person, the reference's id and the folder it resolved to. */
@@ -137,7 +137,7 @@ function materialsCapture({ projectId, ports, cursors, folderOf, read, handOn, s
     if (input.cursor !== undefined) {
       if (!ports.windows) throw new ActionError("actions.service_unavailable", "这里不能分段读取文件");
       const from = cursors(caller, folder.workspace_id, path).open(input.cursor);
-      const window = await ports.windows({ workspace_id: folder.workspace_id, path }, from);
+      const window = await ports.windows(caller, { workspace_id: folder.workspace_id, path }, from);
       if (window.outcome !== "window") throw notText(window);
       return { text: window.text, start: window.start, whole: false };
     }
@@ -241,7 +241,7 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
     if (!ports.windows) throw result ? notText(result) : new ActionError("actions.service_unavailable", "这里不能分段读取文件");
     const position = cursors(caller, named.workspace_id, named.path);
     const from = cursor === undefined ? null : position.open(cursor);
-    const window = await ports.windows({ workspace_id: named.workspace_id, path: named.path }, from);
+    const window = await ports.windows(caller, { workspace_id: named.workspace_id, path: named.path }, from);
     if (window.outcome !== "window") throw notText(window);
     const at = from ?? { offset: 0, utf16: 0, observed: window.observed };
     return answer(`size:${window.size}`, { text: window.text, window: { start: window.start, cursor: position.seal(at),
@@ -264,8 +264,8 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
   return { readRef, pinned };
 }
 
-/** A tree walk stops here: the side panel lists what a person browses, not a whole dependency cache. */
-const LIST_MAX_FILES = 2000, LIST_MAX_DEPTH = 8;
+/** [L5] Recursion safety cap against extreme nested directory trees; any skipped branch is surfaced via `omitted`. */
+const LIST_L5_MAX_DEPTH = 64;
 const SKIPPED = new Set<string>(WORKSPACE_SKIPPED_FOLDERS);
 const MEDIA: Record<string, string> = { md: "text/markdown", markdown: "text/markdown", txt: "text/plain", json: "application/json", ts: "text/typescript", tsx: "text/typescript",
   js: "text/javascript", mjs: "text/javascript", css: "text/css", html: "text/html", yml: "application/yaml", yaml: "application/yaml", py: "text/x-python",
@@ -284,12 +284,17 @@ function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
   return [
     bindActionHandler(materialsFileSource.entries, async (input, caller) => {
       const call = nested(caller, materialsFileSource.entries), files: FileEntry[] = [];
+      let omitted = 0;
       const walk = async (folder: ProjectDirectory, dir: readonly string[], depth: number): Promise<void> => {
-        const result = files.length < LIST_MAX_FILES ? await read(call, folder.workspace_id, dir, "directory") : null;
+        const result = await read(call, folder.workspace_id, dir, "directory");
         if (result?.outcome !== "directory") return;
         for (const entry of result.entries) {
-          if (files.length >= LIST_MAX_FILES) return;
-          if (entry.kind === "directory") { if (depth < LIST_MAX_DEPTH && !SKIPPED.has(entry.name) && !entry.name.startsWith(".")) await walk(folder, entry.path, depth + 1); continue; }
+          if (entry.kind === "directory") {
+            if (SKIPPED.has(entry.name) || entry.name.startsWith(".")) continue;
+            if (depth < LIST_L5_MAX_DEPTH) await walk(folder, entry.path, depth + 1);
+            else omitted++;
+            continue;
+          }
           if (entry.kind !== "file") continue;
           const id = workspaceFileSubjectId(folder.workspace_id, entry.path);
           files.push({ subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id }, revision: id, title: entry.name, folder: [folder.display_name, ...entry.path.slice(0, -1)],
@@ -297,7 +302,8 @@ function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
         }
       };
       for (const folder of (await folders(call)).directories) await walk(folder, [], 0);
-      return fileEntriesPage(files, input, pageCaller(caller));
+      const page = fileEntriesPage(files, input, pageCaller(caller));
+      return omitted > 0 ? { ...page, omitted } : page;
     }),
     bindActionHandler(materialsFileSource.content, async (input, caller) => {
       const call = nested(caller, materialsFileSource.content);
@@ -311,7 +317,7 @@ function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
       if (whole) {
         if (!ports.bytes) throw new ActionError("actions.service_unavailable", "这里不能预览整份文件");
         await read(call, named.workspace_id, named.path.slice(0, -1), "directory");
-        result = await ports.bytes({ workspace_id: named.workspace_id, path: named.path });
+        result = await ports.bytes(call, { workspace_id: named.workspace_id, path: named.path });
       } else result = await read(call, named.workspace_id, named.path, "text", WORKSPACE_WINDOW_BYTES);
       if (result.outcome === "bytes") return fileContentOf({ subject: input.subject, revision: result.fingerprint, title, media_type: media, bytes: Buffer.from(result.data, "base64") });
       if (result.outcome === "text") return fileContentOf({ subject: input.subject, revision: result.fingerprint, title, media_type: media, text: result.text });
@@ -400,5 +406,5 @@ export function projectMaterialsProvider(runtime: MolisWorkProjectRuntime, clien
   const files = projectWorkspaceFiles(folders), id = runtime.project_id;
   return systemMaterialsActionProvider(id, { client, db: runtime.store.db, processItems: runtime.processItems, artifacts: runtime.artifacts,
     privateValues: new SqlitePluginPrivateStorage(runtime.store.db), wiring: async () => (await runningProjectPluginPlatforms(runtime.store, id))[0]?.wiring ?? null,
-    ...(files ? { windows: (query, from) => files.window(id, query, from), bytes: query => files.read(id, { ...query, kind: "bytes" }) } : {}) });
+    ...(files ? { windows: (caller, query, from) => files.window(id, query, from, caller), bytes: (caller, query) => files.read(id, { ...query, kind: "bytes" }, caller) } : {}) });
 }

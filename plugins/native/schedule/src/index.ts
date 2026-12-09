@@ -78,5 +78,5 @@ export { scheduledTaskRunner } from "./runtime-wakeups.js";
 
 export { SCHEDULE_DATABASE, SCHEDULE_JOBS_SCHEMA_SQL, SCHEDULE_PENDING_NOTIFICATIONS_SCHEMA_SQL, SCHEDULE_TASKS_SCHEMA_SQL } from "./database.js";
 export { createOwnScheduleJobs, syncAllScheduleDue, applyScheduleDueChanges, type OwnScheduleJobRecord, type OwnScheduleJobs, type ScheduleDueChange } from "./own-scheduler.js";
-export { decideMissedRun, endExpiredOnce, missedRunId, noteMissedWakeup, settleMissedScheduleJobs, scheduleRunsOverview, createScheduleRunsHandlers, writeScheduleRunRows, syncScheduleRunRows } from "./missed-runs.js";
+export { decideMissedRun, missedRunId, noteMissedWakeup, settleMissedScheduleJobs, scheduleRunsOverview, createScheduleRunsHandlers, writeScheduleRunRows, syncScheduleRunRows } from "./missed-runs.js";
 export { scheduleRunsActions } from "./background-actions.js";

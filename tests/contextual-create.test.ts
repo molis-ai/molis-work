@@ -265,10 +265,12 @@ test("W4-2-03 W4-2-04: 存为文档 is made at once by Pages, in Pages too, and 
     assert.deepEqual([again.created, again.subject?.id, again.undo_token], [true, document.id, undefined]);
     assert.equal((await get(document.id)).title, "改过的标题", "still there, as it was edited");
     assert.equal((await invoke<{ items: PagesDocument[] }>("pages.list", {})).items.some(item => item.id === document.id), true);
-    // The call that made it says so (`created_version`, which the undo reads); a retry does not.
+    // The call that made it says so (`creation_token`, which the undo reads); a retry does not.
     const fields = { title: "直接调用", markdown: "正文", request_id: "req-direct" };
-    assert.equal((await invoke<{ created_version?: number }>("pages.create", fields, 1)).created_version, 1);
-    assert.equal((await invoke<{ created_version?: number }>("pages.create", fields, 1)).created_version, undefined);
+    const createdDirect = await invoke<{ creation_token?: string }>("pages.create", fields, 1);
+    assert.equal(typeof createdDirect.creation_token, "string");
+    assert.ok(createdDirect.creation_token!.length >= 32);
+    assert.equal((await invoke<{ creation_token?: string }>("pages.create", fields, 1)).creation_token, undefined);
   } finally { await close(); }
 });
 

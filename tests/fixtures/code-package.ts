@@ -133,7 +133,7 @@ export function withOwnerFiles(_files: PackageFiles, manifest: PluginManifest): 
 
 /** A packaged method (SKP-08, SKC-03): a complete Skill declaration, with `description` and `applies_to`, its body at `skills/<skill_id>/SKILL.md`. */
 export function packageMethod(skillId: string, name: string, summary: string, over: Partial<PluginMethodDeclaration> = {}): PluginMethodDeclaration {
-  return { skill_id: skillId, version: 1, name, summary, tools: [], description: `用户要${name}时使用。`, applies_to: "assistant",
+  return { skill_id: skillId, name, summary, tools: [], description: `用户要${name}时使用。`, applies_to: "assistant",
     body: `skills/${skillId}/SKILL.md`, ...over };
 }
 

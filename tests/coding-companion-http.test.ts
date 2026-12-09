@@ -15,8 +15,8 @@ import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 const exec = promisify(execFile);
 
 // W5-02-REG-06: standalone enablement, real materials→Diff snapshots (Files retired in batch 06) and Git→fixed Diff
-// content through the generated startup list.
-test("Standalone companion HTTP routes admit only enabled surfaces and their embedded readers", async () => {
+// content through the generated startup list. S-72 / C-10: a project reaches only the plugins it enabled; none reaches another through it.
+test("Standalone companion HTTP routes admit only enabled surfaces", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "coding-companion-http-"));
   const token = "coding-companion-control-token-0123456789abcdef";
   const server = createMolisWorkWebServer({ homeDirectory: root, controlToken: token });
@@ -37,9 +37,9 @@ test("Standalone companion HTTP routes admit only enabled surfaces and their emb
   const surfaces = ["coding", "workspace", "git", "diff"];
   const cases: Array<[string, string[]]> = [
     ["none", []],
-    ["git", ["git", "diff"]], ["diff", ["diff"]],
-    // Coding embeds Git and Diff; its files face is its own and reads through the platform (WMD-05).
-    ["coding", ["coding", "git", "diff"]],
+    ["git", ["git"]], ["diff", ["diff"]],
+    // Coding turns Git on with it (`enable_with`); Diff stays out until the person enables it. Its files face reads through the platform (WMD-05).
+    ["coding", ["coding", "git"]],
   ];
   try {
     for (const [plugin, allowed] of cases) {
@@ -90,6 +90,8 @@ test("Standalone companion HTTP routes admit only enabled surfaces and their emb
     assert.match(diff.body.html, /first/); assert.match(diff.body.html, /second/, "the default materials→Diff graph carries both fixed texts");
 
     const gitProject = projects.get("git")!;
+    // Git's fixed change is read in Diff, which this project enables on its own (S-72).
+    assert.equal((await request(`/api/settings/projects/${gitProject.id}/plugins`, "POST", { plugin_id: "diff", expected_revision: await projectPluginRevisionAt(origin, gitProject.id) })).status, 200);
     const git = (...args: string[]) => exec("git", args, { cwd: gitProject.directory });
     await git("init", "-b", "main"); await git("config", "user.name", "Fixture"); await git("config", "user.email", "fixture@example.invalid");
     await git("add", "."); await git("commit", "-m", "base");

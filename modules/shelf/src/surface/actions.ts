@@ -1,5 +1,6 @@
 import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionResultView, type ActionAudience, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type {
   ShelfClipboardRecord, ShelfDeviceSettings, ShelfItemRecord, ShelfJobOutcome, ShelfJobRecord, ShelfRecipeId, ShelfSnapshot,
@@ -62,10 +63,10 @@ export const shelfActions = {
   // Defined in the Shelf contract, so another plugin invokes this very definition.
   admit: SHELF_ADMIT_ACTION,
   // Version 2 names no original folder: a folder has no 原件已变 check, and only the platform keeps a path (`original`).
-  admitFolder: define<{ name: string; entries: { relative: string; bytes_base64: string; mime?: string }[] }, { item: ShelfItemRecord }>("items.admit-folder", "放进文件夹",
+  admitFolder: define<{ name: string; entries: { relative: string; bytes_base64: string; mime?: string }[]; sensitive?: boolean }, { item: ShelfItemRecord }>("items.admit-folder", "放进文件夹",
     "把本机界面选中的整个文件夹复制进置物架，最多 32 MB", "local_write",
     object({ name: { type: "string", minLength: 1, maxLength: 500 }, entries: { type: "array", minItems: 1, items: object({ relative: { type: "string", minLength: 1, maxLength: 1000 },
-      bytes_base64: text, mime: { type: "string", maxLength: 200 } }, ["relative", "bytes_base64"]) } }),
+      bytes_base64: text, mime: { type: "string", maxLength: 200 } }, ["relative", "bytes_base64"]) }, sensitive: { type: "boolean" } }, ["name", "entries"]),
     object({ item }), write, LOCAL),
   capture: define<{ url: string }, ShelfWebsiteReceipt>("items.capture", "抓取网页放进 Shelf",
     "把网页正文存为材料。在工作台粘贴的链接可以指向本机或内网，网站没有返回正文时保留链接。", "local_write",
@@ -77,8 +78,8 @@ export const shelfActions = {
   hide: define<{ item_id: string }, { hidden: true }>("items.hide", "从 Shelf 收起", "从列表收起一份材料，保留副本以便再次接收", "local_write", itemId, object({ hidden: { const: true } }), write, SHARED),
   delete: define<{ item_id: string }, { deleted: true }>("items.delete", "删除 Shelf 副本", "删除置物架里的副本；运行中的材料不能删除，原件不受影响", "destructive", itemId, object({ deleted: { const: true } }), [...write, "materials:original"], SHARED),
   useAsMaterial: define<{ item_id: string }, { item: ShelfItemRecord }>("items.use-material", "结果转为材料", "把处理结果复制为新的材料，供下一次处理", "local_write", itemId, object({ item }), write, SHARED),
-  edit: define<{ item_id: string; text: string; expected_content_hash: string }, { item: ShelfItemRecord; content_hash: string }>("items.edit", "修改 Shelf 文字", "按读取时的完整内容指纹修改文字副本；内容已改变时拒绝，原件不受影响，正文最多 512 KB", "local_write",
-    object({ item_id: id, text: { type: "string", maxLength: 2_000_000 }, expected_content_hash: { type: "string", pattern: "^[a-f0-9]{64}$" } }), object({ item, content_hash: text }), write, SHARED),
+  edit: define<{ item_id: string; text: string; expected_content_hash?: string }, { item: ShelfItemRecord; content_hash: string }>("items.edit", "修改 Shelf 文字", "修改文字副本（原件不受影响，旧版本字节保留，正文最多 512 KB）；可选 expected_content_hash 仅作观察信息", "local_write",
+    object({ item_id: id, text: { type: "string", maxLength: 2_000_000 }, expected_content_hash: { type: "string", pattern: "^[a-f0-9]{64}$" } }, ["item_id", "text"]), object({ item, content_hash: text }), write, SHARED),
   generate: jobDefinition("jobs.generate", "用 AI 处理 Shelf 材料", "通过配置的模型和共享 Prologue 生成结果，可能产生模型费用；不执行终端命令", AI_RECIPES, "metered", [...write, "model:invoke", "materials:read", "materials:original"]),
   extract: jobDefinition("jobs.extract", "在本机提取 Shelf 文字", "在本机提取 PDF 或图片文字，不调用模型或联网", ["extract_text"], "none", [...write, "materials:read", "materials:original"]),
   cancelJob: define<{ job_id: string }, { job: ShelfJobRecord }>("jobs.cancel", "取消 Shelf 任务", "中止一个运行中的处理任务并把它标为已取消；已经结束的任务原样返回，不报错", "local_write", object({ job_id: id }), object({ job }), write, SHARED),
@@ -128,8 +129,28 @@ export interface ShelfActionPorts {
   addClipboard(body: string, extra?: { concealed?: boolean; types?: readonly string[] }): ShelfClipboardRecord | null | Promise<ShelfClipboardRecord | null>;
   clipboardToMaterial(clipId: string, control?: ShelfCaptureControl): Promise<ShelfItemRecord>;
   deleteClipboard(clipId: string): void | Promise<void>;
-  writeCopy(itemId: string, text: string, expectedContentHash: string): ShelfItemRecord | Promise<ShelfItemRecord>;
+  writeCopy(itemId: string, text: string, expectedContentHash?: string): ShelfItemRecord | Promise<ShelfItemRecord>;
+  findItem?(itemId: string): ShelfItemRecord | undefined;
   readFile(itemId: string): { item: ShelfItemRecord; bytes: Buffer };
+}
+
+function isDirectShelfHuman(caller: ActionCallContext): boolean {
+  return caller.audience === "user"
+    && isDirectHuman(caller)
+    && !("parent_action" in caller && caller.parent_action)
+    && !("enclosing_plugins" in caller && Array.isArray(caller.enclosing_plugins) && caller.enclosing_plugins.length > 0);
+}
+
+function assertSensitiveReadable(item: ShelfItemRecord | undefined, caller: ActionCallContext): void {
+  if (item?.sensitive && !isDirectShelfHuman(caller)) {
+    throw shelfErrors.forbidden("敏感材料仅本人可见，AI 与插件不可读取内容", { floor: "C-03" });
+  }
+}
+
+async function resolveItem(ports: ShelfActionPorts, itemId: string): Promise<ShelfItemRecord | undefined> {
+  if (ports.findItem) return ports.findItem(itemId);
+  const { materials, results } = await ports.snapshot();
+  return [...materials, ...results].find(entry => entry.item_id === itemId);
 }
 
 export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandlerBinding[] {
@@ -150,18 +171,37 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     return decoded;
   };
   return [
-    bind(shelfActions.snapshot, () => ports.snapshot()),
-    bind(shelfActions.list, async () => {
-      const { materials, results, running_jobs } = await ports.snapshot();
-      return { materials: [...materials], results: [...results], running_jobs: [...running_jobs] };
+    bind(shelfActions.snapshot, async (_input, caller) => {
+      const snap = await ports.snapshot();
+      if (isDirectShelfHuman(caller)) return snap;
+      const sanitize = (entry: ShelfItemRecord) => entry.sensitive ? { ...entry, preview_text: null } : entry;
+      return { ...snap, materials: snap.materials.map(sanitize), results: snap.results.map(sanitize) };
     }),
-    bind(shelfActions.readText, input => {
-      const { payload, fingerprint } = shelfTextMaterial(ports.readFile(input.item_id));
+    bind(shelfActions.list, async (_input, caller) => {
+      const { materials, results, running_jobs } = await ports.snapshot();
+      const sanitize = (entry: ShelfItemRecord) => entry.sensitive && !isDirectShelfHuman(caller) ? { ...entry, preview_text: null } : entry;
+      return { materials: materials.map(sanitize), results: results.map(sanitize), running_jobs: [...running_jobs] };
+    }),
+    bind(shelfActions.readText, async (input, caller) => {
+      const meta = await resolveItem(ports, input.item_id);
+      assertSensitiveReadable(meta, caller);
+      if (meta?.reference_only) throw shelfErrors.missing_output("此材料仅保存本机原件引用，无内置副本内容");
+      const found = ports.readFile(input.item_id);
+      assertSensitiveReadable(found.item, caller);
+      const { payload, fingerprint } = shelfTextMaterial(found);
       return { item_id: input.item_id, title: payload.title, text: payload.text, content_hash: payload.content_hash, fingerprint };
     }),
-    bind(shelfActions.file, input => {
-      const file = input.child?.trim() ? ports.readChild(input.item_id, input.child.trim()) : (({ item, bytes }) => ({ name: item.name, mime: item.mime, bytes }))(ports.readFile(input.item_id));
-      return { name: file.name, mime: file.mime, bytes_base64: file.bytes.toString("base64") };
+    bind(shelfActions.file, async (input, caller) => {
+      const meta = await resolveItem(ports, input.item_id);
+      assertSensitiveReadable(meta, caller);
+      if (meta?.reference_only) throw shelfErrors.missing_output("此材料仅保存本机原件引用，无内置副本内容");
+      if (input.child?.trim()) {
+        const file = ports.readChild(input.item_id, input.child.trim());
+        return { name: file.name, mime: file.mime, bytes_base64: file.bytes.toString("base64") };
+      }
+      const found = ports.readFile(input.item_id);
+      assertSensitiveReadable(found.item, caller);
+      return { name: found.item.name, mime: found.item.mime, bytes_base64: found.bytes.toString("base64") };
     }),
     bind(shelfActions.admit, async (input, caller) => {
       const control = { signal: caller.signal, beforeEffect: () => caller.beforeEffect() };
@@ -169,8 +209,18 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
       const typed = input.text?.trim();
       if (typed) return { item: await ports.admitText(typed, input.title?.trim() || undefined, false, control) };
       const filename = input.filename?.trim();
+      const sensitive = input.sensitive === true
+        || (Boolean(filename) && isCredentialPath(filename!))
+        || (typeof caller.original_file?.path === "string" && isCredentialPath(caller.original_file.path));
+      if (input.reference_only === true) {
+        if (!isDirectShelfHuman(caller)) throw shelfErrors.forbidden("只有本人操作可以登记仅引用大文件");
+        if (!filename || typeof input.size_bytes !== "number" || !Number.isSafeInteger(input.size_bytes) || input.size_bytes <= 0) {
+          throw shelfErrors.invalid("仅引用材料缺少有效的文件名或大小");
+        }
+        return { item: await ports.admit({ filename, reference_only: true, size_bytes: input.size_bytes, mime: input.mime?.trim() || undefined, ...(sensitive ? { sensitive: true } : {}) }, control) };
+      }
       if (!filename || !input.bytes_base64) throw shelfErrors.invalid("请选择要加入的文件");
-      return { item: await ports.admit({ filename, bytes: bytes(input.bytes_base64), mime: input.mime?.trim() || undefined }, control) };
+      return { item: await ports.admit({ filename, bytes: bytes(input.bytes_base64), mime: input.mime?.trim() || undefined, ...(sensitive ? { sensitive: true } : {}) }, control) };
     }),
     bind(shelfActions.admitFolder, async input => {
       if (input.entries.length > MAX_FOLDER_ENTRIES) throw shelfErrors.invalid("文件夹内文件数量超过上限");
@@ -181,7 +231,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
         if (totalBytes > 32 * 1024 * 1024) throw shelfErrors.too_large("这个文件夹超过 32 MB，请把它拆成几个小一点的文件夹再放进来");
         return { relative: entry.relative, bytes: decoded, mime: entry.mime || undefined };
       });
-      return { item: await ports.admitFolder({ name: input.name.trim(), entries }) };
+      return { item: await ports.admitFolder({ name: input.name.trim(), entries, ...(input.sensitive === true ? { sensitive: true } : {}) }) };
     }),
     bind(shelfActions.capture, async (input, caller) => {
       if (!isHttpUrl(input.url.trim())) throw shelfErrors.invalid("请给出 http 或 https 网址");
@@ -191,10 +241,23 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     bind(shelfActions.sample, async () => ({ item: await ports.seedSample() })),
     bind(shelfActions.hide, async input => { await ports.hide(input.item_id); return { hidden: true as const }; }),
     bind(shelfActions.delete, async input => { await ports.deleteCopy(input.item_id); return { deleted: true as const }; }),
-    bind(shelfActions.useAsMaterial, async input => ({ item: await ports.useAsMaterial(input.item_id) })),
-    bind(shelfActions.edit, async input => ({ item: await ports.writeCopy(input.item_id, input.text, input.expected_content_hash), content_hash: hashBytes(Buffer.from(input.text, "utf8")) })),
+    bind(shelfActions.useAsMaterial, async (input, caller) => {
+      assertSensitiveReadable(await resolveItem(ports, input.item_id), caller);
+      return { item: await ports.useAsMaterial(input.item_id) };
+    }),
+    bind(shelfActions.edit, async (input, caller) => {
+      assertSensitiveReadable(await resolveItem(ports, input.item_id), caller);
+      return { item: await ports.writeCopy(input.item_id, input.text, input.expected_content_hash), content_hash: hashBytes(Buffer.from(input.text, "utf8")) };
+    }),
     ...[shelfActions.generate, shelfActions.extract].map(definition => bind(definition, async (input, caller) => {
-      if (!input.item_id && !input.item_ids?.length) throw shelfErrors.invalid("请选择动作和材料");
+      const targetIds = input.item_ids?.length ? [...input.item_ids] : input.item_id ? [input.item_id] : [];
+      if (!targetIds.length) throw shelfErrors.invalid("请选择动作和材料");
+      for (const targetId of targetIds) {
+        const target = await resolveItem(ports, targetId);
+        if (target?.sensitive) {
+          throw shelfErrors.forbidden("敏感材料不支持自动提取或 AI 处理", { floor: "C-03" });
+        }
+      }
       const beforeEffect = () => caller.beforeEffect();
       await beforeEffect();
       return ports.runJob(input, { signal: caller.signal, beforeEffect });
@@ -238,7 +301,9 @@ export interface ShelfProjectActionPorts {
 export function createShelfProjectActionHandlers(projectId: string, ports: ShelfProjectActionPorts): ActionHandlerBinding[] {
   const current = (caller: ActionCallContext, itemId: string) => {
     if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "请在项目中打开 Shelf，再存到项目资料");
-    return shelfTextMaterial(ports.readFile(itemId));
+    const found = ports.readFile(itemId);
+    if (found.item.sensitive) throw shelfErrors.forbidden("敏感材料不能存为项目资料", { floor: "C-03" });
+    return shelfTextMaterial(found);
   };
   return [
     { ...shelfProjectActions.previewMaterial, handle: (caller, input) => current(caller, (input as { item_id: string }).item_id) },

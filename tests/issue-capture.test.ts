@@ -19,9 +19,13 @@ test("ISSUE-14 ISSUE-15 drafts preserve six images and original words; concurren
   const capture = { draft_id, title: "切换页面后输入内容丢失", type: "bug" as const };
   const result = await Promise.all([drafts.capture(capture, caller), drafts.capture(capture, caller)]);
   assert.equal(result[0]!.id, result[1]!.id); assert.equal(store.list({}).items.length, 1);
+  assert.equal(typeof result[0]!.creation_token, "string", "first capture issues a one-time creation_token");
+  assert.equal(result[1]!.creation_token, undefined, "concurrent replay issues no creation_token");
   const saved = store.read(draft_id); assert.deepEqual(saved.images, original.images); assert.equal(saved.description, original.description);
   assert.equal(saved.title, capture.title); assert.equal(saved.entered_via, "assistant");
-  assert.equal((await drafts.capture(capture, caller)).version, 1);
+  const replayed = await drafts.capture(capture, caller);
+  assert.equal(replayed.version, 1);
+  assert.equal(replayed.creation_token, undefined, "subsequent replay issues no creation_token");
   assert.deepEqual(await drafts.cancel(draft_id, caller), { saved_id: draft_id });
   assert.deepEqual(issuesActions.prepare.action.audiences, ["user"]); assert.deepEqual(issuesActions.cancel.action.audiences, ["user"]);
 });
@@ -46,7 +50,8 @@ test("ISSUE-36 ISSUE-39 a capture always creates the draft's record and keeps th
   const home = await mkdtemp(join(tmpdir(), "issue-capture-page-")), db = openIssueDb(home);
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
   const store = new IssueStore(db.client, "owner"), drafts = new IssueCaptures(store);
-  const existing = await store.create({ title: "已有记录", type: "experience", description: "原文" }, { ...caller, audience: "user" });
+  const { creation_token: _existingToken, ...existing } = await store.create({ title: "已有记录", type: "experience", description: "原文" }, { ...caller, audience: "user" });
+  assert.equal(typeof _existingToken, "string");
   const draft_id = crypto.randomUUID(), page = { url: "/projects/p-1/?plugin=goals", title: "Goals · Molis" };
   await drafts.prepare({ draft_id, description: "点保存没反应", page }, caller);
   const saved = await drafts.capture({ draft_id, title: "Goals 里点保存没有反应", type: "bug" }, { ...caller, page_context: { url: null, title: "Issue", provenance: "client_reported" } });
@@ -76,19 +81,21 @@ test("ISSUE-38 discard takes back only a record nobody changed since it was made
   t.after(async () => { db.close(); await rm(home, { recursive: true, force: true }); });
   const store = new IssueStore(db.client, "owner");
   const fresh = await store.create({ title: "刚记录", type: "bug", description: "原文" }, caller);
-  assert.deepEqual(await store.discard({ id: fresh.id, expected_version: 1 }, caller), { id: fresh.id, discarded: true });
-  await assert.rejects(store.discard({ id: fresh.id, expected_version: 1 }, caller), { code: "actions.missing" });
+  assert.equal(typeof fresh.creation_token, "string");
+  assert.ok(fresh.creation_token!.length >= 32);
+  await assert.rejects(store.discard({ id: fresh.id, creation_token: "forged-token" }, caller), { code: "actions.missing" });
+  assert.deepEqual(await store.discard({ id: fresh.id, creation_token: fresh.creation_token! }, caller), { id: fresh.id, discarded: true });
+  await assert.rejects(store.discard({ id: fresh.id, creation_token: fresh.creation_token! }, caller), { code: "actions.missing" });
   const edited = await store.create({ title: "后来改过", type: "bug", description: "原文" }, caller);
   const changed = await store.update({ id: edited.id, expected_version: 1, title: "改过的标题" }, caller);
-  await assert.rejects(store.discard({ id: edited.id, expected_version: 2 }, caller), { code: "actions.conflict" });
-  await assert.rejects(store.discard({ id: edited.id, expected_version: 1 }, caller), { code: "actions.conflict" });
+  await assert.rejects(store.discard({ id: edited.id, creation_token: edited.creation_token! }, caller), { code: "actions.conflict" });
   assert.deepEqual(store.read(edited.id), changed);
   const blocked = await store.create({ title: "撤权后", type: "bug", description: "原文" }, caller);
-  await assert.rejects(store.discard({ id: blocked.id, expected_version: 1 }, { ...caller, beforeEffect: async () => { throw new Error("revoked"); } }), /revoked/);
+  await assert.rejects(store.discard({ id: blocked.id, creation_token: blocked.creation_token! }, { ...caller, beforeEffect: async () => { throw new Error("revoked"); } }), /revoked/);
   assert.equal(store.read(blocked.id).version, 1);
-  // Both ways of making a record say how it is taken back: the page's capture is not confirmed first, and the Assistant may make one directly when asked to.
+  // Both ways of making a record say how it is taken back via one-time creation_token (Decision 88 / Ruling 28 D1, C-08).
   for (const definition of [issuesActions.capture, issuesActions.create]) {
-    assert.deepEqual(definition.action.undo, { capability_id: "issues.discard", input: { id: "id", expected_version: "version" } });
+    assert.deepEqual(definition.action.undo, { capability_id: "issues.discard", input: { id: "id", creation_token: "creation_token" } });
   }
   assert.deepEqual(issuesActions.discard.action.audiences, ["user", "agent"]); assert.equal(issuesActions.discard.action.effect, "local_write");
   assert.deepEqual(issuesActions.capture.action.audiences, ["user"], "a draft is the page's; the Assistant records with issues.create (ISSUE-53)");

@@ -34,7 +34,7 @@ function preview(skill: Skill, change?: SkillInstallPreview['change']): SkillIns
   const { declaration } = skill, resources = declaration.resources ?? [];
   const locale = skill.reader ? matchLocale(activeLocale(), skill.reader.available, skill.reader.default) : null;
   const words = skillDisplayWords(declaration, skill.reader, locale);
-  return { skill_id: declaration.skill_id, ...(declaration.version !== undefined ? { version: declaration.version } : {}), name: words.name, description: words.description,
+  return { skill_id: declaration.skill_id, name: words.name, description: words.description,
     ...(words.when_to_use ? { when_to_use: words.when_to_use } : {}), ...(words.when_not_to_use ? { when_not_to_use: words.when_not_to_use } : {}),
     // Not written means it can be named (§4.2).
     applies_to: declaration.applies_to, user_invocable: declaration.user_invocable ?? true,

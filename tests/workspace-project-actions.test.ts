@@ -24,7 +24,7 @@ async function catalogWebHost(homeDirectory: string) {
 
 const TOKEN = "molis-work-workspace-actions-token-0123456789";
 
-type Directories = { directories: Array<{ workspace_id: string; canonical_path: string; access: string; default: boolean; state: string }>; revision: string };
+type Directories = { directories: Array<{ workspace_id: string; canonical_path: string; access: string; default: boolean; state: string }>; instructions: { off: boolean }; revision: string };
 
 // SSC-03 (a change commits from the revision read), SSC-16 (repair only of a missing folder, the id kept), SSC-05 (the browsing routes are
 // gone): the project's folders change only through `projects.directories.*`, and no change touches a file.
@@ -79,6 +79,20 @@ test("project directory changes commit from the revision read, repair only a mis
     const linked = added.directories.find(item => !item.default);
     assert.ok(linked);
     assert.deepEqual([linked.access, linked.default], ["read_write", false], "a folder the person adds is read-write by default (batch 113 D-10)");
+
+    // P1-06: set_access and set_instructions succeed locally with a stale or omitted expected_revision.
+    const accessRead = await change("set_access", { workspace_id: linked.workspace_id, access: "read", expected_revision: "stale" });
+    assert.equal(accessRead.status, 200, await accessRead.clone().text());
+    assert.equal((await accessRead.json() as Directories).directories.find(item => item.workspace_id === linked.workspace_id)?.access, "read");
+    const accessWrite = await change("set_access", { workspace_id: linked.workspace_id, access: "read_write" });
+    assert.equal(accessWrite.status, 200, await accessWrite.clone().text());
+    assert.equal((await accessWrite.json() as Directories).directories.find(item => item.workspace_id === linked.workspace_id)?.access, "read_write");
+    const instrOff = await change("set_instructions", { off: true, expected_revision: "stale" });
+    assert.equal(instrOff.status, 200, await instrOff.clone().text());
+    assert.equal((await instrOff.json() as Directories).instructions.off, true);
+    const instrOn = await change("set_instructions", { off: false });
+    assert.equal(instrOn.status, 200, await instrOn.clone().text());
+    assert.equal((await instrOn.json() as Directories).instructions.off, false);
 
     // A folder still where it was is not repaired.
     const present = await change("repair", { workspace_id: linked.workspace_id, workspace_path: repairedPath, expected_revision: added.revision });
@@ -181,7 +195,8 @@ test("project directories are project settings: they refuse folders the project 
     assert.equal(saved.selected, choice.runtime_id, JSON.stringify(saved));
     assert.notEqual(saved.revision, initial.revision);
     assert.deepEqual(await picked(choice), saved);
-    assert.equal((await call("/api/project-settings/runtime", "POST", { ...choice, request_id: "stale" })).status, 409);
+    // P1-06 (#2807): stale expected_revision with a new request_id succeeds (LWW), while reusing the same request_id with different input still conflicts (409).
+    assert.equal((await call("/api/project-settings/runtime", "POST", { ...choice, request_id: "stale" })).status, 200);
     assert.equal((await call("/api/project-settings/runtime", "POST", { ...choice, runtime_id: null })).status, 409);
     const gone = await picked({ runtime_id: "gone-engine" });
     assert.equal(gone.selected, "gone-engine");

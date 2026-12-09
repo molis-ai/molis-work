@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
@@ -9,6 +9,7 @@ import { AssistantStore, ASSISTANT_STORE_BASELINE } from "@molis-ai/molis-work-a
 import { createFunctionsService } from "@molis-ai/molis-work-module-judgment-rules";
 import { openCharacters } from "@molis-ai/molis-work-module-characters";
 import { MAINLINE_HOME_TABLES, MainlineStore } from "@molis-ai/molis-work-service-mainline";
+import { PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 
 const cases = [
   { name: "functions", table: "function_scene_bindings",
@@ -51,39 +52,54 @@ for (const item of cases) {
   });
 }
 
-test("MLC-15 mainline's tables in home.db refuse an older shape and start fresh after the old home.db is set aside", t => {
-  // The mainline keeps no library of its own since 113-4 ②: its tables are in home.db, which has no version and compares each registered
-  // table's structure on open (packages/storage/src/home-database.ts).
+test("D7 data-05 MLC-15 home.db runs idempotent CREATE TABLE IF NOT EXISTS on open without wiping/blocking sibling owners or permission_grants when one table drifts", t => {
   const home = mkdtempSync(join(tmpdir(), "mainline-clean-home-db-"));
   t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
   registerHomeTables(MAINLINE_HOME_TABLES);
+  registerHomeTables(PERMISSIONS_HOME_TABLES);
   const file = join(home, "home", "home.db");
-  withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer }) => {
-    new MainlineStore(writer, "owner", "project").createLight("保留在旧库里的事项");
-    writer.exec("ALTER TABLE mainline_items DROP COLUMN revision");
+
+  // Seed both a mainline row and a long-lived permission grant in home.db, then drift mainline_items.
+  withHomeDatabase(home, PERMISSIONS_HOME_TABLES, ({ writer }) => {
+    writer.prepare(
+      `INSERT INTO permission_grants (grant_id, scope_key, subject_key, capability, effect, origin, source, created_at)
+       VALUES (?, ?, ?, ?, 'allow', 'explicit_grant', 'install_consent', '2026-12-08T00:00:00.000Z')`,
+    ).run("grant-d7-keep", "home", "plugin:d7-keep", "local:files");
   });
-  releaseHeldHomeSqlite(home);
-
-  const before = readFileSync(file);
-  assert.throws(() => withHomeDatabase(home, MAINLINE_HOME_TABLES, () => undefined),
-    { code: "storage.schema_structure_mismatch", details: { path: "home/home.db", table: "mainline_items", owner: "horizontal/mainline" } });
-  assert.deepEqual(readFileSync(file), before);
-
-  const backup = join(home, "home-backup");
-  renameSync(dirname(file), backup);
-  const itemId = withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer }) => {
-    const store = new MainlineStore(writer, "owner", "project");
-    assert.equal(writer.prepare("SELECT count(*) AS n FROM mainline_items").get()?.n, 0);
-    const id = store.createLight("新事项").item_id;
-    assert.equal(store.itemWithRevision(id)?.revision, "1");
-    store.rename(id, "改名后的事项");
+  const keptItemId = withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer }) => {
+    const id = new MainlineStore(writer, "owner", "project").createLight("保留在旧库里的事项").item_id;
+    writer.exec("ALTER TABLE mainline_items DROP COLUMN revision");
     return id;
   });
   releaseHeldHomeSqlite(home);
-  withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer }) => {
-    const item = new MainlineStore(writer, "owner", "project").itemWithRevision(itemId);
-    assert.equal(item?.item.name, "改名后的事项");
-    assert.equal(item?.revision, "2");
+
+  // Opening home.db succeeds (no :memory: schema diff, no schema_structure_mismatch, no whole-block move-and-rebuild).
+  const keptGrant = withHomeDatabase(home, PERMISSIONS_HOME_TABLES, ({ reader }) => {
+    const row = reader.prepare("SELECT grant_id, capability, effect FROM permission_grants WHERE grant_id = ?").get("grant-d7-keep") as { grant_id: string; capability: string; effect: string } | undefined;
+    return row ? { grant_id: row.grant_id, capability: row.capability, effect: row.effect } : undefined;
   });
-  assert.deepEqual(readFileSync(join(backup, "home.db")), before);
+  assert.deepEqual(keptGrant, { grant_id: "grant-d7-keep", capability: "local:files", effect: "allow" },
+    "sibling owners and long-lived permission_grants remain intact when another owner's table drifts");
+
+  // Drifted owner surfaces SQLite's own error at its read/write site rather than locking out home.db.
+  assert.throws(
+    () => withHomeDatabase(home, MAINLINE_HOME_TABLES, ({ writer }) => {
+      new MainlineStore(writer, "owner", "project").itemWithRevision(keptItemId);
+    }),
+    /no such column: revision/iu,
+  );
+
+  // Newly registered tables are still created idempotently via CREATE TABLE IF NOT EXISTS on open.
+  const freshTable = { block: "home" as const, owner: "tests/d7-fresh-owner", schema: "CREATE TABLE IF NOT EXISTS d7_fresh_owner (id TEXT PRIMARY KEY)" };
+  registerHomeTables(freshTable);
+  const count = withHomeDatabase(home, freshTable, ({ reader }) =>
+    (reader.prepare("SELECT count(*) AS n FROM d7_fresh_owner").get() as { n: number }).n);
+  assert.equal(count, 0);
+
+  // On-disk home.db still exists in place with both the kept grant and untouched drifted table.
+  const inspect = new DatabaseSync(file, { readOnly: true });
+  try {
+    assert.ok(describeSqliteSchema(inspect).tables.d7_fresh_owner);
+    assert.ok(describeSqliteSchema(inspect).tables.permission_grants);
+  } finally { inspect.close(); }
 });

@@ -28,7 +28,7 @@ import type { PrepareProjectDirectory } from "./project-capabilities.js";
 import type { ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { readProjectGuidance } from "./project-guidance-actions.js";
 import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { capability, type CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, type CallPrincipal, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, exactActionView, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host.js";
@@ -76,7 +76,7 @@ export interface AgentHostCompositionOptions {
    */
   prepareDirectory?: PrepareProjectDirectory;
   /** The owning server supplies storage and credential access for this Home. */
-  prologue?: Omit<PrologueNodeAdapterOptions, "app">;
+  prologue?: Omit<PrologueNodeAdapterOptions, "app" | "permissions"> & { permissions?: UnifiedPermissionService };
 }
 
 export interface AgentHostComposition {
@@ -122,9 +122,11 @@ export interface AgentHostComposition {
  * Its capability matrix stays read-only until effect approval is connected.
  */
 export function composeAgentHost(options: AgentHostCompositionOptions): AgentHostComposition {
+  const permissions = options.localHost.permissions?.service;
+  if (!permissions) throw new ActionError("actions.unavailable", "权限服务尚未装配，无法启动 Agent Host");
   const agentHost = new AgentHost({
     ...(options.prompts ? { prompts: options.prompts } : {}),
-    ...(options.localHost.permissions?.service ? { permissions: options.localHost.permissions.service } : {}),
+    permissions,
   });
 
   let prologue: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
@@ -146,6 +148,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
       if (disposed) return;
       initialization = createPrologueNodeAdapter({
         ...options.prologue,
+        permissions: options.prologue.permissions ?? permissions,
         // File, owner and background-job waits each recheck the authority of their own source.
         checks: hostConditionChecks(options),
         // The person's language servers for the coding pack's `coding.find-symbol` (see the Home's language-servers.json), found on
@@ -327,6 +330,25 @@ function currentOriginalInput(caller: HostPluginCaller | undefined) {
     ? structuredClone(invocation.caller.original_input) : undefined;
 }
 
+const hostRevocations = new WeakMap<AbortSignal, AbortSignal>();
+
+/**
+ * How the stop of a round's plugin reaches the round (C-09): a disable, an uninstall or a lost grant while the Host runs cancels it at
+ * once. The Host's own close stops every plugin before the Agent runtime, whose shutdown parks a round waiting on an answerable question
+ * (prologue-recovery); that stop is not a revocation and does not cancel the round. Dispatch stays refused either way (`assertBeforeDispatch`).
+ * One derived signal per caller, so the rounds and reads of a long-lived installation add no listeners.
+ */
+function revokedUnlessHostClosing(signal: AbortSignal, localHost: Pick<MolisWorkLocalHost, "lifecycle">): AbortSignal {
+  let revoked = hostRevocations.get(signal);
+  if (!revoked) {
+    const controller = new AbortController();
+    const follow = () => { if (localHost.lifecycle && localHost.lifecycle() !== "running") return; controller.abort(signal.reason); };
+    if (signal.aborted) follow(); else signal.addEventListener("abort", follow, { once: true });
+    hostRevocations.set(signal, revoked = controller.signal);
+  }
+  return revoked;
+}
+
 async function startAuthority(
   runtime: MolisWorkProjectRuntime,
   pluginId: string,
@@ -363,6 +385,7 @@ async function startAuthority(
       caller?.assertActive();
       if (localHost.lifecycle && localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "能力所在运行环境已关闭");
     },
+    ...(caller?.signal ? { revocationSignal: revokedUnlessHostClosing(caller.signal, localHost) } : {}),
     ...(original ? { original_input: original } : {}),
     ...(caller && record ? { sessionInstallation: { generation: record.installation_generation } } : {}),
     // The pictures a round of this installation brings are its own attachments, read by the platform (audit §6).

@@ -59,9 +59,10 @@ test('S-125 PCSYNC-01/26 malformed round hints never become an empty success or 
   const space=personalStorageSpace('https://auth.example.test','work','alice');
   const selection={plugin_uuid:'b3aeb17c-7ece-4619-958f-9323bd6d1dec',collection_id:'notes'};
   const wire=await syncRoundResponse({spaceId:space.spaceId,revision:1,selections:[selection]},1).json();
-  const bad=[{}, {...wire,format:2}, {...wire,heads:[]}, {...wire,heads:[...wire.heads,...wire.heads]},
+  // P1-09 (Postel / native-01 / data-11): unknown extra fields and newer integer formats are tolerated; missing/malformed required fields & foreign scopes still refuse.
+  const bad=[{}, {...wire,format:'bad'}, {...wire,format:0}, {...wire,heads:[]}, {...wire,heads:[...wire.heads,...wire.heads]},
     {...wire,heads:[{namespace:'another-account',revision:1}]}, {...wire,heads:[{...wire.heads[0],revision:-1}]},
-    {...wire,heads:[{...wire.heads[0],revision:2**53}]}, {...wire,heads:[{...wire.heads[0],extra:true}]},
+    {...wire,heads:[{...wire.heads[0],revision:2**53}]},
     {...wire,policy:{...wire.policy,spaceId:'another-account'}},
     // BLIND-11: any non-negative safe-integer capacity is the server's to set; malformed capacities still refuse.
     {...wire,quota:{limitBytes:-1,usedBytes:0}}, {...wire,quota:{limitBytes:'100000000',usedBytes:0}}, {...wire,quota:{limitBytes:2**53,usedBytes:0}}];
@@ -70,6 +71,9 @@ test('S-125 PCSYNC-01/26 malformed round hints never become an empty success or 
     const client=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic'},registrations:[{selection,title:'Notes',async refresh(){},async prepare(){prepares++;},withReplica:run=>run({cursor:()=>0,next:()=>null,acknowledge(){throw new Error('no upload');},receive(){throw new Error('no owner write');},counts:()=>({pending:0,conflicts:0}),conflicts:()=>[],resolve(){}})}],fetch:async()=>{requests++;return Response.json(summary);}});
     try{await client.run();assert.notEqual(client.status().error,null);assert.equal(client.policy().revision,0);assert.equal(prepares,0);assert.equal(requests,1);}finally{client.close();rmSync(home,{recursive:true,force:true});}
   }
+  const tolerantHome=mkdtempSync(join(tmpdir(),'sync-postel-summary-'));ensureStorageSpace(tolerantHome,space);
+  const tolerantClient=new PersonalSync({home:tolerantHome,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic'},registrations:[{selection,title:'Notes',async refresh(){},async prepare(){},withReplica:run=>run({cursor:()=>1,next:()=>null,acknowledge(){},receive(){},counts:()=>({pending:0,conflicts:0}),conflicts:()=>[],resolve(){}})}],fetch:async()=>Response.json({...wire,format:2,serverExtra:true,heads:[{...wire.heads[0],extra:true}]})});
+  try{await tolerantClient.run();assert.equal(tolerantClient.status().error,null);assert.equal(tolerantClient.policy().revision,1);}finally{tolerantClient.close();rmSync(tolerantHome,{recursive:true,force:true});}
 });
 
 test('PCSYNC-26 a server rewind is refused rather than skipping history and uploading against a reset database',async t=>{

@@ -843,20 +843,6 @@ export function createExternalMcpDirectory(options: { localHost: MolisWorkLocalH
 }
 export type ExternalMcpDirectory = ReturnType<typeof createExternalMcpDirectory>;
 
-/** Unified outbound MCP engine combining the Home connector MCP directory and project external MCP directory over `outbound_mcp_state`. */
-export function createOutboundMcpEngine(options: Parameters<typeof createConnectorMcpDirectory>[0]) {
-  const connector = createConnectorMcpDirectory(options);
-  const external = createExternalMcpDirectory({ localHost: options.localHost, homeDirectory: options.homeDirectory });
-  return {
-    connector,
-    external,
-    close() {
-      connector.close();
-      external.close();
-    },
-  };
-}
-
 // ---------------------------------------------------------------------------
 // Project MCP management actions & usages
 // ---------------------------------------------------------------------------

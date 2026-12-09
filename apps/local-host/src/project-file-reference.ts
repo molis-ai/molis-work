@@ -60,6 +60,7 @@ function projectReferenceSegments(locator: string): string[] {
 function resolveProjectReference(
   projectRoot: string,
   locator: string,
+  authorizePath?: (resourcePath: string) => void,
 ): ResolvedProjectReference {
   const root = path.resolve(projectRoot);
   let realRoot: string;
@@ -76,11 +77,13 @@ function resolveProjectReference(
   try {
     realFile = fs.realpathSync(candidate);
   } catch {
+    authorizePath?.(candidate);
     throw hostErrors.project_reference_not_found("项目内引用文件不存在");
   }
   if (!isWithinDirectory(realFile, realRoot)) {
     throw hostErrors.project_reference_invalid("项目内引用不能通过链接跳出项目目录");
   }
+  authorizePath?.(realFile);
   const stat = fs.statSync(realFile);
   if (!stat.isFile()) throw hostErrors.project_reference_invalid("项目内引用必须指向普通文件");
   return {
@@ -94,8 +97,9 @@ function resolveProjectReference(
 export function readProjectReference(
   projectRoot: string,
   locator: string,
+  authorizePath?: (resourcePath: string) => void,
 ): { content: Buffer; fileName: string; realFile: string; anchor: string | null } {
-  const resolved = resolveProjectReference(projectRoot, locator);
+  const resolved = resolveProjectReference(projectRoot, locator, authorizePath);
   if (resolved.size > MAX_PROJECT_REFERENCE_BYTES) {
     throw hostErrors.project_reference_too_large(`项目内引用文件过大，不能在 Molis Work 中打开（上限 512 KiB / ${MAX_PROJECT_REFERENCE_BYTES} 字节）`,
     );

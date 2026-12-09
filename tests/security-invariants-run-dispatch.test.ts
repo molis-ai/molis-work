@@ -7,10 +7,12 @@ import { join } from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { AgentReviewQueue, createCommandDispatchGuard, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { createPermissionService, memoryPermissionDatabase } from "@molis-ai/molis-work-service-permissions";
-import type { AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { capability, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { isTerminalAgentPhase, type AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 type NodeHostModule = {
@@ -60,12 +62,12 @@ async function until<T>(read: () => Promise<T | undefined>, message: string): Pr
 }
 
 async function fixture(t: TestContext, tool: "run-command" | "start-command", execution: AgentStartExecution) {
-  const root = await mkdtemp(join(tmpdir(), "molis-run-dispatch-")), queue = new AgentReviewQueue();
+  const root = await mkdtemp(join(tmpdir(), "molis-run-dispatch-")), queue = new AgentReviewQueue({ permissions: testPermissionService() });
   let requests = 0;
   const modelEndpoint = await loopbackModel(t, async () => ++requests === 1
     ? cogniaScriptedResponse({ name: tool, input: { executable: "node", argv: ["-e", "require('node:fs').writeFileSync('effect.txt','executed')"] } })
     : cogniaScriptedResponse(undefined, "Finished checking the command receipt."));
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "f71341ff-d63d-4c26-8d1f-0b9b1c5def59", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "f71341ff-d63d-4c26-8d1f-0b9b1c5def59", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
@@ -130,7 +132,7 @@ test("APR-07/08/11: the original command is reused across rounds and restart; ch
   const permissionDb = memoryPermissionDatabase();
   const permissions = createPermissionService({ database: permissionDb.database, host: { enabled: () => true, holdsPermission: () => false, pathFloor: () => undefined } });
   const make = async () => {
-    const queue = new AgentReviewQueue();
+    const queue = new AgentReviewQueue({ permissions: testPermissionService() });
     const adapter = await createPrologueNodeAdapter({ permissions, boardPermission: sameProjectBoards, app: { appId: "c00c6e3a-7b6e-497c-bf8e-97a11a85bd26", appVersion: "1.0.0" },
       storageRoot: join(root, "runtime"), reviewQueue: queue,
       checks: { holdCommandWorkspace: async (project, id, path) => {
@@ -380,7 +382,7 @@ test("APR-11: interactive spawns are fail-closed without control, with revoked n
 test("APR-11: an async final Run fence is refused before a model request", { timeout: 20_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-run-sync-fence-")); let requests = 0;
   const modelEndpoint = await loopbackModel(t, async () => { requests++; return cogniaScriptedResponse(); });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "856a8af6-3d90-409b-ab28-ce0a93f7131b", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "856a8af6-3d90-409b-ab28-ce0a93f7131b", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "fixture", actor_id: "person" };
@@ -390,4 +392,203 @@ test("APR-11: an async final Run fence is refused before a model request", { tim
   const failed = await until(async () => { const view = await adapter.read(handle.ref); return view.phase === "failed" ? view : undefined; }, "asynchronous authority was not refused");
   assert.match(failed.stop_reason ?? "", /EFFECT_NOT_AUTHORIZED/);
   assert.equal(requests, 0);
+});
+
+test("P1-15 ai-05 C-09: plugin disable and caller revocation stop the live SDK run via revocationSignal, never report succeeded on the work graph, and parent work does not continue", { timeout: 30_000 }, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "molis-run-c09-workgraph-")));
+  const permissionDb = memoryPermissionDatabase();
+  const permissions = createPermissionService({ database: permissionDb.database, host: { enabled: () => true, holdsPermission: () => false, pathFloor: () => undefined } });
+  const pluginId = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+  const owner = { project_id: "project-c09", plugin_id: pluginId, install_id: "inst-c09", actor_id: "person" };
+  const human = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: owner.project_id };
+  await permissions.patchToggle(human, {
+    scope: { kind: "partition", partitionId: owner.project_id },
+    subjectKey: subjectKeyOf({ kind: "plugin", pluginUuid: pluginId }),
+    capability: capability.service("agent:run"),
+    enabled: true,
+  });
+
+  let mode: "hold-disable" | "hold-perm-revoke" | "complete-after-revoke" | "parent-hold" = "parent-hold";
+  let parentEntered = deferred();
+  let parentRelease = deferred();
+  let childEntered = deferred();
+  let childActive = true;
+  const modelEndpoint = await loopbackModel(t, async (_url, init) => {
+    const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
+    if (raw.includes("PARENT_HOLD")) {
+      parentEntered.resolve();
+      await parentRelease.promise;
+      return cogniaScriptedResponse();
+    }
+    childEntered.resolve();
+    if (mode === "complete-after-revoke") {
+      childActive = false;
+      return cogniaScriptedResponse();
+    }
+    await new Promise<void>((_resolve, reject) => {
+      init.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true });
+    });
+    return cogniaScriptedResponse();
+  });
+  const adapter = await createPrologueNodeAdapter({
+    boardPermission: sameProjectBoards,
+    permissions,
+    app: { appId: "7a1d5cb4-9530-4bc8-b310-0f4f1db7c009", appVersion: "1.0.0" },
+    storageRoot: join(root, "runtime"),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "test-only",
+  });
+  t.after(async () => {
+    parentRelease.resolve();
+    await adapter.close();
+    permissionDb.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  let parentContinuations = 0;
+  const unserve = adapter.collaboration!.serveStarts(async () => {
+    parentContinuations += 1;
+    return { refused: { code: "test.unexpected_continuation" } };
+  });
+  t.after(() => unserve());
+
+  const directory = { canonical_path: root, realpath_verified: true };
+  const role = { role_id: "worker", execution: "read-only" as const, prompts: [], host_tools: ["board-read", "board-report"] };
+  const parentSession = await adapter.createSession({ ...owner, directory, title: "Parent work" });
+  const { taskboard_id } = await adapter.collaboration!.boards!.open({ session_id: parentSession.session_id, title: "Parent work" });
+  // Start a parent round so the root step is "running" and can hand out child steps with an armed wait.
+  const parentHandle = await adapter.start({ ...owner, session: parentSession, directory, role_id: "worker", task: "PARENT_HOLD", role });
+  await parentEntered.promise;
+
+  // (a) Plugin disable via revocationSignal stops the live child run immediately; step is NOT succeeded and parent does NOT continue.
+  const childA = await adapter.createSession({ ...owner, directory, title: "Child A" });
+  await adapter.collaboration!.boards!.add({ taskboard_id, node_id: "step-a", session_id: childA.session_id, title: "Step A", wait_reason: "Wait for A" });
+  mode = "hold-disable"; childEntered = deferred(); childActive = true;
+  const disableController = new AbortController();
+  const handleA = await adapter.start({ ...owner, session: childA, directory, role_id: "worker", task: "Run step A", role }, {
+    revocationSignal: disableController.signal,
+    assertBeforeDispatch: () => { if (!childActive) throw new Error("插件已停用"); },
+  });
+  await childEntered.promise;
+  childActive = false;
+  disableController.abort(new Error("plugin disabled"));
+  const viewA = await until(async () => { const v = await adapter.read(handleA.ref); return isTerminalAgentPhase(v.phase) ? v : undefined; }, "child A stopped on disable");
+  assert.notEqual(viewA.phase, "completed", "disabled plugin run must not complete");
+  const nodesAfterA = await adapter.collaboration!.boards!.read(taskboard_id);
+  assert.notEqual(nodesAfterA.find(n => n.node_id === "step-a")?.state, "succeeded", "disabled child step must never be reported succeeded");
+  assert.equal(parentContinuations, 0, "parent work must not continue after disabled child");
+
+  // (b) Plugin permission revocation via UnifiedPermissionService stops the live child run immediately (and never reports succeeded).
+  const childB = await adapter.createSession({ ...owner, directory, title: "Child B" });
+  await adapter.collaboration!.boards!.add({ taskboard_id, node_id: "step-b", session_id: childB.session_id, title: "Step B", wait_reason: "Wait for B" });
+  // (c) Hand out step-c before revoking the plugin's permission, so we can also test the race where a child emits completed right after caller authority flips false.
+  const childC = await adapter.createSession({ ...owner, directory, title: "Child C" });
+  await adapter.collaboration!.boards!.add({ taskboard_id, node_id: "step-c", session_id: childC.session_id, title: "Step C", wait_reason: "Wait for C" });
+  mode = "hold-perm-revoke"; childEntered = deferred(); childActive = true;
+  const handleB = await adapter.start({ ...owner, session: childB, directory, role_id: "worker", task: "Run step B", role }, {
+    assertBeforeDispatch: () => { if (!childActive) throw new Error("插件授权已撤回"); },
+  });
+  await childEntered.promise;
+  childActive = false;
+  await permissions.patchToggle(human, {
+    scope: { kind: "partition", partitionId: owner.project_id },
+    subjectKey: subjectKeyOf({ kind: "plugin", pluginUuid: pluginId }),
+    capability: capability.service("agent:run"),
+    enabled: false,
+  });
+  const viewB = await until(async () => { const v = await adapter.read(handleB.ref); return isTerminalAgentPhase(v.phase) ? v : undefined; }, "child B stopped on permission revoke");
+  assert.notEqual(viewB.phase, "completed", "permission-revoked plugin run must not complete");
+  const nodesAfterB = await adapter.collaboration!.boards!.read(taskboard_id);
+  assert.notEqual(nodesAfterB.find(n => n.node_id === "step-b")?.state, "succeeded", "revoked child step must never be reported succeeded");
+  assert.equal(parentContinuations, 0, "parent work must not continue after revoked child");
+
+  // Re-enable for step-c race test: child emits completed right after assertBeforeDispatch flips false -> roundEnded skips workGraphs.ended; step stays non-succeeded and parent does not continue.
+  await permissions.patchToggle(human, {
+    scope: { kind: "partition", partitionId: owner.project_id },
+    subjectKey: subjectKeyOf({ kind: "plugin", pluginUuid: pluginId }),
+    capability: capability.service("agent:run"),
+    enabled: true,
+  });
+  parentRelease.resolve();
+  await until(async () => { const v = await adapter.read(parentHandle.ref); return isTerminalAgentPhase(v.phase) ? v : undefined; }, "parent round settled");
+  mode = "complete-after-revoke"; childEntered = deferred(); childActive = true;
+  const handleC = await adapter.start({ ...owner, session: childC, directory, role_id: "worker", task: "Run step C", role }, {
+    assertBeforeDispatch: () => { if (!childActive) throw new Error("插件已停用"); },
+  });
+  await until(async () => { const v = await adapter.read(handleC.ref); return isTerminalAgentPhase(v.phase) ? v : undefined; }, "child C settled");
+  await new Promise(resolve => setTimeout(resolve, 100));
+  const nodesAfterC = await adapter.collaboration!.boards!.read(taskboard_id);
+  assert.notEqual(nodesAfterC.find(n => n.node_id === "step-c")?.state, "succeeded", "withdrawn caller completing in race must not report succeeded on work graph");
+  assert.equal(parentContinuations, 0, "parent work must not auto-continue when child's caller was withdrawn");
+});
+
+test("P1-15 ai-05 C-09: unified tool-before hook blocks local SDK tools session-send and board-report after caller revocation", { timeout: 30_000 }, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "molis-run-c09-local-tools-")));
+  const owner = { project_id: "project-tools", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "inst-tools", actor_id: "person" };
+  let active = true;
+  let targetBoard = "";
+  let peerSessionId = "";
+  let turn = 0;
+  const modelEndpoint = await loopbackModel(t, async () => {
+    turn += 1;
+    if (turn === 1) {
+      // Simulate plugin disable / caller revocation landing just as the model response arrives with local tool calls.
+      active = false;
+      const events = [
+        `event: message_start\ndata: ${JSON.stringify({ type: "message_start", message: { id: "m1", type: "message", role: "assistant", model: "fixture", content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 0 } } })}\n\n`,
+        `event: content_block_start\ndata: ${JSON.stringify({ type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "call-send", name: "session-send", input: {} } })}\n\n`,
+        `event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify({ to: peerSessionId, kind: "notice", body: "unauthorized post-revoke message", idempotencyKey: "c09-send-1" }) } })}\n\n`,
+        `event: content_block_stop\ndata: ${JSON.stringify({ type: "content_block_stop", index: 0 })}\n\n`,
+        `event: content_block_start\ndata: ${JSON.stringify({ type: "content_block_start", index: 1, content_block: { type: "tool_use", id: "call-board", name: "board-report", input: {} } })}\n\n`,
+        `event: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 1, delta: { type: "input_json_delta", partial_json: JSON.stringify({ board: targetBoard, node: "step-1", state: "succeeded", note: "unauthorized post-revoke report", version: 1 }) } })}\n\n`,
+        `event: content_block_stop\ndata: ${JSON.stringify({ type: "content_block_stop", index: 1 })}\n\n`,
+        `event: message_delta\ndata: ${JSON.stringify({ type: "message_delta", delta: { stop_reason: "tool_use", stop_sequence: null }, usage: { output_tokens: 10 } })}\n\n`,
+        `event: message_stop\ndata: {}\n\n`,
+      ];
+      return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
+    }
+    return cogniaScriptedResponse();
+  });
+  const permissions = testPermissionService();
+  const adapter = await createPrologueNodeAdapter({
+    permissions,
+    boardPermission: sameProjectBoards,
+    app: { appId: "7a1d5cb4-9530-4bc8-b310-0f4f1db7c010", appVersion: "1.0.0" },
+    storageRoot: join(root, "runtime"),
+    reviewQueue: new AgentReviewQueue({ permissions }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "test-only",
+  });
+  t.after(async () => {
+    await adapter.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const directory = { canonical_path: root, realpath_verified: true };
+  const senderSession = await adapter.createSession({ ...owner, directory, title: "Sender" });
+  const peerSession = await adapter.createSession({ ...owner, directory, title: "Peer" });
+  peerSessionId = peerSession.session_id;
+  const opened = await adapter.collaboration!.boards!.open({ session_id: senderSession.session_id, title: "Work" });
+  targetBoard = opened.taskboard_id;
+  await adapter.collaboration!.boards!.add({ taskboard_id: targetBoard, node_id: "step-1", session_id: senderSession.session_id, title: "Step 1" });
+
+  const handle = await adapter.start({
+    ...owner,
+    session: senderSession,
+    directory,
+    role_id: "worker",
+    task: "Try local tools after revocation",
+    role: { role_id: "worker", execution: "read-only", prompts: [], host_tools: ["session-send", "board-report", "board-read"] },
+  }, {
+    assertBeforeDispatch: () => { if (!active) throw new Error("插件已停用，拒绝本地工具调用"); },
+  });
+  const finalView = await until(async () => { const v = await adapter.read(handle.ref); return isTerminalAgentPhase(v.phase) ? v : undefined; }, "revoked local-tools run settled");
+  const sendActivity = finalView.activity.find(item => item.name === "session-send");
+  const boardActivity = finalView.activity.find(item => item.name === "board-report");
+  assert.ok(sendActivity && sendActivity.state === "failed", `session-send must be denied by tool-before hook: ${JSON.stringify(sendActivity)}`);
+  assert.ok(boardActivity && boardActivity.state === "failed", `board-report must be denied by tool-before hook: ${JSON.stringify(boardActivity)}`);
+  const sentMessages = await adapter.messages!.read(owner.project_id, peerSessionId);
+  assert.equal(sentMessages.length, 0, "denied session-send must deliver zero messages");
+  const boardNodes = await adapter.collaboration!.boards!.read(targetBoard);
+  assert.notEqual(boardNodes.find(n => n.node_id === "step-1")?.state, "succeeded", "denied board-report must not mark step succeeded");
 });

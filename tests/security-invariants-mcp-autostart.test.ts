@@ -7,7 +7,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import { createMcpResidentStarter, runtimeContextHostFromEnvironment } from "@molis-ai/molis-work-app-local-host";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { createMcpResidentStarter, NATIVE_SESSION_FILE, runtimeContextHostFromEnvironment } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkServer } from "@molis-ai/molis-work-app-desktop";
 
 test("RAC-629-E1: spawned resident receives only OS settings and trusted startup context, not client configuration", async t => {
@@ -207,3 +208,105 @@ for (const changed of ["runtime", "connection"] as const) {
     await assert.rejects(stat(join(f.home, "agent-runtime")), { code: "ENOENT" });
   });
 }
+
+test("P1-33 localhost-07 S-inflight-dedupe: cancelling caller A during shared connectedResident never aborts caller B, and cancelling all waiters aborts the underlying connect", async t => {
+  let connectCount = 0;
+  let connectAborted = false;
+  let connectEntered!: () => void;
+  let releaseConnect!: () => void;
+  let entered = new Promise<void>(resolve => { connectEntered = resolve; });
+  let barrier = new Promise<void>(resolve => { releaseConnect = resolve; });
+
+  const f = await fixture(t, (request, response, token) => {
+    const url = new URL(request.url!, "http://localhost");
+    if (request.method === "GET" && url.pathname === "/health") {
+      signed(response, token, url.searchParams.get("challenge")!, '{"status":"ok","desktop_tui":true}');
+      return;
+    }
+    const chunks: Buffer[] = [];
+    request.on("data", chunk => chunks.push(chunk as Buffer));
+    request.on("end", () => {
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8")) as { operation?: string; call_id?: string };
+      if (body.operation === "account.connect") {
+        connectCount += 1;
+        const currentBarrier = barrier;
+        response.on("close", () => { if (!response.writableEnded) connectAborted = true; });
+        connectEntered();
+        void currentBarrier.then(() => {
+          if (response.destroyed || response.writableEnded) return;
+          const payload = JSON.stringify({ homeDirectory: f.home, controlToken: token });
+          response.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(payload) });
+          response.end(payload);
+        });
+        return;
+      }
+      const reply = body.operation === "context.describe"
+        ? { instance_id: "inst-1" }
+        : { instance_id: "inst-1", call_id: body.call_id, result: JSON.stringify({ projects: [{ project_id: "proj-b" }] }) };
+      const payload = JSON.stringify(reply);
+      response.writeHead(200, { "content-type": "application/json", "content-length": Buffer.byteLength(payload) });
+      response.end(payload);
+    });
+  });
+
+  await writeFile(join(f.home, NATIVE_SESSION_FILE), randomBytes(32).toString("base64url"), { mode: 0o600 });
+  const host = runtimeContextHostFromEnvironment({ MOLIS_WORK_RUNTIME_ID: "codex", MOLIS_WORK_HOME: f.home }, f.home);
+  assert.ok(host);
+  const server = new MolisWorkServer("runtime", undefined, host, undefined, f.origin);
+  t.after(() => server.close());
+
+  const message = (id: number) => ({
+    jsonrpc: "2.0",
+    id,
+    method: "tools/call",
+    params: { name: "molis_work_v1_context_list_projects", arguments: {} },
+  });
+
+  // Part 1: Two concurrent callers share one in-flight `account.connect`; cancelling caller A fails only A, while caller B succeeds.
+  const abortA = new AbortController();
+  const abortB = new AbortController();
+  const reqA = server.handleMessage(message(1), abortA.signal);
+  const reqB = server.handleMessage(message(2), abortB.signal);
+  await entered;
+  assert.equal(connectCount, 1, "concurrent callers coalesce onto one in-flight account.connect");
+
+  abortA.abort(new ActionError("actions.cancelled", "caller A cancelled"));
+  const resA = await reqA as { result?: { isError?: boolean; content?: Array<{ text?: string }> } };
+  assert.equal(resA?.result?.isError, true, "caller A returns an error result immediately when cancelled");
+  assert.match(resA?.result?.content?.[0]?.text ?? "", /actions\.cancelled/);
+  assert.match(resA?.result?.content?.[0]?.text ?? "", /caller A cancelled/);
+  assert.equal(connectAborted, false, "cancelling caller A must not abort shared account.connect while caller B waits");
+
+  releaseConnect();
+  const resB = await reqB as { result?: { isError?: boolean; content?: Array<{ text?: string }> } };
+  assert.notEqual(resB?.result?.isError, true, "caller B completes cleanly after caller A cancelled");
+  assert.match(resB?.result?.content?.[0]?.text ?? "", /proj-b/);
+  assert.equal(connectCount, 1, "caller B reused the single coalesced connection");
+
+  // Part 2: Reset host context so a fresh in-flight attempt starts; cancelling the ONLY waiter aborts the underlying connect,
+  // and a subsequent request starts a fresh connect and succeeds cleanly.
+  connectAborted = false;
+  entered = new Promise<void>(resolve => { connectEntered = resolve; });
+  barrier = new Promise<void>(resolve => { releaseConnect = resolve; });
+  server.runtimeContextHost = { ...host };
+
+  const abortSolo = new AbortController();
+  const reqSolo = server.handleMessage(message(3), abortSolo.signal);
+  await entered;
+  assert.equal(connectCount, 2, "new context starts a fresh account.connect");
+
+  abortSolo.abort(new ActionError("actions.cancelled", "solo cancelled"));
+  const resSolo = await reqSolo as { result?: { isError?: boolean; content?: Array<{ text?: string }> } };
+  assert.equal(resSolo?.result?.isError, true, "solo caller returns an error result when cancelled");
+  assert.match(resSolo?.result?.content?.[0]?.text ?? "", /actions\.cancelled/);
+  assert.match(resSolo?.result?.content?.[0]?.text ?? "", /solo cancelled/);
+  // Wait briefly for the aborted socket close event to reach the test listener.
+  for (let i = 0; i < 40 && !connectAborted; i++) await delay(10);
+  assert.equal(connectAborted, true, "cancelling the last waiter aborts the underlying in-flight account.connect");
+
+  entered = new Promise<void>(resolve => { connectEntered = resolve; });
+  barrier = Promise.resolve();
+  const resRecovered = await server.handleMessage(message(4), t.signal) as { result?: { isError?: boolean; content?: Array<{ text?: string }> } };
+  assert.notEqual(resRecovered?.result?.isError, true, "subsequent request recovers with a fresh connection");
+  assert.equal(connectCount, 3, "aborted attempt was cleared so the next request connects cleanly");
+});

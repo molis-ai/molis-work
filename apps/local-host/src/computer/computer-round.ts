@@ -70,6 +70,21 @@ export function scopedDeskContext(desk: DeskContext, context: HostSurfaceContext
     release: (_context, ended) => desk.release(context, ended),
     ...(desk.now ? { now: () => use(() => desk.now!()) } : {}),
     ...(desk.selfPids ? { selfPids: () => use(() => desk.selfPids!()) } : {}),
+    ...(desk.assessActionRisk ? {
+      assessActionRisk: async (input, options) => {
+        assertCurrent();
+        const verdict = await desk.assessActionRisk!(input, {
+          ...(options?.signal ? { signal: options.signal } : {}),
+          beforeDispatch: async () => {
+            assertCurrent();
+            await options?.beforeDispatch?.();
+            assertCurrent();
+          },
+        });
+        assertCurrent();
+        return verdict;
+      },
+    } : {}),
   };
   return { ctx, assertCurrent, dispatches: () => dispatches, acknowledged: () => acknowledged,
     useWindow(expected: ComputerWindowTarget | null) { assertCurrent(); window = expected; },

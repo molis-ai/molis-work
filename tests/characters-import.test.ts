@@ -28,6 +28,7 @@ test("discovery snapshots preserve original rules, resource paths and binary con
   assert.equal(candidate.snapshot.rules[0]!.content, rule);
   assert.equal(candidate.executable, null);
   assert.equal(candidate.snapshot.skills[0]!.compatibility, "native-only");
+  assert.equal(candidate.snapshot.skills[0]!.incomplete, undefined, "scripts make it native-only, but every resource was read");
   assert.deepEqual(candidate.snapshot.skills[0]!.files.find(file => file.path === "assets/sample.bin"), { path: "assets/sample.bin", encoding: "base64", content: "AP8C" });
   assert.equal(candidate.snapshot.skills[0]!.files.find(file => file.path === "references/rules.md")!.content, "保留换行\n第二行\n");
   assert.throws(() => readFileSync(join(home, "must-not-exist")));
@@ -92,6 +93,7 @@ test("manual directories, credentials, traversal, symlink escapes and oversize f
   const candidate = discover.discover({ runtime_id: "codex", config_root: root })[0]!;
   assert.deepEqual(candidate.snapshot.skills[0]!.files.map(file => file.path), ["SKILL.md"]);
   assert.equal(candidate.snapshot.skills[0]!.compatibility, "native-only");
+  assert.equal(candidate.snapshot.skills[0]!.incomplete, true, "the scan marks the package whose resources it left out");
   assert.ok(candidate.warnings.some(warning => warning.includes(".env"))); assert.ok(candidate.warnings.some(warning => warning.includes("leak.txt")));
   assert.ok(candidate.warnings.some(warning => warning.includes("too-big")));
   assert.throws(() => discover.discover({ config_root: root })); assert.throws(() => discover.discover({ runtime_id: "codex", config_root: "relative" }));

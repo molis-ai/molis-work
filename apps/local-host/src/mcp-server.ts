@@ -46,7 +46,13 @@ export class LocalMcpServer {
     this.catalogCache = undefined;
     this.connectionState.connection = connection;
   }
-  private residentAccount:Promise<ResidentAccountConnection>|undefined;
+  private residentAccount?: {
+    readonly home: string;
+    readonly controller: AbortController;
+    readonly promise: Promise<ResidentAccountConnection>;
+    waiters: number;
+    settled: boolean;
+  };
   private catalogCache?: {
     readonly audience: MolisWorkMcpAudience;
     readonly connection: MolisWorkRuntimeConnection | null;
@@ -59,7 +65,7 @@ export class LocalMcpServer {
   get runtimeContextHost(): MolisWorkRuntimeContextHost | null { return this.currentRuntimeHost; }
   set runtimeContextHost(value: MolisWorkRuntimeContextHost | null) {
     if (value !== this.currentRuntimeHost) {
-      this.residentAccount=undefined;
+      this.clearResidentAccount(mcpErrors.context_changed("MCP 调用主体已变化"));
       this.catalogCache = undefined;
       this.transportLifetime.abort(mcpErrors.context_changed("MCP 调用主体已变化"));
       this.transportLifetime = new AbortController();
@@ -145,17 +151,53 @@ export class LocalMcpServer {
       .deleteProject(home, { ...request, actor_id: identity.actor_id, output_files: "keep" });
   }
 
-  /** The Runtime connection pins the installation-selected Home and credential once, until an explicit new context. */
-  private async connectedResident(signal:AbortSignal):Promise<ResidentAccountConnection> {
+  private clearResidentAccount(reason?: unknown): void {
+    const existing = this.residentAccount;
+    this.residentAccount = undefined;
+    if (existing && !existing.settled) existing.controller.abort(reason);
+  }
+
+  /**
+   * The Runtime connection pins the installation-selected Home and credential once, until an explicit new context.
+   * Concurrent callers coalesce onto a single in-flight attempt with an independent ref-counted `AbortController`
+   * while each caller races its own `signal` (`S-inflight-dedupe` / `C-09`), so cancelling caller A never aborts caller B.
+   */
+  private async connectedResident(signal: AbortSignal): Promise<ResidentAccountConnection> {
     const home = this.runtimeContextHost?.homeDirectory ?? resolveConfiguredHome();
-    await ensureMcpRequestResident(this.ensureResident,home,this.actionServiceUrl!,signal);
+    await ensureMcpRequestResident(this.ensureResident, home, this.actionServiceUrl!, signal);
     signal.throwIfAborted();
-    const pending=this.residentAccount??=connectResidentAccount(home,this.actionServiceUrl!,signal);
+    let attempt = this.residentAccount;
+    if (attempt && attempt.home !== home) {
+      this.clearResidentAccount(mcpErrors.context_changed("MCP 调用主体已变化"));
+      attempt = undefined;
+    }
+    if (!attempt) {
+      const controller = new AbortController();
+      const created: NonNullable<LocalMcpServer["residentAccount"]> = {
+        home,
+        controller,
+        promise: connectResidentAccount(home, this.actionServiceUrl!, controller.signal),
+        waiters: 0,
+        settled: false,
+      };
+      void created.promise.then(
+        () => { created.settled = true; },
+        () => {
+          created.settled = true;
+          if (this.residentAccount === created) this.residentAccount = undefined;
+        },
+      );
+      this.residentAccount = attempt = created;
+    }
+    attempt.waiters += 1;
     try {
-      return await pending;
-    } catch (error) {
-      if (this.residentAccount === pending) this.residentAccount = undefined;
-      throw error;
+      return await waitForAttemptSignal(attempt.promise, signal);
+    } finally {
+      attempt.waiters -= 1;
+      if (attempt.waiters === 0 && !attempt.settled) {
+        attempt.controller.abort(new ActionError("actions.cancelled", "此 MCP 已无常驻连接等待者"));
+        if (this.residentAccount === attempt) this.residentAccount = undefined;
+      }
     }
   }
 
@@ -395,7 +437,9 @@ export class LocalMcpServer {
 
   async close(): Promise<void> {
     this.catalogCache = undefined;
-    this.transportLifetime.abort(new ActionError("actions.cancelled", "MCP 入口已关闭"));
+    const reason = new ActionError("actions.cancelled", "MCP 入口已关闭");
+    this.clearResidentAccount(reason);
+    this.transportLifetime.abort(reason);
     if (this.ownsLocalHost) await this.localHost.close();
   }
 
@@ -404,5 +448,21 @@ export class LocalMcpServer {
       tools: async () => (await this.ensureCatalog()).tools,
       callTool: (name, input, context) => this.callToolResult(name, input, context),
     });
+  }
+}
+
+async function waitForAttemptSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  signal.throwIfAborted();
+  let abort: () => void = () => {};
+  const cancelled = new Promise<never>((_resolve, reject) => {
+    abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+  });
+  try {
+    const value = await Promise.race([promise, cancelled]);
+    signal.throwIfAborted();
+    return value;
+  } finally {
+    signal.removeEventListener("abort", abort);
   }
 }

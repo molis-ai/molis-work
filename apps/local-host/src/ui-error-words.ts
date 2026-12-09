@@ -157,7 +157,6 @@ const CODE_KEYS: Readonly<Record<string, CommonErrorKey>> = {
   // Storage, host, IM, sandbox, connector, sync codes
   "storage.owner.busy": "common.error.storage-busy",
   "storage.schema_version_mismatch": "common.error.storage-unavailable",
-  "storage.schema_structure_mismatch": "common.error.storage-unavailable",
   "storage.secret_entry_invalid": "common.error.secret-entry-unreadable",
   "storage.secret_entry_decryption_failed": "common.error.secret-entry-unreadable",
   "host.request_path_invalid": "common.error.invalid",
@@ -258,7 +257,7 @@ function statusToErrorKey(status: number): CommonErrorKey {
  */
 function classifyTechnicalMessage(message: string): CommonErrorKey | null {
   const trimmed = message.trim();
-  if (!trimmed || trimmed === "能力执行失败") return "common.error.internal";
+  if (!trimmed) return "common.error.internal";
 
   // Prologue codes whose meaning is not the model's: checked first, since their messages may quote a timeout or a model failure.
   if (/\bEFFECT_RECONCILE_REQUIRED\b/u.test(trimmed)) return "common.error.outcome-unknown";
@@ -302,10 +301,9 @@ function classifyTechnicalMessage(message: string): CommonErrorKey | null {
   if (/\bLOGIN_CANCELLED\b/u.test(trimmed)) return "common.error.cancelled";
 
   // AJV JSON schema validation leaks. The action service's own refusal names which field and why in shared words
-  // (`common.input-mismatch.*`, read before this); a bare sentence that lost them keeps only the kind's sentence.
+  // (`common.input-mismatch.*`, or the kind's sentence for the whole input, read before this); what is left is AJV's own wording.
   if (
-    trimmed.startsWith("输入不符合能力合同：")
-    || /(?:^|[\s;,])\/[A-Za-z0-9_/-]+\s+(?:must|minLength|maxLength|minimum|maximum|additionalProperties|required|type|enum|format|pattern|const|oneOf|anyOf|items)\b/u.test(trimmed)
+    /(?:^|[\s;,：])\/[A-Za-z0-9_/-]+\s+(?:must|minLength|maxLength|minimum|maximum|additionalProperties|required|type|enum|format|pattern|const|oneOf|anyOf|items)\b/u.test(trimmed)
     || /\bmust (?:have required property|NOT have additional properties|match format|be (?:string|number|integer|boolean|object|array))\b/u.test(trimmed)
   ) {
     return "common.error.invalid";
@@ -596,6 +594,8 @@ export function localizeWebErrorMessage(
   const response = actionErrorResponse(error);
   const raw = response.body.error;
   const code = response.body.code;
+  // A failure with nothing of its own to say names the generic sentence by its key (the SDK's fallback): here that is the caller's fallback.
+  if (code === "actions.execution_failed" && response.body.text_key === "common.error.internal") return readErrorWord(fallbackKey, locale);
   const technicalKey = classifyTechnicalMessage(raw);
   if (technicalKey) {
     const key = code === "actions.execution_failed" && fallbackKey !== "common.error.internal" && technicalKey === "common.error.internal"

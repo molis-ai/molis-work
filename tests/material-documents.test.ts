@@ -6,6 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { contextFileSkip } from "@molis-ai/molis-work-contracts/services/materials";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { createPagesActionHandlers, createPagesContentHandlers, ownPagesStores, pagesActions, pagesManifest, PAGES_ACTION_PERMISSIONS, preparePagesImport } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
@@ -120,4 +121,10 @@ test("decoded archive text also obeys the aggregate output bound without returni
   const bytes = zipSync({ "a.txt": text, "b.txt": text, "c.txt": text }, { level: 6 });
   assert.ok(bytes.length < 10 * 1024 * 1024);
   await assert.rejects(readMaterialDocuments([{ file_name: "expanded.zip", bytes }]), /正文合计不能超过 20 MiB/);
+});
+
+test("contextFileSkip allows OOXML .xlsx and .pptx files while marking legacy .xls unreadable", () => {
+  assert.equal(contextFileSkip("report.xlsx"), null);
+  assert.equal(contextFileSkip("slides.pptx"), null);
+  assert.equal(contextFileSkip("legacy.xls"), "unreadable");
 });

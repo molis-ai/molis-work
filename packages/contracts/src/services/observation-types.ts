@@ -7,6 +7,14 @@ export const OBSERVATION_LIMITS = {
    * `lost` stretch for that reporter, not one per fact name.
    */
   content_bytes_per_reporter_day: 64 * 1024 * 1024,
+  /**
+   * Total observation store disk envelope across `records` and `evidence_blobs` (L5-15, Decision 87 `A4-1`).
+   * When a write pushes stored bytes past this rolling cap, the oldest non-held records and unreferenced snapshots roll off cleanly
+   * so disk usage stays bounded without blocking business actions.
+   */
+  max_disk_bytes: 64 * 1024 * 1024,
+  /** Default rolling retention window in days (L5-15, Decision 87 `A4-1`) unless the person explicitly chooses another mode. */
+  default_retention_days: 90,
 } as const;
 
 /**

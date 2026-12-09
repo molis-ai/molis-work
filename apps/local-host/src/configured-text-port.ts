@@ -26,9 +26,7 @@ export async function onboardingTextModel(homeDirectory: string, injected?: (hom
     if (!selected) return { unavailableReason: ONBOARDING_TEXT_MODEL_MISSING };
     const complete = hostTextGeneration({ homeDirectory, selection: { provider_id: selected.provider.provider_id, model_id: selected.model.model_id } });
     return { runtimeLabel: `Prologue · ${selected.provider.display_name} · ${selected.model.model_id}`,
-      ...(complete ? { completeText: (prompt, request) => complete(resolveModelPrompt(homeDirectory, prompt, ONBOARDING_OWNER), {
-        ...request, timeoutMs: 180_000,
-      }) } : {}),
+      ...(complete ? { completeText: (prompt, request) => complete(resolveModelPrompt(homeDirectory, prompt, ONBOARDING_OWNER), request) } : {}),
     };
   } finally { catalog?.storage.close(); }
 }

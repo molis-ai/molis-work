@@ -45,8 +45,8 @@ export function createArtifactSyncContent(spaceId:string):SyncContentCodec {
       if(artifact.format!==ARTIFACT_ATTACHED_ENCODING.format)throw artifactErrors['artifacts.artifact.payload_invalid']('成果同步内容格式无效');
       const restored=[];
       for(const version of versions){
-        const content=object(version.payload);if(Object.keys(content).length!==2||!('body' in content)||!('file' in content))throw artifactErrors['artifacts.artifact.payload_invalid']('成果同步内容格式无效');
-        const readChecked=async(input:unknown)=>{const ref=object(input);if(Object.keys(ref).length!==2||typeof ref.digest!=='string'||!/^[a-f0-9]{64}$/.test(ref.digest)||!Number.isSafeInteger(ref.size)||Number(ref.size)<1)throw artifactErrors['artifacts.artifact.content_invalid']('成果同步附件引用无效');const reference={digest:ref.digest,size:Number(ref.size)};const bytes=await read(reference);if(bytes.byteLength!==reference.size||hash(bytes)!==reference.digest)throw artifactErrors['artifacts.artifact.hash_mismatch']('成果同步附件校验失败');return bytes;};
+        const content=object(version.payload);if(!('body' in content)||!('file' in content))throw artifactErrors['artifacts.artifact.payload_invalid']('成果同步内容格式无效');
+        const readChecked=async(input:unknown)=>{const ref=object(input);if(typeof ref.digest!=='string'||!/^[a-f0-9]{64}$/.test(ref.digest)||!Number.isSafeInteger(ref.size)||Number(ref.size)<1)throw artifactErrors['artifacts.artifact.content_invalid']('成果同步附件引用无效');const reference={digest:ref.digest,size:Number(ref.size)};const bytes=await read(reference);if(bytes.byteLength!==reference.size||hash(bytes)!==reference.digest)throw artifactErrors['artifacts.artifact.hash_mismatch']('成果同步附件校验失败');return bytes;};
         const payload:unknown=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await readChecked(content.body)));
         if(content.file!==null){
           if(version.artifact_type_id!==IMPORTED_DOCUMENT_TYPE)throw artifactErrors['artifacts.artifact.payload_invalid']('成果同步内容格式无效');

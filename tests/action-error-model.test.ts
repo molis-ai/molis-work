@@ -35,6 +35,7 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { serveNativeHttp } from "./fixtures/native-http.js";
 import { hostErrorResponse } from "./fixtures/host-error-response.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // specs/archive/repository-anti-corruption W3-02-A: one error model. An error is a code, a message, and optionally a kind and details; the code
 // says whose it is (`<owner>.<reason>`), the kind says what sort of failure it is, and the transport derives the status from the kind.
@@ -101,8 +102,8 @@ test("an error with no code of ours is an internal failure, and so is anything t
   // A foreign code with a kind of its own is still not a code of ours: status, code and details agree on one answer.
   assert.deepEqual(actionErrorResponse(new ActionError("ENOENT", "no such file", { kind: "not_found", details: { path: "/x/y" } })),
     { status: 500, body: { error: "no such file", code: "actions.execution_failed" } });
-  assert.deepEqual(actionErrorResponse("boom"), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed" } });
-  assert.deepEqual(actionErrorResponse(null), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed" } });
+  assert.deepEqual(actionErrorResponse("boom"), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
+  assert.deepEqual(actionErrorResponse(null), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
 });
 
 test("the body is { error, code, details? } for an ActionError and for a coded error another realm's class made", () => {
@@ -673,10 +674,9 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
     ["/lease", 500, { error: "STORAGE_UNAVAILABLE: The lease store could not be written.", code: "actions.execution_failed" }, "common.error.storage-unavailable"],
     ["/pool-full", 500, { error: "RESOURCE_CAPACITY_FULL: Publishing these resources would pass the total capacity limit.", code: "actions.execution_failed" }, "common.error.runtime-room-full"],
   ];
-  // A store refused for its version or shape keeps its own Chinese sentence in zh; other languages read the storage words, not 「请检查输入」.
+  // A store refused for its version keeps its own Chinese sentence in zh; other languages read the storage words, not 「请检查输入」.
   const storeRefusals: Array<[string, number, Record<string, unknown>]> = [
     ["/store-version", 400, { error: "home/home.db 的结构版本是 2，这个版本的 Molis Work 用 1，不能在这里使用。它没有被改动：请备份后移走它让它重建。", code: "storage.schema_version_mismatch" }],
-    ["/store-shape", 400, { error: "home/home.db 里的 notes 与 notes 现在登记的建表语句结构不同。", code: "storage.schema_structure_mismatch" }],
   ];
   const lookalikes = POOL_FULL_LOOKALIKES.map((error, at) => [`/size-${at}`, { error, code: "actions.execution_failed" }] as const);
   const server = await serveNativeHttp(async (_request, response, url) => {
@@ -763,7 +763,7 @@ test("classifyPrologueStopReason is the single canonical stop-category classifie
 
 test("GET /api/agent/reviews guarantees stable structured field.key on tool-operation review documents", async () => {
   installHostUiText();
-  const queue = new AgentReviewQueue();
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const agentHost = new AgentHost({ reviews: queue });
   const localHost = new MolisWorkLocalHost();
   const browserDoc = presentToolReview(

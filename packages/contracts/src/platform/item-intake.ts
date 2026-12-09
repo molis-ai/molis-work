@@ -21,12 +21,6 @@ import type { SurfacePlace } from "../services/contextual.js";
 export const ITEM_ATTACH_POSITIONS = ["cursor", "selection", "end"] as const;
 export type ItemAttachPosition = (typeof ITEM_ATTACH_POSITIONS)[number];
 
-/**
- * What each declared word may be, so a Manifest cannot make the bar wider than its own row. An id is 50 long: the platform names a
- * content station's intakes `<station>.receive` and `<station>.create`, and a station id is at most 41 (contract-design §2.1).
- */
-export const ITEM_DECLARATION_LIMITS = { id: 50, title: 40, verb: 40, describe: 240, example: 120, examples: 3, start_title: 80, hint: 200 } as const;
-
 interface DestinationDeclaration {
   /** The destination's name: 「待办」「灵光」. */
   readonly title: string;

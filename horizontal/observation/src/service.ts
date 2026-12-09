@@ -20,10 +20,12 @@ export interface ObservationLayerOptions {
   readonly keys: (hasEvidence: () => boolean) => ObservationKeys;
   readonly flushDelayMs?: number;
   readonly batchRows?: number;
-  /** Additional coverage plan entries declared by installed plugins. */
-  readonly extraCoverage?: readonly CoveragePlanEntry[];
-  /** Plugin ids whose observation records belong to the `"flow"` bucket. */
-  readonly flowOwners?: ReadonlySet<string>;
+  /** Total stored disk rolling cap in bytes (L5-15; defaults to `OBSERVATION_LIMITS.max_disk_bytes`, 64 MiB). */
+  readonly maxDiskBytes?: number;
+  /** Additional coverage plan entries declared by installed plugins (static or resolved dynamically at read time). */
+  readonly extraCoverage?: readonly CoveragePlanEntry[] | (() => readonly CoveragePlanEntry[]);
+  /** Plugin ids whose observation records belong to the `"flow"` bucket (static or resolved dynamically at read time). */
+  readonly flowOwners?: ReadonlySet<string> | (() => ReadonlySet<string>);
 }
 
 /**

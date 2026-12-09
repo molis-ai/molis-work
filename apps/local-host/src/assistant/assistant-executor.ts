@@ -38,8 +38,6 @@ export function assertPersonDecisionProject(projectId: string | null, decision?:
  * boundary; and, for a dispatch, the delegating round's language, which picks the executor's reply language and nothing else (§2.4).
  */
 export type ExecutorControl = Pick<ActionExecutionContext, "beforeEffect" | "assert_authority_current" | "locale">;
-/** A dispatch's control from its own check (a follow-up removed or edited since it fired stops): asked at each call's final check and at each effect inside the executor's action. */
-export const dispatchControl = (assertCurrent: () => void): ExecutorControl => ({ beforeEffect: async () => assertCurrent(), assert_authority_current: assertCurrent });
 
 /** A plugin that publishes the whole work-executor protocol, found in the project's action directory by the roles' types. */
 export interface ExecutorProvider {

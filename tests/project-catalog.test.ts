@@ -101,6 +101,16 @@ test("opening a future catalog fails without rewriting its schema or project fac
         && error.details?.path === join("projects", "catalog.db"),
     );
 
+    assert.throws(
+      () => projectDatabases(home),
+      (error: unknown) =>
+        error instanceof ActionError
+        && error.code === "storage.schema_version_mismatch"
+        && error.details?.found === futureVersion
+        && error.details?.expected === supportedVersion
+        && error.details?.path === join("projects", "catalog.db"),
+    );
+
     const preserved = openTestSqlite(databasePath, { readonly: true });
     try {
       assert.equal(
@@ -854,5 +864,38 @@ test("project catalog rejects retired GoalBoard owner metadata", async () => {
       () => openMolisWorkProjectCatalog({ homeDirectory: home }),
       (error: unknown) => error instanceof Error && error.message.includes("不会复用未知项目目录数据库"),
     );
+  });
+});
+
+test("Projects directory change, plugin membership, and rename succeed without or with stale expected_revision", async () => {
+  await withTemporaryDirectory(async root => {
+    const projectsHome = join(root, "projects-home");
+    const extraDir = join(root, "extra-dir");
+    await mkdir(extraDir, { recursive: true });
+    await withMolisWorkProjectCatalog({ homeDirectory: projectsHome }, async catalog => {
+      const project = await catalog.createProject({ display_name: "Alpha", actor_id: LOCAL_PERSON_ACTOR_ID });
+      const dirs1 = catalog.changeDirectories({
+        project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID,
+        change: { kind: "add", workspace_path: extraDir },
+      });
+      assert.ok(dirs1.directories.some(d => d.canonical_path.endsWith("extra-dir")));
+      const dirs2 = catalog.changeDirectories({
+        project_id: project.project_id, actor_id: LOCAL_PERSON_ACTOR_ID,
+        expected_revision: "stale-revision",
+        change: { kind: "set_instructions", off: true },
+      });
+      assert.equal(dirs2.instructions.off, true);
+      const mem1 = catalog.setProjectPlugin(project.project_id, LOCAL_PERSON_ACTOR_ID, { plugin_id: "todo", enabled: true });
+      assert.ok(mem1.plugins.includes("todo"));
+      const mem2 = catalog.setPartitionPlugins(project.project_id, LOCAL_PERSON_ACTOR_ID, {
+        expected_revision: "stale-revision",
+        changes: [{ plugin_id: "pages", enabled: true }],
+      });
+      assert.ok(mem2.plugins.includes("pages"));
+      const renamed1 = catalog.renameProject(project.project_id, "Beta", LOCAL_PERSON_ACTOR_ID);
+      assert.equal(renamed1.display_name, "Beta");
+      const renamed2 = catalog.renameProject(project.project_id, "Gamma", LOCAL_PERSON_ACTOR_ID, "Alpha");
+      assert.equal(renamed2.display_name, "Gamma");
+    });
   });
 });

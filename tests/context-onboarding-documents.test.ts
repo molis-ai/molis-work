@@ -5,8 +5,10 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { redactSecrets, SECRET_TOKEN_PATTERNS } from "@molis-ai/molis-work-plugin-sdk";
 import { detectMaterialSecret, prepareContextDocument, stripMaterialSecrets } from "../apps/local-host/src/context-onboarding-documents.js";
 import { contextSources, includedContextFiles, readContextSource } from "../apps/local-host/src/context-onboarding-sources.js";
+import { SECRET_TOKEN_SAMPLES } from "./fixtures/secret-token-samples.js";
 
 const { zipSync, strToU8 } = createRequire(new URL("../apps/local-host/package.json", import.meta.url))("fflate");
 function pdf(text: string) {
@@ -131,4 +133,23 @@ test("S-onboarding-secret-hold: strip leaves every variable name and removes sho
   for (const value of ["abc123", "topsecret", "hunter2", '"abc"', "https://example.test"]) assert.equal(stripped.includes(value), false, value);
   for (const name of ["FOO", "DB_PASSWORD", "baz", "password", "TOKEN", "API_URL"]) assert.equal(stripped.includes(name), true, name);
   assert.match(stripped, /<REDACTED>/);
+});
+
+test("C-02 sweep-09: onboarding material detection and SDK redaction share the exact same SECRET_TOKEN_PATTERNS table", () => {
+  const patternLabels = new Set(SECRET_TOKEN_PATTERNS.map(entry => entry.label));
+  for (const sample of SECRET_TOKEN_SAMPLES) {
+    assert.ok(patternLabels.has(sample.label), `shared table exposes ${sample.label}`);
+    const body = `Notes referencing ${sample.token} in plain prose.\n`;
+    const held = detectMaterialSecret("notes/release.md", body);
+    assert.ok(held, `detectMaterialSecret must hold ${sample.id} (${sample.label})`);
+    assert.ok(held.previewNames.includes(sample.label), `previewNames includes ${sample.label} for ${sample.id}`);
+
+    const stripped = stripMaterialSecrets(body);
+    assert.equal(stripped.includes(sample.token), false, `stripMaterialSecrets must remove ${sample.id}`);
+    assert.match(stripped, /<REDACTED>/u);
+
+    const sdkRedacted = redactSecrets(body);
+    assert.equal(sdkRedacted.includes(sample.token), false, `redactSecrets must remove ${sample.id}`);
+    assert.match(sdkRedacted, /\[REDACTED TOKEN\]/u);
+  }
 });

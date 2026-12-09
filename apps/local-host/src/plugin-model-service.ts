@@ -94,7 +94,12 @@ export function createPluginModelPort(home: PluginPlatformHome, carried: () => r
           throw failure;
         }
         const input = reportedTokenTotal(result.usage, "input"), output = reportedTokenTotal(result.usage, "output");
-        return { text: result.value, execution: structuredClone({ run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage }), validateResult: result.validateResult, ...(input !== undefined && output !== undefined ? { usage: { input_tokens: input, output_tokens: output } } : {}) };
+        const stopMeta = result.kept === "truncated"
+          ? { stop_reason: "max_tokens" as const, truncated: true as const }
+          : result.kept === "cancelled"
+            ? { stop_reason: "cancelled" as const }
+            : { stop_reason: "end_turn" as const };
+        return { text: result.value, ...stopMeta, execution: structuredClone({ run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage }), validateResult: result.validateResult, ...(input !== undefined && output !== undefined ? { usage: { input_tokens: input, output_tokens: output } } : {}) };
       }));
     },
     decodeJson: text => decodePrologueJsonOutput(text, { allowCodeFence: true }),

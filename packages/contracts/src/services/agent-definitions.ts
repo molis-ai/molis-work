@@ -1,23 +1,8 @@
 import type { LocalizedAgentBody, PromptOverridePolicy, PromptPlaceText } from "../platform/model-prompts.js";
-import type { ContractDescriptor } from "../platform/package.js";
 import { defineErrorCodes } from "../platform/actions.js";
 import type { AgentPromptLayer, AgentRoleExecution } from "../platform/plugin-agent.js";
 
 export type { PromptOverridePolicy, PromptPlaceArg, PromptPlaceText } from "../platform/model-prompts.js";
-
-/**
- * The Host's register of every Agent definition that reaches a model: prompts (the parts of a role, and the
- * instructions of a direct model call), roles and their Characters. The system registers its own; a Plugin's come with
- * its declaration. The person's edits are an overlay on top — kept apart from the default, restorable, and never able
- * to widen what a role may do: directories, tools, actions and reviews are enforced by the Host in code.
- */
-export const servicesAgentDefinitionsContract = {
-  contractId: "io.molis.work.service.agent-definitions.v1",
-  kind: "service",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "specs/archive/system-assistant/spec.md",
-} as const satisfies ContractDescriptor;
 
 /** Longest prompt the person may save. Long enough for any shipped prompt; short enough to stay a prompt. */
 export const AGENT_PROMPT_MAX_CHARS = 20_000;
@@ -90,7 +75,6 @@ export interface AgentDefinitionRegistration {
 
 export interface AgentSkillRegistration extends LocalizedAgentBody {
   skill_id: string;
-  version?: number;
   name: string;
   /** When it applies. */
   summary: string;
@@ -110,7 +94,6 @@ export interface AgentSkillView {
   owner_id: string;
   source: AgentDefinitionSource;
   skill_id: string;
-  version?: number;
   name: string;
   summary: string;
   tools: string[];

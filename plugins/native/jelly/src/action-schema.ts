@@ -4,6 +4,7 @@ export const text = { type: "string" } as const;
 export const pageRequest = { cursor: nullable(text), page_size: { type: "integer", minimum: 1 } } as const;
 export const pageFields = <T>(item: T) => ({ items: array(item), next_cursor: nullable(text) });
 export const id = { type: "string", minLength: 1, maxLength: 200 } as const;
+export const creationToken = { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" } as const;
 export const boolean = { type: "boolean" } as const;
 /** A row's revision: 1 when created, one more with every write. The uncategorized category is 0 until its colour is first changed. */
 export const revision = { type: "integer", minimum: 0, maximum: Number.MAX_SAFE_INTEGER } as const;

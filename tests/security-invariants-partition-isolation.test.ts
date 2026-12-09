@@ -927,14 +927,14 @@ test("UPP-21 batch 107 an instance read as enabled and switched off before it st
 }));
 
 const PARTITION_PACKAGE = "5e5e9806-508b-4f51-9917-045b1670c363";
-function partitionSettingsPackage(version: string, keys: readonly string[]) {
+function partitionSettingsPackage(version: string, keys: readonly string[], database: PluginDatabaseDeclaration = declaration) {
   const action = (operation: string) => ({ capability_id: `${PARTITION_PACKAGE}.settings.${operation}`, title: operation, description: operation, permissions: [] });
   const { read, write } = defineSettingsActions({ scope: "project", read: action("read"), write: { ...action("write"), effect: "local_write" } });
   return parsePluginPackage(codeBundle(packageAuthor(), (files, manifest) => {
     files[PLUGIN_PACKAGE_FILES.entry] = servicesCode({ [read.capability_id]: "return { values: [] };", [write.capability_id]: "return { values: [] };" });
     return { ...manifest, permissions: [{ permission: "storage:private", reason: "分区里的笔记库" }, { permission: "notes:read", reason: "读笔记" },
         { permission: "notes:write", reason: "写笔记" }],
-      databases: { partition: declaration },
+      databases: { partition: database },
       actions: [read, write], settings_entries: { entries: keys.map(key => ({ key, title: { key: `${PARTITION_PACKAGE}.settings.${key.replace(".", "-")}` }, layers: ["project"], schema: { type: "string" } })),
         read: { capability_id: read.capability_id }, write: { capability_id: write.capability_id } },
       };
@@ -967,13 +967,30 @@ test("UPP-21 batch 107 a code package with a library in each partition installs 
       const previousManifest = readHomePluginInstallations(home, undefined, { installId: scope.install_id })[0]?.manifest;
       assert.ok(previousManifest);
       assert.deepEqual(previousManifest.settings_entries?.entries.map(entry => entry.key), ["notes.style", "notes.width"]);
-      const state = await instance.platform.upgrade(PARTITION_PACKAGE, next, { previousManifest });
+      const state = await instance.platform.upgrade(PARTITION_PACKAGE, next);
       assert.equal(state?.status, "running");
       assert.equal(homeRows.get(scope.install_id)?.execution, "sandbox", "the replacement keeps the same execution boundary");
       assert.equal(homeRows.get(scope.install_id)?.package_digest, replacement.digest);
       assert.equal(homeRows.get(scope.install_id)?.state, "installed", "and the Home row still holds no lifecycle");
       assert.equal(instance.platform.runtime.get(scope.install_id)?.state, "running", "the partition's instance runs the new content");
       assert.equal(existsSync(join(partitionRoot(home, a), "libraries", `${PARTITION_PACKAGE}.db`)), true, "on A's own library");
+
+      // Decision 88 / Ruling 28 D11: replacing the same UUID with a changed databases.partition version and schema succeeds without locking.
+      const evolvedDb: PluginDatabaseDeclaration = {
+        ...declaration,
+        version: 2,
+        schema: `${declaration.schema} CREATE TABLE IF NOT EXISTS note_tags (tag TEXT PRIMARY KEY);`,
+      };
+      const evolvedBundle = partitionSettingsPackage("3.0.0", ["notes.style"], evolvedDb);
+      const evolved = packages.save(evolvedBundle, readKeptPackage(evolvedBundle.payload));
+      const evolvedState = await instance.platform.upgrade(PARTITION_PACKAGE, codePackageDefinition(evolved, worker));
+      assert.equal(evolvedState?.status, "running", "same-UUID replacement with changed databases.partition schema succeeds (D11)");
+      assert.equal(homeRows.get(scope.install_id)?.package_digest, evolved.digest);
+      const opened = openPartitionPluginLibrary(scope, home, evolvedDb);
+      try {
+        const tables = (opened.reader.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as Array<{ name: string }>).map(row => row.name);
+        assert.ok(tables.includes("notes") && tables.includes("note_tags"), "partition library preserves existing table and applies new table idempotently");
+      } finally { opened.close(); }
     } finally { await instance.stop(); }
   } finally { await extension.stop(); installs.db.close(); store.close(); }
 }));

@@ -17,7 +17,6 @@ export const DECLARATION_TEXT_OWNER = pluginTextOwner({ plugin_uuid: DECLARATION
 export function declarationManifest(parts: Readonly<Record<string, unknown>> = {}): Record<string, unknown> {
   return {
     plugin_uuid: DECLARATION_PLUGIN_ID,
-    version: "1.0.0",
     name: "Declaration rules",
     kind: "native",
     publisher: { publisher_id: "molis" },

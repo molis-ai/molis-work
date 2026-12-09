@@ -138,7 +138,7 @@ export const codingRouteActions: Readonly<Record<string, { definition: ActionDef
       ["coding.action.sessions-read.title", "coding.action.sessions-read.description"], "query",
       closed({ ...session, window: { type: "integer", minimum: 1, maximum: 50 }, known: { type: "string", maxLength: 20_000 }, earlier: { type: "string", maxLength: 200 } }, ["session_id"]), ["artifact:read"], READS),
     toInput: request => fromRequest(request, ["window", "known", "earlier"]), toRequest: input => ({ method: "GET", params: params(input), query: query(input, ["window", "known", "earlier"]), body: {} }) },
-  "coding.update-session": { definition: define("sessions.update", "修改编码会话", "改名、归档，或按原编辑版本保存草稿、材料、技能、角色、预算等本会话设置",
+  "coding.update-session": { definition: define("sessions.update", "修改编码会话", "改名、归档，或保存草稿、材料、技能、角色、预算等本会话设置（草稿按最后写入生效并返回被覆盖草稿供一键撤销）",
       ["coding.action.sessions-update.title", "coding.action.sessions-update.description"], "local_write", open({...session,expected_input_revision:{type:'integer',minimum:0}} ,['session_id']), ["storage:private"], LOCAL),
     toInput: request => ({ ...body(request), session_id: request.params.sessionId }), toRequest: input => ({ method: "PATCH", params: params(input), query: {}, body: without(input, "session_id") }) },
   "coding.read-runs": { definition: define("runs.list", "编码会话的轮次", "分页读取一个编码会话里更早的执行轮次（用 before 往前翻，每页最多 50 条）；只读，不改变会话",

@@ -330,6 +330,7 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
   // Shown or hidden (another tab, another pane), the bar may have to change hands.
   scope.whenVisible(() => { changed(); return changed; });
   return (message: ComposerUp) => {
+    if (message.type === "composer-picker-open" || message.type === "composer-picker-close") return;
     if (!Number.isSafeInteger(message.id) || message.id <= 0) return;
     if (message.type === "composer-state") {
       const next = bounded(message.snapshot);

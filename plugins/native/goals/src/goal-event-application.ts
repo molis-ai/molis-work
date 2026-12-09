@@ -1,4 +1,4 @@
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createHash } from "node:crypto";
 import {
   goalEventWorkStatuses,
@@ -67,7 +67,6 @@ export class GoalEventApplication {
   constructor(private readonly ports: GoalEventApplicationPorts) {}
 
   createIntent(input: CreateGoalIntentInput, options?: { hangRequirements?: boolean }): CreateGoalIntentResult {
-    assertCreateIntentKeys(input);
     const title = input.title?.trim();
     if (!title) throw new ActionError("goals.goal.title_required", "意图创建只需要能辨认的标题");
     const outcome = input.outcome?.trim() ?? "";
@@ -373,21 +372,6 @@ function reportSummary(event: Extract<GoalWorkEventRecord, { kind: "report" }>):
     received_at: event.received_at,
     journal_seq: event.journal_seq,
   };
-}
-
-const CREATE_INTENT_KEYS = new Set([
-  "project_id", "title", "outcome", "why", "business_logic", "priority", "goal_id",
-  "actor_id", "actor_kind", "idempotency_key", "parent_goal_id", "dependency_goal_ids",
-  "requirements", "source_kind",
-]);
-
-const intentErrors = defineErrorCodes("goals.intent", { unexpected_field: "invalid" });
-
-function assertCreateIntentKeys(input: CreateGoalIntentInput): void {
-  const unexpected = Object.keys(input).filter((key) => !CREATE_INTENT_KEYS.has(key));
-  if (unexpected.length) {
-    throw intentErrors.unexpected_field(`不能使用未许可字段：${unexpected.join("、")}`, { fields: unexpected });
-  }
 }
 
 function uniqueIds(values: string[] | undefined): string[] {

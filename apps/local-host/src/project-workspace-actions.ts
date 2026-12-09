@@ -16,6 +16,7 @@ import { readMaterialOrigins } from "./material-origins.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { checkWorkspaceFile } from "./workspace-files.js";
+import { workspacePathAuthorizer, type WorkspacePathCheck } from "./project-capabilities.js";
 import { changedProjectPluginEnablement, type ProjectPluginRefreshResult } from "./project-plugin-enablement.js";
 import { builtinPluginByManifestId, builtinPluginByProjectKey } from "./plugin-registry.js";
 import { partitionPluginMembershipChanged } from "./partition-plugin-host.js";
@@ -85,12 +86,14 @@ export const PROJECT_WORKSPACE_DEFINITIONS: readonly ActionDefinition[] = [...Ob
 /**
  * A project's folders (batch 113 D-10): `projects.directories.get@1` and its changes. These are project settings, not a Plugin's: they stay
  * whichever Plugins the project enables, and change only the catalog's rows and the folder's 「只读 / 可读写」 switch, never a folder. Each
- * change is committed from the revision the person read, after the call's authority is checked again (`beforeEffect`, inside the catalog
- * commit); a switch is then stored in the Home's unified permission service (`writeDirectoryAccess`), the only place it is kept.
+ * change is committed after the call's authority is checked again (`beforeEffect`, inside the catalog commit; optional `expected_revision` is
+ * informational and single-user local writes do not block on stale revision); a switch is then stored in the Home's unified permission service
+ * (`writeDirectoryAccess`), the only place it is kept.
  */
 export function projectWorkspaceActionProvider(projectId: string, catalogOwner: ProjectCatalogOwner, announce: WorkspaceSettingsAnnouncer,
   materials: ProjectMaterialPorts,
-  readOnly?: (projectId: string) => ProjectDirectories | Promise<ProjectDirectories>): ActionProviderRegistration {
+  readOnly?: (projectId: string) => ProjectDirectories | Promise<ProjectDirectories>,
+  checkWorkspacePath?: WorkspacePathCheck): ActionProviderRegistration {
   // A Host bound to no catalog (no Home, or one composed for a single project) may be handed the folders to read; it changes none of them.
   const needsCatalog = () => catalogOwner() ? { available: true } as const : catalogUnavailable;
   const withCatalog = <Result>(caller: ActionCallContext, operation: (value: MolisWorkProjectCatalog) => Result | Promise<Result>) => {
@@ -109,11 +112,6 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
       await caller.beforeEffect();
       const committed = await withCatalog(caller, catalog => catalog.commit(() => {
         const current = catalog.projectDirectories(projectId);
-        // Protected human confirmation switches (`set_access`, `set_instructions`, SYS-15-U9) honor `expected_revision` so a stale dialog
-        // confirmed after another window changed folders is refused (`actions.conflict`).
-        if ((asked.kind === "set_access" || asked.kind === "set_instructions") && expectedRevision !== undefined && current.revision !== expectedRevision) {
-          throw new ActionError("actions.conflict", "项目目录已经变了，请刷新后再改");
-        }
         return { before: current, after: catalog.changeDirectories({ project_id: projectId, actor_id: caller.actor_id, change: asked, expected_revision: expectedRevision }) };
       }, () => caller.beforeEffect()));
       let after = committed.after;
@@ -146,7 +144,7 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
     }),
     change(a.unmapSource as ActionDefinition<unknown, ProjectDirectories>, input => ({ kind: "unmap_source", source_workspace_id: String(input.source_workspace_id) })),
     change(a.setInstructions as ActionDefinition<unknown, ProjectDirectories>, input => ({ kind: "set_instructions", off: input.off === true })),
-    ...materialHandlers(projectId, materials, withCatalog).map(handler => ({ ...handler, availability: needsCatalog })),
+    ...materialHandlers(projectId, materials, withCatalog, checkWorkspacePath).map(handler => ({ ...handler, availability: needsCatalog })),
   ];
   return { provider: { ...workspaceProvider, project_id: projectId },
     definitions: PROJECT_WORKSPACE_DEFINITIONS, handlers,
@@ -252,13 +250,16 @@ const readable = (origin: RecentMaterial["origin"]) => origin !== null && origin
  * `readMaterialOrigins`: nothing about an origin is stored, and a plugin learns nothing of what it cannot read.
  */
 function materialHandlers(projectId: string, materials: ProjectMaterialPorts,
-  withCatalog: WithCatalog): ActionHandlerBinding[] {
+  withCatalog: WithCatalog, checkWorkspacePath?: WorkspacePathCheck): ActionHandlerBinding[] {
   const recent = new MaterialRecentUses(materials.db, projectId);
   const origins = (caller: ActionCallContext, definition: { capability_id: string }, queries: readonly MaterialOriginQuery[], compare: boolean) =>
     readMaterialOrigins(caller, queries, { compare }, {
       client: materials.client, origin: { capability_id: definition.capability_id, provider_id: PROJECT_WORKSPACE_PROVIDER_ID }, projectId,
       folders: () => withCatalog(caller, catalog => ({ directories: catalog.projectDirectories(projectId), default_output_id: catalog.defaultOutputDirectoryId(projectId) })),
-      check: checkWorkspaceFile, versionKept: materials.versionKept, imported: materials.imported,
+      check: (query, workspaces, hash) => checkWorkspaceFile(query, workspaces, hash, {
+        authorizePath: workspacePathAuthorizer(checkWorkspacePath, projectId, workspaces, caller),
+      }),
+      versionKept: materials.versionKept, imported: materials.imported,
     });
   const refs = (value: unknown): MaterialRef[] => {
     const list = (value as { refs?: unknown } | null)?.refs;
@@ -322,12 +323,13 @@ function materialHandlers(projectId: string, materials: ProjectMaterialPorts,
 
 /** The project settings page uses the catalog for directories and each material owner for its own version. */
 export function openProjectWorkspaceProvider(runtime: MolisWorkProjectRuntime, catalogOwner: ProjectCatalogOwner,
-  client: ActionClient, clock: () => Date, readOnly: Parameters<typeof projectWorkspaceActionProvider>[4]) {
+  client: ActionClient, clock: () => Date, readOnly: Parameters<typeof projectWorkspaceActionProvider>[4],
+  checkWorkspacePath?: WorkspacePathCheck) {
   return projectWorkspaceActionProvider(runtime.project_id, catalogOwner,
     workspaceId => announceWorkspaceSettingsChange(runtime.store, runtime.project_id, workspaceId), {
       client, db: runtime.store.db, now: clock,
       versionKept: pin => (pin.mode === "fixed" ? runtime.artifacts.query : runtime.processItems.query)
         .getArtifactVersion(runtime.project_id, pin.version)?.availability === "available",
       imported: version => runtime.artifacts.query.getArtifactVersion(runtime.project_id, version)?.origin.kind === "imported",
-    }, readOnly);
+    }, readOnly, checkWorkspacePath);
 }

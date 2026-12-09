@@ -1,22 +1,24 @@
-import { parseSpaceSyncPolicy } from './policy.js';
+import { splitFields } from '@molis-ai/molis-work-plugin-sdk';
+import { preserveSpaceSyncPolicy } from './policy.js';
 import { parseSyncQuota } from './quota.js';
 import { syncNamespace } from './namespace.js';
 import { syncError } from './sync-errors.js';
 
-/** Never interpret a malformed/missing head as a successful empty collection. */
+/** Never interpret a malformed/missing head as a successful empty collection. Unknown extra fields are ignored (Postel / P1-09). */
 export function parseSyncRound(value: unknown, spaceId: string) {
-  const invalid = () => syncError('invalid', 'Invalid sync round summary');
-  if (!value || typeof value !== 'object' || Array.isArray(value)
-    || Object.keys(value).length !== 4 || !('format' in value) || value.format !== 1
-    || !('policy' in value) || !('quota' in value) || !('heads' in value) || !Array.isArray(value.heads)) throw invalid();
-  const policy = parseSpaceSyncPolicy(value.policy, spaceId), quota = parseSyncQuota(value.quota);
+  const fail = (): never => { throw syncError('invalid', 'Invalid sync round summary'); };
+  const { fields } = splitFields(value, ['format', 'policy', 'quota', 'heads'], fail);
+  if (!('policy' in fields) || !('quota' in fields) || !Array.isArray(fields.heads)) return fail();
+  if ('format' in fields && (typeof fields.format !== 'number' || !Number.isSafeInteger(fields.format) || fields.format < 1)) return fail();
+  const { policy, wire: rawPolicy } = preserveSpaceSyncPolicy(fields.policy, spaceId);
+  const quota = parseSyncQuota(fields.quota);
   const selected = new Set(policy.selections.map(syncNamespace)), heads = new Map<string, number>();
-  if (value.heads.length !== selected.size) throw invalid();
-  for (const head of value.heads) {
-    if (!head || typeof head !== 'object' || Array.isArray(head) || Object.keys(head).length !== 2
-      || typeof head.namespace !== 'string' || !selected.has(head.namespace) || heads.has(head.namespace)
-      || !Number.isSafeInteger(head.revision) || head.revision < 0) throw invalid();
-    heads.set(head.namespace, head.revision);
+  if (fields.heads.length !== selected.size) return fail();
+  for (const head of fields.heads) {
+    const { fields: entry } = splitFields(head, ['namespace', 'revision'], fail);
+    if (typeof entry.namespace !== 'string' || !selected.has(entry.namespace) || heads.has(entry.namespace)
+      || typeof entry.revision !== 'number' || !Number.isSafeInteger(entry.revision) || entry.revision < 0) return fail();
+    heads.set(entry.namespace, entry.revision);
   }
-  return { policy, quota, heads };
+  return { policy, rawPolicy, quota, heads };
 }

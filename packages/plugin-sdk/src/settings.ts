@@ -4,7 +4,7 @@ import {
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
-  SETTINGS_LAYERS, SETTINGS_SOURCES, type SettingLayerRevisions, type EffectiveSetting, type SettingEntryDeclaration, type SettingLayers,
+  SETTINGS_LAYERS, SETTINGS_SOURCES, type SettingLayerChange, type SettingLayerRevisions, type EffectiveSetting, type SettingEntryDeclaration, type SettingLayers,
   type SettingsDeclaration, type SettingsValues, type SettingsWriteInput,
 } from "@molis-ai/molis-work-contracts/platform/settings";
 import { isText } from "./action-declarations.js";
@@ -140,7 +140,7 @@ function verifyRecovery(owner: SettingsOwner | SettingsFileOwner, tx: SettingsTr
   if (!recovery) return false;
   if (current.state !== "ok") throw owner.errors.setting_conflict("当前无法核对设置的原层");
   if ("previous" in recovery) {
-    const prior = Object.hasOwn(current.layers, layer) ? { set: current.layers[layer] } : { inherit: true };
+    const prior = Object.hasOwn(current.layers, layer) && current.layers[layer] !== undefined ? { set: current.layers[layer] } : { inherit: true };
     if (canonicalJsonText(prior) !== canonicalJsonText(recovery.previous)) throw owner.errors.setting_conflict("原层与读取时不同");
     return false;
   }
@@ -169,7 +169,11 @@ async function writeSetting(owner: SettingsOwner | SettingsFileOwner, scope: Set
   const invalidJson: JsonSchemaFailure = (_kind, reason) => { throw owner.errors.setting_invalid(reason); };
   if ("set" in input.change) assertJson(input.change.set, invalidJson);
   const change = structuredClone(input.change);
-  const request: SettingsWriteInput = { key, layer, expected_revision, request_id, change, ...(input.recovery && { recovery: structuredClone(input.recovery) }) };
+  const request: SettingsWriteInput = {
+    key, layer, request_id, change,
+    ...(expected_revision !== undefined ? { expected_revision } : {}),
+    ...(input.recovery ? { recovery: structuredClone(input.recovery) } : {}),
+  };
   const identity = { key, layer, request_id };
   await caller.beforeEffect();
   const submit = (transaction: SettingsTransaction) => {
@@ -182,12 +186,14 @@ async function writeSetting(owner: SettingsOwner | SettingsFileOwner, scope: Set
     const entry = entries.get(key);
     if (!entry?.layers.includes(layer)) throw owner.errors.setting_invalid("设置没有声明此写入层");
     const current = currentSetting(requireSynchronous(transaction.readCurrent(key), synchronous), key);
-    if (current.revision !== expected_revision) throw owner.errors.setting_conflict("设置读取后已变化，请刷新再提交", { revision: current.revision });
     if ("set" in change) assertJsonMatches(entry.schema, change.set, invalidJson);
     const restoringOriginal = verifyRecovery(owner, transaction, request, current);
+    const previous: SettingLayerChange<JsonValue> | undefined = current.state === "ok"
+      ? (Object.hasOwn(current.layers, layer) && current.layers[layer] !== undefined ? { set: structuredClone(current.layers[layer]) } : { inherit: true })
+      : undefined;
     requireSynchronous(transaction.writeChange({ key, layer, change: structuredClone(change) }, restoringOriginal), synchronous);
     const readback = currentSetting(requireSynchronous(transaction.readCurrent(key), synchronous), key);
-    const result = { values: [resolveEffectiveSetting(readback)] };
+    const result: SettingsValues = { values: [resolveEffectiveSetting(readback)], ...(previous ? { previous } : {}) };
     requireSynchronous(transaction.saveReceipt(identity, { request, result }), synchronous);
     return result;
   };

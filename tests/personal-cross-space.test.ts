@@ -5,9 +5,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { capability, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { actionPermission, createMolisWorkLocalHost, MolisWorkLocalHost, pluginReachesPersonalSpace } from "@molis-ai/molis-work-app-local-host";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, type PermissionRevokedEvent, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { canReachPersonalSpaceAsset } from "@molis-ai/molis-work-service-permissions";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 type CrossSpaceResponse = {
@@ -154,4 +155,151 @@ test("D-13 Personal Space cross-space HTTP settings: default blind, permanent to
     await host.close();
     await rm(home, { recursive: true, force: true });
   }
+});
+
+test("P1-33 localhost-19 C-09: Personal Space cross-space POST halts remaining toggles on mid-request revocation and rejects invalid payloads before writing", { timeout: 30_000 }, async () => {
+  const home = await mkdtemp(join(tmpdir(), "personal-cross-space-c09-"));
+  const token = randomUUID();
+  const host = new MolisWorkLocalHost({ homeDirectory: home });
+  let server: ReturnType<typeof createMolisWorkWebServer> | undefined;
+  let sessionAlive = true;
+  try {
+    const access = host.ensureWebCatalog(home, openMolisWorkProjectCatalog);
+    const catalog = await host.configurePersonalPlanning(home, access.withCatalog)({ homeDirectory: home }, current => current);
+    const alpha = await catalog.createProject({ display_name: "项目甲", actor_id: "user" });
+    const beta = await catalog.createProject({ display_name: "项目乙", actor_id: "user" });
+
+    server = createMolisWorkWebServer({
+      homeDirectory: home,
+      localHost: host,
+      controlToken: token,
+      assertAccountCurrent: () => {
+        if (!sessionAlive) throw new ActionError("actions.forbidden", "会话已撤销，不能继续修改跨空间设置");
+      },
+    });
+    await new Promise<void>(resolve => server!.listen(0, "127.0.0.1", resolve));
+    const address = server.address();
+    assert.ok(address && typeof address === "object");
+    const origin = `http://127.0.0.1:${address.port}`;
+    const endpoint = `${origin}/api/settings/personal/cross-space`;
+
+    const post = (body: unknown) => fetch(endpoint, {
+      method: "POST",
+      body: JSON.stringify(body),
+      headers: {
+        origin,
+        "content-type": "application/json",
+        "x-molis-work-control-token": token,
+        "x-molis-work-idempotency-key": randomUUID(),
+      },
+    });
+    const get = () => fetch(endpoint, {
+      method: "GET",
+      headers: { origin, "x-molis-work-control-token": token },
+    });
+
+    // Pre-validation: invalid later field refuses before writing earlier fields (`enabled` stays false).
+    const invalidRes = await post({ enabled: true, project_id: "nonexistent-project-id", project_enabled: true });
+    assert.equal(invalidRes.status, 404);
+    const afterInvalid = await (await get()).json() as CrossSpaceResponse;
+    assert.equal(afterInvalid.enabled, false, "invalid multi-field payload must not partially enable space:cross");
+
+    // Seed enabled=true with alpha only.
+    const seedRes = await post({ enabled: true, all_projects: false, project_ids: [alpha.project_id] });
+    assert.equal(seedRes.status, 200);
+
+    // Revoke the session right as the first toggle (`enabled: false`) fires `onRevoked` inside UPS:
+    // the subsequent toggles (`all_projects: true`, `project_ids: [alpha, beta]`) must NOT write to UPS (C-09).
+    const stopListen = host.permissions!.service.onRevoked(event => {
+      if (event.capability === capability.spaceCross) sessionAlive = false;
+    });
+    try {
+      const revokedRes = await post({ enabled: false, all_projects: true, project_ids: [alpha.project_id, beta.project_id] });
+      assert.equal(revokedRes.status, 403, "mid-request session revocation refuses remaining toggles");
+      const errorBody = await revokedRes.json() as { code?: string };
+      assert.equal(errorBody.code, "actions.forbidden");
+    } finally {
+      stopListen();
+    }
+
+    // Re-open read authority to inspect persisted UPS state: remaining toggles were never written.
+    sessionAlive = true;
+    const afterRevoked = await (await get()).json() as CrossSpaceResponse;
+    assert.equal(afterRevoked.enabled, false, "first toggle before revocation took effect");
+    assert.equal(afterRevoked.all_projects, false, "C-09: all_projects toggle after revocation was skipped");
+    assert.deepEqual(afterRevoked.project_ids, [alpha.project_id], "C-09: beta project toggle after revocation was skipped");
+  } finally {
+    if (server) await new Promise<void>(resolve => server!.close(() => resolve()));
+    await host.close();
+    await rm(home, { recursive: true, force: true });
+  }
+});
+
+test("Decision 88 D4 perm-04 single UPS personal-space asset policy exempts AI (assistant, workflow, MCP) and gates only plugins while preserving partition crossFloor", async t => {
+  const home = await mkdtemp(join(tmpdir(), "personal-space-d4-"));
+  const host = createMolisWorkLocalHost({ homeDirectory: home });
+  t.after(async () => {
+    await host.close();
+    await rm(home, { recursive: true, force: true });
+  });
+  const service = host.permissions!.service;
+  const permits = actionPermission(() => service);
+  const projectPluginUuid = "11111111-2222-4333-8444-555555555555";
+  const personalPluginUuid = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  const provider: ActionProvider = { provider_id: "system.functions", title: "Functions", kind: "system" };
+  const releaseP1 = host.runsPluginsBeside("p1", { enabledPluginIds: () => [projectPluginUuid], manifest: () => undefined, grantsOf: () => undefined });
+  const releasePersonal = host.runsPluginsBeside(PERSONAL_SPACE_PROJECT_ID, { enabledPluginIds: () => [personalPluginUuid], manifest: () => undefined, grantsOf: () => undefined });
+  t.after(() => { releaseP1(); releasePersonal(); });
+
+  const humanCaller: ActionCallContext = { actor_id: "local-person", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "p1", permissions: [] };
+  const assistantCaller: ActionCallContext = { actor_id: "local-person", audience: "agent", principal: { kind: "assistant" }, project_id: "p1", permissions: [] };
+  const workflowCaller: ActionCallContext = { actor_id: "local-person", audience: "workflow", principal: { kind: "workflow", workflow_id: "wf-1" }, project_id: "p1", permissions: [] };
+  const mcpCaller: ActionCallContext = { actor_id: "runtime:codex", audience: "mcp", principal: { kind: "mcp_client", client_id: "runtime:codex" }, project_id: "p1", permissions: [] };
+  const projectPluginCaller: ActionCallContext = { actor_id: "local-person", audience: "plugin", principal: { kind: "plugin", plugin_uuid: projectPluginUuid }, project_id: "p1", permissions: [] };
+  const personalPluginCaller: ActionCallContext = { actor_id: "local-person", audience: "plugin", principal: { kind: "plugin", plugin_uuid: personalPluginUuid }, project_id: PERSONAL_SPACE_PROJECT_ID, permissions: [] };
+  const personalAction = { capability_id: "functions.describe", action: { effect: "read" as const, scope: "home" as const, space: "personal" as const, permissions: [] } };
+
+  // Personal space switch is OFF (p1 unticked): person + AI callers (assistant, workflow, MCP) remain exempt for personal-space assets (D4).
+  for (const [label, exemptCaller] of [["human", humanCaller], ["assistant", assistantCaller], ["workflow", workflowCaller], ["mcp", mcpCaller]] as const) {
+    assert.equal(canReachPersonalSpaceAsset(service, exemptCaller, "functions.describe", "own_space_only"), true, `${label}: own_space_only exempt under D4`);
+    assert.equal(canReachPersonalSpaceAsset(service, exemptCaller, "skills.catalog.list", "tick_shared"), true, `${label}: tick_shared exempt under D4`);
+    assert.equal(pluginReachesPersonalSpace(service, exemptCaller, "skills.catalog.list"), true, `${label}: pluginReachesPersonalSpace exempt under D4`);
+  }
+
+  // Only plugin callers in unticked p1 are blocked across BOTH personal-space asset modes and actionPermission.
+  assert.equal(canReachPersonalSpaceAsset(service, projectPluginCaller, "functions.describe", "own_space_only"), false, "unticked p1 plugin refused own_space_only");
+  assert.equal(canReachPersonalSpaceAsset(service, projectPluginCaller, "skills.catalog.list", "tick_shared"), false, "unticked p1 plugin refused tick_shared");
+  assert.equal(pluginReachesPersonalSpace(service, projectPluginCaller, "skills.catalog.list"), false, "unticked p1 plugin refused via pluginReachesPersonalSpace");
+  assert.equal(permits(projectPluginCaller, personalAction, provider), false, "unticked p1 plugin refused space: personal via actionPermission");
+
+  // Personal space's own enabled plugin reaches both modes and actionPermission.
+  assert.equal(canReachPersonalSpaceAsset(service, personalPluginCaller, "functions.describe", "own_space_only"), true, "personal plugin allowed own_space_only");
+  assert.equal(canReachPersonalSpaceAsset(service, personalPluginCaller, "skills.catalog.list", "tick_shared"), true, "personal plugin allowed tick_shared");
+  assert.equal(permits(personalPluginCaller, personalAction, provider), true, "personal plugin allowed space: personal via actionPermission");
+
+  // Partition-to-partition crossFloor stays unchanged: assistant in unticked p1 still cannot cross into partition:personal directly.
+  assert.equal(service.check({
+    scope: { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID },
+    subject: { kind: "assistant" },
+    caller: { principal: { kind: "assistant" }, project_id: "p1" },
+    capability: capability.action("overview.read"),
+    effect: "read",
+  }).verdict, "deny", "partition-to-partition crossFloor remains gated until ticked");
+
+  // Ticking p1 opens tick_shared (Skills/connected services) for p1's plugin and opens crossFloor, while own_space_only stays personal-only.
+  const personalScope: PermissionScope = { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID };
+  const human = { principal: { kind: "human" as const, entry: "workbench" as const }, project_id: PERSONAL_SPACE_PROJECT_ID };
+  await service.patchToggle(human, { scope: personalScope, subjectKey: "space:personal", capability: capability.spaceCross, enabled: true });
+  await service.patchToggle(human, { scope: personalScope, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: true });
+
+  assert.equal(pluginReachesPersonalSpace(service, projectPluginCaller, "skills.catalog.list"), true, "ticked p1 plugin reaches tick_shared");
+  assert.equal(canReachPersonalSpaceAsset(service, projectPluginCaller, "functions.describe", "own_space_only"), false, "ticked p1 plugin still refused own_space_only");
+  assert.equal(permits(projectPluginCaller, personalAction, provider), false, "ticked p1 plugin still refused space: personal via actionPermission");
+  assert.equal(service.check({
+    scope: { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID },
+    subject: { kind: "assistant" },
+    caller: { principal: { kind: "assistant" }, project_id: "p1" },
+    capability: capability.action("overview.read"),
+    effect: "read",
+  }).verdict, "allow", "partition-to-partition crossFloor allows once ticked");
 });

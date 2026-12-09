@@ -18,6 +18,7 @@ import {createSyncConflictState} from '@molis-ai/molis-work-plugin-sdk';
 import type {ProjectReplicaRows,SyncEvent} from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 async function fixture(t:TestContext){
  const root=mkdtempSync(join(tmpdir(),'coding-owner-sync-'));t.after(()=>rmSync(root,{recursive:true,force:true}));
@@ -58,12 +59,13 @@ test('S-116 PCSYNC-22/23 Coding saved metadata and complete plans travel through
  assert.throws(()=>f.replicas[0]!.next(),{code:'storage.sync_busy'},'a terminal SDK transition stays pending until its complete history is captured; private cache polling alone adds no portable body');
 });
 
-test('S-116 PCSYNC-12/22 saved input clocks reject old editors after adoption and accepted runs never clear newer typing',async t=>{
+test('S-116 PCSYNC-12/22 saved input clocks advance monotonically after adoption and accepted runs never clear newer typing',async t=>{
  const f=await fixture(t);(await f.create(0));(await f.stores[0]!.inputs.write(noEffect,'session',0,{draft:'First input'}));f.send();
  (await f.stores[1]!.inputs.write(noEffect,'session',1,{draft:'My concurrent typing'}));(await f.stores[0]!.inputs.write(noEffect,'session',1,{draft:'Other device input',question_drafts:{q:'All answer text'}}));const event=f.send(2);
  f.replicas[1]!.resolve(event.key,'remote',2);assert.deepEqual(f.stores[1]!.inputs.read('session'),{draft:'Other device input',question_drafts:{q:'All answer text'},revision:3});
- (await assert.rejects(async ()=>(await f.stores[1]!.inputs.write(noEffect,'session',2,{draft:'Stale text'})),{code:'coding.inputs_changed'}));
- const next=(await f.stores[1]!.inputs.write(noEffect,'session',3,{draft:'Typing after accepted run'}));assert.equal(next.revision,4);
+ // D6 / S-117: local write with a stale premise succeeds LWW, never lowers the high-water mark, and returns previous for undo.
+ const next=(await f.stores[1]!.inputs.write(noEffect,'session',2,{draft:'Typing after accepted run'}));
+ assert.equal(next.revision,4);assert.deepEqual(next.previous,{draft:'Other device input',question_drafts:{q:'All answer text'},revision:3});
  assert.equal((await f.stores[1]!.inputs.clearIfUnchanged(noEffect,'session',3)),false);assert.equal(f.stores[1]!.inputs.read('session').draft,'Typing after accepted run');
  assert.equal((await f.stores[1]!.inputs.clearIfUnchanged(noEffect,'session',4)),true);assert.deepEqual(f.stores[1]!.inputs.read('session'),{draft:'',question_drafts:{q:'All answer text'},revision:5});
 });
@@ -153,7 +155,7 @@ test('S-116 PCSYNC-06 late revocation rolls back imported rows and high-water ma
 test('canonical saved SDK conversations round-trip through the Coding owner with no target execution binding', {timeout:45000},async t=>{
  const f=await fixture(t),p=f.project.project_id,identity={project_id:p,plugin_id:codingManifest.plugin_uuid,install_id:'source-coding',actor_id:'web-user'};
  let calls=0;const modelEndpoint=await loopbackModel(t,async()=>cogniaModelResponse('Actual SDK reply '+(++calls)+' — 完整中文结尾'));
- const adapter=await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:'c1b98244-07c4-4ccb-b3df-d7eeb39157b5',appVersion:'1.0.0'},storageRoot:join(f.root,'sdk'),modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'fixture-only'});
+ const adapter=await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,app:{appId:'c1b98244-07c4-4ccb-b3df-d7eeb39157b5',appVersion:'1.0.0'},storageRoot:join(f.root,'sdk'),modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'fixture-only'});
  t.after(()=>adapter.close());const runtime=await adapter.createSession({...identity,workspace:'business',role_id:'reader',title:'Portable conversation'});
  (await f.stores[0]!.create(noEffect,{project_id:p,session_id:'conversation',title:'Portable conversation',runtime_id:'prologue',at:'2026-10-19T00:00:00Z'}));
  (await f.stores[0]!.setRuntimeSession(noEffect,p,'conversation',runtime.session_id,'2026-10-19T00:00:00Z'));

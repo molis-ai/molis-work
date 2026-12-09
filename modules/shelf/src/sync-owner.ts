@@ -26,12 +26,12 @@ export function shelfCatalogOwner(context:ShelfSyncOptions,assertIdle?: (catalog
   return {spaceId:context.spaceId,authorize:context.authorize,
     authorizeKey(_data,key){context.authorize();shelfSyncKey(key);},
     observe(data){return new Map([
-      ...data.items.map(item=>[JSON.stringify(['item',item.item_id]),token(portableItem(item))] as const),
+      ...data.items.filter(item=>!item.sensitive&&!item.reference_only).map(item=>[JSON.stringify(['item',item.item_id]),token(portableItem(item))] as const),
       ...data.jobs.filter(job=>job.status!=='running').map(job=>[JSON.stringify(['job',job.job_id]),token(portableJob(job))] as const),
     ]);},
     read(data,key){
       const {kind,id}=shelfSyncKey(key);
-      const item=kind==='item'?data.items.find(item=>item.item_id===id):undefined,job=kind==='job'?data.jobs.find(job=>job.job_id===id&&job.status!=='running'):undefined;
+      const item=kind==='item'?data.items.find(item=>item.item_id===id&&!item.sensitive&&!item.reference_only):undefined,job=kind==='job'?data.jobs.find(job=>job.job_id===id&&job.status!=='running'):undefined;
       if(!item&&!job)return null;
       const record=item?portableItem(item):undefined;
       return validateShelfPortable({format:1,spaceId:context.spaceId,items:item&&record?[{record,files:readShelfPortableFiles(context.storage.files!,item.relative_path,record)}]:[],jobs:job?[portableJob(job)]:[]},context.spaceId,key);

@@ -161,7 +161,7 @@ test("UPP-31 R22 personal space refuses scope: project known answers/settings an
         source: { kind: "plugin", plugin_id: SKILL_AUTHORED_PLUGIN_UUIDS.home },
         skill_id: "weekly", install_id: "install-own-home",
       },
-      declaration: { skill_id: "weekly", version: 1, name: "周报", summary: "写周报", description: "写周报时用。", tools: [], applies_to: "assistant" },
+      declaration: { skill_id: "weekly", name: "周报", summary: "写周报", description: "写周报时用。", tools: [], applies_to: "assistant" },
       body: "# 周报\n先梳理重点。",
       pack: { plugin_id: SKILL_AUTHORED_PLUGIN_UUIDS.home, title: "我的技能", publisher_label: "这台电脑", authored_here: true, scope: "home" },
       availability: { available: true },

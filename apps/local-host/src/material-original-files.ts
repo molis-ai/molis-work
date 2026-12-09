@@ -1,19 +1,20 @@
 import { createHash } from "node:crypto";
-import { constants, existsSync, type Stats } from "node:fs";
+import { constants, type Stats } from "node:fs";
 import { lstat, open, realpath, stat, type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOriginalFileKey } from "@molis-ai/molis-work-plugin-runtime";
 import { activationPartition } from "./activation-partition.js";
-import { homeSqlitePath, openHomeBlockDatabase, type HomeStoreDeclaration, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { openHomeBlockDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 
 /**
  * The original files plugins may read again: for each plugin installation, the project its activation runs in and its own record key,
  * the real path of the file the person gave the Host's entry in an import (material-original-entry.ts). A plugin never names a path;
  * the Host records the one it was handed. An installation's id is the same in every partition, so `project_id` keeps one partition's
  * registrations from another's: a project's id, or `personal` for the personal space, which is also where a Home-level activation's rows are
- * (specs/unified-partition-plugins §4.1: every partition alike, no '' for "shared by every project"). A project's rows go
- * with the project (`forgetProjectOriginalFiles`); an installation's go on every uninstall, even when its data is kept (`forgetInstallationOriginalFiles`).
+ * (specs/unified-partition-plugins §4.1: every partition alike, no '' for "shared by every project"). Registrations are lasting
+ * authorizations keyed by plugin UUID (`install_id === plugin_uuid`, Decision 70 / SLIM-03): uninstall and reinstall never clear them;
+ * they go only on explicit release/revocation or when the project itself is deleted (`ORIGINAL_FILES_HOME_TABLES.forgetProject`).
  * Reading is read-only and re-resolves the path first: a path that now leads somewhere else (a symlink put in its place, a directory
  * swapped) is refused, a directory is never listed, and nothing here writes to the file or its folder.
  */
@@ -23,7 +24,6 @@ const ORIGINAL_FILES_SCHEMA = `
     real_path TEXT NOT NULL, registered_at TEXT NOT NULL,
     PRIMARY KEY (plugin_id, install_id, project_id, record_key));
 `;
-const ORIGINAL_FILES_BASELINE: SqliteBaseline = { version: 1, schema: ORIGINAL_FILES_SCHEMA };
 export const ORIGINAL_FILES_HOME_TABLES: HomeTables = {
   block: "home",
   owner: "apps/local-host",
@@ -36,7 +36,6 @@ export const ORIGINAL_FILES_HOME_TABLES: HomeTables = {
     },
   },
 };
-export const ORIGINAL_FILES_HOME_STORE: HomeStoreDeclaration = { path: "home", library: { baseline: ORIGINAL_FILES_BASELINE } };
 
 /** The most one read returns, the same bound the Shelf has kept for one file; a request may only lower it. */
 export const ORIGINAL_FILE_MAX_BYTES = 32 * 1024 * 1024;
@@ -80,18 +79,6 @@ export async function registerOriginalFile(home: string, key: PluginOriginalFile
 export async function releaseOriginalFile(home: string, key: PluginOriginalFileKey, beforeEffect: () => Promise<void>): Promise<void> {
   await beforeEffect();
   withStore(home, db => db.prepare("DELETE FROM plugin_original_files WHERE plugin_id = ? AND install_id = ? AND project_id = ? AND record_key = ?").run(...identity(key)));
-}
-
-/** A deleted project's registrations, whatever plugin made them; the files themselves are the person's and stay where they are. */
-export function forgetProjectOriginalFiles(home: string, projectId: string): void {
-  if (!projectId || !existsSync(homeSqlitePath(home, ORIGINAL_FILES_HOME_TABLES.block))) return;
-  withStore(home, db => db.prepare("DELETE FROM plugin_original_files WHERE project_id = ?").run(projectId));
-}
-
-/** One installation's registrations in one partition (`personal` for its Home-level activation), when it is uninstalled or its data dropped (BL-356). */
-export function forgetInstallationOriginalFiles(home: string, pluginId: string, installId: string, projectId: string | null): void {
-  if (!existsSync(homeSqlitePath(home, ORIGINAL_FILES_HOME_TABLES.block))) return;
-  withStore(home, db => db.prepare("DELETE FROM plugin_original_files WHERE plugin_id = ? AND install_id = ? AND project_id = ?").run(pluginId, installId, activationPartition(projectId)));
 }
 
 /** The path must still lead to exactly what was registered: the same real path, with no link anywhere along it. */

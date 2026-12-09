@@ -3,6 +3,7 @@ import test from "node:test";
 import { withPageText } from "./fixtures/page-text.js";
 
 import {
+  inspectThinkingChoice,
   modelRequestShape,
   providerHealth,
   type ModelProviderRecord,
@@ -224,4 +225,10 @@ test("RING-07 provider health uses readiness and credential states, not a succes
     assert.match(html, /title="连接状态说明"/);
     assert.doesNotMatch(html, /data-icon="dot"/);
   }
+});
+
+test("inspectThinkingChoice allows non-Anthropic text formats and refuses image formats", () => {
+  assert.equal(inspectThinkingChoice({ api_format: "openai-chat-completions", thinking: "adaptive" }), null);
+  assert.equal(inspectThinkingChoice({ api_format: "anthropic-messages", thinking: "adaptive" }), null);
+  assert.notEqual(inspectThinkingChoice({ api_format: "openai-images", thinking: "adaptive" }), null);
 });

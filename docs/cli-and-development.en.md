@@ -99,7 +99,6 @@ apps/local-host/tooling/     Build manifest and npm packaging through public Loc
 apps/desktop/tooling/        macOS build, Runtime payload, install and launch tooling
 apps/desktop/launchers/cli/main.ts              CLI launcher; commands in apps/cli, composition in Local Host
 apps/desktop/src-tauri/      macOS Cargo/Tauri config; the Rust entry lives under apps/desktop/adapters/tauri
-examples/seed-demo.mts       Dev script calling the product demo lifecycle
 docs/screenshots/            README product screenshots
 skills/molis-plugin-dev/     Plugin authoring skill (ships with install; not auto-linked to Runtimes)
 tests/goal-events-state.test.ts

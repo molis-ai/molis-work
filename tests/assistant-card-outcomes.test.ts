@@ -9,6 +9,7 @@ import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contrac
 import { AssistantService, AssistantStore, LocalHost, assistantAuthority } from "@molis-ai/molis-work-app-local-host";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack } from "./fixtures/page-text.js";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 /** A stored outcome as the Chinese page reads it. */
 const chinese = createTextReader({ locale: "zh", packs: [pagePack("workbench", "zh")] }).text;
@@ -21,8 +22,8 @@ const definition: ActionDefinition = { capability_id: "fixture.receipt.write", o
 test("ASC-08 ASC-24: the Assistant preserves the original result link across a database restart without dispatching again", async t => {
   const directory = await mkdtemp(join(tmpdir(), "molis-card-result-")), file = join(directory, "assistant.sqlite");
   let db = new DatabaseSync(file);
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
-  const host = new AgentHost(), project = { project_id: "trusted-project", storage_key: "memory:card-result" };
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+  const host = new AgentHost({ permissions: testPermissionService() }), project = { project_id: "trusted-project", storage_key: "memory:card-result" };
   t.after(async () => { await local.close(); db.close(); await rm(directory, { recursive: true, force: true }); });
   let calls = 0;
   const resultDefinition: ActionDefinition = { ...definition, action: { ...definition.action,
@@ -53,7 +54,7 @@ for (const outcome of ["invalid-output", "unknown", "before-effect"] as const) {
     let db = new DatabaseSync(file);
     const receipts = new DatabaseSync(":memory:");
     receipts.exec("CREATE TABLE receipts (body TEXT NOT NULL)");
-    const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+    const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
     t.after(async () => { await local.close(); db.close(); receipts.close(); await rm(directory, { recursive: true, force: true }); });
     const project = { project_id: "project", storage_key: "memory:card-project" };
     let calls = 0;
@@ -67,7 +68,7 @@ for (const outcome of ["invalid-output", "unknown", "before-effect"] as const) {
         // A return that does not fit the declared shape after the write is still the write's result (decision 70, D-34).
         return { saved: "invalid" };
       } }] });
-    const host = new AgentHost();
+    const host = new AgentHost({ permissions: testPermissionService() });
     const service = () => {
       const store = new AssistantStore(db);
       return new AssistantService(store, { pages: async () => ["home"], host: async () => host,
@@ -94,7 +95,7 @@ for (const outcome of ["invalid-output", "unknown", "before-effect"] as const) {
 for (const outcome of ["success", "invalid-output", "unknown"] as const) test(`ASC-08 ASC-24: a directly executed setup ${outcome} exposes only its confirmed entry and never runs again from the result card`, async t => {
   const directory = await mkdtemp(join(tmpdir(), "molis-direct-result-")), file = join(directory, "assistant.sqlite");
   let db = new DatabaseSync(file), store = new AssistantStore(db);
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }), host = new AgentHost();
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } })), host = new AgentHost({ permissions: testPermissionService() });
   const project = { project_id: "trusted-project", storage_key: "memory:direct-result" };
   let calls = 0;
   const action: ActionDefinition = { ...definition, action: { ...definition.action,
@@ -138,8 +139,8 @@ for (const outcome of ["success", "invalid-output", "unknown"] as const) test(`A
 test("F-host-subsystems-01 runCard enforces decision cancellation/signal on assistant cards and before claiming person cards", async t => {
   const db = new DatabaseSync(":memory:");
   const store = new AssistantStore(db);
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
-  const host = new AgentHost();
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+  const host = new AgentHost({ permissions: testPermissionService() });
   const project = { project_id: "card-auth-project", storage_key: "memory:card-auth" };
   t.after(async () => { await local.close(); db.close(); });
   let calls = 0;

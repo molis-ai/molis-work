@@ -28,4 +28,5 @@ export const ACTION_TEXT = {
   "todo.onboarding.draft": ["todo.actions.onboarding-draft.title", "todo.actions.onboarding-draft.description"],
   "todo.onboarding.get": ["todo.actions.onboarding-get.title", "todo.actions.onboarding-get.description"],
   "todo.onboarding.keep": ["todo.actions.onboarding-keep.title", "todo.actions.onboarding-keep.description"],
+  "todo.dates.read": ["todo.actions.dates-read.title", "todo.actions.dates-read.description"],
 } as const;

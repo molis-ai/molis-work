@@ -44,14 +44,16 @@ for (const action of ["update", "disable", "enable", "remove"] as const) {
   });
 }
 
-test("QEA-56 · retained Assistant reads expose the actual version and unversioned writes cannot change it", { timeout: 60_000 }, async t => {
+test("QEA-56 · retained Assistant reads expose the actual version and unversioned local writes succeed (P1-06)", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t), first = (await seed(home)).memory!;
   const read = await home.web.get<{ memories: Array<{ memory_id: string; version: number }> }>(path);
   assert.equal(read.memories.find(row => row.memory_id === first.memory_id)?.version, first.version);
-  const before = await home.web.get("/api/memory/overview?scope=personal");
   const response = await fetch(home.origin + path, { method: "POST", headers: headers(home), body: JSON.stringify({ memory_id: first.memory_id, action: "disable" }) });
-  assert.deepEqual([response.status, (await response.json()).code], [400, "actions.input_invalid"]);
-  assert.deepEqual(await home.web.get("/api/memory/overview?scope=personal"), before);
+  assert.equal(response.status, 200);
+  const body = await response.json() as { memories: Array<{ memory_id: string; version: number; disabled: boolean }> };
+  const updated = body.memories.find(row => row.memory_id === first.memory_id);
+  assert.equal(updated?.disabled, true);
+  assert.equal(updated?.version, first.version + 1);
 });
 
 test("QEA-56 · retained Assistant management cannot reach another project's memory", { timeout: 60_000 }, async t => {

@@ -90,7 +90,6 @@ test("RAC-823: Todo and Pages each expose their own public contract (PG-111)", (
   assert.deepEqual({ ...todo }, {
     TODO_PLUGIN_ID: "e09bb1cc-e709-492a-a1f8-b27ed89514c8",
     TODO_PROJECT_PLUGIN_ID: "todo",
-    TODO_ORGANIZE_MATERIAL_CHARS: 60_000,
     TODO_SUBJECT_KIND: "todo_item",
     TODO_STATUSES: ["open", "doing", "waiting", "done", "cancelled"],
   });

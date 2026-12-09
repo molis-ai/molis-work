@@ -5,6 +5,7 @@ import { type ActionCallContext, ActionError, type ActionHandlerBinding, type Ac
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isPluginConnectionRecordKey } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { type ConnectorCallObservation, type ConnectorCheckObservation, type ConnectorConnectionAuthMethod, type ConnectorConnectionRecord, type ConnectorConnectionState, type ConnectorConnectionStatus, type ConnectorConnectionView, type ConnectorObservations, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
 import { type HomeTables, type SqliteBaseline, createFileSecretStore, idempotentSqliteSchema, type openHomeSqliteDatabase, registerHomeTables, runWithMolisWorkHome, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
@@ -209,7 +210,9 @@ export function parsePluginBindingScope(scope: string): PluginBindingTarget | nu
 // ---------------------------------------------------------------------------
 
 const SERVICE_ID = /^[a-z][a-z0-9-]*(?::[a-z0-9-]+)*$/u;
-const CONNECTION_ID = /^(?:[0-9a-f]{8}-[0-9a-f-]{27,}|external-[0-9a-f]{24})$/u;
+const EXTERNAL_CONNECTION_ID = /^external-[0-9a-f]{24}$/u;
+/** A connection made here (`randomUUID()`), or one an outside account names (`external-` and a digest). */
+const isConnectionId = (value: string): boolean => isUuid(value) || EXTERNAL_CONNECTION_ID.test(value);
 
 type ConnectorProtocolConnectionInput = { connectionId: string; serviceId: string; displayName: string;
     credentialRef: string | null; refreshRef?: string | null; expiresRef?: string | null } &
@@ -348,13 +351,13 @@ export class ConnectorConnectionStore {
    * started on one generation and finds another was overtaken by the person authorizing or revoking it meanwhile (C-09, BM-1117).
    */
   authorization(connectionId: string): string | null {
-    if (!CONNECTION_ID.test(connectionId)) return null;
+    if (!isConnectionId(connectionId)) return null;
     const row = this.db.prepare("SELECT authorized_at FROM connector_connections WHERE connection_id = ? AND removed_at IS NULL").get(connectionId) as { authorized_at: string } | undefined;
     return row?.authorized_at ?? null;
   }
 
   get(connectionId: string): ConnectorConnectionRecord | null {
-    if (!CONNECTION_ID.test(connectionId)) return null;
+    if (!isConnectionId(connectionId)) return null;
     const row = this.db.prepare("SELECT * FROM connector_connections WHERE connection_id = ? AND removed_at IS NULL").get(connectionId) as Row | undefined;
     return row ? connectionFromRow(row) : null;
   }
@@ -456,7 +459,7 @@ export class ConnectorConnectionStore {
 
   /** Register only after the protocol adapter has completed its real handshake. */
   saveProtocol(input: ConnectorProtocolConnectionInput): ConnectorConnectionRecord {
-    if (!CONNECTION_ID.test(input.connectionId) || !SERVICE_ID.test(input.serviceId)) throw connectorErrors["connector.connection.invalid"]("连接标识无效");
+    if (!isConnectionId(input.connectionId) || !SERVICE_ID.test(input.serviceId)) throw connectorErrors["connector.connection.invalid"]("连接标识无效");
     const displayName = requiredText(input.displayName, "连接名称", 100);
     let endpoint: URL | null = null;
     if (input.transport !== "stdio") {
@@ -494,7 +497,7 @@ export class ConnectorConnectionStore {
     accessRef: string; refreshRef: string | null; expiresRef?: string | null;
     stableAccountValidated?: boolean;
   }): ConnectorConnectionRecord {
-    if (!CONNECTION_ID.test(input.connectionId) || !SERVICE_ID.test(input.serviceId)) {
+    if (!isConnectionId(input.connectionId) || !SERVICE_ID.test(input.serviceId)) {
       throw connectorErrors["connector.connection.invalid"]("OAuth 连接标识无效");
     }
     const displayName = requiredText(input.displayName, "连接名称", 100);
@@ -591,7 +594,7 @@ export class ConnectorConnectionStore {
     if (connection.credential_ref && connection.source !== "external") { this.secrets.delete(connection.credential_ref); this.secrets.delete(`${connection.credential_ref}:client`); }
     if (connection.refresh_ref && connection.source !== "external") this.secrets.delete(connection.refresh_ref);
     if (connection.expires_ref && connection.source !== "external") this.secrets.delete(connection.expires_ref);
-    if (/^[0-9a-f-]{36}$/u.test(connectionId)) for (const name of ["access", "oauth", "expires", "client", "verifier", "environment"]) this.secrets.delete(`connector-protocol:${connectionId}:${name}`);
+    if (isUuid(connectionId)) for (const name of ["access", "oauth", "expires", "client", "verifier", "environment"]) this.secrets.delete(`connector-protocol:${connectionId}:${name}`);
     const now = nextChange(this.db, connectionId, this.now());
     this.db.prepare("UPDATE connector_connections SET disconnected_at = ?, updated_at = ?, authorized_at = ? WHERE connection_id = ?")
       .run(now, now, now, connectionId);
@@ -989,7 +992,8 @@ export async function closeConnectorResources(home: string | undefined, director
 
 /** The id of an OAuth connection of the generic flow, read from its access reference (`connector-protocol:<id>:access`). */
 export function apiOAuthConnectionId(ref?: string): string | undefined {
-  return ref ? /^connector-protocol:([0-9a-f-]{36}):access$/u.exec(ref)?.[1] : undefined;
+  const id = ref ? /^connector-protocol:(.+):access$/u.exec(ref)?.[1] : undefined;
+  return isUuid(id) ? id : undefined;
 }
 
 /**
@@ -1069,7 +1073,7 @@ export function withConnectorProtocols<T>(home: string, operation: (store: Conne
 
 /** These values never enter protocol JSON or HTTP responses. */
 export function connectorProtocolSecrets(home: string, sessionId: string) {
-  if (!/^[0-9a-f-]{36}$/u.test(sessionId)) throw new Error("连接凭据标识无效");
+  if (!isUuid(sessionId)) throw new Error("连接凭据标识无效");
   const reference = (name: string) => `connector-protocol:${sessionId}:${name}`;
   return {
     reference,

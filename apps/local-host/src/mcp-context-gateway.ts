@@ -1,9 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { isRuntimeContextMcpTool } from "@molis-ai/molis-work-app-mcp";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { RuntimeProjectApplicationApi, RuntimeProjectConnectionState } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { withCallId } from "@molis-ai/molis-work-kernel";
-import { actionGatewayHomeId, isGatewayCallId } from "./action-gateway.js";
+import { actionGatewayHomeId } from "./action-gateway.js";
 import { closedRecord, readContextMetadata, readProtocolContext, type ContextCacheUpdate } from "./mcp-context-envelope.js";
 import { localMcpContextTools, lookupContextTool } from "./mcp-context-tools.js";
 import { requireMcpRuntimeContextHost } from "./mcp-authority.js";
@@ -40,7 +41,7 @@ export async function serveRuntimeContext(request: IncomingMessage, response: Se
       if (Object.keys(body).some(key => !["operation", "home_id"].includes(key))) throw new ActionError("actions.input_invalid", "上下文发现参数无效");
       sendLocalWebJson(response, 200, { instance_id: instance }); return;
     }
-    if (typeof body.operation !== "string" || !["context.tool", "context.restore", "context.alias"].includes(body.operation) || !isGatewayCallId(body.call_id)) throw new ActionError("actions.input_invalid", "上下文操作无效");
+    if (typeof body.operation !== "string" || !["context.tool", "context.restore", "context.alias"].includes(body.operation) || !isUuid(body.call_id)) throw new ActionError("actions.input_invalid", "上下文操作无效");
     if (body.instance_id !== instance) throw new ActionError("actions.host_replaced", "常驻服务已重启，请重新解析上下文");
     const host = readContextMetadata(body.metadata, owner.home), protocol = readProtocolContext(body.protocol);
     // Identity is derived before any owner storage is opened, never read from a tool argument.

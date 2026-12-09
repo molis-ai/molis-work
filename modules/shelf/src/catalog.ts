@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import type { PluginOwnerFilesClient, PluginOwnerFilesReader, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type {
   ShelfItemRecord,
@@ -45,9 +45,6 @@ export function now(): string {
   return new Date().toISOString();
 }
 
-export function newId(prefix: string): string {
-  return `${prefix}_${Date.now().toString(36)}_${randomBytes(4).toString("hex")}`;
-}
 
 /**
  * The one reader and writer of the shelf's catalog. Shelf's own data is read and written only through `files`; `root` is the real

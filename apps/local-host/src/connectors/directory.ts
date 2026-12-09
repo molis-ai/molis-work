@@ -1,5 +1,6 @@
 import { type ActionCallContext, ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type IntegrationKind, type PluginConnectionCardDeclaration, type PluginConnectionServiceDeclaration, connectorRequestServiceFrom } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONNECTOR_USES, type ConnectorCardView, type ConnectorConnectionRecord, type ConnectorDirectoryEntry, type ConnectorUse, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { PrologueNodeAdapterOptions } from "@molis-ai/molis-work-service-agent-host";
@@ -181,7 +182,7 @@ export function connectorSetupChecker(home: string, authorize: (scope: Connector
     id: CONNECTOR_SETUP_CHECKER, version: "1", params,
     checkParams: input => {
       if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length !== 1
-        || typeof idOf(input) !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(idOf(input))) return "需要本会话准备接入后得到的 authorization_id";
+        || !isUuid(idOf(input))) return "需要本会话准备接入后得到的 authorization_id";
       return undefined;
     },
     authorize: async (scope, input) => {

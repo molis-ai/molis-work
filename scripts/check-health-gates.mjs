@@ -11,7 +11,7 @@
 //   3. plugin names in the platform: platform code names no plugin; every place still on main is listed, one line per file, with
 //      the lane that removes it, and anything else fails (scripts/gates/platform-plugin-names.mjs, tooling/gates/platform-plugin-names.json)
 //   4. test import splits: no test process loads a package from both its source and its build (scripts/gates/test-import-splits.mjs)
-//   5. refusal assertions: no refusal test asserts with a bare string matcher, which accepts any error (scripts/gates/test-assert-matchers.mjs)
+//   5. refusal assertions: no assert.throws/rejects without a matcher or with a bare string one, either accepts any error (scripts/gates/test-assert-matchers.mjs)
 //   6. plugin registry: the built-in plugin registry matches its generator (scripts/generate-plugin-registry.mjs --check)
 //   7. vendored packages: vendored package archives match their sha256 & provenance records (scripts/gates/vendored-provenance.mjs)
 //   8. interface words: every t(…) call reads a declared key consistent across locales (scripts/gates/translations.mjs)

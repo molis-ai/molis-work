@@ -32,7 +32,7 @@ Focus object: an active document, table, form, or deck.
 
 ## Judgment Rules (Platform Module, Not a Plugin)
 
-Owned by `modules/judgment-rules` with its editor under Capabilities (`apps/workbench/src/judgment-rules`): edits take effect immediately on save (no draft/published version lock). Do not copy it as a plugin template; consume judgments via [host.md](host.md#connecting-to-unified-judgment-scenes).
+Owned by `modules/judgment-rules` with its editor under Capabilities (`apps/workbench/src/judgment-rules`): edits take effect immediately on save (no draft/published version lock). Plugins holding management permission may create, modify, or disable rules, while permanent deletion is restricted to direct human UI actions (`#103`/`#131`) and modifying an already-active rule into an incomplete state is refused (`#129`). Do not copy it as a plugin template; consume judgments via [host.md](host.md#connecting-to-unified-judgment-scenes).
 
 ## Lingguang: Persistent Island
 
@@ -40,7 +40,7 @@ Focus object: quick unstructured note. Uses `slot: "island"`, enabled per partit
 
 ## Schedule: Timed Wakeups
 
-Focus object: scheduled tasks. Has an `agent` block and Manifest `routes` at `/api/plugins/<plugin_uuid>/`. Never copy Coding's `workspace-write` role here. Missed runs while offline are never backfilled.
+Focus object: scheduled tasks. Uses `services.due` + `PluginDefinition.onDue` (no legacy `services.scheduler`), has an `agent` block and Manifest `routes` at `/api/plugins/<plugin_uuid>/`. Never copy Coding's `workspace-write` role here. Missed runs while offline are never backfilled (D14).
 
 ## Platform Services: Sessions, Shelf, Artifacts & Goals
 

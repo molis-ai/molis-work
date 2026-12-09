@@ -16,7 +16,7 @@ import { FORM_INSTRUCTIONS } from "./prompts.js";
  */
 export function createFormPlugin(): PluginDefinition {
   return { manifest: formManifest, instructions: FORM_INSTRUCTIONS, async start(context) {
-    for (const permission of formManifest.permissions) context.requireGrant(permission.permission);
+    // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database, artifacts = context.services?.artifacts;
     if (!database) throw new ActionError("actions.unredeemed", "宿主未提供问卷库");
     if (!artifacts) throw new ActionError("actions.unredeemed", "宿主未提供成果服务");

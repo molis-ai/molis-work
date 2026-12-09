@@ -13,7 +13,7 @@ import { cogniaUiContribution } from "./ui.js";
 /** Cognia in one partition (specs/unified-partition-plugins §4.2, batch 108): the knowledge library of the personal space or of a project it is enabled in. */
 export function createCogniaPlugin(): PluginDefinition {
   return { manifest: cogniaManifest, partitionSync: syncBindings, instructions: COGNIA_INSTRUCTIONS, async start(context) {
-    for (const permission of cogniaManifest.permissions) context.requireGrant(permission.permission);
+    // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database, actions = context.services?.actions;
     if (!database) throw new ActionError("actions.unredeemed", "宿主未提供知识库");
     if (!actions) throw new ActionError("actions.unredeemed", "宿主未提供动作服务");

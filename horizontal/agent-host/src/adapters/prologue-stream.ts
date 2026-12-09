@@ -133,6 +133,8 @@ export interface PrologueStreamState {
   stop_reason?: string;
   /** What kind of end `stop_reason` describes, set where the event or code said so. */
   stop_category?: AgentStopCategory;
+  /** The Host held the ending as only a promise, continued it once, and the round still called nothing. */
+  ended_without_acting?: true;
   /** Approvals the Run is stopped on. The bridge mirrors these to the Host queue. */
   awaiting_approval: PrologueApprovalWaiting[];
   /** The ledger events its supplements' receipts are projected from (prologue-inputs.ts). */

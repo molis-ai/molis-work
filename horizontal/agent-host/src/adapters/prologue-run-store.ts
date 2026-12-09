@@ -234,6 +234,7 @@ export class PrologueRunStore {
         if (label && held) Object.assign(held, label);
       }
       if (event.type === "completed" && ports.endedOnPromise?.(ref.run_id, ref.session_id)) {
+        record.state.ended_without_acting = true;
         const sequence = record.state.next_sequence++;
         record.state.activity.push({ call_id: `model-end-${sequence}`, name: "只说未做", target: "续做后仍没有执行", state: "failed",
           summary: "这一轮只说了接下来要做什么，续做一次后仍没有调用任何工具：什么都没有执行", at, sequence });
@@ -338,7 +339,7 @@ export class PrologueRunStore {
         allows_free_text: question.kind === "text",
         ...(this.#runtime.readPendingQuestion ? { answerable: false, unavailable_reason: "正在读取原问题" } : {}),
       })),
-      stop_reason: stopReason, stop_category: stopCategory, stop_reason_code: phase === "stopped" ? (stoppedReason ? "host" : "person") : undefined,
+      stop_reason: stopReason, stop_category: stopCategory, ...(record.state.ended_without_acting ? { ended_without_acting: true as const } : {}), stop_reason_code: phase === "stopped" ? (stoppedReason ? "host" : "person") : undefined,
       ...(stampTerminal && executionEnded && record.view.ended_at === null
         ? { ended_at: record.observedEndAt ?? this.now().toISOString() }
         : {}),

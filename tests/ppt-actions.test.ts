@@ -156,6 +156,23 @@ test("PPT outline: pasted Markdown becomes slides locally; the model path needs 
   assert.equal((await f.bound.invoke(actions.list, {})).ai_available, false);
 });
 
+test("PPT outline: only a deck the store left unnamed takes the outline's title, whatever its title says", async t => {
+  const f = await fixture(t);
+  const { presentation: unnamed } = await f.bound.invoke(actions.create, {});
+  assert.equal(unnamed.untitled, true);
+  // The page saves the whole draft, the title it read included: that keeps the deck unnamed.
+  const saved = await f.bound.invoke(actions.update, { id: unnamed.id, title: unnamed.title, description: "说明" });
+  assert.equal(saved.presentation.untitled, true);
+  assert.equal((await f.bound.invoke(actions.outline, { id: unnamed.id, text: "# 新标题\n## 一页" })).presentation.title, "新标题");
+  // A title the person typed, even one that reads like the default, is theirs.
+  const { presentation: lookalike } = await f.bound.invoke(actions.create, { title: unnamed.title });
+  assert.equal(lookalike.untitled, undefined);
+  assert.equal((await f.bound.invoke(actions.outline, { id: lookalike.id, text: "# 新标题\n## 一页" })).presentation.title, unnamed.title);
+  // Clearing the title makes a deck unnamed again.
+  const cleared = await f.bound.invoke(actions.update, { id: lookalike.id, title: "  " });
+  assert.equal(cleared.presentation.untitled, true);
+});
+
 test("PPT outline from a Pages document reads it through Pages' own actions with the caller's authority", async t => {
   const f = await fixture(t);
   const both = bindActionClient(f.client, () => ({ ...f.caller, permissions: [...new Set([...PPT_ACTION_PERMISSIONS, ...PAGES_ACTION_PERMISSIONS])] }));

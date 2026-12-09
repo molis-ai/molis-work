@@ -122,9 +122,21 @@ test("P1-11 / data-13 Shelf async POST /jobs returns own job_id immediately, can
   const jobs = new ShelfRouteJobRegistry(() => { invalidations += 1; });
   t.after(() => jobs.close());
   const actions = directShelfActions(shelfStorePorts(() => shelf, () => ({ available: false, code: "actions.connection_required", reason: "none" })));
+  const retainedDisposes: number[] = [];
+  const execution = {
+    retainBackgroundAuthority: () => {
+      const slot = retainedDisposes.length;
+      retainedDisposes.push(0);
+      return Object.assign(async () => {}, {
+        assertCurrent: () => {},
+        dispose: () => { retainedDisposes[slot] = (retainedDisposes[slot] ?? 0) + 1; },
+      });
+    },
+  };
   const handlers = createShelfRouteHandlers({
     actions,
     jobs,
+    execution,
     invokeBackground: (definition, input, control) => actions.invoke(definition, input, control),
   });
 
@@ -157,6 +169,8 @@ test("P1-11 / data-13 Shelf async POST /jobs returns own job_id immediately, can
   });
   assert.equal(cancel1.status, 200);
   assert.ok(invalidations > beforeCancelInvalidations, "cancelling J1 emits SSE invalidation");
+  assert.equal(retainedDisposes[0], 1, "cancelling J1 disposes its retained background authority once");
+  assert.equal(retainedDisposes[1], 0, "cancelling J1 must not dispose sibling J2's background authority");
 
   const read1 = await handlers["shelf.job.read"]!({
     params: { job_id: job1Id },
@@ -186,6 +200,8 @@ test("P1-11 / data-13 Shelf async POST /jobs returns own job_id immediately, can
     await new Promise(resolve => setTimeout(resolve, 15));
   }
   assert.ok(invalidations > beforeFinishInvalidations, "completing J2 emits SSE invalidation");
+  assert.equal(retainedDisposes[0], 1, "cancelled J1's retained authority dispose remains idempotent");
+  assert.equal(retainedDisposes[1], 1, "completed J2 disposes its retained background authority once");
   const finalSnap = shelf.snapshot();
   assert.equal(finalSnap.results.length, 1, "only sibling J2 filed a result; cancelled J1 wrote nothing");
   assert.equal(finalSnap.results[0]!.source_item_id, itemB.item_id);

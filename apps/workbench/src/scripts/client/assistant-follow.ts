@@ -11,12 +11,14 @@ export const ASSISTANT_FOLLOW_FACTORY_SCRIPT = String.raw`(input) => {
     active = null;
     current.stopped = true;
     if (current.timer) { clearTimeout(current.timer); current.timer = 0; }
+    if (current.onVisibility) { document.removeEventListener("visibilitychange", current.onVisibility); current.onVisibility = null; }
     current.controller.abort();
     try { current.stream?.close?.(); } catch { /* already closed */ }
   };
   const schedule = (entry) => {
     if (entry.stopped || active !== entry || input.current() !== entry.id) return;
-    if (document.hidden) return;
+    if (document.hidden) { entry.dirty = true; return; }
+    entry.dirty = false;
     if (entry.inFlight) { entry.queued = true; return; }
     if (entry.timer) return;
     entry.timer = setTimeout(() => {
@@ -25,7 +27,8 @@ export const ASSISTANT_FOLLOW_FACTORY_SCRIPT = String.raw`(input) => {
     }, 120);
   };
   const refresh = async (entry) => {
-    if (entry.stopped || active !== entry || input.current() !== entry.id || document.hidden) return;
+    if (entry.stopped || active !== entry || input.current() !== entry.id) return;
+    if (document.hidden) { entry.dirty = true; return; }
     entry.inFlight = true;
     try {
       const next = await molisWorkRequest(input.route("/api/assistant/works/" + encodeURIComponent(entry.id)), { signal: entry.controller.signal });
@@ -41,9 +44,10 @@ export const ASSISTANT_FOLLOW_FACTORY_SCRIPT = String.raw`(input) => {
       }
     } finally {
       entry.inFlight = false;
-      if (entry.queued && !entry.stopped && active === entry && input.current() === entry.id && !document.hidden) {
+      if (entry.queued && !entry.stopped && active === entry && input.current() === entry.id) {
         entry.queued = false;
-        schedule(entry);
+        if (document.hidden) entry.dirty = true;
+        else schedule(entry);
       }
     }
   };
@@ -52,8 +56,12 @@ export const ASSISTANT_FOLLOW_FACTORY_SCRIPT = String.raw`(input) => {
     follow(id) {
       if (active && active.id === id) return;
       stop();
-      const entry = { id, controller: new AbortController(), stream: null, timer: 0, inFlight: false, queued: false, lost: false, stopped: false };
+      const entry = { id, controller: new AbortController(), stream: null, onVisibility: null, timer: 0, inFlight: false, queued: false, dirty: false, lost: false, stopped: false };
       active = entry;
+      entry.onVisibility = () => {
+        if (!document.hidden && entry.dirty) { entry.dirty = false; schedule(entry); }
+      };
+      document.addEventListener("visibilitychange", entry.onVisibility);
       entry.stream = globalThis.molisWorkSubscribeShellEvents?.({
         frame: (frame) => {
           if (frame.kind === "reset" || (frame.kind === "platform" && frame.topic === "assistant") || (frame.kind === "attention" && frame.partition_id === null)) {

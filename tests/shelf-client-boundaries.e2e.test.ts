@@ -217,7 +217,7 @@ test("W2-18-SHELF-CACHE-01: owner edits invalidate same-ID text and an earlier f
   await waitFor("document.querySelector('[data-shelf-preview]').textContent.includes('RETURN_END')");
 });
 
-test("PCSYNC-15: Shelf stale browser draft is retained and cannot overwrite the new full bytes", { timeout: 35_000 }, async t => {
+test("PCSYNC-15: Shelf browser draft typed over a newer owner write is kept in the editor and saved last-write-wins", { timeout: 35_000 }, async t => {
   const browser = await openShelfBrowser(t); if (!browser) return;
   const { shelf, evaluate, waitFor } = browser;
   const original = "# Same prefix\n" + "a".repeat(25_000) + "OLD_TAIL";
@@ -229,13 +229,11 @@ test("PCSYNC-15: Shelf stale browser draft is retained and cannot overwrite the 
   const changed = original.replace("OLD_TAIL", "NEW_TAIL");
   await shelf.writeCopy(item.item_id, changed, hashBytes(shelf.readFile(item.item_id).bytes));
   await evaluate("window.shelfDraft=document.querySelector('[data-shelf-editor]');shelfDraft.value='UNSAVED_BROWSER_DRAFT';shelfDraft.dispatchEvent(new Event('input',{bubbles:true}))");
-  await waitFor("!document.querySelector('[data-shelf-edit-status]').hidden");
-  assert.equal(shelf.readFile(item.item_id).bytes.toString("utf8"), changed);
-  assert.equal(await evaluate("shelfDraft.value"), "UNSAVED_BROWSER_DRAFT");
-  // Finishing/retrying does not silently fetch a new token for the old text.
+  assert.equal(await evaluate("shelfDraft.value"), "UNSAVED_BROWSER_DRAFT", "the owner's write does not replace what the person is typing");
+  // D6 (decision 88): a local save is last-write-wins, so finishing the edit saves the person's draft over the owner's newer bytes.
   await evaluate("document.querySelector('[data-shelf-edit]').click()");
-  await waitFor("!document.querySelector('[data-shelf-edit-status]').hidden");
-  assert.equal(shelf.readFile(item.item_id).bytes.toString("utf8"), changed);
+  await waitFor("!document.querySelector('[data-shelf-editor]') && document.querySelector('[data-shelf-preview]').textContent.includes('UNSAVED_BROWSER_DRAFT')");
+  assert.equal(shelf.readFile(item.item_id).bytes.toString("utf8"), "UNSAVED_BROWSER_DRAFT");
 });
 
 // W2'-2 moved admission out of the page (Images calls `shelf.items.admit`), so the window event this guarded is gone; the

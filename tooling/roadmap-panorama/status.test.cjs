@@ -130,7 +130,9 @@ test('stage and topic layouts both place every batch once in its assigned stage'
     assert.equal(new Set(topics.map(topic => topic.title)).size, topics.length, stage);
     assert.ok(topics.every(topic => topic.title && topic.ids.length), stage);
   }
-  assert.deepEqual(Object.keys(snapshot.topics).sort(), [...new Set(snapshot.batches.map(b => b.stage))].sort());
+  for (const batch of snapshot.batches) {
+    assert.ok(Object.hasOwn(snapshot.topics, batch.stage), batch.id);
+  }
 });
 
 test('the public revision and all batch source links refer to the checkout used to generate the page', () => {

@@ -1,6 +1,7 @@
 import { WebSessions, webRequestAuthenticated, webPageToken, webPageScope, withWebSessionRequest, revokeWebSession, renewOnWebSessionUse } from "./web-sessions.js";
 import { attachHostPresence } from "./host-endpoint.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { awaitWebServerShutdown } from "./web-server-close.js";
 import { WEB_ACCOUNT_COOKIE, type WebAccountSession } from "./personal-web-sessions.js";
 import { prepareMemoryHome, preflightMemoryHome } from "./memory/memory-initialization.js";
@@ -473,7 +474,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
         (installationEntry||installationProtocol?loginSessions:sessions).bind(request,installationEntry?rootToken:protocolToken,response);
         const accountPath=installationProtocol||url.pathname.startsWith('/api/personal/')||['/account','/welcome'].includes(url.pathname)||(callback&&!unifiedCallback);
         const address=server.address();
-        const origin=`http://127.0.0.1:${address&&typeof address==='object'?address.port:4173}`;
+        const origin=loopbackOrigin(address&&typeof address==='object'?address.port:DEFAULT_HOST_PORT);
         if(accountEntry?.asset(request,response,url))return;
         if(installationEntry&&accountEntry){response.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','content-security-policy':ACCOUNT_PAGE_CSP,'x-content-type-options':'nosniff'});response.end(accountEntry.render(webPageToken(request),request,url));return;}
         if (url.pathname.startsWith('/api/sync')) {

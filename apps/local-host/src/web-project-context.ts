@@ -17,7 +17,7 @@ import type { ResolvedWebBoardOptions } from "./web-types.js";
 import type { WebRequestContext } from "./web-route-table.js";
 import type { ShelfRouteProjectPlugins } from "./shelf-part-http.js";
 import { hostDependencyCheck } from "./plugin-actions-client.js";
-import { pluginReachable, projectReachablePlugins, reachEntry } from "./project-action-availability.js";
+import { projectPluginJudge } from "./project-action-availability.js";
 import { isHostedPlatformPart } from "./platform-part-routes.js";
 import { matchingActions } from "./local-host-types.js";
 import type { ReadArtifactDisplay } from "./artifact-display-words.js";
@@ -135,11 +135,10 @@ export function homeRouteProjectPlugins({ composition, serverOptions }: WebReque
   return projectId => composition.withCatalog({ homeDirectory: home }, catalog => {
     let databasePath: string, displayName: string;
     try { const project = catalog.getProject(projectId); databasePath = project.database_path; displayName = project.display_name; } catch { return null; /* No such project: the route refuses, saying so. */ }
-    const reachable = projectReachablePlugins(catalog, projectId);
+    const judge = projectPluginJudge(catalog, projectId, home);
     return { database_path: databasePath, display_name: displayName, reaches: (pluginId: string) => {
       if (isHostedPlatformPart(pluginId)) return true;
-      const entry = reachEntry(pluginId);
-      return entry !== undefined && pluginReachable(entry, reachable);
+      return judge(pluginId) === true;
     } };
   });
 }

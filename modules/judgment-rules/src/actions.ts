@@ -44,7 +44,7 @@ export const functionsActions = {
     input: { type: "object", properties: { content: { const: "string" } }, required: ["content"] }, criteria: { oneOf: [{ type: "array" }, { type: "object" }] } },
     required: [...summary.required, "instructions", "input", "criteria"] } }, required: ["function"] }),
   invoke: define<{ function_key: string; input: string }, JudgmentRuleInvokeResult>("functions.invoke", "调用判断规则", "执行判断规则并保存判断记录；needs_review 表示需要人判断，结果不授予业务操作权限。", {
-    type: "object", properties: { function_key: { type: "string", minLength: 1 }, input: { type: "string", minLength: 1, maxLength: 8000 } },
+    type: "object", properties: { function_key: { type: "string", minLength: 1 }, input: { type: "string", minLength: 1 } },
     required: ["function_key", "input"],
   }, resultSchema, true),
 } as const;

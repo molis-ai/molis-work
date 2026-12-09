@@ -330,6 +330,25 @@ function currentOriginalInput(caller: HostPluginCaller | undefined) {
     ? structuredClone(invocation.caller.original_input) : undefined;
 }
 
+const hostRevocations = new WeakMap<AbortSignal, AbortSignal>();
+
+/**
+ * How the stop of a round's plugin reaches the round (C-09): a disable, an uninstall or a lost grant while the Host runs cancels it at
+ * once. The Host's own close stops every plugin before the Agent runtime, whose shutdown parks a round waiting on an answerable question
+ * (prologue-recovery); that stop is not a revocation and does not cancel the round. Dispatch stays refused either way (`assertBeforeDispatch`).
+ * One derived signal per caller, so the rounds and reads of a long-lived installation add no listeners.
+ */
+function revokedUnlessHostClosing(signal: AbortSignal, localHost: Pick<MolisWorkLocalHost, "lifecycle">): AbortSignal {
+  let revoked = hostRevocations.get(signal);
+  if (!revoked) {
+    const controller = new AbortController();
+    const follow = () => { if (localHost.lifecycle && localHost.lifecycle() !== "running") return; controller.abort(signal.reason); };
+    if (signal.aborted) follow(); else signal.addEventListener("abort", follow, { once: true });
+    hostRevocations.set(signal, revoked = controller.signal);
+  }
+  return revoked;
+}
+
 async function startAuthority(
   runtime: MolisWorkProjectRuntime,
   pluginId: string,
@@ -366,7 +385,7 @@ async function startAuthority(
       caller?.assertActive();
       if (localHost.lifecycle && localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "能力所在运行环境已关闭");
     },
-    ...(caller?.signal ? { revocationSignal: caller.signal } : {}),
+    ...(caller?.signal ? { revocationSignal: revokedUnlessHostClosing(caller.signal, localHost) } : {}),
     ...(original ? { original_input: original } : {}),
     ...(caller && record ? { sessionInstallation: { generation: record.installation_generation } } : {}),
     // The pictures a round of this installation brings are its own attachments, read by the platform (audit §6).

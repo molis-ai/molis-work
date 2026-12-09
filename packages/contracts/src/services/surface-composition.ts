@@ -48,7 +48,6 @@ export interface SurfaceRequest {
  * An item's action `ref` is one of these or `capability_id@version` of an action in the directory.
  */
 export const SURFACE_GENERIC_OPERATIONS = ["open", "peek", "place", "hand_off"] as const;
-export type SurfaceGenericOperation = (typeof SURFACE_GENERIC_OPERATIONS)[number];
 
 /** Written beside the button, from the action's metadata, never from a declaration (IUI-08). */
 export const SURFACE_CONSEQUENCES = ["external", "cost", "irreversible"] as const;
@@ -356,38 +355,6 @@ export interface HomeCustomPageAsset {
   js: string;
   updated_at: string;
 }
-const HOME_CUSTOM_PAGE_ASSET_SCHEMA = { type: "object", required: ["asset_id", "title", "html", "css", "js", "updated_at"],
-  properties: { asset_id: text, title: { type: "string" }, html: { type: "string" }, css: { type: "string" }, js: { type: "string" }, updated_at: { type: "string" } } } as const;
-
-export const homeCustomPageActions = {
-  read: {
-    capability_id: "surfaces.home-custom-pages.read",
-    operation: "query",
-    action: { title: "读首页自定义网页块", description: "读取本项目首页自定义网页块的 HTML/CSS/JS 内容",
-      kind: "query", scope: "project", effect: "read", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
-      input_schema: inputSchemaFor<{ asset_id?: string }>()({ type: "object", properties: { asset_id: text } }),
-      output_schema: { type: "object", required: ["assets"], properties: { assets: { type: "array", items: HOME_CUSTOM_PAGE_ASSET_SCHEMA } } } },
-  } as ActionDefinition<{ asset_id?: string }, { assets: HomeCustomPageAsset[] }>,
-  save: {
-    capability_id: "surfaces.home-custom-pages.save",
-    operation: "command",
-    action: { title: "保存首页自定义网页块", description: "保存或更新首页自定义网页块，立即生效",
-      kind: "operation", scope: "project", effect: "local_write", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
-      input_schema: inputSchemaFor<{ asset_id?: string; title: string; html: string; css: string; js: string }>()({
-        type: "object", required: ["title", "html", "css", "js"],
-        properties: { asset_id: text, title: { type: "string" }, html: { type: "string" }, css: { type: "string" }, js: { type: "string" } },
-      }),
-      output_schema: { type: "object", required: ["asset"], properties: { asset: HOME_CUSTOM_PAGE_ASSET_SCHEMA } } },
-  } as ActionDefinition<{ asset_id?: string; title: string; html: string; css: string; js: string }, { asset: HomeCustomPageAsset }>,
-  delete: {
-    capability_id: "surfaces.home-custom-pages.delete",
-    operation: "command",
-    action: { title: "删除首页自定义网页块", description: "删除指定的首页自定义网页块",
-      kind: "operation", scope: "project", effect: "local_write", audiences: ["user", "agent"], permissions: [], subject_kinds: [],
-      input_schema: inputSchemaFor<{ asset_id: string }>()({ type: "object", required: ["asset_id"], properties: { asset_id: text } }),
-      output_schema: { type: "object", required: ["deleted"], properties: { deleted: { type: "boolean" } } } },
-  } as ActionDefinition<{ asset_id: string }, { deleted: boolean }>,
-};
 
 /**
  * The person's own home layout, kept per person in the project and carried only to the person's own devices. The person and the assistant

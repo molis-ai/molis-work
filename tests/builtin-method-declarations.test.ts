@@ -3,7 +3,7 @@
 // new built-in method cannot be added without them, and so none claims Coding while its tools are the business ones Coding does not have.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isSkillAppliesTo, SKILL_LIMITS, SKILL_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { isSkillAppliesTo, SKILL_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { todoManifest } from "@molis-ai/molis-work-plugin-todo";
 import { issuesManifest } from "@molis-ai/molis-work-plugin-issues";
@@ -20,11 +20,11 @@ test("builtin-methods: the three built-in plugins declare four methods, each wit
 test("builtin-methods: every method says when to use it and who may pick it, within the limits", () => {
   for (const { plugin_id, method } of methods) {
     const where = `${plugin_id} / ${method.skill_id}`;
-    assert.ok(method.description && [...method.description].length <= SKILL_LIMITS.descriptionChars, `${where}: description`);
+    assert.ok(method.description && method.description.trim().length > 0, `${where}: description`);
     assert.ok(isSkillAppliesTo(method.applies_to), `${where}: applies_to`);
     for (const key of ["when_to_use", "when_not_to_use"] as const) {
       const text = method[key];
-      assert.ok(text === undefined || (text.trim() && [...text].length <= SKILL_LIMITS.whenChars), `${where}: ${key}`);
+      assert.ok(text === undefined || text.trim().length > 0, `${where}: ${key}`);
     }
     // A person's words: no skill id, capability id (`todo.items.get`) or tool name (`read-capability`).
     for (const text of [method.description, method.when_to_use, method.when_not_to_use]) {

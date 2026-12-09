@@ -320,8 +320,9 @@ const MANIFEST_RULES: ReadonlyArray<{ rule: string; manifest: Record<string, unk
   { rule: "a method with a bad id", manifest: declarationManifest({ methods: [method({ skill_id: "Bad Id" })] }), expected: "方法声明不合法" },
   { rule: "a method with retired version is rejected (User A3 / DOC-05)", manifest: declarationManifest({ methods: [method({ version: 1 })] }), expected: '方法 summarize 不能写 "version"' },
   { rule: "a method twice", manifest: declarationManifest({ methods: [method(), method()] }), expected: "方法重复：summarize" },
-  { rule: "a method without a name", manifest: declarationManifest({ methods: [method({ name: " " })] }), expected: "方法 summarize 需要名称（80 字以内）" },
-  { rule: "a method with a name over 80 characters", manifest: declarationManifest({ methods: [method({ name: "n".repeat(81) })] }), expected: "方法 summarize 需要名称（80 字以内）" },
+  { rule: "a method without a name", manifest: declarationManifest({ methods: [method({ name: " " })] }), expected: "方法 summarize 需要名称" },
+  // A7: a method name has no length cap of its own (no C-/L5 basis); a long name is accepted as written.
+  { rule: "a method with a long name is accepted", manifest: declarationManifest({ methods: [method({ name: "n".repeat(81) })] }), expected: "" },
   { rule: "a method without a summary", manifest: declarationManifest({ methods: [method({ summary: "" })] }), expected: "方法 summarize 需要适用说明（300 字以内）" },
   { rule: "a method with a summary over 300 characters", manifest: declarationManifest({ methods: [method({ summary: "s".repeat(301) })] }), expected: "方法 summarize 需要适用说明（300 字以内）" },
   // RAC-1757: renaming METHOD_TOOLS to SKILL_TOOLS and the SDK check to inspectSkillDeclarations (T-111) leaves these refusals word for word.

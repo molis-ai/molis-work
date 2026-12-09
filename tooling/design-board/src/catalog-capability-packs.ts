@@ -134,7 +134,7 @@ export function usageSection(say: Say): string {
 /* 9, 10 · Writing a Skill of one's own (batch 41): the count under a long text field, and the bar that asks before unsaved work is left. */
 export function textCountSection(say: Say): string {
   const field = (over: boolean) => `<div class="mw-field"><textarea class="mw-textarea" data-slot="textarea" rows="3" aria-label="${escapeHtml(say("workbench.skill-authoring.body"))}"${over ? ' aria-invalid="true"' : ""}>${escapeHtml(say("workbench.catalog-kit.sample-skill-body"))}</textarea>${
-    renderTextCount({ hint: say("workbench.skill-authoring.body-hint"), count: say("workbench.skill-authoring.count", over ? { l: 512, ml: 500, c: 20480, mc: 20000 } : { l: 14, ml: 500, c: 186, mc: 20000 }), over })}</div>`;
+    renderTextCount({ hint: say("workbench.skill-authoring.body-hint"), count: say("workbench.skill-authoring.count", over ? { l: 512, c: 20480, mc: 20000 } : { l: 14, c: 186, mc: 20000 }), over })}</div>`;
   return section("text-count", say("workbench.catalog-kit.text-count"), `<div class="mw-catalog__specimens">
     ${specimen(say("workbench.catalog-kit.within-the-limit"), field(false))}
     ${specimen(say("workbench.catalog-kit.over-the-limit"), field(true))}

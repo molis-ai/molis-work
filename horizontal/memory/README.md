@@ -18,7 +18,8 @@ Molis 侧声明场景、分类、生命周期、使用方读写矩阵与产品�
   - 抹除流程将敏感段替换为 `••••` 另存为新记忆，再经 purge 清除旧条目及其历史版本、召回索引、使用记录、最近变动正文与派生建议；两条入口共用 `memoryEditCheck`（[apps/local-host/src/memory/memory-effect.ts](../../apps/local-host/src/memory/memory-effect.ts)）经 `UnifiedPermissionService` 放行，且只在调用所在空间生效。
   - 另存前失败零写入；另存后、清旧条前失败或中止明确报 `details.erase: "incomplete"`（再次抹除复用已存新条不重复建第二条）；清旧条后被中止遵守 `C-09` 不补记变动并报 `done-unrecorded`。
 - **统一资产修改权 `asset:edit:memory:<id>`**：记忆无版本号锁，保存即生效；公开编辑、撤销与批量操作均对目标核验 `UnifiedPermissionService` 的 `asset:edit:memory:<id>`。插件保存仅限修改自身命名空间下的条目；修订记录保留执行者身份。
-- **「本人亲口说的」（`said`）精确核对**：[src/spoken.ts](src/spoken.ts) 的 `theirWords` 仅认宿主保存的本人原话整条消息（可去掉 `REMEMBER_OPENING` 如「记住 / remember that」开头，允许 [src/text.ts](src/text.ts) `fold` 折叠的大小写、全半角、引号与空白差异，不改标点语义）。改写、摘句或无宿主原话记录的 Agent 写入一律作为待认可候选（`inferred`），由本人认可生效。非本人输入在写入时标记 `written_by`（`host` / `assistant` / `page`），不进入原话核对与提炼。
+- **后台学习只看结构、由模型判断（用户 2026-12-08 决定）**：[src/learning.ts](src/learning.ts) `worthLearning` 只在「本轮最新一句非空、有允许学习的去处」时请提炼模型判断，不再用触发词表；值不值得长期记、用什么语言说，都由模型（`memory.extract` 提示词）判断，没说出长期有效的东西就返回空。唯一保留的词检查 `DO_NOT_REMEMBER` 只做单向否决（「别记 / don't remember / 覚えないで」等，只拦不触发），提示词也要求模型对任何语言的「不要记」一条不提。
+- **「本人亲口说的」（`said`）精确核对**：本人有没有要求记住由模型判断（调 `remember`，任何说法与语言，决定 90，不用开头词表）；是不是本人原话由 [src/spoken.ts](src/spoken.ts) 确定性核对。写入门用 `theirMessage`：内容须一字不差地出现在宿主保存的本人恰好一条消息里（允许 [src/text.ts](src/text.ts) `fold` 折叠的大小写、全半角、引号与空白差异），记下的是那整条消息（连同「记住：」之类的请求），从不截段，因此截掉否定、例外或数字改不了意思；该消息含「不要记」（`DO_NOT_REMEMBER`，单向否决）则拒绝。提炼建议与自动晋升保留模型措辞，用严格的 `theirWords`（须是整条消息全文）。改写、找不到、出现在两条意思不同的消息里，或无宿主原话记录的 Agent 写入，一律作为待认可候选（`inferred`），由本人认可生效。非本人输入在写入时标记 `written_by`（`host` / `assistant` / `page`），不进入原话核对与提炼。
 - **独立遗忘事实与防复活**：遗忘决定持久化于 Storage 独立的 `memory-forgetting.json`（支持 `related` 关联清理与 `exact-identities` 精确会话清理两种模式）。已接受遗忘后，列表、历史、候选、导出、迟到回执与提炼上下文立即过滤该目标；项目删除调用 `purgeProjectMemories` 清理该项目及其角色的全部记忆与账本。Home 整体恢复（`molis-work home restore`）按快照整库替换，不保留快照之后的额外删除/遗忘状态。
 - **全局总开关与跨空间/跨账号隔离（`C-11`）**：个人页的「允许记住」经 [src/prefs.ts](src/prefs.ts) `formationAllowed` 统一控制所有空间（关掉后所有项目与角色均不形成新记忆，下级开关只能收窄不能放宽）。个人记忆出处不带项目工作名；不同项目与不同账号严格隔离。
 
@@ -39,7 +40,7 @@ Molis 侧声明场景、分类、生命周期、使用方读写矩阵与产品�
 | [src/purge-project.ts](src/purge-project.ts) | 项目删除时清理项目及角色记忆与账本 |
 | [src/prefs.ts](src/prefs.ts)、[src/preferences.ts](src/preferences.ts) | `formationAllowed` 全局门、四预设与有效偏好读写 |
 | [src/policy.ts](src/policy.ts) | 自动批准与维护策略标识及低风险类型门 |
-| [src/spoken.ts](src/spoken.ts)、[src/text.ts](src/text.ts) | `theirWords` 原话核对、`fold` 文本折叠与同文判定 |
+| [src/spoken.ts](src/spoken.ts)、[src/text.ts](src/text.ts) | `theirMessage` / `theirWords` 原话核对、`DO_NOT_REMEMBER` 单向否决、`fold` 文本折叠与同文判定 |
 | [src/batch.ts](src/batch.ts) | 选中记忆批量停用/移除固定计划 |
 
 合同位于 `@molis-ai/molis-work-contracts/services/memory`；旁表由 `@molis-ai/molis-work-storage` 的 `openMemoryLedger` 提供；Host 装配与 `/api/memory/*` 入口位于 [apps/local-host/src/memory/memory-host.ts](../../apps/local-host/src/memory/memory-host.ts)。
@@ -63,7 +64,7 @@ pnpm --filter @molis-ai/molis-work-service-memory build
   - 单表模型与来源分级（`C-05`）：正式记忆、待审候选与已停用条目统一经 `MemoryRecord` 管理，模型只提议不自批；写入门仅按 Prologue `HARD_SECRET_PATTERNS`（`C-02`）硬拒真实厂商密钥，绝不用宽泛正则误杀正常记忆。
   - `memory.erase` 严格限定入口：仅在本人直接发起的对话轮次中向助理开放，经 `UnifiedPermissionService` 核验当前空间权限；另存脱敏新条后物理清理旧条历史、索引、使用记录与变动正文；中途失败明确区分 `incomplete` 与 `done-unrecorded`，撤权或取消后零后续写入（`C-09`）。
   - 统一编辑权限与去版本锁：编辑、撤销与批量变更统一校验 `asset:edit:memory:<id>`，保存即生效；用户亲自说过、认可或修改的记忆不被历史自动写入撤销覆盖。
-  - 原话核对确定性：仅宿主保存的本人整条消息（`theirWords`）可记为 `said`，不信任模型自报引文或外部 Agent 传入的 `said`；非本人轮次在写入时明确标记 `written_by`。
+  - 原话核对确定性：仅宿主保存的本人消息原文（写入门 `theirMessage` 记整条消息；提炼与晋升 `theirWords` 须为整条消息全文）可记为 `said`，不信任模型自报引文或外部 Agent 传入的 `said`；非本人轮次在写入时明确标记 `written_by`。
   - 独立遗忘与跨作用域隔离（`C-11`）：已接受遗忘事实落盘于 `memory-forgetting.json` 并立即封堵所有读取、导出、提炼与迟到回执；跨项目与跨账号严格隔离，全局「允许记住」关闭时所有范围禁形成；删除项目时 `purgeProjectMemories` 清理该项目及其角色全部记忆与账本。
   - 统一错误模型：拒绝由 `memoryErrors` 声明并返回标准 `ActionError`（权限/范围 `forbidden`、缺失 `not_found`、上限/状态变更 `conflict`、输入无效 `invalid`），不另改错误体系。
 - 改动后必跑：`node scripts/run-tests.mjs tests/memory-presets.test.ts tests/memory-initialization.test.ts tests/memory-runtime-policy.test.ts tests/memory-service.test.ts tests/memory-learning.test.ts tests/memory-upkeep.test.ts tests/memory-actions.test.ts tests/memory-text.test.ts tests/memory-spoken.test.ts tests/memory-scopes.test.ts tests/memory-forgetting-service.test.ts tests/memory-use-receipts.test.ts tests/prologue-memory-run-context.test.ts tests/project-deletion-memory.test.ts tests/assistant-memory.test.ts tests/assistant-memory-error-model.test.ts`

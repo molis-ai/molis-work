@@ -1,13 +1,4 @@
 import type { LocalizedAgentBody, PromptOverridePolicy } from "./model-prompts.js";
-import type { ContractDescriptor } from "./package.js";
-
-export const platformPluginAgentContract = {
-  contractId: "io.molis.work.platform.plugin-agent.v1",
-  kind: "platform",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/horizontal/agent-host.md",
-} as const satisfies ContractDescriptor;
 
 /**
  * How far a role may act. Omitting it means read-only. A role can never widen

@@ -1,13 +1,4 @@
-import type { ContractDescriptor } from "../platform/package.js";
 import { defineErrorCodes } from "../platform/action-errors.js";
-
-export const servicesSchedulerContract = {
-  contractId: "io.molis.work.service.scheduler.v1",
-  kind: "service",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/horizontal/scheduler.md",
-} as const satisfies ContractDescriptor;
 
 /** Shortest interval the product clock accepts. Tests and owners share this floor. */
 export const MIN_SCHEDULE_INTERVAL_MS = 5_000;

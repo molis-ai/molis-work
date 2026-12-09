@@ -1,13 +1,3 @@
-import type { ContractDescriptor } from "./package.js";
-
-export const platformPluginEventsContract = {
-  contractId: "io.molis.work.platform.plugin-events.v1",
-  kind: "platform",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/platform/PLUGIN-PLATFORM.md",
-} as const satisfies ContractDescriptor;
-
 
 /** Namespaces the Host owns. A Plugin can never declare or publish into them. */
 export const RESERVED_EVENT_NAMESPACES = ["molis.", "host."] as const;
@@ -97,17 +87,6 @@ export interface HostAgentContinuationReadyPayload {
 export interface HostWorkspaceChangedPayload {
   workspace_id: string;
   cause: "plugin-operation" | "agent-change" | "workspace-settings" | "project-opened";
-}
-
-/**
- * `host.connection.changed@1`: a connection of this Home (an account the person connected, enabled, disabled, disconnected or removed,
- * or whose token was replaced) may now be usable or unusable, so a subscriber that keeps something in step with it looks again. It carries
- * only which connection, never whether it is usable, its service, account or credentials: the subscriber reads the answer itself
- * (`connectors.connection.availability`) and does not trust the payload. It goes only to the installations of a project whose platform is
- * running, so one that starts later reads the connections it cares about when it starts; nothing is kept for it.
- */
-export interface HostConnectionChangedPayload {
-  connection_id: string;
 }
 
 export type PluginEventErrorCode =

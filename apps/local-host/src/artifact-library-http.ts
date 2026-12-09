@@ -55,7 +55,7 @@ export interface ArtifactHttpContext {
 
 
 /** The platform's own pages and answers use the Workbench's current dictionary. */
-const primitives = { escape, text: (value: string) => escapeHtml(uiText.text(value)), formatDate: (value: string) => format.date(value, "datetime-with-seconds") };
+const primitives = { escape: escapeHtml, text: (value: string) => escapeHtml(uiText.text(value)), formatDate: (value: string) => format.date(value, "datetime-with-seconds") };
 
 function continuersFor(version: ArtifactVersionRecord | null, projectId: string) {
   if (!version || version.availability !== "available" || version.lifecycle_state === "archived") return [];

@@ -581,8 +581,9 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
         const action = body.action === "update" || body.action === "disable" || body.action === "enable" || body.action === "remove" ? body.action : null;
         if (!action) throw assistantErrors.invalid("不支持的操作");
         const person = bindLocalWebActions(ports.localHost, ports.projectRef, [MEMORY_WRITE_PERMISSION], { signal: responseAbortSignal(response) });
-        if (action === "remove") await person.invoke(memoryActions.remove, { memory_id: body.memory_id as string, expected_version: body.expected_version as number });
-        else await person.invoke(memoryActions.change, { memory_id: body.memory_id as string, action, expected_version: body.expected_version as number,
+        const version = body.expected_version === undefined ? {} : { expected_version: body.expected_version as number };
+        if (action === "remove") await person.invoke(memoryActions.remove, { memory_id: body.memory_id as string, ...version });
+        else await person.invoke(memoryActions.change, { memory_id: body.memory_id as string, action, ...version,
           ...(body.text === undefined ? {} : { text: body.text as string }) });
         return { status: 200, body: { memories: await service.memory.memories(ports.projectRef?.project_id ?? null) } };
       }

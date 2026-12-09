@@ -88,7 +88,7 @@ test("subtask original requests deliver once, continue the same child and surviv
     const [child] = await f.adapter.subagents!.list(parent.ref); assert.ok(child?.child_run);
     const port = () => f.adapter.subagents!;
     assert.doesNotThrow(() => port().assertCurrent!(parent.ref, child.subagent_id, child.child_run!));
-    assert.throws(() => port().assertCurrent!({ ...parent.ref, run_id: "another-parent" }, child.subagent_id, child.child_run!));
+    assert.throws(() => port().assertCurrent!({ ...parent.ref, run_id: "another-parent" }, child.subagent_id, child.child_run!), { code: "agent.collaboration_unknown" });
     const control: AgentSubagentControl = { actor_id: owner.actor_id, original_text: text, execution: {} };
     const send: AgentSubagentCommand = { kind: "send", text, child_run: child.child_run, request_id: "original-send" };
     await assert.rejects(port().command!(parent.ref, child.subagent_id, send, { ...control, original_text: undefined }), /原件/);
@@ -389,7 +389,7 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
     const accepted = await port().command!(parent.ref, child.subagent_id, answer, control);
     assert.equal(accepted.state, "applied"); assert.ok(accepted.state === "applied"); assert.equal(accepted.answer_delivery, parked ? "queued" : "delivered");
     assert.deepEqual(await port().command!(parent.ref, child.subagent_id, answer, control), accepted);
-    await assert.rejects(port().command!(parent.ref, child.subagent_id, { ...answer, answers: [{ question: 0, value: 60 }] }, control));
+    await assert.rejects(port().command!(parent.ref, child.subagent_id, { ...answer, answers: [{ question: 0, value: 60 }] }, control), { code: "RUNTIME_IDEMPOTENCY_CONFLICT" });
     let resumed: Awaited<ReturnType<NonNullable<ReturnType<typeof port>["command"]>>> | undefined;
     if (parked) {
       assert.equal(childCalls, 1, "answer acceptance does not implicitly start a child or parent");

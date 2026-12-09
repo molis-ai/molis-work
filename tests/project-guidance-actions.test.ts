@@ -55,7 +55,7 @@ test("guidance action consumers preserve original receipts, revisions, prompt te
       summary: "项目长期说明已保存", text: input.content, link,
     }, "created, replayed and same-content results share a truthful saved-content entry without claiming a new row");
     assert.equal(presentActionResult(addView, duplicate)?.link, undefined, "without the original project context no management link is guessed");
-    await assert.rejects(bound.invoke(g.add, { ...input, content: "不同请求" }));
+    await assert.rejects(bound.invoke(g.add, { ...input, content: "不同请求" }), { code: "projects.guidance.idempotency_key_reused" });
     const update = { guidance_id: legacy.entry.guidance_id, action: "edit" as const, kind: "constraint" as const, content: "导出前由用户明确确认。",
       source_refs: ["project://new-requirements"], reason: "准确说明导出边界", confirmation_summary: "用户确认修改", idempotency_key: "edit" };
     const edited = await bound.invoke(g.update, update);

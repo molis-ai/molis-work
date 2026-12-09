@@ -136,11 +136,11 @@ test("BL-schedule-view-refresh-followups C-09 a wakeup that throws tells its top
     plugin_install_id: "install-schedule", permissions: [], signal: new AbortController().signal, beforeEffect: async () => {}, ...extra }) as never;
   try {
     // The scheduler holds no such job: the wakeup throws, and the pages are told what a round would have changed.
-    await assert.rejects(async () => wakeup.handle(caller(), input));
+    await assert.rejects(async () => wakeup.handle(caller(), input), { code: "actions.forbidden" });
     assert.deepEqual(told, [{ topics: ["self", "search", "overview"], subjects: [{ kind: "schedule_task", id: "sct_1" }] }]);
     const cancelled = new AbortController(); cancelled.abort();
-    await assert.rejects(async () => wakeup.handle(caller({ signal: cancelled.signal }), input));
-    await assert.rejects(async () => wakeup.handle(caller({ assert_authority_current: () => { throw new Error("authority withdrawn"); } }), input));
+    await assert.rejects(async () => wakeup.handle(caller({ signal: cancelled.signal }), input), { code: "actions.forbidden" });
+    await assert.rejects(async () => wakeup.handle(caller({ assert_authority_current: () => { throw new Error("authority withdrawn"); } }), input), { code: "actions.forbidden" });
     assert.equal(told.length, 1, "a cancelled or revoked wakeup tells no page");
   } finally { db.close(); }
 });

@@ -49,7 +49,7 @@ test("SPC-C08 public membership actions and HTTP use the same observation, accep
   assert.deepEqual(await client.invoke({ ...caller, audience: "agent", permissions: [] }, getMembership, {}), observed);
   const input = { plugin_id: "schedule", enabled: false, expected_revision: observed.revision };
   for (const forbidden of [{ ...caller, permissions: [] }, { ...caller, audience: "agent" as const }]) {
-    await assert.rejects(client.invoke(forbidden, setMembership, input));
+    await assert.rejects(client.invoke(forbidden, setMembership, input), { code: "actions.forbidden" });
   }
   await assert.rejects(client.invoke({ ...caller, project_id: other.project_id }, setMembership, input), { code: "actions.scope_mismatch" });
   const post = (method: string, body: object) => f.request(settingsPath(project.project_id), { method, body });

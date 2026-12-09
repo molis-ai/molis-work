@@ -152,7 +152,7 @@ test("failed durable rejection feedback does not wake the SDK or pretend the dec
   const receipt = await bridge.decide({ review_id: "prologue:pending-1", version: "proposal-1", decision: "reject", actor_id: "user", note: "修改第 2 行" });
   assert.equal(receipt.status, "rejected"); assert.equal(receipt.delivery_error, "反馈保存失败");
   assert.equal(receipt.effect_settled, false); assert.deepEqual(ledger.answers, []);
-  await assert.rejects(bridge.decide({ review_id: "prologue:pending-1", version: "proposal-1", decision: "approve", actor_id: "user" }));
+  await assert.rejects(bridge.decide({ review_id: "prologue:pending-1", version: "proposal-1", decision: "approve", actor_id: "user" }), { code: "agent.review_already_decided" });
 });
 
 test("a pending the execution owner already closed cannot be approved here", async () => {
@@ -216,7 +216,7 @@ test("Host dispatch reaches the original exact SDK pending once and does not cla
   assert.deepEqual(seen, [{ kind: "pending", id: "pending-1", revision: 1 }]);
   assert.equal(result.effect_settled, false);
   bridge.mirror(input);
-  await assert.rejects(queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "user" }));
+  await assert.rejects(queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "user" }), { code: "agent.review_already_decided" });
   assert.equal(seen.length, 1);
   queue.settle(request.review_id, { ok: true });
   assert.equal(queue.receipt(request.review_id)?.effect_settled, true);
@@ -229,7 +229,7 @@ test("a stale pending cancels only its own review, and a mismatched origin never
   const first = bridge.mirror(input);
   queue.request({ ...first, review_id: "sibling", reference: { ...first.reference, id: "sibling" } });
   ledger.pending.state = "cancelled";
-  await assert.rejects(bridge.decide({ review_id: first.review_id, version: first.reference.version, decision: "approve", actor_id: "user" }));
+  await assert.rejects(bridge.decide({ review_id: first.review_id, version: first.reference.version, decision: "approve", actor_id: "user" }), { code: "agent.review_already_decided" });
   assert.equal(queue.receipt("sibling")?.status, "pending");
   ledger.pending.state = "open";
   assert.throws(() => bridge.mirror({ ...input, run: { ...RUN, session_id: "another-session" } }), /来源与执行归属不一致/);
@@ -307,7 +307,7 @@ test("withdrawn reviews retain their original receipt after the SDK closes its w
     now = new Date(state === "expired" ? "2026-09-19T02:00:00.000Z" : "2026-09-19T00:10:00.000Z");
     if (state === "no-waiter") ledger.port.canAnswer = () => false;
     else ledger.pending.state = state === "expired" ? "expired" : "cancelled";
-    await assert.rejects(bridge.decide({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "tester" }));
+    await assert.rejects(bridge.decide({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "tester" }), { code: "agent.review_already_decided" });
     assert.deepEqual(ledger.answers, [], "withdrawal never answers or dispatches the old effect");
     const receipt = queue.receipt(request.review_id)!;
     assert.equal(receipt.status, "cancelled");
@@ -317,8 +317,8 @@ test("withdrawn reviews retain their original receipt after the SDK closes its w
     restored.restoreDecision(request, receipt);
     assert.deepEqual(restored.get(request.review_id), request);
     assert.deepEqual(restored.receipt(request.review_id), receipt);
-    assert.throws(() => restored.consumeApproval(request.review_id));
-    await assert.rejects(restored.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "tester" }));
+    assert.throws(() => restored.consumeApproval(request.review_id), { code: "agent.review_not_approved" });
+    await assert.rejects(restored.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "tester" }), { code: "agent.review_already_decided" });
   }
 });
 
@@ -336,7 +336,7 @@ test("a repeated decision on an ended pending never redelivers prior approval or
       const receipt = queue.receipt(request.review_id);
       if (closed) ledger.pending.state = "settled";
       else ledger.port.canAnswer = () => false;
-      await assert.rejects(bridge.decide({ review_id: request.review_id, version: request.reference.version, decision, actor_id: "tester" }));
+      await assert.rejects(bridge.decide({ review_id: request.review_id, version: request.reference.version, decision, actor_id: "tester" }), { code: "agent.review_already_decided" });
       assert.deepEqual(deliveries, [decision === "approve" ? "approved" : "rejected"]);
       assert.equal(ledger.answers.length, 1);
       assert.deepEqual(queue.receipt(request.review_id), receipt);

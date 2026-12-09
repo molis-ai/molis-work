@@ -10,7 +10,7 @@ import { escapeHtml, icon, renderButton, t } from "@molis-ai/molis-work-plugin-s
  * rest by the page's own program (`src/browser/kit/`), which reads `kit.catalog.list` through `/api/kit/*` as the person.
  */
 /** What a Skill written in settings may hold (the page checks before asking; the Host checks again): `SkillWritingLimits` of the page's program. */
-const WRITING_LIMITS = { name: 80, description: SKILL_LIMITS.descriptionChars, when: SKILL_LIMITS.whenChars, hint: SKILL_LIMITS.argumentHintChars, lines: SKILL_LIMITS.bodyLines, chars: SKILL_LIMITS.bodyChars };
+const WRITING_LIMITS = { chars: SKILL_LIMITS.bodyChars };
 
 export function renderKitSettings({ projectId }: { projectId: string | null }): string {
   const readText = (key: string) => escapeHtml(t.text(key));

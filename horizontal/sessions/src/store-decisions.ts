@@ -1,15 +1,13 @@
-import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { ProjectSelection } from "@molis-ai/molis-work-contracts/modules/projects";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import {
   capability,
   permissionScopeKey,
   subjectKeyOf,
   type PermissionCaller,
-  type PermissionGrantQuery,
   type PermissionGrantRecord,
-  type PermissionRevokedEvent,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
 import {
   type ExternalSessionDirectoryScope,
@@ -66,76 +64,6 @@ export interface AggregatedProjectSessionGroup {
   derived_project_id: string | null;
   reported_project_id: string | null;
   count: number;
-}
-
-function createMemoryPermissionsPort(): SessionPermissionsPort {
-  const grants = new Map<string, PermissionGrantRecord>();
-  const listeners = new Set<(event: PermissionRevokedEvent) => void>();
-  const slotKey = (scopeKey: string, subjectKey: string, cap: string, effect: "allow" | "deny") =>
-    `${scopeKey}\0${subjectKey}\0${cap}\0${effect}`;
-  const emit = (events: readonly PermissionRevokedEvent[]) => {
-    for (const event of events) {
-      for (const listener of [...listeners]) {
-        try { listener(event); } catch { /* ignore */ }
-      }
-    }
-  };
-  return {
-    listGrantsSync(query: PermissionGrantQuery): readonly PermissionGrantRecord[] {
-      const out: PermissionGrantRecord[] = [];
-      for (const row of grants.values()) {
-        if (query.scopeKey !== undefined && permissionScopeKey(row.scope) !== query.scopeKey) continue;
-        if (query.subjectKey !== undefined && row.subjectKey !== query.subjectKey) continue;
-        if (query.capabilityPrefix !== undefined && !row.capability.startsWith(query.capabilityPrefix)) continue;
-        if (query.effect !== undefined && row.effect !== query.effect) continue;
-        out.push(row);
-      }
-      return out;
-    },
-    applySync(_caller: PermissionCaller, ops: readonly SessionPermissionWriteOp[]): void {
-      const revoked: PermissionRevokedEvent[] = [];
-      for (const op of ops) {
-        if (op.kind === "revoke") {
-          for (const [k, row] of grants.entries()) {
-            if (row.grantId !== op.grantId) continue;
-            grants.delete(k);
-            if (row.effect === "allow") {
-              revoked.push({ scopeKey: permissionScopeKey(row.scope), subjectKey: row.subjectKey, capability: row.capability, grantId: row.grantId });
-            }
-          }
-          continue;
-        }
-        const scopeKey = permissionScopeKey(op.input.scope);
-        const oppositeKey = slotKey(scopeKey, op.input.subjectKey, op.input.capability, op.effect === "allow" ? "deny" : "allow");
-        const opposite = grants.get(oppositeKey);
-        if (opposite && (op.effect === "deny" || op.liftsDeny)) {
-          grants.delete(oppositeKey);
-          if (opposite.effect === "allow") {
-            revoked.push({ scopeKey, subjectKey: opposite.subjectKey, capability: opposite.capability, grantId: opposite.grantId });
-          }
-        }
-        const key = slotKey(scopeKey, op.input.subjectKey, op.input.capability, op.effect);
-        const existing = grants.get(key);
-        grants.set(key, {
-          grantId: existing?.grantId ?? randomUUID(),
-          scope: op.input.scope,
-          subjectKey: op.input.subjectKey,
-          capability: op.input.capability,
-          effect: op.effect,
-          origin: op.input.origin,
-          createdAt: existing?.createdAt ?? new Date().toISOString(),
-          ...(op.input.source ? { source: op.input.source } : {}),
-          ...(op.input.subjectLabel ? { subjectLabel: op.input.subjectLabel } : {}),
-          ...(op.input.coverage ? { coverage: op.input.coverage } : {}),
-        });
-      }
-      if (revoked.length) emit(revoked);
-    },
-    onRevoked(listener: (event: PermissionRevokedEvent) => void): () => void {
-      listeners.add(listener);
-      return () => { listeners.delete(listener); };
-    },
-  };
 }
 
 function parseScopeGrant(row: PermissionGrantRecord): ExternalSessionReadScope | null {
@@ -236,8 +164,9 @@ export class SessionsDecisionStore {
   private readonly permissions: SessionPermissionsPort;
   private readonly revocations = new Map<string, number>();
 
-  constructor(private readonly db: DatabaseSync, permissions?: SessionPermissionsPort) {
-    this.permissions = permissions ?? createMemoryPermissionsPort();
+  constructor(private readonly db: DatabaseSync, permissions: SessionPermissionsPort) {
+    if (!permissions) throw new ActionError("actions.unavailable", "权限服务尚未装配，无法初始化外部会话决策存储", { kind: "unavailable" });
+    this.permissions = permissions;
   }
 
   noteRevocation(scopeKey: string, cap: string): void {

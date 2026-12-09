@@ -12,10 +12,11 @@ import { homeAgentDefinitions, homeConnectorDirectory, homeIntegrationRegistry, 
 import { observationActions, type ObservationQueryOutput } from "@molis-ai/molis-work-contracts/services/observation";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { AUTOMATION_ADOPTION_PROVIDER_ID, automationAdoptionActions, type AutomationOfferResult, type AutomationReport, type AutomationReportSaveResult } from "@molis-ai/molis-work-contracts/services/automation-recommender";
-import { AUTOMATION_OFFERS_FILE, AutomationRecommender, hideAutomationSuggestions } from "@molis-ai/molis-work-app-local-host";
+import { AUTOMATION_OFFERS_FILE, AutomationRecommender, hideAutomationSuggestions, type AutomationCandidate, type AutomationFitPort } from "@molis-ai/molis-work-app-local-host";
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { PACKAGE_ACTIONS, PACKAGE_PLUGIN_ID, codeBundle, packageAuthor, withStage } from "./fixtures/code-package.js";
 import { attachAutomationWorkspace } from "./fixtures/automation-workspace.js";
+import { automationFitModel } from "./fixtures/automation-fit-model.js";
 import { contentBundle } from "./fixtures/content-package.js";
 import { sandboxTimeout, operate, operationsOf, person } from "./fixtures/home-sandbox.js";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
@@ -75,6 +76,59 @@ test("BLIND-28 keeps every preference and its full title across reopening and ed
   assert.deepEqual(reopened.preferences?.choices, expected.slice(1));
 });
 
+test("§7 AUT-02: skills and roles are suggested on the text model's verdict, asked once for the same candidate and project", async t => {
+  const home = await mkdtemp(join(tmpdir(), "molis-automation-fit-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  await mkdir(join(home, "config"));
+  const owner = { actor: "person", project: "project", incarnation: "current" };
+  const candidate = (category: "skills" | "roles", key: string, description: string): AutomationCandidate => ({ category, key, title: key,
+    purpose: { description }, reason: description, effect: "effect", requirements: [], risk: "risk",
+    next: category === "roles" ? { kind: "role", owner_id: "owner", role_id: key } : { kind: "skill", ref: { source: { kind: "plugin", plugin_id: "p" }, install_id: "i", skill_id: key } as never } });
+  let rows = [candidate("skills", "review", "Reviews test coverage"), candidate("skills", "slides", "Designs slide decks"), candidate("roles", "checker", "Checks builds")];
+  const ports = { directories: [{ id: "w", title: "app" }], assertCurrent() {}, candidates: async () => ({ rows, gaps: [], assertCurrent() {} }),
+    read: async (query: { kind: string; path: readonly string[] }) => query.kind === "directory"
+      ? { outcome: "directory" as const, truncated: false, entries: [{ name: "package.json", path: ["package.json"], kind: "file" as const }] }
+      : { outcome: "text" as const, text: JSON.stringify({ scripts: { test: "x" } }), fingerprint: "f" } };
+  const control = { assertCurrent() {}, beforeEffect() {} };
+  const asked: string[][] = [];
+  let answer: "verdicts" | "fail" = "verdicts";
+  const port: AutomationFitPort = { wording: () => "fixture", judge: async question => {
+    asked.push(question.candidates.map(row => row.key));
+    if (answer === "fail") throw new Error("model unreachable");
+    const cited = question.evidence.map(entry => JSON.stringify([entry.workspace_id, entry.path]));
+    return new Map(question.candidates.map(row => [JSON.stringify([row.category, row.key]),
+      { fits: row.key !== "slides", confidence: "high" as const, reason: "verdict on " + row.key, evidence: cited }]));
+  } };
+  let current: AutomationFitPort | null = port;
+  const service = new AutomationRecommender(home, () => current);
+  const shown = (report: AutomationReport) => report.groups.flatMap(group => group.suggestions.map(row => [group.category, row.title, row.reason, row.evidence.map(entry => entry.path)]));
+
+  const first = await service.scan(owner, ports, control);
+  assert.deepEqual(shown(first), [["skills", "review", "verdict on review", ["package.json"]], ["roles", "checker", "verdict on checker", ["package.json"]]]);
+  assert.deepEqual(asked, [["review", "slides", "checker"]]);
+  await service.scan(owner, ports, control);
+  assert.equal(asked.length, 1, "the same candidates and evidence are not asked again");
+  rows = [candidate("skills", "review", "Reviews test coverage and lint"), ...rows.slice(1)];
+  await service.scan(owner, ports, control);
+  assert.deepEqual(asked.at(-1), ["review"], "only the candidate whose words changed is asked again");
+
+  rows = [...rows, candidate("skills", "fresh", "Writes release notes")];
+  answer = "fail";
+  const failed = await service.scan(owner, ports, control);
+  assert.ok(!shown(failed).some(row => row[1] === "fresh"));
+  assert.deepEqual(failed.gaps.filter(gap => gap.code === "judgment-unavailable").map(gap => gap.category), ["skills"]);
+  answer = "verdicts";
+  const quiet = await service.scan(owner, { ...ports, background: true }, control);
+  assert.deepEqual(asked.at(-1), ["fresh"], "a look the person did not ask for does not ask again after a failure");
+  assert.ok(quiet.gaps.some(gap => gap.code === "judgment-unavailable"));
+  const retried = await service.scan(owner, ports, control);
+  assert.deepEqual([asked.length, shown(retried).some(row => row[1] === "fresh")], [4, true], "the person's own look asks again");
+  current = null;
+  const none = await new AutomationRecommender(home, () => current).scan(owner, ports, control);
+  assert.deepEqual(shown(none), [], "without a text model no skill or role is matched");
+  assert.deepEqual(none.gaps.filter(gap => gap.code === "judgment-unavailable").map(gap => gap.category), ["skills", "roles"]);
+});
+
 test("§7 AUT-03 SCAF-04: a cold report takes hints from declared dependencies, files and Git remotes", { timeout: 60_000 }, async t => {
   const fixture = await openTestHome(t);
   const project = await fixture.createProject("Hints project");
@@ -106,6 +160,7 @@ test("§7 AUT-03 SCAF-04: a cold report takes hints from declared dependencies, 
 
 test("§7 AUT-06 AUT-07 AUT-08: the Assistant's card is said once, runs as the person, turns on what was ticked and undoes it", { timeout: 120_000 }, async t => {
   const fixture = await openTestHome(t);
+  await automationFitModel(t, fixture);
   const project = await fixture.createProject("Card project");
   const folder = join(fixture.home, "card-folder");
   await mkdir(folder);
@@ -228,6 +283,7 @@ test("§7 AUT-06: a connection ticked in the card is prepared, never connected, 
 
 test("SCAF-02 AUT-06 a failed preference save restores the skill and cancels only the setup created by that adoption", { timeout: 60_000 }, async t => {
   const fixture = await openTestHome(t);
+  await automationFitModel(t, fixture);
   for (const reuse of [false, true]) {
     const project = await fixture.createProject(`Write failure, reuse ${reuse}`);
     const sample = await adoptionSample(fixture, project);
@@ -261,6 +317,7 @@ test("SCAF-02 AUT-06 a failed preference save restores the skill and cancels onl
 test("SCAF-02 SCAF-03 an interrupted adoption leaves an undo receipt which a fresh person request can use", { timeout: 60_000 }, async t => {
   let fault: (() => void) | undefined;
   const fixture = await openTestHome(t, { assertAccountCurrent: () => fault?.() });
+  await automationFitModel(t, fixture);
   for (const code of ["actions.cancelled", "actions.forbidden"] as const) {
     const project = await fixture.createProject(`Adoption interrupted by ${code}`);
     const sample = await adoptionSample(fixture, project);
@@ -291,6 +348,7 @@ test("SCAF-02 SCAF-03 an interrupted adoption leaves an undo receipt which a fre
 test("SCAF-02 AUT-06 a downstream preparation failure after a skill write restores the skill", { timeout: 60_000 }, async t => {
   let failPrepare: (() => void) | undefined;
   const fixture = await openTestHome(t, { assertAccountCurrent: () => failPrepare?.() });
+  await automationFitModel(t, fixture);
   const project = await fixture.createProject("Setup refused after skill commit");
   const sample = await adoptionSample(fixture, project);
   const skills = () => homeAgentDefinitions(fixture.home).skills.settings(project.project_id);
@@ -311,6 +369,7 @@ test("SCAF-02 AUT-06 a downstream preparation failure after a skill write restor
 
 test("SCAF-03 AUT-08 undo preserves a previously enabled skill and a skill the person edited afterward", { timeout: 60_000 }, async t => {
   const fixture = await openTestHome(t), project = await fixture.createProject("Preserve original skills");
+  await automationFitModel(t, fixture);
   const sample = await adoptionSample(fixture, project);
   const client = fixture.host.actionClient(project.reference), person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id,
     audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...SKILLS_PERMISSIONS] };
@@ -363,6 +422,7 @@ async function adoptionSample(fixture: TestHome, project: TestProject) {
 
 test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, while CLI-only services stay off the proactive card", { timeout: 120_000 }, async t => {
   const fixture = await openTestHome(t);
+  await automationFitModel(t, fixture);
   const project = await fixture.createProject("Home skill & CLI");
   const other = await fixture.createProject("Other untouched");
   const folder = join(fixture.home, "home-skill-cli");
@@ -399,7 +459,7 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
 
   let placedCards = 0;
   const cliOnlyReport: AutomationReport = {
-    evidence: [{ workspace_id: "ws-cli", workspace: "home-skill-cli", path: "cli-only.marker", signals: [], hints: [{ service_id: "cli-only-fixture", kind: "file", hint: "cli-only.marker" }] }],
+    evidence: [{ workspace_id: "ws-cli", workspace: "home-skill-cli", path: "cli-only.marker", hints: [{ service_id: "cli-only-fixture", kind: "file", hint: "cli-only.marker" }] }],
     groups: [{
       category: "connections",
       suggestions: [{
@@ -411,7 +471,7 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
         effect: "Reads via CLI",
         requirements: ["CLI login"],
         risk: "Uses CLI rules",
-        evidence: [{ workspace_id: "ws-cli", workspace: "home-skill-cli", path: "cli-only.marker", signals: [], hints: [{ service_id: "cli-only-fixture", kind: "file", hint: "cli-only.marker" }] }],
+        evidence: [{ workspace_id: "ws-cli", workspace: "home-skill-cli", path: "cli-only.marker", hints: [{ service_id: "cli-only-fixture", kind: "file", hint: "cli-only.marker" }] }],
         next: { kind: "connection", service_id: "cli-only-fixture" },
       }, {
         id: "connection:loom",
@@ -422,7 +482,7 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
         effect: "Reads via MCP",
         requirements: ["MCP"],
         risk: "Uses MCP rules",
-        evidence: [{ workspace_id: "ws-cli", workspace: "home-skill-cli", path: "cli-only.marker", signals: [] }],
+        evidence: [{ workspace_id: "ws-cli", workspace: "home-skill-cli", path: "cli-only.marker" }],
         next: { kind: "connection", service_id: "loom" },
       }],
     }],
@@ -487,6 +547,7 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
 // A signed package runs only in the macOS sandbox: the macOS CI job runs this case.
 test("BLIND-28 saves an automation report only to the document plugin the person selects in this project", { ...sandboxTimeout, timeout: 95_000 }, async t => {
   const fixture = await openTestHome(t);
+  await automationFitModel(t, fixture);
   const project = await fixture.createProject("Multi-document save target", ["pages"]);
   const folder = join(fixture.home, "multi-doc-project");
   await mkdir(folder);

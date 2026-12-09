@@ -1,7 +1,7 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorFromResponse, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
-import type { ServerResponse } from "node:http";
 import type { PersonalAccountLease } from "./personal-auth.js";
+import { platformChanged } from "./platform-changes.js";
 import {
   withImCache,
   type Binding,
@@ -22,8 +22,6 @@ export function cloudImStatus(error: unknown) {
 }
 type Page = { messages: CloudMessage[]; threads: CloudThread[]; afterSequence: number; lastSequence: number };
 export class CloudImClient {
-  private listeners = new Map<string, Set<ServerResponse>>();
-  private timers = new Map<string, ReturnType<typeof setTimeout>>();
   private inflight = new Map<string, Promise<void>>();
   private closed = false;
   private readonly origin: string;
@@ -72,8 +70,7 @@ export class CloudImClient {
     if (!res.ok && res.status !== 304) {
       if (link && (res.status === 403 || res.status === 401)) {
         this.cache((c) => c.revoke(link.room));
-        this.broadcast(link.room, "revoked");
-        this.stopRoom(link.room);
+        this.notifyChanged();
       }
       throw cloudImFailure(res.status);
     }
@@ -120,13 +117,13 @@ export class CloudImClient {
       c.save(room.id, snapshot.messages, snapshot.threads, snapshot.room.lastSequence);
       for (const row of snapshot.reads) c.read(room.id, row.target, row.sequence);
     });
+    this.notifyChanged();
     return room;
   }
   async revoke(link: Binding) {
     await this.request("/v1/im/shares/revoke", { tenantId: link.tenant, projectId: link.remote });
     this.cache((c) => c.revoke(link.room));
-    this.broadcast(link.room, "revoked");
-    this.stopRoom(link.room);
+    this.notifyChanged();
   }
   async history(link: Binding, thread: string, before: number) {
     const query = new URLSearchParams({
@@ -187,18 +184,14 @@ export class CloudImClient {
           c.save(link.room, [result!.message], []);
           c.ack(link.room, row.client);
         });
-        this.broadcast(
-          link.room,
-          "delivered",
-          JSON.stringify({ room: link.room, thread: result!.message.threadId, client: row.client }),
-        );
+        this.notifyChanged();
       } catch (err) {
         if (cloudImStatus(err) === 400) this.cache((c) => c.ack(link.room, row.client));
         throw err;
       }
     }
     let after = this.cache((c) => c.link(link.project))!.cursor;
-    do {
+    while (!this.closed) {
       const page = await this.request<Page>(
         "/v1/im/rooms/" + link.room + "/changes?afterSequence=" + after,
         undefined,
@@ -208,52 +201,14 @@ export class CloudImClient {
       if (!page || page.afterSequence <= after) break;
       after = page.afterSequence;
       this.cache((c) => c.save(link.room, page.messages, page.threads, after));
-      this.broadcast(link.room, "change");
+      this.notifyChanged();
       if (after >= page.lastSequence) break;
-    } while (this.listeners.has(link.room));
+    }
   }
-  private broadcast(room: string, event: string, data = "{}") {
-    for (const res of this.listeners.get(room) ?? []) res.write("event: " + event + "\ndata: " + data + "\n\n");
-  }
-  watch(link: Binding, res: ServerResponse) {
-    res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-store" });
-    res.write("event: ready\ndata: {}\n\n");
-    const others = this.listeners.get(link.room),
-      set = others ?? new Set<ServerResponse>();
-    set.add(res);
-    this.listeners.set(link.room, set);
-    res.on("close", () => {
-      set.delete(res);
-      if (!set.size && this.listeners.get(link.room) === set) this.stopRoom(link.room);
-    });
-    if (others) return;
-    let disconnected = false;
-    const tick = async () => {
-      try {
-        await this.refresh(link);
-        if (disconnected) this.broadcast(link.room, "ready");
-        disconnected = false;
-      } catch {
-        if (!disconnected) this.broadcast(link.room, "offline");
-        disconnected = true;
-      }
-      if (this.listeners.get(link.room) === set)
-        this.timers.set(
-          link.room,
-          setTimeout(() => void tick(), 2500),
-        );
-    };
-    void tick();
-  }
-  private stopRoom(room: string) {
-    clearTimeout(this.timers.get(room));
-    this.timers.delete(room);
-    const set = this.listeners.get(room);
-    this.listeners.delete(room);
-    for (const res of set ?? []) res.end();
+  private notifyChanged() {
+    if (!this.closed) platformChanged(this.home, "cloud-im");
   }
   close() {
     this.closed = true;
-    for (const room of this.listeners.keys()) this.stopRoom(room);
   }
 }

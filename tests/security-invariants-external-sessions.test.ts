@@ -24,6 +24,7 @@ import {
 } from "@molis-ai/molis-work-service-sessions";
 
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
+import { testSessionsPermissions } from "./fixtures/test-permissions.js";
 const PERSON: ActionCallContext = {
   actor_id: LOCAL_PERSON_ACTOR_ID,
   project_id: null,
@@ -1461,6 +1462,77 @@ test("S-sessions-untrusted-text 3: attribution suggest redacts secrets before tr
       assert.equal(capturedProject.includes("BoundaryLeak"), false, "no partial project secret suffix may survive");
     } finally {
       svc.close();
+    }
+  });
+});
+
+test("S-sessions-person-decides 3 P1-05 ai-01: SessionsService refuses missing UnifiedPermissionService and live UPS revocation blocks reads immediately (C-09)", async () => {
+  await withSandbox(async root => {
+    const homeDir = path.join(root, "home");
+    const userHome = path.join(root, "user");
+    const wsDir = path.join(root, "ws-p1");
+    const claudeDir = path.join(userHome, ".claude", "projects", "p1");
+    for (const d of [homeDir, userHome, wsDir, claudeDir]) await mkdir(d, { recursive: true });
+    await writeFile(
+      path.join(claudeDir, "ups-revoke.jsonl"),
+      `${JSON.stringify({ sessionId: "ups-revoke", cwd: wsDir, timestamp: "2026-11-10T09:00:00Z", message: { role: "user", content: "UPS C-09 revocation proof" } })}\n`,
+    );
+
+    const base = createHostSessionsPorts(homeDir, () => undefined, () => {}, { homeRoot: userHome, env: {} });
+    const { permissions: _omitted, ...withoutPermissions } = base;
+    assert.throws(
+      () => new SessionsService(homeDir, withoutPermissions as unknown as SessionsPorts),
+      (err: unknown) => err instanceof ActionError && err.code === "actions.unavailable",
+    );
+
+    const perms = testSessionsPermissions();
+    const snapshot: SessionProjectSnapshot = {
+      projects: [{ project_id: "proj-1", display_name: "P1" }],
+      directories: [{ workspace_id: "ws-1", canonical_path: wsDir, realpath_verified: true, display_name: "ws-p1", project_ids: ["proj-1"], person_project_ids: ["proj-1"], created_at: NOW_ISO, updated_at: NOW_ISO }],
+      bindings: [],
+    };
+    const svc = new SessionsService(homeDir, {
+      ...base,
+      permissions: perms.permissions,
+      projects: { read: async op => op(snapshot) },
+      directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
+    });
+    const agentCaller: ActionCallContext = { actor_id: "agent:prologue", project_id: "proj-1", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
+    try {
+      const s0 = await svc.scopeRead({}, PERSON);
+      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.waitForDiscoveryIdle();
+      await svc.projectAiReadSet({ allowed: true, expected_revision: 0 }, { ...PERSON, project_id: "proj-1" });
+
+      const listed = await svc.list({ view: "project" }, agentCaller);
+      assert.equal(listed.sessions.length, 1);
+      const key = listed.sessions[0]!.session_key;
+      assert.equal((await svc.historyRead({ session_key: key }, agentCaller)).entries.length, 1);
+
+      // Direct revocation of `sessions:read` on real UnifiedPermissionService immediately triggers onRevoked and blocks AI reads (C-09).
+      const aiGrant = perms.service.listGrantsSync({ scopeKey: "partition:proj-1", capabilityPrefix: "sessions:read" }).find(g => g.effect === "allow");
+      assert.ok(aiGrant, "project AI read switch is persisted in UnifiedPermissionService");
+      await perms.service.revoke(PERSON, aiGrant.grantId);
+      await assert.rejects(
+        () => svc.list({ view: "project" }, agentCaller),
+        (err: unknown) => err instanceof ActionError && err.code === "sessions.project_ai_read_off",
+      );
+      await assert.rejects(
+        () => svc.historyRead({ session_key: key }, agentCaller),
+        (err: unknown) => err instanceof ActionError && err.code === "sessions.project_ai_read_off",
+      );
+
+      // Direct revocation of `sessions:scope:claude-code:*` on real UnifiedPermissionService immediately blocks source reads (C-09).
+      const scopeGrant = perms.service.listGrantsSync({ scopeKey: "home", capabilityPrefix: "sessions:scope:claude-code:" }).find(g => g.effect === "allow");
+      assert.ok(scopeGrant, "source scope permit is persisted in UnifiedPermissionService");
+      await perms.service.revoke(PERSON, scopeGrant.grantId);
+      await assert.rejects(
+        () => svc.historyRead({ session_key: key }, PERSON),
+        (err: unknown) => err instanceof ActionError && err.code === "sessions.not_allowed",
+      );
+    } finally {
+      svc.close();
+      perms.close();
     }
   });
 });

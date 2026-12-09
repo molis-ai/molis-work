@@ -9,6 +9,7 @@ import { memoryRuntimePolicy, memoryExtractor, prologueMemoryBackend, type HostT
 import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger, type StorageOwner } from "@molis-ai/molis-work-storage";
 import { MEMORY_EVALUATION_CORPUS, type MemoryEvaluationSeed, type MemoryEvaluationCase } from "../../tests/fixtures/memory-evaluation-corpus.js";
 import { sameProjectBoards } from "../../tests/fixtures/board-permission.js";
+import { testPermissionService } from "../../tests/fixtures/test-permissions.js";
 import { EVALUATION_ACTOR, evaluationPerson, evaluationOriginals, type EvaluationOriginal } from "./originals.mjs";
 
 export type EvaluationArm = "B0" | "B2";
@@ -77,8 +78,9 @@ export async function memoryEvaluationEnvironment(model?: ModelPorts, options: {
       sessionAllowed: async owner => owner.actor_id === EVALUATION_ACTOR && (owner.plugin_id === "4195638c-0ef3-4d89-9f95-e97baad5e8c8"
         ? owner.install_id === "evaluation-coding-install" : owner.plugin_id === ASSISTANT_PLUGIN_ID && owner.install_id === ASSISTANT_INSTALL_ID),
       sourceAllowed: (actor, scope, owner, refs) => memory.sourceAllowed(actor, scope, owner, refs) } : undefined, () => clock, options.recordFixture);
-    const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-    adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
+    const permissions = testPermissionService();
+    const queue = new AgentReviewQueue({ permissions }), host = new AgentHost({ reviews: queue });
+    adapter = await createPrologueNodeAdapter({ permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, reviewQueue: queue,
       memory: { ...memoryRuntimePolicy(() => policy, memoryExtractor(home, () => generation)), sources: originals.sources,
         promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION,
           decide: (caller, request) => memory.promotion.decide(caller, request)  } },

@@ -359,7 +359,7 @@ export interface MemoryChangeResult {
 
 export interface MemoryHistoryResponse { memory_id: string; pruned_through_version?: number; revisions: MemoryRevisionView[] }
 
-export interface MemoryCandidateDecision { candidate_id: string; expected_version: number; text?: string }
+export interface MemoryCandidateDecision { candidate_id: string; expected_version?: number; text?: string }
 
 /* ---- upkeep: pairs for the person, and the report of one pass (spec §6.4) ---- */
 
@@ -453,7 +453,7 @@ export interface MemoryOperationsPage { items: MemoryPendingOperation[]; exhaust
 export interface MemoryBatchRequest {
   scope: MemoryScope;
   action: "disable" | "remove";
-  items: readonly { memory_id: string; expected_version: number }[];
+  items: readonly { memory_id: string; expected_version?: number }[];
 }
 export interface MemoryBatchResult {
   complete: boolean;
@@ -556,7 +556,7 @@ const memoryId = { type: "string", minLength: 1, maxLength: 200 };
 
 const base = { scope: "home" as const, subject_kinds: [] as string[] };
 const batchRequestSchema = { type: "object", properties: { scope: scopeSchema, action: { enum: ["disable", "remove"] },
-      items: { type: "array", minItems: 1, items: { type: "object", properties: { memory_id: memoryId, expected_version: { type: "integer", minimum: 1 } }, required: ["memory_id", "expected_version"] } } },
+      items: { type: "array", minItems: 1, items: { type: "object", properties: { memory_id: memoryId, expected_version: { type: "integer", minimum: 1 } }, required: ["memory_id"] } } },
       required: ["scope", "action", "items"] };
 const reads = { ...base, kind: "query" as const, effect: "read" as const };
 const writes = { ...base, kind: "operation" as const, effect: "local_write" as const };
@@ -595,13 +595,13 @@ export const memoryActions = {
   change: { capability_id: "memory.change", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
     title: "修改或停用一条记忆", description: "改正文、类别或适用情境；停用（保留但不再使用）或重新启用；回到某个历史版本；在个人与项目之间移动。删除是单独的 memory.remove。",
     input_schema: { type: "object", properties: { memory_id: memoryId, action: { enum: ["renew", "reclassify", "update", "disable", "enable", "restore", "move"] }, text: memoryText, kind: formalKindSchema, classification: classificationSchema,
-      applies: appliesSchema, expires_at: nullableText, version: { type: "integer", minimum: 1 }, expected_version: { type: "integer", minimum: 1 }, to: scopeSchema }, required: ["memory_id", "action", "expected_version"] },
-    output_schema: { type: "object", properties: { memory: { anyOf: [{ type: "null" }, itemSchema] }, change: changeSchema }, required: ["memory", "change"] } } } as ActionDefinition<MemoryChangeRequest & { expected_version: number }, MemoryChangeResult>,
+      applies: appliesSchema, expires_at: nullableText, version: { type: "integer", minimum: 1 }, expected_version: { type: "integer", minimum: 1 }, to: scopeSchema }, required: ["memory_id", "action"] },
+    output_schema: { type: "object", properties: { memory: { anyOf: [{ type: "null" }, itemSchema] }, change: changeSchema }, required: ["memory", "change"] } } } as ActionDefinition<MemoryChangeRequest, MemoryChangeResult>,
   /** Deleting is its own action (113 W1-d): it clears the memory from storage, which nothing brings back, so it is `destructive`. */
   remove: { capability_id: "memory.remove", operation: "command", action: { ...writes, effect: "destructive", audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
     title: "删除一条记忆", description: "从存储里清除一条记忆，任何路径都不再带出，不能撤回。只想不再使用、以后还要的，用 memory.change 停用。",
-    input_schema: { type: "object", properties: { memory_id: memoryId, expected_version: { type: "integer", minimum: 1 } }, required: ["memory_id", "expected_version"] },
-    output_schema: { type: "object", properties: { memory: { anyOf: [{ type: "null" }, itemSchema] }, change: changeSchema }, required: ["memory", "change"] } } } as ActionDefinition<{ memory_id: string; expected_version: number }, MemoryChangeResult>,
+    input_schema: { type: "object", properties: { memory_id: memoryId, expected_version: { type: "integer", minimum: 1 } }, required: ["memory_id"] },
+    output_schema: { type: "object", properties: { memory: { anyOf: [{ type: "null" }, itemSchema] }, change: changeSchema }, required: ["memory", "change"] } } } as ActionDefinition<{ memory_id: string; expected_version?: number }, MemoryChangeResult>,
   /** User decision 61: what the person asked to keep is kept, a password included; this takes such a passage out again, everywhere memory holds it. */
   erase: { capability_id: "memory.erase", operation: "command", action: { ...writes, ...notForPlugins, effect: "destructive", audiences: ["user", "agent"] as ("user" | "agent")[], permissions: [MEMORY_WRITE_PERMISSION],
     title: "抹掉记忆里的一段内容", description: "把一条记忆里的一段内容（例如密码、密钥）彻底抹掉：这段换成 ••••，其余照旧另存为新的一条；原来那条连同历史版本、召回索引、使用记录、最近变动与由它而来的建议里的这段内容一起清除，不能撤回。passage 要和记忆正文里的写法一字不差。对话原文不归记忆管，不在此列。谁能抹由统一权限服务定：本人，以及本人开口要抹时的助理；只限本人自己空间里的记忆。",
@@ -623,11 +623,11 @@ export const memoryActions = {
     output_schema: { type: "object", properties: { candidates: { type: "array", items: candidateSchema } }, required: ["candidates"] } } } as ActionDefinition<{ scope?: MemoryScope | "all"; work_id?: string }, { candidates: MemoryCandidate[] }>,
   accept: { capability_id: "memory.candidates.accept", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
     title: "记住这条建议", description: "认可一条待认可的建议（可先改写），它随即生效。",
-    input_schema: { type: "object", properties: { candidate_id: memoryId, text: memoryText, expected_version: { type: "integer", minimum: 1 } }, required: ["candidate_id", "expected_version"] },
+    input_schema: { type: "object", properties: { candidate_id: memoryId, text: memoryText, expected_version: { type: "integer", minimum: 1 } }, required: ["candidate_id"] },
     output_schema: { type: "object", properties: { candidate: candidateSchema, memory: { anyOf: [{ type: "null" }, itemSchema] } }, required: ["candidate", "memory"] } } } as ActionDefinition<MemoryCandidateDecision, { candidate: MemoryCandidate; memory: MemoryItem | null }>,
   discard: { capability_id: "memory.candidates.discard", operation: "command", action: { ...writes, audiences: person, permissions: [MEMORY_WRITE_PERMISSION],
     title: "不用这条建议", description: "拒绝一条待认可的建议；同样的内容以后不再提。",
-    input_schema: { type: "object", properties: { candidate_id: memoryId, expected_version: { type: "integer", minimum: 1 } }, required: ["candidate_id", "expected_version"] },
+    input_schema: { type: "object", properties: { candidate_id: memoryId, expected_version: { type: "integer", minimum: 1 } }, required: ["candidate_id"] },
     output_schema: { type: "object", properties: { candidate: candidateSchema }, required: ["candidate"] } } } as ActionDefinition<Pick<MemoryCandidateDecision, "candidate_id" | "expected_version">, { candidate: MemoryCandidate }>,
   changes: { capability_id: "memory.changes.list", operation: "query", action: { ...reads, audiences: person, permissions: [MEMORY_READ_PERMISSION],
     title: "记忆的最近变动", description: "最近记住、替换、合并、停用和删除的记录；自动做的可以撤销。",

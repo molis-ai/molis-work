@@ -40,11 +40,10 @@ export const actionKey = (ref: Pick<ActionReference, "capability_id" | "provider
 export const actionReference = (view: Pick<ActionView, "capability_id" | "provider">) => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 
 function upsRefusesAssistantAction(
-  permissions: Pick<UnifiedPermissionService, "check"> | undefined,
+  permissions: Pick<UnifiedPermissionService, "check">,
   view: Omit<ActionView, "availability">,
   caller: ActionCallContext,
 ): boolean {
-  if (!permissions) return false;
   const scope: PermissionScope = view.action.scope === "home" || !caller.project_id
     ? { kind: "home" }
     : { kind: "partition", partitionId: caller.project_id };
@@ -62,8 +61,9 @@ export function assistantActionRows<View extends Omit<ActionView, "availability"
   catalog: readonly View[],
   caller: ActionCallContext,
   disabled: ReadonlySet<string>,
-  permissions?: Pick<UnifiedPermissionService, "check">,
+  permissions: Pick<UnifiedPermissionService, "check">,
 ): View[] {
+  if (!permissions) throw assistantErrors.authority("权限服务尚未装配，无法筛选助理动作");
   return catalog.filter(view => view.action.audiences.includes("agent") && (!view.provider.project_id || view.provider.project_id === caller.project_id)
     // Memory reaches the Assistant through its own tools and owner checks.
     && view.provider.provider_id !== MEMORY_PROVIDER_ID
@@ -105,7 +105,8 @@ const invokeDirectly: ReturnType<typeof assistantWorkConnections> = (_action, _i
  */
 export function assistantRoundActions(
   localHost: Pick<MolisWorkLocalHost, "inspectActions" | "inspectActionMetadata" | "actionClient" | "homeActionClient" | "prepareActionReview">
-    & Partial<Pick<MolisWorkLocalHost, "inspectOneActionMetadata" | "inspectPreparedActionMetadata" | "inspectPreparedOneActionMetadata" | "projectActionInstallations" | "shelf" | "connectorMcp" | "permissions">>,
+    & { readonly permissions: { readonly service: Pick<UnifiedPermissionService, "check"> } | undefined }
+    & Partial<Pick<MolisWorkLocalHost, "inspectOneActionMetadata" | "inspectPreparedActionMetadata" | "inspectPreparedOneActionMetadata" | "projectActionInstallations" | "shelf" | "connectorMcp">>,
   work: StoredWork,
   disabled: () => ReadonlySet<string>,
   /** Records a suggestion for the person, checked against the capabilities offered now. */
@@ -145,7 +146,11 @@ export function assistantRoundActions(
     // The round's number lets the catalog add up the Skills the round reads of its own choice against their budget (SKL-02).
     skill_round: { consumer: "assistant", named: roundSkills, round: callId, ...(autoSkills ? {} : { auto: false as const }),
       ...(autoChars === undefined ? {} : { auto_chars: autoChars }) } });
-  const ups = () => localHost.permissions?.service;
+  const ups = () => {
+    const service = localHost.permissions?.service;
+    if (!service) throw assistantErrors.authority("权限服务尚未装配，无法执行助理轮次");
+    return service;
+  };
   const accepted = <View extends Omit<ActionView, "availability">>(catalog: readonly View[], caller: ActionCallContext) =>
     assistantActionRows(catalog, caller, disabled(), ups());
   const inspectCatalog = (caller: ActionCallContext): Promise<readonly Omit<ActionView, "availability">[]> =>

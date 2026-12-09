@@ -8,7 +8,6 @@ import { aiHandoffPrompt, applyFunctionRule, handoffKey, holdInstance, linkReadi
   type WorkflowHandoff, type WorkflowInstance, type WorkflowLink, type WorkflowPayload, type WorkflowVerdict } from "./model.js";
 import type { WorkflowContentPorts, WorkflowsActionPorts, workflowsActions } from "./actions.js";
 import { withPending } from "./continuation.js";
-import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { workflowsErrors } from "./error.js";
 import type { WorkflowsStore } from "./store.js";
 import { labelOf, readStep, resolveStation, type Pending, type Reach, type RunScope } from "./step-runner.js";
@@ -48,7 +47,7 @@ async function judge(reach: Reach, link: WorkflowLink, handed: WorkflowPayload):
   const view = await reach.find(ref);
   if (!view) throw workflowsErrors.not_ready("这一段的判断规则已不可用或版本已变化；原引用已保留，请重新选择");
   if (!view.availability.available) throw workflowsErrors.not_ready(`这一段的判断规则暂不可用：${view.availability.reason}`);
-  const content = cutCharacters([handed.title, handed.body].filter(Boolean).join("\n\n"), 8000);
+  const content = [handed.title, handed.body].filter(Boolean).join("\n\n");
   const result = await reach.invoke({ capability_id: ref.capability_id, provider_id: ref.provider_id }, { content }) as
     { status: "ok" | "needs_review"; function_key: string; data: { choice?: string | null }; confidence: number | null };
   const choice = result.data?.choice ?? null;
@@ -73,7 +72,7 @@ export async function prepareHandoff(scope: HandoffScope, caller: ActionExecutio
   let output: WorkflowPayload, actor: WorkflowHandoff["actor"], rule: string | undefined, judged: WorkflowVerdict | undefined;
   let validateModelAnswer: (() => void) | undefined;
   if (link.kind === "manual") {
-    const edited = { title: [...(input.title ?? "").trim()].slice(0, 200).join(""), body: (input.body ?? "").trim() };
+    const edited = { title: (input.title ?? "").trim(), body: (input.body ?? "").trim() };
     if (!edited.title || !edited.body) throw workflowsErrors.invalid("交过去的内容需要标题和正文");
     const unchanged = edited.title === handed.title.trim() && edited.body === handed.body.trim();
     // Edited content is no longer the object it was read from; unchanged, the receiver may still take that object itself.

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { AgentReviewQueue, PrologueApprovalBridge } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const request = (id: string): AgentReviewRequest => ({ review_id: id, reference: { owner: { kind: "agent-review", project_id: "p", plugin_id: "plugin", install_id: "original" }, id, version: "proposal-1" }, run: null, project_id: "p", plugin_id: "plugin",
   operation: { kind: "example-write", operation_id: id, workspace_id: "w", writes_workspace: true, directory: "/w", plugin_text: { owner: "plugin", key: "plugin.name" } }, kind: "operation",
@@ -10,7 +11,7 @@ const request = (id: string): AgentReviewRequest => ({ review_id: id, reference:
   requested_at: new Date().toISOString() });
 
 test("SUP-09 a session lists every pending review of its installation", t => {
-  const queue = new AgentReviewQueue();
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   t.after(() => queue.close());
   const ids = Array.from({ length: 12 }, (_, index) => `pending-${index + 1}`);
   const owner = { kind: "agent-review" as const, project_id: "p", plugin_id: "plugin", install_id: "original" };
@@ -28,7 +29,7 @@ test("SUP-09 a session lists every pending review of its installation", t => {
 
 // BL-360 / APR-07: the owner and original installation determine each offered decision, not just pending status.
 test("BL-360: a revoked live request allows rejection only, and respond checks the same authority", async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store }); let holds = true, calls = 0;
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }); let holds = true, calls = 0;
   try {
     queue.request(request("r"), { plugin_id: "plugin", install_id: "original", kind: "example-write", holds: () => holds });
     queue.registerDecisionHandler("r", async (_input, commit) => { calls++; return await commit(); }, async () => () => true);
@@ -46,7 +47,7 @@ test("BL-360: a revoked live request allows rejection only, and respond checks t
 });
 
 test("BL-360: cancellation during an owner read removes both choices without calling the handler", async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store }); let release!: () => void, entered!: () => void, calls = 0;
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }); let release!: () => void, entered!: () => void, calls = 0;
   const waiting = new Promise<void>(resolve => { release = resolve; }), read = new Promise<void>(resolve => { entered = resolve; });
   try {
     queue.request(request("r"), { plugin_id: "plugin", install_id: "original", kind: "example-write", holds: () => true });
@@ -59,7 +60,7 @@ test("BL-360: cancellation during an owner read removes both choices without cal
 });
 
 test("BL-360: missing and unreadable owners expose no choice and do not fabricate rejection", async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store }); let calls = 0;
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }); let calls = 0;
   try {
     queue.request(request("r"), { plugin_id: "plugin", install_id: "original", kind: "example-write", holds: () => true });
     assert.equal((await queue.decisions("r")).reject.available, false);
@@ -71,7 +72,7 @@ test("BL-360: missing and unreadable owners expose no choice and do not fabricat
 });
 
 test("BL-360: the approval bridge requires the original SDK waiter even for rejection", async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store }); let answers = 0, active = true;
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }); let answers = 0, active = true;
   const pending = { ref: { kind: "pending" as const, id: "pending", revision: 1 }, kind: "effect-approval", state: "open" as const,
     origin: { session: "s", run: "r" }, why: "Review" };
   const reference = { owner: { kind: "agent-review" as const, project_id: "p", plugin_id: "plugin", install_id: "original" }, id: "prologue:pending", version: "proposal-1" };
@@ -90,7 +91,7 @@ test("BL-360: the approval bridge requires the original SDK waiter even for reje
 });
 
 test("BL-360: the trusted entry fence is checked after the bridge's final owner wait", async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store }); let answers = 0, current = true, checks = 0;
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }); let answers = 0, current = true, checks = 0;
   let enter!: () => void, release!: () => void;
   const entered = new Promise<void>(resolve => { enter = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
   const pending = { ref: { kind: "pending" as const, id: "pending", revision: 1 }, kind: "effect-approval", state: "open" as const,
@@ -112,7 +113,7 @@ test("BL-360: the trusted entry fence is checked after the bridge's final owner 
 
 test("BL-360 APR-13: a clock change during an owner read preserves the pending approval", async () => {
   let now = new Date(), release!: () => void, enter!: () => void;
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => now });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => now });
   const entered = new Promise<void>(resolve => { enter = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
   try {
     queue.request(request("r"), { plugin_id: "plugin", install_id: "original", kind: "example-write", holds: () => true });
@@ -127,7 +128,7 @@ test("BL-360 APR-13: a clock change during an owner read preserves the pending a
 });
 
 test("BL-360: a batch rereads authority after its slowest owner, without rereading owners", async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store }); let holds = true, reads = 0, enter!: () => void, release!: () => void;
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }); let holds = true, reads = 0, enter!: () => void, release!: () => void;
   const entered = new Promise<void>(resolve => { enter = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
   try {
     for (const id of ["fast", "slow"]) {
@@ -145,7 +146,7 @@ test("BL-360: a batch rereads authority after its slowest owner, without rereadi
 });
 
 test("BL-360: an owner lost while beforeEffect waits is checked before the decision commit", async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store }); let active = true, answers = 0, enter!: () => void, release!: () => void;
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }); let active = true, answers = 0, enter!: () => void, release!: () => void;
   const entered = new Promise<void>(resolve => { enter = resolve; }), waiting = new Promise<void>(resolve => { release = resolve; });
   const pending = { ref: { kind: "pending" as const, id: "pending", revision: 1 }, kind: "effect-approval", state: "open" as const,
     origin: { session: "s", run: "r" }, why: "Review" };
@@ -164,7 +165,7 @@ test("BL-360: an owner lost while beforeEffect waits is checked before the decis
 });
 
 test("BL-360: a batch checks the live SDK waiter again after another owner finishes reading", async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store }); let active = true, reads = 0;
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }); let active = true, reads = 0;
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const pending = { ref: { kind: "pending" as const, id: "pending", revision: 1 }, kind: "effect-approval", state: "open" as const,
     origin: { session: "s", run: "r" }, why: "Review" };
@@ -187,7 +188,7 @@ test("BL-360: a batch checks the live SDK waiter again after another owner finis
 });
 
 for (const ended of ["closed", "no-waiter"] as const) test(`BL-360: a revoked late response with ${ended} never persists a decision`, async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store }); let current = true, active = true, reads = 0, answers = 0, records = 0;
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }); let current = true, active = true, reads = 0, answers = 0, records = 0;
   const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const pending = { ref: { kind: "pending" as const, id: "pending", revision: 1 }, kind: "effect-approval", state: "open" as "open" | "cancelled",
     origin: { session: "s", run: "r" }, why: "Review" };
@@ -211,7 +212,7 @@ for (const ended of ["closed", "no-waiter"] as const) test(`BL-360: a revoked la
 test("APR-13 a pending without a deadline is shown with no expiry, stays open as time passes, and can be approved or rejected", async () => {
   for (const [decision, status] of [["approve", "approved"], ["reject", "rejected"]] as const) {
     let now = new Date("2026-12-02T00:00:00.000Z"), answers = 0;
-    const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => now });
+    const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => now });
     const pending = { ref: { kind: "pending" as const, id: "pending", revision: 1 }, kind: "effect-approval", state: "open" as const,
       origin: { session: "s", run: "r" }, why: "Review" };
     const reference = { owner: { kind: "agent-review" as const, project_id: "p", plugin_id: "plugin", install_id: "original" }, id: "prologue:pending", version: "proposal-1" };

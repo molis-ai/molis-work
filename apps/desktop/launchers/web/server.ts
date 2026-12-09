@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { createDesktopWebHost } from "@molis-ai/molis-work-app-desktop";
 import { DEFAULT_WEB_LOCALE, finishMcpWebStartup, HOST_CANDIDATE_PORTS, hostLog, installHostUiText, isLoopbackPortAvailable, lastUsedLocale, reportMcpWebStartupFailure, reportSqliteVersion, resolveConfiguredHome, selectAvailableHostPort, watchMcpWebStartup } from "@molis-ai/molis-work-app-local-host";
 import { say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { LOOPBACK_BIND_HOST, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 export type { WebServerOptions } from "@molis-ai/molis-work-app-local-host";
 export { resolveWebControlToken, WEB_CONTROL_TOKEN_RELATIVE_PATH } from "@molis-ai/molis-work-app-local-host";
 
@@ -138,7 +139,7 @@ if (isMain) {
             server.once("error", onError);
             server.once("listening", onListening);
             // Loopback only (security invariant S-01).
-            server.listen(candidate, "127.0.0.1");
+            server.listen(candidate, LOOPBACK_BIND_HOST);
           });
           return candidate;
         } catch (error) {
@@ -151,13 +152,13 @@ if (isMain) {
     const listeningPort = await listenWithRetry(port, explicitPort === undefined);
     if (mcpStartup) {
       server.once("error", error => { reportMcpWebStartupFailure(error); shutdown(); });
-      stopStartupWatch = watchMcpWebStartup(path.resolve(homeArgument!), `http://127.0.0.1:${listeningPort}`, shutdown);
+      stopStartupWatch = watchMcpWebStartup(path.resolve(homeArgument!), loopbackOrigin(listeningPort), shutdown);
       finishMcpWebStartup();
     }
     // The line below names the address the socket really got, so a launcher that ever bound wider
     // would say so, and tests/security-invariants-local-entry.test.ts reads it.
     const bound = server.address();
-    const host = bound && typeof bound === "object" ? (bound.family === "IPv6" ? `[${bound.address}]` : bound.address) : "127.0.0.1";
+    const host = bound && typeof bound === "object" ? (bound.family === "IPv6" ? `[${bound.address}]` : bound.address) : LOOPBACK_BIND_HOST;
     console.log(`Molis Work Web: http://${host}:${bound && typeof bound === "object" ? bound.port : listeningPort}`);
     console.log(words.projectListNote);
     // Said beside the start lines, once; it does not change what the Host does (the plugin statement check refuses on its own).

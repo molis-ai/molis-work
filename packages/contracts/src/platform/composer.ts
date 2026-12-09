@@ -69,6 +69,4 @@ export const composerErrors = defineErrorCodes("composer", {
   source_unavailable: "unavailable",
   /** The target cannot read a picked reference at send time; the send stops with the draft and the pick kept. */
   subject_unreadable: "not_found",
-  /** The mount page's own required check names what is missing. */
-  required_missing: "invalid",
 });

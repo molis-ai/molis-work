@@ -99,7 +99,18 @@ test("SKL-41-2-AU-01 a Skill the person writes is in use once saved (user decisi
     assert.equal((await h.mine()).filter(skill => skill.name === "Meeting notes").length, 2, "two distinct Skills can share the same display name");
 
     await assert.rejects(h.save({ ...fields("空的", { body: "  \n " }), scope: "project" }), refused("skills.authored_invalid", "body"));
-    await assert.rejects(h.save({ ...fields("太长", { body: Array.from({ length: SKILL_LIMITS.bodyLines + 1 }, () => "x").join("\n") }), scope: "project" }), refused("skills.authored_invalid", "body"));
+    // A7 / sweep-16: retired non-L5 line/text caps (>500 lines, >80 name, >500 when_not_to_use, >80 argument_hint) are accepted; bodyChars budget still enforced.
+    const manyLines = await h.save({
+      ...fields("名".repeat(120), {
+        description: "说".repeat(1200),
+        when_not_to_use: "不".repeat(600),
+        argument_hint: "参".repeat(120),
+        body: Array.from({ length: 505 }, () => "x").join("\n"),
+      }),
+      scope: "project",
+    });
+    assert.ok(isAssetUuid(manyLines.skill_id), "skills with >500 lines and long metadata save cleanly after A7");
+    await assert.rejects(h.save({ ...fields("超正文预算", { body: "x".repeat(SKILL_LIMITS.bodyChars + 1) }), scope: "project" }), refused("actions.input_invalid"));
     await assert.rejects(h.save({ ...fields("没有的"), scope: "project", skill_id: "nope" }), refused("skills.authored_unknown"));
     assert.equal((await h.source((await h.mine()).find(skill => skill.ref.skill_id === first.skill_id)!)).body, "改过的做法。", "a refused save leaves the package as it was");
   } finally { await h.close(); }
@@ -168,7 +179,7 @@ test("SKL-41-2-AU-03 a draft is the text model's proposal, kept whole, and write
 
     // Decision 70, D-34: an answer that came back is the person's to look over. Nothing is cut to the form's limits (saving checks them),
     // a missing field stays empty for the person to fill, and an answer that is not the fields as JSON opens as the body, marked.
-    const longName = "名".repeat(120), longBody = "行。\n".repeat(SKILL_LIMITS.bodyLines + 10) + "正".repeat(SKILL_LIMITS.bodyChars);
+    const longName = "名".repeat(120), longBody = "行。\n".repeat(510) + "正".repeat(SKILL_LIMITS.bodyChars);
     answers.push(JSON.stringify({ name: longName, description: "用户要写长文时使用。", applies_to: "assistant", body: longBody }));
     const long = await h.post<SkillFieldsProposal>("draft", { intent: "写长文" });
     assert.deepEqual([long.name, long.body], [longName, longBody.trim()], "the draft is not cut to the form's limits");

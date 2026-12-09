@@ -334,12 +334,14 @@ export interface ActionMetadata {
   readonly plugin?: false;
   /**
    * `personal`: what it reads or writes is the person's own, kept in the personal space and in no project (their Assistant's rules and timed
-   * rounds, their judgment rules, their plugin drafts). A plugin calling as itself is asked in the personal space: one enabled there follows
-   * that space's default; one of any other space is refused, ticked under the personal space's switch or not (batch 113 P3, C-11).
+   * rounds, their judgment rules, their plugin drafts). Under Decision 88 D4 (user 2026-12-08, evaluated by the single authoritative UPS policy
+   * in `horizontal/permissions`), the person and all AI callers (assistant, workflow, external MCP) are exempt even when the personal space has
+   * not ticked the caller's project; only plugin callers are gated (a plugin enabled in the personal space follows that space's default; a plugin
+   * of any other space is refused, ticked under the personal space's switch or not; `C-11`, `C-09`).
    * `home`: what it reads or writes is the person's, Home-wide and in no space (their connected accounts and connection settings, web search
    * with their accounts, the Shelf, where things sit across spaces, the Assistant's delegations, where a capability is used). A plugin calling
    * as itself is asked in the Home scope, the same mechanism: a plugin enabled in the Home follows its default; a plugin of a project is not
-   * enabled there and is refused (C-09). The person, an Agent, a workflow and an MCP client are not asked about it (batch 113 #2627).
+   * enabled there and is refused (`C-09`). The person, an Agent, a workflow and an MCP client are not gated by this field (Decision 88 D4).
    */
   readonly space?: "personal" | "home";
   /** Provider owns transaction/conflict safety across awaits; Host still tracks lifetime. Default is serial. */
@@ -798,6 +800,21 @@ function id(v: unknown): v is string { return text(v) && /^[a-zA-Z0-9][a-zA-Z0-9
  */
 const PROVIDER_ID_LIMIT = 512;
 function providerId(v: unknown): v is string { return typeof v === "string" && v.trim().length > 0 && v.length <= PROVIDER_ID_LIMIT && !/\p{Cc}/u.test(v); }
+
+/**
+ * Closed whitelist for optimistic-version CAS conflict rejection (`expected_version` / `expected_revision` / `expected_content_hash`)
+ * across action contracts (Decision 88 / Ruling 28 D6 / P1-06):
+ *
+ * Conflict rejection on a stale `expected_*` field is ONLY permitted for:
+ * 1. **Permission grants** (`grant`, e.g. `agent.delegations.grant`), never permission narrowing/revoking/mode-tightening/settling;
+ * 2. **Protected person acceptance decisions** (`S-acceptance-person-decides` in `modules/acceptance`);
+ * 3. **C-12 cloud multi-device sync** true concurrency conflicts (`compareAndSet` / sync replica conflict resolution).
+ *
+ * Every other single-user local write MUST accept omitted or stale `expected_*` (treating it strictly as optional observation or
+ * 3-way merge baseline, returning previous values or keeping versioned copies for undo) and rely on `beforeEffect()` for C-09
+ * cancellation/revocation zero-write.
+ */
+export const EXPECTED_VERSION_CAS_WHITELIST = ["permission_grant", "acceptance_decision", "cloud_multi_device_sync"] as const;
 
 /** Exact selections do not grant permission; the action service checks live authority, so a wider provider id reaches no new provider. */
 export type ExactActionReference = ActionReference & { readonly provider_id: string };

@@ -25,14 +25,27 @@ export function formMarkdown(record: FormRecord): string {
   return lines.join("\n") + "\n";
 }
 
-/** Questions from a list someone hands over: every list item or line ending in a question becomes a fill-in question; every one is kept. */
-export function questionsFromText(text: string): FormQuestionInput[] {
-  const lines = text.replace(/\r\n?/gu, "\n").split("\n").map(line => line.trim()).filter(Boolean)
-    .filter(line => !/^#{1,6}\s/u.test(line))
-    .map(line => line.replace(/^([-*+]|\d+[.)、])\s*/u, "").replace(/[*_`]/gu, "").trim()).filter(Boolean);
-  const questions = lines.map(title => ({ type: "text" as const, title, required: false }));
+/**
+ * A form from a list someone hands over: every list item or other line becomes a fill-in question, its text as written (only the list
+ * marker and the edge whitespace go); heading lines become the form's description, so nothing handed over is dropped.
+ */
+export function formFromText(text: string, title = ""): { description: string; questions: FormQuestionInput[] } {
+  const headings: string[] = [], questions: FormQuestionInput[] = [];
+  for (const raw of text.replace(/\r\n?/gu, "\n").split("\n")) {
+    const line = raw.trim();
+    if (!line) continue;
+    const heading = /^#{1,6}\s+(.*)$/u.exec(line);
+    // A heading that only repeats the form's title is already kept as the title.
+    if (heading) { if (heading[1]!.trim() !== title.trim()) headings.push(heading[1]!.trim()); continue; }
+    questions.push({ type: "text", title: line.replace(/^(?:[-*+]\s+|\d+[.)]\s+|\d+、\s*)/u, "") || line, required: false });
+  }
   if (!questions.length) throw formErrors.invalid("收到的内容里没有可以做成题目的文字");
-  return questions;
+  return { description: headings.join("\n"), questions };
+}
+
+/** Questions from a list someone hands over (see `formFromText`). */
+export function questionsFromText(text: string): FormQuestionInput[] {
+  return formFromText(text).questions;
 }
 
 export function createFormContentHandlers(stores: FormStores): ActionHandlerBinding[] {
@@ -42,7 +55,8 @@ export function createFormContentHandlers(stores: FormStores): ActionHandlerBind
     list: (request, caller) => read(store => workflowStartPage(store.list().map(form => ({ item_id: form.id, title: form.title, caption: form.questions.length + " 题", at: form.updated_at })), request, 100, caller)),
     read: ({ item_id }) => read(store => { const form = store.get(item_id); return { title: form.title, body: formMarkdown(form), source: "问卷" }; }),
     receive: ({ title, body, request_id }, caller) => receive(caller, store => {
-      const form = store.receive(request_id, title.trim(), questionsFromText(body));
+      const handed = formFromText(body, title);
+      const form = store.receive(request_id, title.trim(), handed.questions, handed.description);
       return { subject: { kind: "form", id: form.id }, title: form.title };
     }),
     create: ({ title }, caller) => write(caller, store => { const form = store.create({ title }); return { subject: { kind: "form", id: form.id }, title: form.title }; }),

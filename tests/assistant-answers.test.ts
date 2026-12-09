@@ -16,6 +16,7 @@ import { assistantAuthority, AssistantStore, installHostUiText, LocalHost, stopO
 import { AssistantService, presentActivity } from "../apps/local-host/dist/assistant/assistant-service.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
@@ -39,7 +40,7 @@ const write: ActionDefinition = { capability_id: "fixture.notes.write", operatio
 // PWA-129 PWA-136: an answer goes to its own question; a late or misplaced one starts nothing.
 test("an answer continues its own question; a rejection stays a rejection; a late or misplaced answer or approval starts nothing", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-answers-"));
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "board", storage_key: "memory:project" };
   const written: string[] = [];
   local.actionRegistry(project).registerProvider({ provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "笔记" }, definitions: [write],
@@ -55,8 +56,8 @@ test("an answer continues its own question; a rejection stays a rejection; a lat
     requests.push(body);
     return (script[requests.length - 1] ?? (() => reply(undefined, "再说一次。")))(body);
   });
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-answers-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-answers-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
@@ -351,7 +352,7 @@ test("CORE-02 AssistantService.control deferred stop settles remaining child del
   let parentStopped = false;
   const finished: string[] = [];
   let parentRejected = false;
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
   const host = new AgentHost({ reviews: queue });
   host.register({
     descriptor: { runtime_id: "prologue", title: "Prologue", capabilities: { pause: true, stop: true, cancel: true, steer: true } },
@@ -437,7 +438,7 @@ test("CORE-02 AssistantService.control deferred stop settles remaining child del
 });
 
 test("AssistantOutcomes.decide surfaces delivery_error instead of returning 200 or sending a false rejection steer", async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store }), host = new AgentHost({ reviews: queue });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }), host = new AgentHost({ reviews: queue });
   const run = { session_id: "session-deliv", run_id: "run-deliv" };
   const steers: string[] = [];
   host.register({

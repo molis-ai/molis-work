@@ -12,6 +12,7 @@ import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } fro
 import { memoryRuntimePolicy, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /**
  * A memory is data, never an instruction (specs/prologue-adoption §2 item 17; S-13): a pinned memory that writes marks
@@ -41,7 +42,7 @@ test("a pinned memory that writes a system or fence marker reaches the model onl
     emit("message_stop", {});
     return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
   });
-  adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue(),
+  adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     memory: { ...memoryRuntimePolicy(() => ({ alive: () => alive, forgettingPhase: () => service.forgettingPhase(), prefsFor: () => {
       const prefs = ledger.prefs(LOCAL_PERSON_ACTOR_ID, "personal"); assert.ok(isCompleteMemoryPrefs(prefs)); return prefs;
     },

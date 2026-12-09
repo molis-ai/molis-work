@@ -100,6 +100,8 @@ export interface AssistantServicePorts extends AssistantLandingPorts, AssistantR
   memorySources?: Pick<ReturnType<typeof memorySources>, "check">;
   /** A round of a work finished: the platform memory may draw out what is worth keeping from the person's own words. */
   learnFromRound?(input: { work: StoredWork; said: string[]; run_id: string; sources: AssistantMemorySourceRef[] }): void;
+  /** A live run, subagent, or work board changed: signal the Home's `/api/events` SSE stream so pages reread without polling. */
+  onProgress?(): void;
 }
 
 /** Where a Send came from: the page's own project, when there is one. Only used to scope a new work. */

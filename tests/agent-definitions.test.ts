@@ -33,6 +33,7 @@ import { ASSISTANT_DELEGATED_ROLE_ID, ASSISTANT_PROMPTS } from "../apps/local-ho
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 const BASE_VERSION = ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === "assistant-base")!.version;
 
@@ -262,9 +263,9 @@ test("a run starts with the person's version of a registered prompt, and its rec
   });
   const definitions = registry();
   definitions.save(`${ASSISTANT_PLUGIN_ID}/assistant-base`, "你是测试用的助理：每句话都以「收到」开头。", "web-user");
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue, prompts: definitions });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "f42cfae2-1d0a-49a7-882c-b5e300c7a4ff", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue, prompts: definitions });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "f42cfae2-1d0a-49a7-882c-b5e300c7a4ff", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", prompt_cache: "best-effort" }),
     resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -288,7 +289,8 @@ test("the ending review runs with the person's version of its instructions, and 
   const requests: { system?: unknown; tools?: unknown }[] = [];
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     requests.push(JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array)));
-    return reply(requests.length === 1 ? "我先查一下有哪些待办。" : '{"last":"answer","changed":"","kept":"","forgot":"","button":""}');
+    // The round writes a call out as text instead of making it: a structured write-claim signal (D-61 / D18), so its ending is reviewed.
+    return reply(requests.length === 1 ? "[suggest-action]\n我先查一下有哪些待办。\n[/suggest-action]" : '{"last":"answer","changed":"","kept":"","forgot":"","button":""}');
   });
   // The shipped instructions ask for the one JSON line the Host reads back (announce-guard.ts, endingClaims).
   const shipped = ASSISTANT_PROMPTS.find(prompt => prompt.prompt_id === "assistant-ending-review")!;
@@ -296,9 +298,9 @@ test("the ending review runs with the person's version of its instructions, and 
   const definitions = registry(), key = `${ASSISTANT_PLUGIN_ID}/assistant-ending-review`;
   assert.deepEqual([definitions.prompt(key).title, definitions.prompt(key).used_by], ["收尾核对", ["收尾核对"]], "the person finds it among the prompts");
   definitions.save(key, "测试用的收尾核对：对照事实读这段话，只输出一行 JSON。", "web-user");
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue, prompts: definitions });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "f42cfae2-1d0a-49a7-882c-b5e300c7a4ff", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue, prompts: definitions });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "f42cfae2-1d0a-49a7-882c-b5e300c7a4ff", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture", prompt_cache: "best-effort" }),
     resolveCredential: () => "fixture-only" });
   host.register(adapter);
@@ -308,7 +310,7 @@ test("the ending review runs with the person's version of its instructions, and 
   try {
     const sent = await service.send({ text: "看看有哪些待办", request_id: "req-00000202" }, {});
     for (let i = 0; i < 400 && (await service.read(sent.work.work_id)).work.state !== "completed"; i++) await new Promise(resolve => setTimeout(resolve, 20));
-    // The round called nothing and ended on what it would do: its ending is checked once, with the person's text.
+    // The round called nothing and wrote a call out as text: its ending is checked once, with the person's text.
     const reviews = requests.filter(request => JSON.stringify(request.system ?? "").includes("测试用的收尾核对"));
     assert.equal(reviews.length, 1, JSON.stringify(requests.map(request => request.system)));
     assert.equal(reviews[0].tools, undefined, "the review has no tools");

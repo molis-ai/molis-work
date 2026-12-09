@@ -6,6 +6,7 @@ import test from "node:test";
 import { AgentHost, actionDigest, emptyCapabilityMatrix, registerAgentHostCapabilities } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentOfferActions, type AgentRunOffer, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "install", actor_id: "actor" };
 const WRITE: ActionView = { capability_id: "fixture.notes.write", operation: "command",
@@ -19,7 +20,7 @@ const offer: AgentRunOffer = { offer_id: "offer-1", offered_at: "2026-10-16T08:0
 
 /** `agent.offers.run` as the Host registers it, over a runtime holding one finished round with one suggestion. */
 function registered(options: { views?: ActionView[]; sessionOwner?: typeof owner; frozen?: ExactActionReference[] } = {}) {
-  const host = new AgentHost(), handlers = new Map<string, (source: unknown, input: unknown, invocation: unknown) => Promise<unknown>>();
+  const host = new AgentHost({ permissions: testPermissionService() }), handlers = new Map<string, (source: unknown, input: unknown, invocation: unknown) => Promise<unknown>>();
   const counts = { checked: 0, invoked: [] as Array<{ reference: ExactActionReference; input: unknown }> };
   const run: Pick<AgentRunView, "offers"> & { frozen: Pick<AgentRunView["frozen"], "action_tools"> } = { offers: [offer], frozen: { action_tools: options.frozen ?? [refOf(WRITE), refOf(DELETE)] } };
   const adapter = { descriptor: { runtime_id: "fixture", display_name: "Fixture", provider_version: "1", capabilities: emptyCapabilityMatrix() },

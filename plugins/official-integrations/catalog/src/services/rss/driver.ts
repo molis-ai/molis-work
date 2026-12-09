@@ -25,6 +25,7 @@ const ADDRESSED: readonly PublicFeedAddressedDefinition[] = Object.freeze([
 
 const unknownDefinition = () => new ActionError("actions.input_invalid", "RSS 目录来源不存在");
 
+/** The fetch form of an address the person typed (C-04): a separate value for pulling and de-duplicating, never stored in place of what they typed. */
 function normalizeAddress(definitionId: string, value: string): string {
   if (definitionId === CUSTOM_RSS_DEFINITION_ID) return normalizeCustomRssFeedUrl(value);
   if (definitionId === YOUTUBE_CHANNEL_DEFINITION_ID) return normalizeYouTubeChannelId(value);

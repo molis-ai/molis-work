@@ -360,7 +360,6 @@
     "git.error.merge-in-progress": "上一次合并还没完成：先解决冲突并提交，或放弃合并",
     "git.error.uncommitted-before-merge": "工作区有未提交的改动，先提交或处理后再合并",
     "git.error.commit-message-missing": "请写提交说明",
-    "git.error.commit-message-too-long": "提交说明最多 5000 字",
     "git.error.nothing-staged": "暂存区是空的，先暂存要提交的文件",
     "git.error.commit-with-conflicts": "还有未解决的冲突，不能提交",
     "git.error.branch-name-invalid": "「{name}」不是有效的分支名",

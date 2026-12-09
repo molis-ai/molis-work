@@ -17,11 +17,12 @@ import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-
 import { MolisWorkLocalHost, ensureSystemAgentService, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { memoryForAgentRun, memoryHostFor, recordMemoryUsage } from "../apps/local-host/dist/memory/memory-host.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...MEMORY_PERMISSIONS] };
 
 test("an Agent run receives the Host memory recipe frozen into its role; no recipe when the Host declines", async () => {
-  const host = new AgentHost();
+  const host = new AgentHost({ permissions: testPermissionService() });
   const captured: unknown[] = [];
   const capabilities = Object.fromEntries(["session.create", "session.read", "run.start", "run.observe", "run.control"].map(key => [key, "supported"]));
   host.register({

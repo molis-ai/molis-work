@@ -4,6 +4,8 @@ import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
+import type { PlatformShellTopic } from "@molis-ai/molis-work-contracts/platform/shell-events";
+import { onPlatformChange } from "@molis-ai/molis-work-app-local-host";
 import { deferred, serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 test("S-team-discussion a delayed submit after revocation cannot enqueue or send", async (t) => {
@@ -70,4 +72,65 @@ test("S-team-discussion a delayed submit after revocation cannot enqueue or send
   } finally {
     db.close();
   }
+});
+
+test("P1-11 / localhost-02 cloud-im retires per-room SSE/polling and publishes room changes on /api/events (`cloud-im` topic)", async (t) => {
+  const originalLocal = process.env.MOLIS_WORK_SYNC_LOCAL;
+  process.env.MOLIS_WORK_SYNC_LOCAL = "1";
+  t.after(() => {
+    if (originalLocal === undefined) delete process.env.MOLIS_WORK_SYNC_LOCAL;
+    else process.env.MOLIS_WORK_SYNC_LOCAL = originalLocal;
+  });
+  const runtime = await serveHomeRuntime(t, {}, { cloudImLease: {
+    userId: "author", authOrigin: "https://auth.invalid", applicationId: "work",
+    signal: new AbortController().signal,
+    assertCurrent() {},
+    async accessToken() { return "fixture-account"; },
+  } });
+  const topics: PlatformShellTopic[] = [];
+  t.after(onPlatformChange(runtime.home, topic => topics.push(topic)));
+
+  const project = await runtime.project("Cloud SSE");
+  const base = "/projects/" + project.project_id + "/api/cloud-im";
+  const room = { id: "room-sse", projectId: "remote-sse", tenantId: "team", title: "Cloud SSE", lastSequence: 0 };
+  let changePolls = 0;
+  const originalFetch = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", async (input: Parameters<typeof globalThis.fetch>[0], init?: RequestInit) => {
+    if (typeof input !== "string" || !input.startsWith("http://127.0.0.1:8788/")) return originalFetch(input, init);
+    const url = new URL(input);
+    switch (url.pathname) {
+      case "/v1/im/shares": return Response.json({ projectId: "remote-sse" });
+      case "/v1/im/rooms/ensure": return Response.json(room);
+      case "/v1/im/rooms/room-sse/bootstrap": return Response.json({ room, threads: [], messages: [], reads: [] });
+      case "/v1/im/rooms/room-sse/changes": {
+        changePolls += 1;
+        return Response.json({
+          afterSequence: 1,
+          lastSequence: 1,
+          threads: [],
+          messages: [{
+            id: "m-1", roomId: "room-sse", threadId: null, body: "hello over sse", sequence: 1,
+            createdAt: 1700000000, authorUserId: "peer", authorDisplayName: "Peer",
+            quoteId: null, sharedMessageId: null, clientId: "c-1",
+          }],
+        });
+      }
+      default: throw new Error("Unexpected Worker path " + url.pathname);
+    }
+  });
+
+  assert.equal((await runtime.request(base + "/publish", { method: "POST", body: { tenantId: "team" } })).status, 200);
+  assert.ok(topics.includes("cloud-im"), "binding a cloud room must emit a cloud-im platform frame");
+
+  // Retired per-room SSE endpoint returns 404 (no second EventSource or 2.5s polling loop).
+  const retiredEvents = await runtime.request(base + "/rooms/room-sse/events");
+  assert.equal(retiredEvents.status, 404);
+  assert.equal(changePolls, 0, "no background polling timer may call /changes");
+
+  // Explicit on-demand refresh pulls new changes and emits a cloud-im platform frame for /api/events.
+  const before = topics.filter(topic => topic === "cloud-im").length;
+  const synced = await runtime.request(base + "/rooms/room-sse/refresh", { method: "POST", body: {} });
+  assert.equal(synced.status, 200);
+  assert.equal(changePolls, 1);
+  assert.ok(topics.filter(topic => topic === "cloud-im").length > before, "new cloud changes must emit a cloud-im platform frame");
 });

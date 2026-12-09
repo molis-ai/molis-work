@@ -30,7 +30,8 @@
     "./tooling/gates/lint/no-empty-catch.grit",
     "./tooling/gates/lint/no-double-cast.grit",
     "./tooling/gates/lint/no-window-dialog.grit",
-    "./tooling/gates/lint/no-compat-name.grit"
+    "./tooling/gates/lint/no-compat-name.grit",
+    "./tooling/gates/lint/no-hardcoded-locale-format.grit"
   ],
   "linter": {
     "enabled": true,

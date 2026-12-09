@@ -126,5 +126,15 @@ export const AUTOMATION_FIT = defineInstructionPrompt({
   owner_id: "system:automation", prompt_id: "automation.fit", version: 1, title: "判断技能和角色是否适合项目",
   purpose: "查看项目自动化建议时，按项目目录里读到的线索判断每个可用技能或角色是否适合这个项目，并用一句话说明理由；只出建议，由用户决定是否启用",
   used_by: [{ key: "workbench.agent-automation-prompt.automation-fit.used-by-1", fallback: "项目自动化建议" }],
-  body: readFileSync(new URL("../../prompts/automation.fit.md", import.meta.url), "utf8").trimEnd(),
+  ...readLocalizedMarkdown(new URL("../../prompts/", import.meta.url), "automation.fit", [], file => readFileSync(file, "utf8")),
+});
+
+/** Desktop action risk gate (C-08, Decision 88 / Ruling 28 D9): protected English prompt that cannot be overridden. */
+export const COMPUTER_OWNER = "system:computer";
+export const COMPUTER_ACTION_RISK = defineInstructionPrompt({
+  owner_id: COMPUTER_OWNER, prompt_id: "computer.action-risk", version: 1, title: "桌面操作风险判断",
+  purpose: "在桌面操控执行前判断单步操作是否可撤回，或存在外发、删除、提交、支付等不可逆风险；受安全策略保护不可覆盖",
+  used_by: [{ literal: "电脑控制" }],
+  override_policy: "protected",
+  ...readLocalizedMarkdown(new URL("../../prompts/", import.meta.url), "computer.action-risk", [], file => readFileSync(file, "utf8")),
 });

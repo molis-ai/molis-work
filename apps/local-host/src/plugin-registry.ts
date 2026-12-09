@@ -1,4 +1,3 @@
-import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ProjectPluginId, ProjectPluginRegistry } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { HostSurfaceRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
@@ -26,11 +25,6 @@ export type ShippedPart = PluginRegistration | HostSurface;
 export function shippedParts(): readonly ShippedPart[] {
   // Read at each use, not copied once: callers that extend the catalog list (tests add a probe plugin to it) are seen.
   return [...PLATFORM_PLUGIN_REGISTRATIONS, SHELF_SURFACE];
-}
-
-/** The shipped part a project key names: a catalog plugin or Shelf. */
-export function shippedPartByProjectKey(key: string): ShippedPart | undefined {
-  return shippedParts().find(entry => entry.project_plugin_id === key);
 }
 
 /** The shipped part a Manifest id names: a catalog plugin or Shelf. */
@@ -183,18 +177,6 @@ export function enabledWith(projectPluginId: ProjectPluginId, catalog: readonly 
     const other = catalog.find(entry => entry.manifest.plugin_uuid === dependency.plugin_uuid);
     return other && other.project_plugin_id !== projectPluginId ? [other.project_plugin_id] : [];
   });
-}
-
-/** Look up an action definition from the generated built-in plugin registry without importing the plugin package. */
-export function registeredHostAction<I = unknown, O = unknown>(capabilityId: string): ActionDefinition<I, O> | undefined {
-  for (const registration of PLATFORM_PLUGIN_REGISTRATIONS) {
-    for (const action of registration.manifest.actions ?? []) {
-      if (action.capability_id === capabilityId) {
-        return action as ActionDefinition<I, O>;
-      }
-    }
-  }
-  return undefined;
 }
 
 /**

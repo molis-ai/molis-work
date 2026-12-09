@@ -383,7 +383,6 @@ async function changeInstalledVersion(c: InstalledLifecycleContext, release: Ins
     return ownsScope() && !!current && sameInstalledRelease(expected, current) && (!requireState || current.state === expected.state);
   };
   if (!same(record)) throw new Error('插件安装已变化，请重新核对当前版本');
-  const previousManifest = earlier?.packaged?.manifest;
   await c.beforeInstallationChange?.(pluginId);
   const markInstallation = (mark: (home: string, installId: string) => void) => {
     try { mark(c.home, record.install_id); } catch (failure) { hostLog.warn('overview', 'mark_failed', failure, { install_id: record.install_id }); }
@@ -403,7 +402,7 @@ async function changeInstalledVersion(c: InstalledLifecycleContext, release: Ins
       epoch = c.platform.supervisor.generation(pluginId);
     }
     // Stage 1: package upgrade / start (SLIM-14 Decision 70: no automatic rollback when upgrade() fails or the replacement fails to start).
-    const state = await c.platform.upgrade(pluginId, next, { assertCurrent: assertAuthority, previousManifest, grants: next.manifest.permissions.map(item => item.permission) });
+    const state = await c.platform.upgrade(pluginId, next, { assertCurrent: assertAuthority, grants: next.manifest.permissions.map(item => item.permission) });
     const current = c.recordFor(pluginId);
     const moved = ownsScope() && current?.installation_generation === record.installation_generation && current.install_id === record.install_id
       && current.package_digest === release.digest && current.manifest_digest === pluginManifestDigest(next.manifest)
@@ -430,7 +429,7 @@ async function changeInstalledVersion(c: InstalledLifecycleContext, release: Ins
       if (earlier) {
         try {
           const original = c.definition(earlier);
-          const restoredState = await c.platform.upgrade(pluginId, original, { previousManifest: next.manifest, grants: record.grants });
+          const restoredState = await c.platform.upgrade(pluginId, original, { grants: record.grants });
           const restored = c.recordFor(pluginId);
           if (!restored || !same(restored) || restored.install_id !== record.install_id || restored.installation_generation !== record.installation_generation
             || restored.package_digest !== record.package_digest || restored.manifest_digest !== record.manifest_digest

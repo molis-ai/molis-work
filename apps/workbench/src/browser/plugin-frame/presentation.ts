@@ -37,8 +37,7 @@ export function pagePresentation(scope: FrameScope, frame: HTMLIFrameElement, ro
   });
   return (message: PresentationMessage): void => {
     if (!scope.alive || !message.value || typeof message.value !== "object" || Array.isArray(message.value)) return;
-    const json = JSON.stringify(message.value); if (json.length > 100_000) return;
-    const detail = JSON.parse(json) as Record<string, unknown>;
+    const detail = JSON.parse(JSON.stringify(message.value)) as Record<string, unknown>;
     const gesture = () => scope.visible && document.activeElement === frame && consumeGesture(message.credential, { requireFocus: true });
     if (message.name === "assistant-message") {
       if (!["background", "change", "suggest", "delegate"].includes(String(detail.purpose))) return;

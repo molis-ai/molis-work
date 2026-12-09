@@ -1,11 +1,11 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import { createSyncConflictState, isRecord, readFields } from '@molis-ai/molis-work-plugin-sdk';
-import { createSqliteReplica, namespacedReplicaDatabase, replicaMarkSql, replicaSchemaSql, type ReplicaDatabase } from './replica.js';
+import { createSyncConflictState, isRecord, splitFields, SECRET_TOKEN_PATTERNS } from '@molis-ai/molis-work-plugin-sdk';
+import { createSqliteReplica, namespacedReplicaDatabase, readReplicaExtras, replicaMarkSql, replicaSchemaSql, writeReplicaExtras, type ReplicaDatabase } from './replica.js';
 
 const invalid = () => new ActionError('actions.input_invalid', '个人配置的同步内容无效，原内容已保留');
 const refuse = (): never => { throw invalid(); };
 const secretName = /(?:^|[_ .-])(?:password|passwd|secrets?|tokens?|credentials?|api[_ -]?keys?|private[_ -]?keys?|authorization|keychain)(?:$|[_ .-])/iu;
-const secretValue = /-----BEGIN [^-\r\n]*PRIVATE KEY-----|\b(?:Bearer\s+[A-Za-z0-9._~+/=-]{12,}|(?:gh[pousr]_|github_pat_|sk-(?:proj-)?)[A-Za-z0-9_-]{16,}|AIza[A-Za-z0-9_-]{35}|AKIA[A-Z0-9]{16}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b|\b(?:password|passwd|secret|token|credentials?|api[_ -]?key|private[_ -]?key)["']?\s*[:=]\s*["']?[^\s"',;}]{4,}/iu;
+const secretValue = /-----BEGIN [^-\r\n]*PRIVATE KEY-----|\b(?:Bearer\s+[A-Za-z0-9._~+/=-]{12,}|eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)\b|\b(?:password|passwd|secret|token|credentials?|api[_ -]?key|private[_ -]?key)["']?\s*[:=]\s*["']?[^\s"',;}]{4,}/iu;
 const physicalPath = /(?:^|[\s="'`([,:])(?:file:\/\/|~[\\/]|[a-z]:[\\/]|\\\\|\/(?!\/)[^\s/]+(?:\/[^\s]*|(?=$|[\s"'`,)])))/iu;
 
 /** The owner checks the DTO's meaning. This common guard also rejects unsafe text in otherwise valid fields. */
@@ -14,7 +14,10 @@ export function assertPortableConfig(value: unknown, maximumBytes?: number): voi
   const inspect = (item: unknown, depth: number): void => {
     if (++nodes > 20_000 || depth > 24) throw invalid();
     if (typeof item === 'string') {
-      if ((maximumBytes !== undefined && Buffer.byteLength(item) > maximumBytes) || physicalPath.test(item) || secretValue.test(item)) throw invalid();
+      if ((maximumBytes !== undefined && Buffer.byteLength(item) > maximumBytes)
+        || physicalPath.test(item)
+        || secretValue.test(item)
+        || SECRET_TOKEN_PATTERNS.some(({ pattern }) => pattern.test(item))) throw invalid();
       return;
     }
     if (item === null || typeof item === 'boolean' || typeof item === 'number' && Number.isFinite(item)) return;
@@ -54,14 +57,17 @@ export function personalConfigReplica(db: ReplicaDatabase, namespace: string, co
   canUpload?(key: string): boolean;
   belongsToProject?(key: string, project: string): boolean;
 }) {
-  const unseal = (value: unknown) => {
+  const unseal = (value: unknown): { data: unknown; rest: Record<string, unknown> } | null => {
     if (value === null) return null;
     assertPortableConfig(value, owner.maximumBytes);
-    const row = readFields(value, ['space_id', 'data'], refuse);
+    const { fields: row, rest } = splitFields(value, ['space_id', 'data'], refuse);
+    if (!('space_id' in row) || !('data' in row)) refuse();
     if (row.space_id !== context.spaceId || row.data === null) throw new ActionError('actions.forbidden', '个人配置不属于当前空间');
-    return row.data;
+    return { data: row.data, rest };
   };
-  return createSqliteReplica(namespacedReplicaDatabase(db, namespace), {
+  const replicaDb = namespacedReplicaDatabase(db, namespace);
+  const envelopeKey = (key: string) => `${key}\0envelope`;
+  return createSqliteReplica(replicaDb, {
     authorize: context.authorize, conflictState: createSyncConflictState,
     authorizeKey(key, value) {
       owner.key(key);
@@ -69,16 +75,27 @@ export function personalConfigReplica(db: ReplicaDatabase, namespace: string, co
     },
     ...(owner.canUpload ? { canUpload: owner.canUpload } : {}),
     belongsToProject: owner.belongsToProject ?? (() => false),
+    onDeleteSettled(key) {
+      writeReplicaExtras(replicaDb, envelopeKey(key), undefined);
+    },
     read(key) {
       const data = owner.read(key);
-      const value = data === null ? null : { space_id: context.spaceId, data };
+      if (data === null) return null;
+      const envelope = readReplicaExtras(replicaDb, envelopeKey(key));
+      const value = envelope ? { ...envelope, space_id: context.spaceId, data } : { space_id: context.spaceId, data };
       unseal(value);
       return value;
     },
     readReceived(key, value) {
       owner.key(key);
-      return { space_id: context.spaceId, data: owner.readReceived(key, unseal(value)) };
+      const parsed = unseal(value);
+      if (parsed === null) return null;
+      return { ...parsed.rest, space_id: context.spaceId, data: owner.readReceived(key, parsed.data) };
     },
-    apply(key, value) { owner.apply(key, unseal(value)); },
+    apply(key, value) {
+      const parsed = unseal(value);
+      owner.apply(key, parsed === null ? null : parsed.data);
+      writeReplicaExtras(replicaDb, envelopeKey(key), parsed && Object.keys(parsed.rest).length > 0 ? parsed.rest : undefined);
+    },
   });
 }

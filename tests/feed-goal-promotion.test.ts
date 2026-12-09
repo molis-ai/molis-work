@@ -46,7 +46,7 @@ test("Feed promotion makes the Goal and binds the item through Goals' actions, l
     assert.deepEqual(await receipts(first.goal_id), bindings);
     assert.equal((await goals()).length, before + 1);
 
-    await f.person.invoke(goalsActions.trash, { goal_id: first.goal_id, trashed: true, reason: "User discarded the previous draft", user_confirmed: true, idempotency_key: "trash-promoted-goal" });
+    await f.person.invoke(goalsActions.trash, { goal_id: first.goal_id, trashed: true, reason: "User discarded the previous draft", idempotency_key: "trash-promoted-goal" });
     const replacement = await f.person.invoke(feedItemActions.promote, { item_id: item!.item_id });
     assert.equal(replacement.created, true);
     assert.notEqual(replacement.goal_id, first.goal_id);
@@ -146,7 +146,7 @@ test("a leftover Goal the person has discarded is not taken up again: promoting 
   try {
     const goals = async () => (await f.person.invoke(goalsActions.list, { limit: 100 })).goals.filter(goal => goal.title.startsWith("处理 Feed Item"));
     const receipts = (goalId: string) => f.host.withProject(f.reference, runtime => goalApplicationOf(runtime).goalInputs.list().filter(receipt => receipt.goal_id === goalId));
-    const discard = (goalId: string) => f.person.invoke(goalsActions.trash, { goal_id: goalId, trashed: true, reason: "Discard the leftover", user_confirmed: true, idempotency_key: `discard-${goalId}` });
+    const discard = (goalId: string) => f.person.invoke(goalsActions.trash, { goal_id: goalId, trashed: true, reason: "Discard the leftover", idempotency_key: `discard-${goalId}` });
     const failInput = (on: boolean) => f.host.withProject(f.reference, runtime => on
       ? goalApplicationOf(runtime).goalsStore.db.exec(`CREATE TRIGGER fail_promotion_input BEFORE INSERT ON context_edges WHEN NEW.edge_key LIKE '${GOALS_PLUGIN_ID}:%' BEGIN SELECT RAISE(ABORT, 'injected_promotion_input_failure'); END`)
       : goalApplicationOf(runtime).goalsStore.db.exec("DROP TRIGGER fail_promotion_input"));
@@ -196,7 +196,7 @@ test("a promotion whose Feed action is withdrawn while Goals worked starts no fu
     const liveGoals = async () => (await f.person.invoke(goalsActions.list, { limit: 100 })).goals.filter(goal => goal.title.startsWith("处理 Feed Item"));
     // The item's Goal was discarded, so the next promotion first reads the directory and then, finding nothing, writes a new Goal.
     const first = await f.person.invoke(feedItemActions.promote, { item_id: item!.item_id });
-    await f.person.invoke(goalsActions.trash, { goal_id: first.goal_id, trashed: true, reason: "Discard before promoting again", user_confirmed: true, idempotency_key: "discard-before-promoting" });
+    await f.person.invoke(goalsActions.trash, { goal_id: first.goal_id, trashed: true, reason: "Discard before promoting again", idempotency_key: "discard-before-promoting" });
     const current = (await f.person.invoke(feedQueryActions.item, { item_id: item!.item_id })).item;
     const receiptsBefore = await receipts();
     assert.deepEqual(await liveGoals(), []);

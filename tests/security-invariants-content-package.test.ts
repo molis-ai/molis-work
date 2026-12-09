@@ -145,8 +145,8 @@ test("SKP-01 SKP-08 the preview of a content package lists each Skill in its dec
     const preview = await h.service.preview({ bundle }, who);
     assert.equal(preview.preview.plugin_id, CONTENT_PLUGIN_ID);
     assert.deepEqual(preview.preview.permissions, [], "a plugin with only declarations asks for nothing");
-    assert.deepEqual(preview.skills?.map(skill => [skill.skill_id, skill.version, skill.name, skill.applies_to, skill.state, skill.runs_scripts, skill.change]),
-      [["meeting-notes", 1, "meeting-notes", "both", "off", false, undefined], ["weekly-report", 1, "周报", "assistant", "off", true, undefined]]);
+    assert.deepEqual(preview.skills?.map(skill => [skill.skill_id, skill.name, skill.applies_to, skill.state, skill.runs_scripts, skill.change]),
+      [["meeting-notes", "meeting-notes", "both", "off", false, undefined], ["weekly-report", "周报", "assistant", "off", true, undefined]]);
     assert.deepEqual(preview.skills![0]!.resources, [{ path: TEMPLATE, role: "reference", bytes: Buffer.byteLength(MEETING_NOTES.resources!["references/template.md"]!) }]);
     assert.equal(preview.skills![0]!.excerpt, MEETING_NOTES.body);
     assert.equal(preview.skills![1]!.excerpt, "😀".repeat(200), "the opening is 200 code points, not split inside a surrogate pair");
@@ -179,8 +179,8 @@ test("SKC-04 SKP-01 a Skill pack's preview says what changed in each Skill whate
   try {
     await h.install(pkg("1.0.0", [notes(1), { id: "agenda" }, { id: "follow-up" }]));
     const upgrade = await h.service.preview({ bundle: pkg("1.1.0", [notes(2, "# 会议纪要 v2\n"), { id: "agenda", version: 2, resources: { "references/x.md": "新附件\n" } }, { id: "minutes" }]) }, who);
-    assert.deepEqual(upgrade.skills?.map(skill => [skill.skill_id, skill.version, skill.change, skill.state]), [
-      ["meeting-notes", 2, "body_changed", "off"], ["agenda", 2, "resources_changed", "off"], ["minutes", 1, "added", "off"], ["follow-up", 1, "removed", "off"]]);
+    assert.deepEqual(upgrade.skills?.map(skill => [skill.skill_id, skill.change, skill.state]), [
+      ["meeting-notes", "body_changed", "off"], ["agenda", "resources_changed", "off"], ["minutes", "added", "off"], ["follow-up", "removed", "off"]]);
     const unchanged = await h.service.preview({ bundle: pkg("1.1.0", [notes(1), { id: "agenda" }]) }, who);
     assert.deepEqual(unchanged.skills?.map(skill => [skill.skill_id, skill.change]), [["meeting-notes", undefined], ["agenda", undefined], ["follow-up", "removed"]], "a Skill that did not change says nothing");
 

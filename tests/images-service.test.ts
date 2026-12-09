@@ -219,15 +219,19 @@ for (const position of ["before-create", "after-create"] as const) {
   });
 }
 
-test("W5-01-IMGPORT-02: the bounded Host timeout records one failure and never retries", async t => {
-  const entered = Promise.withResolvers<void>();
-  const f = await imageRuntimeFixture(t, { respond: () => { entered.resolve(); } }), { connection } = await f.connection();
+test("W5-01-IMGPORT-02 D8: image generation has no 180s wall-clock cutoff and keeps paid images arriving after 200s without retrying", async t => {
+  const response = Promise.withResolvers<ServerResponse>();
+  const f = await imageRuntimeFixture(t, { respond: (_input, res) => { response.resolve(res); } }), { connection } = await f.connection();
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const client = f.client(), input = { request_id: "timeout", connection_id: connection.id, prompt: "一次等待" };
-  const { job } = await client.invoke(actions.start, input); await entered.promise;
-  t.mock.timers.tick(180_000); t.mock.timers.reset();
+  const client = f.client(), input = { request_id: "slow-image", connection_id: connection.id, prompt: "一次等待" };
+  const { job } = await client.invoke(actions.start, input);
+  const res = await response.promise;
+  // Advance past the former 180s IMAGE_TIMEOUT_MS — job remains running and is not killed by a Host wall clock.
+  t.mock.timers.tick(200_000); t.mock.timers.reset();
+  assert.equal((await client.invoke(actions.get, { id: job.id })).job.status, "running");
+  imageReply(res);
   const result = await imageTerminal(client, job.id);
-  assert.equal(result.status, "failed"); assert.match(result.error, /180 秒/); assert.match(result.error, /计费/);
+  assert.equal(result.status, "succeeded"); assert.equal(result.images.length, 1);
   assert.equal((await client.invoke(actions.start, input)).job.id, job.id); assert.equal(f.calls.length, 1);
 });
 

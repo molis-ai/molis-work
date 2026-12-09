@@ -40,14 +40,10 @@ export type {BuiltinSyncBinding,ReplicaDatabase,AggregateReplicaContext,Aggregat
  * requests, sheet and program, and the sync collections it owns. It is not a plugin and is in no plugin catalog: nothing installs, switches
  * off or adds it to a project. Shelf's code is mounted by the Host itself (`ShelfPart`, 113-4), never through this registration.
  */
-export type HostSurfaceRegistration = Pick<PluginRegistration, "project_plugin_id" | "manifest" | "workbench" | "sync" | "project_runtime" | "observation">;
+export type HostSurfaceRegistration = Pick<PluginRegistration, "project_plugin_id" | "manifest" | "workbench" | "sync" | "project_runtime">;
 
 export interface PluginRegistration {
   readonly sync?: Readonly<Record<string, import('./plugin-sync-registration.js').BuiltinSyncBinding>>;
-  /** Optional observation facts reported by this plugin, collected dynamically into the observation coverage plan. */
-  readonly observation?: {
-    readonly coverage?: readonly PluginObservationCoverageDeclaration[];
-  };
   /** The plugin's key inside a project (`^[a-z0-9][a-z0-9-]*$`); the Manifest's `plugin_id` stays its identity. */
   readonly project_plugin_id: string;
   readonly manifest: PluginManifest;

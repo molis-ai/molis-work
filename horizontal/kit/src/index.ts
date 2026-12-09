@@ -43,9 +43,6 @@ export const KIT_SYSTEM_REPORTERS: Readonly<Record<string, KitSystemReporter>> =
   [PLUGIN_INSTALL_PROVIDER_ID]: { kinds: [], sources: [], packs: [], headers: true },
 };
 
-/** How long one reporter may take before the gatherer goes on without it (§4.7). */
-export const KIT_REPORT_TIMEOUT_MS = 5_000;
-
 /** What a plugin's own reporter may report: never a Skill, a tool or a pack header (§4.6). */
 const PLUGIN_KINDS: readonly KitKind[] = ["prompt", "role", "mcp"];
 const BUILTIN = "system:builtin", CHARACTERS = "system:characters";
@@ -81,22 +78,19 @@ export async function gatherKit(caller: ActionCallContext, client: KitClient, sy
   const answers = await Promise.all(reporters.map(async (reporter): Promise<Answer> => {
     const { view } = reporter;
     if (!view.availability.available) return { reporter, issue: issue(view, view.availability.reason) };
-    // A reporter that does not answer in time is cut off: its packs read 「没读到」, the rest of the page is not held up.
+    // Decision 88 / D8: no platform wall-clock timeout; waits until the reporter answers, fails, or the caller's signal cancels the gather.
     caller.signal?.throwIfAborted();
     const controller = new AbortController();
-    const timeoutError = new ActionError("actions.timeout", "上报超时");
     const onAbort = () => controller.abort(caller.signal!.reason);
     caller.signal?.addEventListener("abort", onAbort, { once: true });
-    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const report = await new Promise<KitReport>((resolve, reject) => {
-        const stop = () => reject(caller.signal?.aborted ? caller.signal.reason : timeoutError);
+        const stop = () => reject(caller.signal!.reason);
         if (caller.signal?.aborted) {
           reject(caller.signal.reason);
           return;
         }
         controller.signal.addEventListener("abort", stop, { once: true });
-        timer = setTimeout(() => controller.abort(timeoutError), KIT_REPORT_TIMEOUT_MS);
         client.invoke({ ...caller, signal: controller.signal }, { capability_id: view.capability_id, provider_id: view.provider.provider_id }, {})
           .then(answer => resolve(answer as KitReport), reject);
       });
@@ -115,7 +109,6 @@ export async function gatherKit(caller: ActionCallContext, client: KitClient, sy
       if (error instanceof Error && error.name === "AbortError") throw error;
       return { reporter, issue: issue(view, error instanceof ActionError ? error.message : "暂时读不到") };
     } finally {
-      clearTimeout(timer);
       caller.signal?.removeEventListener("abort", onAbort);
     }
   }));

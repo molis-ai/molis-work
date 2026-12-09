@@ -75,8 +75,8 @@ else if (args[0] === "api" && args[1] === "GET") {
   assert.deepEqual(whoami, { ok: true, login: "Ada" });
   const provider = createCatalogProvider({ connectorId: "feishu", token: "lark-cli", fetchImpl: feishuCliFetch });
   const synced = await provider.sync({ cursor: {} }, connectorControl());
-  assert.equal(synced.ok, true);
-  if (synced.ok) assert.equal(synced.items[0]?.title, "Team");
+  assert.equal(synced.ok, false);
+  if (!synced.ok) assert.equal(synced.failure, "configuration");
   const document = await readExternalDocument({ source: "feishu", url: "https://example.feishu.cn/docx/abcdefghij" }, { token: "lark-cli", fetch: feishuCliFetch });
   assert.equal(document.content, "Document body");
   const denied = await feishuCliFetch("https://open.feishu.cn/open-apis/wiki/v2/spaces/get_node?token=abcdefghij");

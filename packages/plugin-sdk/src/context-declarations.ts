@@ -1,6 +1,6 @@
 import { canonicalJsonText, isRecord } from "./json-value.js";
 import {
-  DELIVERED_MATERIAL_KINDS, FRAGMENT_OFFERS_INPUT_TYPE, WORKFLOW_CONTENT_SCHEMAS, ITEM_ATTACH_POSITIONS, ITEM_DECLARATION_LIMITS, isArtifactContinueAction, isIrreversible, isSubjectReader,
+  DELIVERED_MATERIAL_KINDS, FRAGMENT_OFFERS_INPUT_TYPE, WORKFLOW_CONTENT_SCHEMAS, ITEM_ATTACH_POSITIONS, isArtifactContinueAction, isIrreversible, isSubjectReader,
   type ActionMetadata, type DeliveredMaterialKind,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_NOTIFICATION_DELIVERY_INPUT_SCHEMA, PLUGIN_NOTIFICATION_DELIVERY_RECEIPT_SCHEMA, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -20,10 +20,10 @@ import { SURFACE_PLACES } from "@molis-ai/molis-work-contracts/services/contextu
 const ID_PATTERN = /^[a-z][a-z0-9_.-]*$/u;
 const PLACES: ReadonlySet<string> = new Set(SURFACE_PLACES);
 const POSITIONS: ReadonlySet<string> = new Set(ITEM_ATTACH_POSITIONS);
-const LIMITS = ITEM_DECLARATION_LIMITS;
 
-const words = (value: unknown, max: number): value is string => typeof value === "string" && value.trim().length > 0 && value.length <= max;
-const ownId = (value: unknown): value is string => words(value, LIMITS.id) && ID_PATTERN.test(value);
+const nonEmptyText = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
+const words = (value: unknown, max: number): value is string => nonEmptyText(value) && value.length <= max;
+const ownId = (value: unknown): value is string => nonEmptyText(value) && ID_PATTERN.test(value);
 const reference = (value: unknown): value is { capability_id: string } => isRecord(value) && words(value.capability_id, 200)
   && Object.keys(value).length === 1;
 
@@ -39,7 +39,7 @@ function inputFields(action: Record<string, unknown>): Record<string, unknown> {
 
 /** The part both declarations share: its words, the field that takes the selected text, and which places it applies in. */
 function destinationValid(value: Record<string, unknown>): boolean {
-  return words(value.title, LIMITS.title) && words(value.verb, LIMITS.verb) && words(value.describe, LIMITS.describe)
+  return nonEmptyText(value.title) && nonEmptyText(value.verb) && nonEmptyText(value.describe)
     && (value.material_field === undefined || typeof value.material_field === "string")
     && (value.prepare === undefined || reference(value.prepare)) && placesValid(value.places);
 }
@@ -87,7 +87,7 @@ function startValid(value: unknown): boolean {
   if (!isRecord(value) || Object.keys(value).some(field => !["title", "title_text", "hint", "hint_text", "icon", "open"].includes(field))) return false;
   const key = (ref: unknown) => ref === undefined || (isRecord(ref) && words(ref.key, 200));
   const open = value.open;
-  return words(value.title, LIMITS.start_title) && words(value.hint, LIMITS.hint) && key(value.title_text) && key(value.hint_text)
+  return nonEmptyText(value.title) && nonEmptyText(value.hint) && key(value.title_text) && key(value.hint_text)
     && (value.icon === undefined || words(value.icon, 80))
     && (open === undefined || (isRecord(open) && words(open.view_id, 120) && words(open.panel, 120) && Object.keys(open).length === 2));
 }
@@ -95,7 +95,7 @@ function startValid(value: unknown): boolean {
 function intakeProblems(key: string, operation: unknown, action: Record<string, unknown>): string[] {
   const intake = action.intake;
   if (intake === undefined) return [];
-  if (!isRecord(intake)) return [`能力 ${key} 的创建入口声明无效：需要稳定的 id、对象种类、名称、动词、说明与一到三条示例，字段都有长度上限`];
+  if (!isRecord(intake)) return [`能力 ${key} 的创建入口声明无效：需要稳定的 id、对象种类、名称、动词、说明与示例`];
   const accepts = intake.accepts;
   if (accepts !== undefined && !Array.isArray(accepts)) return [`能力 ${key} 的创建入口 accepts 必须是材料种类的列表`];
   const kinds = Array.isArray(accepts) ? accepts.map(material => isRecord(material) ? String(material.kind) : "") : ["text"];
@@ -110,10 +110,10 @@ function personIntakeProblems(key: string, operation: unknown, action: Record<st
   const accepts = Array.isArray(value.accepts) ? value.accepts : [{ kind: "text" }];
   const text = kinds.includes("text");
   const valid = destinationValid(value) && ownId(value.intake_id) && words(value.item_kind, 80) && Array.isArray(value.examples)
-    && examples.length >= (text ? 1 : 0) && examples.length <= LIMITS.examples && examples.every(example => words(example, LIMITS.example))
+    && examples.length >= (text ? 1 : 0) && examples.every(example => nonEmptyText(example))
     && (value.effect === undefined || value.effect === "creates" || value.effect === "proposes")
     && (value.multiple === undefined || typeof value.multiple === "boolean") && startValid(value.start);
-  const problems = valid ? [] : [`能力 ${key} 的创建入口声明无效：需要稳定的 id、对象种类、名称、动词、说明与一到三条示例（不收文字时可以没有），起点要有名称与提示，字段都有长度上限`];
+  const problems = valid ? [] : [`能力 ${key} 的创建入口声明无效：需要稳定的 id、对象种类、名称、动词、说明与至少一条示例（不收文字时可以没有），起点要有名称与提示`];
   if (!writes(operation, action)) problems.push(`能力 ${key} 的创建入口必须声明在写入动作（command）上，且不能是不可撤回的`);
   if (typeof value.material_field === "string" && !(value.material_field in inputFields(action))) problems.push(`能力 ${key} 的创建入口的 material_field 必须是输入里的顶层字段`);
   if (new Set(kinds).size !== kinds.length || accepts.some(material => !(isText(material) || isArtifactMaterial(material)))) {

@@ -53,6 +53,7 @@
     "plugins.installed.uninstall",
     "ppt.delete",
     "risk.review.cancel",
+    "risk.status.set",
     "schedule.reminders.delete",
     "schedule.tasks.delete",
     "shelf.clipboard.delete",
@@ -65,6 +66,7 @@
   "decided_local_write": [
     "pages.discard",
     "issues.discard",
+    "jelly.item.discard",
     "todo.changes.revert",
     "feed.rules.delete",
     "assistant.panel.followups.remove",

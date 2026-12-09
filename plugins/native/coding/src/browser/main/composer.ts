@@ -33,10 +33,6 @@ export function selectionMaterialKey(entry: unknown): string {
     const ref = entry.ref as { subject?: { kind?: string; id?: string }; pin?: unknown; range?: unknown };
     return JSON.stringify([ref.subject?.kind, ref.subject?.id, ref.pin, ref.range ?? null]);
   }
-  if ("recorded" in entry && entry.recorded && typeof entry.recorded === "object") {
-    const recorded = entry.recorded as { kind?: string; id?: string };
-    return JSON.stringify(["recorded", recorded.kind, recorded.id]);
-  }
   return "";
 }
 

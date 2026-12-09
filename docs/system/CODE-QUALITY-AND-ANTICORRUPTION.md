@@ -1,6 +1,6 @@
 # 代码质量与防腐开发规范
 
-状态：现行（对齐 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) / [决定 74](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74) / [决定 84](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-84) / [决定 85](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-85)）。
+状态：现行（对齐 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) / [决定 74](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-74) / [决定 84](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-84) / [决定 85](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-85) / [决定 87](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-87) / [决定 88](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-88)）。
 
 本文是 Molis Work 日常编码、重构与 PR 评审的唯一工程质量与防腐标准：将全仓防腐与系统复查中经验证的长期规则沉淀为日常规范。[`docs/prompts/repository-anti-corruption.md`](../prompts/repository-anti-corruption.md) 与 [`docs/prompts/repository-systematic-review.md`](../prompts/repository-systematic-review.md) 只负责阶段性全仓巡检与单轮聚焦 PR 评审流程，不再承载隐藏编码规范。
 
@@ -18,11 +18,11 @@
 
 ### 1.1 CI 绝对零硬门禁与必跑护栏
 
-CI 中能挡合并的三大阻断命令与 8 项健康护栏（详见 [`tooling/gates/README.md`](../../tooling/gates/README.md) 与 [`scripts/gates/README.md`](../../scripts/gates/README.md)）：
+CI 中能挡合并的三大阻断命令与当前 8 项健康护栏（按[决定 88](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-88) D13，`110`/`111` G1–G5、`56` `N22-G`、`91B-4` 静态 CSS/`confirm()` 门禁按批次页上线并递增护栏条数；详见 [`tooling/gates/README.md`](../../tooling/gates/README.md) 与 [`scripts/gates/README.md`](../../scripts/gates/README.md)）：
 
 1. **密钥扫描**（`pnpm secrets:check`，守 `C-02`）：新增行禁止出现 API Key、令牌、私钥、JWT 或凭据字面量。
 2. **包边界与运行隔离**（`pnpm boundary:check`）：依赖方向单向无环、禁止跨包 deep import、全仓仅用 `node:sqlite` 禁 `better-sqlite3`、受限插件禁直接引入 `child_process`/`fs`/`module`、平台源码不 import 插件包、动作合同无运行时循环、插件包完整性自检。
-3. **健康检查 8 项护栏**（`pnpm health:check`，见 `scripts/check-health-gates.mjs`）：① `security invariants`（`docs/system/security-invariants/` 点名测试存在、CI 真实执行且含 `if:` 条件校验、Rust `#[test]` 与代码路径存在）；② `table owners`（一张表只由建它的包读写，特例仅限 `tooling/gates/table-owners.json`）；③ `plugin names in the platform`（平台源码禁点名插件，`tooling/gates/platform-plugin-names.json` 只许删行降数、绝不加行）；④ `test import splits`（单测试进程绝对零 `src` + `dist` 双加载）；⑤ `refusal assertions`（禁两参数字符串或 `undefined` 的 `assert.throws`/`assert.rejects`，`F-TEST-03`）；⑥ `plugin registry`（内置插件登记表与生成器输出一致）；⑦ `vendored packages`（`vendor/**/*.tgz` 与 `.sha256`/`.provenance.json` 一致）；⑧ `interface words`（所有声明语种 `t(...)` 键与参数完整匹配）。
+3. **健康检查当前 8 项护栏**（`pnpm health:check`，见 `scripts/check-health-gates.mjs`）：① `security invariants`（`docs/system/security-invariants/` 点名测试存在、CI 真实执行且含 `if:` 条件校验、AST 提取测试标题与代码列符号存在核验［A10］、Rust `#[test]` 与代码路径存在）；② `table owners`（一张表只由建它的包读写，特例仅限 `tooling/gates/table-owners.json`）；③ `plugin names in the platform`（平台源码禁点名插件，`tooling/gates/platform-plugin-names.json` 只许删行降数、绝不加行）；④ `test import splits`（单测试进程绝对零 `src` + `dist` 双加载）；⑤ `refusal assertions`（禁单参及两参数字符串/`undefined` 的 `assert.throws`/`assert.rejects`，`F-TEST-03` D15 ①）；⑥ `plugin registry`（内置插件登记表与生成器输出一致）；⑦ `vendored packages`（`vendor/**/*.tgz` 与 `.sha256`/`.provenance.json` 一致）；⑧ `interface words`（所有声明语种 `t(...)` 键与参数完整匹配）。
 
 配套 CI 阻断检查：`pnpm build` 与启动器严格 `tsc`、`pnpm test:contracts`、`pnpm test:security`（Linux 安全分片含 Chrome 硬预检与 `--fail-on-all-skipped`，按 `test-selection` 选片并 fail-closed）、`tests/ci-product-subset.txt` 高信号产品子集（≤80 文件，fail-closed）、非 TS 零告警原生检查（`node scripts/gates/native-checks.mjs rust|swift|shell|python`），以及 UI 基线测试对设计令牌与动效曲线（`cubic-bezier` 字面量仅限设计系统基线）的断言。
 
@@ -78,7 +78,7 @@ CI 中能挡合并的三大阻断命令与 8 项健康护栏（详见 [`tooling/
 | 主链 | 唯一实现 | 严禁出现的防腐漂移 |
 | --- | --- | --- |
 | **权限与授权** | `UnifiedPermissionService` | 在业务包私建平行 `*-authority.ts` / `*-policy.ts` / `*-grants.ts`、私设人工 TTL、环境哈希作废、二次白名单或卸载清权 |
-| **插件运行与渲染** | `PartitionPluginHost` → `ExtensionHost`（单扩展进程）→ 按需懒加载 `srcdoc` iframe | 按来源/官方标识分叉运行逻辑、恢复运行期签名/信任分级/插件版本号、绕过独立分区库（`WAL + synchronous=NORMAL` + 懒打开） |
+| **插件运行与渲染** | `PartitionPluginHost` → `ExtensionHost`（按 `local_access` 分档隔离，至多 4 进程，A9 追认）→ 按需懒加载 `srcdoc` iframe | 按来源/官方标识分叉运行逻辑、恢复运行期签名/信任分级/插件版本号、绕过独立分区库（`WAL + synchronous=NORMAL` + 懒打开） |
 | **模型与 Agent 执行** | `horizontal/agent-host`（唯一依赖 `@prologue/sdk` 的包） | 业务包直连模型供应商、另起执行循环、绕过统一提示词登记、在非平台单点处硬编码 `reply_language` |
 | **能力与动作调用** | `ActionService` + `/api/internal/action-service` | 页面/CLI/MCP/工作流/Agent 走私有捷径绕过同一动作目录、新增 typed 能力定义或注册口、不同入口出现不一致权限或错误语义 |
 | **刷新与状态推送** | 精准作用域 `invalidate(target)` → 单条 leader-elected 复用 SSE → 前端 `onRefresh` | 外壳硬编码固定 `setInterval` 轮询、无差别全局广播、`location.reload()` 或平台猜测陈旧 TTL |
@@ -119,7 +119,7 @@ CI 中能挡合并的三大阻断命令与 8 项健康护栏（详见 [`tooling/
 ### 4.2 不干涉原则、主权归属与三问准入
 
 - **刷新与业务限额主权归插件，禁机械熔断**：平台只守 `C-01..C-12` 硬安全底线与真实物理/DoS 安全底线（`L5-01..L5-16`，其中 `L5-15` 仅保留观测库 64 MiB 磁盘容量与 90 天滚动清理，无每日条数硬顶），不强加业务大小、条数、长度、载荷、速率或固定轮询周期上限，不静默截断业务数据；分页、流式与 `BlobHandle` 原语由平台提供，具体策略由插件声明与控制。**不对命令或插件查询设机械业务墙钟/内存强杀**（仅宿主同步等插件回答保留 30s `L5` 防主线程死锁；保留随时手动停止与久跑提醒）；重复调用与连续失败不自动中止 Run，将客观次数写入模型上下文并提示用户可一键停；流中途断线自动重试默认上限 2 次（可配）；存盘可回看产物不占 512 MiB 运行时内存共用池。
-- **运行期限制三问准入**：任何 PR 新增运行期拦截、超时强杀、确认弹窗、只读锁或前置条件，必须同时满足三条，否则驳回：① 直接守卫 `C-01..C-12` 或防不可逆外部损毁；② 无法前移至开发规范、Skill 或创作台 `Advanced Settings`；③ 无法用「默认宽松放行 + 即时生效 + 一键撤销/温和提醒」替代（[`AGENTS.md`](../../AGENTS.md)）。
+- **运行期限制三问准入**：任何 PR 新增运行期拦截、超时强杀、确认弹窗、只读锁、拒存/拒装或前置条件，必须同时满足三条，否则驳回（用户逐条裁决的交互视同已过三问，完整口径与例外见 §4.4）：① 直接守卫 `C-01..C-12` 或防不可逆外部损毁；② 无法前移至开发规范、Skill 或创作台 `Advanced Settings`；③ 无法用「默认宽松放行 + 即时生效 + 一键撤销/温和提醒」替代（[`AGENTS.md`](../../AGENTS.md)）。
 - **唯一 UUID、去版本号与 `asset:edit:<kind>:<id>`**：插件以唯一 `plugin_uuid` 识别并允许同名（助理发现返回全部候选交 AI 判断，`official` 不影响排序），升级视作安装新插件（按需可选 `supersedes` 轻迁移）；Skill、Character、Memory 与判断规则取消多版本发布与草稿/发布双态锁，保存即生效，修改权统一交由 `UnifiedPermissionService` 的 `asset:edit:<kind>:<id>` 控制（判断规则另守：持有管理许可的插件可新建/修改/停用，但删除仅限本人界面操作，正在使用的规则改成未填完时拒存）。
 - **两处并发编辑默认合并/两版都留**：整份写回类编辑禁止单人版本号硬拒：数据表按格合并（同格本人优先），问卷/演示/文档段落/笔记按基线三方合并，恰改同一条目/同一行时保留本人版并紧邻附加另一版、用结构化字段记三语「另一处的修改」（不拼进标题/正文）；页面可带 `read_version` 供服务端算三方合并基线，AI/外部工具不强制带版本，绝不因 409 拒存本机编辑或丢弃付费 AI 成果。
 
@@ -128,6 +128,46 @@ CI 中能挡合并的三大阻断命令与 8 项健康护栏（详见 [`tooling/
 - **开发前阶段原地演进（阶段一）**：1.0.0 对外发布前零存量用户、零数据迁移、零历史格式读时兼容、零开发金样（详见 [`CONTRACT-CHANGES.md`](CONTRACT-CHANGES.md#3-阶段一现在不留兼容期) §3）。改合同或库结构直接原地更新现行 v1 基线与全部仓内消费者，不在源码中新增 `legacy`、`compat`、`@deprecated`、`backfill` 或 `ALTER TABLE` 补列；旧开发 Home 直接清空重建，仅守最小 `C-12` 底线（单 Home 独占写锁、`CREATE TABLE IF NOT EXISTS` 与多端云同步冲突出口）。
 - **公开合同变化透明**：改 `packages/contracts` 子路径、`packages/plugin-sdk` 或包的 `./contract` 时，在 PR「公开合同与 API 影响」写清对调用方的影响；Wave 0 冻结合同在并行波期间只经增量可选字段演进，不中途改名或删除。
 - **Zero Dead Code**：凡拆除或放宽限制、旧实现、旧开关或旧合同，必须在同一 PR 内连根删除对应实现、适配胶水、废弃配置开关（严禁留 `if (false)` 或默认关闭旧分支）、废弃错误码、多语死词条、已推翻的不变量文档与锁死旧限制的测试。
+
+### 4.4 用户逐条裁决的长期口径与明确例外
+
+下列经用户逐条拍板的规则与交互视同已通过三问准入，作为现行长期口径执行（原文出处见 [`specs/slimming-and-unified-permissions/spec.md` §5.9](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）：
+
+| 条目 / 出处 | 现行长期口径或例外 |
+| --- | --- |
+| **`#117` & `A2`（`C-09` 三条封闭例外）** | 取消/撤权/停用后零业务写盘，全仓仅限 `S-35`（跨分区移动被拒回退）、`S-95`（共用 OAuth 刷新写回）、`S-18`（起步被拒回写当次任务板格状态与原因码）三条封闭例外；`S-52` 与 `S-account-refresh` 按 `A2` 收紧为严格零写，不增第 4 条（[口径二十八补充](../../specs/slimming-and-unified-permissions/spec.md#ruling-28-supplement)）。 |
+| **`#90` & `D6`（本机保存不阻断）** | 仅「授予权限」与「验收决定」核精确版本；其余本机并发保存一律成功（可合并则三方合并，不可合并则两版都留 + 一键撤销），等待模型/外部服务后先过 `beforeEffect()` 守 `C-09`（[口径二十八 D6](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
+| **`#38` & `D5`（关联仓库凭据文件）** | 关联项目目录内的真实 `.env`、私钥与 `~/.ssh` 对 AI、工作流、插件与外部 MCP 一律以 `C-03` 拒绝；本人亲手打开照常（[口径二十八 D5](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
+| **`#122` & `D4`（个人空间未勾选对 AI 例外）** | 个人空间跨空间勾选未开时，助理、工作流与外部 MCP 工具仍可按既有权限读个人空间资产，只拦插件调用方（[口径二十八 D4](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
+| **`#127` & `D17`（页面插件框区无上限）** | 页面不设插件框区数量上限、只挂可见框区，并移除 `KEPT_PANE_FRAMES` 不回收隐藏插件框（[口径二十八 D17](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
+| **`#129`（生效中判断规则例外）** | 普遍不拒存未完成草稿，但**已生效的判断规则**改成未填完时仍拒存；持管理许可的插件可新建/修改/停用，删除仅限本人界面（[§5.9 #129](../../specs/slimming-and-unified-permissions/spec.md)）。 |
+| **决定 84 ⑧（密钥与服务地址绑定）** | 仅本人亲手修改服务地址放行；AI 或插件修改已绑定密钥的服务地址一律拒绝（守 `C-02`，[§5.9 决定 84 ⑧](../../specs/slimming-and-unified-permissions/spec.md)）。 |
+| **在途请求去重（§2.1）** | 复用同一在途 Promise 前须先同步核验当前调用方权限、范围、撤权与 `AbortSignal`，底层取消采用引用计数（守 `C-09`/`C-11`）。 |
+| **`A6` / `perm-07`（定时任务与已入队通知）** | 定时任务到期运行复核执行者权限；已入队的通知按现状照常投递，不因中途权限变动回溯拦截（[口径二十八补充 A6](../../specs/slimming-and-unified-permissions/spec.md#ruling-28-supplement)）。 |
+
+### 4.5 平台常量 ↔ C/L5 依据登记表（A7）
+
+按[决定 88](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-88) D8 与补充裁定 `A7`：平台禁止保留或新增非 `C-01..C-12` / 非 `L5-01..L5-16` 的业务上限（墙钟强杀、任意条数/字数/载荷/频率顶一律删除或下放给插件）。全仓允许留在平台的保护性硬常量仅限下表（新增必须先登记依据并通过三问准入）：
+
+| 依据 | 精确位置 / 范围 | 常量或硬保护 | 物理 / 安全依据 |
+| --- | --- | --- | --- |
+| **`C-01..C-12`** | 各安全边界（见 [`SECURITY-INVARIANTS.md`](SECURITY-INVARIANTS.md)） | 回环/Origin/CSRF、密钥脱敏与隔离、`realpath`/`O_NOFOLLOW`/禁区路径、SSRF 阻断、CSP/`srcdoc`/XSS 清洗、`shell: false`、桌面禁区与急停、外部写单链、取消零写、扩展进程隔离（至多 4 档 `A9`）、权限求交、单 Home 写锁 | 12 条不可退让硬安全底线 |
+| **`L5-01`** | `apps/local-host/src/material-documents-parser.ts` | `MAX_COMPRESSION_RATIO = 200` | 压缩炸弹内存/磁盘防爆 |
+| **`L5-02`** | `apps/local-host/src/material-office-worker.ts`、`material-documents-parser.ts` | Office 64 MiB / 5,000 条目；文档导入归档累计 20 MiB | 不可信归档解压缓冲有界 |
+| **`L5-03`** | `apps/local-host/src/plugin-builder/build-dependencies.ts` | `zlib.gunzipSync` `maxOutputLength` | 恶意 `.tgz` gunzip 炸弹防爆 |
+| **`L5-04`** | `apps/local-host/src/sandbox-package.ts` | `MAX_MANIFEST_PATTERN_CHARS = 256`、`MAX_REGEX_REPEAT_COUNT = 100` | 清单正则 ReDoS 防冻结宿主 |
+| **`L5-05`** | `packages/plugin-sdk/src/oauth-pattern.ts` | `MAX_OAUTH_PATTERN_LENGTH = 256`、`SETTING_VALUE = 1024` | OAuth 正则 ReDoS 与 URL 注入防护 |
+| **`L5-06`** | `packages/plugin-sdk/src/sync-document-state.ts` | `depth > 100`、`count > 1_000_000` | 深层嵌套 JSON 防 V8 栈溢出 |
+| **`L5-07`** | `packages/contracts/src/platform/ui-files.ts` | `UI_FILE_LIMITS.depth = 12` | 令牌递归深度防栈溢出 |
+| **`L5-08`** | `packages/plugin-sdk/src/text-diff.ts` | `DIFF_STEP_BUDGET = 200_000` | LCS 最坏复杂度护栏（仍返回完整 diff） |
+| **`L5-09`** | `packages/contracts/src/modules/workspace-artifacts.ts` | `FILE_PATH_MAX_SEGMENTS = 64`、`FILE_SEGMENT_MAX_LENGTH = 255` | POSIX `NAME_MAX` 与路径深度物理限制 |
+| **`L5-10`** | `packages/contracts/src/modules/projects.ts` | `folderPath maxLength: 4096` | POSIX `PATH_MAX` 内核物理限制 |
+| **`L5-11`** | `apps/local-host/src/plugin-owner-files.ts` | `bufferConstants.MAX_LENGTH` | Node 单块 `Buffer` 物理上限（超出走流式） |
+| **`L5-12`** | `horizontal/scheduler/src/due-registry.ts` | `MAX_TIMER_MS = 2 ** 31 - 1` | JS `setTimeout` 32 位有符号整数防溢出 |
+| **`L5-13`** | `packages/storage/src/sqlite.ts` | `PRAGMA busy_timeout = 5000` | SQLite 并发锁等待窗口 |
+| **`L5-14`** | `apps/local-host/src/web-http.ts`、`plugin-owner-files-paths.ts` | `mutationKeys <= 4096` 幂等环表 + `O_NOFOLLOW`/令牌长/DNS 64 KiB | 宿主有界环表与安全解析护栏 |
+| **`L5-15`** | `horizontal/observation/src/report.ts`、`writer.ts` | 64 MiB 磁盘容量 + 90 天滚动清理（无每日条数顶） | 共享观测库磁盘防爆 |
+| **`L5-16`** | `apps/local-host/src/native-plugin-http.ts` 及同步 JSON 路由 | 本地同步缓冲 JSON 请求体 256 KiB | 宿主派发前整包缓冲内存护栏 |
 
 ---
 

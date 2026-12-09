@@ -1,6 +1,7 @@
 // Batch 113-3A (specs/slimming-and-unified-permissions/contract-identity-design §2): the identity, permission-key and principal helpers
 // every later step keys on, the caller the permission service judges "the person acting directly" from, and the C-03 credential list.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import { isPluginUuid, pluginLibraryPath, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { isAssetUuid } from "@molis-ai/molis-work-contracts/platform/asset-ref";
@@ -89,7 +90,7 @@ test("platform capabilities fall under the reserved prefixes; permissions plugin
 
 test("a Manifest keeps a well-formed local_access and refuses a malformed one", () => {
   const manifest = {
-    plugin_uuid: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", version: "1.0.0", name: "Notes", kind: "integration",
+    plugin_uuid: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", name: "Notes", kind: "integration",
     publisher: { publisher_id: "local-developer" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: [],
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -177,4 +178,15 @@ test("C-03 T-04 templates, public keys, public certificates and look-alike names
     "cert.pem", "ca.pem", "chain.pem", "fullchain.pem", "server-pub.pem",
     "environment.ts", "src/env/config.ts", "docs/ssh.md", "src/credentials/form.ts", "",
   ]) assert.equal(isCredentialPath(path), false, path);
+});
+
+test("C-03 P1-19 shared credential-paths.json fixture stays aligned between TS isCredentialPath and Rust sensitive_path", () => {
+  const fixture = JSON.parse(readFileSync(new URL("./fixtures/credential-paths.json", import.meta.url), "utf8")) as {
+    credential_path_names: string[];
+    sensitive: string[];
+    allowed: string[];
+  };
+  assert.deepEqual([...CREDENTIAL_PATH_NAMES], fixture.credential_path_names);
+  for (const path of fixture.sensitive) assert.equal(isCredentialPath(path), true, `shared fixture sensitive: ${path}`);
+  for (const path of fixture.allowed) assert.equal(isCredentialPath(path), false, `shared fixture allowed: ${path}`);
 });

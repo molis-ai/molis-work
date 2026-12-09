@@ -20,7 +20,6 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
   createActionDefinition<InferActionInput<S>, O>(`jelly.${name}`, operation, { title, description, scope: "project", audiences: ["user", "workflow", "agent", "mcp"],
     permissions: operation === "query" ? JELLY_READ : JELLY_WRITE, subject_kinds: [subject], input_schema: input, output_schema: output, ...extra });
 const restoreUndo = { capability_id: "jelly.restore", input: { rows: "restore" } } as const;
-const expected = { expected_revision: s.revision } as const;
 /** What a save read (roadmap item 75): informational, never a precondition. Without it the save is an intended whole replacement. */
 const read = { read_revision: s.revision } as const;
 /** Where a save names its target and the revision it read: what an evaluation checks the write against. */
@@ -49,11 +48,13 @@ export const jellyActions = {
   note: define<{ note: JellyNote }>()("note.get", "读取一篇随手记", "按 id 读取一篇随手记的全文（纯文本或 Markdown）与 revision", "query", JELLY_NOTE_SUBJECT_KIND,
     object({ id: s.id }), object({ note: s.note })),
 
-  createItem: define<{ item: JellyItem }>()("item.create", "新建日程", "新建一条单次日程或待办；不填时间是全天，时区默认本机", "local_write", JELLY_ITEM_SUBJECT_KIND,
-    object({ item: s.itemInput }), object({ item: s.item }),
-    { ...changed("item"), invalidates: calendarTopics, undo: { capability_id: "jelly.item.discard", input: { id: "item.id", expected_revision: "item.revision" } } }),
-  discardItem: define<{ ok: true }>()("item.discard", "撤销新建日程", "撤回刚新建的单次日程：只在它新建后没被改过时删除；改过就不删并说明", "local_write", JELLY_ITEM_SUBJECT_KIND,
-    object({ id: s.id, ...expected }), object({ ok: { const: true } }), { effect: "local_write", invalidates: calendarTopics }),
+  // A new entry can be taken back while unchanged using the one-time creation_token this call issues (Decision 88 / Ruling 28 D1, C-08).
+  createItem: define<{ item: JellyItem; creation_token: string }>()("item.create", "新建日程", "新建一条单次日程或待办；不填时间是全天，时区默认本机；返回一次性 creation_token 供未修改前撤销新建", "local_write", JELLY_ITEM_SUBJECT_KIND,
+    object({ item: s.itemInput }), object({ item: s.item, creation_token: s.creationToken }),
+    { ...changed("item"), invalidates: calendarTopics, undo: { capability_id: "jelly.item.discard", input: { id: "item.id", creation_token: "creation_token" } } }),
+  // Taking a new entry back requires the one-time creation_token returned by jelly.item.create and deletes only while unchanged (Decision 88 / Ruling 28 D1, C-08).
+  discardItem: define<{ ok: true }>()("item.discard", "撤销新建日程", "撤回刚新建的单次日程：必须携带本次新建返回的一次性 creation_token，且只在新建后没被改过时删除；改过、凭据无效或已使用就不删并说明", "local_write", JELLY_ITEM_SUBJECT_KIND,
+    object({ id: s.id, creation_token: s.creationToken }), object({ ok: { const: true } }), { effect: "local_write", invalidates: calendarTopics }),
   updateItem: define<{ item: JellyItem }>()("item.update", "修改日程", "修改一条单次日程，落在它此刻的内容上，可标完成（completed）；只改开始日期时整段跟着移", "local_write", JELLY_ITEM_SUBJECT_KIND,
     object({ id: s.id, patch: s.itemPatch }), object({ item: s.item }), { ...changed("item"), invalidates: calendarTopics }),
   deleteItem: define<{ restore: JellyRestoreRows }>()("item.delete", "删除日程", "删除一条单次日程；可用 jelly.restore 撤销", "local_write", JELLY_ITEM_SUBJECT_KIND,
@@ -119,11 +120,14 @@ export function createJellyActionHandlers(stores: JellyStores, ui: JellyRefreshU
     })),
     bindActionHandler(jellyActions.note, input => stores.read(store => ({ note: store.require("note", input.id, "随手记") }))),
 
-    bindActionHandler(jellyActions.createItem, ({ item: input }, caller) => write(caller, (store, now) => ({ item: store.insert("item", {
-      id: input.id ?? randomUUID(), title: input.title.trim(), kind: input.kind ?? "task", category_id: input.category_id ?? JELLY_UNCATEGORIZED_ID, notes: input.notes ?? "",
-      start_date: input.start_date, end_date: input.end_date ?? input.start_date, start_time: input.start_time ?? null, end_time: input.end_time ?? null, reminder_minutes: input.reminder_minutes ?? null, time_zone: input.time_zone ?? homeZone(),
-      completed_at: input.completed ? now : null, revision: 1, created_at: now, updated_at: now,
-    }) }))),
+    bindActionHandler(jellyActions.createItem, ({ item: input }, caller) => write(caller, (store, now) => {
+      const item = store.insert("item", {
+        id: input.id ?? randomUUID(), title: input.title.trim(), kind: input.kind ?? "task", category_id: input.category_id ?? JELLY_UNCATEGORIZED_ID, notes: input.notes ?? "",
+        start_date: input.start_date, end_date: input.end_date ?? input.start_date, start_time: input.start_time ?? null, end_time: input.end_time ?? null, reminder_minutes: input.reminder_minutes ?? null, time_zone: input.time_zone ?? homeZone(),
+        completed_at: input.completed ? now : null, revision: 1, created_at: now, updated_at: now,
+      });
+      return { item, creation_token: store.keepItemCreation(item) };
+    })),
     bindActionHandler(jellyActions.updateItem, (input, caller) => write(caller, (store, now) => {
       const before = store.require("item", input.id, "日程");
       const { completed, ...patch } = input.patch;
@@ -132,9 +136,7 @@ export function createJellyActionHandlers(stores: JellyStores, ui: JellyRefreshU
       return { item: store.replace("item", item, before.revision) };
     })),
     bindActionHandler(jellyActions.discardItem, (input, caller) => write(caller, store => {
-      const before = store.require("item", input.id, "日程");
-      jellyAssert(before.revision === input.expected_revision, `「${before.title}」新建之后改过，没有撤销；需要时请在 Jelly 里自己删除`, jellyErrors.conflict);
-      store.delete("item", before.id, before.revision);
+      store.discardItem(input.id, input.creation_token);
       return { ok: true as const };
     })),
     bindActionHandler(jellyActions.deleteItem, (input, caller) => write(caller, store => {

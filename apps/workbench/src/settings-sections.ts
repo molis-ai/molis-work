@@ -58,11 +58,11 @@ function globalSettingsSections(
       id: item.section_id,
       label: item.label,
       icon: (item.icon ?? "settings") as PluginIconName,
-      order: Number.MAX_SAFE_INTEGER,
+      order: item.order !== undefined && Number.isFinite(item.order) ? item.order : Number.MAX_SAFE_INTEGER,
       group: "",
       kind: "plugin" as const,
-      addressQuery: "",
-      addressHash: "",
+      addressQuery: item.address?.query ?? "",
+      addressHash: item.address?.hash ?? "",
     })),
   ].sort((left, right) => left.order - right.order);
   let group = hostSections[0]!.row.group;

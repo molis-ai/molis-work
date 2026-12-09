@@ -23,6 +23,10 @@ pub(crate) struct WebServiceState {
 /// How long a started service has to answer ready.
 const START_WAIT: Duration = Duration::from_secs(8);
 const PROBE_INTERVAL: Duration = Duration::from_millis(120);
+/// Matches the local web launcher's 12s graceful shutdown budget (`apps/desktop/launchers/web/server.ts`)
+/// plus a small scheduling margin so WAL checkpoints and Home locks close cleanly before SIGKILL fallback (`native-06` / D8).
+const HOST_GRACEFUL_SHUTDOWN_BUDGET: Duration = Duration::from_secs(13);
+const SHUTDOWN_POLL_INTERVAL: Duration = Duration::from_millis(25);
 
 #[derive(Debug, PartialEq, Eq)]
 enum Wait {
@@ -490,34 +494,48 @@ fn sync_managed_web_service_after_upgrade(home: &Path) -> bool {
     true
 }
 
-fn terminate_owned_web_child(child: &mut std::process::Child) {
-    if child.try_wait().ok().flatten().is_none() {
-        let pid = child.id().to_string();
-        let process_group = format!("-{}", child.id());
-        let _ = Command::new("/bin/kill")
-            .args(["-TERM", process_group.as_str()])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        let _ = Command::new("/bin/kill")
-            .args(["-TERM", pid.as_str()])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        for _ in 0..20 {
-            if child.try_wait().ok().flatten().is_some() {
-                return;
-            }
-            thread::sleep(Duration::from_millis(25));
-        }
-        let _ = Command::new("/bin/kill")
-            .args(["-KILL", process_group.as_str()])
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-        let _ = child.kill();
+fn terminate_owned_web_child_with_budget(
+    child: &mut std::process::Child,
+    budget: Duration,
+) -> Option<std::process::ExitStatus> {
+    if let Ok(Some(status)) = child.try_wait() {
+        return Some(status);
     }
-    let _ = child.wait();
+    let pid = child.id().to_string();
+    let process_group = format!("-{}", child.id());
+    let _ = Command::new("/bin/kill")
+        .args(["-TERM", process_group.as_str()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    let _ = Command::new("/bin/kill")
+        .args(["-TERM", pid.as_str()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    let deadline = Instant::now() + budget;
+    loop {
+        if let Ok(Some(status)) = child.try_wait() {
+            return Some(status);
+        }
+        let now = Instant::now();
+        if now >= deadline {
+            break;
+        }
+        let remaining = deadline.saturating_duration_since(now);
+        thread::sleep(remaining.min(SHUTDOWN_POLL_INTERVAL));
+    }
+    let _ = Command::new("/bin/kill")
+        .args(["-KILL", process_group.as_str()])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    let _ = child.kill();
+    child.wait().ok()
+}
+
+fn terminate_owned_web_child(child: &mut std::process::Child) {
+    let _ = terminate_owned_web_child_with_budget(child, HOST_GRACEFUL_SHUTDOWN_BUDGET);
 }
 
 fn replace_owned_web_child(
@@ -1241,5 +1259,110 @@ mod start_wait_tests {
             (Wait::Ready, at)
         );
         assert_eq!(waited(|_| None), (Wait::TimedOut, START_WAIT));
+    }
+}
+
+#[cfg(test)]
+mod shutdown_tests {
+    use super::{terminate_owned_web_child_with_budget, HOST_GRACEFUL_SHUTDOWN_BUDGET};
+    use std::fs;
+    use std::os::unix::process::{CommandExt, ExitStatusExt};
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Stdio};
+    use std::thread;
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+    fn ready_marker(label: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        std::env::temp_dir().join(format!(
+            "molis-work-shutdown-{label}-{}-{nanos}",
+            std::process::id()
+        ))
+    }
+
+    fn wait_for_marker(path: &Path) {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while !path.exists() && Instant::now() < deadline {
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(path.exists(), "child trap did not arm in time");
+    }
+
+    #[test]
+    fn d8_native06_graceful_shutdown_waits_past_500ms_without_sigkill() {
+        assert!(
+            HOST_GRACEFUL_SHUTDOWN_BUDGET >= Duration::from_secs(12),
+            "desktop shutdown wait must cover the Host's 12s graceful shutdown budget"
+        );
+        let marker = ready_marker("graceful");
+        let mut child = Command::new("/bin/sh")
+            .args([
+                "-c",
+                "trap 'sleep 0.7; exit 0' TERM; printf ready > \"$1\"; while :; do sleep 0.05; done",
+                "sh",
+            ])
+            .arg(&marker)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        wait_for_marker(&marker);
+        let _ = fs::remove_file(&marker);
+
+        let started = Instant::now();
+        let status =
+            terminate_owned_web_child_with_budget(&mut child, HOST_GRACEFUL_SHUTDOWN_BUDGET)
+                .expect("child exit status");
+        let elapsed = started.elapsed();
+
+        assert!(
+            status.success() && status.code() == Some(0),
+            "healthy Host taking >500ms after SIGTERM must exit cleanly instead of SIGKILL (status={status:?})"
+        );
+        assert!(
+            elapsed >= Duration::from_millis(600) && elapsed < Duration::from_secs(5),
+            "unexpected shutdown duration: {elapsed:?}"
+        );
+    }
+
+    #[test]
+    fn d8_native06_sigkill_fallback_applies_only_after_budget_for_unresponsive_child() {
+        let marker = ready_marker("stuck");
+        let mut child = Command::new("/bin/sh")
+            .args([
+                "-c",
+                "trap '' TERM; printf ready > \"$1\"; while :; do sleep 0.05; done",
+                "sh",
+            ])
+            .arg(&marker)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        wait_for_marker(&marker);
+        let _ = fs::remove_file(&marker);
+
+        let budget = Duration::from_millis(200);
+        let started = Instant::now();
+        let status =
+            terminate_owned_web_child_with_budget(&mut child, budget).expect("child exit status");
+        let elapsed = started.elapsed();
+
+        assert_eq!(
+            status.signal(),
+            Some(9),
+            "truly stuck process ignoring SIGTERM must be terminated by SIGKILL fallback"
+        );
+        assert!(
+            elapsed >= Duration::from_millis(180),
+            "SIGKILL must not fire before the graceful budget ({elapsed:?})"
+        );
     }
 }

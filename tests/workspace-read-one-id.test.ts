@@ -8,16 +8,18 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path, { join } from "node:path";
 import { ActionService } from "@molis-ai/molis-work-kernel";
-import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
+import { ARTIFACT_ACTIONS, ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { MemoryPluginRuntimeRepository, PluginRuntime, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { gitActions, gitManifest, GIT_ACTIONS } from "@molis-ai/molis-work-plugin-git";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
-import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import { materialsFileSource } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import type { ActionCallContext, ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { workspaceFileSubjectId, workspaceReadActions, WORKSPACE_FILE_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
+import { materialOriginActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { materialsActions, materialsFileSource, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
+import { ActionError, type ActionCallContext, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, type PermissionCheckRequest } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { HOST_WORKSPACE_CHANGED_EVENT, type PluginDefinition, type PluginManifest, type PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { DEMO_PROJECT_ID, HOST_PROVIDER_ID, LocalProjectDatabase, MolisWorkLocalHost, PluginHostExecutor, molisWorkHostProjectReference, recordInstallConsent, seedDemoBoard, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, HOST_PROVIDER_ID, LocalProjectDatabase, MolisWorkLocalHost, PluginHostExecutor, molisWorkHostProjectReference, recordInstallConsent, seedDemoBoard, registerHostCode, HOST_CODE_OWNERS, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { directoriesWebOf, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { callAs, callerPlugin, issuedCaller, registerProbe, startProjectPlugins } from "./fixtures/plugin-callers.js";
@@ -328,5 +330,264 @@ test("a Home that installed Git and Coding before the read permission existed fo
     assert.equal(followed.install_id, installed.install_id, "the same installation, so its private data stays attached");
     assert.ok(followed.grants.includes("workspace:read"), manifest.plugin_uuid);
     for (const permission of installed.grants) assert.ok(followed.grants.includes(permission), `${manifest.plugin_uuid} keeps ${permission}`);
+  }
+});
+
+test("S-workspace-credential-read C-03: non-direct-human workspace file reads, directory listings, window reads, origin checks, and project references refuse credential paths via UPS resourcePath while direct human reads succeed", { timeout: 60_000 }, async t => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "workspace-read-c03-")));
+  const home = join(root, "home"), folder = join(root, "repository");
+  await mkdir(home, { recursive: true });
+  await mkdir(join(folder, ".ssh"), { recursive: true });
+  const envSecret = "API_SECRET=super-secret-env-value\n";
+  const rsaSecret = "synthetic-openssh-key-fixture-body\n";
+  const netrcSecret = "machine api.example.com login alice password super-secret\n";
+  const gitCredsSecret = "https://alice:super-secret@github.com\n";
+  const largeEnvSecret = `PROD_SECRET=${"S".repeat(256 * 1024 + 256)}\n`;
+  const largePublicText = `PUBLIC_TEXT=${"P".repeat(256 * 1024 + 256)}\n`;
+  await writeFile(join(folder, ".env"), envSecret);
+  await writeFile(join(folder, ".env.local"), "LOCAL_TOKEN=local-secret\n");
+  await writeFile(join(folder, ".env.example"), "API_SECRET=replace-me\n");
+  await writeFile(join(folder, ".env.production"), largeEnvSecret);
+  await writeFile(join(folder, ".ssh", "id_rsa"), rsaSecret);
+  await writeFile(join(folder, ".netrc"), netrcSecret);
+  await writeFile(join(folder, ".git-credentials"), gitCredsSecret);
+  await writeFile(join(folder, "README.md"), "ordinary readme\n");
+  await writeFile(join(folder, "large.txt"), largePublicText);
+
+  const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });
+  const project = await catalog.createProject({ display_name: "c03-workspace-read", actor_id: "web-user" });
+  const projectId = project.project_id;
+  catalog.changeDirectories({
+    project_id: projectId,
+    actor_id: "web-user",
+    change: { kind: "set_default", target: { workspace_path: folder } },
+    expected_revision: catalog.projectDirectories(projectId).revision,
+  });
+  catalog.close();
+  const workspace = (await withMolisWorkProjectCatalog({ homeDirectory: home }, item => item.listWorkspaceDirectory(projectId))).find(item => item.canonical_path === folder)!;
+  const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId });
+  const reader = callerPlugin("c03workspacereader", { "workspace:read": true, "artifacts:read": true });
+  let run: typeof withMolisWorkProjectCatalog = withMolisWorkProjectCatalog;
+  const host = new MolisWorkLocalHost({
+    homeDirectory: home,
+    completeText: null,
+    workspacesFor: async id => run({ homeDirectory: home }, item => item.listWorkspaceDirectory(id)),
+    workspaceFor: async id => run({ homeDirectory: home }, item => workspaceRefFor(item, id)),
+    pluginFixtures: { project: [reader.definition] },
+  });
+  run = host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
+  t.after(async () => {
+    await host.close();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const permissions = host.permissions!.service;
+  const seenChecks: PermissionCheckRequest[] = [];
+  const originalCheck = permissions.check.bind(permissions);
+  t.mock.method(permissions, "check", (request: PermissionCheckRequest) => {
+    seenChecks.push(request);
+    return originalCheck(request);
+  });
+
+  const directHuman: ActionCallContext = {
+    actor_id: "web-user",
+    project_id: projectId,
+    audience: "user",
+    principal: { kind: "human", entry: "workbench" },
+    permissions: ["workspace:read", "artifacts:read"],
+  };
+  // Even with explicit UPS grants for the MCP client, C-03 credential floor must still refuse.
+  await permissions.recordGrant(directHuman, {
+    scope: { kind: "partition", partitionId: projectId },
+    subjectKey: "mcp_client:external-client",
+    capability: capability.clientUse,
+    origin: "explicit_grant",
+  });
+  await permissions.recordGrant(directHuman, {
+    scope: { kind: "partition", partitionId: projectId },
+    subjectKey: "mcp_client:external-client",
+    capability: capability.dirRead(workspace.workspace_id),
+    origin: "explicit_grant",
+  });
+
+  await host.withProject(reference, () => undefined);
+  const probe = registerProbe(host.actionRegistry(reference), "project");
+  await startProjectPlugins(host, reference);
+  const asPlugin = callAs(await issuedCaller(probe, reader, projectId), ["workspace:read", "artifacts:read"]);
+  const asAssistant: ActionCallContext = {
+    actor_id: "agent:assistant",
+    project_id: projectId,
+    audience: "agent",
+    principal: { kind: "assistant" },
+    permissions: ["workspace:read", "artifacts:read"],
+  };
+  const asWorkflow: ActionCallContext = {
+    actor_id: "workflow:wf-1",
+    project_id: projectId,
+    audience: "workflow",
+    principal: { kind: "workflow", workflow_id: "wf-1" },
+    permissions: ["workspace:read", "artifacts:read"],
+  };
+  const asMcp: ActionCallContext = {
+    actor_id: "mcp:external-client",
+    project_id: projectId,
+    audience: "mcp",
+    principal: { kind: "mcp_client", client_id: "external-client" },
+    permissions: ["workspace:read", "artifacts:read"],
+  };
+  const asDelegatedHuman: ActionCallContext = {
+    ...directHuman,
+    delegated_by: reader.id,
+  };
+
+  const client = host.actionClient(reference);
+  const projectReferenceAction = ARTIFACT_ACTIONS.find(action => action.capability_id === "artifacts.references.open")!;
+  const isC03Forbidden = (error: unknown): boolean =>
+    error instanceof ActionError && error.code === "actions.forbidden" && error.details?.floor === "C-03";
+
+  // 1. Direct human reads of credential files, credential directories, windowed large `.env`, origins, and project references succeed.
+  for (const [segments, expectedText] of [
+    [[".env"], envSecret],
+    [[".ssh", "id_rsa"], rsaSecret],
+    [[".netrc"], netrcSecret],
+    [[".git-credentials"], gitCredsSecret],
+  ] as const) {
+    const read = await client.invoke(directHuman, readFile, { workspace_id: workspace.workspace_id, path: [...segments], kind: "text" }) as { outcome: string; text?: string };
+    assert.deepEqual([read.outcome, read.text], ["text", expectedText], `direct human reads ${segments.join("/")}`);
+  }
+  const humanSshDir = await client.invoke(directHuman, readFile, { workspace_id: workspace.workspace_id, path: [".ssh"], kind: "directory" }) as { outcome: string; entries: Array<{ name: string }> };
+  assert.equal(humanSshDir.outcome, "directory");
+  assert.deepEqual(humanSshDir.entries.map(entry => entry.name), ["id_rsa"]);
+
+  const largeEnvRef = { subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(workspace.workspace_id, [".env.production"]) }, pin: { mode: "current" as const, read_revision: "size:0" } };
+  const humanWindow1 = await client.invoke(directHuman, materialsActions.read, { ref: largeEnvRef, mode: "text" }) as MaterialsReadResult;
+  assert.ok(humanWindow1.text?.startsWith("PROD_SECRET="), "direct human window-reads large .env.production");
+  assert.ok(humanWindow1.window?.next_cursor, "large .env.production spans multiple windows");
+  const humanWindow2 = await client.invoke(directHuman, materialsActions.read, { ref: largeEnvRef, mode: "text", cursor: humanWindow1.window.next_cursor }) as MaterialsReadResult;
+  assert.equal(humanWindow2.window?.next_cursor, null);
+
+  const humanRefOpen = await client.invoke(directHuman, projectReferenceAction, { reference: "project://.env" }) as { content_base64: string };
+  assert.equal(Buffer.from(humanRefOpen.content_base64, "base64").toString("utf8"), envSecret);
+
+  const envMaterialRef = { subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(workspace.workspace_id, [".env"]) }, pin: { mode: "current" as const, read_revision: "size:0" } };
+  const humanOrigins = await client.invoke(directHuman, materialOriginActions.read, { items: [{ ref: envMaterialRef }] }) as { items: Array<{ origin: { state: string } | null }> };
+  assert.equal(humanOrigins.items[0]?.origin?.state, "changed");
+
+  // 2. Non-direct-human callers (assistant, workflow, MCP client, plugin, delegated human) are C-03 refused on all credential paths.
+  const credentialTargets: readonly (readonly string[])[] = [
+    [".env"],
+    [".env.local"],
+    [".env.production"],
+    [".ssh", "id_rsa"],
+    [".netrc"],
+    [".git-credentials"],
+    ["id_ed25519"], // absent file: still C-03 refused so callers get no existence oracle
+  ];
+  const nonHumans: ReadonlyArray<readonly [string, ActionCallContext]> = [
+    ["assistant", asAssistant],
+    ["workflow", asWorkflow],
+    ["mcp", asMcp],
+    ["plugin", asPlugin],
+    ["delegated-human", asDelegatedHuman],
+  ];
+  for (const [label, caller] of nonHumans) {
+    for (const segments of credentialTargets) {
+      await assert.rejects(
+        client.invoke(caller, readFile, { workspace_id: workspace.workspace_id, path: [...segments], kind: "text" }),
+        isC03Forbidden,
+        `${label} reading ${segments.join("/")} must be C-03 refused`,
+      );
+    }
+    await assert.rejects(
+      client.invoke(caller, readFile, { workspace_id: workspace.workspace_id, path: [".ssh"], kind: "directory" }),
+      isC03Forbidden,
+      `${label} listing .ssh directory must be C-03 refused`,
+    );
+    // Templates and ordinary files remain readable, and root directory listing continues to work.
+    const templateRead = await client.invoke(caller, readFile, { workspace_id: workspace.workspace_id, path: [".env.example"], kind: "text" }) as { outcome: string; text?: string };
+    assert.deepEqual([templateRead.outcome, templateRead.text], ["text", "API_SECRET=replace-me\n"], `${label} reads .env.example`);
+    const readmeRead = await client.invoke(caller, readFile, { workspace_id: workspace.workspace_id, path: ["README.md"], kind: "text" }) as { outcome: string; text?: string };
+    assert.deepEqual([readmeRead.outcome, readmeRead.text], ["text", "ordinary readme\n"], `${label} reads README.md`);
+    const rootDir = await client.invoke(caller, readFile, { workspace_id: workspace.workspace_id, path: [], kind: "directory" }) as { outcome: string; entries: Array<{ name: string }> };
+    assert.equal(rootDir.outcome, "directory", `${label} lists repo root`);
+  }
+
+  // Host-running plugin cannot read credential files as raw bytes either.
+  await assert.rejects(
+    client.invoke(asPlugin, readFile, { workspace_id: workspace.workspace_id, path: [".env"], kind: "bytes" }),
+    isC03Forbidden,
+    "plugin bytes read of .env must be C-03 refused",
+  );
+  await assert.rejects(
+    client.invoke(asPlugin, readFile, { workspace_id: workspace.workspace_id, path: [".ssh", "id_rsa"], kind: "bytes" }),
+    isC03Forbidden,
+    "plugin bytes read of .ssh/id_rsa must be C-03 refused",
+  );
+
+  // 3. Windowed `materials.read` passes `resourcePath` to UPS on every window and refuses credential files for non-human callers.
+  for (const [label, caller] of [["assistant", asAssistant], ["workflow", asWorkflow], ["mcp", asMcp], ["plugin", asPlugin]] as const) {
+    await assert.rejects(
+      client.invoke(caller, materialsActions.read, { ref: envMaterialRef, mode: "text" }),
+      isC03Forbidden,
+      `${label} materials.read on .env must be C-03 refused`,
+    );
+    await assert.rejects(
+      client.invoke(caller, materialsActions.read, { ref: largeEnvRef, mode: "text" }),
+      isC03Forbidden,
+      `${label} materials.read on large .env.production must be C-03 refused`,
+    );
+  }
+  const largePublicRef = { subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(workspace.workspace_id, ["large.txt"]) }, pin: { mode: "current" as const, read_revision: "size:0" } };
+  const checksBeforeWindow = seenChecks.length;
+  const agentWindow1 = await client.invoke(asAssistant, materialsActions.read, { ref: largePublicRef, mode: "text" }) as MaterialsReadResult;
+  assert.ok(agentWindow1.window?.next_cursor, "assistant reads window 1 of large.txt");
+  const checksAfterWindow1 = seenChecks.length;
+  const agentWindow2 = await client.invoke(asAssistant, materialsActions.read, { ref: largePublicRef, mode: "text", cursor: agentWindow1.window.next_cursor }) as MaterialsReadResult;
+  assert.equal(agentWindow2.window?.next_cursor, null, "assistant reads window 2 of large.txt");
+  assert.ok(
+    seenChecks.slice(checksBeforeWindow, checksAfterWindow1).filter(req => req.resourcePath === join(folder, "large.txt")).length >= 2,
+    "initial windowed read passes resolved resourcePath to UPS on both readFile and readWorkspaceWindow",
+  );
+  assert.ok(
+    seenChecks.slice(checksAfterWindow1).some(req => req.resourcePath === join(folder, "large.txt")),
+    "cursor-resumed window read passes resolved resourcePath to UPS directly",
+  );
+
+  // 4. `materials.origins` (`checkWorkspaceFile`) refuses credential paths for plugins (returning null, leaking neither existence nor hash).
+  const pluginOrigins = await client.invoke(asPlugin, materialOriginActions.read, {
+    items: [
+      { ref: envMaterialRef },
+      { ref: { subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id: workspaceFileSubjectId(workspace.workspace_id, [".ssh", "id_rsa"]) }, pin: { mode: "current" as const, read_revision: "size:0" } } },
+    ],
+  }) as { items: Array<{ origin: unknown }> };
+  assert.deepEqual(pluginOrigins.items, [{ origin: null }, { origin: null }]);
+
+  // 5. `artifacts.references.open` (`readProjectReference`) also refuses credential paths for all non-direct-human callers.
+  for (const [label, caller] of [["assistant", asAssistant], ["workflow", asWorkflow], ["mcp", asMcp], ["plugin", asPlugin]] as const) {
+    await assert.rejects(
+      client.invoke(caller, projectReferenceAction, { reference: "project://.env" }),
+      isC03Forbidden,
+      `${label} artifacts.references.open on project://.env must be C-03 refused`,
+    );
+    await assert.rejects(
+      client.invoke(caller, projectReferenceAction, { reference: "project://.ssh/id_rsa" }),
+      isC03Forbidden,
+      `${label} artifacts.references.open on project://.ssh/id_rsa must be C-03 refused`,
+    );
+  }
+
+  // 6. Verify resolved real paths actually flowed through UPS `check({ resourcePath })`.
+  const checkedPaths = new Set(seenChecks.map(req => req.resourcePath).filter((value): value is string => value !== undefined));
+  for (const expectedPath of [
+    join(folder, ".env"),
+    join(folder, ".env.local"),
+    join(folder, ".env.production"),
+    join(folder, ".ssh"),
+    join(folder, ".ssh", "id_rsa"),
+    join(folder, ".netrc"),
+    join(folder, ".git-credentials"),
+    join(folder, "id_ed25519"),
+  ]) {
+    assert.ok(checkedPaths.has(expectedPath), `UPS received resolved resourcePath ${expectedPath}`);
   }
 });

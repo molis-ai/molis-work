@@ -171,23 +171,38 @@ test("WLN-39 attention.waiting.read counts what waits on the person once per obj
   await assert.rejects(client.invoke(person(a.project_id, ["homebg:read"]), mainlineActions.waiting, WINDOW), code("actions.forbidden"));
 });
 
-test("X1-09 the five-second line budget preserves the authorized provider's late result for the same window", async t => {
+test("X1-09 D8: gatherWorkEvents has no 5s wall-clock cutoff and preserves an authorized late result after caller cancellation", async t => {
   const provider = backgroundPlugin(() => ({ source: SOURCE, tasks: [] }));
   const rig = await backgroundRig(t, provider, ["Late line"]), project = rig.project("Late line");
   const caller = person(project.project_id), client = rig.host.actionClient(project);
   const views = (await client.discover(caller)).filter(view => view.provider.plugin_id === provider.definition.manifest.plugin_uuid && isWorkEventSource(view));
   assert.equal(views.length, 1); const view = views[0]!;
   const pages = pluginPagesFor(rig.home), owner = pages.refreshOwner(provider.definition.manifest.plugin_uuid, project.project_id)!.owner;
-  const entered = Promise.withResolvers<void>(), finished = Promise.withResolvers<WorkEventCollection>(), signalled = Promise.withResolvers<void>();
   const reader = new AbortController();
   t.after(() => reader.abort());
-  t.after(pages.events.subscribe(pages.events.cursor, frame => { if (frame.kind === "invalidate" && frame.partition_id === project.project_id && frame.plugin_uuid === owner.plugin_uuid && frame.topics.includes("mainline")) signalled.resolve(); }, reader.signal));
-  const sourceRead = (late: () => boolean) => pages.events.slices.read(owner, "mainline", reader.signal, view.capability_id, JSON.stringify(WINDOW), () => {},
-    () => { entered.resolve(); return finished.promise; }, late, revision => pages.events.late(owner, "mainline", reader.signal, owner.partition_id, revision));
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const first = gatherWorkEvents(caller, client, WINDOW, views, (_view, _window, _read, late) => sourceRead(late));
-  await entered.promise; t.mock.timers.tick(5000);
-  assert.equal((await first)[0]?.failure?.kind, "failed");
+
+  // 1. A slow healthy provider taking >5s (10s) completes cleanly on the first read without a wall-clock cutoff.
+  const slowEntered = Promise.withResolvers<void>(), slowFinished = Promise.withResolvers<WorkEventCollection>();
+  const slowRead = gatherWorkEvents(caller, client, WINDOW, views, (_view, _window, _read, late) =>
+    pages.events.slices.read(owner, "mainline", reader.signal, view.capability_id, JSON.stringify({ ...WINDOW, now: "2026-11-14T10:00:01.000Z" }), () => {},
+      () => { slowEntered.resolve(); return slowFinished.promise; }, late, revision => pages.events.late(owner, "mainline", reader.signal, owner.partition_id, revision)));
+  await slowEntered.promise;
+  t.mock.timers.tick(10_000);
+  slowFinished.resolve({ source: SOURCE, events: [], revision: "slow-line-1" });
+  const slowAnswers = await slowRead;
+  assert.deepEqual(slowAnswers.map(answer => [answer.failure, answer.revision]), [[undefined, "slow-line-1"]]);
+
+  // 2. When the caller explicitly cancels while the provider finishes, the authorized late result is still preserved via slice cache + invalidate.
+  const entered = Promise.withResolvers<void>(), finished = Promise.withResolvers<WorkEventCollection>(), signalled = Promise.withResolvers<void>();
+  t.after(pages.events.subscribe(pages.events.cursor, frame => { if (frame.kind === "invalidate" && frame.partition_id === project.project_id && frame.plugin_uuid === owner.plugin_uuid && frame.topics.includes("mainline")) signalled.resolve(); }, reader.signal));
+  const cancel = new AbortController();
+  const cancelledRead = gatherWorkEvents({ ...caller, signal: cancel.signal }, client, WINDOW, views, (_view, _window, _read, late) =>
+    pages.events.slices.read(owner, "mainline", reader.signal, view.capability_id, JSON.stringify(WINDOW), () => {},
+      () => { entered.resolve(); return finished.promise; }, late, revision => pages.events.late(owner, "mainline", reader.signal, owner.partition_id, revision)));
+  await entered.promise;
+  cancel.abort(new Error("line read cancelled"));
+  await assert.rejects(cancelledRead, /line read cancelled/);
   finished.resolve({ source: SOURCE, events: [], revision: "line-1" }); await signalled.promise;
   const restored = await gatherWorkEvents(caller, client, WINDOW, views, () => pages.events.slices.read(owner, "mainline", reader.signal,
     view.capability_id, JSON.stringify(WINDOW), () => {}, () => assert.fail("the late answer is reused"), () => false, () => assert.fail("already delivered")));

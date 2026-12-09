@@ -27,7 +27,7 @@ const DONE = { status: "done", questions: [
 ] };
 
 /** Either reply, read without narrowing: each test knows which one it expects. */
-type Drafted = { status: string; interaction: { interaction_id: string; why: string; questions: AgentQuestion[] }; form: FormRecord };
+type Drafted = { status: string; interaction: { interaction_id: string; why: string; questions: AgentQuestion[] }; form: FormRecord; raw_reply?: string };
 
 async function fixture(t: import("node:test").TestContext, replies: unknown[], refuseNotice = false) {
   const home = await mkdtemp(join(tmpdir(), "form-draft-"));
@@ -109,12 +109,23 @@ test("AC-26 BP form drafted questions kept: a second follow-up after an answer i
 });
 
 test("AC-26 BP form drafted questions kept: a reply with nothing Form can hold writes nothing", async t => {
-  for (const reply of ["随便写的文字", { status: "done", questions: [] }, { status: "done", questions: [{}, null] },
+  for (const reply of ["   ", { status: "done", questions: [] }, { status: "done", questions: [{}, null] },
     { status: "needs_input", questions: [{ prompt: "问什么？", options: [] }] }, { status: "maybe" }]) {
     const f = await fixture(t, [reply]);
     await assert.rejects(f.call({}), (error: { code?: string }) => error.code === "form.invalid", JSON.stringify(reply));
     assert.equal(f.forms.get(f.form.id).questions.length, 0);
   }
+});
+
+test("P1-07 non-JSON model reply preserves raw reply text as an editable draft instead of discarding paid AI output", async t => {
+  const rawText = "1. 你最常用的功能是什么？\n2. 还有哪些建议？";
+  const f = await fixture(t, ["  " + rawText + "  "]);
+  const done = await f.call({});
+  assert.equal(done.status, "done");
+  assert.equal(done.raw_reply, rawText);
+  assert.equal(done.form.questions.length, 1);
+  assert.deepEqual([done.form.questions[0]!.type, done.form.questions[0]!.title, done.form.questions[0]!.required], ["text", rawText, false]);
+  assert.equal(f.forms.get(f.form.id).questions[0]!.title, rawText, "persisted on the form for editing");
 });
 
 test("BP form drafted questions kept: valid questions are kept as written, and one Form cannot hold becomes a text question to finish", async t => {

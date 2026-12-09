@@ -4,6 +4,7 @@ import { renderAppearanceSettingsDocument, type AppearanceSettingsModel } from "
 import { withSettingsHelp } from "./settings-help-topics.js";
 import { createProjectSettingsFolds, type ProjectSettingsFoldProject } from "./project-settings-folds.js";
 import { groupedGlobalSettingsSections } from "./settings-sections.js";
+import type { DynamicPluginSettingsNavItem } from "./settings-view.js";
 import { PLATFORM_PROJECT_SETTINGS_REGISTRY } from "./platform-settings-registry.js";
 
 export interface SettingsDirectoryPrimitives {
@@ -61,14 +62,18 @@ export function renderSettingsNav(
   });
 }
 
-export function renderSettingsDirectorySection(primitives: SettingsDirectoryPrimitives, shown?: readonly string[]): string {
+export function renderSettingsDirectorySection(
+  primitives: SettingsDirectoryPrimitives,
+  shown?: readonly string[],
+  dynamicPlugins: readonly DynamicPluginSettingsNavItem[] = [],
+): string {
   const { icon } = primitives;
   return `<section class="plugin-section is-expanded" data-plugin-section="settings" data-plugin-expanded="true" hidden>
     <div class="immersive-plugin-link" aria-hidden="true">${icon("settings")}<span>${uiText("workbench.settings-directory.settings")}</span></div>
     <div class="plugin-section-body">
       <div class="mw-toggle-group settings-scope-switch settings-scope-switch--drawer" role="group" aria-label="${uiText("workbench.settings-navigation.scope-switch")}"><button class="mw-toggle is-current" type="button" data-directory-open="settings" aria-pressed="true">${uiText("workbench.settings-navigation.scope-global")}</button><button class="mw-toggle" type="button" data-directory-open="project-settings" aria-pressed="false">${uiText("workbench.settings-navigation.scope-project")}</button></div>
       <div class="settings-nav-filter settings-nav-filter--drawer"><input class="mw-input" type="search" data-settings-nav-filter placeholder="${uiText("workbench.settings-navigation.filter-settings")}" aria-label="${uiText("workbench.settings-navigation.filter-settings")}" autocomplete="off"></div>
-      ${renderSettingsNav(primitives, groupedGlobalSettingsSections(shown), "appearance", "workbench.settings-directory.system-settings", "settings")}
+      ${renderSettingsNav(primitives, groupedGlobalSettingsSections(shown, dynamicPlugins), "appearance", "workbench.settings-directory.system-settings", "settings")}
       <p class="settings-nav-empty" data-settings-nav-empty hidden>${uiText("workbench.settings-navigation.no-matching-settings")}</p>
     </div>
   </section>`;

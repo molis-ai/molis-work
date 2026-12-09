@@ -222,14 +222,14 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
     reference: v1Gated.reference, choice_id: "accept_all", request_key: "gated-v1-accept-all",
   });
 
-  // Re-deliver v2 touching r2 only: r1 retains `person_accepted` pointing to v1's ReviewReference; r2's acceptance is invalidated.
+  // Re-deliver v2 touching r2 only: r1 retains `person_decision` pointing to v1's ReviewReference; r2's acceptance is invalidated.
   await invoke(todoPerson, acceptanceActions.deliver, { subject: gatedSubject, version: "v2", touches: ["r2"], summary: "重做 r2" });
   const v2Gated = await env.web.post<ReviewRequest>(`${approvalsPrefix}/request`, gatedLookup);
-  assert.deepEqual(v2Gated.requirements.find(req => req.id === "r1")?.evidence.find(ev => ev.tier === "person_accepted")?.decision, {
+  assert.deepEqual(v2Gated.requirements.find(req => req.id === "r1")?.evidence.find(ev => ev.kind === "person_decision")?.decision, {
     reference: v1Gated.reference,
     decision_id: v1Committed.record.decision_id,
   });
-  assert.equal(v2Gated.requirements.find(req => req.id === "r2")?.evidence.some(ev => ev.tier === "person_accepted"), false);
+  assert.equal(v2Gated.requirements.find(req => req.id === "r2")?.evidence.some(ev => ev.kind === "person_decision"), false);
   assert.deepEqual(v2Gated.choices.filter(choice => choice.availability.available).map(choice => choice.id), ["accept_all", "accept:r2"]);
 
   // Decision 70: past `expires_at` does not auto-expire or disable review choices on Web or management MCP.
@@ -427,6 +427,13 @@ test("D-35 EVD-14 EVD-41 EVD-42: real AgentHost checks cited command/artifact ev
     reports: [{ requirement_id: "r-machine", verdict: "supports", checked: { version: "v1" }, method: "test", observed: "fail", evidence: [{ kind: "command_receipt", run_id: "r-made", call_id: "c-fail" }] }],
   });
   assert.deepEqual([failedCmd.requirements[0]!.check?.gap, failedCmd.requirements[0]!.verified], ["check_failed", false]);
+  const failedReview = await call(person(a.project_id), acceptanceActions.review, { request_id: acceptanceRequestId(SUBJECT) }) as { request: ReviewRequest };
+  const failedEv = failedReview.request.requirements.find(req => req.id === "r-machine")?.evidence.find(ev => ev.kind === "check");
+  assert.ok(failedEv && !("tier" in failedEv));
+  assert.deepEqual(
+    { reported_by: failedEv.reported_by, method: failedEv.method, verdict: failedEv.verdict, gap: failedEv.gap, command_receipts: failedEv.command_receipts },
+    { reported_by: worker().actor_id, method: "test", verdict: "supports", gap: "check_failed", command_receipts: [{ run_id: "r-made", call_id: "c-fail" }] },
+  );
 
   const cmdOk = await call(worker(), acceptanceActions.report, {
     subject: SUBJECT,
@@ -450,5 +457,19 @@ test("D-35 EVD-14 EVD-41 EVD-42: real AgentHost checks cited command/artifact ev
   });
   assert.equal("tier" in (artOk.requirements[1]!.check ?? {}), false);
   assert.deepEqual([artOk.requirements[1]!.check?.gap, artOk.requirements[1]!.verified, artOk.requirements[1]!.satisfied], [null, true, true]);
+
+  // P1-31 / data-09: ReviewEvidence reports truthful check facts and distinguishes platform command receipts without grading tiers.
+  const reviewAfter = await call(person(a.project_id), acceptanceActions.review, { request_id: acceptanceRequestId(SUBJECT) }) as { request: ReviewRequest };
+  const cmdEv = reviewAfter.request.requirements.find(req => req.id === "r-machine")?.evidence.find(ev => ev.kind === "check");
+  const artEv = reviewAfter.request.requirements.find(req => req.id === "r-peer")?.evidence.find(ev => ev.kind === "check");
+  assert.ok(cmdEv && artEv && !("tier" in cmdEv) && !("tier" in artEv));
+  assert.deepEqual(
+    { reported_by: cmdEv.reported_by, method: cmdEv.method, verdict: cmdEv.verdict, gap: cmdEv.gap, command_receipts: cmdEv.command_receipts },
+    { reported_by: worker().actor_id, method: "test", verdict: "supports", gap: null, command_receipts: [{ run_id: "r-made", call_id: "c-pass" }] },
+  );
+  assert.deepEqual(
+    { reported_by: artEv.reported_by, method: artEv.method, verdict: artEv.verdict, gap: artEv.gap, command_receipts: artEv.command_receipts },
+    { reported_by: reviewer().actor_id, method: "review", verdict: "supports", gap: null, command_receipts: undefined },
+  );
 });
 

@@ -25,6 +25,7 @@ import { join } from "node:path";
 import { actionPermission, AssistantStore, charactersProvider, connectorAccountActionProvider, pluginReachesPersonalSpace, recordInstallConsent, requireConnectionForCaller, connectionEffectGuard, SkillAuthoringService, withConnectorConnections, webSearchActions, connectorCliActions, connectorLocalActions, connectorManagementActions, connectorRecordActions, createHostPermissions, createMolisWorkLocalHost, hostBoardPermission, hostEnabledPlugins, hostPermissionAnswers, molisWorkHostProjectReference, recordShippedEnabledConsentAtHome, seedDemoBoard, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
 import { charactersActions, openCharacters } from "@molis-ai/molis-work-module-characters";
 import { homePermissionServiceFor } from "../apps/local-host/dist/permission-host.js";
+import { notePageCommand } from "../apps/local-host/dist/plugin-page-commands.js";
 
 const at = "2026-11-14T09:00:00.000Z";
 const person = { actor_id: "actual-person", source: { kind: "person", actor_id: "actual-person",
@@ -1554,8 +1555,8 @@ test("113 P3c C-05 C-09 C-11: Skill & Character 'who can modify' goes solely thr
         publisher: { publisher_id: "molis-home", display_name: "local" },
         ui: { display_name: "我的技能", description: "" },
         methods: [
-          { skill_id: skillId, version: 1, name: "周报", summary: "写周报", tools: [], description: "写周报时使用。", applies_to: "assistant", body: `skills/${skillId}/SKILL.md` },
-          { skill_id: otherSkillId, version: 1, name: "月报", summary: "写月报", tools: [], description: "写月报时使用。", applies_to: "assistant", body: `skills/${otherSkillId}/SKILL.md` },
+          { skill_id: skillId, name: "周报", summary: "写周报", tools: [], description: "写周报时使用。", applies_to: "assistant", body: `skills/${skillId}/SKILL.md` },
+          { skill_id: otherSkillId, name: "月报", summary: "写月报", tools: [], description: "写月报时使用。", applies_to: "assistant", body: `skills/${otherSkillId}/SKILL.md` },
         ],
       } as never,
       agentBodies: [
@@ -1773,6 +1774,112 @@ test("U-01 rollback: Feed private-account reads require explicit feed:read permi
   for (const def of sampleReads) {
     assert.equal(permits(callerOf(pluginWith), def, feedProvider), true, `${def.capability_id} allowed with feed:read`);
   }
+});
+
+test("P1-03 U-01 S-15 S-43: delegated and page-initiated Feed reads enforce explicit feed:read across every plugin in the chain", async t => {
+  const home = hostHome(t);
+  const pluginWithout = "11111111-2222-4333-8444-555555555556";
+  const pluginWith = "66666666-7777-4888-8999-aaaaaaaaaaab";
+  const feedUuid = feedManifest.plugin_uuid;
+  let withGrants: readonly string[] = ["actions:delegate", "feed:read"];
+  const enabled: HostEnabledPlugins = {
+    partition: id => id === "p1" ? [{
+      enabledPluginIds: () => [pluginWithout, pluginWith, feedUuid],
+      manifest: pid => ({
+        permissions: pid === pluginWith
+          ? [{ permission: "actions:delegate", reason: "Delegate" }, { permission: "feed:read", reason: "Read feed items" }]
+          : [{ permission: "actions:delegate", reason: "Delegate" }],
+      }),
+      grantsOf: pid => pid === pluginWith ? withGrants : ["actions:delegate"],
+    }] : [],
+    home: () => undefined,
+  };
+  const { service, close } = createHostPermissions(home, enabled);
+  t.after(close);
+  const permits = actionPermission(() => service);
+  const actionService = new ActionService(undefined, { pluginPermits: permits });
+  const feedRead = feedManifest.actions!.find(def => def.capability_id === "feed.content.read")!;
+  const feedList = feedManifest.actions!.find(def => def.capability_id === "feed.content.list")!;
+  const feedMarkRead = feedManifest.actions!.find(def => def.capability_id === "feed.items.read")!;
+  assert.ok(feedRead && feedList && feedMarkRead, "feedManifest exposes content.read, content.list, and items.read");
+  const feedProvider: ActionProvider = { provider_id: feedUuid, plugin_id: feedUuid, project_id: "p1", title: "Feed", kind: "plugin" };
+  let ran = 0;
+  t.after(actionService.registerProvider({
+    provider: feedProvider,
+    definitions: [feedRead, feedList, feedMarkRead],
+    handlers: [feedRead, feedList, feedMarkRead].map(def => ({ ...def, handle: async () => { ran++; return { ok: true }; } })),
+  }));
+
+  const humanBase: ActionCallContext = {
+    actor_id: "local-person", project_id: "p1", audience: "workflow",
+    principal: { kind: "human", entry: "workbench" }, permissions: ["feed:read", "feed:write", "evidence:read"],
+  };
+  const pageCaller = (delegatedBy: string, messageRef: string): ActionCallContext => ({
+    ...humanBase, delegated_by: delegatedBy,
+    user_action: { source: "web", conversation_ref: "web:p1", message_ref: messageRef },
+  });
+
+  // 1. Page-initiated delegated Feed read (and local_write with feed:read) from a plugin holding only `actions:delegate` is REFUSED.
+  const withoutRef = "page-msg-without";
+  const unnoteWithout = notePageCommand(withoutRef, pluginWithout);
+  t.after(unnoteWithout);
+  const pageWithout = pageCaller(pluginWithout, withoutRef);
+  for (const def of [feedRead, feedList, feedMarkRead]) {
+    assert.equal(permits(pageWithout, def, feedProvider), false, `page-delegated ${def.capability_id} denied without feed:read`);
+    await assert.rejects(
+      actionService.invoke(pageWithout, { capability_id: def.capability_id, provider_id: feedUuid }, def === feedList ? {} : { item_id: "item-1" }),
+      { code: "actions.plugin_permission" },
+    );
+  }
+  assert.equal(ran, 0, "no Feed handler ran when page-delegating plugin lacked feed:read");
+
+  // 2. Non-page delegated Feed read (`delegated_by` without `notePageCommand`) is also REFUSED when the delegator lacks `feed:read`.
+  const nonPageWithout: ActionCallContext = { ...humanBase, delegated_by: pluginWithout };
+  assert.equal(permits(nonPageWithout, feedRead, feedProvider), false);
+  await assert.rejects(
+    actionService.invoke(nonPageWithout, { capability_id: feedRead.capability_id, provider_id: feedUuid }, { item_id: "item-1" }),
+    { code: "actions.plugin_permission" },
+  );
+  assert.equal(ran, 0);
+
+  // 3. Chained narrowing (C-11): a plugin holding `feed:read` cannot lend it to an outer plugin (`enclosing_plugins` or `pagePlugin`) lacking `feed:read`.
+  const chainedOwn: ActionCallContext = {
+    actor_id: `plugin:${pluginWith}`, project_id: "p1", audience: "plugin",
+    principal: { kind: "plugin", plugin_uuid: pluginWith }, permissions: ["feed:read"],
+    enclosing_plugins: [pluginWithout],
+  };
+  assert.equal(permits(chainedOwn, feedRead, feedProvider), false, "outer enclosing plugin without feed:read narrows inner plugin holding feed:read");
+  const pageCross = pageCaller(pluginWith, withoutRef);
+  assert.equal(permits(pageCross, feedRead, feedProvider), false, "pagePlugin without feed:read narrows delegated_by plugin holding feed:read");
+  await assert.rejects(
+    actionService.invoke(pageCross, { capability_id: feedRead.capability_id, provider_id: feedUuid }, { item_id: "item-1" }),
+    { code: "actions.plugin_permission" },
+  );
+  assert.equal(ran, 0);
+
+  // 4. Page-initiated and non-page delegated Feed reads SUCCEED when the plugin explicitly declares & holds `feed:read`.
+  const withRef = "page-msg-with";
+  const unnoteWith = notePageCommand(withRef, pluginWith);
+  t.after(unnoteWith);
+  const pageWith = pageCaller(pluginWith, withRef);
+  assert.equal(permits(pageWith, feedRead, feedProvider), true);
+  assert.equal(permits(pageWith, feedList, feedProvider), true);
+  await actionService.invoke(pageWith, { capability_id: feedRead.capability_id, provider_id: feedUuid }, { item_id: "item-1" });
+  await actionService.invoke({ ...humanBase, delegated_by: pluginWith }, { capability_id: feedList.capability_id, provider_id: feedUuid }, {});
+  assert.equal(ran, 2);
+
+  // 5. Direct human call (no plugin in chain) continues to succeed unaffected.
+  await actionService.invoke({ ...humanBase, audience: "user" }, { capability_id: feedRead.capability_id, provider_id: feedUuid }, { item_id: "item-1" });
+  assert.equal(ran, 3);
+
+  // 6. Revoking `feed:read` from `pluginWith` immediately refuses page-delegated Feed reads (C-09).
+  withGrants = ["actions:delegate"];
+  assert.equal(permits(pageWith, feedRead, feedProvider), false);
+  await assert.rejects(
+    actionService.invoke(pageWith, { capability_id: feedRead.capability_id, provider_id: feedUuid }, { item_id: "item-1" }),
+    { code: "actions.plugin_permission" },
+  );
+  assert.equal(ran, 3);
 });
 
 test("P1-06: same-partition enabled plugin reaches another plugin's Scene via UPS scope_default without declaring its permission string", async t => {

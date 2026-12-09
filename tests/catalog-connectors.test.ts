@@ -29,6 +29,7 @@ test("every catalog connector has a valid Integration Manifest and identity URL"
     assert.equal(parsed.kind, "integration");
     if (spec.id === "loom") assert.equal(spec.source_available, false);
     else assert.ok(text(spec.token_label).trim().length > 0, spec.id);
+    if (["feishu", "lark", "wechat", "bitbucket"].includes(spec.id)) assert.equal(spec.source_available, false, spec.id);
     assert.ok(text(spec.inbound).trim().length > 0, spec.id);
     assert.ok(spec.setup_links.length > 0, spec.id);
     const urls = new Set<string>();
@@ -232,36 +233,32 @@ test("Google Drive file list encodes the orderBy space", async () => {
   assert.equal(synced.items[0]?.title, "规格.docx");
 });
 
-test("enterprise WeChat exchanges corpid:secret then lists departments", async () => {
+test("enterprise WeChat exchanges corpid:secret for identity whoami and reports no REST feed", async () => {
   const urls: string[] = [];
-  const provider = createCatalogProvider({
+  const fetchImpl = async (input: RequestInfo | URL) => {
+    const url = String(input);
+    urls.push(url);
+    if (url.includes("/cgi-bin/gettoken")) {
+      return new Response(JSON.stringify({ errcode: 0, access_token: "wecom-access" }), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }
+    assert.match(url, /access_token=wecom-access/);
+    return new Response(JSON.stringify({ errcode: 0, ip_list: ["1.1.1.1"] }), {
+      status: 200,
+      headers: { "content-type": "application/json" },
+    });
+  };
+  const whoami = await catalogWhoami({
     connectorId: "wechat",
     token: "wwcorpid:corpsecret",
-    fetchImpl: async (input) => {
-      const url = String(input);
-      urls.push(url);
-      if (url.includes("/cgi-bin/gettoken")) {
-        return new Response(JSON.stringify({ errcode: 0, access_token: "wecom-access" }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        });
-      }
-      if (url.includes("/cgi-bin/get_api_domain_ip")) {
-        return new Response(JSON.stringify({ errcode: 0, ip_list: ["1.1.1.1"] }), {
-          status: 200,
-          headers: { "content-type": "application/json" },
-        });
-      }
-      assert.match(url, /access_token=wecom-access/);
-      return new Response(JSON.stringify({
-        errcode: 0,
-        department: [{ id: 1, name: "产品" }],
-      }), { status: 200, headers: { "content-type": "application/json" } });
-    },
+    fetchImpl,
   });
-  const synced = await provider.sync({ cursor: {} }, connectorControl());
-  assert.equal(synced.ok, true);
-  if (!synced.ok) throw new Error("expected live sync");
-  assert.equal(synced.items[0]?.title, "产品");
+  assert.equal(whoami.ok, true);
+  if (whoami.ok) assert.equal(whoami.login, "wwcorpid");
   assert.equal(urls.filter((url) => url.includes("/cgi-bin/gettoken")).length, 1);
+  const synced = await createCatalogProvider({ connectorId: "wechat", token: "wwcorpid:corpsecret", fetchImpl }).sync({ cursor: {} }, connectorControl());
+  assert.equal(synced.ok, false);
+  if (!synced.ok) assert.equal(synced.failure, "configuration");
 });

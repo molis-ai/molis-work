@@ -59,7 +59,10 @@ test("ISSUE-50 one bounded model call names a page draft and saves it once: the 
   const order: string[] = [];
   fake.onValidate(() => order.push(`validate:${count()}`));
   const result = await drafts.name(draft_id, { ...caller, beforeEffect: async () => { order.push("beforeEffect"); } }, fake.client);
-  assert.equal(result.status, "saved"); const saved = (result as { issue: Issue }).issue;
+  assert.equal(result.status, "saved");
+  const { creation_token: createdToken, ...saved } = (result as { issue: Issue & { creation_token?: string } }).issue;
+  assert.equal(typeof createdToken, "string");
+  assert.ok(createdToken!.length >= 32);
   assert.deepEqual([saved.id, saved.title, saved.type, saved.description, saved.entered_via, saved.submitter_id], [draft_id, "Goals 里点保存没有反应", "bug", "  点保存没反应\n", "assistant", "owner"]);
   assert.deepEqual(store.read(draft_id).images, shots, "the screenshots are the person's, byte for byte and in order");
   assert.deepEqual(saved.context.caller, { actor_id: "owner", audience: "user" }); assert.deepEqual(saved.context.page, { ...page, provenance: "client_reported" });
@@ -70,8 +73,11 @@ test("ISSUE-50 one bounded model call names a page draft and saves it once: the 
   assert.equal(call!.prompt.instruction.prompt_id, ISSUES_NAME.prompt_id); assert.equal(call!.prompt.instruction.owner_id, ISSUES_PLUGIN_ID);
   assert.deepEqual(data(call!), { description: "  点保存没反应\n", page: "Goals · Molis", title_language: "zh", screenshots: { count: 2, attached: false } });
   assert.deepEqual({ ...call!.request, signal: undefined }, { output: "json", timeout_ms: 90_000, max_output_tokens: 4_000, signal: undefined });
-  // Naming it again finds the record; the model is not asked twice.
-  assert.deepEqual(await drafts.name(draft_id, caller, fake.client), { status: "saved", issue: saved }); assert.equal(fake.calls.length, 1); assert.equal(count(), 1);
+  // Naming it again finds the record without re-issuing creation_token; the model is not asked twice.
+  const replayed = await drafts.name(draft_id, caller, fake.client);
+  assert.deepEqual(replayed, { status: "saved", issue: saved });
+  assert.equal(replayed.status === "saved" ? replayed.issue.creation_token : null, undefined);
+  assert.equal(fake.calls.length, 1); assert.equal(count(), 1);
 });
 
 test("ISSUE-50 screenshots go to the model unless the model in use is marked as not reading images (an unmarked one gets them, decision 51); the words alone still go on without them", async t => {
@@ -190,15 +196,19 @@ test("ISSUE-50 a draft saved by hand while the model was answering is the result
   const late = model(async () => { asked.resolve(); await waiting.promise; return { status: "named", title: "切换页面后输入丢失", type: "bug" }; });
   const pending = drafts.name(draft_id, caller, late.client);
   await asked.promise;
-  const byHand = await drafts.capture({ draft_id, title: "我自己起的标题", type: "experience" }, caller);
+  const { creation_token: byHandToken, ...byHand } = await drafts.capture({ draft_id, title: "我自己起的标题", type: "experience" }, caller);
+  assert.equal(typeof byHandToken, "string");
   waiting.resolve();
-  assert.deepEqual(await pending, { status: "saved", issue: byHand });
+  const namedReplay = await pending;
+  assert.deepEqual(namedReplay, { status: "saved", issue: byHand });
+  assert.equal(namedReplay.status === "saved" ? namedReplay.issue.creation_token : null, undefined, "concurrent replay returns no creation_token");
   assert.deepEqual([byHand.title, byHand.entered_via], ["我自己起的标题", "manual"]); assert.equal(count(), 1);
 });
 
 test("ISSUE-51 suggesting a name for a saved record's edit writes nothing", async t => {
   const { store, count } = await issues(t);
-  const original = await store.create({ title: "旧标题", type: "feature", description: "原来的说明" }, caller);
+  const { creation_token: _origToken, ...original } = await store.create({ title: "旧标题", type: "feature", description: "原来的说明" }, caller);
+  assert.equal(typeof _origToken, "string");
   const fake = model(() => ({ status: "named", title: "补充后点保存没有反应", type: "bug" }), { available: true, vision: true });
   const suggest = issueActionHandlers(store, fake.client).find(binding => binding.capability_id === issuesActions.suggestName.capability_id)!;
   assert.deepEqual(await suggest.handle(caller, { description: "补充后保存没反应", images: [shots[0]], page: { title: "Issue" } }), { status: "named", title: "补充后点保存没有反应", type: "bug" });
@@ -225,7 +235,7 @@ test("ISSUE-52 ISSUE-53 Issue's rules are written once: the naming instruction a
   const definition = createIssuesPlugin();
   assert.deepEqual(definition.methods, issuesSkills);
   assert.deepEqual(definition.instructions?.map(prompt => `${prompt.owner_id}/${prompt.prompt_id}@${prompt.version}`), [`${ISSUES_PLUGIN_ID}/issues.name@4`]);
-  assert.equal(method!.version, 3);
+  assert.equal("version" in method!, false, "Skills are versionless");
   for (const word of ["change-reversible", "change-capability", "read-capability", "find-capabilities", "suggest-action", "ask-user", "录入草稿", "待整理记录"]) assert.ok(!method!.body.includes(word), word);
   assert.ok(method!.body.includes("issues.create"));
 });

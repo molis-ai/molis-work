@@ -94,7 +94,7 @@ export type DispatchControl = ReviewDecisionControl & { readonly mcp?: McpDispat
 export type DispatchGuards = AsyncLocalStorage<DispatchControl>;
 export type CommandEvent = Extract<ModelEvent, { type: "command-receipt" }>;
 /** The kinds of ending a round's stop check holds once each. */
-export type HeldKind = "memory" | "written" | "button" | "ids" | "saved" | "announce";
+export type HeldKind = "memory" | "button" | "saved" | "announce";
 
 // This resource combines base/role/Character/project instructions, selected
 // methods and recovery context. The SDK default is for one instruction file;

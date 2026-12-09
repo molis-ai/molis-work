@@ -20,7 +20,13 @@ export function renderFilePreviewHtml(file: FilePreviewContent, primitives: { es
     return `<p class="file-preview-note">${primitives.text("workbench.file-preview.kind-file-can-t-be-previewed-here-download")}（${esc(type)}）</p>`;
   }
   if (/markdown/u.test(type)) return truncated + markdown(file.data, esc);
-  if (type === "text/csv") return truncated + table(file.data, esc);
+  if (type === "text/csv") {
+    const rendered = table(file.data, esc);
+    const notice = file.truncated || rendered.omitted > 0
+      ? `<p class="file-preview-truncated"${rendered.omitted > 0 ? ` data-omitted-rows="${rendered.omitted}"` : ""}>${primitives.text("workbench.file-preview.only-beginning-shown")}</p>`
+      : "";
+    return notice + rendered.html;
+  }
   return truncated + `<pre class="file-preview-text">${esc(file.data)}</pre>`;
 }
 
@@ -54,22 +60,36 @@ function markdown(text: string, esc: (value: string) => string): string {
   return `<div class="file-preview-markdown">${out.join("")}</div>`;
 }
 
-/** A CSV as a table, first 500 rows; quoted cells may hold commas and line breaks. */
-function table(text: string, esc: (value: string) => string): string {
+/** A CSV as a table, first 500 data rows plus exact omitted count; quoted cells may hold commas and line breaks. */
+function table(text: string, esc: (value: string) => string): { html: string; omitted: number } {
+  const maxDataRows = 500;
   const rows: string[][] = [];
-  let row: string[] = [], cell = "", quoted = false;
-  for (let index = 0; index < text.length && rows.length < 501; index++) {
+  let row: string[] = [], cell = "", quoted = false, totalRows = 0;
+  const finishRow = () => {
+    totalRows++;
+    if (rows.length <= maxDataRows) rows.push(row);
+    row = [];
+    cell = "";
+  };
+  for (let index = 0; index < text.length; index++) {
     const c = text[index]!;
     if (quoted) { if (c === '"' && text[index + 1] === '"') { cell += '"'; index++; } else if (c === '"') quoted = false; else cell += c; continue; }
     if (c === '"') quoted = true;
-    else if (c === ",") { row.push(cell); cell = ""; }
-    else if (c === "\n" || c === "\r") { if (c === "\r" && text[index + 1] === "\n") index++; row.push(cell); rows.push(row); row = []; cell = ""; }
-    else cell += c;
+    else if (c === ",") { if (rows.length <= maxDataRows) row.push(cell); cell = ""; }
+    else if (c === "\n" || c === "\r") { if (c === "\r" && text[index + 1] === "\n") index++; if (rows.length <= maxDataRows) row.push(cell); finishRow(); }
+    else if (rows.length <= maxDataRows) cell += c;
+    else if (c !== " " && c !== "\t") cell = "1";
   }
-  if (cell || row.length) { row.push(cell); rows.push(row); }
+  if (cell || row.length) { if (rows.length <= maxDataRows) row.push(cell); finishRow(); }
   const [header = [], ...rest] = rows;
-  return `<div class="file-preview-table"><table><thead><tr>${header.map(value => `<th>${esc(value)}</th>`).join("")}</tr></thead><tbody>${
-    rest.slice(0, 500).map(cells => `<tr>${cells.map(value => `<td>${esc(value)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+  const shown = rest.slice(0, maxDataRows);
+  const dataRowCount = Math.max(0, totalRows - 1);
+  const omitted = Math.max(0, dataRowCount - shown.length);
+  return {
+    omitted,
+    html: `<div class="file-preview-table"${omitted > 0 ? ` data-omitted-rows="${omitted}"` : ""}><table><thead><tr>${header.map(value => `<th>${esc(value)}</th>`).join("")}</tr></thead><tbody>${
+      shown.map(cells => `<tr>${cells.map(value => `<td>${esc(value)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`,
+  };
 }
 
 export const FILE_PREVIEW_STYLES = `

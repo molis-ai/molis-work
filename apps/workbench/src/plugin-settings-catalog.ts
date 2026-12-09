@@ -1,10 +1,13 @@
 import type { ProjectPluginId } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiContributionDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pluginTextOwner, resolveManifestText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { registeredIconNames } from "@molis-ai/molis-work-design-system";
 import { viewContributionId } from "./declared-stages.js";
 import { builtinPluginDirectory, settingsEntries } from "./plugin-catalog.js";
+import type { PluginDirectory } from "./plugin-directory.js";
+import type { DynamicPluginSettingsNavItem } from "./settings-view.js";
 import { SHIPPED_WORKBENCH_PARTS } from "./host-surfaces.js";
 import { isHostGlobalSettingsSection } from "./platform-settings-registry.js";
 import { listWorkbenchUiContributions, WORKBENCH_UI_SLOTS } from "./ui-composition.js";
@@ -39,20 +42,77 @@ function declaredSettingsIcons(): ReadonlyMap<string, PluginIconName> {
   return settingsIcons;
 }
 
+export interface ManifestSettingsViewDescriptor {
+  readonly section_id: string;
+  readonly view_id: string;
+  readonly contribution_id: string;
+  readonly plugin_id: string;
+  readonly label: string;
+  readonly icon: PluginIconName;
+  readonly order?: number;
+  readonly settings_runtimes: boolean;
+  readonly settings_data_action?: ActionDefinition;
+  readonly address: { readonly query: string; readonly hash: string };
+}
+
+/**
+ * Derives settings view descriptors directly from any plugin's runtime Manifest (`ui.views` with `slot: "settings"`),
+ * shared across built-in registrations and externally installed packages (host-02).
+ */
+export function manifestSettingsViews(
+  manifest: PluginManifest,
+  options?: { readonly resolveText?: Parameters<typeof resolveManifestText>[3] },
+): ManifestSettingsViewDescriptor[] {
+  const views = (manifest.ui?.views ?? []).filter(view => view.slot === "settings");
+  if (!views.length) return [];
+  const known = new Set<string>(registeredIconNames());
+  const owner = pluginTextOwner(manifest);
+  const multiple = views.length > 1;
+  return views.flatMap(view => {
+    const section_id = multiple ? `${manifest.plugin_uuid}~${view.view_id}` : manifest.plugin_uuid;
+    if (isHostGlobalSettingsSection(section_id)) return [];
+    const contribution_id = viewContributionId(manifest, view);
+    const label = view.title_text !== undefined
+      ? resolveManifestText(owner, view.title, view.title_text, options?.resolveText)
+      : view.title;
+    const icon: PluginIconName = typeof view.icon === "string" && known.has(view.icon)
+      ? view.icon as PluginIconName
+      : "settings";
+    const declaredAction = view.settings_data?.action;
+    const settings_data_action = declaredAction
+      ? manifest.actions?.find(item => item.capability_id === declaredAction)
+      : undefined;
+    const address = {
+      query: (view.settings_address?.query ?? []).join(" "),
+      hash: (view.settings_address?.hash ?? []).join(" "),
+    };
+    return [{
+      section_id,
+      view_id: view.view_id,
+      contribution_id,
+      plugin_id: manifest.plugin_uuid,
+      label,
+      icon,
+      ...(Number.isFinite(view.order) ? { order: view.order } : {}),
+      settings_runtimes: view.settings_runtimes === true,
+      ...(settings_data_action ? { settings_data_action } : {}),
+      address,
+    }];
+  });
+}
+
 /**
  * A settings page's declared inputs, keyed by its view's contribution: its own read action and whether it needs the runtime list.
  * The SDK checks both declarations. The Host does not infer either dependency from the plugin's name or from the other input.
  */
 let settingsInputs: ReadonlyMap<string, { action?: ActionDefinition; runtimes: boolean; address: { query: string; hash: string } }> | undefined;
 function declaredSettingsInputs(): NonNullable<typeof settingsInputs> {
-  settingsInputs ??= new Map(SHIPPED_WORKBENCH_PARTS.flatMap(entry => (entry.manifest.ui?.views ?? []).flatMap(view => {
-    if (view.slot !== "settings") return [];
-    const declared = view.settings_data?.action;
-    const action = declared ? entry.manifest.actions?.find(item => item.capability_id === declared) : undefined;
-    // The SDK checks the declaration; the row hands the lists to the shell as the space-joined strings its filter uses.
-    const address = { query: (view.settings_address?.query ?? []).join(" "), hash: (view.settings_address?.hash ?? []).join(" ") };
-    return [[viewContributionId(entry.manifest, view), { action, runtimes: view.settings_runtimes === true, address }] as const];
-  })));
+  settingsInputs ??= new Map(SHIPPED_WORKBENCH_PARTS.flatMap(entry =>
+    manifestSettingsViews(entry.manifest).map(view => [
+      view.contribution_id,
+      { action: view.settings_data_action, runtimes: view.settings_runtimes, address: view.address },
+    ] as const),
+  ));
   return settingsInputs;
 }
 
@@ -103,6 +163,35 @@ export function listPluginSettingsNavItems(shown: readonly string[] = []): Plugi
       const view = views.get(item.contribution_id);
       return { ...item, ...(Number.isFinite(view?.order) ? { order: view!.order } : {}) };
     });
+}
+
+/** Runtime `slot: "settings"` nav items projected from a page's `PluginDirectory` for non-built-in / installed plugins (host-02). */
+export function directorySettingsNavItems(
+  shown: readonly string[] = [],
+  directory: PluginDirectory = builtinPluginDirectory(),
+): DynamicPluginSettingsNavItem[] {
+  const scope = [...new Set(shown)] as ProjectPluginId[];
+  const placed = settingsEntries(scope, directory);
+  const known = new Set<string>(registeredIconNames());
+  const builtinIds = new Set(SHIPPED_WORKBENCH_PARTS.map(entry => entry.manifest.plugin_uuid));
+  const counts = new Map<string, number>();
+  for (const view of placed) {
+    if (builtinIds.has(view.plugin_id)) continue;
+    counts.set(view.plugin_id, (counts.get(view.plugin_id) ?? 0) + 1);
+  }
+  return placed.flatMap(view => {
+    if (builtinIds.has(view.plugin_id)) return [];
+    const section_id = (counts.get(view.plugin_id) ?? 0) > 1 ? `${view.plugin_id}~${view.view_id}` : view.plugin_id;
+    if (isHostGlobalSettingsSection(section_id)) return [];
+    const icon: PluginIconName = typeof view.icon === "string" && known.has(view.icon) ? view.icon as PluginIconName : "settings";
+    return [{
+      section_id,
+      plugin_id: view.plugin_id,
+      label: view.title,
+      icon,
+      ...(Number.isFinite(view.order) ? { order: view.order } : {}),
+    }];
+  });
 }
 
 export function findPluginSettingsNavItem(sectionId: string): PluginSettingsNavItem | null {

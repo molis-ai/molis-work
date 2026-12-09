@@ -181,3 +181,43 @@ test('sync file capability enforces declared paths, link refusal, separate grant
  canRead=true;canWrite=true;f.revoke();assert.throws(()=>files.read('files/kept.txt'),/REVOKED/);assert.throws(()=>files.removeFile('files/kept.txt'),/REVOKED/);
  assert.equal(readFileSync(join(f.root,'files/kept.txt'),'utf8'),'kept');
 });
+
+test('S-shelf-true-delete C-08 deleting an edited material removes all versions and frozen job inputs; sync and local GC reclaim orphaned jobs without following links or bypassing revocation',async t=>{
+ const f=fixture(t);
+ const ai=shelfTestAi();
+ const s=openShelfStore(testShelfRoot(f.home),openTestShelfFiles(f.home),{},ai,f.options);
+ const item=await s.admit({filename:'note.md',bytes:Buffer.from('v1 body')});
+ const origPath=join(s.root,item.relative_path);
+ const v2=await s.writeCopy(item.item_id,'v2 body',hashBytes(s.readFile(item.item_id).bytes));
+ const v2Path=join(s.root,v2.relative_path);
+ const v3=await s.writeCopy(item.item_id,'v3 body',hashBytes(s.readFile(item.item_id).bytes));
+ const v3Path=join(s.root,v3.relative_path);
+ const outcome=await s.runJob({recipe:'summarize',item_id:item.item_id});
+ const jobDir=join(s.root,'jobs',outcome.job.job_id);
+ assert.equal(existsSync(origPath),true);assert.equal(existsSync(v2Path),true);assert.equal(existsSync(v3Path),true);
+ assert.equal(existsSync(join(jobDir,'input',item.name)),true);
+
+ await s.deleteCopy(item.item_id);
+ assert.equal(existsSync(join(s.root,'files',item.item_id)),false,'entire files/<item_id> directory must be removed');
+ assert.equal(existsSync(jobDir),false,'associated frozen job input directory must be removed when deleting a material');
+ assert.ok(s.readFile(outcome.result!.item_id).bytes.byteLength>0,'result copy survives material deletion');
+
+ // Aged orphaned job files are reclaimed by sync maintain(), while unknown directories and symlinks stay untouched.
+ const aged=new Date(Date.now()-172800000);
+ const orphanJobInput=join(s.root,'jobs','job_orphan99_abcdef01','input');
+ mkdirSync(orphanJobInput,{recursive:true});
+ const orphanJobFile=join(orphanJobInput,'stale.md');
+ writeFileSync(orphanJobFile,'orphaned frozen copy');utimesSync(orphanJobFile,aged,aged);
+ const unknownJobDir=join(s.root,'jobs','unknown-owner');mkdirSync(unknownJobDir,{recursive:true});
+ const unknownJobFile=join(unknownJobDir,'keep.txt');writeFileSync(unknownJobFile,'unknown-job');utimesSync(unknownJobFile,aged,aged);
+ const external=join(f.home,'external-job.txt');writeFileSync(external,'outside');
+ symlinkSync(external,join(s.root,'jobs','external-link'));
+
+ s.replica().maintain!();
+ assert.equal(existsSync(orphanJobFile),false,'sync maintain must reclaim aged orphaned job files');
+ assert.equal(readFileSync(unknownJobFile,'utf8'),'unknown-job');
+ assert.equal(readFileSync(external,'utf8'),'outside');
+
+ f.revoke();
+ assert.throws(()=>s.replica().maintain!(),/REVOKED/);
+});

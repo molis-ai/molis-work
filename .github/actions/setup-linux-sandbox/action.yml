@@ -1,0 +1,35 @@
+name: Setup Linux ExtensionHost Sandbox
+description: Install bubblewrap and enable unprivileged user namespaces on Ubuntu Linux CI runners for fail-closed ExtensionHost isolation (C-03 / C-04).
+
+runs:
+  using: composite
+  steps:
+    # User-approved (2026-12-08, PR 1b / host-06, superseding 2026-12-06 #19): ExtensionHost fails closed on Linux
+    # without bwrap/unshare. Install signed bubblewrap from Ubuntu repos (with Kernel.org fallback) and lift Ubuntu 24.04's
+    # unprivileged userns restriction so bwrap --unshare-net and --tmpfs/--ro-bind C-03 masking work on ubuntu-latest.
+    - name: Install and verify bubblewrap
+      shell: bash
+      run: |
+        set -euo pipefail
+        if ! command -v bwrap >/dev/null 2>&1; then
+          if ! sudo apt-get update -qq || ! sudo apt-get install -y -qq --no-install-recommends bubblewrap; then
+            # shellcheck source=/dev/null
+            . /etc/os-release
+            bwrap_apt="$(mktemp -d /tmp/molis-bwrap-apt.XXXXXX)"
+            trap 'rm -rf "$bwrap_apt"' EXIT
+            mkdir -p "$bwrap_apt/lists/partial"
+            chmod 755 "$bwrap_apt" "$bwrap_apt/lists" "$bwrap_apt/lists/partial"
+            sudo chown _apt:root "$bwrap_apt/lists/partial"
+            printf 'deb [signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg] https://mirrors.edge.kernel.org/ubuntu %s main universe\n' \
+              "$VERSION_CODENAME" "$VERSION_CODENAME-updates" "$VERSION_CODENAME-security" > "$bwrap_apt/sources.list"
+            bwrap_options=(-o "Dir::Etc::sourcelist=$bwrap_apt/sources.list" -o "Dir::Etc::sourceparts=-"
+              -o "Dir::State::lists=$bwrap_apt/lists" -o Acquire::Retries=2 -o Acquire::ForceIPv4=true)
+            sudo apt-get "${bwrap_options[@]}" update -qq
+            sudo apt-get "${bwrap_options[@]}" install -y -qq --no-install-recommends bubblewrap
+          fi
+        fi
+        if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || true
+        fi
+        bwrap --version
+        bwrap --unshare-net --die-with-parent --ro-bind / / --dev /dev --proc /proc -- /bin/true

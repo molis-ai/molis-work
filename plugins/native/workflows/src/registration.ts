@@ -9,13 +9,6 @@ export const registration: PluginRegistration = {
   project_plugin_id: WORKFLOWS_PROJECT_PLUGIN_ID,
   manifest: workflowsManifest,
   project_runtime: { create: createWorkflowsPlugin, package_name: "@molis-ai/molis-work-plugin-workflows", factory_export: "createWorkflowsPlugin" },
-  observation: {
-    coverage: [
-      // Each handoff of a run, reported by Workflows as itself: the handoff's text stays in the run and is named, the action a station ran is
-      // the exit's record under the same call; the run keeps a station's action result whole.
-      { fact: `${workflowsManifest.plugin_uuid}.step`, entries: ["plugin"], state: "complete", record_kind: "flow" },
-    ],
-  },
   workbench: {
     order: 16,
     contributions: [workflowsUiContribution],

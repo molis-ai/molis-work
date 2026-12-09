@@ -210,7 +210,7 @@ export class AgentDefinitions {
    */
   methods(): AgentSkillView[] {
     const view = (owner: AgentDefinitionRegistration, method: AgentSkillRegistration, install_id?: string): AgentSkillView => ({ key: keyOf(owner.owner_id, method.skill_id),
-      owner_id: owner.owner_id, source: structuredClone(owner.source), skill_id: method.skill_id, version: method.version, name: method.name, summary: method.summary,
+      owner_id: owner.owner_id, source: structuredClone(owner.source), skill_id: method.skill_id, name: method.name, summary: method.summary,
       tools: [...method.tools], ...(install_id ? { install_id } : {}) });
     const perInstallation = installationScopes(this.scopes);
     const installed = new Set(perInstallation.map(([, owner]) => owner.owner_id));
@@ -540,7 +540,7 @@ export function agentDefinitionsFor(homeDirectory: string, registrations: () => 
 export function declaredMethods(declared: readonly AgentSkillDeclaration[], bodies: readonly AgentSkillDefinition[] = []): { methods: AgentSkillRegistration[]; notes: string[] } {
   const methods = declared.flatMap(method => {
     const content = bodies.find(item => item.skill_id === method.skill_id);
-    return content?.body ? [{ skill_id: method.skill_id, ...(method.version !== undefined ? { version: method.version } : {}), name: method.name, summary: method.summary, tools: [...method.tools], body: content.body, ...(content.body_by_locale ? { body_by_locale: content.body_by_locale } : {}) }] : [];
+    return content?.body ? [{ skill_id: method.skill_id, name: method.name, summary: method.summary, tools: [...method.tools], body: content.body, ...(content.body_by_locale ? { body_by_locale: content.body_by_locale } : {}) }] : [];
   });
   const notes = declared.filter(method => !methods.some(item => item.skill_id === method.skill_id)).map(method => `方法 ${method.skill_id} 声明了但包里没有正文，未登记`);
   return { methods, notes };

@@ -132,11 +132,12 @@ test("W5-02-REG-02: --check refuses a package under plugins/native/ that has no 
   assert.deepEqual(pluginRegistryProblems(lone, [{ path: dir, name }]), []);
 });
 
-test("W5-02-REG-02 / 113-B3: --check refuses retired registration keys (catalog_order, companions, default_enabled, clientUses, surfaceAliases, searchRow, recordRow, frameStyleFeatures, stylesheet*, clientServed, clientAssets, settingsStylesheet, specimens)", () => {
-  // What a plugin turns on with it is its Manifest's `dependencies` with `enable_with` since batch 109-1; catalog_order retired in 113-B3.
+test("W5-02-REG-02 / 113-B3: --check refuses retired registration keys (catalog_order, companions, default_enabled, observation, clientUses, surfaceAliases, searchRow, recordRow, frameStyleFeatures, stylesheet*, clientServed, clientAssets, settingsStylesheet, specimens)", () => {
+  // What a plugin turns on with it is its Manifest's `dependencies` with `enable_with` since batch 109-1; catalog_order retired in 113-B3; observation moved to Manifest in 113.3 (ai-03).
   assert.match(problems(feed("  manifest: feedManifest,", "  catalog_order: 10,\n  manifest: feedManifest,")), /has key "catalog_order", which PluginRegistration does not declare/);
   assert.match(problems(feed("  manifest: feedManifest,", '  companions: ["inbox"],\n  manifest: feedManifest,')), /has key "companions", which PluginRegistration does not declare/);
   assert.match(problems(feed("  manifest: feedManifest,", "  default_enabled: true,\n  manifest: feedManifest,")), /has key "default_enabled", which PluginRegistration does not declare/);
+  assert.match(problems(feed("  manifest: feedManifest,", "  observation: { coverage: [] },\n  manifest: feedManifest,")), /has key "observation", which PluginRegistration does not declare/);
   for (const [key, snippet] of [
     ["clientUses", 'clientUses: ["inbox"],'],
     ["surfaceAliases", 'surfaceAliases: ["sources"],'],

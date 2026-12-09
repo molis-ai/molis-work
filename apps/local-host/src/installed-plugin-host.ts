@@ -263,8 +263,8 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       forgetInstalledMemoryScene(projectId, pluginId);
       forgetPluginAgentDefinitions(pluginHomeFor(homeDirectory), installId);
       forgetDefinitions(pluginId);
-      // Its connection bindings are not let go here: the executor's `uninstalled` (`forgetInstallationRecords`) already did, once per uninstall,
-      // and what it kept because the Home could not be read stays kept (B27-UN-02).
+      // Original-file registrations and account bindings are lasting authorizations keyed by plugin UUID (Decision 70 / SLIM-03):
+      // uninstall never clears them; they go only on explicit user revocation/unbind or project deletion.
     } };
   const lifecycle = installedLifecycle(lifecycleContext);
   const close = async () => {

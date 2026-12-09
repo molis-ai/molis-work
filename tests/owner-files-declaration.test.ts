@@ -6,7 +6,11 @@ import test from "node:test";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { IMAGES_OWNER_FILES, imagesActions, imagesManifest } from "@molis-ai/molis-work-plugin-images";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginOwnerFilesClient, PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { openShelfStore } from "@molis-ai/molis-work-module-shelf";
 import { SHELF_OWNER_FILES, shelfSurface } from "@molis-ai/molis-work-module-shelf/surface";
+import { openTestShelfFiles } from "./shelf-direct-actions.js";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
@@ -21,7 +25,7 @@ import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 
 const FILES = { entries: [{ name: "catalog.json", kind: "file" }, { name: "documents", kind: "directory" }], read_permission: "notes:read", write_permission: "notes:write" };
 const manifest = (owner_files: unknown, permissions = ["storage:private", "notes:read", "notes:write"]) => ({
-  plugin_uuid: "ba005197-6034-4ec1-8827-22ab8150325d", version: "0.1.0", name: "Notes", kind: "native",
+  plugin_uuid: "ba005197-6034-4ec1-8827-22ab8150325d", name: "Notes", kind: "native",
   publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: permissions.map(permission => ({ permission, reason: "自己的文件" })),
   capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
@@ -91,7 +95,7 @@ test("RAC-322 on a project's platform with no Home, a project plugin that declar
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
-test("RAC-327 there is no host start hook for initial files: Shelf puts its sample on a new shelf in its own start, and no registration, entry type or contract names the hook", () => {
+test("RAC-327 there is no host start hook for initial files: Shelf puts its sample on a new shelf in its own start, and no registration, entry type or contract names the hook", async () => {
   const source = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
   for (const file of ["apps/local-host/src/plugin-owner-files-entries.ts", "apps/local-host/src/plugin-platform.ts", "apps/local-host/src/shelf-part.ts",
     "packages/contracts/src/platform/plugin-registration.ts", "packages/plugin-runtime/src/owner-files-service.ts",
@@ -99,7 +103,35 @@ test("RAC-327 there is no host start hook for initial files: Shelf puts its samp
     assert.doesNotMatch(source(file), /initialize_owner_files|initializeTrusted/u, file);
   }
   assert.match(source("modules/shelf/src/surface/part.ts"), /await store\(\)\.initialize\(\)/u, "Shelf's own start initializes its owner store");
-  assert.match(source("modules/shelf/src/store.ts"), /this\.access\.files\.write\(writer => initializeShelfFiles\(writer, this\.access\.from\(writer\)\)\)/u, "sample writes and catalog changes use the same authorized owner store");
+  // Behavioral proof: `ShelfStore.initialize()` writes the initial sample and catalog strictly through `files.write(...)` and refuses when unauthorized.
+  const directory = mkdtempSync(join(tmpdir(), "shelf-init-owner-files-"));
+  try {
+    const base = openTestShelfFiles(directory);
+    let writeCalls = 0;
+    let authorized = false;
+    const tracked: PluginOwnerFilesClient = {
+      rootPath: () => base.rootPath(),
+      stat: (relative) => base.stat(relative),
+      read: (relative) => base.read(relative),
+      list: (relative) => base.list(relative),
+      write: <Result>(run: (writer: PluginOwnerFilesWriter) => Result | PromiseLike<Result>) => {
+        writeCalls += 1;
+        if (!authorized) return Promise.reject(new ActionError("actions.forbidden", "ungranted ownerFiles.write"));
+        return base.write(run);
+      },
+    };
+    const store = openShelfStore(base.rootPath(), tracked);
+    await assert.rejects(() => store.initialize(), { code: "actions.forbidden" });
+    assert.equal(writeCalls, 1);
+    assert.equal(existsSync(join(base.rootPath(), "catalog.json")), false, "unauthorized initialize must not write");
+    authorized = true;
+    await store.initialize();
+    assert.equal(writeCalls, 2);
+    assert.equal(existsSync(join(base.rootPath(), "catalog.json")), true, "authorized initialize writes through ownerFiles.write");
+    assert.equal(store.snapshot().materials.length, 1);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
   // The sample appears on the first start and not again after the person removed it: tests/shelf-owner-files.test.ts, "the first start writes the sample".
 });
 

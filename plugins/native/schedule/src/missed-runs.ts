@@ -20,7 +20,6 @@ import type { OwnScheduleJobs } from "./own-scheduler.js";
  * reminder stays on Schedule's list marked skipped (so the person can reschedule or delete it), and a one-time operation ends as skipped.
  */
 type MissedKind = "task" | "operation" | "reminder";
-interface MissedRow { run_id: string; kind: MissedKind; ref: string; title: string; due_at: string; missed_at: string; decision: string | null }
 
 /** Skipped rows are pruned after a month. */
 const ENDED_KEPT_MS = 30 * 86_400_000;
@@ -44,10 +43,6 @@ function target(db: ScheduleTaskDatabase, kind: MissedKind, jobId: string, objec
   return run?.state === "enabled" ? { ref: run.id, title: `${run.pluginTitle}：${run.operationTitle}`, jobId: run.jobId } : null;
 }
 
-function row(db: ScheduleTaskDatabase, runId: string): MissedRow | null {
-  return (db.prepare("SELECT * FROM schedule_missed_runs WHERE run_id = ?").get(runId) as MissedRow | undefined) ?? null;
-}
-
 /**
  * Before a wakeup runs: a due time more than the grace ago, for a job that is still on, is missed and skipped immediately (no catch-up,
  * User 12-06 §5.3). The occurrence is recorded once as skipped, any one-time item behind it is ended immediately, and the wakeup answers
@@ -63,8 +58,7 @@ export async function noteMissedWakeup(db: ScheduleTaskDatabase, input: Schedule
   await write(() => {
     const at = new Date(now).toISOString();
     const cutoff = new Date(now - ENDED_KEPT_MS).toISOString();
-    db.prepare("DELETE FROM schedule_missed_runs WHERE ((decision IS NOT NULL AND decided_at < ?) OR (decision IS NULL AND due_at < ?))")
-      .run(cutoff, cutoff);
+    db.prepare("DELETE FROM schedule_missed_runs WHERE decided_at < ?").run(cutoff);
     db.prepare(`INSERT INTO schedule_missed_runs (run_id, kind, ref, title, due_at, missed_at, decision, decided_at) VALUES (?, ?, ?, ?, ?, ?, 'skip', ?)
       ON CONFLICT(run_id) DO NOTHING`).run(runId, kind, current.ref, current.title, input.due_at, at, at);
     endOnce(db, kind, current.ref, input.due_at, now);
@@ -123,8 +117,7 @@ export function settleMissedScheduleJobs(db: ScheduleTaskDatabase, schedule: Pic
     const current = target(db, kind, job.job_id, job.object_ref);
     if (current) {
       const runId = missedRunId(kind, current.ref, job.next_due_at);
-      db.prepare("DELETE FROM schedule_missed_runs WHERE ((decision IS NOT NULL AND decided_at < ?) OR (decision IS NULL AND due_at < ?))")
-        .run(cutoff, cutoff);
+      db.prepare("DELETE FROM schedule_missed_runs WHERE decided_at < ?").run(cutoff);
       db.prepare(`INSERT INTO schedule_missed_runs (run_id, kind, ref, title, due_at, missed_at, decision, decided_at) VALUES (?, ?, ?, ?, ?, ?, 'skip', ?)
         ON CONFLICT(run_id) DO NOTHING`).run(runId, kind, current.ref, current.title, job.next_due_at, atIso, atIso);
       endOnce(db, kind, current.ref, job.next_due_at, nowMs);
@@ -135,36 +128,14 @@ export function settleMissedScheduleJobs(db: ScheduleTaskDatabase, schedule: Pic
   return changed;
 }
 
-/**
- * Ends any one-time task, reminder or operation whose missed-run row is still undecided (no 7-day catch-up window, User 12-06 §5.3)
- * and marks the row skipped so later reconcile passes change nothing.
- */
-export function endExpiredOnce(db: ScheduleTaskDatabase, now: number): boolean {
-  const at = new Date(now).toISOString();
-  const rows = db.prepare(`SELECT run_id, kind, ref, due_at FROM schedule_missed_runs WHERE decision IS NULL AND kind IN ('reminder', 'operation', 'task') AND due_at <= ?`)
-    .all(at) as Array<Pick<MissedRow, "run_id" | "kind" | "ref" | "due_at">>;
-  let ended = false;
-  for (const { run_id, kind, ref, due_at } of rows) {
-    ended = endOnce(db, kind, ref, due_at, now) || ended;
-    db.prepare("UPDATE schedule_missed_runs SET decision = 'skip', decided_at = ? WHERE run_id = ?").run(at, run_id);
-  }
-  return ended;
-}
-
 interface DecisionScheduler {
   get(jobId: string): ScheduleJobRecord | null;
   isExecuting(jobId: string): boolean;
   register(input: ScheduleRegisterInput): ScheduleJobRecord;
 }
 
-/** Missed runs are never caught up (User 12-06 §5.3): any decision on a missed run finds it gone (and settles any legacy undecided row). */
-export function decideMissedRun(db: ScheduleTaskDatabase, _schedule: DecisionScheduler, input: RunDecision, now: Date): RunDecided {
-  const missed = row(db, input.run_id);
-  if (missed && !missed.decision) {
-    endOnce(db, missed.kind, missed.ref, missed.due_at, now.getTime());
-    db.prepare("UPDATE schedule_missed_runs SET decision = 'skip', decided_at = ? WHERE run_id = ?")
-      .run(now.toISOString(), input.run_id);
-  }
+/** Missed runs are never caught up (User 12-06 §5.3): any decision on a missed run finds it gone. */
+export function decideMissedRun(_db: ScheduleTaskDatabase, _schedule: DecisionScheduler, _input: RunDecision, _now: Date): RunDecided {
   return { state: "gone" };
 }
 

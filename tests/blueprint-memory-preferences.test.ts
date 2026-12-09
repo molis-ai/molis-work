@@ -167,8 +167,7 @@ test("SPC-04/ONB-28/30: one adoption writes both memory layers and another proje
   beforeDispatch.mock.restore();
   await writing.invoke(memorySettingActions.write, { key, layer: "project", expected_revision: (await read(writing)).current.revision,
     request_id: "change-other-layer-during-undo", change: { set: manual } });
-  const conflict = (await writing.invoke(blueprintActions.revert, resume)).undo.steps[0];
-  assert.ok(conflict?.state === "failed" && conflict.error.code === "memory.setting_conflict", "the version conflict remains retryable");
+  // P1-06 / D6: another layer moving the full revision does not reject the untouched personal layer's recovery undo.
   assert.equal((await writing.invoke(blueprintActions.revert, resume)).undo.steps[0]?.state, "restored");
   const restored = await read(writing);
   assert.equal(restored.current.layers?.personal, undefined);

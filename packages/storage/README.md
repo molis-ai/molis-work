@@ -146,7 +146,7 @@ Home 块在 `home-database.ts`：平台包放 Home 级表的库，统一收敛�
 
 带版本的 JSON 文件在 `versioned-file.ts`：主人声明 `VersionedFile`（版本、版本字段、`parse`）。读者走 `readVersionedFile`，只读不转换（`absent`、`current`、`other_version`、`unreadable`）；写之前走 `assertVersionedFileWritable`，版本不同或读不了的文件拒绝覆盖写入，无历史转换升级段。
 
-SQLite 自己的授权回调：`SqliteDatabase.setAuthorizer` 接 Node 的 `setAuthorizer`（`sqlite3_set_authorizer`），给 `null` 撤掉。`sqlite-owner-boundary.ts` 中的 `nativeSqliteOwnerBoundary` 管行语句，`nativeSqliteSchemaBoundary` 管改表或索引的结构语句（插件库采用 Clean v1 幂等建表，无升级段）。后者只许改、删或建索引在给定的表上，建新名字的表，读写 SQLite 内部记账表（`sqlite_master`、`sqlite_temp_master`、`sqlite_sequence`）与 `ALTER TABLE` 内部函数；其余一律在准备阶段即拒绝（`SQLITE_AUTH`）。
+SQLite 自己的授权回调：`SqliteDatabase.setAuthorizer` 接 Node 的 `setAuthorizer`（`sqlite3_set_authorizer`），给 `null` 撤掉。`sqlite-owner-boundary.ts` 中的 `nativeSqliteOwnerBoundary` 管插件行语句（插件库采用 Clean v1 幂等建表，无升级段）。
 
 - 负责：SQLite（`WAL + synchronous=NORMAL`、幂等 `CREATE TABLE IF NOT EXISTS` 基线、单 Home 独占写锁）、文件系统、Blob、事务、备份与本地密钥存储的技术端口；系统搜索的本地全文索引适配（`openTextSearchIndex`，`{home}/search/search.db`）。
 - 不负责：Module schema 的业务含义、跨 Module 查询；搜索来源的发现、同步与权限（归 `horizontal/search`）。

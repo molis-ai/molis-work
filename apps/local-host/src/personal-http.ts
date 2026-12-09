@@ -219,19 +219,12 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
     const desktop=isNativeRequest(request);
     const home=personalReturnPath(url.searchParams.get('returnTo'));
     if(request.method==='GET' && url.pathname==='/')return false;
-    // Compatibility only: old bookmarks must not bring back an extra account page.
-    if(request.method==='GET' && ['/welcome','/account'].includes(url.pathname)){
-      response.writeHead(303,{Location:home,'Cache-Control':'no-store'});response.end();return true;
-    }
     // The personal route owns only these names; the installation callback is handled by the account protocol.
-    const personalRoutes=['/welcome','/account','/api/personal/status','/api/personal/local','/api/personal/login','/api/personal/switch','/api/personal/logout','/api/personal/space','/api/personal/native-attach','/api/personal/login-cancel','/api/personal/prepare','/api/personal/events'];
+    const personalRoutes=['/api/personal/status','/api/personal/login','/api/personal/switch','/api/personal/logout','/api/personal/space','/api/personal/native-attach','/api/personal/login-cancel','/api/personal/prepare','/api/personal/events'];
     if(!personalRoutes.includes(url.pathname))return false;
     response.setHeader('Cache-Control','no-store');response.setHeader('Referrer-Policy','no-referrer');
     response.setHeader('X-Content-Type-Options','nosniff');response.setHeader('X-Frame-Options','DENY');
     if(nativeAttachment.handle(request,response,url,origin,auth))return true;
-    if(request.method==='POST' && url.pathname==='/api/personal/local'){
-      sendLocalWebJson(response,400,{error:readErrorWord('common.error.account-local-only-disabled')});return true;
-    }
     let session=desktop?null:webSessions.get(request.headers.cookie);
     if(request.method==='GET' && url.pathname==='/api/personal/status' && !desktop && !session){
       respondAnonymousPersonalStatus(response, request.headers.cookie, auth?.accountGeneration());return true;

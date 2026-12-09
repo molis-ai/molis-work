@@ -276,7 +276,7 @@ MCP 授权当前完整格式固定为 v1，保留 owner 代次、精确动作引
 
 **恢复就是换回快照：** 恢复就是换回快照（用户 2026-12-01 裁定）：快照之后新增、修改、删除、撤销的一切（记忆的删除与停用、候选的清除、授权的撤销与新给、归档）都回到快照时的样子，删掉的记忆会回来，撤销的授权会回来，之后新给的授权与新加的内容会消失；跨设备与合并两边变化归以后的服务端同步。命令在开始前用白话说这一点。没有删除记录、没有恢复后的重做。
 
-**基线与结构：** Home 的四块统一库（`HOME_BLOCKS`：`home/home.db`、`observation/observation.db`、`search/search.db`、`sync/sync.db`）与其他 SQLite 库均遵循开发前阶段零迁移（决定 70，`SLIM-05` / `SLIM-14`）：采用 `CREATE TABLE IF NOT EXISTS` 幂等建表，不再设运行期 `user_version` 拒绝或 `host.home_restore.version_mismatch` 预判，仅严守 `C-11` 空间归属、`C-03` 路径防链接、`C-12` 独占写锁与加密认证；`homeDatabaseMismatch` 保留用于块内表结构诊断。
+**基线与结构：** Home 的四块统一库（`HOME_BLOCKS`：`home/home.db`、`observation/observation.db`、`search/search.db`、`sync/sync.db`）与其他 SQLite 库均遵循开发前阶段零迁移（决定 70 / 决定 88 D7，`SLIM-05` / `SLIM-14`）：打开时只保留幂等 `CREATE TABLE IF NOT EXISTS` 建表，不做 `:memory:` 结构比对或整块移走重建（单个 owner 表结构漂移由其自身读写处报错，不阻断 `home.db` 其余 owner 与 `permission_grants` 长期授权），仅严守 `C-11` 空间归属、`C-03` 路径防链接、`C-12` 独占写锁与加密认证。
 
 **分区在该在的位置（S-personal-partition-reserved）：** 个人空间与普通项目统一落盘在 `projects/` 下，个人空间目录为 `projects/personal/`（已取消旧异形目录名）。快照与恢复核对每个 Home 的分区：目录库列出的每个未回收分区（含 `projects/personal/`）在快照里都有主库，每个主库的根是它自己的分区，每个分区库都有它分区的主库；个人空间总是目录库的一行，所以有个人空间的库就必须有能读的目录库、且个人空间在其中。目录库没列的项目库宿主从不打开，照原样备份、照原样换回。
 

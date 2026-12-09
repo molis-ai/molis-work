@@ -96,44 +96,41 @@ test("RAC-1892 a flow's name and a run's name are cut to 120 whole characters", 
   } finally { await close(); }
 });
 
-test("RAC-1893 what a handoff carries is cut to whole characters: the typed title, the rule's, the model's, and the text a judgment reads", async () => {
+test("RAC-1893 what a handoff carries is kept whole: the typed title, the rule's, the model's, and the text a judgment reads", async () => {
   const { state, call, close } = await setup();
   try {
-    // A typed title is fixed on the first try; typing the same title again on the retry is the same hand-over, not another one.
+    // A typed title of 250 characters is fixed on the first try as typed; typing the same title again on the retry is the same hand-over, not another one.
     const { workflow } = await call<{ workflow: Flow }>(w.create, { title: "手动", chain: { stations: [{ plugin: "feed" }, { plugin: "pages" }], links: [MANUAL] } });
     const { instance } = await call<{ instance: Run }>(w.start, { id: workflow.workflow_id, item_id: "typed" });
-    const typed = { id: instance.instance_id, title: over("m", 200), body: "edited by person" };
+    const long = "m".repeat(249) + "😀";
+    const typed = { id: instance.instance_id, title: long, body: "edited by person" };
     state.failReceive = true;
     await assert.rejects(call(w.continue, typed), /temporarily unavailable/);
     const waiting = (await call<{ instance: Run }>(w.instance, { id: instance.instance_id })).instance;
-    assert.equal(waiting.steps[0]!.pending!.output.title, kept("m", 200));
+    assert.equal(waiting.steps[0]!.pending!.output.title, long);
     state.failReceive = false;
     const delivered = (await call<{ instance: Run }>(w.continue, typed)).instance;
     assert.equal(delivered.current, 1);
-    assert.equal(delivered.steps[0]!.handoff!.output.title, kept("m", 200));
-    assert.deepEqual(state.received, [kept("m", 200)]);
+    assert.equal(delivered.steps[0]!.handoff!.output.title, long);
+    assert.deepEqual(state.received, [long]);
 
-    // The fixed rule's title (「工单：」 is 3 characters, so the emoji is the 200th) and the model's title.
+    // The fixed rule's title and the model's title are kept as they came out.
     const rule = { kind: "function" as const, title_template: "工单：{标题}", body_template: "{正文}", instructions: "" };
-    assert.equal(applyFunctionRule(rule, { title: over("f", 197), body: "正文" }).title, "工单：" + kept("f", 197));
-    assert.equal(applyFunctionRule({ ...rule, title_template: "" }, { title: over("g", 200), body: "正文" }).title, kept("g", 200));
-    assert.equal(parseAiHandoff(`# ${over("h", 200)}\n\n正文`, { title: "原标题", body: "原文" }).title, kept("h", 200));
+    assert.equal(applyFunctionRule(rule, { title: over("f", 200), body: "正文" }).title, "工单：" + over("f", 200));
+    assert.equal(applyFunctionRule({ ...rule, title_template: "" }, { title: over("g", 200), body: "正文" }).title, over("g", 200));
+    assert.equal(parseAiHandoff(`# ${over("h", 200)}\n\n正文`, { title: "原标题", body: "原文" }).title, over("h", 200));
 
-    // A judgment rule reads the title and the body together, 8000 characters at most: 「标题」 and the blank line are 4, then 7995 "a" and one emoji.
+    // A judgment rule reads the title and the body together, all of it.
     const { workflow: judged } = await call<{ workflow: Flow }>(w.create, { title: "只交要处理的", chain: { stations: [{ plugin: "feed" }, { plugin: "pages" }], links: [JUDGED] } });
     state.title = "标题";
-    state.body = "a".repeat(7995) + "😀".repeat(10);
-    const cut = (await call<{ instance: Run }>(w.start, { id: judged.workflow_id, item_id: "cut" })).instance;
-    await call(w.continue, { id: cut.instance_id });
-    // 6000 emoji is 12000 units but 6000 characters: the rule gets all of it.
-    state.body = "😀".repeat(6000);
+    state.body = "a".repeat(9000) + "😀".repeat(10);
     const whole = (await call<{ instance: Run }>(w.start, { id: judged.workflow_id, item_id: "whole" })).instance;
     await call(w.continue, { id: whole.instance_id });
-    assert.deepEqual(state.judged, ["标题\n\n" + "a".repeat(7995) + "😀", "标题\n\n" + "😀".repeat(6000)]);
+    assert.deepEqual(state.judged, ["标题\n\n" + "a".repeat(9000) + "😀".repeat(10)]);
   } finally { await close(); }
 });
 
-test("RAC-1894 the names kept in a chain are cut to whole characters, and so is the error an action step records", async () => {
+test("RAC-1894 the names kept in a chain are kept whole, and the error an action step records is cut to whole characters", async () => {
   const { state, call, close } = await setup();
   try {
     const step = (title: string, group: string) => ({ plugin: "action", action: { ref: TICKET, title, group, mapping: { title: { from: "title" } } } });
@@ -141,14 +138,9 @@ test("RAC-1894 the names kept in a chain are cut to whole characters, and so is 
     const { workflow } = await call<{ workflow: Flow }>(w.create, { title: "名字",
       chain: chain(over("s", 200), over("g", 120), { ...JUDGED, judgment: { ...RULE, title: over("j", 200) } }) });
     const action = workflow.stations[1]!.action!;
-    assert.equal(action.title, kept("s", 200));
-    assert.equal(action.group, kept("g", 120));
-    assert.equal(workflow.links[0]!.judgment!.title, kept("j", 200));
-
-    // Names that fit are kept whole: 150 emoji is 300 units, 100 emoji is 200.
-    const fits = (await call<{ workflow: Flow }>(w.create, { title: "名字",
-      chain: chain("😀".repeat(150), "😀".repeat(100), { ...JUDGED, judgment: { ...RULE, title: "😀".repeat(150) } }) })).workflow;
-    assert.deepEqual([fits.stations[1]!.action!.title, fits.stations[1]!.action!.group, fits.links[0]!.judgment!.title], ["😀".repeat(150), "😀".repeat(100), "😀".repeat(150)]);
+    assert.equal(action.title, over("s", 200));
+    assert.equal(action.group, over("g", 120));
+    assert.equal(workflow.links[0]!.judgment!.title, over("j", 200));
 
     // An action that fails: the step keeps what it said, 400 characters of it, and says it again when the person is asked to check.
     const { workflow: acting } = await call<{ workflow: Flow }>(w.create, { title: "建单", chain: chain("新建工单", "工单", PASS) });

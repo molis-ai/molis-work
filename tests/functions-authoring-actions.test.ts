@@ -142,14 +142,14 @@ test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted
 test("D-16 M0 C-09 a managing plugin's next save is refused once it is switched off, or once its new version no longer declares functions:manage", async t => {
   const home = await mkdtemp(join(tmpdir(), "rule-edit-supervisor-"));
   const id = "8a3f6c21-5e4d-4b7a-9c18-2f0e7d6b5a43";
-  const version = (_number: string, permissions: readonly string[]): PluginDefinition => ({
+  const version = (permissions: readonly string[]): PluginDefinition => ({
     manifest: { plugin_uuid: id, name: "Manager", kind: "app",
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: permissions.map(permission => ({ permission, reason: "rules" })),
       capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start() { return { kind: "app" }; }, async stop() {},
   }) as PluginDefinition;
   const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }), supervisor = new PluginSupervisor(runtime);
-  assert.deepEqual((await supervisor.start([{ definition: version("1.0.0", ["functions:manage"]) }])).running, [id]);
+  assert.deepEqual((await supervisor.start([{ definition: version(["functions:manage"]) }])).running, [id]);
   // The person's rules are kept in the personal space (统筹 12-05 ruling 2): the managing plugin runs and calls there.
   const { service: permissions, close } = createHostPermissions(home, hostEnabledPlugins({ projects: { openRuntimes: () => [] },
     shelf: () => undefined, beside: partition => partition === PERSONAL_SPACE_PROJECT_ID ? [supervisor] : [] }));
@@ -179,7 +179,7 @@ test("D-16 M0 C-09 a managing plugin's next save is refused once it is switched 
   await supervisor.enable(id);
   assert.equal((await save("On again")).function.name, "On again");
   // The person confirms a version that no longer asks for `functions:manage`; its installation no longer holds it.
-  assert.equal((await supervisor.upgrade(id, version("2.0.0", []), { grants: [] })).status, "running");
+  assert.equal((await supervisor.upgrade(id, version([]), { grants: [] })).status, "running");
   await refusedUntouched("Old permission");
   assert.equal(rules.get(rule.id).name, "On again");
   await runtime.stop(runtime.list()[0]!.install_id);

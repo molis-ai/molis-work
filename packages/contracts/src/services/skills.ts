@@ -366,7 +366,6 @@ export interface SkillLineage {
   replacements: Record<string, string>;
 }
 
-export const SKILL_CASE_LIMITS = { titleChars: 80, taskChars: 4000, materialChars: 8000, expectedChars: 8000 } as const;
 /** A known answer: a task, the material it was done on, and the result the person accepted. Trying a Skill against it shows how the form does. */
 export interface SkillCaseFields {
   title: string;
@@ -601,8 +600,8 @@ export const skillAuthoringActions = {
     output_schema: proposalSchema } } as ActionDefinition<SkillDraftRequest, SkillFieldsProposal>,
 };
 
-const caseFields = { title: { type: "string", minLength: 1, maxLength: SKILL_CASE_LIMITS.titleChars }, task: { type: "string", minLength: 1, maxLength: SKILL_CASE_LIMITS.taskChars },
-  material: { type: "string", maxLength: SKILL_CASE_LIMITS.materialChars }, expected: { type: "string", minLength: 1, maxLength: SKILL_CASE_LIMITS.expectedChars } } as const;
+const caseFields = { title: { type: "string", minLength: 1 }, task: { type: "string", minLength: 1 },
+  material: { type: "string" }, expected: { type: "string", minLength: 1 } } as const;
 const caseRequired = ["title", "task", "expected"] as const;
 const caseId = { type: "string", minLength: 1, maxLength: 80 } as const;
 const caseSchema = object({ ...caseFields, case_id: caseId }, [...caseRequired, "case_id"]);

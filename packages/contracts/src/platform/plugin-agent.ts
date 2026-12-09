@@ -169,15 +169,16 @@ export interface SkillResourceDeclaration {
 export const MAX_SKILL_BODY_CHARS = 20_000;
 
 /**
- * Physical/DoS guardrails for Skill packages (`L5-02` archive bounds, `L5-09` POSIX segment token) plus Prologue's
- * round-injection body character budget (`bodyChars`). Arbitrary business text/line/count caps (`descriptionChars`,
+ * Physical/DoS guardrails for Skill packages (`L5-02` archive bounds, `L5-09` POSIX segment token) plus the per-round Skill
+ * body budget the Agent Host sets in Prologue (`bodyChars`): a platform-chosen model-context budget, not an `L5` bound
+ * (Prologue's own default is 100,000 and the App may set it). Arbitrary business text/line/count caps (`descriptionChars`,
  * `whenChars`, `argumentHintChars`, `bodyLines`, `skillsPerPackage`, `resourcesPerSkill`) are removed per Decision 70 /
  * Decision 88 A7.
  */
 export const SKILL_LIMITS = {
   /** [L5-09] POSIX-safe skill folder token length (`skills/<skill_id>/`). */
   skillIdChars: 64,
-  /** Prologue round-body character budget (`MAX_SKILL_BODY_CHARS`; matches `config.skill.maxBodyChars`). */
+  /** Per-round Skill body budget handed to Prologue as `config.skill.maxBodyChars` (`MAX_SKILL_BODY_CHARS`); model-context budget, not `L5`. */
   bodyChars: MAX_SKILL_BODY_CHARS,
   /** [L5-02] Per-package archive file count DoS guard. */
   filesPerPackage: 4000,

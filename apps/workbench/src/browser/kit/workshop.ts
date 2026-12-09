@@ -86,13 +86,13 @@ function grid(w: Workshop): string {
 
 function caseForm(w: Workshop): string {
   const form = w.caseForm!, errors = w.caseErrors;
-  const row = (name: "title" | "task" | "material" | "expected", rows: number, max: number) => {
+  const row = (name: "title" | "task" | "material" | "expected", rows: number) => {
     const id = `sk-case-${name}`, error = errors[name];
-    const common = `id="${id}" data-sk-case="${name}" maxlength="${max}"${error ? ` aria-invalid="true" aria-describedby="${id}-error"` : ""}`;
+    const common = `id="${id}" data-sk-case="${name}"${error ? ` aria-invalid="true" aria-describedby="${id}-error"` : ""}`;
     return `<div class="mw-field au-field"><label class="mw-field__label" for="${id}">${esc(improve(`case-${name}`))}</label>${rows ? `<textarea class="mw-textarea" data-slot="textarea" rows="${rows}" ${common}>${esc(form[name] ?? "")}</textarea>`
       : `<input class="mw-input" data-slot="input" type="text" autocomplete="off" value="${esc(form[name] ?? "")}" ${common}>`}${error ? `<p class="mw-field__error" id="${id}-error">${esc(error)}</p>` : ""}</div>`;
   };
-  return `<form class="sk-case-form" data-sk-case-form>${row("title", 0, 80)}${row("task", 3, 4000)}${row("material", 3, 8000)}${row("expected", 5, 8000)}
+  return `<form class="sk-case-form" data-sk-case-form>${row("title", 0)}${row("task", 3)}${row("material", 3)}${row("expected", 5)}
     <div class="au-actions">${button(improve("case-save"), { variant: "primary", type: "submit" })}${button(readText("common.control.cancel"), { variant: "ghost", attrs: act("sk-case-cancel") })}</div></form>`;
 }
 

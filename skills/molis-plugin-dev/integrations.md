@@ -28,7 +28,7 @@ The plugin starts once; each source binding calls `createProvider(context, bindi
 - `integrations[]`: `{ integration_id, service_id, kind: "source" | "document_import", document_source?, connection_methods?, title? }` referencing a `service_id` in the same Manifest.
 - IDs are first-come-first-served (`plugin.integration_declaration_conflict` on collision; platform built-in cards precede plugins). Declaring a service card never grants access to existing user connections (`services.connections` still requires explicit user binding).
 - **Sharing an existing logged-in account across plugins**: Reusing a previously connected platform/built-in external account in another plugin requires the person to explicitly pick that account once in Settings (stating the target origin and read/write scope). Credentials are sent **strictly to the origin pinned when the connection was created** — never forwarded to arbitrary URLs or cross-origin redirects (`C-02`). Connections created for a package's own off-table `connection_services` remain pinned to that declaring installation (`S-104`) and are refused to other plugins.
-- **Explicit Feed read permission for private-account items**: Same-partition `scope_default` does **not** grant access to external private-account Feed items — any plugin reading those items must explicitly declare Feed read permission in its Manifest.
+- **Explicit Feed read permission for private-account items (`U-01`)**: Same-partition `scope_default` does **not** grant access to external private-account Feed items. Feed marks those read actions with `action.explicit_plugin_permissions: ["feed:read"]`; any calling plugin must declare `"feed:read"` in its Manifest `permissions` and hold an active grant (otherwise refused with `actions.plugin_permission`; see [capabilities.md](capabilities.md)).
 - `IntegrationProviderPort` implements `health()` (fill `account: { login, account_id? }` only from authenticated API responses — never parse message strings, never return `status: "mock"`) and `sync({ cursor, mode: "normal" | "rebuild_cursor" }, control)`.
 
 ### Authenticated Source Reads (`control.account`)
@@ -73,5 +73,6 @@ All official integrations (GitHub, Gmail, RSS, and catalog connectors) live in `
 
 ## Usage Reporting & Anti-Patterns
 
+- **Verbatim plugin refusal copy (`#117`)**: Host and MCP gateways forward a plugin's structured `ActionError` message verbatim without rewriting or replacing it.
 - Never hard-code provider `if/else` in Feed, put account setup in `feed.capture`, declare hollow listener webhooks without real sync, or report `status: "mock"`.
 - Modules referencing connected accounts declare read-only usage queries via `defineConnectorUsagesAction` (`molis.connector-usages.{input,output}.v1`) so `connectors.usages.read` discovers usages dynamically under caller authority.

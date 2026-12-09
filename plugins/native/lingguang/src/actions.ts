@@ -59,8 +59,8 @@ export const lingguangActions = {
   create: declaring(define<{ title?: string; body?: string; request_id?: string }, { spark: LingguangSpark }>("create", "记下灵光", "在当前项目保存一条灵光；带同一 request_id 重试同样的内容时返回第一次保存的那条，同一 request_id 换了内容会被拒绝", "local_write",
     object({ ...fields, request_id: { type: "string", minLength: 1, maxLength: 160 } }, []), object({ spark }), write), { intake: LINGGUANG_INTAKE,
     undo: { capability_id: "lingguang.revert", input: { id: "spark.id", expected_updated_at: "spark.created_at" } } }),
-  update: define<{ id: string; title?: string; body?: string; expected_updated_at?: string }, { spark: LingguangSpark }>("update", "修改灵光", "修改当前项目灵光；提供读取时的 updated_at 可防止覆盖其他编辑", "local_write",
-    object({ id, ...fields, expected_updated_at: text }, ["id"]), object({ spark }), write),
+  update: define<{ id: string; title?: string; body?: string; expected_updated_at?: string }, { spark: LingguangSpark; previous: LingguangSpark }>("update", "修改灵光", "修改当前项目灵光；默认以最后写入为准并返回修改前内容供撤销（expected_updated_at 仅作可选观察基线）", "local_write",
+    object({ id, ...fields, expected_updated_at: text }, ["id"]), object({ spark, previous: spark }), write),
   discard: define<{ ids: string[]; expected_updated_at?: Record<string, string> }, { ok: true }>("discard", "丢弃灵光", "全部对象校验通过后将所选灵光移出列表，保留原数据；按灵光 id 提供读取时的 updated_at 可防止丢掉别处刚写了字的那条，其中任何一条已变化则整批不丢",
     "local_write", object({ ids, expected_updated_at: { type: "object", additionalProperties: text } }, ["ids"]), object({ ok: { const: true } }), write),
   revert: define<{ id: string; expected_updated_at: string }, { ok: true }>("revert", "撤销记下灵光", "撤销刚记下的一条灵光：移出列表、保留原数据；记下之后在别处改过就拒绝，不丢也不改", "local_write",
@@ -132,7 +132,11 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
       return keptMaterial(await ports.readSource!(input, caller));
     }, () => reading(ports.readSource)),
     bind(lingguangActions.create, (input, caller) => ports.write(caller, store => ({ spark: store.create(input) }))),
-    bind(lingguangActions.update, (input, caller) => ports.write(caller, store => ({ spark: store.update(input.id, input) }))),
+    bind(lingguangActions.update, (input, caller) => ports.write(caller, store => {
+      const previous = store.get(input.id);
+      const spark = store.update(input.id, input);
+      return { spark, previous };
+    })),
     bind(lingguangActions.discard, (input, caller) => ports.write(caller, store => { store.discard(input.ids, input.expected_updated_at); return { ok: true }; })),
     bind(lingguangActions.revert, (input, caller) => ports.write(caller, store => { store.discard([input.id], { [input.id]: input.expected_updated_at }); return { ok: true }; })),
     bind(lingguangActions.openConversation, (input, caller) => ports.write(caller, store => store.openConversation(input.spark_ids))),

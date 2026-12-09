@@ -17,7 +17,7 @@
 
 ### 2. 统一插件宿主与安全隔离（`C-02` / `C-09` / `C-10`）
 
-- **单扩展进程（macOS + Linux）**：内置插件、创作台插件与外装代码包共用同一 `PartitionPluginHost`（[src/partition-plugin-host.ts](src/partition-plugin-host.ts)）与单扩展进程 `ExtensionHost`（[src/extension-host/launch.ts](src/extension-host/launch.ts)），全员统一 `execution: "sandbox"` 与按需懒加载 `srcdoc` iframe（仅测试夹具进程内运行）。
+- **按 `local_access` 分档的 `ExtensionHost`（macOS + Linux，A9 追认）**：内置插件、创作台插件与外装代码包共用同一 `PartitionPluginHost`（[src/partition-plugin-host.ts](src/partition-plugin-host.ts)）与按 `local_access` 权限档位隔离的 `ExtensionHost` 扩展进程（至多 4 进程，[src/extension-host/launch.ts](src/extension-host/launch.ts)），全员统一 `execution: "sandbox"` 与按需懒加载 `srcdoc` iframe（仅测试夹具进程内运行）。
 - **唯一 UUID 身份与零运行期签名**：插件以唯一 `plugin_uuid` 与包摘要识别，无插件版本号、无运行期/安装期签名校验、无原地升级/回滚引擎；升级视作安装新 UUID 插件（可选 `supersedes` 只读前代数据迁移）。
 - **动作提供方与零插件私路**：所有插件的动作提供方编号均为裸 `plugin_id`（`resolveActionProviderId`）；宿主与平台代码禁止硬编码具体插件名、私有注册钩子或绕路执行。
 
@@ -94,7 +94,7 @@ pnpm --filter @molis-ai/molis-work-app-local-host build
   - 单一执行进程与单 Home 写锁（`C-12`）：初始化业务库、插件与后台前必须先经 `acquireHomeOwner` 取得 `agent-runtime/.molis-runtime-owner.db` 排他锁；其他进程转发至常驻宿主，失败或结果未知不回退直开库、不自动重放。
   - Clean v1 存储与分区隔离（`C-11`）：Home 级表统一落 `home/home.db`（`HOME_BLOCKS`），有状态插件统一按 `(plugin_uuid, partition)` 落 `<partition>/libraries/<plugin_uuid>.db`（个人空间位于 `projects/personal/`），幂等建表、无版本拒开；插件私有文件严格隔离在 `plugin-files/<plugin_uuid>/` 且拒绝链接逃逸（`C-03`）。
   - 唯一权限服务与 `C-09` 零后续写入：`MolisWorkLocalHost.permissions` 是唯一 `UnifiedPermissionService`；授权默认长期有效，停用/卸载仅撤运行时注册并触发 `onRevoked`、绝不清除长期授权；取消/撤权/停用后零业务写入（仅限 `SECURITY-INVARIANTS.md` 登记的三条封闭例外 `S-35`/`S-95`/`S-18`）；同分区跨能力默认放行，但外部私密账号 Feed 条目须显式声明 Feed 读取权限（A2 `U-01`）。
-  - 统一插件与零特例：内置、创作台与外装代码包走同一 `ExtensionHost`（macOS + Linux）、同一 `srcdoc` 框与同一裸 `plugin_id` 动作目录，无运行期签名与插件版本号；平台代码禁硬编码插件名或私有注册钩子；开发者模式仅由 `MOLIS_WORK_DEVELOPER_MODE=1` 启开组件板。
+  - 统一插件与零特例：内置、创作台与外装代码包走同一 `ExtensionHost` 分档隔离体系（macOS + Linux，至多 4 进程，A9）、同一 `srcdoc` 框与同一裸 `plugin_id` 动作目录，无运行期签名与插件版本号；平台代码禁硬编码插件名或私有注册钩子；开发者模式仅由 `MOLIS_WORK_DEVELOPER_MODE=1` 启开组件板。
   - 密钥与模型边界（`C-02` / A2 `U-03`）：密钥留在 `SecretStore` 与原生钥匙串，不进页面、模型或日志；模型 URL 改绑密钥仅限本人在设置页修改独占配置，备选模型仅严格同源复用密钥，非人类插件严禁改地址或新建付费生图端点。
   - 网关与会话安全（`C-01` / `C-04`）：内部网关 `/api/internal/action-service` 仅接受数字回环 HTTP 且禁重定向；Web 会话 8 小时滑动续期并绑定 Origin、空间修订与 256 页面配额；公网抓取逐跳钉 IP 拦截内网与云元数据；对外 MCP 支持 `workspace_default`，且工具输入不得伪造可信身份。
   - 动作与错误出口统一：平台 HTTP 出口经 SDK `actionErrorResponse` 按 `ActionError.kind` 映射状态码并附可查 `call_id`；插件调用经 `beforeEffect()` 复查实时授权与取消；回复语言取自受保护 `AgentStartAuthority.reply_language`，不读请求输入。

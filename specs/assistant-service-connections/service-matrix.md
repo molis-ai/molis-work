@@ -34,10 +34,10 @@
 | Discord | `discord` | O、T | 贴密钥 | ✓ |  | ✓ |  | `chat` | 依赖 `discord.js`、`discord.py` | 官方集成插件 |
 | 飞书 | `feishu` | O、C、T、M | 贴密钥、本机 CLI |  | ✓ | ✓ |  | `chat`、`knowledge-base` | 依赖 `@larksuiteoapi/node-sdk`、`lark-oapi` | 官方集成插件 |
 | Lark | `lark` | O、C、T、M | 贴密钥、本机 CLI |  | ✓ | ✓ |  | `chat`、`knowledge-base` | — | 官方集成插件 |
-| 企业微信 | `wechat` | T | 贴密钥 |  |  | ✓ |  | `chat` | — | 官方集成插件 |
+| 企业微信 | `wechat` | T | 贴密钥 |  |  |  |  | `chat` | — | 官方集成插件 |
 | Zoom | `zoom` | O、T、M | 贴密钥 | ✓ |  | ✓ |  | `meetings` | — | 官方集成插件 |
 | GitLab | `gitlab` | O、C、T、M | MCP 登录、贴密钥、本机 CLI | ✓ |  | ✓ |  | `source-control` | 远端 `gitlab.com`；文件 `.gitlab-ci.yml` | 官方集成插件 |
-| Bitbucket | `bitbucket` | O、T、M | MCP 登录、贴密钥 |  |  | ✓ |  | `source-control` | 远端 `bitbucket.org`；文件 `bitbucket-pipelines.yml` | 官方集成插件 |
+| Bitbucket | `bitbucket` | O、T、M | MCP 登录、贴密钥 |  |  |  |  | `source-control` | 远端 `bitbucket.org`；文件 `bitbucket-pipelines.yml` | 官方集成插件 |
 | Vercel | `vercel` | O、C、T、M | MCP 登录、贴密钥、本机 CLI | ✓ |  | ✓ |  | `deployment` | 文件 `vercel.json`、`.vercel/` | 官方集成插件 |
 | Cloudflare | `cloudflare` | O、C、T、M | MCP 登录、贴密钥、本机 CLI | ✓ |  | ✓ |  | `deployment` | 文件 `wrangler.toml`、`wrangler.jsonc`、`wrangler.json`；依赖 `wrangler` | 官方集成插件 |
 | Hugging Face | `huggingface` | O、C、T、M | MCP 登录、贴密钥、本机 CLI | ✓ |  | ✓ |  | `ml-models` | 依赖 `transformers`、`huggingface-hub`、`@huggingface/*` | 官方集成插件 |

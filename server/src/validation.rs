@@ -1,10 +1,12 @@
 use crate::error::{ApiResult, Failure, require};
 use serde_json::Value;
 
-pub(crate) fn fields(v: &Value, allowed: &[&str]) -> ApiResult<()> {
+/// Postel tolerant object validation: verifies `v` is a JSON object containing every
+/// required key while ignoring unknown extra keys added by newer clients (P1-09 / native-01).
+pub(crate) fn fields(v: &Value, required: &[&str]) -> ApiResult<()> {
     let object = v.as_object().ok_or(Failure(400, "INVALID_OBJECT"))?;
     require(
-        object.len() == allowed.len() && allowed.iter().all(|key| object.contains_key(*key)),
+        required.iter().all(|key| object.contains_key(*key)),
         400,
         "INVALID_FIELDS",
     )
@@ -26,4 +28,46 @@ pub(crate) fn integer(v: &Value, key: &str) -> ApiResult<i64> {
         "INVALID_NUMBER",
     )?;
     Ok(n)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn fields_accepts_extra_unknown_keys_and_rejects_missing_required_or_non_object() {
+        assert_eq!(
+            fields(
+                &json!({"namespace": "ns", "policyRevision": 1, "mutation": {}, "attachments": []}),
+                &["namespace", "policyRevision", "mutation", "attachments"],
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            fields(
+                &json!({
+                    "namespace": "ns",
+                    "policyRevision": 1,
+                    "mutation": {"operationId": "op", "key": "k", "base": 0, "value": {}, "futureFlag": true},
+                    "attachments": [],
+                    "clientHint": "v2"
+                }),
+                &["namespace", "policyRevision", "mutation", "attachments"],
+            ),
+            Ok(())
+        );
+        assert_eq!(fields(&json!({"futureMaintenanceOption": 1}), &[]), Ok(()));
+        assert_eq!(
+            fields(
+                &json!({"namespace": "ns", "policyRevision": 1, "attachments": []}),
+                &["namespace", "policyRevision", "mutation", "attachments"],
+            ),
+            Err(Failure(400, "INVALID_FIELDS"))
+        );
+        assert_eq!(
+            fields(&json!([]), &["namespace"]),
+            Err(Failure(400, "INVALID_OBJECT"))
+        );
+    }
 }

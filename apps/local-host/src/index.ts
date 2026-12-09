@@ -443,7 +443,7 @@ export {
   type VcsDirectoryPort, type VcsInstall, type VcsInstallOptions, type VcsProcessPort, type VcsProcessRequest, type VcsProcessResult, type VcsReadCall,
   type VcsReviewBinding, type VcsSourceRunCaller, type VcsSourceRunPort, type VcsWriteClientInput,
 } from "./plugin-vcs-service.js";
-export { checkIndexInfo, gitSegmentRefused, planVcsRun, validBranchName as vcsValidBranchName, validRefname as vcsValidRefname, validRepoPath as vcsValidRepoPath } from "./plugin-vcs-arguments.js";
+export { checkIndexInfo, gitSegmentRefused, planVcsRun } from "./plugin-vcs-arguments.js";
 export { derivedNamespace as vcsDerivedNamespace } from "./plugin-vcs-files.js";
 export { TERMINAL_RUNTIMES, isTerminalRuntime, terminalRuntimeRecipe, type TerminalRuntime } from "./plugin-terminal-runtimes.js";
 
@@ -523,7 +523,7 @@ export { assertCodeRoots, BUILTIN_PLUGINS_DIRECTORY, confinedNodeArgs, EXTENSION
 export { runRefreshAction } from "./refresh-action.js";
 export { mcpToolEffect } from "./connectors/outbound-mcp.js";
 export {
-  assertPersonSettingsCaller, openPersonSettings, personSettingsConfigReplica, PERSON_SETTINGS_BASELINE, PERSON_SETTINGS_HOME_STORE,
+  assertPersonSettingsCaller, openPersonSettings, personSettingsConfigReplica, PERSON_SETTINGS_BASELINE,
   PERSON_SETTINGS_JOURNAL, PERSON_SETTINGS_STORE, PersonSettingsStore,
   type PersonSettingRecord, type PersonSettingsCaller, type PersonSettingsInstallation, type PersonSettingsOwner,
 } from "./person-settings/index.js";

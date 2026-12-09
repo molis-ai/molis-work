@@ -169,14 +169,12 @@ const loadDirectory = once(() => {
   return integrationDriverDirectory(loaded.drivers ?? []);
 });
 
-export const builtinDocumentDriver = (): DocumentDriver => loadDirectory().documents();
 export const builtinDocumentDriverFor = (source: string): DocumentDriver | undefined => loadDirectory().documentDriver(source);
 export const builtinCliDrivers = (): Readonly<Record<string, CliDriver>> => loadDirectory().cli();
 export const builtinPublicFeedDriver = (): PublicFeedDriver => loadDirectory().publicFeed();
 export const builtinOAuthCallbackAliases = (): readonly OAuthCallbackAlias[] => loadDirectory().oauthCallbackAliases();
 export const builtinLocalMcpServers = (): Readonly<Record<string, LocalMcpServerDeclaration>> => loadDirectory().localMcpServers();
 export const builtinRepositoryReader = (): RepositoryDriver["read"] => loadDirectory().repository().read;
-export const builtinMailboxDriver = (): MailboxDriver => loadDirectory().mailbox();
 export const builtinMailboxDrivers = (): readonly MailboxDriver[] => loadDirectory().mailboxes();
 export const mailboxDriver = (service: string): MailboxDriver | undefined => loadDirectory().mailboxDriver(service);
 

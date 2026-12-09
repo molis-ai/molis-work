@@ -1,4 +1,3 @@
-import type { VersionedFile } from "@molis-ai/molis-work-storage";
 /** App-owned installation API and release-format types. No project facts. */
 
 export const INSTALLER_ID = "molis-work-home-install-v1";
@@ -151,11 +150,3 @@ export interface TextMutation {
   previous: string | null;
   mode?: number;
 }
-
-/** What `config/installation.json` and a `release.json` have to be. The two share `SCHEMA_VERSION`; another version is refused, never converted. */
-const currentOnly = <T>(accepts: (value: unknown) => value is T): VersionedFile<T> => ({
-  version: SCHEMA_VERSION, field: "schema_version",
-  parse: value => { if (!accepts(value)) throw new Error("not the current format"); return value; },
-});
-export const INSTALLATION_FILE = currentOnly(isCurrentInstallManifest);
-export const RELEASE_FILE = currentOnly(isCurrentReleaseManifest);

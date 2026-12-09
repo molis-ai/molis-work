@@ -2,7 +2,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@mol
 import { type PersonSettingDeclaration, type PluginPersonSettingsDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PersonSettingRecord } from "@molis-ai/molis-work-contracts/services/person-settings";
 import { readFields } from "@molis-ai/molis-work-plugin-sdk";
-import { assertPortableConfig, openHomeBlockDatabase, personalConfigJournal, personalConfigReplica, type HomeStoreDeclaration, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { assertPortableConfig, openHomeBlockDatabase, personalConfigJournal, personalConfigReplica, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 
 export type { PersonSettingRecord };
 
@@ -39,7 +39,6 @@ export const PERSON_SETTINGS_HOME_TABLES: HomeTables = {
   owner: "apps/local-host",
   schema: PERSON_SETTINGS_SCHEMA,
 };
-export const PERSON_SETTINGS_HOME_STORE = { path: PERSON_SETTINGS_STORE, library: { baseline: PERSON_SETTINGS_BASELINE } } as const satisfies HomeStoreDeclaration;
 
 type Database = ReturnType<typeof openHomeBlockDatabase>;
 

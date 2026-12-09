@@ -232,7 +232,8 @@ export function parseOrganizeOutput(raw: string, materials: readonly TodoOrganiz
     const owner = value.owner && typeof value.owner === "object" ? value.owner : {};
     const ownerWho = text(owner.who, 40) || (kind === "waiting" ? "" : "你");
     const ownerStated = owner.stated === true;
-    if (!ownerStated && !uncertain.some((line: string) => line.includes("负责") || line.includes("谁"))) uncertain.push("原文没有写明由谁负责");
+    // The model only marks the owner as unstated; the note is said here, once, in place of the model writing its own.
+    if (!ownerStated) uncertain.push("原文没有写明由谁负责");
     const waiting = kind === "waiting" && value.waiting && typeof value.waiting === "object"
       ? { who: text(value.waiting.who, 80), what: cleanText(value.waiting.what) } : kind === "waiting" ? { who: ownerWho, what: title } : null;
     let existingLink: TodoCandidateDraft["existing"] = null;

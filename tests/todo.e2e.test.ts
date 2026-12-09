@@ -59,7 +59,7 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await type("[data-todo-quick-input]", "明天前给王总回电话");
   await waitFor("document.querySelector('[data-todo-quick-parts]').textContent.includes('截止 明天')");
   assert.equal(await evaluate("document.querySelector('[data-todo-quick-submit]').disabled"), false);
-  await screenshot("quick-parse");
+  await screenshot("quick-dates");
   await click("[data-todo-quick-submit]");
   await waitFor("document.querySelector('[data-todo-note-text]').textContent.startsWith('已记下「给王总回电话」')");
   assert.match(String(await evaluate("document.querySelector('[data-todo-note-text]').textContent")), /即将到期/);

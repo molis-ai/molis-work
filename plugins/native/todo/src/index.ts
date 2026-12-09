@@ -23,7 +23,7 @@ export { phraseWrittenAt, readDueWhen, organizeJson, organizeParts, organizeProm
 export type { TodoCandidateDraft, TodoOrganizeMaterial, TodoOrganizeParse } from "./organize-model.js";
 export { resolveTodoDate, todoDateExpression } from "./date-reading.js";
 export type { TodoDateExpression, TodoDateWhen } from "./date-reading.js";
-export { todoDateActions, readQuickDates, quickDatesPrompt } from "./date-actions.js";
+export { todoDateActions, readQuickDates } from "./date-actions.js";
 export { quickTitle } from "./quick-entry.js";
 export type { TodoQuickPart, TodoQuickRead } from "./quick-entry.js";
 export { inView, selectView, todoFlags, viewCounts } from "./views.js";

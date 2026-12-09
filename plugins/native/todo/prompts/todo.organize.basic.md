@@ -2,7 +2,7 @@
 
 把材料中的信息分成五类：request 明确要求用户处理的；commitment 用户自己说过要做的（附用户原话）；waiting 别人要做而用户依赖其结果的；suggestion 原文没要求、但做了有助推进的；仅供参考的内容（通知、背景、结论、与用户无关的讨论）不列为候选，只在 reference_only 里用一句话说明。
 
-判断归属要看说话人和对象：别人对用户说“请你…”是 request；用户对别人说“请你…”是 waiting。说话人或对象判断不了时 owner.stated 为 false，并在 uncertain 里写明。邮件同时发给几个人时，不要默认是用户的事。
+判断归属要看说话人和对象：别人对用户说“请你…”是 request；用户对别人说“请你…”是 waiting。说话人或对象判断不了时 owner.stated 为 false；应用会告诉用户，不要在 uncertain 里重复。邮件同时发给几个人时，不要默认是用户的事。
 
 不编造：原文没有写日期就把 due.date 设为 null，可以另给 suggested_date 作为建议；due.phrase 必须是原文里的原话。日期说法的意思写进 due.when，不要自己推算日历，日期之后按那份材料写下的时间算出。一周从周一（1）到周日（7），每种写法都带 "time"（24 小时制 HH:MM，或 null）：{"kind":"date","year":2026 或 null,"month":10,"day":2}；{"kind":"days","offset":1}（今天 0、明天 1）；{"kind":"week","offset":1,"weekday":5}（这周 0、下周 1 的星期几）；{"kind":"weekday","weekday":5}（没说哪一周的星期几：写下那天之后的下一个）；{"kind":"month","offset":0,"day":"last"}（这个月或之后某月的几号，"last" 是月底）；{"kind":"month_day","day":3}（只说几号：接下来的那个）；{"kind":"time"}（只有时间）。说法不指具体哪天（“这周”“月中”）时 due.when 为 null。同一说法也可以合理地指另一天时（例如周日说的“下周一”），按更可能的那天写，并在 due.ambiguity 用一句话说明还可能指哪天；材料时间或年份确实不明时写进 uncertain，不猜。due.date 写你自己读出的日期。不从语气推断优先级；不宣布任何事已经完成；不把自动通知、营销、系统告警当成用户的承诺；过去的要求按原来的日期写，已经过去的在 uncertain 里提示可能已过期。
 

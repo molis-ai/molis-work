@@ -6,6 +6,7 @@ import { codingActionControl } from "./route-entry.js";
 import { bodyOf } from "./route-selections.js";
 import { text } from "./run-inputs.js";
 import { GOALS_ACTIONS } from "./goals-actions.js";
+import { CODING_PLUGIN_ID } from "./manifest.js";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { nextUpdatedAt } from "./store.js";
 import { codingFailure, codingText } from "./words.js";
@@ -39,7 +40,7 @@ const reportProgress = (a: CodingActivation, write: boolean) => a.route(write ? 
     based_on_cursor: cursor, expected_goal_cursor: cursor,
     summary: text(body.summary, "coding.field.progress", 10000),
     ...(body.next_step ? { next_step: text(body.next_step, "coding.field.next", 10000) } : {}),
-    source: { ...reference, title: report.title, origin: { plugin_id: "coding", item_id: reference.artifact_id } },
+    source: { ...reference, title: report.title, origin: { plugin_id: CODING_PLUGIN_ID, item_id: reference.artifact_id } },
   }, codingActionControl(beforeWrite));
 });
 

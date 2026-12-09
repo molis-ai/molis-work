@@ -65,7 +65,7 @@ function checkContext(value: unknown): AssistantContextSnapshot | null {
   const context = value as AssistantContextSnapshot;
   if (!context || typeof context !== "object" || !context.source || typeof context.source.surface !== "string") throw assistantErrors.invalid("当前页面信息格式无效");
   const selection = context.selection && typeof context.selection.text === "string" ? { text: cutHead(context.selection.text, 8000), ...(context.selection.truncated || context.selection.text.length > 8000 ? { truncated: true } : {}) } : undefined;
-  return { source: { surface: cutHead(context.source.surface, 80), ...(context.source.plugin_id ? { plugin_id: cutHead(String(context.source.plugin_id), 120) } : {}), ...(context.source.title ? { title: cutHead(String(context.source.title), 200) } : {}) },
+  return { source: { surface: cutHead(context.source.surface, 80), ...(context.source.plugin_id ? { plugin_id: String(context.source.plugin_id) } : {}), ...(context.source.title ? { title: cutHead(String(context.source.title), 200) } : {}) },
     ...(context.object ? { object: { kind: String(context.object.kind).slice(0, 80), id: cutHead(String(context.object.id), 200), ...(context.object.version !== undefined ? { version: context.object.version } : {}), ...(context.object.title ? { title: cutHead(String(context.object.title), 200) } : {}) } } : {}),
     ...(selection ? { selection } : {}), ...(context.unsaved ? { unsaved: true } : {}), ...checkLanding(context), captured_at: typeof context.captured_at === "string" ? context.captured_at : new Date().toISOString() };
 }

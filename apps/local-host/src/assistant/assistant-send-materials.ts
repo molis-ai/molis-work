@@ -104,7 +104,7 @@ export function checkMaterials(value: unknown): AssistantMaterial[] {
       if (item.kind !== "object" || !item.object || !reference) throw assistantErrors.invalid(`第 ${index + 1} 份材料格式无效`);
       return { material_id: cutHead(String(item.material_id || `m${index + 1}`), 80), kind: "object" as const, title: cutHead(item.title, 200), explicit: true, reference,
         object: { kind: String(item.object.kind).slice(0, 80), id: cutHead(String(item.object.id), 200), ...(item.object.title ? { title: cutHead(String(item.object.title), 200) } : {}) },
-        ...(item.source ? { source: { surface: cutHead(String(item.source.surface), 80), ...(item.source.plugin_id ? { plugin_id: cutHead(String(item.source.plugin_id), 120) } : {}), ...(item.source.title ? { title: cutHead(String(item.source.title), 200) } : {}) } } : {}),
+        ...(item.source ? { source: { surface: cutHead(String(item.source.surface), 80), ...(item.source.plugin_id ? { plugin_id: String(item.source.plugin_id) } : {}), ...(item.source.title ? { title: cutHead(String(item.source.title), 200) } : {}) } } : {}),
         ...(typeof item.text === "string" ? { text: cutHead(item.text, 600) } : {}) };
     }
     // Text the page brings itself: the same one rule as every other way in, whichever page sent it, then counted as far as it goes.
@@ -112,7 +112,7 @@ export function checkMaterials(value: unknown): AssistantMaterial[] {
     total += brought?.text.length ?? 0;
     if (total > MAX_MATERIAL_TEXT) throw assistantErrors.invalid("材料正文合计过长，请只带需要的片段");
     return { material_id: cutHead(String(item.material_id || `m${index + 1}`), 80), kind: item.kind, title: brought?.title ?? cutHead(item.title, 200), explicit: item.explicit,
-      ...(item.source ? { source: { surface: cutHead(String(item.source.surface), 80), ...(item.source.plugin_id ? { plugin_id: cutHead(String(item.source.plugin_id), 120) } : {}), ...(item.source.title ? { title: cutHead(String(item.source.title), 200) } : {}) } } : {}),
+      ...(item.source ? { source: { surface: cutHead(String(item.source.surface), 80), ...(item.source.plugin_id ? { plugin_id: String(item.source.plugin_id) } : {}), ...(item.source.title ? { title: cutHead(String(item.source.title), 200) } : {}) } } : {}),
       ...(item.object ? { object: { kind: String(item.object.kind).slice(0, 80), id: cutHead(String(item.object.id), 200), ...(item.object.version !== undefined ? { version: item.object.version } : {}), ...(item.object.title ? { title: cutHead(String(item.object.title), 200) } : {}) } } : {}),
       ...(brought ? { text: brought.text } : {}), ...(item.draft ? { draft: true } : {}) };
   });

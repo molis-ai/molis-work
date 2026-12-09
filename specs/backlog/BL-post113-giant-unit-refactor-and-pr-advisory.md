@@ -24,4 +24,4 @@
   - `plugins/native/goals/src/browser/frame-container.ts#frameContainerClient`（**497 行**）
   - `apps/workbench/src/browser/work-bar.ts#installWorkBar`（**461 行**）、`apps/workbench/src/browser/mainline-switcher.ts#mountMainlineSwitcher`（**433 行**）、`plugins/native/goals/src/browser/page-hooks.ts#pageHooks`（**419 行**）、`apps/workbench/src/tab-workspace-ops.ts#createTabWorkspaceOps`（**413 行**）
 - **非阻断 PR 增量提醒**：复用 `scripts/gates/giant-units.mjs` 对 PR 变更文件输出纯信息性体量提示（对齐 `docs/system/DEVELOPMENT-REQUIREMENTS.md` 的 800/300/25/150 评审线，不阻断合并，避免重新引入机械硬门槛；接入 CI 工作流前须满足**改动门禁/CI 需先经用户确认**）。
-- **关联已有条目**：历史巨型单元例外清单复核见 [BL-1030](BL-1030.md)（其所涉旧 `giant-exceptions` 门禁已随 `113-2` 退役，可在本优化波一并核销）。
+- **关联已有条目**：历史巨型单元例外清单复核见 [BL-1030](../../docs/backlog-removed.md)（其所涉旧 `giant-exceptions` 门禁已随 `113-2` 退役，可在本优化波一并核销）。

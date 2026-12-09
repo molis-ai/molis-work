@@ -1,6 +1,6 @@
 # 第 42 批 Skill 创作余项
 
-> 归档（2026-11-23）：判定为**已实现**。六项工程结果和逐项验证随 [#2271](https://github.com/molis-ai/molis-work/pull/2271) 交付，负责人 Codex。剩余事项已移到统一待办清单：[BL-b42-acceptance](../../backlog/BL-b42-acceptance.md)。
+> 归档（2026-11-23）：判定为**已实现**。六项工程结果和逐项验证随 [#2271](https://github.com/molis-ai/molis-work/pull/2271) 交付，负责人 Codex。剩余事项已移到统一待办清单：[BL-b42-acceptance](../../../docs/backlog-removed.md)。
 
 接续 [第 42 批](../../post-anticorruption-roadmap/reference/batches/42.md) 和 [认领板 #1743](https://github.com/molis-ai/molis-work/issues/1743)。从 `5bfd52b87b` 接手，同步到 `8192cc7b10` 后验证。原 ③④ 随 #2101 合入，#2173 已让未放弃的孤立草稿显示在顶部。信息处理方案随 #2209 迁到 Feed，现由共享的 Runtime 模型服务执行。现有 `skill_uses` 已存每次使用的版本，`recent_uses` 原查询少了版本条件。
 

@@ -39,8 +39,8 @@ export function renderWriteCheckersSection(_L: Say): string {
   const editor = renderDialog({
     labelledBy: "write-checkers-title", title: uiText.text("workbench.write-checkers-section.add-checker"), closeLabel: uiText.text("common.control.close"), className: "mw-dialog--form", attrs: { "data-wc": "dialog" },
     body: [
-      field(uiText.text("workbench.write-checkers-section.name"), undefined, { name: "display_name", required: true, attrs: { maxlength: 80, autocomplete: "off", autofocus: true } }),
-      field(uiText.text("workbench.write-checkers-section.program"), uiText.text("workbench.write-checkers-section.program-name-only-without-path"), { name: "executable", required: true, placeholder: "node", attrs: { maxlength: 255, ...text } }),
+      field(uiText.text("workbench.write-checkers-section.name"), undefined, { name: "display_name", required: true, attrs: { autocomplete: "off", autofocus: true } }),
+      field(uiText.text("workbench.write-checkers-section.program"), uiText.text("workbench.write-checkers-section.program-name-only-without-path"), { name: "executable", required: true, placeholder: "node", attrs: text }),
       field(uiText.text("workbench.write-checkers-section.arguments"), uiText.text("workbench.write-checkers-section.separate-spaces-quote-arguments-containing-spaces-inside-quotes"), { name: "args", required: true, placeholder: "--check {file}", attrs: text }),
       field(uiText.text("workbench.write-checkers-section.file-extensions"), uiText.text("workbench.write-checkers-section.separate-spaces-commas"), { name: "applies_to", required: true, placeholder: ".js .mjs", attrs: text }),
       field(uiText.text("workbench.write-checkers-section.run-folder"), uiText.text("workbench.write-checkers-section.path-relative-workspace-root-leave-empty-root"), { name: "cwd", placeholder: ".", attrs: text }),

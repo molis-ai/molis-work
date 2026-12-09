@@ -43,12 +43,12 @@ const batch = object({ batch_id: id, title: text, origin: { enum: ["assistant", 
   notes: array(text), raw_replies: array(object({ materials: array({ type: "integer", minimum: 1 }), text })),
   status: { enum: ["open", "done"] }, created_at: text, updated_at: text, revision: { type: "integer", minimum: 1 } },
   ["batch_id", "title", "origin", "method", "materials", "candidates", "reference_only", "notes", "status", "created_at", "updated_at", "revision"]);
-const materialInput = object({ title: { ...text, minLength: 1, maxLength: 200, title: "材料名称（邮件主题、文件名）" }, text: { ...text, minLength: 1, maxLength: 200_000, title: "材料正文" },
+const materialInput = object({ title: { ...text, minLength: 1, title: "材料名称（邮件主题、文件名）" }, text: { ...text, minLength: 1, title: "材料正文" },
   subject: nullable(subject), open: nullable(open), received_at: nullable({ ...text, maxLength: 40, title: "材料的发出或收到时间" }),
   read: { enum: ["read", "truncated", "failed"], title: "读成了多少：全文、只读了一部分、没读成" }, note: { ...text, maxLength: 200, title: "没读全时说明缺了什么" } }, ["title", "text"]);
 const decision = object({ candidate_id: id, action: choices([["add", "加入待办"], ["merge", "合并到已有待办"], ["update", "更新已有待办"], ["complete", "把已有待办标为完成"], ["reopen", "重新打开已有待办"], ["ignore", "忽略"]], "怎么处理"),
-  edits: object({ title: { ...text, minLength: 1 }, due_date: nullable(date), due_time: nullable(time), planned_date: nullable(date), notes: { ...text, maxLength: 10_000 } }, []),
-  accept_protected: array({ enum: ["title", "due_date", "due_time", "planned_date", "notes"] }), ignore_reason: { ...text, maxLength: 100 } }, ["candidate_id", "action"]);
+  edits: object({ title: { ...text, minLength: 1 }, due_date: nullable(date), due_time: nullable(time), planned_date: nullable(date), notes: text }, []),
+  accept_protected: array({ enum: ["title", "due_date", "due_time", "planned_date", "notes"] }), ignore_reason: text }, ["candidate_id", "action"]);
 
 function define<I, O>(name: string, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema,
   permissions: readonly string[], extra: Partial<ActionDefinition["action"]> = {}): ActionDefinition<I, O> {
@@ -128,10 +128,10 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
       const rawReplies: TodoRawReply[] = [];
       const method = input.method === "organizer" ? TODO_ORGANIZE_ORGANIZER : TODO_ORGANIZE_BASIC;
       const parts = organizeParts(input.materials);
-      const prompts = parts.map(indexes => organizePrompt(method, { materials: input.materials, indexes, existing, today, request: input.request, me: input.me }));
+      const prompts = parts.map(pieces => organizePrompt(method, { materials: input.materials, pieces, existing, today, request: input.request, me: input.me }));
       // One organizing call's data (its part of the materials, the existing todos, the request) over the data position would be refused by the
       // Host only after dispatch, as a model failure; refuse it here, before any model call or batch record, saying how much over it is.
-      // Materials are split into parts by organizeParts, so a large batch still works unless one part's data cannot fit.
+      // Materials are split into parts (a long one into pieces) by organizeParts, so a large batch still works unless one part's data cannot fit.
       for (const prompt of prompts) {
         const chars = [...prompt.data].length;
         if (chars > TODO_ORGANIZE_DATA_MAX_CHARS) throw todoErrors.invalid(`这批材料与已有待办转成提示后 ${chars} 字，超过数据位 ${TODO_ORGANIZE_DATA_MAX_CHARS} 字，多 ${chars - TODO_ORGANIZE_DATA_MAX_CHARS} 个字；请减少材料，或先整理、归档一些已有待办后重试`);
@@ -154,16 +154,17 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
           reason = materialFailure(error);
         }
         if (!parsed) {
-          for (const index of parts[part]!) unorganized.set(index, reason);
+          const indexes = [...new Set(parts[part]!.map(piece => piece.index))];
+          for (const index of indexes) unorganized.set(index, reason);
           // BP todo raw reply kept: an answer that could not be read is paid for; the person sees it as it came, next to the mark.
-          if (unread.trim()) rawReplies.push({ materials: parts[part]!.map(index => index + 1), text: unread });
+          if (unread.trim()) rawReplies.push({ materials: indexes.map(index => index + 1), text: unread });
           continue;
         }
         drafts.push(...parsed.candidates.map(draft => ({ ...draft, ref: `p${part}-${draft.ref}`, depends_on: draft.depends_on.map(ref => `p${part}-${ref}`) })));
         reference.push(...parsed.reference_only);
       }
       // Nothing at all came back to keep (every model call failed): that is still a failure, with no batch.
-      if (!rawReplies.length && unorganized.size && parts.every(indexes => indexes.every(index => unorganized.has(index)))) throw failure ?? todoErrors.model_invalid("模型没有给出可用的整理结果，请再试一次");
+      if (!rawReplies.length && unorganized.size && parts.every(pieces => pieces.every(piece => unorganized.has(piece.index)))) throw failure ?? todoErrors.model_invalid("模型没有给出可用的整理结果，请再试一次");
       const materials = input.materials.map((material, index) => unorganized.has(index) ? { ...material, read: "failed" as const, failure: unorganized.get(index)! } : material);
       return writing(caller, value => value.create({ title: input.title ?? "", origin: input.origin === "onboarding" ? "onboarding" : caller.audience === "agent" ? "assistant" : "manual", method: method.prompt_id,
         materials, candidates: drafts, reference_only: reference, raw_replies: rawReplies, request_id: input.request_id }, access));

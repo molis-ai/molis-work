@@ -5,7 +5,7 @@ import { deleteTopics, notifyingWrites } from "./refresh.js";
 import { createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { FRAGMENT_ANY_OBJECT, PERSONAL_SPACE_PROJECT_ID, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TODO_SUBJECT_KIND, type TodoChange, type TodoItem, type TodoStatus, type TodoView } from "./contract.js";
-import { cutCharacters, cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isTodoDate, localDate } from "./dates.js";
 import type { TodoAccess, TodoBatchChange, TodoCreateInput, TodoFields, TodoLinkInput, TodoStores } from "./store.js";
@@ -61,7 +61,7 @@ const changed = object({ item, change_id: nullable(id) });
 /** Editable fields as an agent, a workflow or the page may send them; `important` stays the person's own. */
 const fieldInput = {
   title: { ...text, minLength: 1, title: "要做什么" },
-  notes: { ...text, maxLength: 10_000, title: "说明" },
+  notes: { ...text, title: "说明" },
   // The standard formats let a card offer a date or a date-and-time picker; the page already sends these exact forms.
   due_date: { ...nullable({ ...date, format: "date" }), title: "截止日期（YYYY-MM-DD）" },
   due_time: { ...nullable(time), title: "截止时间（HH:MM）" },
@@ -70,7 +70,7 @@ const fieldInput = {
   important: { type: "boolean", title: "重要（只能由本人设置）" },
   waiting: { ...nullable(waiting), title: "在等谁、等什么、何时跟进" },
 };
-const sourceInput = object({ kind: sourceKind, title: { ...text, maxLength: 200 }, excerpt: { ...text, maxLength: 2000 }, reason: { ...text, maxLength: 500 },
+const sourceInput = object({ kind: sourceKind, title: text, excerpt: text, reason: text,
   subject: nullable(subject), open: nullable(open) }, ["kind", "title"]);
 const linkInput = object({ kind: linkKind, subject, title: text, relation: nullable(relation), outcome: nullable(outcome), open: nullable(open) }, ["kind", "subject", "title"]);
 const batchChange = {
@@ -178,15 +178,16 @@ function previewSnippet(value: string, maxChars: number): string {
 function prepareTodoFragmentOffers(input: FragmentOffersInput): FragmentActionOffer[] {
   const text = input.fragment.targets.map(target => target.text.trim()).filter(Boolean).join("\n");
   if (!text) return [];
-  const first = (text.split(/[。！？\n]/u)[0] ?? text).trim() || text;
-  const title = previewSnippet(first, 80);
+  // The title is the whole first line, never a cut of it; the page shortens it for display only. The full text goes to the notes.
+  const title = (text.split("\n")[0] ?? text).trim() || text;
   const { object } = input.fragment;
   // The todo is made where the call is (the partition the fragment's page is in): the library is that partition's.
   return [{ offer_id: "todo", title: "记成待办", action: { capability_id: "todo.items.create" }, input: {
-    title, ...(text !== title ? { notes: cutCharacters(text, 10_000) } : {}), request_id: cutHead(input.request_id, 160),
-    sources: [{ kind: "material", title: cutCharacters(object.title || "选中的内容", 200), excerpt: cutCharacters(text, 2000), reason: "从选中的内容记成待办",
+    title, ...(text !== title ? { notes: text } : {}), request_id: cutHead(input.request_id, 160),
+    sources: [{ kind: "material", title: object.title || "选中的内容", excerpt: text, reason: "从选中的内容记成待办",
       subject: { kind: object.kind, id: object.id }, open: null }] },
-    summary: `记一条待办：「${title}」（记下它出自${object.title ? `「${object.title}」` : "选中的内容"}）`, editable: ["title", "notes", "due_date"] }];
+    // Only the offer's one-line summary is shortened; the input above carries the whole text, editable before saving.
+    summary: `记一条待办：「${previewSnippet(title, 80)}」（记下它出自${object.title ? `「${object.title}」` : "选中的内容"}）`, editable: ["title", "notes", "due_date"] }];
 }
 export const TODO_ACTION_PERMISSIONS = [...new Set(TODO_ACTIONS.flatMap(definition => definition.action.permissions))];
 

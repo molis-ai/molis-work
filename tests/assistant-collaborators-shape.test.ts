@@ -1,4 +1,4 @@
-// RAC-917 (W5-10 batch B, docs/system/HUGE-CLASS-MIGRATION.md): the Assistant's service is split into package-shaped
+// RAC-917 (W5-10 batch B): the Assistant's service is split into package-shaped
 // collaborators. Each reaches the Host only through its ports and the others only through its `link`: it imports no other
 // collaborator's code (types only), holds the store as the few methods it uses (never the whole `AssistantStore`), and the
 // look for new material is given the store and how a work is named the same way. Read from the sources, so it holds

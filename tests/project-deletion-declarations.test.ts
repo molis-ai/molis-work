@@ -6,25 +6,25 @@ import { join } from "node:path";
 import test from "node:test";
 import { CONTEXT_ONBOARDING_HOME_TABLES, installHostUiText, ownerLabel, PLATFORM_PLUGIN_REGISTRATIONS, projectDeletedHooksFor, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
-import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 
 /**
  * The platform's registration list, which the Host reads since W5-02 PR-B (the shell's copy of the catalog is no longer what the
  * deletion reads). It is one array shared by the process: a test that adds entries to it takes them out again.
  */
-const catalog: PluginRegistration[] = PLATFORM_PLUGIN_REGISTRATIONS as unknown as PluginRegistration[];
+const catalog: BuiltinPluginEntry[] = PLATFORM_PLUGIN_REGISTRATIONS as unknown as BuiltinPluginEntry[];
 
 /**
  * An entry for the test: a real entry's other parts with a probe library in each partition that says what its project's deletion shows
  * (the deletion reads only that library's `deletion`), under its own id.
  */
-function declaringEntry(id: string, deletion: { label: string; order?: number }): PluginRegistration {
+function declaringEntry(id: string, deletion: { label: string; order?: number }): BuiltinPluginEntry {
   const template = catalog.find(entry => entry.project_plugin_id === "work-brief");
   assert.ok(template);
   const library = { version: 1, read_permission: "storage:private", write_permission: "storage:private",
     schema: "CREATE TABLE probe_rows (id TEXT PRIMARY KEY);", deletion };
   return { ...template, project_plugin_id: id,
-    manifest: { ...template.manifest, databases: { partition: library } } } as PluginRegistration;
+    manifest: { ...template.manifest, databases: { partition: library } } } as BuiltinPluginEntry;
 }
 
 /** A Home directory that has no registry yet in this process: the registry is made from the catalog the first time it is asked for. */

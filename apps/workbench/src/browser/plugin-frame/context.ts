@@ -12,11 +12,13 @@ export type ContextDown = { type: "context-choice"; choice: string; value: Omit<
   | { type: "context-tool"; value: unknown } | { type: "context-flash" } | { type: "context-return" }
   | { type: "context-effect" | "context-placement"; value: unknown };
 
-/** Only serializable, bounded presentation data crosses this channel. The server validates its semantic shape. */
+/**
+ * Only a plain, serializable object crosses this channel, copied as data. Its size is the page's own (决定 90): a long selection
+ * reaches the context bar whole. The server validates its semantic shape.
+ */
 function record(value: unknown): Record<string, unknown> | null {
   if (!value || typeof value !== "object" || Array.isArray(value)) return null;
-  const json = JSON.stringify(value);
-  return json.length <= 64_000 ? JSON.parse(json) as Record<string, unknown> : null;
+  return JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
 }
 
 function focusInParent(value: Record<string, unknown>, frame: HTMLIFrameElement): void {

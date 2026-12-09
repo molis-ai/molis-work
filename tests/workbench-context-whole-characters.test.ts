@@ -545,3 +545,15 @@ test("U-LIM a text file read only in part brings its beginning and its title say
   assert.equal(asked.at(-1)!.body.room, limits.round_text_chars - limits.material_text_chars);
   assert.deepEqual(pdf, { state: "failed", reason: `workbench.assistant-attachments.text-over-total-bring-only-part-need:${limits.round_text_chars}` });
 });
+
+// 决定 90: a page's unsaved draft goes with a Send whole, however long (the frame no longer drops a long page context either).
+test("决定 90 a 100,000-character unsaved draft goes with the Send whole", () => {
+  const begin = ISLAND.indexOf("  const sendMaterials = () => {"), end = ISLAND.indexOf("  const takeMaterials = ", begin);
+  assert.ok(begin > 0 && end > begin, "the island still gathers what a Send carries in sendMaterials");
+  const draft = "草稿正文".repeat(25_000);
+  const ctx = { plugin_id: "p", unsaved: true, draft_text: draft, object: { kind: "doc", id: "d1", title: "计划" } };
+  const gather = new Function("pageCtx", "pageObject", "files", "curId", "joined", "removed", "readText", "objectKey",
+    `${ISLAND.slice(begin, end)}\nreturn sendMaterials;`)(() => ctx, () => ({ object: ctx.object, included: true }), [], null, new Set(), new Set(),
+    (key: string) => key, () => "doc:d1") as () => Array<{ material_id: string; text?: string }>;
+  assert.equal(gather().find(item => item.material_id === "draft")?.text, draft);
+});

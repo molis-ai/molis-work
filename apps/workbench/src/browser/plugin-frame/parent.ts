@@ -883,7 +883,8 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
         else navigate(root, message, route(""), returns.link, text => host.showToast?.(text), interactionGate.consume, pack.pageRoutes);
       }
       else if (message.type === "context") {
-        if (typeof message.value === "string" && message.value.length < 32000) {
+        // The page's context goes on whole, its unsaved draft too (决定 90): its size is the page's own.
+        if (typeof message.value === "string") {
           const value = JSON.parse(message.value) as Record<string, unknown>; value.plugin_id = pack.plugin_id; root.setAttribute("data-assistant-context", JSON.stringify(value));
         } else root.removeAttribute("data-assistant-context");
         if (message.expanded === "true" || message.expanded === "false") { childExpanded = message.expanded; root.setAttribute("data-expanded", message.expanded); }

@@ -20,6 +20,7 @@ import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { hostPluginPermits } from "./fixtures/plugin-permits.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // W2-18-CODING-EFFECT-01: production action/route, Host capability bridge, SDK read and both owner stores.
 for (const output of ["report", "changeset", "plan"] as const) for (const stop of ["cancel", "revoke", "replace"] as const)
@@ -27,8 +28,8 @@ for (const output of ["report", "changeset", "plan"] as const) for (const stop o
     const home = await realpath(await mkdtemp(join(tmpdir(), "coding-effect-"))); await seedConfiguredModels(home, [{ provider_id: "fixture", model_id: "fixture" }]); seedDemoBoard(join(home, "project.db")); const store = new LocalProjectDatabase(join(home, "project.db"));
     // Coding starts as the per-partition assembly starts it: with the Home's install table and the scope of its one partition.
     const installs = openHomePluginStore(home), partitionScope = partitionPluginScope(home, DEMO_PROJECT_ID, codingManifest.plugin_uuid, installIdentity(codingManifest));
-    const sessions = codingSessions(home, DEMO_PROJECT_ID), reviews = new AgentReviewQueue(), agentHost = new AgentHost({ reviews });
-    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "0d50f2c3-e712-4874-b77d-f84690501e9b", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: reviews,
+    const sessions = codingSessions(home, DEMO_PROJECT_ID), reviews = new AgentReviewQueue({ permissions: testPermissionService() }), agentHost = new AgentHost({ reviews });
+    const adapter = await createPrologueNodeAdapter({ permissions: reviews.permissions, boardPermission: sameProjectBoards, app: { appId: "0d50f2c3-e712-4874-b77d-f84690501e9b", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: reviews,
       modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" }); agentHost.register(adapter);
     // A Home-less Host's own permission chain (113 P 0a): Coding is enabled in its space, so its calls to the Agent Host's actions reach them (PW-6).
     const permits = hostPluginPermits("4195638c-0ef3-4d89-9f95-e97baad5e8c8");

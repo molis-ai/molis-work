@@ -1,6 +1,7 @@
 import { realpathSync } from "node:fs";
 import path from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import {
   type ExternalSessionActivity,
@@ -143,7 +144,8 @@ export class SessionsStore {
   private workspaceCacheLoaded = false;
   private closed = false;
 
-  constructor(homeDirectory: string, permissions?: SessionPermissionsPort) {
+  constructor(homeDirectory: string, permissions: SessionPermissionsPort) {
+    if (!permissions) throw new ActionError("actions.unavailable", "权限服务尚未装配，无法打开外部会话存储", { kind: "unavailable" });
     this.homeDirectory = homeDirectory;
     this.normHomeDirectory = path.resolve(homeDirectory);
     this.realHomeDirectory = (() => {

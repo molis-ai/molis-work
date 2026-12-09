@@ -1,0 +1,20 @@
+// molis/no-compat-name: a declared name that says it keeps an old shape alive: `legacyX`, `compatX`, `backfillX`, `LegacyX` (and the
+// `legacy_x` spellings). Before 1.0.0 there is no stored user data, so a contract or a store changes in place and every consumer moves
+// with it (AGENTS.md "零存量、零迁移、零兼容"): no reader for an earlier format, no alias, no backfill step. Only declarations are
+// read (bindings, parameters, members, properties, types), so reading a platform name such as `document.compatMode` is not reported.
+// A CI rule (`pnpm lint:ci`).
+language js(typescript);
+
+or {
+  JsIdentifierBinding(),
+  TsIdentifierBinding(),
+  JsLiteralMemberName(),
+  JsPrivateClassMemberName()
+} as $name where {
+  $name <: r"#?(?:[Ll]egacy|[Cc]ompat|[Bb]ackfill)[A-Z_][A-Za-z0-9_]*",
+  register_diagnostic(
+    span = $name,
+    message = "molis/no-compat-name: change the contract or store in place and move its consumers; pre-1.0 keeps no compatibility path.",
+    severity = "error"
+  )
+}

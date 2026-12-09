@@ -1,13 +1,4 @@
-import type { ContractDescriptor } from "./package.js";
 import type { StateRingFamily } from "./ui-state-rings.js";
-
-export const stateVocabularyContract = {
-  contractId: "io.molis.work.platform.state-vocabulary.v1",
-  kind: "platform",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "specs/state-machine-platform/spec.md",
-} as const satisfies ContractDescriptor;
 
 export interface PlatformStateVocabulary {
   readonly owner: string;

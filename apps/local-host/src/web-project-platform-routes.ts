@@ -12,7 +12,7 @@ import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { projectSettingsCapabilities, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { agentWriteCheckerActions, hostsAgentSessions, resolveProjectRuntime, type AgentWriteCheckerList } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
-import { pluginReachable, projectReachablePlugins, reachEntry } from "./project-action-availability.js";
+import { projectPluginJudge, switchedOffInProject } from "./project-action-availability.js";
 import { NO_FAVICON_LINK, t as uiText, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { bindLocalWebActions } from "./local-web-actions.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
@@ -158,7 +158,7 @@ function defaultOutputOf(
 /**
  * The after-write checkers of the project's authorized workspaces (specs/prologue-adoption §6.0p.13): the person's own two
  * actions, called as the person. This route only adapts the form: it checks nothing itself and answers a refusal with the
- * action's own code, so a stale version is a 409 and an invalid checker a 400 with the action's words.
+ * action's own code, so an invalid checker is a 400 with the action's words.
  */
 export const projectWriteCheckersRoute: WebRoute<ProjectRuntimeContext> = { id: "project-write-checkers", handle: async ({ request, response, url, options, localHost, hostReference }) => {
   if (url.pathname !== "/api/project-settings/write-checkers" || !options.project || !["GET", "POST"].includes(request.method ?? "")) return false;
@@ -189,13 +189,14 @@ export const runtimePluginsRoute: WebRoute<ProjectRuntimeContext> = { id: "runti
   const runtimeEntry = runtimePluginRoute
     ? builtinPluginByManifestId(runtimePluginRoute[1]!) : undefined;
   if (!runtimeUpdatesRoute && !(runtimePluginRoute && (!runtimeEntry || runtimeEntry.manifest.kind === "app" || runtimeEntry.manifest.routes?.length))) return false;
-  // The same list the action layer reads (PG-013): a plugin the partition did not enable is unreachable here.
-  const home = serverOptions.homeDirectory, reach = runtimePluginRoute ? reachEntry(runtimePluginRoute[1]!) : undefined;
-  const reachable = !runtimeUpdatesRoute && reach && options.project
-    ? await composition.withCatalog({ homeDirectory: home }, catalog => projectReachablePlugins(catalog, options.project!.project_id)) : null;
+  // The same unified membership judge the action layer reads (PG-013, P0-1 / host-01): a built-in or external package disabled here is unreachable.
+  const home = serverOptions.homeDirectory, pluginId = runtimePluginRoute?.[1];
+  const judged = !runtimeUpdatesRoute && pluginId && options.project
+    ? await composition.withCatalog({ homeDirectory: home }, catalog => projectPluginJudge(catalog, options.project!.project_id, home)(pluginId))
+    : undefined;
   const enabled = runtimeUpdatesRoute
     ? Boolean(options.project)
-    : reach ? pluginReachable(reach, reachable) : Boolean(options.project);
+    : pluginId && switchedOffInProject(judged, pluginId, home) ? false : Boolean(options.project);
   if (!enabled) { const refusal = actionErrorResponse(new ActionError("actions.plugin_disabled", "此项目未启用该插件")); sendJson(response, refusal.status, refusal.body); return true; }
   return handleProjectPluginHttp(request, response, url, pluginPorts);
 } };

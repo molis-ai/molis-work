@@ -1,7 +1,7 @@
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AutomationCandidate, ScanServiceHints } from "./automation-recommender/index.js";
-import type { AutomationGap, AutomationSignal } from "@molis-ai/molis-work-contracts/services/automation-recommender";
+import type { AutomationGap } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { SKILLS_READ_PERMISSION, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { openedAgentDefinitions } from "./agent-definitions/agent-definitions.js";
 import { observedSkillCatalog } from "./agent-definitions/skill-catalog-host.js";
@@ -28,21 +28,14 @@ function candidateWord(key: AutomationCopyKey, locale: string | undefined): stri
   return readWorkbenchText(key, locale ?? DEFAULT_WEB_LOCALE);
 }
 
-const technical = /工程|测试|代码|审查|排错|前端|debug|test|code|review|frontend|lint|typescript/i;
 const changed = () => new ActionError("actions.conflict", "建议的能力来源已变化，请重新查看");
 
-function skillSignals(skill: SkillCatalogEntry): AutomationSignal[] {
-  const purpose = (skill.ref.skill_id + " " + skill.name + " " + skill.description).toLowerCase();
-  if (/前端|界面|设计|frontend|design|react|css|ui-/.test(purpose)) return ["frontend"];
-  if (/测试|test|coverage|lint|format|质量/.test(purpose)) return ["tests", "format", "ci"];
-  return technical.test(purpose) ? ["javascript", "python", "rust", "go"] : [];
-}
-
-/** Only registrations already visible in the original directories can become candidates. */
+/** Only registrations already visible in the original directories can become candidates; whether one fits the project is the text model's call. */
 function skillCandidate(skill: SkillCatalogEntry, locale: string | undefined): AutomationCandidate {
   const { ref, pack } = skill;
   return { category: "skills", key: JSON.stringify([ref.source.plugin_id, ref.skill_id]), title: skill.name, names: [ref.skill_id],
-    match: skillSignals(skill), existing: skill.state !== "off", reason: skill.when_to_use || skill.description,
+    purpose: { description: skill.description, ...skill.when_to_use ? { when_to_use: skill.when_to_use } : {} },
+    existing: skill.state !== "off", reason: skill.when_to_use || skill.description,
     effect: candidateWord("workbench.automation-candidates.skill-effect", locale),
     requirements: [pack.title, pack.publisher_label, ...skill.tools],
     risk: skill.runs_scripts
@@ -69,7 +62,7 @@ function connectorCandidates(home: string, registry: IntegrationDeclarationsView
     const id = row.connector_id, projectHints = declared.get(id);
     if (!projectHints || !canConnect(row)) return [];
     if (!seen.has(id)) hints.push({ service_id: id, ...projectHints });
-    return [{ category: "connections", key: id, title: row.title, match: [], service: id, existing: seen.has(id),
+    return [{ category: "connections", key: id, title: row.title, service: id, existing: seen.has(id),
       reason: row.summary, effect: candidateWord("workbench.automation-candidates.connection-effect", locale),
       requirements: [candidateWord("workbench.automation-candidates.connection-requirement", locale)],
       risk: candidateWord("workbench.automation-candidates.connection-risk", locale),
@@ -119,9 +112,9 @@ export async function automationCandidates(home: string, source: ProjectPluginHo
     const roles = projectAgentDefinitionEntries(home, definitions, scope.installations, caller.locale);
     for (const row of roles.entries) {
       if (row.kind !== "role" || row.ref.kind !== "plugin" || !row.role.subagent || !row.availability.available
-        || !technical.test(row.name + " " + row.description) || row.source?.kind !== "plugin" || !track(row.source.install_id)) continue;
-      rows.push({ category: "roles", key: JSON.stringify([row.ref.owner_id, row.ref.role_id]), title: row.name, names: [row.ref.role_id], match: ["tests", "format", "ci", "frontend"],
-        reason: row.description, effect: candidateWord("workbench.automation-candidates.role-effect", locale),
+        || row.source?.kind !== "plugin" || !track(row.source.install_id)) continue;
+      rows.push({ category: "roles", key: JSON.stringify([row.ref.owner_id, row.ref.role_id]), title: row.name, names: [row.ref.role_id],
+        purpose: { description: row.description }, reason: row.description, effect: candidateWord("workbench.automation-candidates.role-effect", locale),
         requirements: [row.source.title, row.source.publisher_label, ...row.declares.tools],
         risk: candidateWord("workbench.automation-candidates.role-risk", locale),
         next: { kind: "role", owner_id: row.ref.owner_id, role_id: row.ref.role_id } });

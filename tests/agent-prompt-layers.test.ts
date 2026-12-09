@@ -22,6 +22,7 @@ const renderCodingIdentity: typeof drawCodingIdentity = (...args) => withPageTex
 const zh = pageText("zh", "coding");
 import { scheduleAgentManifest } from "@molis-ai/molis-work-plugin-schedule";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 
@@ -100,7 +101,7 @@ test("SDK 的工具说明里有 Coding 提示词不再重复的三句", async ()
 });
 
 function hostFor(projectPrompts?: readonly AgentPromptText[]) {
-  const host = new AgentHost();
+  const host = new AgentHost({ permissions: testPermissionService() });
   const authority = {
     manifest: codingAgentManifest,
     authorizedDirectories: ["/tmp/ws"],

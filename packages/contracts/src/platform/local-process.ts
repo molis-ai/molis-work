@@ -165,7 +165,8 @@ const HOST_CREDENTIAL_NAMES: ReadonlySet<string> = new Set(["MINIMAX_API_KEY", "
 /**
  * The Host's own environment as any program it starts receives it: without the Host's own `MOLIS_WORK_*` variables, the `*_SECRET`s it
  * carries and the provider keys it reads itself ({@link HOST_CREDENTIAL_NAMES}), everything else as the person set it. A program the
- * platform starts with a command and arguments it fixes itself (a language server, the npm that installs one, the browser, `open`) gets this.
+ * platform starts with a command and arguments it fixes itself (a language server, the npm that installs one, the browser, `open`, the
+ * folder window, the material helper, and the system programs the Host queries such as `ps`, `plutil`, `otool`, `launchctl`, `security`) gets this.
  */
 export function hostChildEnvironment(source: Readonly<Record<string, string | undefined>>): Record<string, string> {
   const env: Record<string, string> = {};

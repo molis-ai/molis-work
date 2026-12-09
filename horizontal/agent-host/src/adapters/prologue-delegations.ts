@@ -57,26 +57,12 @@ function isAutomaticGrant(state: StoredDelegationState): boolean {
 }
 
 /**
- * UnifiedPermissionService-backed storage for work delegations (batch 113 P3b, Decision 70):
- * zero parallel `molis-work-delegation-*` ledger in Prologue NodeStorage; every grant and revocation lives in `permission_grants`,
+ * UnifiedPermissionService-backed storage for work delegations (batch 113 P3b, Decision 70, P1-05):
+ * zero parallel `molis-work-delegation-*` ledger and zero in-memory fallback; every grant and revocation lives in `permission_grants`,
  * permanent by default, with immediate `onRevoked` / `revocationSignal` notification (`C-09`).
- * When a bare standalone test supplies no `UnifiedPermissionService`, uses an in-memory store with zero parallel disk ledger.
  */
-export function createPrologueDelegations(effects: PrologueEffects, permissions?: UnifiedPermissionService): WorkDelegationStore {
-  if (!permissions) {
-    const records = new Map<string, { version: number; value: unknown }>();
-    const memory: WorkDelegationStorage = {
-      async read(id) { return structuredClone(records.get(id)?.value); },
-      async list() { return [...records.keys()]; },
-      async compareAndSet(id, expectedVersion, value, control) {
-        await effects.call({ beforeEffect: control.beforeEffect, assert_current: control.assertCurrent }, async () => {
-          if ((records.get(id)?.version ?? 0) !== expectedVersion) throw agentErrors.delegation_changed("授权已变化，请按当前范围重新决定");
-          records.set(id, { version: expectedVersion + 1, value: structuredClone(value) });
-        });
-      },
-    };
-    return new WorkDelegationStore(memory);
-  }
+export function createPrologueDelegations(effects: PrologueEffects, permissions: UnifiedPermissionService): WorkDelegationStore {
+  if (!permissions) throw agentErrors.delegation_invalid("工作授权存储需要 UnifiedPermissionService，不能回退到私有内存副本");
 
   const storage: WorkDelegationStorage = {
     async read(id) {

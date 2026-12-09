@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { statSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
+import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 
 const run = promisify(execFile);
 
@@ -69,7 +70,7 @@ function text(value: unknown): string {
 export async function runDirectoryPickerCommand(command: string, args: readonly string[], timeoutMs?: number, signal?: AbortSignal): Promise<DirectoryPickerCommandResult> {
   try {
     const { stdout, stderr } = await run(command, args, {
-      encoding: "utf8", signal,
+      encoding: "utf8", signal, env: hostChildEnvironment(process.env), shell: false,
       ...(timeoutMs !== undefined ? { timeout: timeoutMs } : {}),
       windowsHide: false,
     });

@@ -1,13 +1,11 @@
 import { createHash } from "node:crypto";
 import { isPrologueError, type Runtime } from "@prologue/sdk";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentWriteChecker, AgentWriteCheckerList, AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 
 const KIND = "molis-write-checkers";
 /** One record per project and workspace. */
 const recordId = (projectId: string, workspaceId: string) => createHash("sha256").update(JSON.stringify([projectId, workspaceId])).digest("hex");
-const stale = () => new ActionError("actions.conflict", "写后检查器在你读取之后改过了：请重新读取再保存");
 
 const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(item => typeof item === "string");
 /** A kept checker has exactly these fields, the defaults filled in; anything else is not the current shape. */
@@ -21,7 +19,8 @@ function keptChecker(value: unknown): value is Required<AgentWriteChecker> {
 
 /**
  * The person's after-write checkers, kept in the SDK's store beside the MCP configuration (specs/prologue-adoption §6.0p.2).
- * The store's own version is the list's version: it counts saves from 1, and a save against any other version is refused.
+ * The store's own version counts saves from 1; single-user local saves apply directly (LWW) without blocking on a stale
+ * `expectedVersion` (Decision 88 / P1-06).
  */
 export function createPrologueWriteCheckers(runtime: Pick<Runtime, "store">): AgentWriteCheckerStore {
   const read = async (projectId: string, workspaceId: string): Promise<AgentWriteCheckerList> => {
@@ -35,17 +34,25 @@ export function createPrologueWriteCheckers(runtime: Pick<Runtime, "store">): Ag
   };
   return {
     read,
-    async save(projectId, workspaceId, expectedVersion, checkers) {
-      if ((await read(projectId, workspaceId)).version !== expectedVersion) throw stale();
-      try {
-        const committed = await runtime.store.commit({ kind: KIND, id: recordId(projectId, workspaceId), expectedVersion,
-          metadata: { project_id: projectId, workspace_id: workspaceId, checkers: structuredClone(checkers) } });
-        return { workspace_id: workspaceId, version: committed.version, checkers: structuredClone(checkers) };
-      } catch (error) {
-        // Another save got in between the read and this one.
-        if (isPrologueError(error) && error.code === "STORAGE_CONFLICT") throw stale();
-        throw error;
+    async save(projectId, workspaceId, _expectedVersion, checkers) {
+      const id = recordId(projectId, workspaceId);
+      const snapshot = structuredClone(checkers);
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const current = await read(projectId, workspaceId);
+        try {
+          const committed = await runtime.store.commit({
+            kind: KIND,
+            id,
+            expectedVersion: current.version,
+            metadata: { project_id: projectId, workspace_id: workspaceId, checkers: structuredClone(snapshot) },
+          });
+          return { workspace_id: workspaceId, version: committed.version, checkers: structuredClone(snapshot) };
+        } catch (error) {
+          if (isPrologueError(error) && error.code === "STORAGE_CONFLICT" && attempt < 4) continue;
+          throw error;
+        }
       }
+      throw new Error("Unreachable write-checker save retry state");
     },
   };
 }

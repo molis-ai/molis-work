@@ -264,11 +264,10 @@ test("F-plugins-rest-07: batch_bytes check does not poison subsequent small file
   assert.equal(scanned.files[4]?.data, undefined);
 }));
 
-test("Cognia updateMaterial succeeds without etag, refuses explicit stale etag (C-12), and validateKnowledgeGraph accepts >100K draft body", fixture(cognia => {
+test("Cognia updateMaterial succeeds without etag and validateKnowledgeGraph accepts >100K draft body", fixture(cognia => {
   const mat = cognia.createMaterial({ title: "Note", body: "v1" });
   const mat2 = cognia.updateMaterial(mat.id, { title: "Note 2", body: "v2" });
   assert.equal(mat2.revision, 2);
-  assert.throws(() => cognia.updateMaterial(mat.id, { title: "Note 3", body: "v3" }, "0".repeat(64)), { code: "cognia.conflict" });
   const mat3 = cognia.updateMaterial(mat.id, { title: "Note 3", body: "v3" }, cognia.detail(mat.id).etag);
   assert.equal(mat3.revision, 3);
   const bigDraftGraph = validateKnowledgeGraph({
@@ -282,4 +281,16 @@ test("Cognia updateMaterial succeeds without etag, refuses explicit stale etag (
     }],
   });
   assert.equal(bigDraftGraph.drafts[0]?.draft.body.length, 120_000);
+}));
+
+test("D6 P1-06 updateMaterial saves LWW with a stale etag (including after domain deletion) while retaining prior revisions for undo", fixture(store => {
+  const domain = store.createDomain("临时领域");
+  const created = store.createMaterial({ title: "Note", body: "v1", domain_id: domain.id });
+  const staleEtag = store.detail(created.id).etag;
+  store.deleteDomain(domain.id); // bumps revision to 2 and changes etag
+  const updated = store.updateMaterial(created.id, { title: "Note 3", body: "v3", domain_id: null }, staleEtag);
+  assert.equal(updated.revision, 3);
+  assert.equal(updated.body, "v3");
+  assert.equal(store.read(created.id, 1).body, "v1", "prior revision stays readable for undo");
+  assert.equal(store.read(created.id, 2).domain_id, null, "intermediate revision stays readable for undo");
 }));

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { testPermissionService } from "./test-permissions.ts";
 import { cogniaScriptedResponse } from "./cognia-model-response.ts";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
@@ -42,8 +43,9 @@ const modelEndpoint = await loopbackModel({ after() {} }, async (_url, init) => 
   }
   return cogniaScriptedResponse();
 });
-const app = { appId: "f74ab205-51dd-457b-8f85-a18c35bc2b39", appVersion: "1.0.0" }, queue = new AgentReviewQueue();
-const adapter = await createPrologueNodeAdapter({ app, storageRoot: root, reviewQueue: queue,
+const permissions = testPermissionService();
+const app = { appId: "f74ab205-51dd-457b-8f85-a18c35bc2b39", appVersion: "1.0.0" }, queue = new AgentReviewQueue({ permissions });
+const adapter = await createPrologueNodeAdapter({ permissions, app, storageRoot: root, reviewQueue: queue,
   modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
   resolveCredential: () => "test-only", subscribeMcpConnections: () => () => { unsubscribed++; },
   surfaces: { driverFor: () => null, desktop: () => surface, siteDecisions: () => [] },
@@ -67,12 +69,12 @@ if (phase === "cancel-unresolved") assert.ok(leaves(firstFailure).includes(unrea
 assert.equal(adapter.diagnostics().state, phase === "cancel-unresolved" ? "failed" : "stopped");
 assert.equal(unsubscribed, 1);
 assert.equal(lost, 1);
-const busy = createPrologueNodeAdapter({ app, storageRoot: root, modelConfiguration: async () => { throw new Error("No model needed"); } });
+const busy = createPrologueNodeAdapter({ permissions, app, storageRoot: root, modelConfiguration: async () => { throw new Error("No model needed"); } });
 await assert.rejects(busy, { code: "agent.storage_busy" }); await busy.close();
 if (phase === "cancel") {
   assert.equal(confirmedCancellations, 1, "the original SDK must read back and acknowledge its original cancellation before cleanup can succeed");
   await adapter.close();
-  const reopened = await createPrologueNodeAdapter({ app, storageRoot: root, modelConfiguration: async () => { throw new Error("Cleanup must not call a model"); } });
+  const reopened = await createPrologueNodeAdapter({ permissions, app, storageRoot: root, modelConfiguration: async () => { throw new Error("Cleanup must not call a model"); } });
   await reopened.close();
 } else {
   assert.equal(confirmedCancellations, 0); await assert.rejects(adapter.close(), unknown);

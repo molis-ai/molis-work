@@ -21,6 +21,7 @@ installHostUiText();
 import { serveTestHost } from "./fixtures/test-home.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 function reply(text: string): Response {
   const events: string[] = [], emit = (type: string, value: object) => events.push(`event: ${type}\ndata: ${JSON.stringify({ type, ...value })}\n\n`);
@@ -43,15 +44,15 @@ const code = (expected: string) => (error: unknown) => (error as { code?: string
 // PWA-130: supplement, queue and interrupt reach the round as chosen; a queued line never starts a round.
 test("UIC-03 UIC-12 UIV-17: delivery reaches the round as chosen, is refused where it means nothing, and never starts a round", { timeout: 90_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-delivery-"));
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const held = Promise.withResolvers<void>(), asked = Promise.withResolvers<void>();
   let requests = 0;
   const modelEndpoint = await loopbackModel(t, async () => {
     if (++requests === 1) { asked.resolve(); await held.promise; }
     return reply("好的。");
   });
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-delivery-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-delivery-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const sent: AgentInputSend[] = [], send = adapter.inputs!.send.bind(adapter.inputs!);

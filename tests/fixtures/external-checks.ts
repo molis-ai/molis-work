@@ -9,6 +9,7 @@ import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-
 import { readyWithin } from "./continuation-ready.js";
 import { sameProjectBoards } from "./board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./test-permissions.js";
 
 /**
  * A Coding builder round on the real Node adapter that registers a step's wait on something outside (specs/prologue-adoption
@@ -143,7 +144,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
       return { discover: async () => { calls.discovers++; await current(); return client.discover(caller); },
         invoke: async (reference, input) => { await current(); return client.invoke(caller, reference, input); } };
     } };
-  const queue = new AgentReviewQueue(), reviewed: { kind: string; approved: boolean; what: string }[] = [];
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), reviewed: { kind: string; approved: boolean; what: string }[] = [];
   // With a real model: a file it writes in the sandbox and a call of one of the round's action tools are approved (the eval counts which
   // actions ran); any command and any other tool operation is turned down (nothing runs on this machine).
   if (live) queue.observe(request => {
@@ -153,7 +154,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
     reviewed.push({ kind: document.kind, approved, what: document.kind === "text-edit" ? document.target_path : document.kind === "command" ? [document.command, ...document.args].join(" ") : document.tool });
     queueMicrotask(() => void queue.respond({ review_id: request.review_id, version: request.reference.version, decision: approved ? "approve" : "reject", actor_id: "user" }).catch(() => undefined));
   });
-  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "2c342280-e644-4e4d-b4bb-45dd2c676308", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const open = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "2c342280-e644-4e4d-b4bb-45dd2c676308", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: live?.model ?? "fixture", credential_ref: live ? "live:minimax" : "fixture" }),
     resolveCredential: () => live ? live.key() : "test-only", checks: { directoryAuthorized: async (projectId, directory) => switches.directoryAuthorized && projectId === "p" && directory === root,
       // A job a work follows (§6.0o) is looked at with that work's own action client, taken back with the same switch.

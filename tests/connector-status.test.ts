@@ -232,6 +232,25 @@ test("ASC-10 ASC-25: changing credentials during an account read rejects the old
   assert.equal((await read(home.host, row.connection_id)).connectivity.last_check, undefined);
 });
 
+test("ASC-10: an account read stopped because its connection changed is refused as changed; the same words thrown for another reason are not", async t => {
+  const home = await openTestHome(t), row = withConnectorConnections(home.home, store => store.createToken({ serviceId: "github", displayName: "Work", token: "fixture-status-secret" }));
+  const read = () => home.host.homeActionClient().invoke(caller, { capability_id: "connectors.account.read", provider_id: "system.connectors" }, { connection_id: row.connection_id });
+  const entered = Promise.withResolvers<void>();
+  const fetching = t.mock.method(globalThis, "fetch", async (_url: unknown, init?: RequestInit) => {
+    entered.resolve();
+    return await new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true }));
+  });
+  const changed = assert.rejects(read(), { code: "connector.account.disconnected" });
+  await entered.promise;
+  withConnectorConnections(home.home, store => store.replaceToken(row.connection_id, "fixture-replacement-secret"));
+  await changed;
+  fetching.mock.restore();
+  // A failure that only reads like the change (no connection changed, nothing was stopped) keeps its own refusal.
+  t.mock.method(globalThis, "fetch", async () => { throw new Error("连接已改变，请重新执行"); });
+  const other = await read().then(() => assert.fail("the read fails"), (error: unknown) => error as { code?: string });
+  assert.notEqual(other.code, "connector.account.disconnected");
+});
+
 test("ASC-53 PF-A04: a check the service rate limits is remembered with when to look again, not as a broken connection", async t => {
   // A catalog service's identity read (Slack's auth.test) reports the rate limit; GitHub's and Gmail's health reads do too (next test).
   const home = await openTestHome(t), row = withConnectorConnections(home.home, store => store.createToken({ serviceId: "slack", displayName: "Work", token: "fixture-status-secret" }));

@@ -55,7 +55,7 @@ export interface PluginModelPort {
   availability(selection?: PluginModelSelection): PluginModelAvailability;
   /** `owner` is the plugin whose instructions are being sent; the port resolves them to the person's version. */
   /** With `dispatch.structured`, the answer carries `value` when it fits the schema and `json_invalid` when it does not. */
-  complete(owner: string, prompt: InstructedPrompt, dispatch: PluginModelDispatch): Promise<Pick<PluginModelResult, "text" | "usage" | "execution" | "validateResult" | "value" | "json_invalid">>;
+  complete(owner: string, prompt: InstructedPrompt, dispatch: PluginModelDispatch): Promise<Pick<PluginModelResult, "text" | "usage" | "execution" | "validateResult" | "stop_reason" | "truncated" | "value" | "json_invalid">>;
   /** The Host's JSON decoder, so the plugin and every other caller of the model read an answer the same way. */
   decodeJson(text: string): { ok: true; value: unknown } | { ok: false };
 }
@@ -179,6 +179,8 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       validateResult();
       hold(answer.validateResult);
       const result = { text: answer.text, ...(answer.usage ? { usage: answer.usage } : {}),
+        ...(answer.stop_reason ? { stop_reason: answer.stop_reason } : {}),
+        ...(answer.truncated ? { truncated: true as const } : {}),
         ...(answer.execution ? { execution: structuredClone(answer.execution) } : {}), validateResult };
       if (checked.output === "text") return result;
       // The Host checked the answer against the plugin's schema; an answer it did not hand over as fitting is the plugin's all the same.

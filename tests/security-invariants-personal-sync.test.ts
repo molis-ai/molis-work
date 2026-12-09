@@ -410,6 +410,26 @@ m_source_sync_test('S-131 PCSYNC-14/17 Sources restores retirement without reviv
  const at='2026-10-18T01:00:00.000Z';a.owner.commands.retire('project','source','retain_history',at);const retired=b.section.validate(a.section.read());replicaTransaction(b.port,()=>{b.section.write(retired);});
  const value=b.owner.query.get('project','source');m_source_sync_assert.equal(sourceDeletedAt(value),at);m_source_sync_assert.equal(value.enabled,false);m_source_sync_assert.deepEqual(value.schedule,{mode:'manual'});m_source_sync_assert.equal(value.connection_ref,null);m_source_sync_assert.equal(b.owner.events.list('project').length,2);
 });
+// BL-feed-source-readd-replica: deleted on one device and added again there, the source lands on the other the way its own delete and
+// re-add would (source-service revive): back, paused, with what deleting turned off still off and its own setup kept. The history decision
+// decides the rest: deleted with its history, the last pull is forgotten; with its history kept, it stays.
+m_source_sync_test('S-131 PCSYNC-14 a source deleted and added again on one device comes back on the other the way a local re-add would',t=>{
+ for(const decision of ['retain_history','delete_local_history'] as const){
+  const a=fixture(),b=fixture();t.after(()=>[a,b].forEach(f=>f.close()));
+  a.owner.commands.save(source('source-device'));b.owner.commands.save(source('target-device'));
+  const send=()=>{const rows=b.section.validate(a.section.read());replicaTransaction(b.port,()=>{b.section.write(rows);});};
+  send();
+  a.owner.commands.retire('project','source',decision,'2026-10-18T01:00:00.000Z');send();
+  m_source_sync_assert.ok(sourceDeletedAt(b.owner.query.get('project','source')),decision);
+  a.owner.commands.save({...source('source-device'),updated_at:'2026-10-18T02:00:00.000Z'});send();
+  const back=b.owner.query.get('project','source'),target=source('target-device'),kept=decision==='retain_history';
+  m_source_sync_assert.equal(sourceDeletedAt(back),null,`${decision}: the deletion mark is cleared`);
+  m_source_sync_assert.equal(back.enabled,false,decision);m_source_sync_assert.equal(back.status,'paused',decision);
+  m_source_sync_assert.deepEqual(back.schedule,{mode:'manual'},`${decision}: what deleting turned off stays off`);m_source_sync_assert.equal(back.connection_ref,null,decision);
+  m_source_sync_assert.deepEqual(back.config,target.config,`${decision}: this device's own setup is kept`);
+  m_source_sync_assert.equal(back.last_sync_at,kept?target.last_sync_at:null,decision);m_source_sync_assert.equal(back.last_outcome,kept?target.last_outcome:null,decision);
+ }
+});
 }
 
 

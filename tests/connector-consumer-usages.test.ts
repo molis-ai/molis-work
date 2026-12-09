@@ -120,7 +120,7 @@ test("ASC-10 ASC-13 ASC-21: Functions reports its actual selected account and in
   assert.equal(invocation.data.choice, "yes"); assert.equal(calls, 2);
   withConnectorConnections(home.home, store => store.setEnabled(account.connection_id, false));
   assert.equal((await read(client, account.connection_id)).usages.find(usage => usage.usage_id === "usage_choice")?.actions[0]?.available, false);
-  await assert.rejects(client.invoke(caller, usage.actions[0]!.action, { content: "Must not invoke" })); assert.equal(calls, 2);
+  await assert.rejects(client.invoke(caller, usage.actions[0]!.action, { content: "Must not invoke" }), { code: "actions.connection_required" }); assert.equal(calls, 2);
   assert.doesNotMatch(JSON.stringify(result), /fixture-functions-usage-key|credential_ref/);
 });
 

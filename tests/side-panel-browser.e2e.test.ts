@@ -20,6 +20,7 @@ import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-wor
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /*
  * The side panel's browser on a real local Chrome (specs/archive/side-panel P2, P5): what the person sees and drives, and what
@@ -674,8 +675,8 @@ test("BL-101: delayed text approval types into the approved field or refuses; it
     const observation = /observation ([A-Za-z0-9_-]+)/u.exec(lastResult(body))?.[1];
     return cogniaScriptedResponse({ name: "surface-act", input: { observation, ...actions[(current - 2) / 2] } });
   });
-  const queue = new AgentReviewQueue();
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "770ba3b6-4fc4-4132-8571-fad48e56c3a1", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only", surfaces: { driverFor: () => surface, siteDecisions: () => [] },

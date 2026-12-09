@@ -1,5 +1,6 @@
 import type { AgentRunControl, AgentSessionRef, AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentHost, emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
+import { testPermissionService } from "./test-permissions.js";
 
 /**
  * A runtime that runs nothing: it records what the Agent Host hands it for the Studio's rounds (`plugin-studio-agent.ts`), echoes back the
@@ -9,7 +10,7 @@ export function studioProbeRuntime() {
   const starts: AgentStartRequest[] = [], sessions: Array<Record<string, unknown>> = [];
   const controls: Array<{ run: { session_id: string; run_id: string }; control: AgentRunControl }> = [], archived: AgentSessionRef[] = [];
   const capabilities = Object.fromEntries(Object.keys(emptyCapabilityMatrix()).map(key => [key, "supported"]));
-  const host = new AgentHost();
+  const host = new AgentHost({ permissions: testPermissionService() });
   host.register({
     descriptor: { runtime_id: "prologue", display_name: "probe", provider_version: "1.0.0", capabilities, supports_workspace_none: true, supports_workspace_business: true, supports_action_tools: true },
     async health() { return { ok: true, status: "ready", message: "ready" }; },

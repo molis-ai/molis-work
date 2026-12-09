@@ -9,12 +9,13 @@ import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-wor
 
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 export { MCP_FIXTURE };
 
 test("MCP real stdio handshake, version selection, revocation and persisted config keep project ownership", async()=>{
   const root=await mkdtemp(join(tmpdir(),'molis-mcp-'));
   const owner={project_id:'a',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8'}, other={...owner,project_id:'b'};
-  const open=()=>createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:'io.molis.mcp-test',appVersion:'1.0.0'},reviewQueue:new AgentReviewQueue(),storageRoot:join(root,'runtime'),modelConfiguration:async()=>null,resolveCredential:()=>null});
+  const open=()=>createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,app:{appId:'io.molis.mcp-test',appVersion:'1.0.0'},reviewQueue:new AgentReviewQueue({ permissions: testPermissionService() }),storageRoot:join(root,'runtime'),modelConfiguration:async()=>null,resolveCredential:()=>null});
   let adapter:Awaited<ReturnType<typeof open>>|undefined;
   try{
     await writeFile(join(root,'server.mjs'),MCP_FIXTURE);adapter=await open();let library=adapter.mcpLibrary!;
@@ -130,8 +131,8 @@ test("MCP connection selection resolves the current Connector secret again after
   let revokeWhileResolving = false;
   let adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
   try {
-    adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.mcp-connector-test", appVersion: "1.0.0" },
-      reviewQueue: new AgentReviewQueue(), storageRoot: join(root, "runtime"), modelConfiguration: async () => null,
+    adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.mcp-connector-test", appVersion: "1.0.0" },
+      reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }), storageRoot: join(root, "runtime"), modelConfiguration: async () => null,
       resolveMcpConnection: (id, destination) => id === connectionId && destination === endpoint ? credentialRef : null,
       subscribeMcpConnections: listener => { invalidate = listener; return () => { invalidate = undefined; }; },
       resolveCredential: ref => { if (revokeWhileResolving) invalidate?.(connectionId); return ref === credentialRef ? token : null; } });

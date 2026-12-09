@@ -28,7 +28,7 @@ import type { PrepareProjectDirectory } from "./project-capabilities.js";
 import type { ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { readProjectGuidance } from "./project-guidance-actions.js";
 import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { capability, type CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, type CallPrincipal, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, exactActionView, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host.js";
@@ -76,7 +76,7 @@ export interface AgentHostCompositionOptions {
    */
   prepareDirectory?: PrepareProjectDirectory;
   /** The owning server supplies storage and credential access for this Home. */
-  prologue?: Omit<PrologueNodeAdapterOptions, "app">;
+  prologue?: Omit<PrologueNodeAdapterOptions, "app" | "permissions"> & { permissions?: UnifiedPermissionService };
 }
 
 export interface AgentHostComposition {
@@ -122,9 +122,11 @@ export interface AgentHostComposition {
  * Its capability matrix stays read-only until effect approval is connected.
  */
 export function composeAgentHost(options: AgentHostCompositionOptions): AgentHostComposition {
+  const permissions = options.localHost.permissions?.service;
+  if (!permissions) throw new ActionError("actions.unavailable", "权限服务尚未装配，无法启动 Agent Host");
   const agentHost = new AgentHost({
     ...(options.prompts ? { prompts: options.prompts } : {}),
-    ...(options.localHost.permissions?.service ? { permissions: options.localHost.permissions.service } : {}),
+    permissions,
   });
 
   let prologue: Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined;
@@ -146,6 +148,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
       if (disposed) return;
       initialization = createPrologueNodeAdapter({
         ...options.prologue,
+        permissions: options.prologue.permissions ?? permissions,
         // File, owner and background-job waits each recheck the authority of their own source.
         checks: hostConditionChecks(options),
         // The person's language servers for the coding pack's `coding.find-symbol` (see the Home's language-servers.json), found on

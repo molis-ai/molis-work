@@ -20,6 +20,7 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
 import { hostOwnCall } from "./fixtures/principals.js";
 import { hostPluginPermits } from "./fixtures/plugin-permits.js";
+import { withTestPermissions } from "./fixtures/test-permissions.js";
 const rejected = { code: "agent.session_unknown" };
 async function terminal(adapter: any, ref: any): Promise<AgentRunView> {
   return new Promise((resolve, reject) => {
@@ -43,7 +44,7 @@ test("real Plugin executor binds unknown Agent declarations and rejects forged o
   const local = new LocalHost({ runtimeFactory: { open: () => ({ project_id: project.project_id, store, artifacts }), close: () => {} }, pluginPermits: permits.pluginPermits });
   let modelCalls = 0;
   const modelEndpoint = await loopbackModel(t, async () => { modelCalls++; return cogniaModelResponse("Original owner result"); });
-  const composition = composeAgentHost({ localHost: { registerAction: local.registerAction.bind(local), client: local.client.bind(local) } as any,
+  const composition = composeAgentHost({ localHost: withTestPermissions({ registerAction: local.registerAction.bind(local), client: local.client.bind(local) }) as any,
     workspaceFor: () => ({ workspace_id: "workspace", canonical_path: home, realpath_verified: true, display_name: "workspace" }),
     prologue: { boardPermission: sameProjectBoards, storageRoot: join(home, "runtime"), modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" } });
   const contexts: PluginStartContext[] = [], definitions: PluginDefinition[] = [];

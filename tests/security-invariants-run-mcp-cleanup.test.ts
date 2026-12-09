@@ -10,6 +10,7 @@ import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { MCP_FIXTURE } from "./fixtures/mcp-notes-server.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 async function until<T>(read: () => Promise<T | undefined>, message: string): Promise<T> {
   for (const limit = Date.now() + 10_000; ;) {
@@ -19,7 +20,7 @@ async function until<T>(read: () => Promise<T | undefined>, message: string): Pr
 }
 
 for (const remoteSession of [true, false]) test(`ASC-51/APR-11: stopping a native MCP Run preserves its original cancellation (remote session ${remoteSession ? "present" : "absent"})`, { timeout: 30_000 }, async t => {
-  const root = await mkdtemp(join(tmpdir(), "molis-mcp-run-cleanup-")), queue = new AgentReviewQueue();
+  const root = await mkdtemp(join(tmpdir(), "molis-mcp-run-cleanup-")), queue = new AgentReviewQueue({ permissions: testPermissionService() });
   let businessId: unknown, cancelledId: unknown, deletedSession: string | undefined;
   const server = createServer((request, response) => {
     void (async () => {
@@ -43,7 +44,7 @@ for (const remoteSession of [true, false]) test(`ASC-51/APR-11: stopping a nativ
     const tool = body.tools?.find(entry => entry.input_schema?.properties?.note); assert.ok(tool, "the real selected MCP tool is declared");
     return cogniaScriptedResponse({ name: tool.name, input: { note: "Original request" } });
   });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "1a2d05a5-3d47-4ec1-a94d-33fe195a7f83", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "1a2d05a5-3d47-4ec1-a94d-33fe195a7f83", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(async () => {
     await adapter.close(); server.closeAllConnections();
@@ -93,7 +94,7 @@ test("APR-07/08/11: a real MCP pipe reuses an exact work authorization after res
   const permissionDb = memoryPermissionDatabase();
   const permissions = createPermissionService({ database: permissionDb.database, host: { enabled: () => true, holdsPermission: () => false, pathFloor: () => undefined } });
   const open = async () => {
-    const queue = new AgentReviewQueue();
+    const queue = new AgentReviewQueue({ permissions: testPermissionService() });
     const adapter = await createPrologueNodeAdapter({ permissions, boardPermission: sameProjectBoards, app: { appId: "776eb538-0266-4b26-93f6-9903c3f26ad4", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
       checks: { holdWorkspaceDirectory: async (project, path) => {
         assert.deepEqual([project, path], [owner.project_id, root]);

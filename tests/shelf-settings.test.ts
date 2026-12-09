@@ -49,6 +49,16 @@ test("the settings route refuses a half-written action and takes a good one", ()
   assert.ok(good.ok.shortcuts?.[0]?.id);
 });
 
+test("决定 90: a saved action keeps every action, its whole name and its whole instruction", () => {
+  const name = "抽联系人并按公司分组".repeat(10);
+  const prompt = `${"把材料里的每个联系人写成一行，列出姓名、公司、电话和邮箱。".repeat(200)}最后一句也在。`;
+  const many = Array.from({ length: 45 }, (_, index) => ({ name: `${name}${index}`, prompt }));
+  const parsed = parseSettingsWriteBody({ shortcuts: many });
+  assert.ok("ok" in parsed);
+  assert.equal(parsed.ok.shortcuts?.length, many.length, "no action is dropped from the list");
+  assert.deepEqual(parsed.ok.shortcuts?.map((action) => [action.name, action.prompt]), many.map((action) => [action.name, action.prompt]));
+});
+
 test("panel keys save one slot at a time and keep the rest", async () => {
   await withHome(async (home) => {
     const store = openTestShelfStore(home);

@@ -68,7 +68,7 @@ import { assertFormationFacts, automaticMemoryHold, candidateExpired, CANDIDATE_
 import { memoryErrors } from "./errors.js";
 import { applies, disableEarlierContentUndo, isExpired, personOnly, placeOf, visibleTo } from "./places.js";
 import { candidateView, changeView, memoryActor, pairKey, useTitle } from "./shapes.js";
-import { UNCHECKED, UNSAID, theirWords } from "./spoken.js";
+import { DO_NOT_REMEMBER, UNCHECKED, UNSAID, theirMessage } from "./spoken.js";
 import { keywordScore, looksLikeInstruction, recallKeywords, sameText, sameWords, similarity } from "./text.js";
 import { fromEntryMeta, restoredEntryFacts, toEntryMeta } from "./facts.js";
 import { newMemoryClassification, requestedMemoryClassification, assertManagedMemorySession } from "./classification.js";
@@ -485,10 +485,12 @@ export class MemoryService {
     let prefs = this.scopeCommands.prefsAt(caller.actor_id, where);
     const projectName = projectId ? await this.ports.projectTitle?.(projectId).catch(() => null) ?? null : null, appliesText = memoryAppliesText(input.scope, input.applies, projectName);
     const refused = (reason: string): MemoryWriteResult => ({ outcome: "refused", reason, applies_text: appliesText, memory: null, candidate: null, change_id: null });
-    // “They said it” holds only when the text is the whole of a message the person typed that the Host saved (spoken.ts), and then what is kept is that message as they wrote it.
-    const claims = !!input.said && !caller.person, spoken = claims ? theirWords(input.text, input.originals ?? []) : null, text = spoken ?? input.text.trim();
+    // “They said it” holds only when the text is found word for word in one message the person typed that the Host saved (spoken.ts), and then what is kept is that whole message as they wrote it.
+    const claims = !!input.said && !caller.person, spoken = claims ? theirMessage(input.text, input.originals ?? []) : null, text = spoken ?? input.text.trim();
     const unsaid = claims && spoken === null ? (input.originals ? UNSAID : UNCHECKED) : null;
     if (!text) throw memoryErrors.invalid("记忆内容不能为空");
+    // One-way veto: their own message says not to keep it, so nothing is kept or suggested from it, whatever the model asked.
+    if (spoken !== null && DO_NOT_REMEMBER.test(spoken)) return refused("你在这条消息里说了不要记，所以没有记住，也没有留作建议");
     const formationKind = MEMORY_KINDS.find(kind => kind === input.kind);
     if (!MEMORY_FORMAL_KINDS.includes(input.kind) || (!formationKind && (!caller.person || !input.retainedMeta))) throw memoryErrors.invalid("新形成的记忆类别只能是偏好、约定、背景事实或经验");
     // 允许记住 off: nothing new is formed and no candidate is left. The person's own additions in the settings still count.

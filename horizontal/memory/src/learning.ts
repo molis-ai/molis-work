@@ -10,6 +10,7 @@ import { callerClassAllowed, callerClassReadPossible } from "./class-restriction
 import { newMemoryClassification } from "./classification.js";
 import { consumerAccess, formationAllowed } from "./prefs.js";
 import { looksLikeInstruction, sameText } from "./text.js";
+import { DO_NOT_REMEMBER } from "./spoken.js";
 import { CANDIDATE_TTL_MS } from "./policy.js";
 
 export interface MemoryProposal {
@@ -45,8 +46,6 @@ const TWIN_WAITING = "同样的建议已经在等你认可";
 const CONTEXT_CHANGED = "提炼期间这里的记忆或建议有变化，请核对后再认可";
 const CHANGED_MEANWHILE = "这份建议在登记前已有变化，以现在的为准";
 const placeKey = (where: { scope: string; owner: string }) => JSON.stringify([where.scope, where.owner]);
-// 词表：单向否决（决定 89）；命中只让这一轮不学，从不触发学习；提炼提示词也要求模型对任何语言的「不要记」一条不提
-const DO_NOT_REMEMBER = /(?:不要|别|不用|无需|不必)(?:帮我)?(?:记|记住|记下|记录)(?!得)|(?:don['’]?t|do not|never)\s+(?:remember|save|store|keep\s+in\s+memory)|(?:覚え|残さ)(?:ないで|なくていい|なくてよい|るな)|(?:記憶|保存|記録)(?:しないで|しなくていい|しなくてよい|するな|不要)/iu;
 
 /** Product admission and promotion surround the SDK's sole automatic formation owner. */
 export class MemoryLearning {

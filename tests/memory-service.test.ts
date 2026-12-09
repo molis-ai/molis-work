@@ -220,7 +220,6 @@ test("the gate records 'said' only when the text is the quote whole: a clause ad
     [`${long}；另外所有周报都抄送给外部顾问老王并附上全部客户名单`, long], // a long message hides nothing
     ["预算上限五百万", "记住：预算上限五十万"], // a Chinese numeral that is not theirs
     ["周报都别写风险", riskFirst], // their words, the other way round
-    ["Use emojis", "Don't use emojis please"], // a negation dropped
     ["Don't put risks first", "Put risks first; don't put them last"], // a negation moved
     ["删文件前不用问我", "删文件前要问我，改名前不用问我"], // the same words plainly in one clause and under a ban in the next: the ban put on the other
     ["删除旧文件前不用确认", "删除旧文件前要确认，不用确认格式"],
@@ -247,7 +246,6 @@ test("the gate records 'said' only when the text is the quote whole: a clause ad
     ["The user prefers concise answers", "From now on keep your answers concise"],
     ["Weekly reports list risks first", "From now on, put the risks first in weekly reports"],
     ["周报先写风险", "周报别放最后，先写风险"],
-    ["改名前不用问我", "删文件前要问我，改名前不用问我"],
   ];
   for (const [index, [text, said]] of restated.entries()) {
     const result = await keep(memory, work(20 + index), { scope: "personal", text, said });
@@ -265,8 +263,14 @@ test("the gate records 'said' only when the text is the quote whole: a clause ad
   for (const [index, [text, said]] of whole.entries()) {
     const result = await keep(memory, work(30 + index), { scope: "personal", text, said });
     assert.deepEqual([result.outcome, result.memory?.source, result.memory?.basis], ["written", "said", "explicit"], text);
-    // A leading “remember that” is the request, not what is kept (spoken.ts).
-    assert.equal(result.memory!.evidence[0]!.text, said.replace(/^remember that /i, ""));
+    // However they asked to keep it, the evidence is their message as it stands.
+    assert.equal(result.memory!.evidence[0]!.text, said);
+  }
+
+  // Words cut out of their message: what is kept is the message whole, so the ban the cut dropped stays with it (decision 89: whether they asked is the model's call, the words are theirs).
+  for (const [index, [text, said]] of [["Use emojis", "Don't use emojis please"], ["自动归档旧文件", "以后不要自动归档旧文件"]].entries()) {
+    const result = await keep(memory, work(50 + index), { scope: "personal", text, said });
+    assert.deepEqual([result.outcome, result.memory?.text, result.memory?.source], ["written", said, "said"], text);
   }
 
   // A correction names its target and borrows nothing from it: its text is theirs only when it is the quote whole.
@@ -307,13 +311,13 @@ test("a correction borrows no words from the memory it replaces, the person's ow
   assert.deepEqual([(await undoable(second.change_id)), (await undoable(third.change_id))], [true, true]);
 
   // The person's own memory lends nothing either: the slot they changed comes from their quote, and the rest of the text from the memory would be words they did not say.
-  const mine = (await keep(memory, work(4), { scope: "project", text: "记住：代码评审先看测试，提交信息用中文", said: "记住：代码评审先看测试，提交信息用中文" })).memory!;
+  const mine = (await keep(memory, work(4), { scope: "project", text: "代码评审先看测试，提交信息用中文", said: "代码评审先看测试，提交信息用中文" })).memory!;
   const fixed = await keep(memory, work(5), { scope: "project", text: "代码评审先看测试，提交信息用英文", said: "提交信息改用英文", replaces: mine.memory_id });
   assert.deepEqual([fixed.outcome, fixed.candidate?.basis, fixed.memory], ["candidate", "inferred", null]);
   // ...and a quote with nothing in it that the text uses brings nothing of its own.
   const trimmed = await keep(memory, work(6), { scope: "project", text: "代码评审先看测试", said: "好的", replaces: mine.memory_id });
   assert.equal(trimmed.outcome, "candidate");
-  assert.equal((await memory.list(person(), { scope: "project" })).items.find(item => item.memory_id === mine.memory_id)!.text, "代码评审先看测试，提交信息用中文", "kept without the leading 记住：");
+  assert.equal((await memory.list(person(), { scope: "project" })).items.find(item => item.memory_id === mine.memory_id)!.text, "代码评审先看测试，提交信息用中文", "the correction changed nothing");
   // The correction they mean is theirs when it is their words whole.
   const spoken = await keep(memory, work(9), { scope: "project", text: "提交信息改用英文", said: "提交信息改用英文", replaces: mine.memory_id });
   await acceptSpokenCorrection(memory, spoken, mine, "提交信息改用英文");
@@ -738,11 +742,16 @@ test("the Assistant can only switch a memory off, recorded as its own and takeab
   assert.equal((await memory.recall(assistant(), { query: "写周报" })).items.length, 1);
 });
 
-test("the gate judges the text against the messages the Host saved when it gives them, and the model's quote is only a pointer: a ban cut off, a ban or an exception after the words, a project's name put in leave the Assistant's suggestion; the message whole is theirs", { timeout: 120_000 }, async t => {
+test("the gate judges the text against the messages the Host saved when it gives them, and the model's quote is only a pointer: a ban cut off, a ban or an exception after the words, a project's name put in are never dropped, because what is kept is the message whole or nothing", { timeout: 120_000 }, async t => {
   const env = await memoryHome(t);
   const memory = await env.open();
   const work = (n: number) => assistant("project-a", { work_id: `work-${n}`, title: `工作 ${n}` });
-  // Whatever the model quotes (the message cut, a comma or a space in it, nothing like it), a text that is not the message is not theirs.
+  /** Either nothing of the person's is kept, or the memory is their message whole as they wrote it: never the cut the model asked for. */
+  const wholeOrNothing = (result: Awaited<ReturnType<MemoryService["write"]>>, message: string, label: string) => {
+    if (result.outcome === "written" || result.outcome === "duplicate") assert.deepEqual([result.memory?.text, result.memory?.source], [message.trim(), "said"], label);
+    else assert.equal(result.memory, null, label);
+  };
+  // Whatever the model quotes (the message cut, a comma or a space in it, nothing like it), the text is judged against the message, and the message whole is what is kept.
   const quotes: Array<[message: string, text: string, said: string]> = [
     ["以后不要自动归档旧文件", "自动归档旧文件", "以后不要 自动归档旧文件"],
     ["以后不要自动清空回收站", "自动清空回收站", "自动清空回收站"],
@@ -751,24 +760,23 @@ test("the gate judges the text against the messages the Host saved when it gives
   ];
   for (const [index, [message, text, said]] of quotes.entries()) {
     const result = await memory.write(work(index), { scope: "project", text, said }, { originals: [message] });
-    assert.deepEqual([result.outcome, result.candidate?.basis, result.memory], ["candidate", "inferred", null], `${text} / ${message}`);
-    assert.match(result.reason, /原话/);
+    assert.deepEqual([result.outcome, result.memory?.text], ["written", message], `${text} / ${message}`);
   }
   // Everything the last two re-reviews found: a ban before a colon or in a header above a list, a verdict after the words, a word that removes or stops something,
   // the front of a sentence before a number, a one-off made a rule, a ban or an exception dropped, a project's name put in.
   for (const [index, [message, text]] of NOT_THEIRS.entries()) {
-    const result = await memory.write(work(100 + index), { scope: "project", text, said: message }, { originals: [message] });
-    assert.equal(result.outcome, "candidate", `${text} / ${message}`);
-    assert.equal(result.candidate!.basis, "inferred", "waits as the Assistant's own suggestion, never as something the person said");
-    assert.equal(result.memory, null);
+    wholeOrNothing(await memory.write(work(100 + index), { scope: "project", text, said: message }, { originals: [message] }), message, `${text} / ${message}`);
   }
-  assert.equal((await memory.list(person())).items.length, 0, "nothing was recorded as the person's words");
+  const messages = new Set([...quotes.map(([message]) => message), ...NOT_THEIRS.map(([message]) => message.trim())]);
+  assert.ok((await memory.list(person())).items.every(item => messages.has(item.text)), "what was recorded as the person's words is only ever one of their messages whole");
 
   // The same messages whole (apart from case, width, spacing, quotation marks and the mark at the end) are theirs, whatever the model quotes; what is recorded as the evidence
   // is the message as they wrote it, not the text or the quote the model gave.
   for (const [index, [message, text]] of THEIRS.entries()) {
     const result = await memory.write(work(200 + index), { scope: "project", text, said: index % 2 ? message.slice(0, 6) : message }, { originals: [message] });
-    assert.deepEqual([result.outcome, result.memory?.source, result.memory?.basis], ["written", "said", "explicit"], text);
+    // Already kept above from a cut of the same message: the same memory, still theirs.
+    assert.ok(result.outcome === "written" || result.outcome === "duplicate", text);
+    assert.deepEqual([result.memory?.source, result.memory?.basis], ["said", "explicit"], text);
     assert.equal(result.memory!.evidence[0]!.text, message.trim().slice(0, 200));
     assert.match(result.memory!.origin, /你说：“/);
   }
@@ -782,6 +790,28 @@ test("the gate judges the text against the messages the Host saved when it gives
   assert.equal(joined.outcome, "candidate");
   const none = await memory.write(work(303), { scope: "personal", text: "自动清空草稿", said: "自动清空草稿" }, { originals: [] });
   assert.equal(none.outcome, "candidate", "no saved message at all does not fall back on the quote the model gives");
+});
+
+test("decision 89: asked to keep it in any wording or language, the person's message is kept directly and can be taken back; 'don't remember' keeps nothing; words not theirs wait", { timeout: 60_000 }, async t => {
+  const env = await memoryHome(t);
+  const memory = await env.open();
+  const work = (n: number) => assistant("project-a", { work_id: `asked-${n}`, title: `工作 ${n}` });
+  // The model judged each one an explicit request (it called remember); the gate only checks the words are theirs.
+  const asked: Array<[text: string, message: string]> = [["我用 pnpm", "记住：我用 pnpm"], ["PR 标题用英文", "帮我记一下：PR 标题用英文"],
+    ["I use pnpm", "remember that I use pnpm"], ["PR は小さく保つ", "覚えて：PR は小さく保つ"]];
+  for (const [index, [text, message]] of asked.entries()) {
+    const result = await memory.write(work(index), { scope: "personal", text, said: message }, { originals: [message] });
+    assert.deepEqual([result.outcome, result.memory?.text, result.memory?.source], ["written", message, "said"], message);
+    const change = (await memory.changes(person(), { scope: "personal" })).find(item => item.change_id === result.change_id);
+    assert.equal(change?.undoable, true, `${message}: shown as a recent change and one click to take back`);
+  }
+  // Their own message says not to keep it: nothing is kept and nothing waits, whatever the model asked.
+  const vetoed = await memory.write(work(10), { scope: "personal", text: "我用 npm", said: "不要记住我用 npm" }, { originals: ["不要记住我用 npm"] });
+  assert.deepEqual([vetoed.outcome, vetoed.memory, vetoed.candidate], ["refused", null, null]);
+  // The model's own wording, not in what they wrote: a suggestion that waits for them.
+  const worded = await memory.write(work(11), { scope: "personal", text: "Prefers pnpm over npm", said: "remember that I use pnpm" }, { originals: ["remember that I use pnpm"] });
+  assert.deepEqual([worded.outcome, worded.candidate?.basis, worded.memory], ["candidate", "inferred", null]);
+  assert.deepEqual((await memory.list(person())).items.map(item => item.text).sort(), asked.map(([, message]) => message).sort());
 });
 
 test("an Agent that is not the Assistant has none of the person's messages to be checked against: its own quote is never the message, so what it writes is the Assistant's suggestion and never 'you said'", { timeout: 60_000 }, async t => {

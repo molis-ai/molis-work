@@ -7,12 +7,13 @@ import { assertActionInput, compileActionSchema } from "@molis-ai/molis-work-ker
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentHostCapabilities, type AgentRunRef, type AgentRuntimeAdapter, type AgentSessionRef, type AgentStepAmendment } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const owner = { project_id: "p", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "owner" };
 const input = { runtime_id: "fixture", session_id: "own-session", run_id: "own-run", amendment: { kind: "skip", node: "step-2", reason: "这次不做" }, expected_version: 4 };
 
 function registered() {
-  const host = new AgentHost(), handlers = new Map<string, Function>();
+  const host = new AgentHost({ permissions: testPermissionService() }), handlers = new Map<string, Function>();
   const revised: Array<{ run: unknown; amendment: AgentStepAmendment; version: number; actor: string }> = [];
   // The round's own record: one supplement it read, one taken back, one it has received and not read yet.
   const turns = [{ turn_id: "t1", kind: "user", text: "顺便覆盖注册", steer: { id: "in-read", state: "read" } }, { turn_id: "t2", kind: "user", text: "算了", steer: { id: "in-withdrawn", state: "withdrawn" } },

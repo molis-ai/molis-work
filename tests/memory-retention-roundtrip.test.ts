@@ -10,6 +10,7 @@ import { MemoryService, defaultPrefs, MEMORY_GATE_POLICY, MEMORY_GATE_VERSION, t
 import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-storage";
 import { prologueMemoryBackend, memoryRuntimePolicy, type MemoryRuntimePolicyOwner } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const DAY = 86_400_000, START = Date.parse("2026-10-23T08:00:00Z");
 const caller = (operation_id: string, extra: Partial<MemoryCaller> = {}): MemoryCaller => ({ actor_id: LOCAL_PERSON_ACTOR_ID,
@@ -29,7 +30,7 @@ async function fixture(t: TestContext) {
     owners: project => ledger.owners(project), candidateOwners: project => ledger.candidateOwners(project),
     projectExists: async id => { await beforeProject?.(); return id === "project-a"; }, deletingProject: () => undefined };
   let calls = 0;
-  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, memory: { ...memoryRuntimePolicy(() => owner),
+  const open = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, memory: { ...memoryRuntimePolicy(() => owner),
       promotion: { policy: MEMORY_GATE_POLICY, version: MEMORY_GATE_VERSION, decide: (caller, request) => service.promotion.decide(caller, request) } },
     modelConfiguration: async () => { calls++; throw new Error("No model in retention tests"); } });
   let adapter = await open();

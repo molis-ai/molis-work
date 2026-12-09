@@ -270,7 +270,7 @@ function normalizeShortcuts(raw: unknown): ShelfShortcutAction[] {
 function parseShortcuts(raw: unknown): { ok: ShelfShortcutAction[] } | { error: string } {
   if (!Array.isArray(raw)) return { error: "shortcuts 无效" };
   const out: ShelfShortcutAction[] = [];
-  for (const entry of raw.slice(0, 30)) {
+  for (const entry of raw) {
     if (!entry || typeof entry !== "object") return { error: "shortcuts 无效" };
     const record = entry as Record<string, unknown>;
     const name = String(record.name ?? "").trim();
@@ -282,9 +282,9 @@ function parseShortcuts(raw: unknown): { ok: ShelfShortcutAction[] } | { error: 
       : [];
     out.push({
       id: String(record.id ?? "").trim() || newId("shortcut"),
-      name: name.slice(0, 40),
+      name,
       kinds: kinds.length ? kinds : ["pdf", "markdown", "text", "website"],
-      prompt: prompt.slice(0, 2_000),
+      prompt,
     });
   }
   return { ok: out };

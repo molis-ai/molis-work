@@ -83,9 +83,9 @@ export class CharactersService implements CharactersQuery, CharactersCommand {
   }
 
   private content(patch: CharacterPatch, previousActions?: CharacterRecord["action_tools"]): CharacterRoleContent {
-    if (!patch || typeof patch.title !== "string" || !patch.title.trim() || patch.title.length > 120
-      || typeof patch.instructions !== "string" || patch.instructions.length > 20_000) {
-      throw characterErrors.invalid("角色名称不能为空且最多 120 字符，指令最多 20000 字符");
+    if (!patch || typeof patch.title !== "string" || !patch.title.trim()
+      || typeof patch.instructions !== "string") {
+      throw characterErrors.invalid("角色名称不能为空且指令须为文字");
     }
     let host_tools: string[] | null;
     try { host_tools = parseCharacterTools(patch.host_tools); }

@@ -34,7 +34,6 @@ export const FOLLOW_UP_KIND = "assistant.follow-up";
  * outside the page that created it, so the sentence is written where it starts, in the language last used (FSS-69).
  */
 export type FollowUpMessageWords = Extract<AssistantSavedText, { readonly key: string }>;
-const MAX_FOLLOW_UPS_PER_WORK = 5;
 
 type DatabaseSync = ReturnType<typeof openHomeSqliteDatabase>;
 
@@ -131,7 +130,6 @@ export class AssistantFollowUps<W extends FollowUpWork> {
     if (Number.isNaN(at.getTime()) || at.getTime() <= ports.now().getTime()) throw assistantErrors.invalid("时间要在现在之后，并写明日期和时间");
     const repeat = input.repeat ?? "none";
     if (!["none", "daily", "weekly"].includes(repeat)) throw assistantErrors.invalid("重复只能是一次、每天或每周");
-    if (this.list(work.work_id).filter(item => item.enabled).length >= MAX_FOLLOW_UPS_PER_WORK) throw assistantErrors.limit(`一项工作最多 ${MAX_FOLLOW_UPS_PER_WORK} 个定时`);
     if (!work.session_id) throw assistantErrors.state("这项工作还没有开始过：先让助理做一轮，再给它加定时");
     const held = await ports.holdWork?.(work);
     try {
@@ -360,7 +358,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
   saveRule(input: AssistantRuleInput, ruleId?: string): AssistantRule[] {
     const kinds: readonly AssistantNoticeKind[] = ["failed", "needs-decision", "completed", "result", "material", "reminder", "connection"];
     if (!input || !["quiet", "pause"].includes(input.kind)) throw assistantErrors.invalid("规则只能是“在某处不提醒”或“暂停提醒”");
-    const surfaces = Array.isArray(input.surfaces) ? [...new Set(input.surfaces.filter(value => typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,80}$/.test(value)))].slice(0, 20) : [];
+    const surfaces = Array.isArray(input.surfaces) ? [...new Set(input.surfaces.filter(value => typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,80}$/.test(value)))] : [];
     const except = Array.isArray(input.except) ? [...new Set(input.except.filter(kind => kinds.includes(kind)))] : [];
     const label = typeof input.label === "string" ? cutHead(input.label.trim(), 200) : "";
     if (!label) throw assistantErrors.invalid("写一句这条规则的说法，方便以后认出它");
@@ -372,7 +370,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
     if (ruleId && !existing) throw assistantErrors.not_found("没有这条规则");
     const rule: AssistantRule = { rule_id: existing?.rule_id ?? randomUUID(), kind: input.kind, surfaces: input.kind === "pause" ? [] : surfaces, except, label,
       ...(until ? { until: until.toISOString() } : {}), enabled: input.enabled ?? true, created_at: existing?.created_at ?? this.ports.now().toISOString() };
-    const next = existing ? rules.map(item => item.rule_id === rule.rule_id ? rule : item) : [...rules, rule].slice(-50);
+    const next = existing ? rules.map(item => item.rule_id === rule.rule_id ? rule : item) : [...rules, rule];
     this.ports.setRules(next);
     return next;
   }

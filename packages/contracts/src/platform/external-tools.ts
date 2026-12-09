@@ -310,9 +310,6 @@ export type ExternalToolRow<Id extends ExternalToolId = ExternalToolId> = Extern
   & { [Field in ExternalToolField as [Id] extends [ExternalToolIdsByField[Field]] ? Field : never]-?: NonNullable<ExternalToolEntry[Field]> }
   & ([Id] extends [ExternalToolIdsByField["terminal"]] ? ResumedByCommand : unknown);
 
-/** The rows that have a field, which is what makes a row a member of a runtime list. */
-export type ExternalToolWith<Key extends string> = ExternalToolRow<Key extends ExternalToolField ? ExternalToolIdsByField[Key] : never>;
-
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 type IdsWith<Field extends string> = Extract<RegisterRow, Record<Field, unknown>>["id"];
 // The written-out ids and lists are the register's own: these fail to compile when they drift apart.

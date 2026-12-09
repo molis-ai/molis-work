@@ -118,8 +118,11 @@ export function createPrologueNodeAdapter(
   };
   const relinquish = () => { release?.(); release = undefined; };
   const initialized = (async () => {
-    if (typeof options.storageRoot !== "string" || !isAbsolute(options.storageRoot)) {
+    if (typeof options?.storageRoot !== "string" || !isAbsolute(options.storageRoot)) {
       throw agentErrors.storage_root_invalid("Agent 执行服务需要明确的绝对存储目录；不会回退到当前目录或用户默认存储");
+    }
+    if (!options.permissions) {
+      throw agentErrors.delegation_invalid("Agent 执行服务需要 UnifiedPermissionService，不能在缺少权限服务时启动");
     }
     release = acquirePrologueStorageOwner(options.storageRoot, options.storageOwner);
     try {
@@ -171,7 +174,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const delegations = createPrologueDelegations(effects, options.permissions);
   const closeDelegations = onFailureClose(() => delegations.close());
   options.reviewQueue?.bindDecisionStore(decisions);
-  if (options.permissions) options.reviewQueue?.bindPermissions(options.permissions);
+  options.reviewQueue?.bindPermissions(options.permissions);
   const schedule = createPrologueSchedule();
   // Bound after the runtime exists; the redactor it is given reaches it only when a screenshot is taken.
   let surfaceHost: PrologueSurfaces | undefined;

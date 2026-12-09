@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentReviewDocument } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentReviewQueue, PrologueApprovalBridge, type ProloguePending, type ProloguePendingPort, type ProloguePendingState } from "@molis-ai/molis-work-service-agent-host";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const BOARD = "board-coding";
 const PLUGIN = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
@@ -52,7 +53,7 @@ function pendingLedger(input: {
 }
 
 function bridgeFor(port: ProloguePendingPort) {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-19T00:00:00.000Z") });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-19T00:00:00.000Z") });
   const bridge = new PrologueApprovalBridge({
     queue,
     pendings: port,
@@ -144,7 +145,7 @@ test("a failure answering the execution owner is reported, not swallowed", async
 });
 
 test("failed durable rejection feedback does not wake the SDK or pretend the decision was delivered", async () => {
-  const ledger = pendingLedger(), queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-19T00:00:00.000Z") });
+  const ledger = pendingLedger(), queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-19T00:00:00.000Z") });
   const bridge = new PrologueApprovalBridge({ queue, pendings: ledger.port, now: () => new Date("2026-09-19T00:00:00.000Z"),
     recordDecision: async (_pending, receipt) => { assert.equal(receipt.note, "修改第 2 行"); throw new Error("反馈保存失败"); } });
   bridge.mirror({ pending: ledger.pending, run: RUN, owner: { project_id: BOARD, plugin_id: PLUGIN }, kind: "text-edit", document, reference: REFERENCE, approval: APPROVAL });
@@ -265,7 +266,7 @@ test("a missing immutable review cannot become a generic approvable tool summary
 test("approval must be durably recorded before SDK answer; a storage failure never releases work", async () => {
   for (const fail of [false, true]) {
     const ledger = pendingLedger();
-    const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-19T00:00:00.000Z") });
+    const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-19T00:00:00.000Z") });
     let persisted = false;
     const answer = ledger.port.answer;
     ledger.port.answer = async (...args) => { assert.equal(persisted, true); return answer(...args); };
@@ -281,7 +282,7 @@ test("approval must be durably recorded before SDK answer; a storage failure nev
     assert.deepEqual(ledger.answers, fail ? [] : ["allow"]);
     if (fail) assert.match(receipt.delivery_error!, /storage unavailable/);
     else {
-      const restored = new AgentReviewQueue({ decisions: reviewDecisionStorage().store });
+      const restored = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
       restored.restoreDecision(request, receipt);
       assert.throws(() => restored.consumeApproval(request.review_id), /没有可用的批准/);
       await assert.rejects(restored.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "tester" }), { code: "agent.review_already_decided" });
@@ -295,7 +296,7 @@ test("withdrawn reviews retain their original receipt after the SDK closes its w
   for (const state of ["closed", "no-waiter", "expired"] as const) {
     const ledger = pendingLedger();
     let now = new Date("2026-09-19T00:00:00.000Z");
-    const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => now });
+    const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => now });
     const recorded: any[] = [];
     const bridge = new PrologueApprovalBridge({ queue, pendings: ledger.port, now: () => now,
       recordRequest: async (_pending, request) => { recorded.push({ request }); },
@@ -312,7 +313,7 @@ test("withdrawn reviews retain their original receipt after the SDK closes its w
     assert.equal(receipt.status, "cancelled");
     // This port writes human delivery. Cancellation/expiry is kept by the original runtime's refresh, covered by the real Pages run.
     assert.deepEqual(recorded, [{ request }]);
-    const restored = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-20T00:00:00.000Z") });
+    const restored = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-20T00:00:00.000Z") });
     restored.restoreDecision(request, receipt);
     assert.deepEqual(restored.get(request.review_id), request);
     assert.deepEqual(restored.receipt(request.review_id), receipt);
@@ -325,7 +326,7 @@ test("a repeated decision on an ended pending never redelivers prior approval or
   for (const decision of ["approve", "reject"] as const) {
     for (const closed of [true, false]) {
       const ledger = pendingLedger();
-      const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-19T00:00:00.000Z") });
+      const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-19T00:00:00.000Z") });
       const deliveries: string[] = [];
       const bridge = new PrologueApprovalBridge({ queue, pendings: ledger.port,
         recordDecision: async (_pending, receipt) => { deliveries.push(receipt.status); },
@@ -360,7 +361,7 @@ test("SAI-08/09: a scoped review refuses revocation after canAnswer without reco
 });
 
 test("SAI-08: an original decision commit cannot escape to detached asynchronous writes", async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-19T00:00:00.000Z") });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-19T00:00:00.000Z") });
   for (const review_id of ["own", "sibling"]) queue.request({ review_id, reference: { ...REFERENCE, id: review_id }, project_id: BOARD, plugin_id: PLUGIN, kind: "text-edit", document, run: RUN, requested_at: "2026-09-19T00:00:00.000Z" });
   const release = Promise.withResolvers<void>(); let escaped!: Promise<unknown>, effects = 0;
   queue.registerDecisionHandler("own", async (_input, commit) => {
@@ -376,7 +377,7 @@ test("SAI-08: an original decision commit cannot escape to detached asynchronous
 test("SAI-06/08: an app allowance requires the original pending's accepted delivery", async () => {
   for (const failure of ["uncertain", "refused", "accepted"]) {
     const ledger = pendingLedger(failure === "uncertain" ? { throwOnAnswer: "Delivery lost" } : { authorized: failure === "accepted" });
-    const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-19T00:00:00.000Z") });
+    const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-19T00:00:00.000Z") });
     let allowed = 0;
     const bridge = new PrologueApprovalBridge({ queue, pendings: ledger.port, now: () => new Date("2026-09-19T00:00:00.000Z"), rememberDesktopApp: () => { allowed++; } });
     const request = bridge.mirror({ pending: ledger.pending, run: RUN, owner: { project_id: BOARD, plugin_id: PLUGIN }, kind: "tool-operation", document: { kind: "tool-operation", tool: "surface-act", summary: "Click original app", fields: [], round_allow: { app: "fixture", label: "Fixture" } }, reference: REFERENCE, approval: APPROVAL });
@@ -386,7 +387,7 @@ test("SAI-06/08: an app allowance requires the original pending's accepted deliv
 });
 
 test("SAI-06/08: a refused wider app allowance preserves the already accepted decision", async () => {
-  const ledger = pendingLedger(), queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-19T00:00:00.000Z") });
+  const ledger = pendingLedger(), queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-19T00:00:00.000Z") });
   const bridge = new PrologueApprovalBridge({ queue, pendings: ledger.port, now: () => new Date("2026-09-19T00:00:00.000Z"), rememberDesktopApp: () => { throw new Error("Work taken back after acceptance"); } });
   const request = bridge.mirror({ pending: ledger.pending, run: RUN, owner: { project_id: BOARD, plugin_id: PLUGIN }, kind: "tool-operation", document: { kind: "tool-operation", tool: "surface-act", summary: "Click original app", fields: [], round_allow: { app: "fixture", label: "Fixture" } }, reference: REFERENCE, approval: APPROVAL });
   const receipt = await queue.respond({ review_id: request.review_id, version: request.reference.version, actor_id: "person", decision: "approve", remember: "permanent" });
@@ -394,7 +395,7 @@ test("SAI-06/08: a refused wider app allowance preserves the already accepted de
 });
 
 test("approval delivery failure before consumeApproval still locks one-time consumption and allows subsequent settlement", async () => {
-  const ledger = pendingLedger(), queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-19T00:00:00.000Z") });
+  const ledger = pendingLedger(), queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-19T00:00:00.000Z") });
   const bridge = new PrologueApprovalBridge({
     queue, pendings: ledger.port, now: () => new Date("2026-09-19T00:00:00.000Z"),
     recordDecision: async () => { throw new Error("记录审批结果失败"); },

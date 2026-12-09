@@ -60,6 +60,11 @@ test("native preparation saves exact files and provenance in Characters' own run
   const failed = (await ports.runs("c")).find((run: CharacterNativeRun) => run.panel_id === `character-${refused.request_id}`)!;
   assert.equal(failed.status, "failed"); assert.match(failed.status_message!, /原生进程启动失败：pty refused/);
   assert.equal((await ports.runs("c")).length, 2); assert.equal(spawned.length, 1);
+  // A long task is kept as written (A7): no length cap.
+  const long = { ...input, task: "长".repeat(20_001), request_id: "d1a2b3d4-4333-4222-b555-987654321014" };
+  const launched = await ports.launch(content, long);
+  const kept = storedRuns(home, "user", "board"), longRecord = kept.byPanel(launched.run.panel_id)!; kept.close();
+  assert.equal(longRecord.task, long.task);
 });
 
 test("a native run refuses a package the scan marked incomplete, by its mark and not by the words of its reason", async t => {

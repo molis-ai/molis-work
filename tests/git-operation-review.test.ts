@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 test("the review queue takes a Git operation only as a declared plugin operation in a platform shape, asked by the installation that holds its kind", () => {
   // Batch 109-2: the queue reads no kind by name. A plugin operation is one of the asking installation's declared kinds (`reviews.kinds`),
   // in one of the platform's two document shapes; the Host's closed list of Git tools is gone.
-  const queue = new AgentReviewQueue();
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
   const base = { reference: { owner: { kind: "agent-review" as const, project_id: "b", plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", install_id: "install" }, id: "r1", version: "proposal-1" }, review_id: "r1", run: null, project_id: "b", plugin_id: "920e5488-c8d1-41dc-a336-5bcfd3581a69", kind: "operation" as const,
     operation: { kind: "git-operation", operation_id: "op-12345678", workspace_id: "w", writes_workspace: true, directory: "/w", plugin_text: { owner: "920e5488-c8d1-41dc-a336-5bcfd3581a69", key: "git.plugin.name" } },
     document: { kind: "operation" as const, title_text: { owner: "920e5488-c8d1-41dc-a336-5bcfd3581a69", key: "git.review.title.operation" }, action_text: { owner: "920e5488-c8d1-41dc-a336-5bcfd3581a69", key: "git.review.commit.action" }, fields: [] }, requested_at: "2026-09-25T00:00:00Z" };
@@ -22,7 +23,7 @@ test("the review queue takes a Git operation only as a declared plugin operation
 
 test("QEA-21 review choices follow current owner facts without writing decisions or granting execution", async () => {
   let now = new Date("2026-11-16T10:00:00Z"), held = true, effects = 0;
-  const queue = new AgentReviewQueue({ now: () => now, decisions: reviewDecisionStorage().store });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), now: () => now, decisions: reviewDecisionStorage().store });
   const request = { reference: { owner: { kind: "agent-review" as const, project_id: "project", plugin_id: "9aaae7c5-f386-4244-9b53-b144fb058dd5", install_id: "original" }, id: "current", version: "proposal-1" }, review_id: "current", run: null, project_id: "project", plugin_id: "9aaae7c5-f386-4244-9b53-b144fb058dd5", kind: "operation" as const,
     operation: { kind: "git-operation", operation_id: "operation-123", workspace_id: "main", writes_workspace: true, directory: "/main", plugin_text: { owner: "9aaae7c5-f386-4244-9b53-b144fb058dd5", key: "example.git.name" } },
     document: { kind: "operation" as const, title_text: { owner: "9aaae7c5-f386-4244-9b53-b144fb058dd5", key: "example.git.review.operation" }, action_text: { owner: "9aaae7c5-f386-4244-9b53-b144fb058dd5", key: "example.git.review.commit" }, fields: [] },

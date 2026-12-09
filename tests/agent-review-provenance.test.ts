@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { AgentReviewQueue, PrologueApprovalBridge, ReviewDecisionStore, reviewDecisionKey, reviewProposalVersion } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentReviewRequest, ReviewDecisionRecord } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const owner = { kind: "agent-review" as const, project_id: "project", plugin_id: "plugin", install_id: "original-install" };
 const request = (id: string, command = "pwd"): AgentReviewRequest => ({
@@ -83,7 +84,7 @@ function fixture() {
     },
     async withControl(control, work) { await control.beforeEffect(); control.assertCurrent(); return work(); },
   });
-  const queue = new AgentReviewQueue({ decisions: store });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: store });
   let answers = 0;
   const admit = (review: AgentReviewRequest, available?: () => Promise<() => boolean>, assertApprovalCurrent?: () => void) => {
     queue.request(review);
@@ -114,7 +115,7 @@ test("APR-07: a stale displayed version cannot write a decision or answer an own
 });
 
 test("APR-14/16: the owner projects the committed decision and its original version, even after restoration", async t => {
-  const f = fixture(), reopened = new AgentReviewQueue({ decisions: f.store });
+  const f = fixture(), reopened = new AgentReviewQueue({ permissions: testPermissionService(), decisions: f.store });
   t.after(() => { f.queue.close(); reopened.close(); });
   const r = request("fixed-review"); f.admit(r);
   assert.equal((await f.queue.readMany([r.review_id]))[0]?.decision, undefined);
@@ -178,7 +179,7 @@ test("APR-07/12: uncertain save blocks both choices; later read restores only th
 });
 
 test("APR-07/12: two queues racing the same CAS produce one source and one answer", async t => {
-  const f = fixture(), other = new AgentReviewQueue({ decisions: f.store }); t.after(() => { f.queue.close(); other.close(); });
+  const f = fixture(), other = new AgentReviewQueue({ permissions: testPermissionService(), decisions: f.store }); t.after(() => { f.queue.close(); other.close(); });
   const r = request("r"); f.admit(r); other.request(r); let otherAnswers = 0;
   other.registerDecisionHandler(r.review_id, async (_decision, commit) => { await commit(); otherAnswers++; return other.receipt(r.review_id)!; });
   const results = await Promise.allSettled([f.queue.respond(input(r, "first")), other.respond(input(r, "second"))]);

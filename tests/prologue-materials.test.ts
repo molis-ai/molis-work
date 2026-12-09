@@ -8,6 +8,7 @@ import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-ho
 import { agentTextMaterialContent, type AgentRunView, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 type ProviderRequest = { messages: Array<{ role: string; content: string | Array<{ type: string; text?: string }> }> };
 
@@ -23,7 +24,7 @@ async function fixture() {
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "66ec5223-8d24-4508-894d-f1f265bfde9d", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
+  const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "66ec5223-8d24-4508-894d-f1f265bfde9d", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture-model", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only" });
   return { root, requests, make, async close() { await new Promise<void>(resolve => server.close(() => resolve())); await rm(root, { recursive: true, force: true }); } };
@@ -120,7 +121,7 @@ test("RAC-2920 malformed sources and over-limit material envelopes are refused b
 
 test("RAC-2920 a batch exceeding the UTF-8 byte budget leaves no sent round", async t => {
   const root = await mkdtemp(join(tmpdir(), "molis-text-budget-"));
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.text.budget", appVersion: "1.0.0" },
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "molis.text.budget", appVersion: "1.0.0" },
     storageRoot: join(root, "sdk"), modelConfiguration: async () => assert.fail("oversize materials reached model selection"),
     resolveCredential: () => assert.fail("oversize materials requested a credential") });
   t.after(async () => { try { await adapter.close(); } finally { await rm(root, { recursive: true, force: true }); } });

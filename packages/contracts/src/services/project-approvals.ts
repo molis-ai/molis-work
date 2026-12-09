@@ -1,15 +1,6 @@
 import type { ActionSubject } from "../platform/action-subjects.js";
 import type { ActionReference } from "../platform/actions.js";
 import type { ReviewOwner, ReviewReference, ReviewRequest, ReviewRequirement, ReviewTarget, TrustedReviewDecisionRecord } from "../platform/reviews.js";
-import type { ContractDescriptor } from "../platform/package.js";
-
-export const servicesProjectApprovalsContract = {
-  contractId: "io.molis.work.service.project-approvals.v1",
-  kind: "service",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "specs/agent-approval/spec.md",
-} as const satisfies ContractDescriptor;
 
 export type TrustedReviewReference = ReviewReference<Extract<ReviewOwner, { kind: "trusted-decision" }> & { readonly scope: "project" }>;
 

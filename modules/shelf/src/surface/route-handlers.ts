@@ -92,8 +92,12 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
     "shelf.edit": async ({ params, request }) => {
       if (!params.item_id) return { status: 404, body: { error: "这份材料不在架子上" } };
       if (typeof request.body.text !== "string") return { status: 400, body: { error: "请输入要保存的文字" } };
-      return withShelf(await call(shelfActions.edit, { item_id: params.item_id, text: request.body.text,
-        expected_content_hash: stringValue(request.body.expected_content_hash) }));
+      const expectedHash = stringValue(request.body.expected_content_hash);
+      return withShelf(await call(shelfActions.edit, {
+        item_id: params.item_id,
+        text: request.body.text,
+        ...(expectedHash ? { expected_content_hash: expectedHash } : {}),
+      }));
     },
     "shelf.job": async ({ request }) => {
       const recipe = stringValue(request.body.recipe) as ShelfRecipeId;

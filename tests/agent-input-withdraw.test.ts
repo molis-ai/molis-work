@@ -10,6 +10,7 @@ import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-ho
 import type { AgentRunRef, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const until = async <T>(read: () => T | Promise<T>, what: string): Promise<NonNullable<T>> => {
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 25)); }
@@ -39,7 +40,7 @@ async function runtime(t: test.TestContext, reply: (request: number) => { tool?:
     await gate(request).promise;
     return sse(reply(request), request);
   });
-  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "molis.input-withdraw.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"),
+  const open = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "molis.input-withdraw.test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "test" }), resolveCredential: () => "test-only" });
   let adapter = await open();
   t.after(async () => { await adapter.close?.(); await rm(root, { recursive: true, force: true }); });

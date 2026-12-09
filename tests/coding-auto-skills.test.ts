@@ -17,6 +17,7 @@ import { contentBundle } from "./fixtures/content-package.js";
 import { packageAuthor } from "./fixtures/code-package.js";
 
 import { UNNAMED_TEST_PLUGIN } from "./fixtures/principals.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 // SKP-10 (specs/skill-packs/spec.md §7, specs/capability-pack/contract-design.md §2.3/§3.1): a Coding round lists the Skills set to 「自动」 that
 // apply to Coding, the model reads one through that round's own `skills.body.read@1` tool — where the Host writes `skill_round` — and an
 // unnamed `manual` Skill stays `not_named`. SKP-03: a plugin that is no round lists only directory metadata, never a body.
@@ -92,7 +93,7 @@ test("SKP-10: the round hands its consumer and frozen named list to the action c
         ...(request.action_tools?.length ? { action_tools: [...request.action_tools] } : {}) } };
     },
   };
-  const host = new AgentHost(); host.register(adapter);
+  const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
   const authority: AgentStartAuthority = { manifest, authorizedDirectories: [DIRECTORY],
     // Coding's declared scene, as the Host's composition passes it (`skillConsumerOf`, BL-b44-coding-scene-enum).
     skillCatalog: { workspaceConsumer: "coding", named: [named], list: async (_consumer, refs) => refs.map(entry), readBodies: async (_consumer, refs) => refs.map(ref => ({ ref, ok: true as const, name: ref.skill_id, body: "做法" })) },
@@ -288,7 +289,7 @@ test("AgentHost.start fits long instruction_prompt_id user overrides within 20K 
   };
 
   // Without prompts.instruction resolver, instruction_prompt_id must fail closed rather than dropping safety instructions.
-  const hostNoPrompts = new AgentHost();
+  const hostNoPrompts = new AgentHost({ permissions: testPermissionService() });
   hostNoPrompts.register(fakeAdapter);
   await assert.rejects(() => hostNoPrompts.start("fake", baseRequest, authority), { code: "agent.capability_unavailable" });
 
@@ -296,7 +297,7 @@ test("AgentHost.start fits long instruction_prompt_id user overrides within 20K 
   const longOverride = "User custom instruction: " + "R".repeat(5_000);
   let useRecorded = 0;
   const hostWithPrompts = new AgentHost({
-    prompts: {
+    permissions: testPermissionService(), prompts: {
       effective: (_owner, prompt) => prompt,
       instruction: (_owner, _id, _caller, _locale, deferUse) => {
         deferUse?.(() => { useRecorded++; });

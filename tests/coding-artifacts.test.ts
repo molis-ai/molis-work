@@ -12,6 +12,7 @@ import {
   type CodingDiagram,
 } from "@molis-ai/molis-work-plugin-coding";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /** C2 的验收：三个 Artifact 类型的形状、声明一致性，以及图的结构校验。 */
 
@@ -115,7 +116,7 @@ test("只读角色拿不到改写者的 Prompt——角色各自声明自己的"
 
   const seen: string[][] = [];
   const capabilities = emptyCapabilityMatrix();
-  const host = new AgentHost();
+  const host = new AgentHost({ permissions: testPermissionService() });
   host.register({
     descriptor: { runtime_id: "probe", display_name: "probe", provider_version: "1", capabilities },
     async health() { return { ok: true, status: "ready", message: "ok" }; },

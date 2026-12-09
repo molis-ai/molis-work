@@ -52,8 +52,9 @@ test("SPC-C06: creation reuses template semantics after localization and checks 
   for (const template of [
     { ...create.template, title: { key: "weekly.role.title" } },
     { ...create.template, title: { literal: " " } },
-    { ...create.template, title: { literal: "𠮷".repeat(61) } },
   ]) assert.equal(inspectCharacterTemplateAdoption({ ...create, template })[0]?.path, "$.template.title");
+  // A long title is kept as written (A7).
+  assert.deepEqual(inspectCharacterTemplateAdoption({ ...create, template: { ...create.template, title: { literal: "𠮷".repeat(61) } } }), []);
   const action = { capability_id: "notes.list", provider_id: "system.connectors#mcp:notes" };
   assert.equal(inspectCharacterTemplateAdoption({ ...create, template: { ...create.template, action_tools: [action, action] } })[0]?.path, "$.template.action_tools");
 });

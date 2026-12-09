@@ -3,6 +3,7 @@ import { access, constants } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { ActionError, ACTION_ERROR_KIND_NAMES } from "@molis-ai/molis-work-contracts/platform/actions";
+import { LOOPBACK_BIND_HOST } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { mcpErrors } from "./mcp-errors.js";
 import { probeMcpResident } from "./mcp-resident-health.js";
 import { residentHostOrigin } from "./resident-host-request.js";
@@ -71,7 +72,7 @@ async function startResident(home: string, origin: string, controller: AbortCont
     if (health === "ready") return;
     if (health === "absent") {
       const url = new URL(origin);
-      if (url.hostname !== "127.0.0.1") throw new ActionError("actions.service_unavailable", "现有 Web 启动器无法提供此回环地址，请先启动配置的宿主");
+      if (url.hostname !== LOOPBACK_BIND_HOST) throw new ActionError("actions.service_unavailable", "现有 Web 启动器无法提供此回环地址，请先启动配置的宿主");
       const command = path.join(home, "bin", "molis-work-web");
       try { await access(command, constants.X_OK); }
       catch { throw errors.startup_entry_missing("当前 Home 缺少可执行的 bin/molis-work-web，请修复现有安装"); }

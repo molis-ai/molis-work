@@ -397,9 +397,6 @@ export function externalSessionSearchEntry(row: Pick<ExternalSessionRow, "sessio
     updated_at: row.last_activity_at, content: "summary", open: { surface: EXTERNAL_SESSION_SURFACE, id: row.session_key } };
 }
 
-/** `details` of `sessions.project_ai_read_off`: the shell opens the read scope on the project's AI page. Never an empty list. */
-export interface ExternalSessionProjectAiReadOffDetails { next_step: "open_project_ai_read" }
-
 /**
  * The refusals of the Sessions actions, declared here so the service and the callers that must tell them apart name one table. `not_found`
  * does not say whether a session exists: a key not in the index, out of scope or not in the caller's project are one answer. A cloud

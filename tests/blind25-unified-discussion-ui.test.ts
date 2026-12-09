@@ -22,7 +22,7 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
     assert.match(dock, /data-discussion-jump-source/, `${locale}: jump-to-source action present`);
     assert.match(dock, /data-discussion-invite/, `${locale}: invite action present`);
     assert.match(dock, /data-discussion-search/, `${locale}: discussion search present`);
-    // 决定 90: no field of the discussion cuts what the person types or pastes; a long one is the save's to refuse, visibly.
+    // 决定 91: no field of the discussion cuts what the person types or pastes; a long one is the save's to refuse, visibly.
     assert.doesNotMatch(dock, /maxlength/i, `${locale}: no length cap on the discussion's fields`);
 
     // 2. Right-rail docked View E renders native DOM (no legacy /im iframe, no assistant- classes).

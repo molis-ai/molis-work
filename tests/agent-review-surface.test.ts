@@ -181,7 +181,7 @@ test("W5-01-CODING-48 a round's proposal from any plugin offers the feedback fie
       proposal.request = { ...proposal.request, plugin_id, kind: document.kind, document };
       const offered = renderAgentReviewSurface({ rows: [proposal], primitives: p });
       assert.match(offered, feedback, `${plugin_id} ${document.kind}`);
-      // 决定 90: the person's comment is never cut short by the field; a long paste stays whole.
+      // 决定 91: the person's comment is never cut short by the field; a long paste stays whole.
       assert.doesNotMatch(offered, /data-agent-review-feedback[^>]*maxlength/, "the feedback field has no length cap");
       const settled = row({ receipt: receipt({ status: "rejected" }) });
       settled.request = proposal.request;
@@ -300,7 +300,7 @@ test('a plugin operation with an unknown result shows a separate recovery entry,
   assert.match(html, /data-agent-review-origin="[^"]*">[^<]*&lt;Git&gt;/); assert.doesNotMatch(html, /<Git>/);
   const recovery = renderAgentReviewRecovery({ review_id: 'r1', receipt: item.receipt!, observation: { revision: 'v1', observed_at: 'now', matches_before: false, matches_after: true }, can_confirm_not_happened: false, message: '<img src=x>' }, p.escape);
   assert.match(recovery, /data-review-confirm-not disabled/); assert.doesNotMatch(recovery, /data-review-recovery-confirm/); assert.match(recovery, /&lt;img src=x&gt;/); assert.doesNotMatch(recovery, /<img src=x>/);
-  assert.doesNotMatch(recovery, /maxlength/i, "决定 90: the person's reason is never cut short by the field");
+  assert.doesNotMatch(recovery, /maxlength/i, "决定 91: the person's reason is never cut short by the field");
   item.receipt = receipt({ effect_error: '原操作未发生', reconciliation: { actor_id: 'user', at: '2026-09-22', reason: '<evidence>' } });
   const settled = renderAgentReviewSurface({ rows: [item], primitives: p });
   assert.match(settled, /已核对：原操作未发生/); assert.match(settled, /&lt;evidence&gt;/); assert.match(settled, /data-review-undo-not/); assert.doesNotMatch(settled, /data-agent-review-inspect|已完成/);

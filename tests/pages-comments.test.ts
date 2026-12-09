@@ -86,70 +86,37 @@ test("PAS-08: generic thread declarations refuse agent audience, Home scope, wro
     { ...context.action, thread_source: { role: "reply", subject_kind: "pages_document" } },
   ]) assert.ok(inspectActionDeclarations([{ ...context, action }], undefined).some(problem => problem.includes("评论协议")));
 });
-test("RAC-1632: pages.comments.append takes a 20000-character comment, counted in Unicode characters as its schema counts", async () => {
-  // comment-actions.ts allows a 20000-character body; one 🟢 is one character but two UTF-16 units.
+test("RAC-1632: a comment, its quote and a block note are kept as typed, however long, through the action, the store and a reread", async () => {
+  // Far beyond any old cap, with emoji (two UTF-16 units each) and several lines: nothing is cut, collapsed or rewritten.
   const home = await mkdtemp(join(tmpdir(), "pages-comments-unicode-")), store = openPagesStore(home, "a");
   const service = new ActionService(new CapabilityRegistry<ActionCallContext>());
   service.registerProvider({ provider: { provider_id: "94020ba8-1177-4976-a21a-f2ee58b702e2", kind: "plugin", title: "Pages" }, definitions: Object.values(pagesCommentActions), handlers: createPagesCommentHandlers(ownPagesStores(run => run(store))) });
   const caller: ActionCallContext = { actor_id: "owner", project_id: "a", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: ["pages:read", "pages:write"] };
-  const wide = (count: number) => "🟢".repeat(count);
+  const long = `第一行  两个空格\n\n${"🟢评".repeat(30000)}\n最后一行`;
   try {
     const page = store.create({ title: "长评论", body: body(false) });
-    const input = { page_id: page.id, thread_id: "wide", request_id: "send-1", body: wide(20000), anchor: { kind: "document" } };
+    const input = { page_id: page.id, thread_id: "wide", request_id: "send-1", body: "  " + long + "\n", anchor: { kind: "text", mark_id: "gone", excerpt: long } };
     const { thread } = await service.invoke(caller, pagesCommentActions.append, input) as { thread: PagesCommentThread };
-    assert.equal(thread.messages.at(-1)!.body, wide(20000), "a new thread keeps a 20000-character comment");
-    const next = await service.invoke(caller, pagesCommentActions.append, { ...input, request_id: "send-2", body: "评" + wide(19999) }) as { thread: PagesCommentThread };
-    assert.equal(next.thread.messages.at(-1)!.body, "评" + wide(19999), "a second comment in the thread keeps 20000 characters");
-    assert.deepEqual(store.comments.get(page.id, "wide").messages.map(message => message.body), [wide(20000), "评" + wide(19999)], "the stored thread reads back whole");
-    await assert.rejects(service.invoke(caller, pagesCommentActions.append, { ...input, thread_id: "too-long", body: wide(20001) }), { code: "actions.input_invalid" }, "20001 characters is still past the schema");
-    assert.equal(store.comments.list(page.id).items.length, 1, "the refused comment starts no thread");
+    assert.equal(thread.messages.at(-1)!.body, long, "only the blank ends are dropped");
+    assert.equal(thread.anchor.excerpt, long, "the quoted words are kept whole");
+    const reread = store.comments.get(page.id, "wide");
+    assert.deepEqual([reread.messages.map(message => message.body), reread.anchor.excerpt], [[long], long], "the stored thread reads back whole");
+    assert.throws(() => store.comments.append({ ...input, thread_id: "blank", request_id: "send-2", body: " \n " }), /评论不能是空的/, "a blank comment is still refused");
   } finally { store.close();await rm(home, { recursive: true, force: true }); }
 });
 
-test("RAC-1633: the Pages comment store counts the trimmed comment in Unicode characters and still refuses one past 20000 or a blank one", async () => {
-  // A caller that reaches the store without the action schema meets the same limit: trimmed, 1 to 20000 characters.
-  const home = await mkdtemp(join(tmpdir(), "pages-comments-store-unicode-")), store = openPagesStore(home, "a");
-  const wide = (count: number) => "🟢".repeat(count);
-  try {
-    const page = store.create({ title: "长评论", body: body(false) });
-    const input = { page_id: page.id, thread_id: "store-wide", anchor: { kind: "document" as const } };
-    const kept = store.comments.append({ ...input, request_id: "send-1", body: "  " + wide(20000) + "\n" });
-    assert.equal(kept.messages.at(-1)!.body, wide(20000), "the trimmed 20000-character comment is kept");
-    assert.throws(() => store.comments.append({ ...input, request_id: "send-2", body: "评" + wide(20000) }), /评论须为 1 到 20000 个字/, "20001 characters is refused by the store too");
-    assert.throws(() => store.comments.append({ ...input, request_id: "send-3", body: " \n " }), /评论须为 1 到 20000 个字/, "a blank comment is refused");
-    assert.deepEqual(store.comments.get(page.id, "store-wide").messages.map(message => message.body), [wide(20000)], "neither refused comment was saved");
-  } finally { store.close();await rm(home, { recursive: true, force: true }); }
-});
-
-test("RAC-1690: pageAnnotations cuts a comment mark's quoted text to its first 2000 whole characters, across all the text nodes the mark covers", () => {
-  // A mark covers every text node of the selection (a bold word inside it splits it in several). One 🟢 is one character but two UTF-16 units:
-  // "批" and 1998 🟢 are 1999 characters in 3997 units, so unit 2000 is the first half of the 1000th 🟢.
+test("RAC-1690: a comment mark's quoted text is every word the mark covers, across all its text nodes", () => {
+  // A mark covers every text node of the selection (a bold word inside it splits it in several).
   const wide = (count: number) => "🟢".repeat(count);
   const note = (id: string) => [{ type: "comment", attrs: { id, text: "批注" } }];
   const doc: PagesBody = { type: "doc", content: [{ type: "paragraph", content: [
-    { type: "text", text: "批" + wide(1998), marks: note("m1") },
+    { type: "text", text: "批" + wide(5000), marks: note("m1") },
     { type: "text", text: wide(5), marks: note("m1") },
     { type: "text", text: wide(2000), marks: note("m2") },
   ] }] };
   const marks = pageAnnotations(doc);
-  assert.equal(marks.get("m1")!.excerpt, "批" + wide(1999), "two nodes of 2004 characters together are cut to the first 2000, whole");
-  assert.equal(marks.get("m2")!.excerpt, wide(2000), "a node of exactly 2000 characters is kept whole");
-});
-
-test("RAC-1690: a new comment on a long selection stores its quote as the first 2000 whole characters, and the thread reads it back the same", async () => {
-  // The quote is stored with the thread. "评" and 2000 🟢 are 2001 characters but 4001 UTF-16 units, so unit 2000 is the first half of the 1000th 🟢.
-  const home = await mkdtemp(join(tmpdir(), "pages-comments-quote-")), store = openPagesStore(home, "a");
-  const wide = (count: number) => "🟢".repeat(count);
-  try {
-    const long: PagesBody = { type: "doc", content: [{ type: "paragraph", content: [
-      { type: "text", text: "评" + wide(2000), marks: [{ type: "comment", attrs: { id: "m1", text: "" } }] },
-    ] }] };
-    const page = store.create({ title: "长选区", body: long });
-    const started = store.comments.append({ page_id: page.id, thread_id: "long-quote", request_id: "send-1", body: "请看这一段",
-      anchor: { kind: "text", mark_id: "m1" } });
-    assert.equal(started.anchor.excerpt, "评" + wide(1999), "the new thread quotes the first 2000 whole characters");
-    assert.equal(store.comments.get(page.id, "long-quote").anchor.excerpt, "评" + wide(1999), "the stored thread reads the quote back the same");
-  } finally { store.close();await rm(home, { recursive: true, force: true }); }
+  assert.equal(marks.get("m1")!.excerpt, "批" + wide(5005), "two nodes are joined whole");
+  assert.equal(marks.get("m2")!.excerpt, wide(2000));
 });
 
 // RAC-1970 to RAC-1973: what the assistant is handed for a comment is cut at 30000 UTF-16 units a part, never in the middle of a character.
@@ -219,9 +186,8 @@ test("RAC-1971: the thread part of a comment's context is its last 30000 UTF-16 
   // "评" and 19999 🟢 are 39999 units, and the line before adds 45. Counting from the end, unit 30000 is the first half of a 🟢: the cut falls between two characters.
   const between = await withThread({ comments: ["评" + emoji(19999)] }, async context => contextParts((await context("草稿")).text));
   same(between.thread, emoji(15000), "a cut between two characters keeps all 30000 units");
-  // A comment is at most 20000 characters (comment-actions.ts:30), so these two are built from emoji to reach 29955 and 29956 units within that cap (one 🟢 is two units, one character).
   const exactComment = emoji(14977) + "尾";
-  assert.equal(exactComment.length, 30000 - lineBefore, "the comment is 29955 units: 14977 🟢 and 尾, under the 20000-character cap");
+  assert.equal(exactComment.length, 30000 - lineBefore, "the comment is 29955 units: 14977 🟢 and 尾");
   const exact = await withThread({ comments: [exactComment] }, async (context, messageId) => ({ messageId, handed: await context("草稿") }));
   const exactLine = `user [${exact.messageId}]: `;
   assert.equal(exactLine.length, lineBefore, "the line before a comment is 45 units");
@@ -229,7 +195,7 @@ test("RAC-1971: the thread part of a comment's context is its last 30000 UTF-16 
   assert.equal(exact.handed.truncated, false, "30000 units are not marked as cut");
   assert.equal(contextParts(exact.handed.text).threadNote, "", "and have no note above them");
   const overComment = emoji(14978);
-  assert.equal(overComment.length, 30001 - lineBefore, "the comment is 29956 units: 14978 🟢, under the 20000-character cap");
+  assert.equal(overComment.length, 30001 - lineBefore, "the comment is 29956 units: 14978 🟢");
   const over = await withThread({ comments: [overComment] }, async (context, messageId) => ({ messageId, handed: await context("草稿") }));
   same(contextParts(over.handed.text).thread, `user [${over.messageId}]: `.slice(1) + overComment, "one unit too many drops one unit from the start");
   assert.equal(over.handed.truncated, true, "30001 units are marked as cut");
@@ -270,5 +236,14 @@ test("RAC-1973: with every character an emoji, the whole context text still fits
     const parts = contextParts(handed.text);
     assert.ok(parts.document.length <= 30000 && parts.thread.length <= 30000, `each part is at most 30000 units: the document part is ${parts.document.length}, the thread part ${parts.thread.length}`);
     assert.ok(handed.text.length <= 100000, `the whole text is at most 100000 units: it is ${handed.text.length}`);
+  });
+  // The quoted words are never cut to fit: a long quote that still fits is handed whole, one that cannot fit is refused with the reason.
+  const quoted = (text: string): PagesBody => ({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text, marks: [{ type: "comment", attrs: { id: "m1", text: "" } }] }] }] });
+  const fits = `开头\n${emoji(15000)}\n结尾`;
+  await withThread({ body: quoted(fits), anchor: { kind: "text", mark_id: "m1" }, comments: ["请看"] }, async context => {
+    assert.ok((await context("短草稿")).text.includes("引用: " + fits + "\n"), "a 30000-unit quote is handed whole");
+  });
+  await withThread({ body: quoted(emoji(60000)), anchor: { kind: "text", mark_id: "m1" }, comments: ["请看"] }, async context => {
+    await assert.rejects(context(emoji(40000)), /助理一次最多读 100000 个字符/u, "a quote that cannot fit is refused, not cut");
   });
 });

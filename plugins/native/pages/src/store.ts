@@ -464,9 +464,7 @@ function fromFolderRow(row: SqlRow, partition: string): PagesFolder {
 }
 
 function normalizeTitle(value: string): string {
-  const title = value.trim() || "未命名文档";
-  if ([...title].length > 80) throw pagesErrors.invalid("标题须为 1 到 80 个字");
-  return title;
+  return value.trim() || "未命名文档";
 }
 
 function normalizeFolderTitle(value: string): string {

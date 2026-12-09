@@ -48,12 +48,19 @@ successful change selection (`scripts/ci-test-selection.mjs`).
 | Job | What it runs |
 | --- | --- |
 | `build` | `pnpm build` once on Linux; every Linux job unpacks the same outputs |
-| `checks` | Secret scan; shell and Python checks (`native-checks.mjs shell` / `python`, when such files changed); the guardrails (`node scripts/check-health-gates.mjs`); the blocking lint rules (`pnpm lint:ci`); package boundaries; the product launchers' `tsc`; the product contract tests; `pnpm test:contracts`; the guardrail and CI scripts' own tests when their inputs changed (`node scripts/run-tests.mjs --gate-rules`). It replaced the old `gates`, `gates-built`, two `gate-rules` shards, `secret-scan` and `shell-checks` jobs |
+| `checks` | Secret scan; shell and Python checks (`native-checks.mjs shell` / `python`, when such files changed); the guardrails (`node scripts/check-health-gates.mjs`); the blocking lint rules (`pnpm lint:ci`); package boundaries; the product launchers' `tsc`; the product contract tests (step "Build product contracts hold": `storage-baseline`, `home-store-baselines`, `release-assets`, `installer-symlink-dependencies`, `shell-page-gate`, `artifact-type-gate`, `artifact-declaration-gate`, `secret-scan`); `pnpm test:contracts`; the guardrail and CI scripts' own tests when their inputs changed (`node scripts/run-tests.mjs --gate-rules`). It replaced the old `gates`, `gates-built`, two `gate-rules` shards, `secret-scan` and `shell-checks` jobs |
 | `native-checks` | rustfmt, clippy and `cargo test`, the Swift type check (macOS; only when native inputs changed) |
 | `security-invariants` | `pnpm test:security` (with Linux Chrome hard preflight + `--no-sandbox` and `--fail-on-all-skipped`), 5 shards (was 8) |
 | `security-invariants-macos` | `pnpm test:security:macos --with-macos-cases`, 2 shards (skipped on pull requests and `merge_group`; runs nightly on `main`, on unverified pushes and on manual runs) |
 | `product-subset` | `tests/ci-product-subset.txt`, 3 shards (was 6); the runner itself refuses a broken list or quarantine file |
 | `account-login` | the P1 login contract and regression against the pinned Auth revision |
+
+No CI step runs a test that scans source text with a pattern or counts occurrences per file against a recorded number. The rules such
+tests once held (the Host registers no 成果 version for a plugin, platform code holds no plugin's internal objects, a new whole-page
+producer needs a shell-page exception, interface words are not glued to Chinese punctuation) are norms in
+[`docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md`](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md) §5, checked in review
+(user 2026-12-09, sweep-11). The behaviour behind them stays tested where it can be observed: `artifact-declaration-gate` refuses an
+undeclared 成果 write, and `shell-page-gate` crawls a seeded workbench.
 
 The full suite (`.github/workflows/full-suite.yml`, the `full-suite` label, nightly and manual) runs every test file on 14
 shards (ratified by Decision 87 A4-1; was 30/60). The full-screen visual crawl tests run there too and are informative only; the separate visual-audit workflow

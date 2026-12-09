@@ -12,7 +12,7 @@
 
 - 按路径点名：`.impeccable/review/<组>/…`、`.impeccable/surfaces/<记录>.md`，Markdown 相对链接（`../../.impeccable/…`）和花括号写法（`preview-{desktop,mobile}.png`）都算；点名一个评审组目录，留下整个目录。
 - 测试写入的评审组：测试通过 `tests/fixtures/review-evidence.ts` 的 `REVIEW_EVIDENCE` 或 `reviewEvidenceUrl("<组>/")` 写进的目录。设了 `MOLIS_WORK_REVIEW_EVIDENCE=1` 重跑测试，就是刷新这些组。
-- 被已留下的设计记录点名的文件：记录里写的 `.impeccable/…` 路径，以及它用相对链接指向的同目录树里的文件（例如 `surfaces/feed-source-workbench.md` 链到的 `review/feed/` 下六张图），随记录留下。
+- 被已留下的设计记录点名的文件：记录里写的 `.impeccable/…` 路径，以及它用相对链接指向的同目录树里的文件，随记录留下。
 - 按角色点名的 sidecar：设计文档（`DESIGN.md`）写到「sidecar」时，指的就是同目录树下的 `.impeccable/design.json`（阴影、动效、色阶的精确值），不管句子里有没有写出路径。写到它的文档在，它就留。
 
 `specs/archive/`、`docs/archive/` 和防腐整理自己的报告不算「现行」：只被它们点名的，不留。

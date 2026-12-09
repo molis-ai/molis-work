@@ -61,23 +61,23 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   assert.equal(await evaluate("document.querySelector('[data-todo-quick-submit]').disabled"), false);
   await screenshot("quick-dates");
   await click("[data-todo-quick-submit]");
-  await waitFor("document.querySelector('[data-todo-note-text]').textContent.startsWith('已记下「给王总回电话」')");
+  await waitFor("document.querySelector('[data-todo-note-text]').textContent.startsWith('已记下「明天前给王总回电话」')");
   assert.match(String(await evaluate("document.querySelector('[data-todo-note-text]').textContent")), /即将到期/);
   // V-3: the item landed in another view, so the note offers a way there; it is not offered for an item already in view.
   assert.equal(await evaluate("!document.querySelector('[data-todo-note-view]').hidden && document.querySelector('[data-todo-note-view]').textContent"), "查看");
   await click("[data-todo-note-view]");
-  await waitFor(`document.querySelector('[data-todo-view="upcoming"]').getAttribute('aria-pressed') === 'true' && document.querySelector('[data-todo-rows]').textContent.includes('给王总回电话')`);
+  await waitFor(`document.querySelector('[data-todo-view="upcoming"]').getAttribute('aria-pressed') === 'true' && document.querySelector('[data-todo-rows]').textContent.includes('明天前给王总回电话')`);
   assert.equal(await evaluate("document.querySelector('[data-todo-note-view]').hidden"), true, "taken, the offer goes away");
   await click('[data-todo-view="today"]');
   await waitFor(`document.querySelector('[data-todo-view="today"]').getAttribute('aria-pressed') === 'true'`);
-  const call = byTitle("给王总回电话")!;
+  const call = byTitle("明天前给王总回电话")!;
   assert.equal(call.due_date !== null && call.planned_date === null, true);
 
   const chipped = () => waitFor("document.querySelector('[data-todo-quick-parts] .todo-chip') !== null");
   await type("[data-todo-quick-input]", "今天整理会议纪要");
   await chipped();
   await click("[data-todo-quick-submit]");
-  await waitFor(`document.querySelector('[data-todo-rows]').textContent.includes('整理会议纪要')`);
+  await waitFor(`document.querySelector('[data-todo-rows]').textContent.includes('今天整理会议纪要')`);
   // Saving never waits for the reading: a line with no dates goes in as written.
   await type("[data-todo-quick-input]", "问问设计进展");
   await click("[data-todo-quick-submit]");
@@ -85,41 +85,41 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await type("[data-todo-quick-input]", "今天交周报");
   await chipped();
   await click("[data-todo-quick-submit]");
-  await waitFor(`document.querySelector('[data-todo-rows]').textContent.includes('交周报')`);
+  await waitFor(`document.querySelector('[data-todo-rows]').textContent.includes('今天交周报')`);
   assert.equal(all().length, 4);
   await screenshot("today");
 
   // Complete from the row, then undo from the note.
-  await click(`${rowOf("整理会议纪要")} [data-todo-done]`);
-  await waitFor("document.querySelector('[data-todo-note-text]').textContent === '已完成「整理会议纪要」'");
-  assert.equal(byTitle("整理会议纪要")!.status, "done");
+  await click(`${rowOf("今天整理会议纪要")} [data-todo-done]`);
+  await waitFor("document.querySelector('[data-todo-note-text]').textContent === '已完成「今天整理会议纪要」'");
+  assert.equal(byTitle("今天整理会议纪要")!.status, "done");
   await click("[data-todo-undo]");
   await waitFor("document.querySelector('[data-todo-note-text]').textContent === '已撤销'");
-  assert.equal(byTitle("整理会议纪要")!.status, "open");
+  assert.equal(byTitle("今天整理会议纪要")!.status, "open");
 
   // Batch: two todos pushed back a day, then undone together.
-  await click(`${rowOf("整理会议纪要")} [data-todo-pick]`);
-  await click(`${rowOf("交周报")} [data-todo-pick]`);
+  await click(`${rowOf("今天整理会议纪要")} [data-todo-pick]`);
+  await click(`${rowOf("今天交周报")} [data-todo-pick]`);
   await waitFor("!document.querySelector('[data-todo-batch]').hidden && document.querySelector('[data-todo-batch-count]').textContent === '已选 2 件'");
   await screenshot("batch");
   await click("[data-todo-batch-action=shift]");
   await waitFor("document.querySelector('[data-todo-note-text]').textContent === '已把 2 件推后一天'");
-  const shifted = byTitle("交周报")!.planned_date;
-  assert.ok(shifted && shifted > byTitle("交周报")!.created_at.slice(0, 10) === false || shifted !== null);
+  const shifted = byTitle("今天交周报")!.planned_date;
+  assert.ok(shifted && shifted > byTitle("今天交周报")!.created_at.slice(0, 10) === false || shifted !== null);
   assert.equal(await evaluate("document.querySelector('[data-todo-batch]').hidden"), true);
   await click("[data-todo-undo]");
   await waitFor("document.querySelector('[data-todo-note-text]').textContent === '已撤销'");
-  await waitFor(`document.querySelector('[data-todo-rows]').textContent.includes('交周报')`);
+  await waitFor(`document.querySelector('[data-todo-rows]').textContent.includes('今天交周报')`);
 
   // Views answer their questions.
   await click("[data-todo-view=unscheduled]");
-  await waitFor("document.querySelector('[data-todo-rows]').textContent.includes('问问设计进展') && !document.querySelector('[data-todo-rows]').textContent.includes('交周报')");
+  await waitFor("document.querySelector('[data-todo-rows]').textContent.includes('问问设计进展') && !document.querySelector('[data-todo-rows]').textContent.includes('今天交周报')");
   await click("[data-todo-view=upcoming]");
-  await waitFor("document.querySelector('[data-todo-rows]').textContent.includes('给王总回电话')");
+  await waitFor("document.querySelector('[data-todo-rows]').textContent.includes('明天前给王总回电话')");
 
   // Detail: waiting on someone, a due date and notes save as the person types; history records it as theirs.
-  await click(`${rowOf("给王总回电话")} [data-todo-id]`);
-  await waitFor("!document.querySelector('[data-todo-stage-workspace]').hidden && document.querySelector('[data-todo-field=title]').value === '给王总回电话'");
+  await click(`${rowOf("明天前给王总回电话")} [data-todo-id]`);
+  await waitFor("!document.querySelector('[data-todo-stage-workspace]').hidden && document.querySelector('[data-todo-field=title]').value === '明天前给王总回电话'");
   // One filled button on the screen, and it is 完成; the status is a chip whose menu holds the other statuses.
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-todo-stage-workspace] .mw-btn--primary')].filter(node => node.getClientRects().length).map(node => node.textContent.trim())"), ["完成"]);
   assert.equal(await evaluate("document.querySelector('[data-todo-state-name]').textContent"), "待处理");
@@ -137,14 +137,14 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   assert.equal(await evaluate("document.querySelector('[data-todo-prop-value=planned]').textContent"), "未定");
   await click('[data-todo-pop-open="planned"]');
   await waitFor("!document.querySelector('[data-todo-pop=date]').hidden");
-  await click(`[data-todo-date-quick="${byTitle("给王总回电话")!.due_date!}"]`);
+  await click(`[data-todo-date-quick="${byTitle("明天前给王总回电话")!.due_date!}"]`);
   await waitFor("document.querySelector('[data-todo-pop=date]').hidden && document.querySelector('[data-todo-prop-value=planned]').textContent.startsWith('明天')");
   assert.match(String(await evaluate("document.querySelector('[data-todo-facts]').textContent")), /明天 截止.*还有 1 天.*计划明天做/u);
   await type("[data-todo-field=notes]", "先确认方案版本");
   await waitFor("document.querySelector('[data-todo-save-status]').textContent === '已保存' && document.querySelector('[data-todo-state-name]').textContent === '等待他人'");
   await waitFor("document.querySelector('[data-todo-history]').textContent.includes('你改了') && document.querySelector('[data-todo-history-summary]').textContent.includes('最近：你改了')");
   assert.equal(await evaluate("document.querySelector('[data-todo-history-fold]').open"), false, "the history is one line until opened");
-  const waiting = byTitle("给王总回电话")!;
+  const waiting = byTitle("明天前给王总回电话")!;
   assert.equal(waiting.status, "waiting");
   assert.deepEqual([waiting.waiting?.who, waiting.waiting?.what], ["王总", "回电时间"]);
   assert.equal(waiting.notes, "先确认方案版本");
@@ -155,15 +155,15 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   // Relation between two todos, read from both ends.
   await click('[data-todo-pop-open="link"]');
   await waitFor("!document.querySelector('[data-todo-pop=link]').hidden && document.activeElement?.matches('[data-todo-link-search]')");
-  await click(`[data-todo-link-pick="${byTitle("交周报")!.id}"]`);
-  await waitFor("document.querySelector('[data-todo-links]').textContent.includes('要等它先完成交周报') && document.querySelector('[data-todo-pop=link]').hidden");
+  await click(`[data-todo-link-pick="${byTitle("今天交周报")!.id}"]`);
+  await waitFor("document.querySelector('[data-todo-links]').textContent.includes('要等它先完成今天交周报') && document.querySelector('[data-todo-pop=link]').hidden");
 
   // Delete asks first and cannot be undone.
   await click("[data-todo-delete]");
   await waitFor("document.querySelector('[data-todo-confirm]').open");
   await click("[data-todo-confirm] [data-confirm-ok]");
-  await waitFor("document.querySelector('[data-todo-note-text]').textContent === '已删除「给王总回电话」'");
-  assert.equal(byTitle("给王总回电话"), undefined);
+  await waitFor("document.querySelector('[data-todo-note-text]').textContent === '已删除「明天前给王总回电话」'");
+  assert.equal(byTitle("明天前给王总回电话"), undefined);
   assert.equal(await evaluate("document.querySelector('[data-todo-stage-workspace]').hidden"), true);
   await idle();
   await noOverflow();

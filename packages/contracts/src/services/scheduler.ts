@@ -75,10 +75,7 @@ export interface ScheduleWakeupControl {
 /** Scheduler's existing input refusals; Schedule translates them at its own action boundary. */
 export const schedulerErrors = defineErrorCodes("scheduler", {
   job_invalid: "invalid",
-  handler_missing: "invalid",
   job_not_found: "invalid",
-  interval_too_short: "invalid",
-  path_refused: "invalid",
 });
 
 /**

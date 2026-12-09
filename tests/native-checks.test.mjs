@@ -121,6 +121,16 @@ test("rust: a warning in a server sync test fails", rust, () => {
   assert.equal(run.code, 1, run.out);
   assert.match(run.out, /unused variable/);
 });
+test("rust: a failing server sync unit test fails the check (Decision 88 / D15 ② cargo test --lib)", rust, () => {
+  const run = gate(
+    repoWith(syncFiles("#[cfg(test)]\nmod tests {\n    #[test]\n    fn refuses() {\n        assert_eq!(1 + 1, 3, \"server refusal failed\");\n    }\n}\n")),
+    ["rust"],
+    { CARGO_TARGET_DIR: path.join(scratchRoot, "cargo-target-server-failing-test") },
+  );
+  assert.equal(run.code, 1, run.out);
+  assert.match(run.out, /cargo test --lib failed \(server\/Cargo\.toml\)/);
+  assert.match(run.out, /server refusal failed/);
+});
 test("rust: the Worker alone passes without a desktop manifest", rust, () => {
   const run = gate(repoWith(workerFiles()), ["rust"]);
   assert.equal(run.code, 0, run.out);
@@ -180,6 +190,7 @@ test("rust: crate editions, WASM target, locked dependencies and warning policy 
     { tool: "cargo", args: ["clippy", "--manifest-path", `${WORKER_ROOT}/Cargo.toml`, "--target", "wasm32-unknown-unknown", "--all-targets", "--locked", "--", "-D", "warnings"] },
     { tool: "rustfmt", args: ["--check", "--edition", "2024", `${SYNC_ROOT}/lib.rs`, `${SYNC_ROOT}/unreferenced.rs`] },
     { tool: "cargo", args: ["clippy", "--manifest-path", SYNC_MANIFEST, "--target", "wasm32-unknown-unknown", "--all-targets", "--locked", "--", "-D", "warnings"] },
+    { tool: "cargo", args: ["test", "--manifest-path", SYNC_MANIFEST, "--lib", "--locked"] },
   ]);
 });
 test("rust: a missing Worker manifest is exit 2, never a pass", () => {

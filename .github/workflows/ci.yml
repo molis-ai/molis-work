@@ -440,7 +440,6 @@ jobs:
           PRODUCT_SUBSET_RESULT: ${{ needs.product-subset.result }}
           TEST_SELECTION_RESULT: ${{ needs.test-selection.result }}
           SECURITY_MODE: ${{ needs.test-selection.outputs.security_mode }}
-          MACOS_MODE: ${{ needs.test-selection.outputs.macos_mode }}
           PRODUCT_MODE: ${{ needs.test-selection.outputs.product_mode }}
           NATIVE_MODE: ${{ needs.test-selection.outputs.native_mode }}
           DOCUMENTATION_MODE: ${{ needs.test-selection.outputs.documentation_mode }}
@@ -471,9 +470,9 @@ jobs:
           fi
           # The macOS shards do not run on pull requests or in the merge queue (user 2026-12-06): there a skip is the one result besides
           # success that passes. The nightly run on main runs both shards.
-          if [ "$SECURITY_INVARIANTS_MACOS_RESULT" != "success" ] && ! { { test "$GITHUB_EVENT_NAME" = "merge_group" || test "$GITHUB_EVENT_NAME" = "pull_request"; } && test "$SECURITY_INVARIANTS_MACOS_RESULT" = "skipped"; }; then
-            test "$GITHUB_EVENT_NAME" = "pull_request" || test "$DOCUMENTATION_MODE" = "only"
-            selected_skip "$MACOS_MODE" none "$SECURITY_INVARIANTS_MACOS_RESULT"
+          if [ "$SECURITY_INVARIANTS_MACOS_RESULT" != "success" ]; then
+            test "$GITHUB_EVENT_NAME" = "merge_group" || test "$GITHUB_EVENT_NAME" = "pull_request"
+            test "$SECURITY_INVARIANTS_MACOS_RESULT" = "skipped"
           fi
           if [ "$PRODUCT_SUBSET_RESULT" != "success" ]; then
             selected_skip "$PRODUCT_MODE" none "$PRODUCT_SUBSET_RESULT"
@@ -492,9 +491,6 @@ jobs:
       security_mode: ${{ steps.select.outputs.security_mode }}
       security_shards: ${{ steps.select.outputs.security_shards }}
       security_files: ${{ steps.select.outputs.security_files }}
-      macos_mode: ${{ steps.select.outputs.macos_mode }}
-      macos_shards: ${{ steps.select.outputs.macos_shards }}
-      macos_files: ${{ steps.select.outputs.macos_files }}
       product_mode: ${{ steps.select.outputs.product_mode }}
       product_shards: ${{ steps.select.outputs.product_shards }}
       product_only: ${{ steps.select.outputs.product_only }}
@@ -595,11 +591,9 @@ jobs:
           echo "MOLIS_WORK_TEST_CHROME=$RUNNER_TEMP/chrome-ci" >> "$GITHUB_ENV"
           echo "MOLIS_WORK_BROWSER_PATH=$RUNNER_TEMP/chrome-ci" >> "$GITHUB_ENV"
 
-      # The files `test-selection` chose on a pull request, or (empty: not a pull request) every file of `test:security`.
-      # A file that fails is run once more at once (one retry, as the full suite and the product subset do); one that then passes
-      # is listed as flaky in the runner's summary and does not fail the job, so a timing flake no longer drops a group out of the
-      # merge queue (user 2026-11-14, decision 44: about 10 of 39 failed merge-queue runs in a week were the IUI-02 Linux flake).
-      # A file that fails twice still fails; the flaky list is the evidence to fix it.
+      # The files `test-selection` chose on a pull request or merge group, or (empty) every file of `test:security`.
+      # Decision 88 / D15 ③ (2026-12-08): security-invariant tests fail immediately with zero auto-retries so non-deterministic
+      # refusal races can never hide behind a retry.
       - name: Security invariants
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/security-node-cache
@@ -607,9 +601,9 @@ jobs:
         run: |
           if [ -n "$SELECTED" ]; then
             read -r -a files <<< "$SELECTED"
-            node scripts/run-tests.mjs --shard ${{ matrix.shard }}/${{ strategy.job-total }} --skip-macos-only --fail-on-all-skipped --retries 1 "${files[@]}"
+            node scripts/run-tests.mjs --shard ${{ matrix.shard }}/${{ strategy.job-total }} --skip-macos-only --fail-on-all-skipped "${files[@]}"
           else
-            pnpm test:security --shard ${{ matrix.shard }}/${{ strategy.job-total }} --skip-macos-only --retries 1
+            pnpm test:security --shard ${{ matrix.shard }}/${{ strategy.job-total }} --skip-macos-only
           fi
 
   # macOS-only tests (installed code packages in the Home's ExtensionHost and native macOS input tests, P0-10 / F-TEST-01): on macos-latest, runs the darwin-skipped
@@ -628,11 +622,11 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 45
     # Two parts of one list (scripts/run-tests.mjs --shard, weighted by tests/ci-shard-weights-macos.json): the files with macOS-only cases
-    # took the job to about 32–39 minutes in one piece (T line's local timing, 2026-12-02), too close to the limit with a retry.
+    # took the job to about 32–39 minutes in one piece (T line's local timing, 2026-12-02).
     strategy:
       fail-fast: false
       matrix:
-        shard: ${{ fromJSON(github.event_name == 'pull_request' && needs.test-selection.result == 'success' && needs.test-selection.outputs.macos_mode == 'some' && needs.test-selection.outputs.macos_shards || '[1, 2]') }}
+        shard: [1, 2]
     env:
       MOLIS_WORK_TEST_JOBS: 2
     steps:
@@ -677,17 +671,29 @@ jobs:
           echo "MOLIS_WORK_TEST_CHROME=$RUNNER_TEMP/chrome-ci" >> "$GITHUB_ENV"
           echo "MOLIS_WORK_BROWSER_PATH=$RUNNER_TEMP/chrome-ci" >> "$GITHUB_ENV"
 
+      # Decision 88 / D15 ③ & tests-05: enforce --fail-on-all-skipped (via test:security:macos) with zero auto-retries.
       - name: Security invariants (macOS)
         env:
           NODE_COMPILE_CACHE: ${{ runner.temp }}/security-macos-node-cache
-          SELECTED: ${{ github.event_name == 'pull_request' && needs.test-selection.result == 'success' && needs.test-selection.outputs.macos_mode == 'some' && needs.test-selection.outputs.macos_files || '' }}
         run: |
-          if [ -n "$SELECTED" ]; then
-            read -r -a files <<< "$SELECTED"
-            node scripts/run-tests.mjs --shard ${{ matrix.shard }}/${{ strategy.job-total }} --retries 1 "${files[@]}"
-          else
-            pnpm test:security:macos --with-macos-cases --retries 1 --shard ${{ matrix.shard }}/${{ strategy.job-total }}
-          fi
+          set -o pipefail
+          pnpm test:security:macos --with-macos-cases --shard ${{ matrix.shard }}/${{ strategy.job-total }} 2>&1 | tee "$RUNNER_TEMP/security-macos.log"
+
+      - name: Failed files of this macOS shard
+        if: ${{ always() && github.event_name == 'schedule' }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/failed"
+          sed -n '/^failed (/,/^again:/p' "$RUNNER_TEMP/security-macos.log" 2>/dev/null | awk '$1 == "fail" { print $2 }' > "$RUNNER_TEMP/failed/shard-${{ matrix.shard }}.txt" || true
+          grep -q '^run-tests: [0-9]* of [0-9]* files passed' "$RUNNER_TEMP/security-macos.log" 2>/dev/null || echo "(macOS shard ${{ matrix.shard }} did not finish)" >> "$RUNNER_TEMP/failed/shard-${{ matrix.shard }}.txt"
+
+      - name: Hand macOS failures to the nightly report
+        if: ${{ always() && github.event_name == 'schedule' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-macos-failed-${{ matrix.shard }}
+          path: ${{ runner.temp }}/failed/
+          retention-days: 7
+          if-no-files-found: ignore
 
   # Decision #14 (specs/archive/repository-anti-corruption), step 2 of W2-16: the user-flow part of the product suite runs in CI. The files are
   # listed in tests/ci-product-subset.txt (fast files that passed on Linux in the probe above, the main flow of each product area, the
@@ -778,3 +784,48 @@ jobs:
           path: ${{ runner.temp }}/product-subset
           retention-days: 30
           if-no-files-found: warn
+
+  # tests-05 (113.3): nightly macOS security runs on main must never fail silently — open/update an issue on failure and auto-close on green.
+  nightly-security-report:
+    name: Open or close the red-night macOS security issue
+    needs: [security-invariants-macos]
+    if: ${{ always() && github.event_name == 'schedule' && needs.security-invariants-macos.result != 'skipped' && needs.security-invariants-macos.result != 'cancelled' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        if: ${{ needs.security-invariants-macos.result == 'failure' }}
+        with:
+          pattern: security-macos-failed-*
+          path: ${{ runner.temp }}/failed
+          merge-multiple: true
+
+      - name: Open, add to or close the macOS security issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ needs.security-invariants-macos.result }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="main 的夜间 macOS 安全测试红了"
+          open="$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')"
+          if [ "$RESULT" = "success" ]; then
+            if [ -n "$open" ]; then gh issue close "$open" --comment "夜间 macOS 安全测试已转绿（${SHA:0:10}）：$RUN_URL"; fi
+            exit 0
+          fi
+          files="$(cat "$RUNNER_TEMP"/failed/*.txt 2>/dev/null | sort -u | sed 's/^/- /' || true)"
+          [ -n "$files" ] || files="- （没拿到名单，看 macOS 分片日志）"
+          green="$(gh run list --workflow ci.yml --event schedule --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // empty')"
+          if [ -n "$green" ]; then
+            merged="$(gh api "repos/$GH_REPO/compare/$green...$SHA" --jq '.commits[].commit.message | split("\n")[0]' | grep -E '\(#[0-9]+\)$' | sed 's/^/- /' | tail -n 40 || true)"
+            since="上次夜间绿（${green:0:10}）以来合入的："
+          else
+            merged=""; since="没找到上一次绿的夜间 CI。"
+          fi
+          body="$(printf '夜间 macOS 安全测试（%s）失败的文件或分片：\n\n%s\n\nrun：%s\n\n%s\n\n%s\n\n下一次夜间 macOS 安全测试全绿时自动关闭。' "${SHA:0:10}" "$files" "$RUN_URL" "$since" "$merged")"
+          if [ -n "$open" ]; then gh issue comment "$open" --body "$body"; else gh issue create --title "$title" --body "$body"; fi

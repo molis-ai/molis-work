@@ -5,7 +5,7 @@ import { CHARACTER_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-charac
 import { HOME_ACTION_PERMISSIONS, HOME_PROVIDER_ID } from "./home-actions.js";
 import { CONNECTOR_ACCOUNT_PERMISSIONS, CONNECTOR_PROVIDER_ID } from "./connector-account-actions.js";
 import { CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE } from "./connector-management-actions.js";
-import { connectorRecordActions } from "./connector-record-actions.js";
+import { connectorRecordActions } from "./connector-record-definition.js";
 import { WEB_SEARCH_MANAGE, WEB_SEARCH_QUERY } from "./web-search-actions.js";
 import { PLUGIN_CONSENT_PERMISSIONS, PLUGIN_CONSENT_PROVIDER_ID } from "./installed-plugin-consent-actions.js";
 import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID } from "./plugin-install-actions.js";

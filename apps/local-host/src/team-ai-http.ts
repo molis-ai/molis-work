@@ -2,6 +2,9 @@ import { realpathSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
+import { instructed } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { resolveModelPrompt } from "./agent-definitions/instructions.js";
+import { TEAM_AI_REPLY } from "./agent-definitions/system-prompts.js";
 import { configuredModelChoices } from "./configured-models.js";
 import { hostTextGeneration, textModelRequired } from "./host-complete-text.js";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
@@ -58,7 +61,10 @@ export async function runTeamAi(input: Record<string, unknown>, authority: TeamA
   const generate = hostTextGeneration({homeDirectory: directory, selection: choice,
     resolveInference: () => resolvePrologueInference(teamHome)});
   if (!generate) throw textModelRequired();
-  const answer = await generate(prompt, {signal, beforeDispatch: async () => { await check(); }, timeoutMs:"until-cancelled"});
+  let recordUse: (() => void) | undefined;
+  const request = resolveModelPrompt(teamHome, instructed(TEAM_AI_REPLY, prompt), TEAM_AI_REPLY.prompt_id,
+    { onDispatch: record => { recordUse = record; } });
+  const answer = await generate(request, { signal, beforeDispatch: async () => { await check(); recordUse?.(); }, timeoutMs: "until-cancelled" });
   await check();
   answer.validateResult();
   const label = `AI（${identity.displayName ?? authority.lease.userId}发起）`;

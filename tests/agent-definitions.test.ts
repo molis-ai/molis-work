@@ -458,6 +458,9 @@ test("agentRegistration propagates override_policy: protected on kind: agent pro
   for (const key of [
     "workbench.agent-assistant-role.assistant-report.name",
     "workbench.agent-assistant-role.assistant-report.purpose",
+    "workbench.agent-team-ai-prompt.team-ai-reply.title",
+    "workbench.agent-team-ai-prompt.team-ai-reply.purpose",
+    "workbench.agent-team-ai.source-title",
     "workbench.agent-sessions-prompt.sessions-attribution-suggest.title",
     "workbench.agent-sessions-prompt.sessions-attribution-suggest.purpose",
     "workbench.agent-skills-prompt.skills-draft.title",

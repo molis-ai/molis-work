@@ -25,6 +25,9 @@
     "workbench.spaces.storage": "Storage",
     "workbench.spaces.bytes": "{used} of {limit} bytes",
     "workbench.spaces.credits": "Credits",
+    "workbench.agent-team-ai.source-title": "Team AI",
+    "workbench.agent-team-ai-prompt.team-ai-reply.title": "Team AI reply",
+    "workbench.agent-team-ai-prompt.team-ai-reply.purpose": "Answer a request in a team space using the member’s selected personal model",
     "workbench.team-ai.title": "Team AI",
     "workbench.team-ai.track": "Inference mode",
     "workbench.team-ai.managed": "Team credits",
@@ -6933,7 +6936,13 @@
     "workbench.settings-sync-projects.synchronization-state-changed": "Synchronization state changed",
     "workbench.settings-sync.batch-local": "Keep all local versions in this collection",
     "workbench.settings-sync.batch-remote": "Use all cloud versions in this collection",
-    "workbench.settings-sync.batch-confirm": "Resolve {count} conflicts in “{collection}”? Changed versions will be skipped. Items waiting for related content are unaffected.",
+    "workbench.settings-sync.batch-confirm": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Resolve {count} conflict in “{collection}”? Changed versions will be skipped. Items waiting for related content are unaffected.",
+        "other": "Resolve {count} conflicts in “{collection}”? Changed versions will be skipped. Items waiting for related content are unaffected."
+      }
+    },
     "workbench.settings-sync.batch-summary": "Resolved {applied}, skipped {skipped}. Review any remaining conflicts.",
     "workbench.settings-sync.batch-changed": "The list changed. Refresh and choose again.",
     "workbench.settings-sync.batch-result": "Conflict resolution results",
@@ -6964,7 +6973,13 @@
     "workbench.settings-sync.copy-local-projects": "Copy local projects",
     "workbench.settings-sync.copy-preview": "Preview contents",
     "workbench.settings-sync.copy-summary": "Copy {projects} projects to your personal space, about {bytes} bytes in total. The originals will stay unchanged.",
-    "workbench.settings-sync.copy-owner": "{title} · {count} items · {bytes} bytes including {attachments} bytes of attachments",
+    "workbench.settings-sync.copy-owner": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{title} · {count} item · {bytes} B including {attachments} B of attachments",
+        "other": "{title} · {count} items · {bytes} B including {attachments} B of attachments"
+      }
+    },
     "workbench.settings-sync.copy-stays": "Folder permissions, terminals and account connections stay in the original local space.",
     "workbench.settings-sync.copy-unsupported": "Content from these plugins stays only in the original projects",
     "workbench.settings-sync.copy-quota": "{bytes} bytes of cloud storage available.",
@@ -6973,7 +6988,13 @@
     "workbench.settings-sync.copy-ready": "Copied to your personal space on this device. Selected content will upload during sync.",
     "workbench.settings-sync.local-boundary": "What stays on this device",
     "workbench.settings-sync.local-details": "Only selected content syncs. Folder permissions, model keys, external session caches, personal memories and custom skills stay on this device.",
-    "workbench.settings-sync.purge-held": "Local cleanup is pending for {count} projects. Check unsynced changes, tasks and terminals, then retry.",
+    "workbench.settings-sync.purge-held": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Local cleanup is pending for {count} project. Check unsynced changes, tasks and terminals, then retry.",
+        "other": "Local cleanup is pending for {count} projects. Check unsynced changes, tasks and terminals, then retry."
+      }
+    },
     "workbench.settings-sync.copy-blocked": "{count} linked items are unavailable. Check the original plugins and linked projects, then preview again.",
     "workbench.settings-sync.copy-decisions": "Approval credentials and running tasks stay in the original project.",
     "workbench.settings-sync.copy-install": "Enable these plugins in your personal space, then preview again.",

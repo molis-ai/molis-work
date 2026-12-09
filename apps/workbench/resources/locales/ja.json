@@ -25,6 +25,9 @@
     "workbench.spaces.storage": "ストレージ",
     "workbench.spaces.bytes": "{limit} バイト中 {used} バイト使用",
     "workbench.spaces.credits": "クレジット残高",
+    "workbench.agent-team-ai.source-title": "チーム AI",
+    "workbench.agent-team-ai-prompt.team-ai-reply.title": "チーム AI の回答",
+    "workbench.agent-team-ai-prompt.team-ai-reply.purpose": "依頼したメンバーが選んだ個人用モデルでチームスペースのリクエストに回答します",
     "workbench.team-ai.title": "チーム AI",
     "workbench.team-ai.track": "推論方法",
     "workbench.team-ai.managed": "チームクレジット",
@@ -6273,7 +6276,12 @@
     "workbench.settings-sync-projects.synchronization-state-changed": "同期状態が変化しました",
     "workbench.settings-sync.batch-local": "このコレクションの端末版をすべて残す",
     "workbench.settings-sync.batch-remote": "このコレクションのクラウド版をすべて使う",
-    "workbench.settings-sync.batch-confirm": "「{collection}」の競合を {count} 件処理します。変更された版はスキップし、関連コンテンツを待つ項目はそのまま残します。",
+    "workbench.settings-sync.batch-confirm": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "「{collection}」の競合を {count} 件処理します。変更された版はスキップし、関連コンテンツを待つ項目はそのまま残します。"
+      }
+    },
     "workbench.settings-sync.batch-summary": "{applied} 件を処理し、{skipped} 件をスキップしました。残った競合をご確認ください。",
     "workbench.settings-sync.batch-changed": "一覧が変わりました。更新して選び直してください。",
     "workbench.settings-sync.batch-result": "競合の処理結果",
@@ -6304,7 +6312,12 @@
     "workbench.settings-sync.copy-local-projects": "ローカルからプロジェクトをコピー",
     "workbench.settings-sync.copy-preview": "コピー内容を確認",
     "workbench.settings-sync.copy-summary": "個人スペースに{projects}件のプロジェクトをコピーします。合計約{bytes}バイトです。元のプロジェクトは変更されません。",
-    "workbench.settings-sync.copy-owner": "{title} · {count}件 · {bytes}バイト（うち添付ファイル{attachments}バイト）",
+    "workbench.settings-sync.copy-owner": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "{title} · {count}件 · {bytes}バイト（うち添付ファイル{attachments}バイト）"
+      }
+    },
     "workbench.settings-sync.copy-stays": "フォルダの権限、ターミナル、アカウント接続は元のローカルスペースに残ります。",
     "workbench.settings-sync.copy-unsupported": "次のプラグインのデータは元のプロジェクトにのみ残ります",
     "workbench.settings-sync.copy-quota": "クラウドの空き容量は{bytes}バイトです。",
@@ -6313,7 +6326,12 @@
     "workbench.settings-sync.copy-ready": "この端末の個人スペースにコピーしました。選択した内容は同期時にアップロードされます。",
     "workbench.settings-sync.local-boundary": "この端末にのみ保存される内容",
     "workbench.settings-sync.local-details": "選択した内容だけが同期されます。フォルダの読み書き権限、モデルのキー、外部セッションのキャッシュ、個人のメモリ、自作スキルはアップロードされません。",
-    "workbench.settings-sync.purge-held": "{count}件のプロジェクトのクリーンアップが保留中です。未同期の変更、タスク、ターミナルを確認してから再試行してください。",
+    "workbench.settings-sync.purge-held": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "{count}件のプロジェクトのクリーンアップが保留中です。未同期の変更、タスク、ターミナルを確認してから再試行してください。"
+      }
+    },
     "workbench.settings-sync.copy-blocked": "関連する項目が{count}件見つかりません。元のプラグインと関連プロジェクトを確認してから再度プレビューしてください。",
     "workbench.settings-sync.copy-decisions": "承認情報と実行中のタスクはコピーされません。",
     "workbench.settings-sync.copy-install": "個人スペースで次のプラグインを有効にしてから、再度プレビューしてください。",

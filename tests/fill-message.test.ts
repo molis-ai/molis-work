@@ -37,6 +37,12 @@ test("VUX-40 FSS-39 QEA-165: Host and browser fill the same whole sentences; eve
     assert.equal(read("workbench.import.remaining-files", { count: 1 }), "1 file remains. Select Import to continue.");
     assert.equal(read("workbench.import.remaining-files", { count: 2 }), "2 files remain. Select Import to continue.");
     for (const count of [0, 1, 2]) {
+      assert.equal(read("workbench.settings-sync.batch-confirm", { count, collection: "Notes" }),
+        `Resolve ${count} ${count === 1 ? "conflict" : "conflicts"} in “Notes”? Changed versions will be skipped. Items waiting for related content are unaffected.`);
+      assert.equal(read("workbench.settings-sync.copy-owner", { count, title: "Notes", bytes: 42, attachments: 1 }),
+        `Notes · ${count} ${count === 1 ? "item" : "items"} · 42 B including 1 B of attachments`);
+      assert.equal(read("workbench.settings-sync.purge-held", { count }),
+        `Local cleanup is pending for ${count} ${count === 1 ? "project" : "projects"}. Check unsynced changes, tasks and terminals, then retry.`);
       const skills = count === 1 ? "skill" : "skills";
       assert.equal(read("workbench.settings-skills.count-count-skill-skills-enabled-enabled", { count, enabled: 0 }), `${count} ${skills}, 0 enabled`);
       assert.equal(read("workbench.catalog-skill-packs.count-count-skill-skills-off-choose-which-to", { count }), `${count} ${skills} off. Choose which to use under Skills.`);

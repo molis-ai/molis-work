@@ -120,3 +120,9 @@ export const SESSIONS_SUGGEST = defineInstructionPrompt({
   purpose: "用户在外部会话页点“让 AI 建议归属”时，根据未归档目录组的目录尾名与会话标题，在当前项目里推荐可能对应的项目；只出建议，由用户确认归档", used_by: [{ key: "workbench.agent-sessions-prompt.sessions-attribution-suggest.used-by-1", fallback: "外部会话" }],
   ...promptBody("sessions.attribution.suggest"),
 });
+
+export const TEAM_AI_REPLY = defineInstructionPrompt({
+  owner_id: "system:team-ai", prompt_id: "team-ai.reply", version: 1, title: "团队 AI 回复",
+  purpose: "使用发起人选择的个人模型回答团队空间里的请求", used_by: [{ key: "workbench.team-ai.title", fallback: "团队 AI" }],
+  ...promptBody("team-ai.reply"),
+});

@@ -25,6 +25,9 @@
     "workbench.spaces.storage": "存储",
     "workbench.spaces.bytes": "已用 {used} 字节，共 {limit} 字节",
     "workbench.spaces.credits": "积分余额",
+    "workbench.agent-team-ai.source-title": "团队 AI",
+    "workbench.agent-team-ai-prompt.team-ai-reply.title": "团队 AI 回复",
+    "workbench.agent-team-ai-prompt.team-ai-reply.purpose": "使用发起人选择的个人模型回答团队空间里的请求",
     "workbench.team-ai.title": "团队 AI",
     "workbench.team-ai.track": "推理方式",
     "workbench.team-ai.managed": "团队积分",
@@ -6423,7 +6426,12 @@
     "workbench.settings-sync-projects.synchronization-state-changed": "同步状态已变化",
     "workbench.settings-sync.batch-local": "本集合全部保留本机",
     "workbench.settings-sync.batch-remote": "本集合全部使用云端",
-    "workbench.settings-sync.batch-confirm": "将处理「{collection}」中的 {count} 个冲突。已变化的版本会跳过，等待关联内容的项目不受影响。",
+    "workbench.settings-sync.batch-confirm": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "将处理「{collection}」中的 {count} 个冲突。已变化的版本会跳过，等待关联内容的项目不受影响。"
+      }
+    },
     "workbench.settings-sync.batch-summary": "已处理 {applied} 项，跳过 {skipped} 项。请查看仍需处理的冲突。",
     "workbench.settings-sync.batch-changed": "列表已变化，请刷新后重新选择。",
     "workbench.settings-sync.batch-result": "冲突处理结果",
@@ -6454,7 +6462,12 @@
     "workbench.settings-sync.copy-local-projects": "从本地复制项目",
     "workbench.settings-sync.copy-preview": "预览复制内容",
     "workbench.settings-sync.copy-summary": "将 {projects} 个项目复制到个人空间，预计共 {bytes} 字节。本地原项目保持不变。",
-    "workbench.settings-sync.copy-owner": "{title} · {count} 项 · {bytes} 字节（含附件 {attachments} 字节）",
+    "workbench.settings-sync.copy-owner": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "{title} · {count} 项 · {bytes} 字节（含附件 {attachments} 字节）"
+      }
+    },
     "workbench.settings-sync.copy-stays": "本机目录授权、工作终端和账号连接保留在原本地空间。",
     "workbench.settings-sync.copy-unsupported": "以下插件的内容只保留在原项目中",
     "workbench.settings-sync.copy-quota": "云端剩余 {bytes} 字节。",
@@ -6463,7 +6476,12 @@
     "workbench.settings-sync.copy-ready": "已复制到这台设备的个人空间。所选内容将在同步时上传。",
     "workbench.settings-sync.local-boundary": "仅保留在本机",
     "workbench.settings-sync.local-details": "个人同步只上传已选内容。本机目录读写授权、模型密钥、外部会话缓存、个人记忆和自建技能不会上传。",
-    "workbench.settings-sync.purge-held": "{count} 个项目尚未完成本机清理。请检查未同步的更改、任务和终端，稍后重试。",
+    "workbench.settings-sync.purge-held": {
+      "plural_arg": "count",
+      "forms": {
+        "other": "{count} 个项目尚未完成本机清理。请检查未同步的更改、任务和终端，稍后重试。"
+      }
+    },
     "workbench.settings-sync.copy-blocked": "还缺少 {count} 项关联内容。请检查原项目的插件和关联项目后重新预览。",
     "workbench.settings-sync.copy-decisions": "审批凭据和执行中的任务不会复制。",
     "workbench.settings-sync.copy-install": "请先在个人空间启用以下插件，再重新预览。",

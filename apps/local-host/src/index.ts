@@ -190,7 +190,7 @@ export { artifactActionProvider, artifactLinkSubjectsPort } from "./artifact-act
 export { artifactPluginInputs, bindArtifactPluginInput } from "./artifact-plugin-inputs.js";
 export { HOST_PLUGIN_IDS } from "./host-plugin-ids.js";
 export { HOST_CODE_OWNERS } from "./host-code-owners.js";
-export { connectorRecordActions, CONNECTOR_RECORDS_READ } from "./connector-record-actions.js";
+export { connectorRecordActions, CONNECTOR_RECORDS_READ } from "./connector-record-definition.js";
 export { connectorSetupAction } from "./connector-setup.js";
 export { connectorSetupExecuteAction } from "./connector-setup-execute.js";
 export { connectorSetupIntentAction } from "./connector-setup-intent.js";

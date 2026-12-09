@@ -230,7 +230,7 @@ test("FSS-74 a direct model action uses the exact declaration's language, never 
     } finally { await item.platform.runtime.stop(item.installId(plugin.id)); item.store.close(); }
   }));
 
-test("a call that breaks the rules is refused before anything is sent: a raw string, someone else's instruction, someone else's system, an instruction the plugin never registered, a timeout or output size that is not a positive whole number, an output that is not text or json", { timeout: 60_000 },
+test("a call that breaks the rules is refused before anything is sent: a raw string, someone else's instruction, someone else's system, an instruction the plugin never registered, a timeout or output size that is not a positive whole number, an output that is not text, json or a schema object", { timeout: 60_000 },
   withDirectory(async directory => {
     const model = standIn(), item = platformIn(directory, { current: model.complete }), plugin = probe();
     try {
@@ -246,6 +246,8 @@ test("a call that breaks the rules is refused before anything is sent: a raw str
         ["a timeout that is not a positive whole number", ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { timeout_ms: 1.5 }), "request_invalid"],
         ["no output tokens", ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { max_output_tokens: 0 }), "request_invalid"],
         ["an output nobody defined", ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: "xml" as never }), "request_invalid"],
+        ["a schema that is not an object", ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: { schema: [] as never } }), "request_invalid"],
+        ["a schema name that is not text", ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: { schema: { type: "object" }, name: 7 as never } }), "request_invalid"],
       ];
       for (const [label, behavior, code] of attempts) {
         plugin.on.ask = behavior;
@@ -591,6 +593,51 @@ test("through the Host's text path: a Host given no model reaches the configured
           assert.deepEqual(result.usage, { input_tokens: 3, output_tokens: 2 }, "what the provider reported");
           assert.deepEqual(provider.requests.map(request => [request.model, request.offeredKey]), [["stand-in-model", "path-key-0123456789"]]);
           assert.deepEqual(plugin.model().availability(), { available: true });
+        } finally { await host.close(); }
+      });
+    } finally { await provider.close(); }
+  }));
+
+test("output schema: the model is asked for the plugin's structure the Host's one way (Prologue's local check), the plugin gets the decoded value when the answer fits, and an answer that does not fit or is not that JSON alone is still the plugin's, as text marked json_invalid (decision 70)", { timeout: 60_000 },
+  withDirectory(async directory => {
+    const schema = { type: "object", properties: { title: { type: "string" } }, required: ["title"] };
+    const answers = ["```json\n{\"title\":\"周报\"}\n```", "好的，结果如下：\n{\"title\":\"周报\"}\n希望有帮助。", "{\"name\":\"周报\"}", "{\"title\":\"周报\"}"];
+    const model = standIn(async () => answers.shift()!), item = platformIn(directory, { current: model.complete }), plugin = probe();
+    try {
+      await item.platform.start([{ definition: plugin.definition, ...GRANTED }]);
+      plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: { schema, name: "weekly_title" } });
+      assert.deepEqual(await item.invoke(plugin.ask), { text: "```json\n{\"title\":\"周报\"}\n```", value: { title: "周报" } });
+      assert.deepEqual(model.calls[0]!.options.structured, { mode: "local", name: "weekly_title", schema }, "the Host's own structured request");
+      assert.deepEqual(await item.invoke(plugin.ask), { text: "好的，结果如下：\n{\"title\":\"周报\"}\n希望有帮助。", json_invalid: true }, "words around the JSON: no guessing, the paid answer is kept");
+      assert.deepEqual(await item.invoke(plugin.ask), { text: "{\"name\":\"周报\"}", json_invalid: true }, "JSON that does not fit the schema");
+      plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"));
+      assert.deepEqual(await item.invoke(plugin.ask), { text: "{\"title\":\"周报\"}" }, "no schema: text as before, nothing decoded");
+      assert.equal(model.calls.at(-1)!.options.structured, undefined, "and no structure is asked for");
+    } finally { item.store.close(); }
+  }));
+
+test("output schema through the Host's text path: Prologue checks the configured model's answer against the plugin's schema, and the plugin gets the value when it fits and the text marked json_invalid when it does not",
+  { timeout: 60_000 },
+  withDirectory(async directory => {
+    const provider = await startModelStandIn("schema-key-0123456789", "{\"title\":\"周报\"}");
+    const { home, reference } = await homeWithProject(directory);
+    const plugin = probe();
+    const asUser: ActionCallContext = { actor_id: "web-user", project_id: reference.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [MODEL_INVOKE] };
+    try {
+      await withoutEnvironmentModel(async () => {
+        Object.assign(process.env, { MOLIS_WORK_TEXT_API_KEY: "schema-key-0123456789", MOLIS_WORK_TEXT_BASE_URL: provider.baseUrl, MOLIS_WORK_TEXT_MODEL: "stand-in-model",
+          MOLIS_WORK_TEXT_API_FORMAT: "openai-chat-completions" });
+        const host = new MolisWorkLocalHost({ homeDirectory: home, pluginFixtures: { project: [plugin.definition] } });
+        try {
+          const ask = async (schema: Record<string, unknown>) => {
+            plugin.on.ask = ({ model: client }) => client.complete(instructed(plugin.summarize, "材料"), { output: { schema } });
+            const { text, value, json_invalid } = JSON.parse(await host.actionClient(reference).invoke(asUser, plugin.ask, {}) as string) as PluginModelResult;
+            return { text, value, json_invalid };
+          };
+          assert.deepEqual(await ask({ type: "object", properties: { title: { type: "string" } }, required: ["title"] }),
+            { text: "{\"title\":\"周报\"}", value: { title: "周报" }, json_invalid: undefined });
+          assert.deepEqual(await ask({ type: "object", properties: { count: { type: "integer" } }, required: ["count"] }),
+            { text: "{\"title\":\"周报\"}", value: undefined, json_invalid: true });
         } finally { await host.close(); }
       });
     } finally { await provider.close(); }

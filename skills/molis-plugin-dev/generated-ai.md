@@ -41,7 +41,7 @@ Validate returned text and structured values before saving, and always `await ca
 
 The call chain is `services.model.complete` → Local Host → this Home's Prologue Runtime → model. The Host owns identity, grants, credentials, and cancellation; timeout and reply length belong to the plugin (`timeout_ms`, `max_output_tokens`; omitted waits until answered or cancelled and derives reply length from the model window). Plugin code never contacts model providers directly.
 
-`complete()` returns `{ text }` and an inference receipt; do not assume streaming frames, structural validation, or a run directory. Host re-checks installation/action authority and cancellation before dispatch and before returning; plugin code still validates domain semantics before writing.
+`complete()` returns `{ text }` and an inference receipt; do not assume streaming frames or a run directory. When the plugin needs data back, pass `output: { schema, name? }` (a standard JSON Schema object): the Host asks the model for that structure, checks the answer against it, and returns the decoded answer as `value`. An answer that is not that JSON alone (a whole code fence is allowed) or does not fit comes back as `text` with `json_invalid: true`; keep it as a draft and never scan the text for braces or strip fences yourself. Host re-checks installation/action authority and cancellation before dispatch and before returning; plugin code still validates domain semantics before writing.
 
 Reuse a persisted request identity on retry—generating a fresh timestamp or random idempotency key per attempt risks duplicate effects. Never claim retries prevent duplicate billing unless the platform capability declares idempotency.
 

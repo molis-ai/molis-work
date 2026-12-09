@@ -1,6 +1,6 @@
 import { ActionError, defineErrorCodes, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isInstructedPrompt, type InstructedPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { pluginErrors, type PluginManifest, type PluginModelClient, type PluginModelAvailability, type PluginModelRequest, type PluginModelResult, type PluginModelSelection, type PluginModelImage, type PluginModelChoice, type PluginModelFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginErrors, type PluginManifest, type PluginModelClient, type PluginModelAvailability, type PluginModelRequest, type PluginModelResult, type PluginModelSchemaOutput, type PluginModelSelection, type PluginModelImage, type PluginModelChoice, type PluginModelFailure } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { currentPluginAction, holdPluginResult, inPluginInstance, type PluginInstance } from "./action-scope.js";
 
 /** Sending a request to the model: the action declares it, the installation holds it. */
@@ -20,7 +20,7 @@ export const pluginModelErrors = defineErrorCodes("plugin", {
   model_action_not_concurrent: "forbidden",
   /** The prompt or system is not an instruction this plugin registered. */
   model_instruction_refused: "invalid",
-  /** A malformed request: an output kind other than text or JSON, a timeout or token count that is not a positive integer, an image without bytes. */
+  /** A malformed request: an output kind other than text, JSON or a schema object, a timeout or token count that is not a positive integer, an image without bytes. */
   model_request_invalid: "invalid",
   /** An explicit selection must name both an existing provider and a model, never a partial default. */
   model_selection_invalid: "invalid",
@@ -41,6 +41,8 @@ export interface PluginModelDispatch {
   /** Only text deltas; the Runtime checks the original call's current authority before handing each one to the plugin. */
   readonly onText?: (delta: string) => void;
   readonly system?: InstructionPrompt;
+  /** The plugin's own schema, copied before the first wait: the Host asks the model for it and checks the answer against it. */
+  readonly structured?: PluginModelSchemaOutput;
   /** As the plugin gave it (at most the 32-bit timer clamp); absent, the call has no clock of its own and `signal` ends it. */
   readonly timeout_ms?: number;
   /** As the plugin gave it; absent, the Host sizes the reply from the selected model's context window. */
@@ -52,7 +54,8 @@ export interface PluginModelPort {
   choices(): readonly PluginModelChoice[];
   availability(selection?: PluginModelSelection): PluginModelAvailability;
   /** `owner` is the plugin whose instructions are being sent; the port resolves them to the person's version. */
-  complete(owner: string, prompt: InstructedPrompt, dispatch: PluginModelDispatch): Promise<Pick<PluginModelResult, "text" | "usage" | "execution" | "validateResult">>;
+  /** With `dispatch.structured`, the answer carries `value` when it fits the schema and `json_invalid` when it does not. */
+  complete(owner: string, prompt: InstructedPrompt, dispatch: PluginModelDispatch): Promise<Pick<PluginModelResult, "text" | "usage" | "execution" | "validateResult" | "value" | "json_invalid">>;
   /** The Host's JSON decoder, so the plugin and every other caller of the model read an answer the same way. */
   decodeJson(text: string): { ok: true; value: unknown } | { ok: false };
 }
@@ -151,7 +154,8 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
           requireSynchronous(caller.assert_authority_current?.(), "模型进度授权检查必须同步完成");
           onText(delta);
         } } : {}),
-        ...(request.system ? { system: request.system } : {}) };
+        ...(request.system ? { system: request.system } : {}),
+        ...(typeof checked.output === "object" ? { structured: checked.output } : {}) };
       let answer: Awaited<ReturnType<PluginModelPort["complete"]>>;
       try { answer = await port.complete(manifest.plugin_uuid, prompt, dispatch); }
       catch (error) {
@@ -177,6 +181,8 @@ export function createPluginModelClient(manifest: PluginManifest, port: PluginMo
       const result = { text: answer.text, ...(answer.usage ? { usage: answer.usage } : {}),
         ...(answer.execution ? { execution: structuredClone(answer.execution) } : {}), validateResult };
       if (checked.output === "text") return result;
+      // The Host checked the answer against the plugin's schema; an answer it did not hand over as fitting is the plugin's all the same.
+      if (typeof checked.output === "object") return answer.json_invalid || !("value" in answer) ? { ...result, json_invalid: true as const } : { ...result, value: answer.value };
       const decoded = port.decodeJson(answer.text);
       // An answer that is not JSON is still the plugin's: it was asked for and paid for (decision 70). Only the checks above withhold it.
       return decoded.ok ? { ...result, value: decoded.value } : { ...result, json_invalid: true as const };
@@ -201,14 +207,24 @@ function checkRequest(pluginId: string, prompt: InstructedPrompt, request: Plugi
   const own = (instruction: InstructionPrompt) => instruction.owner_id === pluginId;
   if (!own(prompt.instruction)) throw pluginModelErrors.model_instruction_refused(`指令 ${prompt.instruction.prompt_id} 不属于本插件，只能发送自己登记的指令`);
   if (request.system !== undefined && !own(request.system)) throw pluginModelErrors.model_instruction_refused(`system 指令 ${request.system.prompt_id} 不属于本插件，只能发送自己登记的指令`);
-  const output = request.output ?? "text";
-  if (output !== "text" && output !== "json") throw pluginModelErrors.model_request_invalid(`output 只能是 "text" 或 "json"`);
+  const output = schemaOutput(request.output ?? "text");
   const positive = (value: number | undefined) => value === undefined || Number.isSafeInteger(value) && value > 0;
   if (!positive(request.timeout_ms)) throw pluginModelErrors.model_request_invalid("timeout_ms 要是正整数");
   if (!positive(request.max_output_tokens)) throw pluginModelErrors.model_request_invalid("max_output_tokens 要是正整数");
   // The one bound left is physical: a JavaScript timer waits at most 2^31-1 ms.
   const timeout_ms = request.timeout_ms === undefined ? undefined : Math.min(request.timeout_ms, LONGEST_TIMER_MS);
   return { output, timeout_ms, max_output_tokens: request.max_output_tokens } as const;
+}
+
+/** "text", "json", or the plugin's schema copied as data: a schema that is not a plain object, or a name that is not text, is refused. */
+function schemaOutput(output: PluginModelRequest["output"]): "text" | "json" | PluginModelSchemaOutput {
+  if (output === "text" || output === "json") return output;
+  const invalid = () => pluginModelErrors.model_request_invalid(`output 只能是 "text"、"json" 或 { schema, name? }`);
+  const plain = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
+  if (!plain(output) || !plain(output.schema) || (output.name !== undefined && (typeof output.name !== "string" || !output.name.trim()))) throw invalid();
+  let schema: PluginModelSchemaOutput["schema"];
+  try { schema = structuredClone(output.schema); } catch { throw invalid(); }
+  return { schema, ...(output.name === undefined ? {} : { name: output.name }) };
 }
 
 /** Freeze the original input before any authority wait; labels never become paths. */

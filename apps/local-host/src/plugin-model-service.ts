@@ -2,7 +2,7 @@ import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform
 import { composeInstructedPrompt, type InstructionPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginModelClient, PluginModelSelection, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createPluginModelClient, pluginModelErrors, type PluginModelPort } from "@molis-ai/molis-work-plugin-runtime";
-import { decodePrologueJsonOutput, reportedTokenTotal } from "@molis-ai/molis-work-service-agent-host";
+import { checkPrologueLocalStructure, decodePrologueJsonOutput, reportedTokenTotal, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { declaredInstructionBody } from "./agent-definitions/instructions.js";
@@ -75,13 +75,22 @@ export function createPluginModelPort(home: PluginPlatformHome, carried: () => r
         const injected = home.completeText();
         if (injected === null) throw textModelRequired();
         const { text, system } = resolved(home.directory, owner, primary, prompt.data, systemPrompt, locale);
+        // The plugin's schema goes the way every Host caller's does: Prologue's local check after the model answers.
+        const structured: PrologueStructuredRequest | undefined = dispatch.structured && { mode: "local", name: dispatch.structured.name ?? "plugin_output", schema: dispatch.structured.schema };
         // What the plugin gave is used as given; what it left out comes from the model: no clock of the call's own (its signal ends
         // the wait) and a reply sized from the selected model's window (D-30).
         const options: HostTextRequestOptions = { ...(images ? { images } : {}), signal: dispatch.signal, beforeDispatch: dispatch.beforeDispatch,
-          timeoutMs: dispatch.timeout_ms ?? "until-cancelled", maxOutputTokens: dispatch.max_output_tokens ?? "model-window", ...(system === undefined ? {} : { system }),
+          ...(structured ? { structured } : {}), timeoutMs: dispatch.timeout_ms ?? "until-cancelled", maxOutputTokens: dispatch.max_output_tokens ?? "model-window", ...(system === undefined ? {} : { system }),
           onReceipt: observeHostTextUsage(home.directory, dispatch.origin, primary.prompt_id),
           ...(dispatch.onText ? { onProgress: event => { if (event.type === "text-delta") dispatch.onText!(event.text); } } : {}) };
-        if (injected) return { text: await injected(text, options), validateResult: () => {} };
+        if (injected) {
+          const answer = await injected(text, options);
+          if (!structured?.schema) return { text: answer, validateResult: () => {} };
+          // A model the Host was given for a test is held to the same check Prologue makes of a configured one.
+          let checked: { value: unknown } | undefined;
+          try { checked = checkPrologueLocalStructure(answer, structured.schema); } catch { checked = undefined; }
+          return { text: answer, validateResult: () => {}, ...(checked ? { value: checked.value } : { json_invalid: true as const }) };
+        }
         const generate = configured(dispatch.selection);
         if (!generate) throw textModelRequired();
         let result;
@@ -94,7 +103,7 @@ export function createPluginModelPort(home: PluginPlatformHome, carried: () => r
           throw failure;
         }
         const input = reportedTokenTotal(result.usage, "input"), output = reportedTokenTotal(result.usage, "output");
-        return { text: result.value, execution: structuredClone({ run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage }), validateResult: result.validateResult, ...(input !== undefined && output !== undefined ? { usage: { input_tokens: input, output_tokens: output } } : {}) };
+        return { text: result.value, ...(structured ? result.structured !== undefined ? { value: result.structured } : { json_invalid: true as const } : {}), execution: structuredClone({ run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage }), validateResult: result.validateResult, ...(input !== undefined && output !== undefined ? { usage: { input_tokens: input, output_tokens: output } } : {}) };
       }));
     },
     decodeJson: text => decodePrologueJsonOutput(text, { allowCodeFence: true }),

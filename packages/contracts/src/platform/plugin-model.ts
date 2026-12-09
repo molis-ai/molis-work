@@ -21,6 +21,12 @@ export interface PluginModelImage {
   readonly label?: string;
 }
 
+/** Structured output for one call: copied before the first wait. `name` is what the provider is told the structure is called. */
+export interface PluginModelSchemaOutput {
+  readonly schema: { readonly [keyword: string]: unknown };
+  readonly name?: string;
+}
+
 export interface PluginModelRequest {
   /** Copied before the first wait. How many and how large is the plugin's call; the selected model and its provider answer for what they accept. */
   readonly images?: readonly PluginModelImage[];
@@ -34,9 +40,11 @@ export interface PluginModelRequest {
   readonly system?: InstructionPrompt;
   /**
    * "json": the answer is decoded (a code fence around it is allowed) and handed over as `value`; an answer that does not decode is still
-   * handed over, as `text` with `json_invalid`. The default is "text".
+   * handed over, as `text` with `json_invalid`. `{ schema }`: the model is asked for output in that structure (a standard JSON Schema
+   * object), the Host checks the answer against it and hands the decoded answer over as `value`; an answer that is not that JSON alone
+   * (a code fence around it is allowed) or does not fit the schema is still handed over, as `text` with `json_invalid`. The default is "text".
    */
-  readonly output?: "text" | "json";
+  readonly output?: "text" | "json" | PluginModelSchemaOutput;
   /**
    * A positive integer, used as given; above the longest a JavaScript timer can wait (2^31-1 ms) it is that. Absent: no clock of the
    * call's own, so the reply, the action's signal or `signal` ends the wait.
@@ -57,10 +65,10 @@ export interface PluginModelResult {
    */
   validateResult(): void;
   readonly text: string;
-  /** Only with `output: "json"`: the decoded answer. The plugin checks its shape; the service checks only that it is JSON. */
+  /** Only with `output: "json"` or `{ schema }`: the decoded answer. With "json" the service checks only that it is JSON; with a schema, that it fits. */
   readonly value?: unknown;
   /**
-   * Only with `output: "json"`: the answer is not JSON, so there is no `value`. It is the plugin's all the same (decision 70: a paid answer
+   * Only with `output: "json"` or `{ schema }`: the answer is not JSON (or does not fit the schema), so there is no `value`. It is the plugin's all the same (decision 70: a paid answer
    * is not thrown away): `text` is what the model wrote, for the plugin to keep, show or ask again about.
    */
   readonly json_invalid?: true;

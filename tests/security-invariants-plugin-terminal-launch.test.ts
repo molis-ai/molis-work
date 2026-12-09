@@ -20,7 +20,7 @@ import { MolisWorkPtyHost, buildPtyEnvironment } from "@molis-ai/molis-work-serv
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { deferred, holdServicesAsGranted, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
-import { setInstallGrant } from "./fixtures/runtime-grants.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
@@ -147,15 +147,27 @@ async function projectInstall(f: Served, project: Project, probe: Probe) {
   return { platform, install };
 }
 
-/** Grants the probe's optional permissions in the project and restarts it, as the person's switch does. */
+/**
+ * Switches the probe's optional permissions in the project to `grants` and restarts it, as the person's switch does: the switch is the
+ * person's answer in the permission service (perm-11b; batch 113 P3: running a command passes only on that stored allow).
+ */
 async function grantInProject(f: Served, project: Project, probe: Probe, grants: readonly string[] = [TERMINAL, WORKSPACE]) {
   const { platform, install } = await projectInstall(f, project, probe);
   await platform.runtime.stop(install.install_id);
-  platform.runtime.grant(install.install_id, [...probe.required, ...grants]);
-  // The switch is the person's answer in the permission service too (batch 113 P3): running a command passes only on that stored allow.
-  await holdServicesAsGranted(f.host, project.project_id, probe.id, [...probe.required, ...grants]);
+  await holdServicesAsGranted(f.host, project.project_id, probe.id, [...probe.required, ...grants], install.grants);
   await platform.supervisor.restart(probe.id);
   return { platform, install: platform.runtime.get(install.install_id) };
+}
+
+/**
+ * The person switches `permission` off for the probe in the project's permission service (perm-11b), the probe stopped around the change
+ * when it was running and started again, so a refusal is the stopped instance's as it was when the installation's grant was narrowed.
+ */
+async function switchOffInProject(f: Served, project: Project, probe: Probe, platform: Awaited<ReturnType<typeof projectInstall>>["platform"], installId: string, permission: string) {
+  const running = platform.runtime.get(installId).state === "running";
+  if (running) await platform.runtime.stop(installId, { preserve_enabled: true });
+  await setServiceSwitch(f.host.permissions!.service, probe.id, project.project_id, permission, false);
+  if (running) await platform.runtime.start(installId);
 }
 
 /** Runs `use` inside the probe's action, as `caller` (the local person in the project by default); a refusal by the kernel is an outcome too. */
@@ -278,7 +290,14 @@ test("RAC-2551 S-103 a plugin that does not declare terminal:run has no terminal
   await projectInstall(f, project, bare);
   assert.ok(bare.services.project, "the project half started");
   assert.equal(bare.services.project.terminal, undefined, "project instance: no terminal service without terminal:run");
-  const { install } = await grantInProject(f, project, unapproved, [WORKSPACE]);
+  // Left on the Runtime's own grant (perm-11b): the refusal below is the kernel's on the person's call, which holds what the installation
+  // record holds; the person's switch in the permission service alone answers it later, as `actions.plugin_permission`.
+  const { platform, install: before } = await projectInstall(f, project, unapproved);
+  await platform.runtime.stop(before.install_id);
+  platform.runtime.grant(before.install_id, [WORKSPACE]);
+  await holdServicesAsGranted(f.host, project.project_id, unapproved.id, [WORKSPACE]);
+  await platform.supervisor.restart(unapproved.id);
+  const install = platform.runtime.get(before.install_id);
   const marker = f.marker();
   // The person's call does not hold an ungranted permission, so the kernel refuses the action that declares it before the handler runs;
   // a grant taken away while the call runs is the service's own check (RAC-2556).
@@ -301,7 +320,7 @@ test("RAC-2552 S-103 revoking terminal:run, disabling, uninstalling and stopping
   const ended = (panelId: string, why: string) => until(async () => (await panelState(f, panelId)).attached === false, `${why}: the terminal kept running`);
 
   const revoked = await start("revoked");
-  await setInstallGrant(revoked.platform.runtime, revoked.install.install_id, TERMINAL, false);
+  await switchOffInProject(f, project, probe, revoked.platform, revoked.install.install_id, TERMINAL);
   await ended(revoked.panelId, "revoking terminal:run");
   // Outside any action the stopped activation's handle does nothing: its promise never settles (BL-411, servicesUntilStopped).
   const outside = f.marker();
@@ -372,7 +391,6 @@ test("X-3 S-103 S-84 C-09 C-11 the terminal is the person's stored service:termi
   // C-11: the same project's other plugin holds terminal:run in its runtime but never had the install agreement: no stored allow, no terminal.
   const { install: other, platform } = await projectInstall(f, project, never);
   await platform.runtime.stop(other.install_id);
-  platform.runtime.grant(other.install_id, [TERMINAL, WORKSPACE]);
   await platform.supervisor.restart(never.id);
   const stranger = f.marker();
   await refused(f, await run(f, never, "project", "run", own => opened(own, launch(f, "never", stranger, { root: "workspace", workspace_id })), { project }),
@@ -613,7 +631,7 @@ test("RAC-2556 S-103 revoking terminal:run or workspace:read, or cancelling the 
     // Armed inside the handler, so the catalog read it holds is the one `open` makes.
     const pending = run(f, probe, "project", "run", own => { gate = held; return opened(own, launch(f, key, marker, { root: "workspace", workspace_id })); }, { project, caller });
     assert.equal(await Promise.race([held.entered.promise.then(() => "entered"), pending.then(answer => JSON.stringify(answer))]), "entered", `${invalidation}: the lookup reached the catalog`);
-    const invalidated = invalidation === "cancel" ? (controller.abort(), Promise.resolve()) : setInstallGrant(platform.runtime, install.install_id, invalidation, false);
+    const invalidated = invalidation === "cancel" ? (controller.abort(), Promise.resolve()) : switchOffInProject(f, project, probe, platform, install.install_id, invalidation);
     held.release.resolve();
     const answer = await pending; await invalidated;
     // A revocation stops the instance after revoking its grant (regrant), so the check that answers is the instance's; a cancellation answers
@@ -1069,7 +1087,7 @@ test("TERM-CATALOG-04 terminal list preserves ActionError identity and refuses a
     }, { project, caller });
     try {
       assert.equal(await Promise.race([held.entered.promise.then(() => "entered"), pending.then(answer => JSON.stringify(answer))]), "entered");
-      const invalidated = invalidation === "cancel" ? (controller.abort(), Promise.resolve()) : setInstallGrant(platform.runtime, install.install_id, TERMINAL, false);
+      const invalidated = invalidation === "cancel" ? (controller.abort(), Promise.resolve()) : switchOffInProject(f, project, probe, platform, install.install_id, TERMINAL);
       held.release.resolve();
       const answer = await pending; await invalidated; await finished.promise;
       const expected = invalidation === "cancel" ? { outcome: String(DOMException.ABORT_ERR), message: "This operation was aborted" }

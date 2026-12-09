@@ -6,6 +6,7 @@ import type { PluginOwnerFilesClient } from "@molis-ai/molis-work-contracts/plat
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 import { deferred, grantPartitionFixture, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { partitionOwnerFiles, partitionOwnerFilesProbe } from "./fixtures/partition-plugin-fixture-b.js";
+import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 
 // specs/archive/repository-anti-corruption/slices/pg022-manifest-declarations.md, P2b (统筹 10-24 裁 R1): a plugin may use its own files outside
 // an action (in `start`, in a timer it set up there) when the installation's current grants cover `storage:private` and the file
@@ -64,7 +65,7 @@ async function assertInert(stale: PluginOwnerFilesClient, file: string, expected
 for (const change of ["write-revoked", "read-revoked", "stopped", "uninstalled"] as const) {
   test(`RAC-326 outside an action, once the installation is ${change}, the plugin's files are refused: the grants at the time decide, not the ones it started with`, { timeout: 30_000 }, async t => {
     const probe = partitionOwnerFilesProbe(), f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } });
-    const { platform, install, run, root } = await partitionOwnerFiles(f, probe);
+    const { platform, install, run, root, space } = await partitionOwnerFiles(f, probe);
     await run.write(writer => writer.writeFile("catalog.json", Buffer.from("original"), "create"));
     const file = join(root, "catalog.json");
     const before = probe.client();
@@ -77,8 +78,9 @@ for (const change of ["write-revoked", "read-revoked", "stopped", "uninstalled"]
       else await platform.runtime.stop(install.install_id);
       await assertInert(before, file, expected);
     } else {
+      // The person switches the permission off in the permission service (perm-11b) while the plugin is stopped.
       await platform.runtime.stop(install.install_id);
-      platform.runtime.grant(install.install_id, probe.permissions.filter(permission => permission !== (change === "write-revoked" ? probe.write : probe.read)));
+      await setServiceSwitch(f.host.permissions!.service, probe.id, space.project_id, change === "write-revoked" ? probe.write : probe.read, false);
       await platform.supervisor.restart(probe.id);
       const client = probe.client();
       assert.notEqual(client, before, "a new start made a new client");

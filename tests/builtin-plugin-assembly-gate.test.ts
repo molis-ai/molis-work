@@ -14,8 +14,8 @@ import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
 
 /**
- * Built-in plugins reach the product one way: a supervisor starts them from their registration's `runtime` (the Home) or
- * factory (each project, PG-067), and they get install records, upgrade checks, crash recovery and per-install
+ * Built-in plugins reach the product one way: each partition's supervisor starts them from their `registration`'s factory
+ * (`create`, `package_name`, `factory_export`; PG-067), their pages being the `workbench` export beside it, and they get install records, upgrade checks, crash recovery and per-install
  * private storage. A new built-in plugin is its own package plus those declarations; there is no second path (AGENTS.md).
  *
  * Two plugins are still wired by hand at build time (a `registerProvider(...)` in the Host, Host files named after them), and

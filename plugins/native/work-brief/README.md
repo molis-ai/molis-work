@@ -2,7 +2,7 @@
 
 项目的简报：各来源此刻怎么样、几句话的现状（每句后面是它的依据）、要你处理什么、和上次比变了什么、下一步。装了 Work Brief 的项目，简报开头的几句话（连同每句的依据）经概况的 `lede` 交给平台首页，首页一处画完；它自己的页留着看各版本和修改。移除后首页照常，只是没有这几句话。每个分区（项目与个人空间）的简报在平台概况表里留一行 `brief`（标题与开头一句），个人空间的总览经 `overview.read` 读这些行，把各处的简报汇到一处（第 109 批起，取代原来的个人简报）。
 
-包名：`@molis-ai/molis-work-plugin-work-brief`。工作区内部包，每个启用它的分区一个实例（`createWorkBriefPlugin()`，登记上的 `project_runtime`），库是分区库 `<分区>/libraries/<plugin_uuid>.db`（`databases.partition`），不在宿主里手写装配。需求见 [specs/work-brief/spec.md](../../../specs/work-brief/spec.md)，合同设计见 [contract-design.md](../../../specs/work-brief/contract-design.md)，版式见 [docs/design/archive/work-brief-core/](../../../docs/design/archive/work-brief-core/README.md)。
+包名：`@molis-ai/molis-work-plugin-work-brief`。工作区内部包，每个启用它的分区一个实例（`createWorkBriefPlugin()`，`src/registration.ts` 里 `registration` 声明的工厂；页面入口是同文件的 `workbench` 导出），库是分区库 `<分区>/libraries/<plugin_uuid>.db`（`databases.partition`），不在宿主里手写装配。需求见 [specs/work-brief/spec.md](../../../specs/work-brief/spec.md)，合同设计见 [contract-design.md](../../../specs/work-brief/contract-design.md)，版式见 [docs/design/archive/work-brief-core/](../../../docs/design/archive/work-brief-core/README.md)。
 
 ## 从哪里读代码
 

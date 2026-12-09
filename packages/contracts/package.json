@@ -86,6 +86,10 @@
       "types": "./dist/platform/plugin-identity.d.ts",
       "import": "./dist/platform/plugin-identity.js"
     },
+    "./platform/uuid": {
+      "types": "./dist/platform/uuid.d.ts",
+      "import": "./dist/platform/uuid.js"
+    },
     "./platform/permissions": {
       "types": "./dist/platform/permissions.d.ts",
       "import": "./dist/platform/permissions.js"

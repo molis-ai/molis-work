@@ -5,10 +5,10 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import type { ExactRef, Runtime } from "@prologue/sdk";
 import { CONVERSATION_ATTACHMENT_IMAGE_TYPES } from "@molis-ai/molis-work-contracts/services/materials";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { type PrologueRuntimePort } from "./prologue.js";
 
 /** The name a picture has while it is taken in (`<uuid>.img`): only such files are cleared from the intake directory. */
-const INTAKE_FILE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.img$/;
 
 /**
  * Pictures a Run shows the model: taken in through the Host's private intake directory (authorized once, on first use, emptied at
@@ -36,7 +36,7 @@ export function createPrologueImageIntake(runtime: Runtime, storageRoot: string 
         const found = await lstat(where);
         if (!found.isDirectory() || found.isSymbolicLink() || (process.getuid && found.uid !== process.getuid())) throw agentErrors.capability_unavailable("图片暂存目录不可用");
         await chmod(where, 0o700);
-        for (const left of await readdir(where)) if (INTAKE_FILE.test(left)) await rm(path.join(where, left), { force: true });
+        for (const left of await readdir(where)) if (left.endsWith(".img") && isUuid(left.slice(0, -".img".length))) await rm(path.join(where, left), { force: true });
         const canonical = await realpath(where);
         return { path: canonical, ref: (await runtime.workspace.authorize({ path: canonical })).ref };
       })().catch((error: unknown) => {

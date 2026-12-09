@@ -11,7 +11,8 @@ import type {
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOwnerFilesWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
-import { newId, now, publicItem, saveCatalog, sha256, type CatalogFile, type ShelfCatalogAccess, type StoredItem } from "./catalog.js";
+import { now, publicItem, saveCatalog, sha256, type CatalogFile, type ShelfCatalogAccess, type StoredItem } from "./catalog.js";
+import { newId } from "./ids.js";
 import { assertOriginsUntouched, contentHash } from "./copy-checks.js";
 import { appendEvent, removeShelfTree, safeShelfChild } from "./copy-tree.js";
 import { beforeShelfEffect } from "./effect.js";

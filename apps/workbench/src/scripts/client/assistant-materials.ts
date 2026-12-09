@@ -31,7 +31,7 @@ export const ASSISTANT_MATERIALS_PART = String.raw`  /* ─── Sending ──
     const text = cur.isCollapsed ? "" : cur.toString().trim();
     if (!text) { sel = null; joined.delete("selection"); paintMats(); return; }
     const extSurf = Boolean(nodeEl.closest("[data-work-surface='sessions']"));
-    sel = { text: text.slice(0, 8000), truncated: text.length > 8000, surface: nodeEl.closest("[data-assistant-context]"), externalSession: extSurf };
+    sel = { text, surface: nodeEl.closest("[data-assistant-context]"), externalSession: extSurf };
     if (extSurf) joined.delete("selection");
     removed.delete("selection");
     paintMats();
@@ -142,7 +142,7 @@ export const ASSISTANT_MATERIALS_PART = String.raw`  /* ─── Sending ──
     const page = pageObject();
     if (page && page.included) res.object = page.object;
     if (ctx && ctx.unsaved && page && page.included && !page.externalSession) res.unsaved = true;
-    if (sel && !removed.has("selection") && (!sel.externalSession || joined.has("selection"))) res.selection = { text: sel.text, truncated: sel.truncated };
+    if (sel && !removed.has("selection") && (!sel.externalSession || joined.has("selection"))) res.selection = { text: sel.text };
     return Object.assign(res, contextStrip ? contextStrip.carried() : {});
   };
   const sendMaterials = () => {

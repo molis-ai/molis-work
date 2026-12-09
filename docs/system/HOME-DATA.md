@@ -7,7 +7,7 @@ Memory 账本已收口到 `home/home.db`（幂等建表，无运行期版本拒�
 一个 Home（默认 `~/.molis-work`，用 `MOLIS_WORK_HOME` 或入口的 `--home` 改写，解析在 `packages/storage/src/adapters/local-security-paths.ts:19`）下，每个库、每类文件归谁、怎样记版本、要不要备份、`uninstall --purge-user-data` 清不清。
 
 - Home 存储的统一登记（W4-11）：`apps/local-host/src/home-stores.ts` 的 `homeStores()` 列出 Home 里每个有数据的条目和它的 owner，库另带基线；各 owner 在打开它的代码旁声明（类型在 `contracts/platform/plugin-database` 的 `HomeStoreDeclaration`；插件不逐个登记：插件的 Home 库都在宿主登记一次的 `libraries/`，主人文件都在 `plugin-files/`），卸载清除和基线用例都读它（见第 9 节）；它只是 owner 加路径的登记表（库另带基线），不带任何备份策略。整个 Home 的备份与恢复不读这张登记，按目录整体复制（第 7 节）。
-- **库不再被登记时的核对：** 删掉或改名一个库时，需同步删除其描述符、本表对应行与 [CHECKLIST.md 第 3 节](../releases/CHECKLIST.md#3-各库版本表) 对应行；相关未来 1.0 清理追踪见 [BL-storage-removed-library](../../specs/backlog/BL-storage-removed-library.md)。
+- **库不再被登记时的核对：** 删掉或改名一个库时，需同步删除其描述符、本表对应行与 [CHECKLIST.md 第 3 节](../releases/CHECKLIST.md#3-各库版本表) 对应行；相关未来 1.0 清理追踪见 [BL-storage-removed-library](../backlog-removed.md)。
 
 ## 1. 怎么读
 

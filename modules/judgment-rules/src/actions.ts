@@ -64,7 +64,7 @@ export function ruleFunctionAction(record: JudgmentRuleRecord): ActionDefinition
     : record.primitive === "noul" ? { noul: { type: "number" } }
       : { score: { type: "number" }, legend: { type: "array", items: text } };
   const definition = define<{ content: string }, JudgmentRuleInvokeResult>(reference.capability_id, record.name,
-    record.instructions, { type: "object", properties: { content: { type: "string", minLength: 1, maxLength: 8000 } }, required: ["content"] },
+    record.instructions, { type: "object", properties: { content: { type: "string", minLength: 1 } }, required: ["content"] },
     { ...resultSchema, properties: { ...resultSchema.properties, function_key: { const: record.function_key },
       primitive: { const: record.primitive }, data: { type: "object", properties: value, required: Object.keys(value) } } }, true);
   const recommendations = record.scene_id !== AGENT_MCP_DESTINATION_ID && (!!record.scene_id || Object.keys(record.scene_map ?? {}).length > 0);

@@ -25,7 +25,7 @@ export function renderIssuesWorkbench(): string {
     <section class="issues-home" data-issue-home>
       <p class="mw-alert mw-alert--info issues-gone" data-issue-gone role="status" hidden></p>
       <form class="issues-composer" data-issue-composer>
-        <textarea data-fit name="description" rows="3" maxlength="100000" aria-label="${t("issues.composer.label")}" placeholder="${t("issues.composer.placeholder")}"></textarea>
+        <textarea data-fit name="description" rows="3" aria-label="${t("issues.composer.label")}" placeholder="${t("issues.composer.placeholder")}"></textarea>
         ${shots("thumbs")}
         <div class="issues-bar">
           <button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only mw-btn--sm" data-issue-pick aria-label="${t("issues.composer.add-shot")}" title="${t("issues.composer.add-shot")}">${icon("image")}</button>
@@ -54,9 +54,9 @@ export function renderIssuesWorkbench(): string {
         </div>
         <form class="issues-editor" data-issue-editor hidden novalidate>
           <p class="issues-flag" data-issue-flag role="status" hidden></p>
-          <input class="mw-input" name="title" maxlength="200" aria-label="${t("issues.editor.title")}" placeholder="${t("issues.editor.title")}">
+          <input class="mw-input" name="title" aria-label="${t("issues.editor.title")}" placeholder="${t("issues.editor.title")}">
           ${types("edit")}
-          <textarea class="mw-textarea" data-fit name="description" maxlength="100000" aria-label="${t("issues.editor.description")}" placeholder="${t("issues.editor.description")}"></textarea>
+          <textarea class="mw-textarea" data-fit name="description" aria-label="${t("issues.editor.description")}" placeholder="${t("issues.editor.description")}"></textarea>
           ${shots("edit-shots")}
           <div class="issues-bar">
             <button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only mw-btn--sm" data-issue-pick aria-label="${t("issues.composer.add-shot")}" title="${t("issues.composer.add-shot")}">${icon("image")}</button>

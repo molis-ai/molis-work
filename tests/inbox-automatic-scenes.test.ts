@@ -103,9 +103,10 @@ test("HTTP admission, ingestion, workflow and scheduler events use the saved Inb
     assert.ok(!JSON.stringify(failureRecord).includes("private-provider-detail"));
     failure = false;
     const beforeLong = inputs.length;
-    const long = await admit(addMaterial("材料过长", "原文".repeat(4500)));
-    assert.equal(history().find(record => record.subject.id === attentionEntryKey(long))!.error_code, "actions.input_invalid");
-    assert.equal(inputs.length, beforeLong, "invalid prepared input becomes a review state without calling the model");
+    const long = await admit(addMaterial("长材料", "原文".repeat(4500)));
+    assert.ok(!history().find(record => record.subject.id === attentionEntryKey(long))!.error_code, "a long material is judged, not refused (decision 91)");
+    assert.equal(inputs.length, beforeLong + 1);
+    assert.ok(inputs.at(-1)!.includes("原文".repeat(4500)), "the rule reads the whole material");
 
     const unknown: ActionDefinition = { capability_id: `fixture.${project.project_id}.local-judgment`, operation: "command", action: {
       title: "Local judgment", description: "no remote provider", kind: "judgment", effect: "local_write", scope: "project", audiences: ["user", "workflow"], permissions: [], subject_kinds: ["inbox_entry"],

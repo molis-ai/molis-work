@@ -9,6 +9,6 @@
 ## 要点
 
 - 方案与分批：[`specs/hardcoding-remediation/spec.md`](../hardcoding-remediation/spec.md)；逐条位置与状态：[`inventory.md`](../hardcoding-remediation/inventory.md)。
-- 开发规范已入[防腐规范 §4.6](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#46-写死与不灵活逻辑谁说了算就由谁定)，PR 模板与批次执行手册第六节第 ④ 类同步引用。
+- 开发规范已入[防腐规范第 5 节](../../docs/system/CODE-QUALITY-AND-ANTICORRUPTION.md#5-写死与不灵活逻辑谁说了算就由谁定)，PR 模板与批次执行手册第六节第 ④ 类同步引用。
 - 待用户定：Q5（新项目默认带 Schedule 的预设从平台模块挪到发行配置）。
 - 做完一组就在 `inventory.md` 把对应条目改为「已合 #N」；全部结清后删除本条目。

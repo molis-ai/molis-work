@@ -1,7 +1,9 @@
 import type { ActionDefinition, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { ShelfRecipeId } from "../contract.js";
 import { isHttpUrl, shelfErrors } from "../index.js";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { ShelfRouteJobRegistry } from "./browser-jobs.js";
 import { shelfPreferences } from "./device-preferences.js";
 import { shelfActions, shelfProjectActions, type ShelfAdmitActionInput } from "./actions.js";
 import type { ShelfPluginRouteHandler, ShelfPluginRouteResponse } from "./routes.js";
@@ -11,11 +13,18 @@ export interface ShelfRouteHandlerPorts {
   readonly actions: BoundActionClient;
   /** Present only when the panel is opened inside a project. */
   readonly project?: { readonly title: string; readonly actions: BoundActionClient };
+  /** Tracks async browser jobs by their own `job_id` so cancel never targets a sibling job. */
+  readonly jobs?: ShelfRouteJobRegistry;
+  /** Live route execution control, used to retain background authority for async browser jobs. */
+  readonly execution?: PluginExecutionControl;
+  /** Invokes a Home Shelf action with a retained background execution control. */
+  readonly invokeBackground?: <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input, control?: PluginExecutionControl) => Promise<Output>;
 }
 
 /** HTTP adapts path and body parameters and answers writes with the shelf; validation and business work belong to actions. */
 export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Record<string, ShelfPluginRouteHandler> {
   const call = <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => options.actions.invoke(definition, input);
+  const jobs = options.jobs ?? new ShelfRouteJobRegistry();
   const snapshot = () => call(shelfActions.snapshot, {});
   // The panel repaints from the shelf it gets back, so every write answers with it.
   const withShelf = async (body: object): Promise<ShelfPluginRouteResponse> => ({ status: 200, body: { ...body, snapshot: await snapshot() } });
@@ -106,22 +115,37 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
         : [];
       const itemId = stringValue(request.body.item_id);
       if (!recipe || (!itemIds.length && !itemId)) return { status: 400, body: { error: "请选择动作和材料" } };
+      const definition = recipe === "extract_text" ? shelfActions.extract : shelfActions.generate;
+      const jobInput = {
+        recipe,
+        ...(itemId ? { item_id: itemId } : {}),
+        ...(itemIds.length ? { item_ids: itemIds } : {}),
+        option_id: stringValue(request.body.option_id) || null,
+        shortcut_id: stringValue(request.body.shortcut_id) || null,
+      };
+      if (request.body.async === true) {
+        const invoke = options.invokeBackground ?? ((def, input, control) => options.actions.invoke(def, input, control));
+        const started = jobs.start((control) => invoke(definition, jobInput, control), options.execution);
+        return { status: 202, body: { ...started, snapshot: await snapshot() } };
+      }
       try {
-        return await withShelf(await call(recipe === "extract_text" ? shelfActions.extract : shelfActions.generate, {
-          recipe,
-          ...(itemId ? { item_id: itemId } : {}),
-          ...(itemIds.length ? { item_ids: itemIds } : {}),
-          option_id: stringValue(request.body.option_id) || null,
-          shortcut_id: stringValue(request.body.shortcut_id) || null,
-        }));
+        return await withShelf(await call(definition, jobInput));
       } catch (error) {
         // A failed run leaves a row saying why, so the caller gets the shelf back too, beside the error the SDK answers with.
         const failure = actionErrorResponse(error);
         return { ...failure, body: { ...failure.body, snapshot: await snapshot() } };
       }
     },
+    "shelf.job.read": async ({ params }) => {
+      if (!params.job_id) return { status: 404, body: { error: "这个任务不存在" } };
+      const tracked = jobs.read(params.job_id);
+      if (!tracked) return { status: 404, body: { error: "这个任务不存在" } };
+      return withShelf(tracked);
+    },
     "shelf.job.cancel": async ({ params }) => {
       if (!params.job_id) return { status: 404, body: { error: "这个任务不存在" } };
+      const tracked = jobs.cancel(params.job_id);
+      if (tracked) return withShelf({ job: tracked });
       return withShelf(await call(shelfActions.cancelJob, { job_id: params.job_id }));
     },
     "shelf.clipboard": async ({ request }) => {

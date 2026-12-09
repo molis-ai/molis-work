@@ -5,7 +5,7 @@ import { defineKitReportAction, KIT_REPORT_INPUT_TYPE, KIT_REPORT_OUTPUT_TYPE, t
 import type { PromptOverridesFile } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { KitCatalog, PluginPackageExport } from "@molis-ai/molis-work-contracts/services/kit";
 import { agentMcpKitEntries, molisWorkHostProjectReference, pluginPackageExport, promptOverrideActions } from "@molis-ai/molis-work-app-local-host";
-import { gatherKit, KIT_REPORT_TIMEOUT_MS } from "@molis-ai/molis-work-service-kit";
+import { gatherKit } from "@molis-ai/molis-work-service-kit";
 import { CONTENT_PLUGIN_ID, contentBundle } from "./fixtures/content-package.js";
 import { homeProbe } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
@@ -94,23 +94,37 @@ test("S-kit-catalog 8: a plugin's 「去处」 into another plugin, the Host's s
 });
 
 test("S-kit-catalog 13: a plugin reporter that does not answer leaves its own pack unknown with the issue; the others are as they were", { timeout: 120_000 }, async t => {
-  let releasePending: (() => void) | undefined;
-  t.after(() => releasePending?.());
-  const { h, installId } = await withPluginReporter(t, () => new Promise(resolve => { releasePending = () => resolve({ entries: [] }); }));
-  const realSetTimeout = globalThis.setTimeout;
-  // Compress only the gatherKit reporter deadline (5s -> 25ms) so real AbortController timeout handling runs without a 5-8s wall-clock sleep.
-  globalThis.setTimeout = ((fn: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) =>
-    realSetTimeout(fn, delay === KIT_REPORT_TIMEOUT_MS ? 25 : delay, ...args)) as typeof setTimeout;
-  let kit: KitCatalog;
-  try {
-    kit = await h.kit();
-  } finally {
-    globalThis.setTimeout = realSetTimeout;
-  }
+  const { h, installId } = await withPluginReporter(t, () => Promise.reject(new Error("reporter unavailable")));
+  const kit = await h.kit();
   const pack = kit.packs.find(row => row.pack_id === `plugin:${installId}`)!;
   assert.equal(pack.state.kind, "unknown");
   assert.equal(pack.state.kind === "unknown" && pack.state.issues.some(index => kit.issues[index]!.provider_id === "54e4910b-ad2c-40f7-bd41-ea87351c2ca3"), true);
   assert.notEqual(kit.packs.find(row => row.pack_id === "system:builtin")!.state.kind, "unknown");
+
+  // D8: a slow healthy reporter taking past the former 5s wall-clock limit is not cut off and reports normally.
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const slowArmed = Promise.withResolvers<void>();
+  const slowViews = [view("plugin-install"), { ...view("54e4910b-ad2c-40f7-bd41-ea87351c2ca3"),
+    provider: { provider_id: "54e4910b-ad2c-40f7-bd41-ea87351c2ca3", title: "慢上报者", kind: "plugin", plugin_id: PLUGIN_SOURCE.plugin_id, plugin_install_id: PLUGIN_SOURCE.install_id } } as ActionView];
+  const { version: _v, prompt: _p, ...roleBase } = prompt("slow-ok");
+  const slowRole = { ...roleBase, kind: "role", ref: { kind: "plugin", owner_id: PLUGIN_SOURCE.plugin_id, role_id: "slow-role" }, role: { subagent: false, host_tools: [] } } as unknown as KitReportedEntry;
+  const slowClient = {
+    discover: async () => slowViews,
+    invoke: async (_caller: ActionCallContext, ref: { provider_id?: string }) => {
+      if (ref.provider_id === "plugin-install") return { entries: [], packs: [{ source: PLUGIN_SOURCE, description: "", status: "enabled" }] };
+      await new Promise<void>(resolve => { setTimeout(resolve, 10_000); slowArmed.resolve(); });
+      return { entries: [slowRole] };
+    },
+  } as never;
+  const pendingSlow = gatherKit({ actor_id: "web-user", project_id: "p", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, slowClient, {
+    "system:builtin": { name: "Molis Work 自带", description: "内置" },
+    "system:characters": { name: "你的角色", description: "角色" },
+  });
+  await slowArmed.promise;
+  t.mock.timers.tick(10_000);
+  const slowKit = await pendingSlow;
+  assert.deepEqual(slowKit.issues, []);
+  assert.equal(slowKit.entries.some(entry => entry.name === "slow-ok"), true);
 });
 
 // The gatherer alone, over a directory of named system providers, so each one may be made to overstep (§4.11 #7).

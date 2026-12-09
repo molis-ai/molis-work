@@ -99,8 +99,13 @@ test("RES-05 a Home owner that fails, times out or answers what cannot be drawn 
   assert.deepEqual(result.waiting, { network: true, model: false });
   assert.deepEqual(result.unavailable_sources.map(issue => [issue.project_id, issue.provider_id, issue.code]), [[null, "assistant", "assistant.unreadable"]]);
   assert.doesNotMatch(JSON.stringify(result), /PRIVATE/u, "what an owner said in its error stays out");
-  const stalled = await runtimeOverview(harness([], { "home:assistant.runs.overview": () => new Promise(() => undefined) }).ports);
-  assert.deepEqual(stalled.unavailable_sources.map(issue => issue.code), ["actions.timeout"]);
+  // D8: runtimeOverview has no 2s platform wall-clock kill; explicit provider timeouts are still recorded and caller AbortSignal cancels immediately.
+  const timedOut = await runtimeOverview(harness([], { "home:assistant.runs.overview": () => { throw new ActionError("actions.timeout", "provider timed out"); } }).ports);
+  assert.deepEqual(timedOut.unavailable_sources.map(issue => issue.code), ["actions.timeout"]);
+  const cancelled = new AbortController();
+  const pendingOverview = runtimeOverview(harness([], { "home:assistant.runs.overview": () => new Promise(() => undefined) }).ports, cancelled.signal);
+  cancelled.abort(new Error("overview cancelled"));
+  await assert.rejects(pendingOverview, /overview cancelled/);
   const undrawable = await runtimeOverview(harness([], { "home:assistant.runs.overview": () => ({ source: { surface: "bad surface!", title: "x" }, upcoming: [], missed: [], expired: 0 }) }).ports);
   assert.deepEqual(undrawable.unavailable_sources.map(issue => issue.code), ["actions.output_invalid"]);
 });

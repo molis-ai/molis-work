@@ -257,7 +257,7 @@ function cliLoginPty(): NodePty {
   }
 }
 
-type LoginJob = { home: string; service: string; configure: boolean; status: "running" | "succeeded" | "failed"; output: string; submitted: string[]; input: (value: string) => void; kill: () => void; timer: ReturnType<typeof setTimeout> };
+type LoginJob = { home: string; service: string; configure: boolean; status: "running" | "succeeded" | "failed"; output: string; submitted: string[]; input: (value: string) => void; kill: () => void };
 const jobs = new Map<string, LoginJob>();
 /** Only fixed, official login commands run in the terminal; no submitted shell or arguments. */
 export async function startCliLogin(home: string, service: string, request?: { id?: string; configure?: boolean; environment?: Record<string, string>; beforeEffect(): void | Promise<void>; complete?(signal: AbortSignal): Promise<unknown> }) {
@@ -280,7 +280,7 @@ export async function startCliLogin(home: string, service: string, request?: { i
       cancelled = true; job.status = "failed"; kill();
       killTimer ??= setTimeout(() => kill("SIGKILL"), 1000); killTimer.unref();
     };
-    const job: LoginJob = { home: resolve(home), service, configure: request?.configure === true, status: "running", output: "", submitted: Object.values(environment), input: value => child.write(value), kill: stop, timer: setTimeout(stop, 10 * 60_000) };
+    const job: LoginJob = { home: resolve(home), service, configure: request?.configure === true, status: "running", output: "", submitted: Object.values(environment), input: value => child.write(value), kill: stop };
     jobs.set(id, job); signal.addEventListener("abort", stop, { once: true });
     child.onData(data => {
       let output = job.output + data;
@@ -288,7 +288,7 @@ export async function startCliLogin(home: string, service: string, request?: { i
       job.output = clean(output);
     });
     child.onExit(({ exitCode }) => {
-      clearTimeout(job.timer); clearTimeout(killTimer); signal.removeEventListener("abort", stop);
+      clearTimeout(killTimer); signal.removeEventListener("abort", stop);
       void (async () => {
         try {
           if (exitCode !== 0 || cancelled || signal.aborted) { job.status = "failed"; return; }

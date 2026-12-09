@@ -83,13 +83,11 @@ test("QEA-14/16 Home attention keeps partial failure, invalid-answer and timeout
   assert.deepEqual(invalid.tasks, []);
   assert.deepEqual(invalid.issues.map(issue => issue.code), ["actions.output_invalid", "actions.output_invalid"]);
 
-  const released = Promise.withResolvers<unknown>();
-  provider.answer = () => released.promise;
-  try {
-    const timeout = await read();
-    assert.deepEqual(timeout.tasks, []);
-    assert.deepEqual(timeout.issues.map(issue => issue.code), ["actions.timeout", "actions.timeout"]);
-  } finally { released.resolve({ source, tasks: [] }); }
+  // D8: Mainline no longer imposes a 2s wall-clock kill; explicit timeout errors reported by a provider are still preserved as issue evidence.
+  provider.answer = () => { throw new ActionError("actions.timeout", "provider timed out"); };
+  const timeout = await read();
+  assert.deepEqual(timeout.tasks, []);
+  assert.deepEqual(timeout.issues.map(issue => issue.code), ["actions.timeout", "actions.timeout"]);
 
   provider.answer = answer;
   const recovered = await read();

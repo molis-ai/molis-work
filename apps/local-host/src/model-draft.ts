@@ -25,8 +25,7 @@ export async function draftText(options: HostTextOptions, input: AgentDraftTextR
   }
   if (typeof input.prompt !== "string" || !/^[a-z0-9][a-z0-9.-]*$/u.test(input.prompt)) throw new ActionError("actions.input_invalid", "起草需要一份已登记的指令");
   if (!execution.pluginId) throw new ActionError("actions.host_context_missing", "登记指令需要原插件调用身份");
-  // Only the caller's cancellation or revocation ends this lifetime. The clock lives in `hostTextGeneration` (`timeoutMs`), where it ends
-  // only the wait for an answer: a draft that has come back is kept, however late (decision 70).
+  // Only the caller's cancellation or revocation ends this lifetime (Decision 88 / D8: no platform wall-clock timer).
   const lifetime = createExecutionLifetime({ signal: execution.signal });
   try {
     lifetime.assertActive();
@@ -41,7 +40,7 @@ export async function draftText(options: HostTextOptions, input: AgentDraftTextR
     const formatTask = DRAFT_TASK_LINE[locale.split("-")[0]!] ?? DRAFT_TASK_LINE.zh!;
     const promptText = `${formatTask(input.purpose)}\n${fenced}`;
     const result = await generate(promptText,
-      { signal: lifetime.signal, beforeDispatch: execution.beforeDispatch, onProgress: execution.onProgress, system, timeoutMs: 120_000 });
+      { signal: lifetime.signal, beforeDispatch: execution.beforeDispatch, onProgress: execution.onProgress, system });
     instruction.recordUse();
     lifetime.assertActive();
     const used = reportedTokenTotal(result.usage, "input"), output = reportedTokenTotal(result.usage, "output");

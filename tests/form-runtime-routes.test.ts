@@ -6,7 +6,7 @@ import { openFormStore } from "./fixtures/plugin-home-stores.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
 /**
- * Forms runs as a Plugin Runtime plugin in each project (W4-04, docs/system/RUNTIME-MIGRATION.md 5.1): its page reaches it under the
+ * Forms runs as a Plugin Runtime plugin in each project (W4-04): its page reaches it under the
  * project's `/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`, and each route only maps the request to the action of the same name.
  */
 const answerFile = (form: FormRecord, answerId: string, value: string) => ({ name: `${answerId}.molis-answer.json`,

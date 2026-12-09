@@ -1,10 +1,10 @@
 # 本地 Plugin 开发
 
-仓库外的作者可以从完整产品 npm 归档取得公开两包，试跑样例、组包并核对清单与资源。只交技能可直接制作内容包。随产品构建的内置插件另有宿主装配步骤。[安装版作者入门](../../skills/molis-plugin-dev/authoring.md#installed-cli-workflow) · [技能内容包](../../skills/molis-plugin-dev/skills-and-kits.md) · [内置插件接线](../../skills/molis-plugin-dev/host.md)
+仓库外的作者可以从完整产品 npm 归档取得公开两包，试跑样例、组包并核对清单与资源。只交技能可直接制作内容包。随产品构建的内置插件另有宿主装配步骤。[安装版作者入门](../../skills/molis-plugin-dev/authoring.md#installed-cli-workflow) · [技能内容包](#给-agent-用的技能methods) · [内置插件接线](../../skills/molis-plugin-dev/host.md)
 
-本手册解释动作录取、MCP 和包格式。具体场景的写法由对应章节维护。[界面及输入失败恢复](../../skills/molis-plugin-dev/ui.md) · [个人同步与恢复](../../skills/molis-plugin-dev/sync.md) · [按交付物选择开发路径](../../skills/molis-plugin-dev/SKILL.md)
+本手册解释动作录取、MCP 和包格式。具体场景的写法由对应章节维护。[界面及输入失败恢复](../../skills/molis-plugin-dev/ui.md) · [按交付物选择开发路径](../../skills/molis-plugin-dev/SKILL.md)
 
-新的内置插件按仓库 `AGENTS.md` 只走 Plugin Runtime 与统一分区模型：在插件自己 `src/registration.ts` 的 `registration` 上声明 `project_runtime: { create, package_name, factory_export }`，由 `PartitionPluginHost` 按启用分区（普通项目与个人空间 `projects/personal/` 同构）装配，不再存在旧 Home 级插件或 `runtime.scope: "home"`（写法见 `skills/molis-plugin-dev/host.md`）；不再手接 `ui-composition.ts` → `renderer.ts` → `shell-page-renderer.ts`，也不再新增构建期条目或 `<插件>-native-plugin-http.ts`。Runtime 装配仍有两处接线：一是目录里要有它的条目：写在插件包的 `src/registration.ts`（导出 `registration: PluginRegistration`，Manifest、`summary`、`workbench` 次序与客户端资源都在里面；`package.json` 声明 `exports["./registration"]` 与 `"molis-work": { "registration": "./registration" }`），运行 `node scripts/generate-plugin-registry.mjs` 生成 `apps/workbench/src/builtin-plugins.ts`（不手改，`pnpm health:check` 跑它的 `--check`），它在登记表里的那一条是自己 `package.json` 的 `molis-work` 块，两个应用与根 `package.json` 里对它的依赖也由生成器写，再跑 `pnpm install`（包外不手改一个文件，`tests/builtin-plugin-assembly-gate.test.ts` 从生成的登记读 Runtime 装配的 id，不用改）；二是主区由 Host 经 `plugin_stages` 按插件 Manifest 的 `views` 与 `stage_data` 通用渲染（`apps/local-host/src/project-plugin-stages.ts` 与 `installedPluginStages`）。
+新的内置插件按仓库 `AGENTS.md` 只走 Plugin Runtime 与统一分区模型：在插件自己 `src/registration.ts` 的 `registration` 上声明 `create`、`package_name`（本包包名）、`factory_export`（与 `manifest` 一起，就是 `PluginRegistration` 的全部四个字段），由 `PartitionPluginHost` 按启用分区（普通项目与个人空间 `projects/personal/` 同构）装配，不再存在旧 Home 级插件或 `runtime.scope: "home"`（写法见 `skills/molis-plugin-dev/host.md`）；不再手接 `ui-composition.ts` → `renderer.ts` → `shell-page-renderer.ts`，也不再新增构建期条目或 `<插件>-native-plugin-http.ts`。Runtime 装配仍有两处接线：一是目录里要有它的条目：写在插件包的 `src/registration.ts`（导出 `registration: PluginRegistration`，只有 Manifest 与工厂；同文件再导出 `workbench: BuiltinPluginWorkbench`：项目内键 `project_plugin_id`、资源次序、贡献、只进自身 `srcdoc` 帧的样式表与页面客户端；其余旧字段的去向见规范「登记钩子去向表」；`package.json` 声明 `exports["./registration"]` 与 `"molis-work": { "registration": "./registration" }`），运行 `node scripts/generate-plugin-registry.mjs` 生成 `apps/workbench/src/builtin-plugins.ts`（不手改，`pnpm health:check` 跑它的 `--check`），它在登记表里的那一条是自己 `package.json` 的 `molis-work` 块，两个应用与根 `package.json` 里对它的依赖也由生成器写，再跑 `pnpm install`（包外不手改一个文件，`tests/builtin-plugin-assembly-gate.test.ts` 从生成的登记读 Runtime 装配的 id，不用改）；二是主区由 Host 经 `plugin_stages` 按插件 Manifest 的 `views` 与 `stage_data` 通用渲染（`apps/local-host/src/project-plugin-stages.ts` 与 `installedPluginStages`）。
 
 平台合同变了（Manifest 字段、actions / action_scenes、MCP、事件、Slot、plugin-stage、kind 语义），同一任务内更新该 Skill 与本页，不要只改代码。
 
@@ -15,7 +15,7 @@
 
 ## 安装 Skill
 
-插件的 `sync` 集合声明、SDK 快照/增量合同、空间配置身份与未实现边界见 [同步接入规范](../../skills/molis-plugin-dev/sync.md)。个人空间 Rust/D1/R2 同步已登记覆盖 Goals、Pages、Artifacts、Form、Dataset、PPT、灵光、Workflows、Jelly、Todo、Issues、Schedule、Characters、Feed、Inbox、Images、Cognia、Shelf、Coding 与创作台等同步方（默认关闭，须显式配置同步地址并由本设备开启，完整项目生命周期与公网生产验收仍按 `apps/sync-worker/README.md` 与 [Sync & Replication](../modules/sync-replication.md) 推进）。新增插件按同一合同提供 owner 适配并由可信 Host 注册，不向 Server 添加业务 payload 分支。
+插件的 `sync` 集合声明、SDK 快照/增量合同、空间配置身份与未实现边界见 [Sync & Replication](../modules/sync-replication.md)。个人空间 Rust/D1/R2 同步已登记覆盖 Goals、Pages、Artifacts、Form、Dataset、PPT、灵光、Workflows、Jelly、Todo、Issues、Schedule、Characters、Feed、Inbox、Images、Cognia、Shelf、Coding 与创作台等同步方（默认关闭，须显式配置同步地址并由本设备开启，完整项目生命周期与公网生产验收仍按 `apps/sync-worker/README.md` 与 [Sync & Replication](../modules/sync-replication.md) 推进）。新增插件按同一合同提供 owner 适配并由可信 Host 注册，不向 Server 添加业务 payload 分支。
 
 正文在 `skills/molis-plugin-dev/`（`SKILL.md` 加 `elements.md` / `ui.md` / `host.md` / `authoring.md` / `integrations.md` / `examples.md`），随 npm 包和 `molis-work install` 的 Home release 一起发布。它**不会**在「设置 → AI 与执行工具」里自动挂到 Codex / Claude；外部 Runtime 只经 MCP 接入并按动作目录发现能力（原 `goal-advance` Skill 已于第 44 批删除）。
 
@@ -23,7 +23,7 @@
 
 ## 一套标准：官方插件与生成插件
 
-创作台细化时从任务的 `iconNames` 选择 `design.icon`，写入安装包清单的 stage 视图。生成插件的提交部件通过 `connectionNeed` 请求第 13 批的原处连接卡，声明与试用方式见 [生成设计](../../skills/molis-plugin-dev/generated-design.md)。
+创作台细化时从任务的 `iconNames` 选择 `design.icon`，写入安装包清单的 stage 视图。生成插件的提交部件通过 `connectionNeed` 请求第 13 批的原处连接卡。
 
 `skills/molis-plugin-dev` 是做插件的唯一标准：手写插件按它交付，插件创作台（Coding Agent）读同一份 Skill 写标准插件代码。这里不再维护第二份章节清单。分批推出的新合同在首次可用时同步作者章节及 SDK 用例。设计中的分区、总览、依赖和推送能力按[统一分区的交付分工](../../specs/unified-partition-plugins/spec.md#author-delivery)逐批接入。
 
@@ -124,7 +124,7 @@ node dist/cli/main.js plugin dev "$plugin_dev_dir/sample"
 
 | 服务 | 声明与输入 | 行为 |
 | --- | --- | --- |
-| `services.due` + `PluginDefinition.onDue` | `due:read` / `due:write`（同域默认放行）；不再使用已退役的 `services.scheduler` 与 `background.wakeups` | 通过 `services.due.register({ entry_key, due_at })` 登记到期唤醒、`services.due.list({ cursor, page_size })` 游标分页读取；到点后由宿主冷唤醒该分区内插件并回调 `PluginDefinition.onDue(entries, context)`（内置与外装同链，调用前先查 `context.beforeEffect()`；离线错过不补跑，见 D14 与 [partitions.md](../../skills/molis-plugin-dev/partitions.md#overview-projection--due-reminders)）。 |
+| `services.due` + `PluginDefinition.onDue` | `due:read` / `due:write`（同域默认放行）；不再使用已退役的 `services.scheduler` 与 `background.wakeups` | 通过 `services.due.register({ entry_key, due_at })` 登记到期唤醒、`services.due.list({ cursor, page_size })` 游标分页读取；到点后由宿主冷唤醒该分区内插件并回调 `PluginDefinition.onDue(entries, context)`（内置与外装同链，调用前先查 `context.beforeEffect()`；离线错过不补跑，见 D14 与 [elements.md](../../skills/molis-plugin-dev/elements.md)）。 |
 | `services.installations` | `plugins:read` | 返回当前项目的安装 ID、安装代次、名称、包里写的作者和状态（无插件版本号）。`list()` 排除已卸载记录，`get(id)` 保留其最小状态，供业务主人收尾。 |
 | `services.projects` | `projects:exist`（读：同空间已启用的插件都有这项服务，每次调用问权限服务；本人收回或停用后调用被拒） | `exist(ids)` 只回答你传进来的项目 id 现在还在不在：`{id: boolean}`，每个传入的 id 一条（重复的算一条），不列项目、不返回名字或状态，也不返回你没问的 id。一次至多 200 个、每个至多 200 个字符。宿主读不到项目目录时报错，不会说成「已删除」；权限服务不放行时调用被拒（`plugin.grant_denied`），实例停用后调用没有回答。Home 实例和项目实例都能用；沙箱用 `sdk.projects.exist(ids)`，操作声明 `effects.projects: ["exist"]`。应用包清单只从已校验合同派生这一项权限，仍逐项比对完整清单形状，不接受任意新增权限；安装即授权，安装后就持有它，效果批准与 Runtime 当前 grant 同时满足才回答。用途：你自己存了项目 id 做出处，要知道出处还在不在（Shelf 据此在副本上标「项目已删除」，BL-680，S-96）。 |
 | `services.agents.run` | `agent:run` 与已声明的 role；任务、标题、可选工作区 id、时限 | 复用本 Home 的 Prologue，等待一轮完成并返回正文与运行引用。等待人工交互、超时或失去权限时取消本次运行。须在对应 concurrent command 或保留 job 内使用。 |
@@ -155,15 +155,15 @@ Schedule 是这些服务的生产消费者，工厂见 `plugins/native/schedule/
 
 ## 插件安装表、分区运行与插件 SQLite
 
-第 109 批起，所有插件（内置、本机自造、创作台生成、插件包）都按分区运行：每个项目是一个分区，个人空间是分区 `personal`。插件在哪个分区启用，就在那个分区起一个实例（内置插件按分区主库组实例运行，插件包按（包, 分区）各起一个），由 `PartitionPluginHost` 装配（`apps/local-host/src/partition-plugin-host.ts`）。没有 Home 级插件、双实例或跨项目的 `project_reach`；跨分区汇总只经平台总览（`overview_projection` 与 `overview.read`，见 [partitions.md](../../skills/molis-plugin-dev/partitions.md)）。
+第 109 批起，所有插件（内置、本机自造、创作台生成、插件包）都按分区运行：每个项目是一个分区，个人空间是分区 `personal`。插件在哪个分区启用，就在那个分区起一个实例（内置插件按分区主库组实例运行，插件包按（包, 分区）各起一个），由 `PartitionPluginHost` 装配（`apps/local-host/src/partition-plugin-host.ts`）。没有 Home 级插件、双实例或跨项目的 `project_reach`；跨分区汇总只经平台总览（`overview_projection` 与 `overview.read`）。
 
 Home 只有一张安装表 `<Home>/home/home.db` 里的 `plugin_runtime_installs`（不再有独立 `plugin-runtime.db`）：安装、替换、卸载在这里记一次，对整个 Home 生效，别的分区随之跟上；在哪个分区启用、停用记在目录库的 `partition_plugins`，本人点的「停用」重启后仍停用。安装即授权（默认长期有效，收口至 `<Home>/home/home.db` 的 `permission_grants`，卸载与重装绝不清理已授予的权限）：装上就是允许 Manifest 申报的全部权限，权限行不写 `required`（写了解析拒绝，`plugin.permission_invalid`）；同一安装在另一个分区启用时沿用已授予的权限。
 
-带代码的外部插件包同样支持装入个人空间（`projects/personal/`，与普通项目同构）；首次安装进个人空间时，安装确认单显式提示「会在你所有项目里运行」。只含技能、不带代码的内容包同样用 `molis-work plugin pack <目录>` 打包，技能包不分版本，同一个插件 UUID 再装一次经确认替换旧内容（见 [skills-and-kits.md](../../skills/molis-plugin-dev/skills-and-kits.md)）；外部代码包仍不可声明已退役的 `runtime: { scope: "home" }`（安装时拒绝，`plugin.home_scope_unavailable`）。
+带代码的外部插件包同样支持装入个人空间（`projects/personal/`，与普通项目同构）；首次安装进个人空间时，安装确认单显式提示「会在你所有项目里运行」。只含技能、不带代码的内容包同样用 `molis-work plugin pack <目录>` 打包，技能包不分版本，同一个插件 UUID 再装一次经确认替换旧内容（见下文「给 Agent 用的技能」）；外部代码包仍不可声明已退役的 `runtime: { scope: "home" }`（安装时拒绝，`plugin.home_scope_unavailable`）。
 
 平台自带外壳入口（插件创作台、置物架等，名单见 `apps/local-host/src/host-surface-list.ts`）直接由宿主表面机制注册，属于平台部件而非插件，旧 `HomePluginHost` / `HomePluginExecutor` 已彻底移除。
 
-每个分区一份的数据统一使用分区独立库 `databases.partition`（第 113 批已统一为唯一插件 SQLite 路径）：平台在 `<分区根>/libraries/<plugin_uuid>.db` 给每个启用插件的分区开一份（库名只由插件 UUID 定，插件不起名，两个插件不会落到同一个库），表里不写 `project_id`，分区根只由平台求（[partitions.md](../../skills/molis-plugin-dev/partitions.md)）。每个启用它的分区跑一个实例，宿主按实例所在的分区打开它的库（`apps/local-host/src/plugin-home-database-client.ts` 的 `openPartitionPluginDatabase`）；插件拿到的仍是 `services.database`，分区只来自实例，不读输入，也不读插件给的任何东西（S-31）。读只收 `SELECT`、`WITH`，写在 `transaction(beforeEffect, …)` 里，调用方在等待中失去授权，写入被拒、什么都不留。
+每个分区一份的数据统一使用分区独立库 `databases.partition`（第 113 批已统一为唯一插件 SQLite 路径）：平台在 `<分区根>/libraries/<plugin_uuid>.db` 给每个启用插件的分区开一份（库名只由插件 UUID 定，插件不起名，两个插件不会落到同一个库），表里不写 `project_id`，分区根只由平台求。每个启用它的分区跑一个实例，宿主按实例所在的分区打开它的库（`apps/local-host/src/plugin-home-database-client.ts` 的 `openPartitionPluginDatabase`）；插件拿到的仍是 `services.database`，分区只来自实例，不读输入，也不读插件给的任何东西（S-31）。读只收 `SELECT`、`WITH`，写在 `transaction(beforeEffect, …)` 里，调用方在等待中失去授权，写入被拒、什么都不留。
 
 - 删项目由平台做，插件不被通知、不跑自己的代码：项目的插件实例先停掉，再由分区的主人把整个库连同 `-journal`、`-wal`、`-shm` 删掉（`apps/local-host/src/project-deleted-owners.ts`）；删除开始之前开始的调用此后被拒，不会把库建回来（S-18）。确认框里这一行的文字与先后写在 `databases.partition.deletion`（`label`、`order`）；不写时是「{插件名} 在这个项目里的数据」。
 - 跨分区的移动与复制经平台搬运：源分区 `exportRecord` 出记录，目标分区 `putRecord` 放进去，移动再由源分区 `removeCarried` 按版本删掉；中途失败平台回滚（placement 合同，S-partition-isolation 不放宽）。
@@ -189,7 +189,7 @@ Home 只有一张安装表 `<Home>/home/home.db` 里的 `plugin_runtime_installs
 
 ## 统一工作分区与 Manifest 扩展声明
 
-个人空间（`projects/personal/`）与各普通项目是 100% 同构分区（[统一工作分区](../../specs/unified-partition-plugins/spec.md)）。全部有状态插件（官方内置、创作台生成与外部安装包）均统一使用分区独立库 `databases.partition`，已彻底删除旧 `databases.project` 与 `services.project_database`；以下 Manifest 声明由 `parsePluginManifest` 在解析与打包时统一检查，作者写法见 [partitions.md](../../skills/molis-plugin-dev/partitions.md) 与 [elements.md](../../skills/molis-plugin-dev/elements.md)：
+个人空间（`projects/personal/`）与各普通项目是 100% 同构分区（[统一工作分区](../../specs/unified-partition-plugins/spec.md)）。全部有状态插件（官方内置、创作台生成与外部安装包）均统一使用分区独立库 `databases.partition`，已彻底删除旧 `databases.project` 与 `services.project_database`；以下 Manifest 声明由 `parsePluginManifest` 在解析与打包时统一检查，作者写法见 [elements.md](../../skills/molis-plugin-dev/elements.md)：
 
 - `databases.partition`：每个启用分区一份独立 WAL 库，`<分区根>/libraries/<plugin_uuid>.db`（个人空间位于 `projects/personal/libraries/<plugin_uuid>.db`），采用幂等 `CREATE TABLE IF NOT EXISTS` 建表（无升级段、无版本拒开），实例按（插件, 分区）运行在统一 `ExtensionHost`（`S-partition-isolation`）。
 - `overview_projection: { kinds, title_text?, event_window_days? }`：种类见 `OVERVIEW_KINDS`；分区库结构里写 `OVERVIEW_TABLE_SQL`，业务写入同一事务里用 SDK `overviewRows(tx)` 维护，平台只读、按读者裁决（本人／个人助理），提醒列交给 `horizontal/scheduler` 的到期登记（`services.due`）。
@@ -274,7 +274,7 @@ The person’s project page can collect a full `source_context` from each visibl
 
 ## 状态与状态机
 
-手写插件在 Manifest 申报 `state_machines`；主人的代码通过 SDK 的 `/state-machine` 声明业务转换。校验只读静态声明，输出申报的机器、状态和家族。现行 Manifest 格式允许省略此字段。状态的家族从 UI 合同取，落库仍走普通写动作的授权与 CAS。例子见[状态机 Skill](../../skills/molis-plugin-dev/state-machine.md)，平台能力的现行取值见[平台词表](STATE-VOCABULARY.md)。代码在 `start` 的返回值里用 `state_machines: [machine.describe()]` 交出自己运行的状态机时，平台在启动前把它和 Manifest 逐台核对（编号、版本、状态与家族、起始与终止状态），不一致就不启动并指出是哪一台；随宿主发布的插件必须交出，本地开发的插件交出才核对，模板已带这一行。已申报的状态机可用 `state_machines.list`、`state_machines.get` 查询，插件停用或没启动也读得到。
+手写插件在 Manifest 申报 `state_machines`；主人的代码通过 SDK 的 `/state-machine` 声明业务转换。校验只读静态声明，输出申报的机器、状态和家族。现行 Manifest 格式允许省略此字段。状态的家族从 UI 合同取，落库仍走普通写动作的授权与 CAS。Manifest 写法见 [elements.md](../../skills/molis-plugin-dev/elements.md)，平台能力的现行取值见[平台词表](../../packages/contracts/src/platform/state-vocabulary.ts)。代码在 `start` 的返回值里用 `state_machines: [machine.describe()]` 交出自己运行的状态机时，平台在启动前把它和 Manifest 逐台核对（编号、版本、状态与家族、起始与终止状态），不一致就不启动并指出是哪一台；随宿主发布的插件必须交出，本地开发的插件交出才核对，模板已带这一行。已申报的状态机可用 `state_machines.list`、`state_machines.get` 查询，插件停用或没启动也读得到。
 
 <a id="插件版本升级"></a>
 
@@ -322,10 +322,10 @@ Host 的动作客户端和场景客户端共享项目运行时与执行队列。
 
 ## 连续工作：对象上下文、版本前提与助理
 
-同一件工作会在底栏助理、插件页面和用户手动操作之间交替进行。插件的对象、版本和删除状态由插件自己拥有；工作与对象的关系由助理写进 Context Ledger；运行与确认归 Agent Host。插件不另存“助理做过什么”，也不复制正文。完整约定、样例与验证见 [molis-plugin-dev · continuity.md](../../skills/molis-plugin-dev/continuity.md)，要点：
+同一件工作会在底栏助理、插件页面和用户手动操作之间交替进行。插件的对象、版本和删除状态由插件自己拥有；工作与对象的关系由助理写进 Context Ledger；运行与确认归 Agent Host。插件不另存“助理做过什么”，也不复制正文。要点：
 
 - 每种展示的对象提供 `defineSubjectContextAction("<plugin>.subject.read", 1, "<kind>", …)`，返回当前正文、所有者版本 `revision`、关联 Goal、会话与 `open: { surface, id }`；不存在时抛 `<plugin>.not_found`。个人范围的对象传第五个参数 `"home"`。
-- 修改类动作只声明一种 `subject_kinds`，用 `result_subject` 指出输出里的对象标识与新版本，例如 `{ id: "document.id", revision: "document.version" }`；必须写成对象，两个位置都要在本动作的 `output_schema` 里写出来，写成字符串等别的形状、写错位置、或没有输出合同，注册时就被拒绝（规则见后面“指向别的动作”一条）。修改已有对象可接收可选的 `expected_version`（或 `expected_revision`）作为三方合并基线，不以单人 CAS 阻断本机保存（见 D6 与 [continuity.md](../../skills/molis-plugin-dev/continuity.md)）。
+- 修改类动作只声明一种 `subject_kinds`，用 `result_subject` 指出输出里的对象标识与新版本，例如 `{ id: "document.id", revision: "document.version" }`；必须写成对象，两个位置都要在本动作的 `output_schema` 里写出来，写成字符串等别的形状、写错位置、或没有输出合同，注册时就被拒绝（规则见后面“指向别的动作”一条）。修改已有对象可接收可选的 `expected_version`（或 `expected_revision`）作为三方合并基线，不以单人 CAS 阻断本机保存（见 D6）。
 - 没写 `result_subject` 时，助理按下面的明文规则认结果对象，只对“恰好涉及一种对象”的修改动作生效（涉及多种对象或不涉及对象的动作，以及查询和导航，不记结果对象）：输出本身是带字符串 `id` 的对象，就用它；否则输出的顶层字段里恰好有一个带字符串 `id` 的对象，就用那一个（有两个或没有，则这一步没有结果对象）；版本取该对象的 `version`，没有就取 `revision`（数字或非空字符串）；输出里认不出，就看输入：输入本身带字符串 `id`，就用它，没有版本。这是兜底，平台不检查它猜得对不对；会写东西的动作最好显式写 `result_subject`。
 - 插件根元素维护 `data-assistant-context`（当前对象、版本、未保存状态与草稿、起步建议）；这只是屏幕说明，发送时才成为材料，不写记录、不授权。
 - 监听 `molis:assistant-effect` 并在没有未保存修改时重读；用户在页面上改变了助理可能展示的对象时发 `molis:assistant-surface-changed`。
@@ -350,10 +350,10 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 插件的内容经共同动作目录进入系统搜索（`search.query`，工作台 ⌘K、助理、工作流与 MCP 共用），插件不写索引、不调用搜索服务：
 
 - 可搜索的每种对象提供对象读取器（`defineSubjectContextAction`，不存在时抛 `<plugin>.not_found`）；
-- 声明一个搜索来源 `defineSearchEntriesAction(id, [{ kind, title, surface }], title, permissions, scope?, audiences?)`（无 `version` 参数，详见 [`skills/molis-plugin-dev/search.md`](../../skills/molis-plugin-dev/search.md)），用 `bindSearchEntriesHandler` 返回当前全部条目：`subject`、`revision`（内容一变就变）、`title`、`summary`、`updated_at`、`content`（`context` 正文经读取器进索引，`summary` 只索引标题与摘要）、`open: { surface, id }`；
+- 声明一个搜索来源 `defineSearchEntriesAction(id, [{ kind, title, surface }], title, permissions, scope?, audiences?)`（无 `version` 参数），用 `bindSearchEntriesHandler` 返回当前全部条目：`subject`、`revision`（内容一变就变）、`title`、`summary`、`updated_at`、`content`（`context` 正文经读取器进索引，`summary` 只索引标题与摘要）、`open: { surface, id }`；
 - 来源的受众不能比你原有的读取更宽：原来只给本机界面看的内容（例如剪贴板历史）单独声明一个来源，受众限为 `["user"]`，助理、工作流与 MCP 客户端就搜不到它。
 
-系统负责首次建立、按集合版本与条目版本增量更新、删除清理、失败保留与重试、停用/卸载清理、按调用者授权过滤和打开前核对。清单里声明的来源经 `inspectActionDeclarations` 校验规范合同。细则与判例见 [搜索接入](../../skills/molis-plugin-dev/search.md)，需求见 `specs/archive/system-search/spec.md`。
+系统负责首次建立、按集合版本与条目版本增量更新、删除清理、失败保留与重试、停用/卸载清理、按调用者授权过滤和打开前核对。清单里声明的来源经 `inspectActionDeclarations` 校验规范合同。需求见 `specs/archive/system-search/spec.md`。
 
 ## 选区与去处：用户手上有一样东西时
 
@@ -365,11 +365,11 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 - 追加 `attach`：写在往已有对象里添加的 command 上，`item_kind` 只能是你自己有读取器的种类，`positions` 取 `cursor`、`selection`、`end`（落在光标或选区的写入入参必须有 `expected_version`，指明落点所属的版本；文档之后被改过时不按旧位置写，由插件决定改放到哪里，Pages 放到文末、两边都保留）；
 - 侧栏视图的 `objects`：这一格里能拿起的对象种类，每个都要有读取器。
 
-这些声明在登记与 Manifest 解析时由插件开发包检查（`plugin-context-declarations` 用例写明每条报错原文）；不可撤回的动作不能声明为去处。仅本人可见的对象（个人范围）内容不进判断。写法、字段表与判例见 [选区与去处](../../skills/molis-plugin-dev/contextual.md)。
+这些声明在登记与 Manifest 解析时由插件开发包检查（`plugin-context-declarations` 用例写明每条报错原文）；不可撤回的动作不能声明为去处。仅本人可见的对象（个人范围）内容不进判断。
 
 ## 放在哪里：位置、关联与完成提示
 
-对象存在个人空间还是某个项目、和哪项工作有关、谁能读取、做完后从哪里找回，由系统放置服务统一说明。插件要做的是：为展示的对象提供 `*.subject.read`（带 `open`）；能移动、复制的对象声明放置协议（`defineObjectMoveAction` / `defineObjectCopyAction`，只对本人）；能接收内容的做成工作流内容站；页面写 `data-assistant-context` 并留 `data-placement-slot`；新建、导入、导出、存固定版本后发 `molis:placement-result`。不要在插件里自己记“用于哪个项目”“复制自哪里”，也不要把内部动作写成交付。细则见 [放在哪里](../../skills/molis-plugin-dev/placement.md)，需求见 `specs/archive/work-placement/spec.md`。
+对象存在个人空间还是某个项目、和哪项工作有关、谁能读取、做完后从哪里找回，由系统放置服务统一说明。插件要做的是：为展示的对象提供 `*.subject.read`（带 `open`）；能移动、复制的对象声明放置协议（`defineObjectMoveAction` / `defineObjectCopyAction`，只对本人）；能接收内容的做成工作流内容站；页面写 `data-assistant-context` 并留 `data-placement-slot`；新建、导入、导出、存固定版本后发 `molis:placement-result`。不要在插件里自己记“用于哪个项目”“复制自哪里”，也不要把内部动作写成交付。需求见 `specs/archive/work-placement/spec.md`。
 
 ## 调用模型：登记的指令
 
@@ -386,9 +386,9 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 
 ## 给 Agent 用的技能（`methods`）
 
-插件可以把本领域的做法（Skill，界面叫「技能」）给助理和 Coding 用，例如 Pages 的“会议纪要整理”。作者照做的步骤与自检在 [`skills/molis-plugin-dev/skills-and-kits.md`](../../skills/molis-plugin-dev/skills-and-kits.md)；合同是[技能包合同稿](../../specs/skill-packs/contract-design.md)第 4 节。
+插件可以把本领域的做法（Skill，界面叫「技能」）给助理和 Coding 用，例如 Pages 的“会议纪要整理”。合同是[技能包合同稿](../../specs/skill-packs/contract-design.md)第 4 节。
 
-- 声明写在 Manifest 的 `methods`（`PluginMethodDeclaration`，无 `version` 字段，详见 [`skills/molis-plugin-dev/skills-and-kits.md`](../../skills/molis-plugin-dev/skills-and-kits.md)）：`skill_id`、`name`、`summary`、`tools`、`description`（什么时候用）和 `applies_to`（`assistant`／插件在 Manifest `memory_scene` 申报的场景名，如 Coding 的 `coding`／`both`）必填，可选 `when_to_use`、`when_not_to_use`、`user_invocable`、`argument_hint`、`native_only_reason`、`resources`、`connector_categories`。内置插件、扩展包、内容包写的是同一种，过 SDK 的同一个检查（`parsePluginManifest`）。
+- 声明写在 Manifest 的 `methods`（`PluginMethodDeclaration`，无 `version` 字段）：`skill_id`、`name`、`summary`、`tools`、`description`（什么时候用）和 `applies_to`（`assistant`／插件在 Manifest `memory_scene` 申报的场景名，如 Coding 的 `coding`／`both`）必填，可选 `when_to_use`、`when_not_to_use`、`user_invocable`、`argument_hint`、`native_only_reason`、`resources`、`connector_categories`。内置插件、扩展包、内容包写的是同一种，过 SDK 的同一个检查（`parsePluginManifest`）。
 - `tools` 只能是 `SKILL_TOOLS`（能力网关 find/read/change-capability、suggest-action，加上 ask-user、update-todo 等不碰目录的工具），而且只是说明：一轮开始时宿主只取「技能写的 ∩ 角色有的」，技能永远不扩大角色的工具。
 - 正文：内置插件与按源码装的插件放在 `PluginDefinition.methods`（`AgentSkillDefinition[]`），标识与 Manifest 一致（无整数版本号），插件启动时登记、停用和卸载时收回、替换内容后登记最新正文（`apps/local-host/src/plugin-instructions.ts` 的 `registerPluginAgentDefinitions`，用例 `tests/plugin-methods-runtime.test.ts`）。插件包（扩展包、内容包）的正文是包里的 `skills/<skill_id>/SKILL.md`，由 SDK 的 `readPackagedSkills` 读。声明了却没有正文的不登记，开发者诊断里会说明；主人是平台自己登记的（助理、插件创作台）时，定义被拒绝启动。
 - 只做技能、不带代码的，打成只有声明的插件的内容包：目录里放 `pack-content.json` 与 `skills/`，再 `"$molis_cli" plugin pack <目录>`（见[插件包格式与安装](#插件包格式与安装)与 [CLI 文档](../../tooling/plugin-cli/README.md#打包与安装)），frontmatter 的读法是 SDK 的 `skillDeclarationFromFrontmatter`。
@@ -399,7 +399,7 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 
 ## 能力包：插件在里面怎样出现
 
-「设置 › 能力包」把做一类事要用的东西放在一起看：技能、MCP、工具，以及搭配的角色和角色的提示词。合同是[能力包设计稿](../../specs/capability-pack/contract-design.md)第 4 节；作者的说明在 [`skills-and-kits.md`](../../skills/molis-plugin-dev/skills-and-kits.md#kits-how-your-plugin-appears)。
+「设置 › 能力包」把做一类事要用的东西放在一起看：技能、MCP、工具，以及搭配的角色和角色的提示词。合同是[能力包设计稿](../../specs/capability-pack/contract-design.md)第 4 节。
 
 - 插件就是包，Manifest 不加键。条目由各自的事实主人上报（`defineKitReportAction`，`@molis-ai/molis-work-contracts/platform/kit-report`），`horizontal/kit` 只汇总、拼包（`kit.catalog.list`，只给本人）。插件一般不写上报；自己另存了提示词、角色或 MCP 的才写，只能报这三类，来源与所属的包由汇总处按安装盖（设计稿第 4.6 节）。
 - 直接调模型的指令可选写 `role_id`（`defineInstructionPrompt`），必须是同一主人声明的角色，否则登记被拒（`agent_definitions.instruction_role_unknown`）；不写归个人助理。
@@ -571,13 +571,13 @@ Builder 的截图评审把 presentation、design、host、unverified 问题分�
 
 跨对象关系的被动历史通过 contracts `ContextHistoryReplication` 交给 Ledger 的公开 `createContextHistoryReplication`，可信 owner 明确来源模块、分区及关系/目标类型。完整历史的替换和尾检在同连接事务执行，拒绝跨来源键占用、非连续修订和未知字段；不经正常绑定命令重放，不授予内容访问或执行权限。上层 replica 仍须负责冲突确认与未采用分支保留，不向页面或插件直接暴露该可信端口。
 
-旧 Work 会话及其交接同步已随 SC-4 移除，当前 Host 个人空间同步目录里不再有「工作会话与交接」集合；外部 AI 会话由 `horizontal/sessions` 在本机管理、原文不落库也不进入个人空间同步目录（见 `skills/molis-plugin-dev/sync.md`）。
+旧 Work 会话及其交接同步已随 SC-4 移除，当前 Host 个人空间同步目录里不再有「工作会话与交接」集合；外部 AI 会话由 `horizontal/sessions` 在本机管理、原文不落库也不进入个人空间同步目录。
 
 固定版本在同一内置目录条目声明 `scope:'project-fixed-versions'` 与 `store:'library'|'process'`。成果和过程项由原 Artifacts Module 的同一个版本引擎处理，但分别勾选，使用各自的表、日志与游标；过程项不进入成果库。Host 完整解码并通过 owner 的纯校验后才可创建缺失项目；同版本正文不同、跨项目身份与迟到撤权拒绝。恢复固定计划、变更集等内容不安装、启用或执行生产者，也不继承批准。此集合不包括插件私有草稿或 Work 会话。
 
 内置目录的同步接线按集合 ID 配置工厂表，例如 `sync: { documents: { scope: 'projects', open, content } }`，由 `builtinSyncBindings` 派生。Manifest 顺序不决定使用哪个适配器，缺实现的集合不注册，未声明及继承属性不授予接入。每个集合隔离自身日志与游标；新集合仍需主动选择。该内置目录能力不替代独立 Runtime 的实例生命周期发现，后者仍在实施。
 
-项目数据库集合可声明 `install(db, projectId)`，Host 在个人项目库 schema 校验后、业务变更前安装 owner 日志，不等第一次同步。项目 sections 的 `owners` 接受 Module owner ID 或插件自有 `{ create(services), prepareUpload?(db, context) }`：前者由组合根解析 Module，后者直接由插件声明，不再在 Host 点名插件。空、未知、重复 owner 拒绝；`create` 仅获得纯历史校验函数。上传准备只在所选集合与已启用项目执行，`readSavedHistory` 由 Host 绑定声明中的插件身份、项目、本人与原授权，等待前后复核；插件实际提交仍要复核。状态发现、下载和回收检查不读取 SDK 历史。详见[同步接入规范](../../skills/molis-plugin-dev/sync.md)。
+项目数据库集合可声明 `install(db, projectId)`，Host 在个人项目库 schema 校验后、业务变更前安装 owner 日志，不等第一次同步。项目 sections 的 `owners` 接受 Module owner ID 或插件自有 `{ create(services), prepareUpload?(db, context) }`：前者由组合根解析 Module，后者直接由插件声明，不再在 Host 点名插件。空、未知、重复 owner 拒绝；`create` 仅获得纯历史校验函数。上传准备只在所选集合与已启用项目执行，`readSavedHistory` 由 Host 绑定声明中的插件身份、项目、本人与原授权，等待前后复核；插件实际提交仍要复核。状态发现、下载和回收检查不读取 SDK 历史。详见 [Sync & Replication](../modules/sync-replication.md)。
 
 项目私有库可用同一条目的 `scope: 'project-library'`、固定 `kind`、owner `open(home,projectId)`。Host 复用共同分区与当前项目授权，owner 在首次业务写入前安装事务日志，绑定不可重写的空间和项目并验证当前库基线。前台模型等待或后台任务活动时暂拒覆盖。不是逐插件 Host 名单，也不自动授予集合同步许可。
 
@@ -605,7 +605,7 @@ Projects 的同步生命周期只在可信 Host 预留许可 `authorizeLifecycle
 
 项目注册经可信常驻 `ProjectDeletionService.admitSync` 接纳删除和恢复；许可只在最终同步提交回调中有效。旧事件/本人回执/已知冲突不提前释放 Runtime；显式选择和恢复在等待前检查所查看的版本，最终 owner 仍复查。未知项目删除不创建原件；恢复的准备只创建被墓碑隐藏的原件，不改变回收状态。所有已注册子 owner 都需给出指定项目的未结算判断，未覆盖或不可用时继续拒绝，不能以当前接线声明整体生命周期已验收。
 
-本地空间复制经独立 `ProjectCopyOwner` 数据端口，源只读、目标新身份，普通正文不搜索替换 ID。放置服务 `previewProjectCopy` 求明确依赖闭包，确认前重新读取完整根记录及关联；缺失 owner/内容、未选项目或旧指纹拒绝。`projectCopyIdentities` 绑定源/目标空间和持久操作身份，重试映射相同；映射函数不是持久回执。当前 4 类 owner 端口与双项目验证不代表整项目入口或全部覆盖。离线/容量不足允许完整个人本机副本并显示待同步，不改变设备同步开关或集合选择。接入约束见 [插件同步手册](../../skills/molis-plugin-dev/sync.md)。
+本地空间复制经独立 `ProjectCopyOwner` 数据端口，源只读、目标新身份，普通正文不搜索替换 ID。放置服务 `previewProjectCopy` 求明确依赖闭包，确认前重新读取完整根记录及关联；缺失 owner/内容、未选项目或旧指纹拒绝。`projectCopyIdentities` 绑定源/目标空间和持久操作身份，重试映射相同；映射函数不是持久回执。当前 4 类 owner 端口与双项目验证不代表整项目入口或全部覆盖。离线/容量不足允许完整个人本机副本并显示待同步，不改变设备同步开关或集合选择。接入约束见 [Sync & Replication](../modules/sync-replication.md)。
 
 个人空间复制当前另有 `createProjectCopyJournal`/`executeProjectCopy` 的本机持久计划与阶段编排：先落回执再写 owner，新尝试使旧检查失效，完成或失败后保留的检查均关闭；批次让出事件循环后复核授权。目标编辑或删除历史拒绝覆盖/重建。Images 已沿同一目录增加完整原件复制端口，连接和 runner 不复制。Host 文档注册在授权生命周期内复用适配器，使 Shelf 清理游标跨批次推进；缓存每次仍复查授权。这些能力尚未替代实际项目文件暂存、其余 owner 和整项目 HTTP/UI 装配。
 
@@ -667,7 +667,7 @@ await caller.beforeEffect(); // 写业务记录之前
 
 删项目时插件不被通知，也不跑自己的代码：平台在同一轮里先停掉它经 `services.background` 在这个项目里受理的执行和登记的作业（control 的 signal 中止，结果与失败都不交付），再删它的这个项目的数据，中间不 await。
 
-每个分区一份的数据在 Manifest 声明 `databases.partition`（统一 WAL + `synchronous=NORMAL`）：删项目时平台在项目的插件实例停掉之后删掉这份库文件，插件不提供清除代码（见 `skills/molis-plugin-dev/partitions.md`）。成果发布与固定统一经 `services.artifacts` 门控完成（原 `pinned_rows` 已随 `SLIM-05.1` 退役）。确认框的 `label` 可以写 `{ key: "插件键前缀.project-deletion.data" }`，在自己的默认语言文件里提供无参单行短句；原文和词条都必须非空、不超过 200 字符，不含控制字符或换行。项目只是关闭时，项目实例随项目停。不经 `services.background`、自己在内存里另起的工作删项目时没有人去停，所以等模型或外部服务的工作要经它受理或登记。
+每个分区一份的数据在 Manifest 声明 `databases.partition`（统一 WAL + `synchronous=NORMAL`）：删项目时平台在项目的插件实例停掉之后删掉这份库文件，插件不提供清除代码。成果发布与固定统一经 `services.artifacts` 门控完成（原 `pinned_rows` 已随 `SLIM-05.1` 退役）。确认框的 `label` 可以写 `{ key: "插件键前缀.project-deletion.data" }`，在自己的默认语言文件里提供无参单行短句；原文和词条都必须非空、不超过 200 字符，不含控制字符或换行。项目只是关闭时，项目实例随项目停。不经 `services.background`、自己在内存里另起的工作删项目时没有人去停，所以等模型或外部服务的工作要经它受理或登记。
 
 非流式路由的 bytes 默认作为附件。PluginRouteResponse 可显式给 disposition 为 inline 或 attachment；Host 只保留 image/png、image/jpeg、image/webp，其他 MIME 强制 octet-stream 附件。nosniff、sandbox、no-store 始终由 Host 设置，插件不能覆盖。HTTP 项目来自已核对存在且显示该插件的路径，query/body 不授予身份。
 
@@ -680,7 +680,7 @@ Todo 与 Form 的浏览器工厂使用 `@molis-ai/molis-work-contracts/platform/
 
 `action.delegation` 有三种情况：未声明只可考虑完整参数精确授权，有限声明对象可提取对象范围，`"confirmation-only"` 明确拒绝可复用自动委托。准备、授予与实际执行都须检查；该标记不禁用人工确认后的原调用及嵌套调用。间接调用无法固定目标的入口时，外层动作也须明确标记，不能借委托改变 audience 绕过。
 
-动作的 `action.delegation` 描述实际输入中的有限目标与全部副作用，不授予权限。封闭顶层字段须完整分类，修改关联／位置也须列为副作用；仅版本和幂等字段属于控制。原输入 schema 校验后使用公共 SDK `extractActionDelegation`，所有激活操作均须在原 owner 授权范围内；不支持的目标不能回退精确参数放行。文字引用与空串目标名称沿可信动作提供方词包，空名称缺失时不能准备或授予对象级候选。目标名复用 `presentation.values` 按 owner 批读，不读正文。写前仍由业务 owner 核对象、项目、版本和当前权限，授予时的标题读取不代替最终检查。写法和 Pages 的首批边界见[插件 Skill](../../skills/molis-plugin-dev/capabilities.md#declare-bounded-delegation-scope)与[有限委托合同](../../specs/agent-approval/delegation-contract-design.md)。
+动作的 `action.delegation` 描述实际输入中的有限目标与全部副作用，不授予权限。封闭顶层字段须完整分类，修改关联／位置也须列为副作用；仅版本和幂等字段属于控制。原输入 schema 校验后使用公共 SDK `extractActionDelegation`，所有激活操作均须在原 owner 授权范围内；不支持的目标不能回退精确参数放行。文字引用与空串目标名称沿可信动作提供方词包，空名称缺失时不能准备或授予对象级候选。目标名复用 `presentation.values` 按 owner 批读，不读正文。写前仍由业务 owner 核对象、项目、版本和当前权限，授予时的标题读取不代替最终检查。写法和 Pages 的首批边界见[有限委托合同](../../specs/agent-approval/delegation-contract-design.md)。
 
 ## Reading paged plugin results
 

@@ -38,15 +38,14 @@ async function fixture(t: test.TestContext) {
 }
 const payload = (title: string, body: string) => ({ title, body, url: null, source: null });
 
-test("a workflow hand-off past a receiver's limits is cut to fit instead of being refused on every retry (W4-6-02, W4-6-03)", async t => {
+test("a long workflow hand-off is kept whole by its receiver instead of being cut or refused on every retry (W4-6-02, W4-6-03)", async t => {
   const f = await fixture(t);
   const ports = createWorkflowContentPorts(f.as("workflow")), receive = (...args: Parameters<typeof ports.receive>) => ports.receive(...args);
-  // A long article headline: Pages takes titles up to 80 characters.
-  const headline = "An unusually descriptive English article headline that easily runs past eighty characters in length";
-  assert.ok(headline.length > 80);
+  // A long article headline: Pages keeps the whole of it as the title.
+  const headline = "An unusually descriptive English article headline that easily runs past eighty characters in length 🟢".repeat(20);
   const page = await receive("pages", payload(headline, "the body"), "workflow:run-1:1");
   const stored = (await f.bound.invoke(pagesActions.get, { id: page.item_id })).document;
-  assert.equal(stored.title, headline.slice(0, 80));
+  assert.equal(stored.title, headline);
   assert.match(JSON.stringify(stored.body), /the body/);
   // Form (B2 F2): a form has no title or question-count bound, so a long title and a long list are kept whole.
   const list = Array.from({ length: 45 }, (_, index) => `- 问题 ${index + 1}？`).join("\n");

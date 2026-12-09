@@ -5,7 +5,7 @@ import { ActionError, type ActionCallContext, type SearchEntriesPage } from "@mo
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { RISK_WRITE, riskActions, type RiskRecord } from "@molis-ai/molis-work-plugin-risk";
 import { WORK_BRIEF_PLUGIN_ID, WORK_BRIEF_WRITE, workBriefActions, workBriefPresentationActions, type BriefRecord, type BriefRefreshed, type BriefSaved, type BriefVersion, type BriefVersionHead, type BriefView } from "@molis-ai/molis-work-plugin-work-brief";
-import { registration as workBriefRegistration } from "@molis-ai/molis-work-plugin-work-brief/registration";
+import { workbench as workBriefWorkbench } from "@molis-ai/molis-work-plugin-work-brief/registration";
 import type { PresentationOverviewPage } from "@molis-ai/molis-work-contracts/platform/presentation";
 import { surfaceCompositionActions, type SurfaceDescription } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { defineSubjectContextAction, subjectContext } from "@molis-ai/molis-work-plugin-sdk";
@@ -909,7 +909,7 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
       },
     },
   };
-  const clientFactory = workBriefRegistration.workbench!.clientFactory!;
+  const clientFactory = workBriefWorkbench.clientFactory!;
   (vm.runInContext(`(${clientFactory})`, wbCtx) as (host: typeof wbHost) => void)(wbHost);
   const waitUntil = async (ready: () => boolean, label: string, inspect: () => string) => {
     for (let i = 0; i < 200; i++) {

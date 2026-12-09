@@ -36,7 +36,7 @@ async function twoProjects(t: Parameters<typeof serveHomeRuntime>[0]) {
   return { gone, kept, held, remove };
 }
 
-// W5-01-PAGES-07 (RUNTIME-MIGRATION 6.10): the "project deleted" step still reaches Pages' library from its Manifest's declaration
+// W5-01-PAGES-07: the "project deleted" step still reaches Pages' library from its Manifest's declaration
 // (the partition's library, removed whole by the platform, U2),
 // whether or not the project's Pages instance is running, and a failed step is finished by the same deletion asked again.
 test("W5-01-PAGES-07 deleting a project clears its Pages from the library, leaves the other project's, and the Runtime instance is no part of it", async t => {

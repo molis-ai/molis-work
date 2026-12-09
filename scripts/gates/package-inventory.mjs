@@ -17,7 +17,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { isMainScript } from "../script-paths.mjs";
 import ts from "typescript";
-import { homeRuntimePackages, projectRuntimePackages } from "./home-runtime-entries.mjs";
+import { projectRuntimePackages } from "./home-runtime-entries.mjs";
 
 /** The single current inventory table; historical review evidence stays in the anti-corruption spec. */
 export const INVENTORY_DOC = "docs/system/PACKAGE-BOUNDARIES.md";
@@ -82,14 +82,14 @@ export function measurePackages(snapshot, registry) {
   const queue = [PRODUCT_ENTRY];
   while (queue.length) for (const next of facts.get(queue.shift())?.imports ?? []) if (!reachable.has(next)) { reachable.add(next); queue.push(next); }
   const supervisor = snapshot.read(PLUGIN_SUPERVISOR) ?? "";
-  const declared = new Set([...homeRuntimePackages(snapshot), ...projectRuntimePackages(snapshot)]);
+  const declared = projectRuntimePackages(snapshot);
   for (const fact of facts.values()) fact.status = statusOf(fact, reachable.has(fact.path), supervisor, declared.has(fact.name));
   return [...facts.values()].sort((a, b) => (a.path < b.path ? -1 : 1));
 }
 
 /**
  * 在用    reached from the product entry (apps/desktop and its launchers) along shipped imports.
- * Runtime  a native plugin the Plugin Runtime supervisor starts (its registration declares `runtime` or `project_runtime`, or
+ * Runtime  a native plugin the Plugin Runtime supervisor starts (its registration declares its factory, or
  *          its package name is in project-plugins.ts).
  * 构建期   a native plugin assembled by hand into the Host and the Workbench; the frozen list of
  *          tests/builtin-plugin-assembly-gate.test.ts, which may only shrink.

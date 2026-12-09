@@ -42,7 +42,7 @@ const project = await withMolisWorkProjectCatalog({ homeDirectory: directory }, 
   const existing = catalog.listProjects().find(record => record.display_name === projectTitle);
   if (existing) return existing;
   const created = await catalog.createProject({ display_name: projectTitle, actor_id: "desktop" });
-  for (const { project_plugin_id } of PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => entry.project_runtime)) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: project_plugin_id, actor_id: "desktop" });
+  for (const { project_plugin_id } of PLATFORM_PLUGIN_REGISTRATIONS) catalog.addProjectPlugin({ project_id: created.project_id, plugin_id: project_plugin_id, actor_id: "desktop" });
   return created;
 });
 const projectId = project.project_id;

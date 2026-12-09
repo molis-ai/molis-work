@@ -1,6 +1,6 @@
 # 代码质量与防腐开发规范
 
-状态：现行（对齐 [`AGENTS.md`](../../AGENTS.md)、[决定 88](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-88) 与 [决定 89](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-89)）。自动化硬门禁清单见 [`tooling/gates/README.md`](../../tooling/gates/README.md)。本文仅保留自动化工具无法覆盖的架构品味判断、用户逐条裁决口径以及平台常量唯一登记表（A7）。
+状态：现行（对齐 [`AGENTS.md`](../../AGENTS.md)、[决定 88](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-88) 与 [决定 89](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-89)）。自动化硬门禁清单见 [`tooling/gates/README.md`](../../tooling/gates/README.md)。本文仅保留自动化工具无法覆盖的架构品味判断、用户逐条裁决口径、平台常量唯一登记表（A7）以及评审时逐条核对的写法规则（§5）。
 
 ## 1. 单一职责与反过度抽象
 
@@ -23,7 +23,7 @@
 
 | 条目 / 出处 | 现行长期口径或例外 |
 | --- | --- |
-| **`#117` & `A2`（`C-09` 三条封闭例外）** | 取消/撤权/停用后零业务写盘，全仓仅限 `S-35`（跨分区移动被拒回退）、`S-95`（共用 OAuth 刷新写回）、`S-18`（起步被拒回写当次任务板格状态与原因码）三条封闭例外；`S-52` 与 `S-account-refresh` 按 `A2` 收紧为严格零写，不增第 4 条（[口径二十八补充](../../specs/slimming-and-unified-permissions/spec.md#ruling-28-supplement)）。 |
+| **`#117` & `A2`（`C-09` 四条封闭例外）** | 取消/撤权/停用后零业务写盘，全仓仅限 `S-35`（跨分区移动被拒回退）、`S-95`（共用 OAuth 刷新写回）、`S-18`（起步被拒回写当次任务板格状态与原因码）、`S-subtask-stop-record`（本人停止的一轮只记「被停止了」状态，用户 2026-12-09 裁定）四条封闭例外；`S-52` 与 `S-account-refresh` 按 `A2` 收紧为严格零写（[口径二十八补充](../../specs/slimming-and-unified-permissions/spec.md#ruling-28-supplement)）。 |
 | **`#90` & `D6`（本机保存不阻断）** | 仅「授予权限」与「验收决定」核精确版本；其余本机并发保存一律成功（可合并则三方合并，不可合并则两版都留 + 一键撤销），等待模型/外部服务后先过 `beforeEffect()` 守 `C-09`（[口径二十八 D6](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
 | **`#38` & `D5`（关联仓库凭据文件）** | 关联项目目录内的真实 `.env`、私钥与 `~/.ssh` 对 AI、工作流、插件与外部 MCP 一律以 `C-03` 拒绝；本人亲手打开照常（[口径二十八 D5](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
 | **`#122` & `D4`（个人空间未勾选对 AI 例外）** | 个人空间跨空间勾选未开时，助理、工作流与外部 MCP 工具仍可按既有权限读个人空间资产，只拦插件调用方（[口径二十八 D4](../../specs/slimming-and-unified-permissions/spec.md#ruling-28)）。 |
@@ -67,7 +67,16 @@
 | **内存缓冲（置物架自有）** | `modules/shelf/src/surface/ai.ts`、`admissions.ts`、`job-steps.ts`、`surface/actions.ts`、`surface/browser/admit.ts` | 单份材料 / 文件夹 32 MB；单次 AI 材料合计 128 MB | 材料整块读入宿主内存再交给提取与模型，缓冲有界；超出抛 `shelf.too_large` |
 | **请求体上限 + 有界环表（置物架自有）** | `modules/shelf/src/surface/routes.ts`（`WRITE_BYTES = 3_000_000`）、`surface/actions.ts`（`clipboard.add` 文字 ≤ 2,000,000 字）、`clipboard-store.ts`（`CLIPBOARD_LIMIT = 10`） | 单条剪贴板不另设上限 | 单条由路由请求体 3,000,000 字节与动作 schema 框住（超出 413 / 输入无效，明确拒绝），历史只留最近 10 条环表 |
 
-## 5. 写死与不灵活逻辑：谁说了算就由谁定
+## 5. 评审核对的写法规则（不由 CI 扫源码或计数）
+
+下列规则曾由扫源码文字或按文件计数「只许减少」的测试守在 CI 里；按用户 2026-12-09 裁决（sweep-11），它们改为规范，在编写与评审时逐条核对，不设数字、基线或白名单。运行期能拦的部分仍由行为测试守（如成果类型声明、工作台唯一外壳）。
+
+- **宿主不替插件写成果**：插件的成果与过程项一律经它自己的 `services.artifacts` 写入，由平台按其 Manifest 声明核对；宿主代码只为宿主自有的产出调用 `registerVersion`（如工作资产包恢复、`system.materials` 自己的快照），不替任何插件登记版本，也不写 Pages 等插件的成果类型。
+- **平台不持有插件的内部对象**：平台代码（`apps`、`packages`、`horizontal`、`modules`、`server`）读插件的事实只走该插件的公开动作；不持有、不经注册返回值转手拿到插件自己组装的对象（协调器、查询服务、表读取器等，例如 Goals 的 `coordinator`、`goalsQuery`），import 方向另由包边界守住。
+- **工作台是唯一外壳**：新增产出整页 HTML（`<!doctype html>` 文档、工作台文档渲染入口）的源文件，必须是宿主工作台入口，或先在 [`specs/shell-page-exceptions/spec.md`](../../specs/shell-page-exceptions/spec.md) 登记例外并写明理由；插件只提供内容，不出整页、不开新标签页。
+- **界面文字不拼中文标点**：不把中文标点（`：，、（）「」；！？`）拼到译文或其参数上（`t.text(k) + "："`、`` `${t.text(k)}：${v}` ``、`"（" + word + "）"`），不用 `.replace("{x}", …)` 手填译文参数，不用 `.join("、")`/`.join("；")` 拼界面列表；整句写成一个带命名参数的键，分隔用 `common.punctuation.*` 与 `common.list.separator`（见 [`skills/molis-plugin-dev/text-and-appearance.md`](../../skills/molis-plugin-dev/text-and-appearance.md)）。给模型读的提示词与材料、导出文档正文不是界面文字，不受此条约束。
+
+## 6. 写死与不灵活逻辑：谁说了算就由谁定
 
 换一个插件、语言、时区、模型、端口、项目类型或数据量就得改代码或会悄悄出错的逻辑，算写死。逐条盘点与分批见 [`specs/hardcoding-remediation/spec.md`](../../specs/hardcoding-remediation/spec.md)。
 

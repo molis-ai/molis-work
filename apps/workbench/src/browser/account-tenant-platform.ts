@@ -9,7 +9,7 @@ export async function renderPlatformTenants(panel: TenantPanel, capabilities: re
   const tenants = capabilities.includes('TENANT_READ') ? await list<PlatformTenantView>('/platform/tenants') : [];
   if (!current()) return;
   if (capabilities.includes('TENANT_CREATE')) button('workbench.account.create-tenant', () => {
-    begin('workbench.account.create-tenant'); const name = field('workbench.account.tenant-name', 'tenantName', 'text', 'organization'), owner = field('workbench.account.owner-account-id', 'ownerUserId', 'text', 'off'), reason = field('workbench.account.operation-reason', 'reason', 'text', 'off'); name.maxLength = 80; owner.maxLength = 128; reason.maxLength = 500;
+    begin('workbench.account.create-tenant'); const name = field('workbench.account.tenant-name', 'tenantName', 'text', 'organization'), owner = field('workbench.account.owner-account-id', 'ownerUserId', 'text', 'off'), reason = field('workbench.account.operation-reason', 'reason', 'text', 'off');
     submit('workbench.account.confirm-create', () => change('/platform/tenants', { name: name.value.trim(), ownerUserId: owner.value.trim(), reason: reason.value.trim() }, 'workbench.account.tenant-created', false, reload)); button('common.control.cancel', () => perform(reload));
   });
   if (capabilities.includes('TENANT_READ') && !tenants.length) form.append(node('p', uiText.text("workbench.account-tenant-platform.no-tenants-yet")));
@@ -17,7 +17,7 @@ export async function renderPlatformTenants(panel: TenantPanel, capabilities: re
     if (capabilities.includes('TENANT_STATUS')) button(tenant.status === 'ACTIVE' ? 'workbench.account.disable-tenant' : 'workbench.account.restore-tenant', () => {
       begin(tenant.status === 'ACTIVE' ? 'workbench.account.disable-tenant' : 'workbench.account.restore-tenant'); form.append(node('p', tenant.name));
       if (tenant.status === 'ACTIVE') form.append(node('p', uiText.text("workbench.account-tenant-platform.disable-notice")));
-      const reason = field('workbench.account.operation-reason', 'reason', 'text', 'off'); reason.maxLength = 500;
+      const reason = field('workbench.account.operation-reason', 'reason', 'text', 'off');
       submit('workbench.account.confirm-operation', () => change('/platform/tenants/' + encodeURIComponent(tenant.tenantId) + (tenant.status === 'ACTIVE' ? '/disable' : '/enable'), { expectedVersion: tenant.version, reason: reason.value.trim() }, 'workbench.account.tenant-updated', false, reload)); button('common.control.cancel', () => perform(reload));
     }, row); form.append(row);
   }

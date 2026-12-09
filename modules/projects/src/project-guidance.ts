@@ -94,7 +94,7 @@ export interface ProjectGuidancePorts {
   now?(): Date;
 }
 
-/** Guidance is kept as the person wrote it (决定 90): only invisible leading and trailing whitespace goes. */
+/** Guidance is kept as the person wrote it (决定 91): only invisible leading and trailing whitespace goes. */
 const asWritten = (value: string) => value.trim();
 const unique = (values: readonly string[]) => [...new Set(values)];
 const isKind = (value: string): value is ProjectGuidanceKind => (PROJECT_GUIDANCE_KINDS as readonly string[]).includes(value);

@@ -138,7 +138,7 @@ test("RAC-2114 an ordinary entry is accepted, recorded as the first revision and
   });
 });
 
-test("决定 90: only the invisible edges are trimmed; line breaks and a long text are kept as written", () => {
+test("决定 91: only the invisible edges are trimmed; line breaks and a long text are kept as written", () => {
   withProject((data) => {
     const padded = add(data, `  \n${"a".repeat(4000)}\r\n  `);
     assert.equal(padded.entry.content, "a".repeat(4000));

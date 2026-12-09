@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { HostSurfaceDriver } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
 import { ComputerDesk } from "./computer-desk.js";
+import { createDesktopActionRiskAssessor } from "./computer-action-risk.js";
 import { ComputerSettings } from "./computer-settings.js";
 import { ComputerRecords } from "./computer-records.js";
 import { HelperConnection } from "./helper-connection.js";
@@ -74,7 +75,11 @@ export function installComputerDesk(localHost: object, homeDirectory: string, pe
   const settings = new ComputerSettings(homeDirectory);
   const records = new ComputerRecords(homeDirectory);
   const helper = new HelperConnection({ appPath: resolveComputerHelperApp() });
-  const desk = new ComputerDesk({ helper, settings, records, onRevoked: listener => onHomePermissionRevoked(homeDirectory, listener) });
+  const desk = new ComputerDesk({
+    helper, settings, records,
+    onRevoked: listener => onHomePermissionRevoked(homeDirectory, listener),
+    assessActionRisk: createDesktopActionRiskAssessor(homeDirectory),
+  });
   const unregisterSurfaces = registerComputerSurfaces(localHost, computerSurfaceProvider(desk, () => settings.enabled));
   const unregisterHolder = registerComputerHolder(localHost, () => desk.holding());
   // Screenshots in records hold screen content: cleared after the retention period, swept hourly.

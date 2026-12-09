@@ -111,7 +111,6 @@ export interface UiPageView<Element = unknown> {
   readDocument(query?: { object?: { id: string; surface: string }; input?: Readonly<Record<string, string>>; signal?: AbortSignal }): Promise<string>;
   /** Replace the current own-action cleanup; null cancels it. The Host runs it before revoking this page. */
   onClosing(action: { reference: ActionReference; input: unknown } | null): void;
-  refreshShell(): void;
   /** The shell displays another current-project object inside this slot; its DOM and authority stay outside this page. */
   embed(element: Element, target: { surface: string; itemId: string; title?: string }): { ready: Promise<void>; dispose(): void };
   /** Reserve this contribution's declared position. The trusted shell reads and draws the objects outside the plugin page. */

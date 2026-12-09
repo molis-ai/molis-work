@@ -38,7 +38,6 @@ const PLUGIN_ID = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
 function currentManifest(): Record<string, unknown> {
   return {
     plugin_uuid: PLUGIN_ID,
-    version: "0.1.0",
     name: "Coding",
     kind: "app",
     publisher: { publisher_id: "molis" },
@@ -285,7 +284,6 @@ test("BCD-15: a code-root intake refuses a query, Home-scoped, shared or reshape
 test("V16 a plugin_uuid is a lowercase UUID: a reverse-domain name, capitals and a version-0 or wrong-variant UUID are rejected, a UUID is accepted", () => {
   const manifest = {
     plugin_uuid: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9",
-    version: "1.0.0",
     name: "Notes",
     kind: "integration",
     publisher: { publisher_id: "local-developer" },
@@ -310,4 +308,38 @@ test("V16 a plugin_uuid is a lowercase UUID: a reverse-domain name, capitals and
     () => parsePluginManifest({ ...withoutPublisher, publisher: { publisher_id: "  " } }),
     (error: unknown) => (error as { code?: string }).code === "plugin.manifest_invalid",
   );
+});
+
+test("A1 DOC-10 S-105 parsePluginManifest rejects retired legacy fields and unknown keys in permissions while preserving Postel tolerance for forward-compatible extensions", () => {
+  const manifest = {
+    plugin_uuid: "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9",
+    name: "Notes",
+    kind: "app",
+    entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+    permissions: [{ permission: "storage:private", reason: "store notes" }],
+    capabilities: { provides: [] },
+    artifacts: { produces: [], consumes: [] },
+    ui: { contributions: [] },
+  };
+  for (const retired of [
+    { ...manifest, version: "1.0.0" },
+    { ...manifest, consumes: ["other.action"] },
+    { ...manifest, signature: { algorithm: "ed25519", value: "abc" } },
+    { ...manifest, capabilities: { provides: [], consumes: ["other.action"] } },
+  ]) {
+    assert.throws(
+      () => parsePluginManifest(retired),
+      (error: unknown) => (error as { code?: string }).code === "plugin.manifest_invalid",
+    );
+  }
+  assert.throws(
+    () => parsePluginManifest({
+      ...manifest,
+      permissions: [{ permission: "storage:private", reason: "store notes", unknown_security_flag: true }],
+    }),
+    (error: unknown) => (error as { code?: string }).code === "plugin.permission_invalid",
+  );
+  // Forward-compatible non-retired top-level extension fields stay Postel-tolerant.
+  const extended = parsePluginManifest({ ...manifest, future_platform_hint: { enabled: true } });
+  assert.equal(extended.plugin_uuid, manifest.plugin_uuid);
 });

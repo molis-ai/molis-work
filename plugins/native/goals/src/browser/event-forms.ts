@@ -129,10 +129,10 @@ export const syncConcernForm = (form: HTMLFormElement, changed: string) => {
   if (open) open.hidden = existing;
   form.querySelectorAll<HTMLElement>("[data-concern-decision]").forEach(row => { row.hidden = !existing; });
   form.querySelectorAll<HTMLElement>("[data-concern-accept]").forEach(row => { row.hidden = action.value !== "accept"; });
-  const evidenceRequired = existing && (action.value === "resolve" || action.value === "overturn");
-  form.querySelectorAll<HTMLElement>("[data-concern-evidence]").forEach(row => { row.hidden = !evidenceRequired; });
+  const showEvidence = existing && (action.value === "resolve" || action.value === "overturn");
+  form.querySelectorAll<HTMLElement>("[data-concern-evidence]").forEach(row => { row.hidden = !showEvidence; });
   const evidence = q(form, '[name="supporting_event_ids"]');
-  if (evidence) evidence.required = evidenceRequired && !q(form, '[name="cited_decision_id"]')?.value;
+  if (evidence) evidence.required = false;
   const decision = q(form, '[name="cited_decision_id"]');
   if (decision) decision.required = action.value === "accept";
 };

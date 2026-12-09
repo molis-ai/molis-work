@@ -132,9 +132,8 @@ export { readProjectReview, decideProjectReview } from "./project-review-command
 export { projectReviewPerson } from "./project-review-entry.js";
 
 export { createNotificationDelivery, declaredNotificationReceivers } from "./plugin-notification-delivery.js";
-export { HOST_ARTIFACT_PRODUCERS, artifactTypeDeclarations, copyOutTypes, declaredArtifactTypes, artifactContinuers, artifactReferrerActions, artifactLinkSubjectActions, continuerReadsFile, artifactProducerSources, artifactLinkKinds, linkKindProblems, installedArtifacts, supervisedArtifacts, type ArtifactProducerSource, type CopyOutTypes, type InstalledArtifactView } from "./artifact-type-registry.js";
-export { bindProjectArtifacts } from "./declared-types.js";
-export { declarationOwnersFor } from "./declaration-owners.js";
+export { HOST_ARTIFACT_PRODUCERS, artifactLinkKindKey, artifactTypeDeclarationKey, artifactTypeDeclarations, copyOutTypes, declaredArtifactTypes, artifactContinuers, artifactReferrerActions, artifactLinkSubjectActions, continuerReadsFile, artifactProducerSources, artifactLinkKinds, installedArtifacts, supervisedArtifacts, type ArtifactProducerSource, type CopyOutTypes, type InstalledArtifactView } from "./artifact-type-registry.js";
+export { bindProjectArtifacts, projectArtifactDeclaration } from "./declared-types.js";
 export { heldInstalls, pluginHeldElsewhere, type HeldInstall, type InstallRef, type InstallScope } from "./plugin-holders.js";
 export { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.js";
 export { seedSceneRules, withFunctionsService } from "./judgment-rules-host.js";
@@ -376,6 +375,14 @@ export { ComputerDesk } from "./computer/computer-desk.js";
 export { ComputerSettings } from "./computer/computer-settings.js";
 export { listVerifiableComputerApps, type DiscoveredComputerApp } from "./computer/computer-apps.js";
 export { ComputerDriver, type DeskContext } from "./computer/computer-driver.js";
+export {
+  createDesktopActionRiskAssessor,
+  parseDesktopActionRiskVerdict,
+  preAssessDesktopAction,
+  type DesktopActionRiskAssessor,
+  type DesktopActionRiskInput,
+  type DesktopActionRiskResult,
+} from "./computer/computer-action-risk.js";
 export { HelperConnection } from "./computer/helper-connection.js";
 export { BrowserHost } from "./browser/browser-host.js";
 export { createBrowserSurfaceDriver } from "./browser/surface-driver.js";
@@ -431,11 +438,11 @@ export { directoryForHome, type DirectoryGrantService } from "./plugin-directory
 export { DIRECTORY_READ_PERMISSION } from "./plugin-service-permissions.js";
 export {
   createVcsInstall, createVcsReadClient, createVcsWriteClient, pluginVcsFor, pluginVcsInstall, spawnVcsProcess, vcsEnvironment,
-  VCS_GIT_MINIMUM, VCS_OUTPUT_LIMIT, VCS_READ_TIMEOUT_MS, VCS_WRITE_TIMEOUT_MS,
+  VCS_GIT_MINIMUM, VCS_OUTPUT_LIMIT,
   type VcsDirectoryPort, type VcsInstall, type VcsInstallOptions, type VcsProcessPort, type VcsProcessRequest, type VcsProcessResult, type VcsReadCall,
   type VcsReviewBinding, type VcsSourceRunCaller, type VcsSourceRunPort, type VcsWriteClientInput,
 } from "./plugin-vcs-service.js";
-export { checkIndexInfo, gitSegmentRefused, planVcsRun, validBranchName as vcsValidBranchName, validRefname as vcsValidRefname, validRepoPath as vcsValidRepoPath } from "./plugin-vcs-arguments.js";
+export { checkIndexInfo, gitSegmentRefused, planVcsRun } from "./plugin-vcs-arguments.js";
 export { derivedNamespace as vcsDerivedNamespace } from "./plugin-vcs-files.js";
 export { TERMINAL_RUNTIMES, isTerminalRuntime, terminalRuntimeRecipe, type TerminalRuntime } from "./plugin-terminal-runtimes.js";
 
@@ -511,11 +518,11 @@ export { STUDIO_SANDBOX_DIRECTORY } from "./plugin-studio-sandbox-folder.js";
 export { EXTENSION_HOST_LOG_LINE_CHARS, extensionHostStderrLines } from "./extension-host/stderr-lines.js";
 export { readCodePackage, type CodePackage } from "./code-package.js";
 export { builtinCodeDefinition, codePackageDefinition, type CodeDefinitionPorts } from "./installed-code-definition.js";
-export { assertCodeRoots, BUILTIN_PLUGINS_DIRECTORY, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, linuxIsolatedLaunch, seatbeltProfile, type ExtensionHostLaunch, type ExtensionHostLaunchOptions, type LinuxNetworkSandbox, type LocalAccessPolicy } from "./extension-host/launch.js";
+export { assertCodeRoots, BUILTIN_PLUGINS_DIRECTORY, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, linuxIsolatedLaunch, protectedLocalRoots, seatbeltProfile, type ExtensionHostLaunch, type ExtensionHostLaunchOptions, type LinuxNetworkSandbox, type LocalAccessPolicy } from "./extension-host/launch.js";
 export { runRefreshAction } from "./refresh-action.js";
 export { mcpToolEffect } from "./connectors/outbound-mcp.js";
 export {
-  assertPersonSettingsCaller, openPersonSettings, personSettingsConfigReplica, PERSON_SETTINGS_BASELINE, PERSON_SETTINGS_HOME_STORE,
+  assertPersonSettingsCaller, openPersonSettings, personSettingsConfigReplica, PERSON_SETTINGS_BASELINE,
   PERSON_SETTINGS_JOURNAL, PERSON_SETTINGS_STORE, PersonSettingsStore,
   type PersonSettingRecord, type PersonSettingsCaller, type PersonSettingsInstallation, type PersonSettingsOwner,
 } from "./person-settings/index.js";

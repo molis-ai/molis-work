@@ -22,9 +22,9 @@ export function readSubjectArtifactEmbeds(input: {
   linkKinds?: ArtifactLinkKinds;
 }): SubjectArtifactEmbed[] {
   const scope = { kind: "personal" as const, id: input.projectId };
-  // By each declared kind: the object's kind is its owner's word, so the edges are matched on the declaring plugin and the id.
-  const edges = [...input.linkKinds?.entries() ?? []].filter(([, kind]) => !kind.proposal).flatMap(([type, kind]) =>
-    input.ledger.list({ actor_id: "plugin:artifacts", scope }, { type })
+  // By each declared (plugin_uuid, kind): the object's kind is its owner's word, so edges match strictly on the declaring plugin and id.
+  const edges = [...input.linkKinds?.values() ?? []].filter(kind => !kind.proposal).flatMap(kind =>
+    input.ledger.list({ actor_id: "plugin:artifacts", scope }, { type: kind.kind })
       .filter(edge => edge.source.module === "plugins" && edge.source.plugin_id === kind.plugin_id && edge.source.id === input.subjectId));
   return edges.flatMap((edge): SubjectArtifactEmbed[] => {
     const kind = linkKindOf(input.linkKinds, edge);

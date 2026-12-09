@@ -239,3 +239,24 @@ test("F-modules-server-09 acceptance replica refuses orphan checks and decisions
   assert.throws(() => b.replica.resolve(badReqEvent.key, "remote"), { code: "actions.input_invalid" });
   assert.deepEqual(b.rows(), beforeRows);
 });
+
+test("P1-09 data-11 acceptance replica preserves unknown envelope and row fields via replica_extras", async t => {
+  const a = device(t), b = device(t);
+  a.service.set(PROVIDER, { subject: SUBJECT, requirements: [{ id: "r1", statement: "通过检查", requires_person: false }] });
+  await a.service.deliver(PROVIDER, { subject: SUBJECT, version: "v1" }, NO_EVIDENCE);
+  const first = a.replica.next()!;
+  const extended = structuredClone(first.value as Record<string, unknown>);
+  extended.future_envelope_flag = "v2";
+  (extended.requirements as Array<Record<string, unknown>>)[0]!.future_req_tag = "priority-high";
+  (extended.deliveries as Array<Record<string, unknown>>)[0]!.future_delivery_note = "kept";
+  b.replica.receive({ ...first, revision: 1, value: extended });
+  assert.equal(b.replica.conflicts().length, 0);
+
+  // A subsequent local edit on device B re-emits the unknown fields preserved in acceptance_replica_extras.
+  await b.service.report(PROVIDER, { subject: SUBJECT, reports: [{ requirement_id: "r1", verdict: "supports", checked: { version: "v1" }, method: "检查", observed: "通过" }] }, NO_EVIDENCE);
+  const outbound = b.replica.next()!;
+  const value = outbound.value as Record<string, unknown>;
+  assert.equal(value.future_envelope_flag, "v2");
+  assert.equal((value.requirements as Array<Record<string, unknown>>)[0]!.future_req_tag, "priority-high");
+  assert.equal((value.deliveries as Array<Record<string, unknown>>)[0]!.future_delivery_note, "kept");
+});

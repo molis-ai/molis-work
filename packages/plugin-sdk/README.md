@@ -8,7 +8,7 @@
 
 - **无版本号、唯一 UUID 身份**：每个插件由唯一 `plugin_uuid` 加上安装包内容摘要识别，**没有插件版本号**（不写 `version`、`compatible_from` 或 `upgrade_compatibility`），也没有运行期或安装期签名校验。`publisher.publisher_id` 是普通作者标识（允许不同插件同名，AI 发现遇到同名候选时一并返回全部候选供上下文判断）。升级等价于安装带新 UUID 的新插件，确有数据承接需求时通过可选 `supersedes` 声明前代插件 UUID。
 - **安全块严格拒未知键 vs 演进块宽容解析**：
-  - `parsePluginManifest`（[src/manifest.ts](src/manifest.ts)）与 `parsePluginPackageManifest`（[src/package-manifest.ts](src/package-manifest.ts)）对顶层及安全块（`databases`、`owner_files`、`permissions`、`local_access`）遇到未知键 fail-closed 拒绝，防止拼写错误静默扩权。
+  - `parsePluginManifest`（[src/manifest.ts](src/manifest.ts)）与 `parsePluginPackageManifest`（[src/package-manifest.ts](src/package-manifest.ts)）对退役字段（`version`、`consumes`、`signature`、`capabilities.consumes`）及安全块（`databases`、`owner_files`、`permissions`、`local_access`）中的未知键 fail-closed 拒绝，防止退役声明误用或拼写错误静默扩权。
   - 演进块（`agent`、`sync`、`refresh`、动作扩展属性等）运行期宽容忽略未知键；开发与打包阶段由 `manifestAdvisories(authoredManifest, files?)`（[src/manifest-advisories.ts](src/manifest-advisories.ts)）输出非阻断提示（文件位置、字段路径、刷新声明建议与多语言缺失键 `locale_notes`），CLI 打包入口为 `molis-work plugin pack`（见 [Author checks](../../skills/molis-plugin-dev/authoring.md#check-refresh-declarations-during-development)）。
 - **核心 Manifest 扩展块（含 A3 标准块）**：
   - `databases.partition`：声明独立 WAL 分区库（落盘 `<partition>/libraries/<plugin_uuid>.db`），业务事务使用 `database.transaction(caller.beforeEffect, tx => ...)`（回调必须同步）。
@@ -51,7 +51,7 @@
 
 ## 设置
 
-插件设置页优先通过 Manifest 的 `settings_entries` 声明可序列化条目，并注册对应的 `settings.read` / `settings.write` 动作（合同见 `@molis-ai/molis-work-contracts/platform/settings`）；写入动作携带 `request_id` 并在事务内回读生效值。需要自定义交互时可声明 `slot: "settings"` 视图。
+插件设置页优先通过 Manifest 的 `settings_entries` 声明可序列化条目，并注册对应的 `settings.read` / `settings.write` 动作（合同见 `@molis-ai/molis-work-contracts/platform/settings`）；写入动作携带 `request_id` 并在事务内回读生效值，采用后写覆盖（`expected_revision` 为可选观察字段，不以单人 CAS 拒写）并返回被覆盖层的原值 `previous` 供一键撤销。需要自定义交互时可声明 `slot: "settings"` 视图。
 
 ## 场景包正文
 
@@ -114,7 +114,7 @@ pnpm --filter @molis-ai/molis-work-plugin-sdk build
 - 依赖：`@molis-ai/molis-work-contracts`（公开作者面，唯一工作区依赖，严禁依赖任何私有工作区包，受 `public-sdk-private-dependency` 护栏约束）；`micromark`、`micromark-extension-gfm`、`sanitize-html` 仅作为 `/rich-text` 的可选 `peerDependencies`。方向见[包边界规则](../../docs/system/PACKAGE-BOUNDARIES.md)第 1 节。
 - 不变量：
   - 公共发布面纯净度：SDK 仅依赖 `@molis-ai/molis-work-contracts`，`/highlight`、`/whole-units`、`/browser` 保持零运行时 import，`/ui` 打包不含 Node 内建模块，仅 `/rich-text` 加载可选 Markdown/消毒 peer。
-  - 无版本、无签名与安全块严格性：插件、Skill 与 Character 无版本号，无运行期签名与发布者信任分级；Manifest 顶层及安全块（`databases`、`owner_files`、`permissions`、`local_access`）遇未知键 fail-closed 拒绝，演进块宽容忽略并由 `manifestAdvisories` 给出非阻断提示；Skill 仅保留 `[L5]` 技术/DoS 护栏，不设任意业务条数上限。
+  - 无版本、无签名与安全块严格性：插件、Skill 与 Character 无版本号，无运行期签名与发布者信任分级；Manifest 退役字段（`version`、`consumes`、`signature`、`capabilities.consumes`）及安全块（`databases`、`owner_files`、`permissions`、`local_access`）中的未知键 fail-closed 拒绝，前向兼容的非退役顶层及演进块字段宽容忽略并由 `manifestAdvisories` 给出非阻断提示；Skill 仅保留 `[L5]` 技术/DoS 护栏，不设任意业务条数上限。
   - 身份由宿主绑定：项目、用户、安装身份、会话归属（`hostBoundSession`）与 `beforeEffect()` 均由宿主绑定，业务输入参数不可覆盖；停止、崩溃或撤权后的旧客户端句柄一律拒绝（`C-09`）。
   - 输入推导不宽于运行时：`bindActionHandler` + `InferActionInput` 推导的类型必须与运行时 JSON Schema 严格对齐（`enum` 加 `as const`、元组加 `maxItems`、可空用 `nullableSchema`、禁条件展开属性）；处理器不再新增 `input as X` 强转。
   - 状态机与文字边界：状态机为按需自愿声明，共用 `/state-machine` 校验；`ui.locales` 仅接受 `default`/`available`/`text_prefix` 且词包正文禁止原始 HTML 字符（`C-05`），文字工具从进程上下文读取语言、不缓存静态译文；`ui.icon` SVG 经宿主消毒。

@@ -12,7 +12,7 @@ import {
 import { createPermissionService, PERMISSIONS_HOME_TABLES, type LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
 import {
   applySqliteBaseline, homeSqlitePath, onHeldHomeSqliteReleased, openExistingHomeBlockDatabase, openHomeBlockDatabase,
-  openSqliteConnection, withHeldHomeSqlite, withHomeDatabase, type HomeStoreDeclaration, type SqliteDatabase,
+  openSqliteConnection, withHeldHomeSqlite, withHomeDatabase, type SqliteDatabase,
 } from "@molis-ai/molis-work-storage";
 import { activePermissionService } from "./permission-host.js";
 import { HOME_PLUGIN_RUNTIME_BASELINE, HOME_PLUGIN_RUNTIME_HOME_TABLES } from "./home-table-schemas.js";
@@ -99,8 +99,6 @@ export function withReadOnlyHomePluginStore<T>(
     throw opened ? error : namedOpenRefusal(error);
   }
 }
-
-export const HOME_PLUGIN_RUNTIME_HOME_STORE: HomeStoreDeclaration = { path: "home", library: { baseline: HOME_PLUGIN_RUNTIME_BASELINE } };
 
 export interface HomePluginInstallationManifest {
   readonly install_id: string;

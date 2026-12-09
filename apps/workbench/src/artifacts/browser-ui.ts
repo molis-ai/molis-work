@@ -104,9 +104,12 @@ function documentPreview(artifact: NonNullable<ArtifactBrowserView["selected"]>,
   // Every imported version can be taken back as a file; a raster image also shows here (A3, full previews in A4).
   const file = `${routePrefix}/api${artifactVersionPath(artifact)}/file`;
   const original = payload.original_file && typeof payload.original_file === "object" && !Array.isArray(payload.original_file) ? payload.original_file : null;
+  const originalName = typeof original?.filename === "string" && original.filename.trim() ? original.filename.trim() : artifact.title;
   const mime = typeof original?.mime === "string" ? original.mime : "";
   const image = !languagePreview && /^image\/(?:png|jpeg|gif|webp|avif)$/u.test(mime) ? `<img class="artifact-document-image" src="${p.escape(file)}" alt="${p.escape(artifact.title)}">` : "";
-  const actions = `<p class="artifact-document-actions"><a class="mw-btn" href="${p.escape(file)}" download>${uiText(original ? "workbench.browser-ui.download-original-file" : "workbench.browser-ui.download-text")}</a></p>`;
+  const fileHandlerAttrs = languagePreview ? "" : ` data-artifact-file-name="${p.escape(originalName)}"${mime ? ` data-artifact-file-mime="${p.escape(mime)}"` : ""} data-artifact-file-url="${p.escape(file)}"`;
+  const fileHandlersSlot = languagePreview ? "" : `<span class="artifact-file-handlers" data-artifact-file-handlers hidden></span>`;
+  const actions = `<p class="artifact-document-actions"><a class="mw-btn" href="${p.escape(file)}" download>${uiText(original ? "workbench.browser-ui.download-original-file" : "workbench.browser-ui.download-text")}</a>${fileHandlersSlot}</p>`;
   let sourceLink = "";
   if (typeof payload.source_url === "string" && payload.source_url) {
     try {
@@ -119,7 +122,7 @@ function documentPreview(artifact: NonNullable<ArtifactBrowserView["selected"]>,
   const warnings = model.importedDocumentWarnings?.(artifact) ?? [];
   const warningRows = warnings.filter(warning => !languagePreview || "key" in warning)
     .map(warning => `<li${"literal" in warning ? ' translate="no"' : ""}>${say(warning)}</li>`).join("");
-  return `<section class="artifact-document-preview" aria-label="${uiText("workbench.browser-ui.document-body")}">
+  return `<section class="artifact-document-preview" aria-label="${uiText("workbench.browser-ui.document-body")}"${fileHandlerAttrs}>
     ${sourceLink ? `<p class="artifact-document-source">${sourceLink}</p>` : ""}
     ${warnings.length ? `<aside class="artifact-document-warnings"><h2>${uiText("workbench.browser-ui.import-notes")}</h2>${warningRows ? `<ul>${warningRows}</ul>` : ""}</aside>` : ""}
     ${actions}${model.presentation ? "" : `${image}${payload.content ? `<h2>${uiText("workbench.browser-ui.document-body")}</h2>${languagePreview ? "" : `<div class="artifact-document-body" translate="no">${p.escape(payload.content)}</div>`}` : ""}`}
@@ -176,7 +179,7 @@ function detail(model: ArtifactBrowserUiModel, embedded: boolean): string {
     </dl>
     ${embedded ? `<a href="${p.escape(href)}">${uiText("workbench.browser-ui.view-version")}</a>` : `
       <details class="artifact-raw mw-disclosure"><summary>${uiText("workbench.browser-ui.cite-version")}</summary><label class="artifact-reference-label">${uiText("workbench.browser-ui.exact-version-reference")}<input readonly value="${p.escape(reference)}" aria-label="${uiText("workbench.browser-ui.exact-version-reference")}"></label></details>
-      ${artifact.content_kind === "inline" && artifact.availability === "available" ? `<details class="artifact-raw mw-disclosure"><summary>${uiText("workbench.browser-ui.view-raw-json-not-application-preview")}</summary>${rawJson(artifact.payload)}</details>` : artifact.content_ref ? `<section class="artifact-content-reference"><h2>${uiText("workbench.browser-ui.content-reference")}</h2><p>${uiText("workbench.browser-ui.locator-only-current-file-may-no-longer-match")}</p><input readonly aria-label="${uiText("workbench.browser-ui.content-reference")}" value="${languagePreview ? "" : p.escape(artifact.content_ref)}"></section>` : ""}
+      ${artifact.content_kind === "inline" && artifact.availability === "available" ? `<details class="artifact-raw mw-disclosure"><summary>${uiText("workbench.browser-ui.view-raw-json-not-application-preview")}</summary>${rawJson(artifact.payload)}</details>` : artifact.content_ref ? `<section class="artifact-content-reference"${languagePreview ? "" : ` data-artifact-file-name="${p.escape(artifact.title)}" data-artifact-file-path="${p.escape(artifact.content_ref)}"`}><h2>${uiText("workbench.browser-ui.content-reference")}</h2><p>${uiText("workbench.browser-ui.locator-only-current-file-may-no-longer-match")}</p><input readonly aria-label="${uiText("workbench.browser-ui.content-reference")}" value="${languagePreview ? "" : p.escape(artifact.content_ref)}">${languagePreview ? "" : `<p class="artifact-document-actions"><span class="artifact-file-handlers" data-artifact-file-handlers hidden></span></p>`}</section>` : ""}
       <details class="artifact-raw mw-disclosure"><summary>${uiText("workbench.browser-ui.view-raw-metadata")}</summary>${rawJson(artifact.metadata)}</details>`}
     ${embedded ? "" : `</div>
       <div class="artifact-actions"><a class="artifact-export" href="${p.escape(routePrefix + "/api" + artifactVersionPath(artifact) + "/export")}" download>${uiText("workbench.browser-ui.export-version")}</a><span>${uiText("workbench.browser-ui.downloads-local-copy-only-nothing-published-shared")}</span></div>`}

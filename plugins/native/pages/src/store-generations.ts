@@ -5,6 +5,17 @@ import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/
 import { readPage } from "./pagination.js";
 import type { RecordChange } from "./refresh.js";
 
+/** Duration a `running` generation row holds its lease before a crash recovery or retry may supersede it. */
+export const GENERATION_LEASE_MS = 180_000;
+
+const INTERRUPTED_GENERATION = "上次文档生成在完成前中断，请重新生成";
+
+/** Whether a `running` generation timestamp is still within its active lease window. */
+export function isGenerationLeaseActive(updatedAt: string, nowMs = Date.now()): boolean {
+  const updatedMs = Date.parse(updatedAt);
+  return Number.isFinite(updatedMs) && nowMs - updatedMs < GENERATION_LEASE_MS;
+}
+
 /** What a generation attempt is remembered by: one request, in the state it was last written. */
 const attemptKey = (record: Pick<PagesGenerationRecord, "request_id" | "updated_at">) => `${record.request_id}\u0000${record.updated_at}`;
 
@@ -42,7 +53,7 @@ export abstract class PagesGenerationStore {
       if (prior?.request_hash && prior.request_hash !== record.request_hash) throw pagesErrors.invalid("同一个请求的材料或要求已改变，请重新生成");
       if (prior?.status === "completed") return { replayed: prior };
       // A fresh running record keeps its lease, unless this process started that attempt and it has already ended.
-      if (prior?.status === "running" && Date.now() - Date.parse(prior.updated_at) < 180_000
+      if (prior?.status === "running" && isGenerationLeaseActive(prior.updated_at)
         && this.attempts.get(attemptKey(prior)) !== false) throw pagesErrors.unavailable("这份文稿仍在生成，请稍后查看结果");
       const next = { ...(prior ?? record), status: "running" as const, error: null, updated_at: new Date(Math.max(Date.now(), prior ? Date.parse(prior.updated_at) + 1 : 0)).toISOString() };
       this.saveGeneration(next);
@@ -67,8 +78,25 @@ export abstract class PagesGenerationStore {
     return document;
   }
 
-  failGeneration(record: PagesGenerationRecord, message: string): void {
-    const next = { ...record, status: "failed", error: [...message].slice(0, 500).join(""), updated_at: new Date(Math.max(Date.now(), Date.parse(record.updated_at) + 1)).toISOString() };
+  /** Running generations left behind past their lease after a crash are marked failed on startup so sync and retries recover cleanly. */
+  recoverExpiredGenerations(nowMs = Date.now()): number {
+    return this.atomically(() => {
+      const rows = this.db.all("SELECT request_id, updated_at, record_json FROM page_generations WHERE json_extract(record_json, '$.status') = 'running'");
+      let recovered = 0;
+      for (const row of rows) {
+        const record = JSON.parse(String(row.record_json)) as PagesGenerationRecord;
+        if (isGenerationLeaseActive(record.updated_at, nowMs)) continue;
+        this.failGeneration(record, INTERRUPTED_GENERATION, nowMs);
+        recovered += 1;
+      }
+      return recovered;
+    });
+  }
+
+  failGeneration(record: PagesGenerationRecord, message: string, nowMs = Date.now()): void {
+    const priorMs = Date.parse(record.updated_at);
+    const nextMs = Number.isFinite(priorMs) ? Math.max(nowMs, priorMs + 1) : nowMs;
+    const next = { ...record, status: "failed", error: [...message].slice(0, 500).join(""), updated_at: new Date(nextMs).toISOString() };
     const result = this.db.run("UPDATE page_generations SET updated_at = ?, record_json = ? WHERE request_id = ? AND updated_at = ? AND json_extract(record_json, '$.status') = 'running'",
       [next.updated_at, JSON.stringify(next), record.request_id, record.updated_at]);
     if (Number(result.changes)) this.changed?.("generation", record.request_id);

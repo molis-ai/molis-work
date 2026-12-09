@@ -307,3 +307,53 @@ test("matrix-12 external MCP client space switch, MCP server tool-prefix isolati
   assert.equal(service.check({ scope: PROJECT_A, subject: { kind: "browser", origin: "https://example.com" }, caller: PLUGIN_CALLER_A, capability: cap.action("browser.read"), effect: "read" }).verdict, "prompt");
   assert.equal(service.check({ scope: PROJECT_A, subject: { kind: "desktop_app", bundleId: "com.example.App" }, caller: PLUGIN_CALLER_A, capability: cap.action("desktop.read"), effect: "read" }).verdict, "prompt");
 });
+
+test("SLIM-18 same-scope enabled capabilities allow via scope_default while prompting C-08 and isolating ordinary projects", async () => {
+  const { service } = rig();
+  const pluginA: PermissionSubject = { kind: "plugin", pluginUuid: PLUGIN_A };
+  const assistant: PermissionSubject = { kind: "assistant" };
+  const mcpServer: PermissionSubject = { kind: "mcp", serverId: "docs-srv" };
+
+  // Same-scope enabled plugin and assistant read/local_write allow via scope_default with zero pre-recorded grants.
+  assert.deepEqual(
+    service.check({ scope: PROJECT_A, subject: pluginA, caller: PLUGIN_CALLER_A, capability: cap.action("peer.read"), effect: "read" }),
+    { verdict: "allow", via: "scope_default" },
+  );
+  assert.deepEqual(
+    service.check({ scope: PROJECT_A, subject: pluginA, caller: PLUGIN_CALLER_A, capability: cap.action("peer.write"), effect: "local_write" }),
+    { verdict: "allow", via: "scope_default" },
+  );
+  assert.deepEqual(
+    service.check({ scope: PROJECT_A, subject: assistant, caller: ASSISTANT_A, capability: cap.action("peer.write"), effect: "local_write" }),
+    { verdict: "allow", via: "scope_default" },
+  );
+  assert.deepEqual(
+    service.check({ scope: PROJECT_A, subject: mcpServer, caller: ASSISTANT_A, capability: cap.mcpTool("docs-srv", "search"), effect: "read" }),
+    { verdict: "allow", via: "scope_default" },
+  );
+
+  // C-08 irreversible external_send and destructive still prompt with permanent default lifespan.
+  const externalPrompt = service.check({ scope: PROJECT_A, subject: pluginA, caller: PLUGIN_CALLER_A, capability: cap.action("mail.send"), effect: "external_send" });
+  assert.equal(externalPrompt.verdict, "prompt");
+  assert.equal(externalPrompt.defaultLifespan, "permanent");
+  const destructivePrompt = service.check({ scope: PROJECT_A, subject: assistant, caller: ASSISTANT_A, capability: cap.action("repo.delete"), effect: "destructive" });
+  assert.equal(destructivePrompt.verdict, "prompt");
+  assert.equal(destructivePrompt.defaultLifespan, "permanent");
+
+  // Ordinary project spaces stay isolated (C-11) while personal space uses explicit cross-space switch + C-09 onRevoked.
+  const crossProject = service.check({ scope: PROJECT_B, subject: pluginA, caller: PLUGIN_CALLER_A, capability: cap.action("peer.read"), effect: "read" });
+  assert.equal(crossProject.verdict, "deny");
+  assert.equal(service.check({ scope: PROJECT_A, subject: assistant, caller: ASSISTANT_PERSONAL, capability: cap.action("peer.read"), effect: "read" }).verdict, "deny");
+
+  const spaceKey = `space:${PERSONAL_SPACE_PROJECT_ID}`;
+  await service.patchToggle(HUMAN_A, { scope: PERSONAL, subjectKey: spaceKey, capability: cap.spaceCross, enabled: true });
+  await service.patchToggle(HUMAN_A, { scope: PERSONAL, subjectKey: spaceKey, capability: cap.spaceUse("proj-a"), enabled: true });
+  assert.equal(service.check({ scope: PROJECT_A, subject: assistant, caller: ASSISTANT_PERSONAL, capability: cap.action("peer.read"), effect: "read" }).verdict, "allow");
+  assert.equal(service.check({ scope: PERSONAL, subject: assistant, caller: ASSISTANT_A, capability: cap.action("skills.read"), effect: "read" }).verdict, "allow");
+
+  const revoked: PermissionRevokedEvent[] = [];
+  service.onRevoked(ev => revoked.push(ev));
+  await service.patchToggle(HUMAN_A, { scope: PERSONAL, subjectKey: spaceKey, capability: cap.spaceCross, enabled: false });
+  assert.equal(revoked.length, 1);
+  assert.equal(service.check({ scope: PROJECT_A, subject: assistant, caller: ASSISTANT_PERSONAL, capability: cap.action("peer.read"), effect: "read" }).verdict, "deny");
+});

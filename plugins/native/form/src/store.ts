@@ -160,6 +160,9 @@ export class FormStore {
 
   publish(id: string): FormRecord {
     const current = this.get(id);
+    if (current.questions.some(question => usesOptions(question.type) && (question.options?.length ?? 0) < 2)) {
+      throw formErrors.invalid("选择题至少两个选项");
+    }
     if (current.status === "published" && current.share_id) return current;
     const share_id = current.share_id ?? crypto.randomUUID().slice(0, 12);
     const next: FormRecord = {
@@ -473,9 +476,6 @@ function normalizeQuestions(value: readonly FormQuestionInput[]): FormQuestion[]
       }))
       : undefined;
     if (options && new Set(options.map(option => option.id)).size !== options.length) throw formErrors.invalid("选项标识不能重复");
-    if (usesOptions(type) && (options?.length ?? 0) < 2) {
-      throw formErrors.invalid("选择题至少两个选项");
-    }
     return {
       id: question.id || crypto.randomUUID(),
       type,

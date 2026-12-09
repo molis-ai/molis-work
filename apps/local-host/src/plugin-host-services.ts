@@ -130,7 +130,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     // What a plugin is given follows only from its Manifest and what the person granted, never from where its code runs or where it came from (§7.1).
     const manifest = definition.manifest, readRecord = () => options.record?.(context.install_id);
     withdrawText = pluginTextFor(options, definition, context);
-    const pluginCaller = hostPluginCaller(options, definition, context, assertActive);
+    const pluginCaller = hostPluginCaller(options, definition, context, assertActive, settingsLifetime.signal);
     withdrawCaller = issuePluginCaller(pluginCaller, heldPermissions(manifest, context.grants), permission => {
       try { outsidePluginAction(() => context.requireGrant(permission)); return true; } catch { return false; }
     });
@@ -299,12 +299,13 @@ function sceneServices(options: PluginHostExecutorOptions, manifest: PluginManif
   return { ...(scenes ? { scenes } : {}), ...(judgments ? { judgments } : {}) };
 }
 
-function hostPluginCaller(options: PluginHostExecutorOptions, definition: PluginDefinition, context: PluginStartContext, assertActive: () => void): HostPluginCaller {
+function hostPluginCaller(options: PluginHostExecutorOptions, definition: PluginDefinition, context: PluginStartContext, assertActive: () => void, signal: AbortSignal): HostPluginCaller {
   const manifest = definition.manifest;
   return Object.freeze({
     plugin_id: manifest.plugin_uuid, install_id: context.install_id, actor_id: options.actor_id,
     project_id: options.actions.project_id,
     declaration: structuredClone({ manifest, agent_prompts: definition.agent_prompts, agent_skills: definition.agent_skills }),
+    signal,
     assertActive: () => {
       assertActive();
       if (options.record && options.record(context.install_id)?.plugin_id !== manifest.plugin_uuid) throw new ActionError("actions.forbidden", "插件安装身份已变化");

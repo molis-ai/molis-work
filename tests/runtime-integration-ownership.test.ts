@@ -173,7 +173,7 @@ test("ASR installation confirmation waiting in the real target queue cannot writ
   assert.equal((await readdir(f.home)).includes("runtime-integration-attempts"), false, "a never-started cancelled confirmation records no new attempt");
 });
 
-test("ASR installation withdrawal after validation restores only its own config and writes no receipt or attempt", async t => {
+test("ASR installation withdrawal after validation performs zero post-withdrawal disk writes (C-09 A2)", async t => {
   const f = await fixture(t), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
   const runtime = f.service(async () => { entered.resolve(); await release.promise; return true; });
   const plan = await runtime.prepare("codex", "connect");
@@ -183,11 +183,17 @@ test("ASR installation withdrawal after validation restores only its own config 
   const rejected = assert.rejects(pending, error => error === cancelled);
   t.after(async () => { release.resolve(); await pending.catch(() => undefined); });
   await entered.promise;
-  assert.notEqual(await readFile(f.config, "utf8"), f.before, "validation is after the real config effect");
+  const configBeforeWithdrawal = await readFile(f.config, "utf8");
+  const configStatBeforeWithdrawal = await filesystem.lstat(f.config);
+  assert.notEqual(configBeforeWithdrawal, f.before, "validation is after the real config effect");
   await assert.rejects(readlink(f.skill), { code: "ENOENT" }, "PEQ-14: no goal-advance link even mid-confirmation");
   const backup = await readFile(join(f.home, "runtime-config-backups", "codex", plan.plan_id + ".bak"));
   withdrawn = true; release.resolve(); await rejected;
-  assert.equal(await readFile(f.config, "utf8"), f.before);
+  // User 2026-12-08 A2 ruling (strict C-09 zero-write): zero post-withdrawal CAS restore, credential rollback, receipt, or attempt write.
+  assert.equal(await readFile(f.config, "utf8"), configBeforeWithdrawal, "C-09 A2: config file is untouched after withdrawal");
+  const configStatAfterWithdrawal = await filesystem.lstat(f.config);
+  assert.equal(configStatAfterWithdrawal.ino, configStatBeforeWithdrawal.ino);
+  assert.equal(configStatAfterWithdrawal.mtimeMs, configStatBeforeWithdrawal.mtimeMs);
   await assert.rejects(readlink(f.skill), { code: "ENOENT" });
   await assert.rejects(readFile(join(f.home, "runtime-integrations", "codex.json")), { code: "ENOENT" });
   assert.equal((await readdir(f.home)).includes("runtime-integration-attempts"), false);
@@ -198,14 +204,14 @@ test("ASR installation withdrawal after validation restores only its own config 
 
 
 for (const action of ["connect", "remove"] as const) for (const replacement of [false, true]) {
-  test(`ASR withdrawal after final Runtime ${action} receipt effect ${replacement ? "preserves an identical replacement inode" : "restores the original receipt and mode"}`, async t => {
+  test(`ASR withdrawal after final Runtime ${action} receipt effect performs zero post-withdrawal writes (C-09 A2, replacement=${replacement})`, async t => {
     const f = await fixture(t), runtime = f.service();
     const initial = await runtime.prepare("codex", "connect");
     assert.equal((await runtime.confirm({ runtime_id: "codex", plan_id: initial.plan_id, decision: "confirmed" })).status, "connected");
     const receipt = join(f.home, "runtime-integrations", "codex.json");
     await filesystem.chmod(receipt, 0o600);
     if (action === "connect") await writeFile(f.config, f.before);
-    const beforeConfig = await readFile(f.config, "utf8"), beforeReceipt = await readFile(receipt);
+    const beforeReceipt = await readFile(receipt);
     const plan = await runtime.prepare("codex", action); assert.equal(plan.status, "ready");
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
     let held = false, withdrawn = false;
@@ -227,23 +233,34 @@ for (const action of ["connect", "remove"] as const) for (const replacement of [
     const rejected = assert.rejects(pending, error => error === cancelled);
     t.after(async () => { release.resolve(); await pending.catch(() => undefined); });
     await entered.promise;
+    const configBeforeWithdrawal = await readFile(f.config, "utf8");
+    const configStatBeforeWithdrawal = await filesystem.lstat(f.config);
     const effectReceipt = action === "connect" ? await readFile(receipt) : beforeReceipt;
-    let replacementIdentity: Awaited<ReturnType<typeof filesystem.lstat>> | undefined;
+    let receiptStatBeforeWithdrawal: Awaited<ReturnType<typeof filesystem.lstat>> | undefined;
     if (replacement) {
       const temporary = receipt + ".user-replacement";
       await writeFile(temporary, effectReceipt, { mode: 0o640 });
       await realRename(temporary, receipt);
-      replacementIdentity = await filesystem.lstat(receipt);
+      receiptStatBeforeWithdrawal = await filesystem.lstat(receipt);
+    } else if (action === "connect") {
+      receiptStatBeforeWithdrawal = await filesystem.lstat(receipt);
     }
     withdrawn = true; release.resolve(); await rejected;
-    assert.equal(await readFile(f.config, "utf8"), beforeConfig, "only this confirmation's config effect is restored");
+    // User 2026-12-08 A2 ruling (strict C-09 zero-write): neither config nor receipt is rewritten/restored after withdrawal.
+    assert.equal(await readFile(f.config, "utf8"), configBeforeWithdrawal, "C-09 A2: config stays untouched after withdrawal");
+    const configStatAfterWithdrawal = await filesystem.lstat(f.config);
+    assert.equal(configStatAfterWithdrawal.ino, configStatBeforeWithdrawal.ino);
+    assert.equal(configStatAfterWithdrawal.mtimeMs, configStatBeforeWithdrawal.mtimeMs);
     await assert.rejects(readlink(f.skill), { code: "ENOENT" }, "PEQ-14: no goal-advance link either way");
-    assert.deepEqual(await readFile(receipt), replacement ? effectReceipt : beforeReceipt);
-    const finalReceipt = await filesystem.lstat(receipt);
-    if (replacementIdentity) {
-      assert.equal(finalReceipt.ino, replacementIdentity.ino, "CAS rollback cannot replace a later writer's identical receipt");
-      assert.equal(finalReceipt.dev, replacementIdentity.dev); assert.equal(finalReceipt.mode, replacementIdentity.mode);
-    } else assert.equal(finalReceipt.mode & 0o777, 0o600, "rollback preserves the prior receipt's permissions");
+    if (receiptStatBeforeWithdrawal) {
+      assert.deepEqual(await readFile(receipt), effectReceipt);
+      const finalReceipt = await filesystem.lstat(receipt);
+      assert.equal(finalReceipt.ino, receiptStatBeforeWithdrawal.ino, "C-09 A2: receipt inode untouched after withdrawal");
+      assert.equal(finalReceipt.dev, receiptStatBeforeWithdrawal.dev);
+      assert.equal(finalReceipt.mode, receiptStatBeforeWithdrawal.mode);
+    } else {
+      await assert.rejects(filesystem.lstat(receipt), { code: "ENOENT" }, "C-09 A2: removed receipt is not rewritten after withdrawal");
+    }
     assert.equal((await readdir(f.home)).includes("runtime-integration-attempts"), false, "a withdrawn confirmation records no new attempt");
   });
 }
@@ -274,7 +291,9 @@ test("D0071-04 explicit connect creates a private credential; failure and remova
   await assert.rejects(cancelling.confirm({ runtime_id: "codex", plan_id: cancellationPlan.plan_id, decision: "confirmed" }, () => {
     if (cancelled) throw new Error("withdrawn fixture");
   }), /withdrawn fixture/);
-  assert.equal(hasMcpClientCredential(f.home, client), false, "a cancelled confirmation rolls back its private key");
+  // User 2026-12-08 A2 ruling (strict C-09 zero-write): withdrawal performs zero post-withdrawal credential rollback writes.
+  assert.equal(hasMcpClientCredential(f.home, client), true, "C-09 A2: withdrawal leaves pre-withdrawal credential untouched with zero rollback write");
+  changeMcpClientCredential(f.home, client, "remove");
   const first = changeMcpClientCredential(f.home, client, "connect"); changeMcpClientCredential(f.home, client, "remove");
   changeMcpClientCredential(f.home, client, "connect"); const newer = await readFile(file, "utf8");
   assert.equal(first.rollback(), false); assert.equal(await readFile(file, "utf8"), newer);

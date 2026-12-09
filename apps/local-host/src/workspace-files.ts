@@ -16,12 +16,6 @@ export interface WorkspaceFileReadOptions {
    */
   readonly authorizePath?: (resourcePath: string, workspaceId: string) => boolean | void;
 }
-
-/** A file's content as a reference's `read_revision`: the sha256 of its bytes, the same as `knowledge.read`'s revision. */
-export function fingerprintWorkspaceFile(content: Uint8Array): string {
-  return createHash("sha256").update(content).digest("hex");
-}
-
 const inside = (root: string, value: string) => value === root || value.startsWith(root + path.sep);
 
 type ResolvedTarget =

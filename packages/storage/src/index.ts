@@ -110,7 +110,7 @@ export { compileSyncTrackingSql, syncTrackingSeedSql } from './sync-tracking.js'
 export { compileAggregateTrackingSql, aggregateTrackingSeedSql } from './aggregate-tracking.js';
 export { createCollectionCopy } from './collection-copy.js';
 
-export { nativeSqliteOwnerBoundary, nativeSqliteSchemaBoundary, type PluginSqlExecution } from './sqlite-owner-boundary.js';
+export { nativeSqliteOwnerBoundary, type PluginSqlExecution } from './sqlite-owner-boundary.js';
 export { sqliteBaselineTriggers, assertSqliteBaselineTriggers } from './sqlite-baseline-inspection.js';
 export { inspectEvidenceContentSnapshot } from "./evidence-snapshot.js";
 export {

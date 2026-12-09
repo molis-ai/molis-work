@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { AgentHost, emptyCapabilityMatrix, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, emptyCapabilityMatrix, fitInstructionMaterialText, type AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
 import { CODING_AUTO_SKILL_CATALOG, CODING_INSTRUCTIONS, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { homeAgentDefinitions, molisWorkHostProjectReference, pluginInstallActions, PLUGIN_INSTALL_PERMISSIONS, SkillCatalog, type CatalogSkill } from "@molis-ai/molis-work-app-local-host";
 import type { ActionCallContext, ActionSkillRound, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -28,7 +28,7 @@ const READ_LABEL = "技能 · 读取 · 读取技能正文";
 /** One Skill of the catalog as the projection builds it; only what a list/read test needs. */
 const catalogSkill = (id: string, appliesTo: "assistant" | "coding" | "both", body: string): CatalogSkill => ({
   ref: { source: { kind: "plugin", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" }, install_id: "notes-install", skill_id: id },
-  declaration: { skill_id: id, version: 1, name: id, summary: `${id} summary`, description: `${id} description`, applies_to: appliesTo, tools: [] },
+  declaration: { skill_id: id, name: id, summary: `${id} summary`, description: `${id} description`, applies_to: appliesTo, tools: [] },
   body, pack: { plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", title: "Notes", publisher_label: "Example", scope: "project" },
   availability: { available: true }, assertCurrent: () => undefined });
 
@@ -313,4 +313,16 @@ test("AgentHost.start fits long instruction_prompt_id user overrides within 20K 
   const jsonPart = receivedMaterials[0]!.text.slice(receivedMaterials[0]!.text.lastIndexOf("\n\n") + 2);
   const parsed = JSON.parse(jsonPart) as unknown[];
   assert.ok(Array.isArray(parsed) && parsed.length > 0 && parsed.length < 40, "trimmed catalog preserves a valid non-empty JSON array");
+  const omittedCount = 40 - parsed.length;
+  assert.match(receivedMaterials[0]!.text, new RegExp(`\\[omitted: ${omittedCount} of 40 catalog entries`), "ai-07: trimmed catalog explicitly reports omitted count instead of silently dropping tail entries");
+
+  // Direct check for plain-text truncation and configurable budget: never silently truncates.
+  const plainFitted = fitInstructionMaterialText(
+    { material_id: "plain", title: "Plain", text: "P".repeat(2_000) },
+    "Instruction body\n" + "I".repeat(2_000),
+    1_200,
+  );
+  assert.ok(plainFitted.text.length <= 1_200);
+  assert.ok((plainFitted.omitted_chars ?? 0) > 0);
+  assert.match(plainFitted.text, /\[omitted: \d+ characters were cut/u);
 });

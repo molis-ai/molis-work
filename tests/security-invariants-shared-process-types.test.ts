@@ -10,8 +10,8 @@ import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, createPluginPlatform, openProjectVersionStores, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 
-// BL-375 (98-1): several plugins may declare and record one process item type. Each version carries the producer the platform
-// recorded, and a consumer takes every version it may read, or narrows to one producer or type. A 成果 type keeps one owner (S-82).
+// BL-375 (98-1) & S-82 (User 2026-12-08 ruling, Decision 70): several plugins may declare and record the same process item type or 成果 type
+// under their own plugin_uuid. Each version carries the producer the platform recorded, and S-81 still refuses any plugin writing a type its own Manifest does not declare.
 // Everything goes through the real project platform: the supervisor's installs, the declaration owners, the version stores that
 // ask the project's own installations before they write (S-81), and the services a plugin is started with.
 
@@ -25,7 +25,7 @@ interface Shape { records?: string[]; reads?: string[]; pins?: string[] }
 function plugin(id: string, shape: Shape, started: Map<string, PluginHostServices>): PluginDefinition {
   const previews = (shape.pins ?? []).map(type => defineArtifactPreviewAction(`${type}.preview`, "笔记", []));
   const types = (list: string[] = []) => list.map(artifact_type_id => ({ artifact_type_id, schema_version: 1 }));
-  return { manifest: { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
+  return { manifest: { plugin_uuid: id, name: id, kind: "app",
     publisher: { publisher_id: id }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "artifact:write", reason: "记下材料" }, { permission: "artifact:read", reason: "读材料" }],
     capabilities: { provides: [] }, ui: { contributions: [], views: [] }, actions: previews,
@@ -132,12 +132,19 @@ test("BL375-05 a reader without the read grant is refused, with or without a fil
   for (const filter of [undefined, { producer_plugin_id: RESEARCH }]) assert.throws(() => denied.listConsumable(filter), { code: "plugin.grant_denied" });
 });
 
-test("BL375-06 S-82 a 成果 type still has one owner: whichever is installed second is refused, while the shared process item type is not the reason", { timeout: 180_000 }, async t => {
+test("BL375-06 S-82 two distinct plugins declaring the same 成果 type both install and write under their own producer_plugin_id, while an undeclared plugin is still refused", { timeout: 180_000 }, async t => {
   for (const [first, second] of [[RESEARCH, WRITING], [WRITING, RESEARCH]] as const) {
     const p = project(t), started = new Map<string, PluginHostServices>();
     const both = (id: string) => plugin(id, { records: [EXCERPT], pins: [NOTE] }, started);
-    await p.supervisor.start([entry(both(first))]);
-    assert.throws(() => p.install(both(second)), { code: "plugin.definition_conflict", message: new RegExp(`成果类型 ${NOTE} 已由 ${first.replaceAll(".", "\\.")} 声明`) });
-    assert.doesNotThrow(() => p.install(plugin(second, { records: [EXCERPT] }, started)), "the same plugin without the 成果 type installs");
+    await p.supervisor.start([entry(both(first)), entry(both(second)), entry(plugin(READER, { reads: [EXCERPT] }, started))]);
+    assert.deepEqual([first, second, READER].map(id => p.supervisor.state(id)?.status), ["running", "running", "running"]);
+    const pin = (id: string, artifact_id: string) => p.versions.artifacts.commands.registerVersion({
+      project_id: DEMO_PROJECT_ID, actor_id: ACTOR, artifact_id, version: 1, artifact_type_id: NOTE, schema_version: 1,
+      producer: { plugin_id: id, binding_signature: id }, content: { kind: "inline", payload: { title: artifact_id } },
+      origin: { kind: "pinned", subject: { kind: "note", id: artifact_id }, revision: "1" }, title: artifact_id, media_type: "application/json",
+    });
+    assert.equal(pin(first, "note-first").artifact.producer_plugin_id, first);
+    assert.equal(pin(second, "note-second").artifact.producer_plugin_id, second);
+    assert.throws(() => pin(READER, "note-undeclared"), { code: "artifacts.artifact.type_undeclared" }, "a plugin that did not declare the 成果 type is still refused (S-81)");
   }
 });

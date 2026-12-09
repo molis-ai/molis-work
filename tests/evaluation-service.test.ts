@@ -2151,6 +2151,104 @@ test("F-horiz-runtime-17: isolated replay blocks irreversible MCP/permissioned a
   assert.equal(run.replay?.blocked_external_effects.length, 4);
 });
 
+test("P1-21 ai-12: isolated replay decides strictly by declared action effect and fails closed on undeclared actions", async t => {
+  const fx = createEvaluationFixture(t);
+  let externalExecuted = 0;
+  let readLikeSendExecuted = 0;
+  let localWriteLikeSendExecuted = 0;
+  const emptySchema = { type: "object", properties: {} } as const;
+
+  // Innocent name but declared `effect: "external_send"` -> MUST be blocked.
+  const innocentExternal = defineAction({
+    capability_id: "records.sync.local_looking",
+    operation: "command",
+    action: {
+      title: "Declared external send",
+      description: "Innocent name with external_send effect",
+      kind: "operation",
+      scope: "project",
+      audiences: ["user"],
+      permissions: [],
+      subject_kinds: [],
+      effect: "external_send",
+      input_schema: emptySchema,
+    },
+  }, async () => { externalExecuted += 1; return { ok: true }; });
+
+  // Send/publish-like names (`mail.send.preview`, `slack.post.preview`, `docs.publish.preview`) declared `effect: "read"` -> MUST be allowed (no name-regex false positive).
+  const mailSendPreview = defineAction({
+    capability_id: "mail.send.preview",
+    operation: "query",
+    action: {
+      title: "Preview mail",
+      description: "Read-only preview with mail.send prefix",
+      kind: "query",
+      scope: "project",
+      audiences: ["user"],
+      permissions: [],
+      subject_kinds: [],
+      effect: "read",
+      input_schema: emptySchema,
+    },
+  }, async () => { readLikeSendExecuted += 1; return { preview: true }; });
+
+  const slackPostDraft = defineAction({
+    capability_id: "slack.post.draft",
+    operation: "command",
+    action: {
+      title: "Save local Slack draft",
+      description: "Pure local write with slack.post prefix and no external permissions",
+      kind: "operation",
+      scope: "project",
+      audiences: ["user"],
+      permissions: [],
+      subject_kinds: [],
+      effect: "local_write",
+      input_schema: emptySchema,
+    },
+  }, async () => { localWriteLikeSendExecuted += 1; return { saved: true }; });
+
+  const providerId = "7440fbb4-7b76-4e42-8747-c0aa4d78ab75";
+  fx.service.registerProvider({
+    provider: { provider_id: providerId, title: "Effect Declared Plugin", kind: "plugin" },
+    definitions: [innocentExternal.definition, mailSendPreview.definition, slackPostDraft.definition],
+    handlers: [innocentExternal.handler, mailSendPreview.handler, slackPostDraft.handler],
+  });
+
+  await fx.user.invoke(evaluationActions.samplesPut, workEvaluationSample("replay-declared-effect", { fact: "assistant.work" }));
+  fx.evaluation.registerReplayScenario("declared-effect-check", async (ctx) => {
+    await assert.rejects(
+      ctx.client.invoke(person({ project_id: "p1" }), { capability_id: "records.sync.local_looking", provider_id: providerId }, {}),
+      { code: "evaluation.replay_external_effect_blocked" },
+    );
+    // Undeclared action (unknown capability_id -> discoverOne returns undefined) MUST fail closed.
+    await assert.rejects(
+      ctx.client.invoke(person({ project_id: "p1" }), { capability_id: "undeclared.unknown.action" }, {}),
+      { code: "evaluation.replay_external_effect_blocked" },
+    );
+    const preview = await ctx.client.invoke(person({ project_id: "p1" }), { capability_id: "mail.send.preview", provider_id: providerId }, {});
+    assert.deepEqual(preview, { preview: true });
+    const draft = await ctx.client.invoke(person({ project_id: "p1" }), { capability_id: "slack.post.draft", provider_id: providerId }, {});
+    assert.deepEqual(draft, { saved: true });
+  });
+
+  const run = await fx.user.invoke(evaluationActions.runsExecute, {
+    sample_id: "replay-declared-effect",
+    execution_kind: "isolated_replay",
+    replay_scenario_id: "declared-effect-check",
+  });
+  assert.equal(externalExecuted, 0);
+  assert.equal(readLikeSendExecuted, 1);
+  assert.equal(localWriteLikeSendExecuted, 1);
+  assert.deepEqual(
+    run.replay?.blocked_external_effects,
+    [
+      { capability_id: "records.sync.local_looking", reason: "isolated_replay_blocks_external_declared_effect" },
+      { capability_id: "undeclared.unknown.action", reason: "isolated_replay_blocks_undeclared_action" },
+    ],
+  );
+});
+
 test("F-horiz-runtime-19: metrics.summarize normalizes pure-date until to end-of-day UTC and normalizes timezone offsets", async t => {
   const fx = createEvaluationFixture(t);
   fx.setNow("2026-11-26T12:00:00.000Z");

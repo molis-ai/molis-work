@@ -9,7 +9,7 @@ import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-cont
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
-import { installedArtifacts, artifactTypeDeclarations, existingPartitionPluginHost, DEMO_PROJECT_ID, HOST_CODE_OWNERS, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, molisWorkHostProjectReference, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
+import { installedArtifacts, artifactTypeDeclarationKey, artifactTypeDeclarations, existingPartitionPluginHost, DEMO_PROJECT_ID, HOST_CODE_OWNERS, LocalProjectDatabase, MolisWorkLocalHost, createPluginPlatform, molisWorkHostProjectReference, seedDemoBoard, registerHostCode } from "@molis-ai/molis-work-app-local-host";
 import { ownsDefinition } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
@@ -106,7 +106,7 @@ test("BFTC-02 BFTC-03 a project's database closed on its own leaves the shared a
         assert.deepEqual(report.failed, []);
         assert.deepEqual(report.running, [item.pluginId]);
         assert.equal(item.platform.runtime.list().find(record => record.plugin_id === item.pluginId)?.state, "running");
-        assert.equal(artifactTypeDeclarations().get(item.typeId)?.plugin_id, item.pluginId);
+        assert.equal(artifactTypeDeclarations().get(artifactTypeDeclarationKey(item.pluginId, item.typeId))?.plugin_id, item.pluginId);
         assert.equal(installedArtifacts.known().has(item.pluginId), true);
       }
       const [closed, open] = items as [typeof items[number], typeof items[number]];
@@ -114,8 +114,8 @@ test("BFTC-02 BFTC-03 a project's database closed on its own leaves the shared a
       assert.equal(closed.store.db.open, false);
       assert.equal(open.store.db.open, true);
       const declarations = artifactTypeDeclarations(); // Reads the production watch/view directory shared by both project platforms.
-      assert.equal(declarations.has(closed.typeId), false);
-      assert.equal(declarations.get(open.typeId)?.plugin_id, open.pluginId);
+      assert.equal(declarations.has(artifactTypeDeclarationKey(closed.pluginId, closed.typeId)), false);
+      assert.equal(declarations.get(artifactTypeDeclarationKey(open.pluginId, open.typeId))?.plugin_id, open.pluginId);
       assert.equal(installedArtifacts.effective().some(manifest => manifest.plugin_uuid === closed.pluginId), false);
       // Its installation is the Home's (one install table, batch 109): still known to the open project, though nothing of it is in effect there.
       assert.equal(installedArtifacts.known().has(closed.pluginId), true);

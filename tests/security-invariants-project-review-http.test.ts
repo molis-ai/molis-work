@@ -135,10 +135,16 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
   ]) {
     fixture.present(offer => ({ ...offer, request: { ...offer.request, requirements: [{
       id: "evidence-scope", version: "1", target: webReview.target, statement: "Review checked note", requires_person: true,
-      evidence: [{ target: { ...webReview.target, owner: otherOwner }, tier: "machine_checked" }],
+      evidence: [{ kind: "check", target: { ...webReview.target, owner: otherOwner }, reported_by: "agent:test", method: "checked note", verdict: "supports", gap: null }],
     }] } }));
     await assert.rejects(read("web"), { code: "actions.input_invalid" });
   }
+  // P1-31: retired tier-based ReviewEvidence payloads are rejected.
+  fixture.present(offer => ({ ...offer, request: { ...offer.request, requirements: [{
+    id: "evidence-legacy-tier", version: "1", target: webReview.target, statement: "Review checked note", requires_person: true,
+    evidence: [{ target: webReview.target, tier: "machine_checked" } as never],
+  }] } }));
+  await assert.rejects(read("web"), { code: "actions.input_invalid" });
   fixture.present();
   assert.deepEqual(await read("web"), webReview);
   assert.deepEqual((await mcp<ReviewRequest>("molis_work_v1_review_request", lookup("web"))).reference, webReview.reference);

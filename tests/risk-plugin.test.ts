@@ -6,10 +6,11 @@ import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, bindActionClient, type ActionCallContext, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability, permissionSubjectOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDatabase, PluginDatabaseTransaction, PluginSqlRow, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { RISK_PLUGIN_ID, RISK_READ, RISK_WRITE, createRiskPlugin, riskActions, riskPresentationActions, riskReviewActions, riskSearchActions, toRiskReview, type RiskRecord, type RiskReview } from "@molis-ai/molis-work-plugin-risk";
 import { SEARCH_READ_PERMISSION } from "@molis-ai/molis-work-contracts/services/search";
-import { scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
+import { SCHEDULE_PLUGIN_ID, scheduleActions } from "@molis-ai/molis-work-plugin-schedule";
 import { openSqliteConnection } from "@molis-ai/molis-work-storage";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
@@ -122,7 +123,7 @@ async function fixture(t: Parameters<typeof serveHomeRuntime>[0]) {
   const client = host.actionClient(here.reference);
   const caller: ActionCallContext = person([...RISK_WRITE], here.project_id);
   const call = <O>(definition: { capability_id: string }, input: unknown, who: ActionCallContext = caller) => client.invoke(who, ref(definition), input) as Promise<O>;
-  return { here, call, caller };
+  return { here, call, caller, client, host };
 }
 
 test("RISK-01 RISK-02 a risk is recorded, read back with its history, changed with the last save winning, and closed", { timeout: 60_000 }, async t => {
@@ -324,6 +325,7 @@ test("RISK-07 a risk's review is a one-off Schedule task about it: scheduled, mo
   assert.deepEqual(await as(riskReviewActions.cancel, { risk_id: risk.risk_id }), { risk_id: risk.risk_id, cancelled: false });
 
   const rescheduled = await as<{ review: RiskReview }>(riskReviewActions.schedule, { risk_id: risk.risk_id, at });
+  assert.equal(riskActions.setStatus.action.effect, "destructive", "closing a risk permanently deletes its Schedule review task (C-08)");
   const closed = await as<{ risk: RiskRecord; review_left?: unknown }>(riskActions.setStatus, { risk_id: risk.risk_id, status: "closed" });
   assert.equal(closed.risk.status, "closed");
   assert.equal(closed.review_left, undefined);
@@ -533,6 +535,7 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
   assert.equal(started.kind, "app");
   riskActionsMap = new Map(started.actions!.map(binding => [`${binding.capability_id}`, binding.handle]));
   assert.equal(riskReviewActions.cancel.action.effect, "destructive");
+  assert.equal(riskActions.setStatus.action.effect, "destructive");
 
   const { risk } = await harness.boundActions.invoke(riskActions.create, {
     title: "核心依赖延期",
@@ -555,4 +558,59 @@ test("RISK-07 isolated harness: cancel (destructive) and close both delegate irr
   assert.equal(closed.review_left, undefined);
   assert.deepEqual(deletedIds, [first.review.task_id, second.review.task_id], "closing a risk invokes schedule.tasks.delete@1");
   assert.equal(tasks.size, 0);
+});
+
+test("RISK-07 C-08 risk.status.set declares destructive so non-human callers cannot close risks or delete Schedule reviews without approval", { timeout: 60_000 }, async t => {
+  const { call, here, host } = await fixture(t);
+  const scheduler = person([...RISK_WRITE, "schedule:read", "schedule:write"], here.project_id);
+  const as = <O>(definition: { capability_id: string }, input: unknown) => call<O>(definition, input, scheduler);
+
+  const views = await host.inspectActions(scheduler, here.reference);
+  const statusSetView = views.find(view => view.capability_id === riskActions.setStatus.capability_id);
+  const updateView = views.find(view => view.capability_id === riskActions.update.capability_id);
+  assert.equal(statusSetView?.action.effect, "destructive", "live Host exposes risk.status.set as destructive (C-08)");
+  assert.equal(updateView?.action.effect, "local_write");
+
+  const { risk } = await as<{ risk: RiskRecord }>(riskActions.create, {
+    title: "生产证书临期",
+    statement: "到期前需轮换",
+    impact: "high",
+    likelihood: "medium",
+  });
+  const at = new Date(Date.now() + 3_600_000).toISOString();
+  const scheduled = await as<{ review: RiskReview }>(riskReviewActions.schedule, { risk_id: risk.risk_id, at });
+
+  // 1. A bare workflow caller is refused by kernel's workflowIrreversibleRefusal (C-08) and deletes neither risk status nor Schedule review.
+  const workflowCaller: ActionCallContext = { ...scheduler, audience: "workflow", principal: simulatedPrincipal("workflow") };
+  assert.equal(await code(call(riskActions.setStatus, { risk_id: risk.risk_id, status: "closed" }, workflowCaller)), "actions.unavailable");
+  assert.equal(await code(call(riskActions.setStatus, { risk_id: risk.risk_id, status: "mitigating" }, workflowCaller)), "actions.unavailable");
+  assert.equal((await as<{ risk: RiskRecord }>(riskActions.get, { risk_id: risk.risk_id })).risk.status, "open");
+  assert.equal((await as<{ state: string; review: RiskReview | null }>(riskReviewActions.get, { risk_id: risk.risk_id })).review?.task_id, scheduled.review.task_id);
+
+  // 2. UnifiedPermissionService does not silently allow destructive risk.status.set under scope_default for enabled peer plugins or assistants.
+  const scope = { kind: "partition" as const, partitionId: here.project_id };
+  const permissions = host.permissions!.service;
+  for (const principal of [
+    { kind: "plugin" as const, plugin_uuid: SCHEDULE_PLUGIN_ID },
+    { kind: "assistant" as const, conversation_id: "conv-risk-c08" },
+  ]) {
+    const subject = permissionSubjectOf(principal);
+    const caller = { principal, project_id: here.project_id };
+    assert.equal(
+      permissions.check({ scope, subject, caller, capability: capability.action(riskActions.update.capability_id), effect: updateView.action.effect }).verdict,
+      "allow",
+      `${principal.kind} gets scope_default allow for local_write risk.update`,
+    );
+    assert.equal(
+      permissions.check({ scope, subject, caller, capability: capability.action(riskActions.setStatus.capability_id), effect: statusSetView.action.effect }).verdict,
+      "prompt",
+      `${principal.kind} must ask before destructive risk.status.set (C-08)`,
+    );
+  }
+
+  // 3. Direct person caller still closes the risk and permanently deletes its Schedule review task.
+  const closed = await as<{ risk: RiskRecord; review_left?: unknown }>(riskActions.setStatus, { risk_id: risk.risk_id, status: "closed" });
+  assert.equal(closed.risk.status, "closed");
+  assert.equal(closed.review_left, undefined);
+  assert.equal(await code(as(scheduleActions.subject, { subject_id: scheduled.review.task_id })), "schedule.task_not_found");
 });

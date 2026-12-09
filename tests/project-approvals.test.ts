@@ -1555,8 +1555,8 @@ test("113 P3c C-05 C-09 C-11: Skill & Character 'who can modify' goes solely thr
         publisher: { publisher_id: "molis-home", display_name: "local" },
         ui: { display_name: "我的技能", description: "" },
         methods: [
-          { skill_id: skillId, version: 1, name: "周报", summary: "写周报", tools: [], description: "写周报时使用。", applies_to: "assistant", body: `skills/${skillId}/SKILL.md` },
-          { skill_id: otherSkillId, version: 1, name: "月报", summary: "写月报", tools: [], description: "写月报时使用。", applies_to: "assistant", body: `skills/${otherSkillId}/SKILL.md` },
+          { skill_id: skillId, name: "周报", summary: "写周报", tools: [], description: "写周报时使用。", applies_to: "assistant", body: `skills/${skillId}/SKILL.md` },
+          { skill_id: otherSkillId, name: "月报", summary: "写月报", tools: [], description: "写月报时使用。", applies_to: "assistant", body: `skills/${otherSkillId}/SKILL.md` },
         ],
       } as never,
       agentBodies: [

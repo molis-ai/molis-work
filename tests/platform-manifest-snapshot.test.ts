@@ -20,7 +20,7 @@ const code = (expected: string) => (error: unknown) => error instanceof ActionEr
 
 function probe(manifestTweak?: (manifest: PluginManifest) => void) {
   const manifest = {
-    plugin_uuid: ID, version: "1.0.0", name: "Frozen probe", kind: "app",
+    plugin_uuid: ID, name: "Frozen probe", kind: "app",
     publisher: { publisher_id: "molis" },
     entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },

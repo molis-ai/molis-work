@@ -4,11 +4,12 @@ import { openProjectVersionStores } from './project-version-stores.js';
 import type { SyncCatalogReader } from './personal-runtime-sync-authority.js';
 import {cachedSyncCatalog, projectSyncCatalog} from './project-sync-catalog.js';
 import {
-  createArtifactReplication, createProcessItemReplication, validateArtifactReplication, validateProcessItemReplication, createArtifactSyncContent,
+  createArtifactReplication, createProcessItemReplication, mergeFixedVersionExtras, splitFixedVersionBundle, createArtifactSyncContent,
+  type FixedVersionExtras,
 } from '@molis-ai/molis-work-module-artifacts';
-import { createSyncConflictState, createSyncJsonContent } from '@molis-ai/molis-work-plugin-sdk';
+import { createSyncConflictState, createSyncJsonContent, splitFields } from '@molis-ai/molis-work-plugin-sdk';
 import { defineErrorCodes, objectLink } from '@molis-ai/molis-work-contracts/platform/actions';
-import { createSqliteReplica, namespacedReplicaDatabase, ensureStorageSpace, readDatabaseSpace } from '@molis-ai/molis-work-storage';
+import { createSqliteReplica, namespacedReplicaDatabase, ensureStorageSpace, readDatabaseSpace, readReplicaExtras, writeReplicaExtras } from '@molis-ai/molis-work-storage';
 import { type SyncRegistration, syncNamespace } from '@molis-ai/molis-work-module-sync-replication';
 import { PLATFORM_SYNC_COLLECTIONS } from './platform-sync-catalog.js';
 import { LocalProjectDatabase } from './project-database.js';
@@ -85,20 +86,65 @@ function createVersionRegistration(home: string, spaceId: string, userId: string
       check(); return run(store, project);
     } finally { release(); }
   };
+  interface StoredArtifactExtras {
+    readonly envelope?: Record<string, unknown>;
+    readonly project?: Record<string, unknown>;
+    readonly artifact?: FixedVersionExtras;
+  }
+  const nonEmpty = (record: Record<string, unknown>) => Object.keys(record).length > 0 ? record : undefined;
+  const parseEnvelope = (key: string, value: unknown, id: string, requireTrimmedTitle = false) => {
+    const [projectId, , artifactId] = decode(key);
+    if (projectId !== id) throw errors.version_sync_invalid('固定版本项目不匹配');
+    const invalid = () => { throw errors.version_sync_invalid('固定版本同步内容或项目无效'); };
+    const { fields: top, rest: envelopeRest } = splitFields(value, ['project', 'artifact'], invalid);
+    if (!('project' in top) || !('artifact' in top)) invalid();
+    const { fields: proj, rest: projectRest } = splitFields(top.project, ['id', 'title'], invalid);
+    if (proj.id !== id || typeof proj.title !== 'string' || proj.title.length > 120 || (requireTrimmedTitle && !proj.title.trim())) {
+      throw errors.version_sync_invalid(requireTrimmedTitle ? '固定版本项目定位无效' : '固定版本同步内容或项目无效');
+    }
+    const context = { spaceId, projectId: id, authorize: check };
+    const { bundle, extras: artifactExtras } = splitFixedVersionBundle(top.artifact, context, library);
+    if (bundle.identity.artifact_id !== artifactId) throw errors.version_sync_invalid('固定版本身份不匹配');
+    if (!library) assertSystemMaterialsProducer(bundle as PortableProcessItem);
+    const eRest = nonEmpty(envelopeRest), pRest = nonEmpty(projectRest);
+    const storedExtras: StoredArtifactExtras | undefined = eRest || pRest || artifactExtras
+      ? { ...(eRest ? { envelope: eRest } : {}), ...(pRest ? { project: pRest } : {}), ...(artifactExtras ? { artifact: artifactExtras } : {}) }
+      : undefined;
+    return { project: { id, title: proj.title as string }, bundle, storedExtras };
+  };
+  const combineEnvelope = (project: { id: string; title: string }, bundle: ReturnType<typeof splitFixedVersionBundle>['bundle'], extras: StoredArtifactExtras | undefined) => ({
+    ...(extras?.envelope ?? {}),
+    project: { ...(extras?.project ?? {}), ...project },
+    artifact: mergeFixedVersionExtras(bundle, extras?.artifact),
+  });
   const replicaOf = (store: LocalProjectDatabase, project: NonNullable<ReturnType<typeof refreshed.get>>, id: string) => {
     const context = { spaceId, projectId: id, authorize: check };
     const events = { appendEvent: (event: Parameters<typeof store.appendEvent>[0]) => store.appendEvent(event), eventCursor: (projectId: string) => store.eventCursor(projectId) };
     const owner = library ? createArtifactReplication(store.db, context, events) : createProcessItemReplication(store.db, context, events);
-    return createSqliteReplica(namespacedReplicaDatabase(store.replicationDatabase, journal), {
+    const replicaDb = namespacedReplicaDatabase(store.replicationDatabase, journal);
+    return createSqliteReplica(replicaDb, {
       authorize: check, conflictState: createSyncConflictState, wholeJournalConflictPages: true,
-      read(key) { const [projectId, , artifactId] = decode(key); if (projectId !== id) throw errors.version_sync_invalid('固定版本项目不匹配'); const artifact = owner.read(artifactId); return artifact ? { project: { id, title: project.title }, artifact } : null; },
-      apply(key, value) {
+      read(key) {
         const [projectId, , artifactId] = decode(key);
-        const payload = value as { project?: { id?: unknown; title?: unknown }; artifact?: { identity?: { artifact_id?: unknown } } } | null;
-        if (projectId !== id || !payload || Object.keys(payload).length !== 2 || payload.project?.id !== id || typeof payload.project.title !== 'string'
-          || payload.project.title.length > 120 || Object.keys(payload.project).length !== 2 || payload.artifact?.identity?.artifact_id !== artifactId) throw errors.version_sync_invalid('固定版本同步内容或项目无效');
-        if (!library) assertSystemMaterialsProducer(validateProcessItemReplication(payload.artifact, context));
-        owner.apply(payload.artifact);
+        if (projectId !== id) throw errors.version_sync_invalid('固定版本项目不匹配');
+        const artifact = owner.read(artifactId);
+        if (!artifact) return null;
+        const extras = readReplicaExtras(replicaDb, key) as StoredArtifactExtras | undefined;
+        return combineEnvelope({ id, title: project.title }, artifact, extras);
+      },
+      readReceived(key, value) {
+        const parsed = parseEnvelope(key, value, id);
+        return combineEnvelope(parsed.project, parsed.bundle, parsed.storedExtras);
+      },
+      apply(key, value) {
+        const parsed = parseEnvelope(key, value, id);
+        owner.apply(parsed.bundle);
+        writeReplicaExtras(replicaDb, key, parsed.storedExtras as Record<string, unknown> | undefined);
+      },
+      replace(key, value) {
+        const parsed = parseEnvelope(key, value, id);
+        owner.replace(parsed.bundle);
+        writeReplicaExtras(replicaDb, key, parsed.storedExtras as Record<string, unknown> | undefined);
       },
     });
   };
@@ -124,15 +170,10 @@ function createVersionRegistration(home: string, spaceId: string, userId: string
     },
     async prepare(event) {
       check(); const [id] = decode(event.key);
-      const value = event.value as { project?: { id?: unknown; title?: unknown }; artifact?: unknown } | null;
-      if (!value?.project || value.project.id !== id || typeof value.project.title !== 'string' || !value.project.title.trim() || value.project.title.length > 120) throw errors.version_sync_invalid('固定版本项目定位无效');
-      if (Object.keys(value).length !== 2 || Object.keys(value.project).length !== 2) throw errors.version_sync_invalid('固定版本项目字段无效');
-      const validated = (library ? validateArtifactReplication : validateProcessItemReplication)(value.artifact, {spaceId,projectId:id,authorize:check});
-      if (validated.identity.artifact_id !== decode(event.key)[2]) throw errors.version_sync_invalid('固定版本身份不匹配');
-      if (!library) assertSystemMaterialsProducer(validated as PortableProcessItem);
+      const parsed = parseEnvelope(event.key, event.value, id, true);
       await withCatalog({ homeDirectory: home }, async catalog => {
         check(); if (catalog.listPartitions().some(project => project.project_id === id)) return;
-        await catalog.ensureSyncedProject({ project_id: id, display_name: value.project!.title as string, actor_id: userId }, check);
+        await catalog.ensureSyncedProject({ project_id: id, display_name: parsed.project.title, actor_id: userId }, check);
         check();
       }); check();
     },

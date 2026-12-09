@@ -103,7 +103,7 @@ test("RT-1/2 C-09 the Node adapter releases each round once, including a termina
     assert.equal(lifecycle.isSettled(), true);
     await new Promise<void>(resolve => setImmediate(resolve));
     assert.equal(listeners.size, 0, "CORE-11: lifecycle and round-facts subscriptions detach after terminal event");
-    assert.deepEqual(releases, ["lsp", "board", ["graph", type], ["surface", end], "surface-run"], type);
+    assert.deepEqual(releases, ["lsp", "board", ...(registration === "withdrawn" ? [] : [["graph", type]]), ["surface", end], "surface-run"], `${type} ${registration}`);
     // Only the round's own large output gets the retention window; the stored receipt is never set to expire, so the
     // conversation reads it back after the window as before.
     assert.deepEqual(expired, [[output]], type);

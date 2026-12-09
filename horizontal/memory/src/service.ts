@@ -1065,7 +1065,7 @@ export class MemoryService {
 
   /* ---- learning from work ---- */
 
-  worthLearning(caller: MemoryCaller, said: readonly string[]): boolean { return this.learning.worthLearning(caller, said); }
+  worthLearning(caller: MemoryCaller, said: readonly string[], options?: { readonly skipLearning?: boolean }): boolean { return this.learning.worthLearning(caller, said, options); }
   learningContext(caller: MemoryCaller) { return this.learning.context(caller); }
   learnFromWork(caller: MemoryCaller, input: Parameters<MemoryLearning["learn"]>[1]) { return this.learning.learn(caller, input); }
 

@@ -32,7 +32,8 @@ function validReceipt(receipt: unknown) {
   const { key, layer, request_id, expected_revision, change } = receipt.request;
   const values = receipt.result.values;
   if (typeof key !== "string" || !shelfPreferenceKey(key) || layer !== "personal" || typeof request_id !== "string" || !request_id
-    || typeof expected_revision !== "string" || !expected_revision || !isRecord(change) || Object.keys(change).length !== 1
+    || (expected_revision !== undefined && (typeof expected_revision !== "string" || !expected_revision))
+    || !isRecord(change) || Object.keys(change).length !== 1
     || !(Object.hasOwn(change, "set") || change.inherit === true) || !Array.isArray(values) || values.length !== 1) return false;
   const saved = values[0];
   return isRecord(saved) && saved.key === key && saved.state === "ok" && typeof saved.revision === "string"

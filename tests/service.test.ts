@@ -800,15 +800,27 @@ test("ASR an installation confirm withdrawn at the real port await neither write
   assert.equal((await item.manager.confirm({ plan_id: plan.plan_id, decision: "confirmed" })).status, "installed", "the current owner can still confirm the same unconsumed plan");
 });
 
-test("ASR withdrawal after an authorized bootstrap does not bootout or restart from the old callback", async t => {
+test("ASR withdrawal after an authorized bootstrap performs zero post-withdrawal OS transitions or file writes (C-09 A2)", async t => {
   const item = await fixture(); t.after(() => rm(item.directory, { recursive: true, force: true }));
   const plan = await item.manager.prepare("install");
   let withdrawn = false; const cancelled = new Error("service lease replaced");
-  item.setHealthCheckHook(() => { withdrawn = true; });
+  let plistBeforeWithdrawal: Awaited<ReturnType<typeof stat>> | undefined;
+  let receiptBeforeWithdrawal: Awaited<ReturnType<typeof stat>> | undefined;
+  item.setHealthCheckHook(async () => {
+    plistBeforeWithdrawal = await stat(item.manager.plistPath);
+    receiptBeforeWithdrawal = await stat(item.manager.receiptPath);
+    withdrawn = true;
+  });
   await assert.rejects(item.manager.confirm({ plan_id: plan.plan_id, decision: "confirmed" }, () => { if (withdrawn) throw cancelled; }), error => error === cancelled);
   assert.deepEqual(item.commands.filter(command => command[1] !== "print").map(command => command[1]), ["bootstrap"], "only the originally authorized OS effect ran; cancellation adds no OS compensation");
-  await assert.rejects(readFile(item.manager.plistPath), { code: "ENOENT" });
-  await assert.rejects(readFile(item.manager.receiptPath), { code: "ENOENT" });
+  // User 2026-12-08 A2 ruling (strict C-09 zero-write): files written before withdrawal stay untouched (no post-withdrawal delete/restore).
+  assert.ok(plistBeforeWithdrawal && receiptBeforeWithdrawal);
+  const plistAfter = await stat(item.manager.plistPath);
+  const receiptAfter = await stat(item.manager.receiptPath);
+  assert.equal(plistAfter.ino, plistBeforeWithdrawal.ino);
+  assert.equal(plistAfter.mtimeMs, plistBeforeWithdrawal.mtimeMs);
+  assert.equal(receiptAfter.ino, receiptBeforeWithdrawal.ino);
+  assert.equal(receiptAfter.mtimeMs, receiptBeforeWithdrawal.mtimeMs);
 });
 
 test("F-host-subsystems-w2-03 remove succeeds when the plist is already missing and only the receipt remains", async t => {

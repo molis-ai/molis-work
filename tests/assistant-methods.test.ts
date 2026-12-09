@@ -72,10 +72,10 @@ const PAGES_ID = "94020ba8-1177-4976-a21a-f2ee58b702e2";
 test("a method a Plugin offers for business work is declared with business tools only and registered with the Host by id and version while it runs", async () => {
   const declared = (methods: unknown[]) => manifestProblems(declarationManifest({ methods }));
   const when = { description: "用户要整理时使用。", applies_to: "assistant" };
-  assert.equal(declared([{ skill_id: "notes", version: 1, name: "纪要", summary: "整理纪要", tools: ["read-capability"], ...when }]), "");
+  assert.equal(declared([{ skill_id: "notes", name: "纪要", summary: "整理纪要", tools: ["read-capability"], ...when }]), "");
   // RAC-1757: the same refusal after the T-111 renames (SKILL_TOOLS, inspectSkillDeclarations).
-  assert.match(declared([{ skill_id: "edit", version: 1, name: "改代码", summary: "改文件", tools: ["edit-file"], ...when }]), /只能使用业务工具/);
-  assert.match(declared([{ skill_id: "x", version: 1, name: "无说明", summary: "", tools: ["read-capability"], ...when }]), /适用说明/);
+  assert.match(declared([{ skill_id: "edit", name: "改代码", summary: "改文件", tools: ["edit-file"], ...when }]), /只能使用业务工具/);
+  assert.match(declared([{ skill_id: "x", name: "无说明", summary: "", tools: ["read-capability"], ...when }]), /适用说明/);
   const home = await mkdtemp(join(tmpdir(), "assistant-methods-registry-"));
   try {
     const registry = homeAgentDefinitions(home);
@@ -84,13 +84,12 @@ test("a method a Plugin offers for business work is declared with business tools
     const listed = registry.methods().find(method => method.key === `${PAGES_ID}/meeting-notes`);
     assert.ok(listed, "Pages' method is registered with the Host, from its running definition");
     assert.equal(listed.source.kind, "plugin");
-    assert.deepEqual([listed.name, listed.version], ["会议纪要整理", undefined]);
+    assert.equal(listed.name, "会议纪要整理");
     // ADH-14: whether writing the page asks first is the Host's, by the action's effect; the method no longer stops for it.
     assert.equal(listed.summary, "把一段会议记录或一篇会议文档整理成结论、待办（谁、做什么、何时）和待定问题，每条注明依据；用户要时写成 Pages 文档。");
-    // The body the shared catalog reads is the one this installation registered, at its declared version.
+    // The body the shared catalog reads is the one this installation registered.
     const method = registry.installation(PAGES_ID, "pages-install")?.methods?.find(item => item.skill_id === "meeting-notes");
     assert.ok(method);
-    assert.equal(method.version, undefined);
     assert.match(method.body, /待定问题/);
     assert.match(method.body, /\n5\. 用户要写成 Pages 文档时，新建文档写入；不覆盖已有文档，除非用户明确要求。$/);
     assert.doesNotMatch(method.body, /确认/);

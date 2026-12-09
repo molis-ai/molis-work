@@ -1,10 +1,11 @@
 import { objectSchema as object, createActionDefinition, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, bindActionHandler, defineSubjectContextAction, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type EffectClass } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, defineSubjectContextAction, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type EffectClass } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { CreatedIssue, Issue, IssueCreate, IssueDelete, IssueDiscard, IssueList, IssueListResult, IssueUpdate, IssueStore } from "./store.js";
 import { IssueCaptures, type IssueDraft, type IssueCapture, type IssueNamed } from "./capture.js";
 import { ISSUE_IMAGE_BYTES, ISSUE_IMAGE_LIMIT, validateIssueImages } from "./images.js";
 import { nameIssue, type IssueNaming, type IssueNamingInput } from "./naming.js";
+import { issueError } from "./errors.js";
 
 const text = { type: "string" }, id = { type: "string", minLength: 1, maxLength: 100 }, version = { type: "integer", minimum: 1 };
 const creationToken = { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" };
@@ -57,7 +58,7 @@ export const issuesActions = {
 export const ISSUES_ACTIONS = Object.values(issuesActions);
 /** Words and screenshots being edited on a saved record, checked as a capture's are; nothing about them is kept. */
 function editing(input: IssueNamingInput): IssueNamingInput {
-  if (typeof input.description !== "string" || !input.description.trim() && !input.images?.length) throw new ActionError("actions.input_invalid", "请描述问题或添加图片");
+  if (typeof input.description !== "string" || !input.description.trim() && !input.images?.length) throw issueError("actions.input_invalid", "issues.error.describe-or-image");
   validateIssueImages([...input.images ?? []]);
   return input;
 }
@@ -73,7 +74,7 @@ export function issueActionHandlers(store: IssueStore, model?: PluginModelClient
     { ...issuesActions.list, handle: (_caller, input) => store.list(input as IssueList) },
     bindActionHandler(issuesActions.subject, (input, caller) => {
       const [issue] = store.list({ id: input.subject_id }).items;
-      if (!issue) throw new ActionError("actions.subject_unavailable", "这条问题不存在或已删除");
+      if (!issue) throw issueError("actions.subject_unavailable", "issues.error.issue-missing");
       return subjectContextPage({ subject: { kind: "issue", id: issue.id }, revision: String(issue.version),
         title: issue.title, content: issue.description, open: { surface: "issues", id: issue.id } }, input, caller);
     }),

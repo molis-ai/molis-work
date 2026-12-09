@@ -113,7 +113,7 @@ test("RAC-1663 decision 91: a page draft's words are prepared and saved whole, h
   assert.equal(saved.title, "很长的原话 " + wide(500), "the title is saved whole");
   assert.deepEqual(saved.context.page, { ...page, provenance: "client_reported" }, "the page is saved as the draft reported it");
   const refused = { draft_id: crypto.randomUUID(), description: "原话", page: { url: "/", title: wide(201) } };
-  await assert.rejects(drafts.prepare(refused, caller), { code: "actions.input_invalid", message: "记录页面格式不正确" }, "the browser-reported page title keeps its bound");
+  await assert.rejects(drafts.prepare(refused, caller), { code: "actions.input_invalid", text_key: "issues.error.page-invalid" }, "the browser-reported page title keeps its bound");
   await assert.rejects(drafts.capture({ draft_id: refused.draft_id, title: "不该保存", type: "bug" }, caller), { code: "actions.conflict" }, "a refused draft is not held");
   assert.equal(store.list({}).items.length, 1);
 });

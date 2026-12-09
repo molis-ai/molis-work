@@ -37,8 +37,8 @@ export function encodeJellyRow<K extends JellyRowKind>(kind: K, row: JellyRows[K
 export function decodeJellyRow<K extends JellyRowKind>(kind: K, row: PluginSqlRow): JellyRows[K] {
   let record: Record<string, unknown>;
   try { record = Object.fromEntries(COLUMNS[kind].map(column => [column, JSON_COLUMNS.has(column) ? JSON.parse(String(row[column])) : row[column] ?? null])); }
-  catch { throw jellyErrors.corrupt("Jelly 有一条记录无法读取，原记录已保留"); }
-  if (!hasColumns(kind, record)) throw jellyErrors.corrupt("Jelly 有一条记录无法读取，原记录已保留");
+  catch { throw jellyErrors.corrupt("jelly.error.row-unreadable", undefined, { key: "jelly.error.row-unreadable" }); }
+  if (!hasColumns(kind, record)) throw jellyErrors.corrupt("jelly.error.row-unreadable", undefined, { key: "jelly.error.row-unreadable" });
   return record;
 }
 /** The shape every row of `kind` must have. `categories` checks an entry's category; sync passes none, since a category may arrive after its entries. */
@@ -48,17 +48,17 @@ export function validateJellyRow<K extends JellyRowKind>(kind: K, row: JellyRows
   else if (kind === "series") validateJellySeries(row as JellySeries, categories ?? anyCategory);
   else if (kind === "category") {
     const category = row as JellyCategory;
-    jellyAssert(typeof category.id === "string" && category.id.length > 0 && category.id.length <= 200, "分类 ID 无效");
-    jellyAssert(typeof category.name === "string" && category.name.trim().length > 0 && category.name.length <= 100, "分类名不能为空，也不能超过 100 字");
-    jellyAssert(/^#[\da-fA-F]{6}$/.test(category.color) && Number.isSafeInteger(category.sort_index) && Number.isSafeInteger(category.revision) && category.revision >= 0, "分类颜色或排序无效");
-    jellyAssert(category.other_name === null || (typeof category.other_name === "string" && category.other_name.length <= 100), "分类名不能超过 100 字");
+    jellyAssert(typeof category.id === "string" && category.id.length > 0 && category.id.length <= 200, "jelly.error.category-id-invalid");
+    jellyAssert(typeof category.name === "string" && category.name.trim().length > 0 && category.name.length <= 100, "jelly.error.category-name-length");
+    jellyAssert(/^#[\da-fA-F]{6}$/.test(category.color) && Number.isSafeInteger(category.sort_index) && Number.isSafeInteger(category.revision) && category.revision >= 0, "jelly.error.category-style-invalid");
+    jellyAssert(category.other_name === null || (typeof category.other_name === "string" && category.other_name.length <= 100), "jelly.error.category-name-too-long");
   } else {
     const note = row as JellyNote;
-    jellyAssert(typeof note.id === "string" && note.id.length > 0 && note.id.length <= 200, "随手记 ID 无效");
-    jellyAssert(typeof note.title === "string" && typeof note.body === "string" && (note.other_title === null || typeof note.other_title === "string"), "随手记标题或正文无效");
-    jellyAssert(Array.isArray(note.body_marks) && note.body_marks.every(mark => Number.isSafeInteger(mark?.start) && mark.start >= 0 && typeof mark.text === "string"), "随手记的标记无效");
+    jellyAssert(typeof note.id === "string" && note.id.length > 0 && note.id.length <= 200, "jelly.error.note-id-invalid");
+    jellyAssert(typeof note.title === "string" && typeof note.body === "string" && (note.other_title === null || typeof note.other_title === "string"), "jelly.error.note-text-invalid");
+    jellyAssert(Array.isArray(note.body_marks) && note.body_marks.every(mark => Number.isSafeInteger(mark?.start) && mark.start >= 0 && typeof mark.text === "string"), "jelly.error.note-marks-invalid");
     if (note.day !== null) jellyDate(note.day);
-    jellyAssert(Number.isSafeInteger(note.revision) && note.revision >= 1 && Number.isFinite(Date.parse(note.created_at)) && Number.isFinite(Date.parse(note.updated_at)), "随手记版本或时间无效");
+    jellyAssert(Number.isSafeInteger(note.revision) && note.revision >= 1 && Number.isFinite(Date.parse(note.created_at)) && Number.isFinite(Date.parse(note.updated_at)), "jelly.error.note-revision-invalid");
   }
 }
 
@@ -99,9 +99,9 @@ export class JellyStore {
     if (kind === "category" && id === JELLY_UNCATEGORIZED_ID) return (this.one("category", `SELECT * FROM jelly_categories WHERE id = ?`, [id]) ?? JELLY_UNCATEGORIZED) as JellyRows[K];
     return this.one(kind, `SELECT * FROM ${JELLY_TABLES[kind]} WHERE id = ?`, [id]);
   }
-  require<K extends JellyRowKind>(kind: K, id: string, label: string): JellyRows[K] {
+  require<K extends JellyRowKind>(kind: K, id: string): JellyRows[K] {
     const row = this.get(kind, id);
-    jellyAssert(row, `${label}不存在`, jellyErrors.not_found);
+    jellyAssert(row, `jelly.error.${kind}-missing`, jellyErrors.not_found);
     return row;
   }
   categories(): JellyCategory[] {
@@ -121,7 +121,7 @@ export class JellyStore {
       const fields = cursorFields(request.cursor);
       const [singleDay, minute, date, created, id] = fields;
       jellyAssert(fields.length === 5 && typeof singleDay === "number" && typeof minute === "number" &&
-        typeof date === "string" && typeof created === "string" && typeof id === "string", "分页游标无效");
+        typeof date === "string" && typeof created === "string" && typeof id === "string", "jelly.error.cursor-invalid");
       after = [singleDay, minute, date, created, id];
     }
     const order = "(start_date = end_date), coalesce(start_time, -1), start_date, created_at, id";
@@ -168,7 +168,7 @@ export class JellyStore {
     if (filter.query?.trim()) { where.push("(instr(lower(title), ?) > 0 OR instr(lower(body), ?) > 0)"); const needle = filter.query.trim().toLowerCase(); parameters.push(needle, needle); }
     if (filter.cursor != null) {
       const fields = cursorFields(filter.cursor), [stamp, id] = fields;
-      jellyAssert(fields.length === 2 && typeof stamp === "string" && typeof id === "string", "分页游标无效");
+      jellyAssert(fields.length === 2 && typeof stamp === "string" && typeof id === "string", "jelly.error.cursor-invalid");
       where.push("(updated_at < ? OR (updated_at = ? AND id > ?))");
       parameters.push(stamp, stamp, id);
     }
@@ -186,7 +186,7 @@ export class JellyStore {
 
   insert<K extends JellyRowKind>(kind: K, row: JellyRows[K]): JellyRows[K] {
     validateJellyRow(kind, row, kind === "item" || kind === "series" ? this.categoryIds() : undefined);
-    jellyAssert(!this.db.get(`SELECT 1 FROM ${JELLY_TABLES[kind]} WHERE id = ?`, [row.id]), "这个 ID 已经有一条记录");
+    jellyAssert(!this.db.get(`SELECT 1 FROM ${JELLY_TABLES[kind]} WHERE id = ?`, [row.id]), "jelly.error.id-taken");
     const columns = COLUMNS[kind];
     this.db.run(`INSERT INTO ${JELLY_TABLES[kind]} (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`, encodeJellyRow(kind, row));
     updateJellyOverview(this.db, kind, row.id, row);
@@ -226,18 +226,18 @@ export class JellyStore {
   /** Take back a single entry just created: requires the one-time creation token and deletes only while unchanged (C-08, Decision 88 / Ruling 28 D1). */
   discardItem(id: string, creationToken: string): void {
     if (typeof creationToken !== "string" || !creationToken.trim()) {
-      throw jellyErrors.invalid("缺少有效的撤销新建凭据");
+      throw jellyErrors.invalid("jelly.error.undo-token-missing", undefined, { key: "jelly.error.undo-token-missing" });
     }
     const row = this.db.get("SELECT item_id, created_revision FROM jelly_item_creations WHERE token = ?", [creationToken]);
     if (!row || String(row.item_id) !== id) {
-      throw jellyErrors.not_found("这次新建的撤销凭据无效或已使用，没有撤销");
+      throw jellyErrors.not_found("jelly.error.undo-token-invalid", undefined, { key: "jelly.error.undo-token-invalid" });
     }
-    const before = this.require("item", id, "日程");
+    const before = this.require("item", id);
     const createdRevision = Number(row.created_revision);
-    jellyAssert(before.revision === createdRevision, `「${before.title}」新建之后改过，没有撤销；需要时请在 Jelly 里自己删除`, jellyErrors.conflict);
+    jellyAssert(before.revision === createdRevision, "jelly.error.undo-edited", jellyErrors.conflict, { title: before.title });
     const consumed = this.db.run("DELETE FROM jelly_item_creations WHERE token = ? AND item_id = ?", [creationToken, id]);
     if (consumed.changes !== 1) {
-      throw jellyErrors.not_found("这次新建的撤销凭据无效或已使用，没有撤销");
+      throw jellyErrors.not_found("jelly.error.undo-token-invalid", undefined, { key: "jelly.error.undo-token-invalid" });
     }
     this.delete("item", before.id, createdRevision);
   }
@@ -250,7 +250,7 @@ export class JellyStore {
   /** The row is gone or moved on: say which, and its revision now, so the page can reload that one row. */
   conflict(kind: JellyRowKind, id: string): never {
     const current = this.db.get(`SELECT revision FROM ${JELLY_TABLES[kind]} WHERE id = ?`, [id]);
-    if (!current) throw jellyErrors.not_found("这一条已经不在了，可能在别处删除了");
-    throw jellyErrors.conflict("这一条在别处改过，请重新载入这一条后再改", { id, revision: Number(current.revision) });
+    if (!current) throw jellyErrors.not_found("jelly.error.entry-gone-elsewhere", undefined, { key: "jelly.error.entry-gone-elsewhere" });
+    throw jellyErrors.conflict("jelly.error.entry-changed-elsewhere", { id, revision: Number(current.revision) }, { key: "jelly.error.entry-changed-elsewhere" });
   }
 }

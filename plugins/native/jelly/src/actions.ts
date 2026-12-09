@@ -104,7 +104,7 @@ export function createJellyActionHandlers(stores: JellyStores, ui: JellyRefreshU
       const id = input.id.split("@")[0]!;
       const item = store.get("item", id); if (item) return { item };
       const series = store.get("series", id); if (series) return { series };
-      throw jellyErrors.not_found("日程不存在");
+      throw jellyErrors.not_found("jelly.error.item-missing", undefined, { key: "jelly.error.item-missing" });
     })),
     bindActionHandler(jellyActions.noteDays, input => {
       assertJellyDateRange(input.start, input.end);
@@ -116,7 +116,7 @@ export function createJellyActionHandlers(stores: JellyStores, ui: JellyRefreshU
         id: note.id, title: note.title, day: note.day, revision: note.revision, updated_at: note.updated_at, excerpt: excerpt(note.body),
       })) };
     })),
-    bindActionHandler(jellyActions.note, input => stores.read(store => ({ note: store.require("note", input.id, "随手记") }))),
+    bindActionHandler(jellyActions.note, input => stores.read(store => ({ note: store.require("note", input.id) }))),
 
     bindActionHandler(jellyActions.createItem, ({ item: input }, caller) => write(caller, (store, now) => {
       const item = store.insert("item", {
@@ -127,7 +127,7 @@ export function createJellyActionHandlers(stores: JellyStores, ui: JellyRefreshU
       return { item, creation_token: store.keepItemCreation(item) };
     })),
     bindActionHandler(jellyActions.updateItem, (input, caller) => write(caller, (store, now) => {
-      const before = store.require("item", input.id, "日程");
+      const before = store.require("item", input.id);
       const { completed, ...patch } = input.patch;
       const item: JellyItem = { ...before, ...patch, ...schedule(before, patch), title: (patch.title ?? before.title).trim(),
         completed_at: completed === undefined ? before.completed_at : completed ? before.completed_at ?? now : null, revision: before.revision + 1, updated_at: now };
@@ -138,7 +138,7 @@ export function createJellyActionHandlers(stores: JellyStores, ui: JellyRefreshU
       return { ok: true as const };
     })),
     bindActionHandler(jellyActions.deleteItem, (input, caller) => write(caller, store => {
-      const before = store.require("item", input.id, "日程");
+      const before = store.require("item", input.id);
       store.delete("item", before.id, before.revision);
       return { restore: { items: [before] } };
     })),
@@ -148,12 +148,12 @@ export function createJellyActionHandlers(stores: JellyStores, ui: JellyRefreshU
       weekdays: [...input.weekdays], until: input.until ?? null, exceptions: {}, completions: {}, revision: 1, created_at: now, updated_at: now,
     }) }))),
     bindActionHandler(jellyActions.updateSeries, (input, caller) => write(caller, (store, now) => {
-      const before = store.require("series", input.id, "重复日程");
+      const before = store.require("series", input.id);
       const change = changeJellySeries(before, input.original_date, input.scope, input.patch, now, randomUUID());
       if (change.series) store.replace("series", change.series, before.revision); else store.delete("series", before.id, before.revision);
       if (change.created) store.insert("series", change.created);
       const series = change.created ?? change.series;
-      jellyAssert(series, "这次修改没有留下重复日程");
+      jellyAssert(series, "jelly.error.series-gone");
       return { series, ended: change.created ? change.series : null };
     }).then(result => {
       const subjects = [{ kind: JELLY_ITEM_SUBJECT_KIND, id: input.id }];
@@ -162,7 +162,7 @@ export function createJellyActionHandlers(stores: JellyStores, ui: JellyRefreshU
       return result;
     })),
     bindActionHandler(jellyActions.deleteSeries, (input, caller) => write(caller, (store, now) => {
-      const before = store.require("series", input.id, "重复日程");
+      const before = store.require("series", input.id);
       const change = changeJellySeries(before, input.original_date, input.scope, null, now, randomUUID());
       if (change.series) store.replace("series", change.series, before.revision); else store.delete("series", before.id, before.revision);
       return { series: change.series, restore: { series: [before], ...(change.series ? { modified: [undoGuard("series", change.series)] } : {}) } };
@@ -170,20 +170,20 @@ export function createJellyActionHandlers(stores: JellyStores, ui: JellyRefreshU
     bindActionHandler(jellyActions.saveCategory, (input, caller) => write(caller, store => {
       const categories = store.categories(), before = input.id ? categories.find(category => category.id === input.id) : undefined;
       const name = input.name?.trim();
-      jellyAssert(!name || !categories.some(category => category.id !== input.id && category.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase()), "已经有同名的分类");
+      jellyAssert(!name || !categories.some(category => category.id !== input.id && category.name.trim().toLocaleLowerCase() === name.toLocaleLowerCase()), "jelly.error.category-name-taken");
       if (!before) {
-        jellyAssert(name, "新分类要有名字"); jellyAssert(!input.read_revision, "分类不存在", jellyErrors.not_found);
+        jellyAssert(name, "jelly.error.category-name-required"); jellyAssert(!input.read_revision, "jelly.error.category-missing", jellyErrors.not_found);
         return { category: store.insert("category", { id: input.id ?? randomUUID(), name, color: input.color ?? "#6A8D73", sort_index: input.sort_index ?? categories.length, revision: 1, other_name: null }) };
       }
-      jellyAssert(before.id !== JELLY_UNCATEGORIZED_ID || name === undefined, "「未分类」不能改名");
+      jellyAssert(before.id !== JELLY_UNCATEGORIZED_ID || name === undefined, "jelly.error.uncategorized-rename");
       const stale = input.read_revision !== undefined && input.read_revision !== before.revision;
       const named = name === undefined ? { text: before.name, other: before.other_name }
         : stale ? mergeLine({ base: input.read_name?.trim(), mine: name, theirs: before.name }) : { text: name, other: null };
       return { category: store.replace("category", { ...before, name: named.text, other_name: named.other, color: input.color ?? before.color, sort_index: input.sort_index ?? before.sort_index, revision: before.revision + 1 }, before.revision) };
     })),
     bindActionHandler(jellyActions.deleteCategory, (input, caller) => write(caller, (store, now) => {
-      jellyAssert(input.id !== JELLY_UNCATEGORIZED_ID, "「未分类」不能删除");
-      const before = store.require("category", input.id, "分类");
+      jellyAssert(input.id !== JELLY_UNCATEGORIZED_ID, "jelly.error.uncategorized-delete");
+      const before = store.require("category", input.id);
       const items = store.itemsInCategory(before.id);
       const series = store.seriesInCategory(before.id).filter(value =>
         value.category_id === before.id || Object.values(value.exceptions).some(exception => exception.patch?.category_id === before.id));
@@ -202,7 +202,7 @@ export function createJellyActionHandlers(stores: JellyStores, ui: JellyRefreshU
     bindActionHandler(jellyActions.saveNote, (input, caller) => write(caller, (store, now) => {
       const before = input.id ? store.get("note", input.id) : null;
       if (!before) {
-        jellyAssert(!input.read_revision, "这篇随手记已经不在了，可能在别处删除了", jellyErrors.not_found);
+        jellyAssert(!input.read_revision, "jelly.error.note-gone-elsewhere", jellyErrors.not_found);
         return { note: store.insert("note", { id: input.id ?? randomUUID(), title: input.title ?? "", body: input.body ?? "", day: input.day ?? null, revision: 1, created_at: now, updated_at: now, other_title: null, body_marks: [] }) };
       }
       // A save on an older read merges what another writer changed since (roadmap item 75); the read and this write share one
@@ -216,7 +216,7 @@ export function createJellyActionHandlers(stores: JellyStores, ui: JellyRefreshU
         day: input.day !== undefined ? input.day : before.day, revision: before.revision + 1, updated_at: now }, before.revision) };
     })),
     bindActionHandler(jellyActions.deleteNote, (input, caller) => write(caller, store => {
-      const before = store.require("note", input.id, "随手记");
+      const before = store.require("note", input.id);
       store.delete("note", before.id, before.revision);
       return { restore: { notes: [before] } };
     })),

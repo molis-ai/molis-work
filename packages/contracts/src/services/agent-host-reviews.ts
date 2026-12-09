@@ -238,7 +238,7 @@ export interface AgentReviewRecoveryView {
 
 export interface AgentReviewRecoveryInput {
   review_id: string;
-  action: "refresh" | "not-happened";
+  action: "refresh" | "not-happened" | "undo";
   actor_id: string;
   revision?: string;
   reason?: string;

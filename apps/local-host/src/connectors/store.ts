@@ -927,12 +927,15 @@ export function connectorBindingUseId(home: string, connectionId: string, bindin
   return id;
 }
 
+/** Why a request still in flight was stopped: its connection changed under it (reauthorization, disconnect). Callers tell it by its code. */
+export const connectorRequestErrors = defineErrorCodes("connector.request", { changed: "conflict" });
+
 /** Reauthorization and disconnect invalidate work already using that connection. */
 export function invalidateConnectorRequests(home: string, id: string): void {
   const name = connectorHomeKey(home), slots = boundUses.get(name);
   if (slots) for (const [slot, use] of slots) if (use.connectionId === id) slots.delete(slot);
   for (const listener of listeners.get(name) ?? []) listener(id);
-  for (const controller of requests.get(key(home, id))?.keys() ?? []) controller.abort(new Error("连接已改变，请重新执行"));
+  for (const controller of requests.get(key(home, id))?.keys() ?? []) controller.abort(connectorRequestErrors.changed("连接已改变，请重新执行"));
 }
 
 /** A binding change permanently cancels only requests using that exact slot, including A→B→A. */

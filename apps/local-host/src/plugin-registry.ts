@@ -94,26 +94,17 @@ export function builtinPluginByProjectKey(projectKey: ProjectPluginId): PluginRe
 export const BUILTIN_PLUGIN_IDS: readonly ProjectPluginId[] = PLATFORM_PLUGIN_REGISTRATIONS.map(entry => entry.project_plugin_id);
 
 /**
- * The plugins whose actions and routes a project may reach: what it enabled and the plugins those declare embedded. No installation or
- * grant mutation.
+ * The plugins whose actions and routes a project may reach: strictly those enabled in the partition (`S-72`).
+ * No installation or grant mutation.
  */
 export function availableProjectPluginIds(
   shown: readonly string[], catalog: readonly PluginRegistration[] = PLATFORM_PLUGIN_REGISTRATIONS,
 ): ReadonlySet<string> {
   const builtin = catalog === PLATFORM_PLUGIN_REGISTRATIONS;
   const projectKeys = builtin ? byProjectKey : new Map(catalog.map(entry => [entry.project_plugin_id, entry]));
-  const manifestIds = builtin ? byManifestId : new Map(catalog.map(entry => [entry.manifest.plugin_uuid, entry]));
   const available = new Set<string>();
-  const pending = [...shown];
-  while (pending.length) {
-    const id = pending.pop()!;
-    const entry = projectKeys.get(id);
-    if (!entry || available.has(id)) continue;
-    available.add(id);
-    for (const dependency of entry.manifest.ui.embedded_plugins ?? []) {
-      const embedded = manifestIds.get(dependency);
-      if (embedded) pending.push(embedded.project_plugin_id);
-    }
+  for (const id of shown) {
+    if (projectKeys.has(id)) available.add(id);
   }
   return available;
 }

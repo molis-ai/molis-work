@@ -138,7 +138,8 @@ export function sceneOnboarding(request: UiRequest, readStream: typeof readEvent
       draft = (await request<BlueprintDraftResult>(api + "draft?id=" + encodeURIComponent(draftId))).draft; chooseTarget(draft); return;
     }
     if (adoptionId || previewId) { watch((adoptionId ?? previewId)!, adoptionId ? "adoption" : "preview"); return; }
-    page.library(await request<BlueprintLibraryResult>(api + "library"));
+    page.library(await request<BlueprintLibraryResult>(api + "library"),
+      (list, cursor) => request<BlueprintLibraryResult>(api + "library?" + new URLSearchParams({ [list + "_cursor"]: cursor })));
   }
   function restoreReview(savedPreview: BlueprintAdoptionPreviewResult, current: BlueprintDraftResult["draft"]) {
     preview = savedPreview; target = preview.target; draft = current;

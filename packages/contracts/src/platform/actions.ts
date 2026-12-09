@@ -743,7 +743,7 @@ export interface ActionSceneHandlerBinding {
   readonly version: number;
   bindings(context: ActionCallContext): readonly ActionSceneBinding[] | Promise<readonly ActionSceneBinding[]>;
   targets?(context: ActionCallContext): readonly ActionSceneTargetDefinition[] | Promise<readonly ActionSceneTargetDefinition[]>;
-  /** Must write through the authoritative owner; when options are supplied, atomically reject a stale expected_revision. */
+  /** Must write through the authoritative owner; when options are supplied, expected_revision guards the Kernel's intra-request read-to-write TOCTOU window (D6). */
   bind(context: ActionSceneExecutionContext, binding: ActionSceneBinding, options?: ActionSceneConfigureOptions): void | Promise<void>;
   prepare?(context: ActionCallContext, event: unknown): { input: unknown; state?: unknown } | Promise<{ input: unknown; state?: unknown }>;
   consume(context: ActionSceneExecutionContext, input: unknown, result: unknown, execution: { binding: ActionSceneBinding; state?: unknown }): unknown | Promise<unknown>;

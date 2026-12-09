@@ -1,6 +1,6 @@
 # 任务板重构：上游给与粒度无关的能力，Work 按对话用
 
-状态：用户已确认（2026-12-01 夜），执行中。属于第 113 批（[总规范 §5.9](../slimming-and-unified-permissions/spec.md) 第 24、27、28、29、30 条）；上游要改的部分必须在换包前合入，Work 的主体与换包同一刻落。文中的「你」指用户。
+状态：第 113 批主干交付已完成（2026-12-08 核对：上游 T1–T6 与 Work 侧每对话任务板 / 项目常驻板已随 `113` 换包落地；后续 Goal×TaskBoard 与长程协作演进归 [`62`](../post-anticorruption-roadmap/reference/batches/62.md)／[`115`](../post-anticorruption-roadmap/reference/batches/115.md) 批）。原记录：用户已确认（2026-12-01 夜），属于第 113 批（[总规范 §5.9](../slimming-and-unified-permissions/spec.md) 第 24、27、28、29、30 条）。文中的「你」指用户。
 
 验收编号：见第 10 节（TB-01 ～ TB-10）。
 

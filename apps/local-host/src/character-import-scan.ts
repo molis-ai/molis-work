@@ -150,7 +150,7 @@ export class CharacterScan {
     const incomplete = this.warnings.length !== beforeWarnings;
     this.skills.push({ id: `${this.runtime}:${target}`, path, name: (field("name") || basename(path)).slice(0, 200),
       description: (field("description") || "").slice(0, 8000), files,
-      compatibility: native || incomplete ? "native-only" : "portable",
+      compatibility: native || incomplete ? "native-only" : "portable", ...(incomplete ? { incomplete: true as const } : {}),
       ...(native || incomplete ? { reason: incomplete ? "部分资源未读取，详见发现警告；使用前需在原生环境核对。" : "包含脚本、二进制资源或原生工具依赖，内置模式不能等价运行。" } : {}) });
   }
 

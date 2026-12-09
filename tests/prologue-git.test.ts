@@ -55,7 +55,11 @@ class StoredGitReviewPorts implements GitReviewPorts {
   }
   async saveReconciliation(key: string, value: NonNullable<StoredDecision["reconciliation"]>) {
     const decision = this.decisions.get(key); assert.ok(decision);
-    this.decisions.set(key, { ...decision, reconciliation: value });
+    this.decisions.set(key, { ...decision, reconciliation: value, reconciliation_undone: undefined });
+  }
+  async undoReconciliation(key: string, value: { actor_id: string; at: string }) {
+    const decision = this.decisions.get(key); assert.ok(decision);
+    this.decisions.set(key, { ...decision, reconciliation: undefined, reconciliation_undone: value });
   }
   async readDecision(key: string) {
     this.reads++;

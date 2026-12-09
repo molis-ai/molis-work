@@ -1088,6 +1088,16 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     if (!options?.restored) this.#notifySettlement(row);
   }
 
+  /** SUP-04: undo a manual not-happened closure, returning the review to uncertain state without replaying the effect. */
+  reopenReconciliation(reviewId: string, reason: string, options?: { restored?: boolean }): void {
+    const row = this.#rows.get(reviewId);
+    if (!row || row.receipt.status !== "approved" || row.receipt.effect_settled || !row.receipt.reconciliation) return;
+    delete row.receipt.reconciliation;
+    row.receipt.effect_error = null;
+    row.receipt.effect_uncertain = reason;
+    if (!options?.restored) this.#notifySettlement(row);
+  }
+
   /** Withdraw everything still pending for one run, e.g. when the user stops it. */
   cancelPending(runId: string, reason = "已取消"): number {
     let cancelled = 0;

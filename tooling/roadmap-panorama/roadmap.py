@@ -18,6 +18,33 @@ def clean(text):
     return text.replace('**', '').strip()
 
 
+def external_receipts(reference, sha):
+    """Index the roadmap's reviewed external conditions by delivery anchor and contract."""
+    path = reference / 'external-prerequisites.md'
+    receipts = {}
+    if not path.exists():
+        return receipts
+    for line_no, line in enumerate(path.read_text().splitlines(), 1):
+        if not line.startswith('|') or line.startswith(('| 交付项 |', '| ---')):
+            continue
+        cells = [cell.strip() for cell in line.strip().strip('|').split('|')]
+        if len(cells) != 5:
+            raise ValueError(f'{path}:{line_no} 外部前置核对行应有五列')
+        delivery, contract, status, summary, sources = cells
+        mark = re.match(r'^<a id="([a-z0-9-]+)"></a>', delivery)
+        target = LINK.fullmatch(delivery[mark.end():] if mark else delivery)
+        anchor = re.fullmatch(r'batches/[^/#]+\.md#([a-z0-9-]+-item-[a-z0-9-]+)', target[2]) if target else None
+        if not anchor or not contract or status not in {'已合入', '待合入', '待核实'} or not summary or not LINK.search(sources):
+            raise ValueError(f'{path}:{line_no} 请核对交付锚点、前置、状态、结论和来源')
+        key = (anchor[1], contract)
+        if key in receipts:
+            raise ValueError(f'{path}:{line_no} 重复的前置记录 {key}')
+        fragment = '#'+mark[1] if mark else f'?plain=1#L{line_no}'
+        receipts[key] = dict(contract=contract, status=status, summary=summary,
+                             url=f'https://github.com/molis-ai/molis-work/blob/{sha}/specs/post-anticorruption-roadmap/reference/{path.name}'+fragment)
+    return receipts
+
+
 def fingerprint(value):
     return hashlib.sha256(value.encode()).hexdigest()[:16]
 
@@ -156,7 +183,7 @@ class Unresolved(ValueError):
     pass
 
 
-def parse_prereq(raw, b, anchors, by_batch, common='', moved=()):
+def parse_prereq(raw, b, anchors, by_batch, common='', moved=(), external=()):
     """Only consume a complete list. Never scrape positive edges from arbitrary prose."""
     raw = raw.strip().rstrip('。').replace('**','').replace('`','')
     if raw in ('无','无前置','无批次前置','可独立实施与验收'):
@@ -172,6 +199,8 @@ def parse_prereq(raw, b, anchors, by_batch, common='', moved=()):
     edges = []
     for part in re.split(r'\s*(?:、|，|,|；|;|\s+和\s+)\s*', raw):
         part = part.strip()
+        if part in external:
+            continue  # The current delivery tracks this named condition separately.
         if part in USES_COMMON:
             if not common:
                 raise Unresolved('缺少适用的共同前置')
@@ -264,6 +293,7 @@ def resolve_nodes(batches, nodes, review, moved, cross_changed):
         b, legacy = n['b'], n['legacy']
         batch = batches[b]
         items = [i for i in batch['items'] if i['id'] in n['members']]
+        external = {r['contract'] for item in items for r in item.get('externalPrereqs', ())}
         exceptions = review['exceptions']
         approved = u in exceptions and exceptions[u] == source_key(n, batch, u in moved)
         notes = []
@@ -306,7 +336,7 @@ def resolve_nodes(batches, nodes, review, moved, cross_changed):
                     if set(ds) == set(legacy):
                         ds = list(legacy)
                 else:
-                    ds = parse_prereq(raw,b,anchors,by_batch,batch['_common'],moved)
+                    ds = parse_prereq(raw,b,anchors,by_batch,batch['_common'],moved,external)
                     if set(ds) == set(legacy):
                         ds = list(legacy)
             except Unresolved:
@@ -322,7 +352,7 @@ def resolve_nodes(batches, nodes, review, moved, cross_changed):
         if changes or gate_changed:
             # Hide superseded curated edges. Show only the current row's independent claims.
             try:
-                ds = parse_prereq(items[0]['_raw'],b,anchors,by_batch,batch['_common'],moved) if len(items)==1 else []
+                ds = parse_prereq(items[0]['_raw'],b,anchors,by_batch,batch['_common'],moved,external) if len(items)==1 else []
             except Unresolved:
                 ds = []
         if any(d.lstrip('~?^').rstrip('*') not in nodes for d in ds):
@@ -332,7 +362,7 @@ def resolve_nodes(batches, nodes, review, moved, cross_changed):
             # A new batch can declare an unconditional common hard/soft list once.
             n['deps'] = list(dict.fromkeys(n['deps']+parse_prereq(batch['_common'], b, anchors, by_batch, moved=moved)))
         if notes:
-            n['review'] = '。'.join(notes)
+            n['review'] = '。'.join(filter(None, [n.get('review'), *notes]))
 
 
 def cross_sections(text):

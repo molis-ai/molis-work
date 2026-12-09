@@ -99,6 +99,24 @@ class RoadmapSync(unittest.TestCase):
         self.assertEqual(final['deps'],[])
         self.assertIn('关口',final['dependencyReview'])
 
+    def test_external_receipt_follows_the_named_delivery_and_current_requirement(self):
+        self.batch('201', [('1', 'W0-P'), ('2', '无')])
+        self.assertIn('dependencyReview', self.build()['201.1'])
+        record = '| [201-1](batches/201.md#batch-201-item-1) | W0-P | 待合入 | 缺共享归档入口 | [合同](dependencies.md) |\n'
+        audit = self.source/'external-prerequisites.md'
+        audit.write_text(record)
+        for state in ('待合入', '已合入'):
+            audit.write_text(record.replace('待合入', state))
+            self.assertNotIn('dependencyReview', self.build()['201.1'])
+            first, other = json.loads(self.out.read_text())['batches']['201']['items']
+            receipt, = first['externalPrereqs']
+            self.assertEqual((receipt['contract'], receipt['status']), ('W0-P', state))
+            self.assertIn('abcdef/', receipt['url'])
+            self.assertNotIn('externalPrereqs', other)
+        self.batch('201', [('1', '无'), ('2', 'W0-P')])
+        self.assertIn('dependencyReview', self.build()['201.2'])
+        self.assertFalse(any(i.get('externalPrereqs') for i in json.loads(self.out.read_text())['batches']['201']['items']))
+
     def test_cross_batch_prose_change_is_scoped_across_old_new_targets_and_formatting(self):
         original='<a id="sequence"></a>\n\n| **201** | 等 202-1 |\n'
         (self.source/'dependencies.md').write_text(original)

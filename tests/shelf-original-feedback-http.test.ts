@@ -124,6 +124,8 @@ test("P1-11 / data-13 Shelf async POST /jobs returns own job_id immediately, can
   const actions = directShelfActions(shelfStorePorts(() => shelf, () => ({ available: false, code: "actions.connection_required", reason: "none" })));
   const retainedDisposes: number[] = [];
   const execution = {
+    beforeEffect: async () => {},
+    assert_authority_current: () => {},
     retainBackgroundAuthority: () => {
       const slot = retainedDisposes.length;
       retainedDisposes.push(0);

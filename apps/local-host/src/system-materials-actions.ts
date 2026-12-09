@@ -264,8 +264,8 @@ function materialsReader({ projectId, ports, cursors, folders, read }: Materials
   return { readRef, pinned };
 }
 
-/** A tree walk stops here: the side panel lists what a person browses, not a whole dependency cache. */
-const LIST_MAX_FILES = 2000, LIST_MAX_DEPTH = 8;
+/** [L5] Recursion safety cap against extreme nested directory trees; any skipped branch is surfaced via `omitted`. */
+const LIST_L5_MAX_DEPTH = 64;
 const SKIPPED = new Set<string>(WORKSPACE_SKIPPED_FOLDERS);
 const MEDIA: Record<string, string> = { md: "text/markdown", markdown: "text/markdown", txt: "text/plain", json: "application/json", ts: "text/typescript", tsx: "text/typescript",
   js: "text/javascript", mjs: "text/javascript", css: "text/css", html: "text/html", yml: "application/yaml", yaml: "application/yaml", py: "text/x-python",
@@ -284,12 +284,17 @@ function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
   return [
     bindActionHandler(materialsFileSource.entries, async (input, caller) => {
       const call = nested(caller, materialsFileSource.entries), files: FileEntry[] = [];
+      let omitted = 0;
       const walk = async (folder: ProjectDirectory, dir: readonly string[], depth: number): Promise<void> => {
-        const result = files.length < LIST_MAX_FILES ? await read(call, folder.workspace_id, dir, "directory") : null;
+        const result = await read(call, folder.workspace_id, dir, "directory");
         if (result?.outcome !== "directory") return;
         for (const entry of result.entries) {
-          if (files.length >= LIST_MAX_FILES) return;
-          if (entry.kind === "directory") { if (depth < LIST_MAX_DEPTH && !SKIPPED.has(entry.name) && !entry.name.startsWith(".")) await walk(folder, entry.path, depth + 1); continue; }
+          if (entry.kind === "directory") {
+            if (SKIPPED.has(entry.name) || entry.name.startsWith(".")) continue;
+            if (depth < LIST_L5_MAX_DEPTH) await walk(folder, entry.path, depth + 1);
+            else omitted++;
+            continue;
+          }
           if (entry.kind !== "file") continue;
           const id = workspaceFileSubjectId(folder.workspace_id, entry.path);
           files.push({ subject: { kind: WORKSPACE_FILE_SUBJECT_KIND, id }, revision: id, title: entry.name, folder: [folder.display_name, ...entry.path.slice(0, -1)],
@@ -297,7 +302,8 @@ function materialsFiles({ ports, nested, folders, read }: MaterialsCore) {
         }
       };
       for (const folder of (await folders(call)).directories) await walk(folder, [], 0);
-      return fileEntriesPage(files, input, pageCaller(caller));
+      const page = fileEntriesPage(files, input, pageCaller(caller));
+      return omitted > 0 ? { ...page, omitted } : page;
     }),
     bindActionHandler(materialsFileSource.content, async (input, caller) => {
       const call = nested(caller, materialsFileSource.content);

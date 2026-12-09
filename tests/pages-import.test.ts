@@ -259,3 +259,22 @@ test("W5-01-PAGES-03 Pages on the Runtime: only the two import routes accept bod
     assert.equal(persisted.list()[0].title, prepared.documents[0].title);
   } finally { persisted.close(); }
 });
+
+test("P1-10: pages store importDocuments aligns with schema maxItems (1000) and imports 101 documents cleanly", async () => {
+  await withHome(async (home) => {
+    const store = openPagesStore(home, PROJECT);
+    try {
+      const documents = Array.from({ length: 101 }, (_, index) => ({
+        title: `批量文档 ${index + 1}`,
+        body: bodyOf(`正文 ${index + 1}`),
+      }));
+      const imported = store.importDocuments({
+        request_id: randomUUID(),
+        request_hash: "a".repeat(64),
+        documents,
+      });
+      assert.equal(imported.length, 101);
+      assert.equal(store.list().length, 101);
+    } finally { store.close(); }
+  });
+});

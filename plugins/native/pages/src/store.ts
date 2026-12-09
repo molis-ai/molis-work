@@ -60,6 +60,8 @@ const IMPORT_REPLAY: PagesReplay = { changed: "这次导入的文件、选择或
  * The Pages library of one partition (`databases.partition`): `<partition root>/libraries/<plugin_uuid>.db`, that partition's documents and
  * nothing else, so no row names its project. `partition` is the instance's own partition, which the Host gave it; records say it.
  */
+export const PAGES_IMPORT_MAX_DOCUMENTS = 1000;
+
 export class PagesStore extends PagesGenerationStore {
   readonly comments: PagesComments;
   /**
@@ -158,7 +160,7 @@ export class PagesStore extends PagesGenerationStore {
 
   /** Create a selected batch once; a retry returns current records without overwriting edits. */
   importDocuments(input: PagesImportDocumentsInput): PagesRecord[] {
-    if (!input.documents.length || input.documents.length > 100) throw pagesErrors.invalid("请选择 1 到 100 篇文档");
+    if (!input.documents.length || input.documents.length > PAGES_IMPORT_MAX_DOCUMENTS) throw pagesErrors.invalid(`请选择 1 到 ${PAGES_IMPORT_MAX_DOCUMENTS} 篇文档`);
     return this.atomically(() => {
       const prior = this.db.get("SELECT request_hash, document_ids_json FROM page_imports WHERE request_id = ?", [input.request_id]);
       if (prior) {

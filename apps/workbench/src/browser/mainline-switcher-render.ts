@@ -145,7 +145,7 @@ export function renderMainlineSwitcherShell(state: SwitcherRenderState): string 
   const chips = renderMainlineSourceChips(state);
   const createBox = `<div class="ml-create-box" data-ml-create-box>`
     + `<form class="ml-create-form" data-ml-create-form>`
-    + `<input class="mw-input ml-create-input" type="text" data-mainline-create-input maxlength="200" placeholder="${e(uiText.text("workbench.mainline.new-item-placeholder"))}" aria-label="${e(uiText.text("workbench.mainline.new-item"))}" autocomplete="off">`
+    + `<input class="mw-input ml-create-input" type="text" data-mainline-create-input placeholder="${e(uiText.text("workbench.mainline.new-item-placeholder"))}" aria-label="${e(uiText.text("workbench.mainline.new-item"))}" autocomplete="off">`
     + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.create"), attrs: { type: "submit", "data-ml-create-submit": "" } })
     + `</form><div class="ml-source-chips" data-ml-source-chips${chips ? "" : " hidden"}>${chips}</div></div>`;
   const foot = `<div class="ml-foot-links">`

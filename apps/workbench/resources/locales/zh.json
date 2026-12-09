@@ -6906,7 +6906,6 @@
     "workbench.assistant-side-context.marked-value": "{value}{mark}",
     "workbench.assistant-side-context.open-named": "打开：{title}",
     "workbench.assistant-side-context.preview-named": "预览：{name}",
-    "workbench.assistant-side-context.selection-named": "选中的内容：{text}",
     "workbench.assistant-side-kit.action-named": "{label}：{name}",
     "workbench.assistant-side-kit.moved-named": "已移到「{title}」",
     "workbench.assistant-side-path.acceptance-named": "验收：{value}",

@@ -3,7 +3,7 @@ import { SIDE_PANE_FACTORY } from "../../side-panel.js";
 import { platformSearchRows } from "../../search-rows.js";
 import { pluginSurfaceAliases } from "../../plugin-catalog.js";
 import { readClientPluginDirectory, readClientPluginTitles } from "../../plugin-directory.js";
-import { matchesMimePattern, normalizeFileExtension } from "../../file-handlers.js";
+import { dispatchFileHandler, matchFileHandlers, matchesMimePattern, normalizeFileExtension } from "../../file-handlers.js";
 import { createTabWorkspaceOps, isLoosePluginTab, settlePluginTabs, withLayout, withPluginGroups, withSidePane } from "../../tab-workspace-ops.js";
 import { PLUGIN_TAB_GROUPS_FACTORY } from "./plugin-tab-groups.js";
 import { OPENED_PLUGIN_RECORD_SCRIPT } from "./plugin-open-record.js";
@@ -673,7 +673,14 @@ ${TAB_WORKSPACE_DRAG_PART}
     });
     surface.addEventListener("dragend", finishDrag); surface.addEventListener("dragleave", () => { const depth = Math.max(0, (dragDepths.get(surface) || 0) - 1); dragDepths.set(surface, depth); if (dragTab && depth === 0) { root.querySelectorAll("[data-drop-preview]").forEach((node) => node.removeAttribute("data-drop-preview")); paintDropPreview({ paneId: dragTab.paneId, beforeId: dragTab.homeBeforeId }, false); } }); // off every tab surface a drop does nothing, so the preview is the tab back where it was
     surface.addEventListener("dragover", (event) => {
-      if (!dragTab) return; event.preventDefault();
+      if (!dragTab) {
+        if (!embedded && !event.defaultPrevented && event.dataTransfer?.types && [...event.dataTransfer.types].includes("Files")) {
+          event.preventDefault();
+          event.dataTransfer.dropEffect = "copy";
+        }
+        return;
+      }
+      event.preventDefault();
       const copy = isCopyDrop(event);
       if (event.dataTransfer) event.dataTransfer.dropEffect = copy ? "copy" : "move";
       const target = dropTarget(event, surface);
@@ -682,7 +689,14 @@ ${TAB_WORKSPACE_DRAG_PART}
       paintDropPreview(target, copy);
     });
     surface.addEventListener("drop", (event) => {
-      if (!dragTab) return; event.preventDefault();
+      if (!dragTab) {
+        if (!embedded && !event.defaultPrevented && event.dataTransfer?.files?.length) {
+          event.preventDefault();
+          void handleDroppedFiles([...event.dataTransfer.files]);
+        }
+        return;
+      }
+      event.preventDefault();
       const target = dropTarget(event, surface);
       const copy = isCopyDrop(event);
       if (target.paneId) {
@@ -857,54 +871,62 @@ ${TAB_WORKSPACE_DRAG_PART}
     }
     persist();
   });
-  const normalizeFileExt = ${normalizeFileExtension.toString()};
-  const matchMime = ${matchesMimePattern.toString()};
-  const matchFileHandlers = (file, mode = "any") => {
-    const ext = normalizeFileExt(file || {});
-    const mime = typeof file?.mime_type === "string" ? file.mime_type.trim() : "";
-    if (!ext && !mime) return [];
-    const results = [];
-    for (const entry of directory) {
-      const handlers = entry.file_handlers;
-      if (!Array.isArray(handlers) || !handlers.length) continue;
-      for (const handler of handlers) {
-        if (mode === "preview" && !handler.preview_view) continue;
-        if (mode === "import" && !handler.import_action) continue;
-        if (mode === "export" && !handler.export_action) continue;
-        const matched_by = [];
-        if (ext && Array.isArray(handler.extensions) && handler.extensions.some(candidate => candidate.toLowerCase() === ext)) matched_by.push("extension");
-        if (mime && Array.isArray(handler.mime_types) && handler.mime_types.some(pattern => matchMime(pattern, mime))) matched_by.push("mime_type");
-        if (matched_by.length) results.push({ surface_id: entry.id, plugin_uuid: entry.uuid || entry.id, handler, matched_by });
-      }
-    }
-    return results;
+  const normalizeFileExtension = ${normalizeFileExtension.toString()};
+  const matchesMimePattern = ${matchesMimePattern.toString()};
+  const matchFileHandlersRaw = ${matchFileHandlers.toString()};
+  const dispatchFileHandler = ${dispatchFileHandler.toString()};
+  const matchFileHandlers = (file, mode = "any") => matchFileHandlersRaw(directory, file || {}, mode)
+    .map((entry) => ({ ...entry, plugin_name: entry.plugin_name || ops.pluginTitle(entry.surface_id) }));
+  const encodeBase64Bytes = (bytes) => {
+    let binary = "";
+    for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+    return btoa(binary);
   };
   const openFileWithHandler = async (file, options = {}) => {
     const mode = options.mode || "any";
     const candidates = matchFileHandlers(file, mode);
     const chosen = options.surfaceId ? candidates.find(item => item.surface_id === options.surfaceId) : candidates[0];
     if (!chosen) return null;
-    if ((mode === "preview" || (mode === "any" && chosen.handler.preview_view)) && chosen.handler.preview_view) {
-      openPlugin(chosen.surface_id, chosen.handler.preview_view);
-      return { dispatched: "preview_view", match: chosen };
+    const ports = {
+      openView: (surfaceId, viewId, openedFile) => {
+        openPlugin(surfaceId, viewId, undefined, openedFile);
+      },
+      invokeAction: async (_pluginUuid, capabilityId, input) => {
+        let surfaceEl = document.querySelector('[data-work-surface="' + CSS.escape(chosen.surface_id) + '"]');
+        if (!surfaceEl?.dataset.pluginPage) {
+          openPlugin(chosen.surface_id);
+          surfaceEl = document.querySelector('[data-work-surface="' + CSS.escape(chosen.surface_id) + '"]');
+          if (surfaceEl) await host.prepareSurface?.(surfaceEl, "open");
+          surfaceEl = document.querySelector('[data-work-surface="' + CSS.escape(chosen.surface_id) + '"]');
+        }
+        const pageId = surfaceEl?.dataset.pluginPage;
+        if (!pageId) return undefined;
+        return molisWorkRequest(host.route("/api/host/plugin-page-actions"), {
+          body: { reference: { capability_id: capabilityId }, input },
+          headers: { "x-molis-plugin-page": pageId },
+        });
+      },
+    };
+    return dispatchFileHandler(chosen, file || {}, ports, mode === "any" ? undefined : mode);
+  };
+  const handleDroppedFiles = async (files) => {
+    for (const droppedFile of files) {
+      const target = {
+        ...(droppedFile?.name ? { name: droppedFile.name } : {}),
+        ...(droppedFile?.type ? { mime_type: droppedFile.type } : {}),
+        ...(typeof droppedFile?.size === "number" ? { size_bytes: droppedFile.size } : {}),
+      };
+      const matches = matchFileHandlers(target, "any");
+      if (!matches.length) continue;
+      const first = matches[0];
+      if (!first.handler.preview_view && typeof droppedFile?.arrayBuffer === "function") {
+        try {
+          const buffer = await droppedFile.arrayBuffer();
+          target.content_base64 = encodeBase64Bytes(new Uint8Array(buffer));
+        } catch { /* Proceed with file metadata if bytes cannot be read inline. */ }
+      }
+      document.dispatchEvent(new CustomEvent("molis-work:open-file", { detail: { file: target, mode: "any", surfaceId: first.surface_id } }));
     }
-    const capabilityId = mode === "export" ? chosen.handler.export_action : (chosen.handler.import_action || chosen.handler.export_action);
-    const dispatched = capabilityId === chosen.handler.export_action && mode !== "import" ? "export_action" : "import_action";
-    if (!capabilityId) return null;
-    let surfaceEl = document.querySelector('[data-work-surface="' + CSS.escape(chosen.surface_id) + '"]');
-    if (!surfaceEl?.dataset.pluginPage) {
-      openPlugin(chosen.surface_id);
-      surfaceEl = document.querySelector('[data-work-surface="' + CSS.escape(chosen.surface_id) + '"]');
-      if (surfaceEl) await host.prepareSurface?.(surfaceEl, "open");
-      surfaceEl = document.querySelector('[data-work-surface="' + CSS.escape(chosen.surface_id) + '"]');
-    }
-    const pageId = surfaceEl?.dataset.pluginPage;
-    if (!pageId) return { dispatched, match: chosen };
-    const result = await molisWorkRequest(host.route("/api/host/plugin-page-actions"), {
-      body: { reference: { capability_id: capabilityId }, input: file || {} },
-      headers: { "x-molis-plugin-page": pageId },
-    });
-    return { dispatched, match: chosen, result };
   };
   if (!embedded) {
     globalThis.molisFileHandlers = { match: matchFileHandlers, open: openFileWithHandler };

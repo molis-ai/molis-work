@@ -27,6 +27,7 @@ export function renderSideFiles({ readText, icon }: SidePanelPrimitives): string
         <header class="side-files-preview-head">
           <button class="side-files-tool side-files-back" type="button" data-side-files-action="back" aria-label="${uiText("workbench.side-panel-files.back-files")}" title="${uiText("workbench.side-panel-files.back-files")}">${icon("chevron-left")}</button>
           <div class="side-files-preview-title"><strong data-side-files-title></strong><small data-side-files-meta></small></div>
+          <span class="side-files-handlers" data-side-files-handlers hidden></span>
           <button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-side-files-action="open" hidden>${icon("external")}<span>${uiText("workbench.side-panel-files.open-its-plugin")}</span></button>
         </header>
         <section class="side-files-card" data-side-files-card aria-label="${uiText("workbench.side-panel-files.card")}" hidden></section>
@@ -102,6 +103,8 @@ export const SIDE_FILES_STYLES = String.raw`
 .side-files-preview-title strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:500}
 .side-files-preview-title small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:11px}
 .side-files-preview-head .mw-btn[hidden]{display:none}
+.side-files-handlers{display:inline-flex;align-items:center;gap:4px;flex:none}
+.side-files-handlers[hidden]{display:none}
 .side-files-body{position:relative;flex:1;min-height:0;overflow:auto;padding:16px 20px 32px;font-size:13px;line-height:1.7;color:var(--ink)}
 .side-files-body pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:12px/1.6 var(--font-mono,ui-monospace,SFMono-Regular,Menlo,monospace)}
 .side-files-body img{display:block;max-width:100%;height:auto;margin:0 auto;border-radius:8px}
@@ -189,11 +192,11 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
   const { readText } = host;
   const $=(selector)=>root.querySelector(selector);
   const list=$('[data-side-files-list]'),filter=$('[data-side-files-filter]'),browse=$('[data-side-files-browse]'),preview=$('[data-side-files-preview]');
-  const body=$('[data-side-files-body]'),title=$('[data-side-files-title]'),meta=$('[data-side-files-meta]'),openButton=$('[data-side-files-action="open"]');
+  const body=$('[data-side-files-body]'),title=$('[data-side-files-title]'),meta=$('[data-side-files-meta]'),openButton=$('[data-side-files-action="open"]'),handlersBox=$('[data-side-files-handlers]');
   const esc=(value)=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
   const icons={file:root.querySelector('[data-side-files-icon]')?.innerHTML||''};
   const cardBox=$('[data-side-files-card]');
-  let sources=[],entries=new Map(),loading=null,current=null,wide=false,states=new Map(),modelReady=true,found=null,searchTimer=0;
+  let sources=[],entries=new Map(),loading=null,current=null,currentFileTarget=null,wide=false,states=new Map(),modelReady=true,found=null,searchTimer=0;
   const get=(path)=>molisWorkRequest(host.route(path),{fallback:globalThis.t.text("workbench.side-panel-files.file-could-not-be-read")});
   const post=(path,body)=>molisWorkRequest(host.route(path),{body,fallback:globalThis.t.text("workbench.side-panel-files.that-did-not-finish")});
   ${SIDE_FILE_SOURCES_CLIENT_SCRIPT}
@@ -259,6 +262,45 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
   const openLabel=openButton.querySelector('span');
   // A file of the project's folders opens in the main area's reader; another plugin's object in that plugin.
   const setOpen=(target)=>{openButton.hidden=!target;openButton.dataset.surface=target?.surface||'';openButton.dataset.id=target?.id||'';if(openLabel)openLabel.textContent=target?.surface==='materials'?globalThis.t.text("workbench.side-panel-files.open-main"):globalThis.t.text("workbench.side-panel-files.open-its-plugin");};
+  const fileTargetOf=(item,content)=>{
+    const name=(content?.title||item?.title||'').trim();
+    const folder=Array.isArray(item?.folder)&&item.folder.length?item.folder.join('/')+'/':'';
+    const path=(content?.path||item?.path||(folder&&name?folder+name:name)||'').trim();
+    const mime=(content?.media_type||item?.media_type||'').trim();
+    const size=typeof item?.size==='number'?item.size:undefined;
+    const base64=content?.encoding==='base64'&&typeof content?.data==='string'?content.data:undefined;
+    return {...(name?{name}:{}),...(path?{path}:{}),...(mime?{mime_type:mime}:{}),...(size!==undefined?{size_bytes:size}:{}),...(base64?{content_base64:base64}:{})};
+  };
+  const handlerLabel=(mode,plugin)=>{
+    if(mode==='import')return globalThis.t.text("workbench.file-handlers.import-with-plugin",{plugin});
+    if(mode==='export')return globalThis.t.text("workbench.file-handlers.export-with-plugin",{plugin});
+    return globalThis.t.text("workbench.file-handlers.open-in-plugin",{plugin});
+  };
+  const paintFileHandlers=(target)=>{
+    currentFileTarget=target;
+    if(!handlersBox)return;
+    const matched=target?globalThis.molisFileHandlers?.match?.(target,'any')||[]:[];
+    const seen=new Set(),buttons=[];
+    for(const entry of matched){
+      const plugin=entry.plugin_name||entry.surface_id;
+      const modes=[...(entry.handler.preview_view?['preview']:[]),...(entry.handler.import_action?['import']:[]),...(entry.handler.export_action?['export']:[])];
+      for(const mode of modes){
+        const key=entry.surface_id+'\u0000'+mode;
+        if(seen.has(key))continue;
+        seen.add(key);
+        buttons.push('<button class="mw-btn mw-btn--secondary mw-btn--sm" type="button" data-side-files-handler data-handler-surface="'+esc(entry.surface_id)+'" data-handler-mode="'+esc(mode)+'">'+esc(handlerLabel(mode,plugin))+'</button>');
+      }
+    }
+    handlersBox.innerHTML=buttons.join('');
+    handlersBox.hidden=!buttons.length;
+  };
+  const dispatchPreviewHandler=(target)=>{
+    if(!target)return false;
+    const matched=globalThis.molisFileHandlers?.match?.(target,'preview')||[];
+    if(!matched.length)return false;
+    document.dispatchEvent(new CustomEvent('molis-work:open-file',{detail:{file:target,mode:'preview',surfaceId:matched[0].surface_id}}));
+    return true;
+  };
   // The shared preview renderer (design system), the same one the 成果库 uses: Markdown, CSV as a table, plain text.
   const {renderFilePreview,materialsReader}=host.kit;
   const render=(file,note)=>{
@@ -326,11 +368,17 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
     const details=[source?.title,stamp,sizeText(item?.size)].filter(Boolean);
     meta.replaceChildren(...details.flatMap((detail,index)=>index?[' · ',detail]:[detail]));
     setOpen(item?.open||null);body.innerHTML='<p class="side-files-note">'+esc(globalThis.t.text("workbench.side-panel-files.reading"))+'</p>';body.scrollTop=0;
+    const initialTarget=fileTargetOf(item,null);
+    paintFileHandlers(initialTarget);
+    let handlerDispatched=dispatchPreviewHandler(initialTarget);
     void showCard(kind,id,request);
     try{
       const result=await get('/api/side/files/content?source='+encodeURIComponent(sourceId)+'&kind='+encodeURIComponent(kind)+'&id='+encodeURIComponent(id)+'&media_type='+encodeURIComponent(item?.media_type||''));
       if(current!==request)return;
       if(!result.content){body.innerHTML='<p class="side-files-note">'+esc(globalThis.t.text("workbench.side-panel-files.plugin-offers-no-preview-can-open-its-plugin"))+'</p>';return;}
+      const fullTarget=fileTargetOf(item,result.content);
+      paintFileHandlers(fullTarget);
+      if(!handlerDispatched)handlerDispatched=dispatchPreviewHandler(fullTarget);
       if(source?.plugin_id==='system.materials'&&await reader.open({item,file:result.content,isCurrent:()=>current===request}))return;
       if(current!==request)return;
       const raw=host.route('/api/side/files/raw?source='+encodeURIComponent(sourceId)+'&kind='+encodeURIComponent(kind)+'&id='+encodeURIComponent(id));
@@ -343,6 +391,7 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
   const openGiven=(given)=>{
     current={source:'',kind:'',id:given.id||given.title||''};paint();show(true);reader.close();delete body.dataset.assistantContext;cardBox.hidden=true;
     title.textContent=given.title||globalThis.t.text("workbench.side-panel-files.files");meta.textContent=given.meta||'';setOpen(given.open||null);body.scrollTop=0;
+    paintFileHandlers(fileTargetOf({title:given.title,media_type:given.media_type},null));
     render({title:given.title||'',media_type:given.media_type||'text/plain',encoding:'utf8',data:given.text||'',url:safeUrl(given.url),truncated:!!given.truncated,source_url:given.source_url||''},given.problem||'');
   };
   root.addEventListener('click',event=>{
@@ -352,10 +401,15 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
     if(hit){const source=sources.find(item=>item.kinds.some(kind=>kind.kind===hit.dataset.kind))?.id;const name=hit.querySelector('strong')?.textContent||'';
       if(source)void openFile(source,hit.dataset.kind,hit.dataset.id,{title:name,subject:{kind:hit.dataset.kind,id:hit.dataset.id},open:hit.dataset.surface?{surface:hit.dataset.surface,id:hit.dataset.open}:null});
       else if(hit.dataset.surface)host.openRecord?.(hit.dataset.surface,hit.dataset.open,name);return;}
+    const handlerButton=target.closest('[data-side-files-handler]');
+    if(handlerButton&&currentFileTarget){
+      document.dispatchEvent(new CustomEvent('molis-work:open-file',{detail:{file:currentFileTarget,mode:handlerButton.dataset.handlerMode||'any',surfaceId:handlerButton.dataset.handlerSurface||undefined}}));
+      return;
+    }
     const moreButton=target.closest('[data-side-files-more]');if(moreButton){void more(moreButton.dataset.sideFilesMore);return;}
     const action=target.closest('[data-side-files-action]')?.dataset.sideFilesAction;
     if(action==='refresh'){void load();return;}
-    if(action==='back'){show(false);current=null;reader.close();paint();list.querySelector('[data-side-file]')?.focus();return;}
+    if(action==='back'){show(false);current=null;paintFileHandlers(null);reader.close();paint();list.querySelector('[data-side-file]')?.focus();return;}
     if(action==='open'&&openButton.dataset.surface){
       const surface=openButton.dataset.surface,id=openButton.dataset.id,name=title.textContent||'';
       // The person's explicit open of a project-folder file (materials-ui-contract §5): where they read is kept, then the main area shows it.
@@ -370,6 +424,7 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
     searchTimer=setTimeout(async()=>{try{const result=await get('/api/knowledge/search?q='+encodeURIComponent(query));if(filter.value.trim().toLowerCase()===query){found={query,cards:result.cards||[]};paint();}}catch{if(filter.value.trim().toLowerCase()===query){found={query,cards:[]};paint();}}},300);
   });
   new ResizeObserver(()=>{wide=root.clientWidth>=720;if(!preview.hidden)browse.hidden=!wide;}).observe(root);
+  document.addEventListener('molis-work:plugins-changed',()=>{if(currentFileTarget)paintFileHandlers(currentFileTarget);});
   document.addEventListener('molis:side-shown',async event=>{
     if(event.detail?.tab!=='files'||event.detail?.open===false)return;
     const target=event.detail?.target;

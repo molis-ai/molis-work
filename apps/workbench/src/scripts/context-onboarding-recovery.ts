@@ -96,11 +96,17 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
       counting = null;
     }
   }
+  function onboardingUploadsDbName() {
+    const scope = pageSessionScope(document.querySelector('meta[name="molis-work-page-session"]')?.content);
+    return scope ? accountCachePrefix(scope) + 'molis-onboarding-uploads' : null;
+  }
   async function withUploads(mode, run) {
     if (typeof indexedDB === 'undefined') return;
+    const dbName = onboardingUploadsDbName();
+    if (!dbName) return;
     const db = await new Promise(res => {
       try {
-        const req = indexedDB.open('molis-onboarding-uploads', 1);
+        const req = indexedDB.open(dbName, 1);
         req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains('uploads')) req.result.createObjectStore('uploads', { keyPath: 'key' }); };
         req.onsuccess = () => res(req.result);
         req.onerror = () => res(null);
@@ -108,8 +114,9 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
     });
     if (!db) return;
     await new Promise(res => {
-      try { const tx = db.transaction('uploads', mode); run(tx.objectStore('uploads')); tx.oncomplete = tx.onerror = tx.onabort = () => res(); }
-      catch { res(); }
+      const done = () => { try { db.close(); } catch { /* ignore */ } res(); };
+      try { const tx = db.transaction('uploads', mode); run(tx.objectStore('uploads')); tx.oncomplete = tx.onerror = tx.onabort = done; }
+      catch { done(); }
     });
   }
   async function saveUploadFiles(kind, list, chosen, partial, state) {
@@ -130,10 +137,10 @@ export const CONTEXT_ONBOARDING_RECOVERY_PART = String.raw`
   }
   async function restoreUploadFiles() {
     partialRestoredKinds.clear(); pausedUploads.clear();
-    if (journey) await withUploads('readonly', st => { const p = journey.id + ':', r = st.openCursor(); r.onsuccess = () => { const c = r.result; if (!c) return; const k = String(c.key); if (k.startsWith(p)) { const sk = k.slice(p.length); if (Array.isArray(c.value?.files) && c.value.files.length) uploads.set(sk, c.value.files); if (c.value?.partial) {
+    if (journey) await withUploads('readwrite', st => { const p = journey.id + ':', resumePrefix = config.resume?.id ? config.resume.id + ':' : null, r = st.openCursor(); r.onsuccess = () => { const c = r.result; if (!c) return; const k = String(c.key); if (k.startsWith(p)) { const sk = k.slice(p.length); if (Array.isArray(c.value?.files) && c.value.files.length) uploads.set(sk, c.value.files); if (c.value?.partial) {
       partialRestoredKinds.add(sk);
       if (Array.isArray(c.value.all)) pausedUploads.set(sk, { kind: sk, list: c.value.all, index: c.value.index || 0, chosen: c.value.files || [], bytes: c.value.bytes || 0, reasons: c.value.reasons || { ignored: 0, secret: 0, unreadable: 0 }, rules: c.value.rules || [], baseEntries: c.value.baseEntries || 0, dupEntries: c.value.dupEntries || 0 });
-    } } c.continue(); }; });
+    } } else if (!resumePrefix || !k.startsWith(resumePrefix)) { c.delete(); } c.continue(); }; });
   }
   async function runUploadCount(el, resumeFrom) {
     const kind = resumeFrom ? resumeFrom.kind : el.dataset.upload;

@@ -66,7 +66,7 @@ test("a named draft with empty instructions transfers after rejecting a foreign 
       foreign.record.owner_actor_id = "bob";
       b.replica(context).receive({ ...outgoing, value: foreign, revision: 1 });
       assert.equal(b.replica(context).conflicts().length, 1);
-      assert.throws(() => b.replica(context).resolve(outgoing.key, "remote"));
+      assert.throws(() => b.replica(context).resolve(outgoing.key, "remote"), { code: "characters.sync_invalid" });
       const absent = openCharacters(homes[1]!, LOCAL_PERSON_ACTOR_ID);
       try { assert.equal(absent.service.get(draft.character_id), null); }
       finally { absent.close(); }

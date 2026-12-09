@@ -123,7 +123,7 @@ test("an instance stopped while its start was still reaching the ExtensionHost l
   const starting = definition.start(context("stopped-early"));
   await definition.stop!(context("stopped-early"));
   reach();
-  await assert.rejects(starting);
+  await assert.rejects(starting, { code: "extension_host.plugin_stopped" });
   assert.deepEqual([...loaded], [], "no worker was loaded for the stopped instance");
 });
 

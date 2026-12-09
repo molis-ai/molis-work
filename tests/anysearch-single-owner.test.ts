@@ -245,7 +245,7 @@ test("the AnySearch transport refuses an oversized request or a wrong binding be
   try {
     await assert.rejects(transport.execute({ ...call, request: { ...call.request, body: { query: "x".repeat(65_536) } } }), error =>
       (error as { code?: string }).code === "content_too_large");
-    await assert.rejects(transport.execute({ ...call, binding: { ...call.binding, providerId: "other" } }));
+    await assert.rejects(transport.execute({ ...call, binding: { ...call.binding, providerId: "other" } }), { code: "provider_unavailable" });
     assert.equal(requests, 0, "invalid binding and oversized request must fail before network I/O");
     const result = transport.execute(call);
     const failed = assert.rejects(result, /用户取消搜索/);
@@ -258,7 +258,7 @@ test("the AnySearch transport refuses an oversized request or a wrong binding be
     socket.emit("secureConnect"); assert.equal(sent, 0, "late TLS completion cannot dispatch after cancellation");
     releaseClose.resolve(); await closing;
     assert.equal(closed, true);
-    await assert.rejects(transport.execute({ ...call, signal: new AbortController().signal }));
+    await assert.rejects(transport.execute({ ...call, signal: new AbortController().signal }), { name: "AbortError" });
     assert.equal(requests, 1);
   } finally {
     releaseClose.resolve(); await transport.shutdown!(); t.mock.restoreAll(); syncBuiltinESMExports();

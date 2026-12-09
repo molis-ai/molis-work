@@ -128,7 +128,7 @@ test("精确问题版本与归属不匹配时不交给执行者，成功答案�
   assert.equal(calls,0);
   const answer={kind:'answer' as const,pending_id:'q1',pending_revision:3,text:'原问题答案'};
   await item.adapter.control(item.ref,answer);
-  await assert.rejects(()=>item.adapter.control(item.ref,answer));
+  await assert.rejects(()=>item.adapter.control(item.ref,answer), { code: "agent.pending_not_open" });
   assert.equal(calls,1);
 });
 

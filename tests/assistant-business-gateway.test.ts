@@ -1726,7 +1726,7 @@ test("a card a page prepared from the person's selection is checked like the Ass
     assert.deepEqual([again.work_id, again.card.card_id], [placed.work_id, placed.card.card_id]);
     assert.equal((await f.service.read(placed.work_id)).cards.length, 1);
     // A page cannot place what the Assistant may not do, nor an input the capability would refuse.
-    await assert.rejects(f.service.offers.offerFromPage({ message_id: "page-message-0002", source, card: { ...card, input: { text: 42 } } }, { project_ref: f.project }));
+    await assert.rejects(f.service.offers.offerFromPage({ message_id: "page-message-0002", source, card: { ...card, input: { text: 42 } } }, { project_ref: f.project }), { code: "actions.input_invalid" });
     f.store.setActionEnabled("web-user", actionKey(card.reference), false);
     // RAC-2675: the card rules' refusal of an action switched off for the Assistant is one by its kind.
     await assert.rejects(f.service.offers.offerFromPage({ message_id: "page-message-0003", source, card }, { project_ref: f.project }), (error: unknown) => error instanceof ActionError && error.code === "assistant.action_revoked" && error.kind === "forbidden");

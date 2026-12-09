@@ -12,10 +12,11 @@ import {syncRoundResponse} from './fixtures/sync-round.js';
 const selection={plugin_id:'58428a6b-851a-40e2-93d3-8aae2772b3fd',publisher_id:'example',publisher_signature:'synthetic',collection_id:'notes',schema_version:1};
 const item=(i:number,value:string)=>({namespace:syncNamespace(selection),policyRevision:1,attachments:[],mutation:{operationId:String(i),key:String(i),base:0,value}});
 
-function setup(t:TestContext,values:string[], reject?:(items:SyncMutation[])=>Response|undefined,includeFollowups=false){
+function setup(t:TestContext,values:string[], reject?:(items:SyncMutation[], signal?:AbortSignal|null)=>Response|undefined|Promise<Response|undefined>,includeFollowups=false){
   const space=personalStorageSpace('https://auth.example.test','work','alice');
   const home=mkdtempSync(join(tmpdir(),'sync-batch-'));
   ensureStorageSpace(home,space);
+  const lease = new AbortController();
   const pending=values.map((value,i)=>item(i,value).mutation);
   const posts:{count:number;bytes:number;after:string|null}[]=[];
   const settled:string[]=[];
@@ -23,7 +24,7 @@ function setup(t:TestContext,values:string[], reject?:(items:SyncMutation[])=>Re
   const events:(SyncMutation&{revision:number})[]=[];
   const page=(after:number)=>({events:events.filter(event=>event.revision>after),more:false});
   const client=new PersonalSync({spaceId:space.spaceId,home,endpoint:'https://sync.example.test',
-    authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){return 'test';}},
+    authority:{signal:lease.signal,assertCurrent(){lease.signal.throwIfAborted();},async accessToken(){return 'test';}},
     registrations:[{selection,title:'Notes',async refresh(){},async prepare(){},withReplica:run=>run({
       cursor:()=>cursor,receive(event){cursor=event.revision;},counts:()=>({pending:pending.length,conflicts:0}),conflicts:()=>[],resolve(){},
       next:options=>pending.find(row=>!options?.excludeKeys?.includes(row.key))??null,
@@ -33,13 +34,18 @@ function setup(t:TestContext,values:string[], reject?:(items:SyncMutation[])=>Re
       const headers=new Headers(init?.headers);
       assert.equal(headers.get('authorization'),'Bearer test');
       if(path==='/v1/round')return syncRoundResponse({spaceId:space.spaceId,revision:1,selections:[selection]},0);
+      if(path==='/v1/policy' && init?.method==='PUT'){
+        const policy = JSON.parse(String(init.body));
+        if(policy.revision !== 1)return Response.json({error:'SYNC_CONFLICT'}, {status:409});
+        return Response.json({...policy,revision:2});
+      }
       if(path==='/v1/quota'){quotaReads++;return Response.json({usedBytes:events.length,limitBytes:100000000});}
       if(init?.method!=='POST'){changesReads++;return Response.json(page(Number(url.searchParams.get('after'))));}
       const body=String(init.body), wire=JSON.parse(body);
       const members:SyncMutation[]=(wire.changes??[wire]).map((row:{mutation:SyncMutation})=>row.mutation);
       const after=headers.get('x-molis-sync-after');
       posts.push({count:members.length,bytes:Buffer.byteLength(body),after});
-      const refused=reject?.(members);
+      const refused=await reject?.(members, init?.signal);
       if(refused)return refused;
       const receipts=members.map(member=>{events.push({...member,revision:++revision});return {accepted:true,revision};});
       const result=wire.changes?{receipts}:receipts[0];
@@ -47,7 +53,7 @@ function setup(t:TestContext,values:string[], reject?:(items:SyncMutation[])=>Re
       return Response.json({...result,followup});
     }});
   t.after(()=>{client.close();rmSync(home,{recursive:true,force:true});});
-  return {client,posts,settled,counts:()=>({changesReads,quotaReads,cursor})};
+  return {client,posts,settled,lease,pending,counts:()=>({changesReads,quotaReads,cursor})};
 }
 
 test('SYNC-PERF-03 a batch followup consumes the same ordered events without another change-page request',async t=>{
@@ -184,4 +190,62 @@ test('SYNC-GAP-02 isolates the Worker size rejection after splitting an atomic b
   assert.equal(status.progress.pending,1);
   assert.equal(failure.key,'0');
   assert.deepEqual(failure.payload,{sizeBytes:Buffer.byteLength(JSON.stringify(rejected)),limitBytes});
+});
+
+test('SYNC-T05: one rejected member in a full batch leaves exactly nineteen receipts', async t => {
+  const values = Array.from({length:20}, (_, i) => 'item-' + i);
+  const f = setup(t, values, members => members.some(row => row.key === '11')
+    ? Response.json({error:'SYNC_ITEM_PURGED'}, {status:409}) : undefined, true);
+  await f.client.run();
+  assert.equal(f.posts[0]!.count, 20);
+  assert.deepEqual([...f.settled].sort(), values.map((_, i) => String(i)).filter(key => key !== '11').sort());
+  assert.equal(f.client.status().progress.pending, 1);
+  assert.equal(f.client.status().progress.failures, 1);
+  assert.equal(f.client.status().collections[0]!.failures[0]!.key, '11');
+});
+
+
+for (const stop of ['logout', 'disable', 'close']) test('X-01 late batch receipt cannot settle after ' + stop, async t => {
+  let stopped: Promise<void> | undefined;
+  const f = setup(t, ['one', 'two'], () => {
+    if (stop === 'logout') f.lease.abort();
+    if (stop === 'disable') stopped = f.client.setDevice(false);
+    if (stop === 'close') f.client.close();
+    return undefined; // the transport still returns a valid receipt and followup
+  }, true);
+  await f.client.run();
+  await stopped;
+  assert.deepEqual(f.posts.map(row => row.count), [2]);
+  assert.deepEqual(f.settled, []);
+  assert.equal(f.counts().cursor, 0);
+});
+
+for (const change of ['remove', 'unchanged', 'stale']) test('X-01 selection change during batch upload: ' + change, async t => {
+  const sent = Promise.withResolvers<AbortSignal>();
+  const release = Promise.withResolvers<void>();
+  const f = setup(t, ['one','two'], async (_, signal) => {
+    assert.ok(signal);
+    sent.resolve(signal);
+    await release.promise;
+    return undefined;
+  }, true);
+  const running = f.client.run();
+  const signal = await sent.promise;
+  const current = f.client.policy();
+  const saving = f.client.save(change === 'unchanged' ? current :
+    {...current, revision:change === 'stale' ? 0 : current.revision, selections:[]});
+  const cancelled = signal.aborted;
+  release.resolve();
+  await Promise.all([running, change === 'stale' ? assert.rejects(saving) : saving]);
+  if (change !== 'remove') {
+    assert.equal(cancelled, false);
+    assert.deepEqual(f.settled, ['0','1']);
+    assert.deepEqual(f.client.policy().selections, [selection]);
+    return;
+  }
+  assert.deepEqual(f.client.policy().selections, []);
+  assert.deepEqual(f.settled, []);
+  assert.equal(f.counts().cursor, 0);
+  assert.equal(cancelled, true);
+  assert.deepEqual(f.pending.map(item => item.value), ['one','two']);
 });

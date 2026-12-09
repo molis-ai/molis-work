@@ -6,7 +6,7 @@ import { createServer, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
-import { completeApiOAuth, connectorLoginReady, connectorProtocolSecrets, handleConnectorApiMethodsHttp, listConnectorConnectionViews, resolveApiConnection,
+import { MolisWorkLocalHost, completeApiOAuth, connectorLoginReady, connectorProtocolSecrets, handleConnectorApiMethodsHttp, listConnectorConnectionViews, resolveApiConnection,
   startApiOAuth, withConnectorConnections, withContextJourneys } from "@molis-ai/molis-work-app-local-host";
 
 // W5-11 slice 6 (specs/archive/repository-anti-corruption/slices/w511-connector-oauth-declarations.md §2.4): Gmail signs in through the generic
@@ -21,8 +21,9 @@ const JOURNEY = "5c2e7a1e-3d1b-4c5a-8e55-0b3f4f6a9c11", OTHER_JOURNEY = "7d1f2b3
 const noop = () => {};
 
 /** A Home and a local server for the generic methods routes, the way the Host mounts them (aliases included). */
-async function served(t: TestContext) {
+async function served(t: TestContext, withSettingsHost = false) {
   const home = mkdtempSync(join(tmpdir(), "molis-gmail-oauth-"));
+  const host = withSettingsHost ? new MolisWorkLocalHost({ homeDirectory: home, completeText: null }) : undefined;
   const server: Server = createServer(async (req, res) => {
     const url = new URL(req.url!, `http://${req.headers.host}`);
     if (await handleConnectorApiMethodsHttp(req, res, url, home, noop, noop)) return;
@@ -30,11 +31,11 @@ async function served(t: TestContext) {
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address === "object");
-  t.after(async () => { await new Promise<void>(resolve => server.close(() => resolve())); rmSync(home, { recursive: true, force: true }); });
+  t.after(async () => { await new Promise<void>(resolve => server.close(() => resolve())); await host?.close(); rmSync(home, { recursive: true, force: true }); });
   const origin = `http://127.0.0.1:${address.port}`;
   const get = (path: string) => fetch(`${origin}${path}`, { redirect: "manual" });
   const post = (path: string, body: unknown) => fetch(`${origin}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-  return { home, origin, get, post };
+  return { home, origin, get, post, host };
 }
 
 /** Google, as far as the flow talks to it: the token endpoint (a new pair every time) and userinfo for the account signed in. */
@@ -162,7 +163,7 @@ test("Gmail's return address must be a loopback host: 127.0.0.1, localhost and [
 });
 
 test("RAC-2477: an onboarding journey that starts Gmail returns to onboarding on connected, cancelled and failed, and an older authorization cannot end the newer one", async t => {
-  const f = await served(t);
+  const f = await served(t, true);
   const remote = google(t, { sub: "sub-1", email: "me@example.test" });
   const journey = (id: string) => withContextJourneys(f.home, store => {
     const row = store.create(id); row.sources = [{ kind: "mail", service_id: "gmail", selected: true }]; row.auto_start = true; return store.save(row);
@@ -179,11 +180,22 @@ test("RAC-2477: an onboarding journey that starts Gmail returns to onboarding on
   assert.equal(connected.headers.get("location"), `/onboarding?mode=new-project&journey=${JOURNEY}&oauth=connected&desktop=1`);
   assert.equal(read(JOURNEY).oauth_status, "connected");
   assert.equal(read(JOURNEY).sources[0]!.connection_id, first.connection_id);
+  // PERM-T03. The protected start and its callback share the Home's ledger. Revocation prevents even a cached access.
+  const service = f.host!.permissions!.service, key = "tool:connection-use:" + first.connection_id;
+  const grant = service.homeGrant("human", key);
+  assert.equal(grant?.origin, "action_as_grant");
+  assert.equal(grant?.effect, "allow");
+  await resolveApiConnection(f.home, first.connection_id, connectorControl(), "gmail");
+  const sent = remote.sent.length;
+  await service.revoke({ principal: { kind: "human", entry: "workbench" }, project_id: null }, grant!.grantId);
+  await assert.rejects(resolveApiConnection(f.home, first.connection_id, connectorControl(), "gmail"), { code: "connector.connection.invalid" });
+  assert.equal(remote.sent.length, sent);
   // Cancelled.
   const second = await begin(JOURNEY);
   const cancelled = await f.get(`${ALIAS}?state=${stateOf(second.authorization_url)}&error=access_denied`);
   assert.equal(cancelled.headers.get("location"), `/onboarding?mode=new-project&journey=${JOURNEY}&oauth=cancelled&desktop=1`);
   assert.equal(read(JOURNEY).oauth_status, "cancelled");
+  assert.equal(service.homeGrant("human", "tool:connection-use:" + second.connection_id), undefined);
   assert.equal(read(JOURNEY).auto_start, false);
   // Failed: Google refuses the code.
   const third = await begin(JOURNEY);

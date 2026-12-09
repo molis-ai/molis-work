@@ -1595,6 +1595,17 @@ test("ASC-10 ASC-17: a real MCP error reply is a failed business call while a de
     present = false;
     await assert.rejects(local.host.homeActionClient().invoke(caller, ref, { message: "Never sent" }));
     assert.equal(remote.stats().callCount, 1); assert.deepEqual((await status()).last_call, failed);
+    // PERM-T03. Restore the source before revocation. A valid tool still cannot reopen this connection.
+    present = true;
+    const ledger = local.host.permissions!.service;
+    const use = "tool:connection-use:" + started.connection_id;
+    const grant = ledger.homeGrant("human", use);
+    assert.equal(grant?.origin, "action_as_grant");
+    assert.equal(grant?.effect, "allow");
+    await ledger.revoke({ principal: { kind: "human", entry: "workbench" }, project_id: null }, grant!.grantId);
+    assert.equal(ledger.homeGrant("human", use)?.effect, "deny");
+    await assert.rejects(local.host.homeActionClient().invoke(caller, ref, { message: "Revoked connection" }));
+    assert.equal(remote.stats().callCount, 1);
   } finally { await remote.close(); }
 });
 

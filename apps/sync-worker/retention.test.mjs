@@ -38,7 +38,7 @@ test('PCSYNC-OPT-12 storage breakdown bills shared blobs once and stays in the c
  assert.equal((await(await f.call('/v1/quota/breakdown','bob')).json()).usedBytes,0);
 });
 
-test('PCSYNC-OPT-12 permanent trash removes only the confirmed revision and releases text capacity atomically',async t=>{
+test('SYNC-T07 PCSYNC-OPT-12 permanent trash removes only the confirmed revision and releases text capacity atomically',async t=>{
  const disabled=await cloudFixture(t,{permanentCleanup:false});await disabled.enable();
  const blocked=await deleted(disabled);
  assert.equal((await purge(disabled,blocked)).status,409);
@@ -54,7 +54,7 @@ test('PCSYNC-OPT-12 permanent trash removes only the confirmed revision and rele
  assert.equal((await restore(f,revision)).status,404,'the permanently removed text is no longer recoverable');
 });
 
-test('PCSYNC-OPT-11 maintenance reclaims 20 generations and tombstone histories per pass',async t=>{
+test('SYNC-T07 PCSYNC-OPT-11 maintenance reclaims 20 generations and tombstone histories per pass',async t=>{
  const f=await cloudFixture(t);await f.enable();
  const keep=await file(f,'shared live attachment');
  assert.equal((await f.write('live','live','kept',{attachments:[keep]})).status,200);
@@ -138,7 +138,7 @@ test('PCSYNC-19/26 active transport compaction preserves head, fixed owner conte
  const used=(await(await f.call('/v1/quota')).json()).usedBytes;assert.ok(used<before);await f.call('/v1/maintenance','alice',{});assert.equal((await(await f.call('/v1/quota')).json()).usedBytes,used);
 });
 
-test('PCSYNC-17/18 restore within 30 server days is idempotent and competes atomically with confirmed purge',async t=>{
+test('SYNC-T07 PCSYNC-17/18 restore within 30 server days is idempotent and competes atomically with confirmed purge',async t=>{
  const f=await cloudFixture(t);await f.enable();const ref=await file(f),revision=await deleted(f,'asset',ref);await age(f,29);await oldBlobs(f);
  const trash=await(await f.call('/v1/trash')).json();assert.equal(trash.items.length,1);assert.equal(trash.items[0].expiresAt-trash.items[0].deletedAt,30*86400000);
  assert.equal((await f.call('/v1/trash','bob')).status,200);assert.equal((await(await f.call('/v1/trash','bob')).json()).items.length,0);

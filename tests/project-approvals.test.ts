@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import test, { type TestContext } from "node:test";
 import { ActionError, type ActionCallContext, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TRUSTED_REVIEW_OWNER_INPUT_SCHEMA, type ProjectApprovalRuleScope, type ProjectTrustedDecision, type TrustedReviewCommand } from "@molis-ai/molis-work-contracts/services/project-approvals";
@@ -7,14 +8,17 @@ import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { approvalRequiresPerson, createPermissionService, projectApprovalReplica, projectApprovalRules, projectReviewDecisions, PERMISSIONS_HOME_TABLES,
   PROJECT_APPROVALS_SCHEMA_SQL, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { capability, type EffectClass, type PermissionCaller, type PermissionCheckRequest, type PermissionGrantInput, type PermissionRevokedEvent, type PermissionScope,
-  type PermissionSubject, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
+  type PermissionSubject, permissionSubjectOf, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { DatabaseSync } from "node:sqlite";
 import { PROJECT_ROOT_SCHEMA_SQL } from "@molis-ai/molis-work-module-projects";
 import { LocalSqliteStorage, releaseHeldHomeSqlite, withHomeDatabase } from "@molis-ai/molis-work-storage";
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createHostPermissions, hostBoardPermission, hostEnabledPlugins, hostPermissionAnswers, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
+import { createHostPermissions, hostBoardPermission, hostEnabledPlugins, hostPermissionAnswers, HOST_CODE_OWNERS, type HostEnabledPlugins } from "@molis-ai/molis-work-app-local-host";
+
+import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 const at = "2026-11-14T09:00:00.000Z";
 const person = { actor_id: "actual-person", source: { kind: "person", actor_id: "actual-person",
@@ -347,6 +351,7 @@ const notThePerson: readonly PermissionCaller[] = [
   { principal: { kind: "plugin", plugin_uuid: "0c4b7a52-3a51-4f0b-9a3e-1d9f1b6b7c11" }, project_id: "p1" },
   { principal: { kind: "mcp_client", client_id: "codex" }, project_id: "p1" },
   { principal: { kind: "scheduled_task", task_id: "t1" }, project_id: "p1" },
+  { principal: { kind: "workflow", workflow_id: "w1" }, project_id: "p1" },
   { principal: { kind: "system" }, project_id: "p1" },
   me("p1", { delegated_by: "notes" }),
   me("p1", { scene_binding: { scene_id: "s", binding_id: "b" } }),
@@ -570,7 +575,7 @@ test("权限服务 SUP-03：AI 写文件只看目录设没设「可读写」，�
   // Nothing set on the folder (as after an outside tool linked it over MCP): the AI may read, not write, and is not even asked.
   assert.deepEqual(service.check(write), readOnly, "没设可读写的目录，AI 写被拒，不弹卡");
   assert.equal(service.check(ask(p1, plugin, capability.dirRead("d1"), "read", { resourcePath: "/repo/app/a.ts" })).verdict, "allow", "照常可读");
-  assert.equal(service.check(ask(p1, { kind: "human" }, capability.dirWrite("d1"), "local_write", { caller: me() })).verdict, "allow", "本人自己写不受影响");
+  assert.deepEqual(service.check(ask(p1, { kind: "human" }, capability.dirWrite("d1"), "local_write", { caller: me() })), readOnly, "RISK-01 未设置的目录默认只读，本人同样受限");
   // The person turns read-write on: file writes pass under the cautious tier, commands still ask.
   await service.setDirectoryAccess(me(), "p1", "d1", "read-write");
   assert.equal(service.check(write).verdict, "allow", "谨慎档 + 可读写目录：写文件放行，不再问");
@@ -633,7 +638,13 @@ test("权限服务 SUP-03 C-08：删目录里的文件先看目录——不是�
   await service.setDirectoryAccess(me(), "p1", "d1", "read-only");
   assert.deepEqual(service.check(remove), readOnly, "设回只读后，长期允许也删不了");
   // The person's own delete in a folder with no setting: their act, on their press (D-16), never asked again.
+  for (const effect of ["local_write", "destructive"] as const) {
+    const unresolved = ask(p1, { kind: "human" }, capability.action("notes.save"), effect, { resourcePath: "/unresolved/note", caller: me("p1", pressed) });
+    assert.equal(service.check(unresolved).verdict, "deny", "even a direct click cannot authorize an unresolved file write");
+  }
   const mine = ask(p1, { kind: "human" }, capability.dirWrite("d2"), "destructive", { resourcePath: "/repo/docs/old.md", caller: me("p1", pressed) });
+  assert.deepEqual(service.check(mine), readOnly, "RISK-01 直接点击也不能删除只读目录的文件");
+  await service.setDirectoryAccess(me(), "p1", "d2", "read-write");
   assert.deepEqual(service.check(mine), { verdict: "allow", via: "action_as_grant" }, "本人点了删除就直接删");
 });
 
@@ -944,6 +955,138 @@ function hostHome(t: TestContext) {
 }
 const homeScope: PermissionScope = { kind: "home" };
 
+test("PERM-T03: lasting authorization survives checkout, inode replacement, reinstall and a new process", { timeout: 30_000 }, async t => {
+  const home = hostHome(t), directory = join(home, "repository"), file = join(directory, "file.txt");
+  mkdirSync(directory);
+  const git = (...args: string[]) => execFileSync("git", [
+    "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null",
+    "-c", "user.name=permission-fixture", "-c", "user.email=permission@example.invalid", ...args,
+  ], { cwd: directory, encoding: "utf8", env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" } }).trim();
+  git("init", "--initial-branch=original", "--template=");
+  writeFileSync(file, "original");
+  git("add", "file.txt");
+  git("commit", "-m", "Original file");
+  git("switch", "-c", "alternate");
+  writeFileSync(file, "alternate");
+  git("commit", "-am", "Alternate file");
+  git("switch", "original");
+
+  assert.equal(plugin.kind, "plugin");
+  const pluginUuid = plugin.pluginUuid;
+  const runtime = new PluginRuntime(undefined, undefined, { owners: HOST_CODE_OWNERS });
+  const definition: PluginDefinition = {
+    manifest: { plugin_uuid: pluginUuid, version: "1.0.0", name: "Permission fixture", kind: "app",
+      publisher: { publisher_id: "fixture", signature: "permission-fixture" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
+      permissions: [], capabilities: { provides: [], consumes: [] }, artifacts: { produces: [], consumes: [] },
+      ui: { contributions: [], views: [] } },
+    async start() { return { kind: "app", views: [] }; },
+    async stop() {},
+  };
+  const install = () => runtime.install({ definition, deployment: "local" }).install;
+  const first = install();
+  let activeInstall = first.install_id;
+  t.after(async () => {
+    if (runtime.get(activeInstall).state === "running") await runtime.stop(activeInstall);
+  });
+  await runtime.start(activeInstall);
+  const supervisor = {
+    enabledPluginIds: () => runtime.list().filter(row => row.state === "running").map(row => row.plugin_id),
+    manifest: () => definition.manifest,
+    grantsOf: (uuid: string) => runtime.list().find(row => row.state === "running" && row.plugin_id === uuid)?.grants,
+  };
+  const { service, close } = createHostPermissions(home, { partition: id => id === "p1" ? [supervisor] : [], home: () => undefined });
+  t.after(close);
+  const read = ask(p1, plugin, capability.dirRead("stable-dir"), "read", { resourcePath: file });
+  const write = ask(p1, plugin, capability.dirWrite("stable-dir"), "local_write", { resourcePath: file });
+  const grant = await service.recordActionGrant(me(), { scope: p1, subjectKey: pluginKey, capability: read.capability, source: "os_picker" });
+  await service.setDirectoryAccess(me(), "p1", "stable-dir", "read-write");
+  const expected = { verdict: "allow", via: "action_as_grant", grantId: grant.grantId };
+  function assertGrants() {
+    assert.deepEqual(service.check(read), expected);
+    assert.equal(service.check(write).verdict, "allow");
+  }
+  assertGrants();
+  git("switch", "alternate");
+  assert.equal(git("branch", "--show-current"), "alternate");
+  assert.equal(readFileSync(file, "utf8"), "alternate");
+  assertGrants();
+  const inode = statSync(file, { bigint: true }).ino;
+  writeFileSync(join(directory, "replacement.txt"), "replacement");
+  renameSync(join(directory, "replacement.txt"), file);
+  assert.notEqual(statSync(file, { bigint: true }).ino, inode);
+  assertGrants();
+
+  await runtime.uninstall(activeInstall, { retain_private_data: false });
+  assert.deepEqual(service.check(read), { verdict: "deny", floorId: "C-09", reasonKey: "permissions.deny.disabled" });
+  assert.equal((await service.listGrants({ subjectKey: pluginKey })).items[0]?.grantId, grant.grantId);
+  const reinstalled = install();
+  activeInstall = reinstalled.install_id;
+  assert.notEqual(reinstalled.installation_generation, first.installation_generation);
+  await runtime.start(activeInstall);
+  assertGrants();
+
+  releaseHeldHomeSqlite(home);
+  const result = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", `
+    const { createHostPermissions } = await import(process.argv[1]);
+    const { home, pluginUuid, read, write } = JSON.parse(process.argv[2]);
+    const plugins = { enabledPluginIds: () => [pluginUuid], manifest: () => undefined, grantsOf: () => [] };
+    const { service, close } = createHostPermissions(home, {
+      partition: id => id === "p1" ? [plugins] : [],
+      home: () => undefined,
+    });
+    try { console.log(JSON.stringify([service.check(read), service.check(write)])); }
+    finally { close(); }
+  `, import.meta.resolve("@molis-ai/molis-work-app-local-host"), JSON.stringify({ home, pluginUuid, read, write })],
+  { encoding: "utf8", timeout: 10_000 }));
+  assert.deepEqual(result[0], expected);
+  assert.equal(result[1].verdict, "allow");
+});
+
+test("PERM-T04: same-partition principals inherit capability access within their authorized scope", async t => {
+  assert.equal(plugin.kind, "plugin");
+  const { service, close } = createHostPermissions(hostHome(t), hostSources({ home: [plugin.pluginUuid] }));
+  t.after(close);
+  const other = { kind: "partition", partitionId: "p2" } as const;
+  const personal = { kind: "partition", partitionId: "personal" } as const;
+  const principals: readonly PermissionCaller["principal"][] = [
+    { kind: "plugin", plugin_uuid: plugin.pluginUuid },
+    { kind: "assistant" },
+    { kind: "scheduled_task", task_id: "t1" },
+    { kind: "workflow", workflow_id: "w1" },
+    { kind: "system" },
+  ];
+  const calls: ReadonlyArray<readonly [string, EffectClass]> = [
+    [capability.action("notes.read"), "read"],
+    [capability.action("notes.save"), "local_write"],
+    [capability.tool("fixture-tool"), "local_write"],
+    [capability.action("system.skills.list"), "read"],
+    [capability.mcpTool("fixture-server", "lookup"), "read"],
+  ];
+  for (const principal of principals) {
+    const subject = permissionSubjectOf(principal);
+    const caller = { principal, project_id: "p1" };
+    for (const [name, effect] of calls) {
+      assert.deepEqual(service.check({ scope: p1, subject, caller, capability: name, effect }),
+        { verdict: "allow", via: "scope_default" }, `${principal.kind} ${name}`);
+      assert.deepEqual(service.check({ scope: other, subject, caller, capability: name, effect }),
+        { verdict: "deny", floorId: "cross_space_not_allowed", reasonKey: "permissions.deny.cross_space" }, `${principal.kind} ${name}`);
+    }
+    for (const name of [capability.localFiles, capability.assetEdit("skill", "fixture")]) {
+      assert.equal(service.check({ scope: p1, subject, caller, capability: name, effect: "local_write" }).verdict, "deny");
+    }
+  }
+  const board = hostBoardPermission(service);
+  const access = { caller: { project_id: "personal", plugin_id: plugin.pluginUuid }, target: { project: "p1" }, action: "write" } as const;
+  assert.equal(board(access), false);
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceCross, enabled: true });
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: true });
+  assert.equal(board(access), true);
+  assert.equal(board({ ...access, target: { project: "p2" } }), false);
+  await service.patchToggle(me("personal"), { scope: personal, subjectKey: "space:personal", capability: capability.spaceUse("p1"), enabled: false });
+  assert.equal(board(access), false);
+});
+
+
 test("权限宿主 C-09：启用只看监督器内存里的启用集，查不到（项目没装载、插件没起、Home 级不在集合里）一律按未启用拒", (t) => {
   const uuid = plugin.kind === "plugin" ? plugin.pluginUuid : "";
   const enabled = (sources: HostEnabledPlugins, scope: PermissionScope, subject: PermissionSubject = plugin) => hostPermissionAnswers(sources).enabled(subject, scope);
@@ -1080,4 +1223,33 @@ test("对话板规则 P3：只问宿主唯一的权限服务——同空间启�
   assert.equal(hostBoardPermission(undefined)({ caller: notes, target: { project: "p1" }, action: "read" }), false);
   const broken = { ...service, check: () => { throw new Error("library unreadable"); } };
   assert.equal(hostBoardPermission(broken)({ caller: assistant, target: { project: "home" }, action: "read" }), false);
+});
+test("SUBJ-02 C-11: local access requires a stored Home grant, even for a matching one-time call", async t => {
+  const library = permissionLibrary(t), service = library.open();
+  for (const cap of [capability.localFiles, capability.localNetwork]) {
+    const scope = { kind: "home" } as const;
+    const grant = { subjectKey: pluginKey, capability: cap, origin: "explicit_grant" } as const;
+    const request = ask(scope, plugin, cap, "read");
+    const { grantId } = await service.recordGrant(me(null), { ...grant, scope, lifespan: "once", call_id: "local" });
+    assert.equal(service.check({ ...request, caller: { ...request.caller, call_id: "local" }, once_grant_id: grantId }).verdict, "deny");
+    await service.recordGrant(me(), { ...grant, scope: p1 });
+    assert.equal(service.check(ask(p1, plugin, cap, "read")).verdict, "deny");
+    assert.equal(service.check(request).verdict, "deny");
+    await service.recordGrant(me(null), { ...grant, scope });
+    assert.equal(library.open().check(request).verdict, "allow");
+    await service.patchToggle(me(null), { ...grant, scope, enabled: false });
+    assert.equal(library.open().check(request).verdict, "deny");
+  }
+});
+
+test("PERM-T07 copyGrantsFrom rejects non-plugin identities before writing any successor rows", async t => {
+  const library = permissionLibrary(t), service = library.open();
+  assert.equal(plugin.kind, "plugin");
+  const original = plugin.pluginUuid;
+  await service.recordGrant(me(), { scope: p1, subjectKey: pluginKey, capability: capability.action("notes.send"), origin: "explicit_grant" });
+  for (const invalid of ["", "assistant", "system:unbound", "plugin:" + original]) {
+    await assert.rejects(service.copyGrantsFrom!(me(), original, invalid), { code: "actions.input_invalid" });
+    await assert.rejects(service.copyGrantsFrom!(me(), invalid, original), { code: "actions.input_invalid" });
+    assert.equal(library.rows(), 1);
+  }
 });

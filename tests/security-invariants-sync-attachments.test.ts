@@ -67,7 +67,7 @@ test('S-126 PCSYNC-06/12 revocation during a file download prevents late cache a
   assert.equal(commits,0);const db=openBaselineHomeSqlite(home,'sync',SYNC_STORE_BASELINE);try{assert.equal(db.prepare('SELECT COUNT(*) AS n FROM sync_blob_parts').get()!.n,0);}finally{db.close();}
 });
 
-test('PCSYNC-OPT-08 a 50 MB ordinary attachment resumes from private files without filling SQLite',async t=>{
+test('SYNC-T04 PCSYNC-OPT-08 a 50 MB ordinary attachment resumes from private files without filling SQLite',async t=>{
   t.mock.timers.enable({apis:['Date']});
   const home=mkdtempSync(join(tmpdir(),'molis-file-stage-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
   const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);

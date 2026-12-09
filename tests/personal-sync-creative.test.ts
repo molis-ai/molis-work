@@ -136,7 +136,7 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
   t.after(appearance.close);
   await appearance.client.invoke(appearanceSelectionActions.apply, {
     choice: { kind: 'selection', selection: configAppearance } });
-  const caller: Pick<ActionCallContext, 'actor_id' | 'audience'> = { actor_id: owner, audience: 'user' };
+  const caller: Pick<ActionCallContext, 'actor_id' | 'audience'> = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: 'user' };
   const pin = async (position: number, expected_revision: string) => {
     const store = new LocalProjectDatabase(source.project().database_path);
     try {
@@ -154,7 +154,7 @@ async function platformConfigPair(t: TestContext, plugins: readonly string[] = [
   const definitions = homeAgentDefinitions(source.home);
   definitions.save(promptKey, 'Check the saved facts.', owner);
   const blueprints = new AdoptionStore(source.home);
-  const scope = { actor_id: owner, project_id: null };
+  const scope = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null };
   const draft = blueprints.saveDraft(scope, { blueprint: configBlueprint, expected_revision: null }, 'en').draft;
   assert.equal(draft.source.kind, 'draft');
   const draftId = draft.source.draft_id;

@@ -388,3 +388,53 @@ test('Billing governs new bytes, including >4 GiB reservations, expiry, replays 
   fail=false;
   assert.deepEqual(await quota(),{limitBytes:limit,usedBytes:plan+1});
 });
+
+test('SYNC-T06 each Billing restriction independently stops writes without blocking reads or tombstones', async t => {
+  let disabled;
+  const f = await cloudFixture(t, {billing:(_, Response) => Response.json({data:{
+    active:disabled !== 'active', seatAssigned:disabled !== 'seat',
+    entitlements:{syncEnabled:disabled !== 'sync', storageLimitBytes:1000000},
+  }})});
+  await f.enable();
+  for (const condition of ['active','seat','sync']) {
+    disabled = undefined;
+    const first = await f.write('create-' + condition, condition, {condition});
+    assert.equal(first.status, 200);
+    const {revision} = await first.json();
+    disabled = condition;
+    const quota = await (await f.call('/v1/quota')).json();
+    assert.equal(quota.limitBytes, 0, condition);
+    assert.equal((await f.write('add-' + condition, 'new', 1)).status, 413);
+    const reserve = {namespace:f.namespace, digest:'c'.repeat(64), size:10};
+    assert.equal((await f.call('/v1/blobs/reserve', 'alice', reserve)).status, 413);
+    const page = await f.call('/v1/changes?' + new URLSearchParams({namespace:f.namespace, after:'0'}));
+    assert.equal(page.status, 200);
+    assert.deepEqual((await page.json()).events.at(-1).value, {condition});
+    assert.equal((await f.write('remove-' + condition, condition, null, {base:revision})).status, 200);
+  }
+});
+
+test('SYNC-T05 one stale base rolls back all 20 changes in D1 including quota and receipts', async t => {
+  const f = await cloudFixture(t);
+  await f.enable();
+  const {revision} = await (await f.write('before', 'key-11', 'prior')).json();
+  const changes = Array.from({length:20}, (_, i) => ({
+    namespace:f.namespace, policyRevision:1, attachments:[],
+    mutation:{operationId:'op-' + i, key:'key-' + i, base:0, value:'item-' + i},
+  }));
+  const state = async () => ({
+    events:await f.db.prepare('SELECT COUNT(*) AS n FROM sync_events').first(),
+    receipts:await f.db.prepare('SELECT COUNT(*) AS n FROM sync_receipts').first(),
+    quota:await (await f.call('/v1/quota')).json(),
+  });
+  const before = await state();
+  assert.equal((await f.call('/v1/changes','alice',{changes})).status,409);
+  assert.deepEqual(await state(),before);
+  changes[11].mutation.base = revision;
+  const response = await f.call('/v1/changes','alice',{changes});
+  assert.equal(response.status,200);
+  const {receipts} = await response.json();
+  assert.equal(receipts.length,20);
+  assert.ok(receipts.every(row => row.accepted));
+  assert.equal((await state()).events.n, before.events.n + 20);
+});

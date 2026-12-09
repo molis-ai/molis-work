@@ -1,10 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {mkdir,writeFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {BUILTIN_PLUGIN_CATALOG} from '@molis-ai/molis-work-app-workbench';
+import {PersonalSync,syncNamespace,type SyncRegistration} from '@molis-ai/molis-work-module-sync-replication';
+import {ensureStorageSpace} from '@molis-ai/molis-work-storage';
 import {openGoalBrowser} from './fixtures/goal-browser.js';
 import {seedBoard} from './fixtures/goal-application.js';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import {syncOwnerPair} from './fixtures/runtime-personal-sync.js';
+import {syncRoundResponse} from './fixtures/sync-round.js';
 
 test('T6 HTTP status and cursor pages after Runtime value authorization changes', {timeout:60000}, async () => {
   const {stdout} = await promisify(execFile)(process.execPath, ['tests/fixtures/sync-visibility-poll.mjs'], {env:{...process.env,MOLIS_TEST_SYNC_HTTP:'1'}});
@@ -494,7 +501,7 @@ test('PCSYNC-OPT-18 grouped collections, transfer progress, and portable project
   assert.ok(exec.operationId.length>10);
 });
 
-test('SYNC-UX-03 paged conflict resolution confirms exact versions, skips races and never chooses waiting items',{timeout:60000},async t=>{
+test('SYNC-T07 SYNC-UX-03 paged conflict resolution confirms exact versions, skips races and never chooses waiting items',{timeout:60000},async t=>{
  const b=await openGoalBrowser(t,'empty',seedBoard);if(!b)return;
  await b.command('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{
    const original=window.fetch.bind(window),selection={plugin_id:'5079f23d-b962-4eb2-bc95-a97949994d1c',publisher_id:'example',publisher_signature:'test',collection_id:'records',schema_version:1};
@@ -517,9 +524,192 @@ test('SYNC-UX-03 paged conflict resolution confirms exact versions, skips races 
  await b.click('[data-sync-dialog][open] footer button');
  await b.waitFor("document.querySelector('[data-sync-dialog][open]')?.textContent.includes('已处理 1 项，跳过 1 项')");
  assert.deepEqual(await b.evaluate('window.batchWrites.map(({key,choice,state,revision})=>[key,choice,state,revision])'),[['one','remote','a'.repeat(64),7],['two','remote','b'.repeat(64),7]]);
+ await b.evaluate("document.querySelector('[data-sync-dialog][open]').close();window.batchWrites=[];window.batchReads=[];[...document.querySelectorAll('[data-sync-conflicts] button')].find(x=>x.textContent==='本集合全部保留本机').click()");
+ await b.waitFor("document.querySelector('[data-sync-dialog][open]')?.textContent.includes('2 个冲突')");
+ assert.deepEqual(await b.evaluate('window.batchReads'),['one','two']);
+ assert.equal(await b.evaluate('window.batchWrites.length'),0);
+ await b.click('[data-sync-dialog][open] footer button');
+ await b.waitFor("document.querySelector('[data-sync-dialog][open]')?.textContent.includes('已处理 1 项，跳过 1 项')");
+ assert.deepEqual(await b.evaluate('window.batchWrites.map(({key,choice,state,revision})=>[key,choice,state,revision])'),[['one','local','a'.repeat(64),7],['two','local','b'.repeat(64),7]]);
  await b.evaluate("document.querySelector('[data-sync-dialog][open]').close();window.batchWrites=[];window.batchUnavailable=true;[...document.querySelectorAll('[data-sync-conflicts] button')].find(x=>x.textContent==='本集合全部保留本机').click()");
  await b.waitFor("document.querySelector('[data-sync-dialog][open]')?.textContent.includes('2 个冲突')");
  await b.click('[data-sync-dialog][open] footer button');
  await b.waitFor("document.querySelector('[data-sync-dialog][open] [role=alert]')?.textContent.includes('列表已变化')");
  assert.equal(await b.evaluate('window.batchWrites.length'),1);
+});
+
+test('SYNC-T07 active collections show authorized titles and both versions in browser history and trash', {timeout:120000}, async t => {
+  const browser = await openGoalBrowser(t, 'empty', seedBoard);
+  if (!browser) return;
+
+  const plugins = BUILTIN_PLUGIN_CATALOG.filter(entry => entry.project_runtime && entry.manifest.sync).map(entry => entry.project_plugin_id);
+  const {source, space} = await syncOwnerPair(t, plugins);
+  await source.sync.refreshCatalog();
+  const collections = source.sync.status().collections;
+  t.mock.restoreAll();
+  assert.equal(collections.length, 34, 'the current Host inventory includes the project, 13 platform and 20 plugin collections');
+
+  const home = await mkdtemp(join(tmpdir(), 'personal-history-browser-'));
+  ensureStorageSpace(home, space);
+  const now = Date.now(), projectId = source.project().project_id;
+  const namedRecords = new Map([
+    ['documents', 'record'], ['todo_items', 'item'], ['entries', 'record'], ['issues', 'record'],
+    ['conversation_tasks', 'task'], ['capture_rules', 'rule'], ['ideas', 'record'], ['forms', 'record'],
+    ['datasets', 'record'], ['presentations', 'record'], ['workflow_history', 'record'], ['risks', 'item'], ['briefs', 'brief'],
+  ]);
+  const projectBundles = new Set(['projects', 'process_items', 'attention', 'project_goals', 'source_descriptions', 'messages', 'sessions']);
+  // These scopes carry preferences, aggregate libraries or long-term records without a per-object title field.
+  const unnamed = new Set(['approvals', 'guidance', 'acceptance', 'appearance', 'surfaces', 'person_settings', 'copies', 'knowledge']);
+  const payload = (collectionId: string, title: string, body: string) => {
+    const named = namedRecords.get(collectionId);
+    const project = {id:projectId, title:'项目容器'};
+    let value: object;
+    if (named) {
+      const name = collectionId === 'capture_rules' ? {name:title} : {title};
+      value = {format:1, project, [named]:name, children:{}, body};
+    } else if (projectBundles.has(collectionId)) value = {format:1, project:{id:projectId, title}, facts:{}, body};
+    else if (collectionId === 'versions') value = {project, artifact:{identity:{artifact_id:'asset'}, versions:[{version:1,title}]}, body};
+    else if (collectionId === 'prompt_overrides') value = {overrides:[{title}], body};
+    else if (collectionId === 'blueprints') return {space_id:space.spaceId, data:{locale:'zh',blueprint:{title:{literal:title},body}}};
+    else if (collectionId === 'saved_images') value = {project:{id:projectId,title}, record:{prompt:body}, body};
+    else if (collectionId === 'records' || collectionId === 'judgment_rules') value = {name:title, body};
+    else {
+      assert.ok(unnamed.has(collectionId), 'classify the newly discovered collection ' + collectionId);
+      value = {body};
+    }
+    return {sync_runtime:1, spaceId:space.spaceId, projectId, value};
+  };
+  const rows = collections.map(({selection, title, group}, i) => {
+    const id = selection.collection_id, namespace = syncNamespace(selection), key = 'history-' + id, trashKey = 'trash-' + id;
+    const currentTitle = title + '本机', historyTitle = title + '旧版', trashTitle = title + '已删除';
+    const local = payload(id, currentTitle, '共同内容\n当前-' + id);
+    const history = payload(id, historyTitle, '共同内容\n保留-' + id);
+    const trash = payload(id, trashTitle, '已删除-' + id);
+    return {id, key, trashKey, namespace, selection, title, group, currentTitle, historyTitle, trashTitle, local, history, trash,
+      named:!unnamed.has(id), historyRevision:10 + i, currentRevision:100 + i, trashRevision:200 + i};
+  });
+  const selections = rows.map(row => row.selection);
+  const policy = {spaceId:space.spaceId, revision:1, selections};
+  const registrations = rows.map((row):SyncRegistration => ({
+    selection:row.selection, title:row.title, refresh:async () => {}, prepare:async () => assert.fail('history cannot prepare a write'),
+    withReplica:run => run({
+      inspectCurrent:key => key === row.key ? row.local : null, next:() => null, acknowledge() { assert.fail('history cannot acknowledge'); },
+      receive() { assert.fail('history cannot receive'); }, cursor:() => 0, counts:() => ({pending:0,conflicts:0}), conflicts:() => [],
+      resolve() { assert.fail('history cannot resolve'); },
+    }),
+  }));
+  const byNamespace = new Map(rows.map(row => [row.namespace, row]));
+  const trashPages = [[...rows].reverse().slice(0,20), [...rows].reverse().slice(20)];
+  const client = new PersonalSync({home, spaceId:space.spaceId, endpoint:'https://sync.example.test', registrations,
+    authority:{signal:new AbortController().signal, assertCurrent() {}, accessToken:async () => 'synthetic-only'},
+    fetch:async (input, init) => {
+      const url = new URL(String(input)), path = url.pathname;
+      if (path === '/v1/policy') {
+        assert.equal(init?.method, 'PUT');
+        return Response.json(policy);
+      }
+      if (path === '/v1/round') return syncRoundResponse(policy, 0);
+      assert.equal(init?.method, 'GET');
+      if (path === '/v1/trash') {
+        const index = Number(url.searchParams.has('before'));
+        const items = trashPages[index]!.map(row => ({namespace:row.namespace, key:row.trashKey, revision:row.trashRevision,
+          titleRevision:row.historyRevision, title:'Untrusted title', expiresAt:now + 86400000}));
+        return Response.json({items, more:index === 0, next:items.at(-1)?.revision});
+      }
+      const row = byNamespace.get(url.searchParams.get('namespace') ?? '');
+      assert.ok(row);
+      if (path === '/v1/history/keys') return Response.json({items:[
+        {key:row.key, title:'Untrusted title', currentRevision:row.currentRevision, versions:1, retainedAt:now},
+      ], more:false, next:null});
+      if (path === '/v1/history') return Response.json({items:[
+        {revision:row.historyRevision, createdAt:now, action:'archive', retained:true, current:false},
+      ], more:false, next:null, currentRevision:row.currentRevision});
+      assert.equal(path, '/v1/history/version');
+      assert.equal(url.searchParams.get('revision'), String(row.historyRevision));
+      const key = url.searchParams.get('key'), deleted = key === row.trashKey;
+      assert.ok(deleted || key === row.key);
+      return Response.json({event:{key, operationId:'stored-' + row.id, revision:row.historyRevision, base:0, value:deleted ? row.trash : row.history},
+        createdAt:now, currentRevision:deleted ? row.trashRevision : row.currentRevision, retained:true});
+    },
+  });
+  t.after(async () => { client.close(); await rm(home, {recursive:true, force:true}); });
+  await client.save({...policy, revision:0});
+  const history = Object.fromEntries(await Promise.all(rows.map(async row => [row.namespace, {
+    keys:await client.history.keys(row.namespace),
+    versions:await client.history.versions(row.namespace, row.key),
+    version:await client.history.inspect(row.namespace, row.key, row.historyRevision),
+  }])));
+  const firstTrash = await client.trash();
+  const lastTrash = await client.trash(trashPages[0]!.at(-1)!.trashRevision);
+  const state = {available:true, device:{automatic:false}, policy, unavailable:[],
+    progress:{selected:rows.length, pending:0, conflicts:0, waiting:0, failures:0, unavailable:0, complete:false},
+    collections:rows.map(({selection,title,group}) => ({selection,title,group,pending:0,decisionCount:0,waitingCount:0,conflicts:[],failures:[]})),
+  };
+  await browser.command('Page.addScriptToEvaluateOnNewDocument', {source:`(() => {
+    const original = fetch.bind(window);
+    const history = ${JSON.stringify(history)}, state = ${JSON.stringify(state)};
+    const trash = [${JSON.stringify(firstTrash)}, ${JSON.stringify(lastTrash)}];
+    window.fetch = async (input, init) => {
+      const {pathname,searchParams} = new URL(String(input), location.href);
+      if (!pathname.startsWith('/api/sync')) return original(input, init);
+      if (pathname === '/api/sync/trash') return Response.json(trash[Number(searchParams.has('before'))]);
+      if (pathname === '/api/sync/restore-trash') {
+        window.restoredTrash = JSON.parse(init.body);
+        return Response.json(state);
+      }
+      const selected = history[searchParams.get('namespace')];
+      if (pathname === '/api/sync/history/keys') return Response.json(selected.keys);
+      if (pathname === '/api/sync/history') return Response.json(selected.versions);
+      if (pathname === '/api/sync/history/version') return Response.json(selected.version);
+      return Response.json(state);
+    };
+  })()`}, browser.sessionId);
+  await browser.navigate(() => browser.command('Page.navigate', {url:browser.origin + '/settings/sync'}, browser.sessionId));
+  const retained = '[data-sync-history] details', currentDialog = "[...document.querySelectorAll('[data-sync-dialog][open]')].at(-1)";
+  const titleAndId = `(() => { const dialog = ${currentDialog}; const row = dialog?.querySelector('.mw-form__body details'); return row && {
+    summary:row.querySelector('summary').textContent,id:row.querySelector('code').textContent,folded:!row.open}; })()`;
+  await browser.waitFor(`document.querySelectorAll('${retained} > .sync-row').length === ${rows.length}`);
+  await browser.click(retained + ' summary');
+
+  for (const [index,row] of rows.entries()) {
+    await browser.evaluate(`document.querySelectorAll('${retained} > .sync-row')[${index}].querySelector('button').click()`);
+    await browser.waitFor(`(${titleAndId})?.id === ${JSON.stringify(row.key)}`);
+    const list = await browser.evaluate<{summary:string;id:string;folded:boolean}>(titleAndId);
+    assert.equal(list.folded, true, row.id);
+    if (row.named) assert.equal(list.summary, row.currentTitle, row.id);
+    else assert.match(list.summary, /^对象 /, row.id);
+    await browser.evaluate(`(${currentDialog}).querySelector('.mw-form__body .sync-row button').click()`);
+    await browser.waitFor(`document.querySelectorAll('[data-sync-dialog][open]').length === 2 && !!(${currentDialog}).querySelector('.mw-form__body .sync-row button')`);
+    await browser.evaluate(`(${currentDialog}).querySelector('.mw-form__body .sync-row button').click()`);
+    await browser.waitFor(`!!(${currentDialog})?.querySelector('table')`);
+    const details = await browser.evaluate<{heading:string;local:string;old:string;removed:string;added:string}>(`(() => {
+      const dialog = ${currentDialog};
+      return {heading:dialog.querySelector('summary').textContent,local:dialog.querySelector('table th:nth-child(2)').textContent,
+        old:dialog.querySelector('table th:nth-child(3)').textContent,
+        removed:[...dialog.querySelectorAll('table del')].map(line=>line.textContent.trim()).find(text=>text===${JSON.stringify('− 当前-'+row.id)}),
+        added:[...dialog.querySelectorAll('table ins')].map(line=>line.textContent.trim()).find(text=>text===${JSON.stringify('+ 保留-'+row.id)})};
+    })()`);
+    assert.deepEqual(details, {heading:row.named ? row.historyTitle : list.summary,local:'本机版本',old:'历史版本',
+      removed:'− 当前-' + row.id,added:'+ 保留-' + row.id}, row.id);
+    await browser.evaluate("document.querySelectorAll('[data-sync-dialog][open]').forEach(dialog => dialog.close())");
+  }
+
+  await browser.click('[data-sync-trash]');
+  await browser.waitFor(`(${currentDialog})?.querySelectorAll('.mw-form__body section').length === 20`);
+  await browser.evaluate(`[...(${currentDialog}).querySelectorAll('button')].find(button => button.textContent === '加载更多').click()`);
+  await browser.waitFor(`(${currentDialog})?.querySelectorAll('.mw-form__body section').length === ${rows.length}`);
+  const trash = await browser.evaluate<{title:string;key:string;folded:boolean}[]>(`[...(${currentDialog}).querySelectorAll('section details')].map(row => ({
+    title:row.querySelector('summary').textContent,key:row.querySelector('code').textContent,folded:!row.open,
+  }))`);
+  for (const row of rows) {
+    const entry = trash.find(item => item.key === row.trashKey);
+    assert.ok(entry?.folded, row.id);
+    if (row.named) assert.equal(entry.title, row.trashTitle, row.id);
+    else assert.match(entry.title, /^对象 /, row.id);
+  }
+  const first = rows.at(-1)!;
+  await browser.evaluate(`(${currentDialog}).querySelector('section button').click()`);
+  await browser.waitFor("window.restoredTrash?.operationId && !document.querySelector('[data-sync-dialog][open] section code')?.textContent.includes(" + JSON.stringify(first.trashKey) + ")");
+  assert.deepEqual(await browser.evaluate('(({namespace,key,revision}) => ({namespace,key,revision}))(window.restoredTrash)'),
+    {namespace:first.namespace, key:first.trashKey, revision:first.trashRevision});
 });

@@ -33,8 +33,10 @@ export async function linkOutputFolder(catalog: Catalog, projectId: string, fold
   await catalog.commit(() => catalog.addWorkspaceProject({ canonical_path: folder, project_id: projectId, actor_id: "test-user", user_confirmed: true }));
   const linked = catalog.listWorkspaceDirectory(projectId).find(record => record.canonical_path === folder);
   assert.ok(linked, "the folder is linked to the project");
+  const previous = catalog.outputDirectory(projectId).workspace_id;
   await catalog.commit(() => catalog.changeDirectories({ project_id: projectId, actor_id: "test-user",
     change: { kind: "set_output", target: { workspace_id: linked.workspace_id } }, expected_revision: catalog.projectDirectories(projectId).revision }));
+  await catalog.chooseOutput({ principal: { kind: "human", entry: "workbench" }, project_id: projectId }, projectId, linked.workspace_id, previous);
 }
 
 /** Grants the probe terminal:run and workspace:read in the project and restarts it, as the person's switch does. */

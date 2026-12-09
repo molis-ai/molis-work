@@ -145,7 +145,7 @@ test('BLIND-11 a plan above 24 parts admits larger reservations up to its actual
   assert.equal((await f.db.prepare('SELECT COUNT(*) AS n FROM sync_blobs').first()).n,1);
 });
 
-test('PCSYNC-11/12 wrong digest or damaged R2 chunks never become a usable attachment',async t=>{
+test('SYNC-T04 S-126 PCSYNC-11/12 wrong digest or damaged R2 chunks never become a usable attachment',async t=>{
   const f=await cloudFixture(t);await f.enable();const r=ref(Buffer.from('good'));
   await reserve(f,r);assert.equal((await put(f,r,Buffer.from('evil'))).status,200);
   assert.equal((await complete(f,r)).status,409);assert.equal((await f.write('bad','record',{}, {attachments:[r]})).status,409);
@@ -165,6 +165,125 @@ test('PCSYNC-11/12 wrong digest or damaged R2 chunks never become a usable attac
   const forgedRow=await f.db.prepare('SELECT ready FROM sync_blobs WHERE space=? AND digest=?').bind(f.space('alice'),forged.digest).first();
   assert.equal(forgedRow.ready,0,'S-126 rejected forged multi-part blob must remain ready=0');
   assert.equal((await f.write('forged-multi','record',{file:forged},{attachments:[forged]})).status,409,'S-126 unverified forged multi-part blob cannot be published');
+});
+
+test('SYNC-T04 three distinct 50 MiB uploads reuse server receipts after a restart and continue on the automatic scheduler', {timeout:90_000}, async t=>{
+  const size=50*1024*1024,chunkSize=4*1024*1024;
+  const f=await cloudFixture(t,{billing:(_request,Response)=>Response.json({data:{
+    active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:4*size},
+  }})});
+  const home=mkdtempSync(join(tmpdir(),'molis-sync-t04-'));
+  const space=personalStorageSpace('https://auth.example.test','work','alice');
+  ensureStorageSpace(home,space);
+  const generatedChunk=Buffer.alloc(chunkSize);
+  const sources=new Map([1,2,3].map(file=>{
+    const key=`file-${file}`;
+    const fillPart=(offset,target)=>target.fill(file*32+offset/chunkSize);
+    const objectHash=createHash('sha256');
+    for(let offset=0;offset<size;offset+=chunkSize){
+      objectHash.update(fillPart(offset,generatedChunk.subarray(0,Math.min(chunkSize,size-offset))));
+    }
+    return [key,{size,digest:objectHash.digest('hex'),async readPart(offset,target,signal){
+      signal?.throwIfAborted();
+      return fillPart(offset,target).length;
+    }}];
+  }));
+  const references=new Map([...sources].map(([key,{size,digest}])=>[key,{size,digest}]));
+  assert.equal(new Set([...references.values()].map(ref=>ref.digest)).size,3);
+
+  const bothAccepted=Promise.withResolvers();
+  const firstRequests=[],resumedRequests=[],resumedRounds=[],samples=[];
+  const offlineMessage='SYNC-T04 simulated network disconnect';
+  let interrupted=true,accepted=0,closeSource=()=>{};
+  t.after(()=>{closeSource();rmSync(home,{recursive:true,force:true});});
+  const partId=(digest,part)=>`${digest}:${part}`;
+  const transport=async(input,init)=>{
+    const url=new URL(String(input));
+    if(!interrupted){
+      if(url.pathname==='/v1/round')resumedRounds.push(0);
+      if(url.pathname.startsWith('/v1/blobs/'))resumedRounds[resumedRounds.length-1]++;
+    }
+    if(url.pathname!=='/v1/blobs/chunk'||init?.method!=='PUT')return f.transport(input,init);
+    const id=partId(url.searchParams.get('digest'),url.searchParams.get('part'));
+    if(!interrupted){
+      resumedRequests.push(id);
+      return f.transport(input,init);
+    }
+    firstRequests.push(id);
+    if(firstRequests.length>2){
+      await bothAccepted.promise;
+      throw new Error(offlineMessage);
+    }
+    const response=await f.transport(input,init);
+    assert.ok(response.ok,`the Worker accepts ${id} before the disconnect`);
+    if(++accepted===2)bothAccepted.resolve();
+    return response;
+  };
+  class ObservedSync extends PersonalSync {
+    transferChanged(){
+      if(!interrupted)samples.push({requests:resumedRounds.at(-1),status:this.indicatorStatus()});
+    }
+  }
+  const openSource=()=>{
+    const db=openTestSqlite(join(home,'source.db'));
+    let client;
+    closeSource=()=>{client?.close();db.close();closeSource=()=>{};};
+    db.exec(replicaSchemaSql());initializeReplica(db);
+    const replica=createSqliteReplica(db,{authorize(){},read:key=>({file:references.get(key)}),apply(){
+      throw new Error('the source must not apply its own committed upload');
+    }});
+    client=new ObservedSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',fetch:transport,
+      authority:{signal:new AbortController().signal,assertCurrent(){},async accessToken(){return 'alice';}},
+      registrations:[{selection:f.selection,title:'Large files',async refresh(){},async prepare(){},
+        content:{encode:(key,value)=>({value,blobs:[sources.get(key)]}),async decode(){throw new Error('unexpected source download');}},
+        withReplica:run=>run(replica)}],
+    });
+    return {db,client,replica};
+  };
+
+  const first=openSource();
+  for(const key of sources.keys())queueReplicaChange(first.db,key);
+  await first.client.save({spaceId:space.spaceId,revision:0,selections:[f.selection]});
+  await first.client.run();
+  assert.equal(first.client.indicatorStatus().error,offlineMessage);
+  assert.equal(first.client.indicatorStatus().continuing,false);
+  assert.equal(first.replica.counts().pending,3);
+  closeSource();
+  const confirmedRows=await f.db.prepare('SELECT digest,part FROM sync_blob_parts WHERE space=?').bind(space.spaceId).all();
+  const confirmed=new Set(confirmedRows.results.map(({digest,part})=>partId(digest,part)));
+  assert.deepEqual(confirmed,new Set(firstRequests.slice(0,2)),'only the Worker-confirmed parts survive the disconnect');
+  assert.ok(firstRequests.length>confirmed.size,'at least one requested part was interrupted before reaching the Worker');
+
+  interrupted=false;
+  const restarted=openSource();
+  const runs=t.mock.method(restarted.client,'run');
+  await restarted.client.setDevice(true);
+  assert.equal(runs.mock.callCount(),1);
+  assert.deepEqual(runs.mock.calls[0].arguments,['automatic']);
+  await runs.mock.calls[0].result;
+  assert.equal(runs.mock.callCount(),1,'the automatic run continues internally across exhausted rounds');
+  assert.equal(resumedRounds[0],32);
+  assert.ok(resumedRounds.length>1&&resumedRounds.every(count=>count<=32));
+  assert.ok(samples.some(({requests,status})=>requests===32&&status.continuing&&status.progress.pending>0),
+    'the 32-request budget enters the real continuation path with uploads still pending');
+  assert.ok(samples.every(({status})=>status.error===null&&status.progress.failures===0),
+    'automatic budget continuation surfaces no sync error or failed item');
+  assert.equal(restarted.client.status().error,null);
+  assert.equal(restarted.client.status().progress.complete,true);
+  assert.equal(restarted.replica.counts().pending,0);
+  assert.ok(resumedRequests.every(id=>!confirmed.has(id)),'no server-confirmed digest and part was sent again');
+  assert.equal(new Set(resumedRequests).size,resumedRequests.length,'no missing part was sent more than once after restart');
+  const expectedParts=[...references.values()].flatMap(ref=>
+    Array.from({length:Math.ceil(ref.size/chunkSize)},(_,part)=>partId(ref.digest,part)));
+  assert.deepEqual(new Set([...confirmed,...resumedRequests]),new Set(expectedParts));
+
+  const stored=await f.db.prepare('SELECT digest,size,ready FROM sync_blobs WHERE space=? ORDER BY digest').bind(space.spaceId).all();
+  assert.deepEqual(stored.results.map(({digest,size,ready})=>({digest,size,ready})),
+    [...references.values()].map(ref=>({...ref,ready:1})).sort((a,b)=>a.digest.localeCompare(b.digest)));
+  const published=await f.db.prepare('SELECT key,attachments FROM sync_events WHERE namespace=? ORDER BY key').bind(f.namespace).all();
+  assert.deepEqual(published.results.map(row=>[row.key,JSON.parse(row.attachments)]),
+    [...references].map(([key,ref])=>[key,[ref]]));
+  t.diagnostic(`Confirmed ${[...confirmed].join(', ')} before disconnect; resumed blob requests per round ${resumedRounds.join(', ')}`);
 });
 
 function artifactDevice(t,f,name,fetcher=f.transport){

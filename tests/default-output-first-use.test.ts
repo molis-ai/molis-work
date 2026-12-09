@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { LocalProjectDatabase, MolisWorkLocalHost, characterNativeExecution, composeAgentHost, molisWorkHostProjectReference, runWithLocale, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
+import { createHostPermissions, LocalProjectDatabase, MolisWorkLocalHost, characterNativeExecution, composeAgentHost, molisWorkHostProjectReference, runWithLocale, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
 import { ARTIFACTS_PROVIDER_ID, artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { gitActions } from "@molis-ai/molis-work-plugin-git";
 import type { CharacterContent } from "@molis-ai/molis-work-contracts/modules/characters";
@@ -35,6 +35,7 @@ async function newProject(t: TestContext) {
   catalog.changeDirectories({ project_id: projectId, actor_id: "user", change: { kind: "add_input", workspace_path: inputPath },
     expected_revision: catalog.projectDirectories(projectId).revision });
   const output = workspaceRefFor(catalog, projectId)!;
+  await catalog.chooseOutput({ principal: { kind: "human", entry: "workbench" }, project_id: projectId }, projectId, output.workspace_id);
   const input = catalog.listWorkspaceDirectory(projectId).find(item => item.canonical_path === inputPath)!;
   const prepared: string[] = [];
   const ports = {
@@ -168,4 +169,17 @@ test("SSC-24 a file opened by its project reference before the default output di
   await assert.rejects(host.actionClient(f.reference).invoke(person, { ...artifactsActions.projectReference, provider_id: ARTIFACTS_PROVIDER_ID }, { reference: "project://notes.md" }),
     { code: "host.project_reference_not_found" });
   assert.deepEqual([f.prepared, f.made()], [[`read ${f.output.workspace_id}`], false]);
+});
+
+test("RISK-01 a read-only session may use an existing output without restoring its write grant", async t => {
+  const h = await openAgentHost(t);
+  await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "Create", directory: h.at(h.output) }]);
+  h.prepared.length = 0;
+  const { service, close } = createHostPermissions(h.home, { partition: () => [], home: () => undefined });
+  t.after(close);
+  await service.setDirectoryAccess({ principal: { kind: "human", entry: "workbench" }, project_id: h.projectId },
+    h.projectId, h.output.workspace_id, "read-only");
+  await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "Read", directory: h.at(h.output) }]);
+  assert.deepEqual(h.prepared, ["read " + h.output.workspace_id]);
+  assert.throws(() => h.catalog.prepareWorkspaceDirectory(h.projectId, h.output.workspace_id, "write"), INPUT_ONLY);
 });

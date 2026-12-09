@@ -568,6 +568,8 @@ test("SSC-22 SSC-17 a Runtime in a project's default output directory is offered
     try {
       const project = await catalog.createProject({ display_name: "产品规划", actor_id: "user" });
       const outputId = catalog.outputDirectory(project.project_id).workspace_id;
+      assert.throws(() => catalog.prepareWorkspaceDirectory(project.project_id, outputId, "write"), { code: "projects.directory_input_only" });
+      await catalog.chooseOutput({ principal: { kind: "human", entry: "workbench" }, project_id: project.project_id }, project.project_id, outputId);
       const place = catalog.prepareWorkspaceDirectory(project.project_id, outputId, "write").path;
       const there = workspaceContext("codex", null, place);
       const resolved = catalog.resolveRuntimeContext(there);

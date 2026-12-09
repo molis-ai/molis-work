@@ -24,6 +24,7 @@
     "account.tenant.update"
   ],
   "destructive": [
+    "blueprints.drafts.delete",
     "characters.members.state",
     "characters.state",
     "cognia.domain.delete",

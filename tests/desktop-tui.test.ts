@@ -1213,6 +1213,9 @@ test("a new project's default output directory is made when first prepared for w
     const linkedOutput = catalog.outputDirectory(linkedId).canonical_path;
     assert.equal(existsSync(output), false, "the default output directory is not made with the project");
 
+    for (const id of [projectId, linkedId]) {
+      await catalog.chooseOutput({ principal: { kind: "human", entry: "workbench" }, project_id: id }, id, catalog.defaultOutputDirectoryId(id));
+    }
     catalog.prepareWorkspaceDirectory(projectId, catalog.defaultOutputDirectoryId(projectId), "write");
     assert.equal(statSync(output).isDirectory(), true, "preparing it for writing made the default output directory");
 

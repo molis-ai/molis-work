@@ -4,12 +4,14 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ensureSystemAgentService, readMcpToolPreference } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability as permissionCapability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { PAGES_PLUGIN_ID, pagesActions } from "@molis-ai/molis-work-plugin-pages";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { openWork, putInput, seedWork, waitWork } from "./fixtures/assistant-send-journey.js";
 import { assistantTextModel } from "./fixtures/assistant-text-model.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { openTestHome } from "./fixtures/test-home.js";
+import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
+import { signedPackage, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 
@@ -211,4 +213,125 @@ test("H1/APR-11: choose Pages permissions, narrow them in the manager, and revok
   assert.deepEqual(current(), edited, "the revoked edit cannot write before a new decision");
   await reject();
   assert.deepEqual(current(), edited);
+});
+
+test("X-05 RISK-01..03: space settings persist on the Home and revoke independently of command trust", { timeout: 65_000 }, async t => {
+  const f = await openTestHome(t), a = await f.createProject("Shared A"), b = await f.createProject("Private B");
+  const service = f.host.permissions!.service;
+  const taskGrant = await service.recordActionGrant({ principal: { kind: "human", entry: "workbench" }, project_id: a.project_id }, {
+    scope: { kind: "partition", partitionId: a.project_id }, subjectKey: "workflow:review-flow", capability: "task:run:" + PAGES_PLUGIN_ID,
+    source: "task_created", subjectLabel: { literal: "Read monthly report" },
+  });
+  const profile = join(f.home, "space-browser");
+  await mkdir(profile);
+  const browser = await ChromeHarness.start(profile, { executable: requiredHeadlessTestBrowser() });
+  t.after(() => browser.close());
+  const page = await browser.page();
+  const choose = async (id: string) => {
+    await page.command("Page.navigate", { url: f.origin + "/settings/authorizations?project=" + encodeURIComponent(id) });
+    await page.wait("document.querySelector('[data-authorization-project]')?.value === " + JSON.stringify(id === "personal" ? "home" : id)
+      + " && !!document.querySelector('[data-space-kind=trust]')");
+  };
+  const selector = (kind: string, id?: string) => '[data-space-kind="' + kind + '"]' + (id ? '[data-space-id="' + id + '"]' : "");
+  const flip = async (kind: string, checked: boolean, id?: string) => {
+    const query = JSON.stringify(selector(kind, id));
+    await page.evaluate("document.querySelector(" + query + ").click()");
+    await page.wait("document.querySelector(" + query + ")?.disabled === false && document.querySelector(" + query + ").checked === " + checked);
+    assert.equal(await page.evaluate("document.querySelector('[data-authorization-space-error]').hidden"), true);
+  };
+  await choose("personal");
+  assert.deepEqual(service.sharedPartitions(), []);
+  await flip("cross", true);
+  await flip("target", true, a.project_id);
+  assert.deepEqual(service.sharedPartitions(), [a.project_id]);
+  await flip("cross", false);
+  assert.deepEqual(service.sharedPartitions(), []);
+  await flip("cross", true);
+  assert.deepEqual(service.sharedPartitions(), [a.project_id]);
+  await flip("target", false, a.project_id);
+  assert.deepEqual(service.sharedPartitions(), []);
+  await choose(a.project_id);
+  const folder = await page.evaluate<string>("document.querySelector('[data-space-kind=folder]').dataset.spaceId");
+  const taskSignal = service.revocationSignal({ grantId: taskGrant.grantId });
+  await flip("task", false);
+  assert.equal(taskSignal.aborted, true);
+  const task = async () => (await service.listGrants({ subjectKey: "workflow:review-flow" })).items;
+  assert.deepEqual((await task()).map(item => item.effect), ["deny"]);
+  await assert.rejects(f.web.post("/api/settings/authorizations/space?project=" + b.project_id, { kind: "task", id: (await task())[0]!.grantId, enabled: true }));
+  await flip("task", true);
+  assert.deepEqual((await task()).map(item => item.effect), ["allow"]);
+  // RISK-02: check the live Host after each UI decision, including an automatic tier with a read-only folder.
+  const directory = f.host.readAuthorizationOutput(a.project_id)?.directories.find(row => row.workspace_id === folder);
+  assert.ok(directory);
+  const actor = { kind: "assistant" } as const;
+  const requestContext = { caller: { principal: actor, project_id: a.project_id }, subject: actor,
+    scope: { kind: "partition" as const, partitionId: a.project_id }, resourcePath: directory.canonical_path };
+  const command = () => service.check({ ...requestContext, capability: permissionCapability.exec("ls"), effect: "exec" });
+  const write = () => service.check({ ...requestContext, capability: permissionCapability.dirWrite(folder), effect: "local_write" });
+  assert.equal(command().verdict, "prompt");
+  await flip("folder", false, folder);
+  await flip("trust", true);
+  assert.deepEqual(write(), { verdict: "deny", floorId: "directory_read_only", reasonKey: "permissions.deny.read_only" });
+  assert.equal(service.spaceGrant(a.project_id, "dir:write:" + folder), "deny");
+  assert.equal(service.spaceGrant(a.project_id, "trust:workspace-auto"), "allow");
+  assert.equal(service.spaceGrant(b.project_id, "trust:workspace-auto"), undefined);
+  await choose(b.project_id);
+  await choose(a.project_id);
+  assert.equal(await page.evaluate("document.querySelector('[data-space-kind=folder]').checked"), false);
+  await flip("folder", true, folder);
+  assert.equal(write().verdict, "allow");
+  assert.deepEqual(command(), { verdict: "allow", via: "tier_default" });
+  await flip("trust", false);
+  assert.equal(command().verdict, "prompt");
+  assert.equal(write().verdict, "allow");
+  assert.equal(service.spaceGrant(a.project_id, "dir:write:" + folder), "allow");
+  assert.equal(service.spaceGrant(a.project_id, "trust:workspace-auto"), undefined);
+  assert.doesNotMatch(await page.evaluate<string>("document.querySelector('[data-authorization-space]').innerText"), /workbench\.authorization\./u);
+  const request = (project: string, change: object) => f.web.post("/api/settings/authorizations/space?project=" + project, change);
+  await assert.rejects(request(b.project_id, { kind: "folder", id: folder, enabled: true }));
+  await assert.rejects(request(b.project_id, { kind: "cross", enabled: true }));
+  await assert.rejects(request("personal", { kind: "target", id: "all", enabled: true }));
+  await assert.rejects(request("personal", { kind: "trust", enabled: true, subjectKey: "space:forged" }));
+  assert.equal(service.spaceGrant(b.project_id, "dir:write:" + folder), undefined);
+});
+
+test("X-05 a removed plugin's retained file and network grants are visible and revocable in the browser", { timeout: 65000 }, async t => {
+  const f = await openTestHome(t), project = await createPackageProject(f, "Removed plugin");
+  const bundle = signedPackage(undefined, (_files, manifest) => ({ ...manifest,
+    local_access: { files: true, network: true, reason_text: { literal: "Read files and check links" } } }));
+  await project.install(bundle);
+  await project.uninstall(PACKAGE_PLUGIN_ID);
+  const grants = async () => (await f.host.permissions!.service.listGrants({
+    scopeKey: "home", subjectKey: "plugin:" + PACKAGE_PLUGIN_ID, capabilityPrefix: "local:",
+  })).items;
+  assert.equal((await grants()).filter(g => g.effect === "allow").length, 2);
+  const profile = join(f.home, "removed-plugin-browser");
+  await mkdir(profile);
+  const browser = await ChromeHarness.start(profile, { executable: requiredHeadlessTestBrowser() });
+  t.after(() => browser.close());
+  const page = await browser.page(), detail = "[data-authorization-detail]";
+  await page.command("Page.navigate", { url: f.origin + "/settings/authorizations" });
+  await page.wait("!!document.querySelector('[data-authorization-owner] option[value=uninstalled-plugin]')");
+  await page.evaluate(`(() => {
+    document.querySelector('[data-authorization-project]').value = '';
+    const select = document.querySelector('[data-authorization-owner]');
+    select.value = 'uninstalled-plugin';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  const row = "[data-authorization-list] .authorization-row";
+  await page.wait(`!document.querySelector('[data-authorization-list][aria-busy]') && document.querySelectorAll('${row}').length === 1`);
+  await page.click(row);
+  await page.wait(`['local:files', 'local:network'].every(name => document.querySelector('${detail}')?.textContent.includes(name))`);
+  const revoke = detail + " button.mw-btn--danger-outline";
+  await page.click(revoke);
+  await page.wait(`[...document.querySelectorAll('${revoke}')].some(button => !button.hidden)`);
+  await page.click(revoke + ":not([hidden])");
+  // The manager retains the just-revoked receipt until reload. Verify both the receipt and the next list query.
+  await page.wait(`!document.querySelector('${revoke}') && !!document.querySelector('${detail}')?.textContent.trim()`);
+  assert.deepEqual((await grants()).filter(g => g.effect === "allow"), []);
+  await page.click("[data-authorization-reload]");
+  await page.wait(`!document.querySelector('[data-authorization-list][aria-busy]') && !document.querySelector('${row}')`);
+  assert.deepEqual((await grants()).filter(g => g.effect === "allow"), []);
+  await project.install(bundle);
+  assert.deepEqual((await grants()).filter(g => g.effect === "deny").map(g => g.capability).sort(), ["local:files", "local:network"]);
 });

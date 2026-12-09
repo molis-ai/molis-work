@@ -64,8 +64,10 @@ async function setup(t: TestContext, targets: readonly ActionDefinition[] = [NOT
       url: "https://example.com/note", occurredAt: new Date().toISOString(), attention: false });
   } finally { seed.close(); }
   const reached: Reached[] = [];
+  const step: { beforeWrite?: (caller: ActionExecutionContext) => Promise<void> } = {};
   const offer = (definitions: readonly ActionDefinition[]) => served.host.actionRegistry(project.reference).registerProvider({ provider: { provider_id: PROVIDER, title: "台面", kind: "system" },
     definitions: [...definitions], handlers: definitions.map(definition => ({ ...definition, handle: async (caller: ActionExecutionContext, input: unknown) => {
+      if (step.beforeWrite) { await step.beforeWrite(caller); await caller.beforeEffect(); }
       reached.push({ capability_id: definition.capability_id, actor_id: caller.actor_id, audience: caller.audience, delegated_by: caller.delegated_by, title: titleOf(input) });
       return { ok: true };
     } })) });
@@ -101,7 +103,7 @@ async function setup(t: TestContext, targets: readonly ActionDefinition[] = [NOT
     permissions: AGENT_PERMISSIONS, ...(allowed ? { allowed_actions: allowed.map(item => ({ ...item })) } : {}) });
   /** Without an action list the Agent sees every action its audience and permissions reach. */
   const feedContent = async (): Promise<ActionView[]> => (await client.discover(agent())).filter(view => view.action.workflow_content?.id === "feed");
-  return { ...served, project, projectId, reached, call, client, log, chain, run, instance, agent, feedContent, reoffer };
+  return { ...served, project, projectId, reached, step, call, client, log, chain, run, instance, agent, feedContent, reoffer };
 }
 
 const attempted = (instance: WorkflowInstance) => instance.steps[0]!.pending?.attempted_at;
@@ -281,4 +283,31 @@ test("S-irreversible-callers characters.state tombstoned is refused to a workflo
   const mcp = await s.mcp("client-roles", s.projectId);
   await assert.rejects(mcp.client.invoke(mcp.caller, ref(charactersActions.state), tombstone), { code: "mcp.action_revoked" });
   assert.deepEqual(await readRole(), before);
+});
+
+test("SUBJ-04 C-09 revoking a running workflow cancels a delegated write at its effect boundary and leaves the sibling runnable", { timeout: 30000 }, async t => {
+  const s = await setup(t);
+  const id = await s.run(NOTE), sibling = await s.run(NOTE);
+  const subjectKey = "workflow:" + (await s.instance(id)).workflow_id;
+  const service = s.host.permissions!.service;
+  const grant = (await service.listGrants({ subjectKey })).items.find(row => row.capability === "task:run:" + WORKFLOWS_PLUGIN_ID);
+  assert.ok(grant);
+  const entered = Promise.withResolvers<ActionExecutionContext>(), release = Promise.withResolvers<void>();
+  s.step.beforeWrite = async caller => { entered.resolve(caller); await release.promise; };
+  const advance = (key: string) => s.client.invoke(s.agent(), workflowsActions.continue, { id: key });
+  const running = advance(id);
+  const rejected = assert.rejects(running);
+  try {
+    const caller = await Promise.race([entered.promise, running.then(() => assert.fail("workflow finished before the write"))]);
+    assert.ok(caller.signal && !caller.signal.aborted);
+    await service.revoke({ principal: { kind: "human", entry: "workbench" }, project_id: s.projectId }, grant.grantId);
+    assert.equal(caller.signal.aborted, true);
+  } finally { release.resolve(); }
+  await rejected;
+  assert.deepEqual(s.reached, []);
+  const before = await s.instance(id);
+  await assert.rejects(advance(id), { code: "actions.forbidden" });
+  assert.deepEqual(await s.instance(id), before);
+  assert.equal((await advance(sibling)).instance.status, "done");
+  assert.equal(s.reached.length, 1);
 });

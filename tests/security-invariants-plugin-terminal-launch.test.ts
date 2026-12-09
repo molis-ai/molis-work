@@ -121,6 +121,8 @@ async function linkWorkspace(t: TestContext, f: Served, project: Project, role: 
     const linked = catalog.listWorkspaceDirectory(project.project_id).find(record => record.canonical_path === folder)!;
     if (role === "output") await catalog.commit(() => catalog.changeDirectories({ project_id: project.project_id, actor_id: "test-user",
       change: { kind: "set_output", target: { workspace_id: linked.workspace_id } }, expected_revision: catalog.projectDirectories(project.project_id).revision }));
+    if (role === "output") await catalog.chooseOutput({ principal: { kind: "human", entry: "workbench" }, project_id: project.project_id },
+      project.project_id, linked.workspace_id);
     return linked;
   });
   assert.ok(workspace, "the folder is linked to the project");

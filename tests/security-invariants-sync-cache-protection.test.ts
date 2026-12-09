@@ -148,7 +148,7 @@ test('S-110 PCSYNC-23 an empty library file is the creation path, not a version 
   assert.equal(hasProtectedSyncPayloads(home,'private'),false);
 });
 
-test('S-110 SYNC-PERF-03 the verified stream resumes from sealed parts without a plaintext staging file',async t=>{
+test('SYNC-T04 S-110 SYNC-PERF-03 the verified stream resumes from sealed parts without a plaintext staging file',async t=>{
   const f=fixture(t),a=f.create(f.protection,true);
   await a.run();a.close();
   const part=f.snapshot().parts[0]!;

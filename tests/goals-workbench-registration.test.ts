@@ -3,7 +3,7 @@ import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { registration } from "@molis-ai/molis-work-plugin-goals/registration";
-import { workbenchClientSource, pluginOnDemandStylesheet, pluginPageClientScript, pluginSettingsClients, pluginSettingsStyles, pluginWorkbenchPacks, pluginWorkbenchStyles,
+import { ACCOUNT_CLIENT_SCRIPT, workbenchClientSource, pluginOnDemandStylesheet, pluginPageClientScript, pluginSettingsClients, pluginSettingsStyles, pluginWorkbenchPacks, pluginWorkbenchStyles,
   renderMolisWorkCapabilitiesClientScript } from "@molis-ai/molis-work-app-workbench";
 import { renderMolisWorkArrivalStylesheet, renderMolisWorkSettingsStylesheet, renderMolisWorkWorkbenchClientScript, renderMolisWorkWorkbenchStylesheet } from "./workbench-renderer-fixture.js";
 
@@ -90,9 +90,9 @@ test("the shipped page preserves the assembled registration program after litera
   const rest = shipped.slice(UI_REQUEST_CLIENT_SCRIPT.length), at = rest.indexOf(program);
   assert.match(rest, /^"use strict";var molisWorkHomeView=/u);
   assert.ok(at > 0 && rest.indexOf(program, at + 1) < 0, "the assembled program is shipped once, whole, after the home view");
-  // The foot's account menu (inside `program`, account-menu.ts) renders and closes on `[data-unified-account-link]`;
-  // the Molis account IIFE itself is appended once after `program` (tooling/build-client.mjs).
-  const account = rest.slice(at + program.length);
-  assert.equal(count(account, "data-unified-account-link"), 1);
-  assert.equal(count(shipped, "data-unified-account-link") - count(program, "data-unified-account-link"), 1);
+  // Account is served once after the shell. Its login bootstrap must not be bundled twice.
+  assert.equal(rest.slice(at + program.length), "");
+  assert.equal(count(shipped, "data-unified-account-link"), count(program, "data-unified-account-link"));
+  assert.equal(count(ACCOUNT_CLIENT_SCRIPT, "/api/personal/login?entry=1"), 1);
+  assert.equal(count(shipped, "/api/personal/login?entry=1"), 0);
 });

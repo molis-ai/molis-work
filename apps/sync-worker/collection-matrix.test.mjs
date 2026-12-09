@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { BUILTIN_PLUGIN_CATALOG } from '@molis-ai/molis-work-app-workbench';
+import { syncNamespace } from '@molis-ai/molis-work-module-sync-replication';
+import { syncOwnerPair } from '../../tests/fixtures/runtime-personal-sync.ts';
+import { cloudFixture } from './testing.mjs';
+
+// Check actual Host discovery against an independent inventory, not a second
+// traversal of the same manifest. The server treats the owner body as opaque.
+const inventory = [
+  'io.molis.work.module.projects.v1/projects',
+  'system.artifacts/versions',
+  'system.artifacts/process_items',
+  'system.characters/records',
+  'system.project-approvals/approvals',
+  'system.project-guidance/guidance',
+  'system.acceptance/acceptance',
+  'system.appearance/appearance',
+  'system.surfaces/surfaces',
+  'system.prompt-overrides/prompt_overrides',
+  'system.blueprints/blueprints',
+  'system.judgment-rules/judgment_rules',
+  'system.person-settings/person_settings',
+  'system.attention/attention',
+  'system.shelf/copies',
+  '1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/project_goals',
+  '94020ba8-1177-4976-a21a-f2ee58b702e2/documents',
+  'e09bb1cc-e709-492a-a1f8-b27ed89514c8/todo_items',
+  '180d8725-84a4-4575-b313-1b2bc156db5b/entries',
+  '1057ecf4-58a6-4c70-9d49-8f55c16483f6/knowledge',
+  '9be7b865-e8f0-45b5-9a69-56d79237ad94/saved_images',
+  '1af96624-4c5a-46a1-a53e-e5e5c6fdb973/issues',
+  '4bf2ba62-9fbf-4992-afb8-a439d8224336/conversation_tasks',
+  '04e96c4f-993a-405f-8b01-d65d1b47ef51/capture_rules',
+  '04e96c4f-993a-405f-8b01-d65d1b47ef51/source_descriptions',
+  '04e96c4f-993a-405f-8b01-d65d1b47ef51/messages',
+  '1664eed4-14e6-4a1d-816d-0583cff24bab/ideas',
+  '320281a5-951e-4d88-8059-982a0578e75e/forms',
+  '2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets',
+  'a1be8c16-c50b-45ea-9235-3bc9a4df9e89/presentations',
+  '738c293f-f4f6-4752-9526-2580d65c2ae4/workflow_history',
+  '4195638c-0ef3-4d89-9f95-e97baad5e8c8/sessions',
+  'a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe/risks',
+  '1fcdcb0b-f1b8-4ae7-bed8-dc4925980bc8/briefs',
+];
+
+test('A1 / X-03 all Host namespaces support two cursors, CAS, branch recovery, trash and account isolation', async t => {
+  const cloud = await cloudFixture(t, {rateLimit: 2000});
+  const plugins = BUILTIN_PLUGIN_CATALOG.filter(entry => entry.project_runtime && entry.manifest.sync).map(entry => entry.project_plugin_id);
+  const {source, target} = await syncOwnerPair(t, plugins);
+  const discover = async side => {
+    await side.sync.refreshCatalog();
+    assert.deepEqual(side.sync.policy().selections, []);
+    return side.sync.status().collections.map(({selection, group}) => {
+      const identity = selection.plugin_id + '/' + selection.collection_id;
+      assert.equal(group, inventory.slice(0, 14).includes(identity) ? 'platform' : 'plugin', identity);
+      return selection;
+    });
+  };
+  const selections = await discover(source);
+  assert.deepEqual(selections.map(s => s.plugin_id + '/' + s.collection_id).sort(), [...inventory].sort());
+  assert.deepEqual((await discover(target)).map(syncNamespace).sort(), selections.map(syncNamespace).sort());
+  for (const user of ['alice', 'bob']) {
+    const policy = {spaceId: cloud.space(user), revision: 0, selections};
+    assert.equal((await cloud.call('/v1/policy', user, policy, 'PUT')).status, 200);
+  }
+  for (const selection of selections) await t.test(selection.collection_id, async () => {
+    const namespace = syncNamespace(selection), key = 'same-key', common = {namespace, policyRevision: 1};
+    const device = name => {
+      let cursor = 0, serial = 0;
+      const operation = () => name + '-' + selection.collection_id + '-' + (++serial);
+      return {
+        async pull(expected, user = 'alice') {
+          const response = await cloud.call('/v1/changes?' + new URLSearchParams({namespace, after: String(cursor)}), user);
+          assert.equal(response.status, 200);
+          const {events} = await response.json();
+          if (user === 'bob') return assert.deepEqual(events, []);
+          const head = events.at(-1);
+          assert.ok(head && head.revision > cursor);
+          assert.equal(head.key, key);
+          assert.deepEqual(head.value, expected);
+          cursor = head.revision;
+        },
+        async write(value, status = 200, path = '/v1/changes') {
+          const mutation = {key, base: cursor, value, operationId: operation()};
+          const response = await cloud.call(path, 'alice', {...common, mutation, attachments: []});
+          assert.equal(response.status, status);
+          return (await response.json()).revision;
+        },
+        async restore(path, sourceRevision) {
+          const response = await cloud.call('/v1/' + path + '/restore', 'alice',
+            {...common, key, revision: cursor, sourceRevision, operationId: operation()});
+          assert.equal(response.status, 200);
+        },
+      };
+    };
+    const a = device('A'), b = device('B');
+    const value = text => ({owner: selection.collection_id, text});
+    const first = value('初稿'), back = value('B 修订'), winner = value('云端'), local = value('本机');
+    await a.write('x'.repeat(512 * 1024), 413);
+    await a.write(first);
+    await b.pull(first);
+    await b.write(back);
+    await a.pull(back);
+    await b.pull(back);
+    await a.write(winner);
+    await b.write(local, 409);
+    await b.pull(winner);
+    const branch = await b.write(local, 200, '/v1/history/archive');
+    await b.restore('history', branch);
+    await a.pull(local);
+    await b.pull(local);
+    await b.write(null);
+    await a.pull(null);
+    await a.restore('trash');
+    await b.pull(local);
+    await device('other-account').pull(undefined, 'bob');
+  });
+  const count = () => cloud.db.prepare('SELECT COUNT(*) AS n FROM sync_events').first();
+  const before = await count();
+  const disabled = {spaceId:cloud.space('alice'), revision:1, selections:[]};
+  assert.equal((await cloud.call('/v1/policy', 'alice', disabled, 'PUT')).status, 200);
+  for (const selection of selections) {
+    const namespace = syncNamespace(selection);
+    const mutation = {key:'blocked', operationId:'blocked-' + selection.collection_id, base:0, value:'disabled'};
+    const reply = await cloud.call('/v1/changes', 'alice', {namespace, policyRevision:2, mutation, attachments:[]});
+    // A read is rejected at selection lookup. A write races policy changes
+    // inside the D1 transaction and reports the same CAS error as a stale base.
+    assert.equal(reply.status, 409, selection.collection_id);
+    assert.equal((await reply.json()).error, 'SYNC_CONFLICT');
+    const read = await cloud.call('/v1/changes?' + new URLSearchParams({namespace, after:'0'}));
+    assert.equal(read.status, 403);
+    assert.equal((await read.json()).error, 'COLLECTION_DISABLED');
+  }
+  assert.deepEqual(await count(), before);
+});

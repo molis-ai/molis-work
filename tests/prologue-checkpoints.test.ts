@@ -6,6 +6,7 @@ import { createRequire } from "node:module";
 import test from "node:test";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { agentHostCapabilities } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 import { reviewDecisionStorage } from "./fixtures/review-decision-storage.js";
 import { createPrologueCheckpoints } from "../horizontal/agent-host/dist/adapters/prologue-checkpoints.js";
@@ -22,11 +23,20 @@ async function fixture(beforeCancel?: () => Promise<void>) {
   const sources = reviewDecisionStorage();
   const faults: { decision: boolean; review: boolean; dispatchUnknown: boolean; beforeInspect?: () => Promise<void> } = { decision: false, review: false, dispatchUnknown: false };
   const root = await mkdtemp(join(tmpdir(), 'molis-checkpoints-')), project = join(root, 'project');
+  const authority = { readonlyPath: undefined as string | undefined, beforeDispatch: undefined as (() => void) | undefined };
+  const checks: Array<{ owner: string; directory: string; output?: string; kind: string; path: string }> = [];
   await mkdir(project);await writeFile(join(project, 'a.ts'), 'original\n');
   let runtime: any, queue: AgentReviewQueue, checkpoints: ReturnType<typeof createPrologueCheckpoints>;
   const indexes = new Map<string, any>();
   const boot = async () => {
-    runtime = await createRuntime({ app: { appId: 'molis.checkpoint.test', appVersion: '1.0.0' }, host: createNodeHost({ storageRoot: join(root, 'sdk') }),
+    const node = createNodeHost({ storageRoot: join(root, 'sdk') });
+    runtime = await createRuntime({ app: { appId: 'molis.checkpoint.test', appVersion: '1.0.0' }, host: { ...node,
+      async rewindToCheckpoint(input: Parameters<typeof checkpoints.assertRewindDispatch>[0]) {
+        authority.beforeDispatch?.();
+        checkpoints.assertRewindDispatch(input);
+        return node.rewindToCheckpoint(input);
+      },
+    },
       preset: 'local-agent', posture: { sandbox: 'workspace-write' }, rules: [{ source: 'user', effect: 'allow', kinds: ['mutate-local'] }] });
     queue = new AgentReviewQueue({ decisions: sources.store });
     checkpoints = createPrologueCheckpoints({ runtime: { ...runtime, effects: { ...runtime.effects,
@@ -36,6 +46,11 @@ async function fixture(beforeCancel?: () => Promise<void>) {
         return faults.dispatchUnknown ? { state:'unknown', fingerprint:'unknown', receiptId:undefined, ok:undefined } : runtime.effects.inspectDispatch(ref);
       },
     } }, queue, decisionStore: sources.store, readIndex: async id => structuredClone(indexes.get(id)),
+      workspaceEffect: ({ owner, directory, output }, effect) => {
+        if (effect.kind === "command") throw new Error("unexpected command in rewind fixture");
+        checks.push({ owner: owner.actor_id, directory, output, kind: effect.kind, path: effect.path });
+        if (effect.path === authority.readonlyPath) throw new ActionError("actions.forbidden", "原目录已设为只读");
+      },
       remember: async (id, intent) => { (indexes.get(id).rewinds ??= []).push(structuredClone(intent)); },
       decision: async (id, pending, receipt) => { if(faults.decision) throw new Error("decision storage unavailable"); (indexes.get(id).review_decisions ??= {})[pending] = { status: receipt.status, decided_at: receipt.decided_at, decided_by: receipt.decided_by, note: receipt.note }; },
       readResource: async ref => { if(faults.review) throw new Error("review content unavailable"); const handle = runtime.resources.inspect(ref);const chunk = await runtime.resources.readChunk(ref, 0, handle.byteLength);return JSON.parse(new TextDecoder().decode(chunk.bytes)); },
@@ -43,8 +58,8 @@ async function fixture(beforeCancel?: () => Promise<void>) {
   };
   await boot();
   const sdkSession = await runtime.sessions.create(), session = { runtime_id: 'prologue', session_id: sdkSession.ref.id };
-  indexes.set(session.session_id, { owner: { project_id: 'board', plugin_id: 'coding', install_id: 'checkpoint-install' }, attempts: [{ frozen: { directory: { canonical_path: project, realpath_verified: true } } }] });
-  return { project, session, indexes, faults, sources, get runtime() {return runtime;}, get queue() {return queue;}, get checkpoints() {return checkpoints;},
+  indexes.set(session.session_id, { owner: { project_id: 'board', plugin_id: 'coding', install_id: 'checkpoint-install', actor_id: 'session-owner' }, attempts: [{ run_id: 'actual-model-run', frozen: { directory: { canonical_path: project, realpath_verified: true }, directories: { output: 'original-output' } } }] });
+  return { project, session, indexes, faults, sources, authority, checks, get runtime() {return runtime;}, get queue() {return queue;}, get checkpoints() {return checkpoints;},
     async edit(path: string, text: string) {
       const root = await runtime.workspace.authorize({path: project});
       const mutator = runtime.createMutator({rootRef: root.ref,mode:'build',sessionId:session.session_id,runId:()=> 'actual-model-run'});
@@ -55,6 +70,49 @@ async function fixture(beforeCancel?: () => Promise<void>) {
     async close() {await checkpoints.close();await runtime.shutdown();await rm(root,{recursive:true,force:true});},
   };
 }
+
+test("RISK-01: a read-only checkpoint file refuses approval while keeping rejection available", async () => {
+  const f = await fixture();
+  try {
+    const id = await f.edit("a.ts", "edited\n"), review = await f.checkpoints.prepareRewind(f.session, id);
+    f.authority.readonlyPath = "a.ts";
+    // Changing the returned read model cannot narrow the reviewed set the original owner checks.
+    assert.ok(review.document.kind === "rewind");
+    review.document.files.splice(0);
+    const decisions = await f.queue.decisions(review.review_id);
+    assert.equal(decisions.approve.available, false);
+    assert.equal(decisions.reject.available, true);
+    const decision = { review_id: review.review_id, version: review.reference.version, actor_id: "reviewer" };
+    await assert.rejects(f.queue.respond({ ...decision, decision: "approve" }), { code: "agent.review_not_permitted" });
+    assert.equal(f.queue.receipt(review.review_id)?.status, "pending");
+    assert.deepEqual(f.checks.at(-1), { owner: "session-owner", directory: f.project, output: "original-output", kind: "write", path: "a.ts" });
+    await f.queue.respond({ ...decision, decision: "reject" });
+    await waitUntil(() => !f.checkpoints.busy!(f.session));
+    assert.equal(f.queue.receipt(review.review_id)?.status, "rejected");
+    assert.equal(await readFile(join(f.project, "a.ts"), "utf8"), "edited\n");
+  } finally { await f.close(); }
+});
+
+test("RISK-01: a directory turned read-only after approval refuses the actual checkpoint delete", async () => {
+  const f = await fixture();
+  try {
+    const id = await f.edit("created.ts", "keep the actual file\n"), review = await f.checkpoints.prepareRewind(f.session, id);
+    let reachedDispatch = false;
+    f.authority.beforeDispatch = () => {
+      reachedDispatch = true;
+      f.authority.readonlyPath = "created.ts";
+    };
+    await f.queue.respond({ review_id: review.review_id, version: review.reference.version, actor_id: "reviewer", decision: "approve" });
+    await waitUntil(() => !f.checkpoints.busy!(f.session));
+    assert.equal(reachedDispatch, true);
+    const receipt = f.queue.receipt(review.review_id);
+    assert.equal(receipt?.status, "approved");
+    assert.equal(receipt?.effect_settled, false);
+    assert.ok(receipt?.effect_error);
+    assert.deepEqual(f.checks.at(-1), { owner: "session-owner", directory: f.project, output: "original-output", kind: "destructive", path: "created.ts" });
+    assert.equal(await readFile(join(f.project, "created.ts"), "utf8"), "keep the actual file\n");
+  } finally { await f.close(); }
+});
 
 test("APR-07/12: an unknown saved rewind decision closes the live SDK wait after read-back without writing files", async () => {
   const f = await fixture();

@@ -92,8 +92,11 @@ test('PCSYNC-OPT-06 local writes coalesce into one opt-in round and cannot wake 
   t.mock.timers.tick(3000);assert.equal(f.requests(),0);
   await sync.setDevice(true);await sync.run();
   sync.notifyLocalChange();sync.notifyLocalChange();
-  t.mock.timers.tick(1499);assert.equal(f.requests(),1);
+  t.mock.timers.tick(200);assert.equal(f.requests(),1);
+  sync.notifyLocalChange(); // continuous edits do not push back the first deadline
+  t.mock.timers.tick(49);assert.equal(f.requests(),1);
   t.mock.timers.tick(1);await setImmediate();assert.equal(f.requests(),2);
+  t.mock.timers.tick(1250);await setImmediate();assert.equal(f.requests(),2);
   sync.notifyLocalChange();
   await sync.setDevice(false);
   t.mock.timers.tick(3000);await setImmediate();assert.equal(f.requests(),2);

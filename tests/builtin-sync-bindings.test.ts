@@ -112,3 +112,28 @@ test('a new device defers every unenabled project collection without silently en
   assert.equal(target.sync.status().collections.some(row => row.inactivePlugin != null), false);
   await assert.rejects(target.sync.save({ ...target.sync.policy(), selections: policy.selections }), /尚未接入/);
 });
+
+test('SYNC-T02 known memberships wait on a cold device and resume when the partition opens', async t => {
+  const plugins = ['schedule', 'pages', 'todo', 'cognia', 'work-brief', 'images'];
+  const {source, target} = await syncOwnerPair(t, plugins, 1, plugins, true);
+  await source.sync.refreshCatalog();
+  const rows = source.sync.status().collections;
+  assert.ok(rows.some(row => row.selection.collection_id === 'conversation_tasks'));
+  const ids = new Set(BUILTIN_PLUGIN_CATALOG.filter(entry => plugins.includes(entry.project_plugin_id)).map(entry => entry.manifest.plugin_uuid));
+  const owners = rows.filter(row => ids.has(row.selection.plugin_id));
+  assert.equal(new Set(owners.map(row => row.selection.plugin_id)).size, plugins.length);
+  const selected = new Map(owners.flatMap(row => [row.selection, ...row.dependencies]).map(item => [JSON.stringify(item), item]));
+  await source.sync.save({...source.sync.policy(), selections: [...selected.values()]});
+  await target.sync.run();
+  const cold = await target.sync.settingsStatus();
+  assert.deepEqual(cold.unavailable, []);
+  assert.equal(cold.error, null);
+  assert.ok(cold.collections.some(row => row.selection.collection_id === 'conversation_tasks' && row.inactivePlugin));
+  await target.openProjects();
+  await target.sync.run();
+  const active = await target.sync.settingsStatus();
+  assert.deepEqual(active.unavailable, []);
+  assert.equal(active.error, null);
+  assert.ok(active.collections.some(row => row.selection.collection_id === 'conversation_tasks' && !row.inactivePlugin));
+  assert.deepEqual(active.policy, cold.policy);
+});

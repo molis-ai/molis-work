@@ -18,7 +18,7 @@ export function prepareSyncTestHome(home:string){
 }
 
 /** Actual built-in activations and authority, with two synthetic personal Homes. */
-export async function syncOwnerPair(t: TestContext, plugins: readonly string[], projectCount = 1, targetPlugins = plugins) {
+export async function syncOwnerPair(t: TestContext, plugins: readonly string[], projectCount = 1, targetPlugins = plugins, coldTarget = false) {
   const f = personalSyncFixture(t);
   const local = process.env.MOLIS_WORK_SYNC_LOCAL;
   process.env.MOLIS_WORK_SYNC_LOCAL = '1';
@@ -48,7 +48,7 @@ export async function syncOwnerPair(t: TestContext, plugins: readonly string[], 
     });
   }
   const open = async (home: string) => {
-    const runtime = await runtimePersonalSync(home, f.space);
+    const runtime = await runtimePersonalSync(home, f.space, undefined, { cold: coldTarget && home !== f.homes[0] });
     f.closeWith(() => runtime.close());
     const localProjects = await runtime.withCatalog({homeDirectory: home}, catalog => catalog.listProjects());
     const project = (index = 0) => {
@@ -72,7 +72,7 @@ export async function syncOwnerPair(t: TestContext, plugins: readonly string[], 
   return { owner, space: f.space, source: await open(f.homes[0]!), target: await open(f.homes[1]!), requests: () => fetch.mock.callCount() };
 }
 /** Explicitly opens the user's already enabled projects; the coordinator only discovers their current Runtime contributions. */
-export async function runtimePersonalSync(home:string,space:StorageSpace,authorize:()=>void=()=>{},options:{accessToken?:()=>Promise<string>;authOrigin?:string}={}) {
+export async function runtimePersonalSync(home:string,space:StorageSpace,authorize:()=>void=()=>{},options:{accessToken?:()=>Promise<string>;authOrigin?:string;cold?:boolean}={}) {
  const release=bindPersonalSpaceAuthority(home,space.spaceId,authorize),host=new MolisWorkLocalHost({homeDirectory:home,completeText:null});
  const catalogAccess=host.ensureWebCatalog(home,openMolisWorkProjectCatalog);
   const withCatalog=host.configurePersonalPlanning(home,catalogAccess.withCatalog);
@@ -82,8 +82,8 @@ export async function runtimePersonalSync(home:string,space:StorageSpace,authori
  };
  const lease={userId:space.ownerUserId!,applicationId:'work',authOrigin:options.authOrigin??'http://127.0.0.1:8787',signal:new AbortController().signal,assertCurrent:authorize,accessToken:options.accessToken??(async()=>'synthetic-only')};
  try {
-  await catalogAccess.warm();await openProjects();await host.homePlugins?.ready();
-  const sync=await createPersonalSync(home,space,lease,withCatalog,authorize,check=>discoverRuntimeSyncCollections(home,space.spaceId,host,withCatalog,check),undefined,catalogAccess.read);
+  await catalogAccess.warm();if(!options.cold)await openProjects();await host.homePlugins?.ready();
+  const sync=await createPersonalSync(home,space,lease,withCatalog,authorize,(check,cold)=>discoverRuntimeSyncCollections(home,space.spaceId,host,withCatalog,check,cold),undefined,catalogAccess.read);
   if(!sync)throw new Error('TEST_SYNC_ENDPOINT_MISSING');
   return {host,sync,withCatalog,openProjects,readCatalog:catalogAccess.read,async close(){sync.close();try{await host.close();}finally{release();}}};
  }catch(error){try{await host.close();}finally{release();}throw error;}

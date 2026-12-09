@@ -62,4 +62,37 @@ test("PEQ-01 the guidance collection carries entries and revisions, refuses a re
   receiver.receive({ ...second, base: 2, revision: 3, operationId: "changed", value: altered });
   assert.equal(receiver.conflicts().length, 1);
   assert.deepEqual(to.guidance.read("p1").revisions.find(revision => revision.revision === 2)?.content, "保留源文件和备份。");
+  assert.throws(() => receiver.resolve(second.key, "remote"), { code: "actions.conflict" });
+  assert.equal(receiver.conflicts().length, 1);
+  assert.deepEqual(to.guidance.read("p1"), copied);
+});
+
+test("S-05 explicit remote conflict choice replaces one whole branch and keeps a recovery copy", t => {
+  const a = library(t), b = library(t);
+  const left = projectGuidanceReplica(a.db, "p1", "same-space", () => {});
+  const right = projectGuidanceReplica(b.db, "p1", "same-space", () => {});
+  const { entry } = a.guidance.add("p1", "person", { ...write, kind: "constraint", content: "Original", source_refs: [], idempotency_key: "add" });
+  const first = left.next()!;
+  right.receive({ ...first, revision: 1 });
+  left.acknowledge(first.key, first.operationId, 1);
+  for (const [device, content] of [[a, "Remote"], [b, "Local"]] as const) {
+    device.guidance.update("p1", "person", { ...write, guidance_id: entry.guidance_id, action: "edit", kind: "constraint", content, idempotency_key: content });
+  }
+  const remote = left.next()!;
+  right.receive({ ...remote, revision: 2 });
+  const view = right.inspectConflict!(remote.key)!;
+  assert.equal(b.guidance.read("p1").entries[0]!.content, "Local");
+  assert.throws(() => right.resolve(remote.key, "remote", view.revision + 1, view.state));
+  assert.equal(b.guidance.read("p1").entries[0]!.content, "Local");
+  right.resolve(remote.key, "remote", view.revision, view.state);
+  assert.deepEqual(b.guidance.read("p1").entries, a.guidance.read("p1").entries);
+  assert.deepEqual(b.guidance.read("p1").revisions, a.guidance.read("p1").revisions);
+  assert.deepEqual(right.conflicts(), []);
+  assert.equal(right.next(), null);
+  const [saved] = right.recoveries!();
+  assert.ok(saved);
+  assert.match(JSON.stringify(right.inspectRecovery!(saved.id)?.local), /Local/);
+  right.restoreRecovery!(saved.id, "local", saved.revision);
+  assert.equal(b.guidance.read("p1").entries[0]!.content, "Local");
+  assert.equal(right.next()!.base, 2);
 });

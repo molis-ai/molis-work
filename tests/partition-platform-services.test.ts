@@ -296,7 +296,11 @@ test("UPP-31 Home-level uninstall (partitionId = null) clears due entries, overv
   const libraries = partitionOverviewLibraries(home, ["personal", "project-a", "project-b"].map(partition_id => ({
     partition_id, plugins: [{ install_id: A.install_id, manifest: todoManifest }],
   })));
-  const services = new PartitionPlatformServices({ home, assembly: { acquire: async () => { throw new Error("unused"); } } });
+  const services = new PartitionPlatformServices({
+    home,
+    now: () => new Date("2026-12-01T07:00:00.000Z"), // Keep reminders pending while the index refreshes.
+    assembly: { acquire: async () => { throw new Error("unused"); } },
+  });
   try {
     const read = () => services.readOverview(localPerson, libraries, () => ({ readable: ["personal", "project-a", "project-b"], grants: [] }));
     assert.deepEqual(read(), { rows: [], updating: true, refreshing: ["personal", "project-a", "project-b"] });
@@ -347,7 +351,11 @@ test("UPP-06 overview-readers enforces assistant audit_actor_id, calling_plugin_
   const libraries = partitionOverviewLibraries(home, ["project-a", "project-b"].map(partition_id => ({
     partition_id, plugins: [{ install_id: A.install_id, manifest: todoManifest }],
   })));
-  const services = new PartitionPlatformServices({ home, assembly: { acquire: async () => { throw new Error("never woken"); } } });
+  const services = new PartitionPlatformServices({
+    home,
+    now: () => new Date("2026-12-01T07:00:00.000Z"), // Keep reminders pending while the index refreshes.
+    assembly: { acquire: async () => { throw new Error("never woken"); } },
+  });
   try {
     // Assistant only granted project-a's due_at: project-b must NOT be refreshed or opened, and row `no-due` (empty allowed fields) must be dropped without leaking row_id!
     const { rows } = services.readOverview(personalAssistant, libraries, () => ({ readable: ["project-a", "project-b"], grants: [{ partition_id: "project-a", fields: ["due_at"] }] }));
@@ -398,6 +406,7 @@ test("UPP-34 113 item 20 S2 a partition whose plugins cannot be told now keeps i
   let catalogReadable = true;
   const services = new PartitionPlatformServices({
     home,
+    now: () => new Date("2026-12-01T07:00:00.000Z"), // Keep reminders pending while the index refreshes.
     libraries: partitionId => {
       if (!catalogReadable) throw new Error("the catalog cannot be read now");
       return libraries.filter(library => library.partition_id === partitionId);
@@ -486,7 +495,11 @@ test("UPP-34 113 item 20 S2 a plugin write the overview cannot join is still mar
 test("UPP-34 overview index preserves rows on non-ENOENT read errors, clears only on ENOENT, and self-heals a corrupt search.db", async () => withHome(home => {
   writeOverviewTasks(home, "project-a", [{ id: "keep-me", title: "保留", remind_at: "2026-12-01T08:00:00.000Z" }]);
   const libraries = partitionOverviewLibraries(home, [{ partition_id: "project-a", plugins: [{ install_id: A.install_id, manifest: todoManifest }] }]);
-  const services = new PartitionPlatformServices({ home, assembly: { acquire: async () => { throw new Error("unused"); } } });
+  const services = new PartitionPlatformServices({
+    home,
+    now: () => new Date("2026-12-01T07:00:00.000Z"), // Keep reminders pending while the index refreshes.
+    assembly: { acquire: async () => { throw new Error("unused"); } },
+  });
   try {
     assert.equal(services.readOverview(localPerson, libraries, () => ({ readable: ["project-a"], grants: [] })).rows.length, 1);
     assert.equal(services.due.entries().length, 1);

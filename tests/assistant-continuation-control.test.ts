@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { createPrologueNodeAdapter, AgentHost, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { ASSISTANT_STORE_BASELINE, AssistantService, AssistantStore, assistantServiceFor, closeAssistantService, assistantSettingActions, assistantSettingOwner, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { ASSISTANT_STORE_BASELINE, AssistantService, AssistantStore, assistantServiceFor, closeAssistantService, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_PERSONAL_OWNER, ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentContinuationStarter } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 
@@ -357,18 +357,19 @@ test("101-2: concurrent startFor reuses settled same-key run and re-evaluates af
   }
 });
 
-for (const removal of ["project", "title"] as const) test(`B2R-02 the next model request after withdrawing A's ${removal} can read B again on the same work`, { timeout: 65_000 }, async t => {
+for (const removal of ["project", "switch"] as const) test(`B2R-02 the next model request after withdrawing A's ${removal} can read B again on the same work`, { timeout: 65_000 }, async t => {
   const home = await openTestHome(t), a = await home.createProject("A", ["todo"]), b = await home.createProject("B", ["todo"]);
   const self = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, project_id: null, permissions: [] };
   const aTitle = "orchid-19273", bTitle = "plum-62011";
   for (const [project, title] of [[a, aTitle], [b, bTitle]] as const) {
     await home.host.actionClient(project.reference).invoke({ ...self, permissions: todoActions.create.action.permissions, project_id: project.project_id }, todoActions.create, { title });
   }
-  const grant = (revision: string, fields: string[]) => home.host.homeActionClient().invoke(self, { ...assistantSettingActions.write, provider_id: assistantSettingOwner.provider_id },
-    { layer: "personal", key: "assistant.overview_grants", expected_revision: revision, request_id: "overview-" + revision,
-      change: { set: { grants: [...(fields.length ? [{ partition_id: a.project_id, fields }] : []), { partition_id: b.project_id, fields: ["title"] }] } } });
-  await grant("0", ["title", "status"]);
-
+  const toggle = (capability: string, enabled: boolean) => home.host.permissions!.service.patchToggle(self, {
+    scope: { kind: "partition", partitionId: "personal" }, subjectKey: "space:personal", capability, enabled,
+  });
+  await toggle("space:cross", true);
+  await toggle("space:use:" + a.project_id, true);
+  await toggle("space:use:" + b.project_id, true);
   let round = 0;
   const wire: string[][] = [[], [], []];
   const asked = [false, false, false];
@@ -410,7 +411,9 @@ for (const removal of ["project", "title"] as const) test(`B2R-02 the next model
   }
   const workId = await send();
   assert.ok(wire[0]!.some(body => body.includes(aTitle) && body.includes(bTitle)));
-  await grant("1", removal === "title" ? ["status"] : []);
+  if (removal === "switch") await toggle("space:cross", false);
+  await toggle("space:use:" + a.project_id, false);
+  if (removal === "switch") await toggle("space:cross", true);
   round = 1;
   assert.equal(await send(workId), workId);
   assert.ok(wire[1]!.every(body => !body.includes(aTitle)), "no outgoing request contains the former A title");
@@ -422,8 +425,7 @@ for (const removal of ["project", "title"] as const) test(`B2R-02 the next model
     accept(...args);
     if (!revoked && args[2].some(row => row.fields.title === bTitle)) {
       revoked = true;
-      store.preferences.transaction({ actor_id: self.actor_id, owner_id: assistantSettingOwner.provider_id, project_id: null }, tx =>
-        tx.writeChange({ key: "assistant.overview_grants", layer: "personal", change: { set: { grants: [] } } }));
+      void toggle(removal === "switch" ? "space:cross" : "space:use:" + b.project_id, false);
     }
   });
   round = 2;

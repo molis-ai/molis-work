@@ -1325,7 +1325,7 @@ test("F-hc2-18: releasing a partition while refresh is in flight leaves zero lea
 
 test("UPP-06 S-partition-isolation overview.read@1: the person reads every partition's waiting entries, the assistant only what the person granted in its settings, revoked at once; other callers are refused", { timeout: 60_000 }, async t => {
   const { openTestHome } = await import("./fixtures/test-home.js");
-  const { ATTENTION_OVERVIEW_SOURCE, assistantSettingActions, assistantSettingOwner } = await import("@molis-ai/molis-work-app-local-host");
+  const { ATTENTION_OVERVIEW_SOURCE } = await import("@molis-ai/molis-work-app-local-host");
   const { OVERVIEW_PROVIDER_ID, overviewReadAction } = await import("@molis-ai/molis-work-contracts/platform/plugin");
   let inaccessible: string | undefined;
   const home = await openTestHome(t, { host: { overviewProjectAccess: (_caller, id) => id !== inaccessible } });
@@ -1357,14 +1357,20 @@ test("UPP-06 S-partition-isolation overview.read@1: the person reads every parti
   assert.equal(byPerson[0]![2].title, "goal_decision", "the row carries the owner's reason word, not a copy of the object");
   assert.deepEqual(await rows(assistant), [], "the assistant reads nothing until the person grants it a project");
 
-  const write = (expected_revision: string, grants: unknown) => client.invoke(person, { ...assistantSettingActions.write, provider_id: assistantSettingOwner.provider_id },
-    { key: "assistant.overview_grants", layer: "personal", expected_revision, change: { set: { grants } }, request_id: `grant-${expected_revision}` });
-  await write("0", [{ partition_id: a.project_id, fields: ["title"] }]);
-  assert.deepEqual(await rows(assistant), [[a.project_id, `${goals}:wait-a`, { title: "goal_decision" }]], "granted A's titles: A's entry, only its title, nothing of B");
-  await write("1", []);
+  const toggle = (capability: string, enabled: boolean) => home.host.permissions!.service.patchToggle(person, {
+    scope: { kind: "partition", partitionId: "personal" }, subjectKey: "space:personal", capability, enabled,
+  });
+  await toggle("space:cross", true);
+  await toggle("space:use:" + a.project_id, true);
+  assert.deepEqual(await rows(assistant), byPerson.filter(([id]) => id === a.project_id), "only the selected project's full summary is readable");
+  await toggle("space:use:" + a.project_id, false);
   assert.deepEqual(await rows(assistant), [], "a withdrawn grant takes effect on the next read");
-
-  await write("2", [a, b].map(project => ({ partition_id: project.project_id, fields: ["title"] })));
+  await toggle("space:use:" + a.project_id, true);
+  await toggle("space:use:" + b.project_id, true);
+  await toggle("space:cross", false);
+  assert.deepEqual(await rows(assistant), []);
+  assert.deepEqual(await rows(person), byPerson);
+  await toggle("space:cross", true);
   assert.equal((await rows(assistant)).length, 2);
   const tasks = async () => (await refreshedOverview(() => client.invoke(assistant, read, { kinds: ["task"] }) as Promise<OverviewReadResult>)).rows.map(task => task.fields.title).sort();
   assert.deepEqual(await tasks(), [a.project_id, b.project_id].sort());

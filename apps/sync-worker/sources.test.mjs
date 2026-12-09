@@ -10,6 +10,7 @@ import {SourcesModule,sourceDeletedAt,fromProjectConnection} from '@molis-ai/mol
 import {withMolisWorkProjectCatalog} from '@molis-ai/molis-work-app-desktop';
 import {LocalProjectDatabase} from '@molis-ai/molis-work-app-local-host';
 import {cloudFixture} from './testing.mjs';
+import {chooseAndVerifyRetention, exerciseOwnerChoices, runOwners} from './fixtures/owner-conflict.mjs';
 
 test('PCSYNC-01/11/17/22 Source descriptions use actual Host registry and Rust/D1/R2 without transferring a connection',async t=>{
  const cloud=await cloudFixture(t),root=mkdtempSync(join(tmpdir(),'molis-source-cloud-'));const runtimes=[];t.after(async()=>{for(const runtime of runtimes)await runtime.close();rmSync(root,{recursive:true,force:true});});
@@ -33,6 +34,26 @@ test('PCSYNC-01/11/17/22 Source descriptions use actual Host registry and Rust/D
  assert.equal(value.description,'Saved description 599');assert.equal(value.enabled,false);assert.equal(value.status,'paused');assert.equal(value.connection_ref,null);assert.deepEqual(value.config,{});assert.deepEqual(value.schedule,{mode:'manual'});assert.equal(received.events.list(p.project_id).length,600);
  assert.equal(owner.query.get(p.project_id,record.source_id).connection_ref,record.connection_ref);
  const objects=await cloud.bucket.list();assert.ok(objects.objects.length>0);for(const object of objects.objects){const content=Buffer.from(await(await cloud.bucket.get(object.key)).arrayBuffer()).toString('utf8');assert.doesNotMatch(content,/never-share-device-connection|never-share-device-reference|Never share account label/);}
- owner.commands.retire(p.project_id,record.source_id,'retain_history','2026-10-18T01:00:00.000Z');await clients[0].run();await clients[1].run();assert.equal(sourceDeletedAt(received.query.get(p.project_id,record.source_id)),'2026-10-18T01:00:00.000Z');assert.equal(received.query.get(p.project_id,record.source_id).enabled,false);
+ const owners=[owner,received],read=index=>owners[index].query.get(p.project_id,record.source_id);
+ await exerciseOwnerChoices(clients,'source_descriptions',{
+  read:index=>read(index).description,
+  edit:(index,description)=>owners[index].commands.save({...read(index),description,updated_at:new Date().toISOString()}),
+  values:{returned:'Description written on B',remote:'A description',local:'B description',secondRemote:'Second A description',secondLocal:'Second B description'},
+ });
+ assert.equal(read(0).connection_ref,record.connection_ref,'receiving a description preserves A’s existing local authority');
+ assert.equal(read(1).connection_ref,null,'neither conflict choice grants B a connection');
+ const expired='2026-10-18T01:00:00.000Z';
+ owner.commands.retire(p.project_id,record.source_id,'retain_history',expired);
+ received.commands.save({...read(1),description:'Offline edit before retirement'});
+ await runOwners(clients[0],clients[1]);
+ await chooseAndVerifyRetention(clients[1],'source_descriptions','remote');
+ await runOwners(clients[0],clients[1]);
+ for(const [index,side] of owners.entries()){
+  assert.equal(sourceDeletedAt(read(index)),expired);
+  assert.equal(read(index).enabled,false);
+  assert.equal(read(index).connection_ref,null);
+  assert.ok(side.events.list(p.project_id,record.source_id).some(event=>event.type==='source.retired'));
+  assert.throws(()=>side.commands.setEnabled(p.project_id,record.source_id,true),{code:'sources.not_found'});
+ }
  const before=(await cloud.db.prepare('SELECT COUNT(*) AS n FROM sync_events').first()).n;await clients[0].run();await clients[1].run();assert.equal((await cloud.db.prepare('SELECT COUNT(*) AS n FROM sync_events').first()).n,before);
 });

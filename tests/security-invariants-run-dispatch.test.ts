@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { mkdtemp, readFile, realpath, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { DatabaseSync } from "node:sqlite";
 import { AgentReviewQueue, createCommandDispatchGuard, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentStartExecution } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { capability, type PermissionCaller } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { createPermissionService, PERMISSIONS_HOME_TABLES } from "@molis-ai/molis-work-service-permissions";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -203,6 +206,120 @@ test("APR-07/08/11: the original command is reused across rounds and restart; ch
   barrier.resolve();
   await settle(same);
   assert.equal(await readFile(join(root, "receipt.txt"), "utf8"), "ran\nran\n", "loss of the exact directory at the final wait prevents a new process");
+});
+
+type WorkspaceEffect = NonNullable<NonNullable<Parameters<typeof createPrologueNodeAdapter>[0]["checks"]>["workspaceEffect"]>;
+
+async function projectTrustFixture(t: TestContext, tool: "run-command" | "start-command" | "write", check: WorkspaceEffect,
+  target = "effect.txt") {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "molis-project-trust-")));
+  const owner = { project_id: "project-trust", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "fixture", actor_id: "person" };
+  const queue = new AgentReviewQueue(), output = "output";
+  const marker = join(root, target);
+  await mkdir(dirname(marker), { recursive: true });
+  let calls = 0;
+  const modelEndpoint = await loopbackModel(t, async () => ++calls === 1 ? cogniaScriptedResponse({ name: tool,
+    input: tool === "write" ? { path: target, text: "executed" } :
+      { executable: "node", argv: ["-e", "require('node:fs').writeFileSync('effect.txt','executed')"] } })
+    : cogniaScriptedResponse(undefined, "Finished checking the tool receipt."));
+  const adapter = await createPrologueNodeAdapter({
+    boardPermission: sameProjectBoards, app: { appId: "f71341ff-d63d-4c26-8d1f-0b9b1c5def59", appVersion: "1.0.0" },
+    storageRoot: join(root, "runtime"), reviewQueue: queue,
+    checks: {
+      workspaceEffect: (workspace, effect) => {
+        assert.deepEqual(workspace, { owner, directory: root, output });
+        if (effect.kind === "command") assert.equal(resolve(root, effect.cwd), root);
+        else assert.equal(resolve(root, effect.path), marker);
+        return check(workspace, effect);
+      },
+    },
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
+    resolveCredential: () => "test-only",
+  });
+  t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
+  const directory = { canonical_path: root, realpath_verified: true };
+  const session = await adapter.createSession({ ...owner, directory, title: "Project trust" });
+  const started = await adapter.start({ ...owner, session, directory, role_id: "worker", task: "Run the requested tool.", budget: { max_turns: 2 },
+    role: { role_id: "worker", execution: "workspace-write", prompts: [], host_tools: [tool],
+      directories: { output, inputs: [], directories_revision: "original", execution: { kind: "output" } } } });
+  const pending = () => until(async () => queue.list(owner.project_id, "pending")[0], "no pending review");
+  return { queue, owner, marker, pending,
+    approve: async () => {
+      const review = await pending();
+      return queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: owner.actor_id });
+    },
+    settled: () => until(async () => {
+      const view = await adapter.read(started.ref);
+      return ["completed", "failed", "cancelled", "stopped"].includes(view.phase) ? view : undefined;
+    }, "project trust round did not settle"),
+  };
+}
+
+for (const tier of ["cautious", "workspace-auto"] as const) {
+  test(`RISK-02: an unconfined Node SDK command still requires human approval with ${tier}`, { timeout: 30_000 }, async t => {
+    const db = new DatabaseSync(":memory:");
+    t.after(() => db.close());
+    db.exec(PERMISSIONS_HOME_TABLES.schema);
+    const service = createPermissionService({ database: work => work(db),
+      host: { enabled: () => true, holdsPermission: () => false, pathFloor: () => undefined } });
+    const human: PermissionCaller = { principal: { kind: "human", entry: "workbench" }, project_id: "project-trust" };
+    await service.setProjectTrustTier(human, "project-trust", tier);
+    let checked = false;
+    const f = await projectTrustFixture(t, "run-command", ({ owner }, effect) => {
+      assert.equal(effect.kind, "command");
+      const decision = service.check({ scope: { kind: "partition", partitionId: owner.project_id },
+        subject: { kind: "plugin", pluginUuid: owner.plugin_id },
+        caller: { principal: { kind: "plugin", plugin_uuid: owner.plugin_id }, project_id: owner.project_id },
+        capability: capability.exec(effect.executable), effect: "exec" });
+      if (tier === "cautious") assert.equal(decision.verdict, "prompt");
+      else assert.deepEqual(decision, { verdict: "allow", via: "tier_default" });
+      checked = true;
+    });
+    await f.pending();
+    await assert.rejects(readFile(f.marker), { code: "ENOENT" });
+    assert.equal((await f.approve()).source?.kind, "person");
+    await f.settled();
+    assert.ok(checked);
+    assert.equal(await readFile(f.marker, "utf8"), "executed");
+  });
+}
+
+for (const tool of ["run-command", "write"] as const) {
+  test(`RISK-01: a read-only project folder refuses an approved ${tool} at dispatch`, { timeout: 30_000 }, async t => {
+    let mode: "writable" | "read-only" = "writable", refused = false;
+    const f = await projectTrustFixture(t, tool, () => {
+      if (mode === "read-only") {
+        refused = true;
+        throw new Error("directory_read_only");
+      }
+    });
+    await f.pending();
+    mode = "read-only";
+    await f.approve();
+    await f.settled();
+    assert.ok(refused, "the real dispatch reached the directory check");
+    await assert.rejects(readFile(f.marker), { code: "ENOENT" });
+  });
+}
+
+test("RISK-01: an approved patch writes while the directory is writable", { timeout: 30_000 }, async t => {
+  const f = await projectTrustFixture(t, "write", () => undefined);
+  await f.approve();
+  await f.settled();
+  assert.equal(await readFile(f.marker, "utf8"), "executed");
+});
+
+test("RISK-01: an approved SDK patch cannot write a read-only directory nested under the output", { timeout: 30_000 }, async t => {
+  let refused = false;
+  const f = await projectTrustFixture(t, "write", (_workspace, effect) => {
+    assert.deepEqual(effect, { kind: "write", path: "read-only/effect.txt" });
+    refused = true;
+    throw new Error("directory_read_only");
+  }, "read-only/effect.txt");
+  await f.approve();
+  await f.settled();
+  assert.ok(refused, "the nested path reached the directory check");
+  await assert.rejects(readFile(f.marker), { code: "ENOENT" });
 });
 
 type GuardStore = Parameters<typeof createCommandDispatchGuard>[0];

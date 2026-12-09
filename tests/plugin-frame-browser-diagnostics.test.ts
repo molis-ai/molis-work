@@ -1270,23 +1270,140 @@ test("X1-04 C-11/D-13 the page port filters by installation, partition, view, or
   assert.deepEqual(JSON.parse(JSON.stringify(notice({ kind: "reset", seq: 9 }, grant, "owner", true))), { trigger: "invalidated" });
 });
 
-test("SLIM-17 A-12 S-composer-source-call framed local composer sources cross MessagePort with gesture check and own near.plugin_id", async () => {
-  const parentScript = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/composer-parent.ts", import.meta.url))],
-    bundle: true, write: false, platform: "browser", format: "iife", globalName: "ComposerParent" }).outputFiles[0]!.text;
+test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw lists in parent DOM and returns only the single human-picked ref", async () => {
+  const parentScript = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/composer-source-picker.ts", import.meta.url))],
+    bundle: true, write: false, platform: "browser", format: "iife", globalName: "ComposerSourcePicker" }).outputFiles[0]!.text;
   const childScript = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/composer-child.ts", import.meta.url))],
     bundle: true, write: false, platform: "browser", format: "iife", globalName: "ComposerChild" }).outputFiles[0]!.text;
+
+  // Lightweight trusted-parent DOM fixture for executing the compiled parent overlay directly.
+  class FakeElement {
+    readonly tagName: string;
+    className = "";
+    type = "";
+    placeholder = "";
+    value = "";
+    textContent = "";
+    readonly style: Record<string, string> = {};
+    readonly attrs = new Map<string, string>();
+    readonly children: FakeElement[] = [];
+    parentNode: FakeElement | null = null;
+    private readonly listeners = new Map<string, Set<(event: unknown) => void>>();
+    constructor(tagName: string) { this.tagName = tagName.toUpperCase(); }
+    setAttribute(name: string, value: string) { this.attrs.set(name, value); }
+    getAttribute(name: string) { return this.attrs.get(name) ?? null; }
+    removeAttribute(name: string) { this.attrs.delete(name); }
+    append(...nodes: FakeElement[]) {
+      for (const node of nodes) {
+        if (node.parentNode) node.remove();
+        node.parentNode = this;
+        this.children.push(node);
+      }
+    }
+    replaceChildren(...nodes: FakeElement[]) {
+      for (const child of this.children) child.parentNode = null;
+      this.children.length = 0;
+      this.append(...nodes);
+    }
+    remove() {
+      if (!this.parentNode) return;
+      const idx = this.parentNode.children.indexOf(this);
+      if (idx >= 0) this.parentNode.children.splice(idx, 1);
+      this.parentNode = null;
+    }
+    contains(target: unknown): boolean {
+      if (target === this) return true;
+      return this.children.some((child) => child.contains(target));
+    }
+    addEventListener(name: string, fn: (event: unknown) => void) {
+      let set = this.listeners.get(name);
+      if (!set) { set = new Set(); this.listeners.set(name, set); }
+      set.add(fn);
+    }
+    removeEventListener(name: string, fn: (event: unknown) => void) { this.listeners.get(name)?.delete(fn); }
+    dispatch(name: string, event: Record<string, unknown> = {}) {
+      for (const fn of [...(this.listeners.get(name) ?? [])]) fn({ target: this, preventDefault() {}, ...event });
+    }
+    click() { this.dispatch("click"); }
+    focus() {}
+    matchesAttr(selector: string): boolean {
+      const m = /^\[([^=\]]+)(?:=['"]?([^'"\]]+)['"]?)?\]$/.exec(selector);
+      if (!m) return false;
+      const [, attr, expected] = m;
+      if (expected === undefined) return this.attrs.has(attr!);
+      return this.attrs.get(attr!) === expected;
+    }
+    querySelectorAll(selector: string): FakeElement[] {
+      const out: FakeElement[] = [];
+      const walk = (node: FakeElement) => {
+        for (const child of node.children) {
+          if (child.matchesAttr(selector)) out.push(child);
+          walk(child);
+        }
+      };
+      walk(this);
+      return out;
+    }
+    querySelector(selector: string): FakeElement | null { return this.querySelectorAll(selector)[0] ?? null; }
+  }
+  const body = new FakeElement("body");
+  const docListeners = new Map<string, Set<(event: unknown) => void>>();
+  const fakeDocument = {
+    body,
+    createElement: (tag: string) => new FakeElement(tag),
+    addEventListener: (name: string, fn: (event: unknown) => void) => {
+      let set = docListeners.get(name);
+      if (!set) { set = new Set(); docListeners.set(name, set); }
+      set.add(fn);
+    },
+    removeEventListener: (name: string, fn: (event: unknown) => void) => { docListeners.get(name)?.delete(fn); },
+    dispatch: (name: string, event: Record<string, unknown>) => {
+      for (const fn of [...(docListeners.get(name) ?? [])]) fn({ preventDefault() {}, ...event });
+    },
+  };
+
   const requests: Array<{ url: string; body: unknown; headers?: Record<string, string> }> = [];
-  const abortSignals: AbortSignal[] = [];
   const parentGlobal: Record<string, unknown> = {
-    window: {}, document: { body: { hasAttribute: () => false }, querySelector: () => null },
-    AbortController, AbortSignal, DOMException, Promise, Map, Set, JSON, Error, Object, Array, String, Number, Boolean,
-    molisWorkRequest: async (url: string, init: { body?: unknown; headers?: Record<string, string>; signal?: AbortSignal }) => {
+    window: { innerWidth: 1280, innerHeight: 800 },
+    document: fakeDocument,
+    setTimeout, clearTimeout,
+    AbortController, AbortSignal, DOMException, Promise, Map, Set, JSON, Error, Object, Array, String, Number, Boolean, Math,
+    molisWorkRequest: async (url: string, init: { body?: unknown; headers?: Record<string, string> }) => {
       requests.push({ url, body: init.body, headers: init.headers });
-      if (init.signal) abortSignals.push(init.signal);
       if (url.endsWith("/api/host/plugin-page-check")) return { ok: true };
-      if (url.endsWith("/api/composer/sources")) return { sources: [{ capability_id: "todo.pick", provider_id: "p-todo", provider: "Todo", title: "Tasks" }] };
-      if (url.endsWith("/api/composer/pick")) return { items: [{ title: "Item 1", ref: { subject: { kind: "todo", id: "1" }, pin: { mode: "current" } } }] };
-      if (url.endsWith("/api/search/query")) return { hits: [{ title: "Hit 1" }] };
+      if (url.endsWith("/api/composer/sources")) {
+        return {
+          sources: [
+            { capability_id: "todo.pick", provider_id: "p-todo", provider: "Todo", title: "Tasks" },
+            { capability_id: "feed.pick", provider_id: "p-feed", provider: "Feed", title: "Private Feed" },
+          ],
+        };
+      }
+      if (url.endsWith("/api/composer/pick")) {
+        const q = (init.body as { query?: string })?.query ?? "";
+        return {
+          items: [
+            { title: q ? `Filtered ${q}` : "Item 1", ref: { subject: { kind: "todo", id: "1" }, pin: { mode: "current" } } },
+            { title: "Sibling Unpicked Item", ref: { subject: { kind: "todo", id: "2" }, pin: { mode: "current" } } },
+          ],
+        };
+      }
+      if (url.endsWith("/api/search/query")) {
+        return {
+          hits: [
+            {
+              hit_id: "h1", title: "Private Note", snippet: "TOP_SECRET_SNIPPET_NEVER_LEAK",
+              plugin_id: "notes-uuid", plugin_title: "Notes", revision: "rev-1",
+              subject: { kind: "note", id: "n-1" }, source: { capability_id: "notes.read", provider_id: "p-notes" },
+            },
+            {
+              hit_id: "h2", title: "Sibling Secret Hit", snippet: "OTHER_SECRET",
+              plugin_id: "feed-uuid", plugin_title: "Feed", revision: "rev-2",
+              subject: { kind: "feed_item", id: "f-2" }, source: { capability_id: "feed.read", provider_id: "p-feed" },
+            },
+          ],
+        };
+      }
       throw new Error("unexpected url " + url);
     },
   };
@@ -1295,71 +1412,177 @@ test("SLIM-17 A-12 S-composer-source-call framed local composer sources cross Me
     window: {}, AbortController, AbortSignal, DOMException, Promise, Map, Set, JSON, Error, Object, Array, String, Number, Boolean,
   };
   childGlobal.window = childGlobal; childGlobal.globalThis = childGlobal;
-  const { pageComposerSources } = runInNewContext(parentScript + "; ComposerParent", parentGlobal) as {
-    pageComposerSources: (
-      port: MessagePort, scope: { alive: boolean; visible: boolean; signal: AbortSignal; assertCurrent(s?: AbortSignal): void; own(fn: () => void): void },
-      frame: { hidden: boolean }, pack: { plugin_id: string }, pageId: string, route: (p: string) => string, visible: () => boolean,
+
+  const { pageComposerSourcePicker } = runInNewContext(parentScript + "; ComposerSourcePicker", parentGlobal) as {
+    pageComposerSourcePicker: (
+      port: MessagePort,
+      scope: { alive: boolean; visible: boolean; signal: AbortSignal; assertCurrent(s?: AbortSignal): void; own(fn: () => void): void; whenVisible(fn: () => () => void): void },
+      frame: { hidden: boolean; getBoundingClientRect(): { left: number; top: number; width: number; height: number } },
+      pack: { plugin_id: string },
+      pageId: string,
+      route: (p: string) => string,
+      visible: () => boolean,
       consumeGesture: (credential?: unknown) => boolean,
+      options?: { debounceMs?: number },
     ) => (msg: unknown) => void;
   };
-  const { childComposerSources } = runInNewContext(childScript + "; ComposerChild", childGlobal) as {
-    childComposerSources: (
+  const { childComposerSourcePicker } = runInNewContext(childScript + "; ComposerChild", childGlobal) as {
+    childComposerSourcePicker: (
       port: MessagePort, scope: { alive: boolean; own(fn: () => void): void }, takeCredential: () => string | undefined,
     ) => void;
   };
+
   const channel = new MessageChannel();
   const parentLife = new AbortController(), parentDisposers: Array<() => void> = [], childDisposers: Array<() => void> = [];
-  let frameVisible = true, nextCredential: string | undefined = "gesture-1";
-  const parentHandler = pageComposerSources(
+  const hideCallbacks: Array<() => void> = [];
+  const childMessages: unknown[] = [];
+  let frameVisible = true, nextCredential: string | undefined;
+  let gestureChecks = 0;
+
+  const parentHandler = pageComposerSourcePicker(
     channel.port1,
-    { alive: true, get visible() { return frameVisible; }, signal: parentLife.signal, assertCurrent(s) { if (s?.aborted) throw new Error("aborted"); }, own(fn) { parentDisposers.push(fn); } },
-    { get hidden() { return !frameVisible; } },
+    {
+      alive: true, get visible() { return frameVisible; }, signal: parentLife.signal,
+      assertCurrent(s) { if (s?.aborted) throw new Error("aborted"); },
+      own(fn) { parentDisposers.push(fn); },
+      whenVisible(fn) { hideCallbacks.push(fn()); },
+    },
+    { get hidden() { return !frameVisible; }, getBoundingClientRect: () => ({ left: 20, top: 40, width: 400, height: 300 }) },
     { plugin_id: "frame-own-uuid" },
     "page-1",
     (p) => "/projects/p1" + p,
     () => frameVisible,
-    (cred) => typeof cred === "string" && cred.startsWith("gesture-"),
+    (cred) => { gestureChecks += 1; return typeof cred === "string" && cred.startsWith("gesture-"); },
+    { debounceMs: 0 },
   );
   channel.port1.addEventListener("message", (event) => parentHandler(event.data));
   channel.port1.start();
-  childComposerSources(
+  channel.port2.addEventListener("message", (event) => childMessages.push(event.data));
+  childComposerSourcePicker(
     channel.port2,
     { alive: true, own(fn) { childDisposers.push(fn); } },
     () => { const value = nextCredential; nextCredential = undefined; return value; },
   );
   channel.port2.start();
-  const bridged = childGlobal.molisComposerSources as <T>(path: string, body: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
-  assert.equal(typeof bridged, "function", "framed child exposes molisComposerSources bridge");
-  try {
-    const listed = await bridged<{ sources: Array<{ capability_id: string }> }>("/api/composer/sources", { layer: "plain" });
-    assert.equal(listed.sources[0]?.capability_id, "todo.pick");
-    assert.equal(requests[0]?.url, "/projects/p1/api/host/plugin-page-check");
-    assert.equal(requests[0]?.headers?.["x-molis-plugin-page"], "page-1");
-    assert.equal(requests[1]?.url, "/projects/p1/api/composer/sources");
-    assert.equal(requests[1]?.headers, undefined, "parent calls person-scoped sources route without plugin page header");
 
-    // Pick request forces near.plugin_id to frame's own plugin_id, stripping spoofed foreign plugin_id & extra keys.
+  // Raw HTTP proxy is completely absent from child frame (C-11 / S-composer-source-call item 5).
+  assert.equal(childGlobal.molisComposerSources, undefined, "untrusted child frame never gets raw source HTTP proxy");
+  const openPicker = childGlobal.molisComposerSourcePicker as (
+    request: { mode: "sources" | "mention"; layer: "ai" | "plain"; query?: string; near?: { kind: string; id: string; plugin_id?: string }; labels?: { title?: string } },
+    signal?: AbortSignal,
+  ) => Promise<{ title: string; from: string; material: Record<string, unknown> } | null>;
+  assert.equal(typeof openPicker, "function");
+
+  const tick = async () => { for (let i = 0; i < 6; i++) await new Promise<void>((resolve) => setTimeout(resolve, 5)); };
+
+  try {
+    // 1. Negative C-11 check: without a user gesture, opening returns null with zero parent HTTP calls and zero overlays.
+    const noGesture = await openPicker({ mode: "sources", layer: "ai" });
+    assert.equal(noGesture, null);
+    assert.equal(requests.length, 0, "zero parent requests without gesture");
+    assert.equal(body.querySelector("[data-composer-frame-picker]"), null);
+
+    // 2. Negative C-11 check: even WITH a gesture, raw source lists stay strictly in parent DOM and NEVER cross MessagePort.
+    nextCredential = "gesture-1";
+    const dismissed = openPicker({ mode: "sources", layer: "plain" });
+    await tick();
+    const overlay1 = body.querySelector("[data-composer-frame-picker='sources']");
+    assert.ok(overlay1, "trusted parent mounted source picker overlay");
+    assert.equal(overlay1.querySelectorAll("[data-composer-picker-source]").length, 2, "sources rendered inside parent DOM only");
+    assert.equal(childMessages.length, 1, "only the prior null answer crossed to child; raw sources list stayed in parent");
+    fakeDocument.dispatch("keydown", { key: "Escape" });
+    assert.equal(await dismissed, null, "dismissing parent overlay returns null to child");
+    assert.equal(body.querySelector("[data-composer-frame-picker]"), null);
+
+    // 3. Positive SLIM-17 parity: parent overlay picks a source, handles debounced typing WITHOUT consuming extra child gestures,
+    //    forces near.plugin_id to pack.plugin_id, re-checks plugin-page-check (C-09), and returns ONLY the single selected ref.
+    const gesturesBefore = gestureChecks;
     nextCredential = "gesture-2";
-    const picked = await bridged<{ items: Array<{ title: string }> }>("/api/composer/pick", {
-      layer: "ai", capability_id: "todo.pick", provider_id: "p-todo", query: "q", limit: 10,
-      near: { kind: "note", id: "n1", plugin_id: "spoofed-foreign-uuid" }, extra: "dropped",
+    const pickPromise = openPicker({
+      mode: "sources",
+      layer: "ai",
+      near: { kind: "note", id: "n1", plugin_id: "spoofed-foreign-uuid" },
+      labels: { title: "<img onerror=alert(1)>" },
     });
-    assert.equal(picked.items[0]?.title, "Item 1");
-    assert.deepEqual(JSON.parse(JSON.stringify(requests[3]?.body)), {
-      layer: "ai", capability_id: "todo.pick", provider_id: "p-todo", query: "q", limit: 10,
+    await tick();
+    assert.equal(gestureChecks, gesturesBefore + 1, "single gesture consumed on open");
+    const overlay2 = body.querySelector("[data-composer-frame-picker='sources']");
+    assert.ok(overlay2);
+    overlay2.querySelector("[data-composer-picker-source='0']")!.click();
+    await tick();
+    // Verify initial pick call forced near.plugin_id to frame-own-uuid (spoofed foreign id stripped).
+    const firstPickReq = requests.find((r) => r.url.endsWith("/api/composer/pick"));
+    assert.deepEqual(JSON.parse(JSON.stringify(firstPickReq?.body)), {
+      layer: "ai", capability_id: "todo.pick", provider_id: "p-todo", query: "", limit: 20,
       near: { kind: "note", id: "n1", plugin_id: "frame-own-uuid" },
     });
+    // Human types into parent search input with NO fresh child credential (solves gesture exhaustion!).
+    assert.equal(nextCredential, undefined);
+    const queryInput = overlay2.querySelector("[data-composer-picker-query]")!;
+    queryInput.value = "alpha";
+    queryInput.dispatch("input");
+    await tick();
+    assert.equal(gestureChecks, gesturesBefore + 1, "typing in parent overlay consumes zero child gestures");
+    const pickReqs = requests.filter((r) => r.url.endsWith("/api/composer/pick"));
+    assert.equal(pickReqs.length, 2);
+    assert.equal((pickReqs[1]!.body as { query: string }).query, "alpha");
 
-    // Missing gesture credential is refused fail-closed without calling the Host.
-    const countBefore = requests.length;
-    await assert.rejects(bridged("/api/composer/sources", { layer: "ai" }), { message: "Sources unavailable" });
-    assert.equal(requests.length, countBefore, "no Host call without user gesture");
+    // Human explicitly clicks item 0; only that single item crosses MessagePort (sibling never exposed).
+    overlay2.querySelector("[data-composer-picker-item='0']")!.click();
+    const picked = await pickPromise;
+    assert.deepEqual(JSON.parse(JSON.stringify(picked)), {
+      title: "Filtered alpha",
+      from: "Todo · Tasks",
+      material: {
+        kind: "material",
+        ref: { subject: { kind: "todo", id: "1" }, pin: { mode: "current" } },
+        title: "Filtered alpha",
+        source: { capability_id: "todo.pick", provider_id: "p-todo" },
+      },
+    });
+    assert.equal(requests.at(-1)?.url, "/projects/p1/api/host/plugin-page-check", "C-09 live page check runs before returning pick");
 
-    // Hidden frame is also refused fail-closed even with a gesture token.
-    frameVisible = false;
+    // 4. Positive @ mention parity + C-11 zero snippet leak: search hits stay in parent DOM; choosing hit 0 returns MaterialRef without snippet.
     nextCredential = "gesture-3";
-    await assert.rejects(bridged("/api/search/query", { query: "abc" }), { message: "Sources unavailable" });
-    assert.equal(requests.length, countBefore);
+    const mentionPromise = openPicker({ mode: "mention", layer: "ai" });
+    await tick();
+    const overlay3 = body.querySelector("[data-composer-frame-picker='mention']");
+    assert.ok(overlay3);
+    const mentionInput = overlay3.querySelector("[data-composer-picker-query]")!;
+    mentionInput.value = "note";
+    mentionInput.dispatch("input");
+    await tick();
+    assert.equal(overlay3.querySelectorAll("[data-composer-picker-item]").length, 2);
+    overlay3.querySelector("[data-composer-picker-item='0']")!.click();
+    const mentioned = await mentionPromise;
+    assert.deepEqual(JSON.parse(JSON.stringify(mentioned)), {
+      title: "Private Note",
+      from: "Notes",
+      material: {
+        kind: "material",
+        ref: { subject: { kind: "note", id: "n-1" }, pin: { mode: "current", read_revision: "rev-1" } },
+        title: "Private Note",
+        source: { capability_id: "notes.read", provider_id: "p-notes" },
+      },
+    });
+    assert.equal(mentioned?.material.search, undefined, "private search snippet never crosses MessagePort");
+
+    // Verify across ALL MessagePort messages ever delivered to child: ZERO raw sources, unpicked siblings, or secret snippets leaked.
+    const serialized = JSON.stringify(childMessages);
+    assert.equal(serialized.includes("Private Feed"), false, "unpicked foreign source never crossed MessagePort");
+    assert.equal(serialized.includes("Sibling Unpicked Item"), false, "unpicked sibling item never crossed MessagePort");
+    assert.equal(serialized.includes("Sibling Secret Hit"), false, "unpicked search hit never crossed MessagePort");
+    assert.equal(serialized.includes("TOP_SECRET_SNIPPET_NEVER_LEAK"), false, "private snippet never crossed MessagePort");
+
+    // 5. C-09 hide closes open overlay immediately with null.
+    nextCredential = "gesture-4";
+    const hiddenPromise = openPicker({ mode: "sources", layer: "ai" });
+    await tick();
+    assert.ok(body.querySelector("[data-composer-frame-picker='sources']"));
+    frameVisible = false;
+    hideCallbacks.forEach((fn) => fn());
+    assert.equal(await hiddenPromise, null, "hiding frame dismisses parent overlay with null");
+    assert.equal(body.querySelector("[data-composer-frame-picker]"), null);
   } finally {
     parentDisposers.forEach((fn) => fn());
     childDisposers.forEach((fn) => fn());

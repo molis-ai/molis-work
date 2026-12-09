@@ -13,8 +13,20 @@ import { composerGenerations } from "../composer-rules.js";
  */
 
 export type Request = <T>(url: string, init: { body?: unknown; signal?: AbortSignal }) => Promise<T>;
-export type SourcesPath = "/api/composer/sources" | "/api/composer/pick" | "/api/search/query";
-export type SourcesRequest = <T>(path: SourcesPath, body: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
+export interface ComposerPickedMaterial {
+  readonly title: string;
+  readonly from: string;
+  readonly material: ComposerMaterial;
+}
+export interface ComposerParentPickerRequest {
+  readonly mode: "sources" | "mention";
+  readonly layer: "ai" | "plain";
+  readonly query?: string;
+  readonly near?: { readonly kind: string; readonly id: string } | null;
+  readonly anchor?: { readonly left: number; readonly top: number; readonly width: number; readonly height: number };
+  readonly labels?: { readonly searching?: string; readonly nothing?: string; readonly unavailable?: string; readonly title?: string };
+}
+export type ComposerParentPicker = (request: ComposerParentPickerRequest, signal?: AbortSignal) => Promise<ComposerPickedMaterial | null>;
 /**
  * One row of the strip. `key` names it while it lives, so the row keeps its element through its states (VUX-18); `file` is what was
  * added, kept for 重试 (`retry`: the page could not read it this time, so trying again may help); `thumb` is a picture's own preview.
@@ -53,12 +65,7 @@ export interface Composer {
 export const mac = /Mac|iP(hone|ad|od)/.test(navigator.platform);
 export const http = () => (globalThis as { molisWorkRequest?: Request }).molisWorkRequest;
 export const route = (path: string) => (document.body.dataset.routePrefix || "") + path;
-export const sourcesHttp = (): SourcesRequest | undefined => {
-  const bridged = (globalThis as { molisComposerSources?: SourcesRequest }).molisComposerSources;
-  if (bridged) return bridged;
-  const request = http();
-  return request ? <T>(path: SourcesPath, body: Record<string, unknown>, signal?: AbortSignal) => request<T>(route(path), { body, signal }) : undefined;
-};
+export const parentPicker = () => (globalThis as { molisComposerSourcePicker?: ComposerParentPicker }).molisComposerSourcePicker;
 export const storage = () => localStorage;
 
 /** What a mount knows before anything is drawn: its options and how it words things. */

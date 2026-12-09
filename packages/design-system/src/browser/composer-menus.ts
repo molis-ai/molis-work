@@ -3,7 +3,7 @@ import type { SearchHit, SearchQueryResponse } from "@molis-ai/molis-work-contra
 import type { ComposerMention } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { narrowComposerCommands, renderComposerAddMenu, renderComposerCommands, renderComposerDeliveryMenu, renderComposerMention, renderComposerPick } from "../composer-parts.js";
 import { composerDeliveries } from "../composer-rules.js";
-import { mac, sourcesHttp, type Composer, type Source } from "./composer-state.js";
+import { http, itemKey, mac, parentPicker, route, type Composer, type Source } from "./composer-state.js";
 
 /**
  * The composer's menus (§3.3): ＋ (files, the registered sources, the page's commands that add something), `/` typed on an empty
@@ -18,7 +18,9 @@ import { mac, sourcesHttp, type Composer, type Source } from "./composer-state.j
  */
 
 export interface ComposerMenus {
-  openAdd(focus: boolean, toggle?: boolean): void;
+  openAdd(focus: boolean, toggle?: boolean, opener?: HTMLElement): void;
+  /** Opens the trusted parent-hosted source picker for a framed local composer (`S-composer-source-call` item 5). */
+  openParentSources(opener?: HTMLElement): void;
   /** Draws the open `/` menu again for the words typed after it (`c.typed`). */
   narrow(): void;
   toggleDelivery(toggle: HTMLElement): void; pick(source: Source): void; untype(): void;
@@ -57,7 +59,10 @@ export function composerMenus(c: Composer): ComposerMenus {
     if (typedMenu()) activate(rows()[0]);
     else if (focus || kept) menu.querySelector<HTMLElement>("[data-composer-query], [role^=menuitem]:not(:disabled)")?.focus({ preventScroll: true });
   }
+  let pickerAbort: AbortController | null = null;
+  const cancelPicker = () => { pickerAbort?.abort(); pickerAbort = null; };
   c.close = (refocus = false) => {
+    cancelPicker();
     if (!c.open) return;
     const menu = c.open, back = c.typed || c.mention; c.open = null; c.picking = null; c.mention = null; c.queries.end(); clearTimeout(timer);
     field.removeAttribute("aria-activedescendant");
@@ -71,12 +76,48 @@ export function composerMenus(c: Composer): ComposerMenus {
   /** One query at a time: after `wait`, unless the menu it was for has gone; the next one aborts it. */
   const later = (still: () => boolean, wait: number, run: () => void) => { c.queries.end(); clearTimeout(timer); timer = window.setTimeout(() => { if (still()) run(); }, wait); };
   const addMenu = () => shell.querySelector<HTMLElement>(".mw-composer__start [data-compose-menu]");
+  const rectOf = (el?: HTMLElement | null) => {
+    const r = (el ?? shell).getBoundingClientRect();
+    return { left: r.left, top: r.top, width: r.width, height: r.height };
+  };
+  const openParentPicker = (mode: "sources" | "mention", opener?: HTMLElement, at?: number) => {
+    const pickInParent = parentPicker();
+    if (!pickInParent || signal.aborted) return;
+    cancelPicker();
+    const controller = new AbortController();
+    pickerAbort = controller;
+    const combined = AbortSignal.any([signal, controller.signal]);
+    const near = options.near?.();
+    void pickInParent({
+      mode, layer: options.kind,
+      ...(near ? { near: { kind: near.kind, id: near.id } } : {}),
+      anchor: rectOf(opener),
+      labels: { searching: labels.searching, nothing: labels.nothing, unavailable: labels.unavailable, title: mode === "mention" ? "@" : labels.add },
+    }, combined).then((picked) => {
+      if (pickerAbort === controller) pickerAbort = null;
+      if (signal.aborted || controller.signal.aborted) return;
+      if (!picked) { field.focus(); return; }
+      if (at !== undefined && "@＠".includes(field.value[at] ?? "")) {
+        field.value = field.value.slice(0, at) + field.value.slice(at + 1);
+        field.setSelectionRange(at, at);
+      }
+      c.items = [...c.items, { key: itemKey(), title: picked.title, state: "attached", from: picked.from, material: picked.material }];
+      c.requestId = "";
+      field.focus();
+      c.paint();
+    }, () => {
+      if (pickerAbort === controller) pickerAbort = null;
+    });
+  };
   function drawAdd(focus = true) {
     const menu = addMenu();
     if (!menu) return;
     if (c.picking) return show(menu, renderComposerPick(labels, c.picking.source, c.picking.query, c.picking.found), focus);
     if (c.typed) return show(menu, renderComposerCommands(labels, narrowComposerCommands(options.commands ?? [], c.typed), options.commandMenu, !c.typed.replace(/^[/、]/u, "").trim()), false);
-    show(menu, renderComposerAddMenu(labels, { files: Boolean(options.attachments), ...(c.offersSources ? c.sources === undefined ? {} : { sources: c.sources } : { sources: "unavailable" as const }),
+    const sourcesPart = !c.offersSources ? ("unavailable" as const)
+      : parentPicker() ? ("parent" as const)
+      : c.sources === undefined ? undefined : c.sources;
+    show(menu, renderComposerAddMenu(labels, { files: Boolean(options.attachments), ...(sourcesPart === undefined ? {} : { sources: sourcesPart }),
       commands: options.commands ?? [] }), focus);
   }
   function redrawPick(source: Source) {
@@ -89,16 +130,26 @@ export function composerMenus(c: Composer): ComposerMenus {
   const mentionRows = (found: readonly (SearchHit | ComposerMention)[] | string | undefined) => Array.isArray(found)
     ? found.map((one) => "insert" in one ? { title: one.title, ...(one.hint ? { hint: one.hint } : {}) } : { title: one.title, hint: one.plugin_title }) : found as string | undefined;
   return {
-    openAdd(focus, toggle = false) {
+    openAdd(focus, toggle = false, opener) {
       if (toggle && c.open === addMenu()) return c.close(true);
+      const hasOtherAddItems = Boolean(options.attachments) || Boolean(options.commands?.some((cmd) => cmd.add !== false));
+      if (c.offersSources && !c.typed && parentPicker() && !hasOtherAddItems) {
+        c.close();
+        openParentPicker("sources", opener);
+        return;
+      }
       drawAdd(focus);
-      if (!c.offersSources || c.typed) return;
+      if (!c.offersSources || c.typed || parentPicker()) return;
       // Read on every opening (BL-composer-source-refresh): a source switched off, removed or no longer granted leaves the menu the
       // next time it opens. What was read last is shown meanwhile, and the menu is drawn again only when the list changed.
       const before = JSON.stringify(c.sources ?? null);
-      sourcesHttp()?.<{ sources: Source[] }>("/api/composer/sources", { layer: options.kind }, signal)
+      http()?.<{ sources: Source[] }>(route("/api/composer/sources"), { body: { layer: options.kind }, signal })
         .then((found) => { c.sources = found.sources; }, () => { c.sources = "unavailable"; })
         .then(() => { if (!signal.aborted && !c.picking && !c.typed && c.open === addMenu() && JSON.stringify(c.sources) !== before) drawAdd(false); });
+    },
+    openParentSources(opener) {
+      c.close();
+      openParentPicker("sources", opener);
     },
     narrow() { if (c.open === addMenu() && c.typed && !c.picking) drawAdd(false); },
     toggleDelivery(toggle) {
@@ -114,9 +165,9 @@ export function composerMenus(c: Composer): ComposerMenus {
       c.picking = { source, query: "" };
       drawAdd();
       const ask = (words: string, wait: number) => later(() => c.picking?.source === source, wait, () => void c.queries.latest(
-        (aborted) => { const near = options.near?.(); return sourcesHttp()!<{ items: ComposerPickItem[] }>("/api/composer/pick", {
+        (aborted) => { const near = options.near?.(); return http()!<{ items: ComposerPickItem[] }>(route("/api/composer/pick"), { body: {
           layer: options.kind, capability_id: source.capability_id, provider_id: source.provider_id, query: words, limit: 20,
-          ...(near ? { near: { ...near, plugin_id: near.plugin_id || c.root.closest<HTMLElement>("[data-plugin-owner]")?.dataset.pluginOwner || document.body.dataset.pluginId } } : {}) }, aborted); },
+          ...(near ? { near: { ...near, plugin_id: near.plugin_id || c.root.closest<HTMLElement>("[data-plugin-owner]")?.dataset.pluginOwner || document.body.dataset.pluginId } } : {}) }, signal: aborted }); },
         (found) => { if (c.picking?.source === source) { c.picking.found = found.items; redrawPick(source); } },
         () => { if (c.picking?.source === source) { c.picking.found = c.fill(labels.unavailable, { name: `${source.provider} · ${source.title}` }); redrawPick(source); } },
       ));
@@ -127,6 +178,11 @@ export function composerMenus(c: Composer): ComposerMenus {
       }, { signal });
     },
     mention(at) {
+      const own = options.mentions;
+      if (!own && parentPicker()) {
+        if (at !== undefined) openParentPicker("mention", field, at);
+        return;
+      }
       const menu = addMenu();
       if (!menu) return;
       if (at !== undefined) c.mention = { at, query: "" };
@@ -136,14 +192,14 @@ export function composerMenus(c: Composer): ComposerMenus {
       if (!"@＠".includes(field.value[now.at] ?? " ") || caret <= now.at || /\s/.test(words) || words.length > 200) { c.close(); c.mention = null; return; }
       if (words === now.query && (c.open === menu || !words)) return;
       now.query = words; now.found = undefined;
-      const own = options.mentions, glyph = own ? "file" : "package";
+      const glyph = own ? "file" : "package";
       // A bare `@` has nothing to look for yet (the search takes one word at least): the menu waits for it. A page's own `@` lists
       // what it has from the first keystroke (Coding: the workspace's files).
       if (!words && !own) { c.close(); c.mention = now; return; }
       const draw = () => { if (c.mention === now) { show(menu, renderComposerMention(labels, mentionRows(now.found), glyph), false); c.mention = now; } };
       draw();
       later(() => c.mention === now, 250, () => void c.queries.latest(
-        (aborted): Promise<readonly (SearchHit | ComposerMention)[]> => own ? own(words, aborted) : sourcesHttp()!<SearchQueryResponse>("/api/search/query", { query: words, scope: "all", limit: 8 }, aborted).then((found) => found.hits),
+        (aborted): Promise<readonly (SearchHit | ComposerMention)[]> => own ? own(words, aborted) : http()!<SearchQueryResponse>(route("/api/search/query"), { body: { query: words, scope: "all", limit: 8 }, signal: aborted }).then((found) => found.hits),
         (found) => { now.found = found; draw(); },
         (error) => { now.found = own && error instanceof Error && error.message ? error.message : c.fill(labels.unavailable, { name: "@" }); draw(); },
       ));

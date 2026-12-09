@@ -48,7 +48,7 @@ export function check(fields: Fields, limits: SkillWritingLimits): Partial<Recor
 
 export const countOf = (body: string, limits: SkillWritingLimits) => {
   const lines = lineCount(body), chars = body.length;
-  return { text: `${lines} · ${chars}/${limits.chars}`, over: chars > limits.chars };
+  return { text: say("count", { l: lines, c: chars, mc: limits.chars }), over: chars > limits.chars };
 };
 
 /** The sentence before a new Skill's form: the assistant drafts from it, or the person writes it themself. */

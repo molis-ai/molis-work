@@ -72,7 +72,7 @@ export async function prepareHandoff(scope: HandoffScope, caller: ActionExecutio
   let output: WorkflowPayload, actor: WorkflowHandoff["actor"], rule: string | undefined, judged: WorkflowVerdict | undefined;
   let validateModelAnswer: (() => void) | undefined;
   if (link.kind === "manual") {
-    const edited = { title: [...(input.title ?? "").trim()].slice(0, 200).join(""), body: (input.body ?? "").trim() };
+    const edited = { title: (input.title ?? "").trim(), body: (input.body ?? "").trim() };
     if (!edited.title || !edited.body) throw workflowsErrors.invalid("交过去的内容需要标题和正文");
     const unchanged = edited.title === handed.title.trim() && edited.body === handed.body.trim();
     // Edited content is no longer the object it was read from; unchanged, the receiver may still take that object itself.

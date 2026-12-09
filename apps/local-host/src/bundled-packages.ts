@@ -6,11 +6,12 @@ import { fileURLToPath } from 'node:url';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { pluginErrors, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { isPluginUuid } from '@molis-ai/molis-work-contracts/platform/plugin-identity';
+import { SKILL_LIMITS } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
 import { parsePluginPackage, pluginPackageDigest, type ReleasePackages } from '@molis-ai/molis-work-plugin-runtime';
 import { readKeptPackage, type KeptPackage } from './plugin-package.js';
 
 /** A package is at most this big, as the CLI and the install read one. */
-const MAX_PACKAGE_BYTES = 64 * 1024 * 1024;
+const MAX_PACKAGE_BYTES = SKILL_LIMITS.packageBytes;
 
 /**
  * The release's own folder of bundled packages: `bundled-plugins/` in this package's build output, which the Home release and the

@@ -13,7 +13,7 @@ import { isDeepStrictEqual } from "node:util";
 import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionCallContext, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { fencedMaterials, instructed, type InstructedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { skillEntriesOf, type SkillAppliesTo } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { SKILL_CASE_LIMITS, SKILL_REVISE_INSTRUCTION_CHARS, skillErrors,
+import { SKILL_REVISE_INSTRUCTION_CHARS, skillErrors,
   type SkillAuthoredFields, type SkillFieldsProposal, type SkillCase, type SkillCaseFields, type SkillCaseListRequest, type SkillCasePutRequest, type SkillCaseRemoveRequest, type SkillCatalogEntry,
   type SkillReviseRequest, type SkillScope, type SkillSourceFields, type SkillSourceReadRequest, type SkillSourceRef, type SkillTrial, type SkillTrialCell,
   type SkillTrialConsumer, type SkillTrialRunRequest, type SkillTrialVerdict } from "@molis-ai/molis-work-contracts/services/skills";
@@ -51,17 +51,13 @@ const withReplacements = (fields: SkillAuthoredFields, replacements: Record<stri
   ({ ...fields, body: replaced(fields.body, replacements), description: replaced(fields.description, replacements),
     ...(fields.when_not_to_use ? { when_not_to_use: replaced(fields.when_not_to_use, replacements) } : {}) });
 
-/** A known answer as kept: trimmed, every field within its limit. Refused by name. */
+/** A known answer as kept: trimmed; an empty required field is refused by name. */
 function checkedCase(input: SkillCaseFields): SkillCaseFields {
   const refuse = (field: string, message: string): never => { throw skillErrors.case_invalid(message, { field }); };
   const title = input.title.trim(), task = input.task.trim(), expected = input.expected.trim(), material = input.material?.trim();
   if (!title) refuse("title", "请给已知答案起个标题");
   if (!task) refuse("task", "请写要做的事");
   if (!expected) refuse("expected", "请写你认可的结果");
-  if (title.length > SKILL_CASE_LIMITS.titleChars) refuse("title", `标题限 ${SKILL_CASE_LIMITS.titleChars} 字`);
-  if (task.length > SKILL_CASE_LIMITS.taskChars) refuse("task", `要做的事限 ${SKILL_CASE_LIMITS.taskChars} 字`);
-  if ((material?.length ?? 0) > SKILL_CASE_LIMITS.materialChars) refuse("material", `材料限 ${SKILL_CASE_LIMITS.materialChars} 字`);
-  if (expected.length > SKILL_CASE_LIMITS.expectedChars) refuse("expected", `结果限 ${SKILL_CASE_LIMITS.expectedChars} 字`);
   return { title, task, expected, ...(material ? { material } : {}) };
 }
 

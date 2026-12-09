@@ -3,12 +3,13 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { applyFunctionRule, createWorkflowsActionHandlers, ownWorkflowsStores, parseAiHandoff, parseChain, workflowsActions as w, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
+import { createWorkflowsActionHandlers, ownWorkflowsStores, parseChain, workflowsActions as w, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 
-// Workflows keeps the first N characters of many texts: names, templates, the text a judgment rule reads. They come from other plugins, a model or
-// a request, so a text can be a whole document. A cut used to spread the whole text into an array of characters first; now only its first 2N
-// UTF-16 units are spread (N characters never take more), and what comes out is the same. 😀 (U+1F600) is two units and one character; 尾 is one of each.
+// Workflows keeps a few texts bounded: a run's name (from another plugin's item), an action field's label (from its schema) and the error an
+// action step records. Those come from other plugins, so a text can be a whole document: a cut spreads only its first 2N UTF-16 units (N
+// characters never take more). A fixed value in an action step over 8000 characters is refused, not cut. What a person or a model writes
+// into a hand-over is kept whole. 😀 (U+1F600) is two units and one character; 尾 is one of each.
 // A "step" is one character the engine hands out while a string is spread, looped over or turned into an array: `stepsOver` counts them.
 
 const PROJECT = "project-bounded-cut";
@@ -17,12 +18,11 @@ const RULE = { capability_id: "functions.rule.worth-handling", provider_id: "pro
 const TICKET = { capability_id: "fixture.tickets.create", provider_id: "prov-tickets" };
 const MANUAL = { kind: "manual", title_template: "", body_template: "", instructions: "" };
 const PASS = { kind: "function", title_template: "", body_template: "{正文}", instructions: "" };
-const JUDGED = { kind: "judgment", title_template: "", body_template: "", instructions: "", judgment: RULE, pass: ["handle"] };
 
-// 400,000 units is 50 times the largest limit below (8000), for the cuts that need no run; a million is for the cuts inside a run.
+// 400,000 units is 50 times the fixed-value limit (8000); a million is for the cuts inside a run.
 const HUGE = "尾".repeat(400_000);
 const MILLION = 1_000_000;
-// What a whole call may take: its largest cut is 8000 characters, 16000 steps; spreading a million characters takes a million.
+// What a whole call may take: its largest cut is 400 characters; spreading a million characters takes a million.
 const CEILING = 100_000;
 
 interface Flow { workflow_id: string }
@@ -45,9 +45,6 @@ async function stepsOver<T>(run: () => T | Promise<T>): Promise<{ value: T; step
   finally { String.prototype[Symbol.iterator] = original; }
 }
 
-/** The first `limit` characters the way they were cut before: every character of the text spread into an array, then the first `limit` taken. */
-const everyCharacter = (text: string, limit: number) => [...text].slice(0, limit).join("");
-
 /** The same strings every run, so a failure can be repeated. */
 function seeded(seed: number): () => number {
   let state = seed;
@@ -60,26 +57,6 @@ function randomText(next: () => number, units: number): string {
   while (text.length < units) text += PARTS[Math.floor(next() * PARTS.length)];
   return text;
 }
-
-// Each place that cuts a text to its first characters, run through the exported function that reaches it: the limit, and what a cut text should be.
-interface Cut { name: string; limit: number; run(text: string): string | undefined; expected(text: string): string | undefined }
-const BARE = { kind: "function", title_template: "", body_template: "", instructions: "" } as const;
-const linkText = (field: "title_template" | "body_template" | "instructions") => (text: string) =>
-  parseChain({ stations: STATIONS, links: [{ ...MANUAL, [field]: text }] }).links[0]![field];
-const stepOf = (extra: Record<string, unknown>) => parseChain({ stations: [STATIONS[0], { plugin: "action", action: { ref: TICKET, title: "新建工单", mapping: {}, ...extra } }], links: [MANUAL] }).stations[1]!.action!;
-const CUTS: Cut[] = [
-  { name: "title template", limit: 400, run: linkText("title_template"), expected: text => everyCharacter(text, 400) },
-  { name: "body template", limit: 8000, run: linkText("body_template"), expected: text => everyCharacter(text, 8000) },
-  { name: "instructions", limit: 4000, run: linkText("instructions"), expected: text => everyCharacter(text, 4000) },
-  { name: "step name", limit: 200, run: text => stepOf({ title: text }).title, expected: text => text.trim() ? everyCharacter(text.trim(), 200) : TICKET.capability_id },
-  { name: "step group", limit: 120, run: text => stepOf({ group: text }).group, expected: text => text.trim() ? everyCharacter(text.trim(), 120) : undefined },
-  { name: "judgment rule name", limit: 200,
-    run: text => parseChain({ stations: STATIONS, links: [{ ...JUDGED, judgment: { ...RULE, title: text } }] }).links[0]!.judgment!.title, expected: text => everyCharacter(text, 200) },
-  { name: "fixed rule title", limit: 200, run: text => applyFunctionRule(BARE, { title: text, body: "正文" }).title, expected: text => everyCharacter(text.trim(), 200) || text },
-  { name: "fixed rule title from a template", limit: 200,
-    run: text => applyFunctionRule({ ...BARE, title_template: "{标题}" }, { title: text, body: "正文" }).title, expected: text => everyCharacter(text.trim(), 200) || text },
-  { name: "model title", limit: 200, run: text => parseAiHandoff(`题${text}\n正文`, { title: "原标题", body: "原文" }).title, expected: text => everyCharacter(`题${text}`.trim(), 200) },
-];
 
 /** Whether a step may fill a field with the fixed value `text`: one over 8000 characters is refused as too long, anything else wrong is thrown. */
 function accepts(text: string): boolean {
@@ -131,21 +108,6 @@ async function setup(options: { properties?: Record<string, unknown>; rule?: boo
   return { state, call, close: async () => { store.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
-test("RAC-2150 every cut gives the first characters of the text, as it did when all of the text was spread: at, just under and just over the edge, with emoji and half-emoji", () => {
-  const next = seeded(20261029);
-  const wrong: string[] = [];
-  for (const { name, limit, run, expected } of CUTS) {
-    const texts = [
-      "", " ", "\ud83d", "\ude00",
-      "😀".repeat(limit), "😀".repeat(limit + 1), "a".repeat(limit - 1) + "😀", "a".repeat(limit) + "😀", "a".repeat(limit - 1) + "\ud83d" + "尾", " " + "😀".repeat(limit) + " ",
-      "尾".repeat(2 * limit + 5),
-      ...[limit - 2, limit - 1, limit, limit + 1, limit + 2, 2 * limit - 1, 2 * limit, 2 * limit + 1, 3 * limit].flatMap(units => [0, 1, 2].map(() => randomText(next, units))),
-    ];
-    for (const text of texts) if (run(text) !== expected(text)) wrong.push(`${name}: ${text.length} units`);
-  }
-  assert.deepEqual(wrong, []);
-});
-
 test("RAC-2150 a fixed value of 8000 characters is allowed and one more is refused, whatever its characters take in units", () => {
   const next = seeded(20261030);
   const texts = [
@@ -159,36 +121,10 @@ test("RAC-2150 a fixed value of 8000 characters is allowed and one more is refus
   assert.equal(accepts("尾".repeat(16000)), false);
 });
 
-test("RAC-2151 a cut takes steps in proportion to its limit, not to the text: a text of 400,000 characters, every place that cuts", async () => {
-  const slow: string[] = [];
-  for (const { name, limit, run, expected } of CUTS) {
-    const want = expected(HUGE);
-    const { value, steps } = await stepsOver(() => run(HUGE));
-    assert.ok(value === want, `${name} gives the first ${limit} characters`);
-    if (steps > 4 * limit) slow.push(`${name}: ${steps} steps for ${limit} characters`);
-  }
-  assert.deepEqual(slow, []);
-});
-
 test("RAC-2151 a fixed value far over 8000 characters is refused without being counted character by character", async () => {
   const { value, steps } = await stepsOver(() => accepts(HUGE));
   assert.equal(value, false);
   assert.ok(steps <= 4 * 8000, `${steps} steps`);
-});
-
-test("RAC-2152 a judgment rule gets the title and the first 8000 characters of a body of a million, and reading it takes steps in proportion to 8000", async () => {
-  const { state, call, close } = await setup();
-  try {
-    const { workflow } = await call<{ workflow: Flow }>(w.create, { title: "只交要处理的", chain: { stations: STATIONS, links: [JUDGED] } });
-    state.title = "标题";
-    state.body = "尾".repeat(MILLION);
-    const { instance } = await call<{ instance: Run }>(w.start, { id: workflow.workflow_id, item_id: "long" });
-    const { steps } = await stepsOver(() => call(w.continue, { id: instance.instance_id }));
-    // 「标题」 and the blank line are 4 characters; the other 7996 are the first of the body.
-    assert.equal(state.judged.length, 1);
-    assert.ok(state.judged[0] === "标题\n\n" + "尾".repeat(7996), "the rule reads 8000 characters");
-    assert.ok(steps <= CEILING, `${steps} steps`);
-  } finally { await close(); }
 });
 
 test("RAC-2153 a run started from an item whose title is a million characters is named by the first 120, blanks collapsed first, in steps in proportion to 120", async () => {

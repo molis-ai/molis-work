@@ -6791,7 +6791,7 @@
     "workbench.skill-authoring.body": "How to do it",
     "workbench.skill-authoring.body-hint": "The method, written for AI: what to do first, what to ask, what the result looks like, what counts as done. Markdown works.",
     "workbench.skill-authoring.copy-mine": "Make my own copy",
-    "workbench.skill-authoring.count": "{l} / {ml} lines · {c} / {mc} characters",
+    "workbench.skill-authoring.count": "{l} lines · {c} / {mc} characters",
     "workbench.skill-authoring.deleted": "Deleted “{n}”. Restoring brings back its content. Known answers and the link to the original skill are lost.",
     "workbench.skill-authoring.discard": "Discard changes",
     "workbench.skill-authoring.draft": "Draft it",
@@ -6799,7 +6799,6 @@
     "workbench.skill-authoring.drafting": "Drafting…",
     "workbench.skill-authoring.edit": "Edit",
     "workbench.skill-authoring.error-body": "Say how to do it.",
-    "workbench.skill-authoring.error-body-long": "The body is over the limit: at most {ml} lines and {mc} characters. Move reference material into attached files (an imported skill can carry them).",
     "workbench.skill-authoring.error-description": "Say when to use it, or AI can’t tell whether to pick it.",
     "workbench.skill-authoring.error-long": {
       "plural_arg": "n",

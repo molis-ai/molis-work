@@ -25,7 +25,7 @@ export interface PackagedSkills {
 
 /**
  * Read each declared body and resource from `files` (SKC-03): a declared file must be there; a resource has its declared size and
- * digest; a body is non-empty UTF-8 within `SKILL_LIMITS.bodyLines` lines and Prologue's character limit. The declarations have passed
+ * digest; a body is non-empty UTF-8 within `SKILL_LIMITS.bodyChars`, the body budget the Agent Host hands Prologue. The declarations have passed
  * `parsePluginManifest`, so their paths stay inside the package. Every problem names the Skill and the file.
  */
 export function readPackagedSkills(methods: readonly AgentSkillDeclaration[], files: ReadonlyMap<string, Uint8Array>): PackagedSkills {

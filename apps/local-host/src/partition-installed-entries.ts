@@ -46,21 +46,23 @@ export function forgetInstalledPackageEntry(home: string, pluginId?: string): vo
   for (const key of [...entryCache.keys()]) if (key.startsWith(prefix)) entryCache.delete(key);
 }
 
-/** Reads available stored-package rows from Home's `plugin_runtime_installs` without loading package bytes; fails closed on store refusal. */
-function readAvailablePackageRecords(home: string, pluginId?: string): Array<PluginInstanceRecord & { readonly package_digest: string }> {
+/** Reads available stored-package rows and the live install-store stamp without loading package bytes; fails closed on store refusal. */
+function readAvailablePackageSnapshot(home: string, pluginId?: string): {
+  readonly stamp: string | null;
+  readonly records: Array<PluginInstanceRecord & { readonly package_digest: string }>;
+} {
   try {
-    return withReadOnlyHomePluginStore(home, db => readPluginRuntimeRecords(db)
-      .filter(isAvailableStoredPackage)
-      .filter(record => pluginId === undefined || record.plugin_id === pluginId)) ?? [];
+    const result = withReadOnlyHomePluginStore(home, (db, stamp) => ({
+      stamp,
+      records: readPluginRuntimeRecords(db)
+        .filter(isAvailableStoredPackage)
+        .filter(record => pluginId === undefined || record.plugin_id === pluginId),
+    }));
+    return result ?? { stamp: null, records: [] };
   } catch (error) {
-    if (isHomePluginStoreRefusal(error)) return [];
+    if (isHomePluginStoreRefusal(error)) return { stamp: null, records: [] };
     throw error;
   }
-}
-
-/** Plugin UUIDs of available stored packages installed in `home` (without loading package bytes). */
-export function installedPackagePluginIds(home: string): string[] {
-  return [...new Set(readAvailablePackageRecords(home).map(record => record.plugin_id))];
 }
 
 /** Membership lookup entry for a plugin recorded in Home's `plugin_runtime_installs`. */
@@ -95,15 +97,8 @@ export function installedPackageMembershipMap(home: string): ReadonlyMap<string,
   return map;
 }
 
-/**
- * Derives a `PluginPlatformEntry` for an installed external code package (`codePackageDefinition`) from Home's `plugin_runtime_installs`
- * and `PluginPackageStore`, using the installation's confirmed `grants` and `deployment`. Reuses the cached definition while digest,
- * deployment and grants match so passive sync workers and `preparePartitionSync` share one handle.
- */
-export function installedPackageEntry(home: string, pluginId: string, partitionId: string | null = null): PluginPlatformEntry | undefined {
-  const record = readAvailablePackageRecords(home, pluginId)[0];
-  if (!record) return undefined;
-  const key = `${home}\0${pluginId}\0${partitionId ?? ""}`;
+function buildInstalledEntry(home: string, record: PluginInstanceRecord & { readonly package_digest: string }): PluginPlatformEntry | undefined {
+  const key = `${home}\0${record.plugin_id}`;
   const stamp = JSON.stringify([record.package_digest, record.deployment, record.grants]);
   const cached = entryCache.get(key);
   if (cached?.stamp === stamp) return cached.entry;
@@ -113,7 +108,7 @@ export function installedPackageEntry(home: string, pluginId: string, partitionI
     const entry: PluginPlatformEntry = {
       definition: codePackageDefinition(release, {
         host: localAccess => homeExtensionHost(home, localAccess),
-        localAccess: manifest => Promise.resolve(resolveInstalledLocalAccess(home, partitionId, manifest)),
+        localAccess: (manifest, projectId) => Promise.resolve(resolveInstalledLocalAccess(home, projectId ?? null, manifest)),
       }),
       deployment: record.deployment,
       grants: record.grants,
@@ -122,7 +117,28 @@ export function installedPackageEntry(home: string, pluginId: string, partitionI
     entryCache.set(key, { stamp, entry });
     return entry;
   } catch (error) {
-    hostLog.warn("plugins", "installation_manifest_unavailable", error, { install_id: record.install_id, plugin_id: pluginId });
+    hostLog.warn("plugins", "installation_manifest_unavailable", error, { install_id: record.install_id, plugin_id: record.plugin_id });
     return undefined;
   }
+}
+
+/**
+ * Reads the live install-store stamp and derives all available stored code-package entries for `home`, skipping package loads
+ * completely when `previousStamp` already matches the live SQLite stamp (`P0-1 / host-01`).
+ */
+export function readInstalledPackageEntries(
+  home: string,
+  previousStamp: string | null | undefined,
+): { readonly unchanged: true; readonly stamp: string | null } | { readonly unchanged: false; readonly stamp: string | null; readonly entries: ReadonlyMap<string, PluginPlatformEntry> } {
+  const snapshot = readAvailablePackageSnapshot(home);
+  if (previousStamp !== undefined && snapshot.stamp === previousStamp) {
+    return { unchanged: true, stamp: snapshot.stamp };
+  }
+  const entries = new Map<string, PluginPlatformEntry>();
+  for (const record of snapshot.records) {
+    if (entries.has(record.plugin_id)) continue;
+    const entry = buildInstalledEntry(home, record);
+    if (entry) entries.set(record.plugin_id, entry);
+  }
+  return { unchanged: false, stamp: snapshot.stamp, entries };
 }

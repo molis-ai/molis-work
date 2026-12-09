@@ -107,16 +107,19 @@ export function reachEntry(pluginId: string): PluginRegistration | undefined {
  * `undefined` is "not this list's to judge" — a non-installed test fixture, where the caller keeps the old rule.
  * Returned once, so a caller outside the catalog's callback never holds its database open.
  */
-export function projectPluginJudge(catalog: ReachCatalog, projectId: string): (pluginId: string) => boolean | undefined {
+export function projectPluginJudge(
+  catalog: ReachCatalog,
+  projectId: string,
+  homeDirectory = catalog.homeDirectory,
+): (pluginId: string) => boolean | undefined {
   const { reachable, disabled } = cachedProjectReach(catalog, projectId);
-  const home = catalog.homeDirectory;
   let installed: ReadonlyMap<string, InstalledPackageMembership> | undefined;
   return pluginId => {
     const entry = reachEntry(pluginId);
     if (entry) return pluginReachable(entry, reachable);
     if (!isPluginUuid(pluginId)) return undefined;
-    if (home) {
-      installed ??= installedPackageMembershipMap(home);
+    if (homeDirectory) {
+      installed ??= installedPackageMembershipMap(homeDirectory);
       const pkg = installed.get(pluginId);
       if (pkg) {
         if (!pkg.available || reachable === null) return false;
@@ -127,30 +130,51 @@ export function projectPluginJudge(catalog: ReachCatalog, projectId: string): (p
   };
 }
 
-/** Bundled plugins use the existing project installation record; Runtime plugins enforce their own grants. */
+const DISABLED_IN_PROJECT: ActionAvailability = { available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件" };
+
+/**
+ * Unified project-level action availability for both built-in plugins and installed external packages (`P0-1 / host-01`):
+ * delegates every built-in and UUID plugin check to `projectPluginJudge` so actions, routes, overview and sync share one truth.
+ */
 export function projectActionAvailability(withCatalog: LocalWebCatalogRunner, homeDirectory: string) {
-  const entryOf = (action: Pick<ActionView, "provider">) => action.provider.plugin_id ? reachEntry(action.provider.plugin_id) : undefined;
-  const read = async (caller: ActionCallContext): Promise<ReadonlySet<string> | null> => {
+  const readJudge = async (caller: ActionCallContext): Promise<((pluginId: string) => boolean | undefined) | null> => {
     if (!caller.project_id) return null;
-    return withCatalog({ homeDirectory }, catalog => cachedProjectReachablePlugins(catalog, caller.project_id!));
+    return withCatalog({ homeDirectory }, catalog => projectPluginJudge(catalog, caller.project_id!, homeDirectory));
   };
-  const state = (caller: ActionCallContext, action: Pick<ActionView, "provider">, entry: PluginRegistration | undefined, reachable: ReadonlySet<string> | null): ActionAvailability => {
-    // Only Runtime stamps an installation id. A Home provider belongs to its trusted Home registration,
-    // not to a project's shown-plugin list; a missing/deleted project is still a project caller.
-    const homeRuntime = caller.project_id == null && action.provider.kind === "plugin"
-      && !!action.provider.plugin_install_id && action.provider.project_id === undefined
-      && entry !== undefined && !("manifest" in entry);
-    return !entry || homeRuntime || pluginReachable(entry, reachable) ? { available: true }
-      : { available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件" };
+  const state = (
+    caller: ActionCallContext,
+    action: Pick<ActionView, "provider">,
+    judge: ((pluginId: string) => boolean | undefined) | null,
+  ): ActionAvailability => {
+    const pluginId = action.provider.plugin_id;
+    if (!pluginId) return { available: true };
+    const entry = reachEntry(pluginId);
+    if (caller.project_id == null) {
+      // Only Runtime stamps an installation id. A Home provider belongs to its trusted Home registration,
+      // not to a project's shown-plugin list; a missing/deleted project is still a project caller.
+      const homeRuntime = action.provider.kind === "plugin"
+        && !!action.provider.plugin_install_id && action.provider.project_id === undefined
+        && entry !== undefined && !("manifest" in entry);
+      if (entry) return homeRuntime ? { available: true } : DISABLED_IN_PROJECT;
+      if (action.provider.project_id !== undefined && isPluginUuid(pluginId) && installedPackageMembershipMap(homeDirectory).has(pluginId)) {
+        return DISABLED_IN_PROJECT;
+      }
+      return { available: true };
+    }
+    if (!entry && !isPluginUuid(pluginId)) return { available: true };
+    return judge?.(pluginId) === false ? DISABLED_IN_PROJECT : { available: true };
   };
   const live = (caller: ActionCallContext, action: Pick<ActionView, "provider">): ActionAvailability | Promise<ActionAvailability> => {
-    const entry = entryOf(action);
-    if (!entry) return { available: true };
-    return read(caller).then(reachable => state(caller, action, entry, reachable));
+    const pluginId = action.provider.plugin_id;
+    if (!pluginId) return { available: true };
+    const entry = reachEntry(pluginId);
+    if (!entry && !isPluginUuid(pluginId)) return { available: true };
+    if (caller.project_id == null) return state(caller, action, null);
+    return readJudge(caller).then(judge => state(caller, action, judge));
   };
   return Object.assign(live, { snapshotForDiscovery: async (caller: ActionCallContext) => {
     // A later discovery can be the post-await withdrawal check of an aggregate. Never reuse its presentation directory here.
-    const reachable = await read(caller);
-    return (_caller: ActionCallContext, action: Pick<ActionView, "provider">): ActionAvailability => state(caller, action, entryOf(action), reachable);
+    const judge = await readJudge(caller);
+    return (_caller: ActionCallContext, action: Pick<ActionView, "provider">): ActionAvailability => state(caller, action, judge);
   } });
 }

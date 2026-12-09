@@ -63,6 +63,8 @@ export interface PartitionMembers {
 /** One execution owner per project database. Authoring and its Workflow are separate consumers. */
 type InstalledPluginHost = Awaited<ReturnType<typeof openInstalledPlugins>>;
 const hosts = new WeakMap<LocalProjectDatabase, Map<string, { home: string; actor: string; project: string; ready: Promise<InstalledPluginHost>; current?: InstalledPluginHost }>>();
+/** In-flight partition package restores keyed by `[canonicalHome, projectId, pluginId]` so concurrent `ensureInstalledPlugins` calls never race `platform.start()`. */
+const activeRestores = new Map<string, Promise<void>>();
 /** The open installed-plugin hosts of this process, for a version switch in one partition to stop and restart the package in the others (ruling (a)). */
 const live = new Set<{ home: string; projectId: string; suspend(pluginId: string): Promise<void>; reload(pluginId: string): Promise<void> }>();
 
@@ -156,17 +158,17 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     switchedOff = new Set(read.state === 'known' ? read.value.disabled : []);
   };
   await readHere();
-  // Every installed package runs as its own (package, partition) instance (113-4): its running state is that
-  // instance's, read there while open; `platform` is the management-only handle over the Home's one install table.
+  // Every installed package runs as its own (package, partition) instance inside the unified `PartitionPluginHost.assembly` (P0-1 / host-01):
+  // its running state is that instance's, read there while open; `platform` is the management-only handle over the Home's one install table.
   const partitionHost = () => existingPartitionPluginHost(homeDirectory);
-  const platformNow = (pluginId: string): PluginPlatform => partitionHost()?.packagedPlatform(pluginId, projectId) ?? platform;
+  const platformNow = (pluginId: string): PluginPlatform => partitionHost()?.platform(pluginId, projectId) ?? platform;
   const platformOf = async (pluginId: string, installId: string): Promise<PluginPlatform> => {
     const host = partitionHost();
     if (!host) throw pluginErrors.capability_denied('这个插件按分区运行，需要分区插件宿主');
-    return host.packagedInstance(pluginId, projectId, installId);
+    return host.openPluginInstance(pluginId, projectId, installId);
   };
   const listed = installedRecords(() => platform.runtime.list().map(row => {
-    const own = partitionHost()?.packagedPlatform(row.plugin_id, projectId);
+    const own = partitionHost()?.platform(row.plugin_id, projectId);
     return own ? own.runtime.list().find(item => item.install_id === row.install_id) ?? row : row;
   }), record => hasStoredPackage(record) && (listedHere(record.plugin_id) || membershipRead && personalRow(record)));
   const { pendingUninstalls } = listed;
@@ -253,8 +255,11 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const lifecycleContext: InstalledLifecycleContext = { platform, platformOf, installedManifest: record => packages.installedManifest(record),
     beforeInstallationChange: async pluginId => {
       for (const other of [...live]) if (other.home === resolve(homeDirectory) && other.projectId !== projectId) await other.suspend(pluginId);
+      // Also stop any dormant cold-woken assembly instance in closed partitions before the shared installation changes (`C-09`, `P0-1`).
+      await partitionHost()?.stopPlugin(pluginId, undefined, projectId);
     },
     afterInstallationChange: async pluginId => {
+      partitionHost()?.syncInstalledEntries(true);
       for (const other of [...live]) if (other.home === resolve(homeDirectory) && other.projectId !== projectId) await other.reload(pluginId);
     },
     home: homeDirectory, library: store.path, project_id: projectId, privateStorage, recoveryErrors, closed: () => closed, recordFor, releaseFor, definition, expose, withdraw, registerPrompts,
@@ -280,7 +285,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     // Every installed package runs in its own (package, partition) instance; stop all of them in ascending order
     // and unwrap per-instance AggregateErrors so callers see each underlying failure directly.
     for (const pluginId of [...owned].sort()) {
-      await partitionHost()?.stopSigned(pluginId, projectId).catch(error => {
+      await partitionHost()?.stopPlugin(pluginId, projectId, undefined, 'partition').catch(error => {
         if (error instanceof AggregateError) failures.push(...error.errors);
         else failures.push(error);
       });
@@ -304,7 +309,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     withdraw(pluginId);
     declared.release(pluginId);
     platformNow(pluginId).supervisor.revoke(pluginId);
-    await partitionHost()?.stopSigned(pluginId, projectId);
+    await partitionHost()?.stopPlugin(pluginId, projectId);
   };
   const reloading = { home: resolve(homeDirectory), projectId,
     async suspend(pluginId: string) {
@@ -342,7 +347,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     }
   };
   live.add(reloading);
-  const recovery = installedPackageRecovery({ packages, scope: 'project', recordFor, records, releaseFor, recoveryErrors, registerPrompts, platform, platformOf, platformNow, definition, expose,
+  const recovery = installedPackageRecovery({ packages, scope: 'project', homeKey: canonicalHomePath(homeDirectory), projectId, recordFor, records, releaseFor, recoveryErrors, registerPrompts, platform, platformOf, platformNow, definition, expose,
     heldOffHere: record => switchedOff.has(record.plugin_id) });
   try {
     await recovery.open();
@@ -363,7 +368,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
             if (!(error instanceof ActionError && error.code === 'plugin.state_invalid')) throw error;
           });
         }
-        await partitionHost()?.stopSigned(pluginId, projectId);
+        await partitionHost()?.stopPlugin(pluginId, projectId);
         owned.delete(pluginId);
         takenOut.add(pluginId);
       }
@@ -435,7 +440,8 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
       /** Takes a package's installation off from its trusted row, its package not read; and the tombstones whose clean-up did not finish, listed until it has (BL-915). */
       uninstall: async (pluginId: string, input: { keepData?: boolean; target?: PluginUninstallTarget; assertCurrent?: () => void }) => {
         const retained = await uninstallInstalledRecord(lifecycleContext, pluginId, input);
-        await partitionHost()?.stopSigned(pluginId, projectId).catch(() => {});
+        await partitionHost()?.stopPlugin(pluginId, projectId).catch(() => {});
+        partitionHost()?.syncInstalledEntries(true);
         return retained;
       },
       pendingUninstalls,
@@ -554,6 +560,8 @@ const heldOff = (record: PluginInstanceRecord) => record.state === 'disabled' ||
 function installedPackageRecovery(ctx: {
   packages: PluginPackageStore;
   scope: SurfaceInstallationRef['scope'];
+  homeKey: string;
+  projectId: string;
   recordFor(pluginId: string): PluginInstanceRecord | undefined;
   records(): PluginInstanceRecord[];
   releaseFor(pluginId: string): InstalledRelease | undefined;
@@ -567,36 +575,58 @@ function installedPackageRecovery(ctx: {
   heldOffHere?(record: PluginInstanceRecord): boolean;
 }) {
   async function restore(record: PluginInstanceRecord, assertCurrent?: () => void): Promise<void> {
-    assertCurrent?.();
-    const release = ctx.releaseFor(record.plugin_id);
-    if (!release) {
-      if (!ctx.recoveryErrors.has(record.plugin_id)) ctx.recoveryErrors.set(record.plugin_id, '找不到已安装插件的发布记录');
+    const restoreKey = JSON.stringify([ctx.homeKey, ctx.projectId, record.plugin_id]);
+    const inFlight = activeRestores.get(restoreKey);
+    if (inFlight && !assertCurrent) {
+      await inFlight.catch(() => {});
+    }
+    const run = async (): Promise<void> => {
+      assertCurrent?.();
+      const release = ctx.releaseFor(record.plugin_id);
+      if (!release) {
+        if (!ctx.recoveryErrors.has(record.plugin_id)) ctx.recoveryErrors.set(record.plugin_id, '找不到已安装插件的发布记录');
+        return;
+      }
+      const switchedOffHere = !heldOff(record) && ctx.heldOffHere?.(record) === true;
+      ctx.registerPrompts(release, heldOff(record) || switchedOffHere ? 'disabled' : 'enabled');
+      const platform = ctx.platformOf ? await ctx.platformOf(record.plugin_id, record.install_id, release.packaged.manifest) : ctx.platform;
+      if (heldOff(record) || switchedOffHere) {
+        const restored = ctx.definition(release);
+        platform.runtime.register(restored);
+        await platform.start([{ definition: restored, grants: record.grants, enabled: false }], { assertCurrent });
+        if (switchedOffHere) await platform.runtime.stop(record.install_id).catch((error: unknown) => {
+          if (!(error instanceof ActionError && error.code === 'plugin.state_invalid')) throw error;
+        });
+        return;
+      }
+      // Already started on the same release inside the unified `PartitionPluginAssembly` (e.g. by `openPartition` / `reconcile` or a concurrent caller).
+      const liveState = platform.supervisor.state(record.plugin_id);
+      const liveRow = platform.runtime.list().find(item => item.install_id === record.install_id);
+      if (liveState?.status === 'running' && liveRow?.package_digest === record.package_digest) {
+        assertCurrent?.();
+        await ctx.expose(release);
+        return;
+      }
+      const definition = ctx.definition(release);
+      const report = await platform.start([{ definition, grants: record.grants }], { assertCurrent });
+      assertCurrent?.();
+      const revoked = !report.running.includes(record.plugin_id) && platform.supervisor.state(record.plugin_id)?.code === 'plugin.revoked';
+      if (revoked) platform.runtime.register(definition);
+      const running = report.running.includes(record.plugin_id) || (revoked && (await platform.supervisor.enable(record.plugin_id)).status === 'running');
+      assertCurrent?.();
+      if (running) await ctx.expose(release);
+      else {
+        ctx.registerPrompts(release, 'disabled');
+        throw new ActionError('actions.plugin_unavailable', platform.supervisor.state(record.plugin_id)?.message ?? '安装插件未能恢复');
+      }
+    };
+    const tracked = run();
+    if (!assertCurrent) {
+      activeRestores.set(restoreKey, tracked);
+      try { await tracked; } finally { if (activeRestores.get(restoreKey) === tracked) activeRestores.delete(restoreKey); }
       return;
     }
-    const switchedOffHere = !heldOff(record) && ctx.heldOffHere?.(record) === true;
-    ctx.registerPrompts(release, heldOff(record) || switchedOffHere ? 'disabled' : 'enabled');
-    const platform = ctx.platformOf ? await ctx.platformOf(record.plugin_id, record.install_id, release.packaged.manifest) : ctx.platform;
-    if (heldOff(record) || switchedOffHere) {
-      const restored = ctx.definition(release);
-      platform.runtime.register(restored);
-      await platform.start([{ definition: restored, grants: record.grants, enabled: false }], { assertCurrent });
-      if (switchedOffHere) await platform.runtime.stop(record.install_id).catch((error: unknown) => {
-        if (!(error instanceof ActionError && error.code === 'plugin.state_invalid')) throw error;
-      });
-      return;
-    }
-    const definition = ctx.definition(release);
-    const report = await platform.start([{ definition, grants: record.grants }], { assertCurrent });
-    assertCurrent?.();
-    const revoked = !report.running.includes(record.plugin_id) && platform.supervisor.state(record.plugin_id)?.code === 'plugin.revoked';
-    if (revoked) platform.runtime.register(definition);
-    const running = report.running.includes(record.plugin_id) || (revoked && (await platform.supervisor.enable(record.plugin_id)).status === 'running');
-    assertCurrent?.();
-    if (running) await ctx.expose(release);
-    else {
-      ctx.registerPrompts(release, 'disabled');
-      throw new ActionError('actions.plugin_unavailable', platform.supervisor.state(record.plugin_id)?.message ?? '安装插件未能恢复');
-    }
+    await tracked;
   }
 
   return {

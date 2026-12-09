@@ -56,8 +56,8 @@ export const ASSISTANT_SIDE_KIT_PART = String.raw`  const sideText = globalThis.
       const name = el("button", "assistant-item-title", title); name.type = "button";
       name.setAttribute("aria-label", sideText("workbench.assistant-side-kit.action-named", { label: openLabel || sideText("common.control.open"), name: title }));
       name.addEventListener("click", () => { void open(); });
-      text.append(name);
-    } else text.append(el("span", "assistant-item-title", title));
+      name.title = title; text.append(name);
+    } else { const name = el("span", "assistant-item-title", title); name.title = title; text.append(name); }
     if (sub) text.append(el("span", "assistant-item-sub" + (subTone ? " is-" + subTone : ""), sub));
     node.append(text);
     if (actions && actions.length) { const row = el("div", "assistant-item-actions"); actions.forEach((action) => row.append(action)); node.append(row); }

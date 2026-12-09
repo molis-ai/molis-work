@@ -758,11 +758,10 @@ test("the update page says what is new, offers one way on, and goes on to the ch
   assert.notEqual(status.update_required, true);
 });
 
-// RAC-2251: the onboarding's two project-name fields take 120 characters (码点), not 120 UTF-16 units, so a name made of two-unit
-// characters can be written to its stated limit; the 121st character is capped, and neither field keeps the browser's own unit limit.
-const wide = "🟢".repeat(120);
-
-test("RAC-2251 the onboarding's two project-name fields take 120 two-unit characters and cap the 121st", { timeout: 120_000 }, async t => {
+// RAC-2251 (决定 91): the onboarding's two project-name fields keep every character the person writes or pastes, two-unit characters and
+// past 120 too; neither field has a length cap that would eat part of a paste. Whether a name is too long is the save's to say, not the field's.
+const wide = "🟢".repeat(150);
+test("RAC-2251 the onboarding's two project-name fields keep a long paste of two-unit characters whole", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, evaluate, waitFor, navigate, click, origin, homeDirectory } = browser;
@@ -778,31 +777,21 @@ test("RAC-2251 the onboarding's two project-name fields take 120 two-unit charac
   });
   await navigate(() => command("Page.navigate", { url: `${origin}/onboarding?mode=new-project&journey=${id}` }, sessionId));
   await waitFor("Boolean(document.getElementById('cx-project-title'))");
-  assert.equal(await evaluate("document.getElementById('cx-project-title').getAttribute('maxlength')"), null, "no maxlength: the browser's own limit counts UTF-16 units");
   await evaluate("document.getElementById('cx-project-title').focus()");
-  // The field holds the journey's prefilled title. Select it, so the insert replaces it and the assertions below do not depend on where
-  // `focus()` leaves the caret.
+  // The field holds the journey's prefilled title. Select it, so the insert replaces it.
   await evaluate("document.getElementById('cx-project-title').select()");
   await command("Input.insertText", { text: wide }, sessionId);
-  assert.equal(await evaluate("[...document.getElementById('cx-project-title').value].length"), 120, "120 characters are written whole");
-  assert.equal(await evaluate("document.getElementById('cx-project-title').value.length"), 240, "120 characters, 240 UTF-16 units");
-  assert.equal(await evaluate("document.getElementById('cx-project-title').value"), wide, "the whole field is what was written: no prefilled draft is left");
-  await command("Input.insertText", { text: "🟢" }, sessionId);
-  assert.equal(await evaluate("[...document.getElementById('cx-project-title').value].length"), 120, "the 121st character is capped");
-  assert.equal(await evaluate("document.getElementById('cx-project-title').value.length"), 240, "the cap keeps whole characters");
-  // The blank start's field has the same limit.
+  assert.equal(await evaluate("document.getElementById('cx-project-title').value"), wide, "the whole paste is in the field");
+  await command("Input.insertText", { text: "尾" }, sessionId);
+  assert.equal(await evaluate("document.getElementById('cx-project-title').value"), wide + "尾", "a character typed after it is kept too");
+  // The blank start's field keeps it whole as well.
   await navigate(() => command("Page.navigate", { url: `${origin}/onboarding?mode=new-project` }, sessionId));
   await waitFor("Boolean(document.querySelector('[data-action=blank]'))");
   await click("[data-action=blank]");
   await waitFor("Boolean(document.getElementById('cx-blank-name'))");
-  assert.equal(await evaluate("document.getElementById('cx-blank-name').getAttribute('maxlength')"), null, "no maxlength here either");
   await evaluate("document.getElementById('cx-blank-name').focus()");
   await command("Input.insertText", { text: wide }, sessionId);
-  assert.equal(await evaluate("[...document.getElementById('cx-blank-name').value].length"), 120, "120 characters are written whole");
-  assert.equal(await evaluate("document.getElementById('cx-blank-name').value.length"), 240);
-  await command("Input.insertText", { text: "🟢" }, sessionId);
-  assert.equal(await evaluate("[...document.getElementById('cx-blank-name').value].length"), 120, "the 121st character is capped");
-  assert.equal(await evaluate("document.getElementById('cx-blank-name').value.length"), 240);
+  assert.equal(await evaluate("document.getElementById('cx-blank-name').value"), wide, "the whole paste is in the field");
 });
 
 for (const refuse of [false, true]) test(`QEA-76 reselecting expired materials creates a new saved journey${refuse ? " after a visible SQLite refusal and explicit retry" : ""}`, {timeout:90_000}, async t=>{

@@ -1706,6 +1706,31 @@ test("B-10 a record asked of a page opens through its handler, or else through i
   assert.equal(observers.size, 0, "nothing is left watching the page");
 });
 
+// 决定 91: a plugin page's own report of what is in hand crosses the frame whole, however long: a 100,000-character selection
+// reaches the context bar as the page sent it (the bridge copies it as data, nothing more).
+test("a plugin frame's focus report with a 100,000-character selection reaches the workbench whole", async () => {
+  const bundled = buildSync({
+    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/context.ts", import.meta.url))],
+    bundle: true, format: "iife", globalName: "frameContextMod", platform: "browser", write: false,
+  }).outputFiles[0]!.text;
+  class Custom { constructor(readonly type: string, readonly init: { detail: unknown }) {} }
+  const sandbox: Record<string, unknown> = { CustomEvent: Custom, KeyboardEvent: class {}, navigator: { platform: "MacIntel" }, document: { addEventListener() {}, removeEventListener() {} }, window: {} };
+  runInNewContext(bundled, sandbox);
+  const { frameContext } = sandbox.frameContextMod as { frameContext(...args: unknown[]): (message: unknown) => Promise<void> };
+  const reported: unknown[] = [];
+  const root = { dispatchEvent: (event: Custom) => { reported.push(JSON.parse(JSON.stringify(event.init.detail))); return true; }, getAttribute: () => null };
+  const frame = { getBoundingClientRect: () => ({ left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600 }) };
+  const scope = { alive: true, visible: true, own() {}, listen() { return () => undefined; } };
+  const receive = frameContext({ postMessage() {} }, scope, root, frame, "plugin-a", "page-1");
+  const selected = "选中的原文".repeat(20_000);
+  const focus = { context_id: "c1", activity: "selecting", granularity: "range", object: { kind: "doc", id: "d1" }, targets: [{ kind: "text_range", text: selected }] };
+  await receive({ type: "context-report", report: "focus", value: focus });
+  assert.equal(reported.length, 1, "the report reaches the workbench");
+  const got = reported[0] as { plugin_id: string; targets: Array<{ text: string }> };
+  assert.equal(got.targets[0]!.text, selected, "the whole selection arrives");
+  assert.equal(got.plugin_id, "plugin-a", "the plugin is the frame's own, whatever the page says");
+});
+
 test("P1-10 a framed page's oversized assistant context and storage writes are kept, and a refused one is answered to the page, never dropped", () => {
   const bundle = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/frame-writes.ts", import.meta.url))],
     bundle: true, write: false, platform: "browser", format: "iife", globalName: "FrameWrites" }).outputFiles[0]!.text;

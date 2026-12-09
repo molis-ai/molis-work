@@ -475,7 +475,9 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     };
     const onTopic = async (msg) => {
       if (!state.room) return;
-      const title = (msg.body || "").trim().slice(0, 48) || say("topic-untitled");
+      // The topic's name is a field of its own the person writes; the message it starts from stays whole and linked (决定 91).
+      const title = String(await globalThis.molisWorkPagePrompt?.({ title: say("topic-title-placeholder"), confirmLabel: say("create-topic") }) || "").trim();
+      if (!title || !state.room) return;
       try {
         setError("");
         const res = await imApi("/rooms/" + encodeURIComponent(state.room.id) + "/threads", { client_id: crypto.randomUUID(), title, source_message_id: msg.id });

@@ -1,3 +1,6 @@
+/** A name a plugin gives arrives whole (决定 91): a row shows at most three lines of it; the tooltip or the opened item shows the rest. */
+const CLAMP = "display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;";
+
 /** Placement slot and target label styles rendered inside framed plugin documents (102-1). */
 export const PLACEMENT_SLOT_STYLES = `
   /* The bar gives way in a crowded header: the location ellipsizes rather than pushing the plugin's own buttons out. */
@@ -10,7 +13,7 @@ export const PLACEMENT_SLOT_STYLES = `
     background: transparent; border: 1px solid var(--line); border-radius: 13px; cursor: pointer;
     &:is(:hover, :focus-visible) { background: var(--nav-hover); border-color: var(--line-strong); color: var(--ink); }
     > span { display: inline-flex; align-items: center; padding: 0 6px; white-space: nowrap; & + span:not([hidden]) { border-left: 1px solid var(--line); } }
-    > .placement-bar-where { color: var(--ink); flex: 0 1 auto; }
+    > .placement-bar-where { display: block; color: var(--ink); flex: 0 1 auto; }
     @media (max-width: 760px) {
       > :is(.placement-bar-access, .placement-bar-links) { display: none; }
       > .placement-bar-where { display: block; max-width: 8em; }
@@ -29,8 +32,9 @@ export const PLACEMENT_SLOT_STYLES = `
 export const PLACEMENT_LINKED_STYLES = `
   .placement-linked-materials { margin-top: 18px; }
   .placement-linked-create { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 4px 0 10px; font-size: 12px; color: var(--muted); }
-  .placement-linked-material { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 8px; }
-  .placement-linked-material small { display: block; color: var(--muted); }
+  .placement-linked-material { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+  .placement-linked-material :is(strong, small) { overflow-wrap: anywhere; ${CLAMP} }
+  .placement-linked-material small { color: var(--muted); }
   .placement-linked-material.is-gone strong { color: var(--muted); }
   .placement-linked-material-actions { display: inline-flex; gap: 4px; }
   .placement-linked-hint { margin: 8px 0 0; color: var(--muted); font-size: 12px; }
@@ -42,9 +46,9 @@ export const PLACEMENT_STYLES = `${PLACEMENT_SLOT_STYLES}${PLACEMENT_LINKED_STYL
     background: var(--paper); color: var(--ink); border: 1px solid var(--line-strong); border-radius: 12px; box-shadow: var(--shadow); }
   .placement-panel-title { margin: 0 0 10px; font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
   .placement-panel h3 { margin: 12px 0 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
-  .placement-panel-facts { display: grid; grid-template-columns: 64px 1fr; gap: 6px 10px; margin: 0; font-size: 12px; }
+  .placement-panel-facts { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 6px 10px; margin: 0; font-size: 12px; }
   .placement-panel-facts dt { color: var(--muted); }
-  .placement-panel-facts dd { margin: 0; }
+  .placement-panel-facts dd { margin: 0; overflow-wrap: anywhere; ${CLAMP} }
   .placement-panel-warning { margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: var(--amber-soft); color: var(--amber); font-size: 12px; }
   .placement-panel-links { display: grid; gap: 4px; }
   .placement-panel-link { display: flex; align-items: center; gap: 6px; padding: 4px 4px 4px 8px; border-radius: 8px; background: var(--nav-hover); font-size: 12px; }
@@ -58,10 +62,10 @@ export const PLACEMENT_STYLES = `${PLACEMENT_SLOT_STYLES}${PLACEMENT_LINKED_STYL
   .placement-dialog-head p { margin: 0; color: var(--muted); font-size: 12px; }
   .placement-dialog-foot { display: flex; justify-content: flex-end; gap: 8px; }
   .placement-dialog-body { display: grid; gap: 8px; max-height: min(52vh, 440px); overflow: auto; padding: 2px 0; }
-  .placement-choice { display: grid; grid-template-columns: 18px 1fr; gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+  .placement-choice { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
   .placement-choice:has(input:checked) { border-color: var(--blue); background: var(--blue-soft); }
-  .placement-choice strong { display: block; font-weight: 500; }
-  .placement-choice small { display: block; color: var(--muted); }
+  .placement-choice strong { font-weight: 500; overflow-wrap: anywhere; ${CLAMP} }
+  .placement-choice small { color: var(--muted); overflow-wrap: anywhere; ${CLAMP} }
   .placement-choice small:empty { display: none; }
   .placement-dialog-note { margin: 4px 0 0; color: var(--muted); font-size: 12px; }
   .placement-dialog-error { margin: 6px 0 0; color: var(--red); font-size: 12px; }
@@ -77,9 +81,9 @@ export const PLACEMENT_STYLES = `${PLACEMENT_SLOT_STYLES}${PLACEMENT_LINKED_STYL
   .placement-toast-text small { display: block; color: color-mix(in srgb, currentColor 70%, transparent); overflow-wrap: anywhere; }
   .placement-related { margin: 18px 0 0; }
   .placement-related h3 { margin: 0 0 6px; font-size: 12px; font-weight: 500; color: var(--muted); }
-  .placement-related-row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 10px; padding: 8px 6px; border-top: 1px solid var(--line); }
-  .placement-related-row strong { display: block; font-weight: 500; }
-  .placement-related-row small { display: block; color: var(--muted); }
+  .placement-related-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 8px 6px; border-top: 1px solid var(--line); }
+  .placement-related-row strong { font-weight: 500; overflow-wrap: anywhere; ${CLAMP} }
+  .placement-related-row small { color: var(--muted); overflow-wrap: anywhere; ${CLAMP} }
   .placement-related-row.is-gone strong { color: var(--muted); }
   .placement-related-row .mw-status { white-space: nowrap; }
   .placement-related-actions { display: inline-flex; align-items: center; gap: 4px; }

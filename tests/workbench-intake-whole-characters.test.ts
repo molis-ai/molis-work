@@ -1,6 +1,6 @@
-// RAC-1869–1871: the three places where the workbench bounds what a "put it in" control (data-context-intake) carries, by whole characters:
-// the frame bridge (browser/plugin-frame/intake.ts, bundled here from its source), and the context bus's intake handler and starters
-// (the shipped CONTEXT_ACTIONS_FACTORY_SCRIPT on a small page port). The limits stay in UTF-16 units, as the Host counts them.
+// RAC-1869–1871 (决定 91): what a "put it in" control (data-context-intake) carries goes on whole, however long: the frame bridge
+// (browser/plugin-frame/intake.ts, bundled here from its source), and the context bus's intake handler and starters (the shipped
+// CONTEXT_ACTIONS_FACTORY_SCRIPT on a small page port). Only the entry's id, an ASCII identifier, is bounded.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -11,25 +11,15 @@ import { pageText, pageTextScript } from "./fixtures/page-text.js";
 
 const ORIGIN = "http://127.0.0.1:4173";
 const GREEN = "\u{1F7E2}"; // two UTF-16 units
-const HALF = "字".repeat(10) + "\ud83d"; // half of GREEN, as a page could hand it over
-const lone = (text: string) => /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(text);
-const whole = (actual: string, expected: string, limit: number, why: string) => {
-  assert.equal(actual, expected, why);
-  assert.ok(actual.length <= limit, `${why}: ${actual.length} units, limit ${limit}`);
-  if (expected !== HALF) assert.equal(lone(actual), false, `${why}: half a character`);
-};
-/** Values around the limit `max` (even): [name, given, expected]. The first and the fourth are cut across a two-unit character. */
-const around = (max: number): Array<[string, string, string]> => [
-  ["a two-unit character across the limit", "字".repeat(max - 1) + GREEN + "尾", "字".repeat(max - 1)],
-  ["a two-unit character ending at the limit", "字".repeat(max - 2) + GREEN + "尾", "字".repeat(max - 2) + GREEN],
-  ["only two-unit characters, the limit between two of them", GREEN.repeat(max), GREEN.repeat(max / 2)],
-  ["only two-unit characters after one unit, the limit inside one", "字" + GREEN.repeat(max), "字" + GREEN.repeat((max - 2) / 2)],
-  ["one unit over the limit, no two-unit character", "字".repeat(max) + "尾", "字".repeat(max)],
-  ["inside the limit", "字".repeat(10) + GREEN, "字".repeat(10) + GREEN],
+/** Words a page hands over: around the old cuts (200 and 4000 units), with two-unit characters, and an over-long paste. */
+const WORDS: Array<[string, string]> = [
+  ["a two-unit character across unit 200", "字".repeat(199) + GREEN + "尾"],
+  ["a two-unit character across unit 4000", "字".repeat(3999) + GREEN + "尾"],
+  ["only two-unit characters", GREEN.repeat(4000)],
+  ["an over-long paste of 50000 characters", "长".repeat(50000)],
+  ["half a character as a page could hand it over", "字".repeat(10) + "\ud83d"],
 ];
-/** The same, plus a half character that arrived inside the limit: only a value over the limit is the cut's to repair. */
-const cases = (max: number): Array<[string, string, string]> => [...around(max), ["a half character that arrived inside the limit stays", HALF, HALF]];
-const FIELDS = [["title", 200], ["text", 4000]] as const;
+const FIELDS = ["title", "text"] as const;
 
 // The frame bridge, bundled from its source: the shell's side of one frame. What the page posts goes through `pageIntake`; what it
 // dispatches on the surface is kept.
@@ -100,12 +90,12 @@ function contextPage() {
   };
 }
 
-test("RAC-1869 the frame bridge cuts a control's title (200) and text (4000) by whole characters, in units", async t => {
-  for (const [field, max] of FIELDS) for (const [name, given, expected] of around(max)) await t.test(`${field}: ${name}`, () => {
+test("RAC-1869 the frame bridge hands a control's title and text on whole, however long", async t => {
+  for (const field of FIELDS) for (const [name, given] of WORDS) await t.test(`${field}: ${name}`, () => {
     const { asked, post } = frameBridge();
     post({ type: "context-intake", intake_id: "todo", id: "spark-1", title: field === "title" ? given : "标题", text: field === "text" ? given : "正文" });
     assert.equal(asked.length, 1, "one request reaches the surface");
-    whole(asked[0]![field], expected, max, `${field}: ${name}`);
+    assert.equal(asked[0]![field], given, `${field}: nothing is lost`);
     assert.equal(asked[0]![field === "title" ? "text" : "title"], field === "title" ? "正文" : "标题", "the other field is untouched");
   });
 });
@@ -116,25 +106,25 @@ test("RAC-1869 the frame bridge still cuts intake_id at 40 units (an identifier,
   assert.deepEqual([asked[0]!.intake_id, asked[0]!.id, asked[0]!.title, asked[0]!.text], ["a".repeat(40), "spark-1", "", ""]);
 });
 
-test("RAC-1870 the intake handler asks the Host to make it with a title (200) and text (4000) cut by whole characters", async t => {
-  for (const [field, max] of FIELDS) for (const [name, given, expected] of cases(max)) await t.test(`${field}: ${name}`, async () => {
+test("RAC-1870 the intake handler asks the Host to make it with the title and text whole", async t => {
+  for (const field of FIELDS) for (const [name, given] of WORDS) await t.test(`${field}: ${name}`, async () => {
     const page = contextPage();
     page.intake({ intake_id: "todo", id: "spark-1", title: field === "title" ? given : "标题", text: field === "text" ? given : "正文" });
     await page.settle();
     const made = page.asked("/api/contextual/create");
     assert.equal(made.length, 1, "one request to make it");
     assert.equal(made[0]!.body.intake_id, "todo");
-    whole(field === "title" ? made[0]!.body.focus.object.title! : made[0]!.body.focus.targets[0]!.text, expected, max, `${field}: ${name}`);
+    assert.equal(field === "title" ? made[0]!.body.focus.object.title : made[0]!.body.focus.targets[0]!.text, given, `${field}: nothing is lost`);
   });
 });
 
-test("RAC-1871 the starters ask the Host for the candidates with the text of the object in hand (4000) cut by whole characters", async t => {
-  for (const [name, given, expected] of cases(4000)) await t.test(name, async () => {
+test("RAC-1871 the starters ask the Host for the candidates with the whole text of the object in hand", async t => {
+  for (const [name, given] of WORDS) await t.test(name, async () => {
     const page = contextPage();
     page.starters({ plugin_id: "1664eed4-14e6-4a1d-816d-0583cff24bab", object: { kind: "lingguang_spark", id: "spark-1", title: "标题" }, draft_text: given });
     await page.settle();
     const asked = page.asked("/api/contextual/candidates");
     assert.equal(asked.length, 1, "one request for the candidates");
-    whole(asked[0]!.body.focus.targets[0]!.text, expected, 4000, name);
+    assert.equal(asked[0]!.body.focus.targets[0]!.text, given, "nothing is lost");
   });
 });

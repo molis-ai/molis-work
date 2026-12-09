@@ -1077,11 +1077,11 @@ fn shelf_setup_status() -> ShelfSetupStatus {
     let accessibility = shelf_hotkeys_macos::accessibility_trusted();
     #[cfg(not(target_os = "macos"))]
     let accessibility = false;
-    let browsers = ["Safari", "Google Chrome", "Microsoft Edge"]
-        .into_iter()
-        .filter(|name| std::path::Path::new(&format!("/Applications/{name}.app")).exists())
-        .map(|name| name.to_string())
-        .collect();
+    let mut app_dirs = vec![std::path::PathBuf::from("/Applications")];
+    if let Ok(home) = std::env::var("HOME") {
+        app_dirs.push(std::path::PathBuf::from(home).join("Applications"));
+    }
+    let browsers = shelf_hotkeys::installed_browsers(&app_dirs);
     #[cfg(target_os = "macos")]
     let clipboard_readable = clipboard_watch_macos::clipboard_readable();
     #[cfg(not(target_os = "macos"))]

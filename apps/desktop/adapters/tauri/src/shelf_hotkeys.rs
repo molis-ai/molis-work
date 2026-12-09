@@ -353,32 +353,52 @@ pub fn decide_front(
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BrowserKind {
-    Safari,
-    Chrome,
-    Edge,
-    Brave,
-    Arc,
-    Firefox,
+/// Declares `BrowserKind` together with `BrowserKind::ALL`, so the supported
+/// browsers have one owner: a new variant here, plus its bundle ids and app
+/// name (the exhaustive matches below demand them), is all that front-app
+/// classification, page capture and the shelf setup check need.
+macro_rules! browser_kinds {
+    ($($variant:ident),+ $(,)?) => {
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub enum BrowserKind {
+            $($variant),+
+        }
+
+        impl BrowserKind {
+            pub const ALL: &'static [Self] = &[$(Self::$variant),+];
+        }
+    };
 }
 
+browser_kinds!(Safari, Chrome, Edge, Brave, Arc, Firefox);
+
 impl BrowserKind {
-    pub fn from_bundle(bundle_id: &str) -> Option<Self> {
-        match bundle_id.to_ascii_lowercase().as_str() {
-            "com.apple.safari" => Some(Self::Safari),
-            "com.google.chrome"
-            | "com.google.chrome.canary"
-            | "com.google.chrome.beta"
-            | "com.google.chrome.dev" => Some(Self::Chrome),
-            "com.microsoft.edgemac" => Some(Self::Edge),
-            "com.brave.browser" => Some(Self::Brave),
-            "company.thebrowser.browser" => Some(Self::Arc),
-            "org.mozilla.firefox" | "org.mozilla.firefoxdeveloperedition" => Some(Self::Firefox),
-            _ => None,
+    /// Bundle identifiers the browser ships under (fixed third-party ids, lowercase).
+    pub fn bundle_ids(self) -> &'static [&'static str] {
+        match self {
+            Self::Safari => &["com.apple.safari"],
+            Self::Chrome => &[
+                "com.google.chrome",
+                "com.google.chrome.canary",
+                "com.google.chrome.beta",
+                "com.google.chrome.dev",
+            ],
+            Self::Edge => &["com.microsoft.edgemac"],
+            Self::Brave => &["com.brave.browser"],
+            Self::Arc => &["company.thebrowser.browser"],
+            Self::Firefox => &["org.mozilla.firefox", "org.mozilla.firefoxdeveloperedition"],
         }
     }
 
+    pub fn from_bundle(bundle_id: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|kind| {
+            kind.bundle_ids()
+                .iter()
+                .any(|id| id.eq_ignore_ascii_case(bundle_id))
+        })
+    }
+
+    /// The app's name, both as an AppleScript target and as `<name>.app` on disk.
     pub fn apple_script_name(self) -> &'static str {
         match self {
             Self::Safari => "Safari",
@@ -393,6 +413,21 @@ impl BrowserKind {
     pub fn uses_apple_script(self) -> bool {
         matches!(self, Self::Safari | Self::Chrome | Self::Edge | Self::Brave)
     }
+}
+
+/// Names of the supported browsers installed as `<name>.app` in any of
+/// `app_dirs`, in `BrowserKind::ALL` order.
+pub fn installed_browsers(app_dirs: &[std::path::PathBuf]) -> Vec<String> {
+    BrowserKind::ALL
+        .iter()
+        .map(|kind| kind.apple_script_name())
+        .filter(|name| {
+            app_dirs
+                .iter()
+                .any(|dir| dir.join(format!("{name}.app")).exists())
+        })
+        .map(str::to_string)
+        .collect()
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1290,5 +1325,53 @@ mod tests {
             .label(),
             "⌃⌥⇧⌘D"
         );
+    }
+
+    #[test]
+    fn every_browser_kind_is_detectable_by_bundle_and_app() {
+        assert_eq!(BrowserKind::ALL.len(), 6);
+        for &kind in BrowserKind::ALL {
+            assert!(!kind.bundle_ids().is_empty(), "{kind:?} has no bundle id");
+            for id in kind.bundle_ids() {
+                assert_eq!(BrowserKind::from_bundle(id), Some(kind));
+                assert_eq!(
+                    BrowserKind::from_bundle(&id.to_ascii_uppercase()),
+                    Some(kind)
+                );
+            }
+        }
+        assert_eq!(
+            BrowserKind::from_bundle("com.google.Chrome"),
+            Some(BrowserKind::Chrome)
+        );
+        assert_eq!(BrowserKind::from_bundle("com.apple.TextEdit"), None);
+
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("molis-shelf-browsers-{stamp}"));
+        let system = root.join("Applications");
+        let user = root.join("home-Applications");
+        fs::create_dir_all(&system).unwrap();
+        fs::create_dir_all(&user).unwrap();
+        let dirs = [system.clone(), user.clone()];
+        assert!(installed_browsers(&dirs).is_empty());
+        for name in ["Safari", "Google Chrome", "Microsoft Edge"] {
+            fs::create_dir_all(system.join(format!("{name}.app"))).unwrap();
+        }
+        assert_eq!(
+            installed_browsers(&dirs),
+            ["Safari", "Google Chrome", "Microsoft Edge"]
+        );
+        for &kind in BrowserKind::ALL {
+            fs::create_dir_all(user.join(format!("{}.app", kind.apple_script_name()))).unwrap();
+        }
+        let all: Vec<_> = BrowserKind::ALL
+            .iter()
+            .map(|kind| kind.apple_script_name())
+            .collect();
+        assert_eq!(installed_browsers(&dirs), all);
+        fs::remove_dir_all(&root).unwrap();
     }
 }

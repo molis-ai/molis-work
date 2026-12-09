@@ -52,9 +52,9 @@ export interface LoopbackOptions {
  * `localhost.` or `foo.localhost`, not an IPv4-mapped IPv6 address.
  */
 export function isLoopbackHostname(hostname: string, options: LoopbackOptions = {}): boolean {
+  // Self-contained: the Workbench browser program carries this function's source as is, so it reads no module-level name.
   const name = hostname.toLowerCase();
-  if (name === "::1") return true;
-  return (LOOPBACK_HOSTNAMES as readonly string[]).includes(name) && !(options.numeric && name === "localhost");
+  return name === "127.0.0.1" || name === "[::1]" || name === "::1" || (!options.numeric && name === "localhost");
 }
 
 // URL.hostname normalizes IPv6 spellings and includes the brackets. These exact ULAs serve cloud metadata or workload credentials.

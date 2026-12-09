@@ -10,7 +10,6 @@ import { assistantRoundOpen, assistantStateUnknown, type AssistantFollowUp, type
 import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { assistantWords } from "./assistant-saved-text.js";
-import { MAX_TEXT } from "./assistant-service-shared.js";
 import { repeatingFailure } from "../host-log.js";
 import { sanitizeErrorForNotice } from "../ui-error-words.js";
 import type { PartitionReminder } from "../partition-reminders.js";
@@ -78,6 +77,8 @@ export interface AssistantFollowUpPorts<W extends FollowUpWork> {
   readonly actorId: string;
   readonly records: AssistantFollowUpRecords;
   now(): Date;
+  /** The longest a Send's words may be: a timed round's words longer than that are refused when it is set, never cut. */
+  readonly textLimit?: number;
   /** IANA zone the person works in, for a follow-up's default zone and a reminder's shown time. */
   readonly timeZone?: string;
   /** The work by id; throws when it no longer exists. */
@@ -127,7 +128,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
     const text = typeof input.text === "string" ? input.text.trim() : "";
     const label = typeof input.label === "string" ? input.label.trim() : "";
     if (!text || !label) throw assistantErrors.invalid("定时要写明到时让助理做什么，以及一句说法");
-    if (text.length > MAX_TEXT) throw assistantErrors.invalid(`到时让助理做的事超过 ${MAX_TEXT} 字，请缩短后再设定时`);
+    if (ports.textLimit !== undefined && text.length > ports.textLimit) throw assistantErrors.invalid(`到时让助理做的事超过 ${ports.textLimit} 字，请缩短后再设定时`);
     const at = new Date(String(input.at));
     if (Number.isNaN(at.getTime()) || at.getTime() <= ports.now().getTime()) throw assistantErrors.invalid("时间要在现在之后，并写明日期和时间");
     const repeat = input.repeat ?? "none";

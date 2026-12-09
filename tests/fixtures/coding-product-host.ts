@@ -13,6 +13,7 @@ import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/s
 import { cogniaModelResponse } from "./cognia-model-response.js";
 import { isKnowledgeOrganize, organizedCard } from "./knowledge-organize.js";
 import { isMemoryExtract, MEMORY_EXTRACT_EMPTY } from "./memory-extract.js";
+import { isWorkTitle, WORK_TITLE } from "./work-title.js";
 import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 
 export type CodingProviderRequest = { messages: Array<{ content: string | Array<{ type: string; text?: string }> }> };
@@ -55,7 +56,8 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
       for await (const chunk of request.setEncoding("utf8")) body += chunk;
       providerRequests.push(body);
       const payload = JSON.parse(body) as CodingProviderRequest;
-      const result = isKnowledgeOrganize(body) ? cogniaModelResponse(organizedCard)
+      // The Home's own background calls (a knowledge card, a new work's automatic title) are answered aside and not counted as the round's.
+      const result = isKnowledgeOrganize(body) ? cogniaModelResponse(organizedCard) : isWorkTitle(body) ? cogniaModelResponse(WORK_TITLE)
         : options.memoryExtractAside && isMemoryExtract(body) ? cogniaModelResponse(MEMORY_EXTRACT_EMPTY) : await respond(payload, requests.push(payload));
       response.writeHead(result.status, Object.fromEntries(result.headers)); response.end(await result.text());
     } catch (error) { response.writeHead(500).end(error instanceof Error ? error.message : String(error)); }

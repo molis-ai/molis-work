@@ -53,6 +53,7 @@
     "plugins.installed.uninstall",
     "ppt.delete",
     "risk.review.cancel",
+    "risk.status.set",
     "schedule.reminders.delete",
     "schedule.tasks.delete",
     "shelf.clipboard.delete",

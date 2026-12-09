@@ -294,10 +294,12 @@ test("compaction is a phase, not an outcome", () => {
   assert.match(failed.stop_reason ?? "", /原上下文未被替换，而它已放不下模型窗口/u);
 });
 
-test("an unrecognized frame is counted, neither treated as progress nor dropped", () => {
+test("an unrecognized frame is counted, neither treated as progress nor dropped (BL-1019: prototype names included)", () => {
   const state = emptyPrologueStreamState();
   apply(state, { type: "some-future-frame", payload: { a: 1 } } as PrologueEvent);
   assert.equal(state.unknown_frames, 1);
+  for (const type of ["constructor", "toString", "__proto__"]) apply(state, { type } as unknown as PrologueEvent);
+  assert.equal(state.unknown_frames, 4, "a frame named after an Object.prototype member is unknown, not dispatched to it");
   assert.deepEqual(state.turns, []);
   assert.deepEqual(state.activity, []);
   assert.equal(state.phase, "starting");

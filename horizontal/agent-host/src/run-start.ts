@@ -322,12 +322,14 @@ interface ActionSource {
   skillRound: ActionSkillRound;
 }
 
-function assertActionsSupported(source: ActionSource): asserts source is ActionSource & { authority: Required<Pick<AgentStartAuthority, "actions">> } {
+type SupportedActionSource = ActionSource & { authority: Required<Pick<AgentStartAuthority, "actions">> };
+
+function assertActionsSupported(source: ActionSource): asserts source is SupportedActionSource {
   if (!source.adapter.descriptor.supports_action_tools || !source.authority.actions) throw agentErrors.capability_unavailable("当前执行引擎尚未接入动作服务");
 }
 
-async function grantedActions(source: ActionSource): Promise<AgentActionClient> {
-  assertActionsSupported(source);
+/** The Host's grant for a source its caller has already checked with `assertActionsSupported`. */
+async function grantedActions(source: SupportedActionSource): Promise<AgentActionClient> {
   return source.authority.actions(source.runtimeId, source.validateCharacter, source.session, source.skillRound, source.memory);
 }
 
@@ -356,6 +358,7 @@ export async function frozenActions(source: ActionSource, actionRefs: readonly E
 export async function frozenGateway(source: ActionSource, workspace: string): Promise<FrozenRole["action_gateway"]> {
   if (workspace !== "business" && source.execution !== "read-only") throw agentErrors.capability_unavailable("能力网关只用于业务角色或只读角色");
   const { validateCharacter } = source;
+  assertActionsSupported(source);
   const granted = await grantedActions(source);
   return { operate: workspace === "business" && source.execution === "operate", client: {
     ...frozenActionClient(granted, validateCharacter),

@@ -176,10 +176,11 @@ test("F-modules-server-05 judgmentConfigReplica round-trips a rule, applies remo
   assert.equal(storeB.get(rule2.id).instructions, "Initial");
   storeB.update(rule2.id, { instructions: "Updated on B" });
   const outboundB = replicaB.next()!;
-  const outData = (outboundB.value as { data: Record<string, unknown> }).data;
-  assert.equal(outData.instructions, "Updated on B");
-  assert.deepEqual(outData.future_rule_option, { mode: "strict-v2" });
+  const outValue = outboundB.value as { space_id: string; data: Record<string, unknown>; future_envelope?: string };
+  assert.equal(outValue.future_envelope, "env-v2");
+  assert.equal(outValue.data.instructions, "Updated on B");
+  assert.deepEqual(outValue.data.future_rule_option, { mode: "strict-v2" });
   replicaB.acknowledge(outboundB.key, outboundB.operationId, 7);
   replicaB.receive({ ...out2, operationId: "delete-2", base: 7, revision: 8, value: null });
-  assert.equal((dbB.prepare("SELECT COUNT(*) AS n FROM personal_judgment_rules_replica_extras WHERE key=?").get(rule2.id) as { n: number }).n, 0);
+  assert.equal((dbB.prepare("SELECT COUNT(*) AS n FROM personal_judgment_rules_replica_extras").get() as { n: number }).n, 0);
 });

@@ -67,12 +67,7 @@ export function createFixedVersionReplication<R extends FixedVersionRecord>(db: 
         }
         const incoming = new Set(snapshot.versions.map(version => version.version));
         if (repository.listVersions(context.projectId, snapshot.identity.artifact_id).some(version => !incoming.has(version.version))) fail('远端缺少本机已有版本');
-        // Append fresh non-colliding journal entries when replacing conflicting local versions (events table is append-only).
-        const replaceOptions: ArtifactsServiceOptions = {
-          ...options,
-          appendEvent: event => options.appendEvent({ ...event, eventId: `${event.eventId}:replaced:${randomUUID()}` }),
-        };
-        writeVersions(snapshot, replaceOptions);
+        writeVersions(snapshot);
         check();
       });
     },

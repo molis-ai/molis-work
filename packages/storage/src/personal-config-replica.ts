@@ -1,6 +1,6 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { createSyncConflictState, isRecord, splitFields, SECRET_TOKEN_PATTERNS } from '@molis-ai/molis-work-plugin-sdk';
-import { createSqliteReplica, namespacedReplicaDatabase, replicaMarkSql, replicaSchemaSql, type ReplicaDatabase } from './replica.js';
+import { createSqliteReplica, namespacedReplicaDatabase, readReplicaExtras, replicaMarkSql, replicaSchemaSql, writeReplicaExtras, type ReplicaDatabase } from './replica.js';
 
 const invalid = () => new ActionError('actions.input_invalid', '个人配置的同步内容无效，原内容已保留');
 const refuse = (): never => { throw invalid(); };
@@ -65,7 +65,9 @@ export function personalConfigReplica(db: ReplicaDatabase, namespace: string, co
     if (row.space_id !== context.spaceId || row.data === null) throw new ActionError('actions.forbidden', '个人配置不属于当前空间');
     return { data: row.data, rest };
   };
-  return createSqliteReplica(namespacedReplicaDatabase(db, namespace), {
+  const replicaDb = namespacedReplicaDatabase(db, namespace);
+  const envelopeKey = (key: string) => `${key}\0envelope`;
+  return createSqliteReplica(replicaDb, {
     authorize: context.authorize, conflictState: createSyncConflictState,
     authorizeKey(key, value) {
       owner.key(key);
@@ -73,9 +75,14 @@ export function personalConfigReplica(db: ReplicaDatabase, namespace: string, co
     },
     ...(owner.canUpload ? { canUpload: owner.canUpload } : {}),
     belongsToProject: owner.belongsToProject ?? (() => false),
+    onDeleteSettled(key) {
+      writeReplicaExtras(replicaDb, envelopeKey(key), undefined);
+    },
     read(key) {
       const data = owner.read(key);
-      const value = data === null ? null : { space_id: context.spaceId, data };
+      if (data === null) return null;
+      const envelope = readReplicaExtras(replicaDb, envelopeKey(key));
+      const value = envelope ? { ...envelope, space_id: context.spaceId, data } : { space_id: context.spaceId, data };
       unseal(value);
       return value;
     },
@@ -88,6 +95,7 @@ export function personalConfigReplica(db: ReplicaDatabase, namespace: string, co
     apply(key, value) {
       const parsed = unseal(value);
       owner.apply(key, parsed === null ? null : parsed.data);
+      writeReplicaExtras(replicaDb, envelopeKey(key), parsed && Object.keys(parsed.rest).length > 0 ? parsed.rest : undefined);
     },
   });
 }

@@ -230,6 +230,21 @@ test("a record without its start time is skipped, so the others are still listed
   assert.equal(readFileSync(file, "utf8"), before, "the broken record is left as it is");
 });
 
+test("decision 90: the round's request is kept whole in its record, in the record's body and in its title", async t => {
+  const home = mkdtempSync(path.join(tmpdir(), "cu-records-goal-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const goal = Array.from({ length: 6_000 }, (_, index) => `第${index}步 🙂\n`).join("").padEnd(60_000, "字");
+  const records = new ComputerRecords(home);
+  const record = records.start({ session_id: "s", run_id: null, project_id: "p", goal });
+  assert.equal(records.get(record.id)?.goal, goal, "every character of the request is stored");
+  const source = computerRecordFileSource(home);
+  const caller = { actor_id: "user", project_id: "p", audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [] as readonly string[], beforeEffect: async () => {} };
+  const content = await source.handlers.find(handler => handler.capability_id === "computer.records.content")!
+    .handle(caller, { subject: { kind: "computer_record", id: record.id } }) as { title: string; data: string };
+  assert.ok(content.title.includes(goal.trim()), "the title carries the request whole, not its first words");
+  assert.ok(content.data.includes(goal), "the record's text carries the request whole");
+});
+
 test("the desktop driver stores the round's project and frees the computer when that same driver releases", async () => {
   const home = mkdtempSync(path.join(tmpdir(), "cu-round-"));
   const settings = new ComputerSettings(home);

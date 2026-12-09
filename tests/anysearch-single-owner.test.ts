@@ -56,6 +56,15 @@ test("Feed web search reaches AnySearch on an ordinary network and never asks pu
   assert.equal(seen.recordQueries, 0);
 });
 
+test("decision 90: a plugin's web query is searched as written, its own spacing kept", { timeout: 15_000 }, async t => {
+  const f = fixture(t);
+  const seen = scriptAnysearchNetwork(t, { system: "1.1.1.1", proxy: false });
+  const query = "interview  evidence\tfor 🙂 onboarding";
+  await port(f).pull({ ...webQuery(), query: `  ${query} ` }, run());
+  assert.equal(seen.calls[0], "search");
+  assert.ok(JSON.stringify(seen.arguments[0]).includes(JSON.stringify(query).slice(1, -1)), "only the spaces around it are trimmed");
+});
+
 test("Feed web search works behind a fake-IP proxy: the AnySearch host name is checked with the system DNS records", { timeout: 15_000 }, async t => {
   const f = fixture(t);
   const seen = scriptAnysearchNetwork(t, { system: "198.18.0.12", dnsRecord: "1.1.1.1", proxy: true });

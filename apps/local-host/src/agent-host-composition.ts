@@ -469,7 +469,8 @@ async function startAuthority(
     // The platform memory under the Agent work switch: the person's and this project's, where they apply.
     memory: (task, context) => memoryForAgentRun(localHost, { project_id: runtime.project_id, task, plugin_id: pluginId,
       ...(manifest?.memory_scene ? { memory_scene: manifest.memory_scene } : {}), ...(context?.character ? { character: context.character } : {}),
-      used_for: `${manifest?.name ?? pluginId} · ${task.replace(/\s+/g, " ").trim().slice(0, 40)}` }),
+      // The use is named by the plugin doing the work: the person's request is never cut into a label (decision 90).
+      used_for: manifest?.name ?? pluginId }),
   };
 }
 

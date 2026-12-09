@@ -615,7 +615,7 @@ test("RAC-2165 the words asked of memory.recall are cut at 300 units without lea
   assert.deepEqual(seen(await queryFor(fill(10) + "\uD83D"), head + fill(10) + "\uD83D"), { units: 14, same: true, lone: true }, "a half character the page itself sent, within the limit, is not the Host's cut: left as it came");
 });
 
-test("RAC-2166 a recalled memory is cut at 300 units without leaving half a character, and the whole character that fits is kept", async () => {
+test("decision 90: a recalled memory reaches the judgment whole; the recall's own budget chooses which memories come back", async () => {
   const memory = provider("system.memory", "记忆");
   let reply = "";
   let calls = 0;
@@ -624,11 +624,9 @@ test("RAC-2166 a recalled memory is cut at 300 units without leaving half a char
     reply = text;
     return (await recallForJudgment(focus(), { directory: `rac-2166-${calls++}`, actions })).items;
   };
-  const split = await recalled(fill(299) + PAIR + "z");
-  assert.deepEqual([split.length, split[0]!.kind, seen(split[0]!.text, fill(299))], [1, "preference", { units: 299, same: true, lone: false }], "the cut at 300 falls between the halves: the half goes, the kind is not touched");
-  assert.deepEqual(seen((await recalled(fill(298) + PAIR))[0]!.text, fill(298) + PAIR), { units: 300, same: true, lone: false }, "exactly 300 units: untouched, the pair ends on the limit");
-  assert.deepEqual(seen((await recalled(fill(298) + PAIR + "z"))[0]!.text, fill(298) + PAIR), { units: 300, same: true, lone: false }, "301 units, the cut falls after a whole character: it stays");
-  assert.deepEqual(seen((await recalled(fill(10) + "\uD83D"))[0]!.text, fill(10) + "\uD83D"), { units: 11, same: true, lone: true }, "a half character the memory itself holds, within the limit: left as it came");
+  const long = Array.from({ length: 6_000 }, (_, index) => `第${index}条${PAIR}\n`).join("").padEnd(60_000, "记");
+  assert.deepEqual(await recalled(long), [{ kind: "preference", text: long }], "every character of what the person asked to be remembered");
+  assert.deepEqual(seen((await recalled(fill(10) + "\uD83D"))[0]!.text, fill(10) + "\uD83D"), { units: 11, same: true, lone: true }, "a half character the memory itself holds: left as it came");
 });
 
 test("RAC-2167 the labels and the occurrence reported to memory are cut at 40, 40 and 120 units without leaving half a character", async () => {

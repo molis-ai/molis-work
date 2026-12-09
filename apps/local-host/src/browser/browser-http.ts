@@ -4,7 +4,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readNativePluginJsonBody, writeNativePluginJsonResponse } from "../native-plugin-http.js";
-import { localizeWebErrorMessage, readErrorWord } from "../ui-error-words.js";
+import { localizeWebErrorMessage, readErrorWord, readWorkbenchText } from "../ui-error-words.js";
 import { type BrowserHost } from "./browser-host.js";
 import type { BrowserSiteDecisions } from "./browser-surfaces.js";
 
@@ -21,6 +21,8 @@ interface BrowserHttpPorts {
 }
 
 const MAX_UPLOAD_BYTES = 64 * 1024 * 1024;
+/** The longest file name a file system holds (NAME_MAX), in UTF-8 bytes. */
+const MAX_NAME_BYTES = 255;
 const ROUTE = /^\/projects\/([^/]+)\/api\/browser\/(upload|capture|downloads\/([A-Za-z0-9-]{8,80}))$/u;
 
 export async function handleBrowserHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: BrowserHttpPorts): Promise<boolean> {
@@ -67,15 +69,20 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
       const body = await readNativePluginJsonBody(request, Math.ceil(MAX_UPLOAD_BYTES * 1.4));
       const files = Array.isArray(body.files) ? body.files as Array<{ name?: unknown; data?: unknown }> : [];
       if (!files.length) { json(400, { error: readErrorWord("common.error.invalid") }); return true; }
+      // C-03: a separator or control character cannot become part of a path on disk; otherwise the name is the person's, whole (decision 90).
+      const names = files.map(file => String(file.name ?? "file").replace(/[\\/:*?"<>|\u0000-\u001f]/gu, "_") || "file");
+      // L5: a file system holds a name of at most 255 bytes; a longer one is refused, never shortened.
+      if (names.some(name => name === "." || name === ".." || Buffer.byteLength(name, "utf8") > MAX_NAME_BYTES)) {
+        json(400, { error: readWorkbenchText("workbench.desktop-shelf.invalid-filename") }); return true;
+      }
       const dir = path.join(ports.browsers().uploadsRoot, randomUUID());
       fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
       let total = 0;
-      const written = files.map(file => {
-        const name = String(file.name ?? "file").replace(/[\\/:*?"<>|\u0000-\u001f]/gu, "_").slice(0, 200) || "file";
+      const written = files.map((file, index) => {
         const bytes = Buffer.from(String(file.data ?? ""), "base64");
         total += bytes.byteLength;
         if (total > MAX_UPLOAD_BYTES) throw browserErrors.load_failed(readErrorWord("common.error.browser-file-too-large"));
-        const target = path.join(dir, name);
+        const target = path.join(dir, names[index]!);
         fs.writeFileSync(target, bytes, { mode: 0o600 });
         return target;
       });

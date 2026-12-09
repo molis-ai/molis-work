@@ -43,6 +43,9 @@ export interface DraftInput {
 
 type DraftOutcome = Pick<ContextualDraft, "input" | "basis" | "missing" | "editable" | "kept" | "notes"> & Partial<Pick<ContextualDraft, "summary" | "said" | "fallback" | "model">>;
 
+/** Whether the destination's own schema takes this one field's value as it is. */
+const fitsField = (shape: unknown, name: string, value: unknown): boolean => compileActionSchema({ type: "object", properties: { [name]: shape } })({ [name]: value });
+
 const present = (value: unknown): boolean => value !== undefined && value !== null && !(typeof value === "string" && !value.trim()) && !(Array.isArray(value) && value.length === 0);
 
 /** What needs no model: the provider's computed input, else the material placed in its field, and the request's name. */
@@ -74,7 +77,7 @@ function returnedFields(returned: Record<string, unknown>, fields: Fillable): { 
     const value = typeof raw === "string" ? raw.trim() : Array.isArray(raw) ? raw.map(item => typeof item === "string" ? item.trim() : item).filter(present) : raw;
     if (!present(value)) continue;
     values[name] = value;
-    if (!compileActionSchema({ type: "object", properties: { [name]: fields.shapes[name] } })({ [name]: value })) unfit.push(name);
+    if (!fitsField(fields.shapes[name], name, value)) unfit.push(name);
   }
   return { values, unfit };
 }
@@ -130,8 +133,8 @@ function summaryOf(input: DraftInput, values: Record<string, unknown>, fields: F
 /**
  * The draft for one creation entry. A provider's `prepare` is used as it is, with no model, unless the person added a sentence;
  * otherwise a model fills the text and date fields the schema allows. The result is always a draft the person can read and
- * change: a field nobody could fill, or one the model filled with a value the destination does not take, is named in `missing`,
- * and nothing is asked back.
+ * change: a field nobody could fill, one the model filled with a value the destination does not take, or the material field
+ * holding a passage longer than it takes, is named in `missing`, and nothing is asked back.
  */
 export async function draftIntake(input: DraftInput, ports: DraftPorts, signal: AbortSignal): Promise<DraftOutcome> {
   const { target, material } = input;
@@ -145,6 +148,9 @@ export async function draftIntake(input: DraftInput, ports: DraftPorts, signal: 
   // What the person still has to give or fix before it is created: required fields nobody filled, and the model's values the
   // destination does not take as they are. Those are kept and named, so the draft goes to a card and is never created as it stands.
   const toFix = new Set(filled && "unfit" in filled ? filled.unfit : []);
+  // The passage the Host placed is whole (decision 90): longer than its field takes, it is named for the person to shorten or move, never cut.
+  const placed = target.material_field && !present(input.prepared?.input[target.material_field]) && target.material_field in base ? target.material_field : undefined;
+  if (placed && isRecord(target.input_schema.properties) && !fitsField(target.input_schema.properties[placed], placed, base[placed])) toFix.add(placed);
   if (Object.keys(values).length && !toFix.size && !requiredFields(target.input_schema).some(name => !present(merged[name]))) {
     // The fields fit one by one but not together (a rule across fields): every field the model filled is the person's to check.
     try { assertActionInput(target.input_schema, merged); }

@@ -1,8 +1,6 @@
 import type { MolisWorkSettingsView } from "@molis-ai/molis-work-app-workbench";
 import { MIN_CALL_ID_PREFIX, type ActionCallLog, type ActionCallRecord } from "./action-call-log.js";
 
-/** An id is 36 characters; what is pasted into the box is shown back on the page, so a longer text (an address pasted whole) is cut. */
-const MAX_QUERY = 64;
 const FOUND = 50;
 const RECENT = 20;
 
@@ -17,7 +15,8 @@ function matched(row: ActionCallRecord, wanted: string): ActionCallRecord & { ma
  * no input and no result.
  */
 export function callDiagnosticsView(log: ActionCallLog | undefined, url: URL): Pick<MolisWorkSettingsView, "call_query" | "recent_calls"> {
-  const text = (url.searchParams.get("call") ?? "").trim().slice(0, MAX_QUERY);
+  // What was pasted into the box is shown back as it is (decision 90); a text longer than an id simply matches nothing.
+  const text = (url.searchParams.get("call") ?? "").trim();
   if (text === "") return { call_query: { text, min_length: MIN_CALL_ID_PREFIX }, recent_calls: log?.recent(RECENT, { failedOnly: true }) ?? [] };
   const wanted = text.toLowerCase();
   return { call_query: { text, min_length: MIN_CALL_ID_PREFIX, ...(text.length < MIN_CALL_ID_PREFIX ? {} : { matches: (log?.find(wanted, FOUND) ?? []).map(row => matched(row, wanted)) }) } };

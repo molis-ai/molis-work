@@ -86,6 +86,16 @@ test("SRB-09 each filed session is one material: the person's words, the tool's 
   assert.match(read.files[1]!.bytes!.toString("utf8"), /这次只读到一部分/, "a partial read says so, never passes for the whole");
 });
 
+test("decision 90: what the person said in a session goes into the material whole", async () => {
+  const said = Array.from({ length: 6_000 }, (_, index) => `第${index}句🙂\n`).join("").padEnd(60_000, "说");
+  const read = await readOnboardingSessions(sessionsClient([{ key: "sess-long", title: "Long", entries: [entry("1", "you", null, said), entry("2", "tool", null, "好的")] }]));
+  assert.ok(!("refused" in read));
+  const text = read.files[0]!.bytes!.toString("utf8");
+  const mine = text.slice(text.indexOf("### 你"), text.indexOf("### 工具"));
+  assert.ok(mine.includes(said), "every character the person said");
+  assert.doesNotMatch(mine, /只读到一部分/, "and it does not say it was cut");
+});
+
 test("SRB-09 with the project's AI read permit off, the sessions are not read, the organizing does not run, and the round says why", async t => {
   const dir = await home(t), id = existingRound(dir);
   let modelCalls = 0;

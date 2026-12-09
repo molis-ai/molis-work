@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import type { InvalidateTarget, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pptActions as actions, pptContentActions, PPT_ACTION_PERMISSIONS, PPT_CLIENT_FACTORY_SCRIPT, pptUiContribution, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { slideContent, type PptRecord } from "@molis-ai/molis-work-plugin-ppt/contract";
@@ -598,4 +599,30 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
   assert.ok(rowB, "deck B remains listed");
   rowB.dispatchEvent(new Event("click", { bubbles: true }));
   await waitUntil(() => titleInput.value === "演示 B", "deck B opened cleanly");
+});
+
+test("P1-34 plugins-05: denying only model:invoke on PPT in UPS still lets PPT start and serve list/create/update while refusing model-backed outline_ai", async t => {
+  const { host, createProject } = await openTestHome(t, {
+    host: { completeText: async () => "# AI 标题\n## 第一页\n- 要点一" },
+  });
+  const { reference: ref } = await createProject("PPT partial grant", ["ppt", "pages"]);
+  const caller: ActionCallContext = { actor_id: "owner", project_id: ref.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS };
+  // Ensure the project is closed before recording the explicit UPS deny so PPT starts fresh with only `model:invoke` denied.
+  await host.closeProject(ref);
+  await host.permissions!.service.patchToggle(
+    { principal: { kind: "human", entry: "workbench" }, project_id: ref.project_id },
+    { scope: { kind: "partition", partitionId: ref.project_id }, subjectKey: `plugin:${PPT_PLUGIN_ID}`, capability: capability.service("model:invoke"), enabled: false },
+  );
+  const client = host.actionClient(ref);
+  const { presentation } = await client.invoke(caller, actions.create, { title: "无模型演示" }) as { presentation: PptRecord };
+  assert.equal(presentation.title, "无模型演示");
+  const listed = await client.invoke(caller, actions.list, {}) as { items: PptRecord[] };
+  assert.deepEqual(listed.items.map(item => item.id), [presentation.id]);
+  const updated = await client.invoke(caller, actions.update, { id: presentation.id, title: "仍可编辑" }) as { presentation: PptRecord };
+  assert.equal(updated.presentation.title, "仍可编辑");
+  // Lazy per-use check must still refuse model-backed outline_ai while model:invoke is denied.
+  await assert.rejects(
+    () => client.invoke(caller, actions.outlineAi, { id: presentation.id, text: "整理成三页" }),
+    (error: unknown) => error instanceof ActionError && error.code === "actions.plugin_permission",
+  );
 });

@@ -47,7 +47,7 @@
   - 只同步策略里精确身份/集合/版本，不因发现新插件自动勾选。
   - 只按顺序拉取回执推进游标；上传成功不跳过别人的并发事件。
 - 改动后必跑：`node scripts/run-tests.mjs tests/personal-sync.test.ts tests/plugin-sync-foundation.test.ts`。
-- 相关手册：[同步规范](../../skills/molis-plugin-dev/sync.md)。
+- 相关手册：[docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
 生命周期 owner 可以在 `SyncRegistration.withMutation(scope, commit)` 中持有异步预留，最终在预留内调用一次同步 `commit`；普通接收、自动/显式重试、冲突选择和本机历史恢复都走同一边界。协调器在等待后、真正调用 adapter 前和返回后复核授权；最终 CAS 仍由 adapter 事务决定。`prepare` 仍不能删除或回收业务事实。未调用或重复调用 commit 均拒绝，不能把未执行的生命周期操作当成功。
 

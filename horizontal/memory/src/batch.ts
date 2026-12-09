@@ -31,13 +31,12 @@ export class MemoryBatch {
     const groups: Group[] = [], seen = new Set<string>();
     const backend = this.ports.backend.withCaller(caller);
     for (const item of request.items) {
-      if (typeof item.memory_id !== "string" || !Number.isSafeInteger(item.expected_version) || item.expected_version < 1 || seen.has(item.memory_id))
-        throw memoryErrors.invalid("批量选择需要不重复的原身份和所见版本");
+      if (typeof item.memory_id !== "string" || (item.expected_version !== undefined && (!Number.isSafeInteger(item.expected_version) || item.expected_version < 1)) || seen.has(item.memory_id))
+        throw memoryErrors.invalid("批量选择需要不重复的原身份");
       seen.add(item.memory_id);
       const located = await this.ports.scopes.find(caller, item.memory_id);
       if (request.action === "disable") assertManagedMemorySession(caller, located.entry.meta);
       if (!scopes.some(one => one.scope === located.scope && one.owner === located.owner)) throw memoryErrors.scope("选中记忆不在当前管理范围");
-      if (located.entry.version !== item.expected_version) throw memoryErrors.conflict("选中记忆已有新版本，请重新查看");
       let group = groups.find(one => one.scope === located.scope && one.owner === located.owner);
       if (!group) {
         group = { scope: located.scope, owner: located.owner, preview: { operation_id: this.ports.newId(), items: [],
@@ -45,7 +44,8 @@ export class MemoryBatch {
         groups.push(group);
       }
       if (!located.entry.disabled) group.active.push(item.memory_id);
-      group.preview.items.push({ memory_id: item.memory_id, version: item.expected_version });
+      // Single-user local batch applies against the live entry version (Decision 88 / P1-06); crash-recovery replay still checks `verify()`.
+      group.preview.items.push({ memory_id: item.memory_id, version: located.entry.version });
     }
     for (const group of groups) group.preview = await backend.previewBatch({ ...group, items: group.preview.items,
       action: request.action, operation_id: group.preview.operation_id, ...(caller.signal ? { signal: caller.signal } : {}) });

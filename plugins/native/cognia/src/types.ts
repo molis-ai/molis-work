@@ -1,7 +1,7 @@
 import { defineErrorCodes, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 export const COGNIA_PLUGIN_ID = "1057ecf4-58a6-4c70-9d49-8f55c16483f6";
 export const COGNIA_PROJECT_PLUGIN_ID = "cognia";
-export const COGNIA_LIMITS = { files: 1000, text_bytes: 2_000_000, attachment_bytes: 8_000_000, batch_bytes: 32_000_000, ai_characters: 100_000 } as const;
+export const COGNIA_LIMITS = { files: 1000, text_bytes: 2_000_000, attachment_bytes: 8_000_000, batch_bytes: 32_000_000 } as const;
 export type SourceKind = "obsidian" | "llm-wiki" | "markdown";
 export interface Domain { id: string; name: string }
 export interface Source { id: string; name: string; kind: SourceKind; locator: string; domain_id: string | null }
@@ -35,4 +35,5 @@ export const cogniaErrors = defineErrorCodes("cognia", {
   directory_unavailable: "unavailable",
 });
 export function requireCognia(condition: unknown, message: string, raise: (message: string) => ActionError = cogniaErrors.invalid): asserts condition { if (!condition) throw raise(message); }
-export function stringField(value: unknown, label: string, max = 500): string { requireCognia(typeof value === "string" && value.trim().length > 0 && [...value].length <= max, label); return value.trim(); }
+/** A required text, edge whitespace trimmed; only an id passes a `max`, what the person writes is taken whole. */
+export function stringField(value: unknown, label: string, max = Number.POSITIVE_INFINITY): string { requireCognia(typeof value === "string" && value.trim().length > 0 && [...value].length <= max, label); return value.trim(); }

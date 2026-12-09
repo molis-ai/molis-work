@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { ModelProviderStore, createModelProviderTables, readProjectReference } from "@molis-ai/molis-work-app-local-host";
-import { isLoopbackHostname, isLoopbackHttpOrigin, isLoopbackHttpUrl, loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLoopbackHostname, isLoopbackHttpOrigin, isLoopbackHttpUrl, LOOPBACK_BIND_HOST, LOOPBACK_HOSTNAMES, loopbackHost, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { isPublicAddress } from "@molis-ai/molis-work-contracts/platform/public-address";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
@@ -41,6 +41,18 @@ test("S-09 a loopback origin is plain HTTP on a loopback host with no credential
     "http://evil.example", "http://evil.example@127.0.0.1.evil.example", "http://0.0.0.0", "ws://127.0.0.1"]) assert.equal(isLoopbackHttpOrigin(new URL(value)), false, value);
   assert.equal(isLoopbackHttpOrigin(new URL("http://localhost:4173"), { numeric: true }), false);
   assert.equal(isLoopbackHttpOrigin(new URL("http://127.0.0.1:4173"), { numeric: true }), true);
+});
+
+test("S-09 the origin builder writes only loopback origins: numeric by default, every accepted spelling on request, never a bad port", () => {
+  assert.equal(loopbackOrigin(4173), "http://127.0.0.1:4173");
+  assert.equal(isLoopbackHostname(LOOPBACK_BIND_HOST, { numeric: true }), true, "the Host listens on a numeric loopback address");
+  assert.equal(new URL(loopbackOrigin(4173)).origin, loopbackOrigin(4173), "an origin and nothing more");
+  for (const hostname of LOOPBACK_HOSTNAMES) {
+    assert.equal(isLoopbackHostname(hostname), true, hostname);
+    assert.equal(isLoopbackHttpOrigin(new URL(loopbackOrigin(65_535, { hostname }))), true, hostname);
+  }
+  assert.equal(loopbackOrigin(9222, { scheme: "ws" }), "ws://127.0.0.1:9222");
+  for (const port of [0, -1, 65_536, 1.5, Number.NaN]) assert.throws(() => loopbackOrigin(port), RangeError, String(port));
 });
 
 test("S-09 a Host header names this machine or nothing: foreign, malformed, userinfo and prefix tricks all give null", () => {

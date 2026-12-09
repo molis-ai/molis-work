@@ -1,4 +1,0 @@
-interface:
-  display_name: "Molis Work Prologue AI"
-  short_description: "Add or change AI capabilities in Molis Work: pick the right usage, call models through Prologue, authority and review, cancellation and recovery, testing and acceptance"
-  default_prompt: "Use $molis-prologue-ai to add or change this AI capability in Molis Work through Prologue."

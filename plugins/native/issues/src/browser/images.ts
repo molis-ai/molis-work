@@ -43,7 +43,7 @@ async function imageInput(file: File): Promise<IssueImage> {
       blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/webp", 0.9));
     }
     if (!blob || blob.size > MAX_ONE_BYTES) throw new Error(t.text("issues.shots.still-large"));
-    return { name: file.name.slice(0, 200) || "image.png", data_url: await dataUrl(blob) };
+    return { name: file.name.trim() ? file.name : "image.png", data_url: await dataUrl(blob) };
   } finally { bitmap.close(); }
 }
 

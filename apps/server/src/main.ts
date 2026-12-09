@@ -1,6 +1,7 @@
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { parseArgs } from "node:util";
+import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { openServerDatabase, transaction, Identity, ServerEvents, ContinuityService, startServer, createImDomain, memberClientId, CONTINUITY_BASE_ACTIONS, type ProjectScope } from "@molis-ai/molis-work-module-local-collab";
 import type { ServerCompositionPorts } from "./ports.js";
 
@@ -31,7 +32,7 @@ if(command === "members") {
   const state=resolve(values.state);await mkdir(state,{recursive:true,mode:0o700});
   const storage=openServerDatabase(state),identity=new Identity(storage.db),events=new ServerEvents(storage.db);
   const continuityActions = ports.continuityActions ?? CONTINUITY_BASE_ACTIONS;
-  const hostUrl = values["host-url"] ?? "http://127.0.0.1:4173";
+  const hostUrl = values["host-url"] ?? loopbackOrigin(DEFAULT_HOST_PORT);
   const hostHome = resolve(values["host-home"]);
   const continuity=new ContinuityService(storage.db,identity,events,({ projectId, memberId, validate, signal }) => {
     const clientId = memberClientId(memberId);
@@ -78,7 +79,7 @@ if(command === "members") {
   };
   process.on("SIGINT", () => close("SIGINT")); process.on("SIGTERM", () => close("SIGTERM"));
   return "serving";
-} else writeOutput("serve --state DIR --config FILE --host-home DIR [--host-url http://127.0.0.1:4173] [--port 4187]\nFor LAN add --hostname ADDRESS --origin https://ADDRESS:PORT --cert FILE --key FILE\nmembers --state DIR\nrestore --bundle FILE --destination DIR\nread-assets --destination DIR --project SOURCE_PROJECT_ID\n");
+} else writeOutput(`serve --state DIR --config FILE --host-home DIR [--host-url ${loopbackOrigin(DEFAULT_HOST_PORT)}] [--port 4187]\nFor LAN add --hostname ADDRESS --origin https://ADDRESS:PORT --cert FILE --key FILE\nmembers --state DIR\nrestore --bundle FILE --destination DIR\nread-assets --destination DIR --project SOURCE_PROJECT_ID\n`);
 
 await new Promise<void>((resolve, reject) => process.stdout.write("", error => {
   if (error && (!("code" in error) || error.code !== "EPIPE")) reject(error); else resolve();

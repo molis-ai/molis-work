@@ -217,9 +217,9 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
     if (summary.staged.length || (await statusWithoutHelpers(vcs, workspaceId, ["--porcelain=v1", "--untracked-files=no"])).trim()) throw gitRefusal("git.error.uncommitted-before-merge"); };
   switch (operation.action) {
     case "commit": {
-      const message = operation.message.replace(/\r\n/g, "\n").trim();
+      // The message goes to Git as written: only its edges are trimmed.
+      const message = operation.message.trim();
       if (!message) throw gitRefusal("git.error.commit-message-missing");
-      if (message.length > 5_000) throw gitRefusal("git.error.commit-message-too-long");
       if (!summary.staged.length && !summary.merging) throw gitRefusal("git.error.nothing-staged");
       if (summary.conflicted.length) throw gitRefusal("git.error.commit-with-conflicts");
       const staged = summary.staged.map(file => `${file.status} ${file.path}`).join("\n");
@@ -281,7 +281,8 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
       const base = operation.base.trim(), title = operation.title.trim(), body = operation.body.trim();
       if (!base || !/^[\w./-]+$/.test(base)) throw gitRefusal("git.error.pr-base-missing");
       if (base === summary.branch) throw gitRefusal("git.error.pr-base-current");
-      if (!title || title.length > 256) throw gitRefusal("git.error.pr-title");
+      // GitHub takes a pull request title of at most 256 characters: a longer one is refused with that reason, never cut.
+      if (!title || [...title].length > 256) throw gitRefusal("git.error.pr-title");
       if (body.length > 20_000) throw gitRefusal("git.error.pr-body-too-long");
       return { tool: ACTION_TOOL["pr-create"], action_text: gitText("git.host.sum-pr", { branch: summary.branch, base }),
         boundary_text: gitText("git.review.boundary.pr-create", { host: support.host ?? "" }), check: client => check(client),
@@ -325,7 +326,7 @@ export async function prepareGitOperation(context: GitReadContext, workspaceId: 
         } };
     }
     case "resolve": {
-      const file = operation.path.trim(), content = operation.content.replace(/\r\n/g, "\n");
+      const file = operation.path.trim(), content = operation.content;
       if (!summary.conflicted.includes(file)) throw gitRefusal("git.error.no-conflict");
       if (hasConflictBlock(content)) throw gitRefusal("git.error.resolution-has-markers");
       if (Buffer.byteLength(content) > CONFLICT_FILE_LIMIT) throw gitRefusal("git.error.resolution-too-long");

@@ -140,7 +140,7 @@ test("PA-43 the page's markup holds every sentence; its program holds none, asks
   } finally { await f.close(); }
 });
 
-test("PA-41 the page saves through the route against the version read; a stale or invalid save and one without the token change nothing", { timeout: 120_000 }, async () => {
+test("PA-41 the page saves through the route; stale or omitted expected_version succeeds locally while invalid or unauthenticated saves change nothing", { timeout: 120_000 }, async () => {
   const f = await fixture();
   try {
     const app = await f.link(f.project, "app");
@@ -149,30 +149,33 @@ test("PA-41 the page saves through the route against the version read; a stale o
     const kept = { ...NODE, cwd: ".", timeout_ms: 30_000 };
     assert.deepEqual(first.body, { workspace_id: app, version: 1, checkers: [kept] });
 
-    const stale = await f.save({ workspace_id: app, expected_version: 0, checkers: [] });
-    assert.equal(stale.status, 409, stale.text);
-    assert.equal(stale.body?.code, "actions.conflict");
+    // P1-06: single-user local save with stale expected_version succeeds (LWW) and increments version.
+    const stale = await f.save({ workspace_id: app, expected_version: 0, checkers: [{ ...NODE, timeout_ms: 5_000 }] });
+    assert.equal(stale.status, 200, stale.text);
+    const keptUpdated = { ...NODE, cwd: ".", timeout_ms: 5_000 };
+    assert.deepEqual(stale.body, { workspace_id: app, version: 2, checkers: [keptUpdated] });
 
-    const invalid = await f.save({ workspace_id: app, expected_version: 1, checkers: [{ ...NODE, args: ["--check"] }] });
+    const invalid = await f.save({ workspace_id: app, expected_version: 2, checkers: [{ ...NODE, args: ["--check"] }] });
     assert.equal(invalid.status, 400, invalid.text);
     assert.equal(invalid.body?.code, "agent.write_checker_invalid");
     assert.match(JSON.stringify(invalid.body), /检查器「Node 语法」的参数里要有一个、也只能有一个 \{file\}/, "the action's own words reach the page");
 
     // Every language names the rule, not the generic "check your input".
     for (const [locale, says] of [["en", /enter the program as a name found on PATH/], ["ja", /プログラム名（PATH 上で検索）/]] as const) {
-      const refused = await f.request(f.project, ROUTE, { workspace_id: app, expected_version: 1, checkers: [{ ...NODE, executable: "/tmp/not-a-program-name" }] }, TOKEN, { cookie: `molis_work_locale=${locale}` });
+      const refused = await f.request(f.project, ROUTE, { workspace_id: app, expected_version: 2, checkers: [{ ...NODE, executable: "/tmp/not-a-program-name" }] }, TOKEN, { cookie: `molis_work_locale=${locale}` });
       assert.equal(refused.status, 400, refused.text);
       assert.match(String(refused.body?.error), says, locale);
     }
 
-    const bare = await f.save({ workspace_id: app, expected_version: 1, checkers: [] }, null);
+    const bare = await f.save({ workspace_id: app, expected_version: 2, checkers: [] }, null);
     assert.equal(bare.status, 403, bare.text);
     assert.equal(bare.body?.code, "host.request_refused", "the local control guard refuses it before the route");
-    assert.deepEqual(await f.lists(), [{ workspace_id: app, version: 1, checkers: [kept] }], "nothing refused was kept");
+    assert.deepEqual(await f.lists(), [{ workspace_id: app, version: 2, checkers: [keptUpdated] }], "nothing refused was kept");
 
-    const second = await f.save({ workspace_id: app, expected_version: 1, checkers: [] });
+    // Omitting expected_version also succeeds cleanly.
+    const second = await f.save({ workspace_id: app, checkers: [] });
     assert.equal(second.status, 200, second.text);
-    assert.equal((second.body as AgentWriteCheckerList | null)?.version, 2);
+    assert.equal((second.body as AgentWriteCheckerList | null)?.version, 3);
   } finally { await f.close(); }
 });
 

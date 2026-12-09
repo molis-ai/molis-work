@@ -5,6 +5,7 @@ import type { PluginDefinition, PluginRouteRequest, PluginStartContext } from "@
 import { createTodoActionHandlers, todoActions } from "./actions.js";
 import { todoManifest } from "./manifest.js";
 import { todoOrganizeActions } from "./organize-actions.js";
+import { todoDateActions } from "./date-actions.js";
 import { todoSkills, todoPrompts } from "./roles.js";
 import { TODO_INSTRUCTIONS } from "./prompts.js";
 import { TodoStore, type TodoStores } from "./store.js";
@@ -61,6 +62,7 @@ function todoRoutes(context: PluginStartContext) {
     route(todoActions.batch, "todo.batch", fields),
     route(todoActions.revert, "todo.revert", fields),
     route(todoActions.dueReminders, "todo.reminders", ({ query }) => page(query)),
+    route(todoDateActions.read, "todo.dates.read", fields),
     route(todoOrganizeActions.list, "todo.organize.list", ({ query }) => ({ ...page(query), ...(query.status === "all" ? { status: "all" } : {}) })),
     route(todoOrganizeActions.get, "todo.organize.get", id),
     route(todoOrganizeActions.apply, "todo.organize.apply", identified),

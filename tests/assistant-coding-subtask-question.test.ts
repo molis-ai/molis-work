@@ -24,7 +24,7 @@ for (const parked of [false, true]) test(`SAI-02/06/08/10/15: a delegated Work c
     codingBodies.push(JSON.stringify(request.messages));
     if (!asked) { asked = true; return reply({ name: "ask-user", input: { why: "确认时长", questions: [{ id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true }] } }); }
     return reply(undefined, "已确认时长为 45 分钟。");
-  });
+  }, { memoryExtractAside: true });
   const project = f.project.project_id;
   const call = async <T>(path: string, body?: unknown) => {
     const result = await f.call<T>(project, "/api/assistant" + path, body);

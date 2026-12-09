@@ -112,7 +112,7 @@ dialog.mw-dialog.ml-organize-dialog::backdrop{background:var(--scrim)}
 .ml-item-page-head{display:flex;flex-direction:column;gap:10px;padding-bottom:18px;border-bottom:1px solid var(--line)}
 .ml-item-kicker{margin:0;font-size:12px;font-weight:500;color:var(--muted)}
 .ml-item-title-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.ml-item-title-row h1{margin:0;font-size:24px;font-weight:600;line-height:1.25;letter-spacing:-.01em}
+.ml-item-title-row h1{min-width:0;margin:0;overflow-wrap:anywhere;font-size:24px;font-weight:600;line-height:1.25;letter-spacing:-.01em}
 .ml-item-rename-form{display:flex;align-items:center;gap:6px;flex:1 1 240px}
 .ml-item-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
 .ml-item-remove-btn.mw-btn--ghost:not(:disabled){border-color:transparent;color:var(--muted)}

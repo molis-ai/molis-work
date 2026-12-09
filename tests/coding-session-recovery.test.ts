@@ -159,7 +159,7 @@ test("AC-07 the round after a parked answer is started by the one who answered, 
   // The parked round was started by someone else; what is saved of it names them.
   const saved=new Map([['last-start:app',JSON.stringify({intent:'discuss',provider_id:'p',model_id:'m',workspace_id:'w',actor_id:'who-started',origin_task:'约复盘会'})]]);
   const started:Array<{actor_id?:string}>=[];
-  const view={phase:'reconcile-required',awaiting_input:[{pending_id:'asked',pending_revision:1,parked:true}],frozen:{history:'session',text_materials:[]},usage:{}};
+  const view={ref:{session_id:'sdk',run_id:'parked'},phase:'reconcile-required',awaiting_input:[{pending_id:'asked',pending_revision:1,parked:true}],frozen:{history:'session',text_materials:[]},usage:{}};
   const context=codingContext({storage:{get:(key:string)=>saved.get(key)??null,set:(key:string,value:string)=>{saved.set(key,value);},delete:(key:string)=>{saved.delete(key);}},
     agent:{invoke:async(definition:{capability_id:string},args:unknown[])=>{
       if(definition.capability_id===agent.readSession.capability_id)return {runs:[{session_id:'sdk',run_id:'parked'}]};

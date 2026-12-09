@@ -68,6 +68,8 @@ The project's folders come from the [current-project settings protocol](../../..
 
 普通发送在 `original_input` HTTP 信封中携带稳定输入键及未拼接的正文。受保护 Host 入口固定作者与首次受理时间，沿原 Action 控制传给 AgentHost；原件只由既有加密 Session attempt 保存，Coding 不建正文账。Run 的材料、摘要、计划和继续说明不反推为本人原话。同 Session 继续只携带原 Run 引用；原输入重试沿用身份/时间，不授权重复执行未知结果。队列与跨 Session 原件继承待后续 P0 接入，旧来源不明记录不回填。
 
+**每轮怎样拼成（决定 89）。** 开轮时 Coding 在自己的私有存储里记下这一轮的结构化记录 `round:<runtime session>:<run>`（`src/rounds.ts`）：这一轮自己的请求（不含前面的对话摘要和 @ 附上的文件）、它所服务的原任务（续轮、催它接着做、计划都指回原任务）、续轮所接的那一行、所带摘要的正文与来源、附上了几个文件和目录。报告、计划原任务、提交说明、会话摘要、后续摘要和页面折叠都读这份记录，不再在发给模型的正文里找【前面的对话摘要】【继续上一轮】等标题来拆分；没有记录的轮次按模型读到的原文显示。
+
 本片遵循 [Memory spec §9.4](../../../specs/prologue-memory-strategy/spec.md#94-c0-首期产品配置与采用决定)。作者证明、同身份不可改文和当前权限不可配置关闭；已有 Host/Agent Adapter 可替换，未接原件读取时明确不可用；用户仍只操作原输入框/继续按钮。聚焦验收为 `tests/coding-original-inputs.test.ts` 与 `tests/coding-continuation.test.ts`，覆盖真实 HTTP/SDK、重启、同输入重试与派生来源拒绝；不代表来源形成或整体 Memory P0 已完成。
 
 ## 开发要求

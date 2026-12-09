@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { codingContinuation, originalTask, planTask, CONTINUATION_MARKER, planContinuesAfterTalk } from "@molis-ai/molis-work-plugin-coding";
+import { codingContinuation, roundTask, planTask, CONTINUATION_MARKER, planContinuesAfterTalk, type CodingRunView } from "@molis-ai/molis-work-plugin-coding";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 const run = (over: Partial<AgentRunView> & { task?: string } = {}) => ({
@@ -41,10 +41,11 @@ test("从断点继续：用宿主核实的事实说明写入、命令与未结�
   assert.match(next.task, /已读取的文件：\n- src\/streaks\.ts/);
 });
 
-test("继续的继续仍指回用户的原任务，不层层嵌套", () => {
+test("继续的继续仍指回用户的原任务，不层层嵌套（原任务来自开轮时的记录，不从续轮的正文里拆）", () => {
   const first = codingContinuation({ number: 1, run: run(), reviews: [], commands: [] });
-  const second = run({ task: first.task, phase: "failed", stop_reason: "MODEL_NETWORK_FAILED: fetch failed" });
-  assert.equal(originalTask(second), "修好 streaks 的边界");
+  const second: CodingRunView = { ...run({ task: first.task, phase: "failed", stop_reason: "MODEL_NETWORK_FAILED: fetch failed" }),
+    round: { request: first.task, origin_task: "修好 streaks 的边界", continues: { line: first.line } } };
+  assert.equal(roundTask(second), "修好 streaks 的边界");
   const next = codingContinuation({ number: 2, run: second, reviews: [], commands: [] });
   assert.equal(next.task.split(CONTINUATION_MARKER).length, 2, "只有一个继续标记");
   assert.match(next.task, /出错结束：MODEL_NETWORK_FAILED/);
@@ -73,7 +74,9 @@ test("规划轮次继续时仍只返回计划本身，不在计划后附报告",
 test("RC-07: 计划的原任务是开始规划的那句话；续上的规划轮不算，后来的规划要求作为补充、不说已体现（G14）", () => {
   const planner = { frozen: { role_id: "planner" } as never };
   const root = run({ ...planner, task: "让 @ 引用支持无扩展名文件", phase: "failed", stop_reason: "本轮因中断结束。" });
-  const resumed = run({ ...planner, task: codingContinuation({ number: 1, run: root, reviews: [], commands: [] }).task, phase: "completed" });
+  const continuation = codingContinuation({ number: 1, run: root, reviews: [], commands: [] });
+  const resumed: CodingRunView = { ...run({ ...planner, task: continuation.task, phase: "completed" }),
+    round: { request: continuation.task, origin_task: "让 @ 引用支持无扩展名文件", continues: { line: continuation.line } } };
   const followUp = run({ ...planner, task: "计划后面多了说明，只返回计划 JSON", phase: "completed" });
   assert.equal(planTask([root, resumed, followUp]), "让 @ 引用支持无扩展名文件\n\n规划时补充的意见（没有逐条核对是否已写进计划；以确认的计划为准）：\n- 计划后面多了说明，只返回计划 JSON");
   assert.equal(planTask([resumed]), "让 @ 引用支持无扩展名文件", "a resumed round alone still names the user's own task");
@@ -83,12 +86,15 @@ test("RC-07: 计划的原任务是开始规划的那句话；续上的规划轮�
 test("继续计划时带上你在任务图上留下的决定、跳过与插入，并让模型按决定直接做", () => {
   const board = { taskboard_id: "b", plan: 1, version: 7, terminal: false, nodes: [
     { id: "step-1", title: "加小节标题", state: "succeeded", dependsOn: [], reports: [{ note: "已完成", at_ms: 1 }] },
-    { id: "step-2", title: "写一条记录", state: "ready", dependsOn: ["step-1"], reports: [{ note: "blocked：两种措辞", at_ms: 2 }, { note: "用户决定：用候选 B，措辞保持原样", at_ms: 3 }] },
-    { id: "step-3", title: "补 README", state: "cancelled", dependsOn: ["step-2"], reports: [{ note: "用户跳过：下个 PR 再写", at_ms: 4 }] },
+    { id: "step-2", title: "写一条记录", state: "ready", dependsOn: ["step-1"], reports: [{ note: "blocked：两种措辞", at_ms: 2 }, { note: "用户决定：用候选 B，措辞保持原样", at_ms: 3, by: { kind: "person", label: "用户" } }] },
+    { id: "step-3", title: "补 README", state: "cancelled", dependsOn: ["step-2"], reports: [{ note: "用户跳过：下个 PR 再写", at_ms: 4, by: { kind: "person", label: "用户" } }] },
+    // Who wrote a report is the board's own field: a holder's note that opens like a person's is not the person's.
+    { id: "step-4", title: "收尾", state: "ready", dependsOn: ["step-3"], reports: [{ note: "用户说可以跳过", at_ms: 5, by: { kind: "session", label: "本会话" } }] },
   ] };
   const next = codingContinuation({ number: 2, run: run({ phase: "completed", stop_reason: undefined, activity: [], command_outputs: [], step_board: board } as never), reviews: [], commands: [], plan_unfinished: true });
   assert.match(next.task, /「写一条记录」（step-2）：可开始；用户决定：用候选 B，措辞保持原样/);
   assert.match(next.task, /「补 README」（step-3）：已取消；用户跳过：下个 PR 再写/);
+  assert.doesNotMatch(next.task, /用户说可以跳过/);
   assert.match(next.task, /按这个决定直接做，不要再把它报告为受阻或再问我/);
   assert.doesNotMatch(next.task, /blocked：两种措辞/, "only the person's own notes travel, not the model's earlier reports");
 });

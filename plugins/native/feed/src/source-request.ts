@@ -33,7 +33,7 @@ export function normalizeRegistration(input: RegisterFeedSourceInput, providers:
       throw feedErrors.source_invalid_configuration("请填写 GitHub 仓库和研究来源 id");
     }
     return { kind: "research_library", definitionId: "research-library", config: { repository, research_source: researchSource },
-      configFingerprint: sha256(`${repository}\n${researchSource}`), name: bounded(input.name || `研究库：${researchSource}`, 80),
+      configFingerprint: sha256(`${repository}\n${researchSource}`), name: input.name?.trim() || `研究库：${researchSource}`,
       description: "读取 GitHub 研究库已发布成果，保留证据与限制；使用本机 Git 凭据。" };
   }
   if (input.kind === "rss") {
@@ -56,7 +56,7 @@ export function normalizeRegistration(input: RegisterFeedSourceInput, providers:
       definitionId: WEB_QUERY_DEFINITION_ID,
       config: { query },
       configFingerprint: sha256(query),
-      name: bounded(input.name?.trim() || `网页查询：${bounded(query, 40)}`, 80),
+      name: input.name?.trim() || `网页查询：${bounded(query, 40)}`,
       description: "固定公开网页查询；每次手动同步重新搜索，失败时不回退 Mock。",
     };
   }
@@ -67,7 +67,7 @@ export function normalizeRegistration(input: RegisterFeedSourceInput, providers:
       definitionId: providers.youtube.definitionId,
       config: { channel_id: channelId },
       configFingerprint: sha256(channelId),
-      name: bounded(input.name?.trim() || "YouTube 公开频道", 80),
+      name: input.name?.trim() || "YouTube 公开频道",
       description: "YouTube 官方公开频道最近视频；不读取评论、字幕或账号数据。",
     };
   }
@@ -77,7 +77,7 @@ export function normalizeRegistration(input: RegisterFeedSourceInput, providers:
     definitionId: providers.customRss.definitionId,
     config: { feed_url: feedUrl },
     configFingerprint: sha256(feedUrl),
-    name: bounded(input.name?.trim() || "自定义 RSS", 80),
+    name: input.name?.trim() || "自定义 RSS",
     description: "自定义 HTTPS RSS/Atom；无凭据、无 Cookie，不跟随跨主机跳转。",
   };
 }

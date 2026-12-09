@@ -229,6 +229,36 @@ for(const usedBytes of [0,100000000])test('PCSYNC-10 coordinator pauses positive
   assert.equal(uploads,usedBytes===0?1:0,'full accounts avoid positive body transfer; stale preflight is rejected atomically by the server');
 });
 
+test('PCSYNC-10 one item above the cloud single-item bound is parked with a readable reason while the rest of the queue syncs',async t=>{
+  const home=mkdtempSync(join(tmpdir(),'sync-item-too-large-'));t.after(()=>rmSync(home,{recursive:true,force:true}));
+  const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);
+  const selection={plugin_uuid:'58428a6b-851a-40e2-93d3-8aae2772b3fd',collection_id:'records'};
+  const queue=new Map([['big',{operationId:'op-big',key:'big',base:0,value:{text:'large'}}],['small',{operationId:'op-small',key:'small',base:0,value:{text:'fits'}}]]);
+  const acknowledged:string[]=[];let revision=0;
+  const service=new PersonalSync({home,spaceId:space.spaceId,endpoint:'https://sync.example.test',authority:{signal:new AbortController().signal,assertCurrent(){},accessToken:async()=>'synthetic-only'},registrations:[{selection,title:'Content',refresh:async()=>{},prepare:async()=>{},withReplica:run=>run({
+    next:options=>options?.deletionsOnly?null:[...queue.values()].find(item=>!options?.excludeKeys?.includes(item.key))??null,cursor:()=>0,
+    receive(){throw new Error('no incoming events expected');},acknowledge(key:string){acknowledged.push(key);queue.delete(key);},
+    counts:()=>({pending:queue.size,conflicts:0}),conflicts:()=>[],resolve(){throw new Error('no conflict');}})}],fetch:async(input,init)=>{
+    const route=new URL(String(input)).pathname;
+    if(route==='/v1/round')return syncRoundResponse({spaceId:space.spaceId,revision:1,selections:[selection]},0);
+    if(route==='/v1/policy')return Response.json({spaceId:space.spaceId,revision:1,selections:[selection]});
+    if(route==='/v1/quota')return Response.json({limitBytes:100000000,usedBytes:0});
+    if(init?.method==='POST'){
+      const body=String(init.body);
+      if(body.includes('op-big'))return Response.json({error:'ITEM_TOO_LARGE'},{status:413});
+      const receipt={accepted:true,revision:++revision};
+      return body.trimStart().startsWith('{"changes"')?Response.json({receipts:[receipt]}):Response.json(receipt);
+    }
+    return Response.json({events:[],more:false});
+  }});t.after(()=>service.close());
+  await service.run();
+  assert.deepEqual(acknowledged,['small'],'the item that fits still syncs');
+  const [collection]=service.status().collections;
+  assert.equal(collection.pending,1,'the oversized item stays local');
+  assert.deepEqual(collection.failures.map(failure=>[failure.key,failure.direction]),[['big','upload']]);
+  assert.doesNotMatch(JSON.stringify(service.status()),/ITEM_TOO_LARGE/,'the person sees a reason, not the raw server code');
+});
+
 for (const outcome of ['accepted', 'still unauthorized', 'refresh failed'] as const) {
   test('T3 a 401 rechecks one credential and bounds replay when ' + outcome, async t => {
     const home = mkdtempSync(join(tmpdir(), 'sync-401-'));

@@ -5,7 +5,7 @@ import type { FeedApplication } from "./application.js";
 import type { FeedSourceRecord, FeedSourceSchedule, SourceHistoryDecision } from "./projection.js";
 import type { AddFeedAccountSourceInput, FeedSourcePorts, RegisterFeedSourceInput, UpdateFeedSourceInput, ConfigureFeedSourceScheduleInput, FeedSourceSyncResult, FeedSourceSyncInput } from "./source-ports.js";
 import { normalizeRegistration } from "./source-request.js";
-import { stableId, sha256, bounded, sameHttpsUrl } from "./source-input.js";
+import { stableId, sha256, sameHttpsUrl } from "./source-input.js";
 import { PublicSourceSync } from "./source-sync.js";
 export class FeedSourceService {
   readonly feed: FeedApplication;
@@ -86,7 +86,7 @@ export class FeedSourceService {
   }
 
   private registerAccount(input: AddFeedAccountSourceInput): { source: FeedSourceRecord; registered: boolean } {
-    const name = bounded(input.name.trim(), 80);
+    const name = input.name.trim();
     if (!name) throw feedErrors.source_invalid_configuration("来源名称不能为空");
     const sourceId = stableId("feed-source", `${this.projectId}\u0000account\u0000${input.service}\u0000${name}`);
     const existing = this.storedSource(sourceId);
@@ -119,12 +119,12 @@ export class FeedSourceService {
   update(sourceId: string, input: UpdateFeedSourceInput): FeedSourceRecord {
     const source = this.activeSource(sourceId);
     const now = this.now().toISOString();
-    const name = input.name == null ? source.name : bounded(input.name.trim(), 80);
+    const name = input.name == null ? source.name : input.name.trim();
     if (!name) throw feedErrors.source_invalid_configuration("来源名称不能为空");
     const description = input.description == null
       ? source.description
-      : bounded(input.description.trim(), 320);
-    let scope = input.scope == null ? source.config.scope : bounded(input.scope.trim(), 500);
+      : input.description.trim();
+    let scope = input.scope == null ? source.config.scope : input.scope.trim();
     let config = { ...source.config };
     let cursor = source.cursor;
     if (source.sync_kind === "gmail" && input.scope != null) {

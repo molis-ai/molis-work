@@ -32,6 +32,11 @@ test("Feed sources are managed through registered actions; the Feed page route f
     const id = first.source.source_id;
 
     assert.equal((await actions.invoke(s.update, { source_id: id, name: "改名后的研究库" })).source.name, "改名后的研究库");
+    // What the person types for a source is kept whole (decision 91): a long name, description and scope come back as written.
+    const long = (word: string) => `${word}🟢`.repeat(1_000);
+    const whole = (await actions.invoke(s.update, { source_id: id, name: long("名"), description: long("说明"), scope: long("范围") })).source;
+    assert.deepEqual([whole.name, whole.description, whole.config.scope], [long("名"), long("说明"), long("范围")]);
+    await actions.invoke(s.update, { source_id: id, name: "改名后的研究库" });
     const scheduled = (await actions.invoke(s.schedule, { source_id: id, mode: "interval", enabled: true, interval_minutes: 60 })).source as unknown as { schedule: { mode: string; interval_minutes?: number } };
     assert.equal(scheduled.schedule.mode, "interval");
     await assert.rejects(actions.invoke(s.schedule, { source_id: id, mode: "interval" } as never), { code: "actions.input_invalid" });

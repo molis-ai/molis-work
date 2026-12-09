@@ -14,6 +14,14 @@ import { isKnowledgeOrganize, organizedCardFor } from "./fixtures/knowledge-orga
 import { endingReviewAnswer } from "./fixtures/ending-review.js";
 import { untilSetup } from "./fixtures/connector-assistant-model.js";
 
+// These checks count every non-organizer request. Background memory learning uses the same provider.
+async function setLearningFromWork(f: Awaited<ReturnType<typeof codingProductHost>>, enabled: boolean) {
+  for (const scope of ["project", "personal"]) {
+    const saved = await f.call(f.project.project_id, "/api/memory/prefs", { scope, prefs: { learn_from_work: enabled } });
+    assert.equal(saved.status, 200);
+  }
+}
+
 // Original red evidence is retained in the frozen handoff. This exercises the same real dispatch boundary.
 // Real Coding HTTP/Action owner, real Assistant HTTP/service, one real Node SDK runtime and loopback SSE transport.
 test("A4-K selected Assistant knowledge must not reach a new provider request after its real Coding owner archives", { timeout: 90_000 }, async t => {
@@ -43,11 +51,7 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
     catalog.models.upsert({ provider_id: "fixture", display_name: "A4 real loopback", base_url: endpoint, api_format: "anthropic-messages", credential_ref: connection.credential_ref!, models: [{ model_id: "fixture-model", enabled: true }] });
   }));
   const project = f.project.project_id, prefix = `/projects/${project}`, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
-  // This case counts every non-organizer request, including any made by independent background jobs.
-  for (const scope of ["project", "personal"]) {
-    const saved = await f.call(project, "/api/memory/prefs", { scope, prefs: { learn_from_work: false } });
-    assert.equal(saved.status, 200);
-  }
+  await setLearningFromWork(f, false);
   const created = await f.call<{ session: { session_id: string } }>(project, coding + "/sessions", { title: "普通来源工作" }); assert.equal(created.status, 200);
   const id = created.body.session.session_id, subject = { kind: "coding_session", id };
   const started = await f.call<{ run: { ref: AgentRunRef } }>(project, `${coding}/sessions/${id}/runs`, { task: "只生成普通回执", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });
@@ -181,6 +185,7 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
 test("A4-K a real unbound Coding draft archives after selection and blocks dispatch without creating its SDK Session", { timeout: 90_000 }, async t => {
   const f = await codingProductHost(t, request => cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "完成。"));
   const project = f.project.project_id, prefix = `/projects/${project}`, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+  await setLearningFromWork(f, false);
   const created = await f.call<{ session: { session_id: string; runtime_session_id: string | null } }>(project, coding + "/sessions", { title: "未运行的真实草稿" });
   assert.equal(created.status, 200); assert.equal(created.body.session.runtime_session_id, null);
   const subject = { kind: "coding_session", id: created.body.session.session_id }, title = "A4_DRAFT_SELECTED_TITLE", brief = "A4_DRAFT_SELECTED_BRIEF";
@@ -244,6 +249,7 @@ test("A4-K bounded multi-source checks preserve unrelated owners and release on 
     return cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "完成。");
   });
   const project = f.project.project_id, prefix = `/projects/${project}`, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+  await setLearningFromWork(f, false);
   const reference = molisWorkHostProjectReference({ projectId: project, databasePath: f.project.database_path }), client = f.host.actionClient(reference);
   const made: Array<{ id: string; session: { session_id: string }; marker: string }> = [];
   for (const marker of ["A4_MULTI_SOURCE_FIRST", "A4_MULTI_SOURCE_SECOND"]) {
@@ -347,6 +353,7 @@ test("A4-K an existing observation invalidated inside the next retained authorit
     return cogniaModelResponse(endingReviewAnswer(request, () => []) ?? "完成。");
   });
   const project = f.project.project_id, prefix = `/projects/${project}`, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+  await setLearningFromWork(f, false);
   const created = await f.call<{ session: { session_id: string } }>(project, coding + "/sessions", { title: "authority await 原始来源" });
   assert.equal(created.status, 200);
   const id = created.body.session.session_id, subject = { kind: "coding_session", id };
@@ -412,6 +419,8 @@ test("A4-K an existing observation invalidated inside the next retained authorit
     assert.equal(count, 1, "an observation invalidated inside this retained authority await blocks the second Provider request without refreshing");
     assert.equal(actual.phase, "failed"); assert.match(JSON.stringify(actual), /EFFECT_NOT_AUTHORIZED|knowledge.source_changed|所选项目资料当前不可用于本轮/);
     assert.equal(acquired, 1, "this failed dispatch never acquires a replacement observation"); assert.equal(live, 0); assert.equal(released, acquired);
+    // The final normal Run must release its own sources even with background learning enabled.
+    await setLearningFromWork(f, true);
     const positiveAt = f.requests.length, acquiredBeforeRestoreRun = acquired;
     const positive = await f.web.post<AssistantSendResult>(prefix + "/api/assistant/send", { text: "已明确恢复后的新调用", request_id: crypto.randomUUID() });
     await untilSetup(async () => { const value = await f.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${positive.work.work_id}`); return value.work.state === "completed" ? true : undefined; }, "a new call after explicit restore succeeds", 20_000);

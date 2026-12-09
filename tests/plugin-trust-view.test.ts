@@ -305,3 +305,11 @@ test("P1-08 & #449: home_library is retired, personal-space scope warning and su
   assert.ok(homeAndSupersedesHtml.includes("Old Notes"));
   assert.ok(homeAndSupersedesHtml.includes("data-inherit-predecessor-grants"), "opt-in predecessor grant inheritance checkbox rendered");
 });
+
+test("permissionWords maps common platform permissions to dedicated plain-language keys", () => {
+  for (const perm of ["artifact:read", "artifact:write", "ui:register", "workspace:read", "workspace:write", "memory:read"]) {
+    const words = permissionWords(PERMISSION_WORDS, perm);
+    assert.notEqual(words.name, PERMISSION_WORDS.platform.name, `${perm} should have a dedicated plain-language key`);
+    assert.notEqual(words.name, PERMISSION_WORDS.own.name, `${perm} should not fall back to plugin-own key`);
+  }
+});

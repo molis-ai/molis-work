@@ -16,18 +16,27 @@ async function fixture(t: Parameters<typeof memoryServiceHome>[0]) {
   return { ...env, memory, originals, extraction };
 }
 
-test("MEM-31 MEM-FORM no standing signal reads no source and calls no extractor", async t => {
+test("MEM-31 MEM-FORM explicit opt-out or blank turn reads no source and calls no extractor; non-keyword turn reaches extractor", async t => {
   const originals = originalMemorySources(["project-a"]);
   const resolve = t.mock.method(originals.port, "resolve");
   let calls = 0;
   const env = await memoryServiceHome(t, { projects: ["project-a"], sources: originals.port,
     extractor: { async extract() { calls += 1; return { drafts: [] }; } } });
   const memory = await env.open();
-  const result = await memory.learnFromWork(caller("no-signal"), { said: ["帮我读一下资料"], sources: [originals.add("input", "帮我读一下资料")] });
-  assert.equal(result.formation.outcome, "skipped");
-  assert.equal(result.formation.extraction.calls, 0);
+  const source = originals.add("input", "帮我读一下资料");
+  const optedOut = await memory.learnFromWork(caller("skip-opt-out"), { said: ["帮我读一下资料"], sources: [source], skipLearning: true });
+  assert.equal(optedOut.formation.outcome, "skipped");
+  assert.equal(optedOut.formation.extraction.calls, 0);
+  const blank = await memory.learnFromWork(caller("skip-blank"), { said: ["   "], sources: [source] });
+  assert.equal(blank.formation.outcome, "skipped");
+  assert.equal(blank.formation.extraction.calls, 0);
   assert.equal(resolve.mock.callCount(), 0);
   assert.equal(calls, 0);
+  // P1-21 / sweep-07: a non-keyword turn is no longer gated by brittle regexes — the extractor decides.
+  const reached = await memory.learnFromWork(caller("no-keyword-reaches-extractor"), { said: ["帮我读一下资料"], sources: [source] });
+  assert.equal(reached.formation.outcome, "completed");
+  assert.equal(reached.formation.extraction.calls, 1);
+  assert.equal(calls, 1);
   assert.deepEqual(env.ledger().candidates(person.actor_id), []);
   assert.deepEqual((await memory.changes(person)), []);
 });

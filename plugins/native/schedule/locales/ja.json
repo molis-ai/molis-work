@@ -144,7 +144,7 @@
     "schedule.agent-role.reader.purpose": "読み取り専用実行（読み取り専用）",
     "schedule.agent-prompt.schedule-base.title": "基本ルール",
     "schedule.agent-prompt.schedule-reader.title": "読み取り専用実行",
-    "schedule.capability-library.schedule-tasks-create-v1.title": "定期タスクを作成",
+    "schedule.capability-library.schedule-tasks-create.title": "定期タスクを作成",
     "schedule.read-group.operations.description": "このプロジェクトの定期タスク・リマインダー、および他プラグインが登録した定期操作と元の入力",
     "schedule.read-group.operations.title": "定期操作",
     "schedule.read-group.reminders.description": "このプロジェクトのリマインダー：内容（他プラグイン登録分を含む）、登録元プラグイン、次回時刻",

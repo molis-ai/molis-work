@@ -109,7 +109,7 @@ test("a failure with no code of ours is a bug or an outage: 500 actions.executio
   for (const owner of OWNERS) {
     assert.deepEqual(actionErrorResponse(new Error("boom")), { status: 500, body: { error: "boom", code: "actions.execution_failed" } }, `${owner}: a plain Error`);
     assert.deepEqual(actionErrorResponse(Object.assign(new Error("磁盘上没有这个文件"), { code: "ENOENT" })), { status: 500, body: { error: "磁盘上没有这个文件", code: "actions.execution_failed" } }, `${owner}: a system error code`);
-    assert.deepEqual(actionErrorResponse("a thrown string"), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed" } }, `${owner}: not an Error`);
+    assert.deepEqual(actionErrorResponse("a thrown string"), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } }, `${owner}: not an Error`);
   }
 });
 

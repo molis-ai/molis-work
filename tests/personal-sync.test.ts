@@ -227,6 +227,72 @@ test('S-140 PCSYNC-14 Host refuses malformed fixed content before creating any t
   assert.equal((await withMolisWorkProjectCatalog({homeDirectory:f.homes[1]},c=>c.listProjects())).length,1,'valid complete content may provision its target');
 });
 
+test('P1-09 data-11 & data-12: personal artifact replica preserves unknown fields via replica_extras and resolves conflicts via remote replace', async t => {
+  const f = fixture(t), check = () => {};
+  const projectA = await withMolisWorkProjectCatalog({ homeDirectory: f.homes[0] }, c => c.createProject({ display_name: 'Artifact Postel', actor_id: 'alice' }));
+  const sourceA = new LocalProjectDatabase(projectA.database_path); t.after(() => sourceA.close());
+  new ArtifactsModule({ db: sourceA.db, appendEvent: e => sourceA.appendEvent(e), eventCursor: id => sourceA.eventCursor(id) }).commands.registerVersion({
+    project_id: projectA.project_id, artifact_id: 'shared-art', version: 1, actor_id: 'alice',
+    artifact_type_id: 'd91a8c21-a846-4afb-8463-25cf375569c2', schema_version: 1,
+    origin: { kind: 'imported', file_name: 'report.json' }, title: 'Report A', media_type: 'application/json',
+    producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4', binding_signature: 'writer-signature' },
+    content: { kind: 'inline', payload: { text: 'From device A' } },
+  });
+  const artifactA = createArtifactReplication(sourceA.db, { spaceId: f.space.spaceId, projectId: projectA.project_id, authorize: check }, { appendEvent: e => sourceA.appendEvent(e), eventCursor: id => sourceA.eventCursor(id) }).read('shared-art')!;
+  const target = createPersonalArtifactRegistration(f.homes[1], f.space.spaceId, 'alice', check, withMolisWorkProjectCatalog).registration;
+  const key = JSON.stringify([projectA.project_id, 'artifact', 'shared-art']);
+  const extendedValue = {
+    futureEnvelope: 'v2',
+    project: { id: projectA.project_id, title: projectA.display_name, futureProject: 9 },
+    artifact: {
+      ...artifactA,
+      futureBundle: true,
+      identity: { ...artifactA.identity, futureIdentity: 'keep' },
+      versions: artifactA.versions.map(v => ({ ...v, futureVersion: 'v-extra' })),
+    },
+  };
+  const remoteEvent = { key, operationId: 'op-ext-1', deviceId: 'dev-a', base: 0, revision: 1, value: extendedValue };
+  await target.prepare!(remoteEvent);
+  await target.refresh();
+  // Create a conflicting local version on device B before receiving device A's event.
+  const projectB = (await withMolisWorkProjectCatalog({ homeDirectory: f.homes[1] }, c => c.listProjects())).find(p => p.project_id === projectA.project_id)!;
+  const sourceB = new LocalProjectDatabase(projectB.database_path); t.after(() => sourceB.close());
+  const modB = new ArtifactsModule({ db: sourceB.db, appendEvent: e => sourceB.appendEvent(e), eventCursor: id => sourceB.eventCursor(id) });
+  modB.commands.registerVersion({
+    project_id: projectA.project_id, artifact_id: 'shared-art', version: 1, actor_id: 'alice',
+    artifact_type_id: 'd91a8c21-a846-4afb-8463-25cf375569c2', schema_version: 1,
+    origin: { kind: 'imported', file_name: 'report.json' }, title: 'Report B', media_type: 'application/json',
+    producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4', binding_signature: 'writer-signature' },
+    content: { kind: 'inline', payload: { text: 'Conflicting local B' } },
+  });
+  await target.refresh();
+  target.withReplica(r => {
+    r.receive(remoteEvent);
+    assert.equal(r.conflicts().length, 1, 'conflicting content at same version is held as a conflict');
+    // Choosing "use remote" resolves cleanly via owner.replace() instead of failing on immutability!
+    r.resolve(key, 'remote');
+    assert.deepEqual(r.conflicts(), []);
+  });
+  assert.deepEqual(modB.query.getArtifactVersion(projectA.project_id, { artifact_id: 'shared-art', version: 1 })?.payload, { text: 'From device A' });
+
+  // Publishing v2 locally on device B re-emits the unknown fields stored in artifacts_replica_extras!
+  modB.commands.registerVersion({
+    project_id: projectA.project_id, artifact_id: 'shared-art', version: 2, supersedes_version: 1, actor_id: 'alice',
+    artifact_type_id: 'd91a8c21-a846-4afb-8463-25cf375569c2', schema_version: 1,
+    origin: { kind: 'imported', file_name: 'report.json' }, title: 'Report B v2', media_type: 'application/json',
+    producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4', binding_signature: 'writer-signature' },
+    content: { kind: 'inline', payload: { text: 'Local v2 after resolve' } },
+  });
+  const nextOut = target.withReplica(r => r.next())!;
+  assert.ok(nextOut);
+  const outVal = nextOut.value as { futureEnvelope?: unknown; project: Record<string, unknown>; artifact: { futureBundle?: unknown; identity: Record<string, unknown>; versions: Array<Record<string, unknown>> } };
+  assert.equal(outVal.futureEnvelope, 'v2');
+  assert.equal(outVal.project.futureProject, 9);
+  assert.equal(outVal.artifact.futureBundle, true);
+  assert.equal(outVal.artifact.identity.futureIdentity, 'keep');
+  assert.equal(outVal.artifact.versions[0]?.futureVersion, 'v-extra');
+});
+
 test('two devices: durable offline edits, per-item deltas, folders, deletion and no echo',async t=>{
   const f=fixture(t);
   const folder=f.withStore(0,s=>s.createFolder({title:'资料'}));

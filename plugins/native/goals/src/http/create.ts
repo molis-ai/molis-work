@@ -10,8 +10,6 @@ import { withinCharacters } from "../text-length.js";
 export function goalCreateRoutes(ports: GoalsRoutePorts): PluginRouteBinding[] {
   return [goalsRoute("goals.create", ports, async (context) => {
     const body = context.body;
-    const unexpected = Object.keys(body).filter((key) => !CREATE_KEYS.has(key));
-    if (unexpected.length) return goalsFailure(new ActionError("actions.input_invalid", `不能使用未许可字段：${unexpected.join("、")}`));
     const requiredText = (name: string, maximum = 4_000): string => {
       const result = typeof body[name] === "string" ? body[name].trim() : "";
       if (!result) throw new ActionError("actions.input_invalid", `${name} 不能为空`);
@@ -68,8 +66,3 @@ export function goalCreateRoutes(ports: GoalsRoutePorts): PluginRouteBinding[] {
     } };
   })];
 }
-
-const CREATE_KEYS = new Set([
-  "goal_id", "title", "outcome", "why", "business_logic", "priority",
-  "parent_goal_id", "dependency_goal_ids", "acceptance_criteria", "idempotency_key",
-]);

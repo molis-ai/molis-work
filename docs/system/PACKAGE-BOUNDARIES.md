@@ -136,6 +136,8 @@ pnpm boundary:check  # 扫描当前实际 workspace package
 pnpm workspace:verify # 门禁 + 所有目标 package 的 build（每个包的 tsc 同时做类型检查，类型错误在这里就失败）
 ```
 
+> CI 作业表与阻断护栏的唯一权威定义见 [`tooling/gates/README.md`](../../tooling/gates/README.md)（本节仅说明与包边界和 `test-selection` 选片相关的机制，不再维护第二份 CI 作业总表）。
+
 2026-11-06 CI P0/P1：`scripts/ci-test-selection.mjs` 统一选择检查，普通 Markdown 文档（明确的根文档或 docs/specs 路径，排除 AGENTS、Skill、包 README、机器读取规范与发布资料）在 PR 和整个纯文档合并组上只保留护栏与密钥扫描，省去构建及运行测试。混入代码、未知路径或选择失败保留正常检查。代码构建固定验证 S-19 的密钥扫描与 8 道仓库护栏（`scripts/check-health-gates.mjs`），Linux 安全分片强制执行 Chrome 硬预检与 `--fail-on-all-skipped`。PR 和合并组按改动选择其余护栏与 CI 脚本自测；公共执行框架或未映射的输入运行整组，缺失或无效的文件选择也回到整组。夜间、手动和未复用的 main push 完整运行。`Verify` 只接受选择成功且明确允许的 skipped，失败和取消不能冒充跳过；名字及必需检查身份不变。
 
 完整 Linux 安全测试 5 片、macOS 测试 2 片、产品子集 3 片（`113-2` 前是 8 片、2 片、6 片）。局部 PR 与 `merge_group` 按决定 85 均尊重 `test-selection` 精准选片与跳过（`some` 跑命中片，`whole` 或选择器故障/取消仍 fail-closed 回落完整分片，仅选择器成功且明确 `none` 时跳过），目标每片测试不超过 6 分钟（长单文件不可拆）。macOS 安全测试两片在 PR（`#2702`）和合并队列里均跳过，夜间运行与手动运行照跑；`Verify` 在 PR 与合并组里只把它们的「跳过」当作通过，失败或取消仍拦（用户 2026-12-06）。合并组比较 `merge_group.base_sha`，不只看最后一个父提交。shell/Python 按自身输入触发，不因普通 shell/Python 文件变动占用 macOS；`native-checks` 在仅改 `.github/workflows/ci.yml` 的非原生 Linux 作业时也返回 `none` 避免饿死 `macos-latest`，凡触及顶层配置、`native-checks:` 作业块、Rust/Swift/原生辅助程序或基线不可读仍 fail-closed 触发 `whole`。同一作业的各片使用相同的平台耗时表，按总 worker 与浏览器容量分配。Full 配置和刷新命令见 [并行开发](PARALLEL-DEVELOPMENT.md) 第 7 节。下列作业细节在对应检查被选择时适用。

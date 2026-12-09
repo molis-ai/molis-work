@@ -21,6 +21,7 @@ import { frameTerminal } from "./terminal.js";
 import { handoffPageFiles, nativeFileInvoke } from "./native-files.js";
 import { readPageDocument } from "./view.js";
 import { copyFromPage } from "./clipboard.js";
+import { frameAssistantContext, writeFrameStorage } from "./frame-writes.js";
 import { frameContext } from "./context.js";
 import { pageDrafts } from "./drafts.js";
 import { pageNavigation } from "./navigation.js";
@@ -41,6 +42,7 @@ import type { FrameConfig, FrameDown, FrameHost, FramePack, FrameScope, FrameUp 
 import { frameEnvironment } from "./appearance.js";
 import { frameStageWords, openingFrameLanguage, pageLanguage } from "./language.js";
 import { barTakes, pageComposer } from "./composer-parent.js";
+import { pageComposerSourcePicker } from "./composer-source-picker.js";
 import { pageToolbarActions } from "./toolbar-actions.js";
 
 const storagePeers = new Map<string, Set<{ port: MessagePort }>>();
@@ -609,6 +611,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const pickFile = pageFilePicker(port, scope, frame, grant.page_id, route, uiText.text, interactionGate.consume);
   const pickMaterials = pageMaterialsPicker(port, scope, grant.page_id, route, text => host.showToast?.(text, true), interactionGate.consume);
   const pickSkill = pageSkillPicks(port, scope, frame, grant.page_id, interactionGate.consume);
+  const composerSourcePicker = pageComposerSourcePicker(port, scope, frame, pack, grant.page_id, route, visible, interactionGate.consume);
   const composer = task ? () => {} : pageComposer(port, scope, root, frame, pack, visible, () => ownItemTab(root, pack)?.tabId ?? null);
   const openRecord = pageOpenRecords(port, scope, root, pack, visible, ready);
   const frameAssetsConsumer = pageFrameAssetsConsumer(port, scope, grant.page_id, route, visible);
@@ -753,7 +756,9 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       return;
     }
     if (message.type === "native-files") { void handoffPageFiles(port, scope, grant.page_id, route, message, interactionGate.consume); return; }
-    if (message.type === "native-file-pick") { void pickFile(message); return; } else if (message.type.startsWith("composer-")) { composer(message as Extract<FrameUp, { type: `composer-${string}` }>); return; }
+    if (message.type === "native-file-pick") { void pickFile(message); return; }
+    if (message.type === "composer-picker-open" || message.type === "composer-picker-close") { composerSourcePicker(message); return; }
+    if (message.type.startsWith("composer-")) { composer(message as Extract<FrameUp, { type: `composer-${string}` }>); return; }
     if (message.type === "knowledge-pick") { pickMaterials(message); return; }
     if (message.type === "skill-pick") { pickSkill(message); return; }
     if (["ui", "link", "navigate-own", "replace-own-url", "print", "download"].includes(message.type) && (!root.isConnected || !visible())) return;
@@ -879,16 +884,17 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
         else navigate(root, message, route(""), returns.link, text => host.showToast?.(text), interactionGate.consume, pack.pageRoutes);
       }
       else if (message.type === "context") {
-        if (typeof message.value === "string" && message.value.length < 32000) {
-          const value = JSON.parse(message.value) as Record<string, unknown>; value.plugin_id = pack.plugin_id; root.setAttribute("data-assistant-context", JSON.stringify(value));
-        } else root.removeAttribute("data-assistant-context");
+        const { context, refusal } = frameAssistantContext(message.value, pack.plugin_id);
+        if (context === null) root.removeAttribute("data-assistant-context"); else root.setAttribute("data-assistant-context", context);
+        if (refusal) port.postMessage(refusal satisfies FrameDown);
         if (message.expanded === "true" || message.expanded === "false") { childExpanded = message.expanded; root.setAttribute("data-expanded", message.expanded); }
-      } else if (message.type === "storage" && ["localStorage", "sessionStorage"].includes(message.area) && typeof message.key === "string" && message.key.length < 512) {
+      } else if (message.type === "storage" && ["localStorage", "sessionStorage"].includes(message.area) && typeof message.key === "string") {
         if (transition.preparing && draftsPrepared) return;
-        let written = false;
-        if (message.value === null) { window[message.area].removeItem(storagePrefix + message.key); written = true; }
-        else if (typeof message.value === "string" && message.value.length <= 1024 * 1024) { window[message.area].setItem(storagePrefix + message.key, message.value); written = true; }
-        if (written && !staticFrame) {
+        const refusal = writeFrameStorage(() => window[message.area], storagePrefix, message);
+        if (refusal) {
+          port.postMessage(refusal satisfies FrameDown);
+          host.showToast?.(uiText.text("workbench.plugin-frame.storage-write-failed"), true);
+        } else if (!staticFrame) {
           for (const peer of storagePeers.get(storagePrefix) ?? []) {
             if (peer.port !== port) peer.port.postMessage({ type: "storage-sync", area: message.area, key: message.key, newValue: message.value } satisfies FrameDown);
           }

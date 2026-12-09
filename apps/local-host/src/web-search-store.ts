@@ -1,4 +1,4 @@
-import { openExistingHomeBlockDatabase, openHomeBlockDatabase, type HomeStoreDeclaration, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { openExistingHomeBlockDatabase, openHomeBlockDatabase, type HomeTables } from "@molis-ai/molis-work-storage";
 import { WEB_SEARCH_BUILTIN_SOURCE, type WebSearchUse } from "@molis-ai/molis-work-contracts/services/web-search";
 
 const WEB_SEARCH_SCHEMA = `
@@ -15,16 +15,11 @@ const WEB_SEARCH_SCHEMA = `
     used_at TEXT NOT NULL);
 `;
 
-/** The Home's web search settings in `home/home.db` (`SLIM-05`): the default source and last search used. */
-export const WEB_SEARCH_BASELINE: SqliteBaseline = { version: 1, schema: WEB_SEARCH_SCHEMA };
-
 export const WEB_SEARCH_HOME_TABLES: HomeTables = {
   block: "home",
   owner: "apps/local-host",
   schema: WEB_SEARCH_SCHEMA,
 };
-
-export const WEB_SEARCH_HOME_STORE: HomeStoreDeclaration = { path: "home", library: { baseline: WEB_SEARCH_BASELINE } };
 
 const hasTable = (db: ReturnType<typeof openHomeBlockDatabase>, name: string) =>
   Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name));

@@ -26,7 +26,7 @@ const CREATES = [creating.list, creating.read, creating.receive, creating.create
 const worded = defineWorkflowContentActions({ ...STATION, create: { title: "笔记" } });
 const WORDED = [worded.list, worded.read, worded.receive, worded.create!];
 const started = (start: unknown) => [worded.list, worded.read, worded.receive, { ...worded.create!, action: { ...worded.create!.action, intake: { ...worded.create!.action.intake!, start } } }];
-const START_INVALID = "能力 notes.content.create 的创建入口声明无效：需要稳定的 id、对象种类、名称、动词、说明与一到三条示例（不收文字时可以没有），起点要有名称与提示，字段都有长度上限";
+const START_INVALID = "能力 notes.content.create 的创建入口声明无效：需要稳定的 id、对象种类、名称、动词、说明与至少一条示例（不收文字时可以没有），起点要有名称与提示";
 const GROUPS = `（${UI_VIEW_GROUPS.join("、")}）`;
 const HUES = `（${UI_VIEW_HUES.join("、")}）`;
 

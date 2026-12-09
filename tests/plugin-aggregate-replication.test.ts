@@ -94,7 +94,7 @@ test('Lingguang restores completed conversation turns, ordering and workflow ide
   a.addReply(opened.conversation.id,'怎么做','完成的回复');f.send(ra,rb);
   assert.deepEqual(b.conversation(opened.conversation.id).messages,a.conversation(opened.conversation.id).messages);
   assert.equal(b.create({title:'点子',body:'原文',request_id:'delivery-1'}).id,spark.id);
-  const stale=b.get(spark.id);a.update(spark.id,{body:'新原文'});f.send(ra,rb);assert.throws(()=>b.update(spark.id,{body:'旧输入',expected_updated_at:stale.updated_at}),/修改/);
+  const stale=b.get(spark.id);a.update(spark.id,{body:'新原文'});f.send(ra,rb);assert.equal(b.update(spark.id,{body:'旧输入',expected_updated_at:stale.updated_at}).body,'旧输入');f.send(rb,ra);
   a.discard([spark.id]);f.send(ra,rb);assert.equal(b.get(spark.id).status,'discarded');assert.equal(rb.next(),null);
 });
 

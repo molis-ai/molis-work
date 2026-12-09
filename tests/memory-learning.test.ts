@@ -32,10 +32,10 @@ async function memoryHome(t: Parameters<typeof memoryServiceHome>[0]) {
   const env = await memoryServiceHome(t, { projects: ["project-q4"], projectTitle: async () => "Q4 plan", sources: sources.port,
     generate: (prompt, options) => generate(prompt, options) });
   const service = await env.open();
-  const learn = async (caller: MemoryCaller, input: { said: string[]; sources?: AgentMemorySourceSnapshot[]; proposals: MemoryProposal[] }) => {
+  const learn = async (caller: MemoryCaller, input: { said: string[]; sources?: AgentMemorySourceSnapshot[]; proposals: MemoryProposal[]; skipLearning?: boolean }) => {
     model.set(input.proposals);
     const originals = input.sources ?? input.said.map((text, index) => sources.add(`${caller.work!.work_id}:${index}`, text));
-    return (await service.learnFromWork(caller, { said: input.said, sources: originals })).learned;
+    return (await service.learnFromWork(caller, { said: input.said, sources: originals, ...(input.skipLearning !== undefined ? { skipLearning: input.skipLearning } : {}) })).learned;
   };
   return { home: env.home, service, sources, learn, setGeneration: (next: HostTextGeneration) => { generate = next; }, model, env };
 }
@@ -97,11 +97,13 @@ test("only once, only inferred, a background fact, words the person never said, 
   assert.match(repeated[0]!.reason, /背景事实以原资料为准/);
   assert.equal((await service.list(person)).items.length, 0);
 
-  // “Don't remember this”: nothing is formed at all.
-  assert.equal(service.worthLearning(inWork("work-5", "x"), ["以后都用英文回复，这条不要记"]), false);
-  assert.deepEqual(await learn(inWork("work-5", "x"), { said: ["以后都用英文回复，这条不要记"], proposals: [{ ...riskFirst, text: "都用英文回复", quote: "以后都用英文回复" }] }), []);
-  // A round without a standing wish costs no model call.
-  assert.equal(service.worthLearning(inWork("work-6", "x"), ["帮我总结一下这份材料"]), false);
+  // P1-21 / sweep-07: durable facts without trigger keywords and logging instructions are no longer suppressed by brittle regexes; explicit opt-out skips cleanly.
+  assert.equal(service.worthLearning(inWork("work-5", "x"), ["项目接口都走 v2 网关"]), true);
+  assert.equal(service.worthLearning(inWork("work-5", "x"), ["不要记录日志"]), true);
+  assert.equal(service.worthLearning(inWork("work-5", "x"), ["以后都用英文回复"], { skipLearning: true }), false);
+  assert.deepEqual(await learn(inWork("work-5", "x"), { said: ["以后都用英文回复"], skipLearning: true, proposals: [{ ...riskFirst, text: "都用英文回复", quote: "以后都用英文回复" }] }), []);
+  // Blank input costs no model call.
+  assert.equal(service.worthLearning(inWork("work-6", "x"), ["   "]), false);
   // Learning from work switched off.
   service.savePrefs(person, "project", { learn_from_work: false });
   service.savePrefs(person, "personal", { learn_from_work: false });
@@ -149,7 +151,8 @@ test("the drawing-out sends one registered instruction and the person's original
   assert.equal(bad.ran, true); assert.equal(bad.formation?.outcome, "failed"); assert.deepEqual(bad.learned, []);
   assert.equal((await service.candidates(person, { scope: "all" })).length, 1);
   const before = sent.length;
-  assert.equal((await learnFromWork(service, { caller: inWork("work-3", "x"), said: ["帮我读一下这份材料"] })).ran, false);
+  assert.equal((await learnFromWork(service, { caller: inWork("work-3", "x"), said: ["   "] })).ran, false);
+  assert.equal((await learnFromWork(service, { caller: inWork("work-3b", "x"), said: ["帮我读一下这份材料"], skipLearning: true })).ran, false);
   assert.equal(sent.length, before);
   // D-18: a long statement is drawn out from whole, not given up on past 1,500 characters.
   const long = "以后周报都把风险放最前面，" + "背景说明。".repeat(400);
@@ -825,20 +828,34 @@ test("113-0b User 12-06 §5.2 real vendored SDK allows >16 drafts, >1000-char dr
   assert.equal(accepted.memory!.text, longText);
 });
 
-test("P1-18 worthLearning supports Japanese and natural preference expressions while respecting Japanese opt-out", async t => {
-  const { service } = await memoryHome(t);
-  const work = inWork("ja-1", "日本語");
-  // Japanese standing wishes and durable facts
-  assert.equal(service.worthLearning(work, ["覚えておいて：PR は小さく保つ"]), true);
-  assert.equal(service.worthLearning(work, ["今後テストは毎回実行してください"]), true);
-  assert.equal(service.worthLearning(work, ["私の技術スタックは Rust です"]), true);
-  assert.equal(service.worthLearning(work, ["タブを使ってください"]), true);
-  // Natural English durable preferences and stack facts
-  assert.equal(service.worthLearning(work, ["My stack is Rust"]), true);
-  assert.equal(service.worthLearning(work, ["Please use tabs"]), true);
-  // Japanese opt-out prevents learning
-  assert.equal(service.worthLearning(work, ["これは覚えないでください"]), false);
-  assert.equal(service.worthLearning(work, ["今後テストを実行して、これは記憶しないで"]), false);
-  // One-off requests still do not trigger unnecessary formation calls
-  assert.equal(service.worthLearning(work, ["帮我总结一下这份材料"]), false);
+test("P1-21 sweep-07 worthLearning removes the keyword regex gate across all languages and honors explicit opt-out", async t => {
+  const { service, sources, learn } = await memoryHome(t);
+  const work = inWork("lang-1", "Multilingual");
+  // Zero-keyword durable facts across Chinese, English, Japanese, French, and German all reach the extraction model.
+  assert.equal(service.worthLearning(work, ["项目接口都走 v2 网关"]), true);
+  assert.equal(service.worthLearning(work, ["不要记录日志"]), true);
+  assert.equal(service.worthLearning(work, ["All project APIs route through the v2 gateway"]), true);
+  assert.equal(service.worthLearning(work, ["プロジェクトの API は v2 ゲートウェイ経由"]), true);
+  assert.equal(service.worthLearning(work, ["Les APIs du projet passent par la passerelle v2"]), true);
+  assert.equal(service.worthLearning(work, ["Die Projekt-APIs laufen ueber Gateway v2"]), true);
+  // End-to-end formation succeeds on a zero-keyword fact.
+  const factText = "项目接口都走 v2 网关";
+  const formed = await learn(work, {
+    said: [factText],
+    sources: [sources.add("zero-kw-1", factText)],
+    proposals: [{ text: factText, kind: "fact", scope: "project", basis: "explicit", quote: factText }],
+  });
+  assert.equal(formed.length, 1);
+  assert.equal(formed[0]!.outcome, "candidate");
+  // Explicit opt-out skips learning cleanly (no brittle phrase-matching).
+  assert.equal(service.worthLearning(work, [factText], { skipLearning: true }), false);
+  const skipped = await learn(inWork("lang-2", "Opt-out"), {
+    said: [factText],
+    skipLearning: true,
+    sources: [sources.add("zero-kw-2", factText)],
+    proposals: [{ text: factText, kind: "fact", scope: "project", basis: "explicit", quote: factText }],
+  });
+  assert.deepEqual(skipped, []);
+  // Empty/whitespace input still skips cleanly.
+  assert.equal(service.worthLearning(work, ["   "]), false);
 });

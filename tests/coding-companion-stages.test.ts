@@ -18,10 +18,10 @@ import {
   renderProjectRuntimeStages,
   seedDemoBoard,
 } from "@molis-ai/molis-work-app-local-host";
-import { CODING_COMPANION_DIRECTORY_SLOT, CODING_COMPANION_RESULT_SLOT, codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 
-// PG-036 C9: Coding's page and the stages of the plugins it embeds (Git, Diff) are drawn by the plugins' own
-// contributions through the Host's generic stage channel; the Host has no file of its own that knows Coding (coding-surface.ts is gone).
+// PG-036 C9 / C-10: Coding's page and each companion's stage (Git, Diff) are drawn by their own
+// contributions through the Host's generic stage channel in strictly isolated `srcdoc` frames; no plugin splices HTML into another.
 
 type State = Awaited<ReturnType<typeof ensureProjectPlugins>>;
 const repoRoot = process.cwd();
@@ -94,7 +94,7 @@ const stageDocumentOf = (stage: string): string => {
   return match ? JSON.parse(match[1]!) as string : stage;
 };
 
-test("RAC-433 Coding's stage is its running instance's page through the generic channel, with the embedded plugins' directories and readers in the slots in Manifest order", async () => {
+test("RAC-433 C-10 Coding's stage draws only its own isolated page and never splices another plugin's HTML into its frame", async () => {
   await withProject(async (store, state) => {
     const { html, surfaces, unavailable } = renderProjectRuntimeStages(state, store, { shown: SHOWN, drawn: [], model: model() });
     assert.deepEqual(unavailable, []);
@@ -102,14 +102,10 @@ test("RAC-433 Coding's stage is its running instance's page through the generic 
     const coding = stageOf(html, "coding");
     assert.match(coding, /data-coding-workbench/);
     assert.match(coding, /data-coding-directory/);
-    // Git fills the directory and the result slot of the page; the files face is Coding's own, read through the platform (WMD-05).
-    assert.deepEqual(codingManifest.ui.embedded_plugins, ["920e5488-c8d1-41dc-a336-5bcfd3581a69", "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb"]);
-    const at = (text: string) => coding.indexOf(text);
-    for (const marker of ["data-coding-files-face", "data-git-browser", "data-git-results"]) assert.ok(at(marker) > 0, `${marker} is in Coding's page`);
-    assert.doesNotMatch(coding, /data-files-browser|data-files-results/, "Files no longer fills a place in Coding's page");
-    assert.ok(at("data-coding-directory") < at("data-coding-files-face") && at("data-coding-files-face") < at("data-git-browser"), "the files face, then Git's changes under it, in the page's directory");
-    assert.ok(at("data-git-browser") < at("data-coding-results-index") && at("data-coding-results-index") < at("data-git-results"), "the directories are in the page's directory, the readers after the results index");
-    // Diff declares no surface for the two slots: they add nothing to Coding's page.
+    assert.match(coding, /data-coding-files-face/, "Coding's own files face draws in Coding's stage");
+    // C-10 frame isolation: neither Git nor Diff HTML is spliced into Coding's stage; each renders strictly in its own srcdoc frame.
+    assert.doesNotMatch(coding, /data-git-browser|data-git-results/, "Git HTML never splices into Coding's frame");
+    assert.doesNotMatch(coding, /data-files-browser|data-files-results/, "retired Files markup never appears in Coding's page");
     assert.doesNotMatch(coding, /data-companion=/);
   });
 });
@@ -248,28 +244,18 @@ test("RAC-439 BL-521 the Host has no route hook that reads Files for a consumer 
   assert.doesNotMatch(readFileSync(join(dir, "plugin-route-operations.ts"), "utf8"), /beforeDispatch/);
 });
 
-test("RAC-449 every surface an embedded plugin puts into Coding's page targets a slot Coding declares and in a format the slot accepts", async () => {
+test("RAC-449 C-10 Coding declares no cross-plugin HTML slots and Git declares no coding-targeted surfaces", async () => {
   await withProject(async (_store, state) => {
     const coding = projectPluginPlatform(state, "4195638c-0ef3-4d89-9f95-e97baad5e8c8")?.supervisor.contribution("4195638c-0ef3-4d89-9f95-e97baad5e8c8");
-    if (coding?.kind !== "app") throw new Error("Coding is not running as an app");
-    const slots = new Map((coding.views ?? []).flatMap(view => view.descriptor.slots).map(slot => [slot.slot_id, slot.accepts as readonly string[]] as const));
-    assert.deepEqual([...slots.keys()].sort(), [CODING_COMPANION_DIRECTORY_SLOT, CODING_COMPANION_RESULT_SLOT].sort());
-    const targets: string[] = [];
-    for (const embeddedId of codingManifest.ui.embedded_plugins ?? []) {
-      const embedded = projectPluginPlatform(state, embeddedId)?.supervisor.contribution(embeddedId);
-      if (embedded?.kind !== "app") continue;
-      for (const surface of (embedded.views ?? []).flatMap(view => view.descriptor.surfaces ?? [])) {
-        if (!surface.target_slot_id?.startsWith("coding.")) continue;
-        assert.ok(slots.has(surface.target_slot_id), `${embeddedId} ${surface.surface_id} targets ${surface.target_slot_id}, which Coding does not declare`);
-        assert.ok(slots.get(surface.target_slot_id)!.includes(surface.format), `${embeddedId} ${surface.surface_id} is ${surface.format}, which the slot does not accept`);
-        targets.push(`${embeddedId}:${surface.surface_id}`);
-      }
-    }
-    assert.deepEqual(targets.sort(), ["920e5488-c8d1-41dc-a336-5bcfd3581a69:browser-directory", "920e5488-c8d1-41dc-a336-5bcfd3581a69:browser-result"]);
+    const git = projectPluginPlatform(state, "920e5488-c8d1-41dc-a336-5bcfd3581a69")?.supervisor.contribution("920e5488-c8d1-41dc-a336-5bcfd3581a69");
+    if (coding?.kind !== "app" || git?.kind !== "app") throw new Error("Coding and Git must be running as apps");
+    assert.deepEqual((coding.views ?? []).flatMap(view => view.descriptor.slots), [], "Coding opens no cross-plugin HTML splice slots");
+    const gitTargets = (git.views ?? []).flatMap(view => view.descriptor.surfaces ?? []).map(surface => surface.target_slot_id);
+    assert.ok(gitTargets.every(target => !target.startsWith("coding.")), `Git targets only workbench slots, got ${gitTargets.join(", ")}`);
   });
 });
 
-// RAC-2682: the actual route owner alone may publish; its nested owners cannot inherit the port.
+// RAC-2682: the actual route owner alone may publish; foreign stages cannot inherit the port.
 test("RAC-2682 only the actual page owner publishes and a failed main render adopts nothing", async () => {
   await withProject(async (store, state) => {
     for (const fail of [false, true]) {
@@ -288,8 +274,8 @@ test("RAC-2682 only the actual page owner publishes and a failed main render ado
       });
       const result = renderProjectRuntimeStages(wrapped, store, { shown: SHOWN, drawn: [], page_owner: codingManifest.plugin_uuid,
         model: () => ({ ...model()(), page: { publish() { assert.fail("caller-supplied publisher escaped"); } } }) });
-      assert.ok(seen.some(entry => entry.pluginId !== codingManifest.plugin_uuid && entry.surface !== "workbench"), "real nested surfaces were drawn");
-      assert.ok(seen.filter(entry => entry.pluginId !== codingManifest.plugin_uuid).every(entry => !entry.page), "neither foreign embedded nor foreign main surfaces receive the publisher");
+      assert.ok(seen.some(entry => entry.pluginId !== codingManifest.plugin_uuid), "other stages rendered independently");
+      assert.ok(seen.filter(entry => entry.pluginId !== codingManifest.plugin_uuid).every(entry => !entry.page), "no foreign plugin stage receives the publisher");
       if (fail) {
         assert.equal(result.page, undefined);
         assert.ok(result.unavailable.some(entry => entry.surface === "coding"));

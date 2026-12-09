@@ -87,6 +87,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, model: Prologu
     beforeDispatch: execution?.beforeDispatch,
     subagentGateway: execution?.subagentGateway,
     assertBeforeDispatch: execution?.assertBeforeDispatch,
+    ...(execution?.revocationSignal ? { revocationSignal: execution.revocationSignal } : {}),
     ...(execution?.delegation ? { delegation: structuredClone(execution.delegation) } : {}),
     disposeDispatch: execution?.disposeDispatch,
     provenance,

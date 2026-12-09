@@ -6,7 +6,8 @@ import test, { type TestContext } from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { acceptanceActions, type AcceptanceReportInput, type AcceptanceRequirementState, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
-import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, LocalProjectDatabase, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { renderRequirementColumn } from "../apps/workbench/dist/work-acceptance-parts.js";
 import { openAcceptance, type AcceptanceCaller, type AcceptanceEvidencePorts, type AcceptanceService } from "@molis-ai/molis-work-module-acceptance";
 import { writeProjectRoot } from "@molis-ai/molis-work-module-projects";
 
@@ -341,4 +342,71 @@ test("F-modules-server-06/09 stale or wrong-object contradicts reports cannot ov
   ] }, ports);
   assert.deepEqual([item(afterStale, "r1").verified, item(afterStale, "r1").satisfied], [true, true]);
   assert.deepEqual([item(afterStale, "r3").person, item(afterStale, "r3").verified, item(afterStale, "r3").satisfied], ["accepted", true, true]);
+});
+
+test("D-35 work-acceptance-parts renders reporter, method, and observed outcome without tier labels or maxlength truncation", () => {
+  installHostUiText();
+  const view: AcceptanceView = {
+    subject: { provider_id: "system.assistant", subject: { kind: "assistant.work", id: "w-1" } },
+    version: "v2",
+    round: 2,
+    changes: null,
+    counts: { total: 1, verified: 1, needs_person: 1, accepted: 0, satisfied: 0 },
+    complete: false,
+    review_reference: { owner: { kind: "trusted-decision", project_id: "proj-1", scope: "project", provider_id: "system.acceptance" }, id: "rev-1", version: "1" },
+    requirements: [{
+      id: "req-1",
+      version: 1,
+      statement: "Build passes cleanly",
+      expected: null,
+      part: null,
+      requires_person: true,
+      stands_on: "v2",
+      verified: true,
+      gap: null,
+      person: "pending",
+      awaiting_voucher: false,
+      satisfied: false,
+      carried: false,
+      recheck: null,
+      check: {
+        requirement_version: 1,
+        kind: "engineering",
+        reported_by: "agent:builder-1",
+        checked_version: "v2",
+        method: "pnpm test",
+        observed: "42/42 passing",
+        verdict: "supports",
+        gap: null,
+        evidence: [],
+        reported_at: "2026-12-08T00:00:00.000Z",
+      },
+      hands_on: null,
+      decision: null,
+      history: [{
+        type: "check",
+        at: "2026-12-08T00:00:00.000Z",
+        requirement_version: 1,
+        kind: "engineering",
+        reported_by: "agent:builder-1",
+        checked_version: "v2",
+        method: "pnpm test",
+        observed: "42/42 passing",
+        verdict: "supports",
+        gap: null,
+        evidence: [],
+        reported_at: "2026-12-08T00:00:00.000Z",
+      }],
+    }],
+  };
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const html = runWithLocale(locale, () => renderRequirementColumn(view, { returning: "req-1", editing: null, adding: false, busy: false, error: "" }));
+    assert.ok(html.includes("agent:builder-1"), `${locale}: displays who reported`);
+    assert.ok(html.includes("pnpm test"), `${locale}: displays what ran`);
+    assert.ok(html.includes("42/42 passing"), `${locale}: displays observed outcome`);
+    assert.doesNotMatch(html, /self_only|machine_checked|peer_reviewed|self_reported/, `${locale}: zero tier jargon`);
+    assert.doesNotMatch(html, /maxlength=/, `${locale}: no maxlength truncation on textareas`);
+    const addingHtml = runWithLocale(locale, () => renderRequirementColumn(view, { returning: null, editing: null, adding: true, busy: false, error: "" }));
+    assert.doesNotMatch(addingHtml, /maxlength=/, `${locale}: no maxlength truncation on add textarea`);
+  }
 });

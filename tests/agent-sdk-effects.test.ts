@@ -357,13 +357,20 @@ for (const invalidation of ["plugin-stopped", "character-removed"] as const)
     for (;;) { view = await adapter.read(handle.ref); if (["completed", "failed", "stopped", "cancelled"].includes(view.phase)) break;
       assert.ok(Date.now() < deadline, "the round did not end"); await new Promise(resolve => setTimeout(resolve, 10)); }
     assert.deepEqual(requests, [{ endpoint: modelEndpoint, model: "START" }], "the new endpoint received nothing");
-    const reason = invalidation === "plugin-stopped" ? "此插件实例已停止，请重新打开" : "这一轮所用的角色已移出或删除，请另选角色后继续";
-    assert.equal(view.phase, "failed");
-    assert.equal(view.stop_reason, `EFFECT_NOT_AUTHORIZED: The App refused this network dispatch before sending: ${reason}`, "the round says why it ended");
-    // The switch took effect at that call boundary (the SDK's model-switched), and the call it took effect for was refused before
-    // sending: the view shows the switch, no request left over, and usage from the first model only.
-    assert.deepEqual(view.model_switch, { now: "B" });
-    assert.deepEqual(view.usage.tokens, { input: 20, output: 10 }, "only START's call is counted");
+    if (invalidation === "plugin-stopped") {
+      // P1-15 / ai-05 (C-09): stopping the owning plugin immediately cancels the active run via revocationSignal
+      // before the in-flight turn can advance to the switch boundary or dispatch to the new endpoint.
+      assert.equal(view.phase, "cancelled");
+      assert.notEqual(view.model_switch?.now, "B");
+    } else {
+      const reason = "这一轮所用的角色已移出或删除，请另选角色后继续";
+      assert.equal(view.phase, "failed");
+      assert.equal(view.stop_reason, `EFFECT_NOT_AUTHORIZED: The App refused this network dispatch before sending: ${reason}`, "the round says why it ended");
+      // The switch took effect at that call boundary (the SDK's model-switched), and the call it took effect for was refused before
+      // sending: the view shows the switch, no request left over, and usage from the first model only.
+      assert.deepEqual(view.model_switch, { now: "B" });
+      assert.deepEqual(view.usage.tokens, { input: 20, output: 10 }, "only START's call is counted");
+    }
     assert.equal(view.frozen.model_id, "START");
     assert.equal((await adapter.readSession(session)).runs.length, 1, "nothing started another round");
   });

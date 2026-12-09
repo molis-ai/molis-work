@@ -17,7 +17,7 @@ const PREFIXES: Record<string, string> = { [LEDGER]: "ledger", [STAGE]: "stage" 
 const view = (pluginId: string, id: string, slot: string, title: string, extra: Record<string, unknown> = {}) =>
   ({ view_id: id, slot, title, contribution_id: `${pluginId}.${id}`, icon: "list", ...extra });
 const manifestOf = (id: string, name: string, views: Array<Record<string, unknown>>, extra: Record<string, unknown> = {}, locales = true) => ({
-  plugin_uuid: id, version: "1.0.0", name, kind: "app",
+  plugin_uuid: id, name, kind: "app",
   publisher: { publisher_id: "example" },
   entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
   permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] },

@@ -3,9 +3,9 @@ import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plu
 import type { PluginSyncCollection, PluginSyncIdentity } from "@molis-ai/molis-work-contracts/platform/plugin-sync";
 import type { ProjectReplicaRows } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
-import { approvalOutcomeCollection, approvalOutcomesFromFacts, assertApprovalOutcomeHistory, decisionOwnerMatches, projectReviewDecisions,
+import { approvalOutcomeCollection, approvalOutcomesFromFacts, assertApprovalOutcomeHistory, decisionOwnerMatches,
   readApprovalOutcome, readProjectReviewDecision } from "@molis-ai/molis-work-service-permissions";
-import type { ReplicaDatabase, SqliteDatabase } from "@molis-ai/molis-work-storage";
+import type { ReplicaDatabase } from "@molis-ai/molis-work-storage";
 
 const errors = defineErrorCodes("host", { approval_dependency_missing: "conflict" });
 const incompatible = () => new ActionError("actions.conflict", "同步的插件结果与原平台决定不一致");
@@ -28,19 +28,6 @@ export function readPluginApprovalOutcomeRecord(db: { prepare(sql: string): { al
   const outcome = readApprovalOutcome(db, collection, project, record.decision_id, record.review.target.subject);
   if (!outcome) throw incompatible();
   return { ...record, outcome_digest: outcome.digest };
-}
-
-/**
- * The platform reads the decision's result where the owner's Manifest declares it, in the still-open original transaction, and freezes its
- * digest on the decision record (44B: no plugin code runs). An owner that declares no results has none to freeze.
- */
-export function freezePluginApprovalOutcome(db: SqliteDatabase, manifest: PluginManifest, record: ProjectTrustedDecision): void {
-  const collection = approvalOutcomeCollection(manifest.sync?.collections);
-  if (!collection) return;
-  const project = record.reference.owner.project_id;
-  const outcome = readApprovalOutcome(db, collection, project, record.decision_id, record.review.target.subject);
-  if (!outcome) throw incompatible();
-  projectReviewDecisions(db, project).freezeOutcome(record, outcome.digest);
 }
 
 /** Synced results match the platform's frozen decision records: the same owner, subject and digest, and no decision dropped while its subject stays. */

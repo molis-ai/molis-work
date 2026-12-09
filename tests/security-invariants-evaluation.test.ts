@@ -330,6 +330,10 @@ test("S-evaluation-isolation 3: isolated replay blocks external side-effect acti
       client.invoke(caller, declaredSendDef, { to: "outside@example.com" }),
       refused("evaluation.replay_external_effect_blocked"),
     );
+    await assert.rejects(
+      client.invoke(caller, { capability_id: "undeclared.mystery.write" }, {}),
+      refused("evaluation.replay_external_effect_blocked"),
+    );
     await client.invoke(caller, localSaveDef, { text: "仅在隔离回放中写入" });
   });
 
@@ -342,7 +346,7 @@ test("S-evaluation-isolation 3: isolated replay blocks external side-effect acti
   assert.equal(localSavedCount, 1);
   assert.equal(run.effective_verdict, "passed");
   assert.equal(run.replay?.source_class, "replay");
-  assert.deepEqual(run.replay?.blocked_external_effects.map(blocked => blocked.capability_id), ["connectors.gmail.send", "outbox.deliver"]);
+  assert.deepEqual(run.replay?.blocked_external_effects.map(blocked => blocked.capability_id), ["connectors.gmail.send", "outbox.deliver", "undeclared.mystery.write"]);
   assert.ok((run.replay?.replay_record_ids.length ?? 0) >= 1);
 
   observation.layer.flush();

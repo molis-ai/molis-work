@@ -50,9 +50,9 @@ export async function textWriteMatches(filePath: string, contents: string | null
   } finally { await file.close(); }
 }
 
-export async function restoreTextSnapshot(filePath: string, before: string | null, after: string | null, identity: Stats | null): Promise<boolean> {
+export async function restoreTextSnapshot(filePath: string, before: string | null, after: string | null, identity: Stats | null, beforeWrite?: () => void): Promise<boolean> {
   if (!await textWriteMatches(filePath, after, identity)) return false;
-  await replaceTextFile(filePath, before, identity?.mode);
+  await replaceTextFile(filePath, before, identity?.mode, beforeWrite);
   return true;
 }
 

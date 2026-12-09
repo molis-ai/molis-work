@@ -27,11 +27,10 @@ export const CODING_STYLES = `
 .coding-directory-back { display:none; }
 .coding-directory { height:100%; min-height:0; }
 .coding-directory .mw-dir__body { min-height:0; }
-[data-coding-workbench]:not([data-coding-detail=true],[data-companion-open=true]) :is(.coding-dialogue,.coding-tools) { display:none; }
-:is([data-coding-detail=true],[data-companion-open=true]) .coding-start { display:none; }
+[data-coding-workbench]:not([data-coding-detail=true]) :is(.coding-dialogue,.coding-tools) { display:none; }
+[data-coding-detail=true] .coding-start { display:none; }
 /* Each face owns the directory column: the session list and its search only show on the sessions face. */
 .coding-directory:not([data-coding-current-face=sessions]) :is(.coding-query,[data-coding-sessions],[data-coding-new],[data-coding-search-toggle]) { display:none; }
-[data-companion-open=true] [data-coding-tools]>:not([data-git-results]):not(.coding-tool-tabs) { display:none; }
 .coding-face-panel { display:flex; flex-direction:column; gap:8px; min-height:0; padding:0 4px; }
 .coding-face-panel[hidden] { display:none; }
 .coding-face-meta, .coding-face-note { margin:0; padding:0 4px; font-size:11px; line-height:16px; }

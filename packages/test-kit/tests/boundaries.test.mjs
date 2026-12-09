@@ -755,3 +755,27 @@ test("F-cf3-01 extracts imports and re-exports after regex literals with quotes 
     "@scope/after-regex",
   ]);
 });
+
+test("rejects @prologue/sdk imports outside horizontal/agent-host", () => {
+  const agentHost = boundaryPackage("@molis-ai/molis-work-service-agent-host", "horizontal/agent-host", "horizontal");
+  const localHost = boundaryPackage("@molis-ai/molis-work-app-local-host", "apps/local-host", "app");
+  const plugin = boundaryPackage("@molis-ai/molis-work-plugin-coding", "plugins/native/coding", "native-plugin");
+  const otherHorizontal = boundaryPackage("@molis-ai/molis-work-service-memory", "horizontal/memory", "horizontal");
+
+  assert.deepEqual(
+    evaluateImportBoundary({ importer: agentHost, specifier: "@prologue/sdk", sourceFile: "horizontal/agent-host/src/index.ts" }),
+    [],
+  );
+  assert.deepEqual(
+    evaluateImportBoundary({ importer: agentHost, specifier: "@prologue/sdk/node", sourceFile: "horizontal/agent-host/src/index.ts" }),
+    [],
+  );
+  for (const importer of [localHost, plugin, otherHorizontal]) {
+    for (const specifier of ["@prologue/sdk", "@prologue/sdk/node"]) {
+      assert.ok(
+        violationCodes({ importer, specifier, sourceFile: `${importer.path}/src/index.ts` }).has("prologue-sdk-outside-agent-host"),
+        `${importer.path} importing ${specifier}`,
+      );
+    }
+  }
+});

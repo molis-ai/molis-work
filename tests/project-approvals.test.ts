@@ -70,7 +70,7 @@ test("APR-19 platform sync merges the original decisions and rule revisions, kee
   const source = projectReviewDecisions(from, "p1"), copy = projectReviewDecisions(to, "p1");
   const originalRecord = from.transaction(() => source.commit(request, person, frozen, coverage, at, current.assertCurrent).record).immediate();
   const rules = projectApprovalRules(from, "p1");
-  const saved = await rules.change({ kind: "set", expected_revision: rules.read().revision, scope: { kind: "project_default" },
+  const saved = await rules.change({ kind: "set", scope: { kind: "project_default" },
     requires_person: true, reason: "require confirmation" }, person.actor_id, at, current);
   const first = sender.next()!;
   assert.ok(first);
@@ -80,7 +80,7 @@ test("APR-19 platform sync merges the original decisions and rule revisions, kee
   sender.acknowledge(first.key, first.operationId, 1);
   assert.deepEqual(copy.read(originalRecord.decision_id), originalRecord);
   assert.equal(approvalRequiresPerson(projectApprovalRules(to, "p1").read()), true);
-  await rules.change({ kind: "withdraw", expected_revision: saved.revision, id: saved.rules[0]!.id, reason: "ended" }, person.actor_id, at, current);
+  await rules.change({ kind: "withdraw", id: saved.rules[0]!.id, reason: "ended" }, person.actor_id, at, current);
   const second = sender.next()!;
   revoke = true;
   assert.throws(() => receiver.receive({ ...second, revision: 2 }), { code: "actions.forbidden" });
@@ -136,33 +136,36 @@ test("APR-18/19: a decision joins the business write, rolls back on a late refus
   assert.deepEqual(count(), { n: 1 });
 });
 
-test("APR-19: project rules keep history and revision, cannot be weakened by an object rule or crossed between owners", async t => {
+test("APR-19 SUP-07: project rules keep history and revision, allow LWW local saves, and cannot be weakened by an object rule or crossed between owners", async t => {
   const db = projectLibrary(t), p1 = projectApprovalRules(db, "p1"), p2 = projectApprovalRules(db, "p2");
-  const first = p1.read(false);
-  const make = (scope: ProjectApprovalRuleScope, requires_person: boolean, expected_revision: string, reason = "original") =>
-    p1.change({ kind: "set", scope, requires_person, expected_revision, reason }, person.actor_id, at, current);
+  const make = (scope: ProjectApprovalRuleScope, requires_person: boolean, reason = "original") =>
+    p1.change({ kind: "set", scope, requires_person, reason }, person.actor_id, at, current);
   const project = { kind: "project_default" } as const;
-  let policy = await make(project, true, first.revision);
-  await assert.rejects(make(project, false, first.revision), { code: "actions.conflict" });
+  let policy = await make(project, true);
+  // SUP-07 / D6: consecutive local rule saves succeed LWW without CAS blocking and keep replaced history for undo.
+  policy = await make(project, false);
+  assert.equal(approvalRequiresPerson(policy), false);
+  policy = await make(project, true);
+  assert.equal(approvalRequiresPerson(policy), true);
   const owner = { kind: "plugin", plugin_id: "0420c694-8c8b-4234-8a69-735df17e0c58" } as const;
   const object = { kind: "object", owner, subject: { kind: "folder", id: "work" } } as const;
-  policy = await make(object, false, policy.revision);
+  policy = await make(object, false);
   assert.equal(approvalRequiresPerson(policy, object), true);
-  policy = await make(project, false, policy.revision);
+  policy = await make(project, false);
   const parent = { kind: "folder", id: "parent" };
-  policy = await make({ kind: "ancestor_minimum", owner, subject: parent }, true, policy.revision);
+  policy = await make({ kind: "ancestor_minimum", owner, subject: parent }, true);
   assert.equal(approvalRequiresPerson(policy, object, [parent]), true);
   assert.equal(approvalRequiresPerson(policy, object), false);
   assert.equal(approvalRequiresPerson(policy, { ...object, owner: { ...owner, plugin_id: "3879db7a-ed47-49e6-ae11-0e3b43c63c5d" } }, [parent]), false);
   assert.equal(approvalRequiresPerson(p2.read()), false);
   const ancestor = policy.rules.find(rule => rule.scope.kind === "ancestor_minimum")!;
-  await p1.change({ kind: "withdraw", id: ancestor.id, expected_revision: policy.revision, reason: "user removed" }, person.actor_id, at, current);
+  await p1.change({ kind: "withdraw", id: ancestor.id, reason: "user removed" }, person.actor_id, at, current);
   const after = p1.read(), withdrawn = after.rules.find(rule => rule.id === ancestor.id)!;
   assert.equal(after.revision, p1.read(false).revision);
   assert.equal(approvalRequiresPerson(after, object, [parent]), false);
   assert.equal(withdrawn.reason, "original");
   assert.deepEqual([withdrawn.revision, withdrawn.changed_by, withdrawn.change_reason], [2, person.actor_id, "user removed"]);
-  assert.equal(after.rules.filter(rule => rule.state === "replaced").length, 1);
+  assert.equal(after.rules.filter(rule => rule.state === "replaced").length, 3);
 });
 
 test("APR-17/18: the action gateway only spends the original proof once and rechecks it at the actual write", async t => {
@@ -298,11 +301,11 @@ test("F-horiz-runtime-23: sync rejects malformed rule state/revision and dual-ac
   const fromRules = projectApprovalRules(from, "p1");
   const toRules = projectApprovalRules(to, "p1");
   await fromRules.change({
-    kind: "set", expected_revision: fromRules.read().revision, scope: { kind: "project_default" },
+    kind: "set", scope: { kind: "project_default" },
     requires_person: false, reason: "device-a relax",
   }, person.actor_id, at, current);
   await toRules.change({
-    kind: "set", expected_revision: toRules.read().revision, scope: { kind: "project_default" },
+    kind: "set", scope: { kind: "project_default" },
     requires_person: true, reason: "device-b strict",
   }, person.actor_id, at, current);
 
@@ -329,7 +332,7 @@ test("F-horiz-runtime-23: sync rejects malformed rule state/revision and dual-ac
   const dualDb = projectLibrary(t);
   const dualRules = projectApprovalRules(dualDb, "p1");
   await dualRules.change({
-    kind: "set", expected_revision: dualRules.read().revision, scope: { kind: "project_default" },
+    kind: "set", scope: { kind: "project_default" },
     requires_person: true, reason: "strict",
   }, person.actor_id, at, current);
   dualDb.prepare(`INSERT INTO project_approval_rules
@@ -1555,8 +1558,8 @@ test("113 P3c C-05 C-09 C-11: Skill & Character 'who can modify' goes solely thr
         publisher: { publisher_id: "molis-home", display_name: "local" },
         ui: { display_name: "我的技能", description: "" },
         methods: [
-          { skill_id: skillId, version: 1, name: "周报", summary: "写周报", tools: [], description: "写周报时使用。", applies_to: "assistant", body: `skills/${skillId}/SKILL.md` },
-          { skill_id: otherSkillId, version: 1, name: "月报", summary: "写月报", tools: [], description: "写月报时使用。", applies_to: "assistant", body: `skills/${otherSkillId}/SKILL.md` },
+          { skill_id: skillId, name: "周报", summary: "写周报", tools: [], description: "写周报时使用。", applies_to: "assistant", body: `skills/${skillId}/SKILL.md` },
+          { skill_id: otherSkillId, name: "月报", summary: "写月报", tools: [], description: "写月报时使用。", applies_to: "assistant", body: `skills/${otherSkillId}/SKILL.md` },
         ],
       } as never,
       agentBodies: [

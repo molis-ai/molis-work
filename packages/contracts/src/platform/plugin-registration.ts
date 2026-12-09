@@ -4,7 +4,7 @@ import type { UiContribution } from "./ui.js";
 /**
  * What the workbench shell loads for one built-in plugin or platform surface: its contributions, its own frame stylesheet
  * (served solely to its opaque `srcdoc` frame, never injected into the outer workbench sheet), and its browser client factory.
- * Declarative UI metadata (`search_row`, `record_row`, `style_features`, `embedded_plugins`) lives on `PluginManifest.ui` so
+ * Declarative UI metadata (`search_row`, `record_row`, `style_features`) lives on `PluginManifest.ui` so
  * built-in, Plugin Studio, and installed plugins share one equal contract (Decision 70, 113-B1).
  */
 export interface PluginWorkbenchRegistration {

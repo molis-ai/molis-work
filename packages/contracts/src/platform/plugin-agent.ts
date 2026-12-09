@@ -201,8 +201,6 @@ export const SKILL_LIMITS = {
  */
 export interface AgentSkillDeclaration {
   skill_id: string;
-  /** Optional legacy metadata; Skills are versionless and always use the latest saved copy. */
-  version?: number;
   name: string;
   summary: string;
   /** A declaration, not a grant: each must be in `SKILL_TOOLS` for `methods`; a round still needs the action's authorization. */
@@ -223,7 +221,7 @@ export interface AgentSkillDeclaration {
   body?: string;
   /**
    * `methods` only: the languages this Skill's body is also written in, each at `skills/<skill_id>/SKILL.<locale>.md` beside the
-   * default one. Translations only: a subset of `ui.locales.available` without its default. One `version` covers every language.
+   * default one. Translations only: a subset of `ui.locales.available` without its default.
    */
   locales?: string[];
   resources?: SkillResourceDeclaration[];

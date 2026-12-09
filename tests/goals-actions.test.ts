@@ -223,8 +223,8 @@ test("official MCP launcher: granted reads and the trash lifecycle use the share
     assert.equal((await invokePlanning(goalsActions.active, lifecycleInput)).active_goal_id, input.goal_id);
     const repeatActive = { ...lifecycleInput, idempotency_key: "repeat-active" };
     assert.equal((await sdk.callTool({ name: molisWorkActionToolName(goalsActions.active), arguments: repeatActive })).isError, false);
-    // Decision 70 / C-08: moving to trash is reversible (`local_write`) and no longer blocks on a `user_confirmed` flag.
-    const trashInput = { ...lifecycleInput, user_confirmed: false, idempotency_key: "public-trash", trashed: true };
+    // Decision 70 / C-08 / P1-07: moving to trash is reversible (`local_write`) without a `user_confirmed` flag, and archiving accepts omitted reason.
+    const trashInput = { ...lifecycleInput, idempotency_key: "public-trash", trashed: true };
     const trashed = await invokePlanning(goalsActions.trash, trashInput);
     assert.equal(trashed.status, "trashed"); assert.equal(trashed.active_goal_cleared, true);
     assert.equal((await invokePlanning(goalsActions.trashed, {})).items[0]?.goal_id, input.goal_id);
@@ -259,7 +259,7 @@ test("official MCP launcher: granted reads and the trash lifecycle use the share
     assert.equal((await sdk.listTools()).tools.some(tool => tool.name === snapshotName), false);
     assert.equal((await sdk.callTool({ name: snapshotName, arguments: {} })).isError, true);
     assert.equal(parseText(trashList).items[0].goal_id, input.goal_id);
-    const restoreInput = { ...lifecycleInput, user_confirmed: true, trashed: false, idempotency_key: "mcp-restore" };
+    const restoreInput = { ...lifecycleInput, trashed: false, idempotency_key: "mcp-restore" };
     const restored = await invokePlanning(goalsActions.trash, restoreInput);
     assert.equal(restored.status, "restored"); assert.equal(restored.goal.trashed_at, null);
     const trashedAgain = await invokePlanning(goalsActions.trash, { ...restoreInput, trashed: true, idempotency_key: "mcp-trash" });
@@ -306,13 +306,12 @@ test("official MCP launcher: guidance, live planning and user-owned configuratio
     const relationInput = { from_goal_id: input.goal_id, to_goal_id: "RELATION-TARGET", type: "extends" as const, reason: "Public read of user-owned structure", idempotency_key: "configuration-relation" };
     const relation = await local.invoke(goalsActions.relationAdd, relationInput);
     const rules = projectRulesPage(served, project.project_id);
-    const revision = (await rules.read()).revision;
     await rules.setDefault(true, "Confirm project results");
     assert.equal((await invokePlanning(goalsActions.relations, { goal_id: input.goal_id })).items.find(r => r.relation_id === relation.relation_id)?.to_goal_id, "RELATION-TARGET");
     assert.equal((await invokePlanning(goalsActions.policyResolve, { goal_id: input.goal_id })).policy.human_approval, true);
     const beforeForged = await host.withProject(ref, r => boardSnapshot(r.store, project.project_id));
     const tools = (await sdk.listTools()).tools;
-    for (const [definition, payload] of [[goalsActions.relationAdd, relationInput], [goalsActions.relationDeactivate, { relation_id: relation.relation_id, reason: "Forge", idempotency_key: "forge" }], [{ capability_id: "project.approvals.rules.change" }, { kind: "set", expected_revision: revision }]] as const) {
+    for (const [definition, payload] of [[goalsActions.relationAdd, relationInput], [goalsActions.relationDeactivate, { relation_id: relation.relation_id, reason: "Forge", idempotency_key: "forge" }], [{ capability_id: "project.approvals.rules.change" }, { kind: "set", scope: { kind: "project_default" }, requires_person: false }]] as const) {
       const protectedName = molisWorkActionToolName(definition);
       assert.equal(tools.some(tool => tool.name === protectedName), false);
       assert.equal((await sdk.callTool({ name: protectedName, arguments: { ...payload, user_action: user.user_action, actor_kind: "user", user_confirmed: true } })).isError, true);

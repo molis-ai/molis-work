@@ -58,9 +58,9 @@ CI 的 `checks` 作业跑密钥扫描（推送前先跑 `pnpm secrets:check`）�
 
 ## 合并前（本批主会话 / 合并队列）
 
-<!-- 决定 85/86/87：单轮聚焦评审（只卡六类硬阻断：C-01..C-12 安全底线与由拒变放审批、三问准入门槛、权限单链防嵌套、不干涉与平台零特例、枢纽/冻结合同与零过渡脚手架、功能闭环＋Zero Dead Code 六项清单＋脆测防滑坡）；日常 PR 不强挂 full-suite，合并与验证以最终 head 为准。 -->
+<!-- 决定 85/86/87/88：单轮聚焦评审仅卡 specs/post-anticorruption-roadmap/reference/batch-runbook.md §6 七类硬阻断线；日常 PR 不强挂 full-suite，合并与验证以最终 head 为准。 -->
 
-- [ ] 单轮聚焦评审的六类硬阻断项（`C-01..C-12` 与由拒变放用户审批、运行期限制三问准入、权限单链防嵌套、不干涉与平台零特例、枢纽/冻结合同/零过渡脚手架、功能闭环＋Zero Dead Code 六项清单＋脆测防滑坡）已全部落实，或被评审明确豁免；评论里贴出对应提交/验证
+- [ ] 单轮聚焦评审的[七类硬阻断线](../specs/post-anticorruption-roadmap/reference/batch-runbook.md#六单轮聚焦评审与合入1-次定生死)已全部落实，或被评审明确豁免；评论里贴出对应提交/验证
 - [ ] 共享核心（`packages/contracts`、`packages/kernel`、`plugin-sdk`、`plugin-runtime`、`horizontal/agent-host`、`modules`）在最终 head 上已完成 T1 精准受影响测试与护栏；仅核心引擎换包（`packages/storage`、`packages/kernel`、`@prologue/sdk`）或阶段关口（`57`/`76`/`90`）跑完 `full-suite` 并贴运行链接（无取消分片，红的文件只限「main 的夜间全量红了」issue 与 `tests/quarantine.json` 已有项）；日常 PR 写明「不涉及全量」
 - [ ] 路线书泳道/批次：清理、需求映射与依赖图更新（适用时）已在本 PR 里做完（[批次执行手册](../specs/post-anticorruption-roadmap/reference/batch-runbook.md)）
 - [ ] 在最终 head 上跑过 `pnpm health:check`、`pnpm boundary:check` 与 `pnpm secrets:check`（页面资源按需）

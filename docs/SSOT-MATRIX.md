@@ -1,6 +1,6 @@
 # Molis Work 架构 SSOT 索引
 
-架构与开发规范统一以 [`AGENTS.md`](../AGENTS.md) 为总纲：只守 `C-01..C-12` 硬安全底线、`L5-01..L5-16`（16 项）物理/DoS 防护与不干涉/平台-插件解耦原则；全部插件统一以唯一 `plugin_uuid`、独立 WAL 分区库（`<partition>/libraries/<plugin_uuid>.db`，个人空间位于 `projects/personal/`）、单 `ExtensionHost` 扩展进程（`execution: "sandbox"`）与按需 `srcdoc` iframe 运行（零运行期签名与插件版本号）；权限与跨能力同域默认放行收口至 `UnifiedPermissionService`（默认长期有效、卸载重装不清理，外部私人账号 Feed 条目须显式声明 Feed 读取权限）；Plugin Studio 为特化 Coding Agent + 软性 Advanced Settings + Isolated Test Sandbox。下方包表按现役 `scripts/workspace-packages.mjs`（**66 个工作区包**）维护。
+架构与开发规范统一以 [`AGENTS.md`](../AGENTS.md) 为总纲：只守 `C-01..C-12` 硬安全底线、`L5-01..L5-16`（16 项）物理/DoS 防护与不干涉/平台-插件解耦原则；全部插件统一以唯一 `plugin_uuid`、独立 WAL 分区库（`<partition>/libraries/<plugin_uuid>.db`，个人空间位于 `projects/personal/`）、按 `local_access` 分档的 `ExtensionHost` 扩展进程（至多 4 进程，`execution: "sandbox"`，A9 追认）与按需 `srcdoc` iframe 运行（零运行期签名与插件版本号）；权限与跨能力同域默认放行收口至 `UnifiedPermissionService`（默认长期有效、卸载重装不清理，外部私人账号 Feed 条目须显式声明 Feed 读取权限）；Plugin Studio 为特化 Coding Agent + 软性 Advanced Settings + Isolated Test Sandbox。下方包表按现役 `scripts/workspace-packages.mjs`（**66 个工作区包**）维护。
 
 2026-09-08 Cutover 后，现有产品实现已退出旧混合目录；正式调用链位于实际 workspace 包，当前清单以 [`scripts/workspace-packages.mjs`](../scripts/workspace-packages.mjs) 为准，数量由 `pnpm boundary:check` 的 `packageCount` 输出。产品启动器已归 apps/desktop/launchers；0.1.x 的根 SDK 已于 2026-10-04 删除（用户决定），根包不导出代码。历史验收证据见 [Cutover 验证](../specs/molis-work-architecture-reorganization/cutover-validation.md)，不能替代后续变更的验收。本文描述当前 owner；各阶段历史数字保留在对应验证报告，不再作为当前实现位置。
 
@@ -14,7 +14,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 
 ## 1. 文档各管什么
 
-按使用、开发、发布或接续任务选阅读路径，先看[文档入口](README.md)；具体问题的权威来源按下表查。本索引维护分工与事实归属，不代替各份文档的规则或验收记录。
+按使用、开发、发布或接续任务选阅读路径，先看[文档入口](README.md)；具体问题的权威来源按下表查。**本节是全仓「文档各管什么」的唯一权威分工表**（其他总览只作链接引用；CI 作业与阻断护栏表唯一归 [`tooling/gates/README.md`](../tooling/gates/README.md)）。本索引维护分工与事实归属，不代替各份文档的规则或验收记录。
 
 | 问题 | 唯一权威来源 |
 | --- | --- |
@@ -124,7 +124,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 
 | 目标 package | 提供的技术能力 | 当前来源 | 包成熟度 | 迁移 / 实现 Goal | 归属 |
 | --- | --- | --- | --- | --- | --- |
-| `horizontal/scheduler` | Durable one-shot wakeup；分区到期登记 | sqlite job/lease/收据；Web timer 与 Feed timer 并行；once/interval 由 Schedule 插件拥有；到期登记表 `due-registry` 与一个到期定时器（第 106 批），只唤醒到期项所属的（插件, 分区），满七天未处理的记过期不执行 | `production` | `specs/archive/schedule-plugin/spec.md`、`specs/unified-partition-plugins/spec.md` §6.1 | 横向服务：@yijunw0212 |
+| `horizontal/scheduler` | 分区到期登记与精准冷唤醒（`DueRegistry` / `DueTimer`） | Home 块 `home`（`due-registry` 表）与单一 `DueTimer`（第 106 / 113-4 批；已删旧 `services.scheduler` / `background.wakeups`），按 `(plugin_uuid, partition)` 冷唤醒对应插件并回调 `onDue`；超过 `RUN_MISSED_GRACE_MS`（10 分钟）记过期、不补跑（决定 88 D14） | `production` | `specs/archive/schedule-plugin/spec.md`、`specs/unified-partition-plugins/spec.md` §6.1 | 横向服务：@yijunw0212 |
 | `horizontal/runtime-host` | 本机终端（PTY）进程的启动、接入、写入、缩放、结束与有限回放（插件经 `services.terminal`（`terminal:run`）起终端，底层 PTY 由本包宿主；对象工作终端层已按决定 77 删除） | PTY server host；旧 Codex 会话适配器与路由随 Sessions 插件下线删除。现行来源适配器归 `horizontal/sessions`，后续会话控制见 [BL-177](../specs/backlog/BL-177.md) | `slice` | WK2 已迁 Host/Adapter；WK3 已迁产品编排；第 44 批 44-4 | 横向服务：@yijunw0212 |
 | `horizontal/agent-host` | Agent Runtime 注册、能力矩阵、启动授权与副作用 Review 队列 | Prologue 为主执行引擎（文字/结构化/图片/判断推理、Agent 轮次、外部 MCP、任务板、子代理、检查点、后台命令与等待），没有第二个执行引擎（`claude` 命令行适配器已于 2026-10 删除，外部 Agent 运行时按口径暂缓）；同一 Home 只有一个执行归属（`.molis-runtime-owner.db` 锁）；审查队列；唯一直接依赖 `@prologue/sdk` 的包 | `production` | Plugin Platform v2；`docs/platform/PROLOGUE-AI.md` | 共享核心：@yijunw0212、@jingxusandra-gif |
 | `horizontal/appearance` | 一个 Home 的外观选择与最近使用语言 | `home.db` 的 `appearance_selection`（精确选择与个人同步日志，最后写入为准）；正式外观可选同步；`config/ui-locale.json` 给没有页面的工作。定义由 Design System 发布，动作合同在 `platform/ui` | `slice` | [第 16 批 B1](../specs/font-and-skin-system/bc-runtime-contract.md) | 横向服务：@yijunw0212 |
@@ -202,7 +202,7 @@ Goal 是 Goals 插件拥有的一项事实（§7 `plugins/native/goals`；原 `m
 2. Module owner、公开 Contract 或依赖方向变化，必须有明确决策，不能在代码搬迁中顺手改变。
 3. 每个包的成熟度或目标能力变化，同时更新对应 Module/Service 文档与本矩阵的状态；成熟度只写第 2 节四个词之一。
 4. 标为 `slice` 或 `experimental` 的包不得被 UI、CLI、MCP 或 Plugin Runtime 宣称为已交付的正式功能。
-5. 旧 owner 从登记表与本矩阵退场（删行或并入别的包）前，先确认 caller 清零、行为兼容、数据迁移和回滚证据齐全；本矩阵不保留过渡词。
+5. 旧 owner 从登记表与本矩阵退场（删行或并入别的包）前，先确认 caller 清零且每次改动可构建、可测试（`1.0.0` 前零兼容、零数据迁移，不设兼容 Facade；`1.0.0` 后演进归 `REL-4`）；本矩阵不保留过渡词。
 6. 第 3 至 7 节各表的「归属」列（角色与评审账号）和 `.github/CODEOWNERS` 由 `scripts/package-owners.mjs` 的规则生成，不手改。新增、删除、改名 package 或换负责人后，改规则并运行 `node scripts/package-owners.mjs --write`；`pnpm boundary:check` 检查每个工作区包恰有一行、「归属」列与规则一致、CODEOWNERS 与规则一致。未建包的行（`absent`）归属写 `—`。「包成熟度」列由 `scripts/workspace-packages.mjs` 写、同一个检查逐行核对：真实包必须等于登记表的值，没有 workspace 包的目标路径行必须是 `absent`（`absent` 行不参与构建）。CODEOWNERS 只请求评审，不改分支保护（`specs/archive/repository-anti-corruption/spec.md` §1，2026-10-02、10-07；成熟度词表 2026-10-25，W5-15）。
 
 ## Skill 包、目录和范围设置

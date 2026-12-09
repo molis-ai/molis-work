@@ -57,6 +57,15 @@ test("RAC-914 S-47: the shell names the plugin from the frame; a page that claim
   assert.equal(unpressed.sent.length, 1, "the opaque plugin still cannot send a reply through the bridge");
 });
 
+test("host-07 P1-10: pagePresentation delivers a >100K assistant-message payload intact instead of silently dropping it", () => {
+  const { sent, post } = shell(true);
+  const largeText = "A".repeat(150_000);
+  post({ ...asked({ surface: "pages" }), purpose: "delegate", text: largeText });
+  assert.equal(sent.length, 1, "150K assistant-message must reach window event listeners");
+  assert.equal(sent[0]!.text, largeText);
+  assert.equal(sent[0]!.source!.plugin_id, PAGES);
+});
+
 interface Step { title: string; dataset: Record<string, string>; children: unknown[]; remove(): void; click(): void; append(...nodes: unknown[]): void; addEventListener(name: string, fn: () => void): void }
 /** The Assistant's row with a bare DOM: a page's suggestion is its one step; pressing it goes to `reply` or `take`, as the island binds them. */
 const row = () => {
@@ -203,8 +212,8 @@ test("RAC-916-L1 RAC-916-L2 RAC-916-L3: final detail at the bridge cap passes; o
     if (extra === 0) {
       assert.equal(JSON.stringify(side.raw[0]).length, 100000);
       assert.equal(side.framed.sent.length, 1, "the actual bridge accepts exactly its cap");
-      const rejected = shell(false);rejected.post({ ...side.raw[0], text: String(side.raw[0]!.text) + "x" });
-      assert.equal(rejected.sent.length, 0, "the actual bridge rejects 100001");
+      const forwarded = shell(false);forwarded.post({ ...side.raw[0], text: String(side.raw[0]!.text) + "x" });
+      assert.equal(forwarded.sent.length, 1, "P1-10 host-07: bridge delivers >100K payloads instead of silently dropping them");
     } else {
       assert.deepEqual([side.raw.length, side.framed.sent.length, side.assistant.steps.length], [0, 0, 0]);
       assert.equal(side.node("error").textContent, "评论已保存，还没有交给助理。请先保存文档，或取消附带草稿后再试。");

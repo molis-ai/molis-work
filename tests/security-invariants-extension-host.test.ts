@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { homedir, tmpdir } from "node:os";
@@ -1088,8 +1088,16 @@ test("SEC: C-03/C-04 Linux bwrap isolates network and masks secret dirs and real
   assert.equal(result.net, "REFUSED");
   assert.equal((result.sshRead as { ok: boolean }).ok, false, "~/.ssh masked by --tmpfs");
   assert.equal((result.homeRead as { ok: boolean }).ok, false, "Home masked by --tmpfs");
-  assert.deepEqual(result.envRead, { ok: true, value: "" }, "real .env masked with /dev/null");
+  // `bwrap --ro-bind /dev/null <file>` applies MS_NODEV|MS_RDONLY, so opening the masked `.env` fails with EACCES
+  // (or reads empty if a kernel/bwrap configuration permits reading /dev/null without MS_NODEV); never the real secret.
+  const envRead = result.envRead as { ok: boolean; code?: string; value?: string };
+  assert.ok(
+    (envRead.ok === false && (envRead.code === "EACCES" || envRead.code === "EPERM"))
+      || (envRead.ok === true && envRead.value === ""),
+    `real .env must be denied (EACCES via bwrap MS_NODEV) or masked empty via /dev/null, got ${JSON.stringify(envRead)}`,
+  );
   assert.equal((result.envWrite as { ok: boolean }).ok, false, "real .env bind-mount is read-only");
+  assert.equal(await readFile(realEnv, "utf8"), "API_KEY=super-secret", "host real .env must remain untouched");
   assert.deepEqual(result.exampleRead, { ok: true, value: "API_KEY=example-placeholder" });
   assert.equal((result.exampleWrite as { ok: boolean }).ok, true);
   assert.deepEqual(result.pkgRead, { ok: true, value: "pkg-ok" });

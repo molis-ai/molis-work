@@ -1,6 +1,6 @@
 # Plugin UI Views (`srcdoc` Frame Contract)
 
-Read `skills/molis-design-ui/SKILL.md` for visual tokens, typography, alignment, and component craft.
+Read the root `DESIGN.md` for visual tokens, typography, alignment, and component craft.
 
 ## Frame & Interaction Rules
 

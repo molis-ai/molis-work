@@ -11,14 +11,14 @@ import { readResearchLibrary } from "@molis-ai/molis-work-integration-catalog";
 import { generatePagesFromMaterials, ownPagesStores, type PagesStore } from "@molis-ai/molis-work-plugin-pages";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
-import { checkedFeedInformationPlan, createFeedContentHandlers, createFeedInformationPlanHandler, feedContentActions, feedInformationPlanContext, feedInformationPlanData, FEED_PLAN_DRAFT_TARGET, FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
+import { checkedFeedInformationPlan, createFeedContentHandlers, createFeedInformationPlanHandler, feedContentActions, feedInformationPlanContext, feedInformationPlanData, feedItemContext, FEED_PLAN_DRAFT_TARGET, FEED_PLUGIN_ID } from "@molis-ai/molis-work-plugin-feed";
 import { inboxActions } from "@molis-ai/molis-work-plugin-inbox";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import type { PagesGenerationRecord } from "@molis-ai/molis-work-plugin-pages/contract";
 import { hostCompleteText } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_ISLAND_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-island.js";
-import { registration as inboxRegistration } from "@molis-ai/molis-work-plugin-inbox/registration";
+import { workbench as inboxWorkbench } from "@molis-ai/molis-work-plugin-inbox/registration";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack } from "./fixtures/page-text.js";
@@ -137,7 +137,7 @@ test("Host uses configured model transport and never fabricates text on failure"
   await assert.rejects(failed!("input"), /模型返回 500/);
   assert.equal(hostCompleteText({ env: {} }), undefined);
   new Function("return " + ASSISTANT_ISLAND_FACTORY_SCRIPT);
-  assert.equal(typeof new Function("return (" + inboxRegistration.workbench!.clientFactory! + ")")(), "function", "the registered Inbox owner factory parses");
+  assert.equal(typeof new Function("return (" + inboxWorkbench.clientFactory! + ")")(), "function", "the registered Inbox owner factory parses");
 });
 
 test("Multi-material document retains every source and a project-scoped return link", async () => {
@@ -234,6 +234,27 @@ test("a workflow receive into Feed judges what its own ingest queued, never anot
   } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
 
+test("decision 91: what another plugin hands Feed is stored whole, its Inbox entry names the rule by its whole name, and a Goal reads all of it", () => {
+  const directory = mkdtempSync(join(tmpdir(), "feed-whole-text-"));
+  const databasePath = join(directory, "project.db"); seedDemoBoard(databasePath);
+  const store = new LocalProjectDatabase(databasePath);
+  const feed = createLocalFeedApplication(store.db);
+  try {
+    const source = createLocalFeedSourceService(store.db, DEMO_PROJECT_ID).register({ kind: "research_library", repository: "fixture/whole", research_source: "whole" }).source;
+    // Far beyond the old 300 / 2,000 caps, with emoji and more than one line; only the two ends are trimmed.
+    const title = "交来的 " + "😀".repeat(2000) + "\n第二行", summary = "摘要 " + "尾".repeat(20_000) + "\n  第二行 😀", body = "正文 " + "文".repeat(50_000);
+    const ruleName = "规则 " + "名".repeat(3000) + " 😀";
+    feed.outRules.create(DEMO_PROJECT_ID, { name: ruleName, match: { contains: "交来的" }, admission: "inbox" });
+    const item = feed.ingestItem({ source, externalId: "whole", title: `  ${title}  `, summary: `${summary}  `, body, occurredAt: new Date().toISOString(), attention: false }).item;
+    const stored = feed.getFeedItem(DEMO_PROJECT_ID, item.item_id);
+    assert.ok(stored.title === title && stored.summary === summary && stored.body === body, "title, summary and body are stored whole");
+    const entry = feed.listInboxEntries(DEMO_PROJECT_ID).find(candidate => candidate.subject_id === item.item_id);
+    assert.ok(entry && entry.detail.rule_name === ruleName, "the Inbox entry names the whole rule name");
+    const context = feedItemContext(stored);
+    assert.ok(context.includes(`标题：${title}`) && context.includes(`摘要：${summary}`) && context.includes(`正文：\n${body}`), "a Goal's context carries the whole item");
+  } finally { store.close(); rmSync(directory, { recursive: true, force: true }); }
+});
+
 // 113-6 ③ C5 (replaces RAC-2186 / RAC-2275, which capped a generated document at 100,000 characters): the document the model wrote is
 // kept however long it is; only an empty answer has nothing to keep.
 test("C5 a generated document is kept however long it is; only an empty answer is refused", async () => {
@@ -247,20 +268,20 @@ test("C5 a generated document is kept however long it is; only an empty answer i
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 });
 
-test("RAC-2409: the information planner cuts feed titles and source names to 200 whole characters before the prompt is built", () => {
-  // Neither a feed title nor a source name has a length limit of its own (Feed keeps the title as it arrived), so the planner caps both
-  // in whole characters, as it already caps a summary at 1,000: a cut never keeps half of a two-unit character.
-  const title = "😀".repeat(250), sourceName = "😀".repeat(250);
+test("RAC-2409: the information planner sends feed titles, summaries, source names and the person's request whole to the model", () => {
+  // Decision 91: what the model reads is the whole text (secrets redacted, C-02); nothing is cut to fit, the model has no limit of its own here.
+  const title = "😀".repeat(5000) + "\n第二行", sourceName = "来源 " + "😀".repeat(3000), summary = "摘要 " + "尾".repeat(20_000) + "\n  第二行";
+  const request = "整理  一下\n" + "请".repeat(10_000);
   const context = feedInformationPlanContext({ sources: [{ source_id: "s1", name: sourceName, enabled: true }],
-    items: [{ item_id: "i1", source_id: "s1", title, summary: "摘要" }],
-    attention_entries: [{ entry_id: "e1", subject_type: "feed_item", subject_id: "i1", status: "open" }], titleOf: () => undefined }, "project-a", { prompt: "整理" });
-  const shown = feedInformationPlanData(context, "整理");
+    items: [{ item_id: "i1", source_id: "s1", title, summary }],
+    attention_entries: [{ entry_id: "e1", subject_type: "feed_item", subject_id: "i1", status: "open" }], titleOf: () => undefined }, "project-a", { prompt: request });
+  const shown = feedInformationPlanData(context, request);
   const fenced = extractFencedMaterials(shown);
   assert.ok(fenced, "feed information plan data fences untrusted Feed/Inbox context");
-  assert.ok(shown.endsWith("\n\n用户请求：整理"), "the person's request follows the fenced context");
-  const data = fenced.data as { sources: { name: string }[]; items: { title: string }[]; inbox: { title: string }[] };
-  assert.deepEqual([data.items[0]!.title, data.inbox[0]!.title, data.sources[0]!.name], ["😀".repeat(200), "😀".repeat(200), "😀".repeat(200)],
-    "the prompt carries 200 whole characters of the feed title, the inbox entry's feed title and the source name, not 250");
+  assert.ok(shown.endsWith("\n\n用户请求：" + request), "the person's whole request follows the fenced context");
+  const data = fenced.data as { sources: { name: string }[]; items: { title: string; summary: string }[]; inbox: { title: string }[] };
+  assert.ok(data.items[0]!.title === title && data.inbox[0]!.title === title && data.sources[0]!.name === sourceName && data.items[0]!.summary === summary,
+    "the prompt carries the whole feed title, the inbox entry's feed title, the source name and the summary");
   assert.deepEqual(checkedFeedInformationPlan({ message: "ok", action: null }, context).context, { project_id: "project-a", items: 1, inbox: 1 });
 });
 

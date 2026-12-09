@@ -9,7 +9,7 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { createFormPlugin } from "@molis-ai/molis-work-plugin-form";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { MemoryPluginConsentLedger, installIdentity } from "@molis-ai/molis-work-plugin-runtime";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
@@ -17,7 +17,7 @@ import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 // A plugin's own library in each partition (`databases.partition`, batch 107) lives in the project's directory: the project's deletion
 // removes the file there and runs none of the plugin's code.
 
-const catalog: readonly PluginRegistration[] = PLATFORM_PLUGIN_REGISTRATIONS;
+const catalog: readonly BuiltinPluginEntry[] = PLATFORM_PLUGIN_REGISTRATIONS;
 
 function withHome(t: TestContext): string {
   const directory = mkdtempSync(join(tmpdir(), "partition-library-deletion-"));

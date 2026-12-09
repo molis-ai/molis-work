@@ -120,7 +120,7 @@ export function mountWorkItemContents(host: WorkItemContentsHost) {
         + `<p>${e(uiText.text("workbench.mainline.hold-dialog-desc"))}</p>`
         + `<div class="ml-hold-list" data-hold-list>${rows || `<p class="side-ic-empty">${e(uiText.text("workbench.mainline.empty-title"))}</p>`}</div>`
         + `<form class="ml-hold-create" data-hold-create>`
-        + `<input class="mw-input ml-create-input" type="text" data-hold-new-name maxlength="200" placeholder="${e(uiText.text("workbench.mainline.hold-new-placeholder"))}">`
+        + `<input class="mw-input ml-create-input" type="text" data-hold-new-name placeholder="${e(uiText.text("workbench.mainline.hold-new-placeholder"))}">`
         + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.hold-new-button"), attrs: { type: "submit", "data-hold-create-submit": "" } })
         + `</form>`
         + `<div class="ml-hold-foot">${renderButton({ variant: "secondary", size: "sm", label: uiText.text("common.control.close"), attrs: { "data-hold-close": "" } })}</div></div>`;

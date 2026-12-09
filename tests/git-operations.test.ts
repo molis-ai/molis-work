@@ -53,6 +53,23 @@ test("APR-08: a Git branch checks the original approval after asynchronous repos
   assert.equal(await readFile(path.join(root, "note"), "utf8"), "original\n");
 });
 
+test("decision 91: a commit message goes to Git as written, however long; only its edges are trimmed", async t => {
+  const root = await realpath(await mkdtemp(path.join(tmpdir(), "git-message-")));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const git = (...args: string[]) => exec("git", args, { cwd: root, maxBuffer: 16 * 1024 * 1024 });
+  await git("init", "-q", "-b", "main"); await git("config", "user.name", "Fixture"); await git("config", "user.email", "fixture@example.invalid");
+  await writeFile(path.join(root, "note"), "one\n"); await git("add", "note"); await git("commit", "-qm", "base");
+  await writeFile(path.join(root, "note"), "two\n"); await git("add", "note");
+  const workspace = { workspace_id: "w", canonical_path: root, realpath_verified: true } as ProjectWorkspaceRef;
+  const message = "标题 🟢 a*b_c\r\n\r\n\r\n# 不是注释  \r\n" + "长🟢".repeat(4000);
+  const commit = await prepareGitOperation(workspace, (await readGitSummary(workspace)).revision, { action: "commit", message: "\n  " + message + "  \n" });
+  assert.equal(valueOf(commit.fields.find(field => labelOf(field) === "提交说明")!), message, "the review shows the message as written");
+  await commit.execute();
+  // Git's own default cleanup (`commit -F -`, the one form the Host lets through) still tidies trailing spaces and blank lines.
+  const body = (await git("log", "-1", "--format=%B")).stdout;
+  assert.ok(body.startsWith("标题 🟢 a*b_c") && body.includes("# 不是注释") && body.includes("长🟢".repeat(4000)), "every line of the message is in the commit");
+});
+
 test("commit, branch, push and PR run only as reviewed, against the repository as it was when prepared", { timeout: 60_000 }, async () => {
   const home = await realpath(await mkdtemp(path.join(tmpdir(), "git-operations-"))), root = path.join(home, "repo"), bare = path.join(home, "remote.git"), bin = path.join(home, "bin");
   await mkdir(root); await mkdir(bin);

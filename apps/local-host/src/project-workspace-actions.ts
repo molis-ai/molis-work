@@ -86,8 +86,9 @@ export const PROJECT_WORKSPACE_DEFINITIONS: readonly ActionDefinition[] = [...Ob
 /**
  * A project's folders (batch 113 D-10): `projects.directories.get@1` and its changes. These are project settings, not a Plugin's: they stay
  * whichever Plugins the project enables, and change only the catalog's rows and the folder's 「只读 / 可读写」 switch, never a folder. Each
- * change is committed from the revision the person read, after the call's authority is checked again (`beforeEffect`, inside the catalog
- * commit); a switch is then stored in the Home's unified permission service (`writeDirectoryAccess`), the only place it is kept.
+ * change is committed after the call's authority is checked again (`beforeEffect`, inside the catalog commit; optional `expected_revision` is
+ * informational and single-user local writes do not block on stale revision); a switch is then stored in the Home's unified permission service
+ * (`writeDirectoryAccess`), the only place it is kept.
  */
 export function projectWorkspaceActionProvider(projectId: string, catalogOwner: ProjectCatalogOwner, announce: WorkspaceSettingsAnnouncer,
   materials: ProjectMaterialPorts,
@@ -111,11 +112,6 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
       await caller.beforeEffect();
       const committed = await withCatalog(caller, catalog => catalog.commit(() => {
         const current = catalog.projectDirectories(projectId);
-        // Protected human confirmation switches (`set_access`, `set_instructions`, SYS-15-U9) honor `expected_revision` so a stale dialog
-        // confirmed after another window changed folders is refused (`actions.conflict`).
-        if ((asked.kind === "set_access" || asked.kind === "set_instructions") && expectedRevision !== undefined && current.revision !== expectedRevision) {
-          throw new ActionError("actions.conflict", "项目目录已经变了，请刷新后再改");
-        }
         return { before: current, after: catalog.changeDirectories({ project_id: projectId, actor_id: caller.actor_id, change: asked, expected_revision: expectedRevision }) };
       }, () => caller.beforeEffect()));
       let after = committed.after;

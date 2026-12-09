@@ -84,4 +84,4 @@ Shelf 和结果面板使用 Host 注入的 UI 生命周期。卸载释放全局�
 
 这些客户端边界的回归在 `tests/shelf-client-boundaries.e2e.test.ts`，正式搜索与剪贴板隐私断言在 `tests/system-search-host.test.ts`；依次用 `node scripts/run-tests.mjs` 运行相应文件，浏览器批次需排时段。
 
-文字编辑为 `shelf.items.edit`，强制携带 `shelf.items.read` 的 `content_hash` 作为 `expected_content_hash`；对应 MCP 名为 `molis_work_v1_action_shelf.items.edit`（无版本后缀）。网页编辑从同一次原文件响应的 ETag 取得完整字节指纹，并只在成功保存后更新；冲突保留输入，不重读新指纹强行覆盖。文件读取和项目材料预览的现有合同不变。
+文字编辑为 `shelf.items.edit`，对应 MCP 名为 `molis_work_v1_action_shelf.items.edit`（无版本后缀）。`expected_content_hash` 为可选观察信息，单人本机编辑按最新状态直接保存并保留旧版本不可变文件；存储/云同步多端真并发仍受 `S-139` / `C-12` 原子 `compareAndSet` 保护。文件读取和项目材料预览的现有合同不变。

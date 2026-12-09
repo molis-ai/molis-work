@@ -15,6 +15,7 @@ import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
 import { AssistantService } from "@molis-ai/molis-work-app-local-host";
 import { assistantAuthority } from "@molis-ai/molis-work-app-local-host";
 import { roundParts } from "./fixtures/round-parts.js";
+import { endingReviewReply } from "./fixtures/ending-review.js";
 import { pagePack } from "./fixtures/page-text.js";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -81,7 +82,11 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
   const requests: any[] = [];
   let turn = 0;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
-    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
+    const raw = typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array);
+    // A round that only suggested is reviewed once (D-61 / D18): the review is answered "nothing found" and spends no scripted turn.
+    const review = endingReviewReply(raw);
+    if (review !== undefined) return reply(undefined, review);
+    const body = JSON.parse(raw);
     requests.push(body);
     return (script[turn++] ?? (() => reply()))(body);
   });

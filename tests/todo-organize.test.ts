@@ -46,12 +46,12 @@ function fixture(t: { after(fn: () => void): void }, model: Model | null, invali
 const exampleAnswer = (existing?: { id: string; relation: string; changes?: Record<string, unknown> }) => JSON.stringify({
   candidates: [
     { ref: "c1", kind: "request", title: "发送新版方案", why: "张总要求周五前收到", owner: { who: "你", stated: true },
-      due: { date: "2026-10-02", time: null, phrase: "周五前" }, suggested_date: null, topic: "Q4 方案",
+      due: { date: "2026-10-02", time: null, phrase: "周五前", when: { kind: "weekday", weekday: 5, time: null } }, suggested_date: null, topic: "Q4 方案",
       evidence: [{ material: 1, excerpt: "请周五前发新版方案" }], uncertain: ["发给谁没写，推测是张总"], depends_on: ["c2"], existing: existing ?? null },
     { ref: "c2", kind: "waiting", title: "等待小李确认预算", why: "预算要小李确认", owner: { who: "小李", stated: true }, due: { date: null, time: null, phrase: null },
       waiting: { who: "小李", what: "确认预算" }, evidence: [{ material: 1, excerpt: "预算等小李确认" }], uncertain: [], depends_on: [] },
     { ref: "c3", kind: "suggestion", title: "今天催小李确认预算", why: "预算确认影响周五交付", owner: { who: "你", stated: false },
-      due: { date: "2026-09-28", time: null, phrase: "今天" }, evidence: [{ material: 1, excerpt: "预算等小李确认" }], uncertain: [], depends_on: [] },
+      due: { date: "2026-09-28", time: null, phrase: "今天", when: { kind: "days", offset: 0, time: null } }, evidence: [{ material: 1, excerpt: "预算等小李确认" }], uncertain: [], depends_on: [] },
     { ref: "c4", kind: "request", title: "准备季度汇报", why: "编的", owner: { who: "你", stated: true }, due: { date: null, time: null, phrase: null },
       evidence: [{ material: 1, excerpt: "请在月底前准备季度汇报材料" }], uncertain: [], depends_on: [] },
   ],
@@ -68,7 +68,7 @@ test("W2-18-TODO-DATE-01: new and existing todos use the same literal date and t
     if (mode === "protected" || mode === "accepted") await f.me.invoke(todoActions.update, { id: before!.id, due_date: "2026-10-06", due_time: "19:00" });
     const material = { title: "工程约定", text: "请在10月2日上午10点发送方案。", received_at: "2026-09-28T09:00:00+08:00" };
     answer = JSON.stringify({ candidates: [{ ref: "literal", kind: "request", title: "发送方案", owner: { who: "你", stated: true },
-      due: { date: "2030-01-01", time: "22:00", phrase: "10月2日上午10点" }, evidence: [{ material: 1, excerpt: material.text }],
+      due: { date: "2030-01-01", time: "22:00", phrase: "10月2日上午10点", when: { kind: "date", year: null, month: 10, day: 2, time: "10:00" } }, evidence: [{ material: 1, excerpt: material.text }],
       existing: before ? { id: before.id, relation: "update", changes: { due_date: "2031-01-01", due_time: "23:00" } } : null }] });
     const { batch } = await f.me.invoke(organize.extract, { materials: [material] });
     const candidate = batch.candidates[0]!;
@@ -98,7 +98,7 @@ test("W2-18-TODO-DATE-01: a date-only phrase adds no invented clock time; unprot
     const existing = (await f.agent.invoke(todoActions.create, { title: "发送方案", due_date: "2026-10-05", due_time: "18:00" })).item;
     if (protect) await f.me.invoke(todoActions.update, { id: existing.id, due_time: "19:00" });
     answer = JSON.stringify({ candidates: [{ ref: "date-only", kind: "request", title: "发送方案", owner: { who: "你", stated: true },
-      due: { date: "2030-01-01", time: "22:00", phrase: "10月2日" }, evidence: [{ material: 1, excerpt: "请10月2日发方案" }],
+      due: { date: "2030-01-01", time: "22:00", phrase: "10月2日", when: { kind: "date", year: null, month: 10, day: 2, time: null } }, evidence: [{ material: 1, excerpt: "请10月2日发方案" }],
       existing: { id: existing.id, relation: "update", changes: { due_date: "2031-01-01", due_time: "23:00" } } }] });
     const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "日期约定", text: "请10月2日发方案", received_at: "2026-09-28T09:00:00+08:00" }] });
     const candidate = batch.candidates[0]!;
@@ -118,7 +118,7 @@ test("W2-18-TODO-DATE-01: missing or ambiguous date evidence cannot overwrite an
     const existing = (await f.agent.invoke(todoActions.create, { title: "发送方案", due_date: "2026-10-05", due_time: "18:00" })).item;
     const text = phrase === "模型编造的日期" ? "请发送方案" : `请${phrase}发送方案`;
     answer = JSON.stringify({ candidates: [{ ref: "uncertain", kind: "request", title: "发送方案", owner: { who: "你", stated: true },
-      due: { date: "2030-01-01", time: "22:00", phrase }, evidence: [{ material: 1, excerpt: text }],
+      due: { date: "2030-01-01", time: "22:00", phrase, when: phrase === "周五前" ? { kind: "weekday", weekday: 5, time: null } : null }, evidence: [{ material: 1, excerpt: text }],
       existing: { id: existing.id, relation: "same", changes: { due_date: "2031-01-01", due_time: "23:00" } } }] });
     const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "待核对日期", text, received_at: null }] });
     const candidate = batch.candidates[0]!;
@@ -356,17 +356,30 @@ test("a reply with fences, notes or reasoning around the JSON still yields the o
   assert.throws(() => organizeJson("没有 JSON"), /不是有效 JSON/);
 });
 
-test("date phrases are read against when the material was written, not by the model's arithmetic; real ambiguity is kept as a suggestion", async () => {
-  const { readDatePhrase } = await import("@molis-ai/molis-work-plugin-todo");
+test("the model's reading of a date phrase is counted against when the material was written; its ambiguity note is kept as a suggestion", async () => {
+  const { readDueWhen, todoDateExpression } = await import("@molis-ai/molis-work-plugin-todo");
+  const when = (value: Record<string, unknown>) => todoDateExpression({ time: null, ambiguity: null, ...value })!;
   const monday = new Date(2026, 8, 28, 9, 12).toISOString(), sunday = new Date(2026, 8, 27, 16, 0).toISOString();
-  assert.deepEqual(readDatePhrase("周四上午10点", monday, "2026-09-28"), { date: "2026-10-01", time: "10:00", ambiguous: null });
-  assert.deepEqual(readDatePhrase("今天下班前", monday, "2026-09-28"), { date: "2026-09-28", time: null, ambiguous: null });
-  assert.equal(readDatePhrase("今天下班前", "2026-09-28T10:05:00+08:00", "2026-09-28")?.date, "2026-09-28", "按写信人的当地日期读，不换算到本机时区");
-  assert.equal(readDatePhrase("周一", monday, "2026-09-28")?.date, "2026-10-05", "周一说“周一”指下周一");
-  assert.match(readDatePhrase("下周一前", sunday, "2026-09-28")!.ambiguous!, /周日说的/u);
-  assert.match(readDatePhrase("周五前", null, "2026-09-28")!.ambiguous!, /材料没有写时间/u);
-  assert.deepEqual(readDatePhrase("10月2日", null, "2026-09-28"), { date: "2026-10-02", time: null, ambiguous: null });
-  assert.equal(readDatePhrase("下次会前", monday, "2026-09-28"), null);
+  assert.deepEqual(readDueWhen("周四上午10点", when({ kind: "weekday", weekday: 4, time: "10:00" }), monday, "2026-09-28"), { date: "2026-10-01", time: "10:00", ambiguous: null });
+  assert.deepEqual(readDueWhen("today before I leave", when({ kind: "days", offset: 0 }), monday, "2026-09-28"), { date: "2026-09-28", time: null, ambiguous: null });
+  assert.equal(readDueWhen("今天下班前", when({ kind: "days", offset: 0 }), "2026-09-28T10:05:00+08:00", "2026-09-28")?.date, "2026-09-28", "按写信人的当地日期读，不换算到本机时区");
+  // "下周一" said on a Sunday: the model says which day it described and what else it could be; that note decides, not a word list.
+  const nextMonday = readDueWhen("来週の月曜まで", when({ kind: "week", offset: 1, weekday: 1, ambiguity: "Could also mean 10/5." }), sunday, "2026-09-28")!;
+  assert.deepEqual([nextMonday.date, nextMonday.ambiguous], ["2026-09-28", "Could also mean 10/5."]);
+  assert.equal(readDueWhen("下周一前", when({ kind: "week", offset: 1, weekday: 1 }), sunday, "2026-09-28")!.ambiguous, null, "no note from the model, no ambiguity invented");
+  assert.ok(readDueWhen("周五前", when({ kind: "weekday", weekday: 5 }), null, "2026-09-28")!.ambiguous, "a relative day with no material time to count from is not a due date");
+  assert.deepEqual(readDueWhen("10月2日", when({ kind: "date", year: null, month: 10, day: 2 }), null, "2026-09-28"), { date: "2026-10-02", time: null, ambiguous: null });
+  assert.equal(readDueWhen("2月30日", when({ kind: "date", year: null, month: 2, day: 30 }), monday, "2026-09-28"), null);
+});
+
+test("a due phrase the model reads with two fair meanings becomes a suggestion with the model's note, in its own words", async t => {
+  const f = fixture(t, () => JSON.stringify({ candidates: [{ ref: "c1", kind: "request", title: "Send the deck", owner: { who: "你", stated: true },
+    due: { date: "2026-09-28", phrase: "by next Monday", when: { kind: "week", offset: 1, weekday: 1, time: null }, ambiguity: "Written on a Sunday: may mean Sep 28 or Oct 5." },
+    evidence: [{ material: 1, excerpt: "Please send the deck by next Monday." }] }] }));
+  const { batch } = await f.me.invoke(organize.extract, { materials: [{ title: "Mail", text: "Please send the deck by next Monday.", received_at: "2026-09-27T16:00:00+08:00" }] });
+  const candidate = batch.candidates[0]!;
+  assert.deepEqual([candidate.due_date, candidate.suggested_date], [null, "2026-09-28"]);
+  assert.ok(candidate.uncertain.includes("Written on a Sunday: may mean Sep 28 or Oct 5."));
 });
 
 test("a stated due date that differs from an existing todo is an update, or a conflict when the person set that date, even if the model says same", async t => {
@@ -376,8 +389,8 @@ test("a stated due date that differs from an existing todo is an update, or a co
   await f.me.invoke(todoActions.update, { id: mine.id, due_date: "2026-10-06" });
   const theirs = (await f.agent.invoke(todoActions.create, { title: "等待小李确认预算", due_date: "2026-10-09" })).item;
   answer = JSON.stringify({ candidates: [
-    { ref: "c1", kind: "request", title: "发送新版方案", owner: { who: "你", stated: true }, due: { date: "2026-10-02", phrase: "周五前" }, evidence: [{ material: 1, excerpt: "请周五前发新版方案" }], existing: { id: mine.id, relation: "same" } },
-    { ref: "c2", kind: "waiting", title: "等待小李确认预算", owner: { who: "小李", stated: true }, due: { date: "2026-10-02", phrase: "周五前" }, evidence: [{ material: 1, excerpt: "预算等小李确认" }], existing: { id: theirs.id, relation: "same" } },
+    { ref: "c1", kind: "request", title: "发送新版方案", owner: { who: "你", stated: true }, due: { date: "2026-10-02", phrase: "周五前", when: { kind: "weekday", weekday: 5, time: null } }, evidence: [{ material: 1, excerpt: "请周五前发新版方案" }], existing: { id: mine.id, relation: "same" } },
+    { ref: "c2", kind: "waiting", title: "等待小李确认预算", owner: { who: "小李", stated: true }, due: { date: "2026-10-02", phrase: "周五前", when: { kind: "weekday", weekday: 5, time: null } }, evidence: [{ material: 1, excerpt: "预算等小李确认" }], existing: { id: theirs.id, relation: "same" } },
   ] });
   const { batch } = await f.me.invoke(organize.extract, { materials: [MAIL] });
   assert.deepEqual(batch.candidates.map(candidate => [candidate.existing?.relation, candidate.existing?.changes, candidate.existing?.protected]), [
@@ -392,7 +405,7 @@ test("two candidates about the same existing todo become one: the one that says 
   const mine = (await f.me.invoke(todoActions.create, { title: "发送新版方案", due_date: "2026-10-05" })).item;
   answer = JSON.stringify({ candidates: [
     { ref: "c1", kind: "suggestion", title: "把发送新版方案的截止日期改到周五", owner: { who: "你", stated: false }, due: { date: null, phrase: null }, evidence: [{ material: 1, excerpt: "请周五前发新版方案" }], existing: { id: mine.id, relation: "same" } },
-    { ref: "c2", kind: "request", title: "发送新版方案", owner: { who: "你", stated: true }, due: { date: "2026-10-02", phrase: "周五前" }, evidence: [{ material: 1, excerpt: "预算等小李确认" }], existing: { id: mine.id, relation: "update", changes: { due_date: "2026-10-02" } } },
+    { ref: "c2", kind: "request", title: "发送新版方案", owner: { who: "你", stated: true }, due: { date: "2026-10-02", phrase: "周五前", when: { kind: "weekday", weekday: 5, time: null } }, evidence: [{ material: 1, excerpt: "预算等小李确认" }], existing: { id: mine.id, relation: "update", changes: { due_date: "2026-10-02" } } },
     { ref: "c3", kind: "waiting", title: "等待小李确认预算", owner: { who: "小李", stated: true }, due: { date: null, phrase: null }, evidence: [{ material: 1, excerpt: "预算等小李确认" }], depends_on: ["c1"] },
   ] });
   const { batch } = await f.me.invoke(organize.extract, { materials: [MAIL] });

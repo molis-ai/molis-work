@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { quotedFrom, sameWords, theirWords } from "@molis-ai/molis-work-service-memory";
+import { quotedFrom, sameWords, theirMessage, theirWords } from "@molis-ai/molis-work-service-memory";
 
 const said = (text: string, ...messages: string[]) => theirWords(text, messages) !== null;
 
@@ -213,17 +213,14 @@ test("a quote is a real stretch of what they said only when it is a whole messag
   assert.equal(said("自动删除旧文件", message), false);
 });
 
-test("a leading 记住 / remember that is the request to keep it, not what is kept: it is left off before comparing and off what comes back; the same words later in a message still count", () => {
-  assert.equal(theirWords("周报先写风险", ["记住：周报先写风险"]), "周报先写风险");
-  assert.equal(theirWords("周报先写风险", ["请记住，周报先写风险。"]), "周报先写风险。");
-  assert.equal(theirWords("周报先写风险", ["帮我记住周报先写风险"]), "周报先写风险");
-  assert.equal(theirWords("Reply in Chinese", ["Remember that reply in Chinese"]), "reply in Chinese");
-  assert.equal(theirWords("reply in Chinese", ["remember: Reply in Chinese"]), "Reply in Chinese");
-  // The text may carry the opening too: what is kept is still the message without it.
-  assert.equal(theirWords("记住：周报先写风险", ["记住：周报先写风险"]), "周报先写风险");
-  // Only one opening, and only at the very start: in the middle it is part of what they said, and words around it still count.
-  assert.equal(theirWords("周报先写风险", ["以后记住周报先写风险"]), null);
-  assert.equal(theirWords("周报先写风险", ["周报先写风险，记住"]), null);
-  assert.equal(theirWords("了吗", ["记住了吗"]), null, "记住了 is no request to keep anything");
-  assert.equal(theirWords("ing things", ["Remembering things"]), null, "a longer word is no opening");
+test("however they asked to keep it, the request is part of their message: the whole message comes back, and the strict check never takes a cut of it for their words", () => {
+  for (const [text, message] of [["我用 pnpm", "记住：我用 pnpm"], ["PR 标题用英文", "帮我记一下：PR 标题用英文"], ["I use pnpm", "remember that I use pnpm"],
+    ["PR は小さく保つ", "覚えて：PR は小さく保つ"], ["周报先写风险", "周报先写风险，记住"]]) {
+    assert.equal(theirMessage(text, [message]), message, message);
+    assert.equal(theirWords(text, [message]), null, `${message}: a cut of it is not their whole words`);
+  }
+  assert.equal(theirWords("记住：我用 pnpm", ["记住：我用 pnpm"]), "记住：我用 pnpm");
+  // Words that are not in the message are not found, whatever surrounds them.
+  assert.equal(theirMessage("I prefer pnpm", ["remember that I use pnpm"]), null);
+  assert.equal(theirMessage("了吗", ["记住了吗"]), "记住了吗", "found, so the message whole is what would be kept; whether to keep it is the model's call");
 });

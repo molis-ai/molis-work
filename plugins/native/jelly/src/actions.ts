@@ -24,8 +24,6 @@ const restoreUndo = { capability_id: "jelly.restore", input: { rows: "restore" }
 const read = { read_revision: s.revision } as const;
 /** Where a save names its target and the revision it read: what an evaluation checks the write against. */
 const readSubject = { input_subject: { id: "id", expected_revision: "read_revision" } } as const;
-const titleText = { type: "string", maxLength: 500 } as const;
-const bodyText = { type: "string", maxLength: 200_000 } as const;
 const nameText = { type: "string", minLength: 1, maxLength: 100, pattern: "\\S" } as const;
 const changed = (key: "item" | "series" | "note") => ({ result_subject: { id: `${key}.id`, revision: `${key}.revision` } });
 /** A modified row may be deleted and recreated at the same revision. Keep its precise after-image compact in the undo receipt. */
@@ -75,7 +73,7 @@ export const jellyActions = {
     object({ id: s.id }), object({ restore: s.restoreInput }), { effect: "local_write", undo: restoreUndo, invalidates: [] }),
   saveNote: define<{ note: JellyNote }>()("note.save", "写随手记",
     "不带 id 或 id 不存在时新写一篇；改已有的带上读到的 revision（read_revision）与当时的标题和正文（read_title、read_body）。这篇在你读过之后别处也改了时按行合并：只一边改的段落取那一边；两边改的是同一段且改得不同，留你的，紧跟着放另一处改的那几行并在 body_marks 标出（不写进正文以外的地方）；标题两边改得不同时留你的，另一处的放在 other_title，下次改标题时清掉。不带 read_body 时以两边共有的行为准，别处删掉的行可能回来。不带 read_revision 视为有意整篇替换，标题和正文照写不合并；带了 read_revision 而这篇已删掉会报 jelly.not_found。正文是纯文本或 Markdown，可挂到某一天（day）", "local_write", JELLY_NOTE_SUBJECT_KIND,
-    object({ id: s.id, title: titleText, body: bodyText, day: nullable(s.date), ...read, read_title: titleText, read_body: bodyText }, []), object({ note: s.note }), { ...changed("note"), ...readSubject, invalidates: noteTopics }),
+    object({ id: s.id, title: s.text, body: s.text, day: nullable(s.date), ...read, read_title: s.text, read_body: s.text }, []), object({ note: s.note }), { ...changed("note"), ...readSubject, invalidates: noteTopics }),
   deleteNote: define<{ restore: JellyRestoreRows }>()("note.delete", "删除随手记", "删除一篇随手记；可用 jelly.restore 撤销", "local_write", JELLY_NOTE_SUBJECT_KIND,
     object({ id: s.id }), object({ restore: s.rows }), { effect: "local_write", undo: restoreUndo, invalidates: noteTopics }),
   restore: define<{ rows: Required<JellyRestoreRows>; skipped: string[] }>()("restore", "撤销删除",

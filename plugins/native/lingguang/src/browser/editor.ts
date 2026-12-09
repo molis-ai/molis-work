@@ -42,9 +42,9 @@ export function installEditor(page: LingguangPage): void {
     if (!s.selected) return;
     const button = el.todoButton, title = el.titleInput.value.trim(), body = el.bodyInput.value;
     button.dataset.contextId = s.selected.id;
-    button.dataset.contextTitle = title || [...body.trim().split(/\r?\n/)[0]].slice(0, 80).join("");
-    // The workbench takes up to 4000 UTF-16 units of this text, so the bound stays 3000 units; a cut between the two units of a character leaves that half out.
-    button.dataset.contextText = (el.titleInput.value + "\n" + body).trim().slice(0, 3000).replace(/[\ud800-\udbff]$/, "");
+    button.dataset.contextTitle = title || (body.trim().split(/\r?\n/)[0] ?? "");
+    // The whole spark goes to the todo entry (decision 91).
+    button.dataset.contextText = (el.titleInput.value + "\n" + body).trim();
   };
 
   /** The spark on screen, for the placement bar and the Assistant. */

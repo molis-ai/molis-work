@@ -114,7 +114,7 @@ test("SPC-C03: each proposal checks its own fields and reuses role and bounded J
     [skill.skill, "pack", "other", "$.parts[1].proposal.skill.pack"],
     [skill.skill, "skill_id", "Find_Input", "$.parts[1].proposal.skill.skill_id"],
     [skill, "state", "off", "$.parts[1].proposal.state"],
-    [editor, "instructions", "x".repeat(20_001), "$.parts[2].proposal.template.instructions"],
+    [editor, "instructions", 42, "$.parts[2].proposal.template.instructions"],
     [editor, "action_tools", [{ capability_id: "future-plugin.search" }], "$.parts[2].proposal.template.action_tools"],
     [setting, "key", "  ", "$.parts[4].proposal.key"],
     [setting, "value", undefined, "$.parts[4].proposal.value"],

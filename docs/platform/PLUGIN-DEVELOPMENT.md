@@ -221,7 +221,7 @@ SDK 导出的 `PLUGIN_ROUTE_STREAM_LIMITS` 固定进度上限：单行 65,536 UT
 
 ## 随激活存活的后台作业
 
-有些工作要比受理它的那次调用活得长，又不该带着那次调用的授权：一轮 Agent 已经开始，要有人跟到它结束、记下真实结果；插件激活时要接上上次没跟完的事。这类工作用 `services.background.keep(job, async control => …)`，返回 `{ done, cancel() }`。作业属于插件的这次激活，用安装自己的授权跑；单次调用取消或撤权不停它，插件停止、停用、卸载、升级、崩溃或隔离，库里的安装记录撤了作业要的授权或换了世代，作业所在的项目关闭或删除，Home 关闭，它都停。验收与条文见 `docs/system/SECURITY-INVARIANTS.md` 的 S-52。
+有些工作要比受理它的那次调用活得长，又不该借用原调用者的受众和身份：插件激活时接上上次没跟完的事，或在命令通过最后一次授权检查后登记随激活作业。这类工作用 `services.background.keep(job, async control => …)`，返回 `{ done, cancel() }`。作业以安装自己的身份和 `plugin` 受众跑，但在用户 2026-12-08 A2 裁定下严格遵守 C-09 零写入：登记它的单次调用取消/撤权、MCP 授权撤销、插件停止、停用、卸载、升级、崩溃或隔离、库里安装记录换世代、作业所在项目关闭或删除、Home 关闭，它都立即中止且零写入。验收与条文见 `docs/system/SECURITY-INVARIANTS.md` 的 S-52。
 
 - **先在 Manifest 声明**：`background: { jobs: [{ job_id, reason, permissions }] }`。`job_id` 是小写字母开头的名字，`reason` 写这个作业在后台做什么，`permissions` 是它的写入要的权限，必须是 Manifest `permissions` 里声明过的。`keep()` 只认声明过的 `job_id`。
 - **只能在三处登记**：
@@ -230,8 +230,8 @@ SDK 导出的 `PLUGIN_ROUTE_STREAM_LIMITS` 固定进度上限：单行 65,536 UT
   - 同一激活的另一个还在跑的作业里（跟随者发现一轮在等，就起唤醒的作业）。作业已经停了（被取消、所在项目关闭或删除）再登记，被拒；项目关闭或删除之前就开始、还在进行的调用，之后也不能在那个项目里登记。
 - **作业的项目**从登记它的调用来，作业里起的作业继承它；Home 实例在 `start()` 里登记的作业没有项目，所以 Home 插件要为某个项目起作业，得等那个项目里有一次通过了检查的调用。项目不从输入或存储读。
 - **作业以安装的身份做事**：`control` 只有 `job`、`signal`、`beforeEffect()`、`assert_authority_current()` 和 `project_id`，没有原调用者、受众和页面。作业里调动作，一律以安装的身份、按 `plugin` 受众、在作业自己的操作编号里发：调不到只给 `user`、`mcp` 等受众的动作，调用记录里也不出现原调用者；拿请求的路由 control 去调会被拒。
-- **每次写之前** `await control.beforeEffect()`：作业还在、激活还活着、安装记录仍是同一份并授予作业声明的权限。每个激活共用一个 200 ms 定时器把同样的检查跑一遍，不过就中止那个作业的 `signal`，正在等的工作要把 `signal` 交给它等的东西。作业停了以后，经平台服务的写（存储、库、文件、事件、动作调用）都被拒，插件忘了问 `beforeEffect()` 也一样；插件进程里的内存状态平台不管。
-- **原调用被取消、撤权后作业还写**，只在用户 10-12 定的窄例外里成立（`specs/archive/repository-anti-corruption/spec.md` §12.10）：作业只把已经受理的那件事跟到底、记下它的真实结果和回执，不发起新的业务请求、不继续交接、不以记回执为名派发下一步。通过检查之后提交本身失败了（比如 Run 没开成），作业找不到要跟的东西，就什么都不写地结束。平台能强制的是身份和受众；「只跟那件事」是插件的义务。
+- **每次写之前** `await control.beforeEffect()`：作业还在、激活还活着、原调用未取消或撤权、安装记录仍是同一份并授予作业声明的权限。平台经 `onRevoked` 与 `AbortSignal` 事件驱动订阅（无 200 ms 固定轮询）即时中止失权作业的 `signal`，正在等的工作要把 `signal` 交给它等的东西。作业停了以后，经平台服务的写（存储、库、文件、事件、动作调用）都被拒，插件忘了问 `beforeEffect()` 也一样；插件进程里的内存状态平台不管。
+- **严格 C-09 零写入（用户 2026-12-08 A2 裁定）**：不再保留「原调用取消/撤权后作业继续跟完并写入」的旧窄例外；原调用取消、撤权或 MCP 授权被撤销时，由该调用（或其后继作业）登记的作业立即中止并拒绝后续写入。
 - 平台不保存作业、不重试、不在重启后重放；要恢复，插件把要跟的东西记在自己的存储里，下次激活在 `start()` 里登记。`cancel()` 由插件自己调（比如更新的一轮接手了会话）。沙箱插件没有 `services.background`。
 
 `overview.read` accepts `PageRequest` with optional `kinds` and returns `Page<OverviewIndexRow>` plus source availability. Continue with `next_cursor` even if a filtered page has no items. Each read rechecks the caller’s current grants. Plugins can declare `overview_projection.event_window_days` (a positive day count) to expand recurring events over their own horizon. An omitted window leaves the projection open-ended. A partition instance’s `services.due.list(request)` pages its own registrations using the same contract.

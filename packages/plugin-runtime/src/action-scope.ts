@@ -126,16 +126,24 @@ export function pluginActivationOpen(activation: PluginInstance): boolean {
  */
 type ActivationGrant = Pick<PermissionRevokedEvent, "scopeKey" | "capability">;
 const grantKey = (grant: ActivationGrant) => JSON.stringify([grant.scopeKey, grant.capability]);
-const activationCalls = new WeakMap<object, { current: AbortController; grants: Map<string, AbortController> }>();
+const activationCalls = new WeakMap<object, { current: AbortController; grants: Map<string, AbortController>; listeners: Set<() => void> }>();
 const activationPlugins = new WeakMap<object, string>();
 const openActivations = new Map<string, Set<PluginInstance>>();
 
 /** Registers a new activation of the plugin `pluginId` (its UUID): its calls follow it from now until `endPluginActivation`. */
 export function beginPluginActivation(activation: PluginInstance, pluginId: string): void {
-  activationCalls.set(activation, { current: new AbortController(), grants: new Map() });
+  activationCalls.set(activation, { current: new AbortController(), grants: new Map(), listeners: new Set() });
   activationPlugins.set(activation, pluginId);
   const open = openActivations.get(pluginId);
   if (open) open.add(activation); else openActivations.set(pluginId, new Set([activation]));
+}
+
+/** Subscribes to revocation or end events on `activation` so kept background jobs stop immediately without polling (`S-52` / `C-09`). */
+export function onPluginActivationRevoked(activation: PluginInstance | undefined, listener: () => void): () => void {
+  const calls = activation && activationCalls.get(activation);
+  if (!calls) return () => {};
+  calls.listeners.add(listener);
+  return () => { calls.listeners.delete(listener); };
 }
 
 /** Ends the activation, and with it every call of it still under way: they hear `actions.plugin_unavailable`, the same as its background work. */
@@ -150,6 +158,8 @@ export function endPluginActivation(activation: PluginInstance): void {
     const reason = new ActionError("actions.plugin_unavailable", "插件实例已停止");
     calls.current.abort(reason);
     for (const grant of calls.grants.values()) grant.abort(reason);
+    for (const listener of [...calls.listeners]) try { listener(); } catch { /* Each listener isolates its own refusal. */ }
+    calls.listeners.clear();
   }
 }
 
@@ -167,6 +177,7 @@ export function abortPluginActivationCalls(pluginId: string, reason: unknown, re
     calls.grants.delete(key);
     grant?.abort(reason);
     previous.abort(reason);
+    for (const listener of [...calls.listeners]) try { listener(); } catch { /* Each listener isolates its own refusal. */ }
   }
 }
 

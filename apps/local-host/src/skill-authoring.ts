@@ -55,17 +55,17 @@ const bodyPath = (skillId: string) => `${CONTENT_PACKAGE_FILES.skills}/${skillId
 
 /**
  * The fields as they are kept: as written, only trimmed, the body's own line ends included (decision 91). Only structural
- * emptiness, a single-line name and Prologue's body budget are checked (A7); the budget counts a line end as one character.
+ * emptiness, a single-line name and Prologue's body budget are checked (A7).
  */
 function checkedFields(input: SkillAuthoredFields): SkillAuthoredFields {
   const refuse = (field: string, message: string): never => { throw skillErrors.authored_invalid(message, { field }); };
-  const name = input.name.trim(), description = input.description.trim(), body = input.body.trim(), counted = body.replace(/\r\n?/gu, '\n');
+  const name = input.name.trim(), description = input.description.trim(), body = input.body.trim();
   const whenNot = input.when_not_to_use?.trim(), hint = input.argument_hint?.trim();
   if (!name) refuse('name', '请给技能起个名称');
   if (/[\r\n]/u.test(name)) refuse('name', '名称只能写一行');
   if (!description) refuse('description', '请写什么时候用它');
   if (!body) refuse('body', '请写怎么做');
-  if (counted.length > SKILL_LIMITS.bodyChars) refuse('body', `正文限 ${SKILL_LIMITS.bodyChars} 字`);
+  if (body.length > SKILL_LIMITS.bodyChars) refuse('body', `正文限 ${SKILL_LIMITS.bodyChars} 字`);
   return { name, description, applies_to: input.applies_to, body, ...(whenNot ? { when_not_to_use: whenNot } : {}), ...(hint ? { argument_hint: hint } : {}) };
 }
 

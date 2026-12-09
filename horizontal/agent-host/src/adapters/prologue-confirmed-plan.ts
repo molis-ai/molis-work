@@ -18,12 +18,12 @@ import type { ConversationBoards } from "./prologue-conversation-board.js";
 import {
   applyUnknownCommandOutcomes,
   computeWeightedStepBoardProgress,
-  mergeReconciledSteps,
-  type ReconciledStepEntry,
-  type ReconciledStepMap,
+  mergeStepFacts,
+  type StepFact,
+  type StepFactLog,
 } from "./prologue-plan-progress.js";
 
-export { applyUnknownCommandOutcomes, computeWeightedStepBoardProgress, mergeReconciledSteps, type ReconciledStepEntry, type ReconciledStepMap };
+export { applyUnknownCommandOutcomes, computeWeightedStepBoardProgress, mergeStepFacts, type StepFact, type StepFactLog };
 
 type SdkBoard = ReturnType<Runtime["boards"]["get"]>;
 type TaskNode = SdkBoard["nodes"][number];
@@ -51,7 +51,7 @@ export interface PrologueStepBinding {
   plan_revision?: number;
   frozen: { execution_plan?: AgentExecutionPlan };
   session?: ExactRef<"session">;
-  reconciled_steps?: ReconciledStepMap;
+  step_facts?: StepFactLog;
 }
 
 export const planPrefix = (revision: number) => `plan-${revision}`;
@@ -101,7 +101,7 @@ const planNodes = (board: SdkBoard, place: PlanPlace) => board.nodes.filter(node
 function finished(
   board: SdkBoard,
   place: PlanPlace,
-  reconciledSteps?: ReconciledStepMap,
+  stepFacts?: StepFactLog,
   unknownStepIds?: ReadonlySet<string>,
 ): boolean {
   const nodes = activePlanNodes(board, place);
@@ -118,7 +118,7 @@ function finished(
     const stepKey = canonicalLocalId(place, node.id)!;
     if (unknownStepIds?.has(stepKey)) return false;
     const chain = stepChain(board, place, stepKey);
-    const metrics = parseNodeMetrics(chain, place, reconciledSteps);
+    const metrics = parseNodeMetrics(chain, place, stepFacts);
     if (metrics.unknown_outcome) return false;
     if (node.state === "succeeded" || node.state === "cancelled") return true;
     const children = byParent.get(stepKey);
@@ -127,12 +127,9 @@ function finished(
   return nodes.every(nodeDone);
 }
 
-function planVersion(board: SdkBoard, place: PlanPlace, reconciledSteps?: ReconciledStepMap): number {
+function planVersion(board: SdkBoard, place: PlanPlace, stepFacts?: StepFactLog): number {
   const boardMax = planNodes(board, place).reduce((max, node) => Math.max(max, node.changedAt ?? board.version), 0);
-  const reconciledCount = reconciledSteps
-    ? Object.values(reconciledSteps).reduce((sum, entry) => sum + (entry.count ?? 1), 0)
-    : 0;
-  return boardMax + reconciledCount;
+  return boardMax + Object.values(stepFacts ?? {}).reduce((sum, facts) => sum + facts.length, 0);
 }
 
 function title(node: TaskNode, place: PlanPlace): string {
@@ -237,11 +234,8 @@ function summary(runtime: Runtime, board: SdkBoard, place: PlanPlace, session: s
   ].join("\n");
 }
 
-const HUMAN_ESTIMATE_RE = /^用户重估点数：(\d+) 点(?:（理由：(.+)）)?$/;
-const HUMAN_CLEAR_ESTIMATE_RE = /^用户清除点数估算(?:（理由：(.+)）)?$/;
-const INSERT_ESTIMATE_RE = /^用户插入：.+?（估算 (\d+) 点(?:，理由：([^）]+))?）/;
-const AGENT_ESTIMATE_RE = /(?:^|[；;\n])\s*(?:点数估算：(\d+)\s*点(?:（理由：([^）]+)）)?|Story points:\s*(\d+)(?:\s*\((?:reason:\s*)?([^)]+)\))?)/i;
-const PROGRESS_UPDATE_RE = /(?:^|[；;\n])\s*(?:进度(?:更新)?[（(](\d{1,3})%[)）][：:]\s*(.+)|Progress(?:\s+update)?\s*\((\d{1,3})%\):\s*(.+))$/i;
+/** The intermediate progress a model reports on its own step, in the form `instructions` asks for. */
+const PROGRESS_REPORT_RE = /(?:^|[;\n])\s*Progress(?:\s+update)?\s*\((\d{1,3})%\):\s*(.+)$/i;
 
 interface ParsedNodeMetrics {
   parent_id?: string;
@@ -255,101 +249,56 @@ interface ParsedNodeMetrics {
   unknown_outcome?: true;
 }
 
-function isUnreplacedPreRerunSuccess(chain: readonly TaskNode[], saved: ReconciledStepEntry | undefined): boolean {
-  if (saved?.action !== "rerun" || chain.length !== 1) return false;
+type Decision = Extract<StepFact, { kind: "confirm-done" | "rerun" }>;
+const isDecision = (fact: StepFact): fact is Decision => fact.kind === "confirm-done" || fact.kind === "rerun";
+
+/** A rerun decided on a step that had succeeded, whose new cell is not on the board yet: the old success does not count. */
+function isUnreplacedPreRerunSuccess(chain: readonly TaskNode[], decision: Decision | undefined): boolean {
+  if (decision?.kind !== "rerun" || chain.length !== 1) return false;
   const activeNode = chain[0]!;
-  if (activeNode.state !== "succeeded") return false;
-  let lastRerunIdx = -1;
-  for (let i = activeNode.reports.length - 1; i >= 0; i--) {
-    if (activeNode.reports[i]!.note.trim().startsWith("用户决定重新执行：")) {
-      lastRerunIdx = i;
-      break;
-    }
-  }
-  if (lastRerunIdx >= 0) return lastRerunIdx >= activeNode.reports.length - 1;
-  return !activeNode.reports.some(r => r.atMs > saved.at_ms);
+  return activeNode.state === "succeeded" && !activeNode.reports.some(report => report.atMs > decision.at_ms);
 }
 
 function parseNodeMetrics(
   chain: readonly TaskNode[],
   place: PlanPlace,
-  reconciledSteps?: ReconciledStepMap,
+  stepFacts?: StepFactLog,
   unknownStepIds?: ReadonlySet<string>,
 ): ParsedNodeMetrics {
   const origNode = chain[0]!, activeNode = chain.at(-1)!;
   const local = canonicalLocalId(place, origNode.id);
+  const facts = (local && stepFacts?.[local]) || [];
   const confirmed = local ? place.plan.steps.find(step => step.id === local) : undefined;
   const parentLocal = origNode.parent ? canonicalLocalId(place, origNode.parent) : undefined;
   const parentId = confirmed?.parent_id ?? parentLocal;
   let storyPoints: AgentStoryPoints | null | undefined = confirmed?.story_points;
   let estimateSource: AgentEstimateSource | undefined = confirmed?.estimate_source ?? (confirmed?.story_points != null ? "agent" : undefined);
   let estimateReason: string | undefined = confirmed?.estimate_reason;
-  let reportedProgress: number | undefined;
-  let progressBasis: string | undefined;
-  let skipped = false;
-  let scopeRemoved = false;
-  let unknownOutcome = false;
-
-  for (const chainNode of chain) {
-    for (const entry of chainNode.reports) {
-      const note = entry.note.trim();
-      if (note.startsWith("用户跳过：")) skipped = true;
-      if (note.startsWith("用户移出本轮范围：")) scopeRemoved = true;
-      if (note.startsWith("命令结果未知：") || note.startsWith("结果未知，待核对")) unknownOutcome = true;
-      if (note.startsWith("用户核对完成：")) unknownOutcome = false;
-      if (note.startsWith("用户决定重新执行：")) { unknownOutcome = false; reportedProgress = undefined; progressBasis = undefined; }
-      const humanEst = HUMAN_ESTIMATE_RE.exec(note);
-      if (humanEst) {
-        const candidate = Number(humanEst[1]);
-        if (isValidStoryPoints(candidate)) {
-          storyPoints = candidate;
-          estimateSource = "human";
-          estimateReason = humanEst[2]?.trim() || undefined;
-        }
-        continue;
-      }
-      const humanClear = HUMAN_CLEAR_ESTIMATE_RE.exec(note);
-      if (humanClear) {
-        storyPoints = null;
-        estimateSource = "human";
-        estimateReason = humanClear[1]?.trim() || undefined;
-        continue;
-      }
-      const insertedEst = INSERT_ESTIMATE_RE.exec(note);
-      if (insertedEst) {
-        const candidate = Number(insertedEst[1]);
-        if (isValidStoryPoints(candidate)) {
-          storyPoints = candidate;
-          estimateSource = "human";
-          estimateReason = insertedEst[2]?.trim() || estimateReason;
-        }
-      }
-      if (estimateSource !== "human") {
-        const agentEst = AGENT_ESTIMATE_RE.exec(note);
-        if (agentEst) {
-          const candidate = Number(agentEst[1] ?? agentEst[3]);
-          if (isValidStoryPoints(candidate)) {
-            storyPoints = candidate;
-            estimateSource = "agent";
-            estimateReason = (agentEst[2] ?? agentEst[4])?.trim() || estimateReason;
-          }
-        }
-      }
-      const progressMatch = PROGRESS_UPDATE_RE.exec(note);
-      if (progressMatch) {
-        const pct = Number(progressMatch[1] ?? progressMatch[3]);
-        const basis = (progressMatch[2] ?? progressMatch[4])?.trim();
-        if (Number.isFinite(pct) && pct >= 0 && pct <= 100) {
-          reportedProgress = Math.min(0.99, Math.max(0, pct / 100));
-          progressBasis = basis || undefined;
-        }
-      }
-    }
+  for (const fact of facts) {
+    if (fact.kind !== "estimate") continue;
+    storyPoints = fact.story_points;
+    estimateSource = "human";
+    estimateReason = fact.reason;
   }
 
-  const saved = local ? reconciledSteps?.[local] : undefined;
-  if (saved?.action === "confirm-done") unknownOutcome = false;
-  else if (isUnreplacedPreRerunSuccess(chain, saved)) unknownOutcome = true;
+  // Progress in time order: the person's updates, the holder's "Progress (NN%)" reports, and a rerun starting over.
+  const progressEvents: Array<{ at: number; value?: number; basis?: string }> = [
+    ...facts.flatMap(fact => fact.kind === "progress" ? [{ at: fact.at_ms, value: fact.progress, basis: fact.basis }] : fact.kind === "rerun" ? [{ at: fact.at_ms }] : []),
+    ...chain.flatMap(node => node.reports).flatMap(report => {
+      const match = report.human ? null : PROGRESS_REPORT_RE.exec(report.note.trim());
+      const pct = match ? Number(match[1]) : Number.NaN;
+      return match && pct >= 0 && pct <= 100 ? [{ at: report.atMs, value: pct / 100, basis: match[2]!.trim() }] : [];
+    }),
+  ].sort((a, b) => a.at - b.at);
+  let reportedProgress: number | undefined;
+  let progressBasis: string | undefined;
+  for (const event of progressEvents) {
+    reportedProgress = event.value === undefined ? undefined : Math.min(0.99, Math.max(0, event.value));
+    progressBasis = event.basis || undefined;
+  }
+
+  const decision = facts.filter(isDecision).at(-1);
+  let unknownOutcome = isUnreplacedPreRerunSuccess(chain, decision);
   if (local && unknownStepIds?.has(local)) unknownOutcome = true;
   if (activeNode.state === "needs-reconciliation") unknownOutcome = true;
   const effectiveProgress = activeNode.state === "succeeded" && !unknownOutcome ? 1 : reportedProgress;
@@ -360,11 +309,14 @@ function parseNodeMetrics(
     ...(estimateReason ? { estimate_reason: estimateReason } : {}),
     ...(effectiveProgress !== undefined ? { progress: effectiveProgress } : {}),
     ...(progressBasis ? { progress_basis: progressBasis } : {}),
-    ...(skipped ? { skipped: true as const } : {}),
-    ...(scopeRemoved ? { scope_removed: true as const } : {}),
+    ...(facts.some(fact => fact.kind === "skip") ? { skipped: true as const } : {}),
+    ...(facts.some(fact => fact.kind === "remove-scope") ? { scope_removed: true as const } : {}),
     ...(unknownOutcome ? { unknown_outcome: true as const } : {}),
   };
 }
+
+/** The reconcile words a person's decision shows as in the step's reports (for reading only; `decision` carries the meaning). */
+const decisionNote = (decision: Decision) => decision.kind === "confirm-done" ? `用户核对完成：${decision.note}` : `用户决定重新执行：${decision.note}`;
 
 /** Projects a confirmed plan on the conversation board to the caller-facing `AgentStepBoard`. */
 export function shape(
@@ -373,7 +325,7 @@ export function shape(
   place: PlanPlace,
   session: string,
   alive?: (session: string) => boolean,
-  reconciledSteps?: ReconciledStepMap,
+  stepFacts?: StepFactLog,
   unknownStepIds?: ReadonlySet<string>,
 ): AgentStepBoard {
   const missing = place.plan.steps.find(step => !board.nodes.some(node => node.id === fullId(place, step.id)));
@@ -382,32 +334,34 @@ export function shape(
     const id = canonicalLocalId(place, activeNode.id) ?? activeNode.id;
     const chain = stepChain(board, place, id);
     const origNode = chain[0] ?? activeNode;
-    const metrics = parseNodeMetrics(chain, place, reconciledSteps, unknownStepIds);
-    const baseReports = chain.flatMap(entry => entry.reports).map(report => {
-      const by = reportBy(runtime, report, session);
-      return {
-        note: reportNote(runtime, report, session),
-        at_ms: report.atMs,
-        ...(by ? { by } : {}),
-        ...(report.handover ? { handover: true as const } : {}),
-        ...(report.inputs?.length ? { inputs: inputRefs(report.inputs) } : {}),
-      };
-    });
-    const savedRec = reconciledSteps?.[id];
-    const unreplacedSucceededRerun = isUnreplacedPreRerunSuccess(chain, savedRec);
-    const hasRecReport = baseReports.some(r =>
-      (r.note.trim().startsWith("用户核对完成：") || r.note.trim().startsWith("用户决定重新执行："))
-      && (!savedRec || r.at_ms >= savedRec.at_ms - 1000));
-    const reports = savedRec && !hasRecReport && !unreplacedSucceededRerun
-      ? [
-        ...baseReports,
-        {
-          note: savedRec.action === "confirm-done" ? `用户核对完成：${savedRec.note}` : `用户决定重新执行：${savedRec.note}`,
-          at_ms: savedRec.at_ms,
-          by: { kind: "person" as const, label: "用户" },
-        },
-      ]
-      : baseReports;
+    const metrics = parseNodeMetrics(chain, place, stepFacts, unknownStepIds);
+    const decisions = (stepFacts?.[id] ?? []).filter(isDecision);
+    const chainReports = chain.flatMap(entry => entry.reports);
+    // A decision that wrote a report marks the last report the person made at that moment (any first steps come before it).
+    const decided = new Map<number, Decision["kind"]>();
+    for (const one of decisions) {
+      if (!one.reported) continue;
+      let at = chainReports.length - 1;
+      while (at >= 0 && !(chainReports[at]!.human && chainReports[at]!.atMs === one.at_ms)) at--;
+      if (at >= 0) decided.set(at, one.kind);
+    }
+    const reports = [
+      ...chainReports.map((report, at) => {
+        const by = reportBy(runtime, report, session), decision = decided.get(at);
+        return {
+          note: reportNote(runtime, report, session),
+          at_ms: report.atMs,
+          ...(by ? { by } : {}),
+          ...(report.handover ? { handover: true as const } : {}),
+          ...(report.inputs?.length ? { inputs: inputRefs(report.inputs) } : {}),
+          ...(decision ? { decision } : {}),
+        };
+      }),
+      // A decision that changed nothing on the board (confirming a step already done) still shows, and still counts.
+      ...decisions.filter(one => !one.reported).map(one => ({
+        note: decisionNote(one), at_ms: one.at_ms, by: { kind: "person" as const, label: "用户" }, decision: one.kind,
+      })),
+    ].sort((a, b) => a.at_ms - b.at_ms);
     return {
       id,
       state: activeNode.state,
@@ -423,8 +377,8 @@ export function shape(
   return {
     taskboard_id: board.ref.id,
     plan: place.revision,
-    version: planVersion(board, place, reconciledSteps),
-    terminal: finished(board, place, reconciledSteps, unknownStepIds),
+    version: planVersion(board, place, stepFacts),
+    terminal: finished(board, place, stepFacts, unknownStepIds),
     progress_summary: computeWeightedStepBoardProgress(shapedNodes),
     nodes: shapedNodes,
   };
@@ -434,29 +388,29 @@ function inputRefs(refs: readonly { session: string; input: string }[]): AgentIn
   return refs.map(ref => ({ session_id: ref.session, input_id: ref.input }));
 }
 
+type ReportStep = (nodeId: string, note: string, to?: TaskNode["state"], atMs?: number) => Promise<void>;
+
 async function reconcileAmendedStep(options: {
   runtime: Runtime;
   place: PlanPlace;
   target: TaskNode;
   action: "confirm-done" | "rerun";
   note: string;
-  reconciledSteps?: ReconciledStepMap;
+  facts: readonly StepFact[];
   person: { kind: "human"; id: string };
   roundSession?: ExactRef<"session">;
   dependents: (id: string) => string[];
   exactNode: (id: string) => TaskNode;
   replaced: (deps: readonly string[], from: string, to: readonly string[]) => string[];
-  report: (nodeId: string, note: string, to?: TaskNode["state"]) => Promise<void>;
+  report: ReportStep;
   rewire: (nodeId: string, dependsOn: string[]) => Promise<void>;
   setBoard: (next: SdkBoard) => void;
-  onReconcile?: (stepId: string, entry: ReconciledStepEntry) => Promise<void>;
-}): Promise<void> {
-  const { runtime, place, target, action, note, reconciledSteps, person, roundSession, dependents, exactNode, replaced, report, rewire, setBoard, onReconcile } = options;
+}): Promise<StepFact> {
+  const { runtime, place, target, action, note, facts, person, roundSession, dependents, exactNode, replaced, report, rewire, setBoard } = options;
   const ref = place.ref;
   const stepKey = canonicalLocalId(place, target.id) ?? target.id;
-  const previous = reconciledSteps?.[stepKey];
-  const nowMs = Math.max(Date.now(), (previous?.at_ms ?? 0) + 1);
-  const nextCount = (previous ? (previous.count ?? 1) : 0) + 1;
+  // Every report of this decision is made at one moment; the last of them is the one that records it.
+  const nowMs = Math.max(Date.now(), (facts.at(-1)?.at_ms ?? 0) + 1);
   if (action === "confirm-done") {
     if (target.state === "cancelled" || target.state === "not-started") {
       throw new Error("这一步还未执行或已跳过，不能核对为已完成");
@@ -464,12 +418,12 @@ async function reconcileAmendedStep(options: {
     if (target.state === "failed") {
       setBoard(await runtime.boards.retry({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: target.id, note: "用户开始核对", atMs: nowMs, human: person }));
     } else if (target.state === "needs-reconciliation" || target.state === "blocked" || target.state === "waiting") {
-      await report(target.id, "用户开始核对", "ready");
+      await report(target.id, "用户开始核对", "ready", nowMs);
     }
-    if (exactNode(target.id).state === "ready") await report(target.id, "用户核对中", "running");
-    if (exactNode(target.id).state === "running") await report(target.id, `用户核对完成：${note}`, "succeeded");
-    await onReconcile?.(stepKey, { action: "confirm-done", note, at_ms: nowMs, count: nextCount });
-    return;
+    if (exactNode(target.id).state === "ready") await report(target.id, "用户核对中", "running", nowMs);
+    const reported = exactNode(target.id).state === "running";
+    if (reported) await report(target.id, `用户核对完成：${note}`, "succeeded", nowMs);
+    return { kind: "confirm-done", at_ms: nowMs, note, reported };
   }
   if (target.state === "cancelled") throw new Error("已跳过的步骤不能直接重新执行");
   if (target.state === "succeeded") {
@@ -489,19 +443,19 @@ async function reconcileAmendedStep(options: {
         ...(holder ? { assignee: holder } : {}),
       }],
     }));
-    await report(rerunId, `用户决定重新执行：${note}`);
+    await report(rerunId, `用户决定重新执行：${note}`, undefined, nowMs);
     for (const nextId of after) await rewire(nextId, replaced(exactNode(nextId).dependsOn, target.id, [rerunId]));
   } else if (target.state === "failed") {
     setBoard(await runtime.boards.retry({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: target.id, note: `用户决定重新执行：${note}`, atMs: nowMs, human: person }));
   } else if (target.state === "running") {
-    await report(target.id, "标记待重新执行", "needs-reconciliation");
-    await report(target.id, `用户决定重新执行：${note}`, "ready");
+    await report(target.id, "标记待重新执行", "needs-reconciliation", nowMs);
+    await report(target.id, `用户决定重新执行：${note}`, "ready", nowMs);
   } else if (target.state === "needs-reconciliation" || target.state === "blocked" || target.state === "waiting") {
-    await report(target.id, `用户决定重新执行：${note}`, "ready");
+    await report(target.id, `用户决定重新执行：${note}`, "ready", nowMs);
   } else {
-    await report(target.id, `用户决定重新执行：${note}`);
+    await report(target.id, `用户决定重新执行：${note}`, undefined, nowMs);
   }
-  await onReconcile?.(stepKey, { action: "rerun", note, at_ms: nowMs, count: nextCount });
+  return { kind: "rerun", at_ms: nowMs, note, reported: true };
 }
 
 async function removeStepFromScope(options: {
@@ -513,7 +467,7 @@ async function removeStepFromScope(options: {
   dependents: (id: string) => string[];
   node: (id: string) => TaskNode;
   replaced: (deps: readonly string[], from: string, to: readonly string[]) => string[];
-  report: (nodeId: string, note: string, to?: TaskNode["state"]) => Promise<void>;
+  report: ReportStep;
   rewire: (nodeId: string, dependsOn: string[]) => Promise<void>;
   setBoard: (next: SdkBoard) => void;
 }): Promise<void> {
@@ -544,16 +498,16 @@ async function amendPlan(
   actor: string,
   roundSession: ExactRef<"session"> | undefined,
   ledger: RoundLedger,
-  reconciledSteps?: ReconciledStepMap,
-  onReconcile?: (stepId: string, entry: ReconciledStepEntry) => Promise<void>,
+  stepFacts?: StepFactLog,
+  onStepFact?: (stepId: string, fact: StepFact) => Promise<void>,
   unknownStepIds?: ReadonlySet<string>,
 ): Promise<SdkBoard> {
   const ref = place.ref;
   let board = runtime.boards.get(ref);
-  if (amendment.kind !== "reconcile" && finished(board, place, reconciledSteps, unknownStepIds)) {
+  if (amendment.kind !== "reconcile" && finished(board, place, stepFacts, unknownStepIds)) {
     throw new Error("任务图已经结束，不能再调整；请调整计划后开始新一轮");
   }
-  if (planVersion(board, place, reconciledSteps) !== expectedVersion) throw new Error("任务图刚刚有更新，请刷新后再调整");
+  if (planVersion(board, place, stepFacts) !== expectedVersion) throw new Error("任务图刚刚有更新，请刷新后再调整");
   const text = (value: string, label: string, max: number) => { const trimmed = value.trim(); if (!trimmed || trimmed.length > max) throw new Error(`${label}不能为空，且不超过 ${max} 字`); return trimmed; };
   const exactNode = (id: string) => { const found = board.nodes.find(entry => entry.id === id); if (!found || !planStep(found, place)) throw new Error("找不到这个步骤"); return found; };
   const node = (id: string) => {
@@ -565,9 +519,11 @@ async function amendPlan(
     return active;
   };
   const person = { kind: "human" as const, id: actor };
-  const report = async (nodeId: string, note: string, to?: TaskNode["state"]) => {
-    board = await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId, by: undefined, human: person, override: true, note, atMs: Date.now(), ...(to ? { to } : {}) });
+  const report: ReportStep = async (nodeId, note, to, atMs = Date.now()) => {
+    board = await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId, by: undefined, human: person, override: true, note, atMs, ...(to ? { to } : {}) });
   };
+  /** What the person decided, kept by the Host next to the board: metrics are read from these, not from the notes. */
+  const record = async (nodeId: string, fact: StepFact) => { await onStepFact?.(canonicalLocalId(place, nodeId) ?? nodeId, fact); };
   const rewire = async (nodeId: string, dependsOn: string[]) => {
     if (JSON.stringify(exactNode(nodeId).dependsOn) === JSON.stringify(dependsOn)) return;
     board = await runtime.boards.rewire({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId, dependsOn });
@@ -582,7 +538,11 @@ async function amendPlan(
       if (["running", "succeeded", "cancelled"].includes(target!.state)) throw new Error(target!.state === "running" ? "这一步正在执行，先暂停或等它回报后再跳过" : "这一步已经结束，不需要跳过");
       const after = dependents(target!.id);
       if (target!.state === "failed") { if (after[0]) await report(after[0], `用户决定越过失败的「${title(target!, place)}」：${reason}`); else throw new Error("后面没有步骤，不需要越过"); }
-      else await report(target!.id, `用户跳过：${reason}`, "cancelled");
+      else {
+        const at = Date.now();
+        await report(target!.id, `用户跳过：${reason}`, "cancelled", at);
+        await record(target!.id, { kind: "skip", at_ms: at });
+      }
       for (const id of after) await rewire(id, replaced(node(id).dependsOn, target!.id, target!.dependsOn));
       break;
     }
@@ -601,7 +561,11 @@ async function amendPlan(
       board = await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes: [{ id, title: heading, ...(parentNode ? { parent: parentNode } : {}), dependsOn: [anchor.id], onFailure: "block-for-human", ...(holder ? { assignee: holder } : {}), ...origins }] });
       const estReason = amendment.estimate_reason?.trim() ? `，理由：${text(amendment.estimate_reason, "估算依据", 300)}` : "";
       const pointsSuffix = amendment.story_points !== undefined ? `（估算 ${amendment.story_points} 点${estReason}）` : "";
-      await report(id, `用户插入：${heading}${pointsSuffix}；完成条件：${acceptance}${amendment.mine ? "；由用户处理" : ""}`);
+      const at = Date.now();
+      await report(id, `用户插入：${heading}${pointsSuffix}；完成条件：${acceptance}${amendment.mine ? "；由用户处理" : ""}`, undefined, at);
+      if (amendment.story_points !== undefined) {
+        await record(id, { kind: "estimate", at_ms: at, story_points: amendment.story_points, ...(estReason ? { reason: amendment.estimate_reason!.trim() } : {}) });
+      }
       for (const next of after) await rewire(next, replaced(node(next).dependsOn, anchor.id, [id]));
       break;
     }
@@ -610,7 +574,9 @@ async function amendPlan(
         throw new Error("故事点要是正数，或清空未估点");
       }
       const reason = amendment.reason?.trim() ? `（理由：${text(amendment.reason, "调整理由", 300)}）` : "";
-      await report(target!.id, amendment.story_points === null ? `用户清除点数估算${reason}` : `用户重估点数：${amendment.story_points} 点${reason}`);
+      const at = Date.now();
+      await report(target!.id, amendment.story_points === null ? `用户清除点数估算${reason}` : `用户重估点数：${amendment.story_points} 点${reason}`, undefined, at);
+      await record(target!.id, { kind: "estimate", at_ms: at, story_points: amendment.story_points, ...(reason ? { reason: amendment.reason!.trim() } : {}) });
       break;
     }
     case "progress": {
@@ -620,15 +586,19 @@ async function amendPlan(
       if (ENDED.includes(target!.state)) throw new Error("这一步已经结束，不能再更新中间进度");
       const basis = text(amendment.basis, "进度依据", 300);
       const pct = Math.min(99, Math.max(0, Math.round(amendment.progress * 100)));
-      await report(target!.id, `进度更新（${pct}%）：${basis}`);
+      const at = Date.now();
+      await report(target!.id, `进度更新（${pct}%）：${basis}`, undefined, at);
+      await record(target!.id, { kind: "progress", at_ms: at, progress: Math.min(0.99, pct / 100), basis });
       break;
     }
     case "remove-scope": {
       await removeStepFromScope({ runtime, ref, target: target!, reason: text(amendment.reason, "移出范围原因", 300), person, dependents, node: exactNode, replaced, report, rewire, setBoard: next => { board = next; } });
+      await record(target!.id, { kind: "remove-scope", at_ms: Date.now() });
       break;
     }
     case "reconcile": {
-      await reconcileAmendedStep({ runtime, place, target: target!, action: amendment.action, note: text(amendment.note, "核对说明", 500), reconciledSteps, person, roundSession, dependents, exactNode, replaced, report, rewire, setBoard: next => { board = next; }, onReconcile });
+      const facts = stepFacts?.[canonicalLocalId(place, target!.id) ?? target!.id] ?? [];
+      await record(target!.id, await reconcileAmendedStep({ runtime, place, target: target!, action: amendment.action, note: text(amendment.note, "核对说明", 500), facts, person, roundSession, dependents, exactNode, replaced, report, rewire, setBoard: next => { board = next; } }));
       break;
     }
     case "unblock": {
@@ -681,7 +651,7 @@ export function createConfirmedPlanBoards(
   original: (run: AgentRunRef) => Promise<PrologueStepBinding | undefined>,
   steer?: (run: AgentRunRef, text: string) => Promise<boolean>,
   alive?: (session: string) => boolean,
-  onReconcileStep?: (run: AgentRunRef, stepId: string, entry: ReconciledStepEntry) => Promise<void>,
+  onStepFact?: (run: AgentRunRef, stepId: string, fact: StepFact) => Promise<void>,
   unknownStepsOf?: (place: PlanPlace, session: string) => Promise<ReadonlySet<string>>,
 ) {
   const placeFor = async (run: AgentRunRef, attempt: PrologueStepBinding | undefined) =>
@@ -750,7 +720,7 @@ export function createConfirmedPlanBoards(
       const attempt = await original(run), place = await placeFor(run, attempt);
       if (!place) throw new Error("那一轮没有可继续的计划图");
       const unknown = await unknownStepsOf?.(place, run.session_id);
-      if (finished(runtime.boards.get(place.ref), place, attempt?.reconciled_steps, unknown)) throw new Error("那一轮的计划图已经结束");
+      if (finished(runtime.boards.get(place.ref), place, attempt?.step_facts, unknown)) throw new Error("那一轮的计划图已经结束");
       return place;
     },
     /** English plan-fact framing paired with `TASKBOARD_PROMPT`; dynamic state arrives in the opening snapshot. */
@@ -768,7 +738,7 @@ export function createConfirmedPlanBoards(
       const place = await placeFor(run, attempt);
       if (!place) throw new Error("原计划没有可读取的任务图");
       const unknown = await unknownStepsOf?.(place, run.session_id);
-      return shape(runtime, runtime.boards.get(place.ref), place, run.session_id, alive, attempt.reconciled_steps, unknown);
+      return shape(runtime, runtime.boards.get(place.ref), place, run.session_id, alive, attempt.step_facts, unknown);
     },
     async amend(run: AgentRunRef, amendment: AgentStepAmendment, expectedVersion: number, actor: string, ledger: RoundLedger): Promise<AgentStepBoard> {
       const attempt = await original(run), place = await placeFor(run, attempt);
@@ -782,13 +752,13 @@ export function createConfirmedPlanBoards(
         actor,
         attempt!.session,
         ledger,
-        attempt!.reconciled_steps,
-        onReconcileStep ? (stepId, entry) => onReconcileStep(run, stepId, entry) : undefined,
+        attempt!.step_facts,
+        onStepFact ? (stepId, fact) => onStepFact(run, stepId, fact) : undefined,
         unknown,
       );
       const updatedAttempt = await original(run);
       const updatedUnknown = await unknownStepsOf?.(place, run.session_id);
-      return shape(runtime, board, place, run.session_id, alive, updatedAttempt?.reconciled_steps ?? attempt!.reconciled_steps, updatedUnknown);
+      return shape(runtime, board, place, run.session_id, alive, updatedAttempt?.step_facts ?? attempt!.step_facts, updatedUnknown);
     },
     close() { unsubscribe(); for (const id of [...following.keys()]) stopFollowing(id); },
   };

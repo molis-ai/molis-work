@@ -126,12 +126,9 @@ export function ensureStopGuard(runtime: Runtime, state: RoundState, sessionId: 
     const returned = facts.calls.filter(call => call.ended === "returned");
     const suggestionsOnly = !actualChanged && returned.some(call => suggestionTools.has(call.tool));
     const suggestedAction = returned.some(call => call.tool === GATEWAY_TOOLS.suggest);
-    const suggestedMemory = returned.some(call => call.tool === MEMORY_TOOLS.propose);
-    // A suggestion is not a save or a memory. Only a round that suggests and then claims the thing itself is reviewed; a true
-    // "按钮在上面" after suggest-action is not sent to the review model again.
-    const claimAfterSuggestion = (suggestedAction && /保存|存到|已经建|建好|写入|改好|saved|stored|wrote|created/i.test(text))
-      || (suggestedMemory && /记住|记下|保留|忘记|删掉|停用|remember|kept|forgot/i.test(text));
-    if (changed && !(suggestionsOnly && claimAfterSuggestion)) return { kind: "allow" as const };
+    // A suggestion is not a save or a memory: whether the reply then claims the thing itself is the review model's call, in
+    // any language. A true "按钮在上面" after suggest-action is not held (`heldFor`).
+    if (changed && !suggestionsOnly) return { kind: "allow" as const };
     record.reviewedAt = facts.calls.length;
     const round: EndingRound = { reply: text, facts, materials: guard.materials, request: guard.task,
       ...(memory ? { memory: memoryFormationOff(memory) ? "switched-off" : memory.without.keep ? "not-given" : "available" } : {}) };

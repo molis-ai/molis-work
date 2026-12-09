@@ -3,7 +3,7 @@ import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent
 import { agentErrors } from "../errors.js";
 import type { PrologueControlPort, PrologueRestoredSession, PrologueRuntimePort } from "./prologue-ports.js";
 import type { RunRecord, SessionRecord } from "./prologue-run-store.js";
-import { applyRunEvent, closeInterruptedPrologueStream, runStreamState } from "./prologue-stream.js";
+import { applyRunEvent, classifyPrologueStopReason, closeInterruptedPrologueStream, runStreamState } from "./prologue-stream.js";
 
 /** Restore only immutable observations. SDK reads and active execution stay with their existing owners. */
 export function restoredSessionRecords(restored: PrologueRestoredSession, readCall?: PrologueRuntimePort["unexecutedApprovalCall"]): { session: SessionRecord; records: RunRecord[] } {
@@ -64,11 +64,17 @@ export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number
         : saved.stop_intent === "stopped"
         ? "已停止（服务在这一轮结束时中断，过程记录不完整；运行时确认它已结束，没有待核对的操作）"
         : "这一轮在服务中断时结束，过程记录不完整；运行时确认它已结束，没有待核对的操作。不会自动重跑。";
+      state.stop_category = saved.uncertain_effect ? "outcome-unknown" : saved.stop_intent === "stopped" ? "stopped" : "interrupted";
     } else {
       state.phase = "reconcile-required";
       state.stop_reason = "这轮执行在中断前没有提交完整事件账，已发生的操作需要核对；不会自动重跑。";
+      state.stop_category = "outcome-unknown";
     }
   }
-  if (state.phase === "cancelled" && saved.stop_intent === "stopped") { state.phase = "stopped"; state.stop_reason = saved.stop_reason ?? "已停止"; }
+  if (state.phase === "cancelled" && saved.stop_intent === "stopped") {
+    state.phase = "stopped";
+    state.stop_reason = saved.stop_reason ?? "已停止";
+    state.stop_category = saved.stop_reason ? classifyPrologueStopReason(saved.stop_reason) ?? undefined : "stopped";
+  }
   return { state, endedAt, phase: saved.uncertain_effect ? "reconcile-required" as const : state.phase };
 }

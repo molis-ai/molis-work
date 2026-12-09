@@ -17,7 +17,7 @@ import {
   type BoundActionClient,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindLocalWebActions, changeMcpClientCredential, handleAgentReviewHttp, handleFunctionsHttp, installHostUiText, LocalActionGatewayClient, MolisWorkLocalHost, rememberUiLocale, runWithLocale, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
-import { AgentHost, AgentReviewQueue, classifyPrologueStopReason, presentToolReview, reviewField, reviewText } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, applyRunEvent, classifyPrologueStopReason, emptyPrologueStreamState, presentToolReview, reviewField, reviewText } from "@molis-ai/molis-work-service-agent-host";
 import {
   actionErrorBody,
   actionErrorFromResponse,
@@ -739,9 +739,12 @@ test("classifyPrologueStopReason is the single canonical stop-category classifie
     ["RUN_INTERRUPTED", "interrupted"],
     ["compaction-cancelled", "compaction-cancelled"],
     ["CONTEXT_COMPACTION_FAILED", "compaction-failed"],
-    ["护栏 safety 自身出错，已按绊停处理", "guardrail-error"],
-    ["被护栏 safety 拦下：policy", "guardrail"],
-    ["已取消", "cancelled"],
+    ["guardrail safety failed", "guardrail-error"],
+    ["guardrail safety", "guardrail"],
+    ["cancelled", "cancelled"],
+    // The Host's own sentences are not read back: the stop that wrote them carries `stop_category`.
+    ["被护栏 safety 拦下：policy", null],
+    ["已取消", null],
     ["stopped", "stopped"],
     ["RUNTIME_INTERNAL_CRASH", "model-error"],
     // Prologue #235: a write that timed out or an owner-gated tool that failed ends the run in reconcile-required.
@@ -759,6 +762,20 @@ test("classifyPrologueStopReason is the single canonical stop-category classifie
   }
   // The runtime's other size limits, and the pool's earlier words under the earlier code, are not the pool being full.
   for (const reason of POOL_FULL_LOOKALIKES) assert.notEqual(classifyPrologueStopReason(reason), "room-full", reason);
+});
+
+test("a round's stop category comes from the event that ended it, not from the words it shows", () => {
+  const ended = (event: Parameters<typeof applyRunEvent>[1]) => {
+    const state = emptyPrologueStreamState();
+    applyRunEvent(state, event, null);
+    return state.stop_category;
+  };
+  assert.equal(ended({ type: "tripped", rail: "safety", why: "policy" } as Parameters<typeof applyRunEvent>[1]), "guardrail");
+  assert.equal(ended({ type: "tripped", rail: "safety", why: "boom", railFailed: true } as Parameters<typeof applyRunEvent>[1]), "guardrail-error");
+  assert.equal(ended({ type: "failed", error: { code: "RUN_INTERRUPTED", safeMessage: "interrupted" } } as Parameters<typeof applyRunEvent>[1]), "interrupted");
+  assert.equal(ended({ type: "failed", error: { code: "CONTEXT_COMPACTION_FAILED", safeMessage: "x" } } as Parameters<typeof applyRunEvent>[1]), "compaction-failed");
+  assert.equal(ended({ type: "failed" } as Parameters<typeof applyRunEvent>[1]), "model-error");
+  assert.equal(ended({ type: "cancelled" } as Parameters<typeof applyRunEvent>[1]), "cancelled");
 });
 
 test("GET /api/agent/reviews guarantees stable structured field.key on tool-operation review documents", async () => {

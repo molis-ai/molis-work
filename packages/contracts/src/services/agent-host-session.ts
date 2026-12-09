@@ -173,7 +173,16 @@ export interface AgentStepBoard {
     id: string;
     state: "not-started" | "ready" | "running" | "waiting" | "succeeded" | "failed" | "cancelled" | "blocked" | "needs-reconciliation";
     /** Who reported; a handover says so. */
-    reports: Array<{ note: string; at_ms: number; by?: AgentStepReportAuthor; handover?: true; /** Inputs the report is about. */ inputs?: import("./agent-inputs.js").AgentInputRef[] }>;
+    reports: Array<{
+      note: string; at_ms: number; by?: AgentStepReportAuthor; handover?: true;
+      /** Inputs the report is about. */
+      inputs?: import("./agent-inputs.js").AgentInputRef[];
+      /**
+       * The person's reconcile decision this report records, set by the Host from its own record of the amendment.
+       * Note text never sets it: a note is for reading, and anyone holding the step can write one.
+       */
+      decision?: "confirm-done" | "rerun";
+    }>;
     owner?: AgentStepOwner;
     /** The SDK node title; a person's inserted step carries its own. */
     title?: string;

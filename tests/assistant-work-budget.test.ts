@@ -123,7 +123,8 @@ test("a cap the person puts on one work holds its rounds: what is left bounds th
     assert.doesNotMatch(stopText("MODEL_OUTPUT_TRUNCATED"), /MODEL_OUTPUT_TRUNCATED/);
     assert.doesNotMatch(stopText("RUN_INTERRUPTED"), /RUN_INTERRUPTED/);
     assert.doesNotMatch(stopText("CONTEXT_COMPACTION_FAILED"), /CONTEXT_COMPACTION/);
-    assert.doesNotMatch(stopText("被护栏 safety 拦下：policy"), /safety|policy/);
+    // A guardrail stop is told by the category the run carries, never by its sentence.
+    assert.doesNotMatch(stopText("被护栏 safety 拦下：policy", undefined, "guardrail"), /safety|policy/);
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 

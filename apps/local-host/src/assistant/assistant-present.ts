@@ -1,6 +1,6 @@
 import { cutWithEllipsis, cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { AGENT_TOOLS, classifyPrologueStopReason, type PrologueStopCategory } from "@molis-ai/molis-work-service-agent-host";
-import type { AgentRecoveryReport, AgentRunView, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_TOOLS, classifyPrologueStopReason } from "@molis-ai/molis-work-service-agent-host";
+import type { AgentRecoveryReport, AgentRunView, AgentStopCategory, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { failedStep } from "./activity-failure.js";
 import type { AssistantActivity, AssistantRecovery, AssistantWorkState, AssistantWorkObject, AssistantRoundDiagnostics } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { StoredRound, StoredWork } from "./assistant-store.js";
@@ -115,14 +115,15 @@ const SIMPLE_STOP_KEYS = {
   "storage-unavailable": "workbench.assistant-stop.storage-unavailable",
   "room-full": "workbench.assistant-stop.room-full",
   "model-error": "workbench.assistant-stop.model-error",
-} as const satisfies Readonly<Record<Exclude<PrologueStopCategory, "turn-limit" | "budget">, string>>;
+} as const satisfies Readonly<Record<Exclude<AgentStopCategory, "turn-limit" | "budget">, string>>;
 
 /**
  * Why a round stopped, in the person's words. A limit is a boundary the round kept, not a crash: what it did stays,
  * and the person can let it go on. Technical codes stay in diagnostics logs and never leak into user-facing text.
  */
-export function stopInWords(reason: string, workBudget?: number): string {
-  const category = classifyPrologueStopReason(reason);
+export function stopInWords(reason: string, workBudget?: number, known?: AgentStopCategory): string {
+  // The run says what kind of stop it was when it knows; only a reason the runtime gave as bare text is read for it.
+  const category = known ?? classifyPrologueStopReason(reason);
   if (category === "turn-limit") {
     return readWorkbenchText("workbench.assistant-stop.turn-limit", undefined, [{ name: "count", kind: "number", number: ROUND_TURNS, style: "decimal" }]);
   }

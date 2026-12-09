@@ -1244,12 +1244,15 @@ test("a reply that says a button is ready when none was made is held once; the b
     () => reply(undefined, reviewAnswer(["button"])),
     body => { assert.match(JSON.stringify(body), /no suggest-action call succeeded/); return reply({ name: "suggest-action", input: { title: "记下喝水", summary: "存一条笔记：喝水", capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "喝水" } } }); },
     () => reply(undefined, "按钮在上面。"),
+    // Whether a reply after a suggestion claims more than it did is the review model's call, in any language (decision 89);
+    // its reading that the reply mentions a button does not hold it, because the button now exists.
+    () => reply(undefined, reviewAnswer(["button"])),
   ], { review: true });
   try {
     const sent = await f.service.send({ text: "给我一个按钮：记下喝水", request_id: "req-00000071" }, { project_ref: f.project });
     const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion");
     assert.equal(done.cards.length, 1, "the button exists");
-    assert.equal(f.requests.length, 4, "reviewed and held once; not reviewed again after the card was made");
+    assert.equal(f.requests.length, 5, "held once; the true claim after the card is reviewed and not held again");
   } finally { await f.close(); }
 });
 

@@ -18,7 +18,103 @@
 | BL-shared-tool-copies | 已完成并删除 | 2026-12-09，bl-cleanup-batch：其余手写 `isRecord`/`isObject` 与 HTML 转义改用 contracts/SDK 的 `isRecord` 与 SDK `/ui` 的 `escapeHtml`。保留：内联客户端脚本的本地副本（不能 import）、`web-service-platform.ts` 的 `escapeXml`（XML 要 `&apos;`）、Feed `runtime-connector.ts` 的 `isPlainObject`（还核原型） |
 | BL-1066 | 已完成并删除 | 2026-12-09，bl-cleanup-batch：`compareCodeUnits` 与 `isRecord` 放进 `packages/contracts/src/platform/json.ts`；SDK `json-value.ts` 仍留自己的一份（`scripts/gates/translations.mjs` 打包 SDK 源码时只给 contracts 的 `platform/ui`、`platform/actions` 配别名，改门禁归统筹）；contracts 与各插件、模块里剩下的手写码元比较器改用它。保留：`question-rules.ts` 的 `momentOrder`（比较 `string|number`）、两分支 `? -1 : 1` 比较器、不能 import 的内联客户端脚本 |
 | BL-d16-keep-edits-catalog-leftovers | 已完成并删除 | 2026-12-09：组件板（现在在 `tooling/design-board/src/catalog-keep-edits.ts`）「提示里的按钮」「你写的」「步骤上的小点」「字段到达光」四节的标本改成编辑一条团队笔记的中性场景，三语词条都在组件板按需词包 `workbench.catalog-keep-edits.*`；只剩组件板在用的 23 个工作台词条（`workbench.client-keep.*` 9 个、`workbench.client-records.publish-first-version`、`workbench.ui.rule-changed-*` 等 13 个）从 `zh`/`en`/`ja` 主词包删除。设置帮助里判断规则的 `how`/`scope` 三语改成「自动保存、保存即生效」与「试一试不执行动作、插件规则另存一份」。 |
+| BL-b42-acceptance | 随 Skill 去版本关闭并删除 | 2026-12-09 BL 复查：第 113 批 c24a0e3c0b（#2665）删除 `skills.drafts.*`、`skills.versions.list` 与 `skill_drafts` 表（决定 70 ⑤），草稿、采纳与版本对照都不在了；保存即生效的验收留在 BL-b41-acceptance。 |
+| BL-n14-rule-stale-reload-listen | 随后写者赢关闭并删除 | 2026-12-09 BL 复查：c0aa5f2bf2（#2600）删除判断规则页的「载入最新版／放回」常驻提示，规则改为后写者赢（spec §5.9 口径二十八第 6 项，D6），要听、要走的提示格已不存在。 |
+| BL-1014 | 随 CAS 退场关闭并删除 | 2026-12-09 BL 复查：针对的 `tests/memory-settings-cas.e2e.test.ts` 与记忆设置 CAS 已由 467af9589f（slim-15）删除；AGENTS「不以单人 CAS 阻断本机保存」。 |
+| BL-174 | 按不干涉原则关闭并删除 | 2026-12-09 BL 复查：无模型时按内容形状猜去处（短句记待办、长段记灵光）即「用脆正则猜意图」，与 AGENTS 不干涉原则及决定 70 ① 相悖。 |
+| BL-962 | 随角色去版本关闭并删除 | 2026-12-09 BL 复查：decb32d4fc（#2645，113 A2）删除 `selectPublication`，`modules/characters` 已无发布版本（决定 70 ④）。 |
+| BL-composer-old-home-draft-revision | 按零兼容关闭并删除 | 2026-12-09 BL 复查：旧 Home 草稿修订号兼容属 1.0 前零存量、零兼容范围（AGENTS 一）；`tests/fixtures/golden-homes` 已删除。 |
+| BL-1013 | 随用例删除关闭 | 2026-12-09 BL 复查：目标用例 `tests/goals-tree.e2e.test.ts` 已在 d9a37ed72f（#2703）删除。 |
+| BL-113 | 随旧创作台退场关闭并删除 | 2026-12-09 BL 复查：旧 builder「显示问题→交回设计→门禁重试」流水线随 113-5 K1（#2464）删除；新创作台为 Coding Agent + Advanced Settings + Isolated Test Sandbox（决定 70 ③），修复轮由第 114 批重新设计。 |
+| BL-505 | 已满足删除条件 | 2026-12-09 BL 复查：条目自身的删除条件已满足：`SANDBOX_SERVICE_FATE`、`SANDBOX_NOT_GIVEN`、`packages/plugin-sandbox`、`contracts/platform/plugin-sandbox.ts` 都已不存在（113 X-2a 单 ExtensionHost）。 |
+| BL-551 | 随部件包删除关闭 | 2026-12-09 BL 复查：`plugin-component-*` 已在 113-8 删除，打包对象不在了。 |
+| BL-b47-package-prompt-default-version | 随去版本关闭并删除 | 2026-12-09 BL 复查：决定 70 ③④ 去掉插件与提示词版本号和原地升级；`releaseInstructions` 全仓已无。 |
+| BL-manifest-view-group-personal | 随个人插件分类退役关闭 | 2026-12-09 BL 复查：决定 66 取消个人插件分类，`isPersonalPlugin` 已删；`packages/contracts/src/platform/ui.ts` 的 `personal` 是任何分区都可声明的功能分组。 |
+| BL-same-id-same-range | 随去版本关闭并删除 | 2026-12-09 BL 复查：决定 70 ③④：无原地升级，升级 = 新 UUID（可选 `supersedes`），「同编号同版本范围」不会再出现。 |
+| BL-studio-minimax-code-generation | 随旧创作台退场关闭并删除 | 2026-12-09 BL 复查：`apps/local-host/src/plugin-builder/` 已删（113-5 K1，决定 70 ③）；新创作台由第 114 批重做。 |
+| BL-writer-worktree-parent-gone | 按零迁移关闭并删除 | 2026-12-09 BL 复查：修旧数据的升级路径属 1.0 前零迁移范围（AGENTS 一）。 |
+| BL-072 | 随装配统一关闭并删除 | 2026-12-09 BL 复查：条目自注「随 44B 清空构建期装配例外同步消失，代码合入时同步销账」；版本化升级与恢复链已随决定 70 ④ 删除。 |
+| BL-1025 | 随沙箱包库删除关闭 | 2026-12-09 BL 复查：`SandboxPackageStore` 已删（740d23dbb9 #2574、d9a37ed72f #2703）。 |
+| BL-1049 | 随旧创作台退场关闭并删除 | 2026-12-09 BL 复查：所指 `apps/local-host/src/plugin-builder/agent-surface.ts` 与 `sandboxPluginManifest` 已删（113-5 K1）；生成插件的图标由第 114 批新创作台按 Manifest 重新处理。 |
+| BL-1059 | 随离线快照与升级链删除关闭 | 2026-12-09 BL 复查：离线快照属已删的升级链；`computer` 已在 `apps/local-host/src/home-stores.ts` 与 HOME-DATA 登记，两份 MCP 动作 JSON 已随 #2703 删除。 |
+| BL-1069 | 随后写者赢关闭并删除 | 2026-12-09 BL 复查：D6 后写者赢落地后各读取版本字段均为可选（如 `plugins/native/cognia/src/store.ts` 的 `expectedEtag?`），不再有「漏带版本」这类拒绝可区分。 |
+| BL-1070 | 随升级链删除关闭 | 2026-12-09 BL 复查：升级链已随决定 70 ④ 删除，对象不在了。 |
+| BL-126 | 按零迁移关闭并删除 | 2026-12-09 BL 复查：v7 维护项；真实 Home 已于 10-30 清空重建，1.0 前零迁移。 |
+| BL-139 | 随 L() 退场关闭并删除 | 2026-12-09 BL 复查：运行时 `L()` 已退场，界面文字走稳定键 `t()`；en.json 不再有「Started」误译。 |
+| BL-487 | 按零迁移关闭并删除 | 2026-12-09 BL 复查：`sessions.db` 已换成 `external-sessions/external-sessions.db`（`horizontal/sessions/src/store.ts`），旧数据清理无对象（零迁移，真实 Home 10-30 重建）。 |
+| BL-625 | 随 project_reach 退役关闭 | 2026-12-09 BL 复查：决定 66 退役 `project_reach`，沙箱已删除；`tests/action-read-history.test.ts` 断言该读取不再提供。 |
+| BL-shelf-admit-folder | 前提已变关闭 | 2026-12-09 BL 复查：`modules/shelf/src/admissions.ts` 的 `admitFolder` 现在复制字节，不再关联工作目录，输入／输出目录角色的前提不在。 |
+| BL-692 | 随身份统一关闭并删除 | 2026-12-09 BL 复查：决定 70 ④ 与补充③：插件身份只认 UUID 精确匹配、撞身份只问一次是否替换（`packages/plugin-runtime/src/install-identity.ts`、安装预览 `replacing`），嵌套与占用身份不再存在。 |
+| BL-693 | 随沙箱限额退役关闭 | 2026-12-09 BL 复查：`DEFAULT_SANDBOX_LIMITS`／`SandboxCallControl` 全仓已无；业务限额归插件 Manifest（决定 70 ②）。 |
+| BL-970 | 随身份统一关闭并删除 | 2026-12-09 BL 复查：点分路径嵌套身份已退役，插件只认 UUID；`apps/local-host/src/install-identity.ts` 已不存在。 |
+| BL-979 | 随去签名关闭并删除 | 2026-12-09 BL 复查：决定 70 ③ 去签名；RAC-241 与按安装起的沙箱进程全仓已不存在。 |
+| BL-config-files-unversioned | 随版本链删除关闭 | 2026-12-09 BL 复查：`tooling/versions.json`、`tooling/gates/version-exceptions.json` 已删（决定 70 ④）。 |
+| BL-contract-optional-field-old-packages | 按零兼容关闭并删除 | 2026-12-09 BL 复查：「旧签名包遇合同加项要重打包」属旧包兼容问题：1.0 前零兼容，决定 70 ③④ 去签名与版本。 |
+| BL-golden-attachment-replay | 随金样退役关闭 | 2026-12-09 BL 复查：决定 69／70 零开发金样（AGENTS 一），金样门禁已删。 |
+| BL-golden-coverage-uncovered | 随金样退役关闭 | 2026-12-09 BL 复查：`tooling/gates/golden-coverage.json` 已删，金样机制退役（决定 69／70）。 |
+| BL-settings-sandbox-execution | 随去签名关闭并删除 | 2026-12-09 BL 复查：`packages/plugin-sdk/src/sandbox-manifest.ts` 已删，插件统一在单一 ExtensionHost 执行（决定 70 ③）。 |
+| BL-storage-removed-library | 随升级扫描退役关闭 | 2026-12-09 BL 复查：`scripts/gates/store-schemas.mjs`、`home-upgrade.ts`、`home-upgrade-stores.ts`、`tooling/gates/schemas` 已删（决定 70 ④ 零迁移）。 |
+| BL-versioned-file-refusal-words | 随升级链删除关闭 | 2026-12-09 BL 复查：`catalogUpgradePending`／`readUpgradeStore` 已删，`computer-http.ts`／`browser-http.ts` 无版本拒绝（决定 70 ④）。 |
+| BL-installed-cross-project-newer-version-approval | 随去版本关闭并删除 | 2026-12-09 BL 复查：决定 70 ③④ 去签名与版本，升级 = 新 UUID；所述报错文案全仓已无。 |
+| BL-plugin-library-recursive-query | 按 S-59 新口径关闭并删除 | 2026-12-09 BL 复查：用户 2026-12-03 定：S-59 改为「插件单句语句不设时长与内存上限」（`docs/system/SECURITY-INVARIANTS.md`），项目库的 `recurses` 检查也已随 d9a37ed72f 删除，扩到其他库与新口径相悖。 |
+| BL-933 | 随双实例废除关闭 | 2026-12-09 BL 复查：决定 66 定废除 `dual_instance`，109 落地；只剩拒绝该字段的用例。 |
+| BL-941 | 随沙箱子进程退役关闭 | 2026-12-09 BL 复查：113 X-2a 退役沙箱子进程，`tests/security-invariants-sandbox-agent-bodies.test.ts` 改用内存 `PluginInstallService`，挂住的情形不存在。 |
+| BL-board-navigation-e2e-flaky | 随用例删除关闭 | 2026-12-09 BL 复查：目标用例已在 d9a37ed72f（#2703，e2e 收为 62 个文件）删除。 |
+| BL-fixture03-unregistered-opening | 已由 R-47 覆盖关闭 | 2026-12-09 BL 复查：所属 spec 已归档，造不出的拒绝路径的诊断行由 R-47 用例覆盖。 |
+| BL-golden-assertions-weak | 随金样删除关闭 | 2026-12-09 BL 复查：金样 Home 已在 dea06dcdc0（#2356，决定 69）删除。 |
+| BL-golden-memberships-empty | 随金样删除关闭 | 2026-12-09 BL 复查：金样 Home 已在 dea06dcdc0（#2356，决定 69）删除。 |
+| BL-n14-resize-listeners | 随文件删除关闭 | 2026-12-09 BL 复查：`client-keep.ts` 已在 c0aa5f2bf2（#2600）删除，无 resize 监听残留。 |
+| BL-runtime-mcp-actions-snapshot | 随快照与中央版本退役关闭 | 2026-12-09 BL 复查：快照与中央版本已在 f6a71f616c（113-2 G1）删除。 |
+| BL-1030 | 随巨型例外表退役关闭 | 2026-12-09 BL 复查：`tooling/gates` 下已无巨型单元例外表，计数门禁于 f6a71f616c 退役；巨型拆分由 BL-post113-giant-unit-refactor-and-pr-advisory 承接。 |
+| BL-1031 | 随去签名关闭并删除 | 2026-12-09 BL 复查：决定 70 去掉运行期签名、信任分级与发布者撤销，apps 中无发布者信任代码。 |
+| BL-142 | 随用例删除关闭 | 2026-12-09 BL 复查：目标用例已在 d9a37ed72f（#2703）删除。 |
+| BL-565 | 由决定 85 回答关闭 | 2026-12-09 BL 复查：决定 85（12-06）定三档测试：`full-suite` 从日常 PR 摘除，只在夜间 main、阶段关口与核心换包运行；CI 阻断护栏见 AGENTS 三。 |
+| BL-b16-verification-evidence | 随回放与门禁变更关闭 | 2026-12-09 BL 复查：`studio:replay` 已随旧创作台删除（决定 70），首屏检查改为按需工具（决定 70 ⑮）。 |
+| BL-persistent-format-first-upgrade | 按零迁移关闭并删除 | 2026-12-09 BL 复查：`initial-versions.mjs` 与版本门禁已在 f6a71f616c 删除；`format.jelly.workspace` 与 `GMAIL_LIVE_CURSOR_VERSION` 已无（决定 69，零迁移）。 |
+| BL-ui-audit-browser-flaky | 随用例删除关闭 | 2026-12-09 BL 复查：目标用例已在 d9a37ed72f（#2703）删除。 |
+| BL-workbench-current-tabs-flaky | 随用例删除关闭 | 2026-12-09 BL 复查：目标用例已在 d9a37ed72f（#2703）删除。 |
+| BL-workbench-current-tabs-local | 随用例删除关闭 | 2026-12-09 BL 复查：目标用例已在 d9a37ed72f（#2703）删除。 |
+| BL-567 | 随提示词英文单份关闭 | 2026-12-09 BL 复查：`renderer-gap-en.ts` 已删；给模型的提示词与工具说明固定英文单份（AGENTS 四，提示词治理）。 |
+| BL-b16-action-description-ab | 随提示词英文单份关闭 | 2026-12-09 BL 复查：给模型的文字固定英文单份、`reply_language` 单点注入（AGENTS 四），A/B 问题已有答案。 |
+| BL-first-screen-duplicate-requests | 随单 SSE 关闭 | 2026-12-09 BL 复查：`/api/home/events` 与 `/api/placement/related` 已不在 apps，事件改单复用 SSE（829aab052a）。 |
+| BL-b32-acceptance-entry | 已完成并删除 | 2026-12-09 BL 复查：条目自述由 39-2 履行，a717e44284（#2105）已在 main。 |
+| BL-search-query-abort | 已完成并删除 | 2026-12-09 BL 复查：实现与 QEA-11～13 用例已随 d9a37ed72f（#2703）合入：`tests/system-search-cancellation.test.ts`、`tests/system-search.test.ts`、`tests/search-references.test.ts`。 |
+| BL-619 | 已完成并删除 | 2026-12-09 BL 复查：`project_rows`、`projectRowsStatements` 已删（107／109-3 #2371）；决定 66 定代码合入时同步销账。 |
+| BL-620 | 已完成并删除 | 2026-12-09 BL 复查：Home 插件库已删，`inspectPluginProjectSchema`、`registerPluginProjectCleanup`、`plugin-project-cleanup.ts` 都已不存在。 |
+| BL-621 | 已完成并删除 | 2026-12-09 BL 复查：`dual_instance` 只剩拒绝用例（`tests/plugin-runtime-scope.test.ts`）；到期提醒走 `horizontal/scheduler` 的 `services.due`（113-4）。 |
+| BL-961 | 已完成并删除 | 2026-12-09 BL 复查：`packages/test-kit/src/boundaries.ts` 的 `PLUGIN_MODULE_IMPORT_ALLOWLIST` 已为空；Shelf 已移到 `modules/shelf`（44B）。 |
+| BL-968 | 已完成并删除 | 2026-12-09 BL 复查：关注条目改为各主人自己的库（`molis_attention_entries`，`apps/local-host/src/attention-reader.ts`，113 第 20 项 d9a37ed72f），已无可空 owner 的平台表。 |
+| BL-998 | 已完成并删除 | 2026-12-09 BL 复查：039eda471b（#2435，SUP-01）删除项目指引的长度上限（`apps/workbench/src/project-guidance-settings.ts`、`modules/projects/src/project-guidance*.ts`）。 |
+| BL-mcp-action-pipelines-merge | 已完成并删除 | 2026-12-09 BL 复查：d9a37ed72f（#2703）删除 `external-mcp-actions.ts` 与 `connector-mcp-actions.ts`，两条管线已合为一。 |
+| BL-plugin-action-signal-on-disable | 已完成并删除 | 2026-12-09 BL 复查：7f84fa6a07（#2619）：`packages/plugin-runtime/src/action-scope.ts` 的 `pluginCallSignal` 在停用或撤权时中止在途调用。 |
+| BL-1007 | 已完成并删除 | 2026-12-09 BL 复查：`apps/local-host/src/plugin-terminal-panels.ts` 对不合法的终端会话号拒绝（`isTerminalSessionId`），MCP 路径经同一函数。 |
+| BL-136 | 已完成并删除 | 2026-12-09 BL 复查：`packages/ui-host/src/request-client.ts` 支持 `init.readOnly` 标记读取（6089386e84 #2315）。 |
+| BL-378 | 已完成并删除 | 2026-12-09 BL 复查：`apps/local-host/src/characters-host.ts` 为 `kind:"system"`，`io.molis.work.characters` 与 `molis-work-plugins/characters.js` 全仓已无。 |
+| BL-392 | 已完成并删除 | 2026-12-09 BL 复查：`apps/workbench/src/terminal/pane.ts` 已删，安装器用 `RUNTIME_DISPLAY_NAMES`，终端目录无写死运行时名。 |
+| BL-526 | 已完成并删除 | 2026-12-09 BL 复查：删项目时 `apps/local-host/src/partition-platform-services.ts` 以 `{partition_id}` 调 `forgetAndCollect`，释放证据持有与正文。 |
+| BL-694 | 已完成并删除 | 2026-12-09 BL 复查：任意包可声明 `document_import`（`packages/plugin-sdk/src/integration-declarations.ts`），宿主已接线（`apps/local-host/src/integration-declarations.ts`）。 |
+| BL-993 | 已完成并删除 | 2026-12-09 BL 复查：`packages/kernel/src/capability-registry.ts`（W1-f）实现同名动作不相遇与 `actions.provider_ambiguous`。 |
+| BL-project-runtime-settings-baseline | 已完成并删除 | 2026-12-09 BL 复查：`apps/local-host/src/project-database-schema.ts` 已把 `PROJECT_RUNTIME_SETTINGS_SCHEMA_SQL` 纳入基线；升版链已废（决定 70 ④）。 |
+| BL-record-gone-from-framed-plugins | 已完成并删除 | 2026-12-09 BL 复查：`apps/workbench/src/browser/plugin-frame/parent.ts` 框桥转发 `recordGone`，`plugin` 取框身份。 |
+| BL-subject-context-sandbox | 已完成并删除 | 2026-12-09 BL 复查：`sandbox-manifest.ts` 已删（插件大一统），外装插件与内置同走 `apps/local-host/src/project-plugin-stages.ts` 的 `partitionStageEntries`。 |
+| BL-todo-home-presentation | 已完成并删除 | 2026-12-09 BL 复查：Todo 经 `overview_projection` 上首页（`plugins/native/todo/src/overview.ts`，决定 66 校准）。 |
+| BL-command-refresh-manifest-opt-in | 已完成并删除 | 2026-12-09 BL 复查：113 已落 `PluginRefreshPolicy`（`packages/contracts/src/platform/plugin-manifest.ts`）与 SDK `onRefresh`（`packages/plugin-sdk/src/ui/refresh.ts`）。 |
+| BL-retained-key-tables-typed | 已完成并删除 | 2026-12-09 BL 复查：`apps/workbench/src/settings-plugins.ts` 已 `satisfies Record<…>` 并以 JSON 注入页面脚本。 |
+| BL-extension-host-abort-signal | 已完成并删除 | 2026-12-09 BL 复查：`apps/local-host/src/extension-host/marshal.ts` 已有跨进程 AbortSignal 桥（d9a37ed72f）。 |
+| BL-home-sandbox-library-removal | 已完成并删除 | 2026-12-09 BL 复查：`home-plugin-executor.ts`、`plugin-sandbox-home-library.ts`、`installed-home-upgrade-recovery.ts` 已删，contracts 无 `home_library`，S-91 已移除（113）。 |
+| BL-installed-release-from-studio | 已完成并删除 | 2026-12-09 BL 复查：`installed-release-shape.ts` 已删，`AgentRelease`、`inDesignOrder`、`MODEL_STAND_IN_PREFIX`、`INSTALLED_MODEL_KEY` 在 local-host 已无（113）。 |
+| BL-657 | 已完成并删除 | 2026-12-09 BL 复查：`craft-finish-pages.ts` 已删，`modules/shelf` 已建（决定 66／44B），销账条件满足。 |
+| BL-942 | 已完成并删除 | 2026-12-09 BL 复查：`tests/home-package-project-reach.e2e.test.ts`、`tests/plugin-trust-home-upgrade.e2e.test.ts` 已删，tests 中已无写死绝对路径。 |
+| BL-302 | 已完成并删除 | 2026-12-09 BL 复查：8cdd368a5f（#2047）：子运行共用父运行的执行器（`prologue-run.ts`），用例 `subagent-after-write` 在 `tests/coding-review-card.test.ts`。 |
+| BL-390 | 已完成并删除 | 2026-12-09 BL 复查：8cdd368a5f（#2047）：`note` 按 `run_id` 找尝试，`attempts[attempt.index]` 已无。 |
+| BL-probe-plugin-esbuild | 已完成并删除 | 2026-12-09 BL 复查：d9a37ed72f：`tests/probe-plugin.test.ts` 传入宿主的 `ESBUILD_BINARY_PATH`。 |
+| BL-seatbelt-tests-unrun | 已完成并删除 | 2026-12-09 BL 复查：`.github/workflows/ci.yml` 的 `security-invariants-macos` 作业在 macos-latest 跑 `test:security:macos` 与 `--with-macos-cases`，并列入汇总门的 needs。 |
+| BL-composer-frame-sources | 已完成并删除 | 2026-12-09 BL 复查：83b10e462c（#2016）：框自己声明 `sources`（`composer-parent.ts`），选了别的主人的材料时 composer 不发送。 |
+| BL-118 | 已完成并删除 | 2026-12-09 BL 复查：`apps/workbench/src/i18n/*.ts` 已删，稳定键在 `resources/locales`，health 门禁第 8 项查缺键与重复主人；未用键进 CI 归 127-4c。 |
+| BL-client-script-comment-bytes | 已完成并删除 | 2026-12-09 BL 复查：7acf6bea7a（#2211）：所有下发 JS 经 esbuild `legalComments:"none"`（`web-assets.ts`、`served-page-text.ts`）。 |
+| BL-plugin-frame-stylesheet-cache | 已完成并删除 | 2026-12-09 BL 复查：1b5763e78e（102-1）：插件框改载 `molis-work-plugin-base.css`（<80 KB），不再载 1.1 MB 的 workbench.css。 |
 | BL-137 | 已核实并删除 | 2026-11-30：要测的路径已不在。旧路径是 agent-host 的 `prologue-documents.ts`：`parsePrologueDocument` 把原件 stage 成 SDK 资源、`runtime.parseResource` 得到派生资源，finally 两份都 `revoke`。第 35 批 #2123（`38219496f4`，2026-11-19）删除该文件与运行时 `documents` 端口，助理文档改存平台附件。当前 main（`214ed215f5`，随包 `@prologue/sdk` 0.1.0-rc.4，上游 `8c80bab3`）全仓不再调用 `parseResource`；`@prologue/sdk` 只在 `horizontal/agent-host` 依赖，其中 `resources.stage` 仅用于角色指令文字（`stageTextResource`），不碰附件。现行文档入口都走宿主本地读取器、不建 SDK 资源：助理附件（`assistant-attachments.ts`）与插件材料客户端／沙箱 SDK 的 `attach`（`plugin-materials-service.ts`）→ `attachConversationFile` → `.docx` 走 `material-office-worker`，其余走 `extractHomeMaterial`；材料导入（`material-upload.ts`）、插件 `extract` 与成果原文（`artifact-original-text.ts`）也直接走 `extractHomeMaterial`。因此没有「两份资源释放耗时」可测，不做 8 MiB 实测；图片仍按引用每轮进 SDK（单份资源），不在本条。 |
+| BL-plugin-id-length-limit | 已修复并删除 | 2026-12-09：插件只认 UUID（决定 70／第 113 批）后，长度上限之争换成「是不是插件 UUID」。Goals 进度来源的 `origin.plugin_id` 原用短名正则 `^[a-z][a-z0-9.-]{0,99}$`，数字开头的 UUID 被拒、报告丢了跳转；改用 contracts 的 `isPluginUuid`（`platform/plugin-identity`），Coding 写进度来源时也从短名 `coding` 改成自己的 UUID。安装控制（`plugins.install.*` 的 `plugin_id`、`bundled.plugin_id`）、目录授权请求与 `assistant.methods.read` 的 `plugin_id` 由字面量 200 改为 `PLUGIN_UUID_PATTERN`／`isPluginUuid`；授权确认与连接器槽位早已用它。助理侧把 `plugin_id` 截成 120 位的四处（`assistant-landing.ts`、`assistant-service.ts`、`assistant-send-materials.ts` 两处）改为原样保留，后面没有靠 120 位的存储列。情境落点与焦点的 120 上限此前已删。 |
 | BL-vux36-assistant-repeat-node-growth | 已核实并删除 | 2026-11-30：在当前 main（`1e8d0cd0b4`）与旧记录所在的 `8d8aa76a` 上，用专用测试浏览器复跑原用例 `VUX-36`（历史文件 `tests/assistant-repeat-no-accumulation.e2e.test.ts`，已退役）（断言与阈值未改，只在探针副本里加降速与堆快照），都不再增长。当前 main：正常速度与 6 倍降速（开局即降 3 次、热身后降 1 次）都是节点 2919→2919、监听器 295→295、数组 ±0；每 3 轮记一次也不动，结束后再等 20 秒仍不变；每轮开始与结束的助理面板正文长度与摘要、当前事项、iframe 数都一样。`8d8aa76a`：6 倍 ×2、12 倍 ×2、6 倍加 4 核满载 ×2 都是 3413→3413、418→418，旧记录的 +64／+18 在本机复现不了，增长依赖当时机器的负载与环境，不是降速本身。堆快照前后对照（CDP `HeapProfiler.takeHeapSnapshot`，6 倍）：当前 main 的 Document 23→23、Window 15→15、监听器对象 1144→1144、脱离文档的元素 23→23 且是同一批（一次性，不随轮数增长）；`8d8aa76a` 加负载时是 29→29、20→20、1638→1638、5→5。新出现的对象都能从活页面经 `__ARRIVAL_ASSISTANT__` 的闭包与 `HTMLDocument` 走到，是原样重画替换，没有旧元素、监听器或旧 iframe 文档被留住，因此不改产品代码。不涉及 113 U/X 正在替换的外壳或插件框架。 |
 | BL-1060 | 已完成并删除 | 2026-12-09：`specs/post-anticorruption-roadmap/reference/tracks.md` 的 C1 行补上 `packages/kernel/`、`packages/storage/`，依据是第 05 批主会话裁定第 3 条；归属与 `scripts/package-owners.mjs`（`packages/kernel` 在共享核心名单里）、`docs/system/PACKAGE-BOUNDARIES.md`（kernel 列「深」、适配层在 `packages/storage/src/adapters/`）一致。第 05 批裁定里「C1 行还没写」一句同步改成已补。 |
 | BL-cross-batch-workspaces-docs | 已完成并删除 | 2026-12-09：`specs/sessions-rebuild/contract-design.md` 的状态句与第 7.3、8.1、9 节里的旧目录动作名改成现行 `projects.directories.*`（`packages/contracts/src/modules/projects.ts`：`get`、`add`、`remove`、`set_access`、`set_default`、`repair`、`map_source`、`unmap_source`、`set_instructions`）。原条目写的 `add_input`、`remove_input`、`set_output` 也已不是现名（批 113 D-10 两层模型取代），没有照抄。第 34 批已实现 `horizontal/sessions`，该稿不再是「还没实现」，状态句也按此写。仍用旧名的 `specs/shared-sources-and-surfaces/spec.md` 不在原条目范围，没改。 |
@@ -107,7 +203,7 @@
 | <a id="bl-risk-sync"></a>BL-risk-sync | 已完成并删除 | 2026-11-22，M1-B1 随 [#2223](https://github.com/molis-ai/molis-work/pull/2223) 将项目风险接入个人空间同步。Risk 拥有 `risks` 集合及其版本 1 的便携格式，传递项目内风险、业务状态、历史和带类型的引用。项目目录负责项目的身份和删除。Schedule 管理复查任务和执行状态，接收风险只写风险记录、引用和历史。[AC-M1-01](../specs/personal-cloud-sync/plugin-replication.md#verification) 在两个隔离的个人 Home 上验证了首次接收、增量更新、并发冲突、显式解决和删除标记，以及收到无效字段、重复历史事件或跨项目标识时保留原记录和历史。[Risk 回归用例](../tests/risk-plugin.test.ts#L13)。2026-11-23 用户确认结项。 |
 | BL-586 | 已完成并删除 | 2026-11-22：第 47 批 47-1（子分支 `47/one-platform`）。用户定范围为「Home 一份＋项目一份」：另一位发布者用同一插件编号签的包是另一个插件，范围按「插件编号＋发布者」记（S-80），项目页的舞台、目录、语言文件与「隐藏」各按自己的安装；验收用例 `tests/home-installed-plugins.test.ts`「BL-586 …」。同一范围里两家并存另记 BL-same-id-same-range |
 | BL-1064 | 已完成并删除 | 2026-11-23 随 [#2275](https://github.com/molis-ai/molis-work/pull/2275) 合入 `ae014586f4`。macOS 插件沙箱按 dyld 实际加载的文件逐个授权。缺失或越界的 Node 动态库在启动插件前拒绝，安装入口提示换用官方 Node。已在临时 Homebrew 24.22.2 安装上通过 CLI 签名插件安装和 Seatbelt 回归。路径与验证见 [BL-1064 规格书](../specs/archive/bl-1064-node-sandbox/spec.md)。 |
-| BL-generated-plugin-prompt-binding-baseline | 同因，随 BL-1064 结清 | 2026-11-23：同一干净基线 `5bfd52b87b` 上，官方 Node 24.15.0 通过，Homebrew 24.22.2 在首次安装时失败；修复后两份 Node 均通过提示词绑定回归。macOS 用例排程继续由 [BL-seatbelt-tests-unrun](../specs/backlog/BL-seatbelt-tests-unrun.md) 跟踪。 |
+| BL-generated-plugin-prompt-binding-baseline | 同因，随 BL-1064 结清 | 2026-11-23：同一干净基线 `5bfd52b87b` 上，官方 Node 24.15.0 通过，Homebrew 24.22.2 在首次安装时失败；修复后两份 Node 均通过提示词绑定回归。macOS 用例排程继续由 [BL-seatbelt-tests-unrun](backlog-removed.md) 跟踪。 |
 | BL-925 | 随决定 66 退役并删除 | 2026-11-22，[决定 66](../specs/post-anticorruption-roadmap/reference/decisions.md#decision-66)（[特殊逻辑平民化](../specs/plugin-specials-demotion/spec.md)、[统一工作分区](../specs/unified-partition-plugins/spec.md)）：Shelf 收归纯平台 `modules/shelf`（`system.shelf`），`dual_instance` 双实例机制整体废除归零，「第 3 个双实例插件出现时重评 Manifest 实例分节」的触发条件永不成立，直接关闭删除。 |
 | BL-plugin-release-module-source | 已完成并删除 | 2026-11-21 第 103 批 103-1（[#2205](https://github.com/molis-ai/molis-work/pull/2205)，`1faf24dbf0`）：`HOST_BUILD_TRUST` 内置插件在 `persistReleaseArtifact` 不再捕获与写入 `module_source`（仅保留 Manifest），第三方原生安装包仍保留 `module_source` 与回退恢复，旧库既有行继续合法读取不做迁移；见 [103.md](../specs/post-anticorruption-roadmap/reference/batches/103.md) |
 | BL-skill-settings-installed-plugin-scenes | 已完成并删除 | 2026-11-22，[#2248](https://github.com/molis-ai/molis-work/pull/2248)（技能与能力包负责人，`system.skills` / `horizontal/kit` / 技能设置页）：技能设置与能力包场景候选改读宿主运行时当前作用域有效登记（内置插件 + 已安装且运行中、健康、未撤权的签名第三方插件），停用／卸载／撤权即时移除并拒绝新绑定，沙箱清单校验（`sandboxPluginManifest` / `readSandboxPackage`）同步承接 `memory_scene`，公开 API／动作快照／路由表快照与 `OBSERVATION_COVERAGE_PLAN` 已同步；真实签名第三方沙箱包生产路径集成与浏览器测试见 `tests/skill-catalog-runtime.test.ts`、`tests/security-invariants-skill-import.test.ts`、`tests/security-invariants-kit-catalog.test.ts`、`tests/skill-settings.e2e.test.ts`。 |
@@ -192,7 +288,7 @@
 | BL-ui-client-scope-watch-revision | 已完成并删除 | 2026-11-23，公开 `UiClientScope` 补上宿主已有的 `watchRevision` 签名，Git、Coding、Schedule 共用。见 [SCC-01](../specs/archive/sdk-contract-closeouts/spec.md#验收标准)。 |
 | BL-artifact-sdk-handler-binding | 已完成并删除 | 2026-11-23，成果 SDK 的八个动作按现行 schema 推导输入并共用 `bindActionHandler`，Shelf 直接使用平台给的可消费列表。见 [SCC-02、SCC-03](../specs/archive/sdk-contract-closeouts/spec.md#验收标准)。 |
 | BL-coding-changeset-view-shared | 已完成并删除 | 2026-11-23，Coding 和 Diff 通过 SDK `/diff-view` 的 `compareCodingChangeSet` 读取固定变更视图。见 [SCC-04](../specs/archive/sdk-contract-closeouts/spec.md#验收标准)。 |
-| BL-b47-prompt-register-newest-fallback | 修复仍在、回归随 BL-installed-cross-project-newer-version-approval 重写 | 2026-11-26，同一签名插件跨项目运行时登记在用的最高版。新版退出后恢复旧版默认文字和条目，保留用户改动。旧版无声明时清空登记。最后一个实例停用后可继续编辑，卸载后清除。见签名包回归 `tests/generated-plugin-prompt-binding.test.ts`（2026-12-02 删，重写转 [BL-installed-cross-project-newer-version-approval](../specs/backlog/BL-installed-cross-project-newer-version-approval.md)）和[纯内容包回归](../tests/prompt-registration.test.ts)。 |
+| BL-b47-prompt-register-newest-fallback | 修复仍在、回归随 BL-installed-cross-project-newer-version-approval 重写 | 2026-11-26，同一签名插件跨项目运行时登记在用的最高版。新版退出后恢复旧版默认文字和条目，保留用户改动。旧版无声明时清空登记。最后一个实例停用后可继续编辑，卸载后清除。见签名包回归 `tests/generated-plugin-prompt-binding.test.ts`（2026-12-02 删，重写转 [BL-installed-cross-project-newer-version-approval](backlog-removed.md)）和[纯内容包回归](../tests/prompt-registration.test.ts)。 |
 
 其余在 git 历史中曾经出现、后来随事项完成或总表迁移删除的编号，按同一规则处理：先查对应 PR/提交，不为历史编号新建文件，也不复用编号。
 

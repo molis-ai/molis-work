@@ -97,6 +97,27 @@ test('only verified whole-item merges or moved tasks clear blockers; uncertain d
   assert.equal(project(data).batches[2].remainingParts.length, 0);
 });
 
+test('a reviewed external prerequisite only clears its own gate', () => {
+  const data = { state: {}, progress: {}, batches: [batch('01'), batch('02', ['01']), batch('03', ['02'])] };
+  for (const b of data.batches) data.progress[b.items[0].anchor] = { s: '待认领' };
+  const item = data.batches[1].items[0];
+  for (const status of ['待合入', '待核实', '已合入']) {
+    item.externalPrereqs = [{ contract: 'W0-P', status }];
+    assert.equal(project(data).state['02'], 'wait');
+  }
+  data.progress['item-01'].s = '已合入';
+  for (const status of ['待核实', '待合入']) {
+    item.externalPrereqs[0].status = status;
+    assert.equal(project(data).state['02'], 'wait');
+    assert.equal(project(data).batches[1].ready.length, 0);
+  }
+  item.externalPrereqs[0].status = '已合入';
+  assert.equal(project(data).state['02'], 'open');
+  assert.equal(project(data).state['03'], 'wait');
+  data.batches[1].nodes[0].dependencyReview = '路线书另有变动';
+  assert.notEqual(project(data).state['02'], 'open');
+});
+
 test('the published layout includes each batch in exactly one stage', () => {
   const all = section(html, 'const up={},down={};', 'const cards={};');
   const result = runInNewContext(statusScript+'\n'+all+'\nSTAGES.flatMap(([stage])=>layout(stage).flat());',

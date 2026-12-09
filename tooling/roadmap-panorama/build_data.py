@@ -7,7 +7,7 @@ from pathlib import Path
 G, R, OUT = map(Path, sys.argv[1:4])
 sys.path.insert(0, str(G))
 from data import N, L, M1_HARD, M1_PART, FINAL, M1, MAP, MOVED, STAGE, STEP_BATCHES, DECISION_78_ORDER
-from roadmap import assign_nodes, catalog, changed_sections, clean, cross_sections, resolve_nodes
+from roadmap import assign_nodes, catalog, changed_sections, clean, cross_sections, external_receipts, resolve_nodes
 
 sha = sys.argv[4]
 review = json.loads((G/'reviewed-inputs.json').read_text())
@@ -15,10 +15,34 @@ known = {n[0] for n in N}
 batch = catalog(R, known, STAGE, sha)
 nodes = assign_nodes(batch, N, review['groups'], MAP)
 cross_changed = changed_sections(review['cross_batch'], cross_sections((R/'dependencies.md').read_text()))
-resolve_nodes(batch, nodes, review, set(MOVED), cross_changed)
 
 def note(n, reason):
     n['review'] = '。'.join(filter(None, [n.get('review'), reason]))
+
+# External conditions apply only while the delivery still names that prerequisite.
+# The 113.3 closeout is distinct from delivery 113-3 in the numbered graph.
+receipts = external_receipts(R, sha)
+
+def attach_receipt(node, item, contract, fallback):
+    receipt = receipts.get((item['anchor'], contract))
+    if receipt:
+        item.setdefault('externalPrereqs', []).append(receipt)
+    else:
+        note(node, fallback)
+
+ext114 = next((line.strip(' -；') for line in batch.get('114',{}).get('_common','').splitlines()
+               if re.match(r'^\s*-\s*\[`113`\].*／`113\.3`', line)), '')
+for n in nodes.values():
+    items = [i for i in batch[n['b']]['items'] if i['id'] in n['members']]
+    for item in items:
+        if ext114 and item['anchor'] == 'batch-114-item-8':
+            attach_receipt(n, item, '113.3', '批次清单要求整项验收前核实 '+clean(ext114).replace('`',''))
+        # Only a leading list element is a positive prerequisite, not a mention in later commentary.
+        raw = item.get('prereq','')
+        if re.search(r'(?:^|[、，,])\s*W0-P(?=$|[、，,（；])', raw):
+            attach_receipt(n, item, 'W0-P', 'W0-P 尚缺对应本项的核对记录')
+
+resolve_nodes(batch, nodes, review, set(MOVED), cross_changed)
 
 # Milestone aggregates and out-of-table scheduling decisions are maintained by the roadmap.
 # A deleted target never turns a dangling hard edge into a positive readiness result.
@@ -39,21 +63,6 @@ for u, labels in DECISION_78_ORDER.items():
     for item in batch[n['b']]['items']:
         if item['id'] in n['members']:
             item['prereq'] = item.get('prereq','')+'。决定 78 要求先合入 '+'、'.join(labels)+'。'
-
-# These external closeouts/Wave-0 contracts have no standalone delivery row in the roadmap.
-# Keep positive references and actual roadmap wording, without confusing "113.3" with 113-3.
-ext114 = next((line.strip(' -；') for line in batch.get('114',{}).get('_common','').splitlines()
-               if re.match(r'^\s*-\s*\[`113`\].*／`113\.3`', line)), '')
-if ext114 and '114.8' in nodes:
-    note(nodes['114.8'], '批次清单要求整项验收前核实 '+clean(ext114).replace('`',''))
-for n in nodes.values():
-    items = [i for i in batch[n['b']]['items'] if i['id'] in n['members']]
-    for item in items:
-        # Only a leading list element is a positive prerequisite, not a mention in later commentary.
-        raw = item.get('prereq','')
-        if re.search(r'(?:^|、)W0-P(?=$|[、（；])', raw):
-            note(n, 'W0-P 没有独立交付项，开工前须核实其合入')
-            break
 
 deps = {}
 for u,n in nodes.items():
@@ -124,4 +133,7 @@ moved = [u for u in MOVED if u in nodes and not nodes[u].get('review')]
 OUT.write_text(json.dumps(dict(nodes=out,batches=batch,edges=red,lanes=L,step_batches=sorted(STEP_BATCHES|additional_steps),
                                moved=moved),ensure_ascii=False,separators=(',',':')))
 pending = [n['id'] for n in out if n.get('dependencyReview')]
-print(f'路线书 {len(batch)} 批 / {sum(len(b["items"]) for b in batch.values())} 项 / {len(out)} 依赖节点。前置需人工核对 {len(pending)} 项:',', '.join(pending))
+print(f'路线书 {len(batch)} 批 / {sum(len(b["items"]) for b in batch.values())} 项 / {len(out)} 依赖节点。依赖关系待解析 {len(pending)} 项', ', '.join(pending))
+external_states = collections.Counter(r['status'] for b in batch.values()
+                                      for item in b['items'] for r in item.get('externalPrereqs', []))
+print('外部前置核对', dict(external_states))

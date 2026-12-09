@@ -66,20 +66,35 @@ h1{flex:none;margin:0;font-size:15px;font-weight:640;letter-spacing:-.01em;white
 .theme:focus-visible,.card:focus-visible,.tab:focus-visible,.chip:focus-visible,.close:focus-visible,.detail a:focus-visible{outline:2px solid var(--action);outline-offset:2px}
 .search:focus-visible{outline:0;box-shadow:inset 0 0 0 1px var(--action),0 0 0 3px rgba(var(--action-rgb),.2)}
 .body{display:grid;grid-template-columns:minmax(0,1fr) auto;min-height:0}
-.board{position:relative;overflow:auto;min-width:0;padding-block:10px 48px;padding-left:max(var(--gut),env(safe-area-inset-left,0px));padding-right:max(var(--gut),env(safe-area-inset-right,0px))}
+.board{position:relative;overflow:auto;min-width:0;padding-block:0 48px;padding-left:max(var(--gut),env(safe-area-inset-left,0px));padding-right:max(var(--gut),env(safe-area-inset-right,0px))}
+.board:not(.m){scroll-padding-block-start:54px}
 #stages{position:relative}
 .lines{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;overflow:hidden}
 .lines #paths path{fill:none;stroke-width:1;stroke-linecap:round;stroke-linejoin:round;opacity:.3}
 .lines #paths path.direct{stroke-width:1.5;opacity:.85}
 .lines path.up{stroke:var(--up)}.lines path.down{stroke:var(--down)}
 .lines marker path{opacity:1;stroke:none}
-.stage{padding-top:24px;animation:rise .36s var(--ease) backwards}
+/* 分区用色只出现在阶段栏，批次状态与上下游仍使用卡片自己的颜色。 */
+.stage,.m-body{
+  --stage-pigment:#686b75;
+  --stage-rule:color-mix(in srgb,var(--stage-pigment) 76%,var(--ink));
+  --stage-wash:color-mix(in srgb,var(--stage-pigment) 19%,var(--paper));
+}
+:is(.stage,.m-body)[data-s="1"]{--stage-pigment:#577185}
+:is(.stage,.m-body)[data-s="2"]{--stage-pigment:#7e6590}
+:is(.stage,.m-body)[data-s="3"]{--stage-pigment:#99694e}
+:is(.stage,.m-body)[data-s="4"]{--stage-pigment:#965e79}
+:is(.stage,.m-body)[data-s="S"]{--stage-pigment:#597d7c}
+.stage{padding-top:18px;animation:rise .36s var(--ease) backwards}
 .stage:nth-of-type(2){animation-delay:.04s}.stage:nth-of-type(3){animation-delay:.08s}.stage:nth-of-type(n+4){animation-delay:.12s}
 .stage[hidden]{display:none}
 @keyframes rise{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:none}}
-.stage-head{position:sticky;left:0;display:flex;align-items:baseline;gap:8px;width:max-content;padding:0 0 12px;font-size:12px}
+.stage-head{position:sticky;top:0;z-index:2;display:grid;grid-template-columns:max-content minmax(0,1fr) max-content;align-items:center;gap:10px;margin-bottom:14px;padding:8px 12px;border-inline-start:4px solid var(--stage-rule);background:var(--stage-wash);font-size:12px}
+.stage-head h2,.m-stage-t b{font-size:14px;font-weight:660;color:var(--ink)}
+.stage-head .stage-count{color:var(--muted);white-space:nowrap}
 h2{margin:0;font-size:13px;font-weight:640;letter-spacing:-.005em}
-.stage-head span{color:var(--muted)}
+.stage-head span{color:var(--ink-soft)}
+.stage-head span:not(.stage-count){font-size:13px;font-weight:520}
 .batch-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,var(--card)),1fr));gap:16px var(--col-gap)}
 .card{position:relative;z-index:1;display:flex;flex-direction:column;min-width:0;width:100%;text-align:left;padding:10px 12px;background:var(--rest);border:0;border-radius:12px;cursor:pointer;box-shadow:var(--sh-0);transition:opacity .2s,transform .2s var(--ease),box-shadow .2s,background .2s}
 .card:hover{background:var(--paper);box-shadow:var(--sh-2);transform:translateY(-1px)}
@@ -141,9 +156,8 @@ h2{margin:0;font-size:13px;font-weight:640;letter-spacing:-.005em}
 .m-occ-id:hover{background:var(--up-soft)}
 .m-sub{padding:3px 9px 4px;color:var(--muted);font-size:11px;box-shadow:inset 0 -1px 0 var(--line-strong),var(--drop)}
 .m-sub b{margin-right:5px;color:var(--ink-soft);font-weight:600}
-.m-stage th{background:var(--head);padding:10px 0 5px var(--gut);text-align:left;font-weight:inherit;box-shadow:inset 0 -1px 0 var(--line)}
-.m-stage-t{position:sticky;left:var(--gut);display:inline-flex;align-items:baseline;gap:8px;font-size:12px;color:var(--muted)}
-.m-stage-t b{font-size:13px;font-weight:640;color:var(--ink)}
+.m-stage th{background:var(--stage-wash);padding:0 var(--gut);text-align:left;font-weight:inherit;box-shadow:inset 0 -1px 0 var(--line)}
+.m-stage-t{position:sticky;left:var(--gut);display:inline-flex;align-items:baseline;gap:10px;padding:8px 12px;border-inline-start:4px solid var(--stage-rule);font-size:12px;color:var(--ink-soft)}
 .m-row{cursor:pointer;scroll-margin-block:96px}
 .m-row>*{box-shadow:inset 0 -1px 0 var(--line);transition:background .14s}
 .m-name{position:sticky;left:0;z-index:2;padding:0;background:var(--head);text-align:left;font-weight:inherit;vertical-align:top}
@@ -313,7 +327,6 @@ code.pill{font:11px/18px ui-monospace,SFMono-Regular,Menlo,monospace}
   .search{flex:1 1 120px;margin-left:0}.counts{display:none}.spacer{display:none}.src{order:5;flex-basis:100%;white-space:normal}
   .view-sw{margin-left:auto}
   .lines{display:none}
-  .stage-head{position:static}
   .batch-grid{gap:10px}
   .board:not(.m) .foot{position:static;width:auto;max-width:none}
   .m-title{font-size:12px}.m-row .owner{margin-left:0}.m-corner{padding-right:8px}
@@ -373,6 +386,7 @@ const trackFam=t=>/^C/.test(t)?'C':t;
 const TRACK_NAMES={A:'助理与输入',B:'Coding',C:'合同、运行时与服务',C1:'合同与 SDK',C2:'AI 运行时',C3:'平台新服务',D:'外观与语言',E:'插件',F:'场景引导与发布',G:'服务端'};
 const tracksOf=b=>[...new Set(b.items.flatMap(i=>i.mainTracks||[]))].filter(t=>TRACK_NAMES[t]);
 const claimable=i=>i.s==='待认领'||i.s==='放弃';
+const waitingExternal=i=>i.externalPrereqs?.some(r=>r.status!=='已合入');
 const ACTIVE=new Set(['已认领','定样中','实施中','待评审']);
 const KIND={m:'可先开发，合入要等它',p:'只挡其中一部分',c:'核出缺口才等'};
 const byId=Object.fromEntries(D.batches.map(b=>[b.id,b]));
@@ -410,7 +424,7 @@ function applyProgress(progress){
   D.batches.forEach(b=>{
     const its=b.items;
     b.merged=its.filter(i=>i.s==='已合入').length;b.skipped=its.filter(i=>i.s==='无需处理').length;
-    const unblocked=b.nodes.filter(n=>!n.moved && !n.dependencyReview && !done(n.id) && n.hard.every(done));
+    const unblocked=b.nodes.filter(n=>!n.moved && !n.dependencyReview && !nodeItems(n).some(waitingExternal) && !done(n.id) && n.hard.every(done));
     b.unlocked=unblocked.flatMap(nodeItems).filter(claimable);
     b.toCheck=[...new Set(unblocked.filter(n=>n.partial.every(done)).flatMap(nodeItems).filter(i=>i.s==='待核实'))];
     b.pending=new Set(b.nodes.filter(n=>!done(n.id)).flatMap(n=>n.hard).filter(h=>!done(h)&&nodes[h].owner!==b.id).map(h=>nodes[h].owner)).size;
@@ -492,7 +506,7 @@ function buildCard(id){
 STAGES.forEach(([s,name,sub])=>{
   const sec=el('section','stage');sec.dataset.s=s;
   const h=el('div','stage-head');h.append(el('h2',null,name),el('span',null,sub));
-  const ids=layout(s).flat();h.append(el('span',null,`· ${ids.length} 批`));
+  const ids=layout(s).flat();h.append(el('span','stage-count',`${ids.length} 批`));
   const grid=el('div','batch-grid');ids.forEach(id=>grid.append(buildCard(id)));
   sec.append(h,grid);$('stages').append(sec);
 });
@@ -557,7 +571,7 @@ function renderDetail(id){
     const sub=[];if(i.who&&i.who!=='—')sub.push(claimTag(i));if(free&&/doing|pause|open/.test(tone))sub.push(freeWord(i));(i.prs||[]).forEach(p=>sub.push('#'+p));
     if(sub.length)tt.append(el('span','it-s',sub.join(' · ')));
     su.append(el('i','mark '+tone),tt);
-    if(tone!=='wait'||i.s==='待核实'||i.dependencyReview)su.append(el('span','it-w '+tone,tone==='doing'||tone==='pause'?i.s:itemStatus(b,i,tone)));
+    if(tone!=='wait'||i.s==='待核实'||i.dependencyReview||waitingExternal(i))su.append(el('span','it-w '+tone,tone==='doing'||tone==='pause'?i.s:itemStatus(b,i,tone)));
     su.append(el('i','it-c'));
     const body=el('div','it-b');body.append(...itemBody(i,free));
     d.append(su,body);its.append(d)});
@@ -591,7 +605,8 @@ function select(id){
   markRow();
   if(view==='tracks'){const row=document.querySelector(`.m-row[data-id="${id}"]`);if(row)row.scrollIntoView({block:'nearest'});return}
   setTimeout(()=>{if(selected!==id)return;const r=cards[id].getBoundingClientRect(),b=bd.getBoundingClientRect(),right=Math.min(b.right,$('detail').getBoundingClientRect().left||b.right);
-    if(r.left<b.left+20||r.right>right-20||r.top<b.top+20||r.bottom>b.bottom-20)bd.scrollBy({left:r.left-(b.left+(right-b.left-r.width)/2),top:r.top-(b.top+(b.height-r.height)/2),behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})},300);
+    const top=b.top+cards[id].closest('.stage').querySelector('.stage-head').offsetHeight;
+    if(r.left<b.left+20||r.right>right-20||r.top<top+8||r.bottom>b.bottom-20)bd.scrollBy({left:r.left-(b.left+(right-b.left-r.width)/2),top:r.top-(b.top+(b.height-r.height)/2),behavior:matchMedia('(prefers-reduced-motion:reduce)').matches?'auto':'smooth'})},300);
 }
 // 跨行的长线走列间隙，到目标行再转弯，避免被中间的卡片盖住。
 function edgePath(s,t,width,gutter){
@@ -670,7 +685,10 @@ function trackText(i){
 }
 function whoNote(i){const m=i.who&&i.who.match(/[（(]([^）)]*)/);return m?m[1].replace(/本机[，,、]?/,''):''}
 function freeWord(i){return {'定样设计':'只做定样','只读核查':'只读核查','验收运维':'验收运维','文档治理':'文档治理'}[i.kind]||i.draftWord||'非实现工作'}
-function itemStatus(b,i,tone){return i.s==='待核实'?'进展待核实':i.dependencyReview&&tone==='wait'?'核对前置':tone==='open'&&b.partialItems.has(i)?'部分可领':toneText[tone]}
+function itemStatus(b,i,tone){
+  if(tone==='wait'&&waitingExternal(i))return i.externalPrereqs.some(r=>r.status==='待核实')?'核对外部前置':'等外部前置';
+  return i.s==='待核实'?'进展待核实':i.dependencyReview&&tone==='wait'?'核对前置':tone==='open'&&b.partialItems.has(i)?'部分可领':toneText[tone];
+}
 function statusLine(b,i,tone,free){
   const s=el('div',`mi-s ${tone}`);s.append(tone==='doing'||tone==='pause'?i.s:itemStatus(b,i,tone));
   if(free&&tone!=='done'&&tone!=='skip')s.append(el('span',null,freeWord(i)));
@@ -734,12 +752,21 @@ function showPop(a){
 function itemBody(i,free){
   const out=[];
   if(i.dependencyReview)out.push(el('p','ib-n',i.dependencyReview));
+  for(const r of i.externalPrereqs||[]){
+    const p=el('div','ib-n');
+    p.append(el('b',null,r.contract+' · '+r.status),el('span',null,r.summary));
+    out.push(p);
+  }
   if(i.prereq){const p=el('div','ib-n');p.append(el('b',null,'路线书前置'),el('span',null,i.prereq));out.push(p)}
   if(i.d)out.push(el('p','ib-d',i.d));
   if(i.note){const n=el('div','ib-n');n.append(el('b',null,'进展依据'),el('span',null,i.note));out.push(n)}
   const f=el('div','ib-f'),pill=t=>f.append(el('span','pill',t));
   const source=el('a','pill','路线书原文 ↗');source.href=byId[selected].url+'#'+i.anchor;
   source.target='_blank';source.rel='noopener';f.append(source);
+  for(const r of i.externalPrereqs||[]){
+    const link=el('a','pill',r.contract+' 核查依据 ↗');
+    link.href=r.url;link.target='_blank';link.rel='noopener';f.append(link);
+  }
   if(i.dependencyReviewUrl){
     const rule=el('a','pill','依赖依据 ↗');rule.href=i.dependencyReviewUrl;
     rule.target='_blank';rule.rel='noopener';f.append(rule);
@@ -764,8 +791,9 @@ function itemPop(b,i,tone,free){
   s.append(statusLine(b,i,tone,free));if(i.who&&i.who!=='—')s.append(el('span','pop-who',claimTag(i)));
   h.append(el('b','pop-t',i.t),s);
   const out=[h];
-  if(i.prereq||i.note||i.d||i.dependencyReview){const c=el('div','pop-b');
+  if(i.prereq||i.note||i.d||i.dependencyReview||i.externalPrereqs?.length){const c=el('div','pop-b');
     if(i.dependencyReview)c.append(el('div','pop-n',i.dependencyReview));
+    for(const r of i.externalPrereqs||[])c.append(el('div','pop-l',r.contract+' · '+r.status),el('div','pop-n',r.summary));
     if(i.prereq)c.append(el('div','pop-l','路线书前置'),el('div','pop-n',i.prereq));
     if(i.note)c.append(el('div','pop-l','进展依据'),el('div','pop-n',i.note));
     if(i.d)c.append(el('div',i.prereq||i.note?'pop-d':'pop-d solo',i.d));

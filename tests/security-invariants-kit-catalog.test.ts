@@ -106,7 +106,7 @@ test("S-kit-catalog 13: a plugin reporter that does not answer leaves its own pa
   const slowArmed = Promise.withResolvers<void>();
   const slowViews = [view("plugin-install"), { ...view("54e4910b-ad2c-40f7-bd41-ea87351c2ca3"),
     provider: { provider_id: "54e4910b-ad2c-40f7-bd41-ea87351c2ca3", title: "慢上报者", kind: "plugin", plugin_id: PLUGIN_SOURCE.plugin_id, plugin_install_id: PLUGIN_SOURCE.install_id } } as ActionView];
-  const { version: _v, prompt: _p, ...roleBase } = prompt("slow-ok");
+  const { version: _v, prompt: _p, ...roleBase } = prompt("slow-ok") as Extract<KitReportedEntry, { kind: "prompt" }>;
   const slowRole = { ...roleBase, kind: "role", ref: { kind: "plugin", owner_id: PLUGIN_SOURCE.plugin_id, role_id: "slow-role" }, role: { subagent: false, host_tools: [] } } as unknown as KitReportedEntry;
   const slowClient = {
     discover: async () => slowViews,

@@ -302,3 +302,63 @@ test("D8 host text inference has no 120s wall-clock cutoff during >130s streamin
   const partial = await partialRun;
   assert.deepEqual([partial.value, partial.kept], ["第一段，", "cancelled"]);
 });
+
+test("D8 hostTextGeneration wired to real createPrologueInference returns kept('cancelled') on mid-stream cancel and still refuses on C-09 beforeDispatch revocation", async () => {
+  const { createPrologueInference } = await import("../horizontal/agent-host/dist/adapters/prologue-inference.js");
+  let emitStream: ((event: { type: string; text?: string }) => void) | undefined;
+  let streamReady = Promise.withResolvers<void>();
+  const runtime = {
+    sessions: {
+      create: async () => ({
+        startRun: async () => ({
+          ref: { kind: "run" as const, id: "e2e-d8", revision: 1 },
+          cancel: async () => {},
+          subscribe(emit: (event: { type: string; text?: string }) => void) {
+            emitStream = emit;
+            streamReady.resolve();
+            return () => {};
+          },
+        }),
+        archive: async () => {},
+      }),
+    },
+  };
+  const inference = createPrologueInference(runtime as never, async () => ({ ref: "cred" as never, assertCurrent: async () => {} }), (_guard, work) => work());
+  try {
+    const generate = hostTextGeneration({ env: env(), resolveInference: async () => inference })!;
+
+    // 1. Mid-stream cancel with keepPartialOnCancel + passing beforeDispatch returns kept("cancelled").
+    let revoked = false;
+    const cancel = new AbortController();
+    const receipts: string[] = [];
+    const pendingPartial = generate("write draft", {
+      signal: cancel.signal,
+      keepPartialOnCancel: true,
+      beforeDispatch: () => { if (revoked) throw new Error("C09_AUTHORITY_REVOKED"); },
+      onReceipt: r => receipts.push(r.state),
+    });
+    await streamReady.promise;
+    emitStream!({ type: "text-delta", text: "已收到的付费片段" });
+    cancel.abort(new Error("user clicked stop"));
+    const partial = await pendingPartial;
+    assert.deepEqual([partial.value, partial.kept, receipts], ["已收到的付费片段", "cancelled", ["cancelled"]]);
+
+    // 2. Mid-stream C-09 revocation in beforeDispatch rejects with caller's exact error (never claims "没有发给模型" or returns revoked partial text).
+    emitStream = undefined;
+    streamReady = Promise.withResolvers<void>();
+    const revokedCancel = new AbortController();
+    const pendingRevoked = generate("write draft 2", {
+      signal: revokedCancel.signal,
+      keepPartialOnCancel: true,
+      beforeDispatch: () => { if (revoked) throw new Error("C09_AUTHORITY_REVOKED"); },
+    });
+    await streamReady.promise;
+    emitStream!({ type: "text-delta", text: "must-not-return" });
+    revoked = true;
+    revokedCancel.abort(new Error("revoked stop"));
+    await assert.rejects(pendingRevoked, (error: unknown) =>
+      error instanceof Error && error.message === "C09_AUTHORITY_REVOKED" && !error.message.includes("没有发给模型"));
+  } finally {
+    await inference.close();
+  }
+});

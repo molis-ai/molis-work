@@ -296,7 +296,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
       credential();
       dispatched = true;
       const completed = await inference.completeTextResult({
-        beforeDispatch: () => checkAuthority(),
+        beforeDispatch: () => checkAuthority(Boolean(request.keepPartialOnCancel && answered && signal?.aborted)),
         protocol, endpoint: modelRequestShape(config, "").url,
         model: config.model_id, credential_ref: credentialRef,
         resolveCredential: (ref: string) => { live()?.throwIfAborted(); return ref === credentialRef ? credential() : null; },
@@ -322,8 +322,8 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
     if (!request.keepPartialOnCancel || !answered) signal?.throwIfAborted();
     if (dispatched && changed?.()) throw new ActionError("actions.configuration_changed", "生成期间模型或连接已变化，结果未提交，请重试");
     if (error instanceof ActionError) throw error;
-    if (isDispatchRefusal(error)) throw new Error(`${error.message}；没有发给模型，材料已保留`);
     if (authorityFailure && error === authorityFailure.cause) throw error;
+    if (isDispatchRefusal(error)) throw new Error(`${error.message}；没有发给模型，材料已保留`);
     // The clock ran out before the model answered: said as that, not as a failure of the model.
     if (!answered && deadline?.aborted) throw new ActionError("actions.timeout", "模型在时限内没有答完，材料已保留，可重试");
     const unavailable = inferenceServiceUnavailableReason(error);

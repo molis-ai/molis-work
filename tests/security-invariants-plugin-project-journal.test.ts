@@ -311,7 +311,7 @@ test("S-63 a journal write joins the plugin's transaction: an idempotency record
   const first = record("twice");
   assert.equal(first?.request_hash, "hash");
   main.reset();
-  await assert.rejects(client.invoke(caller(main.write).context, main.act, { name: "twice", step: "plain", method: "putIdempotency" }));
+  await assert.rejects(client.invoke(caller(main.write).context, main.act, { name: "twice", step: "plain", method: "putIdempotency" }), { code: "ERR_SQLITE_ERROR", errcode: 1555 });
   assert.equal(noted(main.short, "twice"), true, "the first call's row stays");
   assert.equal(Number(main.services().database!.all("SELECT count(*) AS n FROM journalmain_notes")[0]!.n), 1, "the second call's row did not stay");
 });
@@ -410,9 +410,9 @@ test("S-63 (113-4 own-library): partition DB journal enforces actor ownership, b
   t.after(() => opened.close());
 
   // Direct SQL to platform journal tables is blocked by nativeSqliteOwnerBoundary (S-63).
-  assert.throws(() => opened.client.all("SELECT * FROM events"));
-  assert.throws(() => opened.client.all("SELECT * FROM idempotency_records"));
-  await assert.rejects(opened.client.transaction(async () => {}, tx => { tx.run("INSERT INTO events (event_id, project_id, actor_id, type, object_type, object_id, reason, payload_json, at) VALUES ('x','p','a','t','o','1','r','{}','2026-01-01')"); }));
+  assert.throws(() => opened.client.all("SELECT * FROM events"), { code: "ERR_SQLITE_ERROR", errcode: 23 });
+  assert.throws(() => opened.client.all("SELECT * FROM idempotency_records"), { code: "ERR_SQLITE_ERROR", errcode: 23 });
+  await assert.rejects(opened.client.transaction(async () => {}, tx => { tx.run("INSERT INTO events (event_id, project_id, actor_id, type, object_type, object_id, reason, payload_json, at) VALUES ('x','p','a','t','o','1','r','{}','2026-01-01')"); }), { code: "ERR_SQLITE_ERROR", errcode: 23 });
 
   // Actor spoofing is refused and rolls back both the business row and the journal write.
   await assert.rejects(opened.client.transaction(async () => {}, tx => {

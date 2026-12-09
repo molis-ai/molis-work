@@ -195,9 +195,9 @@ test('S-125 PCSYNC-01 trusted cloud origin is explicit, HTTPS and canonical; loc
   assert.equal(resolveSyncEndpoint({local:true}),'http://127.0.0.1:8788');
   assert.equal(resolveSyncEndpoint({local:false,origin:'https://sync.example.test'}),'https://sync.example.test');
   for(const origin of ['http://sync.example.test','https://user:password@sync.example.test','https://sync.example.test/path','https://sync.example.test?x=1','https://sync.example.test/#x','https://127.0.0.1','https://localhost','http://127.0.0.1:8788','https://sync.example.test/']){
-    assert.throws(()=>resolveSyncEndpoint({local:false,origin}));
+    assert.throws(()=>resolveSyncEndpoint({local:false,origin}), { code: "sync_replication.sync_invalid" });
   }
-  assert.throws(()=>resolveSyncEndpoint({local:true,origin:'https://sync.example.test'}));
+  assert.throws(()=>resolveSyncEndpoint({local:true,origin:'https://sync.example.test'}), { code: "sync_replication.sync_invalid" });
 });
 
 test('S-125 PCSYNC-01 coordinator sends only to its configured origin and forbids redirect following',async t=>{
@@ -306,7 +306,7 @@ m_cognia_sync_test('S-129 PCSYNC-01/11/22 knowledge refuses a local scanner path
  const a=source.replica(context),b=destination.replica(context),next=a.next()!;const original=structuredClone(next.value) as {spaceId:string;graph:{sources:{locator:string}[];versions:{data:string}[];materials:{body:string}[];drafts:unknown[]}};
  m_cognia_sync_assert.equal(a.hasProjectChanges!('unrelated-project'),false,'global knowledge ownership is independent of project references');
  const bads=[()=>{const v=structuredClone(original);v.spaceId='foreign';return v;},()=>{const v=structuredClone(original);v.graph.sources[0]!.locator='local:/private';return v;},()=>{const v=structuredClone(original);v.graph.versions[0]!.data=Buffer.from('changed').toString('base64');return v;},()=>{const v=structuredClone(original);v.graph.materials[0]!.body='not matching fixed version';return v;},()=>{const v=structuredClone(original);v.graph.drafts=[{draft:{id:'d',title:'Bad',body:'[S1]',domain_id:null,mode:'query',saved_id:null,created_at:'2026-10-18T00:00:00Z',references:[{label:'S1',material_id:'missing',revision:1,title:'T',path:'x.md',body:'X'}]},archived:0}];return v;}];
- let revision=0;for(const make of bads){b.receive({...next,operationId:'bad:'+revision,revision:++revision,value:make()});m_cognia_sync_assert.equal(b.conflicts().length,1);m_cognia_sync_assert.throws(()=>b.resolve(next.key,'remote',revision));m_cognia_sync_assert.deepEqual(target.materials(),[]);m_cognia_sync_assert.equal(owner.read(m.id).body,'Unique original');}
+ let revision=0;for(const make of bads){b.receive({...next,operationId:'bad:'+revision,revision:++revision,value:make()});m_cognia_sync_assert.equal(b.conflicts().length,1);m_cognia_sync_assert.throws(()=>b.resolve(next.key,'remote',revision), { code: "cognia.invalid" });m_cognia_sync_assert.deepEqual(target.materials(),[]);m_cognia_sync_assert.equal(owner.read(m.id).body,'Unique original');}
  b.receive({...next,operationId:'good',revision:++revision});b.resolve(next.key,'remote',revision);m_cognia_sync_assert.equal(target.read(m.id).body,'Unique original');m_cognia_sync_assert.equal(b.next(),null,'applying content has no new work or replication echo');
 });
 m_cognia_sync_test('S-129 PCSYNC-12 N41-PERSONAL-01 Cognia refuses a foreign storage space (C-11) with bytes unchanged and opens idempotently across schema/version',t=>{
@@ -373,7 +373,7 @@ m_source_sync_test('S-131 PCSYNC-01/22 Sources portable description excludes con
  const target=b.owner.query.get('project','source');m_source_sync_assert.equal(target.name,'source-device');m_source_sync_assert.equal(target.connection_ref,'target-device-reference');m_source_sync_assert.equal(target.config.connection_id,'target-device-connection');m_source_sync_assert.equal(target.enabled,true);m_source_sync_assert.ok(Date.parse(target.updated_at)>Date.parse(source('target-device').updated_at));
  const newRows=fresh.section.validate(wire);replicaTransaction(fresh.port,()=>{fresh.section.write(newRows);});const newSource=fresh.owner.query.get('project','source');m_source_sync_assert.equal(newSource.enabled,false);m_source_sync_assert.equal(newSource.status,'paused');m_source_sync_assert.equal(newSource.connection_ref,null);m_source_sync_assert.deepEqual(newSource.config,{});m_source_sync_assert.deepEqual(newSource.schedule,{mode:'manual'});
  // Connection state is refused by Feed's own check on its columns; a field Feed has no column for is kept apart and sent back as it came (PCSYNC-22 below).
- for(const change of [(r:typeof wire)=>{r.feed_sources![0]!.config_json='{"connection_id":"not-permitted"}';},(r:typeof wire)=>{r.feed_sources![0]!.credential_ref='not-permitted';}]){const bad=structuredClone(wire);change(bad);m_source_sync_assert.throws(()=>b.section.validate(bad));m_source_sync_assert.equal(b.owner.query.get('project','source').connection_ref,'target-device-reference');}
+ for(const change of [(r:typeof wire)=>{r.feed_sources![0]!.config_json='{"connection_id":"not-permitted"}';},(r:typeof wire)=>{r.feed_sources![0]!.credential_ref='not-permitted';}]){const bad=structuredClone(wire);change(bad);m_source_sync_assert.throws(()=>b.section.validate(bad), { code: "feed.source_replica_invalid" });m_source_sync_assert.equal(b.owner.query.get('project','source').connection_ref,'target-device-reference');}
 });
 m_source_sync_test('S-131 PCSYNC-22 Sources keeps fields it has no column for apart from its rows and sends them back as they came; this device\'s setup is never sent; another project is refused',t=>{
  const a=fixture(),b=fixture(),c=fixture(),d=fixture();t.after(()=>[a,b,c,d].forEach(f=>f.close()));
@@ -382,7 +382,7 @@ m_source_sync_test('S-131 PCSYNC-22 Sources keeps fields it has no column for ap
  const rows=(f:typeof b)=>JSON.stringify(f.db.prepare('SELECT * FROM feed_sources').all());
  type Wire={project:{id:string};facts:Record<string,{feed_sources:Record<string,unknown>[]}>};
  const foreign=structuredClone(mutation.value) as Wire;foreign.project.id='other';
- c.replica.receive({...mutation,value:foreign,revision:1});m_source_sync_assert.throws(()=>c.replica.resolve(mutation.key,'remote'));
+ c.replica.receive({...mutation,value:foreign,revision:1});m_source_sync_assert.throws(()=>c.replica.resolve(mutation.key,'remote'), { code: "host.replica_scope_mismatch" });
  m_source_sync_assert.equal(c.owner.query.get('project','source').name,'target-device','a description of another project never lands');
  // Decision 105 keeps what this version does not know, but a row naming another project is refused even where the column is not declared.
  const otherRow=structuredClone(mutation.value) as Wire;Object.values(otherRow.facts)[0]!.feed_sources[0]!.project_id='other';
@@ -406,7 +406,7 @@ m_source_sync_test('S-131 PCSYNC-22 Sources keeps fields it has no column for ap
 m_source_sync_test('S-131 PCSYNC-14/17 Sources restores retirement without reviving pulls and rollback retains target setup',t=>{
  const a=fixture(),b=fixture();t.after(()=>[a,b].forEach(f=>f.close()));a.owner.commands.save(source('source-device'));b.owner.commands.save(source('target-device'));
  const original=b.owner.query.get('project','source'),wire=a.section.read(),valid=b.section.validate(wire);valid.feed_sources![0]!.name=null;
- m_source_sync_assert.throws(()=>replicaTransaction(b.port,()=>{b.section.write(valid);}));m_source_sync_assert.deepEqual(b.owner.query.get('project','source'),original);
+ m_source_sync_assert.throws(()=>replicaTransaction(b.port,()=>{b.section.write(valid);}), { code: "ERR_SQLITE_ERROR", errcode: 1299 });m_source_sync_assert.deepEqual(b.owner.query.get('project','source'),original);
  const at='2026-10-18T01:00:00.000Z';a.owner.commands.retire('project','source','retain_history',at);const retired=b.section.validate(a.section.read());replicaTransaction(b.port,()=>{b.section.write(retired);});
  const value=b.owner.query.get('project','source');m_source_sync_assert.equal(sourceDeletedAt(value),at);m_source_sync_assert.equal(value.enabled,false);m_source_sync_assert.deepEqual(value.schedule,{mode:'manual'});m_source_sync_assert.equal(value.connection_ref,null);m_source_sync_assert.equal(b.owner.events.list('project').length,2);
 });
@@ -447,8 +447,8 @@ m_context_history_replication_test('S-111 PCSYNC-01 foreign scope, unknown field
       (e:ContextEdge)=>{e.type='work.workspace';},(e:ContextEdge)=>{e.revision=2;},
       (e:ContextEdge)=>{Object.assign(e,{machine_path:'/synthetic/local-only'});},
       (e:ContextEdge)=>{e.source=source('another');}];
-    for(const change of changes){const edge=structuredClone(before[0]!);change(edge);m_context_history_replication_assert.throws(()=>f.ports().replace(source(),[edge]));m_context_history_replication_assert.deepEqual(f.ports().read(source()),before);}
-    m_context_history_replication_assert.throws(()=>f.ports().replace({...source(),scope:{kind:'personal',id:'other'}},[]));
+    for(const change of changes){const edge=structuredClone(before[0]!);change(edge);m_context_history_replication_assert.throws(()=>f.ports().replace(source(),[edge]), { code: "context_ledger.invalid_reference" });m_context_history_replication_assert.deepEqual(f.ports().read(source()),before);}
+    m_context_history_replication_assert.throws(()=>f.ports().replace({...source(),scope:{kind:'personal',id:'other'}},[]), { code: "context_ledger.invalid_reference" });
     m_context_history_replication_assert.deepEqual(f.ports().read(source()),before);
   }finally{f.db.close();}
 });

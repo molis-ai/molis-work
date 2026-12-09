@@ -50,7 +50,7 @@ test("S-49 UPP-37 partition overviewRows writes are atomic with the transaction,
   assert.deepEqual(ownRows(), [{ kind: "background_task", row_id: "s1", state: "running" }]);
 
   // A business write that fails after its row is written rolls back the overview row too.
-  await assert.rejects(write(rows => { rows.upsert("background_task", { ...ROW, row_id: "failed" }); throw new Error("refused"); }));
+  await assert.rejects(write(rows => { rows.upsert("background_task", { ...ROW, row_id: "failed" }); throw new Error("refused"); }), { message: "refused" });
   assert.deepEqual(ownRows(), [{ kind: "background_task", row_id: "s1", state: "running" }]);
 
   // The transaction handle exposes no Host hooks, and platform tables are refused by the SQLite owner boundary.

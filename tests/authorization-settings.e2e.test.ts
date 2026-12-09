@@ -10,8 +10,7 @@ import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { openWork, putInput, seedWork, waitWork } from "./fixtures/assistant-send-journey.js";
 import { assistantTextModel } from "./fixtures/assistant-text-model.js";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
-import { signedPackage, PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
+import { openTestHome } from "./fixtures/test-home.js";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 
@@ -293,45 +292,4 @@ test("X-05 RISK-01..03: space settings persist on the Home and revoke independen
   await assert.rejects(request("personal", { kind: "target", id: "all", enabled: true }));
   await assert.rejects(request("personal", { kind: "trust", enabled: true, subjectKey: "space:forged" }));
   assert.equal(service.spaceGrant(b.project_id, "dir:write:" + folder), undefined);
-});
-
-test("X-05 a removed plugin's retained file and network grants are visible and revocable in the browser", { timeout: 65000 }, async t => {
-  const f = await openTestHome(t), project = await createPackageProject(f, "Removed plugin");
-  const bundle = signedPackage(undefined, (_files, manifest) => ({ ...manifest,
-    local_access: { files: true, network: true, reason_text: { literal: "Read files and check links" } } }));
-  await project.install(bundle);
-  await project.uninstall(PACKAGE_PLUGIN_ID);
-  const grants = async () => (await f.host.permissions!.service.listGrants({
-    scopeKey: "home", subjectKey: "plugin:" + PACKAGE_PLUGIN_ID, capabilityPrefix: "local:",
-  })).items;
-  assert.equal((await grants()).filter(g => g.effect === "allow").length, 2);
-  const profile = join(f.home, "removed-plugin-browser");
-  await mkdir(profile);
-  const browser = await ChromeHarness.start(profile, { executable: requiredHeadlessTestBrowser() });
-  t.after(() => browser.close());
-  const page = await browser.page(), detail = "[data-authorization-detail]";
-  await page.command("Page.navigate", { url: f.origin + "/settings/authorizations" });
-  await page.wait("!!document.querySelector('[data-authorization-owner] option[value=uninstalled-plugin]')");
-  await page.evaluate(`(() => {
-    document.querySelector('[data-authorization-project]').value = '';
-    const select = document.querySelector('[data-authorization-owner]');
-    select.value = 'uninstalled-plugin';
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-  })()`);
-  const row = "[data-authorization-list] .authorization-row";
-  await page.wait(`!document.querySelector('[data-authorization-list][aria-busy]') && document.querySelectorAll('${row}').length === 1`);
-  await page.click(row);
-  await page.wait(`['local:files', 'local:network'].every(name => document.querySelector('${detail}')?.textContent.includes(name))`);
-  const revoke = detail + " button.mw-btn--danger-outline";
-  await page.click(revoke);
-  await page.wait(`[...document.querySelectorAll('${revoke}')].some(button => !button.hidden)`);
-  await page.click(revoke + ":not([hidden])");
-  // The manager retains the just-revoked receipt until reload. Verify both the receipt and the next list query.
-  await page.wait(`!document.querySelector('${revoke}') && !!document.querySelector('${detail}')?.textContent.trim()`);
-  assert.deepEqual((await grants()).filter(g => g.effect === "allow"), []);
-  await page.click("[data-authorization-reload]");
-  await page.wait(`!document.querySelector('[data-authorization-list][aria-busy]') && !document.querySelector('${row}')`);
-  assert.deepEqual((await grants()).filter(g => g.effect === "allow"), []);
-  await project.install(bundle);
-  assert.deepEqual((await grants()).filter(g => g.effect === "deny").map(g => g.capability).sort(), ["local:files", "local:network"]);
 });

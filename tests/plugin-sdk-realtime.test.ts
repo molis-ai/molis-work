@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
-import { connectRealtimeRoom, type RealtimeBridge, type RealtimeEvent, type RealtimeMessage } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { connectRealtimeRoom, type RealtimeBridge, type RealtimeEvent, type RealtimeMessage } from "@molis-ai/molis-work-plugin-sdk/realtime-room";
 
 const actor = { id: "connection", userId: "user", kind: "human" as const };
 type Operation = Extract<RealtimeEvent, { type: "op" }>;

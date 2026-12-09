@@ -162,7 +162,7 @@ for (const parentOutcome of ["completed", "failed"] as const) test(`Git integrat
 // Coding's 「用于下一轮」 (coordinator 2026-11-08): a session's rounds run in one of Git's worktrees of the output, and what they changed
 // comes back the way a writer's does, reviewed file by file. The worktree is the one the round's frozen record names, never the caller's.
 test("CODING-WORKTREE-05 CODING-WORKTREE-06 CODING-WORKTREE-08 a round that ran in a worktree Git made, never one of a writers round, brings what it wrote back to the output; a round in the output, or one whose worktree is not Git's, is refused",{timeout:60000},async t=>{
- const f=await gitHomeHost(t),root=f.repo;
+ const f=await gitHomeHost(t,{plugins:["git","coding"]}),root=f.repo;
  await writeFile(path.join(root,"note.txt"),"base\n");f.git("add",".");f.git("commit","-qm","base");
  let calls=0;
  const modelEndpoint=await loopbackModel(t,async(_url,init)=>{

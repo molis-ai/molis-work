@@ -37,8 +37,7 @@ function createAccountToast(): (text: string) => void {
 function createAccountMenu() {
   const style = document.createElement('style');
   style.textContent = [
-    '@keyframes mw-account-pop{from{opacity:0;transform:translateY(-4px)}}',
-    '.mw-account-popover{position:fixed;z-index:10000;width:248px;max-width:calc(100vw - 24px);box-sizing:border-box;padding:8px;border:1px solid var(--control-border,var(--line));border-radius:var(--r-card,12px);background:var(--popover,var(--paper));color:var(--ink);box-shadow:inset 0 1px 0 var(--edge-highlight,transparent),var(--lift-2);font:13px/1.5 var(--font);animation:mw-account-pop var(--dur-hover,130ms) var(--ease-quint)}',
+    '.mw-account-popover{position:fixed;z-index:10000;width:248px;max-width:calc(100vw - 24px);box-sizing:border-box;padding:8px;border:1px solid var(--control-border,var(--line));border-radius:var(--r-card,12px);background:var(--popover,var(--paper));color:var(--ink);box-shadow:inset 0 1px 0 var(--edge-highlight,transparent),var(--lift-2);font:13px/1.5 var(--font);animation:craft-drop var(--dur-hover,130ms) var(--ease-quint)}',
     '@media (prefers-reduced-motion:reduce){.mw-account-popover{animation:none}}',
     '.mw-account-popover[hidden]{display:none}',
     '.mw-account-popover[data-anonymous]{padding:12px}',

@@ -1,4 +1,4 @@
-import { connectRealtimeRoom } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { connectRealtimeRoom } from "@molis-ai/molis-work-plugin-sdk/realtime-room";
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type { PagesBody } from "./contract.js";
 import { applyPageEdits, readSeed } from "./realtime-blocks.js";

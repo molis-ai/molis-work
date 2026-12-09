@@ -147,7 +147,8 @@ test('ASR-02 signed-in account menu has switch and logout, without an anonymous 
   await click('.bar-account [data-account-link]');
   await waitFor("!document.querySelector('#mw-account-menu').hidden");
   assert.equal(await evaluate("document.querySelector('[data-menu-email]').textContent"),'alice@example.test','the menu shows the contract user email instead of the signed-out placeholder');
-  assert.equal(await evaluate("document.activeElement?.dataset.personalAction"), 'switch');
+  assert.equal(await evaluate("document.activeElement?.dataset.personalAction"), 'spaces');
+  assert.equal(await evaluate("document.querySelector('[data-personal-action=switch]').getClientRects().length > 0"), true);
   assert.equal(await evaluate("document.querySelector('[data-personal-action=local], [data-personal-action=space]')"),null);
   assert.equal(await evaluate("document.querySelector('[data-personal-action=login]').hidden"),true);
   assert.equal(await evaluate("document.querySelector('[data-personal-action=logout]').getClientRects().length > 0"),true);
@@ -306,8 +307,8 @@ test('account menu localizes its dynamic controls and accessible labels in Engli
   assert.equal(await evaluate("document.querySelector('#mw-account-menu').getAttribute('aria-label')"),'Account');
   assert.deepEqual(await evaluate("['login','switch','logout'].map(action=>document.querySelector('[data-personal-action='+action+']').textContent)"),['Sign in / sign up','Switch account','Sign out']);
   assert.equal(await evaluate("document.querySelector('[data-menu-name]').textContent"),'Not signed in');
-  assert.equal(await evaluate("document.querySelector('[data-menu-email]').textContent"),'Sign in to manage your molis account');
-  assert.equal(await evaluate("document.querySelector('[data-account-link]').getAttribute('aria-label')"),'Sign in / sign up to molis AI');
+  assert.equal(await evaluate("document.querySelector('[data-menu-email]').textContent"),'Sign in to manage your Molis account');
+  assert.equal(await evaluate("document.querySelector('[data-account-link]').getAttribute('aria-label')"),'Sign in / sign up to Molis AI');
   // The menu's opening status read must finish before the sign-in elsewhere is announced (idle pages deliberately do not poll).
   await evaluate("new Promise(resolve => setTimeout(resolve, 0))");
   await evaluate("window.accountEnglishSignedIn=true; sessionStorage.setItem('accountEnglishSignedIn','1'); setTimeout(() => { const channel = new BroadcastChannel('molis-work-account'); channel.postMessage('changed'); channel.close(); }, 0)");

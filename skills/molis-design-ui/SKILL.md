@@ -66,3 +66,7 @@ Personal sync shows authorized titles from the local record or a retained versio
 Subscribe sync views to sync.status on the shared shell stream. Preserve open history, focus and unsaved selections across updates.
 
 Show portable project contents, expected storage, and local-only exclusions before copying and repeat exclusions on completion. Keep quota warnings advisory. Distinguish local completion from cloud delivery.
+
+### Realtime collaboration
+
+Collaborative editors use the SDK’s `/realtime-room` entry for presence. Keep cursor rendering in the editor and use the standalone `/browser` utilities for positioning.

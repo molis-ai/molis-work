@@ -23,6 +23,11 @@ const manifest = JSON.parse(readFileSync(join(sdkDirectory, "package.json"), "ut
 const built = (subpath: string) => readFileSync(join(sdkDirectory, manifest.exports[subpath]!.import), "utf8");
 const IMPORT = /^\s*import[\s{*"']|\bimport\s*\(|\brequire\s*\(|^\s*export\s[^;]*?\bfrom\s*["']/mu;
 
+test("the realtime room helper is a standalone browser entry", () => {
+  assert.doesNotMatch(built("./realtime-room"), IMPORT);
+  assert.doesNotMatch(built("./browser"), /connectRealtimeRoom/u);
+});
+
 test("BSH-09 zoned calendar parts keep midnight, seconds and short offsets across DST", () => {
   assert.equal(isTimeZone("America/Los_Angeles"), true);
   assert.equal(isTimeZone("Not/AZone"), false);

@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { TestContext } from "node:test";
-import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, ensureSystemAgentService, molisWorkHostProjectReference, workspaceRefFor } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions, type ProjectDirectories, type ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -50,7 +50,7 @@ export async function gitHomeHost(t: TestContext, options: {
         prepared.push(`${mode} ${workspaceId}`);
         return withCatalog({ homeDirectory: home }, catalog => catalog.prepareWorkspaceDirectory(projectId, workspaceId, mode));
       } });
-    return { opened, catalog: opened.configurePersonalPlanning(home, withMolisWorkProjectCatalog) };
+    return { opened, catalog: opened.configurePersonalPlanning(home, opened.ensureWebCatalog(home, openMolisWorkProjectCatalog).withCatalog) };
   };
   let { opened: host, catalog: withCatalog } = open();
   t.after(async () => { await host.close(); await rm(root, { recursive: true, force: true }); });

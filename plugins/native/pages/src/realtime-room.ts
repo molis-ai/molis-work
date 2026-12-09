@@ -1,6 +1,6 @@
 import type { JsonValue } from "@molis-ai/molis-work-contracts/platform/json";
 import type { RealtimeEvent } from "@molis-ai/molis-work-contracts/platform/realtime";
-import { connectRealtimeRoom } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { connectRealtimeRoom } from "@molis-ai/molis-work-plugin-sdk/realtime-room";
 import type { EditorView } from "prosemirror-view";
 import type { Node } from "prosemirror-model";
 import { applyPageEdits, pageEdits, patchRange, readSeed } from "./realtime-blocks.js";

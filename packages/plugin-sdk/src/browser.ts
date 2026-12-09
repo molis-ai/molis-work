@@ -1,7 +1,5 @@
 /// <reference lib="dom" />
 
-export * from "./realtime-room.js";
-
 import type { UiPluginClientHost, UiRequestScope } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /**

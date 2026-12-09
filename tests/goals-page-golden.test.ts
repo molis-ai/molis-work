@@ -464,6 +464,7 @@ const pages: Record<string, Draw> = {
 // then re-verified with RECORD unset); only the records the two changes above name moved. 模型设置 keeps its name (the hint that points at it reads the same word).
 // #2654 removes the event document's data-config-version attribute. Restoring that attribute alone reproduced the previous length
 // and SHA-256 for all 22 affected drawings. The other 30 drawings matched directly.
+// The account client adds one normalized <script></script> to the 16 project pages. Removing just that tag reproduced every previous hash.
 const RECORDED = new URL("golden.json", GOLDEN);
 interface Recorded { sha256: string; length: number }
 const recorded: Record<string, Recorded> = record ? {} : JSON.parse(readFileSync(RECORDED, "utf8"));

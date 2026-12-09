@@ -146,3 +146,7 @@ A project copy or a sync selection never copies a model credential, live session
 The personal space selects readable projects under Space permissions. The Host reads `space:cross` and `space:use:<id>` from the current Home again before sharing summaries or reusing history. Folder writes require an explicit project grant. Selecting the output in trusted local settings grants write access. Command trust does not change folder access. The current Node executor has no process filesystem sandbox and keeps command review.
 
 A protected settings start binds its human intent to the one-use authorization state in this Home. Successful MCP and OAuth activation records only the exact Home connection, never any tool or directory. A callback alone confers no access. Check explicit connection denial before use and at dispatch, invalidate in-flight requests on revoke, and require an explicit settings action to re-enable. Shared refresh credential write-back remains independent of business access.
+
+### Realtime collaboration
+
+In a collaborative editor, the SDK’s `/realtime-room` entry transports AI presence. Presence conveys no permission to call a model or apply an edit. Recheck the initiating member’s authority before dispatch.

@@ -10,7 +10,7 @@ import { SYSTEM_HOME_DOCK_FUNCTION_KEY } from "@molis-ai/molis-work-contracts/mo
 import { SYSTEM_INBOX_ADMIT_FUNCTION_KEY } from "@molis-ai/molis-work-plugin-feed";
 import { INBOX_DISMISS_OPTION_ID, INBOX_DONE_OPTION_ID, SYSTEM_INBOX_NEXT_FUNCTION_KEY } from "@molis-ai/molis-work-plugin-inbox";
 import type { ActionSceneDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
 import * as feedModule from "@molis-ai/molis-work-plugin-feed/store";
 import * as functionsModule from "@molis-ai/molis-work-module-judgment-rules";
@@ -117,8 +117,8 @@ test("RAC-176 an offer id that two declarations answer to is left unmapped, not 
   assert.ok(inbox, "the Inbox plugin is in the built-in catalog");
   const offers = inbox.manifest.actions?.find(definition => definition.capability_id === "inbox.actions.prepare");
   assert.ok(offers?.action.subject_offer_choices?.some(choice => choice.offer_id === INBOX_DONE_OPTION_ID), "Inbox declares the Home rule's done option");
-  const second: PluginRegistration = { ...inbox, manifest: { ...inbox.manifest, plugin_uuid: "8763c28d-5a5a-4581-a8b0-caba05d683dd" } };
-  const declarations = PLATFORM_PLUGIN_REGISTRATIONS as unknown as PluginRegistration[];
+  const second: BuiltinPluginEntry = { ...inbox, manifest: { ...inbox.manifest, plugin_uuid: "8763c28d-5a5a-4581-a8b0-caba05d683dd" } };
+  const declarations = PLATFORM_PLUGIN_REGISTRATIONS as unknown as BuiltinPluginEntry[];
   declarations.push(second);
   try {
     await withHome(home => {

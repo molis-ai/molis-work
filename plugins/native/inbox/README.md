@@ -2,7 +2,7 @@
 
 把需要介入的 Attention 引用展示为独立 Inbox 目录与详情，并提供完成 / 忽略。
 
-包名：`@molis-ai/molis-work-plugin-inbox`。工作区内部包，是每个项目 Plugin Runtime 的一个插件（`createInboxPlugin()`，登记上的 `project_runtime`），不在宿主里手写装配。
+包名：`@molis-ai/molis-work-plugin-inbox`。工作区内部包，是每个项目 Plugin Runtime 的一个插件（`createInboxPlugin()`，`src/registration.ts` 里 `registration` 声明的工厂；页面入口是同文件的 `workbench` 导出），不在宿主里手写装配。
 
 ## 一次典型调用
 

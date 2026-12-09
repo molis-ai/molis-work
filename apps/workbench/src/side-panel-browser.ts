@@ -369,7 +369,7 @@ export const SIDE_BROWSER_SCRIPT = String.raw`(() => {
     if(action==='download-dismiss'){seenDownloads.add(sheet.dataset.id);renderSheet();return;}
     if(action==='give'){
       // What the person sees (their selection, or the page's readable text), with where and when it came from; the
-      // Assistant offers it above the bar and the person decides what to ask (continuity.md: suggest).
+      // Assistant offers it above the bar and the person decides what to ask.
       try{
         const capture=(await post('capture',{})).capture;
         const at=globalThis.t.text("common.generated.formatted", { value: { kind: "date", at: capture.captured_at, style: "datetime-with-seconds" } });

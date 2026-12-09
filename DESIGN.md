@@ -1,6 +1,6 @@
 # Molis Work Design Specification (Soft Workbench)
 
-> Single source of truth for visual craft and interaction taste. Exact color, typography, shape, and motion token values live in `packages/design-system/resources/` (`ui-spec.json`, `skins/*.json`, `fonts/*.json`) and are enforced by `tests/ui-baseline.test.ts` and `tests/soft-workbench-refinement.test.ts`. Execution guide: [`skills/molis-design-ui/SKILL.md`](skills/molis-design-ui/SKILL.md).
+> Single source of truth for visual craft and interaction taste. Exact color, typography, shape, and motion token values live in `packages/design-system/resources/` (`ui-spec.json`, `skins/*.json`, `fonts/*.json`) and are enforced by `tests/ui-baseline.test.ts` and `tests/soft-workbench-refinement.test.ts`. Plugin view frame rules: [`skills/molis-plugin-dev/ui.md`](skills/molis-plugin-dev/ui.md).
 
 ## 1. Visual Character & Surfaces
 

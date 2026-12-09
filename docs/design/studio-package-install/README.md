@@ -1,7 +1,7 @@
 # 创作台做的插件怎样安装、升级和恢复（第 47 批定样）
 
 > [!NOTE]
-> **已由[决定 70](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) / 第 `113-5` 批取代（历史原型）**：插件已取消版本号与签名体系，本原型中 `1.0.0 → 1.1.0` 版本升级头与签名信任区仅作历史参考；现行安装与同 UUID 替换确认单见 `skills/molis-design-ui/SKILL.md` 与 `114.md`。
+> **已由[决定 70](../../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) / 第 `113-5` 批取代（历史原型）**：插件已取消版本号与签名体系，本原型中 `1.0.0 → 1.1.0` 版本升级头与签名信任区仅作历史参考；现行安装与同 UUID 替换确认单见 `skills/molis-plugin-dev/authoring.md` 与 `114.md`。
 
 状态：已定（2026-11-21，用户选 C：确认嵌在安装阶段里；第二版同日确认「可以，照这个做」）。产品实现随第 47 批；整页是按情形演的模拟，不连 Home、不调模型、不真的打包或安装，插件「会议签到」和它的数据都是假的（沿[创作台主路径定样](../plugin-studio-main-path/README.md)的例子）。
 

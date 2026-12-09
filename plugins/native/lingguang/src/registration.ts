@@ -1,4 +1,4 @@
-import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { BuiltinPluginWorkbench, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { createLingguangPlugin, LINGGUANG_PROJECT_PLUGIN_ID, lingguangManifest, LINGGUANG_CLIENT_FACTORY_SCRIPT, LINGGUANG_STYLES, lingguangUiContribution } from "./index.js";
 
 /**
@@ -6,13 +6,17 @@ import { createLingguangPlugin, LINGGUANG_PROJECT_PLUGIN_ID, lingguangManifest, 
  * apps/workbench/src/builtin-plugins.ts; change the entry here, then regenerate.
  */
 export const registration: PluginRegistration = {
-  project_plugin_id: LINGGUANG_PROJECT_PLUGIN_ID,
   manifest: lingguangManifest,
-  project_runtime: { create: createLingguangPlugin, package_name: "@molis-ai/molis-work-plugin-lingguang", factory_export: "createLingguangPlugin" },
-  workbench: {
-    order: 13,
-    contributions: [lingguangUiContribution],
-    stylesheet: LINGGUANG_STYLES,
-    clientFactory: LINGGUANG_CLIENT_FACTORY_SCRIPT,
-  },
+  create: createLingguangPlugin,
+  package_name: "@molis-ai/molis-work-plugin-lingguang",
+  factory_export: "createLingguangPlugin",
+};
+
+/** This plugin's own workbench entry: its key inside a project, its stage contributions, frame stylesheet and page client. */
+export const workbench: BuiltinPluginWorkbench = {
+  project_plugin_id: LINGGUANG_PROJECT_PLUGIN_ID,
+  order: 13,
+  contributions: [lingguangUiContribution],
+  stylesheet: LINGGUANG_STYLES,
+  clientFactory: LINGGUANG_CLIENT_FACTORY_SCRIPT,
 };

@@ -47,7 +47,7 @@ const GOALS_ROUTES: PluginRouteDeclaration[] = [
 ];
 
 /**
- * Declarative placement for the built-in Goals plugin (`project_runtime` via Plugin Runtime).
+ * Declarative placement for the built-in Goals plugin (started by the Plugin Runtime from `registration` in src/registration.ts; its pages are the `workbench` export beside it).
  */
 export const goalsManifest: PluginManifest = {
   plugin_uuid: GOALS_PLUGIN_ID,

@@ -18,7 +18,7 @@ export function parsePayload(input: unknown, projectId?: string): Payload {
   if (!encoded) invalid("缺少快照内容");
   const object = record(JSON.parse(encoded), ["folders", "documents"]);
   if (!Array.isArray(object.folders) || !Array.isArray(object.documents)) invalid("快照集合不合法");
-  const base = (row: Record<string, unknown>, titleLimit: number): Folder => ({ id: text(row.id, 80), title: text(row.title, titleLimit),
+  const base = (row: Record<string, unknown>, titleLimit?: number): Folder => ({ id: text(row.id, 80), title: text(row.title, titleLimit),
     created_at: date(row.created_at), updated_at: date(row.updated_at) });
   const folders = object.folders.map(value => base(record(value, ["id", "title", "created_at", "updated_at"]), 40));
   unique(folders);
@@ -34,7 +34,7 @@ export function parsePayload(input: unknown, projectId?: string): Payload {
     portable(row.body, 0, projectId);
     let body: PagesBody;
     try { body = parsePagesBody(row.body); } catch { invalid("文档正文不合法"); }
-    return { ...base(row, 80), body, folder_id, starred: row.starred, goal_id: text(row.goal_id, 80, true), artifact_id, artifact_version: Number(row.artifact_version) };
+    return { ...base(row), body, folder_id, starred: row.starred, goal_id: text(row.goal_id, 80, true), artifact_id, artifact_version: Number(row.artifact_version) };
   });
   unique(documents);
   const sort = (a: Folder, b: Folder) => compareCodeUnits(a.id, b.id);
@@ -76,8 +76,9 @@ function record(value: unknown, keys: string[]): Record<string, unknown> {
   if (Object.keys(row).some(key => !keys.includes(key)) || keys.some(key => !(key in row))) invalid("快照字段不匹配");
   return row;
 }
-function text(value: unknown, max: number, empty = false): string {
-  if (typeof value !== "string" || (!empty && !value.trim()) || exceedsCharacters(value, max) || value !== value.trim()) invalid("快照文字字段不合法");
+/** Without `max`, any length: a document title is kept as the person wrote it. */
+function text(value: unknown, max?: number, empty = false): string {
+  if (typeof value !== "string" || (!empty && !value.trim()) || (max !== undefined && exceedsCharacters(value, max)) || value !== value.trim()) invalid("快照文字字段不合法");
   return value;
 }
 function date(value: unknown): string {

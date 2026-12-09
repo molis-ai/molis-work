@@ -1,8 +1,6 @@
 import type { OtherEditMark } from "@molis-ai/molis-work-plugin-sdk";
 export const TODO_PLUGIN_ID = "e09bb1cc-e709-492a-a1f8-b27ed89514c8";
 export const TODO_PROJECT_PLUGIN_ID = "todo";
-/** Todo's organizer reads at most this much of one material; a caller with longer text sends it in parts of this size. */
-export const TODO_ORGANIZE_MATERIAL_CHARS = 60_000;
 /** The subject kind other modules (search, the Assistant's work relations) use for one todo. */
 export const TODO_SUBJECT_KIND = "todo_item";
 

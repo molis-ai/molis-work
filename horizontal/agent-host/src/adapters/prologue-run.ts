@@ -571,8 +571,14 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   deps.options.reviewQueue?.releaseRun(started.run.ref.id);
   state.childAdmissions.delete(started.run.ref.id);
   if (stepBoard) deps.stepBoards.unfollow(started.run.ref.id);
-  // Only report step completion / wake parent work when the caller is still authorized (`C-09`, `ai-05`).
+  // A step's end is reported, and the work that delegated it woken, only while the caller is still authorized (`C-09`, `ai-05`).
+  // The one exception (S-subtask-stop-record, user 2026-12-09): a round that ended stopped because the person ended its work
+  // still records that its step stopped, with no work content, so the work that delegated it is told next round instead of
+  // waiting on it. A revoked round, a withdrawn caller or a changed work permission records nothing, stopped or not.
+  const stoppedByPerson = registered !== undefined && end === "stopped" && at.stoppedByPerson !== undefined
+    && (() => { try { at.stoppedByPerson!(); return true; } catch { return false; } })();
   if (authorized) deps.workGraphs.ended(started.run.ref, type, at.assertCallerCurrent);
+  else if (stoppedByPerson) deps.workGraphs.ended(started.run.ref, type, at.stoppedByPerson);
   if (state.liveSessions.get(session.ref.id) === started.run.ref.id) {
     state.liveSessions.delete(session.ref.id);
     // Whoever queued behind this conversation waits on its project cell, which goes once nothing else is in hand. A round
@@ -599,6 +605,11 @@ interface RoundLifecycle {
   readonly codeIntelligence?: { close(): Promise<void> };
   readonly work?: PrologueWorkDelegation;
   readonly assertCallerCurrent?: () => void;
+  /**
+   * Passes only for a round whose work the person ended while its caller stayed current: not revoked (its revocation signal or
+   * the plugin's own), its work's permission not withdrawn or changed, and the original caller's own check still passing.
+   */
+  readonly stoppedByPerson?: () => void;
   readonly onSettled?: () => void;
 }
 
@@ -733,17 +744,19 @@ export async function startPrologueRun(deps: RunDeps, input: PrologueStartInput)
   const index = await deps.index.read(input.session_id);
   assertWorkspace(input, index, deps.state, mode);
   const work = await bindWorkDelegation(deps.delegations, input, index.owner);
-  let restore: (() => void) | undefined;
+  let restore: (() => void) | undefined, callerOwn: (() => void) | undefined;
   if (work) {
     const original = input;
     const assertStart = () => { requireSynchronous(original.assertBeforeStart?.()); work.assertCurrent(); };
     const assertDispatch = () => { requireSynchronous(original.assertBeforeDispatch?.()); work.assertCurrent(); };
+    // The caller's own check without the work's: a round whose work the person ended is still its caller's (S-subtask-stop-record).
+    callerOwn = () => { requireSynchronous(original.assertBeforeDispatch?.(), "最终授权检查必须同步完成"); };
     input = { ...original, assertBeforeStart: assertStart, assertBeforeDispatch: assertDispatch, beforeStart: async () => {
       await original.beforeStart?.(); assertStart();
     } };
     restore = deps.effects.bindStart(input);
   }
-  try { return await startBoundRound(deps, input, index, mode, work); }
+  try { return await startBoundRound(deps, input, index, mode, work, callerOwn); }
   catch (error) { work?.release(); throw error; }
   finally { restore?.(); }
 }
@@ -770,7 +783,7 @@ function pluginRevocationSignal(
   return controller.signal;
 }
 
-async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, mode: Mode, work?: PrologueWorkDelegation): ReturnType<PrologueRuntimePort["startAgentRun"]> {
+async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, mode: Mode, work?: PrologueWorkDelegation, callerOwn?: () => void): ReturnType<PrologueRuntimePort["startAgentRun"]> {
   const { runtime, state } = deps;
   const ref = state.sessions.get(input.session_id);
   const stopping: { current: Promise<void> | undefined } = { current: undefined };
@@ -922,7 +935,10 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     if (revoked) throw agentErrors.review_not_permitted("原轮次授权已撤回");
     work?.accept(started.run);
     lifecycle = watchRoundLifecycle(deps, input, { started, session, projectDirectory: materials.projectDirectory, attemptIndex, actionController, surface, stepBoard: materials.stepBoard, onAborted, actionReviews, work, extensions,
-      assertCallerCurrent, onSettled: () => runDone.abort() });
+      assertCallerCurrent, ...(work && callerOwn ? { stoppedByPerson: () => {
+        if (revoked || !work.endedByPerson()) throw agentErrors.review_not_permitted("原轮次授权已撤回");
+        callerOwn();
+      } } : {}), onSettled: () => runDone.abort() });
     if (mcp) {
       let mcpDone = false;
       unsubMcp = started.run.subscribe(event => {

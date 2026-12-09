@@ -25,7 +25,7 @@ interface Shape { records?: string[]; reads?: string[]; pins?: string[] }
 function plugin(id: string, shape: Shape, started: Map<string, PluginHostServices>): PluginDefinition {
   const previews = (shape.pins ?? []).map(type => defineArtifactPreviewAction(`${type}.preview`, "笔记", []));
   const types = (list: string[] = []) => list.map(artifact_type_id => ({ artifact_type_id, schema_version: 1 }));
-  return { manifest: { plugin_uuid: id, version: "1.0.0", name: id, kind: "app",
+  return { manifest: { plugin_uuid: id, name: id, kind: "app",
     publisher: { publisher_id: id }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions: [{ permission: "artifact:write", reason: "记下材料" }, { permission: "artifact:read", reason: "读材料" }],
     capabilities: { provides: [] }, ui: { contributions: [], views: [] }, actions: previews,

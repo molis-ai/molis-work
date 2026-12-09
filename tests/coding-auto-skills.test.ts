@@ -28,7 +28,7 @@ const READ_LABEL = "技能 · 读取 · 读取技能正文";
 /** One Skill of the catalog as the projection builds it; only what a list/read test needs. */
 const catalogSkill = (id: string, appliesTo: "assistant" | "coding" | "both", body: string): CatalogSkill => ({
   ref: { source: { kind: "plugin", plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e" }, install_id: "notes-install", skill_id: id },
-  declaration: { skill_id: id, version: 1, name: id, summary: `${id} summary`, description: `${id} description`, applies_to: appliesTo, tools: [] },
+  declaration: { skill_id: id, name: id, summary: `${id} summary`, description: `${id} description`, applies_to: appliesTo, tools: [] },
   body, pack: { plugin_id: "36c0caec-8f06-4e7a-b6a8-e3842d06334e", title: "Notes", publisher_label: "Example", scope: "project" },
   availability: { available: true }, assertCurrent: () => undefined });
 

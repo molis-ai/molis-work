@@ -919,7 +919,7 @@
     "goals.workbench-stage.goal-workspace": "目標ワークスペース",
     "goals.workbench-stage.list": "リスト",
     "goals.workbench-stage.work-rules": "作業ルール",
-    "goals.capability-library.goals-list-v1.title": "目標一覧",
+    "goals.capability-library.goals-list.title": "目標一覧",
     "goals.presentation.empty": "目標はまだありません",
     "goals.presentation.outline-title": "目標",
     "goals.presentation.start": "目標を作成",

@@ -156,7 +156,6 @@ export interface SkillCatalogEntry {
  */
 export interface SkillInstallPreview {
   skill_id: string;
-  version?: number;
   name: string;
   description: string;
   when_to_use?: string;
@@ -469,7 +468,6 @@ export interface SkillSourceFields {
 const text = { type: "string" } as const;
 const id = { type: "string", minLength: 1, maxLength: 200 } as const;
 const count = { type: "integer", minimum: 0 } as const;
-const skillVersion = { type: "integer", minimum: 1 } as const;
 const appliesTo = SKILL_APPLIES_TO_SCHEMA;
 const pickConsumer = { anyOf: [{ enum: ["assistant", "agent"] }, { type: "string", pattern: SCENE_NAME_PATTERN, not: { enum: ["assistant", "common", "agent", "both"] } }] } as const;
 const state = { enum: [...SKILL_STATES] };
@@ -505,7 +503,7 @@ export const SKILL_CATALOG_ENTRY_SCHEMA: ActionSchema = object({
 
 /** `SkillInstallPreview`, closed: the install preview's `skills` items. */
 export const SKILL_INSTALL_PREVIEW_SCHEMA: ActionSchema = object({
-  skill_id: text, version: skillVersion, name: text, description: text, when_to_use: text, when_not_to_use: text, applies_to: appliesTo,
+  skill_id: text, name: text, description: text, when_to_use: text, when_not_to_use: text, applies_to: appliesTo,
   user_invocable: { type: "boolean" }, argument_hint: text, native_only_reason: text, tools: { type: "array", items: text }, resources: { type: "array", items: resourceSummary },
   runs_scripts: { type: "boolean" }, connector_categories: { type: "array", items: text }, excerpt: { type: "string", maxLength: SKILL_EXCERPT_CHARS },
   change: { enum: ["added", "body_changed", "resources_changed", "removed"] }, state,

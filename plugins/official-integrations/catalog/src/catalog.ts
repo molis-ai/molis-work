@@ -859,7 +859,7 @@ const CATALOG: CatalogConnectorDraft[] = [
       // `note_tweet` carries the whole text of a long post; `text` alone stops at the first 280 characters.
       request: (ctx) => get(`https://api.x.com/2/users/${encodeURIComponent(ctx.extra.user_id || "me")}/tweets?max_results=20&tweet.fields=created_at,note_tweet`, bearer(ctx)),
       read: (json, ctx) => mapList(asRecord(json)?.data, "x", (row) => {
-        // The person's own post is kept whole as the body (决定 90); the title is only a short list label beside it.
+        // The person's own post is kept whole as the body (决定 91); the title is only a short list label beside it.
         const post = text(nestedText(asRecord(row.note_tweet), ["text"]), row.text);
         return item({
           externalId: `x-${text(row.id)}`,

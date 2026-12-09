@@ -263,7 +263,7 @@ test("enterprise WeChat exchanges corpid:secret for identity whoami and reports 
   if (!synced.ok) assert.equal(synced.failure, "configuration");
 });
 
-test("X keeps the person's own post whole as the body, long posts included (决定 90); the title is only a label beside it", async () => {
+test("X keeps the person's own post whole as the body, long posts included (决定 91); the title is only a label beside it", async () => {
   const short = "  今天把规格写完了 🎉\n\n下一步：**评审**  ";
   const long = `${"长文第一段，".repeat(60)}\n\n- 列表项保持原样\n   多个空格也保持   ${"🧪".repeat(40)}`;
   const urls: string[] = [];

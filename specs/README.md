@@ -30,7 +30,7 @@
 
 - [全仓架构收敛](architecture-convergence/spec.md)。负责人 Codex。基线依赖图、状态归属、重复清单、逐批迁移与验证。
 - [按 UUID 安装插件包](plugin-uuid-install/spec.md)：按唯一 `plugin_uuid` 安装内容包或代码包、零运行期/安装期验签与替换确认（`UUID-01`～`UUID-10`，113 X 线推进）。
-- [创作台生成插件的图标与原处连接卡](studio-icon-connection/spec.md)。Codex 负责 BL-1049、BL-1057 的实现与验证。
+- [创作台生成插件的图标与原处连接卡](studio-icon-connection/spec.md)（已退役：已被第 113 批决定 70 / `113-5` 与决定 87 `A3` 取代，现行能力归 `114.md` 与 `skills/molis-plugin-dev/`）。
 - [项目删除、待办与生图一致性](architecture-review-fixes/spec.md)：独立分支已实现，工程验证见该需求书。
 
 刚合入、等真实 Home 采用或本人验收的项也留在这里，状态写在条目上。

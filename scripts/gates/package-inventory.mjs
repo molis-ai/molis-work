@@ -121,7 +121,7 @@ export function plannedDepth({ path: packagePath, lines, churn, dependedBy, gian
 }
 
 // ---- the table --------------------------------------------------------------------------------------------------------
-const number = (value) => value.toLocaleString("en-US");
+const number = (value) => String(value).replace(/\B(?=(\d{3})+(?!\d))/gu, ",");
 export const layerOf = (kind) => LAYERS[kind];
 const layerName = (kind) => layerOf(kind) ?? (() => { throw new Error(`registry kind "${kind}" has no layer name in scripts/gates/package-inventory.mjs`); })();
 

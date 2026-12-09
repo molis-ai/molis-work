@@ -102,8 +102,8 @@ test("an error with no code of ours is an internal failure, and so is anything t
   // A foreign code with a kind of its own is still not a code of ours: status, code and details agree on one answer.
   assert.deepEqual(actionErrorResponse(new ActionError("ENOENT", "no such file", { kind: "not_found", details: { path: "/x/y" } })),
     { status: 500, body: { error: "no such file", code: "actions.execution_failed" } });
-  assert.deepEqual(actionErrorResponse("boom"), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed" } });
-  assert.deepEqual(actionErrorResponse(null), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed" } });
+  assert.deepEqual(actionErrorResponse("boom"), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
+  assert.deepEqual(actionErrorResponse(null), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
 });
 
 test("the body is { error, code, details? } for an ActionError and for a coded error another realm's class made", () => {

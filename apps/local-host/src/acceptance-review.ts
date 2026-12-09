@@ -57,13 +57,21 @@ export async function assertAcceptanceObjectReadable(
 }
 
 function checkEvidence(requestId: string, itemId: string, check: AcceptanceCheck, owner: Extract<ReviewTarget["owner"], { kind: "system"; scope: "project" }>): ReviewEvidence {
+  const commandReceipts = check.evidence.flatMap(ref =>
+    ref.kind === "command_receipt" ? [{ run_id: ref.run_id, call_id: ref.call_id }] : [],
+  );
   return {
-    tier: "self_reported",
+    kind: "check",
     target: {
       owner,
       subject: { kind: "acceptance_check", id: `${requestId}:${itemId}:${check.kind}` },
       version: digest([check.requirement_version, check.checked_version, check.verdict, check.gap, check.method, check.observed, check.evidence, check.reported_by]),
     },
+    reported_by: check.reported_by,
+    method: check.method,
+    verdict: check.verdict,
+    gap: check.gap,
+    ...(commandReceipts.length > 0 ? { command_receipts: commandReceipts } : {}),
   };
 }
 
@@ -106,7 +114,7 @@ export function buildAcceptanceReviewOffer(
       const committed = findCommitted(item.decision.decision_id);
       if (committed && committed.actor_id === actorId && committed.review.requirements.some(accepted =>
         accepted.disposition === "accepted" && accepted.id === item.id && accepted.version === String(item.version) && same(accepted.target, reqTarget))) {
-        evidence.push({ tier: "person_accepted", target: reqTarget, decision: { reference: committed.reference, decision_id: committed.decision_id } });
+        evidence.push({ kind: "person_decision", target: reqTarget, decision: { reference: committed.reference, decision_id: committed.decision_id } });
       }
     }
     return { id: item.id, version: String(item.version), target: reqTarget, statement: item.statement, requires_person: item.requires_person, evidence };

@@ -133,7 +133,7 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   assert.equal((await delegation.status({ work_ids: [footer.work_id] }))[0]!.requirements, undefined);
 
   // The person accepts r3 as it stands through the platform's protected trusted-decision entry (direct action invocation is refused).
-  // Rework then touches r2 only: r1 and r3 keep their records and the person's word (`person_accepted` pointing to v1's ReviewReference); a
+  // Rework then touches r2 only: r1 and r3 keep their records and the person's word (`person_decision` pointing to v1's ReviewReference); a
   // second delivery that does not say what it touched writes nothing.
   await assert.rejects(asPerson(acceptanceActions.decide, { subject, version: "v1", accepts: [{ id: "r3", version: 1 }], returns: [] }),
     (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden");
@@ -145,6 +145,13 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   const mcp = async <T>(name: string, input: object) => JSON.parse(await management.callTool(name, { database_path: dbPath, project_id: project.project_id, ...input })) as T;
   const lookup = { action: { capability_id: acceptanceActions.decide.capability_id, provider_id: ACCEPTANCE_PROVIDER_ID }, request_id: acceptanceRequestId(subject) };
   const v1Review = await mcp<ReviewRequest>("molis_work_v1_review_request", lookup);
+  const v1R1Check = v1Review.requirements.find(req => req.id === "r1")?.evidence.find(ev => ev.kind === "check");
+  const v1R2Check = v1Review.requirements.find(req => req.id === "r2")?.evidence.find(ev => ev.kind === "check");
+  assert.ok(v1R1Check && v1R2Check, "v1 review exposes factual check evidence");
+  assert.equal("tier" in v1R1Check, false, "P1-31: ReviewEvidence has no grading tier");
+  assert.deepEqual([v1R1Check.method, v1R1Check.verdict, v1R1Check.gap, v1R1Check.command_receipts], ["读了页面", "supports", null, undefined]);
+  assert.ok(v1R1Check.reported_by.length > 0);
+  assert.deepEqual([v1R2Check.method, v1R2Check.verdict, v1R2Check.gap, v1R2Check.command_receipts], ["读了页面", "contradicts", null, undefined]);
   const v1Decided = await mcp<{ record: ProjectTrustedDecision }>("molis_work_v1_review_decide", { reference: v1Review.reference, choice_id: "accept:r3", request_key: "accept-r3-v1" });
   await delegation.follow_up(pricing.work_id, "补上年付折扣");
   await until(async () => (await read()).version === "v2", "the second delivered version");
@@ -158,9 +165,12 @@ test("PWA-144 PWA-145 PWA-146 S-assistant-delivery-own-object: a sub-task handed
   assert.deepEqual([r2!.stands_on, r2!.carried, r2!.check?.verdict, r2!.check?.checked_version, r2!.gap, r2!.verified], ["v2", false, "supports", "v2", null, true]);
   assert.equal(r2!.history.filter(entry => entry.type === "check").length, 2, "the earlier finding stays in the record");
   const v2Review = await mcp<ReviewRequest>("molis_work_v1_review_request", lookup);
-  assert.deepEqual(v2Review.requirements.find(req => req.id === "r3")?.evidence.find(ev => ev.tier === "person_accepted")?.decision,
+  const v2R2Check = v2Review.requirements.find(req => req.id === "r2")?.evidence.find(ev => ev.kind === "check");
+  assert.ok(v2R2Check && !("tier" in v2R2Check));
+  assert.deepEqual([v2R2Check.method, v2R2Check.verdict, v2R2Check.gap], ["读了页面", "supports", null]);
+  assert.deepEqual(v2Review.requirements.find(req => req.id === "r3")?.evidence.find(ev => ev.kind === "person_decision")?.decision,
     { reference: v1Review.reference, decision_id: v1Decided.record.decision_id });
-  assert.equal(v2Review.requirements.find(req => req.id === "r2")?.evidence.some(ev => ev.tier === "person_accepted"), false);
+  assert.equal(v2Review.requirements.find(req => req.id === "r2")?.evidence.some(ev => ev.kind === "person_decision"), false);
   const refused = requests.filter(request => request.child).map(request => request.raw).find(raw => raw.includes("这不是第一次交付"));
   assert.ok(refused, "the sub-task was told why its first report of the round wrote nothing");
 });

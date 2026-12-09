@@ -1,41 +1,70 @@
 /**
- * Following a live work in the bottom bar. The page waits on the Host for the work's view to change (a long request that
- * returns the new view, or the same one after 20 s) instead of reading it on a timer; a burst of changes is drawn at most
- * twice a second (every 8 s while the page is hidden, so it is current when the person looks again), and a Host that is
- * away or restarting is asked again a little later (specs/prologue-adoption §4.5).
+ * Following a live work in the bottom bar via the shared leader-elected `/api/events` SSE stream (zero long-polling,
+ * zero hidden-tab timer requests). On an `"assistant"` platform frame, a Home-wide `attention` frame, a `reset`, or
+ * stream recovery after a disconnect, performs one coalesced `GET /api/assistant/works/:id` read while visible.
  */
 export const ASSISTANT_FOLLOW_FACTORY_SCRIPT = String.raw`(input) => {
-  let following = null;
-  const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  const run = async (id, controller) => {
-    let since = null, failures = 0;
-    while (!controller.signal.aborted && input.current() === id) {
-      const started = Date.now();
-      try {
-        const result=await molisWorkRequest(input.route("/api/assistant/works/"+encodeURIComponent(id)+"/wait?timeout=20000"+(since?"&since="+since:"")),{signal:controller.signal});
-        failures = 0;
-        if (result.version !== since && input.current() === id && !controller.signal.aborted) { since = result.version; input.show(result.view); }
-        if (!input.followed(result.view)) break;
-      } catch (error) {
-        if (controller.signal.aborted) return;
-        if (error?.status === 404 || error?.status === 403) {
-          input.onMissing?.(id, error);
-          break;
-        }
-        failures += 1;
-        await pause(Math.min(8000, 1200 * failures));
-      }
-      const spent = Date.now() - started, gap = document.hidden ? 8000 : 500;
-      if (spent < gap) await pause(gap - spent);
-    }
-    if (following === controller) following = null;
+  let active = null;
+  const stop = () => {
+    if (!active) return;
+    const current = active;
+    active = null;
+    current.stopped = true;
+    if (current.timer) { clearTimeout(current.timer); current.timer = 0; }
+    current.controller.abort();
+    try { current.stream?.close?.(); } catch { /* already closed */ }
   };
-  const stop = () => { if (following) { following.abort(); following = null; } };
-  return { stop, follow(id) {
-    if (following && following.id === id) return;
-    stop();
-    const controller = Object.assign(new AbortController(), { id });
-    following = controller;
-    void run(id, controller);
-  } };
+  const schedule = (entry) => {
+    if (entry.stopped || active !== entry || input.current() !== entry.id) return;
+    if (document.hidden) return;
+    if (entry.inFlight) { entry.queued = true; return; }
+    if (entry.timer) return;
+    entry.timer = setTimeout(() => {
+      entry.timer = 0;
+      void refresh(entry);
+    }, 120);
+  };
+  const refresh = async (entry) => {
+    if (entry.stopped || active !== entry || input.current() !== entry.id || document.hidden) return;
+    entry.inFlight = true;
+    try {
+      const next = await molisWorkRequest(input.route("/api/assistant/works/" + encodeURIComponent(entry.id)), { signal: entry.controller.signal });
+      if (entry.stopped || active !== entry || input.current() !== entry.id) return;
+      input.show(next);
+      if (!input.followed(next)) { stop(); return; }
+    } catch (error) {
+      if (entry.stopped || entry.controller.signal.aborted) return;
+      if (error?.status === 404 || error?.status === 403) {
+        input.onMissing?.(entry.id, error);
+        stop();
+        return;
+      }
+    } finally {
+      entry.inFlight = false;
+      if (entry.queued && !entry.stopped && active === entry && input.current() === entry.id && !document.hidden) {
+        entry.queued = false;
+        schedule(entry);
+      }
+    }
+  };
+  return {
+    stop,
+    follow(id) {
+      if (active && active.id === id) return;
+      stop();
+      const entry = { id, controller: new AbortController(), stream: null, timer: 0, inFlight: false, queued: false, lost: false, stopped: false };
+      active = entry;
+      entry.stream = globalThis.molisWorkSubscribeShellEvents?.({
+        frame: (frame) => {
+          if (frame.kind === "reset" || (frame.kind === "platform" && frame.topic === "assistant") || (frame.kind === "attention" && frame.partition_id === null)) {
+            schedule(entry);
+          }
+        },
+        status: (state) => {
+          if (state === "lost") entry.lost = true;
+          else if (state === "open" && entry.lost) { entry.lost = false; schedule(entry); }
+        },
+      }) ?? null;
+    },
+  };
 }`;

@@ -35,6 +35,7 @@ export interface ShelfLifetime extends UiRequestScope {
 /** What the page hands Shelf's client: the shared host fields it uses, and the root's lifetime. */
 export interface ShelfHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLElement>, "root" | "scope" | "pickMaterialText" | "pluginRoute" | "pluginId" | "copyText" | "nativeFiles" | "loadMedia"> {
   mountPluginClient(root: Element): ShelfLifetime | null;
+  readonly onRefresh?: UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLElement>["onRefresh"];
 }
 
 /** What the page shows: Shelf's snapshot, with what a page that has not loaded yet lacks. */

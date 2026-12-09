@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdtemp, rm } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import type { ShelfSnapshot } from "@molis-ai/molis-work-module-shelf/contract";
-import { createExtractablePdf } from "@molis-ai/molis-work-module-shelf";
+import { createExtractablePdf, ShelfStore } from "@molis-ai/molis-work-module-shelf";
+import { createShelfRouteHandlers, ShelfRouteJobRegistry, shelfStorePorts } from "@molis-ai/molis-work-module-shelf/surface";
+import { directShelfActions, openTestShelfFiles } from "./shelf-direct-actions.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 
 const API = "/api/platform/shelf";
@@ -78,4 +82,111 @@ test("PG-026-S1-S3-4 missing original header keeps the copy and returns partial 
   const admissions = env.host.callLog.list(null).filter(row => row.capability_id === "shelf.items.admit");
   assert.equal(admissions.length, 1);
   assert.equal(admissions[0]!.ok, true, "saved bytes remain a successful action");
+});
+
+test("P1-11 / data-13 Shelf async POST /jobs returns own job_id immediately, cancels strictly that job while sibling keeps running, and notifies SSE invalidation", async t => {
+  const home = await mkdtemp(join(tmpdir(), "shelf-job-id-cancel-"));
+  t.after(() => rm(home, { recursive: true, force: true }));
+  const gate1 = Promise.withResolvers<string>();
+  const gate2 = Promise.withResolvers<string>();
+  let starts = 0;
+  let invalidations = 0;
+
+  const shelf = new ShelfStore(
+    join(home, "plugin-files", "system.shelf"),
+    openTestShelfFiles(home),
+    {
+      extract: async (_source, options) => {
+        const idx = ++starts;
+        const gate = idx === 1 ? gate1 : gate2;
+        return await new Promise((resolve, reject) => {
+          const onAbort = () => reject(options?.signal?.reason ?? new Error("aborted"));
+          if (options?.signal?.aborted) { onAbort(); return; }
+          options?.signal?.addEventListener("abort", onAbort, { once: true });
+          void gate.promise.then(text => {
+            options?.signal?.removeEventListener("abort", onAbort);
+            resolve({
+              text,
+              extractor: "fixture",
+              pages: [],
+              coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] },
+            });
+          }, reject);
+        });
+      },
+    },
+  );
+  const itemA = await shelf.admit({ filename: "first.pdf", bytes: Buffer.from(createExtractablePdf("one")), mime: "application/pdf" });
+  const itemB = await shelf.admit({ filename: "second.pdf", bytes: Buffer.from(createExtractablePdf("two")), mime: "application/pdf" });
+
+  const jobs = new ShelfRouteJobRegistry(() => { invalidations += 1; });
+  t.after(() => jobs.close());
+  const actions = directShelfActions(shelfStorePorts(() => shelf, () => ({ available: false, code: "actions.connection_required", reason: "none" })));
+  const handlers = createShelfRouteHandlers({
+    actions,
+    jobs,
+    invokeBackground: (definition, input, control) => actions.invoke(definition, input, control),
+  });
+
+  // Start J1 asynchronously — returns 202 + unique job_id immediately without blocking.
+  const start1 = await handlers["shelf.job"]!({
+    params: {},
+    request: { method: "POST", pathname: "/jobs", query: new URLSearchParams(), body: { recipe: "extract_text", item_ids: [itemA.item_id], async: true } },
+  });
+  assert.equal(start1.status, 202);
+  const job1Id = (start1.body as { job_id: string; status: string }).job_id;
+  assert.ok(job1Id && (start1.body as { status: string }).status === "running");
+
+  // Concurrently start sibling J2 (simulating Agent/MCP or second surface starting after J1).
+  const start2 = await handlers["shelf.job"]!({
+    params: {},
+    request: { method: "POST", pathname: "/jobs", query: new URLSearchParams(), body: { recipe: "extract_text", item_ids: [itemB.item_id], async: true } },
+  });
+  assert.equal(start2.status, 202);
+  const job2Id = (start2.body as { job_id: string }).job_id;
+  assert.notEqual(job2Id, job1Id);
+
+  for (let i = 0; i < 100 && starts < 2; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(starts, 2, "both J1 and sibling J2 are running concurrently");
+
+  // Cancel J1 strictly by its own job_id: J1 cancels, J2 keeps running untouched!
+  const beforeCancelInvalidations = invalidations;
+  const cancel1 = await handlers["shelf.job.cancel"]!({
+    params: { job_id: job1Id },
+    request: { method: "POST", pathname: `/jobs/${job1Id}/cancel`, query: new URLSearchParams(), body: {} },
+  });
+  assert.equal(cancel1.status, 200);
+  assert.ok(invalidations > beforeCancelInvalidations, "cancelling J1 emits SSE invalidation");
+
+  const read1 = await handlers["shelf.job.read"]!({
+    params: { job_id: job1Id },
+    request: { method: "GET", pathname: `/jobs/${job1Id}`, query: new URLSearchParams(), body: {} },
+  });
+  assert.equal((read1.body as { status: string }).status, "cancelled");
+
+  const read2Mid = await handlers["shelf.job.read"]!({
+    params: { job_id: job2Id },
+    request: { method: "GET", pathname: `/jobs/${job2Id}`, query: new URLSearchParams(), body: {} },
+  });
+  assert.equal((read2Mid.body as { status: string }).status, "running", "cancelling J1 must never cancel sibling J2");
+
+  // Now let J2 finish cleanly: J2 succeeds and emits SSE invalidation.
+  const beforeFinishInvalidations = invalidations;
+  gate2.resolve("sibling-result-ok");
+  for (let i = 0; i < 100; i++) {
+    const check = await handlers["shelf.job.read"]!({
+      params: { job_id: job2Id },
+      request: { method: "GET", pathname: `/jobs/${job2Id}`, query: new URLSearchParams(), body: {} },
+    });
+    if ((check.body as { status: string }).status !== "running") {
+      assert.equal((check.body as { status: string }).status, "succeeded");
+      assert.ok((check.body as { result?: { item_id: string } }).result?.item_id);
+      break;
+    }
+    await new Promise(resolve => setTimeout(resolve, 15));
+  }
+  assert.ok(invalidations > beforeFinishInvalidations, "completing J2 emits SSE invalidation");
+  const finalSnap = shelf.snapshot();
+  assert.equal(finalSnap.results.length, 1, "only sibling J2 filed a result; cancelled J1 wrote nothing");
+  assert.equal(finalSnap.results[0]!.source_item_id, itemB.item_id);
 });

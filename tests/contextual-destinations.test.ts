@@ -334,7 +334,7 @@ test("W1-05 AC-P05: what is in a person's own space reaches the judgment as shap
   const text = judgmentState(mine, { personal: true, landing: landing({ surroundings: { heading_path: ["计划"], before: "左边的前文" } }) }).text;
   assert.equal(text.includes("SECRET"), false, text);
   assert.ok(text.includes("【对象】shelf_item · （仅本人可见，不进判断）") && text.includes("【选中内容 1（paragraph）】（仅本人可见，不进判断）"));
-  assert.ok(text.includes("【落点前文】左边的前文"), "the open document on the left is the project's own and is still material");
+  assert.ok(text.includes('【落点前文】"左边的前文"'), "the open document on the left is the project's own and is still material");
   assert.ok(judgmentState(mine).text.includes("SECRET-WORDS"), "and anything else is read as before");
 });
 

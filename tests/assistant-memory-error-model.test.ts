@@ -23,7 +23,7 @@ async function answer(home: TestHome, path: string, body?: object | string) {
 }
 
 // W3-02-G3-01/02: real management routes, including the Assistant's actually reachable Memory operations.
-test("Memory's scope and stale selection keep their owner codes; Assistant management does not rewrite a missing memory", { timeout: 60_000 }, async t => {
+test("Memory's scope keeps its owner code, a stale selection applies to the live version, and Assistant management does not rewrite a missing memory", { timeout: 60_000 }, async t => {
   const home = await openTestHome(t);
   const scope = await answer(home, "/api/memory/items", { scope: "project", text: "周报先写风险" });
   assert.deepEqual([scope.status, scope.body.code], [403, "memory.scope"]);
@@ -46,13 +46,13 @@ test("Memory's scope and stale selection keep their owner codes; Assistant manag
   const edit = await answer(home, "/api/memory/change", { action: "update", memory_id: memory.memory_id,
     expected_version: memory.version, text: "回答用简短编号列表", operation_id: randomUUID() });
   assert.equal(edit.status, 200);
+  // D6 (decision 88): a local batch names the memories, not a version lock; the version it saw being older applies to the live one (last write wins).
   const stale = await answer(home, "/api/memory/batch", { scope: "personal", action: "remove", operation_id: randomUUID(),
     items: [{ memory_id: memory.memory_id, expected_version: memory.version }] });
-  assert.deepEqual([stale.status, stale.body.code], [409, "memory.conflict"]);
-  assert.match(String(stale.body.error), /重新查看/);
+  assert.equal(stale.status, 200, JSON.stringify(stale.body));
   const overview = await answer(home, "/api/memory/overview?scope=personal");
   assert.equal(overview.status, 200); assert.ok(Array.isArray(overview.body.items));
-  assert.deepEqual(overview.body.items.map(item => item.text).sort(), ["回答用简短编号列表", "邮件保持正式语气"].sort(), "a stale selection deleted neither fact");
+  assert.deepEqual(overview.body.items.map(item => item.text), ["邮件保持正式语气"], "the selected fact is removed at its live version; the other stays");
 
   const prompt = await answer(home, "/api/agent-definitions/prompt?key=not-registered");
   assert.deepEqual([prompt.status, prompt.body.code], [404, "agent_definitions.not_found"]);

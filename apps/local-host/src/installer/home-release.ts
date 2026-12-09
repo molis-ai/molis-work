@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
+import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { SCHEMA_VERSION, INSTALLER_ID, REQUIRED_RELEASE_SKILL_FILES, isCurrentReleaseManifest } from "./home-contract.js";
 import type { InspectedSource, ReleaseManifest, PromotedRelease, RuntimeDependencyPackage } from "./home-contract.js";
 import { writeAtomic, readJsonIfPresent } from "./home-files.js";
@@ -112,7 +113,7 @@ const execFileAsync = promisify(execFile);
 async function copyLoaderLibraries(binary: string, destinationBinary: string): Promise<void> {
   let listing = "";
   try {
-    listing = String((await execFileAsync("otool", ["-L", binary])).stdout);
+    listing = String((await execFileAsync("otool", ["-L", binary], { env: hostChildEnvironment(process.env), shell: false })).stdout);
   } catch {
     return;
   }

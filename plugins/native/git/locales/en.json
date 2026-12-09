@@ -417,7 +417,6 @@
     "git.error.merge-in-progress": "The previous merge is not finished: resolve the conflicts and commit, or abandon the merge",
     "git.error.uncommitted-before-merge": "The working tree has uncommitted changes. Commit or handle them before merging",
     "git.error.commit-message-missing": "Write a commit message",
-    "git.error.commit-message-too-long": "A commit message can be at most 5,000 characters",
     "git.error.nothing-staged": "Nothing is staged. Stage the files to commit first",
     "git.error.commit-with-conflicts": "There are still unresolved conflicts, so nothing can be committed",
     "git.error.branch-name-invalid": "“{name}” is not a valid branch name",

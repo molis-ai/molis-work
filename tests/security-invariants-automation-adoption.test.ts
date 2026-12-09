@@ -8,6 +8,7 @@ import { AUTOMATION_ADOPTION_PROVIDER_ID, automationAdoptionActions, type Automa
 import { SKILLS_PERMISSIONS, skillCatalogActions, type SkillCatalogEntry } from "@molis-ai/molis-work-contracts/services/skills";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { attachAutomationWorkspace } from "./fixtures/automation-workspace.js";
+import { automationFitModel } from "./fixtures/automation-fit-model.js";
 import { contentBundle } from "./fixtures/content-package.js";
 import { homeConnectorDirectory } from "@molis-ai/molis-work-app-local-host";
 import { openTestHome, type TestProject } from "./fixtures/test-home.js";
@@ -23,6 +24,7 @@ const undoRef = { ...automationAdoptionActions.undo, provider_id: AUTOMATION_ADO
 
 test("S-automation-adoption SCAF-01: only the person's current Host card can turn suggestions on in its project", { timeout: 120_000 }, async t => {
   const fixture = await openTestHome(t);
+  await automationFitModel(t, fixture);
   const project = await fixture.createProject("Adoption boundary");
   const other = await fixture.createProject("Other project");
   const folder = join(fixture.home, "boundary-folder");

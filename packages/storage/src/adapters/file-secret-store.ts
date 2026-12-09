@@ -22,6 +22,7 @@ import {
 import { execFileSync } from "node:child_process";
 import { withFileLock } from './file-lock.js';
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { atomicWriteFileSync } from "./atomic-write.js";
 import { assertVersionedFileWritable, type VersionedFile } from "../versioned-file.js";
 import { readProductEnv, resolveHomeSecurityDirectory, resolveMolisWorkHome, runWithMolisWorkHome } from "./local-security-paths.js";
@@ -147,7 +148,7 @@ function readKeychainService(service: string): string | null {
         service,
         "-w",
       ],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 3000 },
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 3000, env: hostChildEnvironment(process.env), shell: false },
     );
     const key = out.trim();
     return key || null;
@@ -168,7 +169,7 @@ function keychainItemExists(): boolean {
     execFileSync(
       "security",
       ["find-generic-password", "-a", KEYCHAIN_ACCOUNT, "-s", KEYCHAIN_SERVICE],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 3000 },
+      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 3000, env: hostChildEnvironment(process.env), shell: false },
     );
     return true;
   } catch {
@@ -200,7 +201,7 @@ function writeKeychain(keyB64: string): boolean {
         "-T",
         "/usr/bin/security",
       ],
-      { encoding: "utf8", stdio: "ignore", timeout: 3000 },
+      { encoding: "utf8", stdio: "ignore", timeout: 3000, env: hostChildEnvironment(process.env), shell: false },
     );
     return true;
   } catch {

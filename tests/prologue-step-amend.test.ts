@@ -62,7 +62,9 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
     assert.deepEqual(current.nodes.map(node => [node.id, node.state]), [["step-1", "running"], ["step-2", "not-started"], ["step-3", "not-started"]]);
     assert.equal(current.nodes[1]!.title, "核对结论", "confirmed steps carry the plan's own titles");
 
-    await assert.rejects(adapter.collaboration!.revise(started.ref, { kind: "skip", node: "step-2", reason: "x" }, current.version - 1, "user"), /刚刚有更新/, "a stale view never changes the graph");
+    // P1-06: stale expected_version applies directly against the live graph, while real state guards stay enforced.
+    current = await adapter.collaboration!.revise(started.ref, { kind: "estimate", node: "step-2", story_points: 2, reason: "核对工作量" }, Math.max(1, current.version - 1), "user");
+    assert.equal(current.nodes.find(node => node.id === "step-2")?.story_points, 2);
     await assert.rejects(adapter.collaboration!.revise(started.ref, { kind: "skip", node: "step-1", reason: "x" }, current.version, "user"), /正在执行/, "a running step is not skipped from under the model");
     await assert.rejects(adapter.collaboration!.revise(started.ref, { kind: "unblock", node: "step-2", note: "x" }, current.version, "user"), /没有受阻/);
 
@@ -219,11 +221,14 @@ test("F-horiz-runtime-05: reconciling a step keeps planVersion in version space 
     );
     const v2 = afterEstimate.version;
     assert.ok(v2 > v1, `expected subsequent board mutation to advance planVersion, got v1=${v1}, v2=${v2}`);
-    await assert.rejects(
-      adapter.collaboration!.revise(started.ref, { kind: "estimate", node: "step-2", story_points: 5, reason: "旧版本写入" }, v1, "user"),
-      /刚刚有更新/,
-      "stale expectedVersion from reconcile must be rejected after subsequent step changes",
+    const afterStale = await adapter.collaboration!.revise(
+      started.ref,
+      { kind: "estimate", node: "step-2", story_points: 5, reason: "后续更新估算" },
+      v1,
+      "user",
     );
+    assert.ok(afterStale.version > v2, `expected monotonic version advancement even with stale expectedVersion, got v2=${v2}, v3=${afterStale.version}`);
+    assert.equal(afterStale.nodes.find(node => node.id === "step-2")?.story_points, 5);
     release();
     const until = Date.now() + 20_000;
     let view = await adapter.read(started.ref);

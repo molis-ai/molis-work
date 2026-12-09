@@ -1,5 +1,6 @@
 import { strToU8, zipSync, type Zippable } from "fflate";
 import type { PptRecord } from "./contract.js";
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * A real PowerPoint file (Office Open XML) from a saved deck: one 16:9 slide per page with its title, bullets and
@@ -23,7 +24,7 @@ const W = 12192000, H = 6858000;
 
 // eslint-disable-next-line no-control-regex
 const clean = (value: string): string => value.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f￾￿]/gu, "");
-const esc = (value: string): string => clean(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+const esc = (value: string): string => escapeHtml(clean(value));
 const hex = (color: string, fallback: string): string => /^#[0-9a-f]{6}$/iu.test(color) ? color.slice(1).toUpperCase() : fallback;
 
 function rels(entries: readonly { id: string; type: string; target: string }[]): string {

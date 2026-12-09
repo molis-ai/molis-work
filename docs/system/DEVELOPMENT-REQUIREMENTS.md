@@ -68,5 +68,6 @@ CI 里能挡合并的检查只剩守 `C-01..C-12` 或防真实损毁的护栏（
 - 内核核心不导入情境排序，情境排序保持纯函数（[`packages/kernel/README.md`](../../packages/kernel/README.md)）。
 - 动作输入用 `InferActionInput<typeof schema>` 推导，不新增处理器输入 `as` 强转。
 - 关键词表、自然语言正则与「按开头/包含某句话」的分支只守 `C-01..C-12`、必要兜底与单向否决，逐处注释写明用途并在 PR 里列出；业务与使用流程交给模型或结构化字段，自家写出的文字不读回当状态（[防腐规范 §4.4](CODE-QUALITY-AND-ANTICORRUPTION.md#44-词表类逻辑只守安全底线与必要兜底决定-89)，决定 89）。
+- 用户输入存的、发的、当原话显示的都原样：不截、不改写，太长交给模型按需读，标题由 AI 另起（[防腐规范 §4.5](CODE-QUALITY-AND-ANTICORRUPTION.md#45-不改不截用户输入决定-90)，决定 90）。
 - 评审截图写进被忽略的 `.impeccable/qa/review/`，`docs/` 不放原始采集与开发机路径，根目录新条目在 PR 里写明为什么不能放在别处（[仓库卫生](REPOSITORY-HYGIENE.md)）。
 - Biome（`pnpm lint`）的空 `catch`、`as unknown as`、浮动 promise、显式 `any`、`console`、`debugger` 是编辑器与本机提醒，不进 CI。

@@ -1,7 +1,7 @@
 # Guardrails and their data (tooling/gates)
 
 Status: current. Since `113-2` (decision 70) only checks that hold a `C-01..C-12` security floor or prevent real, irreversible
-damage may block a merge. Every one of them passes or fails on the working tree alone: there is no number that "may only go
+damage may block a merge, plus the absolute syntax-tree lint rules of decision 89 ("Static checks"). Every one of them passes or fails on the working tree alone: there is no number that "may only go
 down", no comparison with the merge-base, no baseline to update and no `--base`, `--update` or `--report` option. Quality rules
 (length, counts, lint style, document shape, public API shape, page weight) live in the development requirements
 (`docs/system/DEVELOPMENT-REQUIREMENTS.md`), the Skills (`skills/`) and the reviewers' prompts (`docs/prompts/`), and are judged
@@ -48,7 +48,7 @@ successful change selection (`scripts/ci-test-selection.mjs`).
 | Job | What it runs |
 | --- | --- |
 | `build` | `pnpm build` once on Linux; every Linux job unpacks the same outputs |
-| `checks` | Secret scan; shell and Python checks (`native-checks.mjs shell` / `python`, when such files changed); the guardrails (`node scripts/check-health-gates.mjs`); package boundaries; the product launchers' `tsc`; the product contract tests; `pnpm test:contracts`; the guardrail and CI scripts' own tests when their inputs changed (`node scripts/run-tests.mjs --gate-rules`). It replaced the old `gates`, `gates-built`, two `gate-rules` shards, `secret-scan` and `shell-checks` jobs |
+| `checks` | Secret scan; shell and Python checks (`native-checks.mjs shell` / `python`, when such files changed); the guardrails (`node scripts/check-health-gates.mjs`); the blocking lint rules (`pnpm lint:ci`); package boundaries; the product launchers' `tsc`; the product contract tests; `pnpm test:contracts`; the guardrail and CI scripts' own tests when their inputs changed (`node scripts/run-tests.mjs --gate-rules`). It replaced the old `gates`, `gates-built`, two `gate-rules` shards, `secret-scan` and `shell-checks` jobs |
 | `native-checks` | rustfmt, clippy and `cargo test`, the Swift type check (macOS; only when native inputs changed) |
 | `security-invariants` | `pnpm test:security` (with Linux Chrome hard preflight + `--no-sandbox` and `--fail-on-all-skipped`), 5 shards (was 8) |
 | `security-invariants-macos` | `pnpm test:security:macos --with-macos-cases`, 2 shards (skipped on pull requests and `merge_group`; runs nightly on `main`, on unverified pushes and on manual runs) |
@@ -68,7 +68,7 @@ is gone. The release workflow still runs `scripts/verify-release-versions.mjs --
 | `table-owners.json` | The table-owner allowances: `shared` (tables several packages write on purpose: owner, users, reason; empty today), `same_name` (a table two packages each create in different databases; empty today), `areas` (a directory inside a package that owns its tables as a package would: Feed's `src/store`). Checked in both directions, so an entry that no longer matches the code fails | People, in review |
 | `page-asset-budgets.json` | Reference sizes for routes, total payloads and the four first-screen routes' cold and warm ceilings, read by the on-demand tools `pnpm page-assets:check` and `node scripts/gates/first-screen.mjs`. Not a CI gate; raising a ceiling or moving an asset off a route is explained in the PR | People, in review |
 | `first-screen.json` | The fixed project and requests the first-screen sampler measures (`scripts/first-screen/manifest.mjs`) | With the change that needs it |
-| `lint/*.grit` | The repository's own Biome rules (`no-empty-catch.grit`, `no-double-cast.grit`), see "Static checks" | People, in review |
+| `lint/*.grit` | The repository's own Biome rules (`no-empty-catch.grit`, `no-double-cast.grit` remind; `no-window-dialog.grit`, `no-compat-name.grit` also block through `lint/ci/biome.jsonc`), see "Static checks" | People, in review |
 
 ## On-demand tools
 
@@ -130,7 +130,20 @@ CJK leaking into `en.json`, Japanese quality rules, and binary `zh`/`en` branche
 ## Static checks (Biome)
 
 Biome (the root `biome.jsonc`, one exact devDependency) is a reminder in the editor and in `pnpm lint`
-(`biome lint --max-diagnostics=none`). It is not a CI gate and has no per-file baseline since `113-2`. The rule set:
+(`biome lint --max-diagnostics=none`). The root rule set is not a CI gate and has no per-file baseline since `113-2`.
+
+Decision 89 (2026-12-08) adds a second, blocking set: `pnpm lint:ci` runs only the rules listed in
+`lint/ci/biome.jsonc`, over shipping code (tests and fixtures are left out, because a test may build an old shape to prove it is
+refused), in CI step "Lint rules that block" and in `pnpm t1`. Each rule there is absolute: no baseline, no count, no per-file
+exception. A rule joins it only with the existing hits already fixed, and only when it reads the syntax tree rather than counting
+text. A Biome version cannot select one plugin with `--only`, which is why the set has its own configuration.
+
+| Blocking rule | What it flags |
+| --- | --- |
+| `no-window-dialog` (`lint/no-window-dialog.grit`) | `window` / `globalThis` / `self` `.confirm` / `.alert` / `.prompt` calls; use `pageConfirm()` in workbench pages, `host.confirm` / `host.prompt` in plugin pages |
+| `no-compat-name` (`lint/no-compat-name.grit`) | A declared name (binding, property, private member) starting `legacy`, `compat` or `backfill` in either case; pre-1.0 changes a contract or store in place and keeps no compatibility path (`AGENTS.md`) |
+
+The reminder rule set of the root `biome.jsonc` (it also lists the two blocking rules, so the editor shows them):
 
 | Rule | What it flags |
 | --- | --- |

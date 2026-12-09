@@ -1408,3 +1408,59 @@ test("S-sessions-untrusted-text 4 F-horiz-runtime-45: non-person history.read qu
     }
   });
 });
+
+test("S-sessions-untrusted-text 3: attribution suggest redacts secrets before truncating strings so truncated token prefixes never leak", async () => {
+  await withSandbox(async root => {
+    const homeDir = path.join(root, "home");
+    const userHome = path.join(root, "user");
+    const claudeDir = path.join(userHome, ".claude", "projects", "redact-order");
+    const unfiledDir = path.join(root, "unfiled-redact-order");
+    for (const dir of [homeDir, userHome, claudeDir, unfiledDir]) await mkdir(dir, { recursive: true });
+
+    const tokenPayload = "BoundaryLeakValue1234567890ABCD";
+    const openingToken = ["sk", "live", tokenPayload].join("_");
+    const projectToken = ["ya", "29.", tokenPayload].join("");
+    // Position the secret across the 300-character opening cut so truncate-before-redact would leave a short unredacted prefix.
+    const openingText = `${"a".repeat(288)} ${openingToken} end`;
+    await writeFile(
+      path.join(claudeDir, "cut-order.jsonl"),
+      `${JSON.stringify({ sessionId: "cut-order", cwd: unfiledDir, timestamp: "2026-11-10T04:05:00Z", message: { role: "user", content: openingText } })}\n`,
+    );
+
+    let capturedOpening = "";
+    let capturedProject = "";
+    const base = createHostSessionsPorts(homeDir, () => undefined, () => {}, { homeRoot: userHome, env: {} });
+    const snapshot: SessionProjectSnapshot = {
+      projects: [{ project_id: "proj-cut", display_name: `${"p".repeat(110)} ${projectToken} suffix` }],
+      directories: [],
+      bindings: [],
+    };
+    const svc = new SessionsService(homeDir, {
+      ...base,
+      projects: { read: async op => op(snapshot) },
+      directories: { identify: p => identifySessionDirectory(p, { homeDir: userHome }) },
+      suggester: {
+        promptVersion: () => 1,
+        suggest: async input => {
+          capturedOpening = input.groups[0]?.opening[0] ?? "";
+          capturedProject = input.projects[0]?.name ?? "";
+          return { items: [{ group: 0, project: 0, alternatives: [], reason: "ok", evidence: [] }] };
+        },
+      },
+    });
+    try {
+      const s0 = await svc.scopeRead({}, PERSON);
+      await svc.scopeSet({ expected_revision: s0.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON);
+      await svc.waitForDiscoveryIdle();
+      const key = (await svc.list({ view: "unfiled" }, PERSON)).sessions[0]!.session_key;
+      await svc.attributionSuggest({ session_keys: [key] }, PERSON);
+
+      assert.equal(capturedOpening.includes("sk_live_"), false, "opening truncation must happen after redaction");
+      assert.equal(capturedOpening.includes("BoundaryLeak"), false, "no partial opening secret suffix may survive");
+      assert.equal(capturedProject.includes("ya29."), false, "project name truncation must happen after redaction");
+      assert.equal(capturedProject.includes("BoundaryLeak"), false, "no partial project secret suffix may survive");
+    } finally {
+      svc.close();
+    }
+  });
+});

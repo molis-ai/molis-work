@@ -4,9 +4,10 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
-import { isTimeZone, redactSecrets, wallClockIn, zonedParts } from "@molis-ai/molis-work-plugin-sdk";
+import { isTimeZone, redactSecrets, SECRET_TOKEN_PATTERNS, wallClockIn, zonedParts } from "@molis-ai/molis-work-plugin-sdk";
 import * as diffView from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import * as highlight from "@molis-ai/molis-work-plugin-sdk/highlight";
+import { SECRET_TOKEN_SAMPLES } from "./fixtures/secret-token-samples.js";
 
 // specs/coding-plugin/spec.md §K (PG-062, C7): code colouring, rich text and secret redaction live once, in the plugin SDK, so a
 // third-party plugin gets what Coding, Feed, the workbench, the Host and the desktop shell use. These tests read the SDK as a plugin
@@ -202,4 +203,97 @@ test("SLIM-20-L1s redaction work grows with the input even when private key deli
   assert.ok(large < small * 20 + 1000, `8x input used ${small} → ${large} μs`);
   const end = marker.replace("BEGIN", "END");
   assert.equal(redactSecrets([marker, marker, "body", end, marker].join("\n")), "[REDACTED PRIVATE KEY]\n[REDACTED PRIVATE KEY]");
+});
+
+test("C-02 ai-04: redactSecrets parses JSON and nested JSON strings to redact Cookie, authorization, session, and double-encoded password while preserving safe fields", () => {
+  const cookieJson = '{"Cookie":"sid=abc123"}';
+  const authJson = '{"authorization":"Token abc123xyz"}';
+  const doubleEncoded = '{"arguments":"{\\"password\\":\\"hunter2\\"}"}';
+  const sessionJson = '{"session":"sid_secret_987","session_id":"sess-42","session_key":"claude-code:1"}';
+  const tripleEncoded = JSON.stringify({
+    outer: JSON.stringify({
+      arguments: JSON.stringify({ Cookie: "sid=deep-secret", Authorization: "Token deep-tok", password: "deep-password" }),
+    }),
+  });
+
+  const redactedCookie = redactSecrets(cookieJson);
+  assert.deepEqual(JSON.parse(redactedCookie), { Cookie: "[REDACTED]" });
+  assert.equal(redactedCookie.includes("sid=abc123"), false);
+
+  const redactedAuth = redactSecrets(authJson);
+  assert.deepEqual(JSON.parse(redactedAuth), { authorization: "[REDACTED]" });
+  assert.equal(redactedAuth.includes("abc123xyz"), false);
+
+  const redactedDouble = redactSecrets(doubleEncoded);
+  const parsedDouble = JSON.parse(redactedDouble) as { arguments: string };
+  assert.deepEqual(JSON.parse(parsedDouble.arguments), { password: "[REDACTED]" });
+  assert.equal(redactedDouble.includes("hunter2"), false);
+
+  const redactedSession = redactSecrets(sessionJson);
+  assert.deepEqual(JSON.parse(redactedSession), { session: "[REDACTED]", session_id: "sess-42", session_key: "claude-code:1" });
+  assert.equal(redactedSession.includes("sid_secret_987"), false);
+
+  const redactedTriple = redactSecrets(tripleEncoded);
+  for (const leak of ["deep-secret", "deep-tok", "deep-password"]) {
+    assert.equal(redactedTriple.includes(leak), false, `triple-encoded ${leak} must not survive`);
+  }
+
+  // Non-JSON log lines carrying inline JSON, escaped JSON, arbitrary *_token keys, or escaped quotes inside values.
+  const inlineLog = 'upstream error: {"Cookie":"sid=inline1","authorization":"Token inline2","arguments":"{\\"password\\":\\"inline3\\"}","github_token":"gh_inline4","password":"he said \\"mysecret\\" ok"}';
+  const redactedInline = redactSecrets(inlineLog);
+  for (const leak of ["sid=inline1", "inline2", "inline3", "gh_inline4", "mysecret"]) {
+    assert.equal(redactedInline.includes(leak), false, `inline log ${leak} must not survive`);
+  }
+
+  // Arbitrary singular *_token keys (including one-time creation_token / undo_token / webhook_token / github_token) are redacted in JSON and flat text.
+  const tokenKeysJson = JSON.stringify({
+    creation_token: "ct-one-time-secret",
+    undo_token: "ut-one-time-secret",
+    github_token: "gh-secret-val",
+    webhook_token: "wh-secret-val",
+    cookie: { sid: "map-cookie-secret", csrf: "map-csrf-secret" },
+  });
+  const redactedTokenKeys = redactSecrets(tokenKeysJson);
+  assert.deepEqual(JSON.parse(redactedTokenKeys), {
+    creation_token: "[REDACTED]",
+    undo_token: "[REDACTED]",
+    github_token: "[REDACTED]",
+    webhook_token: "[REDACTED]",
+    cookie: { sid: "[REDACTED]", csrf: "[REDACTED]" },
+  });
+  const flatTokens = "log creation_token=ct-flat undo_token=ut-flat github_token=gh-flat webhook_token=wh-flat";
+  const redactedFlatTokens = redactSecrets(flatTokens);
+  for (const leak of ["ct-flat", "ut-flat", "gh-flat", "wh-flat"]) {
+    assert.equal(redactedFlatTokens.includes(leak), false, `flat token ${leak} must not survive`);
+  }
+
+  // Safe structured JSON (pretty-printed, session objects, session_id/session_key, plural token counts & token metadata) stays byte-identical.
+  const safePretty = JSON.stringify({
+    session: { runtime_id: "prologue", session_id: "s-1" },
+    session_key: "claude-code:1",
+    max_tokens: 4096,
+    input_tokens: 512,
+    output_tokens: 128,
+    token_count: 640,
+    tokenizer: "cl100k_base",
+  }, null, 2);
+  assert.equal(redactSecrets(safePretty), safePretty);
+
+  // Idempotency: redacting already-redacted JSON returns the exact same string.
+  for (const already of [redactedCookie, redactedAuth, redactedDouble, redactedSession, redactedTriple, redactedInline, redactedTokenKeys, redactedFlatTokens]) {
+    assert.equal(redactSecrets(already), already);
+  }
+});
+
+test("C-02 sweep-09: redactSecrets and SECRET_TOKEN_PATTERNS detect every shared secret token prefix", () => {
+  const labels = new Set(SECRET_TOKEN_PATTERNS.map(entry => entry.label));
+  for (const sample of SECRET_TOKEN_SAMPLES) {
+    assert.ok(labels.has(sample.label), `SECRET_TOKEN_PATTERNS covers ${sample.label}`);
+    const matched = SECRET_TOKEN_PATTERNS.some(entry => entry.label === sample.label && entry.pattern.test(sample.token));
+    assert.equal(matched, true, `SECRET_TOKEN_PATTERNS matches ${sample.id} (${sample.label})`);
+    const redactedText = redactSecrets(`prefix ${sample.token} suffix`);
+    assert.equal(redactedText, "prefix [REDACTED TOKEN] suffix", `redactSecrets masks ${sample.id} in plain text`);
+    const redactedJson = redactSecrets(JSON.stringify({ note: `found ${sample.token}` }));
+    assert.equal(redactedJson.includes(sample.token), false, `redactSecrets masks ${sample.id} inside JSON`);
+  }
 });

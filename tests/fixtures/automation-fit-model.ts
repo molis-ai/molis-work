@@ -7,7 +7,7 @@ import { seedConfiguredModels } from "./configured-models.js";
 import type { TestHome } from "./test-home.js";
 
 export interface FitMaterials {
-  readonly project_evidence: ReadonlyArray<{ ref: number; folder: string; path: string; signals: readonly string[] }>;
+  readonly project_evidence: ReadonlyArray<{ ref: number; folder: string; path: string; dependencies?: readonly string[] }>;
   readonly candidates: ReadonlyArray<{ ref: number; kind: string; name: string; description: string; when_to_use?: string }>;
 }
 type Verdict = { fits: boolean; confidence?: "high" | "medium"; reason: string; evidence?: number[] };

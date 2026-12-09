@@ -20,6 +20,8 @@ export interface AutomationFit {
 export interface AutomationFitQuestion {
   readonly candidates: readonly AutomationCandidate[];
   readonly evidence: readonly AutomationEvidence[];
+  /** The dependency names each manifest among the evidence declares, by `evidenceKey`. */
+  readonly dependencies: ReadonlyMap<string, readonly string[]>;
 }
 export interface AutomationFitPort {
   /** Changes when the verdicts would be worded or judged differently: the person's edit of the instruction, or the reply language. */
@@ -37,7 +39,7 @@ const FIT_SCHEMA = { type: "object", properties: { verdicts: { type: "array", it
 }, required: ["candidate", "fits", "reason"] } } }, required: ["verdicts"] } as const;
 
 /** The verdicts an answer gives, read as far as it goes; anything that is not a verdict on a candidate asked about is left out. */
-export function readFitVerdicts(answer: unknown, question: AutomationFitQuestion): Map<string, AutomationFit> {
+function readFitVerdicts(answer: unknown, question: AutomationFitQuestion): Map<string, AutomationFit> {
   const verdicts = new Map<string, AutomationFit>();
   const rows = isRecord(answer) && Array.isArray(answer.verdicts) ? answer.verdicts : [];
   for (const row of rows) {
@@ -54,10 +56,16 @@ export function readFitVerdicts(answer: unknown, question: AutomationFitQuestion
   return verdicts;
 }
 
-/** What the model reads: the project's evidence and each candidate's own words, each by an integer ref. File contents never go. */
-function fitMaterials({ candidates, evidence }: AutomationFitQuestion) {
+/**
+ * What the model reads: the project's evidence (folder, path, and a manifest's declared dependency names) and each candidate's own words,
+ * each by an integer ref. File contents never go.
+ */
+function fitMaterials({ candidates, evidence, dependencies }: AutomationFitQuestion) {
   return {
-    project_evidence: evidence.map((entry, ref) => ({ ref, folder: entry.workspace, path: entry.path, signals: entry.signals })),
+    project_evidence: evidence.map((entry, ref) => {
+      const declared = dependencies.get(evidenceKey(entry));
+      return { ref, folder: entry.workspace, path: entry.path, ...declared ? { dependencies: declared } : {} };
+    }),
     candidates: candidates.map((candidate, ref) => ({ ref, kind: candidate.category === "roles" ? "role" : "skill", name: candidate.title,
       description: candidate.purpose?.description ?? "", ...candidate.purpose?.when_to_use ? { when_to_use: candidate.purpose.when_to_use } : {} })),
   };

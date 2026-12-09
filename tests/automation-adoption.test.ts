@@ -459,7 +459,7 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
 
   let placedCards = 0;
   const cliOnlyReport: AutomationReport = {
-    evidence: [{ workspace_id: "ws-cli", workspace: "home-skill-cli", path: "cli-only.marker", signals: [], hints: [{ service_id: "cli-only-fixture", kind: "file", hint: "cli-only.marker" }] }],
+    evidence: [{ workspace_id: "ws-cli", workspace: "home-skill-cli", path: "cli-only.marker", hints: [{ service_id: "cli-only-fixture", kind: "file", hint: "cli-only.marker" }] }],
     groups: [{
       category: "connections",
       suggestions: [{
@@ -471,7 +471,7 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
         effect: "Reads via CLI",
         requirements: ["CLI login"],
         risk: "Uses CLI rules",
-        evidence: [{ workspace_id: "ws-cli", workspace: "home-skill-cli", path: "cli-only.marker", signals: [], hints: [{ service_id: "cli-only-fixture", kind: "file", hint: "cli-only.marker" }] }],
+        evidence: [{ workspace_id: "ws-cli", workspace: "home-skill-cli", path: "cli-only.marker", hints: [{ service_id: "cli-only-fixture", kind: "file", hint: "cli-only.marker" }] }],
         next: { kind: "connection", service_id: "cli-only-fixture" },
       }, {
         id: "connection:loom",
@@ -482,7 +482,7 @@ test("B61 P1-E5: Home-scoped skill packs can be adopted and undone per project, 
         effect: "Reads via MCP",
         requirements: ["MCP"],
         risk: "Uses MCP rules",
-        evidence: [{ workspace_id: "ws-cli", workspace: "home-skill-cli", path: "cli-only.marker", signals: [] }],
+        evidence: [{ workspace_id: "ws-cli", workspace: "home-skill-cli", path: "cli-only.marker" }],
         next: { kind: "connection", service_id: "loom" },
       }],
     }],

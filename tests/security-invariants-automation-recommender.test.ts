@@ -56,7 +56,7 @@ test("AUT-01–05: cold project uses its authorized folder, a bounded parser and
   const report = await scan(fixture, project);
   assert.deepEqual(fixture.host.projects().map(row => row.project_id), before, "scanning never opens the project runtime");
   assert.deepEqual(report.groups.map(group => group.category), ["hooks", "skills", "connections", "roles", "commands"]);
-  assert.ok(report.evidence.some(row => row.path === "package.json" && row.signals.includes("tests") && row.signals.includes("frontend")));
+  assert.ok(report.evidence.some(row => row.path === "package.json"));
   assert.ok(report.evidence.some(row => row.path === ".mcp.json"));
   assert.ok(!report.evidence.some(row => row.path === "go.mod"));
   assert.doesNotMatch(JSON.stringify(report), /do-not-return-this-value|never execute this script|private-entry-name/);
@@ -77,7 +77,7 @@ test("AUT-01–05: cold project uses its authorized folder, a bounded parser and
   });
   const onboardReport = await scan(fixture, onboarded);
   assert.ok(!onboardReport.gaps.some(gap => gap.code === "no-workspace"));
-  assert.ok(onboardReport.evidence.some(row => row.path === "package.json" && row.signals.includes("tests")));
+  assert.ok(onboardReport.evidence.some(row => row.path === "package.json"));
 });
 
 test("AUT-01/05: a directory removed during its original read cannot produce or save a report", { timeout: 40_000 }, async t => {
@@ -141,7 +141,9 @@ test("AUT-02–07: only actual Skill matches, setting state stays with the Skill
   assert.equal(model.asked.length, 1);
   const asked = model.asked[0]!.candidates.map(row => row.name);
   assert.ok(asked.includes("review-tests") && !asked.includes("coverage-tests"), "a Skill already named in the project is not asked about");
-  assert.ok(model.asked[0]!.project_evidence.some(entry => entry.path === "package.json"));
+  // The model reads what the manifest declares, not a label the host derived from it; the report keeps only the path.
+  assert.deepEqual(model.asked[0]!.project_evidence.find(entry => entry.path === "package.json")?.dependencies, ["vitest"]);
+  assert.ok(first.evidence.every(row => !("dependencies" in row)));
   assert.doesNotMatch(JSON.stringify(model.asked), /local fixture/u);
   assert.equal(first.preferences?.revision, "absent");
   const save = (at: TestProject) => fixture.web.post<{ document_id: string; open: { surface: string; id: string; title: string } }>(pathFor(at) + "/save", { save_token: first.save_token });

@@ -1,10 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { WorkspaceFileQuery, WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AutomationCategory, AutomationEvidence, AutomationGap, AutomationPreferenceInput, AutomationReport, AutomationReportSaveResult } from "@molis-ai/molis-work-contracts/services/automation-recommender";
+import type { AutomationCategory, AutomationGap, AutomationPreferenceInput, AutomationReport, AutomationReportSaveResult } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { scanProjectAutomation, type ScanDirectory, type ScanServiceHints } from "./scan.js";
 import { matchProjectAutomation, openCandidates, type AutomationCandidate } from "./match.js";
-import { fitKey, modelAutomationFit, type AutomationFit, type AutomationFitPort } from "./fit.js";
+import { evidenceKey, fitKey, modelAutomationFit, type AutomationFit, type AutomationFitPort, type AutomationFitQuestion } from "./fit.js";
 import { changeAutomationPreference, readAutomationPreferences } from "./preferences.js";
 import { reportDocument } from "./report-document.js";
 
@@ -12,7 +12,7 @@ export { AUTOMATION_PREFERENCES_FILE, AUTOMATION_PREFERENCES_PATH, forgetAutomat
 export { AUTOMATION_OFFERS_FILE, AUTOMATION_OFFERS_PATH, changeOfferRecord, forgetAutomationOffers, offersQuiet, readOfferRecord, setOffersQuiet, type Adoption, type AdoptedSkill, type OfferRecord, type OfferedItem } from "./offers.js";
 export type { AutomationCandidate } from "./match.js";
 export type { ScanServiceHints } from "./scan.js";
-export { modelAutomationFit, type AutomationFit, type AutomationFitPort } from "./fit.js";
+export type { AutomationFitPort } from "./fit.js";
 
 type Project = { readonly actor: string; readonly project: string; readonly incarnation: string };
 type Control = { beforeEffect(): void | Promise<void>; assertCurrent(): void };
@@ -60,7 +60,7 @@ export class AutomationRecommender {
     try { preferences = readAutomationPreferences(this.home, subject); }
     catch { preferences = null; gaps.push({ code: "preferences-unavailable" }); }
     const open = openCandidates(directory.rows, gaps, files.existing);
-    const fits = await this.#judge(open, files.evidence, gaps, { signal: ports.signal, background: ports.background === true }, assertCurrent);
+    const fits = await this.#judge(open, files, gaps, { signal: ports.signal, background: ports.background === true }, assertCurrent);
     const complete = matchProjectAutomation(files.evidence, open, fits);
     const filtered = new Set(preferences?.choices.map(item => item.id));
     const groups = complete.map(group => ({ ...group, suggestions: group.suggestions.filter(item => !filtered.has(item.id)) }));
@@ -98,7 +98,7 @@ export class AutomationRecommender {
    * was judged against the same evidence with the same instruction and reply language. With no model, or a call that fails, the
    * candidates not judged before are not suggested and the report says so (`judgment-unavailable`); there is no other way to match them.
    */
-  async #judge(candidates: readonly AutomationCandidate[], evidence: readonly AutomationEvidence[], gaps: AutomationGap[],
+  async #judge(candidates: readonly AutomationCandidate[], { evidence, dependencies }: Pick<AutomationFitQuestion, "evidence" | "dependencies">, gaps: AutomationGap[],
     { signal, background }: { signal: AbortSignal | undefined; background: boolean }, assertCurrent: () => void): Promise<ReadonlyMap<string, AutomationFit>> {
     const judged = candidates.filter(candidate => candidate.purpose);
     const fits = new Map<string, AutomationFit>();
@@ -110,7 +110,7 @@ export class AutomationRecommender {
     };
     const port = this.fit();
     if (!port) { unjudged(judged); return fits; }
-    const project = JSON.stringify(evidence.map(entry => [entry.workspace_id, entry.workspace, entry.path, entry.signals]));
+    const project = JSON.stringify(evidence.map(entry => [entry.workspace_id, entry.workspace, entry.path, dependencies.get(evidenceKey(entry)) ?? []]));
     const wording = port.wording();
     const memoryKey = (candidate: AutomationCandidate) => createHash("sha256")
       .update(JSON.stringify([fitKey(candidate), candidate.title, candidate.purpose, project, wording])).digest("hex");
@@ -126,7 +126,7 @@ export class AutomationRecommender {
     const remember = (key: string) => { if (this.#unanswered.size >= MAX_FITS) this.#unanswered.delete(this.#unanswered.values().next().value!); this.#unanswered.add(key); };
     let refused: unknown;
     try {
-      const answered = await port.judge({ candidates: ask, evidence }, { ...signal ? { signal } : {},
+      const answered = await port.judge({ candidates: ask, evidence, dependencies }, { ...signal ? { signal } : {},
         beforeDispatch: () => { try { assertCurrent(); } catch (error) { refused = error; throw error; } } });
       for (const candidate of ask) {
         const verdict = answered.get(fitKey(candidate));

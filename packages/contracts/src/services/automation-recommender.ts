@@ -5,10 +5,8 @@ import type { SkillState } from "./skills.js";
 
 export const AUTOMATION_CATEGORIES = ["hooks", "skills", "connections", "roles", "commands"] as const;
 export type AutomationCategory = typeof AUTOMATION_CATEGORIES[number];
-export type AutomationSignal = "javascript" | "python" | "rust" | "go" | "frontend" | "tests" | "format" | "ci" | "configured";
 /** What in a project matched a service's declared hint: a Git remote host, a file or folder at the root, or a declared dependency. */
-export const AUTOMATION_HINT_KINDS = ["git_host", "file", "dependency"] as const;
-export type AutomationHintKind = (typeof AUTOMATION_HINT_KINDS)[number];
+export type AutomationHintKind = "git_host" | "file" | "dependency";
 /**
  * A service's declared `project_hints` entry that this file matched (§7): the service, which kind of hint, and the hint exactly as the
  * service declared it — a Git host, a project path, a package name. Never a remote address, a version or other text from the file.
@@ -23,7 +21,6 @@ export interface AutomationEvidence {
   readonly workspace: string;
   readonly path: string;
   readonly fingerprint?: string;
-  readonly signals: readonly AutomationSignal[];
   /** The services whose declared hints this file matched; absent when none did. */
   readonly hints?: readonly AutomationHint[];
 }

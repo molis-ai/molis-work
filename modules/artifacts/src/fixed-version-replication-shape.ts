@@ -30,7 +30,8 @@ export function fixedVersionInvalid(message: string): never { throw errors.sync_
 const BUNDLE_FIELDS = ['format', 'spaceId', 'projectId', 'identity', 'versions'] as const;
 const IDENTITY_FIELDS = ['artifact_id', 'owner_actor_id', 'producer_plugin_id', 'producer_binding_signature', 'created_at'] as const;
 const VERSION_FIELDS = ['artifact_id', 'version', 'artifact_type_id', 'schema_version', 'producer_plugin_id', 'producer_binding_signature', 'owner_actor_id', 'content_kind', 'payload', 'content_ref', 'content_digest', 'size_bytes', 'metadata', 'scope', 'availability', 'unavailable_reason', 'lifecycle_state', 'supersedes_version', 'created_by', 'created_at', 'archived_at', 'archived_by'] as const;
-const LIBRARY_VERSION_FIELDS = [...VERSION_FIELDS, 'origin', 'title', 'media_type', 'trace'] as const;
+const LIBRARY_ONLY_VERSION_FIELDS = ['origin', 'title', 'media_type', 'trace'] as const;
+const LIBRARY_VERSION_FIELDS = [...VERSION_FIELDS, ...LIBRARY_ONLY_VERSION_FIELDS] as const;
 const nonEmpty = <T extends Record<string, unknown>>(record: T): T | undefined => Object.keys(record).length > 0 ? record : undefined;
 function requiredObject<F extends string>(value: unknown, fields: readonly F[]): { fields: Record<F, unknown>; rest: Record<string, unknown> } {
   const { fields: known, rest } = splitFields(value, fields, () => fixedVersionInvalid('固定版本同步格式错误'));
@@ -62,6 +63,9 @@ export function splitFixedVersionBundle<R extends FixedVersionRecord>(
   const expectedVersionFields = library ? LIBRARY_VERSION_FIELDS : VERSION_FIELDS;
   for (const value of row.versions) {
     const { fields: record, rest: versionRest } = requiredObject(value, expectedVersionFields);
+    if (!library && LIBRARY_ONLY_VERSION_FIELDS.some(field => Object.hasOwn(versionRest, field))) {
+      fixedVersionInvalid('过程项固定版本不能包含成果库字段');
+    }
     for (const field of ['artifact_id', 'owner_actor_id', 'producer_plugin_id', 'producer_binding_signature'] as const) if (record[field] !== identity[field]) fixedVersionInvalid('固定版本身份不一致');
     for (const field of ['artifact_type_id', 'created_by'] as const) text(record[field]);
     if (typeof record.version !== 'number' || !Number.isSafeInteger(record.version) || record.version <= previous

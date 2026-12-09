@@ -108,3 +108,34 @@ test("S-08 C-09 turning the switch off refuses a queued call at its last check: 
   await refused;
   assert.equal(writes, 1, "the call held when the switch went off wrote nothing");
 });
+
+test("S-08 Decision 88 D3 permission-free reversible system actions stay open when an outside client's space switch is off, while plugin and irreversible actions stay refused", t => {
+  const service = permissions(t);
+  const systemView = (id: string, effect: ActionView["action"]["effect"], perms: readonly string[] = []): ActionView => ({
+    capability_id: id,
+    operation: effect === "read" ? "query" : "command",
+    provider: { provider_id: "system.platform", title: "Platform", kind: "system" },
+    availability: { available: true },
+    action: {
+      title: id, description: id, kind: effect === "read" ? "query" : "operation", effect, scope: "home",
+      audiences: ["mcp"], permissions: perms, subject_kinds: [], input_schema: { type: "object" }, output_schema: { type: "object" },
+    },
+  });
+  const sysRead = systemView("functions.list", "read");
+  const sysWrite = systemView("plugin_builder.drafts.create", "local_write");
+  const sysWithPerm = systemView("system.gated", "read", ["goals:read"]);
+  const sysDelete = systemView("characters.state", "destructive");
+  const sysSend = systemView("system.send", "external_send");
+  const catalog = [sysRead, sysWrite, sysWithPerm, sysDelete, sysSend, read, write];
+
+  // With the external client's space switch off (never set), Decision 88 D3 keeps permission-free reversible system actions open.
+  const openIds = (resolveMcpActionContext(caller, catalog, service).allowed_actions ?? []).map(row => row.capability_id);
+  assert.deepEqual(openIds, ["functions.list", "plugin_builder.drafts.create"]);
+  assert.doesNotThrow(() => assertMcpActionAuthority(caller, catalog, service, ref(sysRead)));
+  assert.doesNotThrow(() => assertMcpActionAuthority(caller, catalog, service, ref(sysWrite)));
+
+  // Plugin actions, permissioned system actions, and irreversible system actions remain refused with mcp.action_revoked.
+  for (const blocked of [sysWithPerm, sysDelete, sysSend, read, write]) {
+    assert.throws(() => assertMcpActionAuthority(caller, catalog, service, ref(blocked)), { code: "mcp.action_revoked", kind: "forbidden" }, blocked.capability_id);
+  }
+});

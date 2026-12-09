@@ -4,6 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { LOOPBACK_HOSTNAMES, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { BrowserProblemCode } from "@molis-ai/molis-work-contracts/services/browser";
 import { BrowserPage } from "./browser-page.js";
 export { BrowserPage, browserAddress, safeFilename, shortcutCommands } from "./browser-page.js";
@@ -232,7 +233,7 @@ export class BrowserHost {
     // writes them, and start the next one only once it is gone (two browsers on one profile lose data).
     try {
       const [port, target] = fs.readFileSync(path.join(this.profile, "DevToolsActivePort"), "utf8").split("\n");
-      const cdp = await CdpConnection.open(`ws://127.0.0.1:${Number(port)}${String(target ?? "").trim()}`);
+      const cdp = await CdpConnection.open(`${loopbackOrigin(Number(port), { scheme: "ws" })}${String(target ?? "").trim()}`);
       await Promise.race([cdp.send("Browser.close").catch(() => undefined), delay(1_000)]);
       cdp.close();
     } catch { /* fall back to signals */ }
@@ -282,7 +283,7 @@ export function lazyBrowserHost(homeDirectory: string, server: () => { address()
   const getter = () => instance ??= new BrowserHost({ homeDirectory, forbiddenOrigins: () => {
     const address = server().address();
     const port = address && typeof address === "object" ? (address as { port?: number }).port ?? 0 : 0;
-    return port ? [`http://127.0.0.1:${port}`, `http://localhost:${port}`, `http://[::1]:${port}`] : [];
+    return port ? LOOPBACK_HOSTNAMES.map(hostname => loopbackOrigin(port, { hostname })) : [];
   } });
   return Object.assign(getter, { current: () => instance });
 }

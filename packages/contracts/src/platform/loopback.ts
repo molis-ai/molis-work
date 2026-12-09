@@ -6,7 +6,41 @@
  * It answers about names only. It never resolves DNS: `localhost` is accepted where a caller allows names, because the
  * browser and the desktop shell address the host by it, and refused where a caller asks for `numeric` (a process talking
  * to the host, which has no reason to trust a resolver).
+ *
+ * It also writes this machine's addresses once: the address the Host listens on, its default port and the origin of a service here
+ * ({@link loopbackOrigin}); nothing else spells out `127.0.0.1` by hand.
  */
+/** The spellings of this machine that count, as `URL.hostname` writes them. */
+export type LoopbackHostname = "127.0.0.1" | "localhost" | "[::1]";
+
+/** Every spelling {@link isLoopbackHostname} accepts in `URL.hostname` form, numeric IPv4 first. */
+export const LOOPBACK_HOSTNAMES: readonly LoopbackHostname[] = Object.freeze(["127.0.0.1", "localhost", "[::1]"]);
+
+/**
+ * The address the Host and the local services it runs listen on and are reached at: numeric IPv4 loopback, never a name a resolver
+ * answers, never a wildcard (S-01).
+ */
+export const LOOPBACK_BIND_HOST = "127.0.0.1" satisfies LoopbackHostname;
+
+/** The port the Host listens on when nothing else is configured or recorded (it falls back to the next free port when this one is taken). */
+export const DEFAULT_HOST_PORT = 4173;
+
+export interface LoopbackOriginOptions {
+  /** Which spelling of this machine; {@link LOOPBACK_BIND_HOST} when not given. */
+  readonly hostname?: LoopbackHostname;
+  /** `http` when not given; `ws` for a DevTools or socket endpoint on this machine. */
+  readonly scheme?: "http" | "ws";
+}
+
+/**
+ * The origin of a service on this machine, `http://127.0.0.1:<port>` unless told otherwise: no credentials, path, query or trailing slash.
+ * Throws a `RangeError` for a port outside 1–65535, so a missing or garbled port never becomes an address.
+ */
+export function loopbackOrigin(port: number, options: LoopbackOriginOptions = {}): string {
+  if (!Number.isInteger(port) || port < 1 || port > 65_535) throw new RangeError(`Not a TCP port: ${port}`);
+  return `${options.scheme ?? "http"}://${options.hostname ?? LOOPBACK_BIND_HOST}:${port}`;
+}
+
 export interface LoopbackOptions {
   /** Only the numeric loopback addresses (127.0.0.1 and ::1); `localhost` is refused. */
   readonly numeric?: boolean;
@@ -19,7 +53,8 @@ export interface LoopbackOptions {
  */
 export function isLoopbackHostname(hostname: string, options: LoopbackOptions = {}): boolean {
   const name = hostname.toLowerCase();
-  return name === "127.0.0.1" || name === "[::1]" || name === "::1" || (!options.numeric && name === "localhost");
+  if (name === "::1") return true;
+  return (LOOPBACK_HOSTNAMES as readonly string[]).includes(name) && !(options.numeric && name === "localhost");
 }
 
 // URL.hostname normalizes IPv6 spellings and includes the brackets. These exact ULAs serve cloud metadata or workload credentials.

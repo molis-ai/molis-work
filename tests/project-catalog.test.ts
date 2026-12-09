@@ -105,7 +105,9 @@ test("opening a future catalog fails without rewriting its schema or project fac
       () => projectDatabases(home),
       (error: unknown) =>
         error instanceof ActionError
-        && error.code === "storage.schema_structure_mismatch"
+        && error.code === "storage.schema_version_mismatch"
+        && error.details?.found === futureVersion
+        && error.details?.expected === supportedVersion
         && error.details?.path === join("projects", "catalog.db"),
     );
 

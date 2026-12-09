@@ -16,7 +16,8 @@ import type { GitOperation, GitReviewedResult, WorkspaceGitQuery, WorkspaceGitSu
 import { listWriters, prepareIntegration, prepareWriter, readIntegration, readIntegrationResults } from "./writers.js";
 
 /** How a file changed, as Git's status letter names it, in Git's own words (a letter Git adds later reads as an update). */
-const statusWord = (status: string) => gitSays(["A", "M", "D", "R", "C", "T"].includes(status) ? `git.commit.draft.status.${status}` : "git.commit.draft.status.other");
+const STATUS_KEYS: Readonly<Record<string, string>> = { A: "added", M: "modified", D: "deleted", R: "renamed", C: "copied", T: "type-changed" };
+const statusWord = (status: string) => gitSays(`git.commit.draft.status.${STATUS_KEYS[status] ?? "other"}`);
 /** A starting point the person edits, in their language: a title from what is staged and one line per file. Never sent on its own. */
 function commitDraft(summary: WorkspaceGitSummary): string {
   const files = summary.staged;

@@ -8581,6 +8581,7 @@
     "workbench.plugin-frame.paste-material": "テキストまたはリンクを貼り付け",
     "workbench.plugin-frame.retry-copy": "コピーボタンをもう一度押してください。",
     "workbench.plugin-frame.copy-failed": "コピーできませんでした。再度お試しください。",
+    "workbench.plugin-frame.storage-write-failed": "このページの内容をこの端末に保存できませんでした（容量不足の可能性があります）。直前の変更は残っていない場合があります。",
     "workbench.plugin-frame.project-jump-held": "たった今プロジェクトを切り替えたので、今回はここに留まります。",
     "workbench.placement.untitled-kind": "無題の{kind}",
     "common.pagination.label": "ページ送り",

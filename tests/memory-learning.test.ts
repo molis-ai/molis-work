@@ -841,6 +841,8 @@ test("whether a remark is worth keeping is the model's call in any language; onl
   const vetoed = await learn(inWork("plain-2", "PR"), { said: ["PR 标题要英文，别记"], proposals: [{ text: plain, kind: "convention", scope: "project", basis: "explicit", quote: plain }] });
   assert.deepEqual(vetoed, []);
   assert.equal((await service.candidates(person, { scope: "project" })).length, 1, "the vetoed round added nothing");
+  // A look-alike that is not "don't remember" does not veto.
+  assert.equal(service.worthLearning(work, ["记得以后 PR 标题要英文，别忘了"]), true);
   // Structure only: an empty latest message never asks the model.
   assert.equal(service.worthLearning(work, []), false);
   assert.equal(service.worthLearning(work, [""]), false);

@@ -30,6 +30,7 @@ const trimmed = (message: string) => message.replace(/^\p{White_Space}+|\p{White
  * “记住：……” / “remember that …” at the very start is the request to keep it, not what is kept: one such opening is taken off a message (and off
  * the text) before comparing, and the message comes back without it. Only at the start: the same words later in a message are part of what they said.
  */
+// 词表：守 C-05 的来源核对（只认本人整条原话，决定 89）；只去掉开头的「记住」再比对，没认出时这条只留给本人认可
 const REMEMBER_OPENING = /^(?:(?:请|帮我)?记住(?![了得过])[：:，,]?|remember(?:\p{White_Space}+that)?(?![\p{L}\p{N}])[:,]?)\p{White_Space}*/iu;
 const withoutOpening = (message: string) => trimmed(trimmed(message).replace(REMEMBER_OPENING, ""));
 

@@ -1,5 +1,6 @@
 import { bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { type ActionCallContext, bindActionHandler, type SubjectContextRequest, defineFileContentAction, defineFileEntriesAction, defineSearchEntriesAction, defineSubjectContextAction, fileContentOf, searchRevisionOf, searchText, type ActionDefinition, type ActionHandlerBinding, type ActionSubjectContext, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ShelfSnapshot } from "../contract.js";
 import { shelfErrors } from "../index.js";
@@ -34,21 +35,31 @@ export const shelfSubjectAction: ActionDefinition<SubjectContextRequest, ActionS
   "subject-read",
 );
 
+function isDirectShelfHuman(caller: ActionCallContext): boolean {
+  return caller.audience === "user" && isDirectHuman(caller) && !("parent_action" in caller && caller.parent_action);
+}
+
 function shelfSubjectContext(snapshot: ShelfSnapshot, request: SubjectContextRequest, caller: ActionCallContext): ActionSubjectContext {
   const id = request.subject_id;
   const item = [...snapshot.materials, ...snapshot.results].find(entry => entry.item_id === id);
   if (!item) throw shelfErrors.not_found("这份材料已不在 Shelf 中");
-  const content = [item.preview_text, item.failure_reason].filter(Boolean).join("\n");
+  if (item.sensitive && !isDirectShelfHuman(caller)) {
+    throw shelfErrors.forbidden("敏感材料仅本人可见，AI 与插件不可读取内容", { floor: "C-03" });
+  }
+  const content = item.sensitive ? "" : [item.preview_text, item.failure_reason].filter(Boolean).join("\n");
   return subjectContextPage({ subject: { kind: "shelf_item", id }, revision: searchRevisionOf([item.status, item.name, content]), title: item.name, content,
     open: { surface: "shelf", id } }, request, caller);
 }
 
-function shelfSearchEntries(snapshot: ShelfSnapshot): SearchEntry[] {
-  return [...snapshot.materials, ...snapshot.results].filter(item => !item.hidden).map((item): SearchEntry => {
-    const summary = searchText([item.preview_text, item.failure_reason].filter(Boolean).join("\n"), 4000);
-    return { subject: { kind: "shelf_item", id: item.item_id }, revision: searchRevisionOf([item.status, item.name, summary]), title: item.name, summary,
-      updated_at: item.created_at, content: "summary", open: { surface: "shelf", id: item.item_id } };
-  });
+function shelfSearchEntries(snapshot: ShelfSnapshot, caller: ActionCallContext): SearchEntry[] {
+  const human = isDirectShelfHuman(caller);
+  return [...snapshot.materials, ...snapshot.results]
+    .filter(item => !item.hidden && (!item.sensitive || human))
+    .map((item): SearchEntry => {
+      const summary = item.sensitive ? "" : searchText([item.preview_text, item.failure_reason].filter(Boolean).join("\n"), 4000);
+      return { subject: { kind: "shelf_item", id: item.item_id }, revision: searchRevisionOf([item.status, item.name, summary]), title: item.name, summary,
+        updated_at: item.created_at, content: "summary", open: { surface: "shelf", id: item.item_id } };
+    });
 }
 
 function shelfClipboardSearchEntries(snapshot: ShelfSnapshot): SearchEntry[] {
@@ -65,25 +76,34 @@ export const shelfFileContentAction = withActionText(defineFileContentAction("sh
 const shelfMedia = (item: ShelfSnapshot["materials"][number]) => item.kind === "markdown" ? "text/markdown" : item.kind === "text" || item.kind === "url" || item.kind === "website" ? "text/plain"
   : /^[a-z0-9!#$&^_.+-]+\/[a-z0-9!#$&^_.+-]+$/u.test(item.mime) ? item.mime : "application/octet-stream";
 
-function shelfFileEntries(snapshot: ShelfSnapshot) {
+function shelfFileEntries(snapshot: ShelfSnapshot, caller: ActionCallContext) {
+  const human = isDirectShelfHuman(caller);
   const resultFolder = tryUiText("shelf.board-specimens.results") ?? "结果";
   const materialFolder = tryUiText("shelf.board-specimens.materials") ?? "材料";
-  return [...snapshot.materials, ...snapshot.results].filter(item => !item.hidden && item.kind !== "folder" && item.status !== "failed").map(item => ({
-    subject: { kind: "shelf_item", id: item.item_id }, revision: searchRevisionOf([item.status, item.name, item.origin_hash]), title: item.name,
-    folder: [item.group === "result" ? resultFolder : materialFolder], media_type: shelfMedia(item), size: item.size_bytes || null, updated_at: item.created_at,
-    open: { surface: "shelf", id: item.item_id } }));
+  return [...snapshot.materials, ...snapshot.results]
+    .filter(item => !item.hidden && !item.reference_only && (!item.sensitive || human) && item.kind !== "folder" && item.status !== "failed")
+    .map(item => ({
+      subject: { kind: "shelf_item", id: item.item_id }, revision: searchRevisionOf([item.status, item.name, item.origin_hash]), title: item.name,
+      folder: [item.group === "result" ? resultFolder : materialFolder], media_type: shelfMedia(item), size: item.size_bytes || null, updated_at: item.created_at,
+      open: { surface: "shelf", id: item.item_id } }));
 }
 
 export function createShelfSearchHandlers(snapshot: () => ShelfSnapshot | Promise<ShelfSnapshot>, readFile?: (itemId: string) => { item: ShelfSnapshot["materials"][number]; bytes: Buffer }): ActionHandlerBinding[] {
   return [bindActionHandler(shelfSubjectAction, async (input, caller) => shelfSubjectContext(await snapshot(), input, caller)),
-    bindSearchEntriesHandler(shelfSearchEntriesAction, async () => shelfSearchEntries(await snapshot())),
+    bindSearchEntriesHandler(shelfSearchEntriesAction, async caller => shelfSearchEntries(await snapshot(), caller)),
     bindSearchEntriesHandler(shelfClipboardSearchEntriesAction, async () => shelfClipboardSearchEntries(await snapshot())),
-    bindFileEntriesHandler(shelfFileEntriesAction, async () => shelfFileEntries(await snapshot())),
-    { capability_id: shelfFileContentAction.capability_id, handle: async (_caller, input) => {
+    bindFileEntriesHandler(shelfFileEntriesAction, async caller => shelfFileEntries(await snapshot(), caller)),
+    { capability_id: shelfFileContentAction.capability_id, handle: async (caller, input) => {
       const subject = (input as { subject: { kind: string; id: string } }).subject;
       const current = await snapshot();
       const item = [...current.materials, ...current.results].find(entry => entry.item_id === subject.id);
       if (!item) throw shelfErrors.not_found("这份材料已不在 Shelf 中");
+      if (item.sensitive && !isDirectShelfHuman(caller)) {
+        throw shelfErrors.forbidden("敏感材料仅本人可见，AI 与插件不可读取内容", { floor: "C-03" });
+      }
+      if (item.reference_only) {
+        throw shelfErrors.missing_output("此材料仅保存本机原件引用，无内置副本内容");
+      }
       const media = shelfMedia(item), revision = searchRevisionOf([item.status, item.name, item.origin_hash]);
       // Links and captured text show as text (a link in it opens in the side panel's browser); files as their bytes.
       if (item.kind === "url" || item.kind === "website" || !readFile)

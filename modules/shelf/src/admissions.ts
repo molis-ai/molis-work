@@ -1,3 +1,4 @@
+import { isCredentialPath } from "@molis-ai/molis-work-contracts/platform/credential-paths";
 import { shelfFolderDigest } from "./file-hash.js";
 import path from "node:path";
 import type {
@@ -32,19 +33,28 @@ export class ShelfAdmissions {
 
   /** Parses only through the Host, then admits the authorized copy without an asynchronous commit gap. */
   async admitFile(input: ShelfAdmitInput, control?: ShelfExecutionControl): Promise<ShelfItemRecord> {
-    if (!input.bytes.byteLength) throw shelfErrors.empty_file("没有可加入的文件内容");
-    if (input.bytes.byteLength > 32 * 1024 * 1024) throw shelfErrors.too_large("文件超过 32 MB");
+    if (input.reference_only === true) {
+      if (typeof input.size_bytes !== "number" || !Number.isSafeInteger(input.size_bytes) || input.size_bytes <= 0) {
+        throw shelfErrors.invalid("仅引用材料缺少有效的文件大小");
+      }
+      await beforeShelfEffect(control);
+      return this.admit(input, null);
+    }
+    const raw = input.bytes;
+    if (!raw?.byteLength) throw shelfErrors.empty_file("没有可加入的文件内容");
+    if (raw.byteLength > 32 * 1024 * 1024) throw shelfErrors.too_large("文件超过 32 MB");
     await beforeShelfEffect(control);
+    const sensitive = input.sensitive === true || isCredentialPath(input.filename);
     let preview: string | undefined;
-    if (classify(input.filename, input.mime ?? "") === "pdf" && this.materials.extract) {
+    if (!sensitive && classify(input.filename, input.mime ?? "") === "pdf" && this.materials.extract) {
       try {
-        const extracted = await this.materials.extract({ file_name: "preview.pdf", bytes: input.bytes },
+        const extracted = await this.materials.extract({ file_name: "preview.pdf", bytes: raw },
           { signal: control?.signal, pdfMode: "text", timeoutMs: 12_000, limits: { maxBytes: 32 * 1024 * 1024, maxCharacters: 20_000 } });
         preview = extracted.text ? extractionText(extracted) : undefined;
       } catch { control?.signal?.throwIfAborted(); /* A preview failure does not reject the person's original copy. */ }
     }
     await beforeShelfEffect(control);
-    return this.admit(input, preview);
+    return this.admit(input, sensitive ? null : preview);
   }
 
   /** Stores a copy whose derived preview has already been prepared. The check, the file and the catalog row land in one write. */
@@ -79,6 +89,10 @@ export class ShelfAdmissions {
           return publicItem({ ...updated, hidden: false });
         }
       }
+      if (input.reference_only === true) {
+        return publicItem(shelveItem(writer, catalog, input, safeFilename(input.filename), Buffer.alloc(0), null));
+      }
+      if (!input.bytes) throw shelfErrors.empty_file("没有可加入的文件内容");
       const bytes = Buffer.from(input.bytes);
       if (!bytes.byteLength) throw shelfErrors.empty_file("没有可加入的文件内容");
       if (bytes.byteLength > 32 * 1024 * 1024) throw shelfErrors.too_large("文件超过 32 MB");
@@ -138,6 +152,7 @@ export class ShelfAdmissions {
         });
       }
       const folderHash = shelfFolderDigest(digests);
+      const sensitive = input.sensitive === true || isCredentialPath(folderName) || entries.some((entry) => isCredentialPath(entry.relative));
       const item: StoredItem = {
         item_id: itemId,
         group: "material",
@@ -158,6 +173,7 @@ export class ShelfAdmissions {
         status: "done",
         failure_reason: null,
         children,
+        ...(sensitive ? { sensitive: true } : {}),
       };
       const catalog = this.access.from(writer);
       catalog.items.unshift(item);

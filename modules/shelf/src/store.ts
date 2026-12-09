@@ -113,6 +113,11 @@ export class ShelfStore {
   seedSample(): Promise<ShelfItemRecord> { return this.admissions.seedSample(); }
   useAsMaterial(itemId: string): Promise<ShelfItemRecord> { return this.admissions.useAsMaterial(itemId); }
 
+  findItem(itemId: string): ShelfItemRecord | undefined {
+    const found = this.access.read().items.find((entry) => entry.item_id === itemId);
+    return found ? publicItem(found) : undefined;
+  }
+
   readChild(itemId: string, relative: string): { name: string; mime: string; bytes: Buffer } { return this.copies.readChild(itemId, relative); }
   readFile(itemId: string): { item: ShelfItemRecord; bytes: Buffer } { return this.copies.readFile(itemId); }
   hide(itemId: string): Promise<void> { return this.copies.hide(itemId); }

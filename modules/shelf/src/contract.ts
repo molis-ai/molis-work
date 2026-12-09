@@ -72,6 +72,9 @@ export interface ShelfTextMaterial {
 export interface ShelfAdmitActionInput {
   text?: string; title?: string;
   filename?: string; bytes_base64?: string; mime?: string;
+  sensitive?: boolean;
+  reference_only?: boolean;
+  size_bytes?: number;
 }
 /**
  * `shelf.items.admit`, defined once: Shelf registers its handler for this definition, and another plugin that puts a
@@ -91,6 +94,9 @@ export const SHELF_ADMIT_ACTION: ActionDefinition<ShelfAdmitActionInput, { item:
       properties: {
         text: { type: "string", maxLength: 2_000_000, title: "文字" }, title: { type: "string", maxLength: 200, title: "标题" },
         filename: { type: "string", maxLength: 500, title: "文件名" }, bytes_base64: { type: "string", maxLength: 128 * 1024 * 1024, title: "文件内容（Base64）" }, mime: { type: "string", maxLength: 200, title: "文件类型" },
+        sensitive: { type: "boolean", title: "敏感文件标记" },
+        reference_only: { type: "boolean", title: "仅保存引用" },
+        size_bytes: { type: "integer", minimum: 0, title: "文件大小（字节）" },
       },
       required: [],
     },
@@ -164,6 +170,10 @@ export interface ShelfItemRecord {
   readonly status: ShelfItemStatus;
   readonly failure_reason: string | null;
   readonly children: readonly ShelfFolderChild[];
+  /** True when the file matched a C-03 credential path (D12): kept for the person, unreadable to plugins and AI. */
+  readonly sensitive?: boolean;
+  /** True when an oversized file (>32 MiB) was admitted by reference only without copying its bytes into Shelf (D12). */
+  readonly reference_only?: boolean;
 }
 
 export interface ShelfJobRecord {
@@ -303,13 +313,17 @@ export interface ShelfFolderEntryInput {
 export interface ShelfAdmitFolderInput {
   readonly name: string;
   readonly entries: readonly ShelfFolderEntryInput[];
+  readonly sensitive?: boolean;
 }
 
 export interface ShelfAdmitInput {
   readonly artifact_source?: ShelfArtifactSource;
   readonly filename: string;
-  readonly bytes: Uint8Array;
+  readonly bytes?: Uint8Array;
   readonly mime?: string;
+  readonly sensitive?: boolean;
+  readonly reference_only?: boolean;
+  readonly size_bytes?: number;
 }
 
 export interface ShelfRunJobInput {

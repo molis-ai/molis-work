@@ -326,7 +326,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
    * from that same graph, so a blocked step is decided (or a step skipped or added) before the plan continues. An
    * earlier plan's graph, or a finished one, stays the record it was.
    */
-  async #revise(run: AgentRunRef, amendment: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStepAmendment, expectedVersion: number, actorId: string) {
+  async #revise(run: AgentRunRef, amendment: import("@molis-ai/molis-work-contracts/services/agent-host").AgentStepAmendment, expectedVersion: number | undefined, actorId: string) {
     const current = await this.read(run);
     if (isTerminalAgentPhase(current.phase)) {
       const record = await this.#store.loadSession(run.session_id);

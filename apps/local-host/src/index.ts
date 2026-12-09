@@ -485,7 +485,7 @@ export { exportPluginData, pluginDataActionProvider, type PluginDataExportPorts 
 export { runtimeOverview, decideRuntimeRun, runtimeExpiredSeenRequest, runtimeRunDecisionRequest, type RuntimeOverview, type RuntimeOverviewPorts, type RunsClient } from "./runtime-overview.js";
 export { expiredOwnerKey, expiredSeen, markExpiredSeen, type ExpiredSeen } from "./runs-expired-seen.js";
 export { HostPresence, currentHostPresence, PRESENCE_HEARTBEAT_MS, PRESENCE_SLEEP_AFTER_MS, type RuntimeGap } from "./host-presence.js";
-export { attachHostPresence, DEFAULT_HOST_PORT, homeHostUrl, HOST_CANDIDATE_PORTS, isLoopbackPortAvailable, readHostEndpoint, removeHostEndpoint, selectAvailableHostPort, SPARE_HOST_PORT_MAX, SPARE_HOST_PORT_MIN, writeHostEndpoint } from "./host-endpoint.js";
+export { attachHostPresence, homeHostUrl, HOST_CANDIDATE_PORTS, isLoopbackPortAvailable, readHostEndpoint, removeHostEndpoint, selectAvailableHostPort, SPARE_HOST_PORT_MAX, SPARE_HOST_PORT_MIN, writeHostEndpoint } from "./host-endpoint.js";
 export { residentHostAddress } from "./resident-host-request.js";
 export { webEntryDoor, webEntryProvider, type WebEntryDoor, type WebEntryCall } from "./web-entry-actions.js";
 export { createHostObservation, observationPluginDataCleared, runtimeObservationCoverage, type HostObservation } from "./observation-host.js";
@@ -530,5 +530,5 @@ export {
   AUTOMATION_OFFERS_FILE, AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_FILE, AUTOMATION_PREFERENCES_PATH,
   AutomationRecommender, changeOfferRecord, forgetAutomationOffers, forgetAutomationPreferences, hideAutomationSuggestions,
   offersQuiet, readOfferRecord, setOffersQuiet,
-  type AdoptedSkill, type Adoption, type AutomationCandidate, type AutomationScanPorts, type OfferRecord, type OfferedItem, type ScanServiceHints,
+  type AdoptedSkill, type Adoption, type AutomationCandidate, type AutomationFitPort, type AutomationScanPorts, type OfferRecord, type OfferedItem, type ScanServiceHints,
 } from "./automation-recommender/index.js";

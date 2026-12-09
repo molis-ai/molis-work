@@ -21,7 +21,8 @@ export const jellySearchActions = {
 };
 
 const itemText = (item: JellyItem | JellySeries) => [item.notes, item.start_date === item.end_date ? item.start_date : `${item.start_date} — ${item.end_date}`].filter(Boolean).join("\n");
-const noteTitle = (note: JellyNote) => note.title.trim() || [...note.body.trim().split("\n", 1)[0]!.replace(/^#+\s*/u, "")].slice(0, 80).join("") || "随手记";
+// An untitled note is named by its whole first line, as written (decision 91); lists shorten it only in display.
+const noteTitle = (note: JellyNote) => note.title.trim() || note.body.trim().split("\n", 1)[0]!.trim() || "随手记";
 const open = (id: string) => ({ surface: JELLY_PROJECT_PLUGIN_ID, id });
 
 export function createJellySearchHandlers(withStore: <T>(run: (store: JellyStore) => T) => T): ActionHandlerBinding[] {

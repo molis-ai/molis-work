@@ -230,7 +230,7 @@ test("FI-6 a callback of the scene that no Inbox action started judges nothing f
   assert.match(staged.input.content, /正文/u);
 });
 
-test("F-pm3-04 Feed capture content, scene preview and information plan redact secrets and cap capture text safely to 8000 characters", async () => {
+test("F-pm3-04 Feed capture content, scene preview and information plan redact secrets and pass the rest whole (decision 91)", async () => {
   const fakeOpenAiKey = (tag: string) => ["sk", "proj", tag].join("-");
   const secretTitle = fakeOpenAiKey("secret1234567890abcdef");
   const secretSummary = ["ghp", "1234567890abcdefghij123456789012"].join("_");
@@ -247,9 +247,7 @@ test("F-pm3-04 Feed capture content, scene preview and information plan redact s
     materials: [],
   };
   const captured = feedCaptureContent(longItem);
-  assert.ok(captured.length <= 8000, `capture content exceeded 8000 UTF-16 units: ${captured.length}`);
-  assert.ok([...captured].length <= 8000, `capture content exceeded 8000 code points: ${[...captured].length}`);
-  assert.equal(captured.isWellFormed(), true, "truncation must not split surrogate pairs");
+  assert.ok(captured.includes(`${"a".repeat(7960)}🟢${"b".repeat(5000)}`), "the whole body reaches the rule, past the former 8000 cap");
   assert.ok(captured.includes("[REDACTED TOKEN]"));
   for (const secret of [secretTitle, secretSummary, secretTail]) {
     assert.equal(captured.includes(secret), false, `capture content must not retain ${secret}`);
@@ -260,12 +258,12 @@ test("F-pm3-04 Feed capture content, scene preview and information plan redact s
     source_id: "src-1",
     tags: [],
     summary: "",
-    body: `${"x".repeat(7989)} ${secretBoundary}${"y".repeat(200)}`,
+    body: `${"x".repeat(7989)} ${secretBoundary} ${"y".repeat(200)}`,
     materials: [],
   };
   const boundaryCaptured = feedCaptureContent(boundaryItem);
-  assert.ok(boundaryCaptured.length <= 8000 && boundaryCaptured.isWellFormed());
-  assert.equal(boundaryCaptured.includes("sk-proj-"), false, "secret straddling the 8000-unit boundary must be redacted before truncation");
+  assert.ok(boundaryCaptured.endsWith("y".repeat(200)), "nothing after the secret is lost");
+  assert.equal(boundaryCaptured.includes("sk-proj-"), false, "the secret is redacted");
   assert.equal(boundaryCaptured.includes("boundary123456"), false);
 
   const invoked: Array<{ content: string }> = [];
@@ -301,15 +299,15 @@ test("F-pm3-04 Feed capture content, scene preview and information plan redact s
   };
   assert.equal(prepared.input.content, captured);
   assert.equal(prepared.state.content, captured);
-  assert.equal(
+  assert.notEqual(
     feedCaptureSubjectRevision(longItem),
     feedCaptureSubjectRevision({ ...longItem, body: `${"a".repeat(7960)}🟢${"c".repeat(5000)}` }),
-    "subject revision hashes the same bounded redacted capture content",
+    "subject revision hashes the whole redacted capture content: a change past the former cap counts",
   );
 
   await runtime.selection.preview(FUNCTION, `检查 ${secretBoundary} ${"z".repeat(9000)}`, caller);
   assert.equal(invoked.length, 1);
-  assert.ok(invoked[0]!.content.length <= 8000 && invoked[0]!.content.isWellFormed());
+  assert.ok(invoked[0]!.content.endsWith("z".repeat(9000)), "the whole preview text reaches the rule");
   assert.ok(invoked[0]!.content.includes("[REDACTED TOKEN]"));
   assert.equal(invoked[0]!.content.includes(secretBoundary), false);
 

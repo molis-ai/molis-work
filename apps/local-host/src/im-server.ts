@@ -8,6 +8,7 @@ import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loop
 import { DISCUSSION_HOME_STORE } from "./home-table-schemas.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { discussionSurfaces, type DiscussionProjectLookup } from "./im-discussion-surfaces.js";
+import { platformChanged } from "./platform-changes.js";
 import { localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
 
 /** Only the IM surface is mounted here; the shared server owns identity and transport. */
@@ -20,10 +21,11 @@ export function createLocalImServer(homeDirectory: string, projectFor?: Discussi
     const storage = openServerDatabase(join(homeDirectory, DISCUSSION_HOME_STORE.path));
     try {
       const identity = new Identity(storage.db), events = new ServerEvents(storage.db);
+      const unlisten = events.onNotify(() => platformChanged(homeDirectory, "discussion"));
       const continuity = new ContinuityService(storage.db, identity, events, () => {
         throw new Error("The local IM mount does not expose project continuity actions");
       });
-      return { storage, events, identity, continuity, options: { identity, events, continuity,
+      return { storage, events, unlisten, identity, continuity, options: { identity, events, continuity,
         im: createImDomain({ db: storage.db, identity, events }),
       } };
     } catch (error) { storage.close(); throw error; }
@@ -107,7 +109,7 @@ export function createLocalImServer(homeDirectory: string, projectFor?: Discussi
       stopping = true;
       const current = resources;
       resources = null;
-      if (current) { current.events.close(); current.storage.close(); }
+      if (current) { current.unlisten(); current.events.close(); current.storage.close(); }
     },
   };
 }

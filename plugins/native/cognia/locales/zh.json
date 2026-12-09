@@ -26,7 +26,7 @@
     "cognia.ai.query-hint": "按问题关键词检索当前领域，最多使用 5 份相关资料。",
     "cognia.ai.question": "问题或整理方向",
     "cognia.ai.select-between": "请选择 1–5 份不同材料",
-    "cognia.ai.synthesize-hint": "只向模型发送选中材料的固定版本，最多 100,000 字符。",
+    "cognia.ai.synthesize-hint": "只向模型发送选中材料的固定版本。",
     "cognia.confirm.delete-domain": "删除这个领域？里面的资料会移到「未分类」。",
     "cognia.confirm.delete-source": "删除这个来源和当前资料？固定历史版本会保留。",
     "cognia.confirm.remove-draft": "把这份草稿移出列表？已保存的资料会保留。",

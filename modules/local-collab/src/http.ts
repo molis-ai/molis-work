@@ -9,7 +9,7 @@ import { Identity, type Session } from "./identity.js";
 import { ImError, textInput } from "./errors.js";
 import { ContinuityService, progressInput } from "./continuity/service.js";
 import { ServerEvents } from "./events.js";
-import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLoopbackHostname, LOOPBACK_BIND_HOST } from "@molis-ai/molis-work-contracts/platform/loopback";
 
 const httpErrors = defineErrorCodes("im", { invalid_path: "invalid" });
 function pathId(value: string): string {
@@ -38,7 +38,7 @@ async function body(request: IncomingMessage): Promise<Record<string,unknown>> {
 
 export async function startServer(options: ServerOptions) {
   const {events} = options;
-  const hostname = options.hostname ?? "127.0.0.1", port = options.port ?? 4187;
+  const hostname = options.hostname ?? LOOPBACK_BIND_HOST, port = options.port ?? 4187;
   if (!isLoopbackHostname(hostname,{numeric:true}) && (!options.tls || !options.publicOrigin)) throw new ImError("im.server.https_required","局域网入口必须显式配置 HTTPS 证书和 publicOrigin");
   if (options.publicOrigin) {
     let parsedOrigin: URL;

@@ -188,7 +188,7 @@
 
 **判断规则（judgment rule）**
 
-- 定义：一条保存即生效的规则（D-16，没有草稿/发布与版本号，后保存的为准）：输入一段内容（至多 8000 字），由 TypeSafe 服务（Jev）按规则返回结构化判断，形态是 `choice`（选一个键）、`noul`（是非加概率）或 `score`（分数）三种之一。规则内容齐全后注册为动作 `functions.rule.<function_key>`（类别 `judgment`，权限 `functions:invoke`）。每次调用留一条判断记录（`JudgmentRecord`，库表 `function_judgments`）。判断只推荐，不取得执行授权。
+- 定义：一条保存即生效的规则（D-16，没有草稿/发布与版本号，后保存的为准）：输入一段内容（整段交给服务，不截断），由 TypeSafe 服务（Jev）按规则返回结构化判断，形态是 `choice`（选一个键）、`noul`（是非加概率）或 `score`（分数）三种之一。规则内容齐全后注册为动作 `functions.rule.<function_key>`（类别 `judgment`，权限 `functions:invoke`）。每次调用留一条判断记录（`JudgmentRecord`，库表 `function_judgments`）。判断只推荐，不取得执行授权。
 - 归属：`modules/judgment-rules`（草稿、版本、样本、判断记录）；编辑器在 `apps/workbench/src/judgment-rules`，从「设置 › 能力包 › 全部能力 → 编辑判断规则」进入 `/settings/judgment-rules`。没有独立的 Functions 插件。
 - 取舍：界面本来就叫「判断规则」。「函数」一词同时被「函数调用」（调用动作）和工作流程里的「模板转换」占用，所以文档不用。
 - 不是：工作流程的「模板转换」（衔接类型，代码里叫 `function`，不调用模型）；也不是已被删除的 Functions 插件。

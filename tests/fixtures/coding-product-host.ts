@@ -12,6 +12,7 @@ import { LocalSqliteStorage, createFileSecretStore, runWithMolisWorkHome, resetS
 import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cogniaModelResponse } from "./cognia-model-response.js";
 import { isKnowledgeOrganize, organizedCard } from "./knowledge-organize.js";
+import { isMemoryExtract, MEMORY_EXTRACT_EMPTY } from "./memory-extract.js";
 import { LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 
 export type CodingProviderRequest = { messages: Array<{ content: string | Array<{ type: string; text?: string }> }> };
@@ -21,6 +22,11 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
   pluginFixtures?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["pluginFixtures"];
   /** What the person enables in both projects; Coding brings Git. Diff is reachable only when listed (S-72). */
   plugins?: readonly string[];
+  /**
+   * Answer the Home's background memory extraction after a completed round (memory.extract, sweep-07 / P1-21) aside with empty drafts,
+   * so `respond` and `requests` see only the rounds' own calls. Off for tests that script the extraction themselves.
+   */
+  memoryExtractAside?: boolean;
 } = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "coding-product-"))), directory = join(home, "work");
   const previousBackend = process.env.MOLIS_WORK_SECRET_BACKEND; process.env.MOLIS_WORK_SECRET_BACKEND = "file";
@@ -49,7 +55,8 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
       for await (const chunk of request.setEncoding("utf8")) body += chunk;
       providerRequests.push(body);
       const payload = JSON.parse(body) as CodingProviderRequest;
-      const result = isKnowledgeOrganize(body) ? cogniaModelResponse(organizedCard) : await respond(payload, requests.push(payload));
+      const result = isKnowledgeOrganize(body) ? cogniaModelResponse(organizedCard)
+        : options.memoryExtractAside && isMemoryExtract(body) ? cogniaModelResponse(MEMORY_EXTRACT_EMPTY) : await respond(payload, requests.push(payload));
       response.writeHead(result.status, Object.fromEntries(result.headers)); response.end(await result.text());
     } catch (error) { response.writeHead(500).end(error instanceof Error ? error.message : String(error)); }
   });

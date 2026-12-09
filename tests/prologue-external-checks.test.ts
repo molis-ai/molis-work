@@ -26,11 +26,9 @@ const goesOnOnce = async (t: TestContext, f: Checks, before: Awaited<ReturnType<
   assert.equal((await f.wake("继续", extra)).length, 1, "told once, one round goes on");
   const after = await f.spent(), asked = f.requests.slice(sent);
   assert.equal(after.runs, before.runs + 1, "the Session gained one Run");
-  // The round asks the model once. It called nothing, so the Host then reads its last words once against what it did
-  // (horizontal/agent-host/src/adapters/ending-review.ts), in a session of its own: a request, but not this Session's.
-  assert.equal(asked.length, 2, "one request for the round that went on, one for its ending review");
+  // The round asks the model once. Its plain reply carries no structured write-claim signal, so no ending review is sent (D-61 / D18).
+  assert.equal(asked.length, 1, "one request for the round that went on, and no ending review");
   assert.match(asked[0]!, /the wait on your step is over/, "the round that went on is told the wait is over");
-  assert.match(asked[1]!, /reply\W+在等/, "the other reads that round's last words");
   assert.deepEqual([after.input - before.input, after.output - before.output], [30, 8], "what the round that went on spent, and nothing else");
   const node = (await f.adapter.collaboration!.boards!.read(eligible.taskboard_id)).find(one => one.node_id === eligible.node_id);
   assert.equal(node?.continuation?.state, "started", "the round that went on took the continuation up");
@@ -40,7 +38,7 @@ const goesOnOnce = async (t: TestContext, f: Checks, before: Awaited<ReturnType<
   const again = await f.reopen(); t.after(() => again.close());
   assert.deepEqual(await readyWithin(again.collaboration!, "p", 1_000), [], "the Host comes back: nothing is ready");
   assert.deepEqual(await f.spent(again), after, "no Run and no tokens after either");
-  assert.equal(f.requests.length, sent + 2);
+  assert.equal(f.requests.length, sent + 1);
 };
 
 test("PA-17 PA-18: a step waits on a result file — an old file, one without its completion marker or none at all is not it; no model call while it waits; once it is there the step may go on", { timeout: 60_000 }, async t => {

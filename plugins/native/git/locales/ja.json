@@ -405,7 +405,6 @@
     "git.error.merge-in-progress": "前回のマージがまだ終わっていません。競合を解消してコミットするか、マージを中止してください",
     "git.error.uncommitted-before-merge": "作業ツリーに未コミットの変更があります。コミットするか処理してからマージしてください",
     "git.error.commit-message-missing": "コミットメッセージを入力してください",
-    "git.error.commit-message-too-long": "コミットメッセージは 5000 文字までです",
     "git.error.nothing-staged": "ステージされたファイルがありません。先にコミットするファイルをステージしてください",
     "git.error.commit-with-conflicts": "未解決の競合が残っているため、コミットできません",
     "git.error.branch-name-invalid": "「{name}」はブランチ名として使えません",

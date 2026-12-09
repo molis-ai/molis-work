@@ -421,6 +421,27 @@ test("notes keep plain text or Markdown, pin to a day, list by day or words, mer
   assert.equal((await f.bound.invoke(a.note, { id: note.id })).note.body, "改过");
 });
 
+test("decision 91: a note handed in or saved keeps its title and body whole, and an untitled note is named by its whole first line", async t => {
+  const { home, caller, bound } = fixture(t);
+  const db = openJellyStore(home, "a");
+  try {
+    const handlers = createJellyActionHandlers({ read: db.read, write: async (context, run) => { await context.beforeEffect(); return db.write(run); } }, { invalidate() {} });
+    const run = (action: ActionReference, input: unknown) => handlers.find(entry => entry.capability_id === action.capability_id)!.handle({ ...caller, beforeEffect: async () => {} }, input);
+    // Far past the old 500 / 200000 cuts, in emoji (two UTF-16 units each) and over several lines.
+    const title = "交接标题 " + "😀".repeat(1_000), body = "第一行\n" + "😀".repeat(210_000) + "\n尾";
+    await run(jellyContentActions.receive, { request_id: "long-delivery", title, body });
+    const [received] = db.read(store => store.notes());
+    assert.ok(received);
+    assert.equal(received.title, title, "the handed title is stored whole");
+    assert.equal(received.body, body, "the handed body is stored whole");
+    const saved = (await bound.invoke(a.saveNote, { title, body })).note;
+    assert.deepEqual([saved.title === title, saved.body === body], [true, true], "a save keeps both whole");
+    const firstLine = "# 标题 " + "长".repeat(300);
+    const untitled = (await bound.invoke(a.saveNote, { title: "", body: firstLine + "\n正文" })).note;
+    assert.equal((await run(jellyContentActions.read, { item_id: untitled.id }) as { title: string }).title, firstLine, "the whole first line, as written");
+  } finally { db.close(); }
+});
+
 test("SLIM-20 the calendar keeps past one-offs when a new reminder is added", { timeout: 90_000 }, async t => {
   const f = fixture(t);
   const past = { start_date: "2000-01-01", end_date: "2000-01-01", time_zone: "UTC" };

@@ -1,7 +1,8 @@
 import type { WorkspaceFileQuery, WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
-import type { AutomationEvidence, AutomationGap, AutomationHint, AutomationSignal } from "@molis-ai/molis-work-contracts/services/automation-recommender";
+import type { AutomationEvidence, AutomationGap, AutomationHint } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import type { PluginServiceProjectHints } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { evidenceKey } from "./fit.js";
 
 export interface ScanDirectory { readonly id: string; readonly title: string }
 /** A service's declared `project_hints`, as its declaration gives them (specs/automation-recommender §7). */
@@ -18,44 +19,26 @@ const GIT_CONFIG = [".git", "config"] as const;
 const configured = new Set(["settings.json", "settings.local.json", "hooks.json", "commands.json", "mcp.json", "skills.json"]);
 const dotDirectories = [".claude", ".molis", ".github"];
 const declaredDirectories = new Set(["skills", "agents", "commands", "hooks"]);
-const dependencySignals: Readonly<Record<string, AutomationSignal>> = {
-  react: "frontend", vue: "frontend", svelte: "frontend", next: "frontend", vite: "frontend",
-  jest: "tests", vitest: "tests", "@playwright/test": "tests", mocha: "tests",
-  eslint: "format", prettier: "format", "@biomejs/biome": "format", typescript: "format",
-};
 function jsonRecord(text: string) {
   try { const data: unknown = JSON.parse(text); return isRecord(data) ? data : undefined; }
   catch { return undefined; }
 }
 
-/** Extract fixed signals; workspace text, scripts, service endpoints and env never enter a report. */
-function signalsOf(entry: Entry, text?: string, json?: ReturnType<typeof jsonRecord>): AutomationSignal[] {
+// Paths, not a word list (§4.4 counts paths as format): the fixed places a project keeps its languages, tests, checks, CI and setup.
+// They bound which file names a report or the text model sees; whether any of them matters for a skill or role is the model's call.
+const rootEvidence = new Set([...manifests, "Cargo.lock", "pnpm-lock.yaml", "package-lock.json", "yarn.lock", "bun.lock", "bun.lockb",
+  ".gitlab-ci.yml", "test", "tests", "__tests__", "spec"]);
+const rootToolConfig = /^(?:(?:jest|vitest|playwright|pytest)\.config\.|eslint\.config\.|\.eslintrc|biome\.json|\.prettierrc|tsconfig\.json)/;
+
+/** Whether an entry is project evidence. Only its path leaves (and a manifest's declared dependency names); its text, scripts and env never do. */
+function isEvidence(entry: Entry, text: string | undefined): boolean {
   const { name, path } = entry;
   if (path[0] === ".claude" || path[0] === ".molis") {
-    if (path.length === 1 && entry.kind === "directory") return ["configured"];
-    if (path.length === 2 && (entry.kind === "directory" && declaredDirectories.has(name) || text !== undefined)) return ["configured"];
-    return [];
+    return path.length === 1 ? entry.kind === "directory"
+      : path.length === 2 && (entry.kind === "directory" && declaredDirectories.has(name) || text !== undefined);
   }
-  if (path.length > 1 && !(path[0] === ".github" && name === "workflows" && entry.kind === "directory")) return [];
-  if (path[0] === ".github" && name === "workflows" || name === ".gitlab-ci.yml") return ["ci"];
-  if (["test", "tests", "__tests__", "spec"].includes(name) || /^(?:jest|vitest|playwright|pytest)\.config\./.test(name)) return ["tests"];
-  if (/^(?:eslint\.config\.|\.eslintrc|biome\.json|\.prettierrc|tsconfig\.json)/.test(name)) return ["format"];
-  if (name === "package.json") {
-    const signals = new Set<AutomationSignal>(["javascript"]);
-    for (const value of [json?.dependencies, json?.devDependencies, json?.peerDependencies]) {
-      if (isRecord(value)) for (const key of Object.keys(value)) if (Object.hasOwn(dependencySignals, key)) signals.add(dependencySignals[key]!);
-    }
-    if (isRecord(json?.scripts) && Object.hasOwn(json.scripts, "test")) signals.add("tests");
-    return [...signals];
-  }
-  if (name === "requirements.txt") return ["python", ...text && /^\s*pytest\b/m.test(text) ? ["tests" as const] : []];
-  if (name === "pyproject.toml") return ["python", ...text && /\bpytest\b/.test(text) ? ["tests" as const] : [], ...text && /\[tool\.ruff\b/.test(text) ? ["format" as const] : []];
-  if (name === "Cargo.toml" || name === "Cargo.lock") return ["rust"];
-  if (name === "go.mod") return ["go"];
-  if (["pnpm-lock.yaml", "package-lock.json", "yarn.lock", "bun.lock", "bun.lockb"].includes(name)) return ["javascript"];
-  if (name === ".mcp.json" && text !== undefined) return ["configured"];
-  if ((name === "AGENTS.md" || name === "CLAUDE.md") && text !== undefined) return ["configured"];
-  return [];
+  if (path.length > 1) return path[0] === ".github" && name === "workflows" && entry.kind === "directory";
+  return rootEvidence.has(name) || rootToolConfig.test(name);
 }
 
 /** The hosts of a Git config's remote URLs (`https://host/…`, `ssh://user@host/…`, `user@host:path`); never the URL or its user. */
@@ -111,14 +94,20 @@ function pythonDependencies(file: string, text: string): Set<string> {
   return names;
 }
 
+interface Dependencies { readonly npm: Set<string> | null; readonly python: Set<string> | null }
+/** The dependency names a root manifest declares: npm's dependency fields, or a Python manifest's requirements. */
+function dependenciesOf(entry: Entry, text: string | undefined, json: ReturnType<typeof jsonRecord>): Dependencies {
+  const root = entry.path.length === 1;
+  return { npm: root && entry.name === "package.json" && json ? packageNames(json) : null,
+    python: root && text !== undefined && (entry.name === "pyproject.toml" || entry.name === "requirements.txt") ? pythonDependencies(entry.name, text) : null };
+}
+
 /**
  * The services whose declared hints this entry matches: a file or folder at a declared path, a dependency a manifest names (`@scope/*`
  * for a whole scope), a Git remote on a declared host. Only the declared hint is kept, never what the file says about it.
  */
-function hintsOf(entry: Entry, text: string | undefined, json: ReturnType<typeof jsonRecord>, services: readonly ScanServiceHints[]): AutomationHint[] {
+function hintsOf(entry: Entry, text: string | undefined, { npm, python }: Dependencies, services: readonly ScanServiceHints[]): AutomationHint[] {
   const out: AutomationHint[] = [], relative = entry.path.join("/");
-  const npm = entry.name === "package.json" && entry.path.length === 1 && json ? packageNames(json) : null;
-  const python = text !== undefined && (entry.name === "pyproject.toml" || entry.name === "requirements.txt") && entry.path.length === 1 ? pythonDependencies(entry.name, text) : null;
   const hosts = entry.path.length === 2 && entry.path[0] === GIT_CONFIG[0] && entry.name === GIT_CONFIG[1] && text !== undefined ? remoteHosts(text) : null;
   for (const service of services) {
     const add = (kind: AutomationHint["kind"], hint: string) => { out.push({ service_id: service.service_id, kind, hint }); };
@@ -156,6 +145,8 @@ function configNames(entry: Entry, text: string | undefined, json: ReturnType<ty
 export async function scanProjectAutomation(directories: readonly ScanDirectory[], read: (query: WorkspaceFileQuery) => Promise<WorkspaceFileResult>, assertCurrent: () => void,
   services: readonly ScanServiceHints[] = []) {
   const evidence: AutomationEvidence[] = [], gaps: AutomationGap[] = [], existing = new Set<string>();
+  /** What each manifest declares, by `evidenceKey`: for the text model only, never in a report. */
+  const dependencies = new Map<string, readonly string[]>();
   let bytes = 0, textReads = 0, directoryReads = 0, budget = directories.length > MAX_WORKSPACES;
   if (!directories.length) gaps.push({ code: "no-workspace" });
   const add = (id: string) => { if (existing.size < 4096 && /^[a-z][a-z0-9_.-]{1,119}$/i.test(id)) existing.add(id.toLowerCase()); };
@@ -196,12 +187,15 @@ export async function scanProjectAutomation(directories: readonly ScanDirectory[
       fingerprint = undefined;
     }
     configNames(entry, text, json, add);
-    const signals = entry.path[0] === GIT_CONFIG[0] ? [] : signalsOf(entry, text, json), hints = hintsOf(entry, text, json, services);
-    if (!signals.length && !hints.length) return;
+    const declared = dependenciesOf(entry, text, json), hints = hintsOf(entry, text, declared, services);
+    if (!(entry.path[0] !== GIT_CONFIG[0] && isEvidence(entry, text)) && !hints.length) return;
     if (evidence.length >= MAX_EVIDENCE) { budget = true; return; }
     // Configured item names stay in this request only. The report can point at the containing folder.
     if (entry.path.length >= 3) return;
-    evidence.push({ workspace_id: directory.id, workspace: directory.title, path: relative, signals, ...(hints.length ? { hints } : {}), ...(fingerprint ? { fingerprint } : {}) });
+    const row: AutomationEvidence = { workspace_id: directory.id, workspace: directory.title, path: relative, ...(hints.length ? { hints } : {}), ...(fingerprint ? { fingerprint } : {}) };
+    evidence.push(row);
+    const names = [...declared.npm ?? declared.python ?? []].sort();
+    if (names.length) dependencies.set(evidenceKey(row), names);
   };
   for (const directory of selected) {
     directoryReads += 1;
@@ -230,5 +224,5 @@ export async function scanProjectAutomation(directories: readonly ScanDirectory[
     }
   }
   if (budget) gaps.push({ code: "budget" });
-  return { evidence, gaps, existing };
+  return { evidence, dependencies, gaps, existing };
 }

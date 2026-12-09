@@ -1,5 +1,7 @@
 import RustWorker from '../dist/index.js';
 import {accessRequest, roomKey} from '../../../server/src/realtime/protocol.mjs';
+import {teamAI} from "../../../server/src/team-ai/gateway.mjs";
+export {TeamAIInvocation} from "../../../server/src/team-ai/invocation.mjs";
 export {RealtimeRoom} from '../../../server/src/realtime/room.mjs';
 
 // Cloudflare provides this named entrypoint through the DO's context exports.
@@ -14,7 +16,8 @@ export default class extends RustWorker {
     const url = new URL(request.url);
     const tenant = request.headers.get('X-Molis-Team-Id');
     const rooms = this.env.REALTIME_ROOMS;
-    if (url.pathname === '/internal/realtime/access') return new Response(null, {status:404});
+    if (url.pathname.startsWith("/v1/team/ai/")) return teamAI(request, this.env, req => super.fetch(req));
+    if (url.pathname === "/internal/team/ai/access" || url.pathname === '/internal/realtime/access') return new Response(null, {status:404});
     if (url.pathname === '/v1/realtime') {
       if (request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
         return new Response(null, {status:426});
@@ -34,7 +37,7 @@ export default class extends RustWorker {
       return rooms.get(id).fetch(request);
     }
     const result = await super.fetch(request);
-    if (result.ok && tenant && request.method !== 'GET' && changes.has(url.pathname)) {
+    if (result.ok && tenant && request.method !== 'GET' && (changes.has(url.pathname) || url.pathname.startsWith("/v1/team-memory/"))) {
       const id = rooms.idFromName(roomKey(this.env, tenant, 'hints', null));
       this.ctx.waitUntil(rooms.get(id).fetch('https://realtime.internal/notify', {method:'POST'}));
     }

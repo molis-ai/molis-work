@@ -43,7 +43,7 @@ test('sync: deployment configs and D1 fixtures use the single server baseline', 
     assert.deepEqual(config.build.watch_dir, ['src', '../../server/src']);
     assert.deepEqual(
       readdirSync(new URL(`apps/sync-worker/${relative}`, root)).filter(name => name.endsWith('.sql')).sort(),
-      ['0001_sync.sql', '0002_im.sql'],
+      ['0001_sync.sql', '0002_im.sql', '0003_team_memory.sql', '0004_team_approvals.sql'],
     );
   }
   // The fixtures apply the server's sorted migrations through one reader, which reads only the shared baseline directory.
@@ -60,7 +60,7 @@ test('sync: production deployment targets existing resources and preserves runti
   assert.equal(config.name, 'molis-work-production');
   assert.equal(config.account_id, '200c8682734af6babc8d4ae4afaff221');
   assert.equal(config.main, 'src/realtime-worker.mjs');
-  assert.deepEqual(config.durable_objects.bindings, [{name:'REALTIME_ROOMS',class_name:'RealtimeRoom'}]);
+  assert.deepEqual(config.durable_objects.bindings, [{name:'REALTIME_ROOMS',class_name:'RealtimeRoom'}, {name:'TEAM_AI_INVOCATIONS',class_name:'TeamAIInvocation'}]);
   assert.equal(config.keep_vars, true);
   assert.equal(Object.hasOwn(config, 'vars'), false, 'never override dashboard Auth with placeholders');
   assert.deepEqual(config.d1_databases, [{

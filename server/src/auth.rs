@@ -85,6 +85,76 @@ impl Credentials {
         self.verified_user(&identity)
     }
 
+    /// The interactive product account session is the only eligible approval principal.
+    pub async fn approval_voter(&self) -> ApiResult<User> {
+        let mut response = self
+            .get("/api/v1/users/me")
+            .await
+            .map_err(|_| Failure(503, "TEAM_AUTH_UNAVAILABLE"))?;
+        match response.status_code() {
+            200 => {}
+            401 | 403 => return Err(Failure(403, "TEAM_HUMAN_REQUIRED")),
+            _ => return Err(Failure(503, "TEAM_AUTH_UNAVAILABLE")),
+        }
+        let identity: Value = response.json().await?;
+        let data = &identity["data"];
+        let session = &data["session"];
+        // Auth MeView / SessionView describe direct product login sessions. Unknown principal,
+        // delegation or impersonation metadata must never be interpreted as a person's vote.
+        for (value, allowed) in [
+            (
+                data,
+                &[
+                    "user",
+                    "session",
+                    "loginMethods",
+                    "passwordEnabled",
+                    "platformCapabilities",
+                ][..],
+            ),
+            (
+                &data["user"],
+                &[
+                    "userId",
+                    "issuer",
+                    "displayName",
+                    "email",
+                    "avatarUrl",
+                    "version",
+                ][..],
+            ),
+            (
+                session,
+                &[
+                    "loginSessionId",
+                    "applicationId",
+                    "clientId",
+                    "authenticatedAt",
+                    "lastActiveAt",
+                    "idleExpiresAt",
+                    "absoluteExpiresAt",
+                    "sessionRevision",
+                ][..],
+            ),
+        ] {
+            require(
+                value
+                    .as_object()
+                    .is_some_and(|row| row.keys().all(|k| allowed.contains(&k.as_str()))),
+                403,
+                "TEAM_HUMAN_REQUIRED",
+            )?;
+        }
+        require(
+            ["loginSessionId", "clientId"]
+                .iter()
+                .all(|k| session[*k].as_str().is_some_and(|v| !v.trim().is_empty())),
+            403,
+            "TEAM_HUMAN_REQUIRED",
+        )?;
+        self.verified_user(&identity)
+    }
+
     fn verified_user(&self, identity: &Value) -> ApiResult<User> {
         let data = &identity["data"];
         let user = string(&data["user"], "userId", 500)?;

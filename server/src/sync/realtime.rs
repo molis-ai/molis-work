@@ -28,7 +28,7 @@ pub(super) async fn access(req: &Request, env: &Env, url: &Url) -> ApiResult<Res
     let method = req.method();
     let team = Team::load(env, &auth, tenant, method.clone(), "/v1/realtime").await?;
     team.authorize(method.clone(), "/v1/realtime")?;
-    let ai_allowed = team.grant("work.ai.invoke").is_ok();
+    let ai_allowed = team.grant("work.ai.invoke").is_ok() && team.grant("work.ai.policy").is_ok();
     if query(url, "ai") == "1" {
         require(ai_allowed, 403, "TEAM_AI_DENIED")?;
     }
@@ -36,5 +36,32 @@ pub(super) async fn access(req: &Request, env: &Env, url: &Url) -> ApiResult<Res
     require(method == Method::Get || writable, 503, "SYNC_READ_ONLY")?;
     Ok(Response::from_json(&json!({
         "userId": user, "readOnly": !writable || team.entitlement.read_only(), "aiAllowed": ai_allowed
+    }))?)
+}
+
+/// Both inference tracks use a fresh subject, role policy and tenant seat.
+pub(super) async fn ai_access(req: &Request, env: &Env) -> ApiResult<Response> {
+    require(req.method() == Method::Post, 405, "METHOD_NOT_ALLOWED")?;
+    require(write_mode::writable(env)?, 503, "SYNC_READ_ONLY")?;
+    admission::ip(req, env, "unknown").await?;
+    let auth = Credentials::from_request(req, env)?;
+    let user = auth
+        .user("/api/v1/users/me", "TEAM_AUTH_UNAVAILABLE")
+        .await?;
+    admission::account(
+        env,
+        &auth::space_id(&auth.origin, &auth.application, &user.id)?,
+    )
+    .await?;
+    let tenant = req
+        .headers()
+        .get("X-Molis-Team-Id")?
+        .ok_or(Failure(400, "TEAM_ID_REQUIRED"))?;
+    let team = Team::load(env, &auth, tenant, Method::Post, "/v1/team/ai/access").await?;
+    require(team.entitlement.active, 403, "TEAM_AI_SEAT_REQUIRED")?;
+    team.grant("work.ai.invoke")?;
+    team.grant("work.ai.policy")?;
+    Ok(Response::from_json(&json!({
+        "userId": user.id, "displayName": user.name, "teamId": team.id
     }))?)
 }

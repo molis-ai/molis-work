@@ -109,7 +109,10 @@ impl Team {
             env,
             auth,
             "",
-            matches!(path, "/v1/realtime" | "/v1/team/copy-access") || path.starts_with("/v1/im/"),
+            path == "/v1/realtime"
+                || path.starts_with("/v1/team/")
+                || path.starts_with("/v1/team-memory")
+                || path.starts_with("/v1/im/"),
         )
         .await?;
         Ok(Self {

@@ -148,3 +148,14 @@ An unchanged round takes one authenticated sync API request regardless of the nu
 Cloudflare deployment/API credentials belong to operator secret storage, not this repository or frontend. Sync uses Auth-issued user credentials; changing an Auth issuer/application creates a different ownership boundary, not a migration. Revoke a compromised login/session through Auth and verify old requests cannot commit before reopening sync. Worker/D1/R2 operator access must be separately controlled.
 
 For a local protection-key failure, stop that account's loop, preserve the complete affected Home and original key-store state, and surface the refusal. Do not regenerate a key beside existing ciphertext, delete a queue, clear protected history or copy another account's Home over it. A new device may fetch cloud content under its own keys after approval; it cannot recover an unsent local-only version from the cloud. Actual key-loss/backup recovery and two physical devices remain acceptance work, not a completed drill.
+
+## Team AI invocation
+
+The local Host posts `{requestId, prompt, system?, maxOutputTokens?}` to `/v1/team/ai/invoke` with the active member's bearer and `X-Molis-Team-Id`. Retry with the same request ID and input. Explicit cancellation posts only `{requestId}` to `/v1/team/ai/cancel`. A BYOK Host uses `POST /v1/team/ai/access` to verify its actor and team before local inference. The access request needs no prompt, key or device identifier.
+
+Configure private service bindings on each deployment using that environment's actual Worker names:
+
+- `BillingInternal` targets Billing's private credits entrypoint. Set the Worker secret `BILLING_INTERNAL_SECRET` to its authorized service secret. The gateway sends it only through this binding.
+- `ManagedInference` targets the operator's metered text inference service. Its private `POST /quote` accepts the prompt, optional system text and output limit, returning `{amount}` in Billing credit units. `POST /run` accepts the same input and returns `{text,configuredModel?,segments:[{occurredAt,amount}]}` using actual metered credits and millisecond timestamps (up to 16 segments). The service must honor the operation-specific `Idempotency-Key`, including across transport retries, and handle abort signals. Work does not convert tokens to credits. Both operations receive only inference input, with no member credentials or tools.
+
+The per-invocation Durable Object journals retries and cached output. Its alarm reconciles ambiguous hold, settle and release responses using the original Billing body and key, including when the original member has lost access. Reading the output always requires fresh authorization. Missing private bindings refuse managed inference.

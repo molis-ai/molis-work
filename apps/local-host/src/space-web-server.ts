@@ -1,4 +1,7 @@
-import { WebSessions, webBrowserReadAuthenticated, webRequestAuthenticated, webPageToken, webPageScope, withWebSessionRequest, revokeWebSession, renewOnWebSessionUse } from "./web-sessions.js";
+import { WebSessions, webBrowserReadAuthenticated, webRequestAuthenticated, webPageToken, webPageScope, withWebSessionRequest, revokeWebSession, renewOnWebSessionUse, webSurfaceSession } from "./web-sessions.js";
+import { bindTeamAi } from "./team-ai.js";
+import { handleTeamAiHttp } from "./team-ai-http.js";
+import { handleTeamMemoryHttp } from "./team-memory-http.js";
 import { attachHostPresence } from "./host-endpoint.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { awaitWebServerShutdown } from "./web-server-close.js";
@@ -404,12 +407,20 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     if(space.kind!=='local'){
       const current=result;
       let bootstrapping=true;current.finishBootstrap=()=>{bootstrapping=false;};
-      current.releaseAuthority=bindPersonalSpaceAuthority(directory,space.spaceId,()=>{
+      const release=bindPersonalSpaceAuthority(directory,space.spaceId,()=>{
         if(stopping||surfaces.get(space.spaceId)!==current)throw new Error('REPLICA_ACCOUNT_MISMATCH');
         if([...current.users.values()].some(valid=>valid()))return;
         if(bootstrapping&&selected.session!.space==='account'){initialLease!.assertCurrent();return;}
         throw new Error('REPLICA_ACCOUNT_MISMATCH');
       });
+      const releaseAi = space.kind === 'team' && space.teamId && initialLease ? bindTeamAi(directory, {
+        lease: initialLease, teamId: space.teamId, assertCurrent: () => {
+          initialLease.assertCurrent();
+          if (!webSurfaceSession() || stopping || surfaces.get(space.spaceId) !== current ||
+            selectedAccountSpace(initialLease).spaceId !== space.spaceId) throw new ActionError("actions.forbidden", "团队 AI 需要当前发起人的页面授权");
+        },
+      }) : undefined;
+      current.releaseAuthority=()=>{releaseAi?.();release();};
     }
     surfaces.set(space.spaceId,result);
     return result;
@@ -756,6 +767,25 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
         if(account.preparing()){respondAccountPreparation(response,request.method==='GET'&&!url.pathname.startsWith('/api/')&&accountEntry?()=>accountEntry.render(webPageToken(request),request,url,readErrorWord('common.error.account-switching')):undefined);return;}
         if(selected.space.kind!=='local'&&!isAccountReady(selected.space.spaceId))await settleAccount();
         token=tokenFor(selected);
+        if (url.pathname === '/api/team-ai' || url.pathname === '/api/team-memory' || url.pathname.startsWith('/api/team-memory/')) {
+          const page = webSurfaceSession();
+          if (!selected.session || selected.space.kind !== 'team' || !selected.space.teamId || !page || !webRequestAuthenticated(request, token)) {
+            refuseLocalWebRequest(response); return;
+          }
+          if (!authorizeLocalWebRequest(request, response, url, token, mutations)) return;
+          const entry = await surface(selected);
+          const valid = attach(entry, request);
+          const lease = selected.session.auth.accountLease();
+          const authority = {lease, teamId: selected.space.teamId, assertCurrent: () => {
+            page.throwIfAborted();
+            lease.assertCurrent();
+            if (isStopping() || !valid()) throw new ActionError('actions.forbidden', '团队空间已切换');
+          }};
+          authority.assertCurrent();
+          if (url.pathname === '/api/team-ai') await handleTeamAiHttp(request, response, authority, home, entry.home, page);
+          else await handleTeamMemoryHttp(request, response, url, authority);
+          return;
+        }
         if(url.pathname==='/api/spaces'){
           if(!authorizeLocalWebRequest(request,response,url,token,mutations))return;
           if(request.method!=='GET'){sendLocalWebJson(response,405,{error:readErrorWord('common.error.method-not-allowed')});return;}

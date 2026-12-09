@@ -19,7 +19,7 @@ export async function applyMigrations(db){
 }
 
 /** Synthetic upstream + ephemeral D1 only. No Cloudflare credentials or live Auth. */
-export async function cloudFixture(t,{authOrigin='https://auth.example.test',mode='cloud',schema=true,rateLimit=600,imAuth,drainUpload=false,signedAuth,billing,teamAuth,permanentCleanup=true}={}) {
+export async function cloudFixture(t,{authOrigin='https://auth.example.test',mode='cloud',schema=true,rateLimit=600,imAuth,drainUpload=false,signedAuth,billing,teamAuth,permanentCleanup=true,managedAI}={}) {
   const {Miniflare,Response,convertV4MiniflareOptions}=await import(process.env.MOLIS_SYNC_MINIFLARE_MODULE||'miniflare');
   const requests=[];
   const options={modulesRoot:fileURLToPath(new URL('./dist/',import.meta.url)),modules:[{type:'ESModule',path:fileURLToPath(new URL('./dist/index.js',import.meta.url))},{type:'CompiledWasm',path:fileURLToPath(new URL('./dist/index_bg.wasm',import.meta.url))}],compatibilityDate:'2026-09-19',d1Persist:false,r2Persist:false,ratelimits:{SYNC_RATE_LIMIT:{namespace_id:'471982705',simple:{limit:rateLimit,period:60}}},r2Buckets:{FILES:"isolated-blobs"},d1Databases:{DB:'cloud-quota-test'},bindings:{DEPLOYMENT_MODE:mode,AUTH_ORIGIN:authOrigin,BILLING_ORIGIN:'https://billing.example.test',APPLICATION_ID:'work'},outboundService:async request=>{
@@ -47,10 +47,10 @@ export async function cloudFixture(t,{authOrigin='https://auth.example.test',mod
     return Response.json({data:{user:{issuer:new URL(authOrigin).origin,userId:user,displayName:user,email:null},session:{applicationId:user==='wrong-app'?'other':'work'}}});
   }};
   options.modulesRoot = fileURLToPath(new URL('../../', import.meta.url));
-  options.modules.unshift(...['./src/realtime-worker.mjs','../../server/src/realtime/room.mjs','../../server/src/realtime/protocol.mjs'].map(path => ({
+  options.modules.unshift(...['./src/realtime-worker.mjs','../../server/src/realtime/room.mjs','../../server/src/realtime/protocol.mjs','../../server/src/team-ai/gateway.mjs','../../server/src/team-ai/bindings.mjs','../../server/src/team-ai/invocation.mjs'].map(path => ({
     type:'ESModule', path:fileURLToPath(new URL(path, import.meta.url)),
   })));
-  options.durableObjects = {REALTIME_ROOMS:{className:'RealtimeRoom', useSQLite:true}};
+  options.durableObjects = {REALTIME_ROOMS:{className:'RealtimeRoom', useSQLite:true}, TEAM_AI_INVOCATIONS:{className:'TeamAIInvocation', useSQLite:true}};
   options.compatibilityFlags = ['enable_ctx_exports'];
   // When a Worker rejects Content-Length before reading a large upload,
   // workerd can close the local HTTP/1 socket while undici is still writing.
@@ -59,7 +59,7 @@ export async function cloudFixture(t,{authOrigin='https://auth.example.test',mod
   if (drainUpload) options.modules.unshift({
     type:'ESModule', path:fileURLToPath(new URL('./dist/test-upload.js',import.meta.url)),
     contents:`import Worker from '../src/realtime-worker.mjs';
-      export {RealtimeRoom, RealtimeAuthority} from '../src/realtime-worker.mjs';
+      export {RealtimeRoom, RealtimeAuthority, TeamAIInvocation} from '../src/realtime-worker.mjs';
       export default class extends Worker {async fetch(request) {
         const copy = request.clone();
         const [response] = await Promise.all([
@@ -72,6 +72,11 @@ export async function cloudFixture(t,{authOrigin='https://auth.example.test',mod
   if(teamAuth){
     options.bindings.AUTH_INTERNAL_SECRET='fixture-secret';
     options.serviceBindings={AuthInternal: request=>teamAuth.policy(request,Response)};
+  }
+  if (managedAI) {
+    options.bindings.BILLING_INTERNAL_SECRET = "fixture-billing-secret";
+    options.serviceBindings = {...options.serviceBindings,
+      BillingInternal:req => managedAI.billing(req,Response), ManagedInference:req => managedAI.inference(req,Response)};
   }
   if(signedAuth)options.bindings.SYNC_READ_AUTH='signed';
   if(permanentCleanup)options.bindings.SYNC_PERMANENT_CLEANUP='enabled';

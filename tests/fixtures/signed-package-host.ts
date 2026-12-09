@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import type { TestContext } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
+import { ensureStorageSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
 import { createServer, request as httpRequest, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -47,8 +48,9 @@ export function observeSignedPackageLifecycle(t: TestContext) {
  * decision 2026-11-28). Without it the Home has no catalog at all and the Host is built with `membersWithoutCatalog`: every installation is
  * there and no switch-off is remembered, which is enough for a case that never switches one off.
  */
-export async function installedPackageHost(options: { catalog?: boolean } = {}) {
+export async function installedPackageHost(options: { catalog?: boolean; team?: boolean } = {}) {
   const home = await mkdtemp(join(tmpdir(), "signed-package-host-"));
+  if (options.team) ensureStorageSpace(home, teamStorageSpace("https://auth.test", "work", "shared"));
   let databasePath = join(home, "project.sqlite");
   if (options.catalog) {
     const catalog = await openMolisWorkProjectCatalog({ homeDirectory: home });

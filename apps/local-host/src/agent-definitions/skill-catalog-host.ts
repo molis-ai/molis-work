@@ -1,3 +1,5 @@
+import { readStorageSpace } from "@molis-ai/molis-work-storage";
+import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentBodyIn } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { pluginNameWords } from "@molis-ai/molis-work-ui-host";
 import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
@@ -15,6 +17,7 @@ import { PluginPackageStore } from "../plugin-package-store.js";
 import { homeAgentDefinitions } from "./builtin-registrations.js";
 import { skillCatalogProvider } from "./skill-catalog-actions.js";
 import { scopeInstallations, scopeInstallationsFor } from "../scope-installations.js";
+import type { ScopeInstallation } from "../scope-installations.js";
 import { activeSkillScenePlugins, type ActiveSkillScene } from "../memory/memory-plugin-scene.js";
 import { SkillCatalog, type SkillCatalogPorts } from "./skill-catalog.js";
 import type { ProjectPluginHost } from "../project-plugin-ports.js";
@@ -47,7 +50,13 @@ export function skillCatalogProviderFor(home: string, source: ProjectPluginHost,
 export async function activeScopeSkillScenes(source: ProjectPluginHost, projectId: string | null | undefined, locale?: string): Promise<ReadonlyMap<string, ActiveSkillScene>> {
   const open = projectId ? source.host.projects().some(project => project.project_id === projectId) : false;
   const { installations } = await scopeInstallationsFor(source, open ? projectId : null);
-  return activeSkillScenePlugins(installations, locale);
+  const home = source.options.homeDirectory;
+  return activeSkillScenePlugins(home && readStorageSpace(home)?.kind === "team" ? teamProjectSkills(projectId, installations) : installations, locale);
+}
+
+/** D-45. Personal packs installed in every partition retain Home scope. */
+function teamProjectSkills(project: string | null | undefined, installations: ScopeInstallation[]) {
+  return project && project !== PERSONAL_SPACE_PROJECT_ID ? installations.filter(row => row.scope === "project") : [];
 }
 
 export function observedSkillCatalog(home: string, source: ProjectPluginHost, definitions: AgentDefinitions, installations: Awaited<ReturnType<typeof scopeInstallations>>) {
@@ -58,9 +67,13 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
   systemSkillsDirectory?: string): SkillCatalogPorts {
   const packages = new PluginPackageStore(home);
   // The observation catalog is reserved for candidates with a current installation.
-  const systemPacks = () => prepare ? systemSkillPacks(systemSkillsDirectory) : [];
+  const team = readStorageSpace(home)?.kind === "team";
+  const systemPacks = () => prepare && !team ? systemSkillPacks(systemSkillsDirectory) : [];
   const withSkills: SkillCatalogPorts["withSkills"] = async (caller, use, view) => {
-    const { reference, installations } = await list(source, caller);
+    const snapshot = await list(source, caller);
+    const { reference } = snapshot;
+    // D-45 also applies to direct resource reads and explicitly named round skills.
+    const installations = team ? teamProjectSkills(reference?.project_id, snapshot.installations) : snapshot.installations;
     const directory = await source.host.inspectActions(caller, reference, prepare);
     const localKey = localPublisherKeyId(home);
     const activeScenes = activeSkillScenePlugins(installations, caller.locale);

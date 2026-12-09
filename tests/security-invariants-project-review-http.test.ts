@@ -11,7 +11,9 @@ import { TRUSTED_REVIEW_OWNER_INPUT_SCHEMA, type ProjectApprovalRulePage, type P
 import { defineAction } from "@molis-ai/molis-work-plugin-sdk";
 import { projectApprovalRules, projectReviewDecisions } from "@molis-ai/molis-work-service-permissions";
 import { openTestHome } from "./fixtures/test-home.js";
-import { person } from "./fixtures/home-sandbox.js";
+import { fixture as openOfflineHome, person } from "./fixtures/home-sandbox.js";
+import { bindDatabaseSpace, teamStorageSpace } from "@molis-ai/molis-work-storage";
+import { decideProjectReview, readProjectReview, type ProtectedReviewEntry } from "../apps/local-host/dist/project-review-commands.js";
 import { newPublisher, PACKAGE_PLUGIN_ID, signedPackage } from "./fixtures/code-package.js";
 import { servicesCode } from "./fixtures/code-package-services.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
@@ -75,6 +77,59 @@ function notePlugin() {
     present(value?: typeof mapOffer) { mapOffer = value; },
   };
 }
+
+test("T6 two Homes must approve the same frozen note before its original command runs", async t => {
+  const voters = new Map<string, Set<string>>();
+  async function device(user: string) {
+    const plugin = notePlugin();
+    const requirePeople = (minimum_people: number) => plugin.present(offer => ({ ...offer, request: {
+      ...offer.request, approver: { ...offer.request.approver, minimum_people },
+    } }));
+    requirePeople(2);
+    const { host, reference } = await openOfflineHome(t, { pluginFixtures: { project: [plugin.definition] } });
+    const caller = await host.localPersonContext(reference);
+    const owner = host.inspectActionMetadata(caller, reference).find(row => row.capability_id === plugin.apply.definition.capability_id)?.provider;
+    assert.ok(owner?.plugin_install_id);
+    await host.withProject(reference, ({ store }) => {
+      bindDatabaseSpace(store.db, teamStorageSpace("https://auth.test", "work", "tenant"));
+      store.db.prepare("INSERT INTO review_notes VALUES ('note','Shared note',1,NULL)").run();
+    });
+    const entry: ProtectedReviewEntry = { caller, action: { source: "web", conversation_ref: "web:review", message_ref: "web:vote" },
+      assertCurrent() {}, async vote(team, ballot) {
+        assert.equal(team, "tenant");
+        const key = JSON.stringify(ballot);
+        const people = voters.get(key) ?? new Set<string>();
+        voters.set(key, people.add(user));
+        return people.size;
+      } };
+    const read = () => readProjectReview(host, reference, { action: { capability_id: plugin.apply.definition.capability_id,
+      provider_id: owner.provider_id, version: 1 }, request_id: "note" }, entry);
+    const decide = (view: ReviewRequest, controls = entry) => decideProjectReview(host, reference, {
+      reference: view.reference, choice_id: "accept", request_key: "protected-click",
+    }, controls);
+    const accepted = () => host.withProject(reference, ({ store }) =>
+      (store.db.prepare("SELECT accepted FROM review_notes WHERE id='note'").get() as { accepted: string | null }).accepted);
+    return { read, decide, entry, requirePeople, accepted };
+  }
+  const alice = await device("alice"), bob = await device("bob");
+  const first = await alice.read(), second = await bob.read();
+  for (const principal of [{ kind: "assistant" }, { kind: "system" }, { kind: "mcp_client", client_id: "robot" }] as const) {
+    await assert.rejects(alice.decide(first, { ...alice.entry, caller: { ...alice.entry.caller, principal } }), { code: "actions.forbidden" });
+  }
+  await assert.rejects(alice.decide(first, { ...alice.entry, caller: { ...alice.entry.caller, delegated_by: "plugin" } }), { code: "actions.forbidden" });
+  assert.equal(voters.size, 0);
+  for (let i = 0; i < 2; i++) await assert.rejects(alice.decide(first), { code: "actions.conflict", message: /1\/2/ });
+  assert.equal(await alice.accepted(), null);
+  bob.requirePeople(3);
+  await assert.rejects(bob.decide(second), { code: "actions.conflict" });
+  await assert.rejects(bob.decide(await bob.read()), { code: "actions.conflict", message: /1\/3/ });
+  assert.equal(await bob.accepted(), null);
+  bob.requirePeople(2);
+  const result = await bob.decide(second);
+  assert.equal(result.replayed, false);
+  assert.equal(await bob.accepted(), "Shared note");
+  assert.deepEqual((await bob.decide(second)).record, result.record);
+});
 
 test("APR-17/18 S-17 the real Web and management MCP reach one original review in a project without the Goals activation", async t => {
   const fixture = notePlugin(), env = await openTestHome(t, { host: { pluginFixtures: { project: [fixture.definition] } } });

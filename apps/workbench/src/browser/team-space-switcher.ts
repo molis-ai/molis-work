@@ -1,4 +1,6 @@
 import type { StorageSpace, TeamSpaceStatus } from '@molis-ai/molis-work-contracts/platform/storage';
+import { teamAiPanel } from './team-ai.js';
+import { teamMemoryPanel } from './team-memory.js';
 
 interface SpaceView {
   current: StorageSpace;
@@ -64,6 +66,8 @@ export async function openTeamSpaceSwitcher(select: (id: string|null) => Promise
       const list = element('dl', '');
       for (const [key, value] of facts) list.append(element('dt', 'mw-muted', t(key!)), element('dd', '', value));
       body.append(list);
+      if (status.active && status.seatAssigned) body.append(teamAiPanel(controller.signal));
+      body.append(teamMemoryPanel(current, view.teams.find(team => team.space.teamId === current)?.name ?? current, status.readOnly, controller.signal));
       if (status.readOnly) body.append(element('p', 'mw-muted', t('workbench.spaces.read-only')));
       for (const [key, url] of [['workbench.spaces.auth-console', status.authConsoleUrl], ['workbench.spaces.billing-console', status.billingConsoleUrl]] as const) {
         if (!url) continue;

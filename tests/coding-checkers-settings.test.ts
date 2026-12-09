@@ -44,7 +44,7 @@ async function fixture(plugin?: CallerPlugin) {
   };
 }
 
-test("PA-25 the person saves a workspace's checkers from version 1 and changes them against the version read; a stale save keeps the list", { timeout: 60_000 }, async () => {
+test("PA-25 the person saves a workspace's checkers from version 1; stale or omitted expected_version succeeds locally (P1-06)", { timeout: 60_000 }, async () => {
   const f = await fixture();
   try {
     assert.deepEqual(await f.lists(), [{ workspace_id: "app", version: 0, checkers: [] }]);
@@ -52,9 +52,12 @@ test("PA-25 the person saves a workspace's checkers from version 1 and changes t
     assert.deepEqual(first, { workspace_id: "app", version: 1, checkers: [KEPT] }, "the defaults are kept with the list");
     const second = await f.save({ workspace_id: "app", expected_version: 1, checkers: [{ ...NODE, timeout_ms: 5_000 }] });
     assert.equal(second.version, 2);
-    await assert.rejects(f.save({ workspace_id: "app", expected_version: 1, checkers: [] }), code("actions.conflict"));
-    await assert.rejects(f.save({ workspace_id: "app", checkers: [] }), code("actions.input_invalid"));
-    assert.deepEqual(await f.lists(), [second]);
+    // P1-06 (Decision 88): single-user local save succeeds with stale or omitted expected_version (LWW).
+    const third = await f.save({ workspace_id: "app", expected_version: 1, checkers: [] });
+    assert.deepEqual(third, { workspace_id: "app", version: 3, checkers: [] });
+    const fourth = await f.save({ workspace_id: "app", checkers: [NODE] });
+    assert.deepEqual(fourth, { workspace_id: "app", version: 4, checkers: [KEPT] });
+    assert.deepEqual(await f.lists(), [fourth]);
   } finally { await f.close(); }
 });
 
@@ -82,7 +85,7 @@ test("PA-25 a plugin's own route reaching the Host as the plugin is refused, and
   const saved: unknown[] = [];
   const store: AgentWriteCheckerStore = {
     read: async (_project, workspaceId) => ({ workspace_id: workspaceId, version: 0, checkers: [] }),
-    save: async (project, workspaceId, version, checkers) => { saved.push([project, workspaceId, version]); return { workspace_id: workspaceId, version: version + 1, checkers }; },
+    save: async (project, workspaceId, version, checkers) => { saved.push([project, workspaceId, version]); return { workspace_id: workspaceId, version: (version ?? 0) + 1, checkers }; },
   };
   const workspace = { workspace_id: "app", canonical_path: "/tmp/app", realpath_verified: true, display_name: "app" };
   registerAgentHostCapabilities({ register(definition, handler) { handlers.set(definition.capability_id, handler as never); return () => {}; } },

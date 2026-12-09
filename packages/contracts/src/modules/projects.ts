@@ -198,7 +198,7 @@ export type DirectoryTarget =
 export type DirectoryChange =
   | { kind: "add"; workspace_path: string; access?: DirectoryAccess }
   | { kind: "remove"; workspace_id: string }
-  /** The access itself is written to the unified permission service by the Host; the catalog checks the folder and the revision. */
+  /** The access itself is written to the unified permission service by the Host; the catalog checks the folder. */
   | { kind: "set_access"; workspace_id: string; access: DirectoryAccess }
   | { kind: "set_default"; target: DirectoryTarget }
   | { kind: "repair"; workspace_id: string; workspace_path: string }
@@ -232,7 +232,7 @@ export interface ProjectDirectories {
    * folder), reading is off, or the default directory is not the person's yet (confirm it); the last two are undone by `set_instructions` `off: false`.
    */
   instructions: { off: boolean; trusted: boolean; why_not?: "default_output" | "off" | "not_chosen" };
-  /** Where changes commit from, as `expected_revision`. */
+  /** Monotonic observation revision of the project's directories (optional/informational in `expected_revision`). */
   revision: string;
 }
 
@@ -383,9 +383,9 @@ export interface ProjectsQueryApi {
 export interface ProjectsCommandApi {
   addProjectPlugin(input: AddProjectPluginInput): ProjectPluginId[];
   removeProjectPlugin(input: RemoveProjectPluginInput): ProjectPluginMembership;
-  /** Project and actor are supplied by the trusted entry. A stale observation fails with `actions.conflict`. */
+  /** Project and actor are supplied by the trusted entry. Single-user local writes do not block on stale `expected_revision`. */
   setProjectPlugin(projectId: string, actorId: string, input: SetProjectPluginInput): VersionedProjectPluginMembership;
-  /** Every change in one transaction, from the revision the caller read; the personal space is a partition like any project here. */
+  /** Every change in one transaction; the personal space is a partition like any project here. */
   setPartitionPlugins(partitionId: string, actorId: string, input: SetPartitionPluginsInput): VersionedPartitionPluginMembership;
   /**
    * Records (`disabled: true`) or clears the person's 「停用」 of one member of this partition; the actor is supplied by the trusted entry.
@@ -395,7 +395,7 @@ export interface ProjectsCommandApi {
   /** expectedDisplayName is the name observed by the editor, not a fresh server read. */
   renameProject(projectId: string, displayName: string, actorId: string, expectedDisplayName?: string): ProjectRecord;
   addWorkspaceProject(input: AddWorkspaceProjectInput): ProjectWorkspaceDirectoryRecord;
-  /** The person's change to this project's directories (`projects.directories.*`), committed from the revision they read. */
+  /** The person's change to this project's directories (`projects.directories.*`); single-user local writes do not block on stale `expected_revision`. */
   changeDirectories(input: ChangeDirectoriesInput): ProjectDirectories;
 }
 

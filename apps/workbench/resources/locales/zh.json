@@ -9221,6 +9221,9 @@
     "workbench.permission-words.record-evidence": "记录验收依据",
     "workbench.permission-words.read-evidence": "查看验收依据",
     "workbench.permission-words.participate-in-reviews": "发起或更新审查",
-    "workbench.permission-words.read-reviews": "查看审查记录"
+    "workbench.permission-words.read-reviews": "查看审查记录",
+    "workbench.file-handlers.open-in-plugin": "在 {plugin} 打开",
+    "workbench.file-handlers.import-with-plugin": "用 {plugin} 导入",
+    "workbench.file-handlers.export-with-plugin": "用 {plugin} 导出"
   }
 }

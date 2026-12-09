@@ -9066,6 +9066,9 @@
     "workbench.permission-words.record-evidence": "確認根拠を記録する",
     "workbench.permission-words.read-evidence": "確認根拠を読む",
     "workbench.permission-words.participate-in-reviews": "レビューを作成・更新する",
-    "workbench.permission-words.read-reviews": "レビュー記録を読む"
+    "workbench.permission-words.read-reviews": "レビュー記録を読む",
+    "workbench.file-handlers.open-in-plugin": "{plugin}で開く",
+    "workbench.file-handlers.import-with-plugin": "{plugin}で取り込む",
+    "workbench.file-handlers.export-with-plugin": "{plugin}で書き出す"
   }
 }

@@ -9999,6 +9999,9 @@
     "workbench.permission-words.record-evidence": "Record evidence",
     "workbench.permission-words.read-evidence": "Read evidence",
     "workbench.permission-words.participate-in-reviews": "Start or update reviews",
-    "workbench.permission-words.read-reviews": "Read reviews"
+    "workbench.permission-words.read-reviews": "Read reviews",
+    "workbench.file-handlers.open-in-plugin": "Open in {plugin}",
+    "workbench.file-handlers.import-with-plugin": "Import with {plugin}",
+    "workbench.file-handlers.export-with-plugin": "Export with {plugin}"
   }
 }

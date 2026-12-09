@@ -3,6 +3,7 @@ import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent
 import { agentErrors } from "../errors.js";
 import type { PrologueControlPort, PrologueRestoredSession, PrologueRuntimePort } from "./prologue-ports.js";
 import type { RunRecord, SessionRecord } from "./prologue-run-store.js";
+import { emptyRoundFacts, noteRoundEvent, sanitizeInternalIds } from "./announce-guard.js";
 import { applyRunEvent, classifyPrologueStopReason, closeInterruptedPrologueStream, runStreamState } from "./prologue-stream.js";
 
 /** Restore only immutable observations. SDK reads and active execution stay with their existing owners. */
@@ -11,7 +12,7 @@ export function restoredSessionRecords(restored: PrologueRestoredSession, readCa
     ...(restored.recovery ? { recovery: restored.recovery } : {}) };
   const records: RunRecord[] = [];
   for (const saved of restored.runs) {
-    const { state, phase, endedAt } = restorePrologueRun(saved, waiting => readCall?.(saved.ref, waiting));
+    const { state, phase, endedAt } = restorePrologueRun(saved, waiting => readCall?.(saved.ref, waiting), restored.workspace === "business");
     // Replayed records are immutable observations. A new Run continues the
     // same SDK session; old control handles cannot be resurrected.
     const unavailable = (): never => { throw agentErrors.capability_unavailable("历史执行没有活动控制句柄，不能重放停止、回答或继续指令"); };
@@ -29,8 +30,9 @@ export function restoredSessionRecords(restored: PrologueRestoredSession, readCa
 }
 
 /** One interpretation of persisted progress for both the directory and full history. */
-export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number], readCall?: Parameters<typeof closeInterruptedPrologueStream>[1]) {
+export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number], readCall?: Parameters<typeof closeInterruptedPrologueStream>[1], business = false) {
   const state = runStreamState(saved.frozen.model_context?.prompt_includes_cache ?? false, saved);
+  const facts = business ? emptyRoundFacts() : undefined;
   state.turns.push({ turn_id: "user-1", kind: "user", text: saved.task, at: saved.started_at, sequence: 0 });
   let firstPrompt = true;
   let endedAt: string | null = null;
@@ -39,6 +41,7 @@ export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number
       firstPrompt = false;
       if (event.text === saved.task) continue;
     }
+    if (facts) noteRoundEvent(facts, event as { type: string; [key: string]: unknown });
     const atMs = (event as { atMs?: unknown }).atMs;
     const at = typeof atMs === "number" && Number.isFinite(atMs) ? new Date(atMs).toISOString() : null;
     applyRunEvent(state, event, at, readCall);
@@ -69,6 +72,11 @@ export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number
       state.phase = "reconcile-required";
       state.stop_reason = "这轮执行在中断前没有提交完整事件账，已发生的操作需要核对；不会自动重跑。";
       state.stop_category = "outcome-unknown";
+    }
+  }
+  if (facts) {
+    for (const turn of state.turns) {
+      if (turn.kind === "assistant" && turn.text) turn.text = sanitizeInternalIds(turn.text, facts.ids, saved.task).text;
     }
   }
   if (state.phase === "cancelled" && saved.stop_intent === "stopped") {

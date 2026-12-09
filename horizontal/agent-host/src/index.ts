@@ -177,6 +177,8 @@ export interface AgentStartAuthority {
   disposeDispatch?(): void;
   /** Persistent owner fence, synchronous with an approval save or SDK answer. */
   assertBeforeDispatch?(): void;
+  /** Aborted synchronously on caller revocation or plugin disable to stop the live SDK run immediately (`C-09`). */
+  revocationSignal?: AbortSignal;
   /** Told as the round is handed to the runtime, after every check made before the hand-off (`AgentStartExecution.handing`). */
   handing?(): void;
   /** Stable work identity resolved by the protected work owner. The request carries no such authority. */
@@ -272,10 +274,16 @@ export interface AgentStartAuthority {
 const MAX_TEXT_MATERIAL_TITLE_CHARS = 2_000;
 
 /**
- * Fit a resolved instruction prompt + material payload within `agentTextMaterialContent`'s strict
- * 2,000-char title and 20,000-char total budget so long user overrides in Settings never crash a round.
+ * Fit a resolved instruction prompt + material payload within the material character budget
+ * (`maxChars`, defaulting to `AGENT_TEXT_MATERIAL_CHARS`) without silent truncation: whenever
+ * catalog items or text must be cut to fit, append an explicit `[omitted: ...]` notice so the
+ * model knows what was omitted (ai-07 / P1-10).
  */
-function fitInstructionMaterialText(material: AgentTextMaterial, resolvedBody: string): { title: string; text: string } {
+export function fitInstructionMaterialText(
+  material: AgentTextMaterial,
+  resolvedBody: string,
+  maxChars = AGENT_TEXT_MATERIAL_CHARS,
+): { title: string; text: string; omitted_items?: number; omitted_chars?: number } {
   const trimmed = resolvedBody.trim();
   const nl = trimmed.indexOf("\n");
   const firstLine = nl > 0 ? trimmed.slice(0, nl).trim() : "";
@@ -288,52 +296,90 @@ function fitInstructionMaterialText(material: AgentTextMaterial, resolvedBody: s
       ? { title, artifact_id: material.source_artifact_id, version: material.source_version }
       : { title, material_id: material.material_id },
   ).length;
-  const maxText = Math.max(0, AGENT_TEXT_MATERIAL_CHARS - headerLength - 2);
+  const maxText = Math.max(0, maxChars - headerLength - 2);
   let payload = material.text;
-  const combinedLength = () => (instructions && payload ? instructions.length + 2 + payload.length : instructions.length + payload.length);
-  if (combinedLength() > maxText) {
-    // When payload is a JSON array (e.g. Coding's auto-skill catalog), drop trailing items cleanly before touching instructions.
+  let omittedItems = 0;
+  let omittedChars = 0;
+  let cutNotice = "";
+  const joinParts = () => [instructions, cutNotice, payload].filter(part => part.length > 0).join("\n\n");
+  if (joinParts().length > maxText) {
+    // When payload is a JSON array (e.g. Coding's auto-skill catalog), trim trailing items cleanly and record exact omitted count.
     if (payload.startsWith("[")) {
       try {
         const parsed: unknown = JSON.parse(payload);
         if (Array.isArray(parsed)) {
-          const availableForPayload = maxText - instructions.length - (instructions ? 2 : 0);
+          const noticeFor = (omitted: number) =>
+            omitted > 0 ? `[omitted: ${omitted} of ${parsed.length} catalog entries were cut to fit the ${maxChars}-char context budget]` : "";
+          const worstNotice = noticeFor(parsed.length);
+          const reservedForInstructionsAndNotice = (instructions ? instructions.length + 2 : 0) + (worstNotice ? worstNotice.length + 2 : 0);
+          const availableForPayload = maxText - reservedForInstructionsAndNotice;
           if (availableForPayload >= 2) {
             const kept: unknown[] = [];
             for (const item of parsed) {
               const candidate = JSON.stringify([...kept, item]);
-              if (candidate.length > availableForPayload) break;
+              const nextNotice = noticeFor(parsed.length - (kept.length + 1));
+              const projected = (instructions ? instructions.length + 2 : 0) + (nextNotice ? nextNotice.length + 2 : 0) + candidate.length;
+              if (projected > maxText) break;
               kept.push(item);
             }
+            omittedItems = parsed.length - kept.length;
+            cutNotice = noticeFor(omittedItems);
             payload = JSON.stringify(kept);
           } else {
-            // Very long user override: keep at least the first catalog entry when it fits, trimming excess override tail.
+            // Very long user override: keep at least the first catalog entry when it fits, noting both trimmed instructions and omitted entries.
             const minimal = parsed.length > 0 ? JSON.stringify([parsed[0]]) : "[]";
-            if (minimal.length + 2 < maxText) {
-              instructions = instructions.slice(0, maxText - minimal.length - 2).trimEnd();
+            omittedItems = Math.max(0, parsed.length - (parsed.length > 0 ? 1 : 0));
+            const baseNotice = `[omitted: instructions truncated and ${omittedItems} of ${parsed.length} catalog entries cut to fit the ${maxChars}-char context budget]`;
+            const overhead = baseNotice.length + 4 + minimal.length;
+            if (overhead < maxText) {
+              const keepInstr = maxText - overhead;
+              omittedChars = Math.max(0, instructions.length - keepInstr);
+              instructions = instructions.slice(0, keepInstr).trimEnd();
+              cutNotice = baseNotice;
               payload = minimal;
             } else {
-              instructions = instructions.slice(0, maxText).trimEnd();
+              const plainNotice = `[omitted: ${instructions.length} instruction chars and ${parsed.length} catalog entries cut to fit context budget]`;
+              const keepInstr = Math.max(0, maxText - plainNotice.length - 2);
+              omittedChars = Math.max(0, instructions.length - keepInstr);
+              omittedItems = parsed.length;
+              instructions = instructions.slice(0, keepInstr).trimEnd();
+              cutNotice = plainNotice.slice(0, Math.max(0, maxText - instructions.length - (instructions ? 2 : 0)));
               payload = "";
             }
           }
         }
       } catch {
-        // Non-JSON payload falls through to plain truncation below.
+        // Non-JSON payload falls through to explicit truncation below.
       }
     }
-    if (combinedLength() > maxText) {
-      if (instructions.length >= maxText) {
-        instructions = instructions.slice(0, maxText).trimEnd();
+    if (joinParts().length > maxText) {
+      const rawInstructions = instructions;
+      const rawPayload = payload;
+      const totalBefore = rawInstructions.length + rawPayload.length;
+      const noticeTemplate = (cut: number) => `[omitted: ${cut} characters were cut to fit the ${maxChars}-char context budget]`;
+      const reserve = noticeTemplate(totalBefore).length + 2;
+      const budgetForBody = Math.max(0, maxText - reserve);
+      if (rawInstructions.length >= budgetForBody) {
+        instructions = rawInstructions.slice(0, budgetForBody).trimEnd();
         payload = "";
       } else {
-        const remaining = maxText - instructions.length - (instructions ? 2 : 0);
-        payload = remaining > 0 ? payload.slice(0, remaining) : "";
+        const remaining = budgetForBody - rawInstructions.length - (rawInstructions ? 2 : 0);
+        payload = remaining > 0 ? rawPayload.slice(0, remaining) : "";
+      }
+      omittedChars = Math.max(1, totalBefore - instructions.length - payload.length);
+      cutNotice = noticeTemplate(omittedChars);
+      if (joinParts().length > maxText) {
+        cutNotice = cutNotice.slice(0, Math.max(0, maxText - instructions.length - payload.length - 4));
       }
     }
   }
-  const combined = [instructions, payload].filter(part => part.length > 0).join("\n\n");
-  return { title, text: combined };
+  const combined = joinParts();
+  return {
+    title,
+    text: combined,
+    ...(omittedItems > 0 ? { omitted_items: omittedItems } : {}),
+    ...(omittedChars > 0 ? { omitted_chars: omittedChars } : {}),
+  };
 }
 
 /** Looks up the text a registered prompt runs with now. Returns the prompt unchanged when the person has not edited it. */
@@ -557,7 +603,7 @@ export class AgentHost implements AgentHostApi {
         ...(compaction ? { compaction } : {}), ...(endingReview ? { ending_review: { prompt: endingReview } } : {}),
         host_tools: hostTools,
       },
-    }, { beforeStart, assertBeforeStart, beforeDispatch, assertBeforeDispatch, disposeDispatch, ...(authority.handing ? { handing: authority.handing } : {}),
+    }, { beforeStart, assertBeforeStart, beforeDispatch, assertBeforeDispatch, disposeDispatch, ...(authority.revocationSignal ? { revocationSignal: authority.revocationSignal } : {}), ...(authority.handing ? { handing: authority.handing } : {}),
       ...(workspace === "business" && subagents?.length ? { subagentGateway: subagentExecution(authority, runtimeId,
         { role_id: role.role_id, execution, host_tools: hostTools, character }, request).subagentGateway } : {}),
       ...(delegation ? { delegation: structuredClone(delegation) } : {}),

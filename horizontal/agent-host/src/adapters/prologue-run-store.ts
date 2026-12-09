@@ -38,6 +38,8 @@ export interface RunRecord {
   observedEndAt?: string;
   /** Streamed text waiting to reach the listeners: deltas are handed on at most once per `STREAM_NOTIFY_MS`. */
   notifyTimer?: ReturnType<typeof setTimeout>;
+  /** Inline internal-ID sanitizer for live person-facing business replies (`D-61` / `D18`). */
+  sanitizeReply?: (text: string) => string;
   memory_context?: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "consumer" | "usage"> & Partial<Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "class_restrictions" | "current_scene">>;
 }
 
@@ -219,6 +221,9 @@ export class PrologueRunStore {
       if (observe) this.#requests.set(ref.run_id, observe.request);
     } catch { /* No recorder for this round: it runs unrecorded, never held back by the records. */ }
     let initialPromptPending = true;
+    const sanitize = ports.sanitizeReply ? (text: string) => ports.sanitizeReply!(ref.run_id, ref.session_id, text) : undefined;
+    record.sanitizeReply = sanitize;
+    let sanitizedTurns = record.state.turns.length;
     const unsubscribeEvents = run.subscribe((event) => {
       // The Host already displays the submitted task before SDK replay starts.
       if (event.type === "prompt" && event.role === "user" && event.source === undefined && event.steerId === undefined && event.carried === undefined && event.injection === undefined && initialPromptPending) {
@@ -227,6 +232,13 @@ export class PrologueRunStore {
       }
       const at = this.now().toISOString();
       if (!applyRunEvent(record.state, event, at, waiting => this.#runtime.unexecutedApprovalCall?.(ref, waiting))) return;
+      if (sanitize && record.state.turns.length > sanitizedTurns) {
+        for (let i = sanitizedTurns; i < record.state.turns.length; i += 1) {
+          const turn = record.state.turns[i]!;
+          if (turn.kind === "assistant" && turn.text) turn.text = sanitize(turn.text);
+        }
+        sanitizedTurns = record.state.turns.length;
+      }
       try { observe?.event(event); } catch { /* A record that cannot be made never stops or slows the round it describes. */ }
       // A held ending reads as what was wrong with it; one that ended still only announcing says nothing was done.
       if (event.type === "model-response-repair" && event.reason === "stop-held") {
@@ -321,7 +333,7 @@ export class PrologueRunStore {
       turns: [...record.state.turns, ...(record.state.streaming === "" ? [] : [{
         turn_id: `assistant-${record.state.turns.length + 1}`,
         kind: "assistant" as const,
-        text: record.state.streaming,
+        text: record.sanitizeReply ? record.sanitizeReply(record.state.streaming) : record.state.streaming,
         at: record.state.streaming_at,
         sequence: record.state.streaming_sequence,
       }])],

@@ -297,6 +297,40 @@ test("BSH-08 the side panel's folder source is the platform's: every project fol
     (error: unknown) => error instanceof ActionError && error.code === "actions.subject_unavailable");
 });
 
+test("sweep-02 P1-10: side panel file entries paginate past 2,000 files and >8 directory levels without silently dropping tail files", { timeout: 60_000 }, async t => {
+  const m = await materialsHome(t);
+  const bulk = await realpath(await mkdtemp(join(tmpdir(), "materials-bulk-")));
+  t.after(() => rm(bulk, { recursive: true, force: true }));
+  // Create 2,050 files across subdirectories plus one file 10 directory levels deep.
+  for (let dir = 0; dir < 21; dir++) {
+    const sub = join(bulk, `g${String(dir).padStart(2, "0")}`);
+    await mkdir(sub);
+    const count = dir < 20 ? 100 : 50;
+    await Promise.all(Array.from({ length: count }, (_, idx) => writeFile(join(sub, `f${String(idx).padStart(3, "0")}.txt`), "x")));
+  }
+  const deepDir = join(bulk, "d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8", "d9", "d10");
+  await mkdir(deepDir, { recursive: true });
+  await writeFile(join(deepDir, "deepest.txt"), "deep");
+
+  const settings = `/projects/${m.project.project_id}/api/project-settings/directories`;
+  const { revision } = await m.f.web.get<ProjectDirectories>(settings);
+  await m.f.web.post<ProjectDirectories>(settings, { change: "add", input: { workspace_path: bulk, expected_revision: revision } });
+
+  const collected: string[] = [];
+  let cursor: string | null = null;
+  let pages = 0;
+  do {
+    const page: FileEntriesPage = await m.call<FileEntriesPage>(materialsFileSource.entries, { cursor, limit: 500 });
+    collected.push(...page.entries.map(entry => [...entry.folder.slice(1), entry.title].join("/")));
+    cursor = page.next_cursor;
+    pages++;
+  } while (cursor !== null && pages < 20);
+  assert.equal(cursor, null, "pagination reached the real end");
+  assert.ok(collected.length >= 2051, `expected >= 2051 listed files, got ${collected.length}`);
+  assert.ok(collected.includes("g20/f049.txt"), "final file past the retired 2,000-file cap is returned");
+  assert.ok(collected.includes("d1/d2/d3/d4/d5/d6/d7/d8/d9/d10/deepest.txt"), "file 10 levels deep past retired 8-level cap is returned");
+});
+
 test("BSH-08 the side panel's reader reaches the materials service as the person: open, read, quote, position; a write without the page's token is refused", { timeout: 60_000 }, async t => {
   const m = await materialsHome(t);
   const prefix = `/projects/${m.project.project_id}/api/materials`;

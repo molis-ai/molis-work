@@ -7,7 +7,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { readMaterialWebsite } from "../apps/local-host/dist/material-web.js";
+import { readMaterialLocalPage } from "@molis-ai/molis-work-app-local-host";
 import {
   isShelfFailure,
   defaultPanelKeys,
@@ -191,7 +191,7 @@ test("a link is shelved as a captured page, and a dead link still lands with its
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address() as AddressInfo;
-    const store = openTestShelfStore(home, { readWebsite: readMaterialWebsite });
+    const store = openTestShelfStore(home, { readWebsite: readMaterialLocalPage });
     try {
       const page = await store.admitText(`http://127.0.0.1:${address.port}/page`);
       assert.equal(page.kind, "website");

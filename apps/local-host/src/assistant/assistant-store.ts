@@ -10,7 +10,7 @@ import type { AssistantThreadRound } from "./assistant-thread-types.js";
 import { randomUUID } from "node:crypto";
 import { assistantErrors } from "./assistant-errors.js";
 import { AssistantFollowUpRecords } from "./assistant-followups.js";
-import { applySqliteBaseline, openHomeBlockDatabase, registerHomeTables, withHomeDatabase, type HomeStoreDeclaration } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, openHomeBlockDatabase, registerHomeTables, withHomeDatabase } from "@molis-ai/molis-work-storage";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-ledger";
 import { AssistantRelations } from "./assistant-relations.js";
@@ -490,9 +490,6 @@ export class AssistantStore {
     this.db.close();
   }
 }
-
-/** This store in the Home's store registry (W4-11). */
-export const ASSISTANT_HOME_STORE: HomeStoreDeclaration = { path: ASSISTANT_STORE_NAME, library: { baseline: ASSISTANT_STORE_BASELINE } };
 
 export interface SharedAssistantStore {
   (): AssistantStore;

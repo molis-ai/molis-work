@@ -71,6 +71,11 @@ export function createNodeCoordination(runtime: Runtime, index: SessionIndexStor
       return [...new Set(seen.overlaps.map(overlap => overlap.conversation.session_id))];
     },
     async load(sessionId) { await index.read(sessionId).catch(() => undefined); },
+    assertAuthority(runId) {
+      const active = state.activeRuns.get(runId);
+      if (active) active.assertAuthority();
+      else if (state.sessionRuns.has(runId)) throw new Error("原轮次已结束，不能继续发送会话消息");
+    },
   });
   /** The project's waits and continuations, and background commands (the SDK hands a wait that is over to a live round). */
   const waitsPort = createPrologueWaits(runtime, {

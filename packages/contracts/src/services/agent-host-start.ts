@@ -29,6 +29,8 @@ export interface AgentStartExecution extends ActionCallOrigin {
   assertSubagent?(role: Pick<AgentFrozenSubagentRole, "role_id" | "execution" | "host_tools">): void;
   /** Same owner check at the final write/answer boundary; must outlive the start invocation. */
   assertBeforeDispatch?(): void;
+  /** Aborted synchronously on caller revocation or plugin disable to stop the live SDK run immediately (`C-09`). */
+  revocationSignal?: AbortSignal;
   /**
    * Called once, synchronously, as the round is handed to the runtime: every check the Host makes before handing it over (model,
    * pictures, role, session, the guards above) has passed. Not called means the round was not taken in; called means it may have

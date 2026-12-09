@@ -119,3 +119,6 @@ export { SYNC_SETTINGS_CLIENT_SCRIPT } from './settings-sync.js';
 
 export { replaceHomeSlice } from "./browser/home-slice.js";
 export { matchFileHandlers, dispatchFileHandler } from "./file-handlers.js";
+export { TAB_WORKSPACE_FACTORY_SCRIPT } from "./scripts/client/tab-workspace.js";
+export { PLUGIN_WORKBENCH_FACTORY_SCRIPT } from "./scripts/client/plugin-workbench.js";
+export { SIDE_FILES_FACTORY_SCRIPT, renderSideFiles } from "./side-panel-files.js";

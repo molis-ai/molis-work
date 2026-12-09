@@ -44,7 +44,7 @@ function fixture() {
     definitions: ARTIFACT_ACTIONS,
     // The reading text each producer keeps under its own keys is its Manifest's `searchable_fields` (M12), as the Host passes it.
     handlers: createArtifactActionHandlers({ projectId, artifacts: port, ledger: ledger.query, importSources: () => ({}),
-      searchableFields: typeId => declarations.get(typeId)?.searchable_fields,
+      searchableFields: typeId => [...declarations.values()].find(item => item.artifact_type_id === typeId)?.searchable_fields,
       importDocument: async () => { throw new Error("read-only fixture"); }, openProjectReference: async () => { throw new Error("must not fetch a file"); } }),
   });
   const publish = (artifactId: string, title: string, artifactTypeId: string, payload: unknown) => artifacts.commands.registerVersion({

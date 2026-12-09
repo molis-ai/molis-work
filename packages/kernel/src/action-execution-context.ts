@@ -85,9 +85,10 @@ export function actionExecutionContext(context: ActionCallContext, reference: Ex
       if (background) for (const saved of snapshots) await effect?.(retainedContext, saved.reference);
       check();
     };
+    const signal = inherited ? inherited.signal : context.signal;
     return Object.assign(guard, {
       assertCurrent: check,
-      ...(inherited?.signal ? { signal: inherited.signal } : {}),
+      ...(signal ? { signal } : {}),
       ...(inherited?.dispose ? { dispose: inherited.dispose } : {}),
     });
   };

@@ -17,6 +17,8 @@ export interface ResolvedEvidence {
   readonly by_rule: number;
   /** A key could not be had: the content is `missing: not_obtained`. */
   readonly unavailable: number;
+  /** Exact stored bytes added to `evidence_blobs` for newly inserted snapshots in this call. */
+  readonly stored_blob_bytes: number;
 }
 
 /**
@@ -26,7 +28,7 @@ export interface ResolvedEvidence {
  */
 export function resolveEvidence(db: DatabaseSync, keys: ObservationKeys, pending: readonly PendingEvidence[], storedAt: string): ResolvedEvidence {
   const evidence: ObservationEvidence[] = [], kept: string[] = [], digests: string[] = [];
-  let truncated = 0, redacted = 0, byRule = 0, unavailable = 0;
+  let truncated = 0, redacted = 0, byRule = 0, unavailable = 0, storedBlobBytes = 0;
   const exists = db.prepare("SELECT 1 FROM evidence_blobs WHERE digest = ?");
   const insert = db.prepare("INSERT OR IGNORE INTO evidence_blobs (digest, bytes, media_type, body, stored_at) VALUES (?, ?, ?, ?, ?)");
   for (const item of pending) {
@@ -55,11 +57,12 @@ export function resolveEvidence(db: DatabaseSync, keys: ObservationKeys, pending
       try { body = keys.seal(gzipSync(Buffer.from(text, "utf8")), digest); }
       catch { unavailable++; evidence.push({ role: item.role, ref: { kind: "missing", reason: "not_obtained" } }); continue; }
       insert.run(digest, bytes, item.content.media_type, body, storedAt);
+      storedBlobBytes += 32 + Buffer.byteLength(digest, "utf8") + body.byteLength;
     }
     kept.push(digest);
     evidence.push({ role: item.role, ref: { kind: "snapshot", digest, bytes, media_type: item.content.media_type, ...(wasRedacted ? { redacted: true as const } : {}) } });
   }
-  return { evidence, kept, digests, truncated, redacted, by_rule: byRule, unavailable };
+  return { evidence, kept, digests, truncated, redacted, by_rule: byRule, unavailable, stored_blob_bytes: storedBlobBytes };
 }
 
 /** A kept snapshot's text, opened with the Home's key; undefined when there is none under this digest. */

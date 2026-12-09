@@ -20,7 +20,7 @@
     "images.background.generating": "Generating with {model}",
     "images.background.open": "Open images",
     "images.background.stop-summary": "Stop waiting on this computer; the provider may still generate or charge",
-    "images.capability-library.images-jobs-start-v1.title": "Generate image",
+    "images.capability-library.images-jobs-start.title": "Generate image",
     "images.compose.before-action": "Before generating",
     "images.compose.cost": "Generating an image calls the selected provider, which may charge for usage.",
     "images.compose.example": "For example: A desk at dawn, coffee and an open book, sunlight from the left, film photography, warm tones.",

@@ -1,6 +1,7 @@
 import type { ArtifactConsumerType } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { intakeMaterial, isArtifactLinkSubjectsAction, isArtifactReferrersAction, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ARTIFACTS_HOST_PRODUCER, type ArtifactLinkKinds } from "@molis-ai/molis-work-module-artifacts";
+import { ARTIFACTS_HOST_PRODUCER, artifactLinkKindKey, type ArtifactLinkKind, type ArtifactLinkKinds } from "@molis-ai/molis-work-module-artifacts";
+export { artifactLinkKindKey };
 import type { ArtifactFileDeclaration, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { resolveActionProviderId, type PluginRuntime, type PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { shippedParts } from "./plugin-registry.js";
@@ -9,8 +10,9 @@ import { shippedParts } from "./plugin-registry.js";
 // specs/archive/repository-anti-corruption/privileges.md; slices/ac-artifacts.md §3.3). It lives in the Host with the other platform
 // registrations (`plugin-registry.ts`); the workbench draws from what the Host hands it and exports none of it.
 
-/** A visible 成果 type as its owner declares it (specs/artifact-positioning A4). */
+/** A visible 成果 type as its declaring producer defines it (specs/artifact-positioning A4; scoped by `(plugin_uuid, artifact_type_id)` per S-82). */
 export interface ArtifactTypeDeclaration {
+  readonly artifact_type_id: string;
   readonly title: string;
   readonly plugin_id: string;
   readonly plugin_title: string;
@@ -24,6 +26,11 @@ export interface ArtifactTypeDeclaration {
   readonly compare: ActionDefinition | null;
   /** Payload keys the owner declares as reading text, for system search (M12). */
   readonly searchable_fields?: readonly string[];
+}
+
+/** Composite map key scoping a declared 成果 type to its declaring plugin (`(plugin_uuid, artifact_type_id)`). */
+export function artifactTypeDeclarationKey(pluginId: string, artifactTypeId: string): string {
+  return `${pluginId}\u0000${artifactTypeId}`;
 }
 
 /** A plugin that can start new work from a 成果 type (「从这一版继续」, A4b), whether it owns the type or only reads it. */
@@ -194,13 +201,13 @@ export function artifactLinkSubjectActions(sources: readonly ArtifactProducerSou
   }));
 }
 
-/** Each declared 成果 type: display name, preview and pin actions and owner. */
+/** Each declared 成果 type, keyed by `artifactTypeDeclarationKey(plugin_uuid, artifact_type_id)`: display name, preview and pin actions, and producer. */
 export function artifactTypeDeclarations(sources: readonly ArtifactProducerSource[] = artifactProducerSources()): ReadonlyMap<string, ArtifactTypeDeclaration> {
   const declarations = new Map<string, ArtifactTypeDeclaration>();
   for (const source of sources) for (const type of source.artifacts.produces) {
     if (!type.title) continue;
     const action = (declared?: { capability_id: string }) => declared ? source.actions.find(item => item.capability_id === declared.capability_id) ?? null : null;
-    declarations.set(type.artifact_type_id, { title: type.title, plugin_id: source.plugin_id, plugin_title: source.name,
+    declarations.set(artifactTypeDeclarationKey(source.plugin_id, type.artifact_type_id), { artifact_type_id: type.artifact_type_id, title: type.title, plugin_id: source.plugin_id, plugin_title: source.name,
       surface: source.surface, preview: action(type.preview), pin: action(type.pin), compare: action(type.compare),
       ...(type.searchable_fields ? { searchable_fields: type.searchable_fields } : {}) });
   }
@@ -238,25 +245,15 @@ export function declaredArtifactTypes(sources: readonly ArtifactProducerSource[]
 }
 
 /**
- * The kinds of ledger edge Plugins declare from their objects to a 成果 version (`artifacts.links`), by kind; the 成果库 reads links
- * with this and names no kind itself. A kind has one owner: where two producers declare it, the first stays and `linkKindProblems`
- * names the other.
+ * The kinds of ledger edge Plugins declare from their objects to a 成果 version (`artifacts.links`), keyed by
+ * `artifactLinkKindKey(plugin_uuid, kind)` (User 2026-12-08 S-82 ruling, Decision 70); the 成果库 reads links
+ * with this and names no kind itself, attributing every edge strictly to the plugin that declared `(plugin_uuid, kind)`.
  */
 export function artifactLinkKinds(sources: readonly ArtifactProducerSource[] = artifactProducerSources()): ArtifactLinkKinds {
-  const kinds = new Map<string, { surface: string; plugin_id: string; plugin_title: string; role: "input" | "output"; proposal: boolean }>();
+  const kinds = new Map<string, ArtifactLinkKind>();
   for (const source of sources) for (const link of source.artifacts.links ?? []) {
-    if (!kinds.has(link.kind)) kinds.set(link.kind, { surface: source.surface, plugin_id: source.plugin_id, plugin_title: source.name, role: link.role, proposal: link.proposal === true });
+    const key = artifactLinkKindKey(source.plugin_id, link.kind);
+    if (!kinds.has(key)) kinds.set(key, { surface: source.surface, plugin_id: source.plugin_id, plugin_title: source.name, kind: link.kind, role: link.role, proposal: link.proposal === true });
   }
   return kinds;
-}
-
-/** What stops the producers' link kinds from being one table: a kind declared by more than one Plugin (S-70.3). */
-export function linkKindProblems(sources: readonly ArtifactProducerSource[]): string[] {
-  const owners = new Map<string, string>(), problems: string[] = [];
-  for (const source of sources) for (const link of source.artifacts.links ?? []) {
-    const owner = owners.get(link.kind);
-    if (owner === undefined) owners.set(link.kind, source.plugin_id);
-    else if (owner !== source.plugin_id) problems.push(`链接种类 ${link.kind} 已由 ${owner} 声明，${source.plugin_id} 不能再声明`);
-  }
-  return problems;
 }

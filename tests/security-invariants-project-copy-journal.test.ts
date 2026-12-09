@@ -96,3 +96,33 @@ test('copy journal cached handles refuse a directory replaced by a symlink befor
  const f=fixture(t),journal=f.journal(),directory=join(f.targetHome,'placement'),moved=join(f.targetHome,'placement-held'),filename=join(directory,'project-copies.json'),raw=JSON.stringify({format:1,spaceId:f.target.spaceId,operations:{}});
  writeFileSync(filename,raw);renameSync(directory,moved);symlinkSync(moved,directory);assert.throws(()=>journal.get('any'),{code:'host.copy_space_refused'});assert.equal(readFileSync(join(moved,'project-copies.json'),'utf8'),raw);
 });
+
+test('host-09 P1-10: copy journal rolls completed receipts so copy #1001 succeeds while preserving in-flight receipts',t=>{
+ const f=fixture(t);
+ let stored:string|null=null;
+ const journal=createProjectCopyJournal({
+  read:()=>stored,
+  compareAndSet(expected,value){if(stored!==expected)return false;stored=value;return true;},
+ },f.target.spaceId,f.check);
+ const makePlan=(index:number):ProjectCopyPlan=>({
+  operationId:`op-${index}`,
+  sourceSpaceId:f.local.spaceId,
+  targetSpaceId:f.target.spaceId,
+  fingerprint:'a'.repeat(64),
+  projects:[{sourceId:`src-${index}`,targetId:`dst-${index}`,title:`Copy ${index}`}],
+  assets:[],
+ });
+ // Keep one in-flight receipt from the beginning and verify rolling completed receipts never drops it.
+ const inFlight=journal.reserve(makePlan(0));
+ assert.equal(inFlight.state,'copying');
+ for(let index=1;index<=1001;index++){
+  const plan=makePlan(index);
+  const receipt=journal.reserve(plan);
+  const started=journal.start(plan.operationId,receipt.planHash);
+  journal.published(plan.operationId,started.attempt,plan.projects[0]!.targetId);
+  const done=journal.complete(plan.operationId,started.attempt);
+  assert.equal(done.state,'complete');
+ }
+ assert.equal(journal.get('op-0')?.state,'copying','in-flight receipt survives rolling cleanup');
+ assert.equal(journal.get('op-1001')?.state,'complete','copy #1001 completed cleanly without a 1000-receipt refusal');
+});

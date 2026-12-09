@@ -3,8 +3,8 @@ import test, { type TestContext } from "node:test";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { SCHEDULE_JOBS_SCHEMA_SQL as SCHEDULER_SCHEMA_SQL } from "@molis-ai/molis-work-plugin-schedule";
 import {
-  bindScheduleConversationJob, createScheduleActionPorts, createScheduleConversationTask, createScheduleReminderManagement, getScheduleConversationTask, getScheduledOperation, saveScheduledOperation, createScheduleReminders, decideMissedRun, deliverScheduleReminder, getScheduleReminder,
-  endExpiredOnce, noteMissedWakeup, registerConversationJob, rescheduleEnabledConversationTasks, scheduleRunsOverview, SCHEDULE_PLUGIN_ID, SCHEDULE_DATABASE, SCHEDULE_REMINDER_WAKEUP,
+  bindScheduleConversationJob, createScheduleActionPorts, createScheduleConversationTask, createScheduleReminderManagement, getScheduleConversationTask, createScheduleReminders, decideMissedRun, deliverScheduleReminder, getScheduleReminder,
+  noteMissedWakeup, registerConversationJob, rescheduleEnabledConversationTasks, scheduleRunsOverview, SCHEDULE_PLUGIN_ID, SCHEDULE_DATABASE, SCHEDULE_REMINDER_WAKEUP,
   REMINDERS_PER_INSTALLATION, SCHEDULE_TASK_WAKEUP_CAPABILITY, syncScheduleRunRows, writeScheduleRunRows,
 } from "@molis-ai/molis-work-plugin-schedule";
 import { overviewRows } from "@molis-ai/molis-work-plugin-sdk";
@@ -53,10 +53,8 @@ function harness(t: TestContext) {
   const decide = (run_id: string, decision: "run_now" | "skip") => db.transaction(() => decideMissedRun(db, schedule, { run_id, decision }, new Date(clock.now))).immediate();
   const overview = (hours = 48, expiredAfter: string | null = null) => scheduleRunsOverview(db, schedule.list(), projectId,
     { now: new Date(clock.now).toISOString(), upcoming_until: new Date(clock.now + hours * 3_600_000).toISOString(), expired_after: expiredAfter });
-  const missedRows = () => db.prepare("SELECT run_id, kind, title, due_at, decision FROM schedule_missed_runs ORDER BY due_at").all() as Array<{ run_id: string; kind: string; title: string; due_at: string; decision: string | null }>;
-  /** Schedule's reconcile round, which runs every few seconds while the project is open (and first thing after a start). */
-  const reconcile = () => db.transaction(() => endExpiredOnce(db, clock.now)).immediate();
-  return { db, clock, schedule, reminders, management, ports, listed, delivered, rounds, decide, overview, missedRows, reconcile,
+  const missedRows = () => db.prepare("SELECT run_id, kind, title, due_at, decision FROM schedule_missed_runs ORDER BY due_at").all() as Array<{ run_id: string; kind: string; title: string; due_at: string; decision: string }>;
+  return { db, clock, schedule, reminders, management, ports, listed, delivered, rounds, decide, overview, missedRows,
     remind: (text: string, repeat: "none" | "daily" = "none", when = at) => reminders.add(identity, { at: when, text, repeat }).reminderId,
     task: (title: string) => {
       const created = createScheduleConversationTask(db, { title, instructions: "看一眼", hour: 9, minute: 0, notify_important: false }, () => new Date(clock.now));
@@ -142,7 +140,6 @@ test("a skipped reminder stays on the list and can be set for a new time; later 
   const skippedAt = getScheduleReminder(h.db, once)?.skippedAt;
   assert.ok(skippedAt, "marked skipped immediately on miss");
   h.clock.now += DAY;
-  assert.equal(h.reconcile(), false, "a later round changes nothing and says so, so the page is not read again and again");
   assert.equal(getScheduleReminder(h.db, once)?.skippedAt, skippedAt);
   const jobId = getScheduleReminder(h.db, once)!.jobId;
 
@@ -259,25 +256,13 @@ test("a daily task whose run passed while the computer was off still shows its n
   assert.equal(written.filter(row => row.missed_at !== undefined).length, 0, "no pending missed runs written to overview");
 });
 
-test("12-06 §5.3 endExpiredOnce settles any legacy undecided one-time operation only while it is still set for the missed time and on", async t => {
-  const h = harness(t), due = at, later = new Date(Date.parse(at) + 10 * DAY).toISOString();
-  const operation = (id: string, when: string, state: "enabled" | "paused") => {
-    saveScheduledOperation(h.db, { id, projectId, pluginId: "0a426dc1-9fec-464d-9b47-9304d80c96ab", installationId: "installed", pluginTitle: "测试",
-      operationId: "tidy", operationTitle: "整理", input: {}, inbox: false, link: "/o", jobId: `job-${id}`, jobOwner: SCHEDULE_PLUGIN_ID, repeat: "none", at: when, state, detail: null });
-    h.db.prepare("INSERT INTO schedule_missed_runs (run_id, kind, ref, title, due_at, missed_at) VALUES (?, 'operation', ?, ?, ?, ?)")
-      .run(`operation:${id}:${due}`, id, id, due, new Date(Date.parse(due) + 3_600_000).toISOString());
-  };
-  operation("left", due, "enabled");
-  operation("moved", later, "enabled");
-  operation("paused", due, "paused");
-  h.clock.now = Date.parse(due) + 3_600_000;
-  assert.equal(h.reconcile(), true, "settling an undecided missed one-time operation immediately returns true");
-  assert.deepEqual([getScheduledOperation(h.db, "left")?.state, getScheduledOperation(h.db, "left")?.detail], ["completed", "错过后跳过"],
-    "left as it was: ended as skipped");
-  assert.equal(getScheduledOperation(h.db, "moved")?.state, "enabled", "moved by the person to another time: theirs to keep");
-  assert.equal(getScheduledOperation(h.db, "paused")?.state, "paused", "paused: left for the person");
-  assert.equal(h.reconcile(), false, "a later round ends nothing and says so");
-  assert.equal(getScheduledOperation(h.db, "moved")?.at, later, "and every later round leaves it alone");
+test("P1-20 schedule_missed_runs requires non-null decision and decided_at (no legacy undecided rows)", async t => {
+  const h = harness(t);
+  assert.throws(
+    () => h.db.prepare("INSERT INTO schedule_missed_runs (run_id, kind, ref, title, due_at, missed_at) VALUES (?, 'operation', ?, ?, ?, ?)")
+      .run(`operation:legacy:${at}`, "legacy", "legacy", at, at),
+    /NOT NULL constraint failed/i,
+  );
   assert.deepEqual([h.overview().missed, h.overview().expired], [[], 0]);
 });
 

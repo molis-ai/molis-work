@@ -120,12 +120,6 @@ export function uninstallRefusal(current: PluginInstanceRecord, options: { retai
   return undefined;
 }
 
-/**
- * The Host supplies who holds the artifact names across the Home (S-82). Setting keys are not among them: a key is named under the plugin that
- * declares it, so different plugins may declare the same one (user decision 2026-11-28, batch 109).
- */
-export type DeclarationOwners = (manifest: PluginManifest, installId?: string) => readonly DeclarationOwner[];
-
 /** The Host's complete, scope-local action declarations for admission of presentation declarations. */
 export type PresentationAdmission = (manifest: PluginManifest) => void;
 
@@ -138,36 +132,11 @@ export function assertPresentationAdmitted(manifest: PluginManifest, admit: Pres
   admit(manifest);
 }
 
-/** A start is an enable, so it rechecks the artifact names it will serve (S-82); a recovery passes no owners and keeps what it held. */
-export function assertStartable(manifest: PluginManifest, record: PluginInstanceRecord, owners?: DeclarationOwners): void {
+/** Artifact types and link kinds are scoped by `(plugin_uuid, id)` (Decision 70 / S-82), so start only checks settings digest alignment. */
+export function assertStartable(manifest: PluginManifest, record: PluginInstanceRecord): void {
   if (manifest.settings_entries?.entries.length && pluginManifestDigest(manifest) !== record.manifest_digest) {
     throw pluginErrors.upgrade_required("设置声明必须属于已安装的发行版本，请先确认升级");
   }
-  assertDeclarationsFree(manifest, record.install_id, owners);
-}
-
-export function assertDeclarationsFree(manifest: PluginManifest, installId: string, owners?: DeclarationOwners): void {
-  if (!owners || (manifest.artifacts.produces.length === 0 && !manifest.artifacts.links?.length)) return;
-  const refusal = declarationClaimRefusal(manifest, owners(manifest, installId));
-  if (refusal) throw pluginErrors.definition_conflict(refusal);
-}
-
-/** The declarations an installation holds in the requested scope or the Host reserves (S-70). */
-export interface DeclarationOwner {
-  readonly plugin_id: string;
-  readonly artifacts?: { readonly produces: readonly { readonly artifact_type_id: string }[]; readonly links?: readonly { readonly kind: string }[] };
-}
-
-function declarationClaimRefusal(manifest: PluginManifest, owners: readonly DeclarationOwner[]): string | undefined {
-  for (const type of manifest.artifacts.produces) {
-    const owner = owners.find(item => item.plugin_id !== manifest.plugin_uuid && item.artifacts?.produces.some(other => other.artifact_type_id === type.artifact_type_id));
-    if (owner) return `成果类型 ${type.artifact_type_id} 已由 ${owner.plugin_id} 声明，${manifest.plugin_uuid} 不能再声明`;
-  }
-  for (const link of manifest.artifacts.links ?? []) {
-    const owner = owners.find(item => item.plugin_id !== manifest.plugin_uuid && item.artifacts?.links?.some(other => other.kind === link.kind));
-    if (owner) return `链接种类 ${link.kind} 已由 ${owner.plugin_id} 声明，${manifest.plugin_uuid} 不能再声明`;
-  }
-  return undefined;
 }
 
 /** The same installation and edition still hold their declarations, including while disabled or recovering. */

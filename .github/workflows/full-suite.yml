@@ -139,6 +139,10 @@ jobs:
         shell: bash
         run: tar -xzf "$RUNNER_TEMP/dist/dist.tar.gz"
 
+      - name: Bubblewrap for Linux ExtensionHost isolation
+        uses: ./.github/actions/setup-linux-sandbox
+        timeout-minutes: 3
+
       # The same Chrome the product subset uses (ci.yml): the ubuntu image's, with --no-sandbox for a runner whose kernel restricts
       # unprivileged user namespaces. The side panel's own browser (BrowserHost, which finds Chrome by MOLIS_WORK_BROWSER_PATH, then
       # PATH) gets the same wrapper: sandboxed on this runner, a renderer that crashes stays in the kernel's do_exit and never

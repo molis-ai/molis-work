@@ -1,5 +1,4 @@
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
-import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -9,12 +8,12 @@ import { defineArtifactPreviewAction, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/mo
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { pagesManifest } from "@molis-ai/molis-work-plugin-pages";
-import { pluginManifestDigest, PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
+import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import { createContextLedger } from "@molis-ai/molis-work-module-context-ledger";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { readRestoredAssets, registerHostCode, restoreWorkAssets } from "@molis-ai/molis-work-app-local-host";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, artifactActionProvider, artifactLinkKinds, artifactProducerSources, artifactTypeDeclarations, bindProjectArtifacts, createPluginPlatform, declarationOwnersFor, declaredArtifactTypes, heldInstalls, pluginHeldElsewhere, installedArtifacts, openProjectVersionStores, restoreArtifactVersions, seedDemoBoard, seedSceneRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, artifactActionProvider, artifactLinkKindKey, artifactLinkKinds, artifactProducerSources, artifactTypeDeclarationKey, artifactTypeDeclarations, bindProjectArtifacts, createPluginPlatform, declaredArtifactTypes, heldInstalls, pluginHeldElsewhere, projectArtifactDeclaration, installedArtifacts, openProjectVersionStores, restoreArtifactVersions, seedDemoBoard, seedSceneRules, withFunctionsService } from "@molis-ai/molis-work-app-local-host";
 import { DECLARED_RULE_OPTIONS, declaredRule, declaredScene } from "./fixtures/declared-rules.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -31,8 +30,9 @@ import { eventCursorOf, pinnedArtifact } from "./fixtures/artifacts.js";
 
 // ac-artifacts A3 step 4 (slices/ac-artifacts.md §3.3, §3.5). RAC-415 the display registry follows the supervisors' installs;
 // RAC-416 / S-81 a project's writes are judged by that project's own supervisors, by the Manifest of the installation in effect
-// there; RAC-417 / S-82 a type id or link kind has one owner in the whole Home, worked out from the installation records on disk,
-// and an install, a version change and an enable each ask.
+// there; RAC-417 & RAC-421 / S-82 (User 2026-12-08 ruling, Decision 70): artifact types and link kinds are scoped by `(plugin_uuid, id)`,
+// so distinct plugin UUIDs declaring the same names install and run cleanly without cross-contamination, while edges and writes stay strictly
+// attributed to the declaring plugin.
 
 const PRODUCER = "a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9", OTHER = "ec816a07-64a6-4a90-a5d1-0df59fc85458";
 
@@ -104,7 +104,6 @@ const bareHome = (t: TestContext) => {
   return home;
 };
 const types = () => declaredArtifactTypes().map(type => type.artifact_type_id);
-const refusal = { code: "plugin.definition_conflict" };
 const undeclared = { code: "artifacts.artifact.type_undeclared" };
 const twoProjects = async (t: TestContext) => {
   const testHome = await openTestHome(t), [a, b] = [await testHome.createProject("项目 A"), await testHome.createProject("项目 B")];
@@ -216,7 +215,7 @@ test("RAC-416-R2 S-81 production restore refuses a missing exact release and an 
   } finally { installDatabaseFor(r.p.store.db).prepare("DELETE FROM plugin_runtime_installs WHERE install_id = ?").run("corrupt-install"); }
 });
 
-test("RAC-417-R1 S-82 a missing catalog project's library does not make ownership uncertain: the Home's install table answers, and the last cleanup releases the rule", async t => {
+test("RAC-417-R1 S-82 a missing catalog project's library keeps Home install rules intact while distinct UUIDs may declare the same artifact type", async t => {
   const { home, pa, pb, withCatalog } = await twoProjects(t);
   await pa.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
   await pb.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
@@ -229,11 +228,9 @@ test("RAC-417-R1 S-82 a missing catalog project's library does not make ownershi
   const missing = target.database_path + ".temporarily-unavailable";
   renameSync(target.database_path, missing);
   try {
-    // Who holds a name is read from the Home's one install table (batch 109): a project's library keeps no installation, so its absence leaves
-    // nothing unknown. A held name is refused for its holder, a free one installs.
-    await t.test("RAC-417-R1 missing library: the Home's install table still names the holder, and a free name installs", async () => {
-      assert.throws(() => pa.install(plugin(OTHER, "1.0.0", ["example.note"])), { ...refusal, message: /example\.note 已由 a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9 声明/ },
-        "refused for its holder, not because a project's library cannot be read");
+    await t.test("RAC-417-R1 missing library: distinct UUIDs declaring the same or different artifact type install cleanly", async () => {
+      const sameType = pa.install(plugin(OTHER, "1.0.0", ["example.note"])).install;
+      await pa.runtime.uninstall(sameType.install_id, { retain_private_data: false });
       const free = pa.install(plugin("22a85294-0c61-47b2-a975-3c0dabef966a", "1.0.0", ["example.sheet"])).install;
       await pa.runtime.uninstall(free.install_id, { retain_private_data: false });
     });
@@ -247,8 +244,7 @@ test("RAC-417-R1 S-82 a missing catalog project's library does not make ownershi
       assert.equal(rule(), null, "the Home's last uninstall without its data releases the rule: B's missing library holds nothing back, so nothing is left orphaned");
     });
   } finally { renameSync(missing, target.database_path); }
-  assert.equal(pluginHeldElsewhere(home, PRODUCER, null), false, "uninstalled from the Home, it holds its names in no project");
-  assert.doesNotThrow(() => pa.install(plugin(OTHER, "1.0.0", ["example.note"])), "the released type can be claimed");
+  assert.equal(pluginHeldElsewhere(home, PRODUCER, null), false, "uninstalled from the Home, it holds nothing in any project");
 });
 
 test("RAC-415 the registry follows an installed Plugin's Manifest through enable, disable, upgrade and uninstall", async t => {
@@ -257,18 +253,18 @@ test("RAC-415 the registry follows an installed Plugin's Manifest through enable
   const report = await p.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"], ["example.note.ref"]))]);
   assert.deepEqual(report.failed, []);
   assert.equal(types().includes("example.note"), true, "installed and in effect: its type is declared");
-  assert.equal(artifactTypeDeclarations().get("example.note")?.plugin_id, PRODUCER);
-  assert.equal(artifactLinkKinds().get("example.note.ref")?.plugin_id, PRODUCER, "its link kind is read from its Manifest");
+  assert.equal(artifactTypeDeclarations().get(artifactTypeDeclarationKey(PRODUCER, "example.note"))?.plugin_id, PRODUCER);
+  assert.equal(artifactLinkKinds().get(artifactLinkKindKey(PRODUCER, "example.note.ref"))?.plugin_id, PRODUCER, "its link kind is read from its Manifest");
 
   p.supervisor.revoke(PRODUCER);
   assert.equal(types().includes("example.note"), false, "disabled: nothing it declares is read");
-  assert.equal(artifactLinkKinds().has("example.note.ref"), false);
+  assert.equal(artifactLinkKinds().has(artifactLinkKindKey(PRODUCER, "example.note.ref")), false);
   await p.supervisor.enable(PRODUCER);
   assert.equal(types().includes("example.note"), true, "enabled again");
 
   await p.platform.upgrade(PRODUCER, plugin(PRODUCER, "2.0.0", ["example.note", "example.sheet"]));
   assert.equal(types().includes("example.sheet"), true, "upgraded: the new Manifest is the one read");
-  assert.equal(artifactLinkKinds().has("example.note.ref"), false, "...and a kind the new Manifest dropped is gone");
+  assert.equal(artifactLinkKinds().has(artifactLinkKindKey(PRODUCER, "example.note.ref")), false, "...and a kind the new Manifest dropped is gone");
 
   await p.runtime.uninstall(p.supervisor.installation(PRODUCER)!.install_id, { retain_private_data: false });
   assert.equal(types().includes("example.note") || types().includes("example.sheet"), false, "uninstalled");
@@ -283,7 +279,7 @@ test("RAC-415 a built-in Plugin that is not in effect declares nothing, and Goal
   const manifest = { ...declared, ui: { locales: goalsManifest.ui.locales, contributions: [], views: [] }, routes: [] } as typeof goalsManifest;
   const report = await p.platform.start([entry(registerHostCode({ manifest, async start() { return { kind: "app", views: [], actions: (manifest.actions ?? []).map(action => ({ ...action, async handle() { return {}; } })) }; } } as PluginDefinition))]);
   assert.deepEqual(report.failed, []);
-  assert.equal(artifactLinkKinds().has("goal.input"), true);
+  assert.equal(artifactLinkKinds().has(artifactLinkKindKey(goalsManifest.plugin_uuid, "goal.input")), true);
   p.supervisor.revoke(goalsManifest.plugin_uuid);
   assert.equal(artifactLinkKinds().size, 0, "Goals absent: no kinds");
   assert.equal(types().includes(pagesManifest.artifacts.produces[0]!.artifact_type_id), true, "a built-in this supervisor never held is read from the build");
@@ -377,25 +373,49 @@ test("RAC-416 S-81 only the restore from a work-assets bundle calls the restore 
   assert.deepEqual(users, []);
 });
 
-test("RAC-417 S-82 a name has one owner in the whole Home: a disabled owner still holds it, and so does one in another project", { timeout: 180_000 }, async t => {
+test("RAC-417 S-82 artifact types and link kinds are scoped by (plugin_uuid, id): two distinct UUIDs declaring the same names both install, enable, and run without cross-contamination", { timeout: 180_000 }, async t => {
   const { pa, pb } = await twoProjects(t);
-  await pb.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"], ["example.note.ref"]))]);
-  const take = (definition: PluginDefinition) => () => pa.install(definition);
-  assert.throws(take(plugin(OTHER, "1.0.0", ["example.note"])), { ...refusal, message: /example\.note 已由 a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9 声明/ }, "a type held by an installation in another project");
-  assert.throws(take(plugin(OTHER, "1.0.0", [], ["example.note.ref"])), { ...refusal, message: /example\.note\.ref 已由 a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9 声明/ }, "a link kind held in another project");
-  assert.throws(take(plugin(OTHER, "1.0.0", [pagesManifest.artifacts.produces[0]!.artifact_type_id])), refusal, "a type a shipped plugin owns");
-  assert.throws(take(plugin(OTHER, "1.0.0", [], [goalsManifest.artifacts.links![0]!.kind])), refusal, "a link kind a shipped plugin owns");
-  // A refused install leaves nothing: what A reads is only the Home's one installation, the one B started (batch 109).
-  assert.deepEqual(pa.runtime.list().map(record => record.plugin_id), [PRODUCER], "a refused install leaves no record");
+  const THIRD = "c8d11398-b6c7-44fa-a1d4-c0d4b80bb60f";
+  const shippedType = pagesManifest.artifacts.produces[0]!.artifact_type_id;
+  const shippedLink = goalsManifest.artifacts.links![0]!.kind;
 
-  const installId = pb.supervisor.installation(PRODUCER)!.install_id;
-  pb.supervisor.revoke(PRODUCER);
-  assert.throws(take(plugin(OTHER, "1.0.0", ["example.note"])), refusal, "disabling the owner does not give the name up");
-  await pb.runtime.uninstall(installId, { retain_private_data: true });
-  assert.throws(take(plugin(OTHER, "1.0.0", ["example.note"])), refusal, "an uninstall that keeps the data still holds it");
-  pb.runtime.install({ definition: plugin(PRODUCER, "1.0.0", ["example.note"], ["example.note.ref"]), deployment: "local", grants: [], });
-  await pb.runtime.uninstall(installId, { retain_private_data: false });
-  assert.doesNotThrow(take(plugin(OTHER, "1.0.0", ["example.note"])), "the last holder gone without its data lets the name go");
+  // Two distinct UUIDs declaring the same artifact type and link kind both install and start in the same project and across projects.
+  await pb.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"], ["example.note.ref"]))]);
+  const report = await pa.supervisor.start([
+    entry(plugin(PRODUCER, "1.0.0", ["example.note"], ["example.note.ref"])),
+    entry(plugin(OTHER, "1.0.0", ["example.note", shippedType], ["example.note.ref", shippedLink])),
+    entry(plugin(THIRD, "1.0.0", ["example.other"])),
+  ]);
+  assert.deepEqual(report.failed, [], "distinct UUIDs sharing artifact_type_id and links[].kind (including shipped names) start cleanly");
+
+  const declarations = artifactTypeDeclarations(artifactProducerSources(pa.projectId));
+  assert.equal(declarations.get(artifactTypeDeclarationKey(PRODUCER, "example.note"))?.plugin_id, PRODUCER);
+  assert.equal(declarations.get(artifactTypeDeclarationKey(OTHER, "example.note"))?.plugin_id, OTHER);
+  assert.equal(declarations.get(artifactTypeDeclarationKey(OTHER, shippedType))?.plugin_id, OTHER);
+
+  const kinds = artifactLinkKinds(artifactProducerSources(pa.projectId));
+  assert.equal(kinds.get(artifactLinkKindKey(PRODUCER, "example.note.ref"))?.plugin_id, PRODUCER);
+  assert.equal(kinds.get(artifactLinkKindKey(OTHER, "example.note.ref"))?.plugin_id, OTHER);
+  assert.equal(kinds.get(artifactLinkKindKey(OTHER, shippedLink))?.plugin_id, OTHER);
+
+  // Both declaring plugins write example.note under their own producer_plugin_id, while THIRD (which did not declare it) is still refused (S-81).
+  const aVer = pa.write(PRODUCER, "example.note", "note-a").artifact;
+  const bVer = pa.write(OTHER, "example.note", "note-b").artifact;
+  assert.equal(projectArtifactDeclaration(pa.store.db, aVer)?.plugin_id, PRODUCER);
+  assert.equal(projectArtifactDeclaration(pa.store.db, bVer)?.plugin_id, OTHER);
+  assert.throws(() => pa.write(THIRD, "example.note", "note-c"), { ...undeclared, message: /没有在 artifacts\.produces 声明 example\.note@1/ });
+
+  // Disabling PRODUCER drops only (PRODUCER, ...) entries; (OTHER, ...) remains active and writable.
+  pa.supervisor.revoke(PRODUCER);
+  const afterDisableDecls = artifactTypeDeclarations(artifactProducerSources(pa.projectId));
+  const afterDisableKinds = artifactLinkKinds(artifactProducerSources(pa.projectId));
+  assert.equal(afterDisableDecls.has(artifactTypeDeclarationKey(PRODUCER, "example.note")), false);
+  assert.equal(afterDisableDecls.get(artifactTypeDeclarationKey(OTHER, "example.note"))?.plugin_id, OTHER);
+  assert.equal(afterDisableKinds.has(artifactLinkKindKey(PRODUCER, "example.note.ref")), false);
+  assert.equal(afterDisableKinds.get(artifactLinkKindKey(OTHER, "example.note.ref"))?.plugin_id, OTHER);
+  assert.throws(() => pa.write(PRODUCER, "example.note", "note-a-disabled"), { ...undeclared, message: /已停用或已卸载/ });
+  assert.doesNotThrow(() => pa.write(OTHER, "example.note", "note-b-still-enabled"));
+  assert.equal((await pa.supervisor.enable(PRODUCER)).status, "running", "re-enabling PRODUCER alongside OTHER succeeds");
 });
 
 test("RAC-417 S-82 every held installation names its own scope and install, and only that exact installation is left out of what others hold", { timeout: 180_000 }, async t => {
@@ -403,7 +423,7 @@ test("RAC-417 S-82 every held installation names its own scope and install, and 
   await pa.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
   await pb.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
   const [ia, ib] = [pa.supervisor.installation(PRODUCER)!.install_id, pb.supervisor.installation(PRODUCER)!.install_id];
-  // One installation in the Home (batch 109): it is held in the Home's scope, whichever projects run it, so its names are held for every project.
+  // One installation in the Home (batch 109): it is held in the Home's scope, whichever projects run it.
   assert.equal(ia, ib, "both projects run the Home's one installation");
   const held = heldInstalls(home).filter(item => item.record.plugin_id === PRODUCER);
   assert.deepEqual(held.map(item => item.scope), [{ kind: "home" }], "the installation names the Home it lives in");
@@ -419,82 +439,18 @@ test("RAC-417 S-82 every held installation names its own scope and install, and 
   assert.equal(pluginHeldElsewhere(home, PRODUCER, null), false, "uninstalled from the Home, it holds nothing in any project");
 });
 
-test("RAC-417 S-82 an enable asks too: a second owner that got in cannot be switched on, and an unreadable installation refuses", { timeout: 180_000 }, async t => {
-  const { home, pa, pb } = await twoProjects(t);
-  await pa.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
-  pa.supervisor.revoke(PRODUCER);
-  // A second owner of the name, put into B by a Runtime that was not asked (a record from before the rule, or a hand-made one).
-  const y = plugin(OTHER, "1.0.0", ["example.note"]);
-  new PluginRuntime(installRecordsOf(pb.store.db), undefined, { owners: ISOLATED_OWNERS }).install({ definition: y, deployment: "local", grants: [] });
-  const state = await pa.supervisor.enable(PRODUCER);
-  assert.equal(state.status, "failed", "the enable is refused");
-  assert.equal(state.code, "plugin.definition_conflict");
-  assert.match(state.message ?? "", /example\.note 已由 ec816a07-64a6-4a90-a5d1-0df59fc85458 声明/);
-  assert.equal(artifactTypeDeclarations().get("example.note")?.plugin_id === PRODUCER, false, "and it stays out of the registry");
-
-  // An installation whose Manifest was never kept cannot be read for its names, so it holds every name.
-  const z = plugin("221c15dc-3acb-43a4-991e-a4a17e83a154", "1.0.0", ["example.unkept"]);
-  const zInstall = new PluginRuntime(installRecordsOf(pb.store.db), undefined, { owners: ISOLATED_OWNERS }).install({ definition: z, deployment: "local", grants: [] }).install;
-  installDatabaseFor(pb.store.db).prepare("UPDATE plugin_runtime_installs SET manifest_json = NULL WHERE install_id = ?").run(zInstall.install_id);
-  assert.throws(() => pa.install(plugin("c8d11398-b6c7-44fa-a1d4-c0d4b80bb60f", "1.0.0", ["example.third"])), { ...refusal, message: /读不到已装插件 221c15dc-3acb-43a4-991e-a4a17e83a154 的 Manifest/ });
-  assert.equal(heldInstalls(home).some(held => held.record.plugin_id === z.manifest.plugin_uuid && held.manifest === null), true);
-});
-
 /** A development installation: put in unsigned from a directory, with no release row kept for its Manifest. */
 const bare = (definition: PluginDefinition) => ({ definition });
 
-test("RAC-417 S-82 a development installation with no kept Manifest is not refused by its own record, and its running Manifest holds its names", { timeout: 180_000 }, async t => {
-  const p = project(t, bareHome(t));
-  await p.supervisor.start([bare(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
-  assert.equal(p.supervisor.state(PRODUCER)?.status ?? "running", "running", "a development installation starts");
-  // Its own record has no Manifest to read, and it is the plugin being asked about: the name is its own, so nothing is refused.
-  p.supervisor.revoke(PRODUCER);
-  assert.equal((await p.supervisor.enable(PRODUCER)).status, "running", "its own enable is not refused by its own record");
-  // Another plugin's names are held by the Manifest this project's supervisor is running for it.
-  assert.throws(() => p.install(plugin(OTHER, "1.0.0", ["example.note"])), { ...refusal, message: /example\.note 已由 a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9 声明/ }, "a name the running development plugin declares");
-  assert.doesNotThrow(() => p.install(plugin("c8d11398-b6c7-44fa-a1d4-c0d4b80bb60f", "1.0.0", ["example.third"])), "a plugin of other names installs next to it");
-});
-
-test("RAC-417 S-82 two development installations start together, whichever the supervisor reaches first", { timeout: 180_000 }, async t => {
-  const p = project(t, bareHome(t));
-  await p.supervisor.start([bare(plugin(PRODUCER, "1.0.0", ["example.note"])), bare(plugin(OTHER, "1.0.0", ["example.other"]))]);
-  assert.deepEqual([PRODUCER, OTHER].map(id => p.supervisor.state(id)?.status), ["running", "running"], "both start");
-  await p.supervisor.start([bare(plugin(PRODUCER, "1.0.0", ["example.note"])), bare(plugin(OTHER, "1.0.0", ["example.other"]))]);
-  assert.deepEqual([PRODUCER, OTHER].map(id => p.supervisor.state(id)?.status), ["running", "running"], "and start again over their records");
-});
-
-test("RAC-417 S-82 development installations start again after a restart over the same library, whichever the supervisor reaches first", { timeout: 180_000 }, async t => {
+test("RAC-417 S-82 two development installations declaring the same artifact type start together and restart cleanly", { timeout: 180_000 }, async t => {
   const home = bareHome(t), first = project(t, home);
-  const both = () => [bare(plugin(PRODUCER, "1.0.0", ["example.note"])), bare(plugin(OTHER, "1.0.0", ["example.other"]))];
+  const both = () => [bare(plugin(PRODUCER, "1.0.0", ["example.note"])), bare(plugin(OTHER, "1.0.0", ["example.note"]))];
   await first.supervisor.start(both());
+  assert.deepEqual([PRODUCER, OTHER].map(id => first.supervisor.state(id)?.status), ["running", "running"], "both start with the same artifact type");
   const again = project(t, home, { file: first.file, projectId: first.projectId });
   await again.supervisor.start(both());
   assert.deepEqual([PRODUCER, OTHER].map(id => again.supervisor.state(id)?.status), ["running", "running"], "a new supervisor over the same records starts both");
-});
-
-test("RAC-417 S-82 a development installation stands in only by the content its record is at", { timeout: 180_000 }, async t => {
-  const home = bareHome(t), p = project(t, home);
-  await p.supervisor.start([bare(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
-  installDatabaseFor(p.store.db).prepare("UPDATE plugin_runtime_installs SET manifest_json = NULL WHERE json_extract(record_json, '$.plugin_id') = ?").run(PRODUCER);
-  const owners = (version: string) => declarationOwnersFor(home, { db: installDatabaseFor(p.store.db), scope: { kind: "project", project_id: p.projectId } },
-    id => id === PRODUCER ? plugin(PRODUCER, version, ["example.note"]).manifest : undefined)(plugin(OTHER, "1.0.0", ["example.other"]).manifest);
-  assert.deepEqual(owners("1.0.0").filter(owner => owner.plugin_id === PRODUCER).map(owner => owner.plugin_id), [PRODUCER], "the running Manifest of the record's content holds its names");
-  assert.throws(() => owners("2.0.0"), { ...refusal, message: /读不到已装插件 a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9 的 Manifest/ }, "a Manifest of other content is not the record's");
-});
-
-test("RAC-417 S-82 a development installation in another project that cannot be read still refuses, never passes", { timeout: 180_000 }, async t => {
-  const { pa, pb } = await twoProjects(t);
-  await pb.supervisor.start([bare(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
-  installDatabaseFor(pb.store.db).prepare("UPDATE plugin_runtime_installs SET manifest_json = NULL WHERE json_extract(record_json, '$.plugin_id') = ?").run(PRODUCER);
-  assert.throws(() => pa.install(plugin(OTHER, "1.0.0", ["example.other"])), { ...refusal, message: /读不到已装插件 a4d6e0e9-9848-4b54-a96d-de5cf5f1c1c9 的 Manifest/ }, "only the project that runs it can say what it declares");
-});
-
-test("RAC-417 S-82 two Homes in one process do not share names", { timeout: 120_000 }, async t => {
-  const one = project(t, bareHome(t)), two = project(t, bareHome(t));
-  await one.supervisor.start([entry(plugin(PRODUCER, "1.0.0", ["example.note"]))]);
-  assert.throws(() => one.install(plugin(OTHER, "1.0.0", ["example.note"])), refusal, "in the Home that holds the name");
-  assert.doesNotThrow(() => two.install(plugin(OTHER, "1.0.0", ["example.note"])), "another Home's installation does not hold it");
-  assert.equal((await one.supervisor.upgrade(PRODUCER, plugin(PRODUCER, "2.0.0", ["example.note", "example.sheet"]))).status, "running", "the owner's own replacement is not another owner");
+  assert.equal((await again.supervisor.upgrade(PRODUCER, plugin(PRODUCER, "2.0.0", ["example.note", "example.sheet"]))).status, "running");
 });
 
 test("F-hc-14: artifactProducerSources isolates project views and artifactActionProvider resolves link kinds dynamically", async t => {
@@ -587,19 +543,27 @@ function rig(t: m_artifact_link_writers_test.TestContext, linkKinds: ReturnType<
   actions.registerProvider({
     provider: { provider_id: ARTIFACTS_PROVIDER_ID, plugin_id: ARTIFACTS_PROVIDER_ID, title: ARTIFACTS_PROVIDER_TITLE, kind: "plugin", project_id: projectId },
     definitions: ARTIFACT_ACTIONS,
-    handlers: createArtifactActionHandlers({ projectId, artifacts, ledger: ledger.query, linkKinds, linkSubjects: async (_pluginId, ids) => new Map(ids.map(id => [id, { title: `Goal ${id}`, open: { surface: "goals", id } }] as const)), importSources: () => ({}),
+    handlers: createArtifactActionHandlers({ projectId, artifacts, ledger: ledger.query, linkKinds, linkSubjects: async (pluginId, ids) => new Map(ids.map(id => [id, { title: pluginId === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" ? `Goal ${id}` : `Other ${id}`, open: { surface: pluginId === "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891" ? "goals" : "other", id } }] as const)), importSources: () => ({}),
       importDocument: async () => { throw new Error("n/a"); }, openProjectReference: async () => { throw new Error("n/a"); } }),
   });
   return { artifacts, edge, links: () => actions.invoke(person, artifactsActions.links, { reference: { artifact_id: "a", version: 1 } }) };
 }
 
-m_artifact_link_writers_test("RAC-421 S-82 an edge of a Goals link kind written by another module is not a Goal's link", async t => {
-  const r = rig(t, m_artifact_link_writers_artifactLinkKinds());
+m_artifact_link_writers_test("RAC-421 S-82 an edge of a link kind is attributed strictly by (plugin_uuid, kind): undeclared writers never count, and two declaring plugins never cross-contaminate", async t => {
+  const goalsId = "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891";
+  const otherSource = { plugin_id: OTHER, name: "Other Goals", surface: "other", actions: [],
+    artifacts: { produces: [], consumes: [], links: [{ kind: "goal.input", role: "output" as const }] } };
+  const r = rig(t, m_artifact_link_writers_artifactLinkKinds([...artifactProducerSources(), otherSource]));
   r.edge("io.example", "X1");
-  m_artifact_link_writers_assert.deepEqual(await r.links(), { plugins: [], other: 1 }, "another plugin's object of the same kind is counted as some other link, never listed as a Goal");
-  r.edge("1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", "G1");
-  m_artifact_link_writers_assert.deepEqual(await r.links(), { plugins: [{ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", plugin_title: "Goals",
-    objects: [{ id: "G1", title: "Goal G1", role: "input", proposal: false, open: { surface: "goals", id: "G1" } }] }], other: 1 }, "the owner's own edge is");
+  m_artifact_link_writers_assert.deepEqual(await r.links(), { plugins: [], other: 1 }, "an undeclared plugin's object of the same kind is counted only as other, never listed under any declaring plugin");
+  r.edge(goalsId, "G1");
+  r.edge(OTHER, "O1");
+  const result = await r.links() as { plugins: Array<{ plugin_id: string; plugin_title: string; objects: unknown[] }>; other: number };
+  m_artifact_link_writers_assert.equal(result.other, 1);
+  m_artifact_link_writers_assert.deepEqual(result.plugins.sort((a, b) => a.plugin_id.localeCompare(b.plugin_id)), [
+    { plugin_id: goalsId, plugin_title: "Goals", objects: [{ id: "G1", title: "Goal G1", role: "input", proposal: false, open: { surface: "goals", id: "G1" } }] },
+    { plugin_id: OTHER, plugin_title: "Other Goals", objects: [{ id: "O1", title: "Other O1", role: "output", proposal: false, open: { surface: "other", id: "O1" } }] },
+  ].sort((a, b) => a.plugin_id.localeCompare(b.plugin_id)), "each declaring plugin gets strictly its own edge with its own role and surface");
 });
 
 m_artifact_link_writers_test("RAC-421 S-82 with the owner out of effect its kinds are gone, and the versions it linked stay readable", async t => {

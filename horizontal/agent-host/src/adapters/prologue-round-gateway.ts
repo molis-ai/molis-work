@@ -74,6 +74,14 @@ export function roundGateway(
       runtime.hooks.register({ id: hookId, event: "tool-before", forSession: sessionId, handler: async context => {
         if (!context.toolName) return { kind: "allow" as const };
         try {
+          const runId = context.origin?.run;
+          const active = runId ? state.activeRuns.get(runId) : undefined;
+          if (active) active.assertAuthority();
+          else if (runId && state.sessionRuns.has(runId)) return { kind: "deny" as const, why: "原轮次已结束，不能继续调用工具" };
+          else {
+            if (stopping()) throw new Error("原轮次正在停止");
+            requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
+          }
           const verdict = actionTools && "writes" in actionTools && actionTools.writes?.has(context.toolName)
             ? actionWorkVerdict(work) : workToolVerdict(work, context);
           if (verdict?.kind === "deny") return verdict;

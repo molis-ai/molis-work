@@ -407,7 +407,6 @@ test("AgentDeclarations preserves body_by_locale on prompts and methods across d
     methods: [
       {
         skill_id: "triage",
-        version: 1,
         name: "分拣",
         summary: "按优先级分拣条目",
         tools: ["read-capability"],

@@ -90,7 +90,6 @@ export interface AgentDefinitionRegistration {
 
 export interface AgentSkillRegistration extends LocalizedAgentBody {
   skill_id: string;
-  version?: number;
   name: string;
   /** When it applies. */
   summary: string;
@@ -110,7 +109,6 @@ export interface AgentSkillView {
   owner_id: string;
   source: AgentDefinitionSource;
   skill_id: string;
-  version?: number;
   name: string;
   summary: string;
   tools: string[];

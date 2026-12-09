@@ -30,7 +30,7 @@
 ## 当前限制
 
 - 证据快照目前逐条调用 `observation.evidence.get`；一个有 N 条证据记录的大样本会产生 N 次动作调用（记录查询本身已分页，且默认读完整个样本，不再停在 500 条）。批量解封需要 observation 提供新的公开读取动作，记 [BL-evaluation-read-cost](../../specs/backlog/BL-evaluation-read-cost.md)。
-- 隔离回放阻断的是外部连接器、发送/发布和外部 MCP 写；场景内的本地业务写按设计要在隔离临时项目里做，不能把“外部无副作用”理解成“任何写都不发生”。
+- 隔离回放严格按动作声明的 `effect`／`external`／MCP 写／网络或连接器写权限阻断外部副作用，并对未声明动作 fail-closed 拒绝（不靠能力名正则猜测）；场景内的本地业务写按设计要在隔离临时项目里做，不能把“外部无副作用”理解成“任何写都不发生”。
 
 ## 本地开发
 
@@ -55,7 +55,7 @@ node scripts/run-tests.mjs tests/evaluation-service.test.ts tests/security-invar
   - 样本版本冻结不可变（`PWA-54`）：同一 `(sample_id, version)` 写入不同预期、窗口或基线条件拒 `evaluation.sample_version_immutable`；调优（`tuning`）与独立验证（`validation`）分开汇总与对比，不得混算。
   - 未知与失败严格区分（`OCL-08`、`OCL-14`、`PWA-55`、`PWA-56`）：到期清理、暂停记录、插件清除、记录丢失、证据缺失、观察窗口未结束、未向用户曝光及待人工复查一律报 `verdict: "unknown"` 与结构化 `unknown_reasons`，不归入 `failed` 或 `passed`。
   - 人工复查追加不覆盖自动结论、不回写历史事实（`PWA-52`、`OCL-17`）：`evaluation.reviews.record` 只向 `evaluation_reviews` 追加记录并更新 `effective_verdict`（保留 `automated_verdict`），绝不改动采集层记录或插件业务表。
-  - 隔离回放阻断外部副作用（`PWA-53`、`OCL-13`、`EC-18`）：`isolated_replay` 运行在 `source_class: "replay"` 作用域内并拒绝 `external: true` 或连接器写动作（`evaluation.replay_external_effect_blocked`），不混入真实工作查询与统计。
+  - 隔离回放阻断外部副作用（`PWA-53`、`OCL-13`、`EC-18`）：`isolated_replay` 运行在 `source_class: "replay"` 作用域内，严格按声明效果拒绝 `effect: "external_send"`、`external: true` 非只读、外部 MCP 写、网络／连接器写动作，以及未声明／无法核验效果的动作（`evaluation.replay_external_effect_blocked`），不混入真实工作查询与统计。
   - 普通 Home 不装配评测（`BLIND-26`）：没有 `system.evaluation` 提供方、不列 `evaluation.*` 动作、不为评测建任何东西；装配后存储也只在首次调用 `evaluation.*@1` 时借用 `observation` 块。删除项目时清除该项目关联的样本、运行与人工复查记录（没装配时由 `observation` 块的通用删项目步骤清）。
 - 改动后必跑：`node scripts/run-tests.mjs tests/evaluation-service.test.ts tests/security-invariants-evaluation.test.ts`
 - 相关手册：[docs/horizontal/evaluation.md](../../docs/horizontal/evaluation.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。

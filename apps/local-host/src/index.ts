@@ -376,6 +376,14 @@ export { ComputerDesk } from "./computer/computer-desk.js";
 export { ComputerSettings } from "./computer/computer-settings.js";
 export { listVerifiableComputerApps, type DiscoveredComputerApp } from "./computer/computer-apps.js";
 export { ComputerDriver, type DeskContext } from "./computer/computer-driver.js";
+export {
+  createDesktopActionRiskAssessor,
+  parseDesktopActionRiskVerdict,
+  preAssessDesktopAction,
+  type DesktopActionRiskAssessor,
+  type DesktopActionRiskInput,
+  type DesktopActionRiskResult,
+} from "./computer/computer-action-risk.js";
 export { HelperConnection } from "./computer/helper-connection.js";
 export { BrowserHost } from "./browser/browser-host.js";
 export { createBrowserSurfaceDriver } from "./browser/surface-driver.js";

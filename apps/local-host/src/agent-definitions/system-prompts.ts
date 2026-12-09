@@ -52,7 +52,7 @@ export const SKILL_REVISE = defineInstructionPrompt({
 /** The platform memory draws out, when a work ends, what may be worth keeping (specs/archive/memory-system §6.1). It only proposes. */
 const MEMORY_OWNER = "system:memory";
 export const MEMORY_EXTRACT = defineInstructionPrompt({
-  owner_id: MEMORY_OWNER, prompt_id: "memory.extract", version: 3, title: "从工作里提炼记忆",
+  owner_id: MEMORY_OWNER, prompt_id: "memory.extract", version: 4, title: "从工作里提炼记忆",
   purpose: "一项工作结束时，从用户本人的话里找出值得长期记住的偏好、项目约定和经验，只提议，由写入门决定记不记", used_by: [{ key: "workbench.agent-memory-prompt.memory-extract.used-by-1", fallback: "平台记忆" }],
   ...promptBody("memory.extract"),
 });
@@ -119,6 +119,14 @@ export const SESSIONS_SUGGEST = defineInstructionPrompt({
   owner_id: "system:sessions", prompt_id: "sessions.attribution.suggest", version: 1, title: "外部会话归属建议",
   purpose: "用户在外部会话页点“让 AI 建议归属”时，根据未归档目录组的目录尾名与会话标题，在当前项目里推荐可能对应的项目；只出建议，由用户确认归档", used_by: [{ key: "workbench.agent-sessions-prompt.sessions-attribution-suggest.used-by-1", fallback: "外部会话" }],
   ...promptBody("sessions.attribution.suggest"),
+});
+
+/** Project automation suggestions ask whether each available skill or role fits what the project's folders show (specs/automation-recommender §7). English only. */
+export const AUTOMATION_FIT = defineInstructionPrompt({
+  owner_id: "system:automation", prompt_id: "automation.fit", version: 1, title: "判断技能和角色是否适合项目",
+  purpose: "查看项目自动化建议时，按项目目录里读到的线索判断每个可用技能或角色是否适合这个项目，并用一句话说明理由；只出建议，由用户决定是否启用",
+  used_by: [{ key: "workbench.agent-automation-prompt.automation-fit.used-by-1", fallback: "项目自动化建议" }],
+  ...readLocalizedMarkdown(new URL("../../prompts/", import.meta.url), "automation.fit", [], file => readFileSync(file, "utf8")),
 });
 
 /** Desktop action risk gate (C-08, Decision 88 / Ruling 28 D9): protected English prompt that cannot be overridden. */

@@ -12,6 +12,7 @@ import { installHostUiText, AssistantService, AssistantStore, LocalHost, assista
 import { reply } from "./fixture-replies.js";
 import { sameProjectBoards } from "./board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService, withTestPermissions } from "./test-permissions.js";
 
 const [home, database] = process.argv.slice(2);
 if (!home || !database || !process.send) throw new Error("Expected a Home, a database and IPC");
@@ -36,9 +37,9 @@ const modelEndpoint = await loopbackModel({ after() {} }, async (_url: unknown, 
   return reply(undefined, "「开头」的草稿：三句话。");
 });
 
-const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
-const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "08cc60c4-83a1-4a7e-86f1-3f8418845fc1", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
+const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "08cc60c4-83a1-4a7e-86f1-3f8418845fc1", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
   modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
 host.register(adapter);
 const store = new AssistantStore(new DatabaseSync(database));

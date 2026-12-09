@@ -92,7 +92,7 @@ test("SYS-15-U9 S-47 Coding links a folder and makes a read-only one read-write 
   assert.deepEqual(await state(), moved, "hiding cancels the pending confirmation");
 });
 
-test("BL-set-read-write-revision SYS-15-U9 a read-write switch confirmed in one window after another window changed the folders is refused as stale", { timeout: 120_000 }, async t => {
+test("BL-set-read-write-revision SYS-15-U9 a read-write switch confirmed in one window after another window changed a different folder succeeds without losing either change", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
   const child = await pluginFrameBrowser(t, browser, "coding");
   const prefix = `/projects/${browser.projectId}`;
@@ -133,24 +133,13 @@ test("BL-set-read-write-revision SYS-15-U9 a read-write switch confirmed in one 
     return true})()`).then(() => child.click("body > button:last-of-type"));
   const dialogNames = (name: string) => browser.waitFor(`document.querySelector('[data-page-dialog=confirm]')?.textContent.includes(${JSON.stringify(name)})`);
 
-  // A opens the confirmation; B then makes another folder read-write; A confirms what it was shown.
+  // A opens the confirmation; B then makes another folder read-write; A confirms its own folder (P1-06: no single-user CAS refusal).
   await setReadWrite(askedFolder.workspace_id);
   await dialogNames(askedFolder.display_name);
   const elsewhereSwitch = `[data-directory-row="${elsewhereFolder.workspace_id}"] input[data-act=access]`;
   await other.wait(`!!document.querySelector(${JSON.stringify(elsewhereSwitch)})`);
   await other.evaluate(`document.querySelector(${JSON.stringify(elsewhereSwitch)}).click()`);
   await other.wait("document.querySelector('[data-directories-status]')?.textContent.includes('改成可读写了')");
-  const changedElsewhere = await state();
-  await browser.click("[data-page-dialog=confirm] [type=submit]");
-  assert.equal(await child.evaluate("window.setReadWriteResult"), "项目的文件夹刚在别处改过，这次没有改动。请再操作一次，按最新的文件夹确认。",
-    "A is told plainly that what it confirmed is out of date");
-  const kept = await state();
-  assert.deepEqual(kept, changedElsewhere, "the stale confirmation changed nothing");
-  assert.equal(kept.directories.find(item => item.workspace_id === askedFolder.workspace_id)?.access, "read");
-
-  // Asked again, A's dialog is built from the folders as they are now, and confirming it works.
-  await setReadWrite(askedFolder.workspace_id);
-  await dialogNames(askedFolder.display_name);
   await browser.click("[data-page-dialog=confirm] [type=submit]");
   assert.equal(await child.evaluate("window.setReadWriteResult"), "set");
   const after = await state();

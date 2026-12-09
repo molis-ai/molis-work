@@ -8,6 +8,7 @@ import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-wor
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // A question the runtime refuses twice ends the round before a third model call (withInteractionRepairLimit). The Host stopped
 // it, not the person, so the round says why, while it is live and after the Host reopens.
@@ -17,8 +18,8 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 const MALFORMED = { why: "选一个 YAML 解析库", questions: [{ id: "yaml-lib", type: "text", prompt: "用哪个库", placeholder: "js-yaml" }] };
 const owner = { project_id: "repair-limit", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
 const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
-const adapterIn = (home: string, modelEndpoint: string) => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "5a7801ff-aa81-4dab-b500-e67ac7548f3e", appVersion: "1.0.0" },
-  storageRoot: join(home, "sdk"), questionTypes: hostQuestionTypes(), referenceKinds: hostReferenceKinds(), reviewQueue: new AgentReviewQueue(),
+const adapterIn = (home: string, modelEndpoint: string) => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "5a7801ff-aa81-4dab-b500-e67ac7548f3e", appVersion: "1.0.0" },
+  storageRoot: join(home, "sdk"), questionTypes: hostQuestionTypes(), referenceKinds: hostReferenceKinds(), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
   modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
   resolveCredential: () => "fixture-only",
 });
@@ -90,14 +91,14 @@ test("101-2: round terminal cleanup runs exactly once whether zero or multiple o
   const home = await mkdtemp(join(tmpdir(), "round-ended-once-"));
   t.after(() => rm(home, { recursive: true, force: true }));
   const modelEndpoint = await loopbackModel(t, async () => cogniaModelResponse("完成。"));
-  const reviewQueue = new AgentReviewQueue();
+  const reviewQueue = new AgentReviewQueue({ permissions: testPermissionService() });
   const released: string[] = [];
   const origRelease = reviewQueue.releaseRun.bind(reviewQueue);
   t.mock.method(reviewQueue, "releaseRun", (runId: string) => {
     released.push(runId);
     return origRelease(runId);
   });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
+  const adapter = await createPrologueNodeAdapter({ permissions: reviewQueue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "56c7825a-efd4-4620-86e3-769e75e5ba4e", appVersion: "1.0.0" },
     storageRoot: join(home, "sdk"),
     questionTypes: hostQuestionTypes(),

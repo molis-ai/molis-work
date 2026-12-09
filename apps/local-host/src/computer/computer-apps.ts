@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { tierOf, type AppIdentity, type AppTier } from "./app-tiers.js";
 
 const execFileAsync = promisify(execFile);
@@ -50,7 +51,7 @@ async function readAppBundle(appPath: string): Promise<AppIdentity | null> {
       // Fall through to `plutil` on macOS for XML plists with comments, CDATA, or atypical formatting.
     }
     if (process.platform !== "darwin") return null;
-    const { stdout } = await execFileAsync("/usr/bin/plutil", ["-convert", "json", "-o", "-", plistPath], { timeout: 1500, maxBuffer: 512_000 });
+    const { stdout } = await execFileAsync("/usr/bin/plutil", ["-convert", "json", "-o", "-", plistPath], { timeout: 1500, maxBuffer: 512_000, env: hostChildEnvironment(process.env), shell: false });
     const parsed = JSON.parse(stdout) as { CFBundleIdentifier?: unknown; CFBundleDisplayName?: unknown; CFBundleName?: unknown };
     const bundleId = typeof parsed.CFBundleIdentifier === "string" ? parsed.CFBundleIdentifier.trim() : "";
     if (!bundleId) return null;

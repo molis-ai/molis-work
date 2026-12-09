@@ -267,19 +267,20 @@ test("SKC-03: a body missing from the package is refused, pointing at the Skill 
   assert.deepEqual(problems, [{ skill_id: SKILL, path: BODY_PATH, reason: "包里找不到" }]);
 });
 
-test("SKC-03: a body over the line or character limit is refused", () => {
-  const lines = "行\n".repeat(SKILL_LIMITS.bodyLines + 1), chars = "字".repeat(MAX_SKILL_BODY_CHARS + 1);
-  for (const [body, reason] of [[lines, `正文超过 ${SKILL_LIMITS.bodyLines} 行`], [chars, `正文超过 ${MAX_SKILL_BODY_CHARS} 字`], ["  \n", "正文是空的"]] as const) {
+test("SKC-03: a body over Prologue's character budget or empty is refused; >500 lines passes (A7)", () => {
+  const chars = "字".repeat(MAX_SKILL_BODY_CHARS + 1);
+  for (const [body, reason] of [[chars, `正文超过 ${MAX_SKILL_BODY_CHARS} 字`], ["  \n", "正文是空的"]] as const) {
     const problems = refused(() => parseContentPackage(contentPackage(contentManifest(), [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest())), file(BODY_PATH, body), file(TEMPLATE_PATH, TEMPLATE)])));
     assert.deepEqual(problems, [{ skill_id: SKILL, path: BODY_PATH, reason }]);
   }
-  // Exactly at the limits it passes.
-  parseContentPackage(contentPackage(contentManifest(), [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest())), file(BODY_PATH, "行\n".repeat(SKILL_LIMITS.bodyLines)), file(TEMPLATE_PATH, TEMPLATE)]));
+  // Over 500 lines within bodyChars passes cleanly after A7 removed non-L5 bodyLines cap.
+  parseContentPackage(contentPackage(contentManifest(), [file(CONTENT_PACKAGE_FILES.manifest, JSON.stringify(contentManifest())), file(BODY_PATH, "行\n".repeat(520)), file(TEMPLATE_PATH, TEMPLATE)]));
 });
 
-test("SKC-03: a declared description over 1024 characters is refused", () => {
-  const problems = refused(() => parsePluginManifest(contentManifest({ methods: [skill({ description: "说".repeat(SKILL_LIMITS.descriptionChars + 1) })] })));
-  assert.deepEqual(reasons(problems), [`方法 ${SKILL} 的 description 限 1～${SKILL_LIMITS.descriptionChars} 字`]);
+test("SKC-03: long description/when_to_use/argument_hint are accepted (A7); empty values remain refused", () => {
+  parsePluginManifest(contentManifest({ methods: [skill({ description: "说".repeat(1200), when_to_use: "用".repeat(600), argument_hint: "参".repeat(120) })] }));
+  const empty = refused(() => parsePluginManifest(contentManifest({ methods: [skill({ description: "   " })] })));
+  assert.deepEqual(reasons(empty), [`方法 ${SKILL} 的 description 不能为空`]);
 });
 
 test("SKC-03: a missing resource, or one whose size or digest differs from its declaration, is refused", () => {

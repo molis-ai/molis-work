@@ -1,22 +1,3 @@
-import type { ContractDescriptor } from "../platform/package.js";
-
-/**
- * The shape of a question an Agent's run stops on while it waits for a person, and of the answer and the per-field
- * problems that come back. The SDK owns a pending's questions, their freezing, the answer rules and the machine
- * reasons (`QuestionnaireProblemReason`); this file describes them to Molis in Molis's words, so one question card can
- * show them wherever a run is shown. The Host owns whether an object exists and may be used. Nothing here carries
- * authority: an answer is information, never approval.
- *
- * The question types an interface can render are the Host's to declare (the Runtime offers the model only the types
- * every interface that shows questions can render); a type not offered never reaches the model.
- */
-export const servicesAgentInteractionContract = {
-  contractId: "io.molis.work.service.agent-interaction.v1",
-  kind: "service",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "specs/ai-interaction-experience/spec.md",
-} as const satisfies ContractDescriptor;
 
 /** The kinds of question. A question that names no type is a choice question. */
 export const AGENT_QUESTION_TYPES = ["choice", "text", "number", "date", "datetime", "reference"] as const;

@@ -42,7 +42,10 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     const initial = await agent.invoke(a.readText, { item_id: item.item_id });
     assert.deepEqual(initial.text, "会议纪要：周三前定稿");
     const edited = (await agent.invoke(a.edit, { item_id: item.item_id, text: "会议纪要：周五前定稿", expected_content_hash: initial.content_hash })).item;
-    await assert.rejects(agent.invoke(a.edit, { item_id: item.item_id, text: "旧编辑不覆盖", expected_content_hash: initial.content_hash }), { code: "shelf.conflict" });
+    // P1-06: single-user local text edit succeeds with stale or omitted expected_content_hash (LWW).
+    const laterEdit = (await agent.invoke(a.edit, { item_id: item.item_id, text: "会议纪要：周六前定稿", expected_content_hash: initial.content_hash })).item;
+    assert.equal(laterEdit.item_id, item.item_id);
+    await agent.invoke(a.edit, { item_id: item.item_id, text: "会议纪要：周五前定稿" });
     assert.equal(edited.item_id, item.item_id);
     assert.equal(openTestShelfStore(home).readFile(item.item_id).bytes.toString("utf8"), "会议纪要：周五前定稿");
     const listed = await agent.invoke(a.list, {});
@@ -81,10 +84,11 @@ test("SYS-15-F1 the personal Shelf runs in Home Runtime; clipboard, settings and
     const writerTools = await handleMcpMessage({ jsonrpc: "2.0", id: 3, method: "tools/list", params: {} }, writer) as { result: { tools: { name: string }[] } };
     assert.ok(writerTools.result.tools.some(tool => tool.name === "shelf.items.edit"));
     assert.ok(!writerTools.result.tools.some(tool => tool.name === "shelf.items.edit__v2"));
-    const staleWrite = await handleMcpMessage({ jsonrpc: "2.0", id: 4, method: "tools/call", params: {
-      name: "shelf.items.edit", arguments: { item_id: item.item_id, text: "stale MCP draft", expected_content_hash: initial.content_hash } } }, writer);
-    assert.match(JSON.stringify(staleWrite), /shelf.conflict/);
-    assert.equal(openTestShelfStore(home).readFile(item.item_id).bytes.toString("utf8"), "会议纪要：周五前定稿");
+    const mcpWrite = await handleMcpMessage({ jsonrpc: "2.0", id: 4, method: "tools/call", params: {
+      name: "shelf.items.edit", arguments: { item_id: item.item_id, text: "updated MCP draft", expected_content_hash: initial.content_hash } } }, writer);
+    assert.doesNotMatch(JSON.stringify(mcpWrite), /shelf\.conflict/);
+    assert.equal(openTestShelfStore(home).readFile(item.item_id).bytes.toString("utf8"), "updated MCP draft");
+    await agent.invoke(a.edit, { item_id: item.item_id, text: "会议纪要：周五前定稿" });
 
     // Without a configured model the automatic action refuses before creating a job, with the platform's word for it (as Jelly, Todo, Form and Dataset do).
     await assert.rejects(bound.invoke(a.generate, { recipe: "summarize", item_id: item.item_id }), { code: "actions.connection_required" });

@@ -8,6 +8,7 @@ import { assistantLineAcceptance } from "../acceptance-review.js";
 import { ASSISTANT_LINE_ACTIONS, assistantLineRegistration, assistantLineSource, personTaskTable } from "./assistant-line-actions.js";
 import { AssistantTaskReports, type AssistantReportRounds } from "./assistant-task-reports.js";
 import { onAttentionChangeOf } from "../attention-changes.js";
+import { platformChanged } from "../platform-changes.js";
 import { announceAssistantWorkChanged } from "./assistant-work-change-events.js";
 import { assistantRelatedRegistration, relatedWorks, type RelatedWorksSource } from "./assistant-related-action.js";
 import { executorInputActions } from "./assistant-executor-input.js";
@@ -176,8 +177,18 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     const caller: ActionCallContext = { ...await personContext(reference), skill_round: { consumer: "assistant", named } };
     return bindActionClient(reference ? ports.localHost.actionClient(reference) : ports.localHost.homeActionClient(), () => caller);
   };
+  let progressTimer: ReturnType<typeof setTimeout> | undefined;
+  let progressClosed = false;
+  const notifyAssistantChanged = () => {
+    if (progressClosed || progressTimer !== undefined) return;
+    progressTimer = setTimeout(() => {
+      progressTimer = undefined;
+      if (!progressClosed) platformChanged(ports.homeDirectory, "assistant");
+    }, 50);
+  };
   let threads: AssistantThreads;
   const servicePorts: AssistantServicePorts = {
+    onProgress: notifyAssistantChanged,
     reminderSourceName: (pluginId, installId) => existingPartitionPluginHost(ports.homeDirectory)?.installationName(pluginId, installId),
     lastLocale: () => lastUsedLocale(ports.homeDirectory), attachments: assistantAttachments(ports.homeDirectory),
     cancelSetups: sessionId => cancelConnectorAuthorizationsForSession(ports.homeDirectory, sessionId, WEB_ACTOR),
@@ -265,9 +276,11 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   });
   // A plugin can join after the conversation started. Read the task providers with the person's current grants on each table read.
   const taskTable = personTaskTable(ports.projectReference, freshPersonClient);
-  // Each object a work relates to hears that the work changed, through its owner's declared refresh trigger (`host.assistant.work.changed`).
+  // Each object a work relates to hears that the work changed, through its owner's declared refresh trigger (`host.assistant.work.changed`),
+  // and open workbench pages hear it on the single `/api/events` SSE stream (`platform` topic `"assistant"`).
   existing?.workChanges();
-  const workChanges = store.onChange(workId => { void announceAssistantWorkChanged(ports.homeDirectory, store, WEB_ACTOR, workId); });
+  const stopStoreChanges = store.onChange(workId => { notifyAssistantChanged(); void announceAssistantWorkChanged(ports.homeDirectory, store, WEB_ACTOR, workId); });
+  const workChanges = () => { progressClosed = true; if (progressTimer !== undefined) { clearTimeout(progressTimer); progressTimer = undefined; } stopStoreChanges(); };
   const entry = { home: ports.homeDirectory, service, store, threads, surroundings, reports: watchTaskReports(ports, taskTable, service.reports), workChanges };
   services.set(ports.localHost, entry);
   // The runtime looks at the background jobs these works follow with the work's own authority, from its first look on.
@@ -581,8 +594,9 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
         const action = body.action === "update" || body.action === "disable" || body.action === "enable" || body.action === "remove" ? body.action : null;
         if (!action) throw assistantErrors.invalid("不支持的操作");
         const person = bindLocalWebActions(ports.localHost, ports.projectRef, [MEMORY_WRITE_PERMISSION], { signal: responseAbortSignal(response) });
-        if (action === "remove") await person.invoke(memoryActions.remove, { memory_id: body.memory_id as string, expected_version: body.expected_version as number });
-        else await person.invoke(memoryActions.change, { memory_id: body.memory_id as string, action, expected_version: body.expected_version as number,
+        const version = body.expected_version === undefined ? {} : { expected_version: body.expected_version as number };
+        if (action === "remove") await person.invoke(memoryActions.remove, { memory_id: body.memory_id as string, ...version });
+        else await person.invoke(memoryActions.change, { memory_id: body.memory_id as string, action, ...version,
           ...(body.text === undefined ? {} : { text: body.text as string }) });
         return { status: 200, body: { memories: await service.memory.memories(ports.projectRef?.project_id ?? null) } };
       }
@@ -607,22 +621,10 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
         const parentRun = parts[3]!, child = parts[4]!;
         if (parts.length === 5) return { status: 200, body: await service.sdkSubtasks.read(workId, parentRun, child) };
         if (parts.length === 7 && parts[5] === "requests") return { status: 200, body: await service.sdkSubtasks.check(workId, parentRun, child, parts[6]!) };
-        if (parts.length === 6 && parts[5] === "wait") {
-          const ended = new AbortController(), stop = () => ended.abort(); response.once("close", stop);
-          try { return { status: 200, body: await service.sdkSubtasks.wait(workId, parentRun, child, url.searchParams.get("since"), Number(url.searchParams.get("timeout") ?? 25_000), ended.signal) }; }
-          finally { response.off("close", stop); }
-        }
       }
       if (method === "GET" && parts.length === 3 && parts[2] === "subtask") return { status: 200, body: await service.readSubtask(workId) };
       if (method === "GET" && parts.length === 5 && parts[2] === "subtask" && parts[3] === "requests") {
         return { status: 200, body: await service.checkSubtaskRequest(workId, parts[4]!) };
-      }
-      // The page follows a live work by waiting for its view to change (closing the request ends the wait).
-      if (method === "GET" && parts.length === 3 && parts[2] === "wait") {
-        const ended = new AbortController(), stop = () => ended.abort();
-        response.once("close", stop);
-        try { return { status: 200, body: await service.waitForChange(workId, url.searchParams.get("since") || null, Number(url.searchParams.get("timeout") ?? 20_000) || 0, ended.signal) }; }
-        finally { response.off("close", stop); }
       }
       if (method === "GET" && parts.length === 3 && parts[2] === "recovery") return { status: 200, body: await service.recovery(workId) };
       if (method === "GET" && parts.length === 3 && parts[2] === "surroundings") return { status: 200, body: await surroundings(workId) };
@@ -638,11 +640,12 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
       if (parts.length === 5 && parts[2] === "cards" && parts[4] === "connection" && (method === "GET" || method === "POST" && body.step === "cancel")) {
         return { status: 200, body: await assistantConnectionCard(ports.localHost, ports.homeDirectory, store.get(WEB_ACTOR, workId), service.offers.card(workId, parts[3]!), method === "GET" ? "read" : "cancel", readText) };
       }
-      if (method !== "POST") return null;
+      if (method !== "POST") throw assistantErrors.not_found("找不到该助理路由");
       const threadWork = await threadWorkRoute(workId, parts, body, ports);
       if (threadWork) return threadWork;
       const written = await panelWrite(parts, body, ports, request, response, requestControl.assertCurrent);
-      return written ? { status: 200, body: written.result } : null;
+      if (!written) throw assistantErrors.not_found("找不到该助理路由");
+      return { status: 200, body: written.result };
     },
     // Questions, cards and next steps are drawn by their Host owner; common refusals keep the shared error envelope.
     write: (response, result) => writeDrawn(ports, response, result),

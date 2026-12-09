@@ -1,5 +1,7 @@
 import { unboundConfirmation, type ConfirmationAuthority } from "./confirmation-authority.js";
 import { installerErrors } from "./errors.js";
+import { LOOPBACK_BIND_HOST } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { HOST_PORT_SPAN } from "../host-endpoint.js";
 
 import { WebServiceEnvironment, commandError, delay, launchAgentProcessId } from "./web-service-platform.js";
 
@@ -136,6 +138,6 @@ export class WebServiceProcess {
     authority.current();
     if (!await this.environment.portCheck()) return;
     authority.current();
-    throw installerErrors["installer.service.conflict"]("127.0.0.1:4173–4199 均已有进程监听；Molis Work 不会接管或终止现有监听");
+    throw installerErrors["installer.service.conflict"](`${LOOPBACK_BIND_HOST}:${HOST_PORT_SPAN} 均已有进程监听；Molis Work 不会接管或终止现有监听`);
   }
 }

@@ -53,7 +53,7 @@ test("S-composer-source-call UIC-01 the pick input holds only query, limit and n
   const input = COMPOSER_PICK_INPUT_SCHEMA as { properties: Record<string, unknown>; required: string[] };
   assert.deepEqual([Object.keys(input.properties), input.required], [["query", "limit", "near"], ["query", "limit"]]);
   assert.deepEqual(Object.entries(composer.composerErrors).map(([reason, raise]) => [raise("x").code, raise("x").kind, reason]), [
-    ["composer.source_unavailable", "unavailable", "source_unavailable"], ["composer.subject_unreadable", "not_found", "subject_unreadable"], ["composer.required_missing", "invalid", "required_missing"],
+    ["composer.source_unavailable", "unavailable", "source_unavailable"], ["composer.subject_unreadable", "not_found", "subject_unreadable"],
   ]);
 });
 

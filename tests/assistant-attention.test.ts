@@ -20,6 +20,7 @@ import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 const rule = (partial: Partial<AssistantRule>): AssistantRule => ({ rule_id: "r", kind: "quiet", surfaces: [], except: [], label: "规则", enabled: true, created_at: "2026-09-28T00:00:00.000Z", ...partial });
 
@@ -52,13 +53,13 @@ function reply(text = "好的。"): Response {
 
 test("a round that finishes while the person is elsewhere raises one notice; their rule holds it where it applies; nothing repeats", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-attention-"));
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "board", storage_key: "memory:project" };
   let release!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });
   const modelEndpoint = await loopbackModel(t, async () => { await gate; return reply(); });
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-attention-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-attention-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
@@ -92,12 +93,12 @@ test("a round that finishes while the person is elsewhere raises one notice; the
 
 test("a new work whose round fails at once, before anything looked, still raises its failure; a quiet rule with the failure exception lets it through", { timeout: 60_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "molis-assistant-attention-fail-"));
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "board", storage_key: "memory:project" };
   // The model cannot be reached: the round fails straight away (seen with an unreachable model address).
   const modelEndpoint = await loopbackModel(t, async () => { throw new TypeError("fetch failed"); });
-  const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "system.assistant-attention-fail-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-attention-fail-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
@@ -173,4 +174,21 @@ test("RAC-1602 RAC-1603: adding a timed round outside a work and removing anothe
   } finally {
     await rm(home, { recursive: true, force: true });
   }
+});
+
+test("P1-10 / localhost-05 assistant attention rules persist past 50 without silently dropping rule #1", () => {
+  const store = new AssistantStore(new DatabaseSync(":memory:"));
+  const service = new AssistantService(store, {
+    pages: async () => ["home", "pages"],
+    host: async () => new AgentHost({ reviews: new AgentReviewQueue() }),
+    authority: async () => { throw new Error("unused"); },
+    projectTitle: async () => "项目",
+  }, "web-user");
+  let rules: ReturnType<typeof service.followUps.saveRule> = [];
+  for (let i = 1; i <= 55; i += 1) {
+    rules = service.followUps.saveRule({ kind: "quiet", surfaces: ["pages"], except: [], label: `规则 ${i}` });
+  }
+  assert.equal(rules.length, 55, "51st-55th attention rules must not silently evict older rules");
+  assert.equal(rules[0]?.label, "规则 1");
+  assert.equal(rules[54]?.label, "规则 55");
 });

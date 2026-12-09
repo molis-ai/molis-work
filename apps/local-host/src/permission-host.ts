@@ -6,7 +6,7 @@ import { capability, isDirectHuman, permissionScopeKey, permissionSubjectOf, typ
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isPluginUuid, pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { abortPluginActivationCalls } from "@molis-ai/molis-work-plugin-runtime";
-import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, THIS_COMPUTER_SERVICES, type LocalPermissionService, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
+import { createPermissionService, memoryPermissionDatabase, PERMISSIONS_HOME_TABLES, personalSpacePluginAllowed, THIS_COMPUTER_SERVICES, type LocalPermissionService, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
 import { onCallEnded, rememberInDirectoryPass } from "@molis-ai/molis-work-kernel";
 import { listCatalogWorkspaceRoots } from "@molis-ai/molis-work-module-projects";
 import { homeSqlitePath, isPathWithin, onHeldHomeSqliteReleased, readSqliteStore, registerHomeTables, withHomeDatabase } from "@molis-ai/molis-work-storage";
@@ -516,9 +516,12 @@ export function actionPermission(service: () => UnifiedPermissionService | undef
         : [];
     const checkedPlugins = requiredPermissions ? [...new Set([...effectChecked, ...askedOf])] : effectChecked;
     if (checkedPlugins.length === 0) return true;
-    // The person's own things are not in the reverse direction of the personal space's switch (统筹 12-05 ruling 2): a plugin working in any
-    // other space, ticked or not, and a Home plugin called from one, is refused here before the service is asked.
-    if (definition.action.space === "personal" && space !== PERSONAL_SPACE_PROJECT_ID) return false;
+    // Decision 88 D4 (user 2026-12-08): personal-space assets exempt person and AI (assistant, workflow, MCP) and gate only plugins,
+    // delegated to the single authoritative UPS policy (`personalSpacePluginAllowed`, mode `"own_space_only"`).
+    if (definition.action.space === "personal"
+      && !checkedPlugins.every(pluginUuid => personalSpacePluginAllowed(permissions, { pluginUuid, projectId: space, callId: caller.call_id }, definition.capability_id, "own_space_only"))) {
+      return false;
+    }
     // The person's Home-wide things (`space: "home"`) are asked in the Home scope, where only a Home-level plugin is enabled (C-09).
     const target = definition.action.space === "personal" ? PERSONAL_SPACE_PROJECT_ID : definition.action.space === "home" ? null : space;
     // A directory asks every row: within one pass the same question is answered once. A check before an effect runs outside any pass and asks afresh.

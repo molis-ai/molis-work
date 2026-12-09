@@ -11,8 +11,6 @@ export const lingguangErrors = defineErrorCodes("lingguang", {
   conflict: "conflict",
   /** A request id was already used for another spark. */
   request_conflict: "conflict",
-  /** The conversation's chosen sparks hold more than the model is given; the person chooses fewer. */
-  context_too_large: "invalid",
   /** The model answered with nothing; the input is kept and the person can try again. */
   empty_reply: "invalid",
 });

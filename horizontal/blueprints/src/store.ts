@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
+import type { SQLInputValue, SQLOutputValue } from "node:sqlite";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { Blueprint, BlueprintPart } from "@molis-ai/molis-work-contracts/platform/blueprints";
+import { finishCursorPage, pageSize, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { EffectiveSetting, SettingEntryDeclaration, SettingsWriteInput } from "@molis-ai/molis-work-contracts/platform/settings";
 import { blueprintsErrors, type BlueprintAdoptionPreviewResult, type BlueprintApplyStep, type BlueprintDraftResult,
-  type BlueprintDraftSaveInput, type BlueprintDraftSnapshot, type BlueprintLibraryInput, type BlueprintLibraryResult, type BlueprintOwnerReceipt, type UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
-import { canonicalJsonText, inspectBlueprint } from "@molis-ai/molis-work-plugin-sdk";
+  type BlueprintDraftSaveInput, type BlueprintDraftSnapshot, type BlueprintLibraryInput, type BlueprintLibraryPageInput, type BlueprintLibraryResult, type BlueprintOwnerReceipt, type UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
+import { canonicalJsonText, inspectBlueprint, pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { BLUEPRINTS_HOME_TABLES, BLUEPRINTS_STORE } from "./schema.js";
 
@@ -59,6 +61,18 @@ type StoredStep = { part_id: string; plan_json: string; apply_json: string; undo
 const visible = "actor_id=? AND ((origin_project IS ? AND origin_detached=0) OR (adoption_id IS NOT NULL AND project_id=?) OR json_extract(preview_json,'$.target.kind')='personal')";
 const scopeArgs = (scope: Scope) => [scope.actor_id, scope.project_id, scope.project_id] as const;
 const missing = () => new ActionError("actions.missing", "在当前范围找不到这份场景记录");
+/** The library's default page; a reader asks for another size with `page_size`. */
+const LIBRARY_PAGE_SIZE = 50;
+type LibraryRow = Record<string, SQLOutputValue>;
+/** One newest-first page of a library list, continued from the rowid its cursor names; the cursor is bound to the reader and the scope. */
+function newestFirst(db: ReturnType<typeof openHomeBlockDatabase>, scope: Scope, list: "drafts" | "adoptions", cursor: string | null | undefined,
+  size: number, selectWhere: string, parameters: readonly SQLInputValue[]): Page<LibraryRow> {
+  const position = pageCursor(["integer"], scope.actor_id, ["blueprints.library", list, scope.project_id]);
+  const after = position.decode(cursor)?.[0];
+  const rows = db.prepare(`${selectWhere}${after === undefined ? "" : " AND rowid < ?"} ORDER BY rowid DESC LIMIT ?`)
+    .all(...parameters, ...(after === undefined ? [] : [after]), BigInt(size) + 1n) as LibraryRow[];
+  return finishCursorPage(rows, size, last => position.encode(Number(last.rowid)));
+}
 const conflict = (message: string) => blueprintsErrors.step_conflict(message);
 
 export class AdoptionStore {
@@ -121,24 +135,31 @@ export class AdoptionStore {
     });
   }
 
+  /** Drafts and adoptions newest first, a page of each (P1-10); a handle reads the one record it names. */
   library(scope: Scope, filter: BlueprintLibraryInput): BlueprintLibraryResult {
-    const handle = "adoption_id" in filter ? { by: "adoption_id", id: filter.adoption_id }
-      : "preview_id" in filter ? { by: "preview_id", id: filter.preview_id } : undefined;
+    const handle = "adoption_id" in filter && filter.adoption_id !== undefined ? { by: "adoption_id", id: filter.adoption_id }
+      : "preview_id" in filter && filter.preview_id !== undefined ? { by: "preview_id", id: filter.preview_id } : undefined;
+    const paging = handle ? undefined : filter as BlueprintLibraryPageInput;
+    const size = pageSize(paging?.page_size, LIBRARY_PAGE_SIZE);
     return this.access(db => {
-      const drafts = handle ? [] : db.prepare(`SELECT draft_id, revision, json_extract(blueprint_json,'$.title') AS title
-        FROM blueprint_drafts WHERE actor_id=? AND project_id IS ? ORDER BY rowid DESC LIMIT 50`).all(scope.actor_id, scope.project_id);
-      const records = db.prepare(`SELECT adoption_id, title_json, project_id, preview_id, apply_request, selection_json,
-        ${handle ? "preview_json" : "NULL AS preview_json"} FROM adoptions WHERE ${visible}
-        AND ${handle ? handle.by + "=?" : "adoption_id IS NOT NULL"} ORDER BY rowid DESC LIMIT 50`)
-        .all(...scopeArgs(scope), ...(handle?.id ? [handle.id] : []));
-      if (handle && !records.length) throw missing();
+      const drafts = handle ? { items: [], next_cursor: null } : newestFirst(db, scope, "drafts", paging?.drafts_cursor, size,
+        `SELECT rowid, draft_id, revision, json_extract(blueprint_json,'$.title') AS title FROM blueprint_drafts WHERE actor_id=? AND project_id IS ?`,
+        [scope.actor_id, scope.project_id]);
+      const records = handle
+        ? { items: db.prepare(`SELECT adoption_id, title_json, project_id, preview_id, apply_request, selection_json, preview_json
+            FROM adoptions WHERE ${visible} AND ${handle.by}=?`).all(...scopeArgs(scope), handle.id), next_cursor: null }
+        : newestFirst(db, scope, "adoptions", paging?.adoptions_cursor, size,
+          `SELECT rowid, adoption_id, title_json, project_id, preview_id, apply_request, selection_json, NULL AS preview_json
+            FROM adoptions WHERE ${visible} AND adoption_id IS NOT NULL`, scopeArgs(scope));
+      if (handle && !records.items.length) throw missing();
       return {
-        drafts: drafts.map(row => ({ source: { kind: "draft", draft_id: String(row.draft_id), revision: Number(row.revision) },
+        drafts: drafts.items.map(row => ({ source: { kind: "draft", draft_id: String(row.draft_id), revision: Number(row.revision) },
           title: row.title == null ? { literal: "" } : JSON.parse(String(row.title)) })),
-        adoptions: records.filter(row => row.adoption_id).map(row => ({ adoption_id: String(row.adoption_id), title: JSON.parse(String(row.title_json)),
+        adoptions: records.items.filter(row => row.adoption_id).map(row => ({ adoption_id: String(row.adoption_id), title: JSON.parse(String(row.title_json)),
           target: row.project_id ? { kind: "project", project_id: String(row.project_id) } : { kind: "personal" },
           request: { preview_id: String(row.preview_id), part_ids: JSON.parse(String(row.selection_json)), request_id: String(row.apply_request) } })),
-        ...(handle && { preview: JSON.parse(String(records[0]!.preview_json)) }),
+        drafts_next_cursor: drafts.next_cursor, adoptions_next_cursor: records.next_cursor,
+        ...(handle && { preview: JSON.parse(String(records.items[0]!.preview_json)) }),
       };
     });
   }

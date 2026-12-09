@@ -1,4 +1,4 @@
-/** A name a plugin gives arrives whole (决定 90): a row shows at most three lines of it; the tooltip or the opened item shows the rest. */
+/** A name a plugin gives arrives whole (决定 91): a row shows at most three lines of it; the tooltip or the opened item shows the rest. */
 const CLAMP = "display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;";
 
 /** Placement slot and target label styles rendered inside framed plugin documents (102-1). */

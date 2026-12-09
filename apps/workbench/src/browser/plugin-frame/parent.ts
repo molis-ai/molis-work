@@ -21,6 +21,7 @@ import { frameTerminal } from "./terminal.js";
 import { handoffPageFiles, nativeFileInvoke } from "./native-files.js";
 import { readPageDocument } from "./view.js";
 import { copyFromPage } from "./clipboard.js";
+import { frameAssistantContext, writeFrameStorage } from "./frame-writes.js";
 import { frameContext } from "./context.js";
 import { pageDrafts } from "./drafts.js";
 import { pageNavigation } from "./navigation.js";
@@ -883,17 +884,17 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
         else navigate(root, message, route(""), returns.link, text => host.showToast?.(text), interactionGate.consume, pack.pageRoutes);
       }
       else if (message.type === "context") {
-        // The page's context goes on whole, its unsaved draft too (决定 90): its size is the page's own.
-        if (typeof message.value === "string") {
-          const value = JSON.parse(message.value) as Record<string, unknown>; value.plugin_id = pack.plugin_id; root.setAttribute("data-assistant-context", JSON.stringify(value));
-        } else root.removeAttribute("data-assistant-context");
+        const { context, refusal } = frameAssistantContext(message.value, pack.plugin_id);
+        if (context === null) root.removeAttribute("data-assistant-context"); else root.setAttribute("data-assistant-context", context);
+        if (refusal) port.postMessage(refusal satisfies FrameDown);
         if (message.expanded === "true" || message.expanded === "false") { childExpanded = message.expanded; root.setAttribute("data-expanded", message.expanded); }
-      } else if (message.type === "storage" && ["localStorage", "sessionStorage"].includes(message.area) && typeof message.key === "string" && message.key.length < 512) {
+      } else if (message.type === "storage" && ["localStorage", "sessionStorage"].includes(message.area) && typeof message.key === "string") {
         if (transition.preparing && draftsPrepared) return;
-        let written = false;
-        if (message.value === null) { window[message.area].removeItem(storagePrefix + message.key); written = true; }
-        else if (typeof message.value === "string" && message.value.length <= 1024 * 1024) { window[message.area].setItem(storagePrefix + message.key, message.value); written = true; }
-        if (written && !staticFrame) {
+        const refusal = writeFrameStorage(() => window[message.area], storagePrefix, message);
+        if (refusal) {
+          port.postMessage(refusal satisfies FrameDown);
+          host.showToast?.(uiText.text("workbench.plugin-frame.storage-write-failed"), true);
+        } else if (!staticFrame) {
           for (const peer of storagePeers.get(storagePrefix) ?? []) {
             if (peer.port !== port) peer.port.postMessage({ type: "storage-sync", area: message.area, key: message.key, newValue: message.value } satisfies FrameDown);
           }

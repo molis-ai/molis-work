@@ -120,7 +120,7 @@ const PANE_PART = String.raw`  const readText = host.translate;
       if (!parts.length) return null;
       const role = roleOf(sel.anchorNode);
       const scale = parts.length > 1 ? "blocks" : isWord(parts[0]) ? "word" : "range";
-      // Every paragraph in hand, each in full (决定 90): the action works on what the person selected, not on its beginning.
+      // Every paragraph in hand, each in full (决定 91): the action works on what the person selected, not on its beginning.
       const targets = parts.map((text) => ({ kind: "text_range", role: parts.length > 1 ? "paragraph" : role, text }));
       const heading_path = headingPath(root, sel.getRangeAt(0).startContainer);
       return { root, focus: { context_id: "dom:" + context.plugin_id + ":" + object.id + ":" + hash(parts.join("\n")), plugin_id: context.plugin_id,

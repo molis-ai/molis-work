@@ -153,11 +153,11 @@ export class CogniaStore {
       this.put(material, Buffer.from(body).toString("base64")); return material;
     });
   }
-  updateMaterial(id: string, input: { title: unknown; body: unknown; domain_id?: unknown }, expectedEtag?: string): Material { return this.transaction(()=>{
+  updateMaterial(id: string, input: { title: unknown; body: unknown; domain_id?: unknown }, _expectedEtag?: string): Material { return this.transaction(()=>{
     // An imported material may be edited here too: it is marked as changed here, and importing its source again keeps this version.
+    // D6 non-interference: single-user local saves use LWW; `_expectedEtag` is accepted as an optional observation baseline.
     const current = this.read(id), imported = !["manual", "knowledge"].includes(current.source_id);
     requireCognia(current.role !== "attachment", "附件不是文字，请在来源中修改后重新导入");
-    requireCognia(expectedEtag === undefined || expectedEtag === contentHash(JSON.stringify(current)), "资料已更新，请重新打开后编辑", cogniaErrors.conflict);
     const title = stringField(input.title, "请输入标题", 500);
     requireCognia(typeof input.body === "string" && Buffer.byteLength(input.body) <= COGNIA_LIMITS.text_bytes, "正文无效或超过 2 MB");
     const domain_id = this.domain(input.domain_id), body = input.body as string;

@@ -758,7 +758,7 @@ test("the update page says what is new, offers one way on, and goes on to the ch
   assert.notEqual(status.update_required, true);
 });
 
-// RAC-2251 (决定 90): the onboarding's two project-name fields keep every character the person writes or pastes, two-unit characters and
+// RAC-2251 (决定 91): the onboarding's two project-name fields keep every character the person writes or pastes, two-unit characters and
 // past 120 too; neither field has a length cap that would eat part of a paste. Whether a name is too long is the save's to say, not the field's.
 const wide = "🟢".repeat(150);
 test("RAC-2251 the onboarding's two project-name fields keep a long paste of two-unit characters whole", { timeout: 120_000 }, async t => {

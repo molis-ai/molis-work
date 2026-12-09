@@ -222,7 +222,7 @@ test("a route on a Plugin that is not enabled answers 403 actions.plugin_disable
     { status: 403, body: { error: "此项目未启用该插件", code: "actions.plugin_disabled" } });
   const unbound = { install_id: "install", active: () => true, contribution: { kind: "app" as const, routes: [] } };
   assert.deepEqual(await router({ generation: () => 1, ensureStarted: async () => unbound }).dispatch(input),
-    { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed" } });
+    { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
 });
 
 test("route parameters reach the handler as declared", async () => {

@@ -423,7 +423,7 @@ test("W3-10-4-01 RAC-910: the computer tab hands the record's words to the Host,
     routePrefix: string; say: (text: string) => void; sayError: (error: unknown, fallback?: string) => void;
     readText: typeof readText; state: { record_id?: string };
   }) => Promise<void>;
-  // 决定 90: a goal the person wrote at length goes whole into the text; the title is a label of its own, never a cut of the goal.
+  // 决定 91: a goal the person wrote at length goes whole into the text; the title is a label of its own, never a cut of the goal.
   const goal = "算一笔" + "很长的目标".repeat(2000);
   const record = { outcome: "completed", goal, started_at: "2026-10-11T00:00:00.000Z", steps: [{ summary: "打开", shot: "001.png", app: { name: "TextEdit" } }] };
   const run = async (shelved: { ok: boolean; status: number; body: unknown }) => {

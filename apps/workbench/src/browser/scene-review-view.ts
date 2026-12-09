@@ -55,11 +55,27 @@ export function sceneReviewPage(words: Words, say: (ref: OwnedTextRef) => string
       await show(dest);
     }, true));
   }
-  function library(records: BlueprintLibraryResult) {
+  /** Each list shows its first page and offers the next one while the owner says more follow (P1-10). */
+  function library(records: BlueprintLibraryResult, more: (list: "drafts" | "adoptions", cursor: string) => Promise<BlueprintLibraryResult>) {
     empty(); heading(main, t("drafts")); if (!records.drafts.length) main.append(node("p", t("empty-drafts")));
-    for (const item of records.drafts) main.append(link(name(item.title), pageUrl(project, { draft: item.source.draft_id })));
     heading(aside, t("history")); if (!records.adoptions.length) aside.append(node("p", t("empty-history")));
-    for (const item of records.adoptions) aside.append(link(name(item.title), pageUrl(project, { adoption: item.adoption_id })));
+    const draftLinks = (page: BlueprintLibraryResult) => page.drafts.map(item => link(name(item.title), pageUrl(project, { draft: item.source.draft_id })));
+    const adoptionLinks = (page: BlueprintLibraryResult) => page.adoptions.map(item => link(name(item.title), pageUrl(project, { adoption: item.adoption_id })));
+    const list = (parent: HTMLElement, kind: "drafts" | "adoptions", label: string, links: (page: BlueprintLibraryResult) => HTMLElement[], next: string | null) => {
+      let cursor = next;
+      const loadMore = button(label, async () => {
+        if (!cursor) return;
+        const page = await more(kind, cursor), added = links(page);
+        loadMore.before(...added);
+        cursor = kind === "drafts" ? page.drafts_next_cursor : page.adoptions_next_cursor;
+        loadMore.hidden = !cursor;
+        if (loadMore.hidden) added[0]?.focus();
+      });
+      loadMore.hidden = !cursor;
+      parent.append(...links(records), loadMore);
+    };
+    list(main, "drafts", t("more-drafts"), draftLinks, records.drafts_next_cursor);
+    list(aside, "adoptions", t("more-history"), adoptionLinks, records.adoptions_next_cursor);
   }
   function redraw(content: () => void) {
     const active = document.activeElement;

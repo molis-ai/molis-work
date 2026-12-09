@@ -93,7 +93,7 @@ test("RAC-579 W4-01 the probe becomes a built-in by its own package and walks th
     assert.equal(first.kept, 200);
     assert.equal(first.search_finds_note, true, "the system search lists it through the probe's search source");
     assert.deepEqual(first.file_source, { plugin_id: "5e20f0a3-18e4-472d-bdea-d804c0e6c437", titles: ["kept probe note.txt"] }, "the side panel's files list it");
-    assert.deepEqual(first.methods, ["probe-notes@1"], "its method is registered when it starts");
+    assert.deepEqual(first.methods, ["probe-notes"], "its method is registered when it starts");
 
     // The upgrade a built-in gets: a rebuilt package with changed Manifest; the Host follows its build when the project starts.
     const manifest = path.join(repository, PROBE, "src/manifest.ts");
@@ -105,7 +105,7 @@ test("RAC-579 W4-01 the probe becomes a built-in by its own package and walks th
     assert.notEqual(after.installation.manifest_digest, first.installation.manifest_digest, "the installation moved onto the rebuilt Manifest");
     assert.deepEqual({ state: after.installation.state, same: after.installation.install_id === first.installation.install_id },
       { state: "running", same: true }, "the same installation, now at the build's Manifest");
-    assert.deepEqual(after.methods_after_upgrade, ["probe-notes@1"]);
+    assert.deepEqual(after.methods_after_upgrade, ["probe-notes"]);
     assert.equal(after.disable, 200);
     assert.deepEqual(after.disabled, { route: 403, code: "actions.plugin_disabled", discovered: [], methods: [], state: "installed" },
       "disabled in the project: its per-partition instance stops and its route, actions and methods are gone");

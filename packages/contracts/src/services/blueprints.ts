@@ -8,6 +8,7 @@ import {
   type AdoptionOutcome, type AdoptionRevision, type Blueprint, type BlueprintPartOrigin, type BlueprintProposal, type BlueprintSource,
 } from "../platform/blueprints.js";
 import { objectSchema } from "../platform/object-schema.js";
+import { NEXT_CURSOR_SCHEMA, PAGE_REQUEST_PROPERTIES } from "../platform/refresh.js";
 import type { ContractDescriptor } from "../platform/package.js";
 import type { JsonValue } from "../platform/json.js";
 import type { PluginDeclarationProblem } from "../platform/plugin-errors.js";
@@ -175,13 +176,26 @@ export interface BlueprintAdoptionReadResult extends BlueprintAdoptionIdentity {
 export interface BlueprintAdoptionUndoResult<Operation extends UndoOperation = UndoOperation> { adoption_id: string; undo: UndoResult<Operation> }
 
 export interface BlueprintLibraryResult {
+  /** Newest first, one page. */
   drafts: { source: DraftSource; title: TextRef }[];
+  /** Newest first, one page. */
   adoptions: { adoption_id: string; title: TextRef; target: BlueprintAdoptedTarget; request: BlueprintAdoptionApplyInput }[];
+  /** Pass back as `drafts_cursor` for the next page of drafts; null when none follow. */
+  drafts_next_cursor: string | null;
+  /** Pass back as `adoptions_cursor` for the next page of adoptions; null when none follow. */
+  adoptions_next_cursor: string | null;
   preview?: BlueprintAdoptionPreviewResult;
   /** For a selected new-project adoption, the destination already exists in the catalog. */
   target_created?: boolean;
 }
-export type BlueprintLibraryInput = { adoption_id?: never; preview_id?: never } | BlueprintAdoptionReadInput | { preview_id: string };
+/** The library's lists are read a page at a time (P1-10); each list starts at its first page unless its own cursor is given. */
+export interface BlueprintLibraryPageInput {
+  adoption_id?: never; preview_id?: never;
+  drafts_cursor?: string | null; adoptions_cursor?: string | null;
+  /** The reader chooses the page size; the owner's default applies when it is absent. */
+  page_size?: number;
+}
+export type BlueprintLibraryInput = BlueprintLibraryPageInput | BlueprintAdoptionReadInput | { preview_id: string };
 
 const token = { type: "string", pattern: "\\S" } as const;
 const locale = { type: "string", pattern: LOCALE_TAG.source } as const;
@@ -314,13 +328,15 @@ const undoOutput = (operation: UndoOperation) => objectSchema({
 const person = ["user"] as const;
 const drafting = ["user", "agent"] as const;
 const libraryInput = inputSchemaFor<BlueprintLibraryInput>()({ oneOf: [
-  objectSchema({}), objectSchema({ adoption_id: token }), objectSchema({ preview_id: token }),
+  objectSchema({ drafts_cursor: PAGE_REQUEST_PROPERTIES.cursor, adoptions_cursor: PAGE_REQUEST_PROPERTIES.cursor, page_size: PAGE_REQUEST_PROPERTIES.page_size }, []),
+  objectSchema({ adoption_id: token }), objectSchema({ preview_id: token }),
 ] });
 const libraryOutput = objectSchema({
   drafts: items(objectSchema({ source: blueprintDraftSourceSchema, title: TEXT_REF_SCHEMA })),
   adoptions: items(objectSchema({ adoption_id: token, title: TEXT_REF_SCHEMA, target: adoptedTarget, request: applyInput })),
+  drafts_next_cursor: NEXT_CURSOR_SCHEMA, adoptions_next_cursor: NEXT_CURSOR_SCHEMA,
   preview: previewResult, target_created: boolean,
-}, ["drafts", "adoptions"]);
+}, ["drafts", "adoptions", "drafts_next_cursor", "adoptions_next_cursor"]);
 
 /** Public declarations; the scene owner will bind them under system.blueprints. */
 export const blueprintActions: {

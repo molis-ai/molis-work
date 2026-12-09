@@ -134,9 +134,9 @@ test('an independently packed SDK sample installs in clean developer folders and
  const personal=await Promise.all(hosts.map(async(host,i)=>{const project=await catalogRuns[i]!({homeDirectory:homes[i]!},catalog=>catalog.getProject(PERSONAL_SPACE_PROJECT_ID));
   const reference=molisWorkHostProjectReference({databasePath:project.database_path,projectId:project.project_id});await host.withProject(reference,()=>{},{activatePlugins:true});return{project_id:project.project_id,reference};}));
  for(const host of hosts)await discoverRuntimeSyncCollections(homes[hosts.indexOf(host)]!,space.spaceId,host,catalogRuns[hosts.indexOf(host)]!,()=>{});
- const first=hosts[0]!.actionClient(personal[0]!.reference),second=hosts[1]!.actionClient(personal[1]!.reference),value={text:'Only Home A',attachment:null};
- await first.invoke(caller,change,{id:'note',expected:null,value});assert.deepEqual(await first.invoke(caller,read,{id:'note'}),{value});assert.deepEqual(await second.invoke(caller,read,{id:'note'}),{value:null},'one imported definition must not leak its last started document into another Home');
- await assert.rejects(()=>first.invoke(caller,change,{id:'note',expected:null,value:{text:'stale',attachment:null}}),{code:'sample_notes.conflict'});
+ const first=hosts[0]!.actionClient(personal[0]!.reference),second=hosts[1]!.actionClient(personal[1]!.reference),value={text:'Only Home A',attachment:null},updated={text:'Updated Home A',attachment:null};
+ assert.deepEqual(await first.invoke(caller,change,{id:'note',value}),{saved:true,previous:null});assert.deepEqual(await first.invoke(caller,read,{id:'note'}),{value});assert.deepEqual(await second.invoke(caller,read,{id:'note'}),{value:null},'one imported definition must not leak its last started document into another Home');
+ assert.deepEqual(await first.invoke(caller,change,{id:'note',value:updated}),{saved:true,previous:value});assert.deepEqual(await first.invoke(caller,read,{id:'note'}),{value:updated});
  await assert.rejects(()=>first.invoke({...caller,actor_id:'foreign'},read,{id:'note'}),{code:'actions.owner_mismatch'});
  const binding=(await discoverRuntimeSyncCollections(homes[0]!,space.spaceId,hosts[0]!,catalogRuns[0]!,()=>{})).find(row=>row.selection.plugin_uuid===definition.manifest.plugin_uuid)!;
  const {platform,install:installed}=await partitionInstallation(hosts[0]!,personal[0]!,definition.manifest.plugin_uuid);await platform.runtime.stop(installed.install_id);

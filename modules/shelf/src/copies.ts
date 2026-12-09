@@ -1,7 +1,7 @@
 import path from "node:path";
 import type { ShelfItemRecord, ShelfMaterialPorts } from "./contract.js";
 import { publicItem, requireItem, saveCatalog, sha256, type ShelfCatalogAccess } from "./catalog.js";
-import { safeInside, thawTree, within } from "./copy-tree.js";
+import { removeShelfTree, safeInside, safeShelfChild, within } from "./copy-tree.js";
 import { readShelfCopy, shelfErrors } from "./errors.js";
 import { MAX_EDIT_BYTES, isEditableShelfItem, mimeFor, previewFor } from "./item-names.js";
 import { assertNotBusy } from "./job-registry.js";
@@ -55,15 +55,26 @@ export class ShelfCopies {
       const catalog = this.access.from(writer);
       const item = requireItem(catalog, itemId);
       assertNotBusy(catalog, item.item_id, this.access.root);
+      const itemDir = safeShelfChild("files", item.item_id);
       const copyDir = item.relative_path ? safeInside("files", path.posix.dirname(item.relative_path)) : null;
-      const jobDir = item.job_id ? safeInside("jobs", `jobs/${item.job_id}`) : null;
+      const relatedJobIds = new Set<string>();
+      if (item.job_id) relatedJobIds.add(item.job_id);
+      for (const job of catalog.jobs) {
+        if (job.item_id === item.item_id || job.item_ids.includes(item.item_id) || job.result_item_id === item.item_id) {
+          relatedJobIds.add(job.job_id);
+        }
+      }
+      const jobDirs = [...relatedJobIds].map((jobId) => safeShelfChild("jobs", jobId));
       catalog.items = catalog.items.filter((entry) => entry.item_id !== itemId);
       saveCatalog(writer, catalog);
-      if (copyDir) writer.removeTree(copyDir);
-      if (jobDir && writer.stat(jobDir)) {
-        thawTree(writer, jobDir);
-        writer.removeTree(jobDir);
+      removeShelfTree(writer, itemDir);
+      if (copyDir && copyDir !== itemDir && !copyDir.startsWith(`${itemDir}/`)) {
+        removeShelfTree(writer, copyDir);
       }
+      for (const jobDir of jobDirs) {
+        removeShelfTree(writer, jobDir);
+      }
+      this.access.collectLocal(writer);
     });
   }
 

@@ -31,8 +31,8 @@ export const SHELF_CATALOG_FILE = { version: CATALOG_VERSION, field: "version" a
  maximumBytes: SYNC_DOCUMENT_MAX_BYTES + 1024, parse: parseUpgradeCatalog };
 
 /** File authority and the sync CAS protect the same catalog; the expected document is never refreshed for an old edit. */
-export function createShelfFilesCatalog(files:PluginOwnerFilesClient,sync?:ShelfSyncOptions,idle?:(catalog:CatalogFile,key:string)=>void){
- const document=sync?createShelfCatalog(sync,idle):undefined;
+export function createShelfFilesCatalog(files:PluginOwnerFilesClient,sync?:ShelfSyncOptions,idle?:(catalog:CatalogFile,key:string)=>void,root?:string){
+ const document=sync?createShelfCatalog(sync,idle,root):undefined;
  const observed=new WeakMap<CatalogFile,string>();
  return {
   replica:document?.replica,collect:document?.collect,

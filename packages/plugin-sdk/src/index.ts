@@ -356,6 +356,7 @@ export { canonicalJsonText, canonicalJsonValue, compareCodeUnits, isRecord, pars
 export { portableCell, readFields, readRow, splitFields } from "./portable-fields.js";
 
 export { controlledConnectorFetch } from "./connector-call.js";
+export { parseRetryAfter } from "./retry-after.js";
 
 export type { PluginSyncClient, SyncAggregateDefinition, SyncAggregateRecords, SyncPortableRow } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 

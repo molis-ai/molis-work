@@ -68,6 +68,8 @@ export interface HostPluginCaller {
   readonly declaration: Pick<import("./plugin.js").PluginDefinition, "manifest" | "agent_prompts" | "agent_skills">;
   /** Installation lifetime, also usable by the original Agent after this call ends. */
   readonly assertActive: () => void;
+  /** Aborted synchronously when this plugin activation stops or is disabled (`C-09`). */
+  readonly signal?: AbortSignal;
 }
 
 /** In-process authority callbacks are separate from serializable business inputs. */

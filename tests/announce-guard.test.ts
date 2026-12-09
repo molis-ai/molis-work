@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { GUARDED_TOOL_NAMES, actedThisRound, emptyRoundFacts, endingClaims, internalIdsHeld, memoryHeld, mentionsInternalIds, noteRoundEvent, writesToolCallAsText } from "../horizontal/agent-host/src/adapters/announce-guard.js";
+import { GUARDED_TOOL_NAMES, actedThisRound, emptyRoundFacts, endingClaims, hasStructuredWriteClaimSignal, memoryHeld, mentionsInternalIds, noteRoundEvent, sanitizeInternalIds, writesToolCallAsText } from "../horizontal/agent-host/src/adapters/announce-guard.js";
 
 test("a reply that writes a tool call out as text is recognised; talking about capabilities in words is not", () => {
   // Seen from MiniMax-M3 when asked for buttons: our own call syntax, which the Host can see by itself.
@@ -30,7 +30,28 @@ test("only identifiers the Host handed the model count as internal: no pattern g
     assert.deepEqual(mentionsInternalIds(text, given), [], text);
   }
   assert.deepEqual(mentionsInternalIds("94020ba8-1177-4976-a21a-f2ee58b702e2 里已经新建。", given, "在 94020ba8-1177-4976-a21a-f2ee58b702e2 里建一篇"), []);
-  assert.match(internalIdsHeld(["pages.create"]), /pages\.create/);
+  // D-61 / D18: internal identifiers are sanitized inline instead of denying & rewriting the turn.
+  const sanitized = sanitizeInternalIds("用 pages.create 建好了「Q4 复盘」（ID: 3f2a9c1e-7b4d-4e2a-9f10-2c3d4e5f6a7b），打开 `/settings/connections?setup=3f2a9c1e-7b4d-4e2a-9f10-2c3d4e5f6a7b`。", given);
+  assert.deepEqual(sanitized.redacted.sort(), ["3f2a9c1e-7b4d-4e2a-9f10-2c3d4e5f6a7b", "pages.create"]);
+  assert.equal(sanitized.text, "用 [redacted] 建好了「Q4 复盘」（ID: [redacted]），打开 `/settings/connections?setup=3f2a9c1e-7b4d-4e2a-9f10-2c3d4e5f6a7b`。");
+  assert.deepEqual(sanitizeInternalIds("94020ba8-1177-4976-a21a-f2ee58b702e2 里已经新建。", given, "在 94020ba8-1177-4976-a21a-f2ee58b702e2 里建一篇"),
+    { text: "94020ba8-1177-4976-a21a-f2ee58b702e2 里已经新建。", redacted: [] });
+});
+
+test("D-61 / D18: reviewEnding triggers only on structured write-claim signals, never on ordinary replies without tools", () => {
+  const empty = emptyRoundFacts();
+  assert.equal(hasStructuredWriteClaimSignal(empty, "周会定在周三下午两点，要我把它记到哪里吗？", { suggestionsOnly: false, business: true }), false);
+  assert.equal(hasStructuredWriteClaimSignal(empty, "本周周报：测试报告已保存到共享盘。", { suggestionsOnly: false, business: true }), false);
+  const readOnly = emptyRoundFacts();
+  noteRoundEvent(readOnly, { type: "tool-call", call: { id: "r1", name: "find-capabilities" } });
+  noteRoundEvent(readOnly, { type: "tool-result", callId: "r1", name: "find-capabilities", outcome: "returned", text: "{}" });
+  assert.equal(hasStructuredWriteClaimSignal(readOnly, "我已经查过了。", { suggestionsOnly: false, business: true }), false);
+  assert.equal(hasStructuredWriteClaimSignal(readOnly, "已保存。", { suggestionsOnly: true, business: true }), true);
+  const failedWrite = emptyRoundFacts();
+  noteRoundEvent(failedWrite, { type: "tool-call", call: { id: "w1", name: "remember" } });
+  noteRoundEvent(failedWrite, { type: "tool-result", callId: "w1", name: "remember", outcome: "failed", text: "denied" });
+  assert.equal(hasStructuredWriteClaimSignal(failedWrite, "好的。", { suggestionsOnly: false, business: true }), true);
+  assert.equal(hasStructuredWriteClaimSignal(empty, "[suggest-action]\ncapability_id: pages.create\n[/suggest-action]", { suggestionsOnly: false, business: true }), true);
 });
 
 test("ASC-27 ASC-28: connection links stay usable and an external status value is not an internal identifier", () => {

@@ -62,6 +62,8 @@
     "workbench.scene.history": "Recent adoptions",
     "workbench.scene.empty-drafts": "No scene drafts here yet. Ask your assistant to prepare one for the way you work.",
     "workbench.scene.empty-history": "No scenes applied yet.",
+    "workbench.scene.more-drafts": "Show more drafts",
+    "workbench.scene.more-history": "Show earlier adoptions",
     "workbench.scene.empty-parts": "This draft has no settings to review.",
     "workbench.scene.current": "Current value",
     "workbench.scene.source": "Current value from",

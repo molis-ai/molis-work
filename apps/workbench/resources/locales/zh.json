@@ -62,6 +62,8 @@
     "workbench.scene.history": "最近采用",
     "workbench.scene.empty-drafts": "还没有草稿。可以请助理按你的工作方式准备一份。",
     "workbench.scene.empty-history": "还没采用过场景。",
+    "workbench.scene.more-drafts": "显示更多草稿",
+    "workbench.scene.more-history": "显示更早的采用",
     "workbench.scene.empty-parts": "这份草稿没有设置项。",
     "workbench.scene.current": "当前值",
     "workbench.scene.source": "当前值来自",

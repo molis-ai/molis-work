@@ -15,7 +15,7 @@ import { DATASET_CLIENT_FACTORY_SCRIPT, renderDatasetWorkbench } from "@molis-ai
 import { DIFF_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-diff";
 import { FORM_CLIENT_FACTORY_SCRIPT, renderFormWorkbench } from "@molis-ai/molis-work-plugin-form";
 import { GIT_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-git";
-import { registration as goalsRegistration } from "@molis-ai/molis-work-plugin-goals/registration";
+import { workbench as goalsWorkbench } from "@molis-ai/molis-work-plugin-goals/registration";
 import { IMAGES_CLIENT_FACTORY_SCRIPT, renderImagesWorkbench } from "@molis-ai/molis-work-plugin-images";
 import { ISSUES_CLIENT_FACTORY_SCRIPT, ISSUES_INSTRUCTIONS, issuesManifest, renderIssuesWorkbench } from "@molis-ai/molis-work-plugin-issues";
 import { JELLY_ACTIONS, JELLY_CLIENT_FACTORY_SCRIPT, jellyErrors, renderJellyWorkbench } from "@molis-ai/molis-work-plugin-jelly";
@@ -164,7 +164,7 @@ const BUNDLES: readonly BundleSpec[] = [
     owner: "goals",
     dir: "plugins/native/goals",
     browserDir: "plugins/native/goals/src/browser",
-    script: goalsRegistration.workbench?.clientFactory ?? "",
+    script: goalsWorkbench.clientFactory ?? "",
     marks: ["molis-work-frame-container:", "molis-work-decision-receipt", "data-assistant-context", "goals.page-client.collapse-goal-return-canvas", "/api/board/refresh?view="],
     forbiddenBundle: /molisWorkControlHeaders/u,
     checkTypecheckScript: true,
@@ -519,7 +519,7 @@ test("RAC-168 PCL-09 RAC-916-L4 RAC-166 RAC-1320 Git/Goals/Pages/Shelf unique bu
   const gitFactory = new Function(`return ${GIT_CLIENT_FACTORY_SCRIPT}`)() as (host: unknown, git?: unknown) => unknown;
   assert.equal(gitFactory({ root: { querySelector: () => null }, translate: (key: string) => key, route: (p: string) => p, pluginRoute: (p: string) => p, reviews: { show: async () => {} } }), null);
   // Goals has no legacy pageClient
-  assert.equal("pageClient" in (goalsRegistration.workbench ?? {}), false);
+  assert.equal("pageClient" in goalsWorkbench, false);
   // Pages comment side client uses pluginRoute and ships both oversize keys
   const ports = readFileSync("plugins/native/pages/src/comment-browser-types.ts", "utf8").split("export interface CommentDraft")[0]!;
   assert.doesNotMatch(ports, /\broute\(/u);

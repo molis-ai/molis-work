@@ -11,7 +11,7 @@ Workbench 不直接访问 SQLite、Module implementation、Node-only API 或 Tau
 
 ## 2. 控件原语
 
-状态环的 21 个家族由 contracts 的 UI 合同提供，SDK 消费同一份取值。页面读对象主人给的状态与家族。现行表见[平台词表](STATE-VOCABULARY.md#状态环家族)。
+状态环的 21 个家族由 contracts 的 UI 合同提供，SDK 消费同一份取值。页面读对象主人给的状态与家族。现行取值见 [`ui-state-rings.ts`](../../packages/contracts/src/platform/ui-state-rings.ts)。
 
 产品控件、色板、图标、字体的用法和文件表在 [`packages/design-system/README.md`](../../packages/design-system/README.md)。视觉规范是 [`DESIGN.md`](../../DESIGN.md) 的 Soft Workbench：雾蓝桌面上一张连续白色工作面，墨蓝主操作，雾蓝焦点与链接，字重 400/500/600，动效约 130/250/420ms。开发预览组件板是 `/__ui/catalog`（真实底栏标本在 `/__ui/catalog/bar`）。改共享控件、状态或微动效**要**对照这块板；达标标本**要**补进 Catalog。不准把系统下拉、系统色盘、系统确认框当产品控件。动效、图标色是切片内工作。过程说明见 [CLI 与开发](../cli-and-development.md#前端与控件板) 与 [ui-craft-floor](../../specs/ui-craft-floor/spec.md)。
 

@@ -2,7 +2,7 @@ import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import { inboxActions, inboxContentActions, createInboxContentHandlers, inboxManifest, INBOX_ACTION_PERMISSIONS, renderInboxWorkbench } from "@molis-ai/molis-work-plugin-inbox";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { InboxActionEntry } from "@molis-ai/molis-work-plugin-inbox";
-import { registration as inboxRegistration } from "@molis-ai/molis-work-plugin-inbox/registration";
+import { workbench as inboxWorkbench } from "@molis-ai/molis-work-plugin-inbox/registration";
 import { runInNewContext } from "node:vm";
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
@@ -68,7 +68,7 @@ test("inbox rows stay in tab order when selection changes", () => {
     dataset: {}, isConnected: true, ownerDocument: document,
     querySelector: () => null, querySelectorAll: (selector: string) => (selector === "[data-inbox-row]" ? rows : []),
   });
-  const factory = runInNewContext(pageTextScriptForPacks("zh", packs) + "\n(" + inboxRegistration.workbench!.clientFactory! + ")", {
+  const factory = runInNewContext(pageTextScriptForPacks("zh", packs) + "\n(" + inboxWorkbench.clientFactory! + ")", {
     AbortController, DOMException, document, CSS: { escape: (value: string) => value },
     sessionStorage: { getItem: () => null, setItem() {} }, molisWorkRequest: async () => ({ items: [], next_cursor: null }),
   });

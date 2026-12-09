@@ -293,22 +293,18 @@ test("W4-2-06: the offer is the whole input of pages.create from the selection: 
     assert.deepEqual([under!.offer_id, under!.title, under!.action], ["document", "存为文档", { capability_id: "pages.create" }]);
     assert.deepEqual(under!.input, { title: "兼容性", markdown: "接口先不改，只加一层适配。\n\n摘自『留存计划』", request_id: "req-1" });
     assert.deepEqual(under!.editable, ["title", "markdown"]);
-    // No heading: the selection's own first line, without a list marker.
+    // No heading: the selection's own first line, as written.
     const [plain] = await offerOf({ targets: [{ kind: "block", role: "list", text: "- 先做适配层\n- 再迁移调用方" }] });
-    assert.equal((plain!.input as { title: string }).title, "先做适配层");
+    assert.equal((plain!.input as { title: string }).title, "- 先做适配层");
     // A selected heading is the title and stays a heading in the text.
     const [heading] = await offerOf({ granularity: "blocks", targets: [{ kind: "block", role: "heading", text: "兼容性" }, { kind: "block", role: "paragraph", text: "只加一层适配。" }] });
     assert.deepEqual(heading!.input, { title: "兼容性", markdown: "## 兼容性\n\n只加一层适配。\n\n摘自『留存计划』", request_id: "req-1" });
-    // Long first lines are cut; a cut selection says so on the card.
-    const [long] = await offerOf({ targets: [{ kind: "text_range", role: "paragraph", text: "很".repeat(120), truncated: true }] });
-    assert.equal((long!.input as { title: string }).title.length, 80);
-    assert.match(long!.summary!, /选中的内容太长，只存了前面的部分/u);
-    // The cut is by whole characters, as Pages counts a title (81 of them become 79 and 「…」), so it never falls inside an emoji, and Pages still accepts it.
-    const [emoji] = await offerOf({ targets: [{ kind: "text_range", role: "paragraph", text: `a${"😀".repeat(80)}` }] });
-    const emojiTitle = (emoji!.input as { title: string }).title;
-    assert.equal(emojiTitle, `a${"😀".repeat(78)}…`);
-    assert.doesNotMatch(emojiTitle, /[\ud800-\udfff]/u, "with the u flag only a lone half of a pair matches");
-    assert.equal((await bound.invoke(actions.create, emoji!.input as never)).document.title, emojiTitle);
+    // A long passage loses nothing: the whole first line is the title, every line is in the text, and Pages stores both as given.
+    const longLine = `开头${"很".repeat(3000)}😀结尾`, longText = `${longLine}\n第二行 🟢\n\n第三段`;
+    const [long] = await offerOf({ targets: [{ kind: "text_range", role: "paragraph", text: longText }] });
+    assert.deepEqual(long!.input, { title: longLine, markdown: `${longText}\n\n摘自『留存计划』`, request_id: "req-1" });
+    assert.doesNotMatch(long!.summary!, /太长/u);
+    assert.equal((await bound.invoke(actions.create, long!.input as never)).document.title, longLine);
     // No document in a blank selection, a word, or whole objects.
     assert.deepEqual(await offerOf({ targets: [{ kind: "text_range", role: "paragraph", text: "   " }] }), []);
     assert.deepEqual(await offerOf({ granularity: "word" }), []);

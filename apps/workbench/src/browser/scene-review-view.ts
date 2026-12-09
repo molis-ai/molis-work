@@ -39,7 +39,7 @@ export function sceneReviewPage(words: Words, say: (ref: OwnedTextRef) => string
   function field(parent: HTMLElement, label: string, value: string) { const dt = node("dt", label), dd = node("dd", value); parent.append(dt, dd); }
   function chooseTarget(current: BlueprintDraftResult["draft"], show: (dest: BlueprintAdoptionTarget) => Promise<void>) {
     empty(); sceneContext(current.blueprint.title, current.blueprint.purpose.work); heading(main, t("scope"));
-    const title = node("input"); title.value = name(current.blueprint.title); title.className = "mw-input"; title.maxLength = 160;
+    const title = node("input"); title.value = name(current.blueprint.title); title.className = "mw-input";
     title.setAttribute("aria-label", t("project-name"));
     const targets = project ? ["current_project", "personal", "new_project"] : ["personal", "new_project"];
     const initial = !project && current.blueprint.parts.some(p => p.layer === "project") ? "new_project" : targets[0]!;

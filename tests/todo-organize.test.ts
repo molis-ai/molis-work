@@ -485,25 +485,31 @@ test("RAC-1678: adopting a candidate keeps its whole why as the source's reason,
  * same line; `other` is that text without its 🟢, which RAC-1698 alone checks). */
 const givenMaterials = (prompt: InstructedPrompt) => {
   const lines = prompt.data.split("\n");
-  const { materials } = JSON.parse(lines[lines.findIndex(line => line.startsWith("BEGIN_MATERIALS_")) + 1]!) as { materials: { material: number; text: string }[] };
+  const { materials } = JSON.parse(lines[lines.findIndex(line => line.startsWith("BEGIN_MATERIALS_")) + 1]!) as { materials: { material: number; text: string; piece?: string }[] };
   return materials.map(entry => ({ material: entry.material, characters: [...entry.text].length, units: entry.text.length,
-    other: [...entry.text].filter(character => character !== "🟢").join("") }));
+    other: [...entry.text].filter(character => character !== "🟢").join(""), text: entry.text, piece: entry.piece ?? null }));
 };
 
-test("RAC-1698: organizing reads a material's first 60000 whole characters: the model gets no half character, and only a material over 60000 characters is marked as partly read", async t => {
-  // One 🟢 is one character but two UTF-16 units. The first material is "a" and 60000 of them: 60001 characters, one more than organizing
-  // reads. Cut at 60000 units it would end with the first half of the 30000th 🟢; cut at 60000 characters it is "a" and 59999 of them.
-  // The second is 40000 of them: 40000 characters but 80000 units, so counting units would call it partly read and give the model 30000.
+test("RAC-1698: organizing reads every character of a long material: it goes in pieces, one call each, that join back into the material, with no half character (decision 91)", async t => {
+  // One 🟢 is one character but two UTF-16 units. The first material is "a" and 60000 of them, longer than one call; the second fits one call.
   const long = { title: "六万零一个字的材料", text: "a" + "🟢".repeat(60_000) }, whole = { title: "四万个字的材料", text: "🟢".repeat(40_000) };
   const f = fixture(t, () => JSON.stringify({ candidates: [], reference_only: [] }));
   const { batch } = await f.me.invoke(organize.extract, { materials: [long, whole] });
-  assert.equal(f.prompts.length, 2, "each of the two materials is a part of its own, as before");
-  assert.deepEqual(givenMaterials(f.prompts[0]!), [{ material: 1, characters: 60_000, units: 119_999, other: "a" }],
-    "the model gets the first 60000 whole characters of the long material, no half character");
-  assert.deepEqual(givenMaterials(f.prompts[1]!), [{ material: 2, characters: 40_000, units: 80_000, other: "" }],
-    "the model gets all 40000 characters of the shorter material");
-  assert.deepEqual(batch.materials.map(material => material.read), ["truncated", "read"], "only the material over 60000 characters is marked as partly read");
-  assert.deepEqual(batch.materials.map(material => [material.note, material.failure]), [["", null], ["", null]], "the mark is the code alone: the page words it in the person's language");
+  const calls = f.prompts.map(givenMaterials);
+  assert.deepEqual(calls.map(call => call.map(entry => [entry.material, entry.piece])), [[[1, "1/2"]], [[1, "2/2"]], [[2, null]]], "the long material is two pieces, the other goes whole");
+  assert.equal(calls[0]![0]!.text + calls[1]![0]!.text, long.text, "the pieces joined are the whole material");
+  assert.ok(calls.flat().every(entry => entry.units === [...entry.text].join("").length && !/[\uD800-\uDBFF]$/u.test(entry.text)), "no piece ends in half a character");
+  assert.equal(calls[2]![0]!.text, whole.text);
+  assert.deepEqual(batch.materials.map(material => material.read), ["read", "read"], "both were read whole");
+});
+
+test("a long material with line breaks is split after a line break, and nothing is lost", () => {
+  const lines = Array.from({ length: 3000 }, (_, index) => `第 ${index} 行：请周五前回复 🟢`);
+  const text = lines.join("\n");
+  const parts = organizeParts([ofText(text)]);
+  assert.ok(parts.length > 1, "it is longer than one call");
+  assert.equal(parts.map(part => part[0]!.text).join(""), text, "the pieces joined are the material");
+  assert.ok(parts.slice(0, -1).every(part => part[0]!.text.endsWith("\n")), "each piece but the last ends at a line break");
 });
 
 const ofText = (text: string, extra: { title?: string; read?: "failed" } = {}) => ({ title: extra.title ?? "材料", text, ...(extra.read ? { read: extra.read } : {}) });
@@ -512,32 +518,34 @@ const plain = (count: number, character = "x") => ofText(character.repeat(count)
 const family = (count: number) => ofText("\u{1F468}\u200D\u{1F469}\u200D\u{1F467}".repeat(count));
 const nothing = () => JSON.stringify({ candidates: [], reference_only: [] });
 
+const indexes = (parts: ReturnType<typeof organizeParts>) => parts.map(part => part.map(piece => piece.index));
+
 test("RAC-2155: materials share a model call by their length in whole characters: 40000 characters fit one call and 40001 do not, whatever their length in UTF-16 units", () => {
   // 20000 🟢 are 20000 characters and 40000 units. Counted in units two of them were 80000 and went one to a call; a call is given 40000 characters.
-  assert.deepEqual(organizeParts([emoji(20_000), emoji(20_000)]), [[0, 1]], "two of 20000 characters are 40000: one call");
-  assert.deepEqual(organizeParts([emoji(20_000), emoji(20_001)]), [[0], [1]], "one character more is 40001: two calls");
-  assert.deepEqual(organizeParts([emoji(13_000), emoji(13_000), emoji(13_000)]), [[0, 1, 2]], "three of 13000 characters are 39000: one call");
-  assert.deepEqual(organizeParts([emoji(15_000), emoji(15_000), emoji(15_000)]), [[0, 1], [2]], "three of 15000 characters are 45000: the third starts the next call");
+  assert.deepEqual(indexes(organizeParts([emoji(20_000), emoji(20_000)])), [[0, 1]], "two of 20000 characters are 40000: one call");
+  assert.deepEqual(indexes(organizeParts([emoji(20_000), emoji(20_001)])), [[0], [1]], "one character more is 40001: two calls");
+  assert.deepEqual(indexes(organizeParts([emoji(13_000), emoji(13_000), emoji(13_000)])), [[0, 1, 2]], "three of 13000 characters are 39000: one call");
+  assert.deepEqual(indexes(organizeParts([emoji(15_000), emoji(15_000), emoji(15_000)])), [[0, 1], [2]], "three of 15000 characters are 45000: the third starts the next call");
   // Plain text and 🟢 are added in characters, in either order; 30000 🟢 are 60000 units but 30000 characters.
-  assert.deepEqual(organizeParts([plain(30_000), emoji(10_000)]), [[0, 1]], "30000 plain characters and 10000 🟢 are 40000");
-  assert.deepEqual(organizeParts([emoji(30_000), plain(10_000)]), [[0, 1]], "30000 🟢 and 10000 plain characters are 40000");
-  assert.deepEqual(organizeParts([emoji(30_000), plain(10_001)]), [[0], [1]], "30000 🟢 and 10001 plain characters are 40001");
+  assert.deepEqual(indexes(organizeParts([plain(30_000), emoji(10_000)])), [[0, 1]], "30000 plain characters and 10000 🟢 are 40000");
+  assert.deepEqual(indexes(organizeParts([emoji(30_000), plain(10_000)])), [[0, 1]], "30000 🟢 and 10000 plain characters are 40000");
+  assert.deepEqual(indexes(organizeParts([emoji(30_000), plain(10_001)])), [[0], [1]], "30000 🟢 and 10001 plain characters are 40001");
   // A character is a code point, as in what organizing reads and in a schema's maxLength: one family is five.
-  assert.deepEqual(organizeParts([family(4_000), family(4_000)]), [[0, 1]], "two of 4000 families are 20000 characters each, 40000 in all");
-  assert.deepEqual(organizeParts([family(4_000), family(4_001)]), [[0], [1]], "one family more is five characters more, 40005");
+  assert.deepEqual(indexes(organizeParts([family(4_000), family(4_000)])), [[0, 1]], "two of 4000 families are 20000 characters each, 40000 in all");
+  assert.deepEqual(indexes(organizeParts([family(4_000), family(4_001)])), [[0], [1]], "one family more is five characters more, 40005");
 });
 
-test("RAC-2156: the rest of how organizing shares materials among calls is as it was: plain text counts one a character, a material of 40000 characters or more has a call of its own, and a failed or blank material is left out", () => {
-  assert.deepEqual(organizeParts([plain(20_000), plain(20_000)]), [[0, 1]], "plain text: 40000 characters fit one call");
-  assert.deepEqual(organizeParts([plain(20_000), plain(20_001)]), [[0], [1]], "plain text: 40001 do not");
-  assert.deepEqual(organizeParts([plain(40_000)]), [[0]], "a material of exactly 40000 characters is a call");
-  assert.deepEqual(organizeParts([plain(40_000), plain(1)]), [[0], [1]], "and nothing joins it");
-  assert.deepEqual(organizeParts([plain(100), emoji(45_000), plain(100)]), [[0], [1], [2]], "a longer one (45000 characters, 90000 units) has a call of its own, with nothing before or after it");
-  assert.deepEqual(organizeParts([emoji(60_000), plain(1)]), [[0], [1]], "so has one of exactly 60000 characters (120000 units)");
-  assert.deepEqual(organizeParts([emoji(100_000), emoji(1)]), [[0], [1]], "and one of 100000 characters (200000 units), of which organizing reads 60000");
-  assert.deepEqual(organizeParts([plain(1, "a"), ofText("b", { read: "failed" }), ofText("  \n"), plain(1, "c")]), [[0, 3]], "a failed material and a blank one are left out, and the others keep their numbers");
-  assert.deepEqual(organizeParts([]), [], "no materials, no calls");
-  assert.deepEqual(organizeParts([ofText(""), ofText("z", { read: "failed" })]), [], "only left-out materials, no calls");
+test("RAC-2156: plain text counts one a character, a material of 40000 characters is a call of its own, a longer one is read in pieces of a call each, and a failed or blank material is left out", () => {
+  assert.deepEqual(indexes(organizeParts([plain(20_000), plain(20_000)])), [[0, 1]], "plain text: 40000 characters fit one call");
+  assert.deepEqual(indexes(organizeParts([plain(20_000), plain(20_001)])), [[0], [1]], "plain text: 40001 do not");
+  assert.deepEqual(indexes(organizeParts([plain(40_000)])), [[0]], "a material of exactly 40000 characters is a call");
+  assert.deepEqual(indexes(organizeParts([plain(40_000), plain(1)])), [[0], [1]], "and nothing joins it");
+  assert.deepEqual(indexes(organizeParts([plain(100), emoji(45_000), plain(100)])), [[0], [1], [1], [2]], "a longer one (45000 characters, 90000 units) is two pieces, with nothing before or after them");
+  assert.deepEqual(indexes(organizeParts([emoji(60_000), plain(1)])), [[0], [0], [1]], "so is one of 60000 characters (120000 units)");
+  assert.deepEqual(indexes(organizeParts([emoji(100_000), emoji(1)])), [[0], [0], [0], [1]], "and one of 100000 characters (200000 units) is three, all of it read");
+  assert.deepEqual(indexes(organizeParts([plain(1, "a"), ofText("b", { read: "failed" }), ofText("  \n"), plain(1, "c")])), [[0, 3]], "a failed material and a blank one are left out, and the others keep their numbers");
+  assert.deepEqual(indexes(organizeParts([])), [], "no materials, no calls");
+  assert.deepEqual(indexes(organizeParts([ofText(""), ofText("z", { read: "failed" })])), [], "only left-out materials, no calls");
 });
 
 test("RAC-2157: organizing gives the model materials of 🟢 together as far as the budget in characters allows: three of 15000 characters are two calls, not three", async t => {
@@ -551,26 +559,24 @@ test("RAC-2157: organizing gives the model materials of 🟢 together as far as 
   assert.deepEqual(batch.materials.map(material => material.read), ["read", "read", "read"], "all three were read whole");
 });
 
-test("RAC-2158: a call carries at most 40000 characters of material, or one material of at most 60000: eight materials of plain text and 🟢, one over 60000 characters, are six calls that read each whole but the longest", async t => {
+test("RAC-2158: a call carries at most 40000 characters of material; a longer material is read in pieces: eight materials of plain text and 🟢 are eight calls that read every character", async t => {
   const f = fixture(t, nothing);
   const materials = [plain(25_000), emoji(12_000), plain(30_000, "y"), emoji(45_000), plain(5_000, "z"), emoji(70_000), plain(100, "w"), emoji(100)];
   const { batch } = await f.me.invoke(organize.extract, { materials });
   const calls = f.prompts.map(givenMaterials);
-  assert.deepEqual(calls.map(call => call.map(entry => entry.material)), [[1, 2], [3], [4], [5], [6], [7, 8]], "25000 and 12000 share a call (37000); each of 30000, 45000, 5000 and 70000 (counted as 60000) stands alone, for the next would take it past 40000; 100 and 100 share one");
-  assert.deepEqual(calls.flat().map(entry => [entry.characters, entry.units]),
-    [[25_000, 25_000], [12_000, 24_000], [30_000, 30_000], [45_000, 90_000], [5_000, 5_000], [60_000, 120_000], [100, 100], [100, 200]],
-    "each material is given whole, but the 70000-character one, which is given its first 60000 characters");
+  assert.deepEqual(calls.map(call => call.map(entry => entry.material)), [[1, 2], [3], [4], [4], [5], [6], [6], [7, 8]], "25000 and 12000 share a call; the 45000- and 70000-character ones are two pieces each");
   const carried = calls.map(call => call.reduce((all, entry) => all + entry.characters, 0));
-  assert.deepEqual(carried, [37_000, 30_000, 45_000, 5_000, 60_000, 200], "the characters each call carries");
-  calls.forEach((call, index) => assert.ok(carried[index]! <= (call.length > 1 ? 40_000 : 60_000), `call ${index + 1}: several materials carry at most 40000 characters, one at most 60000`));
-  assert.deepEqual(batch.materials.map(material => material.read), ["read", "read", "read", "read", "read", "truncated", "read", "read"], "only the 70000-character material is marked as partly read");
-  assert.ok(batch.materials.every(material => material.note === "" && material.failure === null), "the mark is the code alone, with no stored wording");
+  assert.deepEqual(carried, [37_000, 30_000, 40_000, 5_000, 5_000, 40_000, 30_000, 200], "the characters each call carries");
+  assert.ok(carried.every(count => count <= 40_000), "no call carries more than 40000 characters");
+  materials.forEach((material, index) => assert.equal(calls.flat().filter(entry => entry.material === index + 1).map(entry => entry.text).join(""), material.text, `material ${index + 1} is read whole`));
+  assert.deepEqual(batch.materials.map(material => material.read), ["read", "read", "read", "read", "read", "read", "read", "read"], "every material was read whole");
+  assert.ok(batch.materials.every(material => material.note === "" && material.failure === null), "nothing is marked");
 });
 
-test("RAC-2159: the most one call carries: 40000 characters of 🟢 shared by several materials (80000 UTF-16 units), or 60000 in one (120000), within Todo’s chosen organizing budget", async t => {
+test("RAC-2159: the most one call carries: 40000 characters of 🟢, shared by several materials or in one (80000 UTF-16 units), within Todo’s chosen organizing budget", async t => {
   const cases = [
     { name: "two of 20000 characters", materials: [emoji(20_000), emoji(20_000)], numbers: [1, 2], characters: 40_000, units: 80_000 },
-    { name: "one of 60000 characters", materials: [emoji(60_000)], numbers: [1], characters: 60_000, units: 120_000 },
+    { name: "one of 40000 characters", materials: [emoji(40_000)], numbers: [1], characters: 40_000, units: 80_000 },
     { name: "fifty (the most a request takes) of 800 characters with names of 200", materials: Array.from({ length: 50 }, () => ofText("🟢".repeat(800), { title: "题".repeat(200) })),
       numbers: Array.from({ length: 50 }, (_, index) => index + 1), characters: 40_000, units: 80_000 },
   ];

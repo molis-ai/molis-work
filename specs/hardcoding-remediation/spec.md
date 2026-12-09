@@ -251,10 +251,36 @@ Manifest limits ─┘     MCP：用调用方 signal + 进度续期（SDK 的 re
 - 送给模型的 `official` 字段：`prologue-action-gateway.ts:58,467`；
 - `default-project-plugins.json` 里写的 Schedule UUID（第 9 节 Q5）。
 
-**B 组 · 结构化输出**（等 W0-1，Mode P，各一个小 PR）
-- B1 待办整理、B2 表单起草、B3 编码计划（与 #2810 已改的 blockers 部分对齐）、B4 Cognia、B5 数据集；
-- B6 宿主侧：`skill-workshop.ts:75`、`skill-authoring.ts:180` 直接用 `structured`；
-- B7 编码兜底提交说明：`click-commit.ts:27` 改读 #2824 的每轮记录。
+**B 组 · 模型交结果只走工具**（第 9 节 Q7；2026-12-09 全仓彻查，逐处见盘点表 A2「B 组彻查」）
+
+前置：
+- W0-1b（agent-host）：`structured` 按协议能力走原生结构化输出或唯一必调的「提交答案」工具；本地解析只作最后兜底并标 `json_invalid`。同 PR 删 `kept-json.ts` 的扫括号救 JSON 与 `decodePrologueJsonOutput` 导出；#2855 的 `output: { schema }` 改走这条路。
+- W0-1c：`draftText`（编码插件走的宿主起草口）补 `schema` 参数，走同一条路。
+
+(a) 插件单次调用改 `output: { schema }`（等 W0-1b，各插件一个 PR）：
+- B1 Todo：整理 `{candidates[], reference_only[]}`；读日期 `{dates[]}`。
+- B2 表单起草 `{status, why, questions[]}`。
+- B4 Cognia `{title, body, cited[]}`（正文里的 `[Sn]` 照原样显示，引用以 `cited` 为准）。
+- B5 数据集 `{name}`。
+- B8 Issues 命名 `{status, title, type, question}`（同删 `firstLine` 与 `title_language`）。
+- B9 Feed 信息计划 `{message, action}`。
+- B10 PPT `{title, slides[{title, bullets[], notes}]}`；`slidesFromMarkdown` 只留给本人粘贴导入。
+- B11 工作流交接 `{title, body}`（同删「标题：」剥离，与 D4 合并）。
+- B12 置物架提取结构 `{type: object}`。
+- B13 编码起草（等 W0-1c）：提交说明 `{title, bullets[]}`、会话标题 `{title}`（#2832 新引入的取首行）、摘要不再剥代码块。
+
+(b) 宿主与平台模块改走 W0-1b 的 `structured`，各删兜底解析：
+- B6 技能工坊与技能编写（删 `parsedJson`）；
+- B14 记忆提炼与整理（删 `salvagedList`）、知识卡片、会话摘要、自动化适配、上下文起草、上手提案 `{title, body, cited[]}`，各一个 PR；
+- B15 agent-host 压缩选择 `{selections[]}`、结尾复查 `{last, changed, kept, forgot, button}`（走原生，压缩轮不挂工具）；
+- B16 桌面操作风险判定（Mode C，守 `C-07` / `C-08`）：改结构化后保留「判不出按不可逆处理」。
+
+(c) Agent 运行改为主人注册真工具，状态只从工具调用里取：
+- B3 编码规划：工具 `coding.plan.propose {title, steps[], blockers[], change_reason}`，排在 #2810 之后；
+- B17 Schedule 每轮：动作 `schedule.round.report {important, why?}`，删首行 `IMPORTANT: yes/no` 约定；
+- B18 步骤进度：宿主另加 `step-progress {step_id, percent, basis}` 工具，删 `PROGRESS_UPDATE_RE`（不改 vendor 的 `board-report`）；排在 #2800 之后。
+
+不算 R3、保留：把生成的成品文字渲染成文档块或链接（Pages、写作、助手回复）；`writesToolCallAsText` 发现模型把工具调用写成文字的兜底检查（R8 注明）；外部接口返回的带类型结果（TypeSafe）。B7（`click-commit.ts`）切的是宿主自拼正文，归 #2824。
 
 **C 组 · 截断与上限**（等 W0-2 / W0-4）
 - C1 助理输入：草稿不再拒存；选区与附带材料不再截断，按 Q2 改为材料引用（本人输入一字不改）；子任务汇报与交接说明改为引用加统一截断标记。
@@ -316,7 +342,7 @@ Manifest limits ─┘     MCP：用调用方 signal + 进度续期（SDK 的 re
 | 整改 | 同 PR 删除 |
 | --- | --- |
 | A 组 | 只读自带插件的分支；`builtinMarks`；`sceneAfterRestart` 与「重启后生效」文案；`builtinPluginByProjectKey ?? builtinPluginByManifestId` 双查；编译期 `OWN_DIRECTORY_SURFACES` / `SURFACE_ALIAS_MAP`；过时注释（如「只有本构建的 Home 插件在 Home 运行」）；以插件命名的样式特性枚举 |
-| B 组 | 各插件的剥代码块、扫括号、取首行函数；`output: "json"` 取值（由 schema 取代）；`skill-workshop.ts` 的 `parsedJson`。不符合 schema 时仍交回付费文本并标 `json_invalid`，这一条保留 |
+| B 组 | 各处的剥代码块、扫括号、取首行、首行标记与进度正则；`kept-json.ts` 救 JSON；`salvagedList`；`parsedJson`；`output: "json"` 取值（由 schema 取代）；锁旧文字格式的测试。不符合 schema 时仍交回付费文本并标 `json_invalid`，这一条保留 |
 | C 组 | 被移除的常量（`MAX_TEXT` 的草稿用法、`LIST_MAX_FILES`、`MAX_RESULTS`、`DELEGATION_LIMITS` 等）；锁死这些数值的测试；三语「过长」错误词条 |
 | D 组 | 各插件私写的 `todayStr`；`+08:00` 示例；中文模板占位符与 `标题：` 剥离；存进数据的默认中文标题 |
 | E 组 | 约 12 份文件类型与跳过目录副本、4 份后缀清单、4 处回环判断、5 处 4173 字面量；`FEED_ACCOUNT_SERVICES`；`EXTERNAL_DOCUMENT_SOURCES` 三处；Inbox 抄的组织集合；宿主里的 B 站、小红书抓取；按工具名的 if 链 |

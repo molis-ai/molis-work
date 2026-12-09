@@ -1,16 +1,19 @@
 import { constants as bufferLimits } from "node:buffer";
-import { collectRun, decodeJsonOutput, type ExactRef, type ModelProtocol, type Runtime } from "@prologue/sdk";
+import { collectRun, decodeJsonOutput, type ExactRef, type ModelProtocol, type Runtime, type UsageReceipt } from "@prologue/sdk";
 import { withInferenceImages } from "./prologue-inference-materials.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
 
 
 /**
- * One bounded call's two ways to end. `signal` ends the wait for the model: a cancellation, a revocation or the call's clock. Once the
- * model has answered (`answered()`), only `current()`'s cancellation still applies: the clock is for a model that does not answer, never
- * a reason to throw an answer away (decision 70); a cancellation or revocation still is (C-09).
+ * One inference call's lifecycle. By default there is no wall-clock deadline (Decision 88 / Ruling 28 D8): only explicit
+ * cancellation, revocation, or runtime shutdown stops it. If a caller explicitly passes a finite `timeout_ms` below the 32-bit
+ * timer clamp, `deadline` applies only until the model starts answering (`answered()`): a live stream or finished reply is never
+ * cut off by the clock (decision 70); cancellation and revocation still apply (C-09).
  */
-interface InferenceWait { readonly signal: AbortSignal; answered(): void; current(): AbortSignal }
+interface InferenceWait { readonly signal: AbortSignal; readonly closeSignal: AbortSignal; readonly timeoutMs: number; answered(): void; current(): AbortSignal }
+/** The longest delay a 32-bit JS timer holds; passed to Prologue when no wall-clock deadline is set. */
+const TIMER_MAX_MS = 2_147_483_647;
 // Allow long single-token vocabulary entries and fragmentary deltas. Lifecycle and usage events also occur for a one-token reply.
 const TEXT_UNITS_PER_TOKEN = 128;
 const RUN_CONTROL_EVENTS = 16;
@@ -24,22 +27,44 @@ export function createPrologueInference(runtime: Runtime,
   // One disabled catalog entry per probed target: a probe needs an exact model, and a disabled one is never chosen by purpose.
   const probed = new Map<string, ExactRef<"model">>();
   let closed = false;
-  const bounded = <T>(input: { signal?: AbortSignal; timeout_ms: number }, operation: (wait: InferenceWait) => Promise<T>): Promise<T> => {
+  const bounded = <T>(input: { signal?: AbortSignal; timeout_ms?: number; keep_partial_on_cancel?: boolean }, operation: (wait: InferenceWait) => Promise<T>): Promise<T> => {
     if (closed) return Promise.reject(new PrologueInferenceError("agent.inference.closed", "推理服务已关闭"));
-    if (!Number.isFinite(input.timeout_ms) || input.timeout_ms <= 0) return Promise.reject(new PrologueInferenceError("agent.inference.invalid_timeout", "推理时限无效"));
+    if (input.timeout_ms !== undefined && (!Number.isFinite(input.timeout_ms) || input.timeout_ms <= 0)) {
+      return Promise.reject(new PrologueInferenceError("agent.inference.invalid_timeout", "推理时限无效"));
+    }
+    const timeoutMs = input.timeout_ms === undefined || input.timeout_ms >= TIMER_MAX_MS ? TIMER_MAX_MS : input.timeout_ms;
     const controller = new AbortController();
     const cancel = AbortSignal.any([controller.signal, ...(input.signal ? [input.signal] : [])]);
-    const deadline = AbortSignal.timeout(input.timeout_ms), signal = AbortSignal.any([cancel, deadline]);
+    const deadline = timeoutMs < TIMER_MAX_MS ? AbortSignal.timeout(timeoutMs) : undefined;
+    const signal = deadline ? AbortSignal.any([cancel, deadline]) : cancel;
     let received = false;
-    const wait: InferenceWait = { signal, answered: () => { received = true; }, current: () => received ? cancel : signal };
-    const task = (async () => { signal.throwIfAborted(); try { return await operation(wait); } catch (error) { wait.current().throwIfAborted(); throw safeError(error); } })();
+    const wait: InferenceWait = { signal, closeSignal: controller.signal, timeoutMs, answered: () => { received = true; }, current: () => received ? cancel : signal };
+    const task = (async () => {
+      signal.throwIfAborted();
+      try { return await operation(wait); }
+      catch (error) {
+        if (!input.keep_partial_on_cancel || controller.signal.aborted) wait.current().throwIfAborted();
+        throw safeError(error);
+      }
+    })();
     active.set(controller, task);
     void task.finally(() => active.delete(controller)).catch(() => {});
-    return waitForInference(task, cancel, deadline, () => received);
+    const waitSignal = input.keep_partial_on_cancel ? controller.signal : cancel;
+    return waitForInference(task, waitSignal, deadline, () => received);
   };
-  const execute = <T>(input: PrologueCredentialInput, wait: InferenceWait, operation: (ref: ExactRef<"credential"> | undefined, check: () => Promise<void>) => Promise<T>): Promise<T> => (async () => {
+  const execute = <T>(input: PrologueCredentialInput & { keep_partial_on_cancel?: boolean }, wait: InferenceWait,
+    operation: (ref: ExactRef<"credential"> | undefined, check: () => Promise<void>, checkAuthorityOnly: () => Promise<void>) => Promise<T>): Promise<T> => (async () => {
     const prepared = await waitForInference(credential(input, wait.signal), wait.signal);
     let refused: Error | undefined;
+    const checkAuthorityOnly = async () => {
+      wait.closeSignal.throwIfAborted();
+      try {
+        await waitForInference(prepared.assertCurrent(), wait.closeSignal);
+        wait.closeSignal.throwIfAborted();
+        await waitForInference(Promise.resolve(input.beforeDispatch?.()), wait.closeSignal);
+        wait.closeSignal.throwIfAborted();
+      } catch (error) { if (!wait.closeSignal.aborted && error instanceof Error) refused = markDispatchRefusal(error); throw error; }
+    };
     const guard = async () => {
       const signal = wait.current();
       try { signal.throwIfAborted(); await waitForInference(prepared.assertCurrent(), signal); signal.throwIfAborted(); await waitForInference(Promise.resolve(input.beforeDispatch?.()), signal); signal.throwIfAborted(); }
@@ -48,10 +73,19 @@ export function createPrologueInference(runtime: Runtime,
     try {
       await guard();
       return await withDispatchGuard({ beforeEffect: guard, assertCurrent: () => { wait.current().throwIfAborted(); if (closed) throw new PrologueInferenceError("agent.inference.closed", "推理服务已关闭"); } },
-        async () => { const value = await operation(prepared.ref, guard); wait.answered(); await guard(); return value; });
+        async () => {
+          const value = await operation(prepared.ref, guard, checkAuthorityOnly);
+          wait.answered();
+          if (input.keep_partial_on_cancel && typeof value === "object" && value !== null && (value as { kept?: string }).kept === "cancelled") {
+            await checkAuthorityOnly();
+          } else {
+            await guard();
+          }
+          return value;
+        });
     } catch (error) { throw refused ?? error; }
   })();
-  const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => bounded(input, wait => execute(input, wait, async (credentialRef, check) => {
+  const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => bounded(input, wait => execute(input, wait, async (credentialRef, check, checkAuthorityOnly) => {
     if (!Number.isSafeInteger(input.max_output_tokens) || input.max_output_tokens < 1) {
       throw new PrologueInferenceError("agent.inference.invalid_output_tokens", "模型输出令牌数必须是正整数");
     }
@@ -60,15 +94,36 @@ export function createPrologueInference(runtime: Runtime,
       try {
         wait.signal.throwIfAborted();
         const run = await session.startRun({ protocol: input.protocol, endpoint: input.endpoint, model: input.model,
-          credentialRef, ...(attachments ? { attachments } : {}), messages: [...(input.system ? [{ role: "system" as const, text: input.system }] : []), { role: "user", text: input.prompt }], timeoutMs: input.timeout_ms,
+          credentialRef, ...(attachments ? { attachments } : {}), messages: [...(input.system ? [{ role: "system" as const, text: input.system }] : []), { role: "user", text: input.prompt }], timeoutMs: wait.timeoutMs,
           params: { maxOutputTokens: input.max_output_tokens, ...(input.structured ? { structured: input.structured } : {}) },
           ...(input.prompt_cache && input.prompt_cache !== "off" ? { promptCache: input.prompt_cache } : {}) });
         try { input.onProgress?.({ type: "started", run_ref: run.ref }); }
         catch (error) { await run.cancel(); throw error; }
         const maxTextChars = Math.min(bufferLimits.MAX_STRING_LENGTH, input.max_output_tokens * TEXT_UNITS_PER_TOKEN);
-        const result = await collectRun(run, { signal: wait.signal, maxTextChars, maxEvents: maxTextChars + RUN_CONTROL_EVENTS, onEvent: event => {
-          if (event.type === "text-delta" || event.type === "model-reported" || event.type === "usage-recorded") input.onProgress?.(event);
-        } });
+        let streamedText = "";
+        const streamedModels = new Set<string>(), streamedUsage: UsageReceipt[] = [];
+        let result: Awaited<ReturnType<typeof collectRun>>;
+        try {
+          result = await collectRun(run, { signal: wait.signal, maxTextChars, maxEvents: maxTextChars + RUN_CONTROL_EVENTS, onEvent: event => {
+            if (event.type === "text-delta") {
+              streamedText += event.text;
+              wait.answered();
+            } else if (event.type === "model-reported") {
+              streamedModels.add(event.model);
+            } else if (event.type === "usage-recorded") {
+              streamedUsage.push(event.receipt);
+            }
+            if (event.type === "text-delta" || event.type === "model-reported" || event.type === "usage-recorded") input.onProgress?.(event);
+          } });
+        } catch (error) {
+          if (input.keep_partial_on_cancel && input.signal?.aborted && !wait.closeSignal.aborted && streamedText.trim()) {
+            await checkAuthorityOnly();
+            const execution = { run_ref: run.ref, state: "cancelled" as const, configuredModel: input.model, reportedModels: [...streamedModels], usage: streamedUsage };
+            input.onReceipt?.(execution);
+            return { ...execution, state: "completed", value: streamedText, kept: "cancelled" };
+          }
+          throw error;
+        }
         wait.answered();
         // Text past what the requested tokens or one string can hold does not end the run: it is stopped here, and what came is kept.
         if (result.truncated) await run.cancel();
@@ -83,6 +138,11 @@ export function createPrologueInference(runtime: Runtime,
           const error = result.terminal.type === "failed" ? safeError(result.terminal.error) : undefined;
           // Prologue checked a requested structure after the model finished and found it wanting: the answer is still the model's.
           if (error instanceof PrologueInferenceError && error.code === "MODEL_STRUCTURED_INVALID" && result.text.trim()) return kept("structure_invalid");
+          // A run stopped mid-stream after producing text keeps the paid partial output (Decision 88 / D8).
+          if (result.state === "cancelled" && result.text.trim() && (!input.signal?.aborted || input.keep_partial_on_cancel) && !wait.closeSignal.aborted) {
+            await checkAuthorityOnly();
+            return kept("cancelled");
+          }
           throw new PrologueInferenceError(error instanceof PrologueInferenceError ? error.code : `inference.${result.state}`, "模型未完成，原材料已保留",
             error instanceof PrologueInferenceError ? error.status : undefined, execution);
         }
@@ -102,7 +162,7 @@ export function createPrologueInference(runtime: Runtime,
       const receipt = await runtime.images.generate({ protocol: input.protocol, endpoint: input.endpoint, model: input.model,
         credentialRef, prompt: input.prompt,
         ...(input.size ? { size: input.size as `${number}x${number}` } : {}),
-        ...(input.aspect_ratio ? { aspectRatio: input.aspect_ratio as `${number}:${number}` } : {}), timeoutMs: input.timeout_ms, signal: wait.signal });
+        ...(input.aspect_ratio ? { aspectRatio: input.aspect_ratio as `${number}:${number}` } : {}), timeoutMs: wait.timeoutMs, signal: wait.signal });
       // The pictures exist and are paid for: reading them out is no longer the clock's to stop.
       wait.answered();
       const signal = wait.current();
@@ -135,7 +195,7 @@ export function createPrologueInference(runtime: Runtime,
     })),
     // The key a check is made with may not be saved yet: it is written for this probe alone and destroyed when the probe ends, so a
     // failed check leaves no key behind (it never goes through the bridge's cache of saved keys). A model reached without a key gets none.
-    probeModel: input => bounded(input, async ({ signal }) => {
+    probeModel: input => bounded(input, async ({ signal, timeoutMs }) => {
       await waitForInference(Promise.resolve(input.beforeDispatch?.()), signal);
       const key = input.credential_ref === "" ? null : await waitForInference(Promise.resolve(input.resolveCredential(input.credential_ref)), signal);
       if (input.credential_ref !== "" && !key?.trim()) throw new PrologueInferenceError("agent.inference.credential_unavailable", "模型凭据不可用");
@@ -155,7 +215,7 @@ export function createPrologueInference(runtime: Runtime,
           finally { bytes.fill(0); }
         }
         signal.throwIfAborted();
-        const outcome = await runtime.probeModel({ ref, ...(credentialRef ? { credentialRef } : {}), signal, timeoutMs: input.timeout_ms });
+        const outcome = await runtime.probeModel({ ref, ...(credentialRef ? { credentialRef } : {}), signal, timeoutMs });
         // The probe hands back only its reason: a provider's refusal names its status as `(401` / `(429,`, anything else did not get through.
         // Two reasons the person can act on get their own code: the runtime refusing to send a keyless request past this machine, and a wait
         // that ran out.
@@ -169,7 +229,7 @@ export function createPrologueInference(runtime: Runtime,
     }),
     evaluateTypeSafe: input => bounded(input, wait => execute(input, wait, async credentialRef => {
       return runtime.typesafe.evaluate({ protocol: "typesafe", endpoint: input.endpoint, model: input.model, credentialRef,
-        state: input.state, questions: input.questions, timeoutMs: input.timeout_ms, signal: wait.signal });
+        state: input.state, questions: input.questions, timeoutMs: wait.timeoutMs, signal: wait.signal });
     })),
     async close() { closed = true; for (const controller of active.keys()) controller.abort(); await Promise.allSettled([...active.values()]); },
   };

@@ -431,7 +431,7 @@ export { directoryForHome, type DirectoryGrantService } from "./plugin-directory
 export { DIRECTORY_READ_PERMISSION } from "./plugin-service-permissions.js";
 export {
   createVcsInstall, createVcsReadClient, createVcsWriteClient, pluginVcsFor, pluginVcsInstall, spawnVcsProcess, vcsEnvironment,
-  VCS_GIT_MINIMUM, VCS_OUTPUT_LIMIT, VCS_READ_TIMEOUT_MS, VCS_WRITE_TIMEOUT_MS,
+  VCS_GIT_MINIMUM, VCS_OUTPUT_LIMIT,
   type VcsDirectoryPort, type VcsInstall, type VcsInstallOptions, type VcsProcessPort, type VcsProcessRequest, type VcsProcessResult, type VcsReadCall,
   type VcsReviewBinding, type VcsSourceRunCaller, type VcsSourceRunPort, type VcsWriteClientInput,
 } from "./plugin-vcs-service.js";

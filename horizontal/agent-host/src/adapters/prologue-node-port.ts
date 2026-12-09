@@ -113,7 +113,7 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: 
 export function createNodePluginOperations(options: PrologueNodeAdapterOptions, host: NodeHost, runtime: Runtime, decisions: ReviewDecisionStore) {
   if (!options.reviewQueue) return undefined;
   const kind = `molis-plugin-operation-${createHash("sha256").update(options.app.appId).digest("hex").slice(0, 24)}`;
-  const update = async (id: string, patch: { failure_reason?: string; reconciliation?: NonNullable<AgentReviewReceipt["reconciliation"]> },
+  const update = async (id: string, patch: { failure_reason?: string; reconciliation?: NonNullable<AgentReviewReceipt["reconciliation"]> | undefined; reconciliation_undone?: { actor_id: string; at: string } | undefined },
     decided?: Pick<AgentReviewReceipt, "status" | "decided_by" | "decided_at" | "note">) => {
     const record = await host.storage.get({ kind, id });
     if (record?.tombstoned || !record && !decided) throw new Error("原插件操作的审查记录不可读取");
@@ -137,7 +137,8 @@ export function createNodePluginOperations(options: PrologueNodeAdapterOptions, 
     async saveFailure(id, reason) {
       await update(id, { failure_reason: reason });
     },
-    saveReconciliation: (id, reconciliation, decided) => update(id, { reconciliation }, decided),
+    saveReconciliation: (id, reconciliation, decided) => update(id, { reconciliation, reconciliation_undone: undefined }, decided),
+    undoReconciliation: (id, reconciliation_undone, decided) => update(id, { reconciliation: undefined, reconciliation_undone }, decided),
     async readDecision(id) {
       const record = await host.storage.get({ kind, id });
       if (!record || record.tombstoned) return undefined;

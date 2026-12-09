@@ -79,7 +79,7 @@ export interface PrologueApprovalWaiting {
 }
 
 /**
- * 兜底（决定 89）：只读运行时自己的错误码与英文原因，结果只决定怎么向人说明这次停止。
+ * 兜底（决定 90）：只读运行时自己的错误码与英文原因，结果只决定怎么向人说明这次停止。
  * The stop category of a reason the runtime gave only as text (an SDK error string or control reason). Stops the Host
  * learned from an event or code carry `stop_category` already; this reads the runtime's own codes and words, never the
  * Host's sentences.

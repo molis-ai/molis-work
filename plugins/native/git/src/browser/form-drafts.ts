@@ -1,10 +1,9 @@
 import { DraftStore, keepDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { emptyForm, formKey, type WorkspaceForm } from "./editing.js";
-import { active, inFolder } from "./page.js";
+import { active } from "./page.js";
 import type { GitPage } from "./page.js";
 import { refresh } from "./list.js";
 import { openConflict } from "./conflicts.js";
-import type { SummaryAnswer } from "./types.js";
 
 const uiText = globalThis.t;
 const textFields = { message: "commit-message", branchName: "branch-name", prTitle: "pr-title", prBody: "pr-body", prBase: "pr-base" } as const;
@@ -51,24 +50,6 @@ export function updateDraftButton(page: GitPage): void {
   const suggestion = page.formDraft?.entry.value?.suggestion;
   button.hidden = button.disabled = !suggestion && !page.draft;
   button.textContent = uiText.text(suggestion ? "git.commit.use-suggestion" : "git.commit.draft");
-}
-
-/** The borrowed client receives text explicitly; storage keys are Git's own implementation detail. */
-export async function offerCommitDraft(page: GitPage, workspace: string, message: string): Promise<"applied" | "suggested"> {
-  page.lifetime.assertCurrent();
-  const target = await page.host.request(inFolder("/summary", workspace), "GET", undefined, page.lifetime.signal) as SummaryAnswer;
-  page.lifetime.assertCurrent();
-  if (target.workspace.workspace_id !== workspace || !target.summary) throw new Error(uiText.text("git.commit.workspace-unavailable"));
-  let applied = false;
-  const entry = await page.drafts!.update<WorkspaceForm>(formKey(workspace), saved => {
-    page.lifetime.assertCurrent();
-    const previous = saved ?? emptyForm();
-    applied = !previous.message.trim();
-    return { ...previous, ...applied ? { message, suggestion: "" } : { suggestion: message } };
-  });
-  if (page.formDraft?.entry === entry) { drawForm(page, entry.value!); updateDraftButton(page); }
-  await entry.saved;
-  return applied ? "applied" : "suggested";
 }
 
 /** After the person's retry, open again what a failed read left closed: the folder's form, or the conflict being resolved. */

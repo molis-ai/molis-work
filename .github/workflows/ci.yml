@@ -182,6 +182,11 @@ jobs:
       - name: Guardrails
         run: node scripts/check-health-gates.mjs
 
+      # The syntax-tree rules in tooling/gates/lint/ci/biome.jsonc (no window dialogs, no legacy/compat/backfill names in shipping
+      # code). Each is absolute: no baseline, no count. The other Biome rules in the root biome.jsonc stay editor reminders.
+      - name: Lint rules that block
+        run: pnpm lint:ci
+
       - name: Download build outputs
         if: ${{ needs.build.result == 'success' }}
         uses: actions/download-artifact@v4

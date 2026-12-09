@@ -111,9 +111,6 @@ export const gitUiDescriptor: UiContributionDeclaration = {
   surfaces: [
     { surface_id: "changes", target_slot_id: "workbench.directory", format: "declarative-html" },
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
-    // The browser the Coding page embeds (`ui.embedded_plugins`): the slots are the ones that page opens, by their ids.
-    { surface_id: "browser-directory", target_slot_id: "coding.companion-directory", format: "declarative-html" },
-    { surface_id: "browser-result", target_slot_id: "coding.companion-result", format: "declarative-html" },
   ],
   slots: [],
 };
@@ -125,8 +122,6 @@ export const gitUiContribution: UiContribution<GitUiModel | CompanionStageModel>
     switch (request.surface) {
       case "workbench": return renderGitStage(model);
       case "changes": return "view" in request.model ? renderGitChanges(request.model) : renderGitBrowserDirectory();
-      case "browser-directory": return renderGitBrowserDirectory();
-      case "browser-result": return renderGitBrowserResult();
       default: return renderGitChanges(request.model as GitUiModel);
     }
   },

@@ -35,7 +35,7 @@ function manifestFor(pluginId: string, subscribes: PluginEventSubscribeDeclarati
   return { plugin_uuid: pluginId, name: pluginId, kind: "app",
     publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }],
     permissions, capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-    events: { publishes: [], subscribes }, actions: [], upgrade_compatibility: { compatible_from_versions: ["1.0.0"], migratable_from_versions: [] } } as PluginManifest;
+    events: { publishes: [], subscribes }, actions: [] } as PluginManifest;
 }
 
 /** A plugin that records what it hears. */

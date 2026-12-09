@@ -246,17 +246,6 @@ test("ports must agree with the Artifact permissions and declarations they rely 
   }, "没有列入 artifacts.consumes");
 });
 
-test("embedded plugin dependencies are explicit IDs, not implicit grants or self links", () => {
-  const input = currentManifest();
-  const ui = input.ui as Record<string, unknown>;
-  ui.embedded_plugins = ["f61be499-3519-4039-87ad-6dd8d939272b"];
-  assert.deepEqual(parsePluginManifest(input).ui.embedded_plugins, ["f61be499-3519-4039-87ad-6dd8d939272b"]);
-  for (const invalid of [[PLUGIN_ID], ["f61be499-3519-4039-87ad-6dd8d939272b", "f61be499-3519-4039-87ad-6dd8d939272b"], [" padded"], "f61be499-3519-4039-87ad-6dd8d939272b", [null]]) {
-    ui.embedded_plugins = invalid;
-    assert.throws(() => parsePluginManifest(input), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.entrypoint_missing","plugin.permission_invalid","plugin.declaration_invalid"].includes(error.code) && error.kind === "invalid"));
-  }
-});
-
 test("BCD-15: a code-root intake refuses a query, Home-scoped, shared or reshaped action, a second one in the Manifest, and the retired onboarding field", () => {
   // contract-design §2.5: a plugin says it takes the person's code folder by its take action's intake, not a Manifest `onboarding` list.
   const base = currentManifest();

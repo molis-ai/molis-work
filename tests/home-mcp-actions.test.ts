@@ -209,7 +209,8 @@ test("formal MCP Home judgment and subject actions share Web facts and revocable
     const initialConfig = configureInbox(initialInboxTarget, true);
     await call(functionContextActions.configure.capability_id, initialConfig);
     assert.equal((await inboxTarget()).binding?.function.provider_id, "system.functions");
-    assert.equal((await sdk.callTool({ name: molisWorkActionToolName(functionContextActions.configure), arguments: initialConfig })).isError, true, "stale MCP configurations cannot overwrite the owner revision");
+    // D6: re-sending with the earlier expected_revision succeeds LWW instead of blocking with CAS.
+    assert.equal((await sdk.callTool({ name: molisWorkActionToolName(functionContextActions.configure), arguments: initialConfig })).isError, false, "D6: stale caller expected_revision succeeds LWW");
     await served.grant(clientId, project.project_id, views([inboxActions.evaluateJudgment.capability_id, "feed.items.content"]));
     const inboxEntry = await host.withProject(reference, runtime => createLocalFeedApplication(runtime.store.db).listInboxEntries(project.project_id).find(entry => entry.subject_id === captureItem.item_id)!);
     const inboxJudgment = await call(inboxActions.evaluateJudgment.capability_id, { entry_keys: [attentionEntryKey(inboxEntry)] });

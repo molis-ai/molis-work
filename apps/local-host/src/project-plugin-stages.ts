@@ -1,6 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { directoryRegistry, placedDirectoryViews, stageOnlyDirectoryViews, type PluginDirectory } from "@molis-ai/molis-work-ui-host";
-import { declaredStageContributionId, stageContributionId, stageDataAction, stageObjectAction, stageOpeningView, stageSurfaceDescriptors, renderStagePage, withoutPagePublisher, type PreparedStageView, type RenderedStagePage, type PluginRestartOffer, type UnavailablePluginStage } from "@molis-ai/molis-work-app-workbench";
+import { declaredStageContributionId, stageContributionId, stageDataAction, stageObjectAction, stageOpeningView, stageSurfaceDescriptors, renderStagePage, type PreparedStageView, type RenderedStagePage, type PluginRestartOffer, type UnavailablePluginStage } from "@molis-ai/molis-work-app-workbench";
 import { PLATFORM_PLUGIN_REGISTRATIONS, builtinPluginByProjectKey } from "./plugin-registry.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginWorkbenchRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
@@ -8,7 +8,7 @@ import { ActionError, type ActionDefinition, type BoundActionClient } from "@mol
 import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-link";
 import { isFrozenRegisteredManifest, type PluginRuntime, type PluginSupervisor } from "@molis-ai/molis-work-plugin-runtime";
 import { lookingForArea, optionalPluginQuery, type MolisWorkWebView } from "./web-view.js";
-import type { UiContribution, UiRenderRequest, UiSlotDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiContribution, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PluginSupervisorState } from "@molis-ai/molis-work-plugin-runtime";
 import { hostLog } from "./host-log.js";
 import type { LocalProjectDatabase } from "./project-database.js";
@@ -149,9 +149,9 @@ function runtimeStage(state: ProjectPluginState, store: LocalProjectDatabase, en
   const view = prepared === undefined ? stageView(state, pluginId, contributionId) : prepared;
   if (!view) return unavailableStage(state, entry, uiText.text("workbench.project-plugin-stages.plugin-page-not-registered"));
   try {
-    const own = model(entry.project_plugin_id), nested = nestedContent(state, entry, view, own);
+    const own = model(entry.project_plugin_id);
     const manifest = platform?.supervisor.manifest(pluginId) ?? entry.manifest;
-    return renderStagePage(view, nested ? { ...own as Record<string, unknown>, nested } : own, entry.project_plugin_id, options.page_owner === pluginId,
+    return renderStagePage(view, own, entry.project_plugin_id, options.page_owner === pluginId,
       request => view.render(request), { manifest, rendered: drawn, client: entry.workbench,
         producer: prepared?.producer ?? captureRuntimeStageOwner(platform, "project", entry)?.producer });
   } catch (error) {
@@ -180,52 +180,6 @@ function restartOffer(platform: PluginPlatform | null, active: PluginSupervisorS
   const installed = platform.runtime.get(active.install_id).state;
   if (installed === "quarantined") return "release-quarantine";
   return installed !== "uninstalled" && (installed === "crashed" || active.status === "failed") ? "restart" : null;
-}
-
-/**
- * The slots a stage's view opens (`descriptor.slots`) filled by the plugins its Manifest embeds (`ui.embedded_plugins`): each running
- * embedded plugin's surfaces that target the slot are drawn, with the page's own model, and joined in the Manifest's order. An
- * embedded plugin that is not running, or whose surface fails, leaves its place empty and the stage still draws.
- */
-function nestedContent(state: ProjectPluginState, entry: StageEntry, view: UiContribution, model: unknown): Readonly<Record<string, string>> | undefined {
-  const nested: Record<string, string> = {};
-  for (const slot of view.descriptor.slots) {
-    const html = (entry.manifest.ui.embedded_plugins ?? []).flatMap(embeddedId => embeddedFragments(state, embeddedId, slot, model)).join("");
-    if (html) nested[slot.slot_id] = html;
-  }
-  return Object.keys(nested).length ? nested : undefined;
-}
-
-function embeddedViews(platform: PluginPlatform | null, embeddedId: string, slot: UiSlotDescriptor) {
-  const contribution = platform?.supervisor.contribution(embeddedId);
-  return contribution?.kind === "app" ? (contribution.views ?? []).flatMap(view => (view.descriptor.surfaces ?? [])
-    .filter(surface => surface.target_slot_id === slot.slot_id && slot.accepts.includes(surface.format)).map(surface => ({ view, surface }))) : [];
-}
-
-function embeddedFragments(state: ProjectPluginState, embeddedId: string, slot: UiSlotDescriptor, model: unknown): string[] {
-  return embeddedViews(projectPluginPlatform(state, embeddedId), embeddedId, slot).flatMap(({ view, surface }) => {
-    try { return [view.render({ contribution_id: view.descriptor.contribution_id, surface: surface.surface_id, model: withoutPagePublisher(model) })]; }
-    catch (error) { hostLog.warn("plugins", "embedded_surface_failed", error, { plugin_id: embeddedId, surface: surface.surface_id }); return []; }
-  });
-}
-
-/** The same project instances as the nested renderer, captured before any further page-open awaits. */
-export function embeddedStageTextOwners(state: Pick<ProjectPluginState, "partitions"> | null, owner: RuntimeStageOwner) {
-  if (!state || owner.scope !== "project") return [];
-  return [...new Set(owner.entry.manifest.ui.embedded_plugins ?? [])].flatMap(plugin_id => {
-    const platform = projectPluginPlatform(state, plugin_id);
-    if (!platform) return [];
-    const active = platform.supervisor.state(plugin_id), contribution = platform.supervisor.contribution(plugin_id);
-    if (active?.status !== "running" || !active.install_id || !contribution || !owner.view.descriptor.slots.some(slot => embeddedViews(platform, plugin_id, slot).length)) return [];
-    const record = platform.runtime.get(active.install_id);
-    if (record.state !== "running") return [];
-    const assertCurrent = () => {
-      const current = platform.runtime.get(record.install_id);
-      if (current.state !== "running" || current.installation_generation !== record.installation_generation
-        || platform.supervisor.contribution(plugin_id) !== contribution) throw new ActionError("actions.provider_changed", "原嵌入实例已变化，请重新打开");
-    };
-    return [{ plugin_id, install_id: record.install_id, installation_generation: record.installation_generation, assertCurrent }];
-  });
 }
 
 /** An actual running stage owner, retained for one request only. */

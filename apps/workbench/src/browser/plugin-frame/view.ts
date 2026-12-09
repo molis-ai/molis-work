@@ -189,9 +189,8 @@ type Notice = Omit<RefreshEvent, "signal">;
 export function viewRefreshNotice(frame: ShellEventFrame, grant: PageRefreshScope, plugin: string, visible: boolean): Notice | undefined {
   if (frame.kind === "reset") return visible ? { trigger: "invalidated" } : undefined;
   if (frame.kind !== "invalidate" || frame.partition_id !== grant.partition_id || frame.origin_page === grant.origin_page) return;
-  const own = frame.plugin_uuid === plugin;
-  if (!own && !grant.embedded.includes(frame.plugin_uuid)) return;
-  const topics = frame.topics.filter(topic => topic === "self" || (own ? grant.view !== undefined && topic === "view:" + grant.view.view_id : topic.startsWith("view:")));
+  if (frame.plugin_uuid !== plugin) return;
+  const topics = frame.topics.filter(topic => topic === "self" || grant.view !== undefined && topic === "view:" + grant.view.view_id);
   if (!topics.length) return;
   const { subjects, revision } = frame;
   return { trigger: "invalidated", target: { topics, ...(subjects ? { subjects } : {}), ...(revision !== undefined ? { revision } : {}) } };

@@ -1,7 +1,8 @@
 import type { ComposerMaterial } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { ComposerChip, ComposerCommand, ComposerControl, ComposerFileFact, ComposerHandle, ComposerNotice, ComposerOptions, ComposerOutcome } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import type { BridgedCommand, BridgedControl, ComposerCalls, ComposerDown, ComposerSnapshot, ComposerUp } from "./composer-bridge.js";
+import type { BridgedCommand, BridgedControl, ComposerCalls, ComposerDown, ComposerSnapshot, ComposerSourcePickItem, ComposerUp } from "./composer-bridge.js";
 import { childComposerReadiness } from "./composer-readiness.js";
+import type { TakeInteractionCredential } from "./interaction-credential.js";
 import type { FrameScope } from "./types.js";
 
 const STYLE = "[data-composer-remote]{display:none!important}";
@@ -83,12 +84,86 @@ function applyBarColumn(width: number, left?: number): void {
   if (Number.isFinite(left)) style.setProperty("--mw-bar-left", Math.round(left!) + "px");
 }
 
+interface PickerOpenRequest {
+  readonly mode: "sources" | "mention";
+  readonly layer: "ai" | "plain";
+  readonly query?: string;
+  readonly near?: { readonly kind: string; readonly id: string } | null;
+  readonly anchor?: { readonly left: number; readonly top: number; readonly width: number; readonly height: number };
+  readonly labels?: { readonly searching?: string; readonly nothing?: string; readonly unavailable?: string; readonly title?: string };
+}
+
+/**
+ * Opens the trusted parent-hosted `+` source / `@` mention picker overlay for local framed composers (`SLIM-17` / `A-12`,
+ * `S-composer-source-call` item 5). All source listing, picking, and search menus stay strictly in the parent document;
+ * the child frame receives only `null` or the single `MaterialRef` explicitly selected by the human.
+ */
+export function childComposerSourcePicker(port: MessagePort, scope: FrameScope, takeCredential?: TakeInteractionCredential): void {
+  let sequence = 0;
+  const pending = new Map<number, { resolve(value: ComposerSourcePickItem | null): void; cleanup(): void }>();
+  const listen = (event: MessageEvent<ComposerDown>) => {
+    const message = event.data;
+    if (!message || message.type !== "composer-picker-done") return;
+    const entry = pending.get(message.call);
+    if (!entry) return;
+    pending.delete(message.call);
+    entry.cleanup();
+    entry.resolve(message.picked ?? null);
+  };
+  port.addEventListener("message", listen);
+  const open = (request: PickerOpenRequest, signal?: AbortSignal): Promise<ComposerSourcePickItem | null> =>
+    new Promise<ComposerSourcePickItem | null>((resolve) => {
+      if (!scope.alive || signal?.aborted) { resolve(null); return; }
+      const call = ++sequence;
+      const onAbort = () => {
+        if (!pending.delete(call)) return;
+        if (scope.alive) port.postMessage({ type: "composer-picker-close", call } satisfies ComposerUp);
+        resolve(null);
+      };
+      const cleanup = () => signal?.removeEventListener("abort", onAbort);
+      pending.set(call, { resolve, cleanup });
+      signal?.addEventListener("abort", onAbort, { once: true });
+      const credential = takeCredential?.();
+      try {
+        port.postMessage({
+          type: "composer-picker-open",
+          call,
+          mode: request.mode,
+          layer: request.layer,
+          ...(request.query !== undefined ? { query: request.query } : {}),
+          ...(request.near !== undefined ? { near: request.near } : {}),
+          ...(request.anchor !== undefined ? { anchor: request.anchor } : {}),
+          ...(request.labels !== undefined ? { labels: request.labels } : {}),
+          ...(credential !== undefined ? { credential } : {}),
+        } satisfies ComposerUp);
+      } catch {
+        pending.delete(call);
+        cleanup();
+        resolve(null);
+      }
+    });
+  const target = globalThis as { molisComposerSourcePicker?: typeof open };
+  target.molisComposerSourcePicker = open;
+  scope.own(() => {
+    port.removeEventListener("message", listen);
+    for (const [call, entry] of [...pending.entries()]) {
+      entry.cleanup();
+      if (scope.alive) port.postMessage({ type: "composer-picker-close", call } satisfies ComposerUp);
+      entry.resolve(null);
+    }
+    pending.clear();
+    if (target.molisComposerSourcePicker === open) delete target.molisComposerSourcePicker;
+  });
+}
+
 /**
  * The page's side of the one input (composer-bridge.ts): `window.molisComposer` for an AI composer becomes a receiver of the bar
  * when the frame is in a workbench pane with one. The page keeps its handle and its options; the root it gave stays hidden, its
- * text box a copy of the bar's. Every other composer (a comment's, one in a side view) is drawn in the page as before.
+ * text box a copy of the bar's. Every other composer (a comment's, one in a side view) is drawn in the page as before, and opens
+ * the parent-hosted picker overlay (`childComposerSourcePicker`) for `+` sources and `@` search.
  */
-export function childComposer(port: MessagePort, scope: FrameScope, bar: boolean): void {
+export function childComposer(port: MessagePort, scope: FrameScope, bar: boolean, takeCredential?: TakeInteractionCredential): void {
+  childComposerSourcePicker(port, scope, takeCredential);
   const local = window.molisComposer;
   if (!bar || !local) return;
   let sequence = 0, live = 0;
@@ -181,7 +256,7 @@ export function childComposer(port: MessagePort, scope: FrameScope, bar: boolean
     };
     const listen = (event: MessageEvent<ComposerDown>) => {
       const message = event.data;
-      if (!message || message.id !== id || gone) return;
+      if (!message || message.type === "composer-picker-done" || message.id !== id || gone) return;
       if (message.type === "composer-ready") { readiness.answer(message); return; }
       if (message.type === "composer-text") { mirror(message.text); return; }
       if (message.type === "composer-materials") { materials = message.materials; files = message.files ?? []; ai.onMaterials?.(); changed(); return; }

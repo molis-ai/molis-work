@@ -251,14 +251,14 @@ function statusToErrorKey(status: number): CommonErrorKey {
 }
 
 /**
- * 兜底（决定 89）：只读没有文案键的报错原文，结果只会换成通用说法，从不驱动业务决定。
+ * 兜底（决定 90）：只读没有文案键的报错原文，结果只会换成通用说法，从不驱动业务决定。
  * Layer 2 detector: recognizes raw technical strings (Prologue error codes, SYNC_*, AJV schema paths,
  * raw network/driver/OS errors, stack traces, file paths, hardcoded fallback) and maps them to a warm
  * `common.error.*` key. Returns null when the message is already clean user-facing prose.
  */
 function classifyTechnicalMessage(message: string): CommonErrorKey | null {
   const trimmed = message.trim();
-  if (!trimmed || trimmed === "能力执行失败") return "common.error.internal";
+  if (!trimmed) return "common.error.internal";
 
   // Prologue codes whose meaning is not the model's: checked first, since their messages may quote a timeout or a model failure.
   if (/\bEFFECT_RECONCILE_REQUIRED\b/u.test(trimmed)) return "common.error.outcome-unknown";
@@ -302,10 +302,9 @@ function classifyTechnicalMessage(message: string): CommonErrorKey | null {
   if (/\bLOGIN_CANCELLED\b/u.test(trimmed)) return "common.error.cancelled";
 
   // AJV JSON schema validation leaks. The action service's own refusal names which field and why in shared words
-  // (`common.input-mismatch.*`, read before this); a bare sentence that lost them keeps only the kind's sentence.
+  // (`common.input-mismatch.*`, or the kind's sentence for the whole input, read before this); what is left is AJV's own wording.
   if (
-    trimmed.startsWith("输入不符合能力合同：")
-    || /(?:^|[\s;,])\/[A-Za-z0-9_/-]+\s+(?:must|minLength|maxLength|minimum|maximum|additionalProperties|required|type|enum|format|pattern|const|oneOf|anyOf|items)\b/u.test(trimmed)
+    /(?:^|[\s;,：])\/[A-Za-z0-9_/-]+\s+(?:must|minLength|maxLength|minimum|maximum|additionalProperties|required|type|enum|format|pattern|const|oneOf|anyOf|items)\b/u.test(trimmed)
     || /\bmust (?:have required property|NOT have additional properties|match format|be (?:string|number|integer|boolean|object|array))\b/u.test(trimmed)
   ) {
     return "common.error.invalid";
@@ -333,7 +332,7 @@ function classifyTechnicalMessage(message: string): CommonErrorKey | null {
   return null;
 }
 
-// 兜底（决定 89）：报错没有文案键时，判断原文是否与界面语言一致；不一致只换成通用说法。
+// 兜底（决定 90）：报错没有文案键时，判断原文是否与界面语言一致；不一致只换成通用说法。
 const QUOTED_SEGMENTS = /「[^」]*」|『[^』]*』|“[^”]*”|《[^》]*》|"[^"]*"|(?<!\w)'[^']*'(?!\w)|`[^`]*`/gu;
 const NEUTRAL_PROPER_NOUNS = /\b(?:Molis Work|Molis|JSON|HTTP|HTTPS|URL|URI|API|MCP|OAuth|ID|MB|KB|GB|UTF-8|CSV|PDF|PNG|SVG|HTML|CSS|DOM|SSE|WS|tokens?|GitHub|Slack|Linear|Notion|Google|OpenAI|Anthropic|Gemini|Claude)\b/giu;
 const ENGLISH_PROSE_WORD = /\b(?:is|are|was|were|be|been|being|has|have|had|do|does|did|can|could|will|would|may|might|must|not|no|can['’]t|couldn['’]t|isn['’]t|aren['’]t|wasn['’]t|weren['’]t|doesn['’]t|didn['’]t|won['’]t|don['’]t|the|a|an|this|that|these|those|your|you|it|its|for|with|from|into|by|to|in|on|of|at|as|or|and|but|if|while|when|during|before|after|already|still|yet|only|cannot|unable|failed|missing|found|updated|changed|deleted|moved|locked|expired|invalid|denied|refused|blocked|closed|stopped|canceled|cancelled|required|available|unavailable|exceeded|reached|unexpected|try|check|refresh|please)\b/iu;
@@ -597,6 +596,8 @@ export function localizeWebErrorMessage(
   const response = actionErrorResponse(error);
   const raw = response.body.error;
   const code = response.body.code;
+  // A failure with nothing of its own to say names the generic sentence by its key (the SDK's fallback): here that is the caller's fallback.
+  if (code === "actions.execution_failed" && response.body.text_key === "common.error.internal") return readErrorWord(fallbackKey, locale);
   const technicalKey = classifyTechnicalMessage(raw);
   if (technicalKey) {
     const key = code === "actions.execution_failed" && fallbackKey !== "common.error.internal" && technicalKey === "common.error.internal"

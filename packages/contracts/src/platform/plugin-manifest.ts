@@ -238,8 +238,6 @@ export interface PluginManifest {
     contributions: string[];
     /** Optional plugin-level icon: a platform icon name (`PLUGIN_ICON_NAMES`) or a packaged SVG (`{ svg_path }`, C-03/C-05, S11). */
     icon?: UiIconDeclaration;
-    /** Plugin IDs whose embedded surfaces this UI uses. Enables discovery, never grants authority. */
-    embedded_plugins?: string[];
     /** where each contribution is placed. Absent means the Host places nothing. */
     views?: UiViewDeclaration[];
     /** the GET pages of the project the Plugin answers, as data the Host matches (T-116). A view's `stage_data.input` names parameters declared here. */

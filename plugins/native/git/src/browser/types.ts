@@ -12,22 +12,19 @@ export interface GitLifetime extends Pick<UiClientScope, "alive" | "visible" | "
 /** How a Host review ended, as the review list tells the page. */
 export interface DecisionOutcome { readonly workspaceId?: string | null; readonly sessionId?: string | null; readonly state: string }
 
-/** What the Git bundle's factory gets: the page's host, or Coding's with the ports of the panel Coding mounts Git in. */
+/** What the Git bundle's factory gets on its own isolated `srcdoc` page. */
 export interface GitFactoryHost extends Pick<UiPluginClientHost, "onRefresh"> {
   readonly drafts: UiPageDrafts;
   readonly root?: ParentNode;
   mountPluginClient(root: Element): GitLifetime | null;
   /** A platform path in the current project. */
   route(path: string): string;
-  /** A path under Git's own routes (Coding's host answers for Git here when it mounts it). */
+  /** A path under Git's own routes. */
   pluginRoute(path: string): string;
   /** The Host's review lists: a rendering hook that calls back with the outcome, never a decision. */
   readonly reviews: UiPageReviews<Element>;
   /** Opens another plugin's page (a link on Git's own page). */
   openPlugin?(plugin: string): void;
-  /** Given only by the page that mounts Git in its own panel (Coding): where the result opens and closes. */
-  openResult?(): void;
-  closeResult?(): void;
   /** Reads the folder the page shows again for every client on the page; Git alone refreshes when it is absent. */
   refreshWorkspace?(): void;
   /** The Host's folder service: making a folder read-write, which the person confirms in the Host's own dialog. */
@@ -120,8 +117,6 @@ export interface GitBrowser {
   refresh(): Promise<void>;
   /** Shows another of the project's folders: the page that mounts Git keeps where it looks. */
   browse(workspaceId: string): void;
-  /** Saves a suggestion for the exact workspace; existing handwritten text is retained. */
-  offerCommitDraft(workspaceId: string, message: string): Promise<"applied" | "suggested">;
   afterDecision(outcome: DecisionOutcome): Promise<void>;
   show(face: string): void;
 }

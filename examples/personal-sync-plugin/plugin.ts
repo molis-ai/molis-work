@@ -3,7 +3,7 @@ import { bindOwnerPluginAction, createSyncDocument, createSyncJsonContent, defin
 
 type Note = { text: string; attachment: string | null };
 type Data = { notes: Record<string, Note> };
-const errors = defineErrorCodes('sample_notes', { invalid: 'invalid', unavailable: 'unavailable', conflict:'conflict' });
+const errors = defineErrorCodes('sample_notes', { invalid: 'invalid', unavailable: 'unavailable' });
 function noteKey(key:string):void {if(!/^[a-z0-9-]{1,80}$/.test(key))throw errors.invalid('笔记标识无效');}
 function attachmentReference(value: unknown): { digest: string; size: number } | null {
   if (value === null) return null;
@@ -20,7 +20,7 @@ function note(value: unknown): Note {
 const noteSchema={anyOf:[{type:'null'},{type:'object',properties:{text:{type:'string',maxLength:100000},attachment:{type:['string','null'],maxLength:140000000}},required:['text','attachment']}]};
 const idSchema={type:'string',pattern:'^[a-z0-9-]{1,80}$'};
 const readAction={capability_id:'com.example.personal-notes.read',operation:'query' as const,action:{title:'读取个人笔记',description:'读取当前用户 Home 中的完整笔记与附件。',kind:'query' as const,effect:'read' as const,scope:'home' as const,audiences:['user' as const],permissions:['storage:private'],subject_kinds:[],input_schema:objectSchema({id:idSchema}),output_schema:objectSchema({value:noteSchema})}};
-const changeAction={capability_id:'com.example.personal-notes.change',operation:'command' as const,action:{title:'保存个人笔记',description:'按原内容比较后保存或删除笔记；旧编辑拒绝，正文与日志同次 CAS 提交。',kind:'operation' as const,effect:'local_write' as const,scope:'home' as const,audiences:['user' as const],permissions:['storage:private'],subject_kinds:[],input_schema:objectSchema({id:idSchema,value:noteSchema,expected:noteSchema}),output_schema:objectSchema({saved:{const:true}})}};
+const changeAction={capability_id:'com.example.personal-notes.change',operation:'command' as const,action:{title:'保存个人笔记',description:'保存或删除笔记（本机后写胜出并回传旧值供一键撤销，不以单人 CAS 阻断本机保存；正文与同步日志原子提交）。',kind:'operation' as const,effect:'local_write' as const,scope:'home' as const,audiences:['user' as const],permissions:['storage:private'],subject_kinds:[],input_schema:objectSchema({id:idSchema,value:noteSchema}),output_schema:objectSchema({saved:{const:true},previous:noteSchema})}};
 
 /** Author code imports only public contracts/SDK. No Host branch, DB schema or Cloudflare request. */
 export function createPersonalNotesSample() {
@@ -53,8 +53,8 @@ export function createPersonalNotesSample() {
       });
       document = current;
       return { kind: 'app' as const, actions:[
-        bindOwnerPluginAction(context,readAction,(_input:unknown)=>{const {id}= _input as {id:string};noteKey(id);const data=current.read();return {value:Object.hasOwn(data.notes,id)?data.notes[id]:null};}),
-        bindOwnerPluginAction(context,changeAction,(_input:unknown)=>{const {id,value,expected}=_input as {id:string;value:unknown;expected:unknown};noteKey(id);const saved=value===null?null:note(value),prior=expected===null?null:note(expected);current.update(data=>{if(JSON.stringify(Object.hasOwn(data.notes,id)?data.notes[id]:null)!==JSON.stringify(prior))throw errors.conflict('笔记已经变化，未覆盖原内容');if(saved===null)delete data.notes[id];else data.notes[id]=structuredClone(saved);});return {saved:true};}),
+        bindOwnerPluginAction(context,readAction,(input:unknown)=>{const {id}=input as {id:string};noteKey(id);const data=current.read();return {value:Object.hasOwn(data.notes,id)?data.notes[id]:null};}),
+        bindOwnerPluginAction(context,changeAction,(input:unknown)=>{const {id,value}=input as {id:string;value:unknown};noteKey(id);const saved=value===null?null:note(value);let previous:Note|null=null;current.update(data=>{previous=Object.hasOwn(data.notes,id)?structuredClone(data.notes[id]):null;if(saved===null)delete data.notes[id];else data.notes[id]=structuredClone(saved);});return {saved:true,previous};}),
       ], sync: [{ collection_id: 'notes', replica: current.replica,
         content: createSyncJsonContent({ spaceId: scope.spaceId, authorize,
           project(_key, value, put) { if (value === null) return null; const item = note(value); return { text: item.text, attachment: item.attachment === null ? null : put(Buffer.from(item.attachment, 'base64')) }; },

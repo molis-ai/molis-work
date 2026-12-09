@@ -141,7 +141,6 @@ export const gitManifest: PluginManifest = {
         ],
       }],
     },
-    embedded_plugins: ["b146d5da-fb05-4e3a-9e7a-1b1038f79ceb"],
     style_features: ["coding-basics", "coding-companions"],
     contributions: [GIT_UI_CONTRIBUTION_ID],
     views: [

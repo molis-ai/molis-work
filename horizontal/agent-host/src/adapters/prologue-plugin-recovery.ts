@@ -8,6 +8,7 @@ export interface PluginRecoveryState {
   runtime: Runtime;
   queue: AgentReviewQueue;
   saveReconciliation(key: string, value: NonNullable<AgentReviewReceipt["reconciliation"]>, control: ReviewDecisionControl): Promise<void>;
+  undoReconciliation(key: string, value: { actor_id: string; at: string }, control: ReviewDecisionControl): Promise<void>;
   live: ReadonlySet<string>;
   recovering: Set<string>;
   track<T>(pending: Promise<T>): Promise<T>;
@@ -15,33 +16,38 @@ export interface PluginRecoveryState {
   settle(effect: Effect, request: AgentReviewRequest): Promise<void>;
 }
 
+const REOPENED_REASON = "已撤销未发生收口，请重新核对原操作；不会自动重复执行";
+
 /**
  * Let the person check a plugin operation whose result is unknown, against what the declared kind's reconcile action reads now: refresh
- * from the execution record, or confirm it did not happen with a reason. What the plugin's read shows is evidence for the person, never
- * proof by itself. A kind that declares no reconcile action has no such check; its uncertain outcome stays for the person to look into.
+ * from the execution record, mark it did not happen in one step (optional reason, still verifying observation revision per C-08), or
+ * undo a manual not-happened closure (SUP-04). What the plugin's read shows is evidence for the person, never proof by itself.
  */
-export function bindPluginRecovery({ runtime, queue, saveReconciliation, live, recovering, track, closed, settle }: PluginRecoveryState, effect: Effect, request: AgentReviewRequest) {
+export function bindPluginRecovery({ runtime, queue, saveReconciliation, undoReconciliation, live, recovering, track, closed, settle }: PluginRecoveryState, effect: Effect, request: AgentReviewRequest) {
   if (!pluginOperationOf(request)?.reconcile_action) return;
+  const isUncertain = (current: Effect | undefined, dispatch: { state: string }, receipt: AgentReviewReceipt) =>
+    (current?.state === "reconcile-required" && dispatch.state === "unknown")
+    || (current?.state === "failed" && dispatch.state === "not-dispatched" && Boolean(receipt.effect_uncertain));
   const inspect = async (observe: () => Promise<AgentReviewObservation>): Promise<AgentReviewRecoveryView> => {
     const current = runtime.effects.get(effect.ref), dispatch = await runtime.effects.inspectDispatch(effect.ref);
     let observation: AgentReviewObservation | null = null;
     let message: AgentReviewRecoveryView["message"] = { owner: "workbench", key: "workbench.agent-review.recovery-manual-evidence" };
     try { observation = await observe(); } catch (error) { message = error instanceof Error ? error.message : { owner: "workbench", key: "workbench.agent-review.recovery-unreadable" }; }
+    const receipt = queue.receipt(request.review_id)!;
     const idle = !live.has(effect.ref.id) && !closed();
-    const uncertain = current?.state === "reconcile-required" && dispatch.state === "unknown";
+    const uncertain = isUncertain(current, dispatch, receipt);
     if (!idle) message = { owner: "workbench", key: "workbench.agent-review.recovery-still-busy" };
     else if (!uncertain) message = { owner: "workbench", key: "workbench.agent-review.recovery-settled" };
     else if (observation?.matches_after) message = { owner: "workbench", key: "workbench.agent-review.recovery-matches-after" };
     else if (observation && !observation.matches_before) message = { owner: "workbench", key: "workbench.agent-review.recovery-different" };
     else if (observation) message = { owner: "workbench", key: "workbench.agent-review.recovery-matches-before" };
-    const receipt = queue.receipt(request.review_id)!;
     return { review_id: request.review_id, receipt, observation,
       can_confirm_not_happened: receipt.status === "approved" && !receipt.decision_save_error
         && idle && uncertain && observation?.matches_before === true && observation.matches_after === false, message };
   };
   const resolve: Parameters<AgentReviewQueue["registerRecoveryHandler"]>[1]["resolve"] = async (input, observe, control) => {
     if (closed() || live.has(effect.ref.id) || recovering.has(effect.ref.id)) throw new Error("原操作仍在处理，请稍后重新核对");
-    if (input.action !== "refresh" && input.action !== "not-happened") throw new Error("核对动作无效");
+    if (input.action !== "refresh" && input.action !== "not-happened" && input.action !== "undo") throw new Error("核对动作无效");
     control.assertCurrent();
     recovering.add(effect.ref.id);
     try {
@@ -55,10 +61,21 @@ export function bindPluginRecovery({ runtime, queue, saveReconciliation, live, r
           if (dispatch.state === "not-dispatched") await runtime.effects.reconcile(effect.ref, { kind: "known-not-happened", why: "Host dispatch record confirms the original operation was not dispatched." });
           else if (dispatch.receiptId) await runtime.effects.reconcile(effect.ref, { kind: "host-receipt", receiptId: dispatch.receiptId });
         }
+        await settle(effect, request);
+      } else if (input.action === "undo") {
+        const receipt = queue.receipt(request.review_id);
+        if (current.state !== "failed" || dispatch.state !== "not-dispatched" || !receipt?.reconciliation || receipt.effect_uncertain) {
+          throw new Error("原操作尚未按未发生收口，无法撤销");
+        }
+        if (!input.actor_id.trim()) throw new Error("撤销收口需要操作者");
+        await undoReconciliation(effect.proposal.inputFingerprint, { actor_id: input.actor_id, at: new Date().toISOString() }, control);
+        queue.reopenReconciliation(request.review_id, REOPENED_REASON);
       } else {
-        if (current.state !== "reconcile-required" || dispatch.state !== "unknown") throw new Error("原操作已收口，不能再次改写结论");
-        const reason = input.reason?.trim();
-        if (!reason || reason.length > 2000 || !input.actor_id.trim()) throw new Error("请填写确认未发生的具体依据（最多 2000 字）");
+        const receipt = queue.receipt(request.review_id);
+        if (!receipt || !isUncertain(current, dispatch, receipt)) throw new Error("原操作已收口，不能再次改写结论");
+        // SUP-04: reason is optional (AGENTS 不强迫填原因), while observation revision remains enforced (C-08).
+        const reason = (input.reason ?? "").trim();
+        if (reason.length > 2000 || !input.actor_id.trim()) throw new Error("确认未发生的说明最多 2000 字");
         const view = await inspect(observe);
         if (!view.can_confirm_not_happened || !input.revision || view.observation?.revision !== input.revision) throw new Error("核对内容已改变或不支持确认未发生，请重新读取");
         const value = { actor_id: input.actor_id, at: new Date().toISOString(), reason };
@@ -66,9 +83,11 @@ export function bindPluginRecovery({ runtime, queue, saveReconciliation, live, r
         await saveReconciliation(effect.proposal.inputFingerprint, value, control);
         const latest = await observe();
         if (latest.revision !== input.revision || !latest.matches_before || latest.matches_after) throw new Error("保存核对依据期间核对内容已改变，原操作仍未收口");
-        await runtime.effects.reconcile(effect.ref, { kind: "known-not-happened", why: JSON.stringify({ ...value, revision: latest.revision }) });
+        if (current.state === "reconcile-required") {
+          await runtime.effects.reconcile(effect.ref, { kind: "known-not-happened", why: JSON.stringify({ ...value, revision: latest.revision }) });
+        }
+        await settle(effect, request);
       }
-      await settle(effect, request);
       return inspect(observe);
     } finally { recovering.delete(effect.ref.id); }
   };

@@ -22,7 +22,7 @@ import { PagesChanges } from "./refresh.js";
  */
 export function createPagesPlugin(): PluginDefinition {
   return { manifest: pagesManifest, instructions: PAGES_INSTRUCTIONS, methods: pagesSkills, async start(context) {
-    for (const permission of pagesManifest.permissions) context.requireGrant(permission.permission);
+    // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database, artifacts = context.services?.artifacts, actions = context.services?.actions, partition = context.project_id;
     if (!partition) throw new ActionError("actions.project_required", "文档只在个人空间或项目里打开");
     if (!database) throw new ActionError("actions.unredeemed", "宿主未提供文档库");

@@ -31,9 +31,9 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
         if(event.target.matches('[data-agent-review-feedback]')){
           const row=event.target.closest('[data-agent-review-item]');saveFeedback(row.dataset.agentReviewItem,event.target.value);syncActions(row);return;
         }
-        if(!event.target.matches('[data-review-recovery-reason],[data-review-recovery-confirm]'))return;
+        if(!event.target.matches('[data-review-recovery-reason]'))return;
         const row=event.target.closest('[data-agent-review-item]');
-        recoveryDrafts.set(row.dataset.agentReviewItem,{reason:row.querySelector('[data-review-recovery-reason]')?.value || '',confirmed:row.querySelector('[data-review-recovery-confirm]')?.checked===true});
+        recoveryDrafts.set(row.dataset.agentReviewItem,{reason:row.querySelector('[data-review-recovery-reason]')?.value || ''});
       });
       state.lifetime.listen(container,'click',async event=>{
         if(!event.isTrusted || !state.control.lifetime.visible)return;
@@ -45,7 +45,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
           }
           return;
         }
-        const recoveryButton=event.target.closest('[data-agent-review-inspect],[data-review-recheck],[data-review-confirm-not]');
+        const recoveryButton=event.target.closest('[data-agent-review-inspect],[data-review-recheck],[data-review-confirm-not],[data-review-undo-not]');
         if(recoveryButton && container.contains(recoveryButton)) {
           const row=recoveryButton.closest('[data-agent-review-item]'), review_id=row.dataset.agentReviewItem;
           if(busy.has(review_id))return;
@@ -55,27 +55,24 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
           try {
             let data;
             if(recoveryButton.hasAttribute('data-agent-review-inspect'))data=await read('/api/agent/reviews/recovery?review_id='+encodeURIComponent(review_id),undefined,control);
-            else {
+            else if(recoveryButton.hasAttribute('data-review-undo-not')) {
+              data=await read('/api/agent/reviews/recovery',{review_id,action:'undo'},control);
+            } else {
               const confirm=recoveryButton.hasAttribute('data-review-confirm-not');
               const panel=row.querySelector('[data-review-recovery-view]');
-              const confirmed=row.querySelector('[data-review-recovery-confirm]')?.checked===true;
               const reason=row.querySelector('[data-review-recovery-reason]')?.value || '';
-              if(confirm && (!confirmed || !reason.trim()))throw new Error(globalThis.t.text("workbench.agent-review.need-evidence"));
-              if(confirm && host.confirm && !await host.confirm(row.textContent))return;
-              if(!current(state,control))return;
-              data=await read('/api/agent/reviews/recovery',{review_id,action:confirm?'not-happened':'refresh',confirmed,reason,revision:panel?.dataset.reviewRevision},control);
+              data=await read('/api/agent/reviews/recovery',{review_id,action:confirm?'not-happened':'refresh',...(reason.trim()?{reason}:{}),revision:panel?.dataset.reviewRevision},control);
             }
             if(!current(state,control) || scopeKey!==state.key || !container.contains(row))return;
-            if(!data.view.receipt.effect_uncertain) {
+            if(recoveryButton.hasAttribute('data-review-undo-not') || !data.view.receipt.effect_uncertain) {
               recoveryDrafts.delete(review_id);
               await host.onDecision?.({...scope,receipt:data.view.receipt,error:null});
               if(!current(state,control))return;await show(container,state.refs,state.sessionId,state.workspaceId,state.scope,state.control);
             } else {
               holder.innerHTML=data.html;
               const draft=recoveryDrafts.get(review_id);
-              const input=holder.querySelector('[data-review-recovery-reason]'),check=holder.querySelector('[data-review-recovery-confirm]');
+              const input=holder.querySelector('[data-review-recovery-reason]');
               if(input && draft)input.value=draft.reason;
-              if(check)check.checked=false;
             }
           } catch(error) {
             if(current(state,control) && scopeKey===state.key && container.contains(row)) {

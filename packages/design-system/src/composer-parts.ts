@@ -53,10 +53,12 @@ function commandItem(command: ComposerMenuCommand, at: number): string {
 /** A source by its plugin and its own name; one named as the plugin itself (待办 · 待办) is named once. */
 const sourceName = (source: ComposerMenuSource) => source.provider === source.title ? source.title : `${source.provider} · ${source.title}`;
 
-export function renderComposerAddMenu(labels: MwComposerLabels, parts: { files: boolean; sources?: readonly ComposerMenuSource[] | "unavailable"; commands: readonly ComposerMenuCommand[] }): string {
+export function renderComposerAddMenu(labels: MwComposerLabels, parts: { files: boolean; sources?: readonly ComposerMenuSource[] | "unavailable" | "parent"; commands: readonly ComposerMenuCommand[] }): string {
   const files = parts.files ? renderMenuGroup({ items: renderMenuItem({ label: labels.files, iconName: "paperclip", description: labels.filesHint, attrs: { "data-composer-files": "" } }) }) : "";
-  const sources = parts.sources === undefined ? line(labels.searching) : parts.sources === "unavailable" || !parts.sources.length ? "" : renderMenuGroup({ items: parts.sources.map((source, index) =>
-    renderMenuItem({ label: sourceName(source), iconName: "package", attrs: { "data-composer-source": String(index) } })).join("") });
+  const sources = parts.sources === undefined ? line(labels.searching)
+    : parts.sources === "parent" ? renderMenuGroup({ items: renderMenuItem({ label: labels.add, iconName: "package", attrs: { "data-composer-parent-sources": "" } }) })
+    : parts.sources === "unavailable" || !parts.sources.length ? "" : renderMenuGroup({ items: parts.sources.map((source, index) =>
+      renderMenuItem({ label: sourceName(source), iconName: "package", attrs: { "data-composer-source": String(index) } })).join("") });
   const adding = parts.commands.map((command, at) => ({ command, at: command.at ?? at })).filter(({ command }) => command.add !== false);
   const commands = adding.length ? renderMenuGroup({ label: labels.adding ?? labels.commands, items: adding.map(({ command, at }) => commandItem(command, at)).join("") }) : "";
   return renderMenu({ items: files + sources + commands });

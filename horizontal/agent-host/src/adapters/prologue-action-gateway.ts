@@ -190,7 +190,8 @@ function parseCapability(args: Record<string, unknown>): CapabilityArgs {
  * into it; the call is refused with the capability's contract instead, as any other input that does not match it.
  */
 function gatewayInput(view: ActionView, args: CapabilityArgs): unknown {
-  if (args.beside.length) throw new ActionError("actions.input_invalid", `输入不符合能力合同：${args.beside.join(", ")} written beside the capability's identity, not inside input`);
+  if (args.beside.length) throw new ActionError("actions.input_invalid", `输入不符合能力合同：${args.beside.join(", ")} written beside the capability's identity, not inside input`,
+    { text_key: "common.error.invalid" });
   return capabilityInput(view, args.input);
 }
 

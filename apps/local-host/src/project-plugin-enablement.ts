@@ -36,7 +36,7 @@ export async function readPartitionMembership<T>(
 
 /**
  * One partition's member and disabled plugin UUIDs, normalized once from the project catalog so built-in plugins
- * (stored in `partition_plugins` by `project_plugin_id`, plus any `embedded_plugins` reach) and installed packages
+ * (stored in `partition_plugins` by `project_plugin_id`) and installed packages
  * (stored by `plugin_uuid`) are judged by the exact same `members.has(plugin_id)` / `disabled.has(plugin_id)` rule.
  */
 export interface PartitionPluginMembershipSet {

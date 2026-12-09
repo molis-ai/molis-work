@@ -6,8 +6,7 @@ import { join } from "node:path";
 import { createWorkflowsActionHandlers, ownWorkflowsStores, parseChain, workflowsActions as w, type WorkflowsActionPorts } from "@molis-ai/molis-work-plugin-workflows";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 
-// Workflows keeps a few texts bounded: a run's name (from another plugin's item), an action field's label (from its schema) and the error an
-// action step records. Those come from other plugins, so a text can be a whole document: a cut spreads only its first 2N UTF-16 units (N
+// Workflows keeps a few texts bounded: an action field's label (from its schema) and the error an action step records. Those come from other plugins, so a text can be a whole document: a cut spreads only its first 2N UTF-16 units (N
 // characters never take more). A fixed value in an action step over 8000 characters is refused, not cut. What a person or a model writes
 // into a hand-over is kept whole. 😀 (U+1F600) is two units and one character; 尾 is one of each.
 // A "step" is one character the engine hands out while a string is spread, looped over or turned into an array: `stepsOver` counts them.
@@ -127,15 +126,13 @@ test("RAC-2151 a fixed value far over 8000 characters is refused without being c
   assert.ok(steps <= 4 * 8000, `${steps} steps`);
 });
 
-test("RAC-2153 a run started from an item whose title is a million characters is named by the first 120, blanks collapsed first, in steps in proportion to 120", async () => {
+test("RAC-2153 a run started from an item is named by the item's whole title, blanks collapsed", async () => {
   const { state, call, close } = await setup();
   try {
     const { workflow } = await call<{ workflow: Flow }>(w.create, { title: "手动", chain: { stations: STATIONS, links: [MANUAL] } });
-    state.title = "周报   十月\n" + "尾".repeat(MILLION);
-    const { value, steps } = await stepsOver(() => call<{ instance: Run }>(w.start, { id: workflow.workflow_id, item_id: "long" }));
-    // 「周报 十月 」 is 6 characters once the blanks are one blank each; the other 114 are the first of the title.
-    assert.ok(value.instance.title === "周报 十月 " + "尾".repeat(114), "the run is named by 120 characters");
-    assert.ok(steps <= CEILING, `${steps} steps`);
+    state.title = "周报   十月\n" + "尾".repeat(10_000);
+    const { instance } = await call<{ instance: Run }>(w.start, { id: workflow.workflow_id, item_id: "long" });
+    assert.ok(instance.title === "周报 十月 " + "尾".repeat(10_000), "the run is named by the whole title");
   } finally { await close(); }
 });
 

@@ -2,7 +2,6 @@ import { readFileSync } from "node:fs";
 import { CHARACTER_IMPORT_RUNTIMES } from "@molis-ai/molis-work-contracts/modules/characters";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import { SKILL_LIMITS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { SKILL_DRAFT_INTENT_CHARS } from "@molis-ai/molis-work-contracts/services/skills";
 import { ANCHORED_MENU_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { escapeHtml, icon, renderButton, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -11,7 +10,7 @@ import { escapeHtml, icon, renderButton, t } from "@molis-ai/molis-work-plugin-s
  * rest by the page's own program (`src/browser/kit/`), which reads `kit.catalog.list` through `/api/kit/*` as the person.
  */
 /** What a Skill written in settings may hold (the page checks before asking; the Host checks again): `SkillWritingLimits` of the page's program. */
-const WRITING_LIMITS = { chars: SKILL_LIMITS.bodyChars, intent: SKILL_DRAFT_INTENT_CHARS };
+const WRITING_LIMITS = { chars: SKILL_LIMITS.bodyChars };
 
 export function renderKitSettings({ projectId }: { projectId: string | null }): string {
   const readText = (key: string) => escapeHtml(t.text(key));

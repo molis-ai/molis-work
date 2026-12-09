@@ -38,7 +38,7 @@ const OUTCOME: Record<string, string> = { completed: "workbench.computer-record.
 
 const date = (iso: string) => dateArg(iso, "datetime");
 
-/** The record's goal is the round's request, whole (decision 90): a list may shorten the line it shows, the title does not. */
+/** The record's goal is the round's request, whole (decision 91): a list may shorten the line it shows, the title does not. */
 function titleOf(record: ComputerRecord): string {
   const goal = record.goal.trim();
   return goal ? uiText.text("workbench.computer-record.titled-record", { goal, date: date(record.started_at) })

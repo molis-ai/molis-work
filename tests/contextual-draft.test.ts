@@ -54,7 +54,7 @@ test("W1-07: a draft fills words and dates, never a choice, a flag, a reference 
   assert.deepEqual(Object.keys(withoutMaterial.schema.properties), ["title", "due_date"], "the material field is the Host's to fill, never the model's");
 
   const long = await draftIntake({ target: target({ material_field: "notes" }), material: material({ text: "x".repeat(20_000) }), request_id: "r" }, ports(), live);
-  assert.equal(long.input.notes, "x".repeat(20_000), "decision 90: the passage is placed whole, never cut to the field");
+  assert.equal(long.input.notes, "x".repeat(20_000), "decision 91: the passage is placed whole, never cut to the field");
   assert.ok(long.missing.includes("notes"), "a passage the field does not take is named for the person to decide");
   assert.equal(long.kept, "x".repeat(20_000));
   const objects = await draftIntake({ target: target({ material_field: "sources" }), material: material(), request_id: "r" }, ports(), live);
@@ -71,7 +71,7 @@ const LONE_HALF = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC0
 /** 60,000 characters with two-unit characters and newlines: longer than any one field or bound here. */
 const HUGE = Array.from({ length: 6_000 }, (_, index) => `第${index}行🙂\n`).join("").padEnd(60_000, "字");
 
-test("decision 90: the passage placed in a field is whole; one the field does not take is named, never cut", async () => {
+test("decision 91: the passage placed in a field is whole; one the field does not take is named, never cut", async () => {
   const schema = { type: "object", required: ["notes"], properties: { notes: { type: "string", maxLength: 10_000 } } } as const;
   const placed = async (text: string) => draftIntake({ target: target({ input_schema: schema, material_field: "notes" }), material: material({ text }), request_id: "r" }, ports(), live);
   const fits = await placed("x".repeat(9_999) + "🙂");
@@ -83,7 +83,7 @@ test("decision 90: the passage placed in a field is whole; one the field does no
   assert.deepEqual([listed.input.lines, listed.missing], [[HUGE], ["lines"]], "a list item is the whole passage too");
 });
 
-test("decision 90: the passage and the person's sentence reach the drafting model whole; the neighbourhood keeps whole characters", async () => {
+test("decision 91: the passage and the person's sentence reach the drafting model whole; the neighbourhood keeps whole characters", async () => {
   const { generate, calls } = fake(() => ({ title: "t" }));
   const draft = await draftIntake({ target: target(), request_id: "r", material: material({ text: HUGE, said: `${HUGE}补充`,
     source: { kind: "pages_document", title: "z".repeat(199) + "🙂" + "tail", heading_path: ["风险"] } }) }, ports(generate), live);

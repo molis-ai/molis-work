@@ -398,7 +398,7 @@ function git(args: readonly string[], mode: VcsMode, hasScratchIndex: boolean): 
     }
     case "commit": {
       write("commit");
-      // `--cleanup=verbatim` and only that mode: git then keeps the message as the person wrote it (decision 90). It changes how git
+      // `--cleanup=verbatim` and only that mode: git then keeps the message as the person wrote it (decision 91). It changes how git
       // treats the message text alone, no file, program or network.
       const p = parse(rest, 1, { "-F": { arity: 1, form: "space", dashValue: "-" }, "--cleanup": eq(value => value === "verbatim") }, {});
       if (!p.values.has("-F")) throw vcsErrors.value_invalid("commit 只认 -F -（可带 --cleanup=verbatim），提交说明从标准输入读");

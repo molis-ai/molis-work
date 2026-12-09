@@ -54,7 +54,7 @@ function assertScopeInPartition(scope: SkillScope, who: Who): void {
 const bodyPath = (skillId: string) => `${CONTENT_PACKAGE_FILES.skills}/${skillId}/${CONTENT_PACKAGE_FILES.body}`;
 
 /**
- * The fields as they are kept: as written, only trimmed, the body's own line ends included (decision 90). Only structural
+ * The fields as they are kept: as written, only trimmed, the body's own line ends included (decision 91). Only structural
  * emptiness, a single-line name and Prologue's body budget are checked (A7); the budget counts a line end as one character.
  */
 function checkedFields(input: SkillAuthoredFields): SkillAuthoredFields {

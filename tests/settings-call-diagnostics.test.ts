@@ -167,7 +167,7 @@ test("what is typed into the lookup is escaped and shown back whole, and a call 
     const hostile = await read(`/settings/diagnostics?call=${encodeURIComponent('"><script>alert(1)</script>')}`);
     assert.doesNotMatch(hostile, /<script>alert\(1\)<\/script>/);
     assert.match(hostile, /&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
-    // Decision 90: what the person pasted is theirs, shown back as it is (as long as an address the HTTP server takes).
+    // Decision 91: what the person pasted is theirs, shown back as it is (as long as an address the HTTP server takes).
     const pasted = `${"x".repeat(5_000)}🙂${"y".repeat(5_000)}`;
     assert.ok((await read(`/settings/diagnostics?call=${encodeURIComponent(pasted)}`)).includes(pasted), "a long paste is echoed back whole");
     record(GONE, "test.fixture.gone", "已删项目的操作", { ok: false, code: "test.broken", message: "x" }, { project_id: "removed-project" });

@@ -92,7 +92,7 @@ export async function recallForJudgment(
     limit: 6, budget_chars: 800, used_for: "给选中的内容排动作" }, signal) as { state?: string; items?: readonly { kind?: unknown; text?: unknown }[] };
   if (out.state === "off") return { state: "off", items: [] };
   return { state: "ok", items: (out.items ?? []).filter(item => typeof item.text === "string" && item.text)
-    // Each memory whole (decision 90): the recall's own budget chooses which whole memories come back.
+    // Each memory whole (decision 91): the recall's own budget chooses which whole memories come back.
     .map(item => ({ kind: typeof item.kind === "string" ? item.kind : "memory", text: String(item.text) })) };
 }
 

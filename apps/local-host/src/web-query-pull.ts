@@ -25,7 +25,7 @@ export interface WebQueryRun {
 const sha256 = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /**
- * The query as it is searched: as written, only trimmed (decision 90). At least two characters, as `web_search.query@1` asks; how long
+ * The query as it is searched: as written, only trimmed (decision 91). At least two characters, as `web_search.query@1` asks; how long
  * a query may be is the search service's own declared limit (`max_query_characters`), refused by name in `runWebSearch`.
  */
 export function webQuery(value: string): string {

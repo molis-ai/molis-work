@@ -225,11 +225,11 @@ test("SKL-41-2-AU-07 reading an authored Skill back keeps a leading horizontal r
     assert.equal(saved.skill_id, read.skill_id);
     assert.equal(read.body, "---\n\n# 正文", "the authored body is not treated as frontmatter");
 
-    // Decision 90: the body is kept as written, its own line ends included; a line end counts once against the limits either way.
+    // Decision 91: the body is kept as written, its own line ends included; a line end counts once against the limits either way.
     const crlf = "# 周报 🙂\r\n\r\n1. 收集。\r\n2. 汇总。\r3. 发出。";
     const windows = await h.save({ ...fields("换行原样", { body: crlf }), scope: "project" });
     assert.equal((await h.source((await h.mine()).find(skill => skill.ref.skill_id === windows.skill_id)!)).body, crlf);
-    const full = Array.from({ length: SKILL_LIMITS.bodyLines }, () => "x").join("\r\n");
+    const full = Array.from({ length: Math.floor((SKILL_LIMITS.bodyChars + 1) / 2) }, () => "x").join("\r\n");
     await h.save({ ...fields("满行", { body: full }), scope: "project" });
   } finally { await h.close(); }
 });

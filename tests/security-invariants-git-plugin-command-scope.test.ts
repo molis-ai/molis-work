@@ -233,7 +233,7 @@ test("S-git-plugin-command-scope ③ a pull request's title and description atta
   assert.throws(() => plan("--title="), (error: ActionError) => error.code.startsWith("vcs."), "a pull request needs a title");
 });
 
-test("S-git-plugin-command-scope ② decision 90: commit takes --cleanup=verbatim and no other cleanup mode or form", () => {
+test("S-git-plugin-command-scope ② decision 91: commit takes --cleanup=verbatim and no other cleanup mode or form", () => {
   const plan = (...args: string[]) => planVcsRun({ program: "git", args: ["commit", ...args], stdin: "m", hasScratchIndex: false }, "write", new Set(["git"] as const));
   assert.deepEqual(plan("-F", "-").argv, ["commit", "-F", "-"]);
   assert.deepEqual(plan("--cleanup=verbatim", "-F", "-").argv, ["commit", "--cleanup=verbatim", "-F", "-"]);
@@ -388,7 +388,7 @@ test("S-git-plugin-command-scope ⑧ S-53 signature placeholders, a plugin's own
   assert.ok(!Object.values(f.requests.at(-1)!.env).includes(INHERITED_HOOKS), "a write does not inherit core.hooksPath either");
   const author = await f.read.run({ program: "git", args: ["log", "-1", "--format=%ae"], directory: dir });
   assert.equal(author.stdout.trim(), "person@example.invalid");
-  // Decision 90: with --cleanup=verbatim the commit keeps the person's message as written, its spaces and blank lines included.
+  // Decision 91: with --cleanup=verbatim the commit keeps the person's message as written, its spaces and blank lines included.
   await writeFile(path.join(f.out, "verbatim.txt"), "v\n");
   await git(f.out, "add", "verbatim.txt");
   const message = "keep the spaces  \n\n\n# and this line\nend  ";

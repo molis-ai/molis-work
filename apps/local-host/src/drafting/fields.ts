@@ -65,7 +65,7 @@ export function fillableFields(schema: ActionSchema, skip: readonly string[] = [
 export const requiredFields = (schema: ActionSchema): string[] => (Array.isArray(schema.required) ? schema.required.filter((name): name is string => typeof name === "string") : []);
 
 /**
- * The material field holds the person's words when it is text or a list of text, always whole (decision 90): a passage longer
+ * The material field holds the person's words when it is text or a list of text, always whole (decision 91): a passage longer
  * than the field takes is never cut to fit, the draft names the field for the person to decide (`draftIntake`). Anything shaped
  * differently (a list of source objects) is the provider's own `prepare` to build, not something to guess.
  */

@@ -56,7 +56,7 @@ test("Feed web search reaches AnySearch on an ordinary network and never asks pu
   assert.equal(seen.recordQueries, 0);
 });
 
-test("decision 90: a plugin's web query is searched as written, its own spacing kept", { timeout: 15_000 }, async t => {
+test("decision 91: a plugin's web query is searched as written, its own spacing kept", { timeout: 15_000 }, async t => {
   const f = fixture(t);
   const seen = scriptAnysearchNetwork(t, { system: "1.1.1.1", proxy: false });
   const query = "interview  evidence\tfor 🙂 onboarding";

@@ -38,7 +38,7 @@ export interface DraftScreen {
 
 /**
  * How much of the neighbourhood goes to a model: only as far as it helps. The passage and the person's sentence are theirs and go
- * whole (decision 90); a passage beyond the model's window fails the call, and the draft still keeps every word (`kept`).
+ * whole (decision 91); a passage beyond the model's window fails the call, and the draft still keeps every word (`kept`).
  */
 const LIMITS = { title: 200, heading: 120, side: 300, headings: 6 } as const;
 

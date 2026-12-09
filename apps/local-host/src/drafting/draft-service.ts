@@ -148,7 +148,7 @@ export async function draftIntake(input: DraftInput, ports: DraftPorts, signal: 
   // What the person still has to give or fix before it is created: required fields nobody filled, and the model's values the
   // destination does not take as they are. Those are kept and named, so the draft goes to a card and is never created as it stands.
   const toFix = new Set(filled && "unfit" in filled ? filled.unfit : []);
-  // The passage the Host placed is whole (decision 90): longer than its field takes, it is named for the person to shorten or move, never cut.
+  // The passage the Host placed is whole (decision 91): longer than its field takes, it is named for the person to shorten or move, never cut.
   const placed = target.material_field && !present(input.prepared?.input[target.material_field]) && target.material_field in base ? target.material_field : undefined;
   if (placed && isRecord(target.input_schema.properties) && !fitsField(target.input_schema.properties[placed], placed, base[placed])) toFix.add(placed);
   if (Object.keys(values).length && !toFix.size && !requiredFields(target.input_schema).some(name => !present(merged[name]))) {

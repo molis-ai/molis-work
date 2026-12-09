@@ -615,7 +615,7 @@ test("RAC-2165 the words asked of memory.recall are cut at 300 units without lea
   assert.deepEqual(seen(await queryFor(fill(10) + "\uD83D"), head + fill(10) + "\uD83D"), { units: 14, same: true, lone: true }, "a half character the page itself sent, within the limit, is not the Host's cut: left as it came");
 });
 
-test("decision 90: a recalled memory reaches the judgment whole; the recall's own budget chooses which memories come back", async () => {
+test("decision 91: a recalled memory reaches the judgment whole; the recall's own budget chooses which memories come back", async () => {
   const memory = provider("system.memory", "记忆");
   let reply = "";
   let calls = 0;

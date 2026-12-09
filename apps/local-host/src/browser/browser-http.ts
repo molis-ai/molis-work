@@ -69,7 +69,7 @@ export async function handleBrowserHttp(request: IncomingMessage, response: Serv
       const body = await readNativePluginJsonBody(request, Math.ceil(MAX_UPLOAD_BYTES * 1.4));
       const files = Array.isArray(body.files) ? body.files as Array<{ name?: unknown; data?: unknown }> : [];
       if (!files.length) { json(400, { error: readErrorWord("common.error.invalid") }); return true; }
-      // C-03: a separator or control character cannot become part of a path on disk; otherwise the name is the person's, whole (decision 90).
+      // C-03: a separator or control character cannot become part of a path on disk; otherwise the name is the person's, whole (decision 91).
       const names = files.map(file => String(file.name ?? "file").replace(/[\\/:*?"<>|\u0000-\u001f]/gu, "_") || "file");
       // L5: a file system holds a name of at most 255 bytes; a longer one is refused, never shortened.
       if (names.some(name => name === "." || name === ".." || Buffer.byteLength(name, "utf8") > MAX_NAME_BYTES)) {

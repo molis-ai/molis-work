@@ -25,7 +25,7 @@ async function uploads(t: test.TestContext) {
   return { upload, chosen };
 }
 
-test("decision 90: an uploaded file keeps the whole name the person gave it", async t => {
+test("decision 91: an uploaded file keeps the whole name the person gave it", async t => {
   const { upload, chosen } = await uploads(t);
   // 236 UTF-16 units, 238 bytes in UTF-8: longer than the 200 units the name used to be cut to, and still a name a file system holds.
   const name = `${"a".repeat(230)}🙂.txt`;

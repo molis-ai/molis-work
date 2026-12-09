@@ -124,7 +124,7 @@ export const isOwnSkill = (skill: CatalogSkill): boolean => skill.pack.authored_
  */
 export function skillFields(skill: CatalogSkill): SkillAuthoredFields {
   const d = skill.declaration, words = skill.display ?? d;
-  // As written (decision 90): the body's own line ends included, only trimmed.
+  // As written (decision 91): the body's own line ends included, only trimmed.
   const body = (isOwnSkill(skill) ? skill.body : stripSkillFrontmatter(skill.body)).trim();
   return { name: words.name, description: words.description ?? "", applies_to: d.applies_to, body,
     ...(words.when_not_to_use ? { when_not_to_use: words.when_not_to_use } : {}), ...(d.argument_hint ? { argument_hint: d.argument_hint } : {}) };

@@ -230,7 +230,7 @@ test("a record without its start time is skipped, so the others are still listed
   assert.equal(readFileSync(file, "utf8"), before, "the broken record is left as it is");
 });
 
-test("decision 90: the round's request is kept whole in its record, in the record's body and in its title", async t => {
+test("decision 91: the round's request is kept whole in its record, in the record's body and in its title", async t => {
   const home = mkdtempSync(path.join(tmpdir(), "cu-records-goal-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const goal = Array.from({ length: 6_000 }, (_, index) => `第${index}步 🙂\n`).join("").padEnd(60_000, "字");

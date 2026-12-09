@@ -1407,9 +1407,34 @@ test('P0-1 host-01: installed external app plugin wakes onDue while its partitio
     db.close();
   }
 
+  // C-09: `stopSigned` must tear down cold-woken external package instances held in `assembly`, not just open `packaged` ones.
+  const partitionHost = existingPartitionPluginHost(home.home);
+  assert.ok(partitionHost?.platform(pluginId, project.project_id), 'cold-woken external package instance is active in assembly');
+  await partitionHost!.stopSigned(pluginId, project.project_id);
+  assert.equal(partitionHost!.platform(pluginId, project.project_id), undefined, 'stopSigned stops cold-woken external assembly instance');
+
   // Disabling the external package in this partition flips `projectPluginJudge` to `false` (no overview/sync leakage).
   await home.withCatalog({ homeDirectory: home.home }, catalog => {
     catalog.setPartitionPluginDisabled(project.project_id, pluginId, LOCAL_PERSON_ACTOR_ID, true);
   });
   assert.equal(home.host.currentProjectPluginReach(project.project_id)?.(pluginId), false);
+
+  // C-09: Re-enabling in the partition restores reachability, then disabling/uninstalling at Home level flips reachability back to `false`
+  // even while `project_plugins` still retains the UUID.
+  await home.withCatalog({ homeDirectory: home.home }, catalog => {
+    catalog.setPartitionPluginDisabled(project.project_id, pluginId, LOCAL_PERSON_ACTOR_ID, false);
+  });
+  assert.equal(home.host.currentProjectPluginReach(project.project_id)?.(pluginId), true);
+  withInstalls(home.home, rows => {
+    const record = rows.list().find(item => item.plugin_id === pluginId);
+    assert.ok(record, 'Home install record exists');
+    rows.save({ ...record, state: 'disabled' });
+  });
+  assert.equal(home.host.currentProjectPluginReach(project.project_id)?.(pluginId), false, 'Home-disabled package is refused even when still in project_plugins');
+  withInstalls(home.home, rows => {
+    const record = rows.list().find(item => item.plugin_id === pluginId);
+    assert.ok(record);
+    rows.save({ ...record, state: 'uninstalled', package_digest: undefined });
+  });
+  assert.equal(home.host.currentProjectPluginReach(project.project_id)?.(pluginId), false, 'Home-uninstalled package is refused even when still in project_plugins');
 });

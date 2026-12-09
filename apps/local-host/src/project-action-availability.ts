@@ -3,7 +3,7 @@ import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-ide
 import { availableProjectPluginIds, builtinPluginByManifestId } from "./plugin-registry.js";
 import type { ActionAvailability, ActionCallContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { installedPackageMembershipMap } from "./partition-installed-entries.js";
+import { installedPackageMembershipMap, type InstalledPackageMembership } from "./partition-installed-entries.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 
@@ -110,18 +110,20 @@ export function reachEntry(pluginId: string): PluginRegistration | undefined {
 export function projectPluginJudge(catalog: ReachCatalog, projectId: string): (pluginId: string) => boolean | undefined {
   const { reachable, disabled } = cachedProjectReach(catalog, projectId);
   const home = catalog.homeDirectory;
-  let installed: ReadonlyMap<string, { readonly personalScope: boolean }> | undefined;
+  let installed: ReadonlyMap<string, InstalledPackageMembership> | undefined;
   return pluginId => {
     const entry = reachEntry(pluginId);
     if (entry) return pluginReachable(entry, reachable);
     if (!isPluginUuid(pluginId)) return undefined;
-    if (reachable !== null && reachable.has(pluginId)) return true;
-    if (!home) return undefined;
-    installed ??= installedPackageMembershipMap(home);
-    const pkg = installed.get(pluginId);
-    if (!pkg) return undefined;
-    if (reachable === null) return false;
-    return pkg.personalScope && !disabled.has(pluginId);
+    if (home) {
+      installed ??= installedPackageMembershipMap(home);
+      const pkg = installed.get(pluginId);
+      if (pkg) {
+        if (!pkg.available || reachable === null) return false;
+        return reachable.has(pluginId) || (pkg.personalScope && !disabled.has(pluginId));
+      }
+    }
+    return reachable !== null && reachable.has(pluginId) ? true : undefined;
   };
 }
 

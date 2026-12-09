@@ -209,6 +209,11 @@ export function partitionPluginMembershipChanged(home: string, pluginId: string,
   }
   if (host?.services) host.services.pluginDisabled(installId, partitionId);
   else forgetInstallationPlatformRecords(home, installId, partitionId, { dataGoes: false, installedElsewhere: true });
+  if (host) {
+    void host.stopDormant(pluginId, partitionId).catch(error => {
+      hostLog.warn("plugins", "partition_plugin_stop_failed", error, { plugin_id: pluginId, partition_id: partitionId });
+    });
+  }
 }
 
 /**
@@ -653,7 +658,13 @@ export class PartitionPluginHost {
     return this.packaged.get(JSON.stringify([pluginId, partitionId]))?.current?.platform;
   }
 
-  /** Stops a package's own instances, in one partition or in all of them (but `except`). */
+  /** Stops a cold-woken `assembly` instance in a closed partition once the plugin is disabled there (`C-09`). */
+  stopDormant(pluginId: string, partitionId: string): Promise<void> {
+    if (this.open.has(partitionId) || !this.assembly.hasActiveOrStarting(pluginId, partitionId)) return Promise.resolve();
+    return this.assembly.stopPlugin(pluginId, partitionId);
+  }
+
+  /** Stops a package's own instances (`packaged` and cold-woken `assembly`), in one partition or in all of them (but `except`). */
   async stopSigned(pluginId: string | undefined, partitionId?: string, except?: string): Promise<void> {
     forgetInstalledPackageEntry(this.home, pluginId);
     const failures: unknown[] = [];
@@ -664,6 +675,21 @@ export class PartitionPluginHost {
       let instance: PartitionPluginInstance;
       try { instance = await entry.ready; } catch { continue; }
       try { await instance.stop(); } catch (error) { failures.push(error); }
+    }
+    if (pluginId !== undefined && partitionId !== undefined && partitionId !== except) {
+      if (!this.entries.has(pluginId) && this.assembly.hasActiveOrStarting(pluginId, partitionId)) {
+        try { await this.assembly.stopPlugin(pluginId, partitionId); } catch (error) { failures.push(error); }
+      }
+    } else if (pluginId !== undefined && partitionId === undefined && except === undefined) {
+      if (!this.entries.has(pluginId)) {
+        try { await this.assembly.stopPlugin(pluginId); } catch (error) { failures.push(error); }
+      }
+    } else {
+      for (const { plugin_id: plugin, partition_id: partition } of this.assembly.instances()) {
+        if (this.entries.has(plugin) || (pluginId !== undefined && plugin !== pluginId)
+          || (partitionId !== undefined && partition !== partitionId) || partition === except) continue;
+        try { await this.assembly.stopPlugin(plugin, partition); } catch (error) { failures.push(error); }
+      }
     }
     if (failures.length === 1) throw failures[0];
     if (failures.length) throw new AggregateError(failures, "插件实例停止失败");

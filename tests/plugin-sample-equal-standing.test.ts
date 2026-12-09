@@ -303,7 +303,7 @@ function signedStandingPackage(publisher = packageAuthor()): PluginPackageBundle
   const kind = { kind: "sandbox_card", title: "Sandbox card", glyph: "bookmark" };
   const common = { scope: "project", audiences: ["user", "agent", "workflow", "mcp"], subject_kinds: [] } as const;
   const recommendation = { status: { enum: ["ok", "needs_review"] }, suggested_behavior_ids: { type: "array", items: { enum: ["revise", "keep"] } } };
-  const content = { type: "object", properties: { content: { type: "string", minLength: 1, maxLength: 8000 } }, required: ["content"] };
+  const content = { type: "object", properties: { content: { type: "string", minLength: 1 } }, required: ["content"] };
   const choose = { capability_id: standing("scene.choose"), operation: "command", action: { ...common, title: "Choose an editorial step", description: "Ask the proofreading rule for the next step.",
     kind: "operation", effect: "local_write", scheduling: "concurrent", permissions: ["scenes:use", "storage:private"], input_schema: content,
     output_schema: { type: "object", properties: recommendation, required: ["status", "suggested_behavior_ids"] } } };

@@ -148,14 +148,12 @@ export function normalizeName(value: string): string {
 }
 
 export function normalizeDraftInstructions(value: string): string {
-  const instructions = value.trim();
-  if (instructions.length > 8000) throw functionsErrors.invalid("说明须为 1 到 8000 个字");
-  return instructions;
+  return value.trim();
 }
 
 function normalizeInstructions(value: string): string {
   const instructions = normalizeDraftInstructions(value);
-  if (!instructions) throw functionsErrors.invalid("说明须为 1 到 8000 个字");
+  if (!instructions) throw functionsErrors.invalid("请写下说明");
   return instructions;
 }
 
@@ -167,7 +165,7 @@ export function normalizeSampleLabel(value: string | undefined, index: number): 
 
 export function normalizeSampleInput(value: string): string {
   const input = value.trim();
-  if (!input || input.length > 8000) throw functionsErrors.invalid("样例输入须为 1 到 8000 个字");
+  if (!input) throw functionsErrors.invalid("请写下样例输入");
   return input;
 }
 

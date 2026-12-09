@@ -240,9 +240,7 @@ export class FunctionsService {
   private async evaluate(record: JudgmentRuleRecord, input: string, signal?: AbortSignal): Promise<TypeSafeEvaluateResult> {
     signal?.throwIfAborted();
     const state = input.trim();
-    if (!state || state.length > 8000) {
-      throw functionsErrors.invalid("试跑输入须为 1 到 8000 个字");
-    }
+    if (!state) throw functionsErrors.invalid("请写下试跑输入");
     assertReadyToEvaluate(record);
     const result = await this.provider.evaluate(this.resolveApiKey(), record, state, signal);
     signal?.throwIfAborted();

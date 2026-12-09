@@ -16,14 +16,14 @@ async function fixture(t: Parameters<typeof memoryServiceHome>[0]) {
   return { ...env, memory, originals, extraction };
 }
 
-test("MEM-31 MEM-FORM no standing signal reads no source and calls no extractor", async t => {
+test("MEM-31 MEM-FORM a round in which the person said nothing reads no source and calls no extractor", async t => {
   const originals = originalMemorySources(["project-a"]);
   const resolve = t.mock.method(originals.port, "resolve");
   let calls = 0;
   const env = await memoryServiceHome(t, { projects: ["project-a"], sources: originals.port,
     extractor: { async extract() { calls += 1; return { drafts: [] }; } } });
   const memory = await env.open();
-  const result = await memory.learnFromWork(caller("no-signal"), { said: ["帮我读一下资料"], sources: [originals.add("input", "帮我读一下资料")] });
+  const result = await memory.learnFromWork(caller("no-signal"), { said: [], sources: [originals.add("input", "帮我读一下资料")] });
   assert.equal(result.formation.outcome, "skipped");
   assert.equal(result.formation.extraction.calls, 0);
   assert.equal(resolve.mock.callCount(), 0);

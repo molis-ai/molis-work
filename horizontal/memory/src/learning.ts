@@ -46,23 +46,19 @@ const CONTEXT_CHANGED = "提炼期间这里的记忆或建议有变化，请核�
 const CHANGED_MEANWHILE = "这份建议在登记前已有变化，以现在的为准";
 const placeKey = (where: { scope: string; owner: string }) => JSON.stringify([where.scope, where.owner]);
 const DO_NOT_REMEMBER = /(?:不要|别|不用|无需|不必)(?:帮我)?(?:记|记住|记下|记录)(?!得)|(?:don['’]?t|do not|never)\s+(?:remember|save|store|keep\s+in\s+memory)|(?:覚え|残さ)(?:ないで|なくていい|なくてよい|るな)|(?:記憶|保存|記録)(?:しないで|しなくていい|しなくてよい|するな|不要)/iu;
-const STANDING_WISH = new RegExp([
-  // Chinese standing preferences, conventions, explicit remember requests, and durable background statements
-  "以后|今后|往后|每次|每回|总是|一律|一直|都要|都用|都别|都不|别再|不要再|下次|下回|记住|记一下|记下来|习惯|偏好|喜欢|讨厌|统一|规范|约定|规定|改成|应该|不对|平时|默认|技术栈|请用|尽量用|不要用|我(?:是|用|在用|常用|主要用)|我们(?:用|使用|采用|团队|项目用)",
-  // English standing preferences, conventions, explicit remember requests, and durable background statements
-  "\\b(?:always|never|from now on|every time|prefer|going forward|next time|remember|keep in mind|by default|please use|don['’]?t use|do not use|stop using|avoid using|our convention|my stack|our stack|i use|we use|i am a|i'm a|my role|my team|we prefer|i prefer)\\b",
-  // Japanese standing preferences, conventions, explicit remember requests, and durable background statements
-  "覚えて|記憶して|忘れないで|今後|これから|毎回|いつも|常に|ずっと|統一|好み|好き|嫌い|ルール|規約|方針|デフォルト|普段|やめて|使わないで|使って|にして(?:ください|ほしい|ね|よ)?|ようにして|スタック|私は|僕は|チームでは|プロジェクトでは|使っている|使っています",
-].join("|"), "iu");
 
 /** Product admission and promotion surround the SDK's sole automatic formation owner. */
 export class MemoryLearning {
   constructor(private readonly ports: LearningPorts) {}
 
+  /**
+   * Only structural conditions decide whether the formation model is asked: the person said something, and there is somewhere they
+   * allow learning into. Whether what they said is worth keeping is the model's judgment, in any language. The one word check left is
+   * a veto: an explicit "don't remember" stops this round and never starts one; the model is told the same in its instructions.
+   */
   worthLearning(caller: MemoryCaller, said: readonly string[]): boolean {
-    const latest = said.at(-1) ?? "";
-    if (!latest.trim() || said.some(text => DO_NOT_REMEMBER.test(text))) return false;
-    return STANDING_WISH.test(latest) && this.places(caller).length > 0;
+    if (!(said.at(-1) ?? "").trim() || said.some(text => DO_NOT_REMEMBER.test(text))) return false;
+    return this.places(caller).length > 0;
   }
 
   private places(caller: MemoryCaller) {

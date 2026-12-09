@@ -43,6 +43,11 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
     catalog.models.upsert({ provider_id: "fixture", display_name: "A4 real loopback", base_url: endpoint, api_format: "anthropic-messages", credential_ref: connection.credential_ref!, models: [{ model_id: "fixture-model", enabled: true }] });
   }));
   const project = f.project.project_id, prefix = `/projects/${project}`, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+  // This case counts every non-organizer request, including any made by independent background jobs.
+  for (const scope of ["project", "personal"]) {
+    const saved = await f.call(project, "/api/memory/prefs", { scope, prefs: { learn_from_work: false } });
+    assert.equal(saved.status, 200);
+  }
   const created = await f.call<{ session: { session_id: string } }>(project, coding + "/sessions", { title: "普通来源工作" }); assert.equal(created.status, 200);
   const id = created.body.session.session_id, subject = { kind: "coding_session", id };
   const started = await f.call<{ run: { ref: AgentRunRef } }>(project, `${coding}/sessions/${id}/runs`, { task: "只生成普通回执", intent: "discuss", workspace_id: f.workspaceId, provider_id: "fixture", model_id: "fixture-model" });

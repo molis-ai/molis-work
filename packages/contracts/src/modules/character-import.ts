@@ -8,6 +8,8 @@ export interface CharacterImportFile { path: string; encoding: "utf8" | "base64"
 export interface CharacterImportSkill {
   id: string; name: string; description: string; path: string; files: CharacterImportFile[];
   compatibility: "portable" | "native-only"; reason?: string;
+  /** Set by the scan when some of the package's resources were not read (its warnings say which): a native run refuses the package. */
+  incomplete?: true;
 }
 export interface CharacterImportSnapshot {
   runtime_id: CharacterImportRuntimeId; config_root: string; project_root?: string; captured_at: string;
@@ -83,8 +85,10 @@ export function parseCharacterImportSnapshot(value: unknown): CharacterImportSna
       size(content, encoding); return { path, encoding, content };
     });
     if (!files.some(file => file.path === "SKILL.md" && file.encoding === "utf8")) throw new Error("技能必须包含完整的 SKILL.md");
+    if (skill.incomplete !== undefined && skill.incomplete !== true) throw new Error("技能完整性标记无效");
     return { id, name: string(skill.name, "技能名称", 200), description: string(skill.description, "技能说明", 8000, true), path, files,
-      compatibility: skill.compatibility as "portable" | "native-only", ...(skill.reason === undefined ? {} : { reason: string(skill.reason, "兼容性说明", 2000) }) };
+      compatibility: skill.compatibility as "portable" | "native-only", ...(skill.reason === undefined ? {} : { reason: string(skill.reason, "兼容性说明", 2000) }),
+      ...(skill.incomplete ? { incomplete: true as const } : {}) };
   });
   return { runtime_id: x.runtime_id as CharacterImportRuntimeId, config_root, ...(project_root ? { project_root } : {}), captured_at, rules, skills };
 }

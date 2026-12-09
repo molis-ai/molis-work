@@ -126,6 +126,7 @@
 | <a id="decision-86"></a>86 · 12-06 | **按单插件/单独立功能独立小 PR 并行、彻底禁止大规模大 PR、三组薄型 Wave-0 解耦与「每批开工前强制拆解与模式评估」（零触碰第 `113` 批；精化[决定 85](#decision-85) 第②条 PR 粒度与实码泳道边界）**（完整正文拆见下方 [决定 86 详情](#decision-86-detail)） | [依赖图 12-06（决定 86）](dependencies.md#deps-2026-12-06-decision-86-small-prs)、[批次/泳道执行手册](batch-runbook.md)、[执行规则](execution-rules.md)、[需求开发流程](development-workflow.md)、[轨道与冲突规则](tracks.md)、[并行开发指引](../../../docs/system/PARALLEL-DEVELOPMENT.md) |
 | <a id="decision-87"></a>87 · 12-08 | **第 `113.1` 批全量审校整改七项用户拍板（`A1`、`A2`、`A3`、`A4-1`、`A4-2`、`A5-1`、`A5-2`）及两项治理口径收口**（完整正文拆见下方 [决定 87 详情](#decision-87-detail)） | [113](batches/113.md)、[总规范](../../slimming-and-unified-permissions/spec.md)、[110](batches/110.md)、[111](batches/111.md)、[114](batches/114.md)、[127](batches/127.md)、[依赖图](dependencies.md)、[决定 74](#decision-74)、[决定 86](#decision-86) |
 | <a id="decision-88"></a>88 · 12-08 | **第 `113` 批收尾独立审查 19 项逐条裁定 + 执行期 13 项补充裁定（`1b A1/A2`、`S-82`、`A1`～`A11`），开第 `113.3` 收口批**（用户 2026-12-08 逐条弹窗；审查基线 `d9774e6295`）。全文见[总规范 §5.9 口径二十八](../../slimming-and-unified-permissions/spec.md#ruling-28)与[补充裁定](../../slimming-and-unified-permissions/spec.md#ruling-28-supplement)，要点拆见下方 [决定 88 详情](#decision-88-detail)。 | [总规范 §5.9](../../slimming-and-unified-permissions/spec.md#ruling-28)、[113](batches/113.md)、[110](batches/110.md)、[111](batches/111.md)、[117](batches/117.md)、[REL-4](batches/rel-4.md)、[决定 87](#decision-87) |
+| <a id="decision-89"></a>89 · 12-08 | **开发文档可执行化：新增绝对的类型与语法树检查不算推翻[决定 70](#decision-70)，`pnpm lint:ci` 挡 CI，新增 `pnpm t1`**（用户 2026-12-08 逐项定，`specs/agent-text-audit`，完整正文拆见下方 [决定 89 详情](#decision-89-detail)） | [方案说明](../../agent-text-audit/README.md)、[门禁说明](../../../tooling/gates/README.md#static-checks-biome)、[决定 70](#decision-70)、[决定 85](#decision-85) |
 
 ---
 
@@ -361,3 +362,11 @@
 - **执行期补充裁定（`1b A1/A2`、`S-82`）**：Linux `ExtensionHost` 沙箱退化（`sandbox=null`）严格 fail-closed，Linux CI 安装 `bwrap`/开启 userns（覆盖 12-06 `#19`），允许 `bwrap+files` 但须在挂载层遮蔽敏感路径；批准将 `S-82` 改写为按 `(plugin_uuid, id)` 隔离（移除跨 UUID bare-name `definition_conflict` 拒绝）。
 - **执行期补充裁定（`A1`–`A5`）**：`A1`（`DOC-10`）`1.0.0` 前零存量直接拒绝退役 Manifest 字段（`version`/`consumes`/`signature`）及 `permissions` 块未知键；`A2`（`DOC-07`）`S-52` 与 `S-account-refresh` 一律收紧为严格 `C-09` 零写（不增第 4 条例外）；`A3` `113.3` 删除 Skill 遗留 `version?`，提示词必填 `version` 移交 `127-1`；`A4` 撤回 `SLIM-15` `adapters/` ≥40% 机械行数指标；`A5` 将 `custom_page` 生产挂载接线落地到 `project-home.ts`。
 - **执行期补充裁定（`A6`–`A11`）**：`A6`（`perm-07`）定时任务到期复核执行者权限、已入队通知照常投递，维持现状并写入规范；`A7`（`data-16`/`ai-15`）按 D8 删除或下放非 `L5` 业务上限并在 `CODE-QUALITY-AND-ANTICORRUPTION.md` 建唯一「平台常量 ↔ C/L5 依据」表；`A8`（`DOC-23`）改写 `PRODUCT.md:148` 为中央账号登录 + 宿主注入可信 `ActionCallContext` 身份；`A9` 追认按 `local_access` 分档运行至多 4 个 `ExtensionHost` 进程并同步 `C-10` 与 `ARCHITECTURE.md`；`A10` 批准加固 `security-invariants.mjs`（AST 提取测试标题 + 代码列符号存在核验），死导出一次性清理不加阻断门禁；`A11` 退役并关闭历史认领板 `#1743`（已完成）。
+
+### <a id="decision-89-detail"></a>决定 89（12-08）
+
+> 对应总表：[决定 89](#decision-89) · 方案说明：[`specs/agent-text-audit/README.md`](../../agent-text-audit/README.md)
+
+- **绝对类型与语法树检查准入**：决定 70 撤掉的规则可以换成类型或语法树检查回来，前提是绝对（零基线、零计数、零逐文件豁免），且合乎「三不写」（读语法树、类型或 Manifest，不对源码或文档做正则计数）。
+- **`pnpm lint:ci` 与 `pnpm t1`**：`pnpm lint:ci`（`tooling/gates/lint/ci/biome.jsonc`）挡 CI，只装本方案新加的绝对 Grit 规则，每条先清零存量再开启（首批 `no-window-dialog` 与 `no-compat-name`）；根 `biome.jsonc` 的旧规则仍只作编辑器与 `pnpm lint` 提醒；新增 `pnpm t1` 串起 T1 五步加 `lint:ci`。
+- **红线与归档边界**：红线文字留在 `AGENTS.md`，Claude Code 钩子只作补充；归档目录（`docs/archive/`、`specs/archive/`）不动。

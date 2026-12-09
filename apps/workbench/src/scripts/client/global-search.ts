@@ -489,7 +489,7 @@ export const GLOBAL_SEARCH_FACTORY_SCRIPT = `(host) => {
     input.focus();
     input.select();
     noteSearchActivity(500);
-    if (typeof query === "string" && query.trim()) { input.value = query.trim().slice(0, 200); input.dispatchEvent(new Event("input")); }
+    if (typeof query === "string" && query.trim()) { input.value = query.trim(); input.dispatchEvent(new Event("input")); }
   };
   form.addEventListener("submit", (event) => {
     event.preventDefault();

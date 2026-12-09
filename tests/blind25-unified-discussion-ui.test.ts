@@ -78,3 +78,25 @@ test("BLIND-25: unified bottom conversation, info-rail topic switcher, right-rai
   const imUiImports = wbFiles.filter((file) => /@molis-ai\/molis-work-im-ui/.test(readFileSync(file, "utf8")));
   assert.deepEqual(imUiImports, [], "no workbench source file imports @molis-ai/molis-work-im-ui");
 });
+
+// 决定 90: a topic started from a message gets the name the person writes for it; the message is linked by its id, whole, and never cut
+// into the topic's title. The shipped `onTopic` runs on a small port.
+test("a topic started from a message takes the name the person writes and links the message, however long", async () => {
+  const from = DISCUSSION_UNIFIED_CLIENT_SCRIPT.indexOf("    const onTopic = async (msg) => {"), to = DISCUSSION_UNIFIED_CLIENT_SCRIPT.indexOf("    const onShare = ", from);
+  assert.ok(from > 0 && to > from, "the discussion script still starts topics from a message in onTopic");
+  const start = async (typed: string | null, body: string) => {
+    const asked: Array<{ path: string; body: Record<string, unknown> }> = [];
+    const onTopic = new Function("state", "say", "imApi", "refreshRoom", "selectTarget", "setError", "errorText", "crypto", "globalThis",
+      `${DISCUSSION_UNIFIED_CLIENT_SCRIPT.slice(from, to)}\nreturn onTopic;`)(
+      { room: { id: "room-1" } }, (key: string) => key, async (path: string, sent: Record<string, unknown>) => { asked.push({ path, body: sent }); return { thread: { id: "t-1" } }; },
+      async () => undefined, async () => undefined, () => undefined, String, { randomUUID: () => "c-1" },
+      { molisWorkPagePrompt: async () => typed }) as (msg: unknown) => Promise<void>;
+    await onTopic({ id: "m-1", body });
+    return asked;
+  };
+  const long = "第一句话。" + "很长的一段原话".repeat(5000);
+  assert.deepEqual(await start("  预算讨论  ", long), [{ path: "/rooms/room-1/threads", body: { client_id: "c-1", title: "预算讨论", source_message_id: "m-1" } }],
+    "the title is what the person wrote; the message goes by its id, so nothing of it is cut");
+  assert.deepEqual(await start(null, long), [], "cancelled: no topic is made");
+  assert.deepEqual(await start("   ", long), [], "an empty name makes no topic");
+});

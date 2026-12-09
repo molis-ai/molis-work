@@ -423,7 +423,9 @@ test("W3-10-4-01 RAC-910: the computer tab hands the record's words to the Host,
     routePrefix: string; say: (text: string) => void; sayError: (error: unknown, fallback?: string) => void;
     readText: typeof readText; state: { record_id?: string };
   }) => Promise<void>;
-  const record = { outcome: "completed", goal: "算一笔", started_at: "2026-10-11T00:00:00.000Z", steps: [{ summary: "打开", shot: "001.png", app: { name: "TextEdit" } }] };
+  // 决定 90: a goal the person wrote at length goes whole into the text; the title is a label of its own, never a cut of the goal.
+  const goal = "算一笔" + "很长的目标".repeat(2000);
+  const record = { outcome: "completed", goal, started_at: "2026-10-11T00:00:00.000Z", steps: [{ summary: "打开", shot: "001.png", app: { name: "TextEdit" } }] };
   const run = async (shelved: { ok: boolean; status: number; body: unknown }) => {
     const calls: { url: string; method: string; body?: string | Blob }[] = [];
     const said: string[] = [];
@@ -444,8 +446,8 @@ test("W3-10-4-01 RAC-910: the computer tab hands the record's words to the Host,
   const stored = await run({ ok: true, status: 200, body: { item_id: "shelf-1", shot: true } });
   assert.deepEqual(stored.calls.map(call => [call.method, call.url]), [["GET", "/projects/p1/api/computer/records/rec-1"], ["POST", "/projects/p1/api/computer/records/rec-1/receive"]]);
   const posted = JSON.parse(stored.calls[1]!.body as string) as { title: string; text: string };
-  assert.match(posted.title, /^算一笔（/);
-  assert.match(posted.text, /目标：算一笔/);
+  assert.ok(!posted.title.includes("算一笔"), "the title is not cut out of the goal");
+  assert.ok(posted.text.includes(goal), "the goal goes whole into the text");
   assert.match(posted.text, /- 『TextEdit』打开/);
   assert.deepEqual(stored.said, ["已放进 Shelf。"]);
   const failed = await run({ ok: false, status: 500, body: { error: "Shelf 不在" } });

@@ -6,6 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import vm from "node:vm";
 
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { BrowserHost, MolisWorkLocalHost, molisWorkHostProjectReference, resolveWebControlToken } from "@molis-ai/molis-work-app-local-host";
@@ -29,6 +30,7 @@ import {
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { browserAddress, safeFilename } from "../apps/local-host/dist/browser/browser-host.js";
 import { renderSidePanel, renderSideStrip } from "../apps/workbench/dist/side-panel.js";
+import { SIDE_FILES_FACTORY_SCRIPT } from "../apps/workbench/dist/side-panel-files.js";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPageText } from "./fixtures/page-text.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
@@ -390,4 +392,30 @@ test("RAC-2200 a download's file name is cut in whole characters, and its extens
   assert.equal(safeFilename(`${"z".repeat(200)}.`), "z".repeat(200));
   // Nothing left to name is a download, as before.
   assert.equal(safeFilename(""), "download");
+});
+
+// 决定 90: the files tab's content search asks project knowledge with the words as the person typed them, case and all, however long;
+// only its own match on the names it lists compares lowercased copies. The shipped factory runs on a small page port.
+test("the side panel's content search sends the words as typed", async () => {
+  const asked: string[] = [], timers: Array<() => void> = [], typed: Record<string, (event?: unknown) => void> = {};
+  const fake = (own: Record<string, unknown> = {}): Record<string, unknown> => new Proxy({ dataset: {}, hidden: false, innerHTML: "", textContent: "", value: "", ...own }, {
+    get: (target, key) => key in target ? target[key as string] : typeof key === "symbol" ? undefined : () => fake(),
+  });
+  const filter = fake({ addEventListener: (type: string, fn: (event?: unknown) => void) => { typed[type] = fn; } });
+  const root = fake({ querySelector: (selector: string) => selector === "[data-side-files-filter]" ? filter : fake(), addEventListener() {} });
+  const page = vm.createContext({
+    document: { querySelector: (selector: string) => selector === "[data-side-files-root]" ? root : null, body: { hasAttribute: () => false }, addEventListener() {} },
+    setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout() {}, ResizeObserver: class { observe() {} },
+    t: { text: (key: string) => key }, molisWorkRequest: async (path: string) => { asked.push(path); return { cards: [] }; },
+  });
+  (vm.runInContext(`(${SIDE_FILES_FACTORY_SCRIPT})`, page) as (host: unknown) => void)({ readText: (key: string) => key, route: (path: string) => path,
+    kit: { renderFilePreview: () => "", materialsReader: () => fake() }, openRecord() {} });
+  for (const words of ["Q3 Budget for ACME", "Q3 " + "Budget ".repeat(5000) + "ACME"]) {
+    asked.length = 0;
+    filter.value = "  " + words + " ";
+    typed.input!();
+    timers.splice(0).forEach(fn => fn());
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(asked, ["/api/knowledge/search?q=" + encodeURIComponent(words)], "the words go as typed, only the spaces around them dropped");
+  }
 });

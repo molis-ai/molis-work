@@ -238,10 +238,11 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
     entries.set(sourceId,{items:[...held.items,...page.entries],next:page.next_cursor,error:null});paint();
   };
   const paint=()=>{
-    const query=filter.value.trim().toLowerCase();
+    // The search is sent as typed; only this local name match compares lowercased copies.
+    const query=filter.value.trim(),match=query.toLowerCase();
     const groups=sources.map(source=>{
       const held=entries.get(source.id)||{items:[],next:null,error:null};
-      const items=held.items.filter(item=>!query||(item.title+' '+item.folder.join('/')).toLowerCase().includes(query));
+      const items=held.items.filter(item=>!match||(item.title+' '+item.folder.join('/')).toLowerCase().includes(match));
       if(!items.length&&!held.error)return '';
       const byFolder=new Map();for(const item of items){const key=item.folder.join(' / ');if(!byFolder.has(key))byFolder.set(key,[]);byFolder.get(key).push(item);}
       const rows=[...byFolder.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([folder,rows])=>(folder?'<p class="side-files-folder">'+esc(folder)+'</p>':'')+rows.map(item=>{
@@ -419,9 +420,9 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
   });
   root.addEventListener('keydown',event=>{if(event.key==='Escape'&&!preview.hidden&&!wide&&!event.target.closest?.('dialog')){event.preventDefault();show(false);current=null;reader.close();paint();}});
   filter.addEventListener('input',()=>{
-    paint();clearTimeout(searchTimer);const query=filter.value.trim().toLowerCase();
+    paint();clearTimeout(searchTimer);const query=filter.value.trim();
     if(query.length<2){found=null;return;}
-    searchTimer=setTimeout(async()=>{try{const result=await get('/api/knowledge/search?q='+encodeURIComponent(query));if(filter.value.trim().toLowerCase()===query){found={query,cards:result.cards||[]};paint();}}catch{if(filter.value.trim().toLowerCase()===query){found={query,cards:[]};paint();}}},300);
+    searchTimer=setTimeout(async()=>{try{const result=await get('/api/knowledge/search?q='+encodeURIComponent(query));if(filter.value.trim()===query){found={query,cards:result.cards||[]};paint();}}catch{if(filter.value.trim()===query){found={query,cards:[]};paint();}}},300);
   });
   new ResizeObserver(()=>{wide=root.clientWidth>=720;if(!preview.hidden)browse.hidden=!wide;}).observe(root);
   document.addEventListener('molis-work:plugins-changed',()=>{if(currentFileTarget)paintFileHandlers(currentFileTarget);});

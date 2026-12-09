@@ -123,5 +123,5 @@ When the Feed "research library" source syncs, Molis Work starts a `git` child p
 ## To go online less
 
 - Do not connect services, add feed sources, or use web search, and the matching classes do not happen.
-- Staying in a local space without signing in avoids classes 14, 15, and 16; even when signed in, leaving device cloud sync disabled (the default) prevents class 16.
+- Using Molis Work requires signing in with a central account, so class 15 happens during sign-in and session refresh; class 14 happens only if you link a third-party account with an avatar; leaving device cloud sync disabled (the default) prevents class 16.
 - Model requests go only to the service you configured, never to another vendor.

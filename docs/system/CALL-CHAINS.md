@@ -157,12 +157,12 @@
 
 **现状与缺口**
 
-- 停用的 Runtime 插件在升级或回滚时会被重新启动（`changeVersion` 把状态写成 `installed` 再启动）。已定「只换内容、保持停用」（#1，修复中）。
-- 卸载时保留了私有数据、重装的新版本又不能从旧版本升级，现在直接拒绝；已定「重装时让人选：丢弃旧数据或取消」（#3、#60）。
-- 原构建期内置插件已于第 44B 批全部迁入 Plugin Runtime（`tests/builtin-plugin-assembly-gate.test.ts` 的 `APPROVED_BUILD_TIME_EXCEPTIONS` 为空）；停用统一经 Runtime 注销提供方并撤销授权，成员关系仍由项目目录库记录（`project.plugin_added`、`project.plugin_removed` 事件）。
+- 停用的插件经 `PluginSupervisor.upgrade` 执行同 UUID 用户确认换包时，只替换包内容、保持停用状态（无插件版本号与旧回滚引擎）。
+- 卸载时保留私有数据；同 UUID 重装时可复用既有私有数据或显式清库，无版本号升级门槛（且按 D11 同 UUID 换包平台不校验 `databases.partition` 表结构差异）。
+- 原构建期内置插件已于第 44B 批全部迁入 Plugin Runtime（`tests/builtin-plugin-assembly-gate.test.ts` 的 `APPROVED_BUILD_TIME_EXCEPTIONS` 为空）；停用统一经 Runtime 注销提供方（按长期授权口径不撤销长期权），成员关系仍由项目目录库记录（`project.plugin_added`、`project.plugin_removed` 事件）。
 - 所有内置插件（含 undo、到期提醒、`background_job`、情境片段、`methods`、放置协议生产方）均已运行在 Plugin Runtime 之上；完整合同台账见 [PLUGIN-PLATFORM §9](../platform/PLUGIN-PLATFORM.md)。
-- Manifest 的 `methods` 由插件运行时的定义登记（`apps/local-host/src/plugin-instructions.ts` 的 `registerPluginAgentDefinitions`，内置、Runtime 与已安装插件同一条路，PG-051）：启动时登记，停下后不再给别的 Agent，卸载时删，升级登记新版本的（决定 18、W4-02）。现有的声明方是 Pages、Todo 与 Issues。
-- 已定（决定 9）并已全部落地：全部 20 个内置插件均已按项目级或 Home 级接入 Plugin Runtime（构建期例外清零），其中 Pages、PPT、Form、Dataset、灵光、Workflows 已于第 107 批改用分区独立库（`databases.partition`）；Shelf 已收归纯平台模块 `modules/shelf`，插件创作台已收归 `horizontal/plugin-studio`，成果库归平台模块 `modules/artifacts`，旧 Sessions 已下线（新外部会话只读服务为 `horizontal/sessions`，控制与交接重做见 BL-177）。Home/project 重复身份被实际启动名单拒绝，业务库不搬入 Runtime。
+- Manifest 的 `methods` 由插件运行时的定义登记（`apps/local-host/src/plugin-instructions.ts` 的 `registerPluginAgentDefinitions`，内置、Runtime 与已安装插件同一条路，PG-051）：启动时登记，停下后不再给别的 Agent，卸载时删，同 UUID 换包后重新登记最新 Manifest 声明（决定 18、W4-02）。现有的声明方是 Pages、Todo 与 Issues。
+- 已定（决定 9 / 决定 70）并已全部落地：全部 20 个内置插件均已按分区接入 Plugin Runtime（含个人空间 `projects/personal/`，构建期例外清零，不再有 `runtime.scope: "home"` 插件），其中 Pages、PPT、Form、Dataset、灵光、Workflows 已于第 107 批改用分区独立库（`databases.partition`）；Shelf 已收归平台模块 `modules/shelf`、插件创作台已收归 `horizontal/plugin-studio`（两者经 `HostSurfaceRegistration` 托管于 Home，并非 Home 级插件），成果库归平台模块 `modules/artifacts`，旧 Sessions 已下线（新外部会话只读服务为 `horizontal/sessions`，控制与交接重做见 BL-177）。业务库不搬入 Runtime。
 - 已做（决定 26，CHR-1，2026-10-22）：Characters 不再是插件，没有 Manifest、`registration` 和监督器条目。动作声明、处理器与归属绑定在 `modules/characters`，宿主为每个项目注册它的动作提供方（`apps/local-host/src/characters-host.ts`），页面的地址由宿主的 `apps/local-host/src/characters-http.ts` 接，界面是「设置 › 角色」这一节（`apps/workbench/src/settings-sections.ts` 的 `HOST_SECTIONS`），不再是上表的任何一种。项目库里可能还留着旧的安装记录 `system.characters`：监督器只启动自己的条目，不会碰它；清掉它是维护项，见 `docs/releases/CHECKLIST.md`。
 
 ## 6. 链 5：后台——调度与监听 → Feed → Inbox → 提醒与通知

@@ -49,7 +49,7 @@ Desktop / Workbench / CLI / MCP（stdio MCP 经动作网关转发）
 
 ### Plugin
 
-回答“用户安装或打开的完整能力是什么”。官方内置插件、本机自造插件、创作台生成包与外部第三方包共享同一套 SDK、独立 WAL 分区库、唯一插件 UUID 身份、单 `ExtensionHost` 扩展进程（`execution: "sandbox"`）与 `srcdoc` iframe（零运行期签名与版本号，仅展示层可带官方标签）。Native Plugin 提供产品能力；Integration Plugin 把一个 Provider 的授权、Adapter、设置和 UI 绑成唯一 UUID 身份。Plugin 只消费公开 Contract，不依赖另一个 Plugin 的实现。
+回答“用户安装或打开的完整能力是什么”。官方内置插件、本机自造插件、创作台生成包与外部第三方包共享同一套 SDK、独立 WAL 分区库、唯一插件 UUID 身份、按 `local_access` 权限档位隔离的 `ExtensionHost` 扩展进程（至多 4 进程，`execution: "sandbox"`，A9 追认）与 `srcdoc` iframe（零运行期签名与版本号，仅展示层可带官方标签）。Native Plugin 提供产品能力；Integration Plugin 把一个 Provider 的授权、Adapter、设置和 UI 绑成唯一 UUID 身份。Plugin 只消费公开 Contract，不依赖另一个 Plugin 的实现。
 
 ### App
 
@@ -114,8 +114,8 @@ AP3 已把稳定文档 Shell、命名 Slot、mount 校验、浏览器资产和�
 - 每个业务事实只有一个 owner 和一个写入路径。
 - 跨边界写入使用本地事务、Durable Outbox、幂等 Event、ACK/Replay 和明确补偿，不设计跨设备全局事务。
 - Secret 只保存安全引用，不进入 Module Store、Artifact 或日志。
-- 兼容 Facade 只能转发，必须记录 caller 和删除条件。
-- 任一迁移阶段都保持可构建、可测试、可回滚。
+- 开发前阶段（1.0.0 前）零兼容、零迁移：不设兼容 Facade，改合同或退场直接原地更新并清零 caller。
+- 每次改动保持可构建、可测试（单步可回退，不靠长期双轨维持兼容）。
 
 ### 状态与状态机
 

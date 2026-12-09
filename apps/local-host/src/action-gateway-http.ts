@@ -1,7 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { ActionError, type ActionCallContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { withCallId } from "@molis-ai/molis-work-kernel";
-import { ACTION_GATEWAY_OPERATION_HEADER, ACTION_GATEWAY_OPERATIONS, ACTION_GATEWAY_PATH, actionGatewayHomeId, isGatewayCallId, type ActionGatewayOperation } from "./action-gateway.js";
+import { ACTION_GATEWAY_OPERATION_HEADER, ACTION_GATEWAY_OPERATIONS, ACTION_GATEWAY_PATH, actionGatewayHomeId, type ActionGatewayOperation } from "./action-gateway.js";
 import { recordedCallIdField } from "./call-id-response.js";
 import { authorizeMcpAction, authorizeMcpActions } from "./mcp-action-client.js";
 import { actionClientAudience } from "./mcp-client-calls.js";
@@ -84,7 +85,7 @@ async function serveActions(request: IncomingMessage, response: ServerResponse, 
     // subject): a forwarding process naming one would borrow that client's grants. Nothing outside the Host may speak as them.
     if (actionClientAudience(clientId) === "agent") throw new ActionError("actions.input_invalid", "内部 Agent 的身份不能经网关使用");
     // The number of the operation an invocation belongs to is the forwarding process's own and takes this one shape; a discovery has none.
-    if (body.operation === "invoke" ? !isGatewayCallId(body.call_id) : body.call_id !== undefined) throw new ActionError("actions.input_invalid", "调用编号无效");
+    if (body.operation === "invoke" ? !isUuid(body.call_id) : body.call_id !== undefined) throw new ActionError("actions.input_invalid", "调用编号无效");
     const serve = async () => {
       try {
         const instance = host.instanceId;

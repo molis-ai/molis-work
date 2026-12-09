@@ -1,4 +1,4 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { SidePanelPrimitives } from "./side-panel.js";
 import { SIDE_FILE_SOURCES_CLIENT_SCRIPT } from "./side-file-sources-client.js";
 import { renderMaterialsTools } from "./materials-reader-client.js";
@@ -193,7 +193,7 @@ export const SIDE_FILES_FACTORY_SCRIPT = String.raw`(host) => {
   const $=(selector)=>root.querySelector(selector);
   const list=$('[data-side-files-list]'),filter=$('[data-side-files-filter]'),browse=$('[data-side-files-browse]'),preview=$('[data-side-files-preview]');
   const body=$('[data-side-files-body]'),title=$('[data-side-files-title]'),meta=$('[data-side-files-meta]'),openButton=$('[data-side-files-action="open"]'),handlersBox=$('[data-side-files-handlers]');
-  const esc=(value)=>String(value??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+  const esc=${escapeHtml};
   const icons={file:root.querySelector('[data-side-files-icon]')?.innerHTML||''};
   const cardBox=$('[data-side-files-card]');
   let sources=[],entries=new Map(),loading=null,current=null,currentFileTarget=null,wide=false,states=new Map(),modelReady=true,found=null,searchTimer=0;

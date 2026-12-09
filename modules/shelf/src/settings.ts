@@ -11,6 +11,7 @@ import type {
 } from "./contract.js";
 import { defaultShelfHotKeys, normalizeHotKeys, parseHotkeysPatch, SHELF_HOTKEY_SLOTS } from "./hotkeys.js";
 import { SHELF_RECIPE_ORDER } from "./recipes.js";
+import { newId } from "./ids.js";
 
 export const SETTINGS_EMPTY = "请提供要保存的设置";
 export const SHORTCUT_PREFIX = "shortcut:";
@@ -288,10 +289,6 @@ function parseShortcuts(raw: unknown): { ok: ShelfShortcutAction[] } | { error: 
     });
   }
   return { ok: out };
-}
-
-function newId(prefix: string): string {
-  return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
 function parseModelSelection(raw: unknown): ShelfModelSelection | null {

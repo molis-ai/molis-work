@@ -1,4 +1,5 @@
 import { withConnectorConnections } from "./connectors/store.js";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { withConnectorProtocols } from "./connectors/store.js";
 import { resolveMcpConnectionToken } from "./connectors/mcp-transport.js";
 import { captureMcpOperationSource, type StoredMcpConfiguration } from "./connectors/mcp-transport.js";
@@ -45,8 +46,8 @@ export function createAgentConnectorPorts(home: string, resolveToken = resolveMc
       });
     },
     async resolveMcpCredential(ref: string): Promise<string | null> {
-      const id = /^connector-mcp:([0-9a-f-]{36})$/u.exec(ref)?.[1];
-      if (id) {
+      const id = /^connector-mcp:(.+)$/u.exec(ref)?.[1];
+      if (isUuid(id)) {
         const config = withConnectorProtocols(home, store => store.get<StoredMcpConfiguration>(id), true);
         if (config?.protocol !== "mcp" || config.transport === "stdio" || !config.endpoint) return null;
         if (!agentMcpEndpoint(config)) throw new Error("此连接使用服务商的原生传输，请在连接设置中使用其工具操作");

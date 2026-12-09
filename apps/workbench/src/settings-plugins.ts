@@ -92,20 +92,7 @@ const toast = (text, onUndo) => {
 };
 const api = (path, payload) => molisWorkRequest(base + path, { body: payload });
 const homeApi = (name, payload = {}) => molisWorkRequest("/api/settings/plugin-permissions/" + name, { body: payload });
-const ask = (title, description, yesLabel) => new Promise((resolve) => {
-const dialog = el("dialog", "mw-dialog mw-dialog--alert"); dialog.dataset.slot = "alert-dialog";
-const form = el("form", "mw-form mw-dialog__shell"); form.method = "dialog";
-const header = el("header", "mw-form__header"), heading = el("div"), h2 = el("h2", "", title);
-heading.append(h2, el("p", "", description)); header.append(heading);
-const footer = el("footer", "mw-form__footer"), cancel = el("button", "mw-btn mw-btn--secondary mw-btn--md", readText("common.control.cancel")), yes = el("button", "mw-btn mw-btn--danger mw-btn--md", yesLabel);
-cancel.type = "button"; yes.type = "button";
-footer.append(cancel, yes); form.append(header, footer); dialog.append(form);
-let answer = false;
-cancel.addEventListener("click", () => dialog.close());
-yes.addEventListener("click", () => { answer = true; dialog.close(); });
-dialog.addEventListener("close", () => { dialog.remove(); resolve(answer); });
-root.append(dialog); dialog.showModal(); cancel.focus();
-});
+const ask = (title, body, confirmLabel) => globalThis.molisWorkPageConfirm({ title, body, confirmLabel, tone: "danger" });
 const group = (title, empty, rows) => {
 const box = el("div", "plugin-trust-group"); box.append(el("strong", "", title));
 if (!rows.length) box.append(el("span", "settings-muted", empty)); else { const list = el("ul", "plugin-trust-rows"); list.append(...rows); box.append(list); }

@@ -8,6 +8,7 @@
  * - Action calls cross the `MessageChannel` (verified by per-mount UUID `challenge`) and route EXCLUSIVELY to
  *   `plugin_builder.sandbox.invoke` (never into the real `ActionService` or real partitions).
  */
+import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export interface SandboxPreviewSrcdocOptions {
   readonly origin: string;
@@ -19,8 +20,6 @@ export interface SandboxPreviewSrcdocOptions {
   readonly lang?: string;
 }
 
-const escapeAttr = (value: string): string =>
-  value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 /** Escapes `</script` and `<!--` inside inline script JSON literals so authored data cannot break out of `<script>`. */
 const safeJson = (value: unknown): string =>
@@ -44,7 +43,7 @@ export function renderStudioSandboxPreviewSrcdoc(options: SandboxPreviewSrcdocOp
     "form-action 'none'",
     "base-uri 'none'",
   ].join("; ");
-  const lang = escapeAttr(options.lang || "zh-CN");
+  const lang = escapeHtml(options.lang || "zh-CN");
   const boot = {
     challenge: options.challenge,
     clientUrl: fullClient.href,
@@ -52,10 +51,10 @@ export function renderStudioSandboxPreviewSrcdoc(options: SandboxPreviewSrcdocOp
     pluginUuid: options.pluginUuid,
   };
   return `<!doctype html><html lang="${lang}"><head><meta charset="utf-8">`
-    + `<meta http-equiv="Content-Security-Policy" content="${escapeAttr(csp)}">`
+    + `<meta http-equiv="Content-Security-Policy" content="${escapeHtml(csp)}">`
     + `<meta name="color-scheme" content="light dark">`
     + `<style>:root{color-scheme:light dark}html,body{margin:0;padding:0;min-height:100%;font:13px/1.6 system-ui,-apple-system,sans-serif;background:Canvas;color:CanvasText}#studio-sandbox-root{min-height:100%;box-sizing:border-box;padding:12px}</style>`
-    + `</head><body><div id="studio-sandbox-root" data-studio-sandbox-root="true"></div><script type="module" nonce="${escapeAttr(options.nonce)}">`
+    + `</head><body><div id="studio-sandbox-root" data-studio-sandbox-root="true"></div><script type="module" nonce="${escapeHtml(options.nonce)}">`
     + `const BOOT=${safeJson(boot)};`
     + `const root=document.getElementById("studio-sandbox-root");`
     + `let port=null,seq=0;`

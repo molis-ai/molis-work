@@ -1,4 +1,5 @@
 import type { AutomationReport } from "@molis-ai/molis-work-contracts/services/automation-recommender";
+import { matchLocale } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const words = {
   zh: {
@@ -33,10 +34,7 @@ const words = {
 const plain = (value: string) => value.replace(/[\r\n]/g, " ").replace(/[\\*_<>\x60\[\]#!]/g, "\\$&");
 
 function wordsFor(locale?: string) {
-  const base = locale?.trim().toLowerCase().split("-")[0];
-  if (!base || base === "zh") return words.zh;
-  if (base === "ja") return words.ja;
-  return words.en;
+  return words[locale?.trim() ? matchLocale(locale, ["zh", "en", "ja"] as const, "en") : "zh"];
 }
 
 export function reportDocument(groups: AutomationReport["groups"], gaps: AutomationReport["gaps"], locale?: string) {

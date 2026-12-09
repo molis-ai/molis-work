@@ -163,7 +163,26 @@ export function inspectLocaleSet(packs: readonly UiLocalePack[], options: Locale
   return problems;
 }
 
-/** Which of the available languages answers a request: the tag, then its base inside its own language (zh-CN to zh), then `fallback`. */
-export function matchLocale(requested: string | null, available: readonly string[], fallback: string): string {
-  return (requested === null ? [] : localeChain(requested)).find((tag) => available.includes(tag)) ?? fallback;
+/**
+ * The first answer `pick` gives for the requested tags in order, each tried as itself and then its bases inside its own language
+ * (zh-Hans-CN, zh-Hans, zh). `pick` sees each tag in lower case: language tags compare without case (BCP 47 §2.1.1), so `zh-cn` is `zh-CN`.
+ */
+export function firstLocaleMatch<T>(requested: readonly (string | null | undefined)[], pick: (tag: string) => T | undefined): T | undefined {
+  for (const value of requested) {
+    const tag = value?.trim().toLowerCase();
+    if (!tag) continue;
+    for (const candidate of localeChain(tag)) {
+      const found = pick(candidate);
+      if (found !== undefined) return found;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * Which of the available languages answers a request: the tag, then its base inside its own language (zh-CN to zh), then `fallback`.
+ * Case does not matter; the answer is spelled as `available` spells it.
+ */
+export function matchLocale<T extends string, F = T>(requested: string | null | undefined, available: readonly T[], fallback: F): T | F {
+  return firstLocaleMatch([requested], tag => available.find(item => item.toLowerCase() === tag)) ?? fallback;
 }

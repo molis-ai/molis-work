@@ -1,4 +1,4 @@
-import { escapeAttribute } from "./icon.js";
+import { escapeHtml } from "./html.js";
 
 /**
  * Strict C-05 / C-03 sanitizer and validator for packaged plugin SVG icons (S11).
@@ -222,7 +222,7 @@ function serializeNode(node: SafeSvgNode, isRoot: boolean): string {
   const parts: string[] = [];
   if (isRoot) parts.push('xmlns="http://www.w3.org/2000/svg"');
   for (const [name, value] of node.attrs) {
-    parts.push(`${name}="${escapeAttribute(value)}"`);
+    parts.push(`${name}="${escapeHtml(value)}"`);
   }
   const attrText = parts.length ? " " + parts.join(" ") : "";
   if (node.children.length === 0) return `<${node.tag}${attrText}/>`;
@@ -442,5 +442,5 @@ export function sanitizeSvgDataUri(uri: unknown): string | null {
 export function renderPluginIconImg(dataUri: string, className = "mw-plugin-svg-icon"): string {
   const clean = sanitizeSvgDataUri(dataUri);
   if (!clean) return "";
-  return `<img${className ? ` class="${escapeAttribute(className)}"` : ""} src="${escapeAttribute(clean)}" alt="" aria-hidden="true" draggable="false">`;
+  return `<img${className ? ` class="${escapeHtml(className)}"` : ""} src="${escapeHtml(clean)}" alt="" aria-hidden="true" draggable="false">`;
 }

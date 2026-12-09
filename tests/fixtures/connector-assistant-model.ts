@@ -7,6 +7,7 @@ import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { cogniaScriptedResponse } from "./cognia-model-response.js";
 import { endingReviewAnswer } from "./ending-review.js";
 import { isKnowledgeOrganize, organizedCardFor } from "./knowledge-organize.js";
+import { isMemoryExtract, MEMORY_EXTRACT_EMPTY } from "./memory-extract.js";
 
 export type ScriptedCall = { name: string; input: unknown };
 /**
@@ -22,15 +23,17 @@ export function takingUpSteps<T>(reply: (body: Record<string, unknown>, turn: nu
   };
 }
 /** A real loopback model transport with deterministic replies; no external account or model is used. */
-export async function scriptedModelServer(t: TestContext, script: (body: Record<string, unknown>, turn: number) => ScriptedCall | string | Promise<ScriptedCall | string>, review: (given: string) => string[] = () => []) {
+export async function scriptedModelServer(t: TestContext, script: (body: Record<string, unknown>, turn: number) => ScriptedCall | string | Promise<ScriptedCall | string>, review: (given: string) => string[] = () => [], options: { includeMemoryExtract?: boolean } = {}) {
   const requests: Record<string, unknown>[] = [], allRequests: Record<string, unknown>[] = [];
   const server = createServer(async (request, response) => {
     const chunks: Buffer[] = []; for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const raw = Buffer.concat(chunks).toString("utf8"), body = JSON.parse(raw) as Record<string, unknown>;
-    // The Home's background knowledge cards (specs/project-knowledge §5) are answered aside and kept out of both lists: they are not the assistant's calls.
-    const card = isKnowledgeOrganize(raw) ? organizedCardFor(raw) : undefined;
-    if (card === undefined) allRequests.push(body);
-    const reviewed = card ?? endingReviewAnswer(body, review);
+    // The Home's background knowledge cards (specs/project-knowledge §5) and background memory extraction (memory.extract)
+    // are answered aside and kept out of both lists unless explicitly opted in: they are not the assistant's calls.
+    const background = isKnowledgeOrganize(raw) ? organizedCardFor(raw)
+      : !options.includeMemoryExtract && isMemoryExtract(raw) ? MEMORY_EXTRACT_EMPTY : undefined;
+    if (background === undefined) allRequests.push(body);
+    const reviewed = background ?? endingReviewAnswer(body, review);
     if (reviewed === undefined) requests.push(body);
     const next = reviewed ?? await script(body, requests.length);
     response.writeHead(200, { "content-type": "text/event-stream" });
@@ -43,8 +46,8 @@ export async function scriptedModelServer(t: TestContext, script: (body: Record<
   return { requests, allRequests, base };
 }
 
-export async function connectorAssistantModel(t: TestContext, home: string, script: (body: Record<string, unknown>, turn: number) => ScriptedCall | string | Promise<ScriptedCall | string>, review: (given: string) => string[] = () => [], withCatalog: ReturnType<MolisWorkLocalHost["configurePersonalPlanning"]> = withMolisWorkProjectCatalog) {
-  const { requests, allRequests, base } = await scriptedModelServer(t, script, review);
+export async function connectorAssistantModel(t: TestContext, home: string, script: (body: Record<string, unknown>, turn: number) => ScriptedCall | string | Promise<ScriptedCall | string>, review: (given: string) => string[] = () => [], withCatalog: ReturnType<MolisWorkLocalHost["configurePersonalPlanning"]> = withMolisWorkProjectCatalog, options: { includeMemoryExtract?: boolean } = {}) {
+  const { requests, allRequests, base } = await scriptedModelServer(t, script, review, options);
   await runWithMolisWorkHome(home, () => withCatalog({ homeDirectory: home }, catalog => {
     const connection = withConnectorConnections(home, store => {
       const row = store.createToken({ serviceId: "model-api", displayName: "Scripted model", token: "fixture-loopback-model" });

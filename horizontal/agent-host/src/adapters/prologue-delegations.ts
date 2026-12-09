@@ -157,7 +157,9 @@ function createWorkDelegation(store: WorkDelegationStore, permission: WorkDelega
   const workKey = workDelegationKey(permission.subject);
   const ongoingKey = workDelegationKey({ kind: "ongoing", actor_id: permission.subject.actor_id,
     project_id: permission.subject.project_id, executor: permission.subject.executor });
-  let active: Run | undefined, invalidated = false;
+  // `ended`: the person ended the work (its stop); `withdrawn`: its permission changed or was revoked. Only the first lets a
+  // stopped round still record its step's end (S-subtask-stop-record).
+  let active: Run | undefined, invalidated = false, ended = false, withdrawn = false;
   const done = new AbortController();
   const assertCurrent = () => {
     if (invalidated) throw agentErrors.delegation_changed("原工作的权限已变化，请按当前范围重新开始");
@@ -167,6 +169,7 @@ function createWorkDelegation(store: WorkDelegationStore, permission: WorkDelega
     const key = workDelegationKey(change.subject);
     if (key !== workKey && key !== ongoingKey) return;
     invalidated = true;
+    if (change.reason === "ending") ended = true; else withdrawn = true;
     const original = active;
     return original && change.reason === "selection" ? { settle: () => stopSdkRun(original) } : undefined;
   });
@@ -174,7 +177,7 @@ function createWorkDelegation(store: WorkDelegationStore, permission: WorkDelega
     const scopeKey = permissionScopeKey(delegationScopeOf(permission.subject));
     const subjectKey = subjectKeyOf(delegationPermissionSubject(permission.subject));
     const onAbort = () => {
-      invalidated = true;
+      invalidated = true; withdrawn = true;
       const original = active;
       if (original) void stopSdkRun(original).catch(() => undefined);
     };
@@ -184,6 +187,8 @@ function createWorkDelegation(store: WorkDelegationStore, permission: WorkDelega
     }
   }
   return { store, permission, assertCurrent,
+    /** The person ended this work, and nothing withdrew or changed its permission (S-subtask-stop-record). */
+    endedByPerson: () => ended && !withdrawn,
     accept(run: Run) { assertCurrent(); active = run; },
     release() { active = undefined; done.abort(); release(); },
   };

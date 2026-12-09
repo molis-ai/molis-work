@@ -345,7 +345,6 @@ ${TAB_WORKSPACE_CLONES_PART}
         if (frameKey) node.dataset.paneTab = frameKey;
         node.dataset.paneKey = paneKey;
         node.dataset.paneView = nextView;
-        if (node.hasAttribute("data-pane-clone")) paneCloneRetention.show(node, shownPlugin, nextView);
         mountedNow.add(node);
         if (node.matches('[data-work-surface="home"][data-pane-clone]') && !mountedHomeClones.has(node)) {
           const handle = host.mountHomeClone?.(node);

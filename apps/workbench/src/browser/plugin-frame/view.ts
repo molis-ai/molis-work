@@ -81,7 +81,7 @@ export function childView(port: MessagePort, scope: FrameScope, task?: Readonly<
     entry.finish(event.data.html ?? "", event.data.error ? new Error(event.data.error) : undefined);
   });
   return { ...childTaskView(port, scope, task), onClosing(action) { if (scope.alive) port.postMessage({ type: "on-closing", action } satisfies FrameUp); },
-    embed: childEmbeds(port, scope), surfaceSlot: childSurfaceSlots(port, scope), refreshShell() { if (scope.alive) port.postMessage({ type: "refresh-shell" } satisfies FrameUp); }, readDocument: query => new Promise<string>((resolve, reject) => {
+    embed: childEmbeds(port, scope), surfaceSlot: childSurfaceSlots(port, scope), readDocument: query => new Promise<string>((resolve, reject) => {
     if (!scope.alive) { reject(new Error("View closed")); return; }
     query?.signal?.throwIfAborted();
     const id = ++sequence;

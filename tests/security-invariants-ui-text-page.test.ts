@@ -127,15 +127,14 @@ test("S-ui-text-page FSS-09 a scope that ends during the batch check delivers no
   }
 });
 
-test("S-ui-text-page FSS-09 the Coding page cannot borrow a restarted embedded Git activation", { timeout: 40_000 }, async t => {
-  const f = await serveHomeRuntime(t), project = await f.project("Embedded Git");
+test("S-ui-text-page FSS-09 the Coding page receives only its own activation pack and cannot borrow another plugin or a restarted Coding activation", { timeout: 40_000 }, async t => {
+  const f = await serveHomeRuntime(t), project = await f.project("Isolated Coding");
   const prefix = "/projects/" + project.project_id;
   const index = await f.request("/api/settings/project-plugins");
   assert.equal(index.status, 200);
   const { projects } = await index.json() as { projects: Array<{ project_id: string; revision: string }> };
   let revision = projects.find(row => row.project_id === project.project_id)?.revision;
   assert.ok(revision);
-  // Files is retired (batch 06): Coding shows the project's folder through its own files face.
   for (const plugin_id of ["coding", "git"]) {
     const membership = await f.request("/api/settings/projects/" + project.project_id + "/plugins", { method: "POST", body: { plugin_id, expected_revision: revision } });
     assert.equal(membership.status, 200, await membership.clone().text());
@@ -143,15 +142,12 @@ test("S-ui-text-page FSS-09 the Coding page cannot borrow a restarted embedded G
     assert.ok(revision);
   }
   const headers = await pageSession(f.origin, prefix + "/?openPlugin=coding");
-  const platform = await f.host.withProject(project.reference, runtime => runningPluginPlatform(runtime.store, runtime.project_id, "920e5488-c8d1-41dc-a336-5bcfd3581a69"));
   const entry = BUILTIN_PLUGIN_CATALOG.find(row => row.project_plugin_id === "coding");
-  assert.ok(platform && entry);
-  // Both Coding and Git run on their own per-partition platforms.
+  assert.ok(entry);
   const codingPlatform = await f.host.withProject(project.reference, runtime => runningPluginPlatform(runtime.store, runtime.project_id, entry.manifest.plugin_uuid));
+  assert.ok(codingPlatform);
   const coding = captureRuntimeStageOwner(codingPlatform, "project", entry);
-  const git = platform.supervisor.state("920e5488-c8d1-41dc-a336-5bcfd3581a69");
-  assert.ok(coding, JSON.stringify(codingPlatform?.supervisor.state(entry.manifest.plugin_uuid)));
-  assert.ok(git?.status === "running" && git.install_id, JSON.stringify(git));
+  assert.ok(coding, JSON.stringify(codingPlatform.supervisor.state(entry.manifest.plugin_uuid)));
   const { contribution_id, surfaces } = coding.view.descriptor;
   const main = surfaces?.find(surface => surface.surface_id === "workbench");
   assert.ok(main);
@@ -177,16 +173,17 @@ test("S-ui-text-page FSS-09 the Coding page cannot borrow a restarted embedded G
   const first = await read(old, another);
   assert.equal(first.status, 200, await first.clone().text());
   assert.equal(membershipReads, 1, "both real page grants share one project membership read");
-  const projection = (await first.json()).owners.find((item: { owner: string }) => item.owner === "920e5488-c8d1-41dc-a336-5bcfd3581a69");
-  assert.deepEqual(projection.embedded, [old, another]);
-  assert.deepEqual(projection.pages, []);
-  assert.equal(projection.packs[0].messages["git.commit.plain"], "Commit");
-  await platform.runtime.stop(git.install_id);
-  await platform.supervisor.restart("920e5488-c8d1-41dc-a336-5bcfd3581a69");
-  assert.equal(platform.supervisor.state("920e5488-c8d1-41dc-a336-5bcfd3581a69")?.status, "running");
+  const body = await first.json() as { owners: Array<{ owner: string; pages: string[]; packs: Array<{ messages: Record<string, string> }> }> };
+  assert.equal(body.owners.length, 1, "Coding's page receives only Coding's own activation pack (C-10 isolation)");
+  assert.equal(body.owners[0]!.owner, entry.manifest.plugin_uuid);
+  assert.deepEqual(body.owners[0]!.pages, [old, another]);
+  assert.equal(body.owners.some(item => item.owner === "920e5488-c8d1-41dc-a336-5bcfd3581a69"), false, "Git's text pack never leaks into Coding's page");
+  await codingPlatform.runtime.stop(coding.install_id);
+  await codingPlatform.supervisor.restart(entry.manifest.plugin_uuid);
+  assert.equal(codingPlatform.supervisor.state(entry.manifest.plugin_uuid)?.status, "running");
   const late = await read(old);
   assert.equal(late.status, 403, await late.clone().text());
-  assert.doesNotMatch(await late.text(), /git\.commit\.submit/u);
+  assert.doesNotMatch(await late.text(), /coding\.files\.reading/u);
   const fresh = await read(await grant());
   assert.equal(fresh.status, 200, await fresh.clone().text());
   const inspect = f.host.inspectActions.bind(f.host), selected = Promise.withResolvers<void>(), resume = Promise.withResolvers<void>();
@@ -194,8 +191,10 @@ test("S-ui-text-page FSS-09 the Coding page cannot borrow a restarted embedded G
   const opening = open();
   try {
     await selected.promise;
-    await platform.runtime.stop(git.install_id);
-    await platform.supervisor.restart("920e5488-c8d1-41dc-a336-5bcfd3581a69");
+    const restarted = codingPlatform.supervisor.state(entry.manifest.plugin_uuid);
+    assert.ok(restarted?.install_id);
+    await codingPlatform.runtime.stop(restarted.install_id);
+    await codingPlatform.supervisor.restart(entry.manifest.plugin_uuid);
     resume.resolve();
     const changed = await opening;
     assert.equal(changed.status, 409, await changed.clone().text());

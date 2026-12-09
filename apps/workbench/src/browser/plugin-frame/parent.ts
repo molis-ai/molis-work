@@ -41,6 +41,7 @@ import type { FrameConfig, FrameDown, FrameHost, FramePack, FrameScope, FrameUp 
 import { frameEnvironment } from "./appearance.js";
 import { frameStageWords, openingFrameLanguage, pageLanguage } from "./language.js";
 import { barTakes, pageComposer } from "./composer-parent.js";
+import { pageComposerSourcePicker } from "./composer-source-picker.js";
 import { pageToolbarActions } from "./toolbar-actions.js";
 
 const storagePeers = new Map<string, Set<{ port: MessagePort }>>();
@@ -609,6 +610,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   const pickFile = pageFilePicker(port, scope, frame, grant.page_id, route, uiText.text, interactionGate.consume);
   const pickMaterials = pageMaterialsPicker(port, scope, grant.page_id, route, text => host.showToast?.(text, true), interactionGate.consume);
   const pickSkill = pageSkillPicks(port, scope, frame, grant.page_id, interactionGate.consume);
+  const composerSourcePicker = pageComposerSourcePicker(port, scope, frame, pack, grant.page_id, route, visible, interactionGate.consume);
   const composer = task ? () => {} : pageComposer(port, scope, root, frame, pack, visible, () => ownItemTab(root, pack)?.tabId ?? null);
   const openRecord = pageOpenRecords(port, scope, root, pack, visible, ready);
   const frameAssetsConsumer = pageFrameAssetsConsumer(port, scope, grant.page_id, route, visible);
@@ -753,7 +755,9 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       return;
     }
     if (message.type === "native-files") { void handoffPageFiles(port, scope, grant.page_id, route, message, interactionGate.consume); return; }
-    if (message.type === "native-file-pick") { void pickFile(message); return; } else if (message.type.startsWith("composer-")) { composer(message as Extract<FrameUp, { type: `composer-${string}` }>); return; }
+    if (message.type === "native-file-pick") { void pickFile(message); return; }
+    if (message.type === "composer-picker-open" || message.type === "composer-picker-close") { composerSourcePicker(message); return; }
+    if (message.type.startsWith("composer-")) { composer(message as Extract<FrameUp, { type: `composer-${string}` }>); return; }
     if (message.type === "knowledge-pick") { pickMaterials(message); return; }
     if (message.type === "skill-pick") { pickSkill(message); return; }
     if (["ui", "link", "navigate-own", "replace-own-url", "print", "download"].includes(message.type) && (!root.isConnected || !visible())) return;

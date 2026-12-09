@@ -50,19 +50,15 @@ const todoListTool = `molis_work_v1_action_${todoActions.list.capability_id}`;
 // `TestHome.host` is untyped (its fixture's initializer refers to itself), so the rows are named here.
 const callsOf = (home: TestHome, capabilityId: string) => home.host.callLog!.recent(200).filter((row: CallRow) => row.capability_id === capabilityId);
 
-test("RAC-580 S-72 a plugin the project took out is reached only through a plugin the project has that embeds it", () => {
+test("RAC-580 S-72 a plugin the project took out is never reachable through another enabled plugin", () => {
   const goals = entry("goals"), todo = entry("todo");
-  const embedding = { ...goals, project_plugin_id: "embedding", manifest: { ...goals.manifest, plugin_uuid: "7c52a5b4-074f-4afb-8c14-10ca94f06007",
-    ui: { ...goals.manifest.ui, embedded_plugins: [todo.manifest.plugin_uuid] } } };
-  // Without Todo (the person took it out) and with nothing that embeds it: out of reach.
+  // Without Todo (the person took it out): out of reach.
   assert.deepEqual([...availableProjectPluginIds(["goals"], [goals, todo])], ["goals"]);
   // With Todo: reached.
   assert.deepEqual([...availableProjectPluginIds(["goals", "todo"], [goals, todo])].sort(), ["goals", "todo"]);
-  // Since batch 108 no built-in is personal, so a plugin the project has brings in what it embeds whether or not the project added it
-  // itself: the route embedding exists for (today only Coding embeds Git and Diff, and Git embeds Diff).
-  assert.deepEqual([...availableProjectPluginIds(["embedding"], [embedding, todo])].sort(), ["embedding", "todo"]);
-  // The embedding plugin taken out too: the embedded one goes with it.
-  assert.deepEqual([...availableProjectPluginIds([], [embedding, todo])], []);
+  // Even Coding does not pull Git or Diff back into reach once taken out (C-10: no ui.embedded_plugins backdoor).
+  assert.deepEqual([...availableProjectPluginIds(["coding"])], ["coding"]);
+  assert.deepEqual([...availableProjectPluginIds([], [goals, todo])], []);
 });
 
 test("RAC-580 S-72 Shelf, a platform part, stays in reach whatever the project took out; the reach list holds no name of it", async t => {

@@ -237,7 +237,6 @@ export const codingManifest: PluginManifest = {
         ],
       }],
     },
-    embedded_plugins: ["920e5488-c8d1-41dc-a336-5bcfd3581a69", "b146d5da-fb05-4e3a-9e7a-1b1038f79ceb"],
     style_features: ["composer", "coding-basics", "coding-companions", "settings-document", "input-receipts", "interaction"],
     contributions: [CODING_UI_CONTRIBUTION_ID, CODING_SETTINGS_UI_CONTRIBUTION_ID],
     views: [

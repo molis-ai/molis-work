@@ -193,29 +193,24 @@ test("PSD-01 taking out any one built-in plugin leaves the Home page, the projec
     for (const path of pages) assert.equal(await status(path), 200, `without ${id}: ${path}`);
     for (const caller of [person, assistant]) assert.ok((await client.discover(caller)).length > 0, `without ${id}: the ${caller.audience} directory answers`);
     const still = await offered(id);
-    // One rule, from the declarations: a plugin another shown plugin embeds stays reachable (Coding embeds Git and Diff, Git embeds Diff).
+    // S-72: a plugin removed from the project is immediately unreachable across direct, agent, and MCP callers (no embedded_plugins backdoor).
     const shown = await enabled();
-    const embeddedBy = PLATFORM_PLUGIN_REGISTRATIONS.filter(entry => shown.includes(entry.project_plugin_id)
-      && (entry.manifest.ui.embedded_plugins ?? []).includes(pluginIdOf.get(id)!)).map(entry => entry.project_plugin_id);
-    if (embeddedBy.length) await readThroughBoth();
-    else {
-      const installedView = (await client.discover(person) as ActionView[]).find(row => row.provider.provider_id === ref.provider_id && row.capability_id === ref.capability_id);
-      const refused = installedView ? "actions.plugin_disabled" : "actions.missing";
-      await assert.rejects(client.invoke(person, ref, input), { code: refused });
-      if (!ownerBound.has(agentId + "/" + id)) await assert.rejects(callAsAgent(ref, input), { code: refused });
-      const denied = await callTool(ref, input);
-      // An action the runtime client was never granted (only its owner may call it) was never in that client's directory, so its name stays
-      // unknown there whether or not the plugin's switched-off provider is still listed (a plugin with a library in each partition keeps one).
-      const wireRefusals = installedView && !ownerBound.has(runtimeId + "/" + id) ? [refused, "actions.mcp_unavailable", "mcp.action_revoked"] : ["mcp.tool_unknown", refused];
-      assert.ok(denied.failed && wireRefusals.includes(denied.value.code), `${id}: ${JSON.stringify(denied.value)}`);
-    }
+    const installedView = (await client.discover(person) as ActionView[]).find(row => row.provider.provider_id === ref.provider_id && row.capability_id === ref.capability_id);
+    const refused = installedView ? "actions.plugin_disabled" : "actions.missing";
+    await assert.rejects(client.invoke(person, ref, input), { code: refused });
+    if (!ownerBound.has(agentId + "/" + id)) await assert.rejects(callAsAgent(ref, input), { code: refused });
+    const denied = await callTool(ref, input);
+    // An action the runtime client was never granted (only its owner may call it) was never in that client's directory, so its name stays
+    // unknown there whether or not the plugin's switched-off provider is still listed (a plugin with a library in each partition keeps one).
+    const wireRefusals = installedView && !ownerBound.has(runtimeId + "/" + id) ? [refused, "actions.mcp_unavailable", "mcp.action_revoked"] : ["mcp.tool_unknown", refused];
+    assert.ok(denied.failed && wireRefusals.includes(denied.value.code), `${id}: ${JSON.stringify(denied.value)}`);
     const survivor = probes.find(other => other.id !== id && shown.includes(other.id) && !ownerBound.has(runtimeId + "/" + other.id) && !ownerBound.has(agentId + "/" + other.id));
     assert.ok(survivor, "at least one other installed plugin remains callable");
     const survivorRef = { capability_id: survivor.view.capability_id, provider_id: survivor.view.provider.provider_id };
     assert.ok(await callAsAgent(survivorRef, survivor.input), survivor.id);
     const reached = await callTool(survivorRef, survivor.input);
     assert.equal(reached.failed, false, JSON.stringify(reached.value));
-    if (embeddedBy.length ? still.join() !== before.join() : still.length) left[id] = still;
+    if (still.length) left[id] = still;
     assert.ok(Array.isArray(await mcp.client.discover(mcp.caller)), `without ${id}: the project's MCP directory answers`);
     await home.web.post(at, { plugin_id: id, expected_revision: await projectPluginRevision(home.web, project.project_id) });
     // Removing a prerequisite also removes its dependents. Restore their membership through the normal settings route.
@@ -228,7 +223,7 @@ test("PSD-01 taking out any one built-in plugin leaves the Home page, the projec
     const persisted = await callTool(pagesActions.list, {});
     assert.equal(persisted.failed, false);
     assert.ok(persisted.value.items.some((item: { id: string; title: string }) => item.id === documentId && item.title === title));
-    t.diagnostic(`${id}: ${ref.capability_id} owner-only(agent/mcp)=${ownerBound.has(agentId + "/" + id)}/${ownerBound.has(runtimeId + "/" + id)}; surviving calls=${survivor.id}; removed=${embeddedBy.join(",") || "disabled"}; restored; document=${documentId}`);
+    t.diagnostic(`${id}: ${ref.capability_id} owner-only(agent/mcp)=${ownerBound.has(agentId + "/" + id)}/${ownerBound.has(runtimeId + "/" + id)}; surviving calls=${survivor.id}; removed=disabled; restored; document=${documentId}`);
     const again = await offered(id);
     if (again.join() !== before.join()) back[id] = again;
   }

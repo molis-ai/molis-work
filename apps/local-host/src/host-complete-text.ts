@@ -323,7 +323,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
       ? `模型返回 ${status}，请检查模型配置后重试` : "模型请求失败，材料已保留，可重试";
     if (error instanceof PrologueInferenceError && error.code.startsWith("agent.inference.image_")) throw error;
     if (error instanceof PrologueInferenceError) throw new PrologueInferenceError(error.code, message, error.status, error.execution);
-    throw new Error(message);
+    throw Object.assign(new Error(message), typeof status === "number" ? { status } : {});
   }
   signal?.throwIfAborted();
   if (typeof result.value !== "string" || !result.value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回正文，材料已保留，可重试", undefined, { run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage });

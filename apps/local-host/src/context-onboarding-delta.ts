@@ -24,19 +24,20 @@ export function classifyContextModelFailure(error: unknown, needsModel = false):
   const code = typeof rec?.code === "string" ? rec.code : "";
   const name = typeof rec?.name === "string" ? rec.name : "";
   const msg = error instanceof Error ? error.message : typeof rec?.message === "string" ? rec.message : "";
-  if (status === 401 || status === 403 || /\b(?:401|403|unauthorized|forbidden|invalid[_ -]?api[_ -]?key|authentication|api[_ -]?key)\b|密钥无效|鉴权|未授权|权限不足/iu.test(code + " " + msg)) {
+  // 兜底：第三方（模型服务商、网络层）的错误没有 Molis 错误码时，按状态码与它们自己的英文用语归类；Molis 自己写的失败一律认码。
+  if (status === 401 || status === 403 || /\b(?:unauthorized|forbidden|invalid[_ -]?api[_ -]?key|authentication|api[_ -]?key)\b/iu.test(code + " " + msg)) {
     return "auth";
   }
-  if (status === 429 || status === 402 || /\b(?:429|402|rate[_ -]?limit|quota|billing|insufficient[_ -]?quota|too many requests)\b|额度|限流|配额|频率|余额/iu.test(code + " " + msg)) {
+  if (status === 429 || status === 402 || /\b(?:rate[_ -]?limit|quota|billing|insufficient[_ -]?quota|too many requests)\b/iu.test(code + " " + msg)) {
     return "rate_limit";
   }
   if (code === "agent.inference.empty") {
     return "invalid_output";
   }
-  if (name === "AbortError" || name === "TimeoutError" || /\b(?:ETIMEDOUT|UND_ERR_HEADERS_TIMEOUT|timeout|timed[_ -]?out|deadline)\b/iu.test(code + " " + msg) || msg.includes("超时")) {
+  if (name === "AbortError" || name === "TimeoutError" || /\b(?:ETIMEDOUT|UND_ERR_HEADERS_TIMEOUT|timeout|timed[_ -]?out|deadline)\b/iu.test(code + " " + msg)) {
     return "timeout";
   }
-  if (/\b(?:ECONNREFUSED|ENOTFOUND|ECONNRESET|EAI_AGAIN|ENETUNREACH|fetch failed|socket hang up|network error)\b|无法连接|连接失败|网络错误/iu.test(code + " " + msg)) {
+  if (/\b(?:ECONNREFUSED|ENOTFOUND|ECONNRESET|EAI_AGAIN|ENETUNREACH|fetch failed|socket hang up|network error)\b/iu.test(code + " " + msg)) {
     return "connection";
   }
   if (code === "onboarding.context.notes_not_shorter" || /\b(?:context[_ -]?length|maximum context|token limit|prompt is too long)\b/iu.test(code + " " + msg)) {

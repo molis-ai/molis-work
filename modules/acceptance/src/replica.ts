@@ -1,6 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { canonicalJsonText, createSyncConflictState, isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { createSqliteReplica, namespacedReplicaDatabase, type ReplicaDatabase } from "@molis-ai/molis-work-storage";
+import { canonicalJsonText, createSyncConflictState, isRecord, splitFields } from "@molis-ai/molis-work-plugin-sdk";
+import { createSqliteReplica, namespacedReplicaDatabase, readReplicaExtras, writeReplicaExtras, type ReplicaDatabase } from "@molis-ai/molis-work-storage";
 import { ACCEPTANCE_JOURNAL } from "./schema.js";
 
 /*
@@ -98,19 +98,66 @@ function validateRow(table: Table, row: Row): void {
     || !nonEmptyText(row.origin) || !nonEmptyText(row.origin_ref) || !nonEmptyText(row.actor_id) || !nonEmptyText(row.decided_at)) throw invalid();
 }
 
-function rowsOf(table: Table, input: unknown, columns: readonly string[]): Row[] {
+interface StoredAcceptanceExtras {
+  readonly envelope?: Record<string, unknown>;
+  readonly rows?: Partial<Record<Table, Record<string, Record<string, unknown>>>>;
+}
+
+const ENVELOPE_FIELDS = ["space_id", "project_id", "created_at", "requirements", "deliveries", "checks", "decisions"] as const;
+function rowKeyOf(table: Table, row: Row): string {
+  if (table === "requirements") return `${row.requirement_id}\u0000${row.version}`;
+  if (table === "deliveries") return String(row.round);
+  if (table === "checks") return String(row.check_id);
+  return `${row.decision_id}\u0000${row.requirement_id}`;
+}
+
+function rowsOf(table: Table, input: unknown, columns: readonly string[]): { rows: Row[]; rowExtras: Record<string, Record<string, unknown>> } {
   if (!Array.isArray(input)) throw invalid();
-  return input.map(value => {
-    if (!isRecord(value) || !columns.every(column => Object.hasOwn(value, column))) throw invalid();
+  const rowExtras: Record<string, Record<string, unknown>> = {};
+  const rows = input.map(value => {
+    const { fields, rest } = splitFields(value, columns, () => { throw invalid(); });
+    if (!columns.every(column => Object.hasOwn(fields, column))) throw invalid();
     const row: Row = {};
     for (const column of columns) {
-      const cell = value[column];
+      const cell = fields[column];
       if (!(cell === null || typeof cell === "string" || (typeof cell === "number" && Number.isFinite(cell)))) throw invalid();
       row[column] = cell;
     }
     validateRow(table, row);
+    if (Object.keys(rest).length > 0) rowExtras[rowKeyOf(table, row)] = rest;
     return row;
   });
+  return { rows, rowExtras };
+}
+
+function compactAcceptanceExtras(
+  envelope: Record<string, unknown> | undefined,
+  rows: Partial<Record<Table, Record<string, Record<string, unknown>>>> | undefined,
+): StoredAcceptanceExtras | undefined {
+  const cleanEnv = envelope && Object.keys(envelope).length > 0 ? envelope : undefined;
+  const cleanRows: Partial<Record<Table, Record<string, Record<string, unknown>>>> = {};
+  if (rows) {
+    for (const table of Object.keys(TABLES) as Table[]) {
+      const tableMap = rows[table];
+      if (tableMap && Object.keys(tableMap).length > 0) cleanRows[table] = tableMap;
+    }
+  }
+  const hasRows = Object.keys(cleanRows).length > 0;
+  return cleanEnv || hasRows ? { ...(cleanEnv ? { envelope: cleanEnv } : {}), ...(hasRows ? { rows: cleanRows } : {}) } : undefined;
+}
+
+function mergeAcceptanceExtras(
+  existing: StoredAcceptanceExtras | undefined,
+  incoming: StoredAcceptanceExtras | undefined,
+): StoredAcceptanceExtras | undefined {
+  if (!existing && !incoming) return undefined;
+  const envelope = { ...(existing?.envelope ?? {}), ...(incoming?.envelope ?? {}) };
+  const rows: Partial<Record<Table, Record<string, Record<string, unknown>>>> = {};
+  for (const table of Object.keys(TABLES) as Table[]) {
+    const merged = { ...(existing?.rows?.[table] ?? {}), ...(incoming?.rows?.[table] ?? {}) };
+    if (Object.keys(merged).length > 0) rows[table] = merged;
+  }
+  return compactAcceptanceExtras(envelope, rows);
 }
 
 /** Reads one project's subjects and merges another device's without rewriting a log, except when the person takes the other copy. */
@@ -135,16 +182,44 @@ export function acceptanceReplica(db: ReplicaDatabase, projectId: string, spaceI
     const columns = TABLES[table];
     db.prepare(`INSERT INTO acceptance_${table} (subject_no, ${columns.join(",")}) VALUES (?, ${columns.map(() => "?").join(",")})`).run(no, ...columns.map(column => row[column]!));
   };
+  const replicaDb = namespacedReplicaDatabase(db, ACCEPTANCE_JOURNAL);
+  const attachRowExtras = (table: Table, rows: Row[], extras: StoredAcceptanceExtras | undefined) => {
+    const tableExtras = extras?.rows?.[table];
+    if (!tableExtras) return rows;
+    return rows.map(row => {
+      const extra = tableExtras[rowKeyOf(table, row)];
+      return extra ? { ...extra, ...row } : row;
+    });
+  };
   const read = (key: string) => {
     const no = subjectNo(key, null);
     if (no === null) return null;
     const created = db.prepare("SELECT created_at FROM acceptance_subjects WHERE subject_no=?").get(no)!.created_at;
-    return { space_id: spaceId, project_id: projectId, created_at: created,
-      requirements: local(no, "requirements"), deliveries: local(no, "deliveries"), checks: local(no, "checks"), decisions: local(no, "decisions") };
+    const extras = readReplicaExtras(replicaDb, key) as StoredAcceptanceExtras | undefined;
+    return {
+      ...(extras?.envelope ?? {}),
+      space_id: spaceId, project_id: projectId, created_at: created,
+      requirements: attachRowExtras("requirements", local(no, "requirements"), extras),
+      deliveries: attachRowExtras("deliveries", local(no, "deliveries"), extras),
+      checks: attachRowExtras("checks", local(no, "checks"), extras),
+      decisions: attachRowExtras("decisions", local(no, "decisions"), extras),
+    };
   };
   const parse = (input: unknown) => {
-    if (!isRecord(input) || input.space_id !== spaceId || input.project_id !== projectId || typeof input.created_at !== "string") throw invalid();
-    return { created_at: input.created_at, ...Object.fromEntries((Object.keys(TABLES) as Table[]).map(table => [table, rowsOf(table, input[table], TABLES[table])])) as Record<Table, Row[]> };
+    const { fields, rest } = splitFields(input, ENVELOPE_FIELDS, () => { throw invalid(); });
+    if (fields.space_id !== spaceId || fields.project_id !== projectId || typeof fields.created_at !== "string") throw invalid();
+    const tables = {} as Record<Table, Row[]>;
+    const rowExtras: Partial<Record<Table, Record<string, Record<string, unknown>>>> = {};
+    for (const table of Object.keys(TABLES) as Table[]) {
+      const parsed = rowsOf(table, fields[table], TABLES[table]);
+      tables[table] = parsed.rows;
+      if (Object.keys(parsed.rowExtras).length > 0) rowExtras[table] = parsed.rowExtras;
+    }
+    return {
+      created_at: fields.created_at,
+      ...tables,
+      extras: compactAcceptanceExtras(rest, rowExtras),
+    };
   };
   /** Requirements and deliveries: one copy must be the other's beginning. */
   const forward = (no: number, table: "requirements" | "deliveries", incoming: Row[]) => {
@@ -171,14 +246,28 @@ export function acceptanceReplica(db: ReplicaDatabase, projectId: string, spaceI
     forward(no, "deliveries", value.deliveries);
     union(no, "checks", value.checks, row => String(row.check_id));
     union(no, "decisions", value.decisions, row => `${row.decision_id}\u0000${row.requirement_id}`);
+    const mergedExtras = mergeAcceptanceExtras(readReplicaExtras(replicaDb, key) as StoredAcceptanceExtras | undefined, value.extras);
+    writeReplicaExtras(replicaDb, key, mergedExtras as Record<string, unknown> | undefined);
   };
   const scoped = (key: string) => { authorize(); decode(key); };
-  return createSqliteReplica(namespacedReplicaDatabase(db, ACCEPTANCE_JOURNAL), {
+  return createSqliteReplica(replicaDb, {
     // Checks and decisions are a union and requirements and deliveries only move forward, so a copy that meets a local change not yet
     // sent is merged; `merge` refuses (a conflict) only where both devices went on with the requirements or deliveries (§10.5).
     authorize, authorizeKey: scoped, conflictState: createSyncConflictState, mergesConcurrent: true,
     belongsToProject: (candidate, id) => { try { return id === projectId && decode(candidate) !== null; } catch { return false; } },
     read(key) { scoped(key); return read(key); },
+    readReceived(key, input) {
+      scoped(key);
+      const value = parse(input);
+      return {
+        ...(value.extras?.envelope ?? {}),
+        space_id: spaceId, project_id: projectId, created_at: value.created_at,
+        requirements: attachRowExtras("requirements", value.requirements, value.extras),
+        deliveries: attachRowExtras("deliveries", value.deliveries, value.extras),
+        checks: attachRowExtras("checks", value.checks, value.extras),
+        decisions: attachRowExtras("decisions", value.decisions, value.extras),
+      };
+    },
     apply(key, input) { scoped(key); merge(key, input); authorize(); },
     // The person took the other device's copy (§10.5): the logs give way only inside this marker, which nothing else writes.
     replace(key, input) {
@@ -196,6 +285,7 @@ export function acceptanceReplica(db: ReplicaDatabase, projectId: string, spaceI
       try {
         for (const table of Object.keys(TABLES) as Table[]) db.prepare(`DELETE FROM acceptance_${table} WHERE subject_no=?`).run(no);
         for (const table of Object.keys(TABLES) as Table[]) for (const row of value[table]) insert(no, table, row);
+        writeReplicaExtras(replicaDb, key, value.extras as Record<string, unknown> | undefined);
       } finally { db.exec("DELETE FROM acceptance_sync_resolving"); }
       authorize();
     },

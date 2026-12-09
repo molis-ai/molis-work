@@ -3,7 +3,7 @@ import type {TestContext} from "node:test";
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
-import {ArtifactsModule,createArtifactsSchema,createArtifactReplication,type ArtifactsSqliteDatabase} from '@molis-ai/molis-work-module-artifacts';
+import {ArtifactsModule,createArtifactsSchema,createArtifactReplication,createArtifactSyncContent,mergeFixedVersionExtras,splitFixedVersionBundle,type ArtifactsSqliteDatabase} from '@molis-ai/molis-work-module-artifacts';
 
 function fixture(t:TestContext,board='project-shared'){
   const db=openTestSqlite(':memory:');t.after(()=>db.close());db.pragma('foreign_keys=ON');
@@ -84,4 +84,61 @@ test('F-modules-server-04 artifact archived by homeOwner or local person round-t
   const restored=b.owner.query.getArtifactVersion('project-shared',{artifact_id:'artifact',version:1});
   assert.equal(restored?.lifecycle_state,'archived');
   assert.equal(restored?.archived_by,homeOwner);
+});
+
+test('P1-09 data-11 & data-12: fixed-version artifacts accept extra unknown fields, converge across differing import timestamps, and support explicit remote replace', async t => {
+  const a = fixture(t, 'project-shared');
+  const b = fixture(t, 'project-shared');
+  const bLater = { ...b.options, now: () => '2026-10-05T12:34:56.000Z' };
+  const bOwnerLater = new ArtifactsModule({ db: b.db as ArtifactsSqliteDatabase, ...bLater });
+
+  // Two devices independently import the same deterministic artifact & content at different timestamps.
+  a.publish(1, { title: 'Shared', text: 'Identical bytes' });
+  bOwnerLater.commands.registerVersion({
+    project_id: 'project-shared', artifact_id: 'artifact', version: 1, actor_id: 'user-alice',
+    artifact_type_id: 'd91a8c21-a846-4afb-8463-25cf375569c2', schema_version: 1,
+    origin: { kind: 'imported', file_name: 'report.json' }, title: 'Report', media_type: 'application/json',
+    producer: { plugin_id: 'db155760-96b5-4c7f-aa1c-ce05ad88f8c4', binding_signature: 'publisher-binding' },
+    content: { kind: 'inline', payload: { title: 'Shared', text: 'Identical bytes' } },
+  });
+  const payloadA = a.replication.read('artifact')!;
+  b.replication.apply(payloadA);
+  assert.deepEqual(b.replication.read('artifact'), payloadA, 'same deterministic artifact imported at different times converges cleanly');
+
+  // Extra unknown fields on bundle, identity, and versions pass splitFixedVersionBundle and round-trip via mergeFixedVersionExtras.
+  const extended = {
+    ...payloadA,
+    futureBundle: 'v2',
+    identity: { ...payloadA.identity, futureIdentity: 7 },
+    versions: payloadA.versions.map(v => ({ ...v, futureVersion: { tag: 'next' } })),
+  };
+  const split = splitFixedVersionBundle(extended, b.context, true);
+  assert.deepEqual(split.extras, { bundle: { futureBundle: 'v2' }, identity: { futureIdentity: 7 }, versions: { '1': { futureVersion: { tag: 'next' } } } });
+  assert.deepEqual(mergeFixedVersionExtras(split.bundle, split.extras), extended);
+  b.replication.apply(extended);
+
+  // Attached sync content codec tolerates extra unknown keys on payload & blob reference objects.
+  const codec = createArtifactSyncContent('space-alice');
+  const big = fixture(t, 'project-shared');
+  big.publish(1, { title: 'Big', text: 'x'.repeat(70_000) });
+  const bigKey = JSON.stringify(['project-shared', 'artifact', 'artifact']);
+  const encoded = codec.encode(bigKey, { project: { id: 'project-shared', title: 'P' }, artifact: big.replication.read('artifact')! });
+  assert.equal(encoded.blobs.length, 1);
+  const wireWithExtras = structuredClone(encoded.value as { project: Record<string, unknown>; artifact: { versions: Array<{ payload: { body: Record<string, unknown>; file: null; extraEnvelope?: boolean } }> } });
+  wireWithExtras.artifact.versions[0]!.payload.extraEnvelope = true;
+  wireWithExtras.artifact.versions[0]!.payload.body.extraRef = 'ok';
+  const decoded = await codec.decode(bigKey, wireWithExtras, async ref => encoded.blobs.find(b => b.digest === ref.digest)!.bytes) as { artifact: PortableArtifact };
+  assert.equal(decoded.artifact.format, 1);
+
+  // Conflicting content at the same version still refuses apply(), while explicit replace() ("use remote") converges atomically.
+  const conflictA = fixture(t, 'project-shared');
+  const conflictB = fixture(t, 'project-shared');
+  conflictA.publish(1, { title: 'Remote v1' });
+  conflictA.publish(2, { title: 'Remote v2' });
+  conflictB.publish(1, { title: 'Local divergent v1' });
+  const remoteBundle = conflictA.replication.read('artifact')!;
+  assert.throws(() => conflictB.replication.apply(remoteBundle), /不同内容/);
+  conflictB.replication.replace(remoteBundle);
+  assert.deepEqual(conflictB.replication.read('artifact'), remoteBundle);
+  assert.equal(conflictB.owner.query.listArtifactVersions('project-shared', 'artifact').length, 2);
 });

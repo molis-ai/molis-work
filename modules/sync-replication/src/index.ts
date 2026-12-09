@@ -46,7 +46,7 @@ export interface SyncAuthority {
 }
 
 export { parseSpaceSyncPolicy } from "./policy.js";
-import { parseSpaceSyncPolicy } from "./policy.js";
+import { buildSpaceSyncPolicyWire, parseSpaceSyncPolicy, preserveSpaceSyncPolicy } from "./policy.js";
 import { syncDevicePreference } from './device.js';
 import { syncError } from './sync-errors.js';
 import { validateSyncEndpoint } from './endpoint.js';
@@ -59,6 +59,7 @@ import {retainConflict} from './conflict-retention.js';
 import {decodeContent} from './decode-content.js';
 import {cloudHistory} from './cloud-history.js';
 import {parseSyncRound} from './round.js';
+export {parseSyncRound} from './round.js';
 import {conflictPage, syncProgress} from './progress.js';
 import {syncScheduler} from './scheduler.js';
 import {isTransportBackoff,syncTransportBackoff} from './transport-backoff.js';
@@ -183,13 +184,17 @@ export class PersonalSync {
     this.assert();
     return this.db(db=>this.readPolicy(db));
   }
-  private readPolicy(db:import('node:sqlite').DatabaseSync):SpaceSyncPolicy {
+  private readRawPolicy(db:import('node:sqlite').DatabaseSync):unknown {
     const json=db.prepare('SELECT json FROM sync_policy WHERE id=1').get()?.json;
-    return json?parseSpaceSyncPolicy(JSON.parse(String(json)),this.options.spaceId):{spaceId:this.options.spaceId,revision:0,selections:[]};
+    return json?JSON.parse(String(json)):undefined;
   }
-  private cache(policy:SpaceSyncPolicy):SpaceSyncPolicy {
+  private readPolicy(db:import('node:sqlite').DatabaseSync):SpaceSyncPolicy {
+    const raw=this.readRawPolicy(db);
+    return raw!==undefined?parseSpaceSyncPolicy(raw,this.options.spaceId):{spaceId:this.options.spaceId,revision:0,selections:[]};
+  }
+  private cache(policy:SpaceSyncPolicy,wire?:Record<string,unknown>):SpaceSyncPolicy {
     this.assert();
-    this.db(db=>db.prepare('INSERT INTO sync_policy VALUES (1,?) ON CONFLICT(id) DO UPDATE SET json=excluded.json WHERE json<>excluded.json').run(JSON.stringify(policy)));return policy;
+    this.db(db=>db.prepare('INSERT INTO sync_policy VALUES (1,?) ON CONFLICT(id) DO UPDATE SET json=excluded.json WHERE json<>excluded.json').run(JSON.stringify(wire??policy)));return policy;
   }
   async save(policy:unknown){
     const result=await this.exclusive(async()=>{
@@ -197,12 +202,16 @@ export class PersonalSync {
       await this.registry.refresh();
       const input=parseSpaceSyncPolicy(policy,this.options.spaceId);
       const known=new Map(this.registry.current().map(r=>[syncNamespace(r.selection),r.selection]));
-      const old=new Map(this.policy().selections.map(s=>[syncNamespace(s),s]));
+      const previousRaw=this.db(db=>this.readRawPolicy(db));
+      const old=new Map((previousRaw!==undefined?parseSpaceSyncPolicy(previousRaw,this.options.spaceId):{spaceId:this.options.spaceId,revision:0,selections:[]}).selections.map(s=>[syncNamespace(s),s]));
       if(input.selections.some(s=>!known.has(syncNamespace(s))&&!old.has(syncNamespace(s))))throw new Error('此同步格式尚未接入');
-      // Host-declared properties (cascade_children) come from the registration, never from the editor's input.
-      const parsed={...input,selections:input.selections.map(s=>known.get(syncNamespace(s))??old.get(syncNamespace(s))!)};
+      // Host-declared properties (cascade_children) come from the registration, never from the editor's input;
+      // unknown fields from previous server policy or caller input are preserved verbatim (P1-09 / Decision 105).
+      const parsed:SpaceSyncPolicy={...input,selections:input.selections.map(s=>known.get(syncNamespace(s))??old.get(syncNamespace(s))!)};
       for(const registration of this.registry.current())if(parsed.selections.some(s=>syncNamespace(s)===syncNamespace(registration.selection)))assertSyncDependencies(registration,this.registry.current(),parsed);
-      return this.cache(parseSpaceSyncPolicy(await this.request('/v1/policy',parsed,'PUT'),this.options.spaceId));
+      const wireBody=buildSpaceSyncPolicyWire(parsed,policy,previousRaw);
+      const saved=preserveSpaceSyncPolicy(await this.request('/v1/policy',wireBody,'PUT'),this.options.spaceId);
+      return this.cache(saved.policy,saved.wire);
     });
     if(this.device.read().automatic===true)await this.run();
     return result;
@@ -270,7 +279,7 @@ export class PersonalSync {
   private async cycle(){
     await this.registry.refresh();
     const startedWrites=this.writes,summary=parseSyncRound(await this.request('/v1/round'),this.options.spaceId);
-    const policy=this.cache(summary.policy),quota=this.quota=summary.quota;
+    const policy=this.cache(summary.policy,summary.rawPolicy),quota=this.quota=summary.quota;
     let quotaAtWrite=startedWrites;
     let quotaFull=quota.usedBytes>=quota.limitBytes;
     let pulled=false,received=this.localChangePending;

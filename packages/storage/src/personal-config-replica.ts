@@ -1,5 +1,5 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
-import { createSyncConflictState, isRecord, readFields, SECRET_TOKEN_PATTERNS } from '@molis-ai/molis-work-plugin-sdk';
+import { createSyncConflictState, isRecord, splitFields, SECRET_TOKEN_PATTERNS } from '@molis-ai/molis-work-plugin-sdk';
 import { createSqliteReplica, namespacedReplicaDatabase, replicaMarkSql, replicaSchemaSql, type ReplicaDatabase } from './replica.js';
 
 const invalid = () => new ActionError('actions.input_invalid', '个人配置的同步内容无效，原内容已保留');
@@ -57,12 +57,13 @@ export function personalConfigReplica(db: ReplicaDatabase, namespace: string, co
   canUpload?(key: string): boolean;
   belongsToProject?(key: string, project: string): boolean;
 }) {
-  const unseal = (value: unknown) => {
+  const unseal = (value: unknown): { data: unknown; rest: Record<string, unknown> } | null => {
     if (value === null) return null;
     assertPortableConfig(value, owner.maximumBytes);
-    const row = readFields(value, ['space_id', 'data'], refuse);
+    const { fields: row, rest } = splitFields(value, ['space_id', 'data'], refuse);
+    if (!('space_id' in row) || !('data' in row)) refuse();
     if (row.space_id !== context.spaceId || row.data === null) throw new ActionError('actions.forbidden', '个人配置不属于当前空间');
-    return row.data;
+    return { data: row.data, rest };
   };
   return createSqliteReplica(namespacedReplicaDatabase(db, namespace), {
     authorize: context.authorize, conflictState: createSyncConflictState,
@@ -80,8 +81,13 @@ export function personalConfigReplica(db: ReplicaDatabase, namespace: string, co
     },
     readReceived(key, value) {
       owner.key(key);
-      return { space_id: context.spaceId, data: owner.readReceived(key, unseal(value)) };
+      const parsed = unseal(value);
+      if (parsed === null) return null;
+      return { ...parsed.rest, space_id: context.spaceId, data: owner.readReceived(key, parsed.data) };
     },
-    apply(key, value) { owner.apply(key, unseal(value)); },
+    apply(key, value) {
+      const parsed = unseal(value);
+      owner.apply(key, parsed === null ? null : parsed.data);
+    },
   });
 }

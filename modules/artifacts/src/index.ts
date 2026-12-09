@@ -17,7 +17,7 @@ import {
   type ArtifactsServiceOptions,
 } from "./service.js";
 
-export { createArtifactReplication, createProcessItemReplication, validateArtifactReplication, validateProcessItemReplication, type ArtifactReplicationContext, type PortableArtifact, type PortableProcessItem } from './replication.js';
+export { createArtifactReplication, createProcessItemReplication, mergeFixedVersionExtras, splitFixedVersionBundle, validateArtifactReplication, validateProcessItemReplication, type ArtifactReplicationContext, type FixedVersionExtras, type PortableArtifact, type PortableProcessItem } from './replication.js';
 export { installArtifactReplicationJournal, installProcessItemReplicationJournal, artifactReplicationJournalSql, processItemReplicationJournalSql } from './replication-journal.js';
 
 export interface ArtifactsModuleOptions extends ArtifactsServiceOptions {

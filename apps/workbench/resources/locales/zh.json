@@ -7235,7 +7235,6 @@
     "workbench.settings-plugins.library": "它的个人库",
     "workbench.settings-plugins.files-saved": "它存的文件",
     "workbench.settings-plugins.network-credentials-used": "它用的联网凭据",
-    "workbench.settings-plugins.account-connections": "连接账号的绑定",
     "workbench.settings-plugins.agree": "同意",
     "workbench.settings-plugins.agree-detail": "以后打开项目时自动接上；可随时在这里撤回。",
     "workbench.settings-plugins.agree-q": "同意 {plugin} 默认从平台{source}服务读取「{source_port}」？",

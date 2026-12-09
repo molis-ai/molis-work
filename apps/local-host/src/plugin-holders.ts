@@ -46,17 +46,6 @@ export function pluginHeldElsewhere(home: string, pluginId: string, self: Instal
 }
 
 /**
- * The identities (`install_id`) installed anywhere in the Home right now: an installation whose state is not `uninstalled`, in the Home's
- * plugin store or any project's, leaving out `without` (the exact installation asking, whose own record may not be settled yet). A record
- * kept only for its private data does not count: what the person authorized goes with the uninstall, and a reinstall asks again (S-57
- * extension §5.1). `null` when the Home cannot be read all the way through (logged): the caller then keeps what it would have deleted.
- */
-export function installedIdentities(home: string, without?: InstallRef): Set<string> | null {
-  const holders = readHolders(home, without?.install_id ?? null);
-  return holders && installedIn(holders, without);
-}
-
-/**
  * One read of what every installation in the Home holds, for a step that decides several things on it (an uninstall, a reinstall's clean-up):
  * every decision gets the same answer, so one that kept something because the Home could not be read is not taken back by a later read in the
  * same step (B27-UN-02). null: the Home could not be read all the way through, logged once (`installation_holders_unreadable`); every

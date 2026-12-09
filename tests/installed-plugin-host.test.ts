@@ -928,12 +928,10 @@ for (const choice of ['catalog-failure', 'disable', 'disable-enable'] as const)
     } finally { release.resolve(); await releaseBoard(store, DEMO_PROJECT_ID); store.close(); await closeHomeExtensionHost(home); await rm(home, { recursive: true, force: true }); }
   });
 
-test("S-71 RAC-865 the creator host's uninstall of the only installation the Home can see takes its slot and its record bindings, never those of an identity that begins like it", sandboxTimeout, async () => {
+test("S-71 SLIM-03 RAC-865 the creator host's uninstall preserves the plugin's installation slot and record bindings across uninstall and reinstall until explicitly unbound", sandboxTimeout, async () => {
   const home = await mkdtemp(join(tmpdir(), 'installed-connection-bindings-'));
   const fixture = await publishedFixture(home, 'first'), copy = join(home, 'second.sqlite');
   await copyFile(fixture.databasePath, copy);
-  // Two projects whose ids are a prefix pair, outside any catalog: the Home sees no other place that has the installation, so it goes
-  // with this uninstall. Whether the slot stays while another project installs it is S-71 RAC-861 (security-invariants-installation-bindings.test.ts).
   const projects = [DEMO_PROJECT_ID, DEMO_PROJECT_ID + '0'], stores = [fixture.databasePath, copy].map(path => new LocalProjectDatabase(path));
   const install_id = fixture.install.install_id, pluginId = fixture.release.pluginId;
   const bearer = 'fixture-bearer-value-for-s72';
@@ -947,10 +945,13 @@ test("S-71 RAC-865 the creator host's uninstall of the only installation the Hom
   try {
     const [one, two] = await Promise.all(stores.map((store, index) => ensureInstalledPlugins({ store, projectId: projects[index]!, homeDirectory: home })));
     await one.lifecycle('uninstall', fixture.release, { keepData: true });
-    assert.deepEqual(left(), neighbour, 'the installation went with its slot and both records; the identity that only begins like it stays');
+    assert.deepEqual(left(), [...mine, ...neighbour], 'Decision 70 / SLIM-03: uninstall preserves the plugin slot and record bindings');
     // Batch 109-3: the Home holds one installation, which both libraries see; the uninstall took it, so the second project has none to take.
     await assert.rejects(two.lifecycle('uninstall', fixture.release, { keepData: false }), /还没有安装/);
-    assert.deepEqual(left(), neighbour);
+    assert.deepEqual(left(), [...mine, ...neighbour]);
+    // Explicit user unbind clears only this plugin's unbound scopes; neighbour stays untouched.
+    for (const scope of mine) withConnectorConnections(home, store => store.unbind(scope, pluginId, 'feed'));
+    assert.deepEqual(left(), neighbour, 'explicit unbind removes only the unbound scopes, never a neighbouring identity');
   } finally { for (const [index, store] of stores.entries()) { await releaseBoard(store, projects[index]!); store.close(); } await closeHomeExtensionHost(home); await rm(home, { recursive: true, force: true }); }
 });
 

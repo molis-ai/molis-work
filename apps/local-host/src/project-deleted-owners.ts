@@ -20,7 +20,6 @@ import { namedProjectDataLabel, projectDataLabel } from "./project-deletion-word
 import { registeredBuiltinText } from "./ui-text-provider.js";
 import { purgeAssistantProject } from "./assistant/assistant-project-purge.js";
 import { forgetProjectConnectionBindings } from "./connectors/access.js";
-import { forgetOrphanedInstallationBindings } from "./plugin-installation-cleanup.js";
 
 /** The two owners whose data sits in a running service: what each says in the deletion receipt and, if it has one, in the dialog. */
 export const MEMORY_OWNER = { id: "memory", label: { key: "workbench.project-deletion.memory" } } as const;
@@ -159,8 +158,8 @@ export function homeProjectOwners(home: string): ProjectDeletedOwner[] {
     // What the owners of tables in home.db keep of the project (mainline, permissions, onboarding, knowledge, originals, attachments, rules, characters, blueprints, external sessions).
     // Memory's step is owned by `memoryOwnerWithoutService` below so it defers when the Agent runtime is present.
     ...homeBlockProjectOwners(home, "home", new Set([MEMORY_OWNER.id])),
-    // Which account a plugin uses for each of its records in the project (`per_record` slots); the accounts are the person's and stay.
-    { id: "plugin-connections", label: null, clear: projectId => { forgetProjectConnectionBindings(home, projectId); forgetOrphanedInstallationBindings(home); } },
+    // Which account a plugin uses for each of its records in the project (`per_record` slots); installation slots and the accounts themselves stay.
+    { id: "plugin-connections", label: null, clear: projectId => { forgetProjectConnectionBindings(home, projectId); } },
     { id: "automation-recommendations", label: null, clear: projectId => { forgetAutomationPreferences(home, projectId); forgetAutomationOffers(home, projectId); } },
     // The platform's records of the partition (batch 106): its due entries, its overview rows and its evidence holds; the bodies stay in the pool.
     { id: "partition-platform", label: null, clear: projectId => { forgetPartitionPlatformRecords(home, projectId); } },

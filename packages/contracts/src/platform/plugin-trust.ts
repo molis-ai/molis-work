@@ -94,9 +94,9 @@ export interface PluginUninstallTarget {
 
 /**
  * What an uninstall kept that it would otherwise have taken off (BL-915): the plugin's owner files, network credentials,
- * installation bindings, declared rules, or bound image slots (kept when the Home could not be read; user 2026-12-02).
+ * declared rules, or bound image slots (kept when the Home could not be read; user 2026-12-02).
  */
-export const PLUGIN_RETAINED_KINDS = ["owner_files", "network_credential", "installation_binding", "declared_rule", "image_slot"] as const;
+export const PLUGIN_RETAINED_KINDS = ["owner_files", "network_credential", "declared_rule", "image_slot"] as const;
 export type PluginRetainedKind = (typeof PLUGIN_RETAINED_KINDS)[number];
 /** Why it was kept: what owns it could not be proven, something else still holds it, or the Home could not be read all the way through to tell. */
 export const PLUGIN_RETAINED_REASONS = ["ownership_unverified", "other_holder", "inventory_unavailable"] as const;

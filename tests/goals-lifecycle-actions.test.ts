@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { goalsActions } from "@molis-ai/molis-work-plugin-goals";
-import { bindActionClient, type ActionCallContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { goalApplicationOf, boardSnapshot } from "./fixtures/goal-application.js";
 
@@ -214,4 +214,27 @@ test("Web lifecycle routes obey live policy and the user's confirmation", async 
     assert.equal((await archived.json() as { goal: { archived_by: string } }).goal.archived_by, "web-user");
     assert.equal((await request("/archive", { archived: false })).status, 200);
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); await host.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+test("Goals active succeeds without reason and trash succeeds without user_confirmed", async t => {
+  const goalsHome = await mkdtemp(join(tmpdir(), "goals-lifecycle-no-reason-"));
+  t.after(() => rm(goalsHome, { recursive: true, force: true }));
+  const goalProj = await withCatalog({ homeDirectory: goalsHome }, async c => {
+    const created = await c.createProject({ display_name: "Goals No Reason", actor_id: LOCAL_PERSON_ACTOR_ID });
+    c.addProjectPlugin({ project_id: created.project_id, plugin_id: "goals", actor_id: LOCAL_PERSON_ACTOR_ID });
+    return created;
+  });
+  const goalRef = molisWorkHostProjectReference({ projectId: goalProj.project_id, databasePath: goalProj.database_path });
+  const host = new MolisWorkLocalHost({ homeDirectory: goalsHome, membersWithoutCatalog: "every shipped plugin", completeText: null });
+  t.after(async () => { await host.closeProject(goalRef); await host.close(); });
+  const goalCaller: ActionCallContext = {
+    actor_id: LOCAL_PERSON_ACTOR_ID, project_id: goalProj.project_id, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: ["goals:read", "goals:write"],
+  };
+  const goalActions = bindActionClient(host.actionClient(goalRef), () => goalCaller);
+  await goalActions.invoke(goalsActions.create, { goal_id: "g1", title: "Goal 1", outcome: "Done", requirements: [], idempotency_key: "c1" });
+  const activeRes = await goalActions.invoke(goalsActions.active, { goal_id: "g1", idempotency_key: "a1" });
+  assert.equal(activeRes.active_goal_id, "g1");
+  const trashRes = await goalActions.invoke(goalsActions.trash, { goal_id: "g1", trashed: true, idempotency_key: "t1" });
+  assert.equal(trashRes.status, "trashed");
 });

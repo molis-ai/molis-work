@@ -93,7 +93,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     column = "main"; sidePane?.restore(); apply(); persist(); focusActiveTab();
   };
   const openSettingsPage = (plugin) => document.dispatchEvent(new CustomEvent("molis-work:open-settings-section", { detail: { section: plugin } }));
-  const openPlugin = (plugin, view, panel) => {
+  const openPlugin = (plugin, view, panel, file) => {
     if (embedded) { notifyParent("workbench-pane-open", { plugin, ...(typeof view === "string" ? { view, panel, viewIntent: "open" } : {}) }); return; }
     if (openInSide(plugin)) return;
     if (settingsPageOf(plugin)) { openSettingsPage(plugin); return; }
@@ -106,7 +106,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
     try { apply(); } finally { openingPluginIntent = null; }
     persist();
     host.prepareSurface?.(paneSurface(pane, plugin), "open");
-    if (typeof view === "string") selectPluginView(pane, plugin, { id: view, panel, intent: "open" });
+    if (typeof view === "string") selectPluginView(pane, plugin, { id: view, panel, intent: "open", ...(file ? { file } : {}) });
     setMobileView("document");
   };
   const openPluginRecord = (plugin, itemId) => {
@@ -234,7 +234,7 @@ export const TAB_WORKSPACE_PLUGINS_PART = `  // A plugin whose page lives in set
       delete base.dataset.previewView;
       if (frame) frame.hidden = false;
     }
-    target.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { ...(target === base ? { itemId: tab.kind === "item" ? tab.itemId : null } : {}), view: selection.id, panel: selection.panel, intent: selection.intent || "open" } }));
+    target.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { ...(target === base ? { itemId: tab.kind === "item" ? tab.itemId : null } : {}), view: selection.id, panel: selection.panel, intent: selection.intent || "open", ...(selection.file ? { file: selection.file } : {}) } }));
     return true;
   };
   const selectPluginView = (pane, plugin, selection) => {

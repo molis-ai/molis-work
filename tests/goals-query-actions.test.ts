@@ -8,7 +8,8 @@ import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work
 import { MolisWorkLocalHost, molisWorkHostProjectReference, cachedMolisWorkWebView, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { goalsActions, goalsManifest } from "@molis-ai/molis-work-plugin-goals";
 import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
-import { bindActionClient, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { finishPage, pageByKey, pageSize } from "../plugins/native/goals/dist/pagination.js";
 import { materializeGoalEventHistory, goalEventHistoryKinds } from "./goal-event-history-fixture.js";
 import { readTestGoalCollection } from "./fixtures/web-view.js";
 import { goalApplicationOf, boardSnapshot } from "./fixtures/goal-application.js";
@@ -224,4 +225,14 @@ test("Web cache keeps the cursor of its authorized collection when a write lands
     const cache = new Map(), options = { databasePath: project.database_path, projectId: project.project_id, homeDirectory: home };
     assert.equal("goals" in cachedMolisWorkWebView(cache, options), false, "platform WebView cache stores no Goals collection");
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+test("Goals pagination rejects page_size <= 0 or non-integer and advances cleanly by cursor", () => {
+  for (const bad of [0, -1, -50, 1.5, Number.NaN]) {
+    assert.throws(() => pageSize({ page_size: bad }), (err: unknown) => err instanceof ActionError && err.code === "actions.input_invalid", `pageSize(${bad}) must throw invalid`);
+    assert.throws(() => finishPage(["a", "b"], bad, (x) => x), (err: unknown) => err instanceof ActionError && err.code === "actions.input_invalid", `finishPage(${bad}) must throw invalid`);
+    assert.throws(() => pageByKey(["a", "b"], { page_size: bad }, (x) => x), (err: unknown) => err instanceof ActionError && err.code === "actions.input_invalid", `pageByKey(${bad}) must throw invalid`);
+  }
+  assert.deepEqual(pageByKey(["a", "b", "c"], { page_size: 2 }, (x) => x), { items: ["a", "b"], next_cursor: "b" });
+  assert.deepEqual(pageByKey(["a", "b", "c"], { page_size: 2, cursor: "b" }, (x) => x), { items: ["c"], next_cursor: null });
 });

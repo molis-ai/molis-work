@@ -366,8 +366,6 @@ export interface SkillLineage {
   replacements: Record<string, string>;
 }
 
-/** Most known answers one Skill keeps. */
-export const SKILL_CASES_MAX = 5;
 export const SKILL_CASE_LIMITS = { titleChars: 80, taskChars: 4000, materialChars: 8000, expectedChars: 8000 } as const;
 /** A known answer: a task, the material it was done on, and the result the person accepted. Trying a Skill against it shows how the form does. */
 export interface SkillCaseFields {
@@ -624,11 +622,11 @@ const modelRead = { ...personRead, scheduling: "concurrent" as const, execution:
  */
 export const skillWorkshopActions = {
   listCases: { capability_id: "skills.cases.list", operation: "query", action: { ...personRead,
-    title: "列出技能的已知答案", description: `本人列出自己的一个技能记下的已知答案（任务、材料、认可的结果），至多 ${SKILL_CASES_MAX} 个。`,
+    title: "列出技能的已知答案", description: "本人列出自己的一个技能记下的已知答案（任务、材料、认可的结果）。",
     input_schema: inputSchemaFor<SkillCaseListRequest>()(object({ scope, skill_id: skillIdText })),
-    output_schema: object({ cases: { type: "array", maxItems: SKILL_CASES_MAX, items: caseSchema } }) } } as ActionDefinition<SkillCaseListRequest, { cases: SkillCase[] }>,
+    output_schema: object({ cases: { type: "array", items: caseSchema } }) } } as ActionDefinition<SkillCaseListRequest, { cases: SkillCase[] }>,
   putCase: { capability_id: "skills.cases.put", operation: "command", action: { ...person,
-    title: "写技能的已知答案", description: `本人给自己的一个技能加一个已知答案（任务、材料、认可的结果），或改其中一个；一个技能至多 ${SKILL_CASES_MAX} 个。技能要先保存过。`,
+    title: "写技能的已知答案", description: "本人给自己的一个技能加一个已知答案（任务、材料、认可的结果），或改其中一个。技能要先保存过。",
     input_schema: inputSchemaFor<SkillCasePutRequest>()(object({ ...caseFields, scope, skill_id: skillIdText, case_id: caseId }, [...caseRequired, "scope", "skill_id"])),
     output_schema: caseSchema } } as ActionDefinition<SkillCasePutRequest, SkillCase>,
   removeCase: { capability_id: "skills.cases.remove", operation: "command", action: { ...person, effect: "destructive",

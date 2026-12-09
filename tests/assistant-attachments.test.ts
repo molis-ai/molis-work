@@ -21,6 +21,7 @@ import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
+import { ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-attachments.js";
 
 async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
   for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
@@ -309,4 +310,19 @@ test("a picture the person brings is kept by the platform's attachments and show
     assert.equal(short!.truncated, undefined);
     assert.equal(short!.text, "短短一句");
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
+});
+
+test("assistant attachments client factory advertises HEIC/HEIF in accept and classifies .heic as an image", async () => {
+  const createAttachments = new Function(`return (${ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT});`)() as (deps: {
+    readText: (key: string) => string;
+    api: () => Promise<unknown>;
+  }) => { accept: string; upload: (file: { name: string; type: string; size: number }) => Promise<{ state: string; reason?: string }> };
+  const client = createAttachments({ readText: key => key, api: async () => ({}) });
+  const acceptTokens = client.accept.split(",");
+  for (const token of [".heic", ".heif", "image/heic", "image/heif"]) {
+    assert.ok(acceptTokens.includes(token), `expected accept list to include ${token}, got: ${client.accept}`);
+  }
+  // A .heic image passes `refused()` as an image (does not fail with unsupported-file refusal) and enters image transcoding.
+  const result = await client.upload({ name: "photo.heic", type: "image/heic", size: 128 });
+  assert.notEqual(result.reason, "workbench.assistant-attachments.only-text-documents-images-can-be-read");
 });

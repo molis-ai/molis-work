@@ -7,6 +7,7 @@ import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceCorrectionInput, SurfaceSlot } from "@molis-ai/molis-work-contracts/services/surface-composition";
 import { createSurfaceCorrections } from "@molis-ai/molis-work-service-surfaces";
+import { positionCorrection } from "../apps/local-host/dist/surface-position-correction.js";
 
 const user = { actor_id: "first", audience: "user", principal: { kind: "human", entry: "workbench" } } as const;
 const slot = { kind: "plugin-slot", plugin_id: "owner:part", slot_id: "surface" } as const;
@@ -138,4 +139,16 @@ test("IUI-06 resets the current object's choices or the whole position without r
       { correction: "form", form: "row", position: null },
     ] });
   } finally { reopened.close(); }
+});
+
+test("Surfaces correction succeeds without or with stale expected_revision and positionCorrection allows omitting expected_revision", async t => {
+  const dir = mkdtempSync(join(tmpdir(), "surface-corrections-cas-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const surfDb = new LocalProjectDatabase(join(dir, "surfaces.db"));
+  t.after(() => surfDb.close());
+  const surfStore = createSurfaceCorrections(surfDb.db, user);
+  const testSlot = { kind: "plugin-slot" as const, plugin_id: "p1", slot_id: "s1" };
+  assert.deepEqual(await surfStore.correct({ slot: testSlot, correction: "form", form: "row" }, active, () => "2026-12-08T00:00:00.000Z"), { corrections_revision: "1" });
+  assert.deepEqual(await surfStore.correct({ slot: testSlot, expected_revision: "0", correction: "form", form: "card" }, active, () => "2026-12-08T00:00:00.000Z"), { corrections_revision: "2" });
+  assert.deepEqual(positionCorrection({ correction: "reset" }), { correction: "reset" });
 });

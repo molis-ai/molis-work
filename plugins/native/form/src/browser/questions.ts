@@ -96,7 +96,7 @@ export const fillOptions = (page: FormPage, row: Element, type: string | undefin
   optionsEl.replaceChildren();
   if (!usesOptions(type)) return;
   const box = make("div", "form-option-list");
-  const source = options && options.length ? options : [{ label: "" }, { label: "" }];
+  const source = options !== undefined ? options : [{ label: "" }, { label: "" }];
   source.forEach((option) => addOptionRow(page, box, option));
   const add = make("button", "mw-btn mw-btn--ghost", uiText.text("form.option.add"));
   add.type = "button";

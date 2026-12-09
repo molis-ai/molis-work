@@ -10,11 +10,3 @@ export function declaresProjectHalf(manifest: PluginManifest): boolean {
   return Boolean(manifest.ports?.inputs.length || manifest.ports?.outputs.length || manifest.events?.publishes.length || manifest.events?.subscribes.length
     || manifest.artifacts.produces.length || manifest.process_items?.produces.length);
 }
-
-/**
- * The same, and what it consumes as well: what a sandboxed package in the Home is refused, as the sandbox does not carry a Home
- * instance's per-call reads of a project's 成果 yet.
- */
-export function declaresProjectCoordination(manifest: PluginManifest): boolean {
-  return declaresProjectHalf(manifest) || Boolean(manifest.artifacts.consumes.length || manifest.process_items?.consumes.length);
-}

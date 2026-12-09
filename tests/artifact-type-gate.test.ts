@@ -76,8 +76,9 @@ test("every visible 成果 type can be continued from, by a plugin that declares
       else continued.add(type.artifact_type_id);
     }
   }
-  for (const type of artifactTypeDeclarations().keys()) if (!continued.has(type) && !NO_CONTINUE[type]) problems.push(`${type}: nothing continues from it`);
-  for (const type of Object.keys(NO_CONTINUE)) if (continued.has(type) || !artifactTypeDeclarations().has(type)) problems.push(`${type}: stale exception`);
+  const declaredTypeIds = new Set([...artifactTypeDeclarations().values()].map(item => item.artifact_type_id));
+  for (const type of declaredTypeIds) if (!continued.has(type) && !NO_CONTINUE[type]) problems.push(`${type}: nothing continues from it`);
+  for (const type of Object.keys(NO_CONTINUE)) if (continued.has(type) || !declaredTypeIds.has(type)) problems.push(`${type}: stale exception`);
   assert.deepEqual(problems, []);
 });
 

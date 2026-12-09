@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
 import { cogniaActions, linksFor, scanCogniaDirectory, type CogniaStore, type ImportFile, COGNIA_PLUGIN_ID } from "@molis-ai/molis-work-plugin-cognia";
+import { validateKnowledgeGraph } from "../plugins/native/cognia/dist/sync-validation.js";
 import { openCogniaStore, partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
 import { directoryForHome } from "@molis-ai/molis-work-app-local-host";
 import { serveHomeRuntime, person } from "./fixtures/home-runtime.js";
@@ -261,4 +262,24 @@ test("F-plugins-rest-07: batch_bytes check does not poison subsequent small file
   assert.equal(scanned.files.filter(file => file.data).length, 4);
   assert.equal(scanned.files[4]?.reason, "超过文件或批次大小限制");
   assert.equal(scanned.files[4]?.data, undefined);
+}));
+
+test("Cognia updateMaterial succeeds without etag, refuses explicit stale etag (C-12), and validateKnowledgeGraph accepts >100K draft body", fixture(cognia => {
+  const mat = cognia.createMaterial({ title: "Note", body: "v1" });
+  const mat2 = cognia.updateMaterial(mat.id, { title: "Note 2", body: "v2" });
+  assert.equal(mat2.revision, 2);
+  assert.throws(() => cognia.updateMaterial(mat.id, { title: "Note 3", body: "v3" }, "0".repeat(64)), { code: "cognia.conflict" });
+  const mat3 = cognia.updateMaterial(mat.id, { title: "Note 3", body: "v3" }, cognia.detail(mat.id).etag);
+  assert.equal(mat3.revision, 3);
+  const bigDraftGraph = validateKnowledgeGraph({
+    domains: [], sources: [], materials: [], versions: [],
+    drafts: [{
+      archived: 0,
+      draft: {
+        id: "draft-1", title: "Long draft", body: "x".repeat(120_000), domain_id: null,
+        references: [], mode: "synthesize", saved_id: null, created_at: new Date().toISOString(),
+      },
+    }],
+  });
+  assert.equal(bigDraftGraph.drafts[0]?.draft.body.length, 120_000);
 }));

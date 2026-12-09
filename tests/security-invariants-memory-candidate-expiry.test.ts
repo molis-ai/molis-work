@@ -40,6 +40,15 @@ test(`QEA-51/QEA-52 · read-only actions and abandoned Assistant reads never set
     const run = await adapter.read({ session_id: sent.work.session_id!, run_id: sent.run_id! });
     return run.phase === "completed" ? run : undefined;
   }, "the real Assistant suggestion completes");
+  // Let the turn's background memory-learn task settle (and disarm any queued background upkeep) before advancing Date by +15d.
+  const learnKey = `memory-learn:${sent.work.work_id}:${sent.run_id}`;
+  await untilSetup(async () => {
+    const task = adapter.schedule!.find(learnKey);
+    return task && task.state !== "queued" && task.state !== "running" ? task : undefined;
+  }, "the turn's background memory-learn task completes");
+  for (const task of adapter.schedule!.list("memory.upkeep")) {
+    if (task.state === "queued") await adapter.schedule!.cancel(task.key);
+  }
   const before = await read();
   assert.equal(before.canonical.length, 1, "one pending suggestion");
   t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 15 * 86_400_000 });

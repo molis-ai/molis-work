@@ -21,48 +21,38 @@ export interface EvaluationReplayContext {
 
 export type EvaluationReplayScenario = (context: EvaluationReplayContext) => Promise<void>;
 
-// Kept on purpose, including when the action has a view: not every action that sends content out declares `external_send` yet (built-in
-// image generation and web search are not marked), so the declared effect alone cannot hold the isolation boundary. Deleting this table
-// together with the inventory of `external` is BL-external-flag-and-replay-patterns (T line / 113-8).
-const EXTERNAL_CAPABILITY_PATTERNS = [
-  /^connectors\./u,
-  /\.send(?:\.|$)/u,
-  /\.publish(?:\.|$)/u,
-  /\.dispatch_external(?:\.|$)/u,
-  /\.webhook(?:\.|$)/u,
-  /^mail\.send/u,
-  /^slack\.post/u,
-];
-
-function isExternalEffectCapability(capabilityId: string, view: ActionView | undefined): string | null {
-  if (view) {
-    const effect = view.action.effect;
-    // What the action says it does comes first: a declared send out is blocked whatever its name, provider or permissions.
-    if (effect === "external_send") {
-      return "isolated_replay_blocks_external_declared_effect";
-    }
-    if (view.action.external === true && effect !== "read") {
-      return "isolated_replay_blocks_external_declared_action";
-    }
-    if (view.provider.kind === "mcp" && effect !== "read") {
-      return "isolated_replay_blocks_external_mcp_write";
-    }
-    if (
-      effect !== "read"
-      && view.action.permissions.some(
-        (perm) => perm.startsWith("network.") || perm.startsWith("network:") || perm.startsWith("connector.") || perm.startsWith("connectors:"),
-      )
-    ) {
-      return "isolated_replay_blocks_external_permissioned_write";
-    }
-    if (effect === "read" && capabilityId.startsWith("connectors.")) {
-      return null;
-    }
+/**
+ * Determines whether an action must be blocked during isolated evaluation replay (`C-08`, `ai-12`).
+ * Relies strictly on declared action metadata/effect (no brittle capability-name regexes) and fails closed
+ * when the action is undeclared / cannot be discovered.
+ */
+function isExternalEffectCapability(view: ActionView | undefined): string | null {
+  if (!view) {
+    return "isolated_replay_blocks_undeclared_action";
   }
-  for (const pattern of EXTERNAL_CAPABILITY_PATTERNS) {
-    if (pattern.test(capabilityId)) {
-      return "isolated_replay_blocks_external_capability";
-    }
+  const effect = view.action.effect;
+  // Declared action effect comes first: `external_send` is blocked regardless of capability name, provider, or permissions.
+  if (effect === "external_send") {
+    return "isolated_replay_blocks_external_declared_effect";
+  }
+  if (view.action.external === true && effect !== "read") {
+    return "isolated_replay_blocks_external_declared_action";
+  }
+  if (view.provider.kind === "mcp" && effect !== "read") {
+    return "isolated_replay_blocks_external_mcp_write";
+  }
+  if (
+    effect !== "read"
+    && view.action.permissions.some(
+      (perm) =>
+        perm.startsWith("network.")
+        || perm.startsWith("network:")
+        || perm.startsWith("connector.")
+        || perm.startsWith("connectors:")
+        || perm === "local:network",
+    )
+  ) {
+    return "isolated_replay_blocks_external_permissioned_write";
   }
   return null;
 }
@@ -93,7 +83,7 @@ export async function executeIsolatedReplay(options: {
     if (visited.has(key)) return null;
     visited.add(key);
     const view = await lookupView(ctx, ref);
-    const direct = isExternalEffectCapability(ref.capability_id, view);
+    const direct = isExternalEffectCapability(view);
     if (direct !== null) return direct;
     for (const required of view?.action.required_actions ?? []) {
       const nested = await findExternalBlock(ctx, required, visited);

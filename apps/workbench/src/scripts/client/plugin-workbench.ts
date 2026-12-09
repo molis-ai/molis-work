@@ -302,12 +302,50 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
     const storedPath = sessionStorage.getItem(artifactKey);
     if (inArtifactStage(storedPath)) artifactPath = storedPath;
   } catch { /* Ignore unavailable sessionStorage for last artifact path. */ }
+  const artifactFileTargetOf = (node) => {
+    if (!node) return null;
+    const name = (node.dataset.artifactFileName || "").trim();
+    const path = (node.dataset.artifactFilePath || node.dataset.artifactFileUrl || "").trim();
+    const mime = (node.dataset.artifactFileMime || "").trim();
+    if (!name && !path && !mime) return null;
+    return { ...(name ? { name } : {}), ...(path ? { path } : {}), ...(mime ? { mime_type: mime } : {}) };
+  };
+  const showArtifactFileHandlers = () => {
+    const hostNode = detail?.querySelector("[data-artifact-file-name]");
+    const slot = hostNode?.querySelector("[data-artifact-file-handlers]");
+    if (!hostNode || !slot) return;
+    const target = artifactFileTargetOf(hostNode);
+    const matches = target ? globalThis.molisFileHandlers?.match?.(target, "any") || [] : [];
+    const seen = new Set();
+    const nodes = [];
+    for (const entry of matches) {
+      const plugin = entry.plugin_name || entry.surface_id;
+      const modes = [...(entry.handler.preview_view ? ["preview"] : []), ...(entry.handler.import_action ? ["import"] : []), ...(entry.handler.export_action ? ["export"] : [])];
+      for (const mode of modes) {
+        const key = entry.surface_id + "\u0000" + mode;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "mw-btn mw-btn--secondary";
+        button.dataset.artifactFileOpen = "";
+        button.dataset.handlerSurface = entry.surface_id;
+        button.dataset.handlerMode = mode;
+        const labelKey = mode === "import" ? "workbench.file-handlers.import-with-plugin" : mode === "export" ? "workbench.file-handlers.export-with-plugin" : "workbench.file-handlers.open-in-plugin";
+        button.textContent = globalThis.t.text(labelKey, { plugin });
+        nodes.push(button);
+      }
+    }
+    slot.replaceChildren(...nodes);
+    slot.hidden = !nodes.length;
+  };
   const showArtifacts = () => {
     const selected = Boolean(detail.querySelector("[data-artifact-id]"));
     shell?.setAttribute("data-expanded", String(selected));
     if (workspace) workspace.hidden = !selected;
     void loadArtifactWorks();
     showHandoff();
+    showArtifactFileHandlers();
   };
   const loadArtifacts = async (path = artifactPath || artifactBase, refresh = false) => {
     if (!refresh && !artifactRequest && selection.artifactFragmentPath === path) {
@@ -376,7 +414,31 @@ export const PLUGIN_WORKBENCH_FACTORY_SCRIPT = `(host) => {
     } catch (error) { molisWorkRequest.show(status,error); }
     finally { button.disabled = false; }
   };
+  const openArtifactFileWithHandler = async (button) => {
+    const hostNode = button.closest("[data-artifact-file-name]");
+    const target = artifactFileTargetOf(hostNode);
+    if (!target) return;
+    const mode = button.dataset.handlerMode || "any";
+    const surfaceId = button.dataset.handlerSurface || undefined;
+    const fileUrl = hostNode?.dataset.artifactFileUrl;
+    if ((mode === "import" || mode === "export") && fileUrl) {
+      try {
+        const response = await fetch(fileUrl);
+        if (response.ok) {
+          const bytes = new Uint8Array(await response.arrayBuffer());
+          let binary = "";
+          for (let index = 0; index < bytes.length; index += 0x8000) binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+          target.content_base64 = btoa(binary);
+          target.size_bytes = bytes.length;
+        }
+      } catch { /* Dispatch with file metadata if original bytes are unavailable. */ }
+    }
+    document.dispatchEvent(new CustomEvent("molis-work:open-file", { detail: { file: target, mode, surfaceId } }));
+  };
+  document.addEventListener("molis-work:plugins-changed", () => { showArtifactFileHandlers(); });
   document.addEventListener("click", event => {
+    const fileHandlerButton = event.target.closest("[data-artifact-file-open]");
+    if (fileHandlerButton) { void openArtifactFileWithHandler(fileHandlerButton); return; }
     const continueButton = event.target.closest("[data-artifact-continue]");
     if (continueButton) { void continueFrom(continueButton); return; }
     const retryButton = event.target.closest("[data-artifact-retry]");

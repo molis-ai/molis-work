@@ -51,7 +51,7 @@ function questions(value:unknown):string[]{
     check(typeof q.id==='string'&&q.id.length>0&&!exceedsCharacters(q.id,80)&&!ids.has(q.id));ids.add(q.id);
     check(['text','singleChoice','multiChoice','dropdown','rating','date'].includes(q.type)&&typeof q.title==='string'&&q.title.trim().length>0&&typeof q.required==='boolean'&&q.order===i+1);
     if(['singleChoice','multiChoice','dropdown'].includes(q.type)){
-      check(Array.isArray(q.options)&&q.options.length>=2);const options=new Set<string>();
+      check(Array.isArray(q.options));const options=new Set<string>();
       for(const o of q.options){check(o&&Object.keys(o).sort().join(',')==='id,label'&&typeof o.id==='string'&&o.id.length>0&&!options.has(o.id)&&typeof o.label==='string');options.add(o.id);}
     }else check(q.options===undefined);
   });return [...ids];

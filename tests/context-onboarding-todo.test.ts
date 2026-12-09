@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { placementActions, type PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import { ONBOARDING_DRAFT_PART_CHARS } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
-import { TODO_ORGANIZE_MATERIAL_CHARS, TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo/contract";
+import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo/contract";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { openPagesStore, openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { todoOrganizeActions } from "@molis-ai/molis-work-plugin-todo";
@@ -231,10 +231,6 @@ test("ONB-LIM-06 after the person chooses other materials, the todo drafts are m
   assert.ok(prompts[1]!.includes("请周一前交预算表"), "from the materials chosen now");
   assert.equal(second.drafts!.batches.length, 1);
   assert.notEqual(second.drafts!.batches[0]!.batch_id, first.drafts!.batches[0]!.batch_id, "not the first choice's drafts");
-});
-
-test("RAC-822 the journey sends the drafts taker parts of the size Todo's organizer reads", () => {
-  assert.equal(ONBOARDING_DRAFT_PART_CHARS, TODO_ORGANIZE_MATERIAL_CHARS);
 });
 
 // The text of each part as runs ("🟢×60000 \n×1 x×39999"), so a part of 60,000 characters is read at a glance and a cut inside a 🟢 shows as a run of its own.

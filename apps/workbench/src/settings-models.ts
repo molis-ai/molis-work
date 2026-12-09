@@ -189,7 +189,7 @@ function renderProviderDetail(provider: ModelProviderRecord, model: ModelSetting
   const template = draft ? model.templates.find((choice) => choice.template_id === model.draft_template_id) ?? null : undefined;
   const askAddress = draft && template?.fills_base_url !== true, askFormat = draft && template === null;
   const advanced = [
-    `<div class="model-field"><label for="model-provider-name">${uiText("workbench.settings-models.name")}</label><input class="mw-input" id="model-provider-name" data-model-name value="${p.escape(provider.display_name)}" maxlength="120"></div>`,
+    `<div class="model-field"><label for="model-provider-name">${uiText("workbench.settings-models.name")}</label><input class="mw-input" id="model-provider-name" data-model-name value="${p.escape(provider.display_name)}"></div>`,
     askAddress ? "" : renderAddressField(provider, p, model.address_from_template === true
       ? uiText.text("workbench.settings-models.filled-template-change-only-proxy-own-deployment") : uiText.text("workbench.settings-models.services-api-address-change-here-when-switch-proxy")),
     askFormat ? "" : renderFormatField(provider, p),
@@ -449,7 +449,7 @@ function renderModelRow(providerId: string, model: ModelRecord, p: ModelSettings
     model.vision === true ? `<span class="model-badge">${uiText("workbench.settings-models.vision")}</span>` : "",
   ].join("");
   return `<div class="model-row" data-model-row="${p.escape(model.model_id)}" data-model-record="${p.escape(JSON.stringify(model))}">
-    <input class="mw-input model-row-id" data-model-id value="${p.escape(model.model_id)}" aria-label="${uiText("workbench.settings-models.model-id")}" placeholder="MiniMax-M3" maxlength="200">
+    <input class="mw-input model-row-id" data-model-id value="${p.escape(model.model_id)}" aria-label="${uiText("workbench.settings-models.model-id")}" placeholder="MiniMax-M3">
     ${badges}
     <span class="model-row-spacer"></span>
     <label class="model-row-flag">${uiText("workbench.settings-models.image-input")}<select class="mw-select" data-model-vision>

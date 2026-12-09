@@ -101,7 +101,7 @@ export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimi
       : "";
     return `<section class="project-settings-identity" data-settings-fold="general">
       <form class="inline-settings-form" data-project-rename="${safe}" data-project-observed-name="${escapeHtml(project.display_name)}">
-        <label>${uiText("workbench.project-settings-folds.project-name")}<input name="display_name" type="text" value="${escapeHtml(project.display_name)}" required maxlength="160"></label>
+        <label>${uiText("workbench.project-settings-folds.project-name")}<input name="display_name" type="text" value="${escapeHtml(project.display_name)}" required></label>
         <button class="mw-btn mw-btn--primary" type="submit">${uiText("workbench.project-settings-folds.save-name")}</button>
         <p class="settings-form-error" role="alert" hidden></p>
       </form>
@@ -117,7 +117,7 @@ export function createProjectSettingsFolds(primitives: ProjectSettingsFoldsPrimi
         <form class="project-name-form" data-project-rename="${safe}" data-project-observed-name="${escapeHtml(project.display_name)}">${renderSettingRow({
           name: uiText.text("workbench.project-settings-folds.project-name"), nameAttrs: { id: "project-display-name-label" }, hint: uiText.text("workbench.project-settings-folds.shown-project-lists-navigation-workspace"),
           detail: `<small class="settings-form-error" role="alert" hidden></small>`,
-          control: `<input id="project-display-name" name="display_name" type="text" value="${escapeHtml(project.display_name)}" required maxlength="160" aria-labelledby="project-display-name-label"><button class="mw-btn mw-btn--secondary" type="submit">${uiText("workbench.project-settings-folds.save-name")}</button>`,
+          control: `<input id="project-display-name" name="display_name" type="text" value="${escapeHtml(project.display_name)}" required aria-labelledby="project-display-name-label"><button class="mw-btn mw-btn--secondary" type="submit">${uiText("workbench.project-settings-folds.save-name")}</button>`,
         })}</form>
         <details class="settings-data-disclosure"><summary><span class="setting-copy"><strong>${uiText("workbench.project-settings-folds.local-data")}</strong><span>${uiText("workbench.project-settings-folds.view-project-id-database-location")}</span></span>${icon("chevron-down")}</summary><dl class="settings-data-list"><div><dt>${uiText("workbench.project-settings-folds.project-id")}</dt><dd>${safe}</dd></div>${project.database_path ? `<div><dt>${uiText("workbench.project-settings-folds.data-file")}</dt><dd>${escapeHtml(project.database_path)}</dd></div>` : ""}</dl></details>` })}
       ${renderMissingPlugins(project)}

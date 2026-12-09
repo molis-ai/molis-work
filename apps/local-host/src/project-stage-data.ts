@@ -1,5 +1,5 @@
 import type { ActionDefinition, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { stageDataAction, stageDataInput } from "@molis-ai/molis-work-app-workbench";
 import { stageRequestParams, type DeclaredPageRouteMatch } from "@molis-ai/molis-work-plugin-sdk";
 import { PLATFORM_PLUGIN_REGISTRATIONS } from "./plugin-registry.js";
@@ -30,7 +30,7 @@ export async function declaredStageData(shown: readonly string[], bind: (action:
  * parameter give nothing; a parameter the stage does not name, or the route does not declare, is never here. No plugin is named.
  */
 export function declaredStageRequests(shown: readonly string[], match: DeclaredPageRouteMatch | null,
-  entries: readonly PluginRegistration[] = PLATFORM_PLUGIN_REGISTRATIONS): Record<string, Readonly<Record<string, string>>> {
+  entries: readonly BuiltinPluginEntry[] = PLATFORM_PLUGIN_REGISTRATIONS): Record<string, Readonly<Record<string, string>>> {
   const showing = new Set(shown);
   const requests: Record<string, Readonly<Record<string, string>>> = {};
   for (const entry of entries) {

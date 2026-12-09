@@ -3,10 +3,10 @@ import { defaultInitialProjectPluginIds } from "@molis-ai/molis-work-module-proj
 import { directoryRegistry as registryFor, placedDirectoryViews, stageOnlyDirectoryViews, type DirectoryRegistry, type PlacedDirectoryView, type UiPlacedView } from "@molis-ai/molis-work-ui-host";
 import { browserSiteDeclarations, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiViewGroup, UiViewRail } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+import type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { BUILTIN_PLUGIN_CATALOG } from "./builtin-plugins.js";
 import { HOST_FRAMED_SURFACES, SHIPPED_WORKBENCH_PARTS } from "./host-surfaces.js";
-export type {PluginRegistration as BuiltinPluginEntry} from "@molis-ai/molis-work-contracts/platform/plugin-registration";
+export type { BuiltinPluginEntry } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import { PLATFORM_NAVIGATION, platformNavigationLabel } from "./platform-surfaces.js";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { sanitizePluginDirectory, type PluginDirectory, type PluginDirectoryEntry } from "./plugin-directory.js";
@@ -66,7 +66,7 @@ export interface PluginHomeStart {
   readonly icon_svg_data_uri?: string;
 }
 
-function entryFor(projectPluginId: ProjectPluginId): PluginRegistration | undefined {
+function entryFor(projectPluginId: ProjectPluginId): BuiltinPluginEntry | undefined {
   return BUILTIN_PLUGIN_CATALOG.find((entry) => entry.project_plugin_id === projectPluginId);
 }
 

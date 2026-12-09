@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
-import { registration as feedRegistration } from "@molis-ai/molis-work-plugin-feed/registration";
+import { workbench as feedWorkbench } from "@molis-ai/molis-work-plugin-feed/registration";
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPickerExtend, renderPluginMarket } from "../apps/workbench/dist/immersive-shell.js";
 import { builtinPluginDirectory, clientPluginDirectory } from "@molis-ai/molis-work-app-workbench";
@@ -78,7 +78,7 @@ test("plugin market client script stays valid JavaScript inside the workbench bu
   assert.equal(tabs.find(entry => entry.id === "feed")?.icon, "rss");
   assert.equal(tabs.find(entry => entry.id === "inbox")?.icon, "inbox");
   // Soft Workbench: Feed sorts one timeline inside its row list (the per-source folds became a source menu).
-  const feed = feedRegistration.workbench!.clientFactory!;
+  const feed = feedWorkbench.clientFactory!;
   const timeline = readFileSync(new URL("../plugins/native/feed/src/browser/stage.ts", import.meta.url), "utf8");
   assert.match(feed, /\[data-feed-rows\]/);
   assert.match(timeline, /const body = q\("\[data-feed-rows\]"\)/);

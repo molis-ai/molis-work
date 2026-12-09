@@ -17,7 +17,7 @@ import { PAGES_INSTRUCTIONS } from "./prompts.js";
 import { PagesChanges } from "./refresh.js";
 
 /**
- * Pages as a Plugin Runtime plugin, one instance per partition (docs/system/RUNTIME-MIGRATION.md 5.3). Its library is that partition's
+ * Pages as a Plugin Runtime plugin, one instance per partition. Its library is that partition's
  * own (`databases.partition`); the 成果 it pins, the model and the uploaded-file reader come from the Runtime's services.
  */
 export function createPagesPlugin(): PluginDefinition {

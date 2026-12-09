@@ -64,14 +64,6 @@ test("title falls back to HTML title or decoded filename without a Notion UUID",
   assert.equal(convert("内容", "text", "文档 12345678-1234-1234-1234-123456789abc.txt").title, "文档");
 });
 
-test("long titles respect the store limit and retain the original heading in the body", () => {
-  const original = "长标题".repeat(40);
-  const { title, doc, warnings } = convert("# " + original + "\n\n正文");
-  assert.equal(title.length, 80);
-  assert.ok(doc.textContent.includes(original));
-  assert.ok(warnings.some((warning) => warning.includes("80 字")));
-});
-
 test("only a leading H1 identical to the adopted title is removed from the body", () => {
   const { title, doc } = convert("# **项目计划**\n\n正文\n\n# 项目计划");
   assert.equal(title, "项目计划");
@@ -212,21 +204,11 @@ test("empty, oversized, excessively nested and expansion-heavy imports are rejec
   assert.throws(() => convert("a,".repeat(200) + "a\n" + "a\n".repeat(200), "csv"), /单元格过多/u);
 });
 
-test("RAC-1687: an imported title of exactly 80 characters is kept whole, and the leading heading it matches is dropped from the body", () => {
-  // One 🟢 is one character but two UTF-16 units: 80 of them are 80 characters and 160 units.
+test("RAC-1687: a long imported title is kept whole, and the leading heading it matches is dropped from the body", () => {
   const wide = (count: number) => "🟢".repeat(count);
-  const { title, doc, warnings } = convert("# " + wide(80) + "\n\n正文");
-  assert.equal(title, wide(80), "the title keeps its 80 characters");
-  assert.ok(!warnings.some((warning) => warning.includes("80 字")), "an 80-character title is not warned about");
+  const { title, doc, warnings } = convert("# 题" + "长标题".repeat(1000) + wide(500) + "\n\n正文");
+  assert.equal(title, "题" + "长标题".repeat(1000) + wide(500));
+  assert.deepEqual(warnings, []);
   assert.equal(doc.firstChild?.type.name, "paragraph", "the heading that became the title is not repeated in the body");
   assert.equal(doc.firstChild?.textContent, "正文");
-});
-
-test("RAC-1687: an imported title of 81 characters is cut to 80 whole characters, with a warning, and its heading stays in the body", () => {
-  // "题" is one unit, so unit 80 is the first half of the 40th 🟢: cutting by units would leave half of it.
-  const wide = (count: number) => "🟢".repeat(count);
-  const { title, doc, warnings } = convert("# 题" + wide(80) + "\n\n正文");
-  assert.equal(title, "题" + wide(79), "the title is cut to 80 whole characters");
-  assert.ok(warnings.some((warning) => warning.includes("80 字")), "the cut is warned about");
-  assert.equal(nodesOfType(doc, "heading")[0]?.textContent, "题" + wide(80), "the body keeps the full original heading");
 });

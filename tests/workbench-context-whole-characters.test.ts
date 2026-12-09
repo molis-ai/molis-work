@@ -1,5 +1,5 @@
 // RAC-2170–2174: what the workbench's context script hands on. The passage the person selected goes on whole, every paragraph of it
-// (决定 90); only the page's own headings above it are cut, on a whole character, at 120 UTF-16 units each. The text a card carries
+// (决定 91); only the page's own headings above it are cut, on a whole character, at 120 UTF-16 units each. The text a card carries
 // to the Assistant goes whole; the Host's card check keeps the one rule for brought text (CONVERSATION_ATTACHMENT_LIMITS.material_text_chars):
 // past it the text brings its beginning, cut on a whole character, and its title says so. The shipped factory runs on a small page port, as
 // the host sends it (the same esbuild pass as served-page-text.ts); the plugin frame's own copy of the part is cut out of the script the host sends to frames.
@@ -308,13 +308,13 @@ function assistantSelection(text: string) {
   return read();
 }
 
-// 决定 90: what the person selects, and the words a page hands the Assistant to send for them, go whole, however long.
+// 决定 91: what the person selects, and the words a page hands the Assistant to send for them, go whole, however long.
 const LONG_WORDS = "请把这段整理成周报：" + "原话".repeat(20000) + PAIR;
-test("决定 90 the words a page hands the Assistant to send go whole, however long", () => {
+test("决定 91 the words a page hands the Assistant to send go whole, however long", () => {
   const message = assistantStrip().tidy({ message_id: "m1", purpose: "delegate", source: { surface: "pages" }, text: "  " + LONG_WORDS + "\n" });
   assert.equal(message?.text, LONG_WORDS, "only the spaces around it go");
 });
-test("决定 90 a selection the Assistant takes along is kept whole, however long", () => {
+test("决定 91 a selection the Assistant takes along is kept whole, however long", () => {
   assert.equal(assistantSelection(LONG_WORDS)?.text, LONG_WORDS);
 });
 
@@ -546,8 +546,8 @@ test("U-LIM a text file read only in part brings its beginning and its title say
   assert.deepEqual(pdf, { state: "failed", reason: `workbench.assistant-attachments.text-over-total-bring-only-part-need:${limits.round_text_chars}` });
 });
 
-// 决定 90: a page's unsaved draft goes with a Send whole, however long (the frame no longer drops a long page context either).
-test("决定 90 a 100,000-character unsaved draft goes with the Send whole", () => {
+// 决定 91: a page's unsaved draft goes with a Send whole, however long (the frame no longer drops a long page context either).
+test("决定 91 a 100,000-character unsaved draft goes with the Send whole", () => {
   const begin = ISLAND.indexOf("  const sendMaterials = () => {"), end = ISLAND.indexOf("  const takeMaterials = ", begin);
   assert.ok(begin > 0 && end > begin, "the island still gathers what a Send carries in sendMaterials");
   const draft = "草稿正文".repeat(25_000);

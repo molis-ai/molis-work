@@ -394,7 +394,7 @@ test("RAC-2200 a download's file name is cut in whole characters, and its extens
   assert.equal(safeFilename(""), "download");
 });
 
-// 决定 90: the files tab's content search asks project knowledge with the words as the person typed them, case and all, however long;
+// 决定 91: the files tab's content search asks project knowledge with the words as the person typed them, case and all, however long;
 // only its own match on the names it lists compares lowercased copies. The shipped factory runs on a small page port.
 test("the side panel's content search sends the words as typed", async () => {
   const asked: string[] = [], timers: Array<() => void> = [], typed: Record<string, (event?: unknown) => void> = {};

@@ -63,7 +63,7 @@ export const ATTENTION_FACTORY_SCRIPT = `(host) => {
     for (const task of tasks) {
       const row = node("a", undefined, "background-task"); row.href = hrefFor(task); row.dataset.state = task.state;
       const head = node("span", undefined, "background-task-head");
-      // A plugin's title arrives whole (决定 90): the row shortens it on screen only; hovering shows it all, opening the task shows the rest.
+      // A plugin's title arrives whole (决定 91): the row shortens it on screen only; hovering shows it all, opening the task shows the rest.
       const title = node("span", task.title, "background-task-title"); title.title = task.title;
       head.append(title, node("time", when(task.updated_at)));
       const detail = node("span", undefined, "background-task-detail");

@@ -13,7 +13,7 @@ export type ContextDown = { type: "context-choice"; choice: string; value: Omit<
   | { type: "context-effect" | "context-placement"; value: unknown };
 
 /**
- * Only a plain, serializable object crosses this channel, copied as data. Its size is the page's own (决定 90): a long selection
+ * Only a plain, serializable object crosses this channel, copied as data. Its size is the page's own (决定 91): a long selection
  * reaches the context bar whole. The server validates its semantic shape.
  */
 function record(value: unknown): Record<string, unknown> | null {

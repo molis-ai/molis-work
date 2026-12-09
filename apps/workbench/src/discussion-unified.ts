@@ -475,7 +475,7 @@ export const DISCUSSION_UNIFIED_CLIENT_SCRIPT = String.raw`(() => {
     };
     const onTopic = async (msg) => {
       if (!state.room) return;
-      // The topic's name is a field of its own the person writes; the message it starts from stays whole and linked (决定 90).
+      // The topic's name is a field of its own the person writes; the message it starts from stays whole and linked (决定 91).
       const title = String(await globalThis.molisWorkPagePrompt?.({ title: say("topic-title-placeholder"), confirmLabel: say("create-topic") }) || "").trim();
       if (!title || !state.room) return;
       try {

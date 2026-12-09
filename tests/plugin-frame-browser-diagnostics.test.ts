@@ -1706,7 +1706,7 @@ test("B-10 a record asked of a page opens through its handler, or else through i
   assert.equal(observers.size, 0, "nothing is left watching the page");
 });
 
-// 决定 90: a plugin page's own report of what is in hand crosses the frame whole, however long: a 100,000-character selection
+// 决定 91: a plugin page's own report of what is in hand crosses the frame whole, however long: a 100,000-character selection
 // reaches the context bar as the page sent it (the bridge copies it as data, nothing more).
 test("a plugin frame's focus report with a 100,000-character selection reaches the workbench whole", async () => {
   const bundled = buildSync({

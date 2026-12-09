@@ -4,7 +4,7 @@ import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contra
 import type { Blueprint, BlueprintPart } from "@molis-ai/molis-work-contracts/platform/blueprints";
 import type { EffectiveSetting, SettingEntryDeclaration, SettingsWriteInput } from "@molis-ai/molis-work-contracts/platform/settings";
 import { blueprintsErrors, type BlueprintAdoptionPreviewResult, type BlueprintApplyStep, type BlueprintDraftResult,
-  type BlueprintDraftSaveInput, type BlueprintLibraryInput, type BlueprintLibraryResult, type BlueprintOwnerReceipt, type UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
+  type BlueprintDraftSaveInput, type BlueprintDraftSnapshot, type BlueprintLibraryInput, type BlueprintLibraryResult, type BlueprintOwnerReceipt, type UndoStep } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { canonicalJsonText, inspectBlueprint } from "@molis-ai/molis-work-plugin-sdk";
 import { homeSqlitePath, openHomeBlockDatabase } from "@molis-ai/molis-work-storage";
 import { BLUEPRINTS_HOME_TABLES, BLUEPRINTS_STORE } from "./schema.js";
@@ -77,22 +77,39 @@ export class AdoptionStore {
   }
 
   saveDraft(scope: Scope, input: BlueprintDraftSaveInput, locale: string): BlueprintDraftResult {
-    const problems = inspectBlueprint(input.blueprint, { source: "draft" });
-    if (problems.length) throw blueprintsErrors.part_unsupported(problems[0]!.path + " " + problems[0]!.reason);
-    const draftId = "draft_id" in input ? input.draft_id : randomUUID();
-    const revision = (input.expected_revision ?? 0) + 1;
+    // data-03: incomplete drafts save with non-blocking warnings; adoption preview enforces full validity.
+    const warnings = inspectBlueprint(input.blueprint, { source: "draft" });
     const body = JSON.stringify(input.blueprint);
-    this.access(db => {
-      if (input.expected_revision === null) {
+    return this.transaction(db => {
+      let draftId: string;
+      let revision: number;
+      let previous: BlueprintDraftSnapshot | undefined;
+      if (input.draft_id !== undefined) {
+        draftId = input.draft_id;
+        const existing = db.prepare("SELECT revision, locale, blueprint_json FROM blueprint_drafts WHERE draft_id=? AND actor_id=? AND project_id IS ?")
+          .get(draftId, scope.actor_id, scope.project_id) as { revision: number; locale: string; blueprint_json: string } | undefined;
+        if (!existing) throw missing();
+        // D6: local draft saves use last-write-wins (ignoring stale expected_revision) and return previous for undo.
+        revision = existing.revision + 1;
+        previous = {
+          source: { kind: "draft", draft_id: draftId, revision: existing.revision },
+          locale: existing.locale,
+          blueprint: JSON.parse(existing.blueprint_json) as Blueprint,
+        };
+        db.prepare("UPDATE blueprint_drafts SET revision=?, locale=?, blueprint_json=? WHERE draft_id=? AND actor_id=? AND project_id IS ?")
+          .run(revision, locale, body, draftId, scope.actor_id, scope.project_id);
+      } else {
+        draftId = randomUUID();
+        revision = 1;
         db.prepare("INSERT INTO blueprint_drafts (draft_id, actor_id, project_id, revision, locale, blueprint_json) VALUES (?, ?, ?, ?, ?, ?)")
           .run(draftId, scope.actor_id, scope.project_id, revision, locale, body);
-      } else if (!db.prepare(`UPDATE blueprint_drafts SET revision=?, locale=?, blueprint_json=?
-        WHERE draft_id=? AND actor_id=? AND project_id IS ? AND revision=?`)
-        .run(revision, locale, body, draftId, scope.actor_id, scope.project_id, input.expected_revision).changes) {
-        throw conflict("草稿已更改或不在当前范围，请重新读取");
       }
+      return {
+        draft: { source: { kind: "draft", draft_id: draftId, revision }, blueprint: input.blueprint, locale },
+        ...(previous ? { previous } : {}),
+        ...(warnings.length ? { warnings } : {}),
+      };
     });
-    return { draft: { source: { kind: "draft", draft_id: draftId, revision }, blueprint: input.blueprint, locale } };
   }
 
   draft(scope: Scope, draftId: string): BlueprintDraftResult["draft"] {
@@ -116,7 +133,8 @@ export class AdoptionStore {
         .all(...scopeArgs(scope), ...(handle?.id ? [handle.id] : []));
       if (handle && !records.length) throw missing();
       return {
-        drafts: drafts.map(row => ({ source: { kind: "draft", draft_id: String(row.draft_id), revision: Number(row.revision) }, title: JSON.parse(String(row.title)) })),
+        drafts: drafts.map(row => ({ source: { kind: "draft", draft_id: String(row.draft_id), revision: Number(row.revision) },
+          title: row.title == null ? { literal: "" } : JSON.parse(String(row.title)) })),
         adoptions: records.filter(row => row.adoption_id).map(row => ({ adoption_id: String(row.adoption_id), title: JSON.parse(String(row.title_json)),
           target: row.project_id ? { kind: "project", project_id: String(row.project_id) } : { kind: "personal" },
           request: { preview_id: String(row.preview_id), part_ids: JSON.parse(String(row.selection_json)), request_id: String(row.apply_request) } })),

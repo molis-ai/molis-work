@@ -216,8 +216,9 @@ test("manual rewind reviews are scoped to the selected runtime session and curre
   } finally {item.server.close();}
 });
 
-test('Git recovery enforces project ownership, explicit confirmation and Host-owned evidence and identity', async () => {
-  let reads = 0, resolves = 0, revokeWhileReading = false, accountCurrent = true;
+test('SUP-04: recovery enforces project ownership and Host identity, closes not-happened in one step without confirmed/reason, and supports undo', async () => {
+  let reads = 0, resolves = 0, undos = 0, revokeWhileReading = false, accountCurrent = true;
+  const seenActions: Array<{ action: string; reason: string | undefined }> = [];
   const original = "<script>unsafe</script>\"\n" + " 原始 Git 错误 ".repeat(300) + "Complete tail";
   const item = await fixture(async request => {
     reads++; assert.equal(request.review_id, 'mine');
@@ -231,33 +232,40 @@ test('Git recovery enforces project ownership, explicit confirmation and Host-ow
     queue.registerRecoveryHandler('mine', {
       inspect: async observe => ({ review_id: 'mine', receipt: queue.receipt('mine')!, observation: await observe(), can_confirm_not_happened: false, message: original }),
       resolve: async (input, observe, control) => {
-        assert.equal(input.actor_id, 'user'); assert.equal(input.reason, 'actual evidence');
+        assert.equal(input.actor_id, 'user');
+        seenActions.push({ action: input.action, reason: input.reason });
         const observation = await observe(); assert.equal(observation.revision, 'host-version');
-        await control.beforeEffect(); control.assertCurrent(); resolves++;
-        return { review_id: 'mine', receipt: queue.receipt('mine')!, observation, can_confirm_not_happened: false, message: { owner: 'workbench', key: 'workbench.agent-review.recovery-settled' } };
+        await control.beforeEffect(); control.assertCurrent();
+        if (input.action === 'undo') undos++; else resolves++;
+        return { review_id: 'mine', receipt: queue.receipt('mine')!, observation, can_confirm_not_happened: input.action === 'undo', message: { owner: 'workbench', key: 'workbench.agent-review.recovery-settled' } };
       },
     });
     const post = (body: unknown) => fetch(`${item.base}/api/agent/reviews/recovery`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     assert.equal((await fetch(`${item.base}/api/agent/reviews/recovery?review_id=foreign`)).status, 404);
     assert.equal((await post({ review_id: 'foreign', action: 'refresh' })).status, 404);
-    for (const body of [{ action: 'success', confirmed: true }, { action: 'not-happened' }, { action: 'not-happened', confirmed: 'true' }]) {
-      assert.equal((await post({ review_id: 'mine', ...body })).status, 409);
-    }
+    assert.equal((await post({ review_id: 'mine', action: 'success' })).status, 409);
     assert.equal(reads, 0); assert.equal(resolves, 0);
     const inspected = await (await fetch(`${item.base}/api/agent/reviews/recovery?review_id=mine`)).json();
     assert.equal(inspected.view.message, original);
     assert.match(inspected.html, /translate="no">&lt;script&gt;/); assert.doesNotMatch(inspected.html, /<script>/);
+    assert.doesNotMatch(inspected.html, /data-review-recovery-confirm/, "SUP-04 removes the extra confirmation checkbox");
     assert.match(inspected.html, /Complete tail<\/p>/u);
     const english = await (await fetch(`${item.base}/api/agent/reviews/recovery?review_id=mine`, { headers: { "accept-language": "en" } })).json();
     assert.equal(english.view.message, original);
     assert.match(english.html, /Verify the original operation/);
     assert.match(english.html, /Complete tail<\/p>/u);
-    const result = await post({ review_id: 'mine', action: 'not-happened', confirmed: true, actor_id: 'forged', reason: 'actual evidence', revision: 'host-version', observation: { matches_before: true }, document: { kind: 'git-index' } });
-    assert.equal(result.status, 200); assert.equal(resolves, 1); assert.equal(reads, 3);
+    // SUP-04: one-step not-happened without confirmed or reason succeeds, ignoring forged identity/observation fields.
+    const oneStep = await post({ review_id: 'mine', action: 'not-happened', actor_id: 'forged', revision: 'host-version', observation: { matches_before: true }, document: { kind: 'git-index' } });
+    assert.equal(oneStep.status, 200); assert.equal(resolves, 1); assert.equal(reads, 3);
+    assert.deepEqual(seenActions.at(-1), { action: 'not-happened', reason: undefined });
+    // SUP-04: undo reopens in one step.
+    const undone = await post({ review_id: 'mine', action: 'undo' });
+    assert.equal(undone.status, 200); assert.equal(undos, 1); assert.equal(reads, 4);
+    assert.deepEqual(seenActions.at(-1), { action: 'undo', reason: undefined });
     revokeWhileReading = true;
-    const refused = await post({ review_id: 'mine', action: 'not-happened', confirmed: true, reason: 'actual evidence', revision: 'host-version' });
+    const refused = await post({ review_id: 'mine', action: 'not-happened', reason: 'actual evidence', revision: 'host-version' });
     assert.equal(refused.status, 403); assert.match(await refused.text(), /original account revoked/u);
-    assert.equal(reads, 4); assert.equal(resolves, 1);
+    assert.equal(reads, 5); assert.equal(resolves, 1);
   } finally { item.server.close(); }
 });
 

@@ -46,8 +46,23 @@ test("SPC-02/03/07, ONB-22/28/30: preview, adopt, reopen and undo through the Ho
     assert.deepEqual((await user.invoke(a.library, {})).drafts, [{ title, source: draft.source }]);
     assert.deepEqual((await (await inProject(other.reference)).invoke(a.library, {})).drafts, []);
     await assert.rejects((await inProject(other.reference)).invoke(a.draftRead, { draft_id: draft.source.draft_id }), { code: "actions.missing" });
-    await assert.rejects(user.invoke(a.draftSave, { draft_id: draft.source.draft_id, expected_revision: draft.source.revision + 1, blueprint: body }), { code: "blueprints.step_conflict" });
-    const preview = () => user.invoke(a.preview, { source: draft.source, target: { kind: "current_project" }, part_ids: ["engine", "note"] });
+    await assert.rejects((await inProject(other.reference)).invoke(a.draftSave, { draft_id: draft.source.draft_id, blueprint: body }), { code: "actions.missing" });
+    // D6: local blueprint draft saves succeed last-write-wins even with a stale expected_revision and return previous for undo.
+    const edited = { ...body, title: { literal: "Weekly review (edited)" } };
+    const staleOverwrite = await user.invoke(a.draftSave, { draft_id: draft.source.draft_id, expected_revision: draft.source.revision + 9, blueprint: edited });
+    assert.equal(staleOverwrite.draft.source.revision, draft.source.revision + 1);
+    assert.deepEqual(staleOverwrite.draft.blueprint, edited);
+    assert.deepEqual(staleOverwrite.previous, draft, "overwritten draft is returned for one-click undo");
+    const restoredDraft = await user.invoke(a.draftSave, { draft_id: draft.source.draft_id, blueprint: staleOverwrite.previous!.blueprint });
+    assert.equal(restoredDraft.draft.source.revision, staleOverwrite.draft.source.revision + 1);
+    assert.deepEqual(restoredDraft.draft.blueprint, body);
+    // data-03: incomplete blueprint drafts save with non-blocking check warnings, while adoption preview still enforces validity.
+    const incompleteBody = { ...body, steps: [] } as unknown as Blueprint;
+    const savedIncomplete = await user.invoke(a.draftSave, { blueprint: incompleteBody });
+    assert.ok(savedIncomplete.warnings && savedIncomplete.warnings.length > 0, "incomplete draft returns check warnings instead of refusing save");
+    assert.deepEqual((await user.invoke(a.draftRead, { draft_id: savedIncomplete.draft.source.draft_id })).draft, savedIncomplete.draft);
+    await assert.rejects(user.invoke(a.preview, { source: savedIncomplete.draft.source, target: { kind: "current_project" }, part_ids: ["engine"] }), { code: "blueprints.part_unsupported" });
+    const preview = () => user.invoke(a.preview, { source: restoredDraft.draft.source, target: { kind: "current_project" }, part_ids: ["engine", "note"] });
     const first = await preview();
     assert.deepEqual(first.parts.map(p => p.decision), ["update", "skip"]);
     const owner = first.parts[0]!.candidates[0];

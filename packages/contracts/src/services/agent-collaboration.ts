@@ -1,25 +1,6 @@
-import type { ContractDescriptor } from "../platform/package.js";
 import type { ActionDefinition, ExactActionReference } from "../platform/actions.js";
 import type { AgentRunRef } from "./agent-host-runtime.js";
 import type { AgentStepAmendment, AgentStepBoard } from "./agent-host-session.js";
-
-/**
- * What a session waits for and how it goes on, as Molis shows it (specs/prologue-adoption §4.6.9, §4.6.10). The SDK's
- * task board owns the wait, its observations and the one continuation of the cell it hangs on; this file describes them
- * to Molis in Molis's words. Nothing here is a second record: every view is read from the board when asked.
- *
- * A wait hangs on a cell of a conversation's board: the round bound to that cell registered it (the model, with `board-wait`
- * or the `wait` / `park` shorthands), or the Host did on the person's behalf (a round queued behind another
- * conversation). Once the wait is over the step's continuation is eligible, and the session's next round, started under the
- * continuation's request key, takes it up.
- */
-export const servicesAgentCollaborationContract = {
-  contractId: "io.molis.work.service.agent-collaboration.v1",
-  kind: "service",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "specs/prologue-adoption/spec.md",
-} as const satisfies ContractDescriptor;
 
 /** What was last seen of one condition: not yet, yes (with grounds), it failed, or it could not be told. */
 export type AgentCollaborationObservation = "pending" | "satisfied" | "failed" | "unknown";

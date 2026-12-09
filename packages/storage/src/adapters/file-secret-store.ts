@@ -103,11 +103,6 @@ function withSecretsLock<T>(fn: () => T): T {
   return withFileLock(secretsLockDbPath(), fn);
 }
 
-/** Test helper: hold the secrets mutex until `fn` returns. */
-export function holdSecretsLockForTest<T>(fn: () => T): T {
-  return withSecretsLock(fn);
-}
-
 function installKeyPath(): string {
   return path.join(resolveHomeSecurityDirectory(), "secrets.key");
 }

@@ -4,7 +4,7 @@ import type { ActionCallContext, ActionDefinition, ActionExecutionContext, Actio
 import { bindActionHandler, inputSchemaFor } from "./action-input.js";
 import { ACTION_SUBJECT_SCHEMA, type ActionSubject } from "./action-subjects.js";
 import type { MaterialRef } from "./project-materials.js";
-import type { PlacementRelationDeclaration, PlacementRelationRole, PlacementRelationTarget } from "./placement-relation.js";
+import type { PlacementRelationRole, PlacementRelationTarget } from "./placement-relation.js";
 
 /**
  * How a plugin lets the system move or copy one of its objects between locations (specs/archive/work-placement §7.1).
@@ -160,9 +160,6 @@ export function isObjectCopier(action: { input_type?: string; output_type?: stri
 }
 
 export { PLACEMENT_RELATION_ROLES, type PlacementRelationDeclaration, type PlacementRelationRole, type PlacementRelationTarget } from "./placement-relation.js";
-export function isPlacementRelation(action: { placement_relation?: PlacementRelationDeclaration }, relation: string, role: PlacementRelationRole): boolean {
-  return action.placement_relation?.relation === relation && action.placement_relation.role === role;
-}
 
 /**
  * The type names of a part in the platform's shape (`definePlacementRelationAction`), so placement can tell a part it may call with that

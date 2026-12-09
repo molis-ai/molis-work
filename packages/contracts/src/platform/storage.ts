@@ -1,5 +1,4 @@
 /** Generated as the F2 contract-only workspace boundary. */
-import type { ContractDescriptor } from "./package.js";
 
 /** Ownership is independent of transport/sync state. Team scopes are reserved. */
 export interface StorageSpace {
@@ -18,14 +17,6 @@ export interface SpaceAssetRef {
   assetId: string;
   projectId?: string;
 }
-
-export const platformStorageContract = {
-  contractId: "io.molis.work.platform.storage.v1",
-  kind: "platform",
-  schemaVersion: 1,
-  maturity: "contract-only",
-  ssot: "docs/platform/STORAGE-AND-EXCHANGE.md",
-} as const satisfies ContractDescriptor;
 
 /** Existing local journal wire fields; the producing Module retains fact ownership. */
 export interface StoredModuleEvent {

@@ -7,7 +7,6 @@ import { createSqliteReplica, initializeReplica, readReplicaExtras, replicaTrans
 
 import type { SyncAggregateRecords as AggregateRecords, SyncAggregateDefinition as AggregateDefinition, SyncPortableRow as PortableRow } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
 export type { SyncPortableRow as PortableRow, SyncAggregateRecords as AggregateRecords, SyncAggregateDefinition as AggregateDefinition } from '@molis-ai/molis-work-contracts/platform/plugin-sync';
-export const AGGREGATE_REPLICA_SCHEMA_SQL='CREATE TABLE IF NOT EXISTS aggregate_editor_versions (key TEXT PRIMARY KEY, version INTEGER NOT NULL);';
 export type {AggregateReplicaContext} from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import type {AggregateReplicaContext} from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 

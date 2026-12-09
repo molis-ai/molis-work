@@ -18,7 +18,7 @@ import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import type { PagesGenerationRecord } from "@molis-ai/molis-work-plugin-pages/contract";
 import { hostCompleteText } from "@molis-ai/molis-work-app-local-host";
 import { ASSISTANT_ISLAND_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-island.js";
-import { registration as inboxRegistration } from "@molis-ai/molis-work-plugin-inbox/registration";
+import { workbench as inboxWorkbench } from "@molis-ai/molis-work-plugin-inbox/registration";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagePack } from "./fixtures/page-text.js";
@@ -137,7 +137,7 @@ test("Host uses configured model transport and never fabricates text on failure"
   await assert.rejects(failed!("input"), /模型返回 500/);
   assert.equal(hostCompleteText({ env: {} }), undefined);
   new Function("return " + ASSISTANT_ISLAND_FACTORY_SCRIPT);
-  assert.equal(typeof new Function("return (" + inboxRegistration.workbench!.clientFactory! + ")")(), "function", "the registered Inbox owner factory parses");
+  assert.equal(typeof new Function("return (" + inboxWorkbench.clientFactory! + ")")(), "function", "the registered Inbox owner factory parses");
 });
 
 test("Multi-material document retains every source and a project-scoped return link", async () => {

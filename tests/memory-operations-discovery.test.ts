@@ -79,7 +79,7 @@ test("MEM-09/MEM-18: complete Session plans beyond the first marker page are not
   }
   assert.deepEqual((await discover(service, { ...person("other-project"), project_id: "project-b" }, "project")).items, []);
   await assert.rejects(async () => service.listOperations({ ...who, person: false }, {}), { code: "memory.forbidden" });
-  await assert.rejects(async () => service.listOperations(person("unbound"), {}));
+  await assert.rejects(async () => service.listOperations(person("unbound"), {}), { code: "memory.invalid" });
 
   // Public Storage accepts a real canonical identity, with no Session plan ever recorded for this operation.
   const orphan = (await service.write(person("orphan-write"), { scope: "personal", text: "Accepted identity with no cleanup plan", kind: "preference" })).memory!;

@@ -174,7 +174,7 @@ test("ONB-22/30 OCL-12: adopting retention commits cleanup and receipt together,
   f.layer.flush();
   const write = { key: RETENTION_KEY, layer: "personal" as const, expected_revision: initial.revision, request_id: "scene-retention", change: { set: "30" } };
   f.db().exec("CREATE TRIGGER refuse_retention_receipt BEFORE INSERT ON writer_state WHEN NEW.key LIKE 'settings.receipt:%' BEGIN SELECT RAISE(ABORT,'simulated storage failure'); END");
-  await assert.rejects(user().invoke(retentionActions.write, write));
+  await assert.rejects(user().invoke(retentionActions.write, write), { code: "ERR_SQLITE_ERROR", errcode: 1811 });
   assert.deepEqual(await read(), initial);
   assert.ok(readRecords(f.db()).some(r => r.fact === "notes.older"), "cleanup rolled back with the unsuccessful receipt");
   f.db().exec("DROP TRIGGER refuse_retention_receipt");

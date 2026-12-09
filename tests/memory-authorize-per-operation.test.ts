@@ -89,7 +89,7 @@ test("MEM-38 BL-1072 a forgetting accepted but not yet tombstoned closes the spa
 test("MEM-38 BL-1072 a forgetting accepted after the policy has answered fails the recheck before return: no old text is delivered", async t => {
   const f = await fixture(t);
   f.reset(); f.afterAnswer(() => f.accept(f.written[1]!, "forget-after-answer"));
-  await assert.rejects(f.bound.recall({ scope: "project", owner: "a", text: "amber" }));
+  await assert.rejects(f.bound.recall({ scope: "project", owner: "a", text: "amber" }), { code: "MEMORY_SCOPE_DENIED" });
   assert.equal(f.asked.length, 1, "refused by the recheck of that one answer, not by asking again entry by entry");
 });
 

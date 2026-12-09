@@ -150,6 +150,7 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     const readSelections = `[localStorage.getItem(${JSON.stringify(shellKey)}), sessionStorage.getItem(${JSON.stringify(frameKey)})]`;
     await page.evaluate(`(async()=>{
       localStorage.setItem('molis-work-plugin-records:board', JSON.stringify({secret:'account-A-only'}));
+      localStorage.setItem(JSON.stringify(['molis-work-events', 'session-a', '/api/events']), 'epoch-a:7');
       sessionStorage.setItem('molis-review-feedback:/api/agent/reviews:synthetic', 'account-A-feedback');
       localStorage.setItem(${JSON.stringify(shellKey)}, 'shell selection');
       sessionStorage.setItem(${JSON.stringify(frameKey)}, 'frame selection');
@@ -161,6 +162,10 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
       const cache=await caches.open('molis-plugin-page:synthetic-account-A:drafts');
       await cache.put('/.molis-draft/synthetic',new Response('account-A-draft'));
       await caches.open('unrelated-test-cache');
+      const openDb=(name)=>new Promise((res,rej)=>{const req=indexedDB.open(name,1);req.onsuccess=()=>{req.result.close();res();};req.onerror=()=>rej(req.error);});
+      await openDb('molis-onboarding-uploads');
+      await openDb('molis-account-cache:another-lease:molis-onboarding-uploads');
+      await openDb('unrelated-test-idb');
     })()`);
     // The fact is also recorded outside the document, so successful logout navigation cannot erase the assertion.
     let saved=false,arrived=false;
@@ -194,15 +199,21 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     await second.wait("Boolean(document.querySelector('.account-dialog input[name=address]'))");
     assert.equal(await page.evaluate('location.href'),await second.evaluate('location.href'),'both tabs resume the same anonymous login instead of competing for its cookie');
     await page.wait("Boolean(document.querySelector('.account-dialog input[name=address]'))");
-    const retained=await page.evaluate<{local:string|null;session:string|null;caches:string[];unrelated:string|null;other:string|null;accountKeys:string[]}>(`(async()=>({
+    const retained=await page.evaluate<{local:string|null;sseCursor:string|null;session:string|null;caches:string[];idbs:string[];unrelated:string|null;other:string|null;accountKeys:string[]}>(`(async()=>({
       local:localStorage.getItem('molis-work-plugin-records:board'),
+      sseCursor:localStorage.getItem(JSON.stringify(['molis-work-events', 'session-a', '/api/events'])),
       session:sessionStorage.getItem('molis-review-feedback:/api/agent/reviews:synthetic'),
-      other:localStorage.getItem(${JSON.stringify(otherShellKey)}),accountKeys:[...Object.keys(localStorage),...Object.keys(sessionStorage)].filter(key=>key.startsWith('molis-account-cache:')&&!key.startsWith('molis-account-cache:another-lease:')),caches:await caches.keys(),unrelated:localStorage.getItem('unrelated-test-data')
+      other:localStorage.getItem(${JSON.stringify(otherShellKey)}),accountKeys:[...Object.keys(localStorage),...Object.keys(sessionStorage)].filter(key=>key.startsWith('molis-account-cache:')&&!key.startsWith('molis-account-cache:another-lease:')),caches:await caches.keys(),idbs:(await indexedDB.databases()).map(db=>db.name||''),unrelated:localStorage.getItem('unrelated-test-data')
     }))()`);
     assert.deepEqual(retained.accountKeys,[],'physical account cache must be deleted, not only hidden');
     assert.ok(!retained.caches.some(name=>name.startsWith('molis-account-cache:')&&!name.startsWith('molis-account-cache:another-lease:')),'physical draft cache must be deleted');
     assert.equal(retained.local,null,'old account record cache must be removed on logout');
+    assert.equal(retained.sseCursor,null,'ui-02: old account SSE cursor must be removed on logout');
     assert.equal(retained.session,null,'old account feedback must be removed on logout');
+    assert.ok(!retained.idbs.some(name=>name.startsWith('molis-account-cache:')&&!name.startsWith('molis-account-cache:another-lease:')),'ui-02: old account onboarding IndexedDB must be deleted on logout');
+    assert.ok(!retained.idbs.includes('molis-onboarding-uploads'),'ui-02: unpartitioned onboarding IndexedDB must never be created');
+    assert.ok(retained.idbs.includes('molis-account-cache:another-lease:molis-onboarding-uploads'),'ui-02: other account onboarding IndexedDB stays intact');
+    assert.ok(retained.idbs.includes('unrelated-test-idb'),'ui-02: unrelated IndexedDB stays intact');
     assert.deepEqual(await page.evaluate(readSelections), [null, null], 'logout clears both plugin selections');
     assert.equal(await page.evaluate(`localStorage.getItem('molis-work:theme')`), 'dark', 'the device keeps its appearance');
     assert.ok(!retained.caches.includes('molis-plugin-page:synthetic-account-A:drafts'),'old account draft cache must be removed');

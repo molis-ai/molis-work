@@ -6,7 +6,8 @@ import { surfaceTextState } from "./surface-text.js";
 import { installLanguageAssets } from "./language-asset.js";
 import { nativeLanguagePublisher } from "./native-language.js";
 import { pageConfirm } from "./page-dialog.js";
-import { declaredUnsaved, editedInputs, watchTypedInputs } from "@molis-ai/molis-work-design-system/unsaved-inputs";
+import { watchTypedInputs } from "@molis-ai/molis-work-design-system/unsaved-inputs";
+import { confirmUnsavedLeave } from "./unsaved-leave.js";
 import { RELOAD_IN_PLACE_KEY } from "../reload-in-place.js";
 import type {} from "./plugin-frame/types.js";
 
@@ -138,9 +139,12 @@ function documentLanguage(initial: LanguageAsset) {
     if (transition?.preparing) return false;
     const focus = document.activeElement;
     // Panes and plugin frames save their drafts and report what they would lose; none of them is asked about an account.
-    const edited = transition ? await transition.prepare("reload") : false;
-    const go = !(edited || editedInputs(document) || declaredUnsaved(document))
-      || (ask && await pageConfirm({ title: t.text("workbench.language.reload-unsaved") }));
+    const go = await confirmUnsavedLeave({
+      transition,
+      purpose: "reload",
+      ask,
+      prompt: () => ({ title: t.text("workbench.language.reload-unsaved") }),
+    });
     transition?.resume();
     // Draft preparation made the original control inert while the dialog was open.
     if (!go && ask && transition && focus instanceof HTMLElement && focus.isConnected) focus.focus({ preventScroll: true });

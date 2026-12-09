@@ -20,7 +20,7 @@ export interface CreatePluginProjectInput {
 
 /**
  * C-05: the locale copy of `--name` only, because locale words go straight into HTML and may not hold `<>&"'` (`ui.locale_markup`, `P2-10`).
- * The manifest and README keep the name exactly as given (决定 90).
+ * The manifest and README keep the name exactly as given (决定 91).
  */
 function localeCopyOfName(value: string): string {
   return value.replaceAll("&", " and ").replaceAll("<", "(").replaceAll(">", ")").replaceAll('"', "").replaceAll("'", "").trim() || "Local Plugin Sample";

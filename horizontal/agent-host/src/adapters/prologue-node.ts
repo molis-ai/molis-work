@@ -241,7 +241,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     holdDirectory: options.checks?.holdWorkspaceDirectory,
     resolveConnection: options.resolveMcpConnection, saveConnection: options.saveMcpConnection,
     subscribeConnections: options.subscribeMcpConnections,
-    credentialRefFor: (ref) => credentials.prologueRefFor(ref),
+    credentialRefFor: (ref) => credentials.mcpRefFor(ref),
   });
   const closeMcp = onFailureClose(() => mcpLibrary.dispose());
   const surfaces = () => surfaceHost;

@@ -23,6 +23,8 @@ import type { PrologueWorkDelegation } from "./prologue-delegations.js";
  * options, what the rounds keep beside the SDK in memory, and the few helpers every part uses.
  */
 
+export type CredentialChannel = "model" | "mcp";
+
 export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   /**
    * The Host's one unified permission service (batch 113 P3b): work delegations converge onto it (`check` / `recordActionGrant` / `revocationSignal`)
@@ -76,13 +78,10 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   /**
    * Turns a Molis Work credential reference into the actual key.
    *
-   * The two systems keep separate credential stores, so a reference minted by
-   * Molis Work means nothing to Prologue. The key crosses here, once per
-   * reference, and is handed straight to Prologue's own store in exchange for a
-   * reference it can resolve. Without this, a Run reaches the provider with a
-   * reference that resolves to nothing.
+   * Work uses its original reference to look up the current key for the calling
+   * channel. Prologue receives a separate handle for each channel and reference.
    */
-  resolveCredential?: (credentialRef: string) => string | null | Promise<string | null>;
+  resolveCredential?: (credentialRef: string, channel: CredentialChannel) => string | null | Promise<string | null>;
   resolveMcpConnection?: (connectionId: string, endpoint: string) => HostMcpConnection | Promise<HostMcpConnection>;
   saveMcpConnection?: SaveMcpConnection;
   subscribeMcpConnections?: (listener: (connectionId: string) => void) => () => void;

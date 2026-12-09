@@ -42,7 +42,7 @@ for (const mode of ["stop", "revoke", "restart", "caller-revoke"] as const) {
     const pending = f.client.invoke({ ...f.caller, on_progress: event => { if (event.text_delta) seen.push(event.text_delta); },
       assert_authority_current: () => { if (!allowed) throw new Error("caller revoked"); },
     }, lingguangActions.message, { id: conversation.id, body: "取消的提问" });
-    const refused = assert.rejects(pending);
+    const refused = assert.rejects(pending, mode === "caller-revoke" ? { message: "caller revoked" } : { code: "extension_host.plugin_stopped" });
     try {
       await entered.promise;
       const platform = await f.host.withProject(f.project.reference, runtime => runningPluginPlatform(runtime.store, f.project.project_id, "1664eed4-14e6-4a1d-816d-0583cff24bab"));
@@ -52,7 +52,7 @@ for (const mode of ["stop", "revoke", "restart", "caller-revoke"] as const) {
       else if (mode === "revoke") platform.supervisor.revoke(plugin);
       else if (mode === "restart") assert.equal((await platform.supervisor.restart(plugin)).status, "running");
       else allowed = false;
-      assert.throws(() => progress!({ type: "text-delta", text: "迟到的文字" }));
+      assert.throws(() => progress!({ type: "text-delta", text: "迟到的文字" }), mode === "caller-revoke" ? { message: "caller revoked" } : { code: "actions.plugin_unavailable" });
       release.resolve(); await refused;
       assert.deepEqual(seen, ["预览"]);
       const reopened = openLingguangStore(f.home, f.project.project_id);
@@ -90,7 +90,7 @@ test("RAC-34 Lingguang HTTP disconnect cancels model preview and saves no partia
     await entered.promise;
     const closed = assert.rejects(response.text(), { name: "AbortError" });
     abort.abort(); await closed; await cancelled.promise;
-    assert.throws(() => progress!({ type: "text-delta", text: "取消后的文字" }));
+    assert.throws(() => progress!({ type: "text-delta", text: "取消后的文字" }), { code: "actions.cancelled" });
     release.resolve();
     const recovered = await f.bound.invoke(lingguangActions.message, { id: conversation.id, body: "重新提问" });
     assert.deepEqual(recovered.messages.map(row => [row.role, row.body]), [["user", "重新提问"], ["assistant", "完整回复"]]);
@@ -124,7 +124,7 @@ for (const invalidation of ["disconnect", "stop", "revoke", "upgrade"] as const)
       const platform = await host.withProject(current.reference, runtime => runningPluginPlatform(runtime.store, current.project_id, probe.id));
       assert.ok(platform);
       const text = response.text();
-      const closed = invalidation === "disconnect" ? assert.rejects(text) : text;
+      const closed = invalidation === "disconnect" ? assert.rejects(text, { name: "AbortError" }) : text;
       if (invalidation === "disconnect") abort.abort();
       else if (invalidation === "stop") await platform.runtime.stop(probe.contexts.at(-1)!.install_id);
       else if (invalidation === "upgrade") await platform.runtime.upgrade({ install_id: probe.contexts.at(-1)!.install_id, definition: upgraded });
@@ -342,10 +342,10 @@ test("S-18 RAC-52 RAC-54 project revokes accepted work before awaiting stop and 
   probe.lifecycle.stop = async () => { stopEntered.resolve(); await heldStop.promise; };
   try {
     assert.equal((await f.request(path, { method: "POST", body: { id: "held" } })).status, 200); await entered.promise;
-    const rejected = assert.rejects(probe.handles[0]!.result);
+    const rejected = assert.rejects(probe.handles[0]!.result, { code: "actions.plugin_unavailable" });
     const stop = platform.runtime.stop(installId); await stopEntered.promise;
     assert.equal(probe.controls[0]!.signal!.aborted, true); await rejected;
-    await assert.rejects(probe.controls[0]!.beforeEffect());
+    await assert.rejects(probe.controls[0]!.beforeEffect(), { code: "actions.plugin_unavailable" });
     heldStop.resolve(); await stop;
     platform.runtime.grant(installId, probe.permissions.filter(permission => !permission.endsWith(":write")));
     await platform.supervisor.restart(probe.id);

@@ -111,8 +111,8 @@ test("intake rejects false image types, path escapes, symlinks and the runtime's
   await writeFile(join(f.root, "fake.png"), "not an image"); await writeFile(join(f.home, "outside.png"), png);
   await symlink(join(f.home, "outside.png"), join(f.root, "escape.png"));
   const tooLarge = Buffer.alloc(32 * 1024 * 1024 + 1); png.copy(tooLarge); await writeFile(join(f.root, "large.png"), tooLarge);
-  for (const relative_path of ["fake.png", "../outside.png", "escape.png", "large.png"]) {
-    await assert.rejects(f.adapter.inference.completeTextResult(f.input({ images: [{ root_path: f.root, relative_path: "one.png" }, { root_path: f.root, relative_path }] })));
+  for (const [relative_path, code] of [["fake.png", "agent.inference.image_format"], ["../outside.png", "ROOT_PATH_DENIED"], ["escape.png", "ROOT_PATH_DENIED"], ["large.png", "agent.inference.image_limit"]]) {
+    await assert.rejects(f.adapter.inference.completeTextResult(f.input({ images: [{ root_path: f.root, relative_path: "one.png" }, { root_path: f.root, relative_path }] })), { code });
     assert.deepEqual(await f.staged(), []); assert.equal(f.requests.length, 0);
   }
   // No count of the Host's own: fifty-one pictures go out in one request.

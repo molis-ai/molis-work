@@ -242,7 +242,7 @@ for (const invalidation of ["cancel", "stop", "revoke", "upgrade"] as const) {
       } finally { over.resolve(); }
     };
     const pending = client.invoke({ ...as(probe.permissions), signal: abort.signal }, probe.read, {});
-    const refused = assert.rejects(pending);
+    const refused = assert.rejects(pending, invalidation === "cancel" ? { name: "AbortError" } : { code: "actions.forbidden" });
     let replacement = probe;
     try {
       await Promise.race([entered.promise, pending]);

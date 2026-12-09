@@ -222,14 +222,14 @@ test(`bound single remove resumes ${failure} after reopening without forgotten r
     if (failure === "ledger-closed-before-response" && args[0].kind === "removed" && fault) { fault = false; throw new Error("committed ledger response lost"); }
   });
   const service = new MemoryService({ ledger: f.ledger(), backend });
-  await assert.rejects(service.change(who, request)); assert.equal(fault, false);
+  await assert.rejects(service.change(who, request), failure === "accepted-before-sdk-cleanup" ? { code: "memory.unavailable" } : { message: "committed ledger response lost" }); assert.equal(fault, false);
   assert.equal(f.ledger().forgetting.read().decisions.length, 1); assert.deepEqual(f.ledger().revisions(saved.memory_id), []);
   await f.close(); const reopened = await f.open();
   const result = await reopened.change(who, request); assert.equal(result.memory, null);
   assert.equal((await f.raw(who).list("project", "project-a")).some(one => one.memory_id === saved.memory_id), false);
   assert.equal(f.ledger().changesOf(saved.memory_id).filter(one => one.kind === "removed").length, 1);
   assert.deepEqual((await reopened.change(who, request)), result);
-  await assert.rejects(reopened.change({ ...who, memory_session: { ...who.memory_session!, target: { ...who.memory_session!.target, id: "other-business" } } }, request));
+  await assert.rejects(reopened.change({ ...who, memory_session: { ...who.memory_session!, target: { ...who.memory_session!.target, id: "other-business" } } }, request), { code: "memory.conflict" });
 });
 
 test("accepted bound removal is discoverable on its bound page and the reopened Home can globally continue only its explicit original request", { timeout: 60_000 }, async t => {
@@ -280,7 +280,7 @@ test("accepted bound removal is discoverable on its bound page and the reopened 
   assert.equal((await read<{ items: unknown[] }>(prefix + "/api/memory/operations?scope=project")).items.length, 0);
   assert.deepEqual((await web.post<{ memory: unknown }>(prefix + base + "/change", body)).memory, null);
   const { expected_version: _version, ...missing } = body;
-  await assert.rejects(web.post(prefix + "/api/memory/change", missing));
+  await assert.rejects(web.post(prefix + "/api/memory/change", missing), { code: "memory.conflict" });
   } finally { await close(); }
 });
 

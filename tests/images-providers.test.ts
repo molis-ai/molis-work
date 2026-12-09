@@ -48,8 +48,8 @@ test("images: only HTTPS endpoints are accepted, with no credentials or secret-b
   const { connection } = await save("https://example.com/v1/");
   assert.equal(connection.base_url, "https://example.com/v1");
   const before = await client.invoke(actions.connections, {});
-  for (const url of ["http://localhost:8787/v1", "http://127.0.0.1:8787/v1", "http://[::1]:8787/v1", "http://example.com/v1", "https://user:pass@example.com/v1", "https://example.com?key=secret", "https://example.com/#fragment", "file:///tmp/image.png"]) {
-    await assert.rejects(save(url));
+  for (const [url, code] of [["http://localhost:8787/v1", "images.invalid_url"], ["http://127.0.0.1:8787/v1", "images.invalid_url"], ["http://[::1]:8787/v1", "images.invalid_url"], ["http://example.com/v1", "images.invalid_url"], ["https://user:pass@example.com/v1", "images.invalid_url"], ["https://example.com?key=secret", "images.invalid"], ["https://example.com/#fragment", "images.invalid"], ["file:///tmp/image.png", "images.invalid_url"]]) {
+    await assert.rejects(save(url), { code });
   }
   assert.deepEqual(await client.invoke(actions.connections, {}), before);
 });

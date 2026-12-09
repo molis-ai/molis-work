@@ -193,7 +193,7 @@ test('Host discovery and invocation keep the installed identity across an upgrad
     assert.equal((await client.discover(caller)).some(view => view.capability_id.startsWith('installedfixture.')), false);
     await installed.lifecycle('enable', next);
     dispose();
-    await assert.rejects(client.invoke(caller, action('lookup'), null));
+    await assert.rejects(client.invoke(caller, action('lookup'), null), { code: "actions.dependency_missing" });
     assert.equal(await client.invoke(caller, action('read'), null), 'looked up', 'missing dependency cannot change committed local data');
   } finally { dispose(); await host.close(); await rm(home, { recursive: true, force: true }); }
 });
@@ -417,7 +417,7 @@ test('UPP-21 S-partition-isolation an installed package follows the membership r
   try {
     assert.deepEqual(listed(await control(host)), [], 'membership cannot be read: the package is not listed here');
     assert.equal(await generated(host), 0, 'and none of its actions is offered');
-    await assert.rejects(host.actionClient(fixture.ref).invoke(here, read, null));
+    await assert.rejects(host.actionClient(fixture.ref).invoke(here, read, null), { code: "actions.missing" });
     host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
     assert.ok(await generated(host) > 0, 'the next request after binding reads the catalog and offers the member\'s actions');
     assert.deepEqual(listed(await control(host)), ['running'], 'a bound catalog lists the member and starts it');
@@ -428,7 +428,7 @@ test('UPP-21 S-partition-isolation an installed package follows the membership r
     host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
     assert.deepEqual(listed(await control(host)), [], 'unknown membership lists nothing of it');
     assert.equal(await generated(host), 0);
-    await assert.rejects(host.actionClient(fixture.ref).invoke(here, read, null));
+    await assert.rejects(host.actionClient(fixture.ref).invoke(here, read, null), { code: "actions.missing" });
     host.configurePersonalPlanning(home, withMolisWorkProjectCatalog);
     assert.equal(await generated(host), 0, 'the next request after binding reads the 「停用」: nothing of it is offered');
     assert.deepEqual(listed(await control(host)), ['disabled'], 'the bound catalog reads the 「停用」 and keeps it off');
@@ -910,7 +910,7 @@ for (const choice of ['catalog-failure', 'disable', 'disable-enable'] as const)
     const pluginId = fixture.release.pluginId, v2 = fixture.next(2);
     try {
       armed = armedOnce = true; const pending = installed.lifecycle('upgrade', v2, { consent: true });
-      const rejected = assert.rejects(pending);
+      const rejected = assert.rejects(pending, choice === 'catalog-failure' ? { message: 'controlled catalog failure' } : { code: 'actions.execution_failed' });
       await entered.promise;
       let enabling: Promise<void> | undefined;
       if (choice !== 'catalog-failure') await installed.lifecycle('disable', v2);

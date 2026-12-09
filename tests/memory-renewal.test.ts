@@ -79,11 +79,11 @@ test("SDK commit with ledger failure repairs once after restart; a later edit or
   const later = await service.change(caller("later"), { action: "update", memory_id: f.saved.memory_id,
     expected_version: replay.memory!.version, text: "The person's later decision" });
   const history = f.ledger().revisions(f.saved.memory_id);
-  await assert.rejects(service.change(who, request));
+  await assert.rejects(service.change(who, request), { code: "agent.memory_conflict" });
   assert.deepEqual(f.ledger().revisions(f.saved.memory_id), history);
   assert.equal((await f.raw().list("project", "project-a"))[0]!.text, later.memory!.text);
   await service.change(caller("delete"), { action: "remove", memory_id: f.saved.memory_id, expected_version: later.memory!.version });
-  await f.close(); const final = await f.open(); await assert.rejects(final.change(who, request));
+  await f.close(); const final = await f.open(); await assert.rejects(final.change(who, request), { code: "memory.not_found" });
   assert.deepEqual(await f.raw().list("project", "project-a"), []); assert.deepEqual(f.ledger().revisions(f.saved.memory_id), []);
 });
 
@@ -91,11 +91,11 @@ test("an unrecorded renewal followed by a human edit cannot backfill that later 
   const f = await fixture(t); f.advance();
   const request = renewal(f.saved.memory_id, f.saved.version), who = caller("unrecorded");
   const fail = t.mock.method(f.ledger(), "addRevision", () => { throw new Error("ledger interrupted"); });
-  await assert.rejects(f.service.change(who, request)); fail.mock.restore();
+  await assert.rejects(f.service.change(who, request), { message: "ledger interrupted" }); fail.mock.restore();
   const committed = (await f.raw().list("project", "project-a"))[0]!;
   const later = await f.service.change(caller("later"), { action: "update", memory_id: committed.memory_id,
     expected_version: committed.version, text: "A later body must not enter the earlier revision" });
-  await f.close(); const service = await f.open(); await assert.rejects(service.change(who, request));
+  await f.close(); const service = await f.open(); await assert.rejects(service.change(who, request), { code: "agent.memory_conflict" });
   assert.deepEqual(f.ledger().revisions(f.saved.memory_id).map(row => row.version), [f.saved.version, later.memory!.version]);
   assert.equal((await f.raw().list("project", "project-a"))[0]!.text, later.memory!.text);
 });
@@ -113,7 +113,7 @@ test("same-version competitors permit one renewal, and the whole operation fixes
     const competitor = await f.service.change(caller("competitor"), renewal(f.saved.memory_id, f.saved.version, START + 3 * DAY));
     assert.equal(competitor.memory!.version, f.saved.version + 1);
   } finally { release.resolve(); }
-  await assert.rejects(pending);
+  await assert.rejects(pending, { code: "agent.memory_conflict" });
   const current = (await f.raw().list("project", "project-a"))[0]!;
   assert.equal(current.meta.expires_at_ms, START + 3 * DAY); assert.equal(current.version, f.saved.version + 1);
   assert.equal(f.ledger().revisions(f.saved.memory_id).length, 2);
@@ -122,20 +122,20 @@ test("same-version competitors permit one renewal, and the whole operation fixes
 // MEM-29: a reader or non-person caller cannot move a shared deadline; an expired decision is not renewed by a retry.
 test("renewal rejects malformed, implicit, mixed, foreign, non-person and expired retry decisions without rewriting facts", async t => {
   const f = await fixture(t), request = renewal(f.saved.memory_id, f.saved.version);
-  await assert.rejects(f.service.change(caller("not-expired"), request));
+  await assert.rejects(f.service.change(caller("not-expired"), request), { code: "MEMORY_SCOPE_DENIED" });
   const timeless = (await f.service.write(caller("timeless"), { scope: "project", text: "A distinct timeless memory" })).memory!;
-  f.advance(); await assert.rejects(f.service.change(caller("no-expiry"), renewal(timeless.memory_id, timeless.version)));
+  f.advance(); await assert.rejects(f.service.change(caller("no-expiry"), renewal(timeless.memory_id, timeless.version)), { code: "MEMORY_SCOPE_DENIED" });
   const before = await f.raw().list("project", "project-a"), history = f.ledger().revisions(f.saved.memory_id);
   for (const invalid of [ { expires_at: undefined }, { expires_at: null }, { expires_at: "tomorrow" }, { expires_at: "2026-12-01T12:00:00" },
     { expires_at: "2026-02-30T12:00:00.000Z" }, { expires_at: new Date(START).toISOString() },
     { text: "Mixed edit" }, { kind: "fact" as const }, { classification: { scenes: ["common"], lifecycle: "long-term" } },
     { applies: {} }, { version: 1 }, { to: "personal" as const } ])
     await assert.rejects(f.service.change(caller(crypto.randomUUID()), { ...request, ...invalid } as MemoryChangeRequest), { code: "memory.invalid" });
-  await assert.rejects(f.service.change(caller("agent", { person: false, consumer: "agent" }), request));
-  await assert.rejects(f.service.change(caller("foreign", { project_id: "project-b" }), request));
+  await assert.rejects(f.service.change(caller("agent", { person: false, consumer: "agent" }), request), { code: "memory.forbidden" });
+  await assert.rejects(f.service.change(caller("foreign", { project_id: "project-b" }), request), { code: "memory.not_found" });
   assert.deepEqual(await f.raw().list("project", "project-a"), before); assert.deepEqual(f.ledger().revisions(f.saved.memory_id), history);
   const renewed = await f.service.change(caller("valid"), request); f.advance(START + 2 * DAY);
-  await assert.rejects(f.service.change(caller("valid"), request));
+  await assert.rejects(f.service.change(caller("valid"), request), { code: "memory.invalid" });
   assert.equal((await f.raw().list("project", "project-a")).find(one => one.memory_id === f.saved.memory_id)!.version, renewed.memory!.version);
 });
 
@@ -150,7 +150,7 @@ for (const failure of ["cancel", "revoke", "expiry"] as const) test(`renewal wai
       if (failure === "expiry") f.advance(START + 2 * DAY);
       return bound.renew(input);
     } })) });
-  await assert.rejects(service.change(caller("waiting", { signal: controller.signal }), request));
+  await assert.rejects(service.change(caller("waiting", { signal: controller.signal }), request), { code: failure === "cancel" ? "CANCELLED" : "MEMORY_SCOPE_DENIED" });
   assert.deepEqual((await f.raw().list("project", "project-a"))[0], before); assert.equal(f.ledger().revisions(before.memory_id).length, 1);
 });
 
@@ -199,7 +199,7 @@ test("renewal preserves unknown source facts and makes the original automatic un
   f.advance(); const result = await f.service.change(caller("renew-unknown"), renewal(entry.memory_id, entry.version));
   assert.equal(result.memory!.basis, null); assert.equal(result.memory!.approved_by, null);
   assert.deepEqual(result.memory!.evidence, [{ kind: "unknown-old-kind", ref: "original-reference", at: null }]);
-  assert.equal(f.ledger().change("old-auto")!.undoable, false); await assert.rejects(f.service.undo(caller("undo"), "old-auto"));
+  assert.equal(f.ledger().change("old-auto")!.undoable, false); await assert.rejects(f.service.undo(caller("undo"), "old-auto"), { code: "memory.invalid" });
   const canonical = (await raw.list("project", "project-a")).find(one => one.memory_id === entry.memory_id)!;
   assert.deepEqual(canonical.meta, { ...entry.meta, expires_at_ms: START + DAY });
 });
@@ -215,7 +215,7 @@ test("App renewal refuses Session memory even when its original Session is activ
   f.advance(); const request = renewal(entry.memory_id, entry.version);
   // The App's own management entry carries no Session management binding, so the Session guard refuses before renewal is considered.
   await assert.rejects(f.service.change(who, request), { code: "memory.forbidden", message: /只能在原业务会话中管理/ });
-  await assert.rejects(f.service.change(caller("no-session"), request));
+  await assert.rejects(f.service.change(caller("no-session"), request), { code: "memory.forbidden" });
   assert.deepEqual((await f.raw(who).list("personal", who.actor_id))[0], entry);
   assert.deepEqual(f.ledger().revisions(entry.memory_id), []);
 });
@@ -225,7 +225,7 @@ test("candidate identity cannot be renewed as a formal entry", async t => {
   const f = await fixture(t);
   const candidate = await f.service.propose(caller("candidate"), { scope: "project", text: "Candidate remains waiting for a separate decision",
     kind: "fact", basis: "inferred", why: "A proposal only", from: "work" });
-  await assert.rejects(f.service.change(caller("candidate-renew"), renewal(candidate.candidate_id, candidate.version)));
+  await assert.rejects(f.service.change(caller("candidate-renew"), renewal(candidate.candidate_id, candidate.version)), { code: "memory.not_found" });
   assert.equal((await f.service.candidates(caller("candidates")))[0]!.version, candidate.version);
   assert.equal((await f.raw().list("project", "project-a")).length, 1);
 });

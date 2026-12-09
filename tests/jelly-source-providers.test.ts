@@ -28,19 +28,19 @@ test("public source classifier uses exact domains and note paths without executi
 test("safe reader rejects credentialed, private, mapped IPv6 and reserved destinations before a network request", async () => {
   for (const ip of ["127.0.0.1", "10.0.0.1", "169.254.169.254", "172.16.0.1", "192.168.1.1", "100.64.0.1", "198.18.0.1", "192.0.2.1", "203.0.113.1", "::1", "::ffff:127.0.0.1", "2001:db8::1", "2002:7f00:1::"]) assert.equal(isMaterialPublicAddress(ip), false, ip);
   assert.equal(isMaterialPublicAddress("8.8.8.8"), true); assert.equal(isMaterialPublicAddress("2606:4700:4700::1111"), true);
-  for (const url of ["file:///tmp/a", "https://user:secret@example.com", "http://127.0.0.1", "http://localhost", "http://host.local", "https://[::1]"]) assert.throws(() => validateMaterialPublicURL(url));
+  for (const [url, code] of [["file:///tmp/a", "material.source.invalid_url"], ["https://user:secret@example.com", "material.source.invalid_url"], ["http://127.0.0.1", "material.source.private_address"], ["http://localhost", "material.source.private_address"], ["http://host.local", "material.source.private_address"], ["https://[::1]", "material.source.private_address"]]) assert.throws(() => validateMaterialPublicURL(url!), { code }, url);
   // A refusal of the source reader is an ActionError under the platform's material name; the kind gives its status (a bad address is the caller's mistake, 400).
   for (const [url, code] of [["file:///tmp/a", "material.source.invalid_url"], ["http://localhost", "material.source.private_address"]] as const) {
     assert.throws(() => validateMaterialPublicURL(url), (error: unknown) => error instanceof ActionError && error.code === code && actionHttpStatus(error) === 400, url);
   }
-  await assert.rejects(fetchMaterialPublicBytes("http://169.254.169.254/latest/meta-data"));
+  await assert.rejects(fetchMaterialPublicBytes("http://169.254.169.254/latest/meta-data"), { code: "material.source.private_address" });
 });
 test("known proxy synthetic answers resolve through system DNS while private and mixed answers stay blocked", async () => {
   const publicAddress = { address: "8.8.8.8", family: 4 }; let calls = 0;
   const lookupRecords = async (hostname: string) => { assert.equal(hostname, "public.example"); calls++; return [publicAddress]; };
   assert.deepEqual(await resolveMaterialPublicAddresses("public.example", undefined, { lookup: async () => [{ address: "198.18.0.58", family: 4 }, { address: "fdfe:dcba:9876::3d", family: 6 }], lookupRecords }), [publicAddress]);
   assert.equal(calls, 1);
-  for (const values of [["127.0.0.1"], ["10.0.0.1"], ["fdfe:1234::1"], ["198.18.0.58", "10.0.0.1"], ["198.18.0.58", "8.8.8.8"]]) await assert.rejects(resolveMaterialPublicAddresses("public.example", undefined, { lookup: async () => values.map(address => ({ address, family: address.includes(":") ? 6 : 4 })), lookupRecords }));
+  for (const values of [["127.0.0.1"], ["10.0.0.1"], ["fdfe:1234::1"], ["198.18.0.58", "10.0.0.1"], ["198.18.0.58", "8.8.8.8"]]) await assert.rejects(resolveMaterialPublicAddresses("public.example", undefined, { lookup: async () => values.map(address => ({ address, family: address.includes(":") ? 6 : 4 })), lookupRecords }), { code: "material.source.private_address" });
   assert.equal(calls, 1);
   await assert.rejects(resolveMaterialPublicAddresses("public.example", undefined, { lookup: async () => [{ address: "198.19.0.58", family: 4 }], lookupRecords: async () => [{ address: "10.0.0.1", family: 4 }] }), /内网地址/);
   await assert.rejects(resolveMaterialPublicAddresses("public.example", undefined, { lookup: async () => [{ address: "198.19.0.58", family: 4 }], lookupRecords: async () => [] }), /内网地址/);
@@ -147,7 +147,7 @@ test("generic public articles retain readable body while omitting executable/pag
 });
 test("cancelled source never starts fetching", async () => {
   const controller = new AbortController(); controller.abort(); let calls = 0;
-  await assert.rejects(readMaterialSource("https://example.com", { signal: controller.signal, async fetch() { calls++; throw new Error("should not fetch"); } })); assert.equal(calls, 0);
+  await assert.rejects(readMaterialSource("https://example.com", { signal: controller.signal, async fetch() { calls++; throw new Error("should not fetch"); } }), { code: "material.source.cancelled" }); assert.equal(calls, 0);
 });
 
 test("RAC-27 source authority is checked before the first fetch, every later fetch and system DNS fallback", async () => {

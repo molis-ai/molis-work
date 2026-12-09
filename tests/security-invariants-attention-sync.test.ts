@@ -33,9 +33,9 @@ test('S-132 PCSYNC-14/22 Inbox dispositions restore handling without invoking su
  const mutation=a.replica.next()!;assert.ok(mutation);b.replica.receive({...mutation,revision:1});
  const value=b.owner.get('project', FEED_PLUGIN_ID, 'entry');assert.equal(value?.status,'done');assert.equal(value?.seen_incarnation,'inc-1');assert.equal(value?.content_digest,DIGEST);assert.equal(b.replica.next(),null,'remote restore is not a local modification');
  const before=b.owner.list('project');
- let revision=1;for(const change of [(r:Record<string,unknown>)=>{r.project_id='other';},(r:Record<string,unknown>)=>{r.status='running';},(r:Record<string,unknown>)=>{r.seen_revision=0;},(r:Record<string,unknown>)=>{r.content_digest='not-hex';}]){
+ let revision=1;for(const [change,code] of [[(r:Record<string,unknown>)=>{r.project_id='other';},'storage.replica_scope_mismatch'],[(r:Record<string,unknown>)=>{r.status='running';},'attention.invalid_reference'],[(r:Record<string,unknown>)=>{r.seen_revision=0;},'attention.invalid_reference'],[(r:Record<string,unknown>)=>{r.content_digest='not-hex';},'attention.invalid_reference']] as const){
   const wire=structuredClone(mutation.value) as {facts:{attention_content:{attention_dispositions:Record<string,unknown>[]}}};change(wire.facts.attention_content.attention_dispositions[0]!);
-  b.replica.receive({key:mutation.key,operationId:crypto.randomUUID(),base:1,value:wire,revision:++revision});assert.equal(b.replica.counts().conflicts,1,'invalid content is isolated, not adopted');assert.throws(()=>b.replica.resolve(mutation.key,'remote',revision));assert.deepEqual(b.owner.list('project'),before);
+  b.replica.receive({key:mutation.key,operationId:crypto.randomUUID(),base:1,value:wire,revision:++revision});assert.equal(b.replica.counts().conflicts,1,'invalid content is isolated, not adopted');assert.throws(()=>b.replica.resolve(mutation.key,'remote',revision),{code});assert.deepEqual(b.owner.list('project'),before);
  }
 });
 test('S-132 PCSYNC-15/17 conflicting disposition branches require explicit resolution instead of silent overwrite',t=>{
@@ -111,10 +111,10 @@ test('S-132 an owner\'s own library syncs its entries as written; a received rev
 
   // What a device receives is checked as a written entry: a kind the owner never declared, another space or another partition is refused.
   const value = source.owner.read(key) as { format: number; spaceId: string; entry: Record<string, unknown> };
-  assert.throws(() => target.owner.apply(key, { ...value, entry: { ...value.entry, subject_type: 'undeclared' } }));
-  assert.throws(() => target.owner.apply(key, { ...value, spaceId: 'another-space' }));
-  assert.throws(() => target.owner.apply(JSON.stringify(['another-project', 'attention', 'entry-1']), value));
-  assert.throws(() => target.owner.apply(key, { ...value, entry: { ...value.entry, revision: 0 } }));
+  assert.throws(() => target.owner.apply(key, { ...value, entry: { ...value.entry, subject_type: 'undeclared' } }), { code: "host.attention_sync_invalid" });
+  assert.throws(() => target.owner.apply(key, { ...value, spaceId: 'another-space' }), { code: "host.attention_sync_scope" });
+  assert.throws(() => target.owner.apply(JSON.stringify(['another-project', 'attention', 'entry-1']), value), { code: "host.attention_sync_scope" });
+  assert.throws(() => target.owner.apply(key, { ...value, entry: { ...value.entry, revision: 0 } }), { code: "host.attention_sync_invalid" });
   assert.deepEqual(target.row('entry-1'), { status: 'done', revision: 4 }, 'a refused value changes nothing');
   // A newer device's value may carry fields this version does not know, on the value or the entry: they are let be (decision 105).
   target.owner.apply(key, { ...value, format: 2, added: true, entry: { ...value.entry, added_column: 'newer' } });

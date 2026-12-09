@@ -34,21 +34,21 @@ function decode(row: PluginSqlRow): IssueSummary {
     context: JSON.parse(String(row.context_json)) as IssueContext, submitter_id: String(row.submitter_id), entered_via: row.entered_via as Issue["entered_via"],
     created_at: String(row.created_at), updated_at: String(row.updated_at), version: Number(row.version), image_count: Number(row.image_count) };
 }
-function text(value: unknown, name: string, maximum: number, nonempty = false): asserts value is string {
-  if (typeof value !== "string" || [...value].length > maximum || nonempty && !value.trim()) throw issueError("actions.input_invalid", `issues.error.${name}-invalid`);
+function text(value: unknown, key: "issues.error.issue-id-invalid" | "issues.error.cursor-id-invalid", maximum: number, nonempty = false): asserts value is string {
+  if (typeof value !== "string" || [...value].length > maximum || nonempty && !value.trim()) throw issueError("actions.input_invalid", key);
 }
 /** What the person writes is taken whole, however long; only a missing or (for a title) blank one is refused. */
-function words(value: unknown, name: string, nonempty = false): asserts value is string {
-  if (typeof value !== "string" || nonempty && !value.trim()) throw issueError("actions.input_invalid", `issues.error.${name}-invalid`);
+function words(value: unknown, key: "issues.error.title-invalid" | "issues.error.description-invalid", nonempty = false): asserts value is string {
+  if (typeof value !== "string" || nonempty && !value.trim()) throw issueError("actions.input_invalid", key);
 }
 function fields(input: Partial<IssueCreate>): void {
-  if (input.title !== undefined) words(input.title, "title", true);
-  if (input.description !== undefined) words(input.description, "description");
+  if (input.title !== undefined) words(input.title, "issues.error.title-invalid", true);
+  if (input.description !== undefined) words(input.description, "issues.error.description-invalid");
   if (input.images !== undefined) validateIssueImages(input.images);
   if (input.type !== undefined && !ISSUE_TYPES.includes(input.type)) throw issueError("actions.input_invalid", "issues.error.type-required");
 }
 function expectedId(input: { id: string }): void {
-  text(input.id, "issue-id", 100, true);
+  text(input.id, "issues.error.issue-id-invalid", 100, true);
 }
 function expectedDiscard(input: IssueDiscard): void {
   expectedId(input);
@@ -63,7 +63,7 @@ export class IssueStore {
     if (!owner) throw new Error("Issue has no trusted personal owner");
   }
   read(id: string, db: PluginDatabaseReader = this.db): Issue {
-    text(id, "issue-id", 100, true);
+    text(id, "issues.error.issue-id-invalid", 100, true);
     const row = db.get("SELECT *, json_array_length(images_json) AS image_count FROM issues WHERE id = ? AND submitter_id = ?", [id, this.owner]);
     if (!row) throw issueError("actions.missing", "issues.error.issue-missing");
     return { ...decode(row), images: JSON.parse(String(row.images_json)) as IssueImage[] };
@@ -74,13 +74,13 @@ export class IssueStore {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw issueError("actions.input_invalid", "issues.error.page-size");
     const clauses = ["submitter_id = ?"], parameters: PluginSqlValue[] = [this.owner];
     if (input.type) { clauses.push("type = ?"); parameters.push(input.type); }
-    if (input.id !== undefined) { text(input.id, "issue-id", 100, true); clauses.push("id = ?"); parameters.push(input.id); }
+    if (input.id !== undefined) { text(input.id, "issues.error.issue-id-invalid", 100, true); clauses.push("id = ?"); parameters.push(input.id); }
     if (input.cursor != null) {
       let key: unknown;
       try { key = JSON.parse(input.cursor); } catch { throw issueError("actions.input_invalid", "issues.error.cursor-invalid"); }
       if (!Array.isArray(key) || key.length !== 2 || typeof key[0] !== "string" || !key[0].trim()) throw issueError("actions.input_invalid", "issues.error.cursor-invalid");
       const [createdAt, issueId] = key;
-      text(issueId, "cursor-id", 100, true);
+      text(issueId, "issues.error.cursor-id-invalid", 100, true);
       clauses.push("(created_at, id) < (?, ?)"); parameters.push(createdAt, issueId);
     }
     const rows = this.db.all(`SELECT id,title,type,description,context_json,submitter_id,entered_via,created_at,updated_at,version,
@@ -90,7 +90,7 @@ export class IssueStore {
   }
   /** `capture.named`: the title and type came from Issue's own model call, so the list says it was named for the person. */
   async create(input: IssueCreate, caller: ActionExecutionContext, capture?: { id: string; validate: () => void; named?: boolean }): Promise<CreatedIssue> {
-    words(input.title, "title", true); words(input.description, "description");
+    words(input.title, "issues.error.title-invalid", true); words(input.description, "issues.error.description-invalid");
     if (!ISSUE_TYPES.includes(input.type)) throw issueError("actions.input_invalid", "issues.error.type-required");
     fields(input);
     return this.db.transaction(caller.beforeEffect, db => {

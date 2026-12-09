@@ -439,6 +439,10 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
     assert.doesNotMatch(source, /data-issue-i18n|\bt(?:\.text)?\(["'][^"']*\p{Script=Han}/u, `${file} must draw with stable keys`);
     for (const match of source.matchAll(/"(issues\.[a-z][\w.-]+)"/gu)) issuesUsed.add(match[1]!);
   }
+  // Refusals name their words by key too (plugins-10): an issues.error.* key anywhere in the plugin's sources counts.
+  for (const file of listTsFiles("plugins/native/issues/src")) {
+    for (const match of readFileSync(file, "utf8").matchAll(/["'](issues\.error\.[a-z][\w.-]+)["']/gu)) issuesUsed.add(match[1]!);
+  }
   if (issuesManifest.summary_text && "key" in issuesManifest.summary_text) issuesUsed.add(issuesManifest.summary_text.key);
   for (const skill of issuesManifest.methods ?? []) for (const field of ["name", "description", "when_to_use", "when_not_to_use"] as const) {
     if (skill[field]) issuesUsed.add(`issues.skill.${skill.skill_id}.${field.replaceAll("_", "-")}`);

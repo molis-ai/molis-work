@@ -369,8 +369,7 @@ export interface SourcePresentation {
  * What the platform gives an integration plugin for one source: references only, never a secret. The connection is the one the source
  * already holds, never one looked up by `service_id`. An installed package learns only whether the source has an account (`has_account`):
  * the registry hands it `connection_id` and `credential_ref` as `null` and its pulls reach the account through `ConnectorCallControl.account`
- * (S-95, C7). The Host's own drivers still read the two references until their `ConnectorSourceAccount.credential()` goes (N9); then every
- * driver gets the same binding without them.
+ * (S-95, C7). All shipped official integrations run through `ExtensionHost` with the same confined binding.
  */
 export interface IntegrationBinding {
   readonly source_id: string;

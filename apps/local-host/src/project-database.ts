@@ -1,11 +1,9 @@
-import { projectReplicationTriggers } from './project-replication-triggers.js';
+import { projectReplicationTriggers, teamProjectQueueTriggers } from './project-replication-triggers.js';
 import type {ReplicaInputValue,ReplicaOutputValue} from "@molis-ai/molis-work-storage";
 import type {ReplicaDatabase} from "@molis-ai/molis-work-storage";
 import { catalogErrors } from "./project-catalog-contract.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { PERSONAL_SPACE_PROJECT_ID } from './personal-space.js';
-import { PROJECT_GUIDANCE_JOURNAL } from '@molis-ai/molis-work-module-projects';
-import { restrictTeamReplicaQueues, sqliteErrorName, shareReplicaTriggerDefinitions, applySqliteBaseline, LocalSqliteStorage, checkSqliteBaselineVersion, ensureStorageSpace, bindDatabaseSpace, readDatabaseSpace, readStorageSpace, assertStorageOwner, type StorageOwner, type StorageSpace } from "@molis-ai/molis-work-storage";
+import { sqliteErrorName, shareReplicaTriggerDefinitions, applySqliteBaseline, LocalSqliteStorage, checkSqliteBaselineVersion, ensureStorageSpace, bindDatabaseSpace, readDatabaseSpace, readStorageSpace, assertStorageOwner, type StorageOwner, type StorageSpace } from "@molis-ai/molis-work-storage";
 import pathUtil from 'node:path';
 import fs from 'node:fs';
 import { existsSync } from "node:fs";
@@ -52,8 +50,7 @@ export class LocalProjectDatabase extends LocalSqliteStorage {
       if (home) {
         const space = ensureStorageSpace(home);
         bindDatabaseSpace(this.db, space);
-        if (space.kind === 'team') restrictTeamReplicaQueues(this.db,
-          partition && partition.partitionId !== PERSONAL_SPACE_PROJECT_ID ? [PROJECT_GUIDANCE_JOURNAL] : []);
+        if (space.kind === 'team') teamProjectQueueTriggers(this.db,path);
       }
       if (project) {
         this.db.pragma("synchronous=EXTRA");

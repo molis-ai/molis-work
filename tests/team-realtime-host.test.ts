@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { EventEmitter } from 'node:events';
+import { IncomingMessage, ServerResponse } from 'node:http';
+import { Socket } from 'node:net';
+import { WebSocket } from 'ws';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +12,24 @@ import { ensureStorageSpace, teamStorageSpace } from '@molis-ai/molis-work-stora
 import { watchTeamHints } from '../apps/local-host/dist/team-realtime-socket.js';
 import { roomNamespace } from '../apps/local-host/dist/plugin-realtime.js';
 import { syncRoundResponse } from './fixtures/sync-round.js';
+
+// ws creates server-side sockets with null address and a third options argument.
+function roomSocket(onSend: (data: string) => void = () => {}) {
+  const socket: WebSocket = Reflect.construct(WebSocket, [null, [], {autoPong:true}]);
+  let readyState: number = WebSocket.OPEN;
+  Object.defineProperty(socket, 'readyState', {get: () => readyState});
+  socket.pause = socket.resume = () => {};
+  socket.terminate = () => {
+    if (readyState === WebSocket.CLOSED) return;
+    readyState = WebSocket.CLOSED;
+    socket.emit('close');
+  };
+  socket.send = (data, callback) => {
+    onSend(String(data));
+    if (typeof callback === 'function') callback();
+  };
+  return socket;
+}
 
 test('room names distinguish project, installed plugin identity, and arbitrary plugin document keys', () => {
   const names = [
@@ -28,9 +48,7 @@ test('a change hint schedules a coalesced incremental round on an opted-in team 
   const space = teamStorageSpace('https://auth.test', 'work', 'team');
   const lease = { signal: new AbortController().signal, assertCurrent() {}, accessToken: async () => 'fixture' };
   const access = { endpoint: 'http://127.0.0.1:8788', teamId: 'team', lease };
-  const socket = Object.assign(new EventEmitter(), {
-    readyState: 1, resume() {}, terminate() { socket.emit('close'); },
-  });
+  const socket = roomSocket();
   let subscriptions = 0;
   const requests: string[] = [];
   ensureStorageSpace(home, space);
@@ -45,7 +63,7 @@ test('a change hint schedules a coalesced incremental round on an opted-in team 
         assert.deepEqual(channel, { channel: 'hints' });
         subscriptions++;
         socketSignal.addEventListener('abort', () => socket.terminate(), { once: true });
-        return socket as unknown as Awaited<ReturnType<typeof import('../apps/local-host/dist/team-realtime-socket.js').teamRealtimeSocket>>;
+        return socket;
       });
     },
   });
@@ -71,9 +89,8 @@ test('a change hint schedules a coalesced incremental round on an opted-in team 
   assert.equal(subscriptions, 1);
 });
 
-test('a room stream owns its page grant, fences writes on downgrade, and ends on page withdrawal', async () => {
+test('a room stream owns its page grant, fences writes on downgrade, and ends on page withdrawal', async t => {
   const { PluginRealtimeRooms } = await import('../apps/local-host/dist/plugin-realtime.js');
-  const { PassThrough } = await import('node:stream');
   const pageLife = new AbortController();
   const lease = { signal: new AbortController().signal, assertCurrent() {}, accessToken: async () => 'fixture' };
   const page = {
@@ -82,23 +99,17 @@ test('a room stream owns its page grant, fences writes on downgrade, and ends on
   };
   let readOnly = false;
   const sent: unknown[] = [];
-  const socket = Object.assign(new EventEmitter(), {
-    readyState: 1, CLOSED: 3, OPEN: 1, pause() {}, resume() {},
-    terminate() { if (socket.readyState === 3) return; socket.readyState = 3; socket.emit('close'); },
-    send(data: string, done: () => void) { sent.push(JSON.parse(data)); done(); },
-  });
+  const socket = roomSocket(data => sent.push(JSON.parse(data)));
   const rooms = new PluginRealtimeRooms(() => ({ endpoint: 'https://fixture.test', lease, teamId: 'tenant' }), () => readOnly,
     async (_access, channel, signal) => {
       assert.deepEqual(channel, { channel: 'room', room: roomNamespace(page.project_id, page.plugin_id, 'doc'), after: 7 });
       signal.addEventListener('abort', () => socket.terminate(), { once: true });
-      return socket as unknown as Awaited<ReturnType<typeof import('../apps/local-host/dist/team-realtime-socket.js').teamRealtimeSocket>>;
+      return socket;
     });
-  const output = Object.assign(new PassThrough(), {
-    headersSent: false, writeHead() { this.headersSent = true; }, flushHeaders() {},
-  });
+  const output = new ServerResponse(new IncomingMessage(new Socket()));
   const frames: string[] = [];
-  output.on('data', data => frames.push(String(data)));
-  const serving = rooms.open(page, 'stream', 'doc', 7, output as unknown as import('node:http').ServerResponse);
+  t.mock.method(output, 'write', (data: string) => { frames.push(data); return true; });
+  const serving = rooms.open(page, 'stream', 'doc', 7, output);
   await setImmediate();
   socket.emit('message', Buffer.from('{"type":"ready","readOnly":false}'), false);
   socket.emit('message', Buffer.from('{"type":"op","seq":8}'), false);
@@ -118,21 +129,18 @@ test('a room stream owns its page grant, fences writes on downgrade, and ends on
   await assert.rejects(rooms.send(page, 'stream', presence));
 });
 
-test('the iframe receives a typed denial before disconnect if its room admission was revoked', async () => {
+test('the iframe receives a typed denial before disconnect if its room admission was revoked', async t => {
   const { PluginRealtimeRooms } = await import('../apps/local-host/dist/plugin-realtime.js');
   const { TeamRealtimeRefusal } = await import('../apps/local-host/dist/team-realtime-socket.js');
-  const { PassThrough } = await import('node:stream');
   const signal = new AbortController().signal;
   const lease = { signal, assertCurrent() {}, accessToken: async () => 'fixture' };
   const rooms = new PluginRealtimeRooms(() => ({ endpoint: 'https://fixture.test', lease, teamId: 'tenant' }),
     () => false, async () => { throw new TeamRealtimeRefusal('TEAM_SEAT_REVOKED'); });
-  const output = Object.assign(new PassThrough(), {
-    headersSent: false, writeHead() { this.headersSent = true; },
-  });
+  const output = new ServerResponse(new IncomingMessage(new Socket()));
   const frames: string[] = [];
-  output.on('data', data => frames.push(String(data)));
+  t.mock.method(output, 'write', (data: string) => { frames.push(data); return true; });
   await rooms.open({ origin_page: 'page', project_id: 'project', plugin_id: 'plugin', signal, assertCurrent() {},
-    beforeEffect: async () => {} }, 'stream', 'room', 0, output as unknown as import('node:http').ServerResponse);
+    beforeEffect: async () => {} }, 'stream', 'room', 0, output);
   assert.deepEqual(frames, ['data: {"type":"error","code":"TEAM_SEAT_REVOKED"}\n\n']);
   assert.equal(output.writableEnded, true);
 });

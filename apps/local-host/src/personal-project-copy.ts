@@ -1,7 +1,9 @@
+import { stageProjectCopy, type CopyEntry, type CopyPacket } from './team-copy-stage.js';
+import { artifactProjectCopyOwnerId } from '@molis-ai/molis-work-module-artifacts';
 import { createHash } from "node:crypto";
 import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { modulesProjectsContract } from "@molis-ai/molis-work-contracts/modules/projects";
-import type { ProjectCopyOwner } from "@molis-ai/molis-work-contracts/services/placement";
+import type { ProjectCopyAsset, ProjectCopyOwner } from "@molis-ai/molis-work-contracts/services/placement";
 import { previewProjectCopy, executeProjectCopy, type ProjectCopyPreviewView, type ProjectCopyReceipt, type ProjectCopySource } from "@molis-ai/molis-work-service-placement";
 import { readStorageSpace } from "@molis-ai/molis-work-storage";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
@@ -28,7 +30,7 @@ export interface LocalProjectsCopyContext {
   readonly sourceWithCatalog: LocalWebCatalogRunner;
   readonly targetWithCatalog: LocalWebCatalogRunner;
   readonly extraSources?: (projectIds: readonly string[], check: () => void) => Promise<{ sources: readonly ProjectCopySource[]; authorize?():void; close(): void }>;
-  readonly extraTarget?: (ownerId: string, check: () => void, projectId: string | null) => { owner: ProjectCopyOwner; authorize?(): void; close(): void } | null;
+  readonly extraTarget?: (ownerId: string, check: () => void, projectId: string | null) => { owner: ProjectCopyOwner; teamEntry?(asset:ProjectCopyAsset):CopyEntry; authorize?(): void; close(): void } | null;
   missingOwners?(rows:ProjectCopyPreviewView['content']):readonly string[];
   quota?(): Promise<{usedBytes:number;limitBytes:number}|null>;
   authorize(): void;
@@ -261,6 +263,7 @@ export async function executeLocalProjectsCopy(
     };
     await admit();
     const authorizeCopy=()=>{checkSpaces();extra.authorize?.();checkSpaces();};
+    const transfers = new Map<string,{packet:CopyPacket;refs:Map<string,number>}>();
     const receipt = await executeProjectCopy({
       operationId: input.operationId,
       sourceSpaceId: source.spaceId,
@@ -278,7 +281,18 @@ export async function executeLocalProjectsCopy(
         }
         const resolved = context.extraTarget?.(ownerId, check, projectId);
         if (!resolved) throw new ActionError("actions.unavailable", `目标空间尚未接入复制所有者: ${ownerId}`);
-        return resolved;
+        // Placement owners supply their own local target. Only a target with a verified
+        // transport binding can contribute an entry to the team's cloud collection.
+        const projectEntry = resolved.teamEntry;
+        if (!context.team || !projectId || !projectEntry) return resolved;
+        const transfer = transfers.get(projectId) ?? {packet:{space:context.targetSpaceId,project:projectId,entries:[],originals:[]},refs:new Map<string,number>()};
+        transfers.set(projectId,transfer);
+        return {...resolved,owner:{...resolved.owner,apply(asset){
+          const entry = projectEntry(asset);
+          resolved.owner.apply(asset);
+          transfer.packet.entries.push(entry);
+          if(ownerId===artifactProjectCopyOwnerId) for(const ref of resolved.owner.attachments?.(asset)??[]) transfer.refs.set(ref.digest,ref.size);
+        }}};
       },
       async prepareProject(project, check) {
         check();
@@ -298,6 +312,7 @@ export async function executeLocalProjectsCopy(
       },
       async publishProjects(projects,check){
         await admit();
+        for (const {packet,refs} of transfers.values()) await stageProjectCopy(context.targetHome,packet,refs,check);
         check();
         await context.targetWithCatalog({homeDirectory:context.targetHome},catalog=>catalog.commit(()=>{
           for(const project of projects){

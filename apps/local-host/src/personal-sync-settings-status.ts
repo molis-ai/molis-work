@@ -19,7 +19,7 @@ export class LocalPersonalSync extends PersonalSync {
   private readonly owners = new AbortController();
 
   constructor(options: ConstructorParameters<typeof PersonalSync>[0], private readonly settings: {
-    changed?(): void; check(): void; readCatalog?: SyncCatalogReader; home: string; projectJournals: ReadonlySet<string>;
+    closed?():void; changed?(): void; check(): void; readCatalog?: SyncCatalogReader; home: string; projectJournals: ReadonlySet<string>;
     ownerRevision?(namespace: string): string | null; protectionRevision?(namespace: string): string | null;
     available(): string; generation?(): number;
   }) { super(options); }
@@ -57,7 +57,7 @@ export class LocalPersonalSync extends PersonalSync {
     if (notify) this.publish();
   }
   override notifyLocalChange() { this.invalidate(); super.notifyLocalChange(); }
-  override close() { this.owners.abort(); this.invalidate(); super.close(); }
+  override close() { this.settings.closed?.(); this.owners.abort(); this.invalidate(); super.close(); }
   override async run(mode: 'manual' | 'automatic' = 'manual') {
     const manual = mode === 'manual';
     const before = manual ? undefined : this.syncViewRevision;

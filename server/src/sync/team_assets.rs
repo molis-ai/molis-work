@@ -11,7 +11,14 @@ const GUIDANCE: &str =
     r#"["system.project-guidance","molis","official-project-guidance-binding","guidance",1]"#;
 
 pub(super) fn collection(namespace: &str) -> ApiResult<()> {
-    require(matches!(namespace, CATALOG | GUIDANCE), DENIED.0, DENIED.1)
+    require(
+        matches!(
+            namespace,
+            CATALOG | GUIDANCE | super::team_copy::HEADER | super::team_copy::PARTS
+        ),
+        DENIED.0,
+        DENIED.1,
+    )
 }
 
 fn identifier(id: &str) -> bool {
@@ -22,7 +29,7 @@ fn identifier(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
 }
 
-fn project(id: &str) -> bool {
+pub(super) fn project(id: &str) -> bool {
     id != "personal" && identifier(id)
 }
 
@@ -107,6 +114,12 @@ fn write_capability(space: &str, input: &Value) -> ApiResult<Option<&'static str
         DENIED.0,
         DENIED.1,
     )?;
+    if matches!(
+        namespace,
+        super::team_copy::HEADER | super::team_copy::PARTS
+    ) {
+        return Ok(Some("work.project.create"));
+    }
     if namespace == CATALOG {
         require(
             project(key) && (value.is_null() || catalog_value(space, key, value)),
@@ -148,6 +161,17 @@ pub(super) async fn validate_write(
 ) -> ApiResult<()> {
     if let Some(capability) = write_capability(space, input)? {
         team.grant(capability)?;
+    }
+    if input["namespace"] == super::team_copy::HEADER
+        || input["namespace"] == super::team_copy::PARTS
+    {
+        if input["mutation"]["value"]["entries"]
+            .as_array()
+            .is_some_and(|entries| entries.iter().any(|row| row["owner"] != "system.artifacts"))
+        {
+            team.grant("work.plugin.manage")?;
+        }
+        return super::team_copy::validate(db, space, input).await;
     }
     let mutation = &input["mutation"];
     let value = &mutation["value"];

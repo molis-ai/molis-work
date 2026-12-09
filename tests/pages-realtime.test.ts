@@ -2,16 +2,16 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { readSharedPage } from "../plugins/native/pages/dist/realtime-join.js";
-import { PagesStore, PAGES_DATABASE } from "../plugins/native/pages/dist/store.js";
+import { readSharedPage } from "../plugins/native/pages/src/realtime-join.js";
+import { PagesStore, PAGES_DATABASE } from "../plugins/native/pages/src/store.js";
 import { readTeamPage } from "../plugins/native/pages/src/browser/shared.js";
 import type { PlacementPutInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { EditorState, type Transaction } from "prosemirror-state";
 import type { RealtimeBridge, RealtimeEvent, RealtimeMessage, RealtimeParticipant } from "@molis-ai/molis-work-contracts/platform/realtime";
-import { pagesSchema as schema } from "../plugins/native/pages/dist/schema.js";
-import { applyPageEdits, pageEdits } from "../plugins/native/pages/dist/realtime-blocks.js";
-import { connectPageEditor, editorRoom, pageOperations, PageReplica } from "../plugins/native/pages/dist/realtime-room.js";
-import { cursorAt, cursorDecorations, peerCursorPlugin, peerCursors, readCursor } from "../plugins/native/pages/dist/realtime-presence.js";
+import { pagesSchema as schema } from "../plugins/native/pages/src/schema.js";
+import { applyPageEdits, pageEdits } from "../plugins/native/pages/src/realtime-blocks.js";
+import { connectPageEditor, editorRoom, pageOperations, PageReplica } from "../plugins/native/pages/src/realtime-room.js";
+import { cursorAt, cursorDecorations, peerCursorPlugin, peerCursors, readCursor } from "../plugins/native/pages/src/realtime-presence.js";
 
 const page = (...blocks: [string, string][]) => schema.node("doc", null, blocks.map(([id, text]) =>
   schema.node("paragraph", { id }, text ? schema.text(text) : undefined)));
@@ -94,12 +94,12 @@ test("a teammate with an empty library joins by ID, materializes the accepted lo
     receive({ type: "op", id: "edit", seq: 2, participant: ai, value: { edits: pageEdits(from, next) } });
     receive({ type: "ready", readOnly });
     return { send() {}, close() {} };
-  } } satisfies RealtimeBridge, invokeAction(ref: { capability_id: string }, input: PlacementPutInput) {
+  } } satisfies RealtimeBridge, async invokeAction(ref: { capability_id: string }, input: PlacementPutInput) {
     assert.equal(ref.capability_id, "pages.placement.put");
     writes++;
     store.putRecord(input.record, input.request_id, input.target_id);
   } };
-  const context = { host, Editor: { readSharedPage }, api: () => ({ document: store.get(id) }) } as unknown as Parameters<typeof readTeamPage>[0];
+  const context = { host, Editor: { readSharedPage }, api: async () => ({ document: store.get(id) }) };
   try {
     assert.equal((await readTeamPage(context, id)).title, "Notes");
     assert.equal(writes, 0); assert.equal(store.list().length, 0);
@@ -125,12 +125,12 @@ test("a disconnected editor queues human typing, merges missed server operations
     if (offsets.length > 1) wake();
     return { send: frame => sent.push(frame), close() {} };
   } } };
-  const view = { state: EditorState.create({ doc: base }), dispatch(tr: Transaction) {
+  const view = { isDestroyed: false, state: EditorState.create({ doc: base }), dispatch(tr: Transaction) {
     const before = view.state;
     view.state = before.apply(tr);
     editorRoom(editor)?.updated(before.doc, view.state.doc, !before.selection.eq(view.state.selection));
   } };
-  const editor = view as unknown as Parameters<typeof connectPageEditor>[0];
+  const editor = view;
   const close = connectPageEditor(editor, host, "document", () => {});
   try {
     await tick();
@@ -169,10 +169,10 @@ test("the editor consumes room replay, shows/removes peer cursors, and sends acc
     return { send: frame => sent.push(frame), close: () => { closed = true; } };
   } };
   const view = {
-    state: EditorState.create({ doc: initial, plugins: [peerCursorPlugin()] }),
+    isDestroyed: false, state: EditorState.create({ doc: initial, plugins: [peerCursorPlugin()] }),
     dispatch(tr: Transaction) { view.state = view.state.apply(tr); },
   };
-  const editor = view as unknown as Parameters<typeof connectPageEditor>[0];
+  const editor = view;
   const close = connectPageEditor(editor, { realtime: bridge }, "document-17", state => { locked = state; });
   await tick();
   assert.equal(locked, true);

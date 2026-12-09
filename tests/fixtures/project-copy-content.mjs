@@ -121,6 +121,8 @@ export function readProject(home, project, digest) {
     const [page, ...otherPages] = pages.list();
     const [folder, ...otherFolders] = pages.listFolders();
     assert.equal(otherPages.length + otherFolders.length, 0);
+    assert.ok(page, "copied project must contain its Pages document");
+    assert.ok(folder, "copied project must contain its Pages folder");
     assert.equal(page.folder_id, folder.id);
     assert.equal(folder.title, 'Release documents');
     const artifacts = openProjectVersionStores(store).artifacts.query;
@@ -140,7 +142,7 @@ export function readProject(home, project, digest) {
   } finally { store.close(); todos.close(); pages.close(); }
 }
 
-export function verifyProjectContent(copied, original, bytes) {
+export function verifyProjectContent(copied, original, bytes, {team = false} = {}) {
   assert.notEqual(copied.page.id, original.page.id);
   assert.notEqual(copied.folderId, original.folderId);
   assert.notEqual(copied.page.artifact_id, original.page.artifact_id);
@@ -179,9 +181,13 @@ export function verifyProjectContent(copied, original, bytes) {
     [[1, guidanceBodies[0]], [2, guidanceBodies[1]]]);
   assert.equal(copied.guidance.entries[0].content, guidanceBodies[1]);
   assert.notEqual(copied.guidance.entries[0].guidance_id, original.guidance.entries[0].guidance_id);
-  assert.equal(copied.rules.length, 1);
-  assert.deepEqual([copied.rules[0].scope, copied.rules[0].requires_person, copied.rules[0].reason],
-    [{ kind: 'project_default' }, true, approvalReason]);
-  assert.notEqual(copied.rules[0].id, original.rules[0].id);
+  if (team) {
+    assert.deepEqual(copied.rules, []);
+  } else {
+    assert.equal(copied.rules.length, 1);
+    assert.deepEqual([copied.rules[0].scope, copied.rules[0].requires_person, copied.rules[0].reason],
+      [{ kind: 'project_default' }, true, approvalReason]);
+    assert.notEqual(copied.rules[0].id, original.rules[0].id);
+  }
   assert.deepEqual(copied.decisions, [], 'the original decision cannot authorize the copied project');
 }

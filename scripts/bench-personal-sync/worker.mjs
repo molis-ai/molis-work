@@ -21,7 +21,7 @@ export async function openWorker(auth, origin, application, { signed = false, su
   const sql = new DatabaseSync(':memory:');
   const trace = new AsyncLocalStorage();
   const calls = [];
-  sql.exec(readFileSync('server/migrations/0001_sync.sql', 'utf8'));
+  sql.exec(readFileSync(new URL('../../server/migrations/0001_sync.sql', import.meta.url), 'utf8'));
   class Statement {
     constructor(query, args = []) { this.query = query; this.args = args; }
     bind(...args) { return new Statement(this.query, args); }
@@ -102,7 +102,8 @@ export async function openWorker(auth, origin, application, { signed = false, su
     return new SyntheticModule(['default'], function () { this.setExport('default', wasm); }, { context });
   });
   await module.evaluate();
-  const worker = new module.namespace.default({ DB: new D1Database(), FILES: new R2Bucket(), SYNC_RATE_LIMIT: new Ratelimit(),
+  const bucket = new R2Bucket();
+  const worker = new module.namespace.default({ DB: new D1Database(), FILES: bucket, SYNC_RATE_LIMIT: new Ratelimit(),
     ...(teamAuth ? {AUTH_INTERNAL_SECRET:'fixture-secret', AuthInternal:{fetch:req => teamAuth.policy(req,Response)}, SYNC_PERMANENT_CLEANUP:'enabled'} : {}),
     DEPLOYMENT_MODE: 'local', AUTH_ORIGIN: origin, BILLING_ORIGIN: 'https://billing.example.test', APPLICATION_ID: application, SYNC_READ_AUTH: signed ? 'signed' : 'live' });
   const request = async (url, init) => {
@@ -118,7 +119,7 @@ export async function openWorker(auth, origin, application, { signed = false, su
     entry.endMs = performance.now();
     return new Response(bytes, { status: response.status, headers: response.headers });
   };
-  return { calls, sql, request, close: () => sql.close(), fetch: async (url, init) => {
+  return { calls, sql, request, storedObjects: () => bucket.objects.entries(), close: () => sql.close(), fetch: async (url, init) => {
     const response = await request(url, init);
     if (!response.ok) assert.fail(url + ' ' + response.status + ' ' + await response.text());
     return response;

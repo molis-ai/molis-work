@@ -4590,6 +4590,7 @@
     "workbench.project-settings.delete-project-data": "Molis Work内の目標・記録・紐付けを完全削除します。選んだフォルダ内のコードやファイルは残ります。",
     "workbench.project-settings.project-deleted": "プロジェクトを削除しました",
     "workbench.project-settings.removed-project-data-pending": "一覧から削除しましたがローカルデータ整理が未完了です。クリーンアップを再試行してください。",
+    "workbench.project-settings.copy-pending": "コピーした内容はこの端末で有効にすると復元されます",
     "workbench.project-settings.project-name-cannot-be-empty": "プロジェクト名を入力してください",
     "workbench.project-settings.rebuild-demo-description": "デモを再作成するとデモ内変更は初期化されます（ユーザープロジェクトは不変）。続行しますか？",
     "workbench.project-settings.refresh": "更新",

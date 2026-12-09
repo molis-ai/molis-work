@@ -1,3 +1,4 @@
+import { notifyTeamCopyEnablement } from "./team-copy-enablement.js";
 import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
 import { scheduleServiceFor } from "./project-clock.js";
 import type { ProjectVersionStores } from "./project-version-stores.js";
@@ -168,6 +169,7 @@ export async function refreshRunningProjectPlugins(store: LocalProjectDatabase, 
   const state = await opening.ready;
   const result = await state.refreshEnablement?.();
   if (result == null) throw new ActionError("actions.service_unavailable", "项目插件平台当前无法刷新");
+  notifyTeamCopyEnablement(opening.ports.homeDirectory,projectId);
   return result;
 }
 
@@ -236,7 +238,7 @@ export async function ensureProjectPlugins(ports: ProjectPluginPorts): Promise<P
   started.set(ports.store, boards);
   const configuration = { ...ports };
   const opening = openPartitionPlugins(configuration);
-  const project: StartedProject = { ports: configuration, ready: opening.then(state => { project.current = state; return state; }) };
+  const project: StartedProject = { ports: configuration, ready: opening.then(state => { project.current = state; notifyTeamCopyEnablement(ports.homeDirectory,ports.projectId); return state; }) };
   boards.set(ports.projectId, project);
   noteProjectOpened(project);
   return project.ready;

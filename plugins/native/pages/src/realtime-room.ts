@@ -67,10 +67,11 @@ type RoomFields = {
   rejected(): void;
 };
 type PagesRoom = ReturnType<typeof joinRoom>;
-const sessions = new WeakMap<EditorView, PagesRoom>();
-export const editorRoom = (view: EditorView) => sessions.get(view);
+type RoomEditor = Pick<EditorView, "state" | "dispatch" | "isDestroyed">;
+const sessions = new WeakMap<RoomEditor, PagesRoom>();
+export const editorRoom = (view: RoomEditor) => sessions.get(view);
 
-export function connectPageEditor(view: EditorView, host: Parameters<typeof connectRealtimeRoom>[0], documentId: string, setReadOnly: (readOnly: boolean) => void, checkpoint?: string, fields?: RoomFields) {
+export function connectPageEditor(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>[0], documentId: string, setReadOnly: (readOnly: boolean) => void, checkpoint?: string, fields?: RoomFields) {
   const room = joinRoom(view, host, documentId, setReadOnly, checkpoint, fields);
   sessions.set(view, room);
   return () => {
@@ -79,7 +80,7 @@ export function connectPageEditor(view: EditorView, host: Parameters<typeof conn
   };
 }
 
-function joinRoom(view: EditorView, host: Parameters<typeof connectRealtimeRoom>[0], documentId: string, setReadOnly: (readOnly: boolean) => void, checkpoint?: string, fields?: RoomFields) {
+function joinRoom(view: RoomEditor, host: Parameters<typeof connectRealtimeRoom>[0], documentId: string, setReadOnly: (readOnly: boolean) => void, checkpoint?: string, fields?: RoomFields) {
   const replica = new PageReplica(view.state.doc, checkpoint);
   const peers = new Map<string, PeerCursor>();
   const titles = new Map<string, string>();

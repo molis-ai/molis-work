@@ -77,7 +77,7 @@ test("T5 confirmed seat withdrawal closes streams and clears only that tenant's 
   const { CloudImClient } = await import("../apps/local-host/dist/cloud-im-client.js");
   const { mkdtempSync, rmSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
-  const { EventEmitter } = await import("node:events");
+  const { Socket } = await import("node:net");
   const { ensureStorageSpace, releaseHeldHomeSqlite } = await import("@molis-ai/molis-work-storage");
   const home = mkdtempSync(join(tmpdir(), "team-im-cache-"));
   ensureStorageSpace(home);
@@ -96,9 +96,10 @@ test("T5 confirmed seat withdrawal closes streams and clears only that tenant's 
     }
   });
   const ended = deferred();
-  const stream = Object.assign(new EventEmitter(), {writeHead(){}, write(){return true;}, end(){ended.resolve();}});
+  const stream = new http.ServerResponse(new http.IncomingMessage(new Socket()));
+  t.mock.method(stream, "end", () => { ended.resolve(); return stream; });
   t.mock.method(globalThis, "fetch", async () => Response.json({error:"TEAM_SEAT_REVOKED"}, {status:403}));
-  client.watch(client.cache(c=>c.link("a")!), stream as unknown as http.ServerResponse);
+  client.watch(client.cache(c=>c.link("a")!), stream);
   await ended.promise;
   client.cache(c => {
     for (const id of ["a","b","c"]) {

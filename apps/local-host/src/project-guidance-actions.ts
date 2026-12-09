@@ -2,10 +2,9 @@ import { createHash } from "node:crypto";
 import { ActionError, bindActionHandler, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionClient, type ActionHandlerBinding, type ActionProviderRegistration, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { PROJECT_GUIDANCE_PROVIDER_ID, PROJECT_GUIDANCE_READ_PERMISSION, projectGuidanceActions as a, type ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
-import { createProjectGuidance } from "@molis-ai/molis-work-module-projects";
+import { createProjectGuidance, recordTeamGuidanceRevision } from "@molis-ai/molis-work-module-projects";
 import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 import { LocalSqliteJournal, readDatabaseSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
-import { recordTeamGuidanceRevision } from "./team-recovery-drafts.js";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 
 /** What this project platform provider registers, reserved from the Host's start (`platformActions()`). */

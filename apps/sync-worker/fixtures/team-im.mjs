@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 
 const schema=JSON.parse(readFileSync(new URL('../../../horizontal/account/src/upstream/schemas.json',import.meta.url)));
 const axes=schema.$defs.InternalRolePolicy.oneOf.find(p=>p.properties.scopeId.const==='molis-work').properties.grants.required;
-export function discussionAuthority() {
+export function discussionAuthority({storageLimitBytes = 100000} = {}) {
   const state={disabled:false,seat:true,active:true,roles:new Map([['alice','OWNER'],['bob','MEMBER']]),
     grants:Object.fromEntries(axes.map(axis=>[axis,{OWNER:'ALL',ADMIN:'ALL',MEMBER:'ALL',SELF:'NONE'}]))};
   state.grants['work.im.share.manage'].MEMBER='NONE';
@@ -22,7 +22,7 @@ export function discussionAuthority() {
       assert.deepEqual(Object.fromEntries(url.searchParams),{product:'WORK',ownerKind:'TENANT',ownerId:'team1'});
       assert.equal(req.method,'POST');
       return Response.json({data:{active:state.active,seatAssigned:state.active&&state.seat,mySeatAssigned:state.seat,
-        entitlements:state.active&&state.seat?{syncEnabled:true,storageLimitBytes:100000}:null}});
+        entitlements:state.active&&state.seat?{syncEnabled:true,storageLimitBytes}:null}});
     }
   }};
 }

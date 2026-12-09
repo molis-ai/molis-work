@@ -2,35 +2,12 @@ import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {realtimeUpstream} from './fixtures/realtime-auth.mjs';
 import test from 'node:test';
+import {openTeamSocket} from './fixtures/team-socket.mjs';
 import {cloudFixture} from './testing.mjs';
 
 const origin = 'https://sync.example.test';
-async function open(t, cloud, user, params = {channel:'room',room:'meeting'}) {
-  const response = await cloud.transport(origin + '/v1/realtime?' + new URLSearchParams(params), {
-    headers:{Authorization:'Bearer ' + user, 'X-Molis-Team-Id':'t', Upgrade:'websocket'},
-  });
-  if (response.status !== 101) return {response};
-  const socket = response.webSocket;
-  const events = [];
-  let wake;
-  socket.addEventListener('message', e => {events.push(JSON.parse(e.data)); wake?.();});
-  socket.addEventListener('close', e => {events.push({type:'close',code:e.code}); wake?.();});
-  socket.accept();
-  t.after(() => {try {socket.close();} catch { /* already disconnected */ }});
-  async function take(type) {
-    const signal = AbortSignal.timeout(8000);
-    for (;;) {
-      const index = events.findIndex(event => event.type === type);
-      if (index !== -1) return events.splice(index, 1)[0];
-      signal.throwIfAborted();
-      await new Promise(resolve => {
-        wake = resolve;
-        signal.addEventListener('abort', resolve, {once:true});
-      });
-    }
-  }
-  return {socket,take,events,send:msg => socket.send(JSON.stringify(msg))};
-}
+const open = (t, cloud, user, params = {channel:'room', room:'meeting'}) =>
+  openTeamSocket(t, cloud, 'Bearer ' + user, 't', params);
 
 test('room admission, concurrent operations, replay, actor attribution and live withdrawal', async t => {
   const {state,teamAuth} = realtimeUpstream();

@@ -2,7 +2,7 @@ import { insertedText } from "./team-draft-text.js";
 import { lstatSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { partitionRootsOnDisk } from "@molis-ai/molis-work-module-projects";
+import { partitionRootsOnDisk, pendingTeamGuidanceRevisions } from "@molis-ai/molis-work-module-projects";
 import { assertSqliteLibraryReady, homeSqlitePath, openHomeSqliteFile, readDatabaseSpace, type SqliteDatabase } from "@molis-ai/molis-work-storage";
 import { ASSISTANT_STORE_NAME } from "./assistant/assistant-store.js";
 import { TEAM_PAGE_DRAFT_STORE, recoverPageDrafts } from "./team-page-drafts.js";
@@ -28,24 +28,8 @@ function catalogDrafts(db: Reader): TeamDraft[] {
     .all().map(row => ({owner: "project-catalog", projectId: String(row.project_id), key: "title", revision: Number(row.change_seq), text: String(row.inserted_text)}));
 }
 
-/** Only the local guidance command calls this. The verified upload receipt removes the exact queued prefix. */
-export function recordTeamGuidanceRevision(db: SqliteDatabase, revisionId: string, projectId: string, actor: string) {
-  if (actor !== LOCAL_PERSON_ACTOR_ID) return;
-  db.exec(`CREATE TABLE IF NOT EXISTS team_guidance_drafts (
-    change_seq INTEGER PRIMARY KEY REFERENCES project_guidance_replica_changes(seq) ON DELETE CASCADE,
-    revision_id TEXT NOT NULL UNIQUE)`);
-  const row = db.prepare(`SELECT max(seq) AS seq FROM project_guidance_replica_changes WHERE key=json_array(?,'project_guidance',?)`).get(projectId, projectId) as {seq: number|null};
-  if (!row.seq) throw new Error("TEAM_DRAFT_QUEUE_MISSING");
-  db.prepare("INSERT INTO team_guidance_drafts(change_seq,revision_id) VALUES (?,?)").run(row.seq, revisionId);
-}
-
 function guidanceDrafts(db: Reader): TeamDraft[] {
-  if (!db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='team_guidance_drafts'").get()) return [];
-  const rows = db.prepare(`SELECT r.project_id, r.guidance_id, r.revision, r.content, base.content AS previous, r.reason
-    FROM team_guidance_drafts d JOIN project_guidance_replica_changes c ON c.seq=d.change_seq
-    JOIN guidance_revisions r ON r.revision_id=d.revision_id
-    LEFT JOIN guidance_revisions base ON base.guidance_id=r.guidance_id AND base.revision=r.revision-1
-    WHERE r.changed_by=? ORDER BY d.change_seq`).all(LOCAL_PERSON_ACTOR_ID);
+  const rows = pendingTeamGuidanceRevisions(db);
   const result: TeamDraft[] = [];
   for (const row of rows) {
     if (typeof row.content !== "string" || typeof row.revision !== "number" || (row.revision > 1 && typeof row.previous !== "string")) throw new Error("TEAM_DRAFT_UNREADABLE");

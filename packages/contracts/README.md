@@ -39,7 +39,7 @@ Home 插件的 `PluginDatabaseDeclaration` / `PluginDatabase` 从 `platform/plug
 | [src/platform/plugin-package.ts](src/platform/plugin-package.ts) | 插件包与包内文件：代码包 `PLUGIN_PACKAGE_FILES`、内容包 `CONTENT_PACKAGE_FILES`（无插件版本号、无运行期签名） |
 | [src/platform/json.ts](src/platform/json.ts) | `JsonValue` 与 `JsonSchema`；`platform/json` 子路径的入口 |
 | [src/platform/app-host.ts](src/platform/app-host.ts) | Host Client 与 capability 契约 |
-| [src/platform/loopback.ts](src/platform/loopback.ts) | 本机地址的唯一一份（S-09）：判定（`isLoopbackHostname`、`isLoopbackHttpUrl`、`isLoopbackHttpOrigin`、`loopbackHost`、`isPersonalNetworkAddress`）与构造（`LOOPBACK_BIND_HOST`、`LOOPBACK_HOSTNAMES`、`DEFAULT_HOST_PORT`、`loopbackOrigin(port, { hostname?, scheme? })`）；无依赖、无副作用 |
+| [src/platform/loopback.ts](src/platform/loopback.ts) | 本机地址的唯一一份（S-09）：判定（`isLoopbackHostname`、`isLoopbackHttpUrl`、`isLoopbackHttpOrigin`、`loopbackHost`、`isPersonalNetworkAddress`；公网 DNS 不答的本机与局域网名字 `isLocalOnlyHostname`，C-04 按名字先拒时唯一的一份后缀清单）与构造（`LOOPBACK_BIND_HOST`、`LOOPBACK_HOSTNAMES`、`DEFAULT_HOST_PORT`、`loopbackOrigin(port, { hostname?, scheme? })`）；无依赖、无副作用 |
 | [src/platform/local-process.ts](src/platform/local-process.ts) | C-06 的环境变量名单（`launch`、`redirect` 两组，`startupCodeGroup`、`isStartupCodeVariable`）与本机程序继承的环境（`hostChildEnvironment`、`inheritableEnvironment`、`absoluteSearchPath`）；无依赖、无副作用，Host 与 Agent 宿主共用一份 |
 | [package.json](package.json) | 完整公共 exports |
 

@@ -1,5 +1,5 @@
 import { isRecord } from "./json-value.js";
-import { isLoopbackHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { isLocalOnlyHostname } from "@molis-ai/molis-work-contracts/platform/loopback";
 import {
   connectorRequestServiceFrom,
   INTEGRATION_KINDS,
@@ -157,14 +157,13 @@ function projectHintProblems(id: string, value: unknown): string[] {
     if (!Array.isArray(entries) || entries.length === 0 || entries.some(entry => typeof entry !== "string" || !valid(entry))
       || new Set(entries).size !== entries.length) problems.push(`连接服务 ${id} 的 project_hints.${key} 必须是至少一个、不重复的${what}`);
   };
-  list("git_hosts", host => HOST_NAME.test(host) && !LOCAL_SUFFIX.test(host), "公开主机名");
+  list("git_hosts", host => HOST_NAME.test(host) && !isLocalOnlyHostname(host), "公开主机名");
   list("files", file => file.length <= 128 && HINT_FILE.test(file), "项目里的相对路径");
   list("dependencies", name => name.length <= 128 && HINT_DEPENDENCY.test(name), "包名");
   return problems;
 }
 
 const IP_LITERAL = /^(?:\d+\.){3}\d+$|^\[/u;
-const LOCAL_SUFFIX = /\.(?:localhost|local|internal|home\.arpa)$/u;
 /** A DNS name of letters, digits and hyphens: no wildcard, no underscore. */
 const HOST_NAME = /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/u;
 
@@ -180,7 +179,7 @@ function originProblems(id: string, value: unknown, field = "origins"): string[]
     try { url = typeof origin === "string" ? new URL(origin) : undefined; } catch { url = undefined; }
     const host = url?.hostname ?? "";
     if (!url || url.protocol !== "https:" || url.origin !== origin) problems.push(`连接服务 ${id} 的来源 ${String(origin)} 必须正好是 https://主机[:端口]`);
-    else if (IP_LITERAL.test(host) || isLoopbackHostname(host) || !HOST_NAME.test(host) || LOCAL_SUFFIX.test(host)) problems.push(`连接服务 ${id} 的来源 ${origin} 必须是公开的域名，不能是地址、本机或局域网名字`);
+    else if (IP_LITERAL.test(host) || isLocalOnlyHostname(host) || !HOST_NAME.test(host)) problems.push(`连接服务 ${id} 的来源 ${origin} 必须是公开的域名，不能是地址、本机或局域网名字`);
   }
   if (new Set(value).size !== value.length) problems.push(`连接服务 ${id} 的 ${field} 有重复`);
   return problems;
@@ -206,8 +205,8 @@ function tenantProblems(id: string, value: unknown, origins: unknown): string[] 
   const problems: string[] = [];
   const unknown = Object.keys(value).filter(key => key !== "domain" && key !== "site_keys" && key !== "gateway");
   if (unknown.length > 0) problems.push(`连接服务 ${id} 的 tenant 不认这些字段：${unknown.join("、")}`);
-  if (typeof value.domain !== "string" || IP_LITERAL.test(value.domain) || isLoopbackHostname(value.domain)
-    || !HOST_NAME.test(value.domain) || LOCAL_SUFFIX.test(value.domain)) {
+  if (typeof value.domain !== "string" || IP_LITERAL.test(value.domain) || isLocalOnlyHostname(value.domain)
+    || !HOST_NAME.test(value.domain)) {
     problems.push(`连接服务 ${id} 的 tenant.domain 必须是公开的域名`);
   }
   if (!Array.isArray(value.site_keys) || value.site_keys.length === 0 || !value.site_keys.every(text)) {

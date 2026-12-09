@@ -34,6 +34,14 @@ test("safe reader rejects credentialed, private, mapped IPv6 and reserved destin
     assert.throws(() => validateMaterialPublicURL(url), (error: unknown) => error instanceof ActionError && error.code === code && actionHttpStatus(error) === 400, url);
   }
   await assert.rejects(fetchMaterialPublicBytes("http://169.254.169.254/latest/meta-data"));
+  // C-04: a name public DNS never answers for is refused before any lookup, whatever its case or trailing dot.
+  const privateName = (error: unknown) => error instanceof ActionError && error.code === "material.source.private_address";
+  for (const url of ["http://LOCALHOST", "http://localhost.", "http://a.localhost", "http://A.LOCALHOST.", "http://HOST.LOCAL", "http://host.local.", "https://metadata.google.internal",
+    "http://router.home.arpa", "http://nas.lan", "http://[::1]"]) assert.throws(() => validateMaterialPublicURL(url), privateName, url);
+  // A pasted link may name the person's network or this machine by its exact loopback name (the answers are checked after lookup),
+  // never another name for this machine.
+  for (const url of ["http://nas.local", "http://NAS.LOCAL.", "http://router.home.arpa", "http://localhost", "http://[::1]", "http://127.0.0.1"]) assert.doesNotThrow(() => validateMaterialPublicURL(url, true), url);
+  for (const url of ["http://a.localhost", "http://A.LOCALHOST.", "http://localhost."]) assert.throws(() => validateMaterialPublicURL(url, true), privateName, url);
 });
 test("known proxy synthetic answers resolve through system DNS while private and mixed answers stay blocked", async () => {
   const publicAddress = { address: "8.8.8.8", family: 4 }; let calls = 0;

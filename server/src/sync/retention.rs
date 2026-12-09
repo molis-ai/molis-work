@@ -15,7 +15,11 @@ pub(crate) async fn list(req: &Request, db: &D1Database, space: &str) -> ApiResu
         .map_err(|_| Failure(400, "INVALID_CURSOR"))?
         .unwrap_or(i64::MAX);
     require(before > 0, 400, "INVALID_CURSOR")?;
-    let rows=db.prepare("SELECT namespace,key,revision,deleted_at AS deletedAt,deleted_at+2592000000 AS expiresAt FROM sync_heads WHERE space=? AND deleted_at IS NOT NULL AND purged_at IS NULL AND revision<? ORDER BY revision DESC LIMIT 21").bind(&[space.into(),JsValue::from_f64(before.min(9_007_199_254_740_991) as f64)])?.all().await?.results::<Value>()?;
+    let rows=db.prepare("SELECT h.namespace,h.key,h.revision,h.deleted_at AS deletedAt,h.deleted_at+2592000000 AS expiresAt,
+        (SELECT e.revision FROM sync_events e WHERE e.space=h.space AND e.namespace=h.namespace AND e.key=h.key
+          AND e.revision<h.revision AND e.value<>'null' AND e.action<>'archive' ORDER BY e.revision DESC LIMIT 1) AS titleRevision
+        FROM sync_heads h WHERE h.space=? AND h.deleted_at IS NOT NULL AND h.purged_at IS NULL AND h.revision<?
+        ORDER BY h.revision DESC LIMIT 21").bind(&[space.into(),JsValue::from_f64(before.min(9_007_199_254_740_991) as f64)])?.all().await?.results::<Value>()?;
     Ok(
         json!({"items":rows.iter().take(20).collect::<Vec<_>>(),"more":rows.len()>20,"next":rows.get(19).map(|row|row["revision"].clone())}),
     )

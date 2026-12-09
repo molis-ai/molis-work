@@ -18,6 +18,13 @@ export function partitionedReplica(options:{home:string;namespace:string;authori
   const cursor=()=>db(d=>Number(d.prepare('SELECT cursor FROM sync_partition_cursors WHERE namespace=?').get(options.namespace)?.cursor??0));
   const adapter: SyncReplicaAdapter = {
     cursor,
+    authorizeKey(key,value){
+      options.authorize();
+      const id = options.partition(key);
+      if (!options.partitions().includes(id)) throw syncError('scope','此项目分区已停用');
+      options.withPartition(id,p=>p.authorizeKey?.(key,value),true);
+      options.authorize();
+    },
     maintain(){for(const id of options.partitions()){options.authorize();options.withPartition(id,p=>p.maintain?.());options.authorize();}},
     locate(key){options.authorize();return options.withPartition(options.partition(key),p=>p.locate?.(key)??null,true);},
     hasProjectChanges(projectId){

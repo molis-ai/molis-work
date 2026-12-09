@@ -60,6 +60,9 @@ export function parsePluginManifest(input: unknown): PluginManifest {
     || (manifest.kind !== "native" && manifest.kind !== "integration" && manifest.kind !== "app" && manifest.kind !== "content")) {
     throw pluginErrors.manifest_invalid("Plugin Manifest 身份、名称、类型或版本不合法");
   }
+  if (manifest.supersedes !== undefined && (!isPluginUuid(manifest.supersedes) || manifest.supersedes === manifest.plugin_uuid)) {
+    invalid("supersedes 必须是不同于当前插件的前代插件 UUID");
+  }
   // A text reference names its owner by this id and refuses a longer one, so a longer id would fail every page that draws the plugin's words.
   if (manifest.plugin_uuid.length > TEXT_REF_LIMITS.owner) invalid(`plugin_uuid 最长 ${TEXT_REF_LIMITS.owner} 个字符`);
   // A plugin with only declarations is held to its own list of keys first, so a key it may not write is refused by name.

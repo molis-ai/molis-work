@@ -37,7 +37,7 @@ export async function prepareDispatchFence(control: DispatchControl | undefined)
 }
 
 /** NodeHost `beforeCommandDispatch` port: gates foreground, background, and interactive spawns fail-closed with a final sync fence. */
-export function createCommandDispatchGuard(guards: DispatchGuards): CommandDispatchGuard {
+export function createCommandDispatchGuard(guards: DispatchGuards, assertWorkspace?: (context: Parameters<CommandDispatchGuard>[0]) => void): CommandDispatchGuard {
   return async (context) => {
     if (context.kind === "run" && !context.commandId) {
       throw agentErrors.review_not_permitted("命令缺少原调用标识或正在准备同一条命令");
@@ -57,8 +57,12 @@ export function createCommandDispatchGuard(guards: DispatchGuards): CommandDispa
         };
       }
     }
-    requireSynchronous(control.assertCurrent());
+    const assertCurrent = () => {
+      requireSynchronous(control.assertCurrent());
+      assertWorkspace?.(context);
+    };
+    assertCurrent();
     await control.beforeEffect();
-    return () => requireSynchronous(control.assertCurrent());
+    return assertCurrent;
   };
 }

@@ -6,7 +6,8 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { localWebActionContext } from "./local-web-actions.js";
 import { dispatchNativePluginJsonHttp, matchesNativePluginPrefix } from "./native-plugin-http.js";
-import { withPackageDiscardEntry, withPluginPermissionSettingsEntry } from "./plugin-consent-settings-entry.js";
+import { webSurfaceSession } from "./web-sessions.js";
+import { withPackageInstallEntry, withPluginPermissionSettingsEntry } from "./plugin-consent-settings-entry.js";
 import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions, pluginInstallActions } from "./plugin-install-actions.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
@@ -67,11 +68,16 @@ export async function handlePluginTrustHttp(request: IncomingMessage, response: 
       if (route === "install/preview") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginInstallActions.preview, body) };
       if (route === "install/confirm") {
         if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人确认安装");
-        if (body.discard_kept_data === true && typeof body.preview_id === "string") {
+        if (body.copy_predecessor_grants === true && !webSurfaceSession()) {
+          throw new ActionError("actions.forbidden", "只有本人在安装界面才能沿用前代插件授权");
+        }
+        if ((body.discard_kept_data === true || body.copy_predecessor_grants === true) && typeof body.preview_id === "string") {
           const caller = await personContext();
           const { capability_id, version } = pluginInstallActions.confirm;
-          return { status: 200, body: await withPackageDiscardEntry(body.preview_id, user_action =>
-            client.invoke({ ...caller, user_action }, { capability_id, version, provider_id: PLUGIN_INSTALL_PROVIDER_ID }, body)) as object };
+          return { status: 200, body: await withPackageInstallEntry(body.preview_id, {
+            discard_kept_data: body.discard_kept_data === true,
+            copy_predecessor_grants: body.copy_predecessor_grants === true,
+          }, user_action => client.invoke({ ...caller, user_action }, { capability_id, version, provider_id: PLUGIN_INSTALL_PROVIDER_ID }, body)) as object };
         }
         return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginInstallActions.confirm, body) };
       }

@@ -107,6 +107,7 @@ export { INSTALLED_PLUGIN_BUNDLE, INSTALLED_PLUGIN_PAGE_CLASS, renderInstalledPl
 export { assistantTextHtml, assistantReviewHtml } from "./scripts/client/assistant-island.js";
 export { connectionNeedHtml, isConnectionLoginUrl, type ConnectionNeedView } from "./connection-need-card.js";
 
+export { ACCOUNT_CLIENT_SCRIPT } from "./scripts/account.js";
 export {PERSONAL_ACCOUNT_CLIENT_SCRIPT} from './scripts/personal-account.js';
 export {renderPersonalAccountEntry,renderAccountSameOriginEntry} from './arrival/shell.js';
 export { renderPluginFrameClientScript, renderPluginFrameSurface } from "./plugin-frame.js";

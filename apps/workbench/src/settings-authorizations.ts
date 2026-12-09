@@ -1,4 +1,4 @@
-import { escapeHtml, renderButton, renderInput, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml, renderButton, renderInput, renderSettingRow, renderSettingsSection, renderSwitch, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AUTHORIZATION_OWNERS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { WebProjectNavigation } from "./settings-navigation.js";
@@ -24,6 +24,12 @@ export function renderAuthorizationSettings(projects: readonly WebProjectNavigat
       <select class="mw-select authorization-owner-select" data-authorization-owner aria-label="${escapeHtml(text("owner"))}">${option("", text("all-owners"))}${AUTHORIZATION_OWNERS.map(owner => option(owner, text(owner))).join("")}</select>
       <select class="mw-select authorization-client" data-authorization-client aria-label="${escapeHtml(text("client"))}">${option("", text("all-clients"))}</select>
       ${renderButton({ variant: "ghost", icon: "refresh", iconOnly: true, label: text("refresh"), attrs: { "data-authorization-reload": true } })}
+    </div>
+    <div data-authorization-space hidden>
+      ${renderSettingsSection({ title: text("space"), body: `<div data-authorization-switches></div>
+        <p data-authorization-space-error class="settings-form-error" role="alert" hidden></p>` })}
+      <template data-authorization-switch>${renderSettingRow({ name: "", nameAttrs: { "data-space-name": true },
+        hint: "—", hintAttrs: { "data-space-hint": true }, label: true, control: renderSwitch({}) })}</template>
     </div>
     <div class="authorization-settings-body">
       <p data-authorization-error class="settings-form-error" role="alert" hidden></p>
@@ -292,7 +298,53 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
       project.value = (opts.find(opt => opt.value === document.body.dataset.projectId) || opts.find(opt => !nonProject(opt.value)))?.value || "";
     }
   };
+  const space = part("space"), rowsNode = part("switches"), errorNode = part("space-error");
+  let spaceGeneration = 0;
+  async function loadSpace(change) {
+    const next = ++spaceGeneration, selected = project.value;
+    const current = () => next === spaceGeneration && root.isConnected && selected === project.value;
+    space.hidden = showing !== "grants" || !selected;
+    if (space.hidden) return;
+    errorNode.hidden = true;
+    if (!change) set(rowsNode, muted(text("loading")));
+    for (const input of rowsNode.querySelectorAll("input")) input.disabled = true;
+    try {
+      const answer = await request(new URLSearchParams({ project: selected === "home" ? "${PERSONAL_SPACE_PROJECT_ID}" : selected }),
+        "/space", change ? { method: "POST", body: change } : undefined);
+      if (!current()) return;
+      const controls = [];
+      function add(kind, enabled, title, hint, id) {
+        const item = part("switch").content.cloneNode(true), input = item.querySelector("input");
+        item.querySelector("[data-space-name]").textContent = title;
+        item.querySelector("[data-space-hint]").textContent = hint;
+        input.dataset.spaceKind = kind;
+        if (id) input.dataset.spaceId = id;
+        input.checked = enabled;
+        input.onchange = () => { void loadSpace({ kind, id, enabled: input.checked }); };
+        controls.push(item);
+      }
+      if (typeof answer.cross === "boolean") {
+        add("cross", answer.cross, text("cross"), text("cross-hint"));
+        if (answer.cross) for (const item of answer.targets) add("target", item.enabled, item.name, text("target-hint"), item.id);
+      }
+      add("trust", answer.trust, text("trust"), text("trust-hint"));
+      for (const item of answer.folders) add("folder", item.enabled, item.name, text("folder-hint"), item.id);
+      for (const item of answer.tasks) add("task", item.enabled, item.name, text("task-hint"), item.id);
+      set(rowsNode, ...controls);
+      if (change) [...rowsNode.querySelectorAll("input")].find(input =>
+        input.dataset.spaceKind === change.kind && input.dataset.spaceId === change.id)?.focus({ preventScroll: true });
+    } catch (failure) {
+      if (!current()) return;
+      if (!change) set(rowsNode);
+      for (const input of rowsNode.querySelectorAll("input")) {
+        input.disabled = false;
+        if (input.dataset.spaceKind === change.kind && input.dataset.spaceId === change.id) input.checked = !change.enabled;
+      }
+      problem(errorNode, failure);
+    }
+  }
   async function load() {
+    void loadSpace();
     syncControls();
     const next = ++generation; ++detailGeneration; banner.hidden = true; busy(list, true);
     try {

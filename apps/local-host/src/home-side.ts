@@ -2,7 +2,6 @@ import path from "node:path";
 import { assertCurrentHomeStorageOwner } from "./home-storage-lifetime.js";
 import { closeAssistantService } from "./assistant/assistant-http.js";
 import { pluginErrors, type PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { StorageOwner } from "@molis-ai/molis-work-storage";
 import type { HostCompleteText } from "./host-complete-text.js";
 import { HomeConsentLedger } from "./home-plugin-store.js";
@@ -60,7 +59,7 @@ export function partitionPluginReachNow(home: string, partitionId: string): ((pl
 }
 
 /** The Home's one permission service (`UnifiedPermissionService`), as its Host holds it now; undefined where no Host serves the Home in this process. */
-export function homePermissionServiceNow(home: string): UnifiedPermissionService | undefined {
+export function homePermissionServiceNow(home: string): import("./permission-host.js").HostPermissions["service"] | undefined {
   return sides.get(path.resolve(home))?.host.permissions?.service;
 }
 

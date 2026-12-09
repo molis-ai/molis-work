@@ -247,6 +247,14 @@ panel.append(el("p", "settings-muted", readText(shown.runtime_scope === "home" ?
 const was = (shown.runtime_scope === "home" ? personal : current).find((plugin) => plugin.plugin_id === view.plugin_id);
 if (was) panel.append(el("span", "", readText("workbench.settings-plugins.installed-installing-upgrades-its-data-kept", { from: was.version, to: view.version })));
 panel.append(permissions(view.permissions), jobs(view.jobs));
+const copyGrants = shown.grant_predecessor ? el("input", "mw-check") : null;
+let copyChoice;
+if (copyGrants) {
+copyGrants.type = "checkbox"; copyGrants.dataset.slot = "checkbox"; copyGrants.dataset.copyPredecessorGrants = "";
+const predecessor = shown.grant_predecessor;
+const label = el("span", "", readText("workbench.package-install-card.copy-predecessor-grants", { name: predecessor.name, id: predecessor.plugin_id }));
+copyChoice = el("label", "mw-check-row"); copyChoice.append(copyGrants, label); panel.append(copyChoice);
+}
 globalThis.molisSkillUI?.preview(panel, shown.skills, shown.skill_scenes);
 if (shown.requires?.length) panel.append(group(readText("workbench.settings-plugins.required-capabilities"), "", shown.requires.map(item => row(item.capability_id, item.reason, readText(item.satisfied ? "workbench.settings-agent-diagnostics.present" : "workbench.settings-plugins.not-available")))));
 if (shown.origins?.length) {
@@ -272,11 +280,14 @@ for (const [node, word] of [[heading, "cannot-read-kept-data"], [description, "d
 pluginWord(node, "workbench.package-install-card." + word);
 }
 install.classList.replace("mw-btn--primary", "mw-btn--danger");
-panel.replaceChildren(heading, description, footer); heading.tabIndex = -1; heading.dataset.installFocus = ""; heading.focus();
+panel.replaceChildren(heading, description, ...(copyChoice ? [copyChoice] : []), footer); heading.tabIndex = -1; heading.dataset.installFocus = ""; heading.focus();
 return;
 }
 install.disabled = true; error.hidden = true;
-try { const done = await api("/install/confirm", { preview_id: shown.preview_id, consent: true, ...(discard ? { discard_kept_data: true } : {}) }); toast(readText(done.retained_cleanup_incomplete ? "workbench.package-install-card.cleanup-incomplete" : "workbench.settings-plugins.installed")); await load(); await globalThis.molisSkillUI.enable(preview, root.dataset.project, view.plugin_id, close); }
+try { const done = await api("/install/confirm", { preview_id: shown.preview_id, consent: true, ...(discard ? { discard_kept_data: true } : {}), ...(copyGrants?.checked ? { copy_predecessor_grants: true } : {}) });
+const result = [readText(done.retained_cleanup_incomplete ? "workbench.package-install-card.cleanup-incomplete" : "workbench.settings-plugins.installed")];
+if (done.predecessor_grants_not_copied) result.push(readText("workbench.package-install-card.predecessor-grants-not-copied"));
+toast(result.join(" ")); await load(); await globalThis.molisSkillUI.enable(preview, root.dataset.project, view.plugin_id, close); }
 catch (failure) { close(); fail(failure, badPackage(failure)); }
 });
 footer.append(cancel, install); panel.append(footer);

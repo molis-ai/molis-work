@@ -125,6 +125,7 @@ export interface RoundState {
   readonly actionControllers: Map<string, AbortController>;
   readonly runRoots: Map<string, ExactRef<"authorized-root">>;
   readonly activeRuns: Map<string, { live(): boolean; assertAuthority(): void; steer(text: string): Promise<void>;
+    readonly workspace?: import("./prologue-checkers.js").PrologueWorkspaceOwner;
     usePolicy?(id: string, assertCurrent: () => void): void; useExact?(id: string, control: ReviewDecisionControl): void;
     stop?(): Promise<void>; readonly policy?: PolicySnapshot; readonly work?: PrologueWorkDelegation; readonly workSelection?: boolean; readonly mcp?: RoundMcp }>;
   /** Run ids started during this adapter process lifetime; historical restore only reads earlier processes. */

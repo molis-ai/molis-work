@@ -4,7 +4,8 @@ import { PluginPackageStore } from "./plugin-package-store.js";
 import { registeredInstallationManifest } from "./ui-text-provider.js";
 import { inLanguagePreview, languagePreviewUnavailable } from "./web-locale.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginErrors, type PluginInstanceRecord } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { observeReviewSettlements, type AgentWritePlaces } from "./review-settlement-events.js";
@@ -13,7 +14,7 @@ import { ensureInstalledPlugins, runningInstalledPlugins } from "./installed-plu
 import { installedPluginEntries, installedPluginManifest } from "./plugin-installation-directory.js";
 import { pluginInstallRecords } from "./plugin-install-records.js";
 import type { InstalledPluginEntry } from "./plugin-installed-view.js";
-import type { InstalledRelease, PackageInstallChoices } from "./installed-release.js";
+import { sameInstalledRelease, type InstalledRelease, type PackageInstallChoices } from "./installed-release.js";
 import type { LocalHost } from "./local-host.js";
 import type { MolisWorkLocalHost, MolisWorkLocalHostOptions, MolisWorkProjectRuntime } from "./project-host.js";
 import { ensureProjectPlugins, refreshRunningProjectPlugins, runningProjectPlatform, type ProjectPluginState } from "./project-plugins.js";
@@ -47,6 +48,7 @@ export interface ProjectPluginHost {
   homePlugins(): HomePluginHost | undefined;
   /** The project catalog, which holds what each partition enables (`partition_plugins`); none before the Host bound its Home. */
   catalog?(): LocalWebCatalogRunner | undefined;
+  readCatalog?<T>(read: (catalog: MolisWorkProjectCatalog) => T): T | undefined;
 }
 
 /** What a partition enables, read from the project catalog: where a signed package counts as installed (batch 109-3). */
@@ -109,7 +111,7 @@ function rememberSwitch(source: ProjectPluginHost, projectId: string): ((pluginI
  * Enables a package in the partition it was installed into, with what its Manifest turns on with it (`dependencies[].enable_with`, V9): the
  * catalog's registry knows the package once its installation stands, and enables its companions in the same change.
  */
-function enableInPartition(source: ProjectPluginHost, projectId: string, moved: (members: { builtins: boolean }) => void): ((pluginId: string) => Promise<void>) | undefined {
+function enableInPartition(source: ProjectPluginHost, projectId: string, moved: (members: { builtins: boolean }) => void): ((pluginId: string) => Promise<boolean>) | undefined {
   const runner = source.catalog?.(), home = source.options.homeDirectory;
   if (!runner || !home) return undefined;
   return async pluginId => {
@@ -119,13 +121,15 @@ function enableInPartition(source: ProjectPluginHost, projectId: string, moved: 
       // Installed into it now: an earlier 「停用」 of the same plugin here (kept with the member row across an uninstall) does not hold the new installation off.
       if (current.plugins.includes(pluginId)) {
         catalog.setPartitionPluginDisabled(projectId, pluginId, LOCAL_PERSON_ACTOR_ID, false);
-        return null;
+        return true as const;
       }
       const saved = catalog.setProjectPlugin(projectId, LOCAL_PERSON_ACTOR_ID, { plugin_id: pluginId, enabled: true, expected_revision: current.revision });
       return { before: current.plugins, after: saved.plugins };
     });
     // The package and what it enables with it (`dependencies[].enable_with`) are members now, as a membership action would have made them.
-    if (change) moved(partitionMembersMoved(home, projectId, change.before, change.after));
+    if (!change) return false;
+    if (change !== true) moved(partitionMembersMoved(home, projectId, change.before, change.after));
+    return true;
   };
 }
 
@@ -208,19 +212,56 @@ const projectScopeOpen = (source: ProjectPluginHost, projectId: string) => !sour
   && source.host.projects().some(row => row.project_id === projectId && row.state !== "closing");
 
 /** Installs a release read from a signed package in the project the person is in; the project's installed plugins are the ones that run it. */
-export async function installPackageInProject(source: ProjectPluginHost, projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, choices?: PackageInstallChoices): Promise<void> {
+export async function installPackageInProject(source: ProjectPluginHost, projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, choices?: PackageInstallChoices): Promise<(() => void) | undefined> {
   const reference = source.host.projects().find(row => row.project_id === projectId);
   if (!reference || !source.options.homeDirectory) throw new ActionError("actions.scope_mismatch", "安装需要一个打开的项目");
-  await source.host.withRuntime(reference, async runtime => {
+  return source.host.withRuntime(reference, async runtime => {
     const installed = await installedPluginsOf(source, reference, runtime);
     assertCurrent?.();
     const scopeOpen = () => projectScopeOpen(source, projectId);
-    let companions = false;
-    const enableHere = enableInPartition(source, projectId, members => { companions ||= members.builtins; }), onlyHere = leaveOtherPartitions(source, projectId);
-    await installed.installPackage(release, { consent: true, assertCurrent, scopeOpen, complete, ...choices, ...enableHere ? { enableHere } : {}, ...onlyHere ? { onlyHere } : {} });
+    let companions = false, targetJoined = false;
+    const addToPartition = enableInPartition(source, projectId, members => { companions ||= members.builtins; });
+    const enableHere = addToPartition && (async (pluginId: string) => { targetJoined = await addToPartition(pluginId); });
+    const onlyHere = leaveOtherPartitions(source, projectId);
+    const { predecessorGrants, ...installationChoices } = choices ?? {};
+    const members = () => source.readCatalog?.(catalog => readPartitionMembers(catalog, projectId)?.plugins);
+    const currentTarget = () => installed.records().find(record => record.plugin_id === release.pluginId);
+    let installedTarget: PluginInstanceRecord | undefined;
+    const captureTarget = predecessorGrants ? () => {
+      assertCurrent?.();
+      installedTarget = currentTarget();
+      const manifest = release.packaged.manifest;
+      if (!installedTarget || installedTarget.publisher_signature !== manifest.publisher.signature
+        || installedTarget.manifest_digest !== pluginManifestDigest(manifest)) {
+        throw pluginErrors.preview_unknown("新插件的安装已变化，请重新预览");
+      }
+      complete?.();
+    } : complete;
+    await installed.installPackage(release, { consent: true, assertCurrent, scopeOpen, complete: captureTarget, ...installationChoices, ...enableHere ? { enableHere } : {}, ...onlyHere ? { onlyHere } : {} });
     // A built-in plugin it enabled with it starts now; one that does not start yet starts on the project's next request, the install stands.
     if (companions) await refreshRunningProjectPlugins(runtime.store, projectId)
       .catch(error => hostLog.warn("projects", "project_plugins_refresh_failed", error, { project_id: projectId }));
+    if (!predecessorGrants) return undefined;
+    const target = installedTarget;
+    if (!target || !targetJoined) {
+      throw new ActionError("actions.scope_mismatch", "新插件未能加入原空间");
+    }
+    // The installer runs this last, after all ordinary install and cleanup steps have settled.
+    return () => {
+      assertCurrent?.();
+      if (!scopeOpen()) throw new ActionError("actions.host_closed", "插件安装的空间已关闭");
+      const { expected, copy } = predecessorGrants;
+      const activeMembers = members();
+      const currentSource = installed.records().find(record => record.install_id === expected.install_id);
+      const current = currentTarget();
+      if (!activeMembers?.includes(expected.plugin_id) || !activeMembers.includes(target.plugin_id)
+        || !currentSource || currentSource.plugin_id !== expected.plugin_id || currentSource.publisher_signature !== expected.publisher_signature
+        || !sameInstalledRelease(expected, currentSource) || current?.publisher_signature !== target.publisher_signature
+        || !sameInstalledRelease(target, current)) {
+        throw pluginErrors.preview_unknown("插件安装已变化，请重新预览");
+      }
+      copy();
+    };
   });
 }
 

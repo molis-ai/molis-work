@@ -1,3 +1,4 @@
+import { assertConnectorUse } from "./connector-use.js";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { withConnectorConnections } from "./connector-connection-store.js";
 
@@ -30,6 +31,6 @@ export function oauthRefreshGuard(home: string, connectionId: string): () => voi
 export function connectorAccountControl(home: string, connectionId: string,
   caller: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void>; current?: () => void } = {}): ConnectorCallControl {
   const signal = caller.signal ?? AbortSignal.any([]), accountCurrent = oauthRefreshGuard(home, connectionId);
-  const current = () => { signal.throwIfAborted(); caller.current?.(); accountCurrent(); signal.throwIfAborted(); };
+  const current = () => { signal.throwIfAborted(); caller.current?.(); assertConnectorUse(home, connectionId); accountCurrent(); signal.throwIfAborted(); };
   return { signal, current, beforeEffect: async () => { current(); await caller.beforeEffect?.(); current(); } };
 }

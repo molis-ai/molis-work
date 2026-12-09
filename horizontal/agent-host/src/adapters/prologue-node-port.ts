@@ -586,6 +586,9 @@ async function continueSubagentAttempt(
   state.activeRuns.set(newRunId, {
     live: () => ["prepared", "running"].includes(continued.run.state), policy: continued.policy,
     stop: () => stopSdkRun(continued.run), usePolicy: authority.usePolicy,
+    ...(rootRef && directory ? { workspace: {
+      owner: parentIndex.owner, directory, output: parentAttempt.frozen.directories?.output,
+    } } : {}),
     ...(work ? { work, workSelection: work.permission.mode !== "original", useExact: authority.useExact } : {}),
     assertAuthority: assertCurrent,
     steer: async text => { await continued.control.steer({ text, source: "app" }); },

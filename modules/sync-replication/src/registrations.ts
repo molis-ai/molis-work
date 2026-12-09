@@ -4,7 +4,7 @@ import { syncError } from './sync-errors.js';
 
 export function assertSyncRegistration(registration: SyncRegistration | undefined, authorize: () => void): void {
   authorize();
-  if (registration?.available?.() === false) throw syncError('scope', '同步插件实例或授权已变化');
+  if (registration?.transportSignal?.aborted || registration?.available?.() === false) throw syncError('scope', '同步插件实例或授权已变化');
   authorize();
 }
 

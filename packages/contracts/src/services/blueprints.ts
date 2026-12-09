@@ -307,10 +307,15 @@ const libraryOutput = objectSchema({
 }, ["drafts", "adoptions"]);
 
 /** Public declarations; the scene owner will bind them under system.blueprints. */
+const draftDelete = blueprintAction<BlueprintDraftReadInput, { removed: boolean }>("blueprints.drafts.delete", 1,
+  "删除场景草稿", "删除当前范围内的一份场景草稿。已采用的场景继续保留", "command", person,
+  draftReadInput, objectSchema({ removed: boolean }), false);
+
 export const blueprintActions: {
   library: ActionDefinition<BlueprintLibraryInput, BlueprintLibraryResult>;
   draftSave: ActionDefinition<BlueprintDraftSaveInput, BlueprintDraftResult>;
   draftRead: ActionDefinition<BlueprintDraftReadInput, BlueprintDraftResult>;
+  draftDelete: ActionDefinition<BlueprintDraftReadInput, { removed: boolean }>;
   preview: ActionDefinition<BlueprintAdoptionPreviewInput, BlueprintAdoptionPreviewResult>;
   apply: ActionDefinition<BlueprintAdoptionApplyInput, BlueprintAdoptionApplyResult>;
   read: ActionDefinition<BlueprintAdoptionReadInput, BlueprintAdoptionReadResult>;
@@ -321,6 +326,7 @@ export const blueprintActions: {
   library: blueprintAction("blueprints.library.read", 1, "查看场景草稿和采用记录", "在当前范围继续本人之前的场景采用", "query", person, libraryInput, libraryOutput, false),
   draftSave: blueprintAction("blueprints.drafts.save", 1, "保存场景草稿", "保存场景正文的新稿或按修订保存现有草稿", "command", drafting, saveDraftInput, draftResult, false),
   draftRead: blueprintAction("blueprints.drafts.read", 1, "读取场景草稿", "读取草稿正文和固定的当前修订", "query", drafting, draftReadInput, draftResult, false),
+  draftDelete: { ...draftDelete, action: { ...draftDelete.action, effect: "destructive" } },
   preview: blueprintAction("blueprints.adoption.preview", 1, "预览场景采用", "核对选中部分和各主人，返回短期预览及影响", "command", person, previewInput, previewResult),
   apply: blueprintAction("blueprints.adoption.apply", 1, "采用场景", "按本人确认的预览采用选中部分，回读各主人结果", "command", person, applyInput, applyResult),
   read: blueprintAction("blueprints.adoption.read", 1, "读取场景采用", "回读采用历史与最近一次撤销或移除的结果", "query", person, readInput, readResult),

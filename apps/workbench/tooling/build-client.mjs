@@ -135,12 +135,10 @@ const [, frameResult, homeResult, subtaskResult] = await Promise.all([
 const [
   { workbenchClientSource },
   { assistantSubtasksClient },
-  { ACCOUNT_CLIENT_SCRIPT },
   { capabilitiesClientSource },
 ] = await Promise.all([
   import("../dist/page-assets.js"),
   import("../dist/assistant-subtasks-client.js"),
-  import("../dist/scripts/account.js"),
   import("../dist/scripts/capabilities-client.js"),
 ]);
 
@@ -163,7 +161,7 @@ const home = compactClientScript(homeResult.outputFiles[0].text);
 const body = compactClientScript(source.slice(UI_REQUEST_CLIENT_SCRIPT.length));
 writeFileSync(
   new URL("../dist/workbench-client.js", import.meta.url),
-  UI_REQUEST_CLIENT_SCRIPT + home + body + compactClientScript(ACCOUNT_CLIENT_SCRIPT),
+  UI_REQUEST_CLIENT_SCRIPT + home + body,
 );
 
 const subtask = subtaskResult.outputFiles[0].text;

@@ -1,12 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   capability as capabilities, isDirectHuman, permissionScopeKey, subjectKeyOf,
   type GrantLifespan, type PermissionCaller, type PermissionGrantInput, type PermissionGrantQuery,
   type PermissionGrantRecord, type PermissionRevokedEvent, type PermissionScope, type PermissionScopeKey, type UnifiedPermissionService,
 } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { pluginSubjectKey, type PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { isPluginUuid, pluginSubjectKey, type PluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { homeTransaction, type HomeDatabaseResult } from "@molis-ai/molis-work-storage";
 import { evaluatePermission, spaceSubjectKey, type GrantLookup, type GrantView, type PermissionHost } from "./permission-evaluate.js";
@@ -100,7 +100,17 @@ function decodeCursor(cursor: string): [string, string] {
  * in-memory index; `check` never touches the disk. Only the person's revocation (or a narrowing they choose) removes an allow, and it
  * tells `onRevoked` before returning (C-09). Uninstalling, reinstalling, restarting or upgrading removes nothing: there is no call for it.
  */
-export function createPermissionService(options: PermissionServiceOptions): UnifiedPermissionService {
+export interface SpacePermissionService extends UnifiedPermissionService {
+  revokeNow(caller: import("@molis-ai/molis-work-contracts/platform/permissions").PermissionCaller, grantId: string): void;
+  copyGrantsFromNow(caller: PermissionCaller, from: PluginUuid, to: PluginUuid, scope: PermissionScope): number;
+  homeGrant(subjectKey: string, capability: string): PermissionGrantRecord | undefined;
+  recordActionGrantNow(caller: import("@molis-ai/molis-work-contracts/platform/permissions").PermissionCaller,
+    input: import("@molis-ai/molis-work-contracts/platform/permissions").PermissionActionGrantInput): { grantId: string };
+  spaceGrant(partitionId: string, capability: string): "allow" | "deny" | undefined;
+  sharedPartitions(): readonly string[];
+}
+
+export function createPermissionService(options: PermissionServiceOptions): SpacePermissionService {
   const now = options.now ?? (() => new Date());
   const listeners = new Set<(event: PermissionRevokedEvent) => void>();
   const onceGrants = new Map<string, OnceGrant>();
@@ -236,6 +246,29 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
     return { grantId: row.grant_id, lifespan };
   }
 
+  function copyGrantsFrom(caller: PermissionCaller, from: PluginUuid, to: PluginUuid, scope?: PermissionScope): number {
+    requirePerson(caller);
+    if (!isPluginUuid(from) || !isPluginUuid(to) || from === to) throw new ActionError("actions.input_invalid", "复制授权需要有效的插件标识");
+    const scopeKey = scope && permissionScopeKey(scope);
+    return write(db => {
+      const source = pluginSubjectKey(from), target = pluginSubjectKey(to);
+      let copied = 0;
+      for (const row of [...byId.values()]) {
+        if (row.subject_key !== source || (scopeKey !== undefined && row.scope_key !== scopeKey)) continue;
+        const before = index.get(keyOf(row.scope_key, target, row.capability));
+        // A copied allow must not become active if the successor's deny is later revoked.
+        if (before?.[row.effect] || (row.effect === "allow" && before?.deny)) continue;
+        if (row.effect === "allow" && index.get(keyOf(row.scope_key, source, row.capability))?.deny) continue;
+        store(db, { scope: scopeOf(row.scope_key), subjectKey: target, capability: row.capability, origin: row.origin, effect: row.effect,
+          ...(row.source === null ? {} : { source: row.source as PermissionGrantRecord["source"] & string }),
+          ...(row.subject_label_json === null ? {} : { subjectLabel: JSON.parse(row.subject_label_json) }),
+          ...(row.coverage_json === null ? {} : { coverage: JSON.parse(row.coverage_json) }) }, row.effect, false);
+        copied += 1;
+      }
+      return copied;
+    });
+  }
+
   function setSpaceGrant(partitionId: string, capability: string, effect: "allow" | "deny" | undefined) {
     const scope: PermissionScope = { kind: "partition", partitionId }, subjectKey = spaceSubjectKey(partitionId);
     write(db => {
@@ -248,34 +281,41 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
     });
   }
 
-  const service: UnifiedPermissionService = {
+  const service: SpacePermissionService = {
+    homeGrant(subjectKey, capability) {
+      current();
+      const slot = index.get(keyOf("home", subjectKey, capability)), row = slot?.deny ?? slot?.allow;
+      return row && record(row);
+    },
+    spaceGrant(partitionId, capability) {
+      current();
+      const slot = index.get(keyOf(permissionScopeKey({ kind: "partition", partitionId }), spaceSubjectKey(partitionId), capability));
+      return slot?.deny ? "deny" : slot?.allow ? "allow" : undefined;
+    },
+    sharedPartitions() {
+      const id = PERSONAL_SPACE_PROJECT_ID, prefix = capabilities.spaceUse("");
+      if (service.spaceGrant(id, capabilities.spaceCross) !== "allow") return [];
+      const targets = new Set<string>();
+      for (const row of byId.values()) {
+        if (row.subject_key === spaceSubjectKey(id) && row.capability.startsWith(prefix) && service.spaceGrant(id, row.capability) === "allow") {
+          targets.add(row.capability.slice(prefix.length));
+        }
+      }
+      return [...targets];
+    },
     check: (request) => {
       current();
       return evaluatePermission(request, options.host, lookup);
     },
     recordGrant,
-    recordActionGrant: async (caller, input) => {
+    recordActionGrant: async (caller, input) => service.recordActionGrantNow(caller, input),
+    recordActionGrantNow: (caller, input) => {
       requirePerson(caller);
       const row = write(db => store(db, { ...input, origin: "action_as_grant" }, "allow"));
       return { grantId: row.grant_id };
     },
-    copyGrantsFrom: async (caller, from: PluginUuid, to: PluginUuid) => {
-      requirePerson(caller);
-      return write(db => {
-        // A copied allow never lifts a deny the successor already carries.
-        const source = pluginSubjectKey(from), target = pluginSubjectKey(to);
-        let copied = 0;
-        for (const row of [...byId.values()].filter(row => row.subject_key === source)) {
-          const before = index.get(keyOf(row.scope_key, target, row.capability))?.[row.effect];
-          store(db, { scope: scopeOf(row.scope_key), subjectKey: target, capability: row.capability, origin: row.origin, effect: row.effect,
-            ...(row.source === null ? {} : { source: row.source as PermissionGrantRecord["source"] & string }),
-            ...(row.subject_label_json === null ? {} : { subjectLabel: JSON.parse(row.subject_label_json) }),
-            ...(row.coverage_json === null ? {} : { coverage: JSON.parse(row.coverage_json) }) }, row.effect, false);
-          if (!before) copied += 1;
-        }
-        return copied;
-      });
-    },
+    copyGrantsFrom: async (caller, from, to) => copyGrantsFrom(caller, from, to),
+    copyGrantsFromNow: copyGrantsFrom,
     setDirectoryAccess: async (caller, partitionId, dirId, mode) => {
       requirePerson(caller);
       setSpaceGrant(partitionId, capabilities.dirWrite(dirId), mode === "read-write" ? "allow" : "deny");
@@ -297,7 +337,8 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
         else if (slot?.allow) remove(db, slot.allow);
       });
     },
-    revoke: async (caller, grantId) => {
+    revoke: async (caller, grantId) => service.revokeNow(caller, grantId),
+    revokeNow: (caller, grantId) => {
       requirePerson(caller);
       const once = onceGrants.get(grantId);
       if (once) {
@@ -308,8 +349,9 @@ export function createPermissionService(options: PermissionServiceOptions): Unif
       write(db => {
         const row = byId.get(grantId);
         if (!row) return;
-        if (row.effect === "allow" && row.capability.startsWith("local:")) {
-          store(db, { scope: scopeOf(row.scope_key), subjectKey: row.subject_key, capability: row.capability, origin: "explicit_grant", source: "ui_toggle" }, "deny");
+        if (row.effect === "allow" && (row.capability.startsWith("local:") || row.capability.startsWith("task:run:") || row.capability.startsWith("tool:connection-use:"))) {
+          store(db, { scope: scopeOf(row.scope_key), subjectKey: row.subject_key, capability: row.capability, origin: "explicit_grant", source: "ui_toggle",
+            ...(row.subject_label_json && { subjectLabel: JSON.parse(row.subject_label_json) }) }, "deny");
         } else remove(db, row);
       });
     },

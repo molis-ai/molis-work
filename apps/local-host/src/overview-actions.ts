@@ -8,8 +8,8 @@ export interface OverviewReadPorts {
   delivered?(caller: ActionCallContext, rows: OverviewReadResult["rows"]): void;
   source(): HomeOverviewSource | undefined;
   partitions(): Promise<readonly HomeOverviewPartition[]>;
-  /** The person's grants to the assistant (`assistant.overview_grants`), as saved now; none when the assistant's store is not there. */
-  grants(): readonly OverviewGrant[];
+  /** Live personal-space selections, narrowed to the caller's partition. */
+  grants(caller: ActionCallContext): readonly OverviewGrant[];
 }
 
 const refusal = () => new ActionError("actions.forbidden", "只有本人和本人授权的个人助理能读跨项目总览");
@@ -39,7 +39,7 @@ export function overviewReadProvider(ports: OverviewReadPorts): ActionProviderRe
       const kinds = (input.kinds?.length ? input.kinds : [...OVERVIEW_KINDS]).filter((kind): kind is OverviewKind => (OVERVIEW_KINDS as readonly string[]).includes(kind));
       const limit = Math.max(1, Math.min(input.limit ?? 200, OVERVIEW_READ_LIMIT));
       caller.signal?.throwIfAborted();
-      const read = await overviewRowsFor(source, caller, await ports.partitions(), () => reader === "assistant" ? ports.grants() : [], { kinds, limit }, {
+      const read = await overviewRowsFor(source, caller, await ports.partitions(), () => reader === "assistant" ? ports.grants(caller) : [], { kinds, limit }, {
         recheckPartitions: () => ports.partitions(),
       });
       caller.signal?.throwIfAborted();

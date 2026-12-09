@@ -33,6 +33,8 @@ Manifest 的 Agent 声明忽略未知字段并在开发期提醒，`databases`�
 
 ### 刷新总线和插件页面
 
+Personal sync uses the account, device, selection and participating partition owner to cancel in-flight transport. The owner rechecks authority before applying business data or settling a receipt. `apps/sync-worker/authority-races.test.mjs` holds valid Worker responses across logout, account switch, device stop, collection deselection and project plugin disablement. It checks the request cancellation and verifies that the old business rows, attachment bytes and replica cursor survive.
+
 C-01 and C-10 require loopback, same-origin access and the Home credential for `/api/events`. Plugin pages and generated home pages receive 403. The Host checks bounded subject lists once at publication through the publishing installation’s own read action. Only verified IDs enter the stream and replay history. If any ID cannot be verified, the Host also signals the affected topics within that installation and partition, omitting `subjects`. This whole-topic hint is the sole notice when all reads fail, the reader is absent, the list is empty or the metadata exceeds its budget. Before every live or replay write, the Host synchronously checks the receiving session, account, source activation and partition access. A late aggregate result also requires its original session and requesting partition. These checks enforce C-09 and C-11 while independent frames continue during a slow read.
 
 D-13 binds forwarded topics to the granted view, installation and partition. Embedded sources require the actual selected mount. The shell rechecks the page grant before and after reading its document. A restart UUID mismatch or an expired replay cursor returns a content-free reset. The owner tests are `tests/attention-route.test.ts`, `tests/security-invariants-plugin-pages.test.ts`, `tests/plugin-ui-invalidate.test.ts` and `tests/plugin-frame-browser-diagnostics.test.ts`.
@@ -51,7 +53,7 @@ S-15 原章节入口：[调用者](security-invariants/S-15.md#调用者)、[权
 
 ### 内容包签名与安装
 
-本人签名、预览的有效期和确认安装见 [S-84](security-invariants/S-84.md)。本机账号环境切换与测试打包隔离（ENV-12/13）见 [S-account-environment-isolation](security-invariants/S-account-environment-isolation.md)。
+本人签名、预览的有效期和确认安装见 [S-84](security-invariants/S-84.md)。 PERM-T07 requires a verified predecessor installation in the same space and an explicit choice in a protected browser install review.本机账号环境切换与测试打包隔离（ENV-12/13）见 [S-account-environment-isolation](security-invariants/S-account-environment-isolation.md)。
 
 ## 2. 怎么跑
 
@@ -92,3 +94,7 @@ node scripts/run-tests.mjs tests/security-invariants-local-entry.test.ts   # 单
 - **审查页没写会跑仓库配置的程序（S-53）**：提交和推送的「执行范围」写明会运行仓库的 hooks；合并、拉取、切分支、建分支并切换会跑 `post-checkout`、`post-merge` 一类 hooks 和检出时的过滤器，放弃合并检出时跑 smudge 过滤器，解决冲突跑这个文件的 clean 过滤器和 `post-index-change`，暂存写暂存区时也跑 `post-index-change`，这些审查页都没写。批准本身守住了（不批准什么也不跑），缺的是批准时看到的说明。补审查文案（连同英文）放在 Git 的审查改成插件动作的那一片做。
 - **列出过滤器和真正执行之间的窗口（S-53）**：读状态及准备、刷新冲突的临时索引前，先列出仓库已配置的过滤器再逐个关掉。后两个步骤即使检查了其他索引条目，也不需要执行这些文件的内容过滤器。`tests/git-operations.test.ts` 的 QEA-162 用实际索引和无关条目验证。建写入者工作树和整合前先查文件用没用过滤器、内容转换，再去执行，这两步是两个 Git 进程：中间有进程改了 `.git/config`（或整合时改了目标工作区的 `.gitattributes`），新加的过滤器仍可能执行。执行服务 `services.vcs` 自己的两项检查（真实顶层、列出并关掉过滤器）在同一次动作里同一位置只做一次，每条运行起进程前现核本动作有没有写入、配置文件指纹（Git 读过的每个文件和会读的仓库、工作树、全局、系统配置位置，加上会挪走共用配置的 `<gitdir>/commondir`，链接与目标都核）有没有变，变了就重做，配置里有 include 的每条都重做；Git 读过、但列配置之前不知道位置的文件（include 的目标）出现在列表里，或本机 Git 答不出系统与全局配置的位置（早于 2.42，`git var` 失败），就不复用、每条都重做。剩下的窗口：现核与起进程之间（一次 `lstat`/`stat` 到起进程）；现核发现变了而重做的那一次，与原来一样是从检查到起进程（中间等 `beforeEffect`）。以上前提都是有进程能在同一时刻写本机的 Git 配置、仓库的 `.git/` 或工作区。
 - **GitHub 的 secret scanning 与 push protection 在这个公开仓库上是关的**：要在仓库设置里开，属于用户的操作（`spec.md` §7）。
+
+C-09 and C-11. Verify execution revocation and project isolation in `tests/task-execution-permissions.test.ts`, `tests/authorization-settings.e2e.test.ts`, `apps/sync-worker/authority-races.test.mjs` and `apps/sync-worker/space-boundary.test.mjs`. Personal project selections are Home-local. The authenticated account and current Home determine the scope, including when a client supplies only a query or body space identifier.
+
+A protected settings start binds its human intent to the one-use authorization state in this Home. Successful MCP and OAuth activation records only the exact Home connection, never any tool or directory. A callback alone confers no access. Check explicit connection denial before use and at dispatch, invalidate in-flight requests on revoke, and require an explicit settings action to re-enable. Shared refresh credential write-back remains independent of business access.

@@ -114,7 +114,7 @@ function createVersionRegistration(home: string, spaceId: string, userId: string
       check();
     },
     withReplica(run) {
-      return run(pagedPartitionedReplica({
+      const replica = pagedPartitionedReplica({
         home, namespace, authorize: check,
         singlePartitionBinaryOrder: true,
         partitionTitle: id => projects().get(id)!.title,
@@ -123,7 +123,19 @@ function createVersionRegistration(home: string, spaceId: string, userId: string
         withPartition(id, operation,passive) {
           return withProject(id, (store, project) => operation(replicaOf(store, project, id)),!passive);
         },
-      }));
+      });
+      replica.authorizeKey = key => {
+        check();
+        const [id] = decode(key);
+        // A new device may inspect cloud originals before materializing the project.
+        // Existing projects must still be live and their database must belong to this space.
+        if (projects().has(id)) withProject(id, (_store, project) => {
+          const current = projects().get(id);
+          if (!current?.enabled || current.path !== project.path) throw errors.version_sync_unavailable('项目或成果插件暂不可用');
+        });
+        check();
+      };
+      return run(replica);
     },
     async prepare(event) {
       check(); const [id] = decode(event.key);

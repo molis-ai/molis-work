@@ -58,7 +58,7 @@ const taskSubject = { result_subject: { id: "task.task_id", revision: "task.upda
 const taskChanged = { invalidates: ["self", "search", "overview"], ...taskSubject } as const;
 const jobChanged = { invalidates: ["self", "overview"] } as const;
 function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema,
-  output: ActionSchema, permissions: readonly string[], options: Pick<Partial<ActionDefinition["action"]>, "invalidates" | "result_subject"> & { plugin?: false } = {}): ActionDefinition<I, O> {
+  output: ActionSchema, permissions: readonly string[], options: Pick<Partial<ActionDefinition["action"]>, "invalidates" | "result_subject" | "task_authority"> & { plugin?: false } = {}): ActionDefinition<I, O> {
   return createActionDefinition<I, O>(`schedule.${name}`, operation, { title, description,
     audiences: ["user", "workflow", "agent", "mcp"],
     permissions, subject_kinds: ["schedule_task"], input_schema: input, output_schema: output, ...options }, version);
@@ -96,14 +96,15 @@ export const scheduleActions = {
     object({ model: { type: "boolean" }, workspace: { type: "boolean" } }), read),
   createTask: define<ScheduleTaskInput, { task: ScheduleConversationTaskView }>("tasks.create", 1, "新建定时任务",
     "新建每天定时运行的对话任务并登记下一次唤醒；到点后由项目 Agent 按说明执行", "local_write",
-    object(fields, ["title", "instructions"]), object({ task }), write, taskChanged),
+    object(fields, ["title", "instructions"]), object({ task }), write, { ...taskChanged, task_authority: { subject: "scheduled_task", mode: "create", label: "task.title" } }),
   updateTask: define<ScheduleTaskInput & { task_id: string }, { task: ScheduleConversationTaskView }>("tasks.update", 1, "修改定时任务",
     "修改任务标题、说明与时间；启用中的任务按新时间重新排期，保留原对话记录", "local_write",
     object({ task_id: id, ...fields }, ["task_id", "title", "instructions"]), object({ task }), write, taskChanged),
   archiveTask: define<{ task_id: string }, { archived: true }>("tasks.archive", 1, "归档定时任务",
     "停止任务并移出列表，取消尚未到点的唤醒；保留原对话记录", "local_write", object({ task_id: id }), object({ archived: { const: true } }), write, { invalidates: taskChanged.invalidates }),
   setTaskEnabled: define<{ task_id: string; enabled: boolean }, { task: ScheduleConversationTaskView }>("tasks.enabled", 1, "暂停或恢复定时任务",
-    "暂停时不再唤醒；恢复时从现在起计算下一次运行时间", "local_write", object({ task_id: id, enabled: { type: "boolean" } }), object({ task }), write, taskChanged),
+    "暂停时不再唤醒；恢复时从现在起计算下一次运行时间", "local_write", object({ task_id: id, enabled: { type: "boolean" } }), object({ task }), write,
+    { ...taskChanged, task_authority: { subject: "scheduled_task", mode: "create", label: "task.title", enabled: "task.enabled" } }),
   openTask: define<{ task_id: string }, { task: ScheduleConversationTaskView }>("tasks.open", 1, "标记定时任务已读",
     "打开任务时清除未读标记，不改变排期", "local_write", object({ task_id: id }), object({ task }), write, { invalidates: ["self", "search"], ...taskSubject }),
   setJobEnabled: define<{ job_id: string; enabled: boolean }, { job: ScheduleJobRecord }>("jobs.enabled", 1, "暂停或恢复提醒",

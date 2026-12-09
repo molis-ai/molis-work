@@ -2,8 +2,12 @@
 
 空间级策略、增量传输、重试和状态。插件通过公共条目适配器提供格式与落库；不认识 Pages 的表结构。
 
+When automatic sync is enabled, the first local change starts a 250 ms coalescing window. Later edits do not extend it. An active round or a server retry delay still takes precedence. The 1.5 s smoke check measures when the local Worker receives the push, including discovery and serialization.
+
 
 ## 开发要求
+
+本人用当前策略版本取消勾选集合时，先中断正在处理旧策略的传输，再串行保存新策略。迟到的回执不得结算待上传项或推进游标。仅增加选择或提交过期版本不提前中断当前传输。
 
 项目分区通过可信 `projectPartition` 映射复用对应 owner 的未结算计数，只观察该分区、不推进队列或加载其他项目；未提供映射或分区已停用时拒绝 `hasProjectChanges`，不能以空列表冒充已同步。Home 内容中的项目关系仍由业务 owner 解释。
 
@@ -34,7 +38,7 @@
 - 不负责：身份签发、插件正文解释、跨 owner SQL、团队授权。
 - 冲突选择先保留云端未采用分支：选本机时固定已有远端事件，选远端时按原 owner codec 归档所读本机内容；归档不进入业务下载流、不确认原上传队列。随后把原比较的 revision/state 交回 owner 同事务校验，不能以重新读取的新 state 替旧确认授权。容量不足、附件失败、格式未接入或停止期间的迟到回执均保留原件与冲突；已经成功的备份本身不表示选择已提交。
 - 手动选远端时，同一次确认按每轮 32 个附件请求接续归档，并在比较窗口显示已上传进度。断网或退出后再次确认同一冲突，从本机和云端已确认的附件与分块继续。普通同步轮次仍用共用的每轮请求预算。
-- `history` 是同一协调器的云端历史端口：按集合分页查找保留资产、按键分页版本、只读查看、按所查看的 source/head 恢复和明确确认的版本清理。只读查看复用原 content codec、附件清单/摘要及本机保护，不调用 prepare、接收或业务 SQL；JSON 错误不携带原文。恢复在云端生成新 CAS 事件，再运行原同步/owner 校验，本机新编辑仍按原机制保留为冲突。固定原控制器 signal、账号、生命周期及策略跨越所有等待；正常目录重新发现不凭 JavaScript 对象地址认定实例失效。设置页独立显示云端与本机保留版本，两者不静默回退；语义化对比和定位仍未完成。
+- `history` 是同一协调器的云端历史端口：按集合分页查找保留资产、按键分页版本、只读查看、按所查看的 source/head 恢复和明确确认的版本清理。只读查看复用原 content codec、附件清单/摘要及本机保护，不调用 prepare、接收或业务 SQL；JSON 错误不携带原文。历史与回收站优先使用已授权的本机标题。需要回退时按版本编号读取历史事件，复核分区、当前 head 和访问权限。列表只取内联标题，不下载原件；仅能从附件解码的标题保留对象编号，打开详情才完整解码。恢复在云端生成新 CAS 事件，再运行原同步/owner 校验，本机新编辑仍按原机制保留为冲突。固定原控制器 signal、账号、生命周期及策略跨越所有等待；正常目录重新发现不凭 JavaScript 对象地址认定实例失效。设置页独立显示云端与本机保留版本，两者不静默回退；语义化对比和定位仍未完成。
 - 控制库保存逐项隔离、临时接收延迟及共同流游标。每轮先自动重试至多 20 条临时失败，再继续读取其他资产；超过 512 KiB 的已编码单项值独立留在待处理清单，设置显示该项的本机 UTF-8 字节数和服务端限制。本机原件和同批其余资产仍保留。只有确定未提交的超限操作，显式重试才会按精确操作标识移除冻结快照并重新取最新编辑。可能已提交的操作保持原快照。永久格式/归属失败只接受显式重试，显示在待处理清单中，同步通道成功时照常重置连接退避。两者重访旧事件均不得覆盖该键更高版本，关闭自动同步仍不启动计时器。未通过的项保留本机源、队列和错误定位，健康资产继续。冲突对比/保留版本由 owner 的公开 replica 端口读取，恢复按当前修订及本机未提交检查执行。
 - `SyncRegistration.content` 由 owner 提供纯内容投影，声明字节摘要与长度，平台统一分块收发。当前接入 Artifact 原文件、Goal 聚合、Pages/Issue 内嵌图片、Images 保存终态图片、Cognia 固定历史及原件；其余已登记 DTO 使用 SDK JSON 内容切片，未接入的 owner 不因此获得附件支持。每轮最多 32 个附件请求，服务端回执及本机分块缓存可续传；完整校验、租约重查与 owner 接收完成后清除暂存。`sync/sync.db` 的 v1 → v2 升级保留原失败记录，并为它们初始化重试次数与时间。
 - For a filesystem-backed owner, `SyncBlobSource.readPart` fills caller-owned chunk buffers without sharing paths. The coordinator checks the ordered whole-object SHA-256 before reserving upload and matches each sent part to that checked source. `SyncBlobReader.stage` verifies declared bytes from the same private cache before owner preparation, then supplies a verified chunk iterator during apply. History inspection never runs the owner installer. The owner owns atomic file placement; protected transport parts still use the sealed cache.

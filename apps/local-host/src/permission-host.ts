@@ -1,6 +1,7 @@
+import { invalidateConnectorRequests } from "./connector-lifecycle.js";
 import { lstatSync, realpathSync } from "node:fs";
 import { dirname, isAbsolute, resolve } from "node:path";
-import type { PermissionCheckRequest, PermissionDenyFloor, PermissionScope, PermissionSubject, UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { PermissionCheckRequest, PermissionDenyFloor, PermissionScope, PermissionSubject } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { abortPluginActivationCalls } from "@molis-ai/molis-work-plugin-runtime";
 import { createPermissionService, PERMISSIONS_HOME_TABLES, type PermissionHost } from "@molis-ai/molis-work-service-permissions";
@@ -101,7 +102,7 @@ function isPlainRealPath(path: string): boolean {
  * grant of a plugin the person revokes ends the calls that plugin has under way at once, in every project (C-09); its next calls are checked anew.
  */
 export interface HostPermissions {
-  readonly service: UnifiedPermissionService;
+  readonly service: ReturnType<typeof createPermissionService>;
   /** Stops hearing Home releases; the Host calls it when it closes. */
   close(): void;
 }
@@ -117,6 +118,9 @@ export function createHostPermissions(home: string, enabled: HostEnabledPlugins)
     },
   });
   const stopAborts = service.onRevoked(event => {
+    if (event.scopeKey === "home" && event.subjectKey === "human" && event.capability.startsWith("tool:connection-use:")) {
+      invalidateConnectorRequests(home, event.capability.slice("tool:connection-use:".length));
+    }
     if (event.subjectKey.startsWith("plugin:")) {
       const plugin = event.subjectKey.slice("plugin:".length);
       pluginPagesFor(home).revokeRefresh(plugin, event.scopeKey === "home" ? null : event.scopeKey.slice("partition:".length));

@@ -1,3 +1,6 @@
+import { grantConnectorUse, assertConnectorUse } from "./connector-use.js";
+import { settingsAuthorizationPending } from "./connector-authorization-status.js";
+import { controlConnectorConnection } from "./connector-management-service.js";
 import { normalizeConnectorTokenInput } from "@molis-ai/molis-work-service-connector-host";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { activateConnectorConnection, assertMcpActivationSource, type ConnectorActivation } from "./connector-activation.js";
@@ -18,7 +21,18 @@ export function submitConnectorActivation(home: string, state: string, completio
     saveConnectorAuthorizationCompletion(home, request.id, completion);
     return { status: "pending" as const, authorization_id: request.id, awaiting_intent: true as const };
   }
+  const fromSettings = (completion.kind === "oauth" || completion.kind === "mcp") && settingsAuthorizationPending(home, request.id, state);
+  if (!fromSettings && request.connection_id) assertConnectorUse(home, request.connection_id);
   const connection = activateConnectorConnection(home, completion, mcpCheck);
+  if (fromSettings) {
+    try {
+      grantConnectorUse(home, connection.connection_id, { principal: { kind: "human", entry: "workbench" }, project_id: null });
+    } catch (error) {
+      // The connector and Home ledger are separate stores. Never expose a newly activated connection on grant failure.
+      controlConnectorConnection(home, connection.connection_id, "disable");
+      throw error;
+    }
+  }
   finishConnectorAuthorization(home, state, "connected", connection.connection_id);
   return { status: "connected" as const, connection };
 }

@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PROJECT_GUIDANCE_KINDS } from "@molis-ai/molis-work-contracts/modules/project-guidance";
+import type { ProjectCopyIdentity } from "@molis-ai/molis-work-contracts/services/placement";
 import type { ProjectReplicaRow } from "@molis-ai/molis-work-contracts/platform/sync-transport";
 import { canonicalJsonText, createSyncConflictState, isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { createSqliteReplica, namespacedReplicaDatabase, replicaMarkSql, replicaSchemaSql, type ReplicaDatabase } from "@molis-ai/molis-work-storage";
+import { createSqliteReplica, namespacedReplicaDatabase, replicaMarkSql, replicaSchemaSql, replicaTransaction, type ReplicaDatabase } from "@molis-ai/molis-work-storage";
 
 /*
  * A project's guidance between one person's devices (specs/plugin-equal-standing/contract-design.md §9): the platform's own collection,
@@ -12,6 +13,7 @@ import { createSqliteReplica, namespacedReplicaDatabase, replicaMarkSql, replica
  */
 
 export const PROJECT_GUIDANCE_JOURNAL = "project_guidance";
+export const PROJECT_GUIDANCE_COPY_OWNER = "system.project-guidance";
 
 const mark = (row: "NEW" | "OLD") => replicaMarkSql(`json_array(${row}.project_id,'project_guidance',${row}.project_id)`, undefined, PROJECT_GUIDANCE_JOURNAL);
 
@@ -61,8 +63,7 @@ function rows(input: unknown, projectId: string, columns: readonly string[], val
   });
 }
 
-/** Reads one project's guidance and merges another device's without rewriting a revision or stepping an entry back. */
-export function projectGuidanceReplica(db: ReplicaDatabase, projectId: string, spaceId: string, authorize: () => void) {
+function projectGuidanceData(db: ReplicaDatabase, projectId: string, spaceId: string, authorize: () => void) {
   const key = JSON.stringify([projectId, PROJECT_GUIDANCE_JOURNAL, projectId]);
   const scoped = (input: string) => { authorize(); if (input !== key) throw invalid(); };
   const read = () => ({
@@ -96,6 +97,89 @@ export function projectGuidanceReplica(db: ReplicaDatabase, projectId: string, s
       } catch (error) { if (error instanceof ActionError) throw error; throw collision(); }
     }
   }
+  function parse(candidate: string, input: unknown) {
+    scoped(candidate);
+    if (!isRecord(input) || !fields(input, ["space_id", "project_id", "entries", "revisions"])
+      || input.space_id !== spaceId || input.project_id !== projectId) throw invalid();
+    const entries = rows(input.entries, projectId, ENTRY_COLUMNS, row => text(row.guidance_id) && Number.isSafeInteger(row.position)
+      && text(row.created_by) && text(row.created_at) && text(row.updated_by) && text(row.updated_at));
+    const revisions = rows(input.revisions, projectId, REVISION_COLUMNS, row => text(row.revision_id) && text(row.guidance_id)
+      && text(row.changed_by) && CHANGE_KINDS.includes(String(row.change_kind)) && text(row.created_at));
+    if (new Set(entries.map(row => row.guidance_id)).size !== entries.length
+      || new Set(revisions.map(row => row.revision_id)).size !== revisions.length) throw invalid();
+    return { entries, revisions };
+  }
+
+  // A replacement is a whole project snapshot. Reject missing links, edits to a
+  // known revision UUID, and a head that disagrees with its own history. Two
+  // devices may legitimately give different revisions the same ordinal.
+  function validateReplacement(entries: GuidanceRow[], revisions: GuidanceRow[]) {
+    const histories = new Map(entries.map(row => [row.guidance_id, new Map<number, GuidanceRow>()] as const));
+    const known = db.prepare("SELECT * FROM guidance_revisions WHERE revision_id=?");
+    if (!entries.length) throw invalid();
+    for (const row of revisions) {
+      const history = histories.get(row.guidance_id), number = Number(row.revision);
+      if (!history || history.has(number)) throw invalid();
+      const existing = known.get(row.revision_id!);
+      if (existing && canonical(existing) !== canonical(row)) throw collision();
+      history.set(number, row);
+    }
+    for (const entry of entries) {
+      const history = histories.get(entry.guidance_id)!;
+      const head = history.get(Number(entry.revision)), first = history.get(1);
+      if (!head || !first || history.size !== entry.revision || first.change_kind !== "created"
+        || first.changed_by !== entry.created_by || first.created_at !== entry.created_at
+        || head.changed_by !== entry.updated_by || head.created_at !== entry.updated_at
+        || ["kind", "content", "content_hash", "source_refs_json", "active", "reason", "confirmation_summary"].some(field => head[field] !== entry[field])) throw invalid();
+      for (const number of history.keys()) if (number > history.size) throw invalid();
+    }
+  }
+
+  return { key, scoped, read, parse, mergeEntries, mergeRevisions, validateReplacement };
+}
+
+/** Forks one project's guidance and its immutable revisions with independent identities. */
+export function projectGuidanceCopy(db: ReplicaDatabase, projectId: string, spaceId: string, authorize: () => void) {
+  const { key, read, parse, mergeEntries, mergeRevisions } = projectGuidanceData(db, projectId, spaceId, authorize);
+  return {
+    read() {
+      authorize();
+      const facts = read();
+      return facts.entries.length || facts.revisions.length ? facts : null;
+    },
+    fork(input: unknown, identity: ProjectCopyIdentity) {
+      const { entries, revisions } = parse(key, input);
+      const targetProject = identity.targetProjectId;
+      if (identity.sourceProjectId !== projectId || identity.sourceSpaceId !== spaceId || !targetProject) throw invalid();
+      const kind = PROJECT_GUIDANCE_COPY_OWNER + ":guidance";
+      const entryId = (row: GuidanceRow) => identity.id(kind, String(row.guidance_id));
+      return {
+        space_id: identity.targetSpaceId, project_id: targetProject,
+        entries: entries.map(row => ({ ...row, project_id: targetProject, guidance_id: entryId(row) })),
+        revisions: revisions.map(row => ({ ...row, project_id: targetProject, guidance_id: entryId(row),
+          revision_id: identity.id(kind + ".revision", String(row.revision_id)) })),
+      };
+    },
+    apply(input: unknown) {
+      replicaTransaction(db, () => {
+        const incoming = parse(key, input), current = read();
+        const ordered = (rows: readonly Record<string, unknown>[]) => rows.map(canonical).sort();
+        if (current.entries.length || current.revisions.length) {
+          if (canonical(ordered(current.entries)) !== canonical(ordered(incoming.entries))
+            || canonical(ordered(current.revisions)) !== canonical(ordered(incoming.revisions))) throw collision();
+        } else {
+          mergeEntries(incoming.entries);
+          mergeRevisions(incoming.revisions);
+        }
+        authorize();
+      });
+    },
+  };
+}
+
+/** Reads one project's guidance and merges another device's without rewriting a revision or stepping an entry back. */
+export function projectGuidanceReplica(db: ReplicaDatabase, projectId: string, spaceId: string, authorize: () => void) {
+  const { key, scoped, read, parse, mergeEntries, mergeRevisions, validateReplacement } = projectGuidanceData(db, projectId, spaceId, authorize);
   return createSqliteReplica(namespacedReplicaDatabase(db, PROJECT_GUIDANCE_JOURNAL), {
     authorize, authorizeKey: scoped, conflictState: createSyncConflictState, belongsToProject: (candidate, id) => candidate === key && id === projectId,
     read(candidate) {
@@ -104,15 +188,18 @@ export function projectGuidanceReplica(db: ReplicaDatabase, projectId: string, s
       return facts.entries.length || facts.revisions.length ? facts : null;
     },
     apply(candidate, input) {
-      scoped(candidate);
-      if (!isRecord(input) || !fields(input, ["space_id", "project_id", "entries", "revisions"])
-        || input.space_id !== spaceId || input.project_id !== projectId) throw invalid();
-      const entries = rows(input.entries, projectId, ENTRY_COLUMNS, row => text(row.guidance_id) && Number.isSafeInteger(row.position)
-        && text(row.created_by) && text(row.created_at) && text(row.updated_by) && text(row.updated_at));
-      const revisions = rows(input.revisions, projectId, REVISION_COLUMNS, row => text(row.revision_id) && text(row.guidance_id)
-        && text(row.changed_by) && CHANGE_KINDS.includes(String(row.change_kind)) && text(row.created_at));
-      if (new Set(entries.map(row => row.guidance_id)).size !== entries.length
-        || new Set(revisions.map(row => row.revision_id)).size !== revisions.length) throw invalid();
+      const { entries, revisions } = parse(candidate, input);
+      mergeEntries(entries);
+      mergeRevisions(revisions);
+      authorize();
+    },
+    replace(candidate, input) {
+      const { entries, revisions } = parse(candidate, input);
+      validateReplacement(entries, revisions);
+      // Storage has retained both copies in this same transaction. Only a
+      // deliberate remote choice replaces the local branch, never normal receive.
+      db.prepare("DELETE FROM guidance_revisions WHERE project_id=?").run(projectId);
+      db.prepare("DELETE FROM guidance_entries WHERE project_id=?").run(projectId);
       mergeEntries(entries);
       mergeRevisions(revisions);
       authorize();

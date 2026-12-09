@@ -1,5 +1,7 @@
 # Observation
 
+The two plugin install screens record a confirmed predecessor permission copy through the existing `plugins.install.confirm` action exit.
+
 > **决定 70（2026-11-28）口径切换声明**：新代码与评审一律以 [`AGENTS.md`](../../AGENTS.md)、[决定 70](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-70) 与 [瘦身与统一权限总规范](../../specs/slimming-and-unified-permissions/spec.md) 为准。
 > 核心收口：观测按 `S22` Opt-In Manifest 接入并按 `(plugin_uuid, capability_id)` 归属，取消 `capabilities.consumes` 二次白名单、动作 `@1` 后缀与插件上报每日 `20,000` 条/`64 MiB` 业务硬顶（仅守 `L5` 物理底线与 `D-64` 90 天滚动清理），`horizontal/evaluation` 在正常生产 Home 按需懒加载（`BLIND-26`，默认零常驻）。
 > 本文中涉及 `capabilities.consumes`、`@1` 后缀、每日业务限额与旧 `project_id` 独立观测特例的条款仅为过渡期现役记录，将于 `113-3`～`113-8` 随代码同步删改。

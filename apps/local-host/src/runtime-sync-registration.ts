@@ -7,7 +7,7 @@ import { syncNamespace, type SyncRegistration } from '@molis-ai/molis-work-modul
 import { readRuntimeSyncValue, runtimeSyncKey, runtimeSyncValue, scopeRuntimeReplica } from './runtime-sync-scope.js';
 import { projectApprovalSyncSelection } from './platform-sync-catalog.js';
 import { hasApprovalOutcomes } from './project-approval-sync-links.js';
-import { partitionChanged } from './partition-plugin-host.js';
+import { existingPartitionPluginHost, partitionChanged } from './partition-plugin-host.js';
 import { pluginPagesFor } from './plugin-page-authority.js';
 
 export interface RuntimeSyncOwner { projectId: string | null; binding: RuntimeSyncCollection }
@@ -23,12 +23,14 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
     publisher: { publisher_id: selection.publisher_id, signature: selection.publisher_signature },
   } as PluginManifest);
   const byScope = new Map<string, RuntimeSyncOwner>();
+  const host = existingPartitionPluginHost(home), transportSignals: AbortSignal[] = [];
   for (const owner of owners) {
     const key = JSON.stringify(owner.projectId), binding = owner.binding;
     if (byScope.has(key) || binding.plugin_id !== selection.plugin_id || binding.publisher_id !== selection.publisher_id
       || binding.publisher_signature !== selection.publisher_signature || binding.collection.id !== selection.collection_id
       || binding.collection.schema_version !== selection.schema_version || dependencies(binding) !== dependencies(identity)) throw new ActionError('actions.input_invalid', '同步运行实例的集合身份不一致');
     byScope.set(key, owner);
+    if (host && owner.projectId !== null) transportSignals.push(host.syncTransportSignal(binding.plugin_id, owner.projectId));
   }
   const owner = (partition: string) => {
     authorize(); const value = byScope.get(partition);
@@ -38,6 +40,7 @@ export function runtimeSyncRegistration(home: string, spaceId: string, owners: r
   const scope = (key: string) => { const parsed = runtimeSyncKey(key), current = owner(JSON.stringify(parsed.projectId)); return { ...parsed, binding: current.binding, spaceId }; };
   return {
     selection, title: identity.collection.title,
+    ...(transportSignals.length ? { transportSignal: AbortSignal.any(transportSignals) } : {}),
     settingsRevision() {
       authorize();
       const revisions: [string, string | null][] = [];

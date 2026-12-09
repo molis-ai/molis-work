@@ -69,6 +69,8 @@ node scripts/run-tests.mjs tests/plugin-authoring.test.ts
 
 ## 开发要求
 
+A plugin’s optional `supersedes` field names one predecessor UUID for the protected installation confirmation. The field alone confers no permission.
+
 对象状态协议使用现 `molis.subject-reference.v1` 输入及独立 `molis.subject-state.v1` 输出，严格单条 `{subject_id}` 返回 `{subject,state}`。`deleted` 仅指当前已获授权主人确认无此记录，不是永久墓碑；状态协议不回正文、不授读取权限，也不证明历史安装代。正文协议原 strict shape 保持。
 
 `memory.learning.enqueue/run/form@1` 是 plugin-only、concurrent、metered commands，只交换 Session/Run/task refs。permissions=[] 不授予通用记忆写权限：仍经过 issued caller、原 registration、当前 grant、受保护原件及冻结 Run 配方与当前策略。`assert_memory_sources_current` 只收紧来源，绑定客户端对旧、新同步 checker 求交；不进 JSON 或持久数据。
@@ -156,3 +158,5 @@ Replica inspectCurrent optionally reads the current authorized portable value wi
 The shared shell frame sync.status carries only sequence and a null partition. Consumers re-read their authorized projection and ignore unrelated frames.
 
 Project copy owners report original byte lengths and stable digests. Section owners may define a portable fork. The optional discardUnsubmitted port targets one frozen operation with evidence that no server write succeeded. It preserves newer local changes.
+
+A project action may opt into `task_authority` for one scheduled task or workflow. A direct user create derives its object ID from `result_subject`. A run takes its ID from the declared field or calls `bindTaskSubject` with the persisted parent before any effect. Recheck the live signal before commits. Execution grants belong to the project and plugin UUID. They convey no directory, tool or cross-space access. Never issue them for replica import.

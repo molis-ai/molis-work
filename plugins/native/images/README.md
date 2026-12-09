@@ -13,7 +13,7 @@ Contract: `@molis-ai/molis-work-contracts/platform/plugin`，记录结构见 `@m
 
 每个启用图片的分区（个人空间或项目）拥有自己的 `<分区>/libraries/<plugin_uuid>.db` 和 `<分区>/plugin-files/<plugin_uuid>/assets/`。本人设置的 `connections` 保存服务名称、地址、协议和模型，随本人同步。账号绑定、密钥和待办的绑定变更留在设备。Web 和 MCP 都由常驻宿主执行动作，按分区去重并限制并发。打开或关闭页面不影响已受理的生成。
 
-各分区的 `saved_images` 集合由本包声明和实现，只传已保存终态的提示词、生成资料、结果与实际图片。运行中记录暂不上传，接收不调用厂商，不继承连接、请求幂等键、input hash 或 runner。图片经过共同 R2 内容通道，长度、编码及 MIME 与实际格式一致后才加入 owner 事务；文件名由目标 owner 生成，不接受网络路径或覆盖唯一本机文件。同步连接不取得生成运行锁、不恢复执行进程，停用的项目仍由 Host 拒绝接收。
+各分区的 `saved_images` 集合由本包声明和实现，只传已保存终态的提示词、生成资料、结果与实际图片。运行中记录暂不上传，接收不调用厂商，不继承连接、请求幂等键、input hash 或 runner。图片经过共同 R2 内容通道，长度、编码及 MIME 与实际格式一致后才加入 owner 事务；文件名由目标 owner 生成，不接受网络路径或覆盖唯一本机文件。同步连接不取得生成运行锁、不恢复执行进程，停用的项目仍由 Host 拒绝接收。 查看云端历史时校验原图和摘要，图片文件在业务接收或明确恢复时才写入目标分区。
 生成动作 `images.jobs.start@1` 通过 Runtime 并发受理，需要 `model:invoke` 和 `images:files:write`，状态查询使用 `images.jobs.get@1`。同步或复制的终态记录可以没有本机 `connection_id`。查看、预览和下载历史均无需另配生图服务。新生成需要有效连接和当前授权。删除任务需要 `images:delete` 和 `images:files:write`。页面、工作流和 MCP 通过同一份动作描述取得版本与权限。
 
 插件声明统一动作：`images.connections.list/save/delete`、`images.jobs.list/start/get/cancel/delete` 和 `images.images.read`。还在等厂商的生成由 `images.background.tasks@1`（`src/background.ts`，只读、要 `images:read`）报到平台的后台任务总表，行上的「停止」就是 `images.jobs.cancel@1`；结束的生成是页面上的记录，不是任务。HTTP 仅转发到同一动作服务；标准 MCP 导出相同合同。本人设置按调用身份授权。任务和图片属于调用者的分区。启动返回持久任务，`request_id` 对相同输入去重；图片读取返回实际 Base64 字节、MIME 和文件名。

@@ -123,22 +123,27 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
   const folderMode: { readonly allow?: GrantView; readonly deny?: GrantView } = folder !== undefined && partition !== undefined
     ? grants.find(scopeKey, spaceSubjectKey(partition), capabilities.dirWrite(folder)) : {};
   // A folder set to read-only is a deny on the space: no one writes into it, the person included, until the person sets it read-write.
-  if (folderMode.deny) return deny("directory_read_only", "read_only");
+  if (folderMode.deny || (folder !== undefined && !folderMode.allow)) return deny("directory_read_only", "read_only");
   const assetEdit = capability.startsWith("asset:edit:"), localAccess = capability.startsWith("local:");
+  if (folder === undefined && (effect === "local_write" || effect === "destructive")
+    && request.resourcePath !== undefined && !localAccess && !assetEdit) return deny("directory_read_only", "read_only");
+  // A task's own execution cannot come from a caller's general access to the project.
+  if (capability.startsWith("task:run:")) return own.allow ? allowed(own.allow) : deny("explicit_deny", "explicit");
   // The person's own act is itself the grant, past the floors and denies above; their external or destructive act needs the press on it that
   // the Host's protected entry signs into the call (`user_action`).
   if (person && !localAccess && (!ASKS.has(effect) || caller.user_action !== undefined)) return { verdict: "allow", via: "action_as_grant" };
   // A file write or delete is answered by its folder first (SUP-03, spec §5.9 item 38, user 12-01): the Host resolves the path to the folder
   // it lies in and asks for `dir:write:<dir_id>` (`local_write` to write, `destructive` to delete or overwrite-move); `resourcePath` is there
-  // for the floors only. Read-write is the person's allow on the space; without it nobody but the person writes or deletes there, and no
+  // for the floors only. Read-write is the person's allow on the space; without it nobody writes or deletes there, and no
   // grant, one-time grant, trust tier or prompt opens another road. A path the Host did not resolve to a folder of this space is not writable.
-  const touchesFile = folder !== undefined
-    || ((effect === "local_write" || effect === "destructive") && request.resourcePath !== undefined && !localAccess && !assetEdit);
-  if (touchesFile) {
+  if (folder !== undefined) {
     if (!(folderMode.allow && inScope(request) && request.subject.kind !== "mcp")) return deny("directory_read_only", "read_only");
     // In a read-write folder a write passes; a delete is C-08 and goes on to step 2 or the prompt like any other destructive act.
     if (effect !== "destructive") return allowed(folderMode.allow);
   }
+  // Installation-level access is scoped to the Home. Neither a partition grant
+  // nor an approval for one call can stand in for a stored installation grant.
+  if (localAccess) return request.scope.kind === "home" && own.allow ? allowed(own.allow) : deny("explicit_deny", "local_access");
   // 2. A lasting grant, an action that was itself the grant, or this call's one-time grant.
   if (own.allow) return allowed(own.allow);
   if (request.once_grant_id !== undefined && caller.call_id !== undefined) {
@@ -155,8 +160,6 @@ export function evaluatePermission(request: PermissionCheckRequest, host: Permis
     if (kind && request.subject.kind === "assistant" && ASSISTANT_ON_REQUEST[kind]?.includes(effect) && sameSpace(request)) return { verdict: "allow", via: "assistant_on_request" };
     return deny("explicit_deny", "asset_edit");
   }
-  // Local files and network pass only on the stored allow the install asked for (never steps 3–4).
-  if (localAccess) return deny("explicit_deny", "local_access");
   const defaults = inScope(request);
   // 3. Between enabled parts of one scope, reading and ordinary writing pass; a command or a path follows the rules for folders instead.
   const touchesFolder = request.resourcePath !== undefined || capability.startsWith("dir:") || capability.startsWith("exec:");

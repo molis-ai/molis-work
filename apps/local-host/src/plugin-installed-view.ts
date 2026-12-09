@@ -23,10 +23,17 @@ function uninstallFields(record: PluginInstanceRecord): Pick<PluginInstalledView
  */
 export const permissionViews = (manifest: PluginManifest, resolve?: ManifestTextResolver): PluginPermissionView[] => {
   const owner = pluginTextOwner(manifest);
-  return manifest.permissions.map(item => ({
+  const views = manifest.permissions.map(item => ({
     permission: item.permission,
     reason: resolveManifestText(owner, item.reason, item.reason_text, resolve), meaning: platformPermissionMeaning(item.permission),
   }));
+  const access = manifest.local_access;
+  if (access) for (const kind of ["files", "network"] as const) {
+    if (!access[kind]) continue;
+    const permission = "local:" + kind;
+    views.push({ permission, reason: resolveManifestText(owner, permission, access.reason_text, resolve), meaning: platformPermissionMeaning(permission) });
+  }
+  return views;
 };
 
 /** The background jobs a Manifest declares. */

@@ -1,5 +1,7 @@
 # 设置页全系规范（全局 6 组 + 空间配置 + 插件设置）
 
+Both plugin install reviews show a verified predecessor’s name and UUID beside an unchecked choice to copy its lasting permissions in this space. Keep the person’s choice through the same review and clear it when a fresh preview arrives.
+
 > **决定 70 口径（随 `113-3`/`113-5`/`113-6` 落地并在 `113-6` 全文重写）**：① 设置收口为 `Device` / `Home` / `Project` 三层作用域，同页顶部切换「全局默认 / 当前空间覆盖」；`/capabilities` 双根已废除（第 113 批 U 线），每个平台页都在 `/settings/<id>`；② 全栈权限收敛至唯一「**权限与放行**」页，彻底删除发布者签名信任设置区与 `PLUGIN_TRUST_SETTINGS_STYLES`；③ **跨空间极简化与个人空间特例**：普通项目空间默认不跨空间，**个人空间（`personal`）的「空间配置」**下直接展示一目了然的「允许跨空间使用」开关 ＋ 允许使用的空间多选清单（统一落入 `UnifiedPermissionService`，取代原深藏助理设置页的逐项目 × 逐字段 `overview_grants` 矩阵）；④ **Skill 与 Character（角色）去版本改「谁能修改」**：技能与角色设置页彻底取消版本切换、发布新版本、历史版本与回退控件（永远只用最新版、保存即生效），改为提供直白的「谁能修改」权限配置项（归入 `UnifiedPermissionService`）。
 
 全局设置（6 组：本机［界面与语言 · 运行与更新 · 诊断（含调用记录）］ / 个人［同步 · 记忆 · 工作记录］ / AI［模型 · 助理 · 角色 · 能力包（含提示词、全部能力、判断规则）］ / 工具与接入［服务连接（含网页搜索） · 外部 AI 工具（「在 Molis Work 里用它们」「让它们用 Molis Work」两段）］ / 权限［权限与放行（含本机目录）］ / 插件）与空间/项目设置（常规 / 文件夹［每目录只读或可读写开关］ / 项目说明 / 记忆 / 资料 / 插件 / 能力包 / 角色 / 权限与放行；个人空间额外提供「跨空间使用」开关与允许空间清单），在 **工作台设置覆盖层** 与 **独立 `/settings/*` 路由** 中保持 **100% 同构**。
@@ -41,3 +43,5 @@
 - **即时保存与失败回滚**：开关与选择型设置采用 `optimisticToggle`，保存失败当场弹回原值、恢复可点并在区块内原地标红报错（`role="alert"`），绝不静默吞错。
 - **配置往返**：从缺模型/缺连接的工作面跳来设置页时，顶部展示 `mw-return-bar`；保存成功后派发 `molis-work:model-ready`（或对应 `dom-events.ts` 事件）并带用户原路返回、保留草稿。
 - **插件设置页声明**：挂 `slot: "settings"` + `workbench.settings`，读自身数据用 `settings_data`、读路由参数用 `settings_address`、需运行时清单写 `settings_runtimes: true`（合同细则见 `skills/molis-plugin-dev/ui.md`）；数据源账号与业务列表留插件舞台，不塞进全局设置。
+
+The personal space selects readable projects under Space permissions. The Host reads `space:cross` and `space:use:<id>` from the current Home again before sharing summaries or reusing history. Folder writes require an explicit project grant. Selecting the output in trusted local settings grants write access. Command trust does not change folder access. The current Node executor has no process filesystem sandbox and keeps command review.

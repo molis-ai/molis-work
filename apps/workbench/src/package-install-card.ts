@@ -19,6 +19,7 @@ export interface PackageInstallSheet {
   runtime_scope: "home" | "project";
   publisher: { label: string; local: boolean };
   permissions: PackageInstallPermission[]; jobs: Array<{ reason: string }>;
+  grant_predecessor?: { plugin_id: string; name: string };
 }
 /** What the markup reads. */
 export interface PackageInstallView {
@@ -26,9 +27,11 @@ export interface PackageInstallView {
   /** Installing: the step under way. Failed: the step it stopped at (0 the package, 1 installing, 2 starting). */
   step: number;
   note: string; busy: boolean; answered: boolean; line?: string;
+  copyPredecessorGrants?: boolean;
   /** Why it was not installed, in the Host's own words. */
   failure?: string;
   cleanupIncomplete?: boolean;
+  predecessorGrantsNotCopied?: boolean;
   /** The installed plugin has a place to open. */
   openable?: boolean;
 }
@@ -67,14 +70,15 @@ export function packageInstallHeight(view: PackageInstallView, width: number): n
   const wide = width >= 480, size = wide ? "wide" : "narrow", sheet = view.sheet;
   if (view.stage === "line") return PACKAGE_INSTALL_HEIGHTS.line;
   if (view.stage === "loading" || !sheet) return view.stage === "failed" ? (wide ? 344 : 388) : PACKAGE_INSTALL_HEIGHTS.loading;
-  if (view.stage === "done") return wide ? 322 : 364;
-  if (view.stage === "discard") return wide ? 322 : 372;
+  if (view.stage === "done") return (wide ? 322 : 364) + (view.predecessorGrantsNotCopied ? 48 : 0);
+  if (view.stage === "discard") return (wide ? 322 : 372) + (sheet.grant_predecessor ? 80 : 0);
   if (view.stage === "failed") return wide ? 344 : 388;
   const gap = wide ? 8 : 6, title = 18 + gap, head = wide ? 76 : sheet.from_version ? 98 : 70, foot = wide ? 60 : 96, pad = wide ? 20 : 12;
   const rows = (count: number, strips = 0) => count ? title + count * TILE[size] + (count - 1) * gap + strips * (gap + STRIP[size]) : 0;
   const body = rows(sheet.permissions.length, sheet.jobs.length ? 1 : 0);
   const news = sheet.from_version && sheet.permissions.some(row => row.fresh) ? (wide ? 44 : 40) : 0;
-  return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + news + 4 + body + pad - 4 + foot);
+  const choice = sheet.grant_predecessor ? 80 : 0;
+  return Math.min(PACKAGE_INSTALL_HEIGHTS.max[size], 32 + head + news + body + pad + foot + choice);
 }
 
 /** 同意后可以用 3 项权限: the foot's one line, and 不需要额外权限 for a package that asks for none. */
@@ -115,7 +119,9 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
     return result("bad", t("workbench.package-install-card.not-installed"), view.failure || t("workbench.package-install-card.nothing-installed-no-data-changed"), packageInstallSteps(t, null, 0, "failed"), button("dismiss", t("workbench.package-install-card.got-it")));
   }
   const name = { name: sheet.name };
-  if (view.stage === "discard") return result("warn", t("workbench.package-install-card.cannot-read-kept-data"), t("workbench.package-install-card.discard-consequence", { name: sheet.name, version: sheet.version }), "",
+  const predecessor = sheet.grant_predecessor;
+  const choice = predecessor ? `<label class="mw-check-row"><input type="checkbox" class="mw-check" data-slot="checkbox" data-copy-predecessor-grants${view.copyPredecessorGrants ? " checked" : ""}><span>${escape(t("workbench.package-install-card.copy-predecessor-grants", { name: predecessor.name, id: predecessor.plugin_id }))}</span></label>` : "";
+  if (view.stage === "discard") return result("warn", t("workbench.package-install-card.cannot-read-kept-data"), t("workbench.package-install-card.discard-consequence", { name: sheet.name, version: sheet.version }), choice,
     button("later", t("workbench.package-install-card.not-installing-now")) + button("discard", t("workbench.package-install-card.discard-and-install"), "danger"));
   if (view.stage === "failed") return result("bad", upgrade ? t("workbench.package-install-card.not-upgraded") : t("workbench.package-install-card.not-installed"),
     view.failure || t("workbench.package-install-card.nothing-installed-no-data-changed"), packageInstallSteps(t, sheet, view.step, "failed"),
@@ -124,7 +130,7 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
     const chips = chip("shield", packageInstallSummary(t, view));
     return result("ok", upgrade ? t("workbench.package-install-card.upgraded-to-version", { version: sheet.version }) : t("workbench.package-install-card.installed"),
       view.cleanupIncomplete ? t("workbench.package-install-card.cleanup-incomplete") : upgrade ? t("workbench.package-install-card.your-data-is-kept-carry-on") : sheet.runtime_scope === "home" ? t("workbench.package-install-card.open-it-from-any-project") : t("workbench.package-install-card.open-it-in-this-project"),
-      `<div class="${PART}chips" data-center>${chips}</div>`,
+      `<div class="${PART}chips" data-center>${chips}</div>` + (view.predecessorGrantsNotCopied ? `<p>${escape(t("workbench.package-install-card.predecessor-grants-not-copied"))}</p>` : ""),
       button("manage", t("workbench.package-install-card.see-in-settings")) + (view.openable ? button("open", t("workbench.package-install-card.open-name", name), "primary") : ""));
   }
   const versions = upgrade ? `<span class="${PART}ver">${escape(sheet.from_version!)}</span><span class="${PART}arrow" aria-hidden="true">${icon("arrow")}</span><span class="${PART}ver" data-new>${escape(sheet.version)}</span>`
@@ -151,5 +157,5 @@ export function packageInstallHtml(say: Say, owner: string, view: PackageInstall
   const foot = view.stage === "working" ? packageInstallSteps(t, sheet, view.step, "doing")
     : `${said || `<span class="${PART}sum" aria-live="polite" data-install-sum>${escape(packageInstallSummary(t, view))}</span>`}<span class="${PART}acts">${button("later", upgrade ? t("workbench.package-install-card.not-upgrading-now") : t("workbench.package-install-card.not-installing-now"), "ghost")}`
       + `${button("confirm", upgrade ? t("workbench.package-install-card.agree-and-upgrade") : t("workbench.package-install-card.agree-and-install"), "primary")}</span>`;
-  return `${band}<div class="${PART}main" data-framed-scroll${view.stage === "working" ? ' aria-busy="true" inert' : ""}>${head}${news}${body}</div><footer class="${PART}foot" data-framed-area-foot>${foot}</footer>`;
+  return `${band}<div class="${PART}main" data-framed-scroll${view.stage === "working" ? ' aria-busy="true" inert' : ""}>${head}${news}${body}${view.stage === "review" ? choice : ""}</div><footer class="${PART}foot" data-framed-area-foot>${foot}</footer>`;
 }

@@ -41,6 +41,7 @@ export const MAX_TEXT = 20_000;
 
 export interface AssistantServicePorts extends AssistantLandingPorts, AssistantRoundFactPorts, Pick<AssistantFollowUpPorts<StoredWork>, "pages"> {
   reminderSourceName?(pluginId: string, installId: string): string | undefined;
+  overviewGrants?(project?: string | null): readonly import("@molis-ai/molis-work-service-search").OverviewGrant[];
   overviewReadable?(actorId: string, workId: string, candidates: readonly string[]): readonly string[];
   /** Withdraw only unfinished setup requests owned by this work's session. */
   cancelSetups?(sessionId: string): void;

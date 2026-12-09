@@ -179,7 +179,7 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
   belongsToProject?:ProjectMembership;
   read(key: string): unknown | null;
   apply(key: string, value: unknown | null): void;
-  /** The person chose the other device's copy in a conflict: put it in place whole. Defaults to `apply` (an owner whose merge already takes it). */
+  /** An explicit conflict choice or recovery restores the whole selected copy. Defaults to `apply` if it already takes that copy. */
   replace?(key: string, value: unknown | null): void;
   /**
    * `apply` merges another device's copy into this one without losing either side's rows, and throws where both cannot stand. Such an
@@ -248,7 +248,7 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
   // Once this device's deletion is accepted, what the last copy carried beyond this version's fields goes with it.
   const settleDeletion=(key:string,value:unknown)=>{if(value===null)writeReplicaExtras(db,key,undefined);};
   const adapter: SqliteReplica = {
-    ...replicaRecovery(db,owner,head,(key,value)=>apply({key,value}),run=>replicaTransaction(db,run),key=>queueReplicaChange(db,key),comparison,serial),
+    ...replicaRecovery(db,owner,head,(key,value)=>apply({key,value},true),run=>replicaTransaction(db,run),key=>queueReplicaChange(db,key),comparison,serial),
     cursor,
     headRevision(key){owner.authorize();return head(key);},
     inspectCurrent: key => read(key),

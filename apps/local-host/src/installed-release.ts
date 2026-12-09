@@ -27,7 +27,9 @@ export interface InstalledPackageControl {
 
 /** One key the person typed for a package: the reference the package names, the request header it goes in, and its value. */
 /** What the person chose in the confirmation besides agreeing (`PluginInstallService.confirm`). */
-export type PackageInstallChoices = Pick<InstalledPackageControl, 'expectedKeptGeneration' | 'afterInstall' | 'replaceSkillPack'>;
+export type PackageInstallChoices = Pick<InstalledPackageControl, 'expectedKeptGeneration' | 'afterInstall' | 'replaceSkillPack'> & {
+  predecessorGrants?: { expected: PluginInstanceRecord; copy(): void };
+};
 
 /** A kept package: it runs under the Manifest it declared, which is the one the package was read and checked with. */
 export interface InstalledRelease {

@@ -1,7 +1,7 @@
 import { mainlinePresentations } from "./mainline-presentations.js";
 import { platformActions, platformScenes } from "./platform-identities.js";
 import { overviewReadProvider } from "./overview-actions.js";
-import { assistantOverviewGrants } from "./assistant/assistant-settings-actions.js";
+import { OVERVIEW_SUMMARY_FIELDS } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { inLanguagePreview } from "./web-locale.js";
 import { DraftReferences } from "./contextual/draft-references.js";
 import { skillCatalogProviderFor } from "./agent-definitions/skill-catalog-host.js";
@@ -262,6 +262,7 @@ export class MolisWorkLocalHost {
       this.recommendations = new AutomationRecommender(options.homeDirectory);
     }
     this.host = new LocalHost({
+      taskPermissions: () => this.permissions?.service,
       instanceId: options.instanceId,
       reservedSystemActions: platformActions(), reservedSystemScenes: platformScenes(),
       assertProjectAvailable: projectId => { if (options.homeDirectory) assertPassiveProjectAvailable(options.homeDirectory, projectId); },
@@ -343,7 +344,7 @@ export class MolisWorkLocalHost {
       return { actions: project ? this.actionClient(project) : this.homeActionClient(), scenes: this.sceneClient(project), projectId: project?.project_id };
     }, this.permissions?.service);
     // What the Host offers for as long as it runs, registered here and nowhere else: all `system`, none a plugin's (a plugin registers its own through the Plugin Runtime).
-    this.plugins = { host: this.host, localHost: this, options: this.options, ownerClosing: () => !!this.closing.started, agents: () => this.agents?.service, homePlugins: () => this.homePlugins, catalog: () => this.catalogRunner };
+    this.plugins = { host: this.host, localHost: this, options: this.options, ownerClosing: () => !!this.closing.started, agents: () => this.agents?.service, homePlugins: () => this.homePlugins, catalog: () => this.catalogRunner, readCatalog };
     const callerClient = (caller: ActionCallContext) => callerOwnClient(this, caller);
     const taskReviews = mainlineHeldReviews(async () => (await readyAgentHost(this.plugins))?.reviews, () => computerHolderFor(this)?.() ?? null);
     const platform: ActionProviderRegistration[] = [
@@ -352,7 +353,7 @@ export class MolisWorkLocalHost {
       mainlineProvider(callerClient, options.homeDirectory ? mainlineHost(options.homeDirectory, this.plugins) : undefined, taskReviews), ...kitProviders({ clientFor: callerClient, library: async () => this.agents?.service.mcpLibrary(), plugins: this.plugins, home: options.homeDirectory }),
       overviewReadProvider({ source: () => hostOverviewSource(this), partitions: () => this.partitions(),
         delivered: (caller, rows) => this.assistantStore?.().preferences.noteOverview(caller.actor_id, caller.audit_actor_id!.slice("assistant:".length), rows),
-        grants: () => this.assistantStore ? assistantOverviewGrants(this.assistantStore()) : [] }),
+        grants: caller => this.sharedOverviewGrants(caller.project_id) }),
       ...(this.assistantStore ? [assistantSettingsProvider(this.assistantStore), assistantDelegationProvider({ host: this, works: this.assistantStore,
         permissions: async () => (await readyAgentHost(this.plugins))?.workDelegations("prologue") })] : []),
       stateMachineRegistryProvider(options.homeDirectory ? { homeDirectory: options.homeDirectory, resolveProject: projectId => resolveHostProjectReference(this.host.projects(), options.homeDirectory!, this.catalogRunner, molisWorkHostProjectReference, projectId) } : undefined),
@@ -577,7 +578,8 @@ export class MolisWorkLocalHost {
       if (current.recycle.isRecycled(projectId)) throw new ActionError("actions.conflict", "原项目已回收");
       const reference = molisWorkHostProjectReference({ projectId, databasePath: project.database_path });
       this.host.assertProjectOpenForCatalog(reference);
-      return { reference, created: project.created_at, output: current.outputDirectory(projectId) };
+      return { reference, created: project.created_at, output: current.outputDirectory(projectId),
+        directories: current.projectDirectories(projectId).directories };
     });
   }
 
@@ -686,6 +688,12 @@ export class MolisWorkLocalHost {
   }
 
   /** Recheck the current catalog and this caller's project access immediately before data or model history is delivered. */
+  sharedOverviewGrants(source?: string | null) {
+    return (this.permissions?.service.sharedPartitions() ?? [])
+      .filter(id => !source || source === PERSONAL_SPACE_PROJECT_ID || id === source)
+      .map(partition_id => ({ partition_id, fields: OVERVIEW_SUMMARY_FIELDS }));
+  }
+
   overviewReadable(caller: ActionCallContext, candidates: readonly string[]): readonly string[] {
     if (this.webCatalog && !this.webCatalog.access.ready) return [];
     const live = this.webCatalog?.access.ready

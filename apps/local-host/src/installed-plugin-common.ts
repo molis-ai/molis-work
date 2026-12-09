@@ -64,6 +64,10 @@ const heldOff = (record: PluginInstanceRecord) => record.state === 'disabled' ||
  */
 export type InstalledPackageRepair = { plugin_id: string; expected_installation: SurfaceInstallationRef; bundle?: unknown };
 
+// Two library handles can open one partition concurrently. Share only the identical startup attempt on its supervisor.
+// Each handle still verifies its own release and exposes its own actions. Never borrow a controlled repair or enable.
+const restoring = new WeakMap<InstalledPluginPlatform['supervisor'], Map<string, ReturnType<InstalledPluginPlatform['start']>>>();
+
 export function installedPackageRecovery(ctx: {
   packages: PluginPackageStore;
   scope: SurfaceInstallationRef['scope'];
@@ -114,7 +118,18 @@ export function installedPackageRecovery(ctx: {
     }
     // A packaged release starts as it was installed, read back from its verified package, as its install did (S-75).
     const definition = ctx.definition(release);
-    const report = await platform.start([{ definition, grants: record.grants }], { assertCurrent });
+    const start = () => platform.start([{ definition, grants: record.grants }], { assertCurrent });
+    const key = JSON.stringify([record.plugin_id, record.install_id, record.manifest_digest, record.grants]);
+    const pending = restoring.get(platform.supervisor) ?? new Map<string, ReturnType<InstalledPluginPlatform['start']>>();
+    const shared = !assertCurrent && pending.get(key);
+    const attempt = shared || start();
+    if (!assertCurrent && !shared) {
+      pending.set(key, attempt);
+      restoring.set(platform.supervisor, pending);
+    }
+    const report = await attempt.finally(() => {
+      if (pending.get(key) === attempt) pending.delete(key);
+    });
     assertCurrent?.();
     // An instance this partition's platform stopped and revoked (it followed the installation's change in another partition) starts again on
     // the release now installed, its code registered as an enable registers it, as an install starts one the Supervisor still remembers revoked.

@@ -68,6 +68,8 @@ Web 和进程内嵌入式 MCP 通过 `ensureSystemAgentService` 装配 Agent/Git
 | [src/home-side.ts](src/home-side.ts) | 宿主与它的 Home 的登记：宿主构造时绑定（`bindHomeSide`，Agent 服务照旧在这里装配）、关闭时撤下；项目的插件平台经它拿到本宿主的 Home（模型注入在调用时读，不在启动时拷）和测试夹具，`PluginPlatformOptions.home` 的值（`pluginHomeFor`）也由它给 |
 | [src/plugin-model-service.ts](src/plugin-model-service.ts)、[src/plugin-instructions.ts](src/plugin-instructions.ts) | 插件的模型服务端口（`hostTextGeneration` → agent-host）与插件运行时的 Agent 定义登记（指令、Agent 提示词、方法，PG-051） |
 
+Installing a plugin again preserves each explicit Home denial. The install handler checks the current grant through the unified permission service before recording consent. Only a new decision on that permission may restore it.
+
 可对照现有调用方 [apps/desktop/src/web-host.ts](../desktop/src/web-host.ts) 阅读装配方式。
 
 ## 接入与边界
@@ -140,6 +142,8 @@ Runtime 原调用者查询委托由 `plugin-action-query.ts` 持有：只接受�
 Surface 的浏览器和电脑驱动按原 `HostSurfaceContext` 保留观察与输入，await 后及实际发送前复核原轮、目标和接管状态。浏览器按文档代次拒绝同网址刷新后的旧输入；旧轮释放只清自己的节点和遮罩，新轮输入等原按压释放。桌面只在第一次实际使用时取租约，输入监视确认成功才运行，helper 重连后重新确认；旧事件、预览和 monitor-off 不影响下一轮。原生正常断连先释放原进程上自己的按压再退出，硬崩溃或缺失回执保留未知结果。改这里跑 `tests/security-invariants-browser-round.test.ts`、`tests/security-invariants-computer-round.test.ts`、`tests/security-invariants-computer-gesture.test.ts`；后者只在 macOS 上编译执行生产 Swift，捕获事件，不输入真实电脑。协议夹具和捕获事件只证明对应工程边界。
 
 ## 开发要求
+
+A package with a new UUID may declare one `supersedes` UUID. The two protected install screens offer an unchecked choice after the Host verifies a predecessor installation and its kept package in the same space. The current package verifier must identify the same publisher for both packages. After the target joins the space, the Host checks both installations and their membership before the permission owner writes. If that write fails, the installation result reports that the permissions could not be copied.
 
 An idle sign-in form only reads login capabilities. Start a candidate on an explicit login action, bind it to the initiating browser or desktop and reject expired challenges and superseded callbacks.
 
@@ -434,3 +438,15 @@ Search hears the `search` topic as the owner raises it (`ShellEvents.raised`), s
 Personal sync emits only a sync.status hint on the current surface’s existing shell stream. Byte progress is coalesced within 400 ms. The authenticated wake endpoint respects automatic sync, revocation, server backoff and a five-second cooldown.
 
 A local project copy uses declared owner snapshots, verified originals and a hidden target. Confirming it grants no cloud access. Only the authenticated retention read can trigger final cleanup. Recheck the exact catalog head, local queue, dormant library journals, project activity, terminals and account after asynchronous work. Keep local output files.
+
+The personal space selects readable projects under Space permissions. The Host reads `space:cross` and `space:use:<id>` from the current Home again before sharing summaries or reusing history. Folder writes require an explicit project grant. Selecting the output in trusted local settings grants write access. Command trust does not change folder access. The current Node executor has no process filesystem sandbox and keeps command review.
+
+A project action may opt into `task_authority` for one scheduled task or workflow. A direct user create derives its object ID from `result_subject`. A run takes its ID from the declared field or calls `bindTaskSubject` with the persisted parent before any effect. Recheck the live signal before commits. Execution grants belong to the project and plugin UUID. They convey no directory, tool or cross-space access. Never issue them for replica import.
+
+A direct local first start can authorize a replicated workflow only after its owner accepts that start. An explicit local enable can authorize a replicated scheduled task. Neither restores a revoked grant. Only the protected space settings can restore that exact task, using the current grant ID within its original partition. A task label is presentation data, never identity. Directory write permission is checked again at terminal launch and VCS commit; a catalog without a resident Host reads the same ledger.
+
+A protected settings start binds its human intent to the one-use authorization state in this Home. Successful MCP and OAuth activation records only the exact Home connection, never any tool or directory. A callback alone confers no access. Check explicit connection denial before use and at dispatch, invalidate in-flight requests on revoke, and require an explicit settings action to re-enable. Shared refresh credential write-back remains independent of business access.
+
+Local project copy includes guidance and project-default approval rules in the preview, staging and publication checks. Platform records use the same copy ports as portable content. See [project copy](../../docs/horizontal/placement.md#copying-a-local-project-into-a-personal-space).
+
+A successful HTTP mutation normally schedules a debounced sync. A route that only recorded a local check and found no portable changes can mark its own response with `markSyncUnchanged`. Clients cannot set this marker. Real writes and new offers still notify the scheduler.

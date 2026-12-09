@@ -29,7 +29,8 @@ import type { PrepareProjectDirectory } from "./project-capabilities.js";
 import type { ProjectGuidanceView } from "@molis-ai/molis-work-contracts/modules/project-guidance";
 import { readProjectGuidance } from "./project-guidance-actions.js";
 import type { AgentPromptText } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { capability, permissionSubjectOf, type CallPrincipal } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ActionError, exactActionView, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host.js";
@@ -345,7 +346,13 @@ async function startAuthority(
     ...(places.directories ? { directories: places.directories } : {}),
     worktrees: places.worktrees,
     // Called by agent-host once a start in the output was checked, never by listing: a default output directory is made only to be used.
-    ...(places.output && options.prepareDirectory ? { prepareOutput: async () => { await options.prepareDirectory!(runtime.project_id, places.output!.workspace_id, "write"); } } : {}),
+    ...(places.output && options.prepareDirectory ? { prepareOutput: async (readOnly = false) => {
+      const id = places.output!.workspace_id;
+      if (readOnly && localHost.permissions?.service.spaceGrant(runtime.project_id, capability.dirWrite(id)) !== "allow"
+        && existsSync(places.output!.canonical_path)
+        && (await options.prepareDirectory!(runtime.project_id, id, "read")).exists) return;
+      await options.prepareDirectory!(runtime.project_id, id, "write");
+    } } : {}),
     prompts: declared?.prompts ?? [],
     skills: declared?.skills ?? [],
     // A round reads the shared catalog as the plugin that starts it, with its own grants (§3.1); only the Skills the Host's own delegation
@@ -503,18 +510,63 @@ function hostConditionChecks(options: AgentHostCompositionOptions): NonNullable<
   };
   return { directoryAuthorized: async (project, directory) => await runsIn(project, directory) !== undefined,
     workspaceAt: runsIn,
+    workspaceEffect: (workspace, effect) => checkWorkspaceEffect(options.localHost, workspace, effect),
     holdCommandWorkspace: (project, id, directory, tree) => holdCommandWorkspace(options.localHost, project, id, directory, tree),
     holdWorkspaceDirectory: async (project, directory, worktreeId) => {
       const places = await runPlaces(options, project);
       if (!places.output) return undefined;
       const tree = directory === places.output.canonical_path ? undefined : (await places.worktrees()).find(row => row.canonical_path === directory && (!worktreeId || row.worktree_id === worktreeId));
       if ((worktreeId || directory !== places.output.canonical_path) && !tree) return undefined;
-      return holdCommandWorkspace(options.localHost, project, places.output.workspace_id, directory, tree?.worktree_id);
+      return holdCommandWorkspace(options.localHost, project, places.output.workspace_id, directory, tree?.worktree_id, true);
     },
     owned: assistantConnectionCheckers(home, options.localHost), workAuthority: workAuthorityCheck(options.localHost) };
 }
 
-async function holdCommandWorkspace(host: MolisWorkLocalHost, project: string, id: string, directory: string, worktree?: string) {
+type WorkspaceEffectCheck = NonNullable<NonNullable<PrologueNodeAdapterOptions["checks"]>["workspaceEffect"]>;
+
+function insideDirectory(directory: string, target: string): boolean {
+  const relative = path.relative(directory, target);
+  return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+}
+
+function checkWorkspaceEffect(host: MolisWorkLocalHost, workspace: Parameters<WorkspaceEffectCheck>[0],
+  effect: Parameters<WorkspaceEffectCheck>[1]): void {
+  const permissions = host.permissions?.service;
+  if (!permissions) return;
+  const { owner, directory } = workspace;
+  const projectId = owner.project_id;
+  const current = host.readAuthorizationOutput(projectId);
+  const output = current?.output;
+  if (!current || !output?.realpath_verified || (workspace.output !== undefined && workspace.output !== output.workspace_id)
+    || (directory !== output.canonical_path && !derivedWorktrees(host, projectId, output.canonical_path).some(tree => tree.canonical_path === directory))) {
+    throw new ActionError("actions.forbidden", "原工作目录已不可用");
+  }
+  // Prologue resolves workspace paths with either separator and trims outer whitespace before the Node operation.
+  const relative = (effect.kind === "command" ? effect.cwd : effect.path).trim().replaceAll("\\", "/");
+  const resourcePath = path.resolve(directory, relative);
+  if (path.posix.isAbsolute(relative) || path.win32.isAbsolute(relative) || !insideDirectory(directory, resourcePath)) {
+    throw new ActionError("actions.forbidden", "操作路径不在本轮工作目录内");
+  }
+  const folder = current.directories
+    .filter(item => insideDirectory(item.canonical_path, resourcePath))
+    .sort((a, b) => b.canonical_path.length - a.canonical_path.length)[0];
+  // An owned worktree is reached through its project's output grant, even when stored next to the output.
+  const folderId = folder?.workspace_id ?? output.workspace_id;
+  const principal: CallPrincipal = owner.plugin_id === ASSISTANT_PLUGIN_ID
+    ? { kind: "assistant" } : { kind: "plugin", plugin_uuid: owner.plugin_id };
+  const request = { scope: { kind: "partition" as const, partitionId: projectId }, subject: permissionSubjectOf(principal),
+    caller: { principal, project_id: projectId }, resourcePath };
+  const write = permissions.check({ ...request, capability: capability.dirWrite(folderId),
+    effect: effect.kind === "destructive" ? "destructive" : "local_write" });
+  if (write.verdict === "deny") throw new ActionError("actions.forbidden", write.reasonKey, { details: { floor_id: write.floorId } });
+  if (effect.kind !== "command") return;
+  // The Node SDK does not confine the child process's filesystem. Its existing review and exact grants govern execution
+  // even when UPS grants the project tier. The current UPS refusal still takes precedence at dispatch.
+  const command = permissions.check({ ...request, capability: capability.exec(effect.executable), effect: "exec" });
+  if (command.verdict === "deny") throw new ActionError("actions.forbidden", command.reasonKey, { details: { floor_id: command.floorId } });
+}
+
+async function holdCommandWorkspace(host: MolisWorkLocalHost, project: string, id: string, directory: string, worktree?: string, requireWrite = false) {
   const original = host.readAuthorizationOutput(project);
   if (!original || original.output.workspace_id !== id || !original.output.realpath_verified) return undefined;
   const output = original.output.canonical_path, projectCurrent = host.holdAuthorizationProject(original.reference);
@@ -528,6 +580,9 @@ async function holdCommandWorkspace(host: MolisWorkLocalHost, project: string, i
   const physicalIdentity = physical();
   const assertCurrent = () => {
     projectCurrent();
+    if (requireWrite && host.permissions?.service.spaceGrant(project, capability.dirWrite(id)) !== "allow") {
+      throw new ActionError("actions.forbidden", "当前目录为只读");
+    }
     const current = host.readAuthorizationOutput(project)?.output;
     if (current?.workspace_id !== id || current.canonical_path !== output || !current.realpath_verified || physical() !== physicalIdentity) {
       throw new ActionError("actions.conflict", "原命令目录或项目权限已变化");

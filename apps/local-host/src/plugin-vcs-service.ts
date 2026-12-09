@@ -16,7 +16,8 @@ import {
 import type { ObservationBackgroundOrigin, ObservationRecorder } from "@molis-ai/molis-work-contracts/services/observation";
 import { LOCAL_SEARCH_PATH_SYNTAX } from "@molis-ai/molis-work-service-runtime-host";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, pluginInvocationOpen } from "@molis-ai/molis-work-plugin-runtime";
-import { pluginCatalogFor } from "./home-side.js";
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { homePermissionServiceNow, pluginCatalogFor } from "./home-side.js";
 import { liveObservation } from "./observation-live.js";
 import {
   DERIVED_NAME, VCS_GIT_PREFIX, checkIndexInfo, planVcsRun, validRemoteName, validRepoPath, validScratchName, type VcsMode, type VcsPlan,
@@ -72,7 +73,7 @@ export interface VcsDirectoryPort {
    * The folder `workspace_id` of the project: verified real path and state `ok`, or refused. With `mode: "write"` a folder that is only an
    * input is refused with the library's own code (`projects.directory_input_only`). `output` says whether it is the project's output.
    */
-  workspace(projectId: string, workspaceId: string, mode: "read" | "write"): Promise<{ readonly path: string; readonly output: boolean }>;
+  workspace(projectId: string, workspaceId: string, mode: "read" | "write"): Promise<{ readonly path: string; readonly output: boolean; readonly assertWritable?: () => void }>;
 }
 
 /** The plugin installation that called the running action, as the Host issued its caller (S-15); never anything a plugin wrote. */
@@ -288,6 +289,8 @@ class VcsExecutor {
   private readonly programs: ReadonlySet<PluginVcsProgram>;
   private readonly scratches = new Map<string, ScratchArea>();
   private readonly versions = new Map<PluginVcsProgram, Promise<boolean>>();
+  // Calls are frozen. Each approved write is bound to exactly one workspace.
+  private readonly writeChecks = new WeakMap<VcsCall, () => void>();
   private readonly vettings = new WeakMap<VcsCall, CallVetting>();
   private locations: Promise<ConfigLocations> | undefined;
   private sweeper: NodeJS.Timeout | undefined;
@@ -313,6 +316,7 @@ class VcsExecutor {
     if (call.signal?.aborted) throw vcsErrors.cancelled("调用已取消");
     if (!call.open()) throw vcsErrors.call_unbound("这次调用已经结束");
     call.check();
+    this.writeChecks.get(call)?.();
   }
 
   private record(call: VcsCall, fact: { program: unknown; args: unknown; mode: VcsMode; outcome: "succeeded" | "failed" | "refused" | "cancelled" | "unknown"; exit_code?: number; refusal?: string }) {
@@ -384,6 +388,10 @@ class VcsExecutor {
     if (!call.project_id) throw vcsErrors.directory_denied("项目目录只在项目里的调用中可用");
     const folder = await this.options.directories.workspace(call.project_id, workspaceId, writing ? "write" : "read");
     this.alive(call);
+    if (writing && folder.assertWritable) {
+      folder.assertWritable();
+      this.writeChecks.set(call, folder.assertWritable);
+    }
     const root = await sameRealDirectory(folder.path);
     if (derived === undefined) {
       const { gitdir } = await repositoryOf(root, { kind: "workspace", output: root });
@@ -1087,9 +1095,14 @@ export function catalogVcsDirectories(home: string): VcsDirectoryPort {
         const folder = projects.projectDirectories(projectId).directories.find(item => item.workspace_id === workspaceId);
         if (!folder || !folder.realpath_verified || folder.state !== "ok") throw vcsErrors.directory_denied("不是本项目已关联且核实过的目录");
         const output = folder.roles.includes("output");
-        // Writing only in the output (S-directory-output-only): a folder that is only an input is refused with the library's own code.
-        if (mode === "write" && !output) projects.prepareWorkspaceDirectory(projectId, workspaceId, "write");
-        return { path: folder.canonical_path, output };
+        // Resolve the current directory permission again for each write, including the default output.
+        if (mode === "write") projects.prepareWorkspaceDirectory(projectId, workspaceId, "write");
+        const assertWritable = () => {
+          if (homePermissionServiceNow(home)?.spaceGrant(projectId, capability.dirWrite(workspaceId)) !== "allow") {
+            throw vcsErrors.directory_denied("这个目录已设为只读");
+          }
+        };
+        return { path: folder.canonical_path, output, assertWritable };
       });
     },
   };

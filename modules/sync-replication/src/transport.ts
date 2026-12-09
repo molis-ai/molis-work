@@ -154,8 +154,8 @@ export function syncTransport(ports:{
   };
   const request=<T=unknown>(route:string,body?:unknown,method=body===undefined?'GET':'POST',check=ports.assert,after?:number,signal?:AbortSignal)=>
     requestJson<T>(route,body===undefined?undefined:JSON.stringify(body),method,check,after,false,signal);
-  const postChanges=<T>(body:string,isolateRejection:boolean,check:()=>void,after?:number)=>
-    requestJson<T>('/v1/changes',body,'POST',check,after,isolateRejection);
+  const postChanges=<T>(body:string,isolateRejection:boolean,check:()=>void,after?:number,signal?:AbortSignal)=>
+    requestJson<T>('/v1/changes',body,'POST',check,after,isolateRejection,signal);
   const optionalBillingRead=async(route:string)=>{
     try {
       return await requestJson(route,undefined,'GET',ports.assert,undefined,false,undefined,true);

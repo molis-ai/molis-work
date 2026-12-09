@@ -1,3 +1,6 @@
+import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { createHostPermissions } from "./permission-host.js";
+import { homePermissionServiceNow } from "./home-side.js";
 import type { RuntimeContextBindingPage } from "@molis-ai/molis-work-contracts/modules/private-work-context";
 import { createCatalogCommit, type CatalogCommit } from "./catalog-commit.js";
 import { preflightMemoryHome, prepareMemoryHome } from "./memory/memory-initialization.js";
@@ -472,13 +475,15 @@ export class MolisWorkProjectCatalog {
 
   /**
    * Before a folder of the project is touched on disk. Only this project's folders: an id from elsewhere is refused before anything
-   * looks at the disk. `write` (a write, a terminal, a Character or an Agent run in it) needs the output role — an input folder is only
-   * read (SSC-15, user 2026-11-08) — and makes a default output directory that is not there yet (§3, SSC-24).
+   * looks at the disk. `write` (a write, a terminal, a Character or an Agent run in it) uses the current directory grant and makes a default output directory that is not there yet (§3, SSC-24).
    */
   prepareWorkspaceDirectory(projectId: string, workspaceId: string, mode: "read" | "write"): { path: string; exists: boolean } {
     const folder = this.projects.query.projectDirectories(projectId).directories.find(item => item.workspace_id === workspaceId);
     if (!folder) throw projectDirectoryErrors.directory_revoked("这个文件夹已经不是当前项目的目录");
-    if (mode === "write" && !folder.roles.includes("output")) throw directoryInputOnly(workspaceId);
+    if (mode === "write") {
+      const grant = this.withDirectoryPermissions(service => service.spaceGrant(projectId, capability.dirWrite(workspaceId)));
+      if (grant !== "allow") throw directoryInputOnly(workspaceId);
+    }
     return this.projects.lifecycle.prepareWorkspaceDirectory(workspaceId, mode);
   }
 
@@ -500,7 +505,28 @@ export class MolisWorkProjectCatalog {
   changeDirectories(input: ChangeDirectoriesInput): ProjectDirectories {
     return notifyAfter(this.homeDirectory, this.projects.commands.changeDirectories(input));
   }
-  async createProject(input: CreateMolisWorkProjectInput, beforeEffect?: () => void): Promise<MolisWorkProjectRecord> { return notifyAfterAsync(this.homeDirectory, this.projectFiles.createProject(input, false, beforeEffect)); }
+  async createProject(input: CreateMolisWorkProjectInput, beforeEffect?: () => void): Promise<MolisWorkProjectRecord> {
+    return notifyAfterAsync(this.homeDirectory, this.projectFiles.createProject(input, false, beforeEffect));
+  }
+
+  /** Called only on the local person's creation or folder selection. Replica provisioning never enters this path. */
+  async chooseOutput(caller: import("@molis-ai/molis-work-contracts/platform/permissions").PermissionCaller,
+    projectId: string, next: string, previous?: string) {
+    if (next === previous) return;
+    if (!this.projectDirectories(projectId).directories.some(folder => folder.workspace_id === next)) {
+      throw projectDirectoryErrors.directory_revoked("这个文件夹已经不是当前项目的目录");
+    }
+    if (previous) await this.withDirectoryPermissions(service => service.setDirectoryAccess(caller, projectId, previous, "read-only"));
+    await this.withDirectoryPermissions(service => service.setDirectoryAccess(caller, projectId, next, "read-write"));
+  }
+
+  /** A standalone catalog has no running plugins. Consult the same Home ledger even without the resident Host. */
+  private withDirectoryPermissions<T>(read: (service: NonNullable<ReturnType<typeof homePermissionServiceNow>>) => T): T {
+    const running = homePermissionServiceNow(this.homeDirectory);
+    if (running) return read(running);
+    const local = createHostPermissions(this.homeDirectory, { partition: () => [], home: () => undefined });
+    try { return read(local.service); } finally { local.close(); }
+  }
   /** The personal space, which every Home has from the catalog's first open: the same record each time. */
   async ensurePersonalSpace(actorId = LOCAL_PERSON_ACTOR_ID): Promise<MolisWorkProjectRecord> {
     const existing = this.projects.query.listPartitions().find(row => row.project_id === PERSONAL_SPACE_PROJECT_ID);

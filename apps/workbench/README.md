@@ -82,6 +82,8 @@ node scripts/run-tests.mjs tests/workbench-ui-platform.test.ts
 
 ## 开发要求
 
+The two plugin installation screens show the verified predecessor’s name and UUID and an unchecked option to copy lasting permissions in the current space. Send the copy choice only when the person checks it. A new preview starts unchecked. The Host owns identity and authorization.
+
 Open the device workspace by default. Offer sign-in in the account menu and sync settings. Keep local projects on this device until the user chooses to copy them. Opening the signed-out form must not reserve a login or put a nonce in the URL. Start on submit, code request or provider selection. Never replay credentials or a challenge after an error.
 
 Skill 编辑保存即生效（决定 70）：表单的改动只在页面里，按「保存」才写；保存失败保持编辑区与原文，原位重试只再存一次；离开表单就是不要没保存的改动，什么都不写；切换设置分类时缓存的页面保留正在编辑的表单。回归 `tests/skill-editor-recovery.e2e.test.ts`（QEA-101/110）走隔离 Home 的真实保存。
@@ -206,3 +208,5 @@ Personal sync uses dependency-aware selection. History compares authorized curre
 Sync status, manual progress and conflict transfers share the shell event stream. Read once on entry, on sync.status or reset, and once after a lost connection reopens. Do not poll the local status endpoints.
 
 The local project preview lists portable collections, object and original sizes, remaining storage where available and local-only items. Quota is advisory. Repeat exclusions after the local write and keep cloud consent independent.
+
+The personal space selects readable projects under Space permissions. The Host reads `space:cross` and `space:use:<id>` from the current Home again before sharing summaries or reusing history. Folder writes require an explicit project grant. Selecting the output in trusted local settings grants write access. Command trust does not change folder access. The current Node executor has no process filesystem sandbox and keeps command review.

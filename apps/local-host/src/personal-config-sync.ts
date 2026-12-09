@@ -35,7 +35,7 @@ const attentionReplica = createProjectContentReplicaFactory([attentionDefinition
 export function personalConfigRegistrations(context: { home: string; spaceId: string; actor: string; authorize(): void;
   catalog: LocalWebCatalogRunner; readCatalog?: SyncCatalogReader; selected: Policy;
   /** The Home's installations and their declared person settings; without it no setting is portable here, so none is sent or applied. */
-  personSettings?: PersonSettingsInstallation; personSettingsRevision?(): string }): SyncRegistration[] {
+  personSettings?: PersonSettingsInstallation; holdPreference?: SyncRegistration["downloadHold"]; personSettingsRevision?(): string }): SyncRegistration[] {
   const { home, spaceId, actor, catalog, readCatalog, selected } = context;
   const check = () => {
     context.authorize();
@@ -69,7 +69,9 @@ export function personalConfigRegistrations(context: { home: string; spaceId: st
         : owner === 'prompt-overrides' ? homeAgentDefinitions(home).promptPermissionRevision : '';
       return grants == null ? null : JSON.stringify([grants, databaseStamp(homeSqlitePath(home, store))]);
     };
-    return versionedSyncRegistration({ selection, title, content: createSyncJsonContent({ spaceId, authorize: () => authority(selected().revision) }),
+    return versionedSyncRegistration({ selection, title,
+      ...(owner === 'person-settings' && context.holdPreference ? {downloadHold: context.holdPreference} : {}),
+      content: createSyncJsonContent({ spaceId, authorize: () => authority(selected().revision) }),
       async refresh() { check(); },
       async prepare() { authority(selected().revision); },
       withReplica(run) {
@@ -88,9 +90,10 @@ export function personalConfigRegistrations(context: { home: string; spaceId: st
     homeConfig('prompt-overrides', (authorize, run) => own(AGENT_DEFINITIONS_STORE,
       () => openBaselineHomeSqlite(home, AGENT_DEFINITIONS_STORE, AGENT_DEFINITIONS_BASELINE),
       db => run(promptOverrideConfigReplica(db, actor, spaceId, authorize, homeAgentDefinitions(home))))),
+    // Blueprint actions store drafts under the Home-local person. The lease and space still bind cloud access.
     homeConfig('blueprints', (authorize, run) => own(BLUEPRINTS_STORE,
       () => openBaselineHomeSqlite(home, BLUEPRINTS_STORE, BLUEPRINTS_BASELINE),
-      db => run(blueprintConfigReplica(db, actor, spaceId, authorize)))),
+      db => run(blueprintConfigReplica(db, LOCAL_PERSON_ACTOR_ID, spaceId, authorize)))),
     homeConfig('judgment-rules', (authorize, run) => own(FUNCTIONS_HOME_STORE.path,
       () => openBaselineHomeSqlite(home, FUNCTIONS_HOME_STORE.path, FUNCTIONS_STORE_BASELINE),
       db => run(judgmentConfigReplica(db, spaceId, authorize)))),
@@ -98,9 +101,10 @@ export function personalConfigRegistrations(context: { home: string; spaceId: st
     homeConfig('person-settings', (authorize, run) => own(PERSON_SETTINGS_STORE,
       () => openBaselineHomeSqlite(home, PERSON_SETTINGS_STORE, PERSON_SETTINGS_BASELINE),
       db => run(personSettingsObserved(home, personSettingsConfigReplica(db, spaceId, authorize, context.personSettings ?? (() => null), undefined, install => personSettingsChanged(home, install)))))),
+    // Surface actions store corrections under the Home-local person. The account lease still authorizes cloud access.
     projectPlatformSyncRegistration({
       owner: 'surfaces', journal: SURFACE_CONFIG_JOURNAL, denied: '呈现组合的同步授权或项目已变化', locate: projectLink,
-      replica: (db, id, scope, authorize) => personalConfigReplica(db, SURFACE_CONFIG_JOURNAL, { spaceId: scope, authorize }, surfaceConfigOwner(db, id, actor)),
+      replica: (db, id, scope, authorize) => personalConfigReplica(db, SURFACE_CONFIG_JOURNAL, { spaceId: scope, authorize }, surfaceConfigOwner(db, id, LOCAL_PERSON_ACTOR_ID)),
     }, home, spaceId, check, catalog, readCatalog, selected),
     projectPlatformSyncRegistration({
       owner: 'attention', journal: ATTENTION_KIND, denied: '注意事项的同步授权或项目已变化', locate: projectLink,

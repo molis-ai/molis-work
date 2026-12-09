@@ -70,7 +70,7 @@ export interface McpConfiguration extends ConnectorProtocolConfiguration {
 
 export interface StartMcpConnectionInput {
   serviceId: string; displayName: string; endpoint?: string; clientId?: string; clientSecret?: string;
-  token?: string; origin?: string; connectionId?: string; redirectUri?: string; setupId?: string;
+  token?: string; origin?: string; connectionId?: string; redirectUri?: string; settingsStart?: boolean; setupId?: string;
   authentication?: "none" | "bearer" | "oauth";
   transport?: "http" | "sse";
 }
@@ -640,7 +640,7 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     if (token) secrets.put("access", token);
     if (input.clientId?.trim()) secrets.put("client", JSON.stringify({ client_id: input.clientId.trim(), ...(input.clientSecret?.trim() ? { client_secret: input.clientSecret.trim() } : {}) }));
     const state = withConnectorProtocols(home, store => store.begin(origin, config, now()));
-    const authorizationId = beginConnectorAuthorization(home, state, connectionId, input.serviceId, now(), input.setupId);
+    const authorizationId = beginConnectorAuthorization(home, state, connectionId, input.serviceId, now(), input.setupId, input.settingsStart);
     try {
       const connected = await useClient(home, config, authority, inspect, state, control);
       authority.check(); assertMcpAuthorizationPending(home, state, now());

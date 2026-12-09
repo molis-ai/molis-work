@@ -228,7 +228,7 @@ export interface AgentStartAuthority {
    * Called once a session, a round or a stdio MCP server is to start in the output, after its directory was checked; listing or reading
    * makes nothing. Absent, the output is taken to be there.
    */
-  prepareOutput?(): Promise<void>;
+  prepareOutput?(readOnly?: boolean): Promise<void>;
   /**
    * Prompt bodies shipped in the Plugin package. The Host composes the role's
    * prompts from these; an adapter never invents one.
@@ -429,7 +429,7 @@ export class AgentHost implements AgentHostApi {
     assertSessionCreation(adapter, input, authority, worktrees);
     await authority.beforeStart?.();
     // Every check passed: a default output directory not made yet is made now, before the Runtime is asked to open a session in it.
-    if (input.directory && authority.authorizedDirectories.includes(input.directory.canonical_path)) await authority.prepareOutput?.();
+    if (input.directory && authority.authorizedDirectories.includes(input.directory.canonical_path)) await authority.prepareOutput?.(true);
     requireSynchronous(authority.assertBeforeStart?.(), "最终授权检查必须同步完成");
     return adapter.createSession(input, { beforeStart: authority.beforeStart, assertBeforeStart: authority.assertBeforeStart });
   }
@@ -527,7 +527,7 @@ export class AgentHost implements AgentHostApi {
     // The memories this run is given: the Host's recall for this consumer. A failed recall runs without memory, never stops the run.
     await beforeStart();
     // Everything was checked: a default output directory not made yet is made now, before the Runtime is asked to run in it.
-    if (place?.kind === "output") await authority.prepareOutput?.();
+    if (place?.kind === "output") await authority.prepareOutput?.(execution === "read-only");
     assertBeforeStart();
     const handle = await adapter.start({
       ...request,

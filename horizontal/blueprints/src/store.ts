@@ -104,6 +104,11 @@ export class AdoptionStore {
     });
   }
 
+  deleteDraft(scope: Scope, draftId: string): { removed: boolean } {
+    return this.access(db => ({ removed: db.prepare("DELETE FROM blueprint_drafts WHERE draft_id=? AND actor_id=? AND project_id IS ?")
+      .run(draftId, scope.actor_id, scope.project_id).changes === 1 }));
+  }
+
   library(scope: Scope, filter: BlueprintLibraryInput): BlueprintLibraryResult {
     const handle = "adoption_id" in filter ? { by: "adoption_id", id: filter.adoption_id }
       : "preview_id" in filter ? { by: "preview_id", id: filter.preview_id } : undefined;

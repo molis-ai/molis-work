@@ -70,7 +70,12 @@ export function createWorkbenchProjectSettingsPages(ports: ProjectSettingsPagePo
   }
 
   function renderHubSectionBody(view: MolisWorkWebView, guidance: ProjectGuidanceView | undefined, section: ProjectSettingsFoldId, desktopShell: boolean): string {
-    if (section === "workspaces") return renderProjectDirectoriesSection(readText, view.route_prefix || `/projects/${encodeURIComponent(view.project!.project_id)}`);
+    if (section === "workspaces") {
+      const id = encodeURIComponent(view.project!.project_id);
+      const href = `/settings/authorizations?project=${id}`;
+      return `<p><a class="mw-btn mw-btn--secondary" href="${escapeHtml(desktopShell ? withDesktopQuery(href) : href)}">${uiText("workbench.authorization.space")}</a></p>`
+        + renderProjectDirectoriesSection(readText, view.route_prefix || `/projects/${id}`);
+    }
     if (section === "general") return folds.renderGeneralPage(hubProject(view), desktopShell);
     if (section === "guidance") return renderGuidance(guidance ?? { entries: [], inactive_entries: [], revisions: [], virtual_document: "", runtime_prompt_prefix: "" });
     if (section === "memory") return renderMemorySettings({ scope: "project", projectId: view.project!.project_id });

@@ -54,6 +54,7 @@ export const pluginInstallActions = {
       bundled: { type: "object", properties: { plugin_id: { type: "string", minLength: 1, maxLength: 200 }, version: { type: "string", minLength: 1, maxLength: 64 } }, required: ["plugin_id", "version"] } },
     oneOf: [{ required: ["bundle"] }, { required: ["bundled"] }] },
     output_schema: { type: "object", required: ["preview_id", "name", "runtime_scope", "preview", "publisher", "kept_data_incompatible"], properties: {
+      grant_predecessor: { type: "object", required: ["plugin_id", "name"], properties: { plugin_id: text, name: text } },
       preview_id: text, name: text, kept_data_incompatible: { type: "boolean" }, runtime_scope: { enum: ["home", "project"] },
       publisher: { type: "object", required: ["publisher_id", "key_id"], properties: { publisher_id: text, key_id: text, local: { const: true } } },
       // The package declares a memory scene this running Molis Work lists only after a restart (BL-b44-coding-scene-enum).
@@ -81,12 +82,12 @@ export const pluginInstallActions = {
         signed_here: { const: true } } } },
       refused: { type: "array", items: { type: "object", required: ["file", "code", "message"], properties: { file: text, code: text, message: text } } } } } } } as ActionDefinition<Record<string, never>, BundledPluginList>,
   confirm: { capability_id: "plugins.install.confirm", version: 1, operation: "command", action: { ...metadata, scope: "project",
-    title: "确认安装插件包", description: "安装一次预览里看过的包：确认它要的权限：这一次同意就是允许它使用预览里列出的全部权限，装好后都生效，不想用就停用或卸载。预览提示无法读取旧数据时，只有本人明确选择放弃旧数据才能安装。预览用过一次就作废。",
+    title: "确认安装插件包", description: "安装一次预览里看过的包：确认它要的权限：这一次同意就是允许它使用预览里列出的全部权限，装好后都生效，不想用就停用或卸载。预览提示无法读取旧数据时，只有本人明确选择放弃旧数据才能安装。只有本人可在安装界面勾选沿用已核实的前代插件在此空间的长期授权。预览用过一次就作废。",
     kind: "operation", effect: "local_write", permissions: [PLUGIN_INSTALL_WRITE],
-    input_schema: { type: "object", properties: { preview_id: { type: "string", minLength: 1, maxLength: 80 }, consent: { type: "boolean" }, discard_kept_data: { type: "boolean" } },
+    input_schema: { type: "object", properties: { preview_id: { type: "string", minLength: 1, maxLength: 80 }, consent: { type: "boolean" }, discard_kept_data: { type: "boolean" }, copy_predecessor_grants: { type: "boolean" } },
       required: ["preview_id", "consent"] },
     output_schema: { type: "object", required: ["plugin_id", "version", "publisher_key_id"], properties: { plugin_id: text, version: text, publisher_key_id: text,
-      retained_cleanup_incomplete: { type: "boolean" } } } } } as ActionDefinition<PluginInstallConfirmInput, PluginInstallConfirmResult>,
+      retained_cleanup_incomplete: { type: "boolean" }, predecessor_grants_not_copied: { const: true } } } } } as ActionDefinition<PluginInstallConfirmInput, PluginInstallConfirmResult>,
   homeInstalled: { capability_id: "plugins.home.installed.list", version: 1, operation: "query", action: { ...metadata, scope: "home",
     title: "查看个人空间里的插件", description: "列出运行在个人空间（所有项目共用）的插件：谁签的名、它要了哪些权限（装上即全部生效）、它在后台常做的事和本人给过的同意，以及它没能启动时的原因。",
     kind: "query", effect: "read", permissions: [PLUGIN_INSTALL_READ],

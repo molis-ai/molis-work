@@ -15,14 +15,14 @@ import { activeLocale } from './web-locale.js';
  */
 import { randomUUID } from 'node:crypto';
 import { ActionError, requireSynchronous, type ActionExecutionContext } from '@molis-ai/molis-work-contracts/platform/actions';
-import { pluginErrors, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { pluginErrors, type PluginInstanceRecord, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { hostLog } from "./host-log.js";
-import { assertPackageDiscardEntry } from "./plugin-consent-settings-entry.js";
+import { assertPackageInstallChoice } from "./plugin-consent-settings-entry.js";
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
 import type { SkillInstallPreview, SkillSceneChoice } from '@molis-ai/molis-work-contracts/services/skills';
 import type { PluginInstalledView, PluginInstallPreview, PluginUninstallTarget, ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { assertIdUnowned, assertOwnedNames, declarationsNeedingConsent, keptDataRefusal, verifyPluginPackageSignature, type PluginConsentLedger } from '@molis-ai/molis-work-plugin-runtime';
-import type { InstalledRelease, PackageInstallChoices } from './installed-release.js';
+import { sameInstalledRelease, type InstalledRelease, type PackageInstallChoices } from './installed-release.js';
 import type { LocalPackageSignInput } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { assertSafeManifestPatterns, readKeptPackage, type KeptPackage } from './plugin-package.js';
 import { skillInstallPreviews } from './skill-install-preview.js';
@@ -52,6 +52,8 @@ export type ProjectPackageControl = { plugin_id: string } & (
 );
 
 export interface PluginInstallPorts {
+  recordLocalAccess?(manifest: PluginManifest, caller: ActionExecutionContext): Promise<void>;
+  copyPredecessorGrants?(caller: ActionExecutionContext, projectId: string, from: string, to: string): void;
   /**
    * This Home's own publisher identity, for the bundled packages the release ships unsigned (`BundledDraft`): the id it signs under
    * (null before the Home has one) and the signing itself, done within the caller's authority. A Host without it lists and installs no draft.
@@ -65,7 +67,7 @@ export interface PluginInstallPorts {
   ledger: PluginConsentLedger;
   packages: PluginPackageStore;
   /** Installs a release in the current project. The owner runs `complete` synchronously after refresh and authority checks, inside its compensation window. */
-  installInProject(projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, choices?: PackageInstallChoices): Promise<void>;
+  installInProject(projectId: string, release: InstalledRelease, assertCurrent?: () => void, complete?: () => void, choices?: PackageInstallChoices): Promise<(() => void) | void>;
   runHomeInstallation?<Result>(operation: (assertOpen: () => void) => Promise<Result>): Promise<Result>;
   presentationCatalog?(projectId: string | null): Promise<SurfaceInstallCatalog>;
   /**
@@ -116,6 +118,8 @@ export type PluginInstallPreviewInput = { bundle: unknown } | { bundled: { plugi
 
 export interface PluginInstallPreviewResult {
   kept_data_incompatible: boolean;
+  /** An installed predecessor the Host verified in this space. */
+  grant_predecessor?: { plugin_id: string; name: string };
   preview_id: string;
   name: string;
   /** Where confirming installs it: the Home (one instance for every project, which reads no project's content) or the project the person is in. */
@@ -154,6 +158,7 @@ function incompatibleGeneration(rows: readonly InstalledPluginEntry[], manifest:
 
 interface Held extends PreviewOwner {
   kept: { project?: string; home?: string };
+  grantPredecessor?: PluginInstanceRecord;
   bundle: PluginPackageBundle;
   pkg: KeptPackage;
   view: PluginInstallPreviewResult;
@@ -161,9 +166,10 @@ interface Held extends PreviewOwner {
 }
 
 /** What confirming answers: the installed plugin. */
-export interface PluginInstallConfirmResult { plugin_id: string; version: string; publisher_key_id: string; retained_cleanup_incomplete?: boolean }
+export interface PluginInstallConfirmResult { plugin_id: string; version: string; publisher_key_id: string; retained_cleanup_incomplete?: boolean; predecessor_grants_not_copied?: true }
 export interface PluginInstallConfirmInput {
   discard_kept_data?: boolean;
+  copy_predecessor_grants?: boolean;
   preview_id: string;
   consent: boolean;
 }
@@ -271,6 +277,15 @@ export class PluginInstallService {
     const locale = caller?.locale ?? activeLocale();
     const resolve = manifestWordResolver(pkg.localePacks, locale);
     const name = projectDirectoryWords(manifest, resolve).name;
+    const predecessor = runtime_scope === 'project' && this.ports.copyPredecessorGrants && manifest.supersedes
+      ? rows.find(({ record }) => record.plugin_id === manifest.supersedes && record.execution === 'sandbox'
+        && record.state !== 'uninstalled' && record.publisher_signature === key_id)?.record : undefined;
+    // The predecessor is independently verified against the kept package and its install record.
+    const predecessorManifest = predecessor && this.ports.packages.installedManifest(predecessor);
+    const grant_predecessor = predecessorManifest && predecessor && {
+      plugin_id: predecessor.plugin_id, name: projectDirectoryWords(predecessorManifest,
+        manifestWordResolver(this.localeReaderFor({ record: predecessor, manifest: predecessorManifest }), locale)).name,
+    };
     let skill_scenes: SkillSceneChoice[] | undefined;
     if ((manifest.methods?.length ?? 0) > 0 || skills.length > 0) {
       const activeScenes = await this.activeSkillScenesFor(runtime_scope, who.project_id, locale ?? undefined);
@@ -301,6 +316,7 @@ export class PluginInstallService {
       return { service_id: service.service_id, title: word(service.title), origins: [...service.origins!], ...(added?.length ? { added } : {}) };
     });
     const view: PluginInstallPreviewResult = { preview_id, name, runtime_scope, kept_data_incompatible: Boolean(kept.home || kept.project), ...(skills.length ? { skills } : {}), ...(skill_scenes ? { skill_scenes } : {}), ...(requires.length ? { requires } : {}),
+      ...(grant_predecessor ? { grant_predecessor } : {}),
       ...(this.ports.sceneAfterRestart?.(manifest.memory_scene) ? { memory_scene_after_restart: true as const } : {}), ...(origins.length ? { origins } : {}),
       publisher: { publisher_id: manifest.publisher.publisher_id, key_id, ...(this.ports.localSigner?.keyId() === key_id ? { local: true as const } : {}) },
       preview: { plugin_id: manifest.plugin_uuid, version: manifest.version, trust: 'pinned', publisher_signature: manifest.publisher.signature, publisher_pinned: true,
@@ -308,7 +324,7 @@ export class PluginInstallService {
     const now = Date.now();
     for (const [id, entry] of this.held) if (entry.expires <= now) this.held.delete(id);
     if (this.held.size >= MAX_PREVIEWS) this.held.delete(this.held.keys().next().value!);
-    this.held.set(preview_id, { bundle, pkg, view, kept, project_id: who.project_id, actor_id: who.actor_id, expires: now + PREVIEW_TTL_MS });
+    this.held.set(preview_id, { bundle, pkg, view, kept, grantPredecessor: grant_predecessor ? predecessor : undefined, project_id: who.project_id, actor_id: who.actor_id, expires: now + PREVIEW_TTL_MS });
     return structuredClone(view);
   }
 
@@ -358,7 +374,8 @@ export class PluginInstallService {
    * Installs what a preview showed. The preview is used up by this call, whatever happens.
    */
   async confirm(input: PluginInstallConfirmInput, who: PreviewOwner, caller?: ActionExecutionContext, complete?: () => void): Promise<PluginInstallConfirmResult> {
-    if (input.discard_kept_data === true) assertPackageDiscardEntry(caller, input.preview_id);
+    if (input.discard_kept_data === true) assertPackageInstallChoice(caller, input.preview_id, 'discard_kept_data');
+    if (input.copy_predecessor_grants === true) assertPackageInstallChoice(caller, input.preview_id, 'copy_predecessor_grants');
     const held = requireHeldPreview(this.held.get(input.preview_id), who);
     this.held.delete(input.preview_id);
     if (input.consent !== true) throw pluginErrors.consent_required('安装前请确认插件要使用的权限');
@@ -366,10 +383,10 @@ export class PluginInstallService {
       if (!held.view.kept_data_incompatible) throw pluginErrors.preview_unknown('请重新查看要安装的版本');
     } else if (held.view.kept_data_incompatible) throw pluginErrors.kept_data_incompatible('这个版本无法读取上次卸载时保留的数据');
     // The agreement covers every permission the preview listed (install means grant, user decision 2026-11-28): there is no choice per permission.
-    return this.confirmHeld(held, caller, undefined, complete);
+    return this.confirmHeld(held, caller, undefined, complete, input.copy_predecessor_grants === true);
   }
 
-  private async confirmHeld(held: Held, caller?: ActionExecutionContext, assertOpen?: () => void, complete?: () => void): Promise<PluginInstallConfirmResult> {
+  private async confirmHeld(held: Held, caller?: ActionExecutionContext, assertOpen?: () => void, complete?: () => void, copyGrants = false): Promise<PluginInstallConfirmResult> {
     const { runtime_scope, publisher: { key_id } } = held.view;
     // The range the person saw is the range of the package: checked again, as another preview may have been confirmed since.
     if (scopeOf(held.pkg.manifest) !== runtime_scope) throw pluginErrors.preview_unknown('预览之后这个包的运行范围变了，请重新预览');
@@ -381,6 +398,12 @@ export class PluginInstallService {
     const inHome = runtime_scope === 'home' && !isPersonalSkillPack(held.pkg.manifest);
     const homeEntries = inHome ? await (this.ports.homeInstalled?.() ?? []) : [];
     const projectEntries = !inHome ? await this.ports.installed(held.project_id) : [];
+    const predecessor = copyGrants ? held.grantPredecessor : undefined;
+    if (copyGrants && (!predecessor || !caller || !this.ports.copyPredecessorGrants
+      || !projectEntries.some(({ record }) => record.state !== 'uninstalled' && sameInstalledRelease(predecessor, record))
+      || !this.ports.packages.installedManifest(predecessor))) {
+      throw pluginErrors.preview_unknown('前代插件的安装已变化，请重新预览');
+    }
     const homePresent = inHome ? checkExistingInstall(homeEntries, held.pkg.manifest, key_id, true) : undefined;
     const projectPresent = !inHome ? checkExistingInstall(projectEntries, held.pkg.manifest, key_id, false) : undefined;
     if ((held.kept.home && homePresent) || (held.kept.project && projectPresent))
@@ -415,16 +438,21 @@ export class PluginInstallService {
       const cleanup: Array<() => Promise<void>> = [];
       const afterInstall = (clear: () => Promise<void>) => { cleanup.push(clear); };
       const choices: PackageInstallChoices = { afterInstall, expectedKeptGeneration: inHome ? held.kept.home : held.kept.project,
+        ...(predecessor && caller ? { predecessorGrants: { expected: predecessor, copy: () => {
+          assertCurrent();
+          this.ports.copyPredecessorGrants!(caller, held.project_id, predecessor.plugin_id, held.pkg.manifest.plugin_uuid);
+        } } } : {}),
         ...replaceSkillPack ? { replaceSkillPack } : {} };
       const discardScopes: InstallScope[] = [
         ...(held.kept.home ? [{ kind: 'home' as const }] : []),
         ...(held.kept.project ? [{ kind: 'project' as const, project_id: held.project_id }] : []),
       ];
       let preExposeErrors: unknown[] = [];
-      await withDiscardCleanup(discardScopes, async discardCtx => {
+      const copyPredecessorGrants = await withDiscardCleanup(discardScopes, async discardCtx => {
         if (inHome) throw pluginErrors.home_scope_unavailable('代码包按空间安装与运行，不装进 Home');
-        await this.ports.installInProject(held.project_id, release, assertCurrent, complete, choices);
+        const copy = await this.ports.installInProject(held.project_id, release, assertCurrent, complete, choices);
         preExposeErrors = discardCtx.errors;
+        return copy;
       });
       const installed: PluginInstallConfirmResult = { plugin_id: held.pkg.manifest.plugin_uuid, version: held.pkg.manifest.version, publisher_key_id: key_id };
       if (preExposeErrors.length) {
@@ -436,6 +464,19 @@ export class PluginInstallService {
         catch (error) {
           hostLog.warn("plugins", "retained_cleanup_incomplete", error);
           installed.retained_cleanup_incomplete = true;
+        }
+      }
+      if (caller?.user_action && held.pkg.manifest.local_access) {
+        assertCurrent();
+        await this.ports.recordLocalAccess?.(held.pkg.manifest, caller);
+      }
+      if (predecessor) {
+        try {
+          if (!copyPredecessorGrants) throw new ActionError('actions.service_unavailable', '无法沿用前代插件授权');
+          copyPredecessorGrants();
+        } catch (error) {
+          hostLog.warn('plugins', 'predecessor_grants_not_copied', error);
+          installed.predecessor_grants_not_copied = true;
         }
       }
       return installed;

@@ -1,5 +1,7 @@
 # 接到本仓库产品
 
+A replacement package can declare `supersedes` with the predecessor’s UUID. For installed packages that the current verifier relates to the same publisher in one space, the Host offers the person a choice to copy its lasting permissions at install time. This defaults off. Follow the same installation route for every package. This field confers no data access.
+
 本章供仓库维护者接线随产品构建的插件。仓库外的作者可直接使用应用 CLI、插件包和公开 SDK（零运行期签名与信任分级）。[安装版开发入口](authoring.md#安装版开发入口)
 
 
@@ -338,3 +340,7 @@ HTML 解析也通过既有 Host worker 生命周期执行，不能让主线程�
 使用 [公共后台服务](../../docs/platform/PLUGIN-DEVELOPMENT.md#项目后台调度与投递)：自己的业务记录用独立分区库，闹钟通过 `services.scheduler.join(transaction, writer)` 同笔提交；在 `background.wakeups` 声明向 plugin 开放的唤醒动作和理由。当前安装元数据用 `services.installations`，等待一轮已声明角色的 Agent 用 `services.agents.run`，同笔投递用 `services.notifications.deliver(transaction, input)`（写进平台的通知队列，由项目里声明了 `notifications.receive` 的插件接收；没有时留在队列里），提交后等待回执的 `settle()`。各自声明对应权限，不从业务输入拿身份或路径，不使用已移除的 typed Schedule 入口。
 
 后台动态调用用 `services.actions.dependencies`（`actions:invoke`）：权限统一经 `UnifiedPermissionService` 按稳定插件 UUID 裁决（创建定时/工作流即行为即授权、默认长期有效且卸载重装不清理，零私有权限表与 TTL 胶水）；派出和提交前仅复查当前权限与取消状态，手动撤权（`C-09`）、停用或取消后立即停止写入（不写失败账）。Schedule 的 `createSchedulePlugin` 是实际消费示例，不能在宿主另开一个以插件命名的后台入口。
+
+A project action may opt into `task_authority` for one scheduled task or workflow. A direct user create derives its object ID from `result_subject`. A run takes its ID from the declared field or calls `bindTaskSubject` with the persisted parent before any effect. Recheck the live signal before commits. Execution grants belong to the project and plugin UUID. They convey no directory, tool or cross-space access. Never issue them for replica import.
+
+A direct local first start can authorize a replicated workflow only after its owner accepts that start. An explicit local enable can authorize a replicated scheduled task. Neither restores a revoked grant. Only the protected space settings can restore that exact task, using the current grant ID within its original partition. A task label is presentation data, never identity. Directory write permission is checked again at terminal launch and VCS commit; a catalog without a resident Host reads the same ledger.

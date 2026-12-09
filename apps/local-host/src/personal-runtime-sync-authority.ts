@@ -1,5 +1,6 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { guardSyncBlobReader } from '@molis-ai/molis-work-plugin-sdk';
+import type { SyncBlobReader } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import type { AggregateReplicaContext } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import { createSyncConflictState } from '@molis-ai/molis-work-plugin-sdk';
 import { syncNamespace, type SyncRegistration, type SyncSelection } from '@molis-ai/molis-work-module-sync-replication';
@@ -117,7 +118,17 @@ export function personalRuntimeSyncAuthority(options: {
         decode: (key, value, read) => run(async authorize => {
           const check=()=>{authorize();checkKey(key);};
           check();
-          const result=await content.decode(key,value,guardSyncBlobReader(read,check));
+          // The coordinator runs staged installs after decode has returned. Re-enter
+          // the owner scope there while still checking the original policy revision.
+          const scopedRead: SyncBlobReader = reference => read(reference);
+          const stage = read.stage;
+          if (stage) scopedRead.stage = (reference, install) => stage.call(read, reference, (parts, authorizeTransfer) =>
+            run(async () => {
+              check();
+              await install(parts, authorizeTransfer);
+              check();
+            }));
+          const result=await content.decode(key,value,guardSyncBlobReader(scopedRead,check));
           checkKey(key,result);
           return result;
         }),

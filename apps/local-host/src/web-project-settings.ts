@@ -77,6 +77,8 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
       try {
         await withMolisWorkProjectCatalog({ homeDirectory }, async (catalog) => {
           const project = await catalog.createProject({ display_name: displayName, actor_id: LOCAL_PERSON_ACTOR_ID });
+          await catalog.chooseOutput({ principal: { kind: "human", entry: "workbench" }, project_id: project.project_id },
+            project.project_id, catalog.defaultOutputDirectoryId(project.project_id));
           sendJson(response, 201, {
             project: settingsProject(project),
             project_path: `/projects/${encodeURIComponent(project.project_id)}/`,

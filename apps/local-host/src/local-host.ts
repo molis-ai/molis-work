@@ -1,3 +1,4 @@
+import { withTaskPermissions } from "./task-permissions.js";
 import { hostErrors } from "./host-errors.js";
 import { withSceneConfigurationActions } from "./scene-configuration-actions.js";
 import { HomeLine } from "./home-line.js";
@@ -116,7 +117,9 @@ export class LocalHost<Runtime> {
       }
       const bound = { ...registration.provider, ...(project ? { project_id: project.project_id } : {}) };
       this.options.admitActionProvider?.(bound, registration.scenes);
-      const remove = this.actionService.registerProvider({ ...withSceneConfigurationActions(registration, this.sceneClient(project)),
+      const guarded = project && this.options.taskPermissions
+        ? withTaskPermissions(registration, project.project_id, this.options.taskPermissions) : registration;
+      const remove = this.actionService.registerProvider({ ...withSceneConfigurationActions(guarded, this.sceneClient(project)),
         provider: bound,
         availability: caller => this.state !== "running" || entry?.state === "closing"
           ? { available: false, code: "actions.host_closed", reason: "能力所在运行环境已关闭" }

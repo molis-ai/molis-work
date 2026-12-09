@@ -1,3 +1,4 @@
+import { assertConnectorUse } from "./connector-use.js";
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
@@ -65,9 +66,10 @@ export function resolveApiConnection(home: string, id: string, control: Connecto
 export async function resolveApiConnection(home: string, id: string, control: ConnectorCallControl, service?: string, forceRefresh: boolean | "if_available" = false,
   network?: OAuthNetwork): Promise<ApiConnectionAccess | null> {
   control.current();
+  assertConnectorUse(home, id);
   const connection = withConnectorConnections(home, store => store.require(id, service), "required");
   const accountCurrent = oauthRefreshGuard(home, id);
-  const current = () => { control.current(); accountCurrent(); };
+  const current = () => { control.current(); assertConnectorUse(home, id); accountCurrent(); };
   if (!connection.enabled || connection.disconnected_at || connection.auth_method === "mcp" || connection.auth_method === "none") throw new Error("所选连接不能用于此 API 读取，请选择有效的 API 账号");
   const refresh = forceRefresh !== false;
   // A refresh the token endpoint refuses marks the connection (`connector-refresh-refusals.ts`); a forced refresh that succeeds clears it.

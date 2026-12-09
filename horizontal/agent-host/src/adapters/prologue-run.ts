@@ -373,6 +373,10 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
     if (!business && !children.roots.length && (role.execution !== "workspace-write" || !children.root || !input.root_path)) return;
     const granted = business ? undefined : children.roots.length ? children.roots.find(root => root.id === observed.workspace!.id)! : { rootRef: children.root!.ref, path: input.root_path! };
     const childRun = { session_id: observed.childSession.ref.id, run_id: observed.run.ref.id };
+    const active = state.activeRuns.get(childRun.run_id);
+    if (granted && active) state.activeRuns.set(childRun.run_id, { ...active, workspace: {
+      owner: index.owner, directory: granted.path, output: input.provenance.frozen.directories?.output,
+    } });
     await deps.index.save({ schema: SESSION_INDEX_SCHEMA, ref: observed.childSession.ref, title: role.name, owner: index.owner,
       ...(business ? { workspace: "business" as const } : {}),
       parent_run: { session_id: observed.parentSession.id, run_id: observed.parentRun.id },
@@ -506,6 +510,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
 /** After the SDK started the run: its root, its id in the index, its controls, and in a main round its project work. */
 export async function attachStartedRound(deps: RunDeps, input: PrologueStartInput, at: {
   readonly started: Started; readonly session: Session; readonly root: { ref: ExactRef<"authorized-root"> } | undefined; readonly attemptIndex: number;
+  readonly owner: SessionIndex["owner"];
   readonly actionController: AbortController; readonly surface: SurfaceAttachment; readonly hasActions: boolean; readonly projectDirectory?: string;
   readonly plan: PrologueStartInput["provenance"]["frozen"]["execution_plan"]; readonly stepBoard: Awaited<ReturnType<typeof roundMaterials>>["stepBoard"]; readonly stopping: () => boolean;
   readonly work?: PrologueWorkDelegation; readonly appliedPolicies: Map<string, () => void>;
@@ -527,6 +532,9 @@ export async function attachStartedRound(deps: RunDeps, input: PrologueStartInpu
         if (!ref) throw agentErrors.review_not_permitted("原授权操作不可读");
         at.exactPermissions.set(id, { ref, control });
       } } : {}), mcp: at.mcp,
+    ...(at.root && input.root_path ? { workspace: {
+      owner: at.owner, directory: input.root_path, output: input.provenance.frozen.directories?.output,
+    } } : {}),
     assertAuthority: () => {
       if (at.stopping()) throw agentErrors.review_not_permitted("原轮次正在停止");
       requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
@@ -887,7 +895,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       });
     });
 
-    await attachStartedRound(deps, input, { started, session, root, attemptIndex, actionController, surface, appliedPolicies, exactPermissions, work, mcp,
+    await attachStartedRound(deps, input, { started, session, root, attemptIndex, owner: index.owner, actionController, surface, appliedPolicies, exactPermissions, work, mcp,
       hasActions: Boolean(actionTools?.names.length), projectDirectory: materials.projectDirectory,
       plan, stepBoard: materials.stepBoard, stopping: () => stopping.current !== undefined || aborted });
     lifecycle.markReady();

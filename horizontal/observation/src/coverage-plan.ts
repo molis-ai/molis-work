@@ -27,7 +27,7 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // (`plugins.installed.repair`).
   // Signed scenario tool calls and their approved commands share the agent tool and gateway exits. Studio calls the selected installation's four image actions here.
   // Characters lists signed templates and records their explicit adoption through this same gateway.
-  // Both signed-package install screens record the same plugins.install.confirm action exit, including an explicit discard of kept data.
+  // Both signed-package install screens record the same plugins.install.confirm action exit, including explicit choices to discard kept data or copy verified predecessor permissions.
   // Generated connection cards use the same connector binding and component-submit action exits; Studio icon selection belongs to the designer round.
   // Connector record binding, MCP configuration usage reports and connection list reads use this same action exit.
   // Same-named actions of several providers (batch 113 W1-f) change no exit: an MCP tool renamed to carry its provider, an Assistant call
@@ -45,6 +45,7 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // references, never content.
   // Returning a round's large tool outputs to the runtime's resource pool after its window (batch 113 A line) makes no fact: it
   // only frees bytes the round already reported; a project's conversations are purged inside the project deletion service's own record.
+  // Blueprint draft deletion (`blueprints.drafts.delete`) is recorded through the action exit.
   // Manifest refresh actions use this same action exit, including event-triggered calls and rejected or cancelled outcomes.
   // SSE replay, a reset and page or service invalidations carry transport metadata and create no business record.
   { owner: "service:gateway", fact: "action.call", entries: ["workbench", "cli", "mcp", "agent", "workflow", "plugin", SCHEDULE_ENTRY, "host"], state: "complete" },

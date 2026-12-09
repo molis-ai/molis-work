@@ -14,7 +14,7 @@ import { createPersonalAccountHttp } from './personal-http.js';
 import { createPersonalNativeSession } from './personal-native-session.js';
 import { personalCloudConfig } from './personal-auth.js';
 import { controlTokenMatches, resolveWebControlToken, sendWebHealth } from './web-control-token.js';
-import { authorizeLocalWebRequest, finalizeLocalMutation, parseLocalRequestUrl, refuseForeignRequest, refuseLocalWebRequest, requestHost, sendLocalWebJson, sendLocalWebRefusal, type LocalMutationState } from './web-http.js';
+import { shouldNotifySync, authorizeLocalWebRequest, finalizeLocalMutation, parseLocalRequestUrl, refuseForeignRequest, refuseLocalWebRequest, requestHost, sendLocalWebJson, sendLocalWebRefusal, type LocalMutationState } from './web-http.js';
 import type { WebServerOptions } from './web-types.js';
 import { PLUGIN_INSTALL_PATH } from './plugin-install-gateway.js';
 import { ACCOUNT_CONNECT_PATH } from './resident-account-connection.js';
@@ -53,7 +53,7 @@ function dispatchPersonalSurface(entry:Surface,request:IncomingMessage,response:
   if(!url.pathname.startsWith('/api/sync')&&['POST','PUT','PATCH','DELETE'].includes(request.method??'')){
     // Sync routes are dispatched before this point. Covers Web API, MCP HTTP, and action mutations.
     response.once('finish',()=>{
-      if(response.statusCode>=200&&response.statusCode<300&&valid())notify(entry.space.spaceId);
+      if(shouldNotifySync(response)&&valid())notify(entry.space.spaceId);
     });
   }
   entry.server.emit('request',request,response);
@@ -67,7 +67,7 @@ export interface SpaceWebSurface extends http.Server {
   projectSyncLifecycle?:import('./project-deletion-service.js').ProjectDeletionService;
   withSyncCatalog?:LocalWebCatalogRunner;
   readSyncCatalog?:import('./personal-runtime-sync-authority.js').SyncCatalogReader;
-  discoverSync?(authorize:()=>void):Promise<readonly import('@molis-ai/molis-work-module-sync-replication').SyncRegistration[]>;
+  discoverSync?(authorize:()=>void, cold?: Set<string>):Promise<readonly import('@molis-ai/molis-work-module-sync-replication').SyncRegistration[]>;
   matchesNativeAccountCallback?(url:URL,origin?:string):boolean;
   activeWorkCount?():number;
 }
@@ -461,7 +461,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
             response.once('close', () => entry.responses.delete(response));
             if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method ?? '')) {
               response.once('finish', () => {
-                if (response.statusCode >= 200 && response.statusCode < 300 && active()) {
+                if (shouldNotifySync(response) && active()) {
                   notifySyncChange(entry.space.spaceId);
                 }
               });
@@ -517,6 +517,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
             request,
             response,
             url,
+            spaceId: selected.space.spaceId,
             local: selected.space.kind === 'local',
             expired: () => Boolean(selected.session?.auth.expired()),
             service: () => syncFor(selected, request),

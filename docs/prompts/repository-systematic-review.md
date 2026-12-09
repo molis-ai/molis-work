@@ -117,6 +117,7 @@ For each plugin check:
 - the user task forms a complete loop; no placeholders, half implementations, unreachable or broken features;
 - registration, protocols, events and external entries are in place; inputs, outputs, persistence and artifacts agree;
 - it does not cross a domain owner or import another plugin's implementation; it does not duplicate a platform capability or miss one it should share;
+- Verify an optional `supersedes` permission copy uses a verified predecessor in the current partition, explicit selection in a protected install review, and the current permission ledger. Existing denies must prevent copying an allow.
 - install, first run, configuration change, disable and uninstall behave correctly; an upgrade is a new plugin (an optional `supersedes` migration only when the new plugin declares it); uninstalling and reinstalling keeps granted permissions;
 - permission revocation, failure, cancellation, concurrency and recovery are complete; empty data, first use, missing dependencies and no configured model have a reasonable path;
 - tests cover real behaviour.
@@ -291,3 +292,5 @@ Check that personal sync preserves existing remote selections, distinguishes con
 Verify idle sync does not poll the local UI or Billing. Resume must honor the current lease, device consent and server backoff. Check authenticated byte ranges and digest verification before publication.
 
 For personal sync, test expiry after tombstone consumption, stale selections, dormant journals, late revocation and no delete echo. Confirm that local copies preserve verified attachment bytes and remap owner references without transferring authorization or implying cloud backup. Test oversized item recovery after a lost receipt.
+
+Verify a trusted local grant, one denied sibling, cancellation during an outstanding effect, and absence of remote grant creation. A project action may opt into `task_authority` for one scheduled task or workflow. A direct user create derives its object ID from `result_subject`. A run takes its ID from the declared field or calls `bindTaskSubject` with the persisted parent before any effect. Recheck the live signal before commits. Execution grants belong to the project and plugin UUID. They convey no directory, tool or cross-space access. Never issue them for replica import.

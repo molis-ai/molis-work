@@ -38,7 +38,7 @@ Host 通过 `ProjectsModuleOptions` 注入数据库与目录：`projects_directo
 
 **升级。** 目录库与项目库当前均为第 1 版基线（预发 v1 重置后已收平历史开发期升级段；`material_recent_uses` 建表语句由本包 `material-recent.ts` 导出并直接写入项目库 v1 基线）。后续结构变更仍沿通用升级框架升级，较新的库拒绝。
 
-**项目长期说明。** 本人确认过、项目里每次 Agent Run、助理回合和连接的客户端都先读到的说明（第 44 批从 Goals 移来，`specs/plugin-equal-standing/contract-design.md` §9）。表 `guidance_entries`、`guidance_revisions` 在项目库基线里；动作 `projects.guidance.{read,add,update}@1` 由宿主以提供方 `system.project-guidance` 登记（`apps/local-host/src/project-guidance-actions.ts`），读要 `projects:guidance-read`（用户 2026-11-18 定，避免未授权 MCP 默认读取），写要 `projects:guidance`、本人看过原文的 `user_confirmed` 与幂等键。日志与收据写在平台的 `events`、`idempotency_records`（宿主给的 `ProjectGuidanceJournal`）。Agent 用修订条数标识说明版本，编辑同一条也产生新的冻结版本。设置页的写入已成功而随后的重读被拒时，HTTP 返回保存回执和单独的重读错误，不把已保存报成失败。同步是平台的「项目长期说明」集合，本人另行勾选。
+**项目长期说明。** 普通同步遇到同一修订号的分叉时保留冲突。本人明确选择云端副本或恢复保留版本时，在同一事务中校验整组说明与修订链、保留原件并替换所选项目的副本。 本人确认过、项目里每次 Agent Run、助理回合和连接的客户端都先读到的说明（第 44 批从 Goals 移来，`specs/plugin-equal-standing/contract-design.md` §9）。表 `guidance_entries`、`guidance_revisions` 在项目库基线里；动作 `projects.guidance.{read,add,update}@1` 由宿主以提供方 `system.project-guidance` 登记（`apps/local-host/src/project-guidance-actions.ts`），读要 `projects:guidance-read`（用户 2026-11-18 定，避免未授权 MCP 默认读取），写要 `projects:guidance`、本人看过原文的 `user_confirmed` 与幂等键。日志与收据写在平台的 `events`、`idempotency_records`（宿主给的 `ProjectGuidanceJournal`）。Agent 用修订条数标识说明版本，编辑同一条也产生新的冻结版本。设置页的写入已成功而随后的重读被拒时，HTTP 返回保存回执和单独的重读错误，不把已保存报成失败。同步是平台的「项目长期说明」集合，本人另行勾选。
 
 项目身份和关联规则属于此处；Session 事实、Panel UI 和 Runtime 进程不属于此处。卸载检查只提供项目目录事实，不自行删除用户文件。
 
@@ -105,3 +105,5 @@ node scripts/run-tests.mjs tests/projects-module.test.ts tests/project-directori
 回收状态独立保留未知项目的删除事实，不创建占位项目；正常回收列表只展示仍有项目原件的记录。`projectReplicationOwner` 仅在可信 `authorizeLifecycle` 许可下于接收事务写入删除/恢复状态，缺少许可仍拒绝；不写本机命令事件或回执，最终版本和幂等性由同事务同步日志维护。已回收项目的普通非空写入同样要求恢复许可。这是 Host 接线的 owner 能力，尚未代表生产入口已启用。
 
 Final removal after an authenticated server purge retains the recycle marker through the physical DELETE so the catalog never queues an echo. Normal queries exclude staged copies. Copy membership is checked within the hidden project lifecycle.
+
+Personal project copy reuses the guidance owner's replica projection, validation and transaction. Both entries and revisions receive new identities. A repeated apply must match the existing guidance exactly.

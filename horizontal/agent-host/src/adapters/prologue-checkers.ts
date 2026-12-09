@@ -4,7 +4,7 @@ import { lstat, realpath } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { CheckRequest, CheckerResult, ConditionCheckers, HeldWait, Runtime } from "@prologue/sdk";
 import { exactBoundActionView, platformErrorKind, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentActionClient, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentActionClient, AgentSessionOwner, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { ownedConditionChecks, type OwnedConditionChecker } from "./prologue-owned-checkers.js";
 
@@ -36,12 +36,23 @@ interface RoundCheckAuthority {
 /** What a work's authority gives the looks at the jobs it follows: its own check and its action client, as it is now. */
 type WorkCheckAuthority = Pick<RoundCheckAuthority, "beforeDispatch"> & Required<Pick<RoundCheckAuthority, "actions">>;
 
+export interface PrologueWorkspaceOwner {
+  readonly owner: AgentSessionOwner;
+  readonly directory: string;
+  readonly output?: string;
+}
+
+export type PrologueWorkspaceEffect = { readonly kind: "command"; readonly cwd: string; readonly executable: string }
+  | { readonly kind: "write" | "destructive"; readonly path: string };
+
 /** What the Host answers for the checks. */
 export interface PrologueCheckPorts {
   /** Whether this directory is still authorized for the project now. */
   directoryAuthorized?(projectId: string, path: string): Promise<boolean>;
   /** The project's workspace at this directory, authorized with its real path verified now, for its after-write checks; none when it is not. */
   workspaceAt?(projectId: string, path: string): Promise<string | undefined>;
+  /** Refuses a workspace effect at dispatch when the original project's current directory authority no longer covers it. */
+  workspaceEffect?(workspace: PrologueWorkspaceOwner, effect: PrologueWorkspaceEffect): void;
   /** Hold the original writable directory by owner, canonical path and filesystem identity through the actual command. */
   holdCommandWorkspace?(projectId: string, workspaceId: string, directory: string, worktreeId?: string): Promise<(import("../review-decisions.js").ReviewDecisionControl & { identity?: string }) | undefined>;
   /** Same project output or named owned worktree, held through the accepting write or actual dispatch. */

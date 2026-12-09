@@ -1,3 +1,4 @@
+import { spaceAccessSettings } from "./space-access-settings.js";
 import { reviewSourceSummary } from "./agent-review-http.js";
 import { ASSISTANT_PERSONAL_OWNER } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -28,7 +29,8 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
   const { request, response, url, serverOptions, localHost: host } = context;
   const history = url.pathname === "/api/settings/authorizations/reviews";
   const rules = url.pathname === "/api/settings/authorizations/project-rules";
-  if (!rules && !history && url.pathname !== "/api/settings/authorizations") return false;
+  const space = url.pathname === "/api/settings/authorizations/space";
+  if (!space && !rules && !history && url.pathname !== "/api/settings/authorizations") return false;
   const home = serverOptions.homeDirectory, assistant = host.assistantStore;
   const control = authorizationSettingsControl(request, response, host, serverOptions.assertAccountCurrent);
   try {
@@ -37,6 +39,7 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
       throw new ActionError("actions.forbidden", "只有本机授权管理入口能读取这些记录");
     }
     if (!home) throw new ActionError("actions.service_unavailable", "授权管理暂时不可用");
+    if (space) { await spaceAccessSettings(context, home, control.assertCurrent); return true; }
     const list = await context.composition.withCatalog({ homeDirectory: home }, catalog => catalog.listPartitions());
     const projects = new Map(list.map(project => [project.project_id, molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path })]));
     const projectId = url.searchParams.get("project") || null;

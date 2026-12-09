@@ -7,9 +7,14 @@ import {executeLocalProjectsCopy,listCopyableLocalProjects,previewLocalProjectsC
 import { localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
 
 /** The caller has already checked the current space, Origin, control token and mutation key. */
-export async function serveSpaceSync(input:{request:IncomingMessage;response:ServerResponse;url:URL;local:boolean;expired?():boolean;service():Promise<LocalPersonalSync|null>;copy?():Promise<LocalProjectsCopyContext|null>|LocalProjectsCopyContext|null}){
+export async function serveSpaceSync(input:{request:IncomingMessage;response:ServerResponse;url:URL;spaceId:string;local:boolean;expired?():boolean;service():Promise<LocalPersonalSync|null>;copy?():Promise<LocalProjectsCopyContext|null>|LocalProjectsCopyContext|null}){
   const {request,response,url}=input,query=url.searchParams,namespace=query.get('namespace')??'',key=query.get('key')??'';
   try{
+    const body=request.method==='POST'||request.method==='PUT'?await readLocalWebBody(request):{};
+    if(query.getAll('spaceId').some(spaceId=>spaceId!==input.spaceId)
+      ||Object.hasOwn(body,'spaceId')&&body.spaceId!==input.spaceId){
+      sendLocalWebJson(response,409,{error:readErrorWord('common.error.account-changed')});return;
+    }
     if (url.pathname.startsWith('/api/sync/copy/')) {
       if (input.local) {
         sendLocalWebJson(response, 409, { error: readErrorWord("common.error.sync-personal-required") });
@@ -24,20 +29,17 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
         sendLocalWebJson(response,200,{projects:await listCopyableLocalProjects(copyCtx.sourceHome,copyCtx.sourceWithCatalog,copyCtx.authorize)});return;
       }
       if(request.method==='POST'&&url.pathname==='/api/sync/copy/preview'){
-        const body=await readLocalWebBody(request);
         const ids=Array.isArray(body.projectIds)?body.projectIds.filter((v):v is string=>typeof v==='string'):[];
         sendLocalWebJson(response,200,await previewLocalProjectsCopy(copyCtx,ids));return;
       }
       if(request.method==='POST'&&url.pathname==='/api/sync/copy/execute'){
-        const body=await readLocalWebBody(request);
         const ids=Array.isArray(body.projectIds)?body.projectIds.filter((v):v is string=>typeof v==='string'):[];
         sendLocalWebJson(response,200,await executeLocalProjectsCopy(copyCtx,{projectIds:ids,fingerprint:String(body.fingerprint??''),operationId:String(body.operationId??'')}));return;
       }
       sendLocalWebJson(response,404,{error:readErrorWord("common.error.endpoint-not-found")});return;
     }
     const permanentCleanup=request.method==='POST'&&(url.pathname==='/api/sync/purge-trash'||url.pathname==='/api/sync/history/purge');
-    const confirmation=permanentCleanup?await readLocalWebBody(request):undefined;
-    if(permanentCleanup&&(input.local||confirmation?.confirm!==true)){
+    if(permanentCleanup&&(input.local||body.confirm!==true)){
       sendLocalWebJson(response,409,{error:readErrorWord(input.local?"common.error.sync-purge-disabled":"common.error.sync-confirm-purge")});return;
     }
     const service=await input.service();
@@ -73,14 +75,13 @@ export async function serveSpaceSync(input:{request:IncomingMessage;response:Ser
       sendLocalWebJson(response,200,value);return;
     }
     if(request.method==='POST'&&url.pathname==='/api/sync/wake'){
-      const {reason}=await readLocalWebBody(request);
+      const {reason}=body;
       if(reason!=='online'&&reason!=='resume'&&reason!=='focus'){
         sendLocalWebJson(response,400,{error:readErrorWord("common.error.sync-unavailable")});return;
       }
       sendLocalWebJson(response,200,{available:true,started:service.wake(reason)});return;
     }
     service.invalidateSettings();
-    const body=confirmation??await readLocalWebBody(request);
     if(request.method==='PUT'&&url.pathname==='/api/sync/device')await service.setDevice(body.automatic);
     else if(request.method==='PUT'&&url.pathname==='/api/sync/policy')await service.save(body);
     else if(request.method==='POST'){

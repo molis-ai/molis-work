@@ -49,7 +49,9 @@ export function syncScheduler(run: () => void, inflight: () => boolean, retryDel
     notifyLocalChange() {
       if (!enabled || wakeAt) return;
       emptyRounds = 0;
-      wakeAt = Date.now() + 1500;
+      // Keep the first change as the deadline. Reserve time for discovery and upload
+      // inside the 1.5 s automatic push budget, even while edits continue.
+      wakeAt = Date.now() + 250;
       clear();
       schedule();
     },

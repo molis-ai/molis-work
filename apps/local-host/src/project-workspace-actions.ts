@@ -88,6 +88,17 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
         const current = catalog.projectDirectories(projectId);
         return { before: current, after: catalog.changeDirectories({ project_id: projectId, actor_id: caller.actor_id, change: read(rest), expected_revision: expectedRevision }) };
       }, () => caller.beforeEffect()));
+      const previous = before.directories.find(item => item.roles.includes("output"))?.workspace_id;
+      const next = after.directories.find(item => item.roles.includes("output"))?.workspace_id;
+      if (next && previous !== next) {
+        await caller.beforeEffect();
+        await withCatalog(caller, catalog => {
+          caller.assert_authority_current?.();
+          if (catalog.projectDirectories(projectId).directories.some(row => row.workspace_id === next && row.roles.includes("output"))) {
+            return catalog.chooseOutput(caller, projectId, next, previous);
+          }
+        });
+      }
       for (const workspaceId of touched(before, after)) await announce(workspaceId);
       return after;
     },

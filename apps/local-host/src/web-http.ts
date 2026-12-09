@@ -151,6 +151,14 @@ export type LocalMutationState = "in_flight" | "complete";
 const pendingMutationFinalizers = new WeakMap<Map<string, LocalMutationState>, WeakMap<ServerResponse, () => void>>();
 const failedMutationResponses = new WeakSet<ServerResponse>();
 
+// A successful POST can commit local bookkeeping without changing any portable content.
+// This hint is set by the route owner, never by an incoming header or request body.
+const unchangedSyncResponses = new WeakSet<ServerResponse>();
+export function markSyncUnchanged(response: ServerResponse): void { unchangedSyncResponses.add(response); }
+export function shouldNotifySync(response: ServerResponse): boolean {
+  return response.statusCode >= 200 && response.statusCode < 300 && !unchangedSyncResponses.has(response);
+}
+
 /** Marks a response whose HTTP status is 2xx (such as an NDJSON stream) as failed so its one-time mutation key is released for retry. */
 export function markMutationResponseFailed(response: ServerResponse): void {
   failedMutationResponses.add(response);

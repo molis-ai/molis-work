@@ -26,13 +26,16 @@ import {createPersonalCatalogRegistration} from './personal-catalog-sync.js';
 import {createAcceptanceSyncRegistration,createProjectApprovalSyncRegistration,createProjectGuidanceSyncRegistration} from './personal-project-approval-sync.js';
 import { personalConfigRegistrations } from './personal-config-sync.js';
 
-// A cloud selection does not install a plugin. Only a known, exact declaration with
-// no membership anywhere on this device can wait. An enabled but broken owner still fails.
-const inactiveCollections = cachedSyncCatalog(catalog => {
+// Cache membership by catalog stamp, but recompute runtime availability on every discovery.
+const syncMembership = cachedSyncCatalog(catalog => catalog.listPartitions().map(({project_id}) => ({
+  projectId: project_id, reachable: cachedProjectReachablePlugins(catalog, project_id),
+})));
+function inactiveCollections(members: ReturnType<typeof syncMembership>, cold: ReadonlySet<string>) {
   const enabled = new Set<string>();
-  for (const partition of catalog.listPartitions()) {
-    const reachable = cachedProjectReachablePlugins(catalog, partition.project_id);
+  for (const {projectId, reachable} of members) {
     if (!reachable) return new Map<string, never>();
+    // Only exact, known declarations can wait. A broken owner on an open partition still fails.
+    if (cold.has(projectId)) continue;
     for (const key of reachable) enabled.add(key);
   }
   const rows = new Map<string, Pick<SyncRegistration, 'title' | 'dependencies'> & { pluginName: string }>();
@@ -48,10 +51,10 @@ const inactiveCollections = cachedSyncCatalog(catalog => {
     }
   }
   return rows;
-});
+}
 
 /** Built-in bindings only; the sync service and Rust transport never import plugin owners. */
-export async function createPersonalSync(home:string,space:StorageSpace,lease:PersonalAccountLease,withCatalog:LocalWebCatalogRunner,assertActive:()=>void,discover?: ((authorize:()=>void)=>Promise<readonly SyncRegistration[]>) & { generation?(): number },lifecycleService?:ProjectDeletionService,readCatalog?:import('./personal-runtime-sync-authority.js').SyncCatalogReader) {
+export async function createPersonalSync(home:string,space:StorageSpace,lease:PersonalAccountLease,withCatalog:LocalWebCatalogRunner,assertActive:()=>void,discover?: ((authorize:()=>void, cold?: Set<string>)=>Promise<readonly SyncRegistration[]>) & { generation?(): number },lifecycleService?:ProjectDeletionService,readCatalog?:import('./personal-runtime-sync-authority.js').SyncCatalogReader) {
   const endpoint = cloudServiceEndpoint();
   if(!endpoint)return null;
   const check=()=>{lease.assertCurrent();assertActive();};
@@ -87,6 +90,18 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
   const personSettings = personSettingsInstallations(() => readHomePluginInstallations(home, id => shippedPartByManifestId(id)?.manifest));
   const configuration = personalConfigRegistrations({ home, spaceId: space.spaceId, actor: lease.userId, authorize: check, catalog: withCatalog,
     ...(readCatalog ? { readCatalog } : {}), selected: () => service.policy(), personSettings,
+    // A shared settings stream can arrive before its owner is installed on a new device.
+    // Defer only exact portable preferences. Unknown keys still take the normal refusal path.
+    holdPreference(key) {
+      check();
+      const separator = key.lastIndexOf('/');
+      if (separator < 1) return;
+      const pluginId = key.slice(0, separator);
+      const manifest = shippedPartByManifestId(pluginId)?.manifest;
+      const setting = manifest?.person_settings?.keys.find(row => row.key === key.slice(separator + 1));
+      if (!manifest || !setting?.portable || setting.kind !== 'preference' || personSettings(pluginId)) return;
+      return {kind: 'inactive', pluginName: manifest.name};
+    },
     personSettingsRevision: () => JSON.stringify(databaseStamp(homeSqlitePath(home, 'plugin-runtime'))) });
   for (const registration of configuration) await registration.refresh();
   const projectConfiguration = new Set(PLATFORM_SYNC_COLLECTIONS
@@ -111,9 +126,10 @@ export async function createPersonalSync(home:string,space:StorageSpace,lease:Pe
           inactive: (namespace: string) => inactive?.get(namespace),
           discover: async () => {
             await runtimeAuthority.refresh();
-            discovered = (await discover(check)).filter(row => !platformConfiguration.has(syncNamespace(row.selection)))
+            const cold = new Set<string>();
+            discovered = (await discover(check, cold)).filter(row => !platformConfiguration.has(syncNamespace(row.selection)))
               .map(registration => tagGroup(runtimeAuthority.bind(registration)));
-            inactive = await withCatalog({ homeDirectory: home }, inactiveCollections);
+            inactive = inactiveCollections(await withCatalog({ homeDirectory: home }, syncMembership), cold);
             check();
             return discovered;
           },

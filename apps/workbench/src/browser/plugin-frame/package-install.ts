@@ -22,7 +22,7 @@ import type { FrameScope, PackageInstallDown, PackageInstallUp, Translate } from
 /** The one thing the page hears when a sheet cannot be drawn, whatever the reason. */
 export const PACKAGE_INSTALL_UNAVAILABLE = "Unavailable";
 
-type Confirmed = { plugin_id: string; version: string; open_surface?: string; retained_cleanup_incomplete?: boolean };
+type Confirmed = { plugin_id: string; version: string; open_surface?: string; retained_cleanup_incomplete?: boolean; predecessor_grants_not_copied?: true };
 interface Entry extends PackageInstallView {
   id: number;
   readonly bundle: object;
@@ -123,6 +123,7 @@ export function pagePackageInstall(
   const read = async (entry: Entry) => {
     entry.stage = "loading";
     entry.sheet = null;
+    entry.copyPredecessorGrants = false;
     entry.note = "";
     entry.busy = true;
     draw(entry, true);
@@ -158,12 +159,14 @@ export function pagePackageInstall(
         operation: "confirm",
         preview_id: sheet.preview_id,
         ...(discard ? { discard_kept_data: true } : {}),
+        ...(entry.copyPredecessorGrants ? { copy_predecessor_grants: true } : {}),
       });
       if (!live(entry)) return;
       entry.stage = "done";
       entry.surface = done.open_surface;
       entry.openable = typeof done.open_surface === "string";
       entry.cleanupIncomplete = done.retained_cleanup_incomplete;
+      entry.predecessorGrantsNotCopied = done.predecessor_grants_not_copied;
       answer(entry, { status: "installed", plugin_id: String(done.plugin_id), version: String(done.version) });
     } catch (error) {
       if (!live(entry) || (error as { name?: string }).name === "AbortError") return;
@@ -246,6 +249,12 @@ export function pagePackageInstall(
         surface.dataset.installSheet = "";
         surface.setAttribute("aria-label", t("common.package-install.install-confirmation-owner", { owner: owner() }));
         surface.addEventListener("click", (event) => press(entry, event));
+        surface.addEventListener("change", (event) => {
+          const choice = event.target;
+          if (choice instanceof HTMLInputElement && choice.hasAttribute("data-copy-predecessor-grants")) {
+            entry.copyPredecessorGrants = choice.checked;
+          }
+        });
         draw(entry);
       },
     });

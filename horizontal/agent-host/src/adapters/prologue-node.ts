@@ -8,7 +8,7 @@ import { createNodeHost } from "@prologue/sdk/node";
 import type { AgentRuntimeAdapter, AgentRuntimeDiagnostics, AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { endedOnPromise } from "./prologue-stop-guard.js";
 import { actionToolRefs } from "./prologue-action-tools.js";
-import { createPrologueConditionCheckers } from "./prologue-checkers.js";
+import { createPrologueConditionCheckers, type PrologueWorkspaceEffect } from "./prologue-checkers.js";
 import { createPrologueCheckpoints } from "./prologue-checkpoints.js";
 import { PrologueCredentialBridge } from "./prologue-credentials.js";
 import { prologueEffects } from "./prologue-effects.js";
@@ -149,19 +149,57 @@ export function createPrologueNodeAdapter(
 async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions, onFailureClose: (close: () => unknown, nodeStorage?: boolean) => () => Promise<void>) {
   // Async context holds only a trusted denial guard, never serializes it in a Run.
   const dispatchGuards: DispatchGuards = new AsyncLocalStorage();
+  const state = createRoundState();
+  const workspaceEffect = options.checks?.workspaceEffect;
+  const assertWorkspace = (root: import("@prologue/sdk").ExactRef<"authorized-root">, effect: PrologueWorkspaceEffect, runId?: string) => {
+    if (!workspaceEffect) return;
+    // The Node SDK gives each authorized root a distinct reference. Children can inherit the exact root from their parent.
+    const owner = runId ?? [...state.runRoots].find(([id, ref]) =>
+      ref.id === root.id && ref.revision === root.revision && state.activeRuns.get(id)?.live())?.[0];
+    const run = owner === undefined ? undefined : state.activeRuns.get(owner);
+    const held = owner === undefined ? undefined : state.runRoots.get(owner);
+    if (!run?.live() || !run.workspace || held?.id !== root.id || held.revision !== root.revision) {
+      throw agentErrors.directory_unauthorized("原执行的工作目录已不可用");
+    }
+    run.assertAuthority();
+    workspaceEffect(run.workspace, effect);
+  };
   const node = createNodeHost({
     storageRoot: options.storageRoot,
     resolveHost: resolveModelHostname,
     network: { env: process.env },
     beforeNetworkDispatch: () => prepareDispatchFence(dispatchGuards.getStore()),
-    beforeCommandDispatch: createCommandDispatchGuard(dispatchGuards),
+    beforeCommandDispatch: createCommandDispatchGuard(dispatchGuards, command => assertWorkspace(command.rootRef, {
+      kind: "command", cwd: command.cwd, executable: command.executable,
+    })),
     // A model call that got no response at all (the connection dropped) is sent again under the retry policy, rather
     // than ending the round: the person's decision (2026-09-27), knowing a dropped request may be billed twice.
     retryUnansweredModelCalls: true,
   });
-  const state = createRoundState();
+  let checkpoints: ReturnType<typeof createPrologueCheckpoints> | undefined;
+  const guardedNode = workspaceEffect ? {
+    ...node,
+    async applyPatch(proposal: Parameters<typeof node.applyPatch>[0]) {
+      const fence = await prepareDispatchFence(dispatchGuards.getStore());
+      fence?.();
+      assertWorkspace(proposal.rootRef, { kind: "write", path: proposal.path }, proposal.runId);
+      return node.applyPatch(proposal);
+    },
+    async rewindToCheckpoint(input: Parameters<typeof node.rewindToCheckpoint>[0]) {
+      if (!checkpoints) throw agentErrors.directory_unauthorized("缺少检查点的工作目录权限");
+      checkpoints.assertRewindDispatch(input);
+      return node.rewindToCheckpoint(input);
+    },
+    async changePath(change: Parameters<typeof node.changePath>[0]) {
+      const fence = await prepareDispatchFence(dispatchGuards.getStore());
+      fence?.();
+      assertWorkspace(change.rootRef, { kind: "destructive", path: change.path }, change.runId);
+      if (change.to !== undefined) assertWorkspace(change.rootRef, { kind: "destructive", path: change.to }, change.runId);
+      return node.changePath(change);
+    },
+  } : node;
   let runtime: Awaited<ReturnType<typeof createNodeRuntime>>;
-  const receiptBridge = actionDispatchReceipts(node, state, () => runtime);
+  const receiptBridge = actionDispatchReceipts(guardedNode, state, () => runtime);
   const host = receiptBridge.host;
   onFailureClose(() => host.closeStorage(), true);
   const closeReceipts = onFailureClose(receiptBridge.close);
@@ -250,7 +288,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
   const approvals = createApprovals(reviews, pendings, remember);
   const closeReviewHistory = restoreReviewHistory(reviews, pendings, remember);
   const closeReviews = onFailureClose(async () => { await Promise.all([approvals?.close(), closeReviewHistory?.()]); });
-  const checkpoints = options.reviewQueue ? createPrologueCheckpoints({ runtime, queue: options.reviewQueue, decisionStore: decisions, readIndex: index.read, readResource: ref => readResource(runtime, ref),
+  checkpoints = options.reviewQueue ? createPrologueCheckpoints({ runtime, workspaceEffect, queue: options.reviewQueue, decisionStore: decisions, readIndex: index.read, readResource: ref => readResource(runtime, ref),
     remember: (id, intent) => index.update(id, saved => { (saved.rewinds ??= []).push(intent); }),
     decision: (id, pendingId, receipt) => index.update(id, saved => {
       (saved.review_decisions ??= {})[pendingId] = { status: receipt.status, decided_by: receipt.decided_by, decided_at: receipt.decided_at, note: receipt.note };

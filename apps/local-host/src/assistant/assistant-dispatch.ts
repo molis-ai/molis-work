@@ -1,4 +1,3 @@
-import { assistantOverviewGrants } from "./assistant-settings-actions.js";
 import { assertSubtaskRun } from "./assistant-subtask-binding.js";
 import { numberArg, t as uiText, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { MethodHandoff } from "./assistant-method-materials.js";
@@ -372,7 +371,7 @@ export class AssistantDispatch {
         dispatchHanded = true;
         const delegation = !intent?.report_only && host.workDelegations?.(RUNTIME) ? assistantWorkPermission(work) : undefined;
         const allowHistory = (since = 0) => {
-          const grants = assistantOverviewGrants(this.store);
+          const grants = this.ports.overviewGrants?.(work.project_ref?.project_id) ?? [];
           const allowed = this.ports.overviewReadable?.(this.actorId, work.work_id, grants.map(row => row.partition_id));
           return this.store.preferences.permitsOverviewHistory(this.actorId, work.work_id, allowed ? grants.filter(row => allowed.includes(row.partition_id)) : grants, since);
         };

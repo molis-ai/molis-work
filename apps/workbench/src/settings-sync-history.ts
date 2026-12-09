@@ -33,7 +33,7 @@ export const SYNC_CLOUD_HISTORY_SCRIPT=String.raw`
               const view=await request('/history/version'+query+'&key='+encodeURIComponent(item.key)+'&revision='+version.revision);
               if(!versions.isConnected||state?.policy?.spaceId!==spaceId)return;
               const body=comparison({local:view.local,remote:view.value,revision:view.revision,history:true},collection);
-              body.prepend(historyKey(view.key,item.title||view.value?.title));
+              body.prepend(historyKey(view.key,view.title||item.title||view.value?.title));
               const value={namespace:ns,key:view.key,sourceRevision:view.revision,revision:view.currentRevision},operationId=crypto.randomUUID();
               const close=()=>{versions.close();keys.close();requestAnimationFrame(()=>{if(root.isConnected&&!document.querySelector('[data-sync-dialog][open]'))root.querySelector('[data-sync-run]')?.focus();});};
               const actions=view.revision===view.currentRevision?[]:[["workbench.settings-sync-history.restore-current",async()=>{await act(()=>request('/history/restore',{...value,operationId},'POST'),false,true);close();}]];

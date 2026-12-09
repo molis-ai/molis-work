@@ -1,3 +1,4 @@
+import { assertConnectorUse } from "./connector-use.js";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { withConnectorConnections } from "./connector-connection-store.js";
 import type { McpConfiguration, McpServerConfiguration } from "./connector-mcp.js";
@@ -56,6 +57,7 @@ export async function captureMcpOperationSource(home: string, id: string) {
   const target = mcpOperationTarget(config);
   const identity = createHash("sha256").update(JSON.stringify([id, revision, target, source ?? null])).digest("hex");
   const check = () => {
+    assertConnectorUse(home, id);
     const latest = activeMcpConfiguration(home, id);
     if (latest.revision !== revision || !isDeepStrictEqual(mcpOperationTarget(latest.config), target)) {
       throw connectorErrors["connector.mcp.configuration"]("MCP 连接已改变，请重新读取");

@@ -1,5 +1,7 @@
 # S-review-decision-provenance
 
+Manual checkpoint rewind checks the session owner, its original managed directory and each reviewed path at approval and again before Node dispatch. Read-only targets still permit rejecting the pending decision. `tests/prologue-checkpoints.test.ts` covers a read-only change before approval and a change just as an approved rewind is about to delete a file.
+
 Git 手动核对把当前网页、账号和请求的控制传到 `prologue-git-recovery.ts` 的原证据提交。取消或撤权发生在提交前，原结果仍待核对。原证据成功写入后，SDK 按同一原派发记录结算。回归由 `tests/agent-review-provenance-node.test.ts` 的「APR-08/13: Git recovery revocation at the evidence commit leaves the original receipt uncertain」验证实际 Node 存储、重启后原状态和再次核对。
 
 | ID | 不变量（拒绝什么） | 代码位置 | 测试（CI 里跑） | 测试（只在本机跑） |

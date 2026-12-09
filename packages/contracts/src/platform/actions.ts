@@ -273,6 +273,8 @@ export interface RetainedActionAuthority {
 }
 
 export interface ActionExecutionContext extends ActionCallContext, ActionPersonEntry {
+  /** Narrow this execution to one persisted task. Never grant a new capability or accept a caller-supplied parent. */
+  readonly bindTaskSubject?: (id: string) => void;
   /** Kernel-issued, once while this handler is active; only a synchronous owner reader. */
   readonly provideSubjectState?: (current: () => import("./action-subjects.js").ActionSubjectCurrentState) => void;
   readonly beforeEffect: () => Promise<void>;
@@ -400,6 +402,11 @@ export interface ActionMetadata {
    * undeclared, `actionResultSubject` reads the result by the rule written in its comment.
    */
   readonly result_subject?: { readonly id: string; readonly revision?: string };
+  /** Opt in to per-object execution grants. Creation takes its ID from result_subject. Omit id when the owner binds its persisted parent before effects. */
+  readonly task_authority?: { readonly subject: "scheduled_task" | "workflow" } & (
+    | { readonly mode: "create"; readonly label?: string; readonly enabled?: string }
+    | { readonly mode: "run"; readonly id?: string; readonly allowUserStart?: boolean }
+  );
   /**
    * A command that starts background work (a research run, a generation job): how a caller follows it to its end.
    * `id` is the dot path to the job id in this command's output; the `status` query, declared in the same registration and scope,

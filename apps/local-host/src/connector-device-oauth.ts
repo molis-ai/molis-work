@@ -54,7 +54,7 @@ function deviceMethod(method: PluginOAuthMethodDeclaration, serviceId: string): 
 }
 
 /** Starts a device authorization: asks the service for a code, keeps the device code, hands the page what the person needs. */
-export async function startDeviceOAuth(home: string, input: { serviceId: string; displayName: string; origin: string; clientId?: string; connectionId?: string; setupId?: string },
+export async function startDeviceOAuth(home: string, input: { serviceId: string; displayName: string; origin: string; clientId?: string; connectionId?: string; settingsStart?: boolean; setupId?: string },
   fetchImpl?: typeof fetch, owners: OAuthOwners = registryOwners(home)) {
   const origin = localOrigin(input.origin);
   const setup = { service_id: input.serviceId, method: "oauth" as const, connection_id: input.connectionId };
@@ -102,7 +102,7 @@ export async function startDeviceOAuth(home: string, input: { serviceId: string;
   try {
     secrets.put("client", JSON.stringify({ clientSecret: "" }));
     secrets.put("device", deviceCode);
-    const authorizationId = beginConnectorAuthorization(home, state, configuration.connectionId, input.serviceId, Date.now(), input.setupId);
+    const authorizationId = beginConnectorAuthorization(home, state, configuration.connectionId, input.serviceId, Date.now(), input.setupId, input.settingsStart);
     saveConnectorAuthorizationPresentation(home, authorizationId, { authorization_url: complete ?? verification, user_code: userCode, device_state: state, origin });
     return { state, authorization_id: authorizationId, connection_id: configuration.connectionId, user_code: userCode, verification_uri: complete ?? verification,
       expires_in: seconds(started.expires_in, MAX_EXPIRES_SECONDS, 1, MAX_EXPIRES_SECONDS), interval };

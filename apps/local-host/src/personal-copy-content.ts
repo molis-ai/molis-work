@@ -5,9 +5,11 @@ import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import type { AggregateCopyContext } from '@molis-ai/molis-work-contracts/platform/plugin-registration';
 import type { ProjectCopyAsset, ProjectCopyOwner } from '@molis-ai/molis-work-contracts/services/placement';
 import { artifactProjectCopyOwnerId, createArtifactProjectCopyOwner, createArtifactReplication } from '@molis-ai/molis-work-module-artifacts';
-import { partitionDatabasePath } from '@molis-ai/molis-work-module-projects';
+import { PROJECT_GUIDANCE_COPY_OWNER, partitionDatabasePath, projectGuidanceCopy } from '@molis-ai/molis-work-module-projects';
+import { t as uiText } from '@molis-ai/molis-work-plugin-sdk/ui';
 import type { ProjectCopySource } from '@molis-ai/molis-work-service-placement';
-import { assertSqliteLibraryReady, LocalSqliteStorage, readDatabaseSpace, readStorageSpace } from '@molis-ai/molis-work-storage';
+import { PROJECT_APPROVAL_RULE_COPY_OWNER, projectApprovalRuleCopy } from '@molis-ai/molis-work-service-permissions';
+import { assertSqliteLibraryReady, LocalSqliteStorage, readDatabaseSpace, readStorageSpace, type ReplicaInputValue, type ReplicaOutputValue } from '@molis-ai/molis-work-storage';
 import { openPartitionProjectCopyOwner } from './partition-project-copy.js';
 import { existingPartitionPluginHost, readPartitionReachSync } from './partition-plugin-host.js';
 import { declarePartitionPlugins } from './project-plugins.js';
@@ -19,6 +21,10 @@ import type { LocalWebCatalogRunner } from './web-project-settings.js';
 const denied=()=>new ActionError('actions.forbidden','项目、账号或复制内容的所有者已变化');
 const noWrite=()=>{throw denied();};
 type CopyPort={owner:ProjectCopyOwner;authorize():void;close():void};
+const platformOwners = [
+  { id: PROJECT_GUIDANCE_COPY_OWNER, type: 'guidance', titleKey: 'workbench.settings-directory.project-guidance', bind: projectGuidanceCopy },
+  { id: PROJECT_APPROVAL_RULE_COPY_OWNER, type: 'rule', titleKey: 'workbench.authorization.project-rules', bind: projectApprovalRuleCopy },
+] as const;
 const artifactStoreOptions=(file:LocalSqliteStorage)=>({appendEvent:file.appendEvent.bind(file),eventCursor:file.eventCursor.bind(file)});
 
 function combineSourcePorts(ports:ReadonlyMap<string,CopyPort>):ProjectCopyOwner{
@@ -77,6 +83,60 @@ export function projectCopyContent(input:{sourceHome:string;targetHome:string;ta
       if(readDatabaseSpace(file.db)?.spaceId!==spaceId)throw denied();
       check();return file;
     }catch(error){file.close();throw error;}
+  };
+  const platformPort = (binding: typeof platformOwners[number], home: string, spaceId: string,
+    projectId: string, direction: 'source' | 'target', check: () => void): CopyPort => {
+    let open = true;
+    const authorize = () => {
+      if (!open) throw denied();
+      check();
+      (direction === 'source' ? sourceProject : targetProject)(projectId);
+    };
+    const file = database(home, spaceId, direction, projectId, authorize);
+    const db = { exec: (sql: string) => file.db.exec(sql),
+      prepare: (sql: string) => file.db.prepare<ReplicaInputValue[], Record<string, ReplicaOutputValue>>(sql) };
+    const contents = binding.bind(db, projectId, spaceId, authorize);
+    const kind = binding.id + ':' + binding.type;
+    const key = JSON.stringify([projectId, kind, projectId]);
+    const asset = () => {
+      const value = contents.read();
+      authorize();
+      return value === null ? null : { key, value };
+    };
+    const validate = (candidate: ProjectCopyAsset) => {
+      authorize();
+      if (candidate.key !== key) throw denied();
+    };
+    return {
+      authorize,
+      close() { if (open) { open = false; file.close(); } },
+      owner: {
+        kinds: [kind],
+        snapshot(id) {
+          if (id !== projectId) throw denied();
+          const original = asset();
+          return original === null ? [] : [original];
+        },
+        read(reference) {
+          authorize();
+          if (reference.kind !== kind || reference.projectId !== projectId || reference.id !== projectId) return null;
+          return asset();
+        },
+        references(candidate) { validate(candidate); return []; },
+        fork(candidate, identity) {
+          validate(candidate);
+          if (direction !== 'source') throw denied();
+          const value = contents.fork(candidate.value, identity);
+          authorize();
+          return { key: JSON.stringify([identity.targetProjectId, kind, identity.targetProjectId]), value };
+        },
+        apply(candidate) {
+          validate(candidate);
+          if (direction !== 'target') throw denied();
+          contents.apply(candidate.value);
+        },
+      },
+    };
   };
   const artifactScope=(home:string,spaceId:string,direction:'source'|'target',check:()=>void,onlyProject?:string)=>({
     home,spaceId,sourceHome,direction,authorize:check,
@@ -141,6 +201,15 @@ export function projectCopyContent(input:{sourceHome:string;targetHome:string;ta
         },
       })}];
       try{
+        for (const binding of platformOwners) {
+          const ports = new Map<string, CopyPort>();
+          for (const projectId of sourceTitles.keys()) {
+            const port = platformPort(binding, sourceHome, space.spaceId, projectId, 'source', check);
+            ports.set(projectId, port);
+            opened.push(port);
+          }
+          sources.push({ ownerId: binding.id, title: uiText.text(binding.titleKey), owner: combineSourcePorts(ports) });
+        }
         for(const id of platform?.copyPlugins()??[]){
           const registration=platform!.copyOwner(id),entry=reachEntry(id);
           if(!registration||!entry)continue;
@@ -169,6 +238,8 @@ export function projectCopyContent(input:{sourceHome:string;targetHome:string;ta
       check();if(!projectId)throw denied();
       targetProject(projectId);
       if(ownerId===artifactProjectCopyOwnerId)return {owner:createArtifactProjectCopyOwner(artifactScope(targetHome,targetSpaceId,'target',check,projectId)),close(){}};
+      const platformOwner = platformOwners.find(binding => binding.id === ownerId);
+      if (platformOwner) return platformPort(platformOwner, targetHome, targetSpaceId, projectId, 'target', check);
       const registration=existingPartitionPluginHost(targetHome)?.copyOwner(ownerId);
       const port=registration?openPartitionProjectCopyOwner(targetHome,projectId,registration,context(targetHome,targetSpaceId,'target',projectId,ownerId,check)):null;
       if(!port)return null;

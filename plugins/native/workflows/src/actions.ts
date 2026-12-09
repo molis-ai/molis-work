@@ -99,7 +99,7 @@ const payload = { type: "object", required: ["title", "body"] };
 const read = ["workflows:read"], write = ["workflows:write"];
 const instancesInput = object({ id: { type: "string", minLength: 1, maxLength: 200 }, ...pageFields }, ["id"]);
 const undoStepInput = object({ id: { type: "string", minLength: 1, maxLength: 200 }, step: { type: "integer", minimum: 0 }, retry: { type: "boolean", description: "上次撤销已经发出、还没确认结果时，确认原处还没撤回后再发一次" } }, ["id", "step"]);
-type Declared = Partial<Pick<ActionDefinition["action"], "execution" | "invalidates" | "result_subject">>;
+type Declared = Partial<Pick<ActionDefinition["action"], "execution" | "invalidates" | "result_subject" | "task_authority">>;
 function define<I, O>(name: string, version: number, title: string, description: string, operation: ActionShape, input: ActionSchema, output: ActionSchema,
   permissions: readonly string[], declared: Declared = {}): ActionDefinition<I, O> {
   // Handoffs wait on other plugins and on a model; the store's revisions and delivery keys keep concurrent calls safe.
@@ -121,7 +121,7 @@ export const workflowsActions = {
     "按开始时间从新到旧分页列出一条流程的每一次运行（只含进度）和总次数", "query", instancesInput,
     object({ ...pageOutput(instance), total: { type: "integer" } }), read),
   create: define<{ title?: string; chain?: unknown }, { workflow: Workflow }>("create", 1, "新建工作流程", "按站点与交接方式新建流程；站点固定到当时授权的能力版本",
-    "local_write", object({ title: { type: "string", maxLength: 200 }, chain }, []), object({ workflow }), write, workflowWrite),
+    "local_write", object({ title: { type: "string", maxLength: 200 }, chain }, []), object({ workflow }), write, { ...workflowWrite, task_authority: { subject: "workflow", mode: "create", label: "workflow.title" } }),
   update: define<{ id: string; revision: number; title?: string; chain?: unknown }, { workflow: Workflow }>("update", 1, "修改工作流程",
     "按读取时的版本保存标题或站点；过期修改被拒绝", "local_write", object({ id, revision: { type: "integer", minimum: 1 }, title: { type: "string", maxLength: 200 }, chain }, ["id", "revision"]),
     object({ workflow }), write, workflowWrite),
@@ -132,7 +132,7 @@ export const workflowsActions = {
     object({ items: { type: "array" }, can_start_blank: { type: "boolean" } }), read),
   start: define<{ id: string; item_id?: string; title?: string }, { instance: WorkflowInstance }>("instances.start", 1, "开始一次运行",
     "从第一站的已有内容或空白内容开始一次运行", "local_write", object({ id, item_id: { type: "string", maxLength: 200 }, title: { type: "string", maxLength: 200 } }, ["id"]),
-    object({ instance }), write, runWrite),
+    object({ instance }), write, { ...runWrite, task_authority: { subject: "workflow", mode: "run", id: "id", allowUserStart: true } }),
   instance: define<{ id: string }, { instance: WorkflowInstance; workflow_title: string; ai_available: boolean }>("instances.get", 1, "读取一次运行",
     "读取运行进度、每一步的交接记录和站点可用性", "query", object({ id }), object({ instance, workflow_title: text, ai_available: { type: "boolean" } }), read),
   preview: define<{ id: string; from?: number }, { from: number; link: WorkflowLink; readiness: { ready: boolean; reason: string }; input: WorkflowPayload; output: WorkflowPayload | null }>(
@@ -142,7 +142,8 @@ export const workflowsActions = {
   continue: define<{ id: string; from?: number; updated_at?: string; title?: string; body?: string; retry_action?: boolean }, { instance: WorkflowInstance }>("instances.continue", 1, "交给下一站",
     "按这一段的交接方式（判断规则、模板转换、AI 整理或人工交接）把内容交给下一站；下一站是动作时按字段映射执行。同一步重试只交付一次；动作结果未确认时需明确 retry_action 才会重新执行", "local_write",
     object({ id, from: { type: "integer", minimum: 0 }, updated_at: text, title: { type: "string", maxLength: 400 }, body: { type: "string", maxLength: 100_000 }, retry_action: { type: "boolean" } }, ["id"]),
-    object({ instance }), [...write, "model:invoke"], { ...runWrite, execution: { cost: "metered" } }),
+    object({ instance }), [...write, "model:invoke"], { ...runWrite, execution: { cost: "metered" },
+      task_authority: { subject: "workflow", mode: "run" } }),
   actionSteps: define<Record<string, never>, { actions: WorkflowActionChoice[]; fields: readonly string[] }>("steps.actions", 1, "可放进流程的动作",
     "列出可以作为一步执行的已注册动作，按提供方分组，并给出每个输入字段；交过来的标题、正文、来源、链接和日期可以映射进去", "query", object({}),
     object({ actions: { type: "array" }, fields: { type: "array", items: text } }), read),

@@ -68,6 +68,10 @@ export function blueprintProvider(host: BlueprintHostPorts): ActionProviderRegis
       return store.saveDraft(caller, input, caller.locale ?? host.locale());
     }),
     bindActionHandler(a.draftRead, (input, caller) => { assertCurrent(caller); return { draft: store.draft(caller, input.draft_id) }; }),
+    bindActionHandler(a.draftDelete, async ({ draft_id }, caller) => {
+      assertAdopter(caller); await caller.beforeEffect(); assertAdopter(caller);
+      return store.deleteDraft(caller, draft_id);
+    }),
     bindActionHandler(a.preview, async (input, caller) => {
       assertAdopter(caller);
       if (input.source.kind !== "draft") throw blueprintsErrors.part_unsupported("已签名场景包的采用尚未开放");
@@ -83,5 +87,5 @@ export function blueprintProvider(host: BlueprintHostPorts): ActionProviderRegis
     bindActionHandler(a.remove, (input, caller) => undo("remove", caller, input)),
   ];
   return { provider: { provider_id: BLUEPRINTS_PROVIDER_ID, kind: "system", title: "场景采用", title_text: { owner: "workbench", key: "workbench.provider.blueprints" } },
-    definitions: [a.library, a.draftSave, a.draftRead, a.preview, a.apply, a.read, a.revert, a.remove], handlers };
+    definitions: [a.library, a.draftSave, a.draftRead, a.draftDelete, a.preview, a.apply, a.read, a.revert, a.remove], handlers };
 }

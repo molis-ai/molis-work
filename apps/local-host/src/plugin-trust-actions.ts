@@ -1,3 +1,5 @@
+import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
+import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { homeAgentDefinitions } from "./agent-definitions/builtin-registrations.js";
 import { activeScopeSkillScenes } from "./agent-definitions/skill-catalog-host.js";
 import { sceneAfterRestart, skillAudienceActive } from './memory/memory-plugin-scene.js';
@@ -146,7 +148,27 @@ export function pluginInstallProviderFor(home: string, source: ProjectPluginHost
 }
 
 function pluginInstallServiceFor(home: string, source: ProjectPluginHost): PluginInstallService {
-  return new PluginInstallService({ sceneAfterRestart: scene => sceneAfterRestart(home, scene), activeSkillScenes: (projectId, locale) => activeScopeSkillScenes(source, projectId, locale), skillStates: (scope, install) => new Map(homeAgentDefinitions(home).skills.settings(scope).filter(row => row.install_id === install).map(row => [row.skill_id, row.state])), ledger: new HomeConsentLedger(home), packages: new PluginPackageStore(home),
+  return new PluginInstallService({
+    copyPredecessorGrants(caller, projectId, from, to) {
+      const service = source.localHost?.permissions?.service;
+      if (!service || caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "这次安装的空间授权不可用");
+      service.copyGrantsFromNow(caller, from, to, { kind: "partition", partitionId: projectId });
+    },
+    async recordLocalAccess(manifest, caller) {
+      const service = source.localHost?.permissions?.service;
+      if (!service || !isDirectHuman(caller) || caller.audience !== "user") return;
+      const subjectKey = pluginSubjectKey(manifest.plugin_uuid);
+      for (const kind of ["files", "network"] as const) {
+        if (!manifest.local_access?.[kind]) continue;
+        caller.signal?.throwIfAborted();
+        caller.assert_authority_current?.();
+        const capability = "local:" + kind;
+        // Reinstall is not a new decision on a previously revoked permission.
+        if (service.homeGrant(subjectKey, capability)?.effect === "deny") continue;
+        service.recordActionGrantNow(caller, { scope: { kind: "home" }, subjectKey, capability, source: "install_consent" });
+      }
+    },
+    sceneAfterRestart: scene => sceneAfterRestart(home, scene), activeSkillScenes: (projectId, locale) => activeScopeSkillScenes(source, projectId, locale), skillStates: (scope, install) => new Map(homeAgentDefinitions(home).skills.settings(scope).filter(row => row.install_id === install).map(row => [row.skill_id, row.state])), ledger: new HomeConsentLedger(home), packages: new PluginPackageStore(home),
     installInProject: (projectId, release, check, complete, choices) => installPackageInProject(source, projectId, release, check, complete, choices),
     presentationCatalog: projectId => installationPresentationCatalog(source, projectId),
     assertIntegrationsFree: async manifest => (await homeIntegrationRegistry(home)).assertFree(manifest),

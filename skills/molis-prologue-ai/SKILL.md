@@ -5,6 +5,8 @@ description: How to add or change an AI capability in Molis Work — anything th
 
 # AI capabilities in Molis Work
 
+Copying a predecessor plugin’s permissions requires the person’s explicit choice in a protected installation review. Agent tools have no authority to copy these permissions.
+
 The architecture, call chains and examples are in the repository handbook [`docs/platform/PROLOGUE-AI.md`](../../docs/platform/PROLOGUE-AI.md) (source repo only, not shipped): Part 1 (sections 1–11) is the integration contract, Part 2 (sections 12–17) is AI behaviour design and quality. This Skill is the working checklist and is enough on its own. How to write a plugin in general is [`molis-plugin-dev`](../molis-plugin-dev/SKILL.md); generated plugins use [generated-ai.md](../molis-plugin-dev/generated-ai.md) and reach the same Home Runtime through `services.model`.
 
 ## When to read this
@@ -140,3 +142,7 @@ Sync history and owner-supplied titles are untrusted display data. They grant no
 Shell sync notifications contain no model context. A wake is not permission to read business data or invoke a tool.
 
 A project copy or a sync selection never copies a model credential, live session or tool grant. Do not infer an approval from copied project history.
+
+The personal space selects readable projects under Space permissions. The Host reads `space:cross` and `space:use:<id>` from the current Home again before sharing summaries or reusing history. Folder writes require an explicit project grant. Selecting the output in trusted local settings grants write access. Command trust does not change folder access. The current Node executor has no process filesystem sandbox and keeps command review.
+
+A protected settings start binds its human intent to the one-use authorization state in this Home. Successful MCP and OAuth activation records only the exact Home connection, never any tool or directory. A callback alone confers no access. Check explicit connection denial before use and at dispatch, invalidate in-flight requests on revoke, and require an explicit settings action to re-enable. Shared refresh credential write-back remains independent of business access.

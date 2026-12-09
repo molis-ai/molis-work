@@ -10,7 +10,8 @@ import { currentInstalledPluginHost } from "./installed-plugin-host.js";
 import { installedStageSurface } from "./installed-stage-section.js";
 import { pageOwnerClient, trustedPluginPage } from "./plugin-connection-slots-http.js";
 import { pluginInstallActions } from "./plugin-install-actions.js";
-import { withPackageDiscardEntry } from "./plugin-consent-settings-entry.js";
+import { webSurfaceSession } from "./web-sessions.js";
+import { withPackageInstallEntry } from "./plugin-consent-settings-entry.js";
 import type { PluginInstallConfirmResult } from "./plugin-install-service.js";
 import type { WebRequestContext } from "./web-route-table.js";
 
@@ -62,6 +63,7 @@ export interface PageInstallView {
   publisher: { label: string; local: boolean };
   permissions: PageInstallPermission[];
   jobs: Array<{ reason: string }>;
+  grant_predecessor?: { plugin_id: string; name: string };
 }
 
 /** The person's own action client for one press in the sheet: stamped as theirs (S-58), fenced by the page at every authority check and effect. */
@@ -135,28 +137,40 @@ export async function pagePackageInstall(
         fresh: Boolean(installed) && !installed?.permissions.some((item) => item.permission === row.permission),
       })),
       jobs: shown.preview.jobs.map((job) => ({ reason: job.reason })),
+      ...(shown.grant_predecessor ? { grant_predecessor: shown.grant_predecessor } : {}),
     };
   }
   if (
     body?.operation === "confirm" &&
     typeof body.preview_id === "string" &&
     (body.discard_kept_data === undefined || typeof body.discard_kept_data === "boolean") &&
-    keys.every((key) => ["operation", "preview_id", "discard_kept_data"].includes(key))
+    (body.copy_predecessor_grants === undefined || typeof body.copy_predecessor_grants === "boolean") &&
+    keys.every((key) => ["operation", "preview_id", "discard_kept_data", "copy_predecessor_grants"].includes(key))
   ) {
+    if (body.copy_predecessor_grants === true && !webSurfaceSession()) {
+      throw new ActionError("actions.forbidden", "只有本人在安装界面才能沿用前代插件授权");
+    }
     const sheet = sheets.get(body.preview_id);
     // The preview is the one this page's sheet showed the person, in this project; another page's, or one that has lapsed, installs nothing.
     if (!sheet || sheet.page_id !== pageId || sheet.project_id !== project.project_id)
       throw pageInstallErrors.preview_unknown("这次安装的确认已经失效，请重新打开");
     sheets.delete(body.preview_id);
     const preview_id = body.preview_id;
+    const selected = {
+      discard_kept_data: body.discard_kept_data === true,
+      copy_predecessor_grants: body.copy_predecessor_grants === true,
+    };
     const confirm = async (action?: ActionUserAction) => {
       const client = await sheetClient(context, project, page, action);
       await page.beforeEffect();
       return client.invoke(pluginInstallActions.confirm, {
-        preview_id, consent: true, ...(action ? { discard_kept_data: true } : {}),
+        preview_id, consent: true,
+        ...(selected.discard_kept_data ? { discard_kept_data: true } : {}),
+        ...(selected.copy_predecessor_grants ? { copy_predecessor_grants: true } : {}),
       });
     };
-    const done = body.discard_kept_data === true ? await withPackageDiscardEntry(preview_id, confirm) : await confirm();
+    const done = selected.discard_kept_data || selected.copy_predecessor_grants
+      ? await withPackageInstallEntry(preview_id, selected, confirm) : await confirm();
     // Where the installed plugin opens, for the sheet's own 「打开」: the shell's, never told to the page.
     const release = sheet.home
       ? undefined

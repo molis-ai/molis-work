@@ -134,7 +134,7 @@ export async function handleConnectorConnectionsHttp(
       // A rename is a new version of the connection (`updated_at`): the notices of the old one are settled, and a run starts again (ASC-58).
       if (!completion && typeof body.display_name === "string") settleConnectionNotices(homeDirectory, item[1]!);
       if (typeof body.enabled === "boolean") {
-        const result = controlConnectorConnection(homeDirectory, item[1]!, body.enabled ? "enable" : "disable");
+        const result = controlConnectorConnection(homeDirectory, item[1]!, body.enabled ? "enable" : "disable", { principal: { kind: "human", entry: "workbench" }, project_id: null });
         const verification = body.enabled && remember ? await verifyEnabledConnection(homeDirectory, item[1]!, remember) : undefined;
         sendJson(response, 200, { ...result, ...(verification ? { verification } : {}) }); return true;
       }
@@ -144,7 +144,7 @@ export async function handleConnectorConnectionsHttp(
       return true;
     }
     if (item && request.method === "DELETE") {
-      sendJson(response, 200, controlConnectorConnection(homeDirectory, item[1]!, "disconnect"));
+      sendJson(response, 200, controlConnectorConnection(homeDirectory, item[1]!, "disconnect", { principal: { kind: "human", entry: "workbench" }, project_id: null }));
       return true;
     }
     sendJson(response, 405, { error: "不支持的连接操作" });

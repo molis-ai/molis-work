@@ -59,6 +59,7 @@ export type ActionAvailabilityPolicy = ActionAvailabilityCheck & {
 };
 
 export interface LocalHostOptions<Runtime> {
+  taskPermissions?(): import("@molis-ai/molis-work-contracts/platform/permissions").UnifiedPermissionService | undefined;
   runtimeFactory: LocalHostRuntimeFactory<Runtime>;
   /** Synchronous lifecycle fence; does not grant project access. */
   assertProjectAvailable?(projectId: string): void;

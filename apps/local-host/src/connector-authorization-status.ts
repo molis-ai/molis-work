@@ -27,22 +27,27 @@ interface ConnectorSetupInitiator { actor_id: string; project_id: string | null;
 const TTL = 10 * 60_000;
 const hash = (state: string) => createHash("sha256").update(state).digest("hex");
 /** Public status and cancellation authority, separate from the one-use OAuth state and credentials. */
-export function beginConnectorAuthorization(home: string, state: string, connectionId: string, serviceId: string, now = Date.now(), preparedId?: string) {
+export function beginConnectorAuthorization(home: string, state: string, connectionId: string, serviceId: string, now = Date.now(), preparedId?: string, settingsStart = false) {
   expireConnectorAuthorizations(home, now);
   const id = withConnectorsStore(home, db => {
     const expired = db.prepare("DELETE FROM connector_authorization_results WHERE setup_json IS NULL AND expires_at < ? RETURNING id").all(now - TTL) as Array<{ id: string }>;
     for (const row of expired) clearConnectorAuthorizationPresentation(home, row.id);
+    // Only a protected settings POST supplies this marker. Preserve a prepared request's original owner and intent.
+    const mark = (key: string) => {
+      if (settingsStart) db.prepare("UPDATE connector_authorization_results SET initiator_json=json_set(COALESCE(initiator_json,'{}'),'$.settings_start',1) WHERE id=? AND state_hash=? AND status='pending'").run(key, hash(state));
+      return key;
+    };
     if (preparedId) {
       // A CLI check runs on the person's machine and keeps the request's original lifetime, so a failed check can be retried within it
       // and no attempt ever extends it; other methods wait for a one-use callback and get the protocol window.
       const updated = db.prepare("UPDATE connector_authorization_results SET state_hash=?, connection_id=?, status='pending', expires_at=CASE WHEN json_extract(setup_json,'$.method')='cli' THEN expires_at ELSE ? END WHERE id=? AND service_id=? AND status='prepared' AND expires_at>=?")
         .run(hash(state), connectionId, now + TTL, preparedId, serviceId, now);
       if (!updated.changes) throw connectorErrors["connector.connection.invalid"]("接入请求已开始、取消或过期，请查看当前状态");
-      return preparedId;
+      return mark(preparedId);
     }
     const id = randomUUID();
     db.prepare("INSERT INTO connector_authorization_results (id,state_hash,connection_id,service_id,status,expires_at) VALUES (?, ?, ?, ?, 'pending', ?)").run(id, hash(state), connectionId, serviceId, now + TTL);
-    return id;
+    return mark(id);
   });
   bindConnectorAuthorizationProtocol(home, id, state, serviceId);
   return id;
@@ -119,7 +124,8 @@ export function connectorAuthorizationStatus(home: string, id: string, now = Dat
 export function connectorAuthorizationInitiator(home: string, id: string): ConnectorSetupInitiator | undefined {
   return readConnectorsStore(home, undefined, db => {
     const row = db.prepare("SELECT initiator_json FROM connector_authorization_results WHERE id=?").get(id) as { initiator_json: string | null } | undefined;
-    return row?.initiator_json ? JSON.parse(row.initiator_json) as ConnectorSetupInitiator : undefined;
+    const owner = row?.initiator_json ? JSON.parse(row.initiator_json) as ConnectorSetupInitiator : undefined;
+    return owner?.actor_id ? owner : undefined;
   });
 }
 
@@ -172,6 +178,11 @@ export function assertConnectorSetup(home: string, id: string, actual: Pick<Conn
     }
   }
   return request.setup;
+}
+
+/** Never accept this proof from query data, the protocol declaration, the callback or a prepared request's actor. */
+export function settingsAuthorizationPending(home: string, id: string, state: string): boolean {
+  return !!readConnectorsStore(home, undefined, db => db.prepare("SELECT 1 FROM connector_authorization_results WHERE id=? AND state_hash=? AND status='pending' AND json_extract(initiator_json,'$.settings_start')=1").get(id, hash(state)));
 }
 
 /** The callback knows only its one-use state. It cannot select a work or bypass that request's current intent. */

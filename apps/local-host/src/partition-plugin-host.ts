@@ -183,6 +183,7 @@ export function partitionChanged(home: string, partitionId: string, installId?: 
  */
 export function partitionPluginMembershipChanged(home: string, pluginId: string, partitionId: string, enabled: boolean): void {
   const host = existingPartitionPluginHost(home);
+  if (!enabled) host?.stopSyncTransport(pluginId, partitionId);
   const declared = host?.manifestOf(pluginId);
   const builtin = builtinPluginByManifestId(pluginId)?.manifest;
   let installed: { readonly install_id: string; readonly manifest: PluginManifest } | undefined;
@@ -306,6 +307,7 @@ export class PartitionPluginHost {
   private readonly releasing = new Map<string, number>();
   /** Each running partition's event buses, given to every instance started there. */
   private readonly peers = new Map<string, PartitionPeers>();
+  private readonly syncTransports = new Map<string, AbortController>();
 
   constructor(readonly home: string, private readonly startInstance: StartInstance) {
     this.assembly = new PartitionPluginAssembly<PartitionPluginInstance>({
@@ -320,6 +322,24 @@ export class PartitionPluginHost {
       group: true,
       lifecycle: partitionLifecycleRecords(home),
     });
+  }
+
+  syncTransportSignal(pluginId: string, partitionId: string): AbortSignal {
+    const key = JSON.stringify([pluginId, partitionId]);
+    let controller = this.syncTransports.get(key);
+    if (!controller) {
+      controller = new AbortController();
+      if (this.closed) controller.abort();
+      else this.syncTransports.set(key, controller);
+    }
+    return controller.signal;
+  }
+
+  stopSyncTransport(pluginId: string, partitionId: string): void {
+    const key = JSON.stringify([pluginId, partitionId]);
+    const controller = this.syncTransports.get(key);
+    this.syncTransports.delete(key);
+    controller?.abort();
   }
 
   /** The plugins this Host runs per partition, as the project's start reads them (scope and trust already applied). */
@@ -752,6 +772,7 @@ export class PartitionPluginHost {
 
   /** The plugin was taken out of a partition: its due entries and overview rows there go now. */
   private pluginDisabled(pluginId: string, partitionId: string): void {
+    this.stopSyncTransport(pluginId, partitionId);
     const entry = this.entries.get(pluginId);
     if (!entry) return;
     const installId = installIdentity(entry.definition.manifest);
@@ -800,6 +821,8 @@ export class PartitionPluginHost {
     this.stopAttentionMarks = undefined;
     if (this.closed) return;
     this.closed = true;
+    for (const controller of this.syncTransports.values()) controller.abort();
+    this.syncTransports.clear();
     if (this.sweep) clearInterval(this.sweep);
     for (const opened of this.open.values()) for (const withdraw of opened.off.values()) withdraw();
     this.open.clear();

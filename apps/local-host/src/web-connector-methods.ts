@@ -61,7 +61,8 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
         return true;
       }
       if (url.pathname === `${PREFIX}/start`) {
-        const result = await startMcpConnection(home, {
+        assertCurrent();
+        const result = await startMcpConnection(home, { settingsStart: true,
           serviceId: typeof body.service_id === "string" ? body.service_id : "",
           displayName: typeof body.display_name === "string" ? body.display_name : "",
           endpoint: typeof body.endpoint === "string" ? body.endpoint : undefined,

@@ -176,7 +176,7 @@ export function apiOAuthContext(home: string, id: string): Record<string, string
 }
 export async function startApiOAuth(home: string, input: {
   serviceId: string; displayName: string; clientId: string; clientSecret?: string; settings?: Record<string, string>;
-  origin: string; redirectUri?: string; connectionId?: string; setupId?: string; returnTo?: OAuthReturn;
+  origin: string; redirectUri?: string; connectionId?: string; settingsStart?: boolean; setupId?: string; returnTo?: OAuthReturn;
 }, fetchImpl?: typeof fetch, owners: OAuthOwners = registryOwners(home)) {
   const origin = localOrigin(input.origin);
   checkConnectorSetupSubmission(home, input.setupId, { service_id: input.serviceId, method: "oauth", connection_id: input.connectionId });
@@ -247,7 +247,7 @@ export async function startApiOAuth(home: string, input: {
   const verifier = randomBytes(32).toString("base64url");
   secrets.put("verifier", verifier);
   const state = withConnectorProtocols(home, store => store.begin(origin, configuration));
-  const authorizationId = beginConnectorAuthorization(home, state, connectionId, input.serviceId, Date.now(), input.setupId);
+  const authorizationId = beginConnectorAuthorization(home, state, connectionId, input.serviceId, Date.now(), input.setupId, input.settingsStart);
   if (brokerOrigin) {
     try {
       const result = await jsonRequest(sender(fetchImpl, { current: () => assertConnectorAuthorizationPending(home, state) }), `${brokerOrigin}/start`, { method: "POST", headers: { "content-type": "application/json" },

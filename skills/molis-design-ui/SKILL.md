@@ -61,7 +61,7 @@ For document link imports, use the workbench paste field (`host.pickMaterialText
 5. **视觉与交互定向回归**：按改动面跑 `pnpm visual:compare` 及受影响的 `tests/touch-targets.e2e.test.ts` / `tests/busy-feedback.e2e.test.ts` / `tests/save-failure.e2e.test.ts`；改了 `skills/molis-plugin-dev/` 或创作台提示词，在隔离 Home 里做真实模型前后对比（`skills/molis-prologue-ai/SKILL.md`；旧 `studio:replay` 已随 `113-5` 波 2 退役）。
 6. **隔离真页目视复核**：在隔离 `MOLIS_WORK_HOME`（绝不动真实 `~/.molis-work`）检查 **浅色 + 深色**、**简体中文 + English + 日本語**（原地切换无残留、三项语言切换条不折行不溢出）、**1440px 全宽 / 680px 二分屏 / 390px 窄屏**、**键盘 Tab 焦点与触控热区**。
 
-Personal sync shows authorized local titles with folded identifiers. Confirm bulk choices against the exact displayed collection and report skipped changes.
+Personal sync shows authorized titles from the local record or a retained version, with folded identifiers. If no authorized local title exists, use inline metadata from the restorable version. Keep the identifier for opaque content until the user opens its details. Never download originals to label a list. Confirm bulk choices against the exact displayed collection and report skipped changes.
 
 Subscribe sync views to sync.status on the shared shell stream. Preserve open history, focus and unsaved selections across updates.
 

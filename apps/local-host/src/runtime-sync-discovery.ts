@@ -15,8 +15,8 @@ import type { SpaceWebSurface } from './space-web-server.js';
 export function runtimeSyncSurface(server: SpaceWebSurface, home: string, host: MolisWorkLocalHost, withCatalog: LocalWebCatalogRunner, readCatalog?:import('./personal-runtime-sync-authority.js').SyncCatalogReader): SpaceWebSurface {
   server.withSyncCatalog=withCatalog;
   server.readSyncCatalog=readCatalog;
-  server.discoverSync = Object.assign((authorize: () => void) =>
-    discoverRuntimeSyncCollections(home, ensureStorageSpace(home).spaceId, host, withCatalog, authorize),
+  server.discoverSync = Object.assign((authorize: () => void, cold?: Set<string>) =>
+    discoverRuntimeSyncCollections(home, ensureStorageSpace(home).spaceId, host, withCatalog, authorize, cold),
     { generation: host.synchronization.directoryGeneration });
   return server;
 }
@@ -25,7 +25,7 @@ const activeProjects = cachedSyncCatalog(catalog => new Map(catalog.listPartitio
 
 /** Trusted Host directory. Only registered, enabled installations supply data handlers; discovery grants nothing. */
 export async function discoverRuntimeSyncCollections(home: string, spaceId: string, host: MolisWorkLocalHost,
-  withCatalog: LocalWebCatalogRunner, authorize: () => void): Promise<SyncRegistration[]> {
+  withCatalog: LocalWebCatalogRunner, authorize: () => void, cold?: Set<string>): Promise<SyncRegistration[]> {
   authorize();
   const space = ensureStorageSpace(home);
   if (space.kind !== 'personal' || space.spaceId !== spaceId) throw new ActionError('actions.forbidden', '同步目录只接受当前个人空间');
@@ -75,10 +75,13 @@ export async function discoverRuntimeSyncCollections(home: string, spaceId: stri
       authorize();
       const current = await withCatalog({ homeDirectory: home }, catalog => activeProjects(catalog).get(project.project_id));
       authorize(); if (!current || current.database_path !== project.database_path) return;
-      await host.synchronization.withExistingProject(molisWorkHostProjectReference({ databasePath: current.database_path, projectId: current.project_id }), async runtime => {
+      const opened = await host.synchronization.withExistingProject(molisWorkHostProjectReference({ databasePath: current.database_path, projectId: current.project_id }), async runtime => {
         // A plugin with a library in each partition syncs from its own instance there (batch 107).
         for (const platform of await runningProjectPluginPlatforms(runtime.store, runtime.project_id)) await collect(platform, runtime.project_id);
+        return true;
       });
+      // A cold project has no running owner yet. Never start one on behalf of a cloud policy.
+      if (opened === null) cold?.add(current.project_id);
       for (const pluginId of partitions?.plugins() ?? []) {
         const owner = partitions?.syncOwner(pluginId);
         if (!owner || !host.partitionSyncMember(current.project_id, pluginId)) continue;

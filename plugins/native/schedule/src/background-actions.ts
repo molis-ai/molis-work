@@ -10,6 +10,7 @@ export const SCHEDULE_RECONCILE_JOB = "schedule-reconcile";
 const text = { type: "string", minLength: 1 };
 /** What a wakeup that succeeded changes: the Host tells these once the scheduler accepted its receipt (a failed one tells them itself, plugin.ts). */
 const wake = (capability_id: string, version: number, title: string, permissions: readonly string[], invalidates: readonly InvalidateTopic[]): ActionDefinition<ScheduleWakeupInput, ScheduleWakeupReply> => createActionDefinition<ScheduleWakeupInput, ScheduleWakeupReply>(capability_id, "local_write", { title, description: title, audiences: ["plugin"],
+    ...(capability_id === SCHEDULE_TASK_WAKEUP_CAPABILITY && { task_authority: { subject: "scheduled_task", mode: "run", id: "object_ref" } }),
     scheduling: "concurrent", invalidates, permissions: ["storage:private", "schedule:read", "schedule:write", ...permissions], subject_kinds: [],
     execution: { timeout_ms: 660_000 }, input_schema: { type: "object", properties: {
       job_id: text, plugin_id: text, capability_id: text, object_ref: text, due_at: text,

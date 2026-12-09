@@ -221,6 +221,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     characters: project => asPersonWithRoles(ports, project, where => assistantRoleCatalog(personClient(where))),
     resolveRole: project => asPersonWithRoles(ports, project, where => assistantResolveRole(personClient(where))),
     projectTitle: ports.projectTitle,
+    overviewGrants: project => ports.localHost.sharedOverviewGrants(project),
     overviewReadable: (actor_id, workId, candidates) => ports.localHost.overviewReadable({
       actor_id, audit_actor_id: "assistant:" + workId, actor_kind: "runtime", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [],
     }, candidates),
@@ -523,11 +524,6 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
         const client = bindLocalWebActions(ports.localHost, ports.projectRef, [], { assertCurrent: policyControl.assertCurrent, signal: responseAbortSignal(response) });
         if (method === "GET") return { status: 200, body: await client.invoke({ ...assistantSettingActions.read, provider_id: assistantSettingOwner.provider_id }, { keys: assistantSettingOwner.settings_entries.entries.map(entry => entry.key) }) };
         if (method === "POST") return { status: 200, body: await client.invoke<unknown, SettingsValues>({ ...assistantSettingActions.write, provider_id: assistantSettingOwner.provider_id }, body) };
-      }
-      // The places the person may grant the assistant's cross-project overview reads in (设置 › 个人助理, overview-readers): every partition now.
-      if (method === "GET" && parts.length === 1 && parts[0] === "overview-places") {
-        policyControl.assertCurrent();
-        return { status: 200, body: { places: (await ports.localHost.partitions()).map(place => ({ project_id: place.project_id, display_name: place.display_name })) } };
       }
       const thread = await handleThreadHttp(parts, method, url, body, ports);
       if (thread) return thread;

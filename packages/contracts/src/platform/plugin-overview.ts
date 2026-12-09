@@ -199,8 +199,8 @@ export interface OverviewReadResult {
 
 /**
  * `overview.read@1` (specs/unified-partition-plugins §6.1, `overview-readers`, batch 108): the partitions' overview index, read as its caller
- * may read it now. The person on this machine reads every partition; the personal assistant only the projects and summary fields the person
- * granted it in 设置 › 个人助理 (`assistant.overview_grants`), checked before the read and again before the answer is handed over. A project
+ * may read it now. The person on this machine reads every partition; the personal assistant only the projects selected in personal space settings,
+ * with the live authorization checked before the read and again before the answer is handed over. A project
  * Agent, an MCP client, a workflow, a plugin or a delegated call is refused. Reading it opens no dormant partition and runs no plugin.
  */
 export const overviewReadAction = {

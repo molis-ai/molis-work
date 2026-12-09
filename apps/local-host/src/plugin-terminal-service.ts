@@ -87,7 +87,7 @@ export function pluginTerminalFor(options: { home: string | undefined; manifest:
       const { scope, check, owner } = invocation(true);
       const request = terminalRequest(input);
       check(); await scope.caller.beforeEffect(); check();
-      const cwd = await terminalDirectory(home, request.directory, owner.project_id, ownerFiles, request.directory.root === "workspace"
+      const { cwd, workspace } = await terminalDirectory(home, request.directory, owner.project_id, ownerFiles, request.directory.root === "workspace"
         ? () => { check(); context.requireGrant(WORKSPACE_READ_PERMISSION); } : check);
       const { host, webUrl } = terminalHost(home);
       const panelId = terminalPanelId(owner, request.key);
@@ -97,6 +97,15 @@ export function pluginTerminalFor(options: { home: string | undefined; manifest:
         // Everything below is one transaction: a call stopped here (revoked, cancelled, stopped) leaves no record and starts nothing.
         check();
         if (owner.project_id) { projects.getProject(owner.project_id); assertPassiveProjectAvailable(home, owner.project_id); }
+        if (workspace && owner.project_id) {
+          context.requireGrant(WORKSPACE_READ_PERMISSION);
+          const folder = projects.projectDirectories(owner.project_id).directories.find(row => row.workspace_id === workspace.id);
+          if (!folder || folder.canonical_path !== workspace.root ||
+            (request.directory.root === "workspace" && request.directory.workspace_id === undefined && !folder.roles.includes("output"))) {
+            throw new ActionError("actions.forbidden", "工作目录已更改");
+          }
+          projects.prepareWorkspaceDirectory(owner.project_id, workspace.id, "write");
+        }
         const existing = projects.terminalPanels.get(panelId);
         // A key stays with what it was opened for, running or not: another subject neither starts nor attaches it.
         if (existing && existing.subject !== request.subject) throw new ActionError("actions.conflict", "这个终端属于另一个对象，请换一个 key");
@@ -297,8 +306,9 @@ const plain = (value: unknown): value is Record<string, unknown> =>
  * swapped into the path between this check and the spawn is not caught (S-103 does not cover it); the spawn uses the resolved `target`.
  */
 async function terminalDirectory(home: string, directory: PluginTerminalDirectory, projectId: string | null | undefined, ownerFiles: PluginOwnerFilesClient | undefined,
-  check: () => void): Promise<string> {
+  check: () => void) {
   let rootPath: string;
+  let workspace: { id: string; root: string } | undefined;
   if (directory.root === "owner_files") {
     if (!ownerFiles) throw new ActionError("actions.forbidden", "这个插件没有声明主人文件目录");
     rootPath = ownerFiles.rootPath();
@@ -311,12 +321,13 @@ async function terminalDirectory(home: string, directory: PluginTerminalDirector
     const linked = await withTerminalCatalog(home, check, projects => {
       const directories = projects.projectDirectories(projectId).directories;
       const folder = named === undefined ? directories.find(item => item.roles.includes("output")) : directories.find(item => item.workspace_id === named);
-      return folder ? projects.prepareWorkspaceDirectory(projectId, folder.workspace_id, "write").path : undefined;
+      return folder ? { id: folder.workspace_id, root: projects.prepareWorkspaceDirectory(projectId, folder.workspace_id, "write").path } : undefined;
     });
     check();
     if (!linked) throw named === undefined ? new ActionError("actions.unavailable", "这个项目还没有输出目录")
       : new ActionError("actions.forbidden", "不是本项目已关联的工作目录");
-    rootPath = linked;
+    workspace = linked;
+    rootPath = linked.root;
   }
   const missing = (error: unknown) => {
     if (error instanceof ActionError) throw error;
@@ -330,5 +341,5 @@ async function terminalDirectory(home: string, directory: PluginTerminalDirector
   if (target !== target.trim()) throw new ActionError("actions.input_invalid", "终端工作目录的名字不能以空白开头或结尾");
   const folder = await stat(target).catch(missing); check();
   if (!folder.isDirectory()) throw new ActionError("actions.input_invalid", "终端工作目录不是目录");
-  return target;
+  return { cwd: target, workspace };
 }

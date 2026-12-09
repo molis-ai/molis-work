@@ -2,10 +2,10 @@ import { isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, type A
 import { refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import type { TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionErrorResponse, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
-import { createTextReader, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createTextReader, matchLocale, say, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginTextReader, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { hasHostUiText, workbenchPlatformText } from "./ui-text-provider.js";
-import { activeLocale, DEFAULT_WEB_LOCALE, pageLocale, webLanguage } from "./web-locale.js";
+import { activeLocale, DEFAULT_WEB_LOCALE, pageLocale, WEB_LOCALES, webLanguage } from "./web-locale.js";
 
 // Centralized Host error localization & sanitization edge (single source: `apps/workbench/resources/locales/*.json`).
 // Layer 1 maps structured ActionError code / kind / HTTP status to `common.error.*`.
@@ -190,25 +190,16 @@ const ALWAYS_LOCALIZE_CODES = new Set<string>([
   "agent.images_over_runtime_total",
 ]);
 
-function baseLanguageOf(locale: string | null | undefined): "zh" | "en" | "ja" {
-  const base = locale?.trim().toLowerCase().split("-")[0];
-  if (!base || base === "zh") return "zh";
-  if (base === "ja") return "ja";
-  return "en";
+/** The script heuristics below know these languages; no language is Chinese, any other is read as English. */
+const HEURISTIC_LANGUAGES = ["zh", "en", "ja"] as const;
+function baseLanguageOf(locale: string | null | undefined): (typeof HEURISTIC_LANGUAGES)[number] {
+  return locale?.trim() ? matchLocale(locale, HEURISTIC_LANGUAGES, "en") : "zh";
 }
 
 const fallbackReaders = new Map<string, ReturnType<typeof createTextReader>>();
 
 function resolveWorkbenchLocale(locale: string | null | undefined): string {
-  const candidate = locale?.trim();
-  if (candidate) {
-    if (workbenchPlatformText.pack(candidate)) return candidate;
-    const lowered = candidate.toLowerCase();
-    if (workbenchPlatformText.pack(lowered)) return lowered;
-    const base = lowered.split("-")[0];
-    if (base && workbenchPlatformText.pack(base)) return base;
-  }
-  return workbenchPlatformText.default;
+  return matchLocale(locale, WEB_LOCALES, workbenchPlatformText.default);
 }
 
 function fallbackReaderFor(locale: string) {

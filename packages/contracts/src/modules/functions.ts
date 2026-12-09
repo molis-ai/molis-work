@@ -28,7 +28,6 @@ export const NOUL_FALSE_MAP_KEY = "false";
 export const NOUL_POSITIVE_THRESHOLD = 0.5;
 
 export const FUNCTIONS_DEFAULT_MODEL = "jev-latest";
-export const FUNCTIONS_MAX_SAMPLES = 8;
 
 export type JudgmentRulePrimitive = "noul" | "choice" | "score";
 export type JudgmentRuleCredentialSource = "ui" | "env" | "none";

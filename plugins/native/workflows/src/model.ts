@@ -444,7 +444,7 @@ export function aiHandoffPrompt(link: WorkflowLink, input: WorkflowPayload, from
       title: input.title,
       ...(input.source ? { source: input.source } : {}),
       ...(input.url ? { url: input.url } : {}),
-      body: input.body.slice(0, 60_000),
+      body: input.body,
     }, randomBytes(8).toString("hex")),
   ].join("\n"));
 }
@@ -454,7 +454,7 @@ export function parseAiHandoff(text: string, input: WorkflowPayload): WorkflowPa
   const first = (lines[0] ?? "").replace(/^#+\s*/, "").replace(/^标题[:：]\s*/, "").trim();
   const body = lines.slice(1).join("\n").trim();
   return {
-    title: cutCharacters(first || input.title, 200),
+    title: first || input.title,
     body: body || text.trim(),
     url: input.url ?? null,
     source: input.source ?? null,

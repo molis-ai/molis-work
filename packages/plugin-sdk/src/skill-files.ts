@@ -58,13 +58,11 @@ export function readPackagedSkills(methods: readonly AgentSkillDeclaration[], fi
   return { paths, bodies, problems };
 }
 
-/** A body is non-empty UTF-8 within the line limit and Prologue's character limit (UTF-16 units, as Prologue counts them). */
+/** A body is non-empty UTF-8 within Prologue's character budget (UTF-16 units, as Prologue counts them). */
 function bodyText(bytes: Uint8Array): string | { reason: string } {
   let body: string;
   try { body = new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { return { reason: "正文不是 UTF-8 文字" }; }
   if (!body.trim()) return { reason: "正文是空的" };
-  const lines = body.split(/\r?\n/u).length - (/\r?\n$/u.test(body) ? 1 : 0);
-  if (lines > SKILL_LIMITS.bodyLines) return { reason: `正文超过 ${SKILL_LIMITS.bodyLines} 行` };
   if (body.length > SKILL_LIMITS.bodyChars) return { reason: `正文超过 ${SKILL_LIMITS.bodyChars} 字` };
   return body;
 }

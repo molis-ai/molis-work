@@ -12,7 +12,7 @@ import type { Fields } from "./editor.js";
 // sentence before a new Skill, the form's fields, what the form itself can tell, and whose a Skill is.
 
 type Field = keyof SkillAuthoredFields;
-export interface SkillWritingLimits { name: number; description: number; when: number; hint: number; lines: number; chars: number; intent: number }
+export interface SkillWritingLimits { chars: number; intent: number }
 
 /** A new Skill before its form: the one sentence, and where it will live. */
 export interface Asking { scope: SkillScope; intent: string; busy?: boolean; failure?: string }
@@ -38,21 +38,17 @@ export const fieldsOfSource = (source: SkillAuthoredSource): SkillAuthoredFields
 
 /** What the form itself can tell before saving (same-name Skills are allowed, identified by unique UUID). */
 export function check(fields: Fields, limits: SkillWritingLimits): Partial<Record<Field, string>> {
-  const { name, description, when_not_to_use, argument_hint, body } = fields, errors: Partial<Record<Field, string>> = {};
+  const { name, description, body } = fields, errors: Partial<Record<Field, string>> = {};
   if (!name.trim()) errors.name = say("error-name");
-  else if (name.trim().length > limits.name) errors.name = say("error-long", { n: limits.name });
   if (!description.trim()) errors.description = say("error-description");
-  else if (description.trim().length > limits.description) errors.description = say("error-long", { n: limits.description });
-  if (when_not_to_use.trim().length > limits.when) errors.when_not_to_use = say("error-long", { n: limits.when });
-  if (argument_hint.trim().length > limits.hint) errors.argument_hint = say("error-long", { n: limits.hint });
   if (!body.trim()) errors.body = say("error-body");
-  else if (body.length > limits.chars || lineCount(body) > limits.lines) errors.body = say("error-body-long", { ml: limits.lines, mc: limits.chars });
+  else if (body.length > limits.chars) errors.body = say("error-long", { n: limits.chars });
   return errors;
 }
 
 export const countOf = (body: string, limits: SkillWritingLimits) => {
   const lines = lineCount(body), chars = body.length;
-  return { text: say("count", { l: lines, ml: limits.lines, c: chars, mc: limits.chars }), over: lines > limits.lines || chars > limits.chars };
+  return { text: `${lines} · ${chars}/${limits.chars}`, over: chars > limits.chars };
 };
 
 /** The sentence before a new Skill's form: the assistant drafts from it, or the person writes it themself. */

@@ -142,11 +142,10 @@ test("D-16 M0 a saved rule is changed or deleted by the person, a plugin granted
 test("D-16 M0 C-09 a managing plugin's next save is refused once it is switched off, or once its new version no longer declares functions:manage", async t => {
   const home = await mkdtemp(join(tmpdir(), "rule-edit-supervisor-"));
   const id = "8a3f6c21-5e4d-4b7a-9c18-2f0e7d6b5a43";
-  const version = (number: string, permissions: readonly string[], compatible?: string[]): PluginDefinition => ({
-    manifest: { plugin_uuid: id, version: number, name: "Manager", kind: "app", publisher: { publisher_id: "example" },
+  const version = (_number: string, permissions: readonly string[]): PluginDefinition => ({
+    manifest: { plugin_uuid: id, name: "Manager", kind: "app",
       entrypoints: [{ deployment: "local", entrypoint: "./entry.mjs" }], permissions: permissions.map(permission => ({ permission, reason: "rules" })),
-      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },
-      ...compatible ? { upgrade_compatibility: { compatible_from_versions: compatible } } : {} },
+      capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] } },
     async start() { return { kind: "app" }; }, async stop() {},
   }) as PluginDefinition;
   const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }), supervisor = new PluginSupervisor(runtime);
@@ -180,7 +179,7 @@ test("D-16 M0 C-09 a managing plugin's next save is refused once it is switched 
   await supervisor.enable(id);
   assert.equal((await save("On again")).function.name, "On again");
   // The person confirms a version that no longer asks for `functions:manage`; its installation no longer holds it.
-  assert.equal((await supervisor.upgrade(id, version("2.0.0", [], ["1.0.0"]), { grants: [] })).status, "running");
+  assert.equal((await supervisor.upgrade(id, version("2.0.0", []), { grants: [] })).status, "running");
   await refusedUntouched("Old permission");
   assert.equal(rules.get(rule.id).name, "On again");
   await runtime.stop(runtime.list()[0]!.install_id);
@@ -452,5 +451,29 @@ test("D0289 Host reads the bound connection once and refreshes disabled and over
     assert.equal(binding.mock.callCount(), 2, "overrides never read or claim a saved account");
     withConnectorConnections(home, store => store.unbind("home", "functions", "typesafe"));
     assert.deepEqual(functionsConnectionSnapshot(home, { env: {} }), { connection_id: null, available: false });
+  } finally { await rm(home, { recursive: true, force: true }); }
+});
+
+test("P1-10 / data-16 judgment-rules accept >80-char name, >8000-char instructions, >32 choices, and >8 samples", async () => {
+  const home = await mkdtemp(join(tmpdir(), "rule-a7-caps-"));
+  try {
+    const longName = "超长判断规则名称".repeat(15); // 120 chars > 80
+    const longInstructions = "详细判断准则内容。".repeat(1_000); // 9000 chars > 8000
+    const choices = Array.from({ length: 35 }, (_, idx) => ({
+      key: `opt_${idx + 1}`,
+      description: `选项 ${idx + 1} `.repeat(80), // >500 chars
+    }));
+    const saved = withFunctionsService(home, service => {
+      const created = service.create({ name: longName, primitive: "choice" });
+      let current = service.update(created.id, { instructions: longInstructions, criteria: choices });
+      for (let i = 1; i <= 10; i += 1) {
+        current = service.addSample(current.id, { label: "样例标签".repeat(15), input: `样例输入 ${i} `.repeat(900) });
+      }
+      return current;
+    });
+    assert.equal(saved.name, longName);
+    assert.equal(saved.instructions, longInstructions);
+    assert.equal(Array.isArray(saved.criteria) ? saved.criteria.length : 0, 35);
+    assert.equal(saved.samples.length, 10);
   } finally { await rm(home, { recursive: true, force: true }); }
 });

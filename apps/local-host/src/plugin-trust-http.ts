@@ -11,8 +11,8 @@ import { PLUGIN_INSTALL_PERMISSIONS, PLUGIN_INSTALL_PROVIDER_ID, pluginControlAc
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 
-/** A package carries the plugin's code and files, base64 inside the bundle; the command line's route takes the same. */
-const MAX_PACKAGE_BYTES = 24 * 1024 * 1024;
+/** [L5-02] Package install HTTP body limit aligned with `SKILL_LIMITS.packageBytes` and `bundled-packages.ts` (64 MiB). */
+const MAX_PACKAGE_BYTES = 64 * 1024 * 1024;
 
 /**
  * The workbench's door to a project's plugins (ac-trust T7): what is installed here with its permissions and agreements, installing a

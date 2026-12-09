@@ -145,7 +145,7 @@ function parseGatewayCapability(value: unknown): ActionReference {
  */
 const OPERATION_BYTES: Readonly<Record<Exclude<ActionGatewayOperation, "account.connect">, number>> = {
   discover: 16 * 1024 * 1024, discoverOne: 16 * 1024 * 1024, invoke: 16 * 1024 * 1024, "management.invoke": 16 * 1024 * 1024,
-  "plugin.install": 24 * 1024 * 1024,
+  "plugin.install": 64 * 1024 * 1024,
   "home.snapshot": 64 * 1024, "context.describe": 64 * 1024, "context.tool": 64 * 1024, "context.restore": 64 * 1024, "context.alias": 64 * 1024,
 };
 

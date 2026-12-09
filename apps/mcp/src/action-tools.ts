@@ -79,31 +79,13 @@ export function actionMcpToolDefinition(view: ActionView, name = actionMcpToolNa
   };
 }
 
-function mcpLanguage(locale: string | undefined): "zh" | "en" | "ja" {
-  const base = locale?.trim().toLowerCase().split("-")[0];
-  if (!base || base === "zh") return "zh";
-  if (base === "ja") return "ja";
-  return "en";
+// Errors a tool call returns are read by the model: one English copy, whatever the caller's language; the code is the contract.
+function mcpUnavailableError(): ActionError {
+  return new ActionError("actions.mcp_unavailable", "This capability isn’t authorized, enabled, or available right now. Refresh the tool list and try again.", { kind: "unavailable" });
 }
 
-function mcpUnavailableError(locale: string | undefined): ActionError {
-  const lang = mcpLanguage(locale);
-  const message = lang === "zh"
-    ? "这项能力未授权、已停用或当前不可用，请刷新能力列表。"
-    : lang === "ja"
-      ? "この機能は未許可、無効、または現在利用できません。ツール一覧を更新してからもう一度お試しください。"
-      : "This capability isn’t authorized, enabled, or available right now. Refresh the tool list and try again.";
-  return new ActionError("actions.mcp_unavailable", message, { kind: "unavailable" });
-}
-
-function mcpInputFieldError(locale: string | undefined): ActionError {
-  const lang = mcpLanguage(locale);
-  const message = lang === "zh"
-    ? "这项能力的参数需要放在 input 字段中。"
-    : lang === "ja"
-      ? "この機能の引数は input フィールド内に指定してください。"
-      : "Arguments for this capability must be passed inside the input field.";
-  return new ActionError("actions.input_invalid", message, { kind: "invalid" });
+function mcpInputFieldError(): ActionError {
+  return new ActionError("actions.input_invalid", "Arguments for this capability must be passed inside the input field.", { kind: "invalid" });
 }
 
 /** Context is bound by the authenticated transport. Model arguments and _meta confer no authority. */
@@ -142,10 +124,10 @@ export function createActionMcpPorts(options: {
     async callTool(name, arguments_) {
       const caller = context();
       const view = await one(caller, name);
-      if (!view) throw mcpUnavailableError(caller.locale);
+      if (!view) throw mcpUnavailableError();
       const wrapped = !objectSchema(view.action.input_schema);
       if (wrapped && (!Object.hasOwn(arguments_, "input") || Object.keys(arguments_).some(key => key !== "input"))) {
-        throw mcpInputFieldError(caller.locale);
+        throw mcpInputFieldError();
       }
       // The listed tool's own provider: a same-named action of another provider is a different tool.
       const reference = { capability_id: view.capability_id, provider_id: view.provider.provider_id };

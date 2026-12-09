@@ -70,3 +70,12 @@ test("RAC-617 PG-088 a part Pages refuses as too large is halved until each part
   await assert.rejects(importOnboardingDocuments({ request_id: "j2:sources:S1", request_hash: "h", title: "[S1] Refused", markdown: "A short note, refused all the same.\n" },
     { convert: refusing, importPart: importing().importPart }), /too large/);
 });
+
+test("a long material name is each part's whole title, before which part it is", async t => {
+  t.after(installTextForTest({ locale: "zh", packs: [pack("plugins/native/pages/locales/zh.json")] }));
+  const title = "[S1] " + "很长的材料名🟢".repeat(100), target = importing();
+  await importOnboardingDocuments({ request_id: "j:long-title", request_hash: "h", title, markdown: "甲\n".repeat(150_000) + "乙\n".repeat(150_000) },
+    { convert: pagesConvert as never, importPart: target.importPart });
+  assert.ok(target.parts.length > 1, "the text was split into parts");
+  assert.deepEqual(target.parts.map(part => part.title), target.parts.map((_, i) => `${title} · 第 ${i + 1} / ${target.parts.length} 部分`));
+});

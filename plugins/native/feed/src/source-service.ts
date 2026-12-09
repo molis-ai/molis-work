@@ -155,7 +155,7 @@ export class FeedSourceService {
       if (existing && existing.source_id !== source.source_id) {
         throw feedErrors.source_idempotency_conflict("这个自定义 RSS / Atom 已经存在");
       }
-      config = { ...config, feed_url: feedUrl, config_fingerprint: fingerprint };
+      config = { ...config, feed_url_input: input.feed_url.trim(), feed_url: feedUrl, config_fingerprint: fingerprint };
       cursor = {};
     }
     // The account an account source reads with is the person's binding on the platform (`connectors.plugin_slot.record.bind@1`, the source

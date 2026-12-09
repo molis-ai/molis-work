@@ -118,7 +118,7 @@ export function mountWorkItemPage(host: WorkItemPageHost) {
 
     const titleArea = renamingFor === itemId
       ? `<form class="ml-item-rename-form" data-item-page-rename-form="${e(itemId)}">`
-        + `<input class="mw-input" type="text" data-item-page-rename-input value="${e(item.name)}" maxlength="200" required>`
+        + `<input class="mw-input" type="text" data-item-page-rename-input value="${e(item.name)}" required>`
         + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.save-name"), attrs: { type: "submit", "data-item-page-rename-save": "" } })
         + renderButton({ variant: "ghost", size: "sm", label: uiText.text("common.control.cancel"), attrs: { "data-item-page-rename-cancel": "" } })
         + `</form>`

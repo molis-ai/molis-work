@@ -32,7 +32,7 @@ export function checkLanding(context: AssistantContextSnapshot): { landing?: Ass
     || hasExternalSessionContext(context) || isExternalSessionObject(value.object) || value.plugin_id === SESSIONS_SURFACE_ID) return {};
   const headings = Array.isArray(value.heading_path) ? value.heading_path.filter((item): item is string => typeof item === "string").slice(-6).map(item => cutHead(item, 120)) : [];
   const [before, after, selected] = [text(value.before, 400), text(value.after, 400), text(value.selected, 4000)];
-  return { landing: { plugin_id: cutHead(value.plugin_id, 120), position: value.position,
+  return { landing: { plugin_id: value.plugin_id, position: value.position,
     object: { kind: cutHead(value.object.kind, 80), id: cutHead(value.object.id, 200), ...(typeof value.object.title === "string" ? { title: cutHead(value.object.title, 200) } : {}) },
     ...(headings.length ? { heading_path: headings } : {}), ...(before ? { before: before.value } : {}), ...(after ? { after: after.value } : {}), ...(selected ? { selected: selected.value } : {}) } };
 }

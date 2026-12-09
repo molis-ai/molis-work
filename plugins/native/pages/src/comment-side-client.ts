@@ -82,8 +82,7 @@ export function mountComments(host: CommentSideHost): void {
       error(commentErrorMessage(e));
     }
   };
-  // A comment is at most 20000 characters (comment-actions.ts, comments-store.ts). A maxlength attribute counts UTF-16 units and stopped 🟢 (two units) at 10000, so the box is cut here, to whole characters, before the draft reads it.
-  q('draft').addEventListener('input',()=>{const d=draft(),area=q('draft');if(area.value.length>20000){const chars=[...area.value];if(chars.length>20000)area.value=chars.slice(0,20000).join('');}d.body=area.value;q('send').disabled=busy||needsSave()||!d.body.trim();delete d.message_id;d.request_id=crypto.randomUUID();persist();});
+  q('draft').addEventListener('input',()=>{const d=draft(),area=q('draft');d.body=area.value;q('send').disabled=busy||needsSave()||!d.body.trim();delete d.message_id;d.request_id=crypto.randomUUID();persist();});
   q('ai').addEventListener('click',()=>{draft().ai=!draft().ai;persist();paintDraft();});
   q('include-draft').addEventListener('change',()=>{draft().includeDraft=q('include-draft').checked;persist();paintDraft();});
   q('reload').addEventListener('click',()=>{error('');void load();if(mode==='notes')void notes();});
@@ -130,7 +129,7 @@ export function mountComments(host: CommentSideHost): void {
       const top=container.scrollTop;
       container.replaceChildren();
       if(!data.notes.length){const hint=document.createElement('p');hint.textContent=uiText.text('pages.comments.no-notes');q('notes').append(hint);}
-      for(const note of data.notes){const label=document.createElement('label'),title=document.createElement('span'),area=document.createElement('textarea');title.textContent=note.text||uiText.text('pages.comments.blank-block');area.className='mw-input';area.rows=2;const noteKey='note:'+id+':'+data.version+':'+note.index;area.value=(saved[noteKey] as string|undefined)??note.note;area.maxLength=20000;area.addEventListener('input',()=>{saved[noteKey]=area.value;persist();});
+      for(const note of data.notes){const label=document.createElement('label'),title=document.createElement('span'),area=document.createElement('textarea');title.textContent=note.text||uiText.text('pages.comments.blank-block');area.className='mw-input';area.rows=2;const noteKey='note:'+id+':'+data.version+':'+note.index;area.value=(saved[noteKey] as string|undefined)??note.note;area.addEventListener('input',()=>{saved[noteKey]=area.value;persist();});
         area.dataset.draftKey=noteKey;
         label.append(title,area,button(uiText.text('pages.comments.save-note'),()=>{void command({kind:'save-note',index:note.index,version:data.version,note:area.value}).then(()=>{delete saved[noteKey];persist();return notes();}).catch(e=>error(commentErrorMessage(e)));}),button(uiText.text('pages.comments.discuss'),()=>{void command({kind:'discuss-note',index:note.index,version:data.version}).catch(e=>error(commentErrorMessage(e)));}));q('notes').append(label);}
       container.scrollTop=top;

@@ -67,7 +67,7 @@ components:
 
 # Design System: Molis Work Feed
 
-> **规范收敛（2026-11-21，决定 60）**：颜色、圆角、字体与共享 `mw-*` 控件统一以仓库根目录 [`DESIGN.md`](../../../DESIGN.md) 与 [`skills/molis-design-ui/SKILL.md`](../../../skills/molis-design-ui/SKILL.md) 为唯一准星；上方 frontmatter 的旧字面色值与字阶仅作历史参考，阅读版心按 `--measure-reading`（`680–720px`）对齐。
+> **规范收敛（2026-11-21，决定 60）**：颜色、圆角、字体与共享 `mw-*` 控件统一以仓库根目录 [`DESIGN.md`](../../../DESIGN.md) 为唯一准星；上方 frontmatter 的旧字面色值与字阶仅作历史参考，阅读版心按 `--measure-reading`（`680–720px`）对齐。
 
 ## Overview
 
@@ -75,7 +75,7 @@ components:
 
 Feed 继承产品的 Soft Workbench（见根目录 DESIGN.md），并按已认可的原型做成「文章列 + 阅读页」：左侧一列文章卡片，右侧一张安静的阅读页。本文件的色值是历史记录，现行色值以 `palette.ts` 为准。
 
-这是已实现表面的局部设计记录（2026-09-24），不替代[根设计系统](../../../DESIGN.md)。表面任务策略、所有权及验证边界见[来源工作台记录](../../../.impeccable/surfaces/feed-source-workbench.md)。
+这是已实现表面的局部设计记录（2026-09-24），不替代[根设计系统](../../../DESIGN.md)。
 
 **Key Characteristics:**
 

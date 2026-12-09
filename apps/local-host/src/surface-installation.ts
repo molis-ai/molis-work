@@ -37,7 +37,7 @@ async function scopedCheck<Result>(check: ScopedCheck, operation: () => Promise<
 /** What starts from a declaration in the scope: each partition's shipped instances and the Host's fixtures; nothing starts in the Home (113-4). */
 function startingManifests(catalog: SurfaceInstallCatalog, scope: "home" | "project"): readonly PluginManifest[] {
   return [
-    ...shippedParts().filter(entry => scope === "project" && "project_runtime" in entry && entry.project_runtime).map(entry => entry.manifest),
+    ...shippedParts().filter(entry => scope === "project" && "create" in entry).map(entry => entry.manifest),
     ...fixtureDeclarationsFor(catalog.home, scope).map(entry => entry.definition.manifest),
   ];
 }

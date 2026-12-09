@@ -199,14 +199,6 @@ export function dialogsClient(host: DialogsHost) {
   const syncExample = () => {
     if (composeExample) composeExample.hidden = Boolean(titleField()?.value.trim());
   };
-  // An HTML maxlength counts UTF-16 units and stopped a title of two-unit characters at 60 while the route counts 120 characters;
-  // the box is cut here, to whole characters, before the form reads it.
-  const capComposeTitle = () => {
-    const title = titleField();
-    if (!title || title.value.length <= 120) return;
-    const chars = [...title.value];
-    if (chars.length > 120) title.value = chars.slice(0, 120).join("");
-  };
   const prepareCompose = () => {
     if (composeOutcome) {
       composeOutcome.style.height = "";
@@ -214,10 +206,7 @@ export function dialogsClient(host: DialogsHost) {
     }
     syncExample();
   };
-  titleField()?.addEventListener("input", () => {
-    capComposeTitle();
-    syncExample();
-  });
+  titleField()?.addEventListener("input", syncExample);
 
   const readCreateDraft = (): CreateDraft | null => {
     if (!form) return null;

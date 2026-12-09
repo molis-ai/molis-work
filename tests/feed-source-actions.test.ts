@@ -32,11 +32,23 @@ test("Feed sources are managed through registered actions; the Feed page route f
     const id = first.source.source_id;
 
     assert.equal((await actions.invoke(s.update, { source_id: id, name: "改名后的研究库" })).source.name, "改名后的研究库");
-    // What the person types for a source is kept whole (decision 91): a long name, description and scope come back as written.
-    const long = (word: string) => `${word}🟢`.repeat(1_000);
-    const whole = (await actions.invoke(s.update, { source_id: id, name: long("名"), description: long("说明"), scope: long("范围") })).source;
-    assert.deepEqual([whole.name, whole.description, whole.config.scope], [long("名"), long("说明"), long("范围")]);
-    await actions.invoke(s.update, { source_id: id, name: "改名后的研究库" });
+    // What the person typed is kept as typed (decision 91): a long name, description and scope whole, a GitHub address beside the `owner/name`
+    // parsed from it, and a web query with its own blanks.
+    const longName = "名".repeat(3000) + "😀".repeat(20) + "\n第二行", longText = "说明  " + "尾".repeat(10_000) + "\n😀";
+    const renamed = (await actions.invoke(s.update, { source_id: id, name: `  ${longName}  `, description: longText, scope: longText })).source as unknown as { name: string; description: string; config: Record<string, unknown> };
+    assert.ok(renamed.name === longName && renamed.description === longText && renamed.config.scope === longText, "name, description and scope are stored whole");
+    const typedAddress = "https://github.com/molis-ai/research-notes/";
+    const addressed = (await actions.invoke(s.register, { kind: "research_library", repository: typedAddress, research_source: "notes" })).source as unknown as { config: Record<string, unknown> };
+    assert.deepEqual([addressed.config.repository_input, addressed.config.repository], [typedAddress, "molis-ai/research-notes"]);
+    const query = "AI   agent\n news 😀";
+    const queried = (await actions.invoke(s.register, { kind: "web_query", query: `  ${query}  ` })).source as unknown as { name: string; config: Record<string, unknown> };
+    assert.deepEqual([queried.config.query, queried.name], [query, `网页查询：${query}`]);
+    const typedFeed = "https://EXAMPLE.com/typed-feed.xml";
+    const custom = (await actions.invoke(s.register, { kind: "custom_rss", feed_url: `  ${typedFeed}  ` })).source as unknown as { source_id: string; config: Record<string, unknown> };
+    assert.equal(custom.config.feed_url_input, typedFeed, "the address is kept as typed");
+    assert.ok(typeof custom.config.feed_url === "string" && custom.config.feed_url, "beside the normalized address the pull uses");
+    const retyped = (await actions.invoke(s.update, { source_id: custom.source_id, feed_url: " https://EXAMPLE.com/retyped-feed.xml " })).source as unknown as { config: Record<string, unknown> };
+    assert.equal(retyped.config.feed_url_input, "https://EXAMPLE.com/retyped-feed.xml");
     const scheduled = (await actions.invoke(s.schedule, { source_id: id, mode: "interval", enabled: true, interval_minutes: 60 })).source as unknown as { schedule: { mode: string; interval_minutes?: number } };
     assert.equal(scheduled.schedule.mode, "interval");
     await assert.rejects(actions.invoke(s.schedule, { source_id: id, mode: "interval" } as never), { code: "actions.input_invalid" });

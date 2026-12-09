@@ -76,7 +76,7 @@ Jelly 页面、搜索来源和日程总览在切回可见时重读本地数据�
   - 启动不需要 `context.services.model`。Manifest 不申请 `model:*` 权限，也没有 HTTP 路由和设置入口。
   - 随手记与分类的保存不按读到的版本拒绝，按上一条合并；日程的按字段修改与各类删除也不按读到的版本拒绝；只有条件写在同一事务里失手（另一进程刚写过，C-12）时报 `jelly.conflict`。撤销 `jelly.restore` 只动未被另改的行，`jelly.item.discard` 还必须携带当次新建的一次性 `creation_token`（`jelly_item_creations`）。
   - 失败统一用 `jellyErrors` 的 `jelly.<原因>`，只有 `invalid`、`conflict`、`not_found`、`corrupt` 四种。
-  - 按分区运行（`src/registration.ts` 的 `project_runtime`）：每个启用 Jelly 的分区一个实例、一个库，彼此不读；动作都是项目范围，分区由调用上下文给。
+  - 按分区运行（`src/registration.ts` 的 `registration` 工厂（`create`、`package_name`、`factory_export`），页面入口是同文件的 `workbench` 导出）：每个启用 Jelly 的分区一个实例、一个库，彼此不读；动作都是项目范围，分区由调用上下文给。
   - 写入口是上面那 12 个命令动作，加上内容站点的 `jelly.content.receive` 和同步的按行写入，每一次都在一个事务里完成，日程的总览行随同一个事务。
 - 页面（`src/browser/`）分两个页签：
   - 「日历」：月、周、清单三种看法；右侧是选中那天的日程、一行快速添加和当天的随手记。

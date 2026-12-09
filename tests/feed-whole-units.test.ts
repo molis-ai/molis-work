@@ -12,8 +12,8 @@ import { initializeBoard } from "./fixtures/goals-board.js";
 import { createLocalFeedApplication, createLocalFeedSourceService, listTestFeedSourceCatalog } from "./fixtures/feed-library.js";
 import { completedSourcePull, createTestSourcePull } from "./fixtures/source-pull.js";
 
-// BL-975: Feed derives short previews (hand-in summary 240, synced summary 320 and body 1 600, error summary 400) and cuts each
-// at whole characters; a title is stored as written (BL-feed-sync-shape-lengths: no business length cap, no silent truncation). A 🟢 (two UTF-16 units) on the boundary is kept whole or dropped whole;
+// BL-975: a title is stored whole (decision 91). Feed's own previews (hand-in summary 240, synced summary 320 and body 1 600, error
+// summary 400) are cut at whole characters. A 🟢 (two UTF-16 units) on the boundary is kept whole or dropped whole;
 // nothing saved or read back carries half of it (SQLite would store the lone half as U+FFFD).
 const GREEN = "🟢";
 const whole = (text: string, label: string) => {
@@ -21,7 +21,7 @@ const whole = (text: string, label: string) => {
   assert.ok(!text.includes("�"), `${label} was not stored with a replacement for half a character`);
 };
 
-test("BL-975 hand-in capture: a long title is stored whole; a 🟢 across the summary preview limit is dropped whole, one inside is kept", async t => {
+test("BL-975 hand-in capture: the title is stored whole; a 🟢 across the summary preview limit is dropped whole, one inside is kept", async t => {
   const home = await mkdtemp(join(tmpdir(), "feed-whole-units-")), host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null });
   t.after(async () => { await host.close(); await rm(home, { recursive: true, force: true }); });
   const ref = molisWorkHostProjectReference({ databasePath: join(home, "project.sqlite"), projectId: "a" });
@@ -33,7 +33,7 @@ test("BL-975 hand-in capture: a long title is stored whole; a 🟢 across the su
 
   const across = await person.invoke(feedContentActions.receive, { request_id: "bl975-across", title: `${"a".repeat(299)}${GREEN}z`, body: `${"b".repeat(239)}${GREEN}tail` });
   const acrossItem = await stored(across.subject.id);
-  assert.equal(acrossItem.title, `${"a".repeat(299)}${GREEN}z`, "a long title is stored as written, not cut");
+  assert.equal(acrossItem.title, `${"a".repeat(299)}${GREEN}z`, "the title is stored as handed over");
   assert.equal(across.title, acrossItem.title, "the action answers with the title it saved");
   assert.equal(acrossItem.summary, "b".repeat(239), "the 🟢 that would end at unit 241 is dropped whole");
   whole(acrossItem.title, "title"); whole(acrossItem.summary, "summary");
@@ -50,7 +50,7 @@ test("BL-975 hand-in capture: a long title is stored whole; a 🟢 across the su
   assert.equal(plainItem.body, "一条  普通的\n消息", "the body is kept as given");
 });
 
-test("BL-975 source sync: a long title is stored whole; summary and body previews keep whole characters after save and read", async () => {
+test("BL-975 source sync: the title is stored whole; summary and body previews keep whole characters at 320 and 1 600 units after save and read", async () => {
   const directory = mkdtempSync(join(tmpdir(), "feed-whole-units-sync-"));
   try {
     const databasePath = join(directory, "molis-work.sqlite");
@@ -79,7 +79,7 @@ test("BL-975 source sync: a long title is stored whole; summary and body preview
       const read = (url: string) => createLocalFeedApplication(store.db).getFeedItem(DEMO_PROJECT_ID, items.find(item => item.url === url)!.item_id);
 
       const across = read("https://example.com/bl975-1");
-      assert.equal(across.title, `${"t".repeat(299)}${GREEN}`, "a long title is stored as written, not cut");
+      assert.equal(across.title, `${"t".repeat(299)}${GREEN}`);
       assert.equal(across.summary, "p".repeat(319));
       assert.equal(across.body, `${"p".repeat(319)}${GREEN}${"q".repeat(1_278)}`, "the 🟢 ending at unit 1 601 is dropped whole");
       for (const [label, text] of [["title", across.title], ["summary", across.summary], ["body", across.body ?? ""]] as const) whole(text, label);

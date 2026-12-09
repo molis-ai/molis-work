@@ -500,7 +500,7 @@ function instanceObservers(platform: PluginPlatform, ports: ProjectPluginPorts, 
 }
 
 /**
- * The built-in plugins every partition may run, before fixtures and refusals: each registration's `project_runtime` (PG-067),
+ * The built-in plugins every partition may run, before fixtures and refusals: each registration's factory (`create`, `package_name`, `factory_export`; PG-067),
  * executed inside the Home's single confined ExtensionHost (`113-5 ②`, `SLIM-07` / `C-10`). Independent companions start together
  * so their Artifact inputs and outputs can connect; browsing roots come from current-project settings capabilities.
  */

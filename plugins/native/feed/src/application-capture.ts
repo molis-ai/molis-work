@@ -55,7 +55,7 @@ export class FeedCapture {
       if (rule.admission === "inbox" && !rule.judgment && !this.inbox.isArchived(item.project_id, item.item_id)) {
         this.inbox.ensureInboxEntryForFeedItem(item.project_id, item.item_id, "source_rule", {
           rule_id: rule.rule_id,
-          rule_name: cutHead(rule.name, FAILURE_DETAIL_MAX_STRING),
+          rule_name: rule.name,
         });
       }
     }
@@ -86,7 +86,7 @@ export class FeedCapture {
       && !this.inbox.isArchived(item.project_id, item.item_id)) {
       const admission = this.inbox.ensureInboxEntryForFeedItem(item.project_id, item.item_id, "source_rule", {
         rule_id: rule.rule_id,
-        rule_name: cutHead(rule.name, FAILURE_DETAIL_MAX_STRING),
+        rule_name: rule.name,
         judgment_id: judgment.judgment_id,
         function_key: judgment.function_key,
         needs_review: judgment.outcome === "needs_review",

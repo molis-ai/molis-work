@@ -9,7 +9,7 @@ import { createServer } from "node:http";
 import { handleProjectPluginHttp, releaseProjectPlugins, hostDependencyCheck, recordShippedEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
-import { CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
+import { CODING_PLUGIN_ID, CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
 import { agentHostCapabilities as agent, AGENT_RUNTIME_CAPABILITIES, type AgentRunView, type AgentRuntimeCapabilityMatrix, type AgentStartInput } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { goalPluginActions } from "@molis-ai/molis-work-plugin-goals/contract";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -226,7 +226,7 @@ test("Coding freezes the selected real Goal, rejects changed/foreign/unavailable
     const recorded = results[0].body;
     assert.equal(recorded.progress_summary.actor_id, "web-user");
     assert.deepEqual(recorded.progress_summary.source, { ...report.body.reference, title: report.body.report.title,
-      origin: { plugin_id: "coding", item_id: report.body.reference.artifact_id } });
+      origin: { plugin_id: CODING_PLUGIN_ID, item_id: report.body.reference.artifact_id } });
     const afterProgress = await readGoal("original");
     assert.equal(afterProgress.state.work_status, "open");
     assert.equal(afterProgress.goal.accepted_at, null);

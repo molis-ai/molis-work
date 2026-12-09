@@ -51,7 +51,7 @@
 
 ## 设置
 
-插件设置页优先通过 Manifest 的 `settings_entries` 声明可序列化条目，并注册对应的 `settings.read` / `settings.write` 动作（合同见 `@molis-ai/molis-work-contracts/platform/settings`）；写入动作携带 `request_id` 并在事务内回读生效值。需要自定义交互时可声明 `slot: "settings"` 视图。
+插件设置页优先通过 Manifest 的 `settings_entries` 声明可序列化条目，并注册对应的 `settings.read` / `settings.write` 动作（合同见 `@molis-ai/molis-work-contracts/platform/settings`）；写入动作携带 `request_id` 并在事务内回读生效值，采用后写覆盖（`expected_revision` 为可选观察字段，不以单人 CAS 拒写）并返回被覆盖层的原值 `previous` 供一键撤销。需要自定义交互时可声明 `slot: "settings"` 视图。
 
 ## 场景包正文
 

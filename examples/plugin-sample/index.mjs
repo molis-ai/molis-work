@@ -6,7 +6,6 @@ import manifest from "./manifest.json" with { type: "json" };
 const noteErrors = defineErrorCodes("notes", {
   not_found: "not_found",
   setting_invalid: "invalid",
-  setting_conflict: "conflict",
 });
 
 /** Where the sample says its results come from. */
@@ -212,15 +211,15 @@ function sampleNotes(storage, projectDatabase, pluginId) {
     "settings.read": () => values(),
     "settings.write": async (context, input) => {
       if (input.key !== "greeting") throw noteErrors.setting_invalid("No such setting");
-      if (input.expected_revision !== values().values[0].revision) throw noteErrors.setting_conflict("The setting changed meanwhile");
       if ("set" in input.change && (typeof input.change.set !== "string" || input.change.set.length > 80)) {
         throw noteErrors.setting_invalid("A greeting is text of at most 80");
       }
       await context?.beforeEffect?.();
-      if (input.expected_revision !== values().values[0].revision) throw noteErrors.setting_conflict("The setting changed meanwhile");
+      const prior = setting(input.layer);
+      const previous = prior !== null ? { set: prior } : { inherit: true };
       if ("set" in input.change) storage.set("setting:greeting:" + input.layer, input.change.set);
       else storage.delete("setting:greeting:" + input.layer);
-      return values();
+      return { ...values(), previous };
     },
   };
 }

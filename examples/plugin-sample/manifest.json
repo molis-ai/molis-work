@@ -1722,6 +1722,39 @@
                   }
                 ]
               }
+            },
+            "previous": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "set": {
+                      "type": [
+                        "null",
+                        "boolean",
+                        "number",
+                        "string",
+                        "array",
+                        "object"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "set"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "inherit": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "inherit"
+                  ]
+                }
+              ]
             }
           },
           "required": [
@@ -1857,7 +1890,6 @@
             "key",
             "layer",
             "change",
-            "expected_revision",
             "request_id"
           ]
         },
@@ -1999,6 +2031,39 @@
                   }
                 ]
               }
+            },
+            "previous": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "set": {
+                      "type": [
+                        "null",
+                        "boolean",
+                        "number",
+                        "string",
+                        "array",
+                        "object"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "set"
+                  ]
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "inherit": {
+                      "const": true
+                    }
+                  },
+                  "required": [
+                    "inherit"
+                  ]
+                }
+              ]
             }
           },
           "required": [

@@ -197,8 +197,10 @@ test("ONB-22/30 OCL-15: adopting a space reminder preserves records and an inter
   assert.ok(before.state === "ok" && before.source === "provider_default");
   await f.changePreference("observation.retention", "manual");
   assert.deepEqual(await read(), before, "retention has its own revision");
-  const request = { key, layer: "personal" as const, expected_revision: before.revision, request_id: "warn-now", change: { set: { bytes: 0 } } };
+  const request = { key, layer: "personal" as const, expected_revision: before.revision, request_id: "warn-now",
+    change: { set: { bytes: 0 } }, recovery: { previous: { inherit: true as const } } };
   const saved = await user().invoke(retentionActions.write, request);
+  assert.deepEqual(saved.previous, { inherit: true });
   assert.equal((await user().invoke(observationActions.spaceGet, {})).reminder_status, "exceeded");
   await f.service.invoke(pluginCaller("notes", "notes-install"), observationActions.report, {
     facts: [{ fact: "notes.kept", outcome: "succeeded" }],
@@ -207,13 +209,17 @@ test("ONB-22/30 OCL-15: adopting a space reminder preserves records and an inter
   await f.changePreference("observation.space_reminder", 9999);
   f.reopen();
   assert.deepEqual(await user().invoke(retentionActions.write, request), saved);
+  // Explicit adoption undo (`recovery.undo_of`) still refuses to overwrite an intervening manual choice.
   await assert.rejects(user().invoke(retentionActions.write, { ...request, request_id: "undo-space",
-    expected_revision: saved.values[0]!.revision, change: { inherit: true } }), { kind: "conflict" });
+    expected_revision: saved.values[0]!.revision, change: { inherit: true }, recovery: { undo_of: "warn-now" } }), { kind: "conflict" });
   const manual = await read();
   assert.ok(manual.state === "ok" && manual.source === "personal");
   assert.deepEqual(manual.value, { bytes: 9999 });
   assert.ok(readRecords(f.db()).some(r => r.fact === "notes.kept"));
-  await user().invoke(retentionActions.write, { ...request, request_id: "clear-space", expected_revision: manual.revision, change: { inherit: true } });
+  // A direct user save (without recovery) commits last-write-wins even with a stale expected_revision and returns previous for undo.
+  const cleared = await user().invoke(retentionActions.write, { key, layer: "personal" as const, request_id: "clear-space",
+    expected_revision: saved.values[0]!.revision, change: { inherit: true } });
+  assert.deepEqual(cleared.previous, { set: { bytes: 9999 } });
   assert.equal((await user().invoke(observationActions.spaceGet, {})).reminder_status, "none");
 });
 

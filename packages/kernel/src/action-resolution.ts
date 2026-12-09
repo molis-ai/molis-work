@@ -1,5 +1,6 @@
 import { ActionError, actionErrorFromAvailability, type ActionAvailability, type ActionErrorKind, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 
 /**
  * The one answer to "which registration does this reference mean" (batch 113 W1-f). Several providers may register the same
@@ -91,7 +92,7 @@ export function actionCandidate(provider: Pick<ActionProvider, "provider_id" | "
 
 /** Candidates in provider-id order only: no source, label or registration order decides which comes first. */
 export function sortedCandidates(candidates: readonly ActionCandidate[]): ActionCandidate[] {
-  return [...candidates].sort((left, right) => left.provider_id < right.provider_id ? -1 : left.provider_id > right.provider_id ? 1 : 0);
+  return [...candidates].sort((left, right) => compareCodeUnits(left.provider_id, right.provider_id));
 }
 
 export function ambiguityError(candidates: readonly ActionCandidate[]): ActionError {

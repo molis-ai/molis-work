@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { AssistantService, AssistantStore, LocalHost, assistantAuthority, hostQuestionTypes, installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { AssistantService, AssistantStore, LocalHost, assistantAuthority, QUESTION_CARD_TYPES, installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 
@@ -47,7 +47,7 @@ async function parkedWork(t: TestContext, name: string) {
   const open = async () => {
     const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
     const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: `be2b7509-c08c-4daa-8a20-f8b94ad81e45${name}-test`, appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-      questionTypes: hostQuestionTypes(), modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
+      questionTypes: QUESTION_CARD_TYPES, modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
       resolveCredential: () => "fixture-only" });
     host.register(adapter);
     return { host, adapter };

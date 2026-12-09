@@ -1,7 +1,6 @@
-/** Matches a non-null object that is not an array. Prototype and own keys are not restricted. */
-export function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
+import { compareCodeUnits, isRecord } from "@molis-ai/molis-work-contracts/platform/json";
+
+export { compareCodeUnits, isRecord };
 
 /** Parse stored JSON text, or answer `fallback` when the value is not a string or the text is not JSON. Owners read JSON
  * columns here: a broken or missing value must not take the reader down. The result is cast, not validated: pair it with
@@ -13,12 +12,6 @@ export function parseJson<T>(value: unknown, fallback: T): T {
   } catch {
     return fallback;
   }
-}
-
-/** Raw UTF-16 code unit order, the same on every host whatever its language. Anything that ends up in a digest, a
- * signature or a stored comparison sorts with this; `localeCompare` is only for what a person reads. */
-export function compareCodeUnits(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 /** Sort object keys recursively by raw UTF-16 code units; preserve values and array order. JavaScript still enumerates

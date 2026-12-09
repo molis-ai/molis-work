@@ -651,6 +651,8 @@
     "coding.failure.budget.hint": "進捗を確認したうえで途中から再開すると、新しいターンの上限で続けられます。",
     "coding.failure.room": "同時に処理できる内容がいっぱいです",
     "coding.failure.room.hint": "ほかの進行中の作業が終わってから途中から再開してください。完了した変更は残っています。",
+    "coding.failure.too-large": "一度に扱える量の上限を超えました",
+    "coding.failure.too-large.hint": "内容を小さく分けるか分割して処理するか、別の方法で読み込んでから、途中から再開してください。完了した変更は残っています。",
     "coding.failure.compaction": "コンテキストの整理に失敗しました",
     "coding.failure.compaction.hint": "完了した操作はすべて保持されています。途中から再開すると、原文を整理せずこれまでの会話の要約を使って続けます。",
     "coding.failure.context": "コンテキストがモデルの上限を超えました",

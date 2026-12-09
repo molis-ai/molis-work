@@ -3,7 +3,7 @@ import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hostQuestionTypes, hostReferenceKinds } from "@molis-ai/molis-work-app-local-host";
+import { QUESTION_CARD_TYPES, hostReferenceKinds } from "@molis-ai/molis-work-app-local-host";
 import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
@@ -33,7 +33,7 @@ async function fixture(t: import("node:test").TestContext, name: string) {
     return bodies.length === 1 ? cogniaScriptedResponse({ name: "ask-user", input: ASKED }) : cogniaModelResponse("复盘会已安排。");
   });
   const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: `23a42a8f-e27f-4ce0-a21a-e785f48b36e4${name}-test`, appVersion: "1.0.0" },
-    storageRoot: join(home, "sdk"), questionTypes: hostQuestionTypes(), referenceKinds: hostReferenceKinds(), reviewQueue: new AgentReviewQueue(),
+    storageRoot: join(home, "sdk"), questionTypes: QUESTION_CARD_TYPES, referenceKinds: hostReferenceKinds(), reviewQueue: new AgentReviewQueue(),
     readReferences: async (_owner, picked) => picked.map(item => item.id === "g1" ? { label: "Q4 发布" } : null),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only",

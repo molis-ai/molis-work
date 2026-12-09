@@ -41,19 +41,9 @@ export interface UiViewCreateEntry {
   readonly label?: string;
 }
 
-/** One way to start something from the project home, as the Host places it: read from an intake's `start` (contract-design §2.4). */
-export interface UiViewStartEntry {
-  readonly title: string;
-  /** One sentence, shown as the entry's hint. */
-  readonly hint: string;
-  /** Icon name from the Host's catalog; omitted means the view's icon. */
-  readonly icon?: string;
-}
-
 /** What the Host adds to a placed view from the plugin's intakes. */
 export interface UiViewIntakeEntries {
   readonly creates?: UiViewCreateEntry;
-  readonly start?: UiViewStartEntry;
 }
 
 /** Placement declaration. Rendering stays with `UiContribution.render`. */

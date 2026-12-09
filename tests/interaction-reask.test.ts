@@ -11,7 +11,7 @@ import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { installHostUiText, AssistantService, AssistantStore, LocalHost, MolisWorkLocalHost, assistantAuthority, hostQuestionTypes } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, AssistantService, AssistantStore, LocalHost, MolisWorkLocalHost, assistantAuthority, QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { codingReaskMaterial } from "@molis-ai/molis-work-plugin-coding";
 import { QUESTION_REASK } from "@molis-ai/molis-work-plugin-sdk";
@@ -55,7 +55,7 @@ async function assistant(t: import("node:test").TestContext, name: string) {
   const open = async () => {
     const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
     const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: `25f49cd5-5a52-465f-8b21-12b513106f8e${name}-test`, appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-      questionTypes: hostQuestionTypes(), modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
+      questionTypes: QUESTION_CARD_TYPES, modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
       resolveCredential: () => "fixture-only" });
     host.register(adapter);
     return { host, adapter };

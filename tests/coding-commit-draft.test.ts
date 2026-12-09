@@ -14,7 +14,7 @@ import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPluginPlatformHome } from "./fixtures/plugin-home.js";
 
 const run = (task: string, answer: string) => ({ turns: [{ turn_id: "u", kind: "user", text: task, at: null }, { turn_id: "a", kind: "assistant", text: answer, at: null }] }) as unknown as AgentRunView;
-const change = (path: string, before: string | null, after: string, execution = "applied", kind?: "added" | "modified" | "deleted") => ({ files: [{ path, kind: kind ?? (before === null ? "added" : "modified"), added_lines: kind === "deleted" ? 0 : 1, removed_lines: before === null ? 0 : 1, diff: "",
+const change = (path: string, before: string | null, after: string, execution = "applied", kind?: "added" | "modified" | "deleted") => ({ files: [{ path, kind: kind ?? (before === null ? "added" : "modified"), added_lines: kind === "deleted" ? 0 : 1, removed_lines: before === null ? 0 : 1,
   review: { review_id: "r", before_text: before, after_text: after, decision: "approved", execution } }] }) as never;
 
 test("提交说明的材料：计划标题、每轮的要求与结论、实际落盘的改动；没落盘的不算；太长时先舍最早的轮次", () => {

@@ -303,7 +303,7 @@
     "git.review.index-after": "承認後のステージ内容",
     "git.permission.vcs-run.reason": "プロジェクトに紐づけたフォルダーで、プラットフォームが定めた範囲に限って git と gh を実行します。ほかのプログラムは起動しません",
     "git.permission.review-git-worktree.reason": "独立した worktree を作成する承認を依頼します。承認後にのみフォルダを作成して許可します",
-    "git.permission.review-git-integration.reason": "サブタスクのファイル変更をメインワークスペースへ適用する承認を依頼します。承認後にのみ書き込みます",
+    "git.permission.review-git-integration.reason": "サブタスク、または独立したワークツリーで実行したセッションのファイル変更をメインワークスペースへ適用する承認を依頼します。承認後にのみ書き込みます",
     "git.review.git-worktree.title": "独立ワークツリーを作成",
     "git.review.git-integration.title": "サブタスクの成果を統合",
     "git.review.repository": "リポジトリ",

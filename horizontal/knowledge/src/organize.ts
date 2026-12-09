@@ -11,6 +11,7 @@ import type { SearchIndexPort } from "@molis-ai/molis-work-contracts/services/se
 import { reasonOf } from "./errors.js";
 import { outlineOf } from "./text.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
 
 /** One piece in a project's catalog, as the system search indexed it with the local person's access (spec §4.4). */
 export interface KnowledgePiece {
@@ -256,7 +257,7 @@ export class KnowledgeOrganizer {
     // The search index inserts sources concurrently. Its row order is not a stable order for new card IDs.
     for (const piece of [...pieces].sort((left, right) => {
       const a = `${keyOf(left.subject)}\u0000${left.source_key}`, b = `${keyOf(right.subject)}\u0000${right.source_key}`;
-      return a < b ? -1 : a > b ? 1 : 0;
+      return compareCodeUnits(a, b);
     })) {
       piece.assertCurrent?.();
       const card = cards.get(keyOf(piece.subject));

@@ -1,5 +1,3 @@
-import { PLATFORM_SETTINGS_HASHES, PLATFORM_SETTINGS_QUERY } from "./platform-settings-registry.js";
-
 /**
  * What each settings page reads from the address the workbench hands it (BL-543, S-47).
  *
@@ -13,11 +11,10 @@ import { PLATFORM_SETTINGS_HASHES, PLATFORM_SETTINGS_QUERY } from "./platform-se
  * these declarations and their own copy of the filter; `tests/security-invariants-plugin-pages.test.ts` holds both to them.
  */
 
+import { PLATFORM_SETTINGS_QUERY } from "./platform-settings-registry.js";
+
 /** The query selectors every settings page of a kind is rendered with; a page's own entries add what it also reads. */
 export const SETTINGS_ADDRESS_DEFAULTS = { global: "project", project: "" } as const;
-
-/** Global settings pages that read more than the defaults, by the section the workbench opens (`platform-settings-registry.ts`). */
-export const GLOBAL_SETTINGS_QUERY_EXTRAS: Readonly<Record<string, string>> = PLATFORM_SETTINGS_QUERY;
 
 /** Project settings pages that read more than the defaults, by the section the workbench opens. */
 export const PROJECT_SETTINGS_QUERY_EXTRAS: Readonly<Record<string, string>> = {
@@ -25,9 +22,6 @@ export const PROJECT_SETTINGS_QUERY_EXTRAS: Readonly<Record<string, string>> = {
   // kit: install skill owner role name a linked catalog item.
   kit: "install skill owner role",
 };
-
-/** The fragments settings pages read today, by section; any other fragment is dropped. */
-export const SETTINGS_ADDRESS_HASHES: Readonly<Record<string, string>> = PLATFORM_SETTINGS_HASHES;
 
 /** The projects page reads the picked project's id from the fragment (`#<project_id>`); it is a field, not one more fragment name. */
 export const PROJECT_ID_HASH_SECTION = "projects";

@@ -7,6 +7,7 @@ import { completeContentPackagePayload } from "./content-package.js";
 import { refuseDeclarations } from "./declaration-problems.js";
 import { packagePathProblem, translatedBodyLocale } from "./skill-declarations.js";
 import { frontmatterWritesAppliesTo, skillDeclarationFromFrontmatter } from "./skill-frontmatter.js";
+import { compareCodeUnits } from "./json-value.js";
 
 // A Skills folder made into a content package (specs/skill-packs/contract-design.md §3, §4.1, §6): what CLI `pack` packs for a Skill pack
 // from the author's folder and what the Host's Skills import packs from a local Agent's Skills folder, so both make the same package.
@@ -48,7 +49,7 @@ export function skillFromFolder(files: ReadonlyMap<string, Uint8Array>, options:
   try { markdown = new TextDecoder("utf-8", { fatal: true }).decode(body); } catch { return refuseDeclarations([{ path: CONTENT_PACKAGE_FILES.body, reason: "不是 UTF-8 文字" }]); }
   const problems: PluginDeclarationProblem[] = [], resources: Array<{ path: string; role: SkillResourceRole; bytes: Uint8Array }> = [];
   const translations: Array<{ locale: string; path: string; bytes: Uint8Array }> = [];
-  for (const [path, bytes] of [...files].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) {
+  for (const [path, bytes] of [...files].sort(([a], [b]) => compareCodeUnits(a, b))) {
     if (path === CONTENT_PACKAGE_FILES.body) continue;
     const locale = path.includes("/") ? null : translatedBodyLocale(path);
     if (locale) { translations.push({ locale, path, bytes }); continue; }

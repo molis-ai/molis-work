@@ -49,7 +49,7 @@ export const gitManifest: PluginManifest = {
     { permission: "review:git-operation", reason: "发起提交、分支、推送、合并、拉取与解决冲突的操作审阅，经你明确批准后才执行", reason_text: { key: "git.permission.review-git-operation.reason" } },
     // A writer's worktree and bringing a child's result back, for a plugin that runs rounds (Coding), moved here with the Host's service (109-2).
     { permission: "review:git-worktree", reason: "发起创建独立工作树的审查，经你批准后才创建目录", reason_text: { key: "git.permission.review-git-worktree.reason" } },
-    { permission: "review:git-integration", reason: "发起把子任务的文件改动应用回主工作区的审查，经你批准后才写入", reason_text: { key: "git.permission.review-git-integration.reason" } },
+    { permission: "review:git-integration", reason: "发起把子任务或在独立工作树里运行的会话的文件改动应用回主工作区的审查，经你批准后才写入", reason_text: { key: "git.permission.review-git-integration.reason" } },
     // The platform's restricted executor: Git runs git and gh only through it, never a process of its own (S-git-plugin-command-scope).
     { permission: "vcs:run", reason: "经平台的受限通道运行 git 与 gh：读取仓库，或执行你批准过的操作", reason_text: { key: "git.permission.vcs-run.reason" } },
   ],

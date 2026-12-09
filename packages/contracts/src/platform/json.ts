@@ -19,3 +19,15 @@ export interface JsonSchema {
   minimum?: number;
   maximum?: number;
 }
+
+/** Matches a non-null object that is not an array. Prototype and own keys are not restricted. Contracts own it so their own
+ * readers and every package above them use one copy; the SDK re-exports it. */
+export function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+/** Raw UTF-16 code unit order, the same on every host whatever its language. Anything that ends up in a digest, a
+ * signature or a stored comparison sorts with this; `localeCompare` is only for what a person reads. The SDK re-exports it. */
+export function compareCodeUnits(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}

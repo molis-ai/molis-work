@@ -1,4 +1,5 @@
 import { defineErrorCodes } from "../platform/action-errors.js";
+import { isRecord } from "../platform/json.js";
 import type { ContractDescriptor } from "../platform/package.js";
 import type { ActionDefinition, ActionMetadata } from "../platform/actions.js";
 
@@ -55,10 +56,6 @@ export const workspaceArtifactsContract = {
   maturity: "partial",
   ssot: "docs/SSOT-MATRIX.md",
 } as const satisfies ContractDescriptor;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 export const workspaceArtifactErrors = /* @__PURE__ */ defineErrorCodes("work.workspace", {
   invalid_ref: "invalid",
@@ -511,8 +508,6 @@ export interface CodingFileChange {
   kind: CodingFileChangeKind;
   added_lines: number;
   removed_lines: number;
-  /** Always empty: `review` carries both ends of the file. */
-  diff: string;
   /**
    * Original immutable review text. Multiple edits to one path stay separate. A file a subtask brought back is the approved and
    * confirmed integration of its result: its texts are that file's before and after there; a `deleted` file's `after_text` is empty.
@@ -555,7 +550,7 @@ export function parseCodingChangeSet(value: unknown): CodingChangeSet {
   const files = value.files.map((file): CodingFileChange => {
     if (!isRecord(file) || typeof file.path !== "string" || !["added", "modified", "deleted"].includes(String(file.kind))
       || !Number.isSafeInteger(file.added_lines) || Number(file.added_lines) < 0
-      || !Number.isSafeInteger(file.removed_lines) || Number(file.removed_lines) < 0 || typeof file.diff !== "string") throw new Error("固定文件变更格式无效");
+      || !Number.isSafeInteger(file.removed_lines) || Number(file.removed_lines) < 0) throw new Error("固定文件变更格式无效");
     parseFilePath(file.path.split("/"));
     const review = file.review;
     if (!isRecord(review) || typeof review.review_id !== "string" || !review.review_id

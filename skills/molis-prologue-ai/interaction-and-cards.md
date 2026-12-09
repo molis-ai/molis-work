@@ -5,7 +5,7 @@
 When the AI needs clarification, a confirmation, or an object from the person, use the four shared platform paths ([`specs/ai-interaction-experience/spec.md`](../../specs/ai-interaction-experience/spec.md)). Never list numbered options in prose for the user to type back, never render a bespoke card, and never keep a shadow copy of waits: waits belong to the Runtime, cards to the Host, and validation rules to the Plugin SDK. All card copy (`why`, `note`, action card titles, refusal explanations) follows [`molis-plugin-dev/text-and-appearance.md`](../molis-plugin-dev/text-and-appearance.md) — plain everyday wording with zero internal field names, error enums, or AI jargon.
 
 1. **Mid-round Agent questions (`ask-user`)**:
-   - Include `ask-user` in the role's `host_tools`. Supported types come from `hostQuestionTypes()` (choice, text, number, date, date-time, object reference) and can mix in one card.
+   - Include `ask-user` in the role's `host_tools`. Supported types come from `QUESTION_CARD_TYPES` (choice, text, number, date, date-time, object reference) and can mix in one card.
    - The run pauses at `awaiting_input` (with **no artificial deadline** — keep the request open for the person). Host renders pending questions as one card via `agentQuestionHtml` (`apps/local-host/src/agent-question-card.ts`), client extracts answers via SDK `questionAnswer`, and the run's control action submits them.
    - Runtime validates every question: invalid fields return `agent.answer_invalid` and render inline lines via `questionErrors` (with bounds and units) while keeping the question open without waking the model; once fixed, the original run resumes.
 2. **Object references**:

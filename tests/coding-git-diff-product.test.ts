@@ -16,7 +16,7 @@ import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 test("S6 Coding writes the actual workspace through the installed SDK, Git stages only its approved revision, and Diff reads the same fixed bytes", { timeout: 60_000 }, async t => {
   const before = "Original tracked line\n", after = "SDK authored line 🌲\nKeep this exact final line\n";
   const f = await codingProductHost(t, (_request, turn) => turn === 1 ? codingToolResponse("read", { path: "note" })
-    : turn === 2 ? codingToolResponse("write", { path: "note", text: after }) : cogniaModelResponse("The reviewed edit is complete."));
+    : turn === 2 ? codingToolResponse("write", { path: "note", text: after }) : cogniaModelResponse("The reviewed edit is complete."), { plugins: ["coding", "diff"] });
   const git = async (...args: string[]) => (await promisify(execFile)("git", ["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", ...args], {
     cwd: f.directory, env: { ...process.env, GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined },
   })).stdout;

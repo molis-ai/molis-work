@@ -1,9 +1,10 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import type { WorkspaceFileQuery, WorkspaceFileResult } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AutomationGap, AutomationPreferenceInput, AutomationReport, AutomationReportSaveResult } from "@molis-ai/molis-work-contracts/services/automation-recommender";
+import type { AutomationCategory, AutomationEvidence, AutomationGap, AutomationPreferenceInput, AutomationReport, AutomationReportSaveResult } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { scanProjectAutomation, type ScanDirectory, type ScanServiceHints } from "./scan.js";
-import { matchProjectAutomation, type AutomationCandidate } from "./match.js";
+import { matchProjectAutomation, openCandidates, type AutomationCandidate } from "./match.js";
+import { fitKey, modelAutomationFit, type AutomationFit, type AutomationFitPort } from "./fit.js";
 import { changeAutomationPreference, readAutomationPreferences } from "./preferences.js";
 import { reportDocument } from "./report-document.js";
 
@@ -11,12 +12,17 @@ export { AUTOMATION_PREFERENCES_FILE, AUTOMATION_PREFERENCES_PATH, forgetAutomat
 export { AUTOMATION_OFFERS_FILE, AUTOMATION_OFFERS_PATH, changeOfferRecord, forgetAutomationOffers, offersQuiet, readOfferRecord, setOffersQuiet, type Adoption, type AdoptedSkill, type OfferRecord, type OfferedItem } from "./offers.js";
 export type { AutomationCandidate } from "./match.js";
 export type { ScanServiceHints } from "./scan.js";
+export { modelAutomationFit, type AutomationFit, type AutomationFitPort } from "./fit.js";
 
 type Project = { readonly actor: string; readonly project: string; readonly incarnation: string };
 type Control = { beforeEffect(): void | Promise<void>; assertCurrent(): void };
 export interface AutomationScanPorts {
   readonly directories: readonly ScanDirectory[];
   readonly locale?: string;
+  /** The request's cancel: it ends the wait for the text model's verdicts. */
+  readonly signal?: AbortSignal;
+  /** A look the person did not ask for (the Assistant's periodic look): a candidate whose last ask got no verdict is not asked again. */
+  readonly background?: boolean;
   read(query: WorkspaceFileQuery): Promise<WorkspaceFileResult>;
   /** What can be suggested, and the services' declared project hints the scan looks for. */
   candidates(): Promise<{ rows: readonly AutomationCandidate[]; gaps: readonly AutomationGap[]; hints?: readonly ScanServiceHints[]; assertCurrent(): void }>;
@@ -31,12 +37,18 @@ type SavedReport = {
 
 /** Reports held in memory for their save token; past this many the oldest goes (a restart forgets them all). There is no time limit. */
 const MAX_REPORTS = 64;
+/** Verdicts kept in memory, so a project looked at again is not asked about again (a restart asks once more); past this many the oldest goes. */
+const MAX_FITS = 4096;
 const notHeld = () => new ActionError("actions.conflict", "这份建议已不在，请在原项目重新查看");
 const subjectKey = ({ actor, project, incarnation }: Project) => JSON.stringify([actor, project, incarnation]);
 
 export class AutomationRecommender {
   readonly #reports = new Map<string, SavedReport>();
-  constructor(private readonly home: string) {}
+  readonly #fits = new Map<string, AutomationFit>();
+  /** Candidates (by the same key) whose last ask got no verdict; only a look the person asked for asks again. */
+  readonly #unanswered = new Set<string>();
+  /** The judge of whether a skill or role fits a project: the Home's text model, or null when none is set up (tests give their own). */
+  constructor(private readonly home: string, private readonly fit: () => AutomationFitPort | null = () => modelAutomationFit(home)) {}
 
   async scan(subject: Project, ports: AutomationScanPorts, control: Control): Promise<AutomationReport> {
     const assertCurrent = () => { requireSynchronous(control.assertCurrent()); requireSynchronous(ports.assertCurrent()); };
@@ -47,7 +59,9 @@ export class AutomationRecommender {
     let preferences: AutomationReport["preferences"];
     try { preferences = readAutomationPreferences(this.home, subject); }
     catch { preferences = null; gaps.push({ code: "preferences-unavailable" }); }
-    const complete = matchProjectAutomation(files.evidence, directory.rows, gaps, files.existing);
+    const open = openCandidates(directory.rows, gaps, files.existing);
+    const fits = await this.#judge(open, files.evidence, gaps, { signal: ports.signal, background: ports.background === true }, assertCurrent);
+    const complete = matchProjectAutomation(files.evidence, open, fits);
     const filtered = new Set(preferences?.choices.map(item => item.id));
     const groups = complete.map(group => ({ ...group, suggestions: group.suggestions.filter(item => !filtered.has(item.id)) }));
     const save_token = randomUUID();
@@ -77,6 +91,58 @@ export class AutomationRecommender {
     };
     assertCurrent();
     return create(held.input, { beforeEffect: control.beforeEffect, assertCurrent });
+  }
+
+  /**
+   * The text model's verdict on each open skill and role for this project's evidence, from memory when the same candidate (its words)
+   * was judged against the same evidence with the same instruction and reply language. With no model, or a call that fails, the
+   * candidates not judged before are not suggested and the report says so (`judgment-unavailable`); there is no other way to match them.
+   */
+  async #judge(candidates: readonly AutomationCandidate[], evidence: readonly AutomationEvidence[], gaps: AutomationGap[],
+    { signal, background }: { signal: AbortSignal | undefined; background: boolean }, assertCurrent: () => void): Promise<ReadonlyMap<string, AutomationFit>> {
+    const judged = candidates.filter(candidate => candidate.purpose);
+    const fits = new Map<string, AutomationFit>();
+    if (!judged.length || !evidence.length) return fits;
+    const unjudged = (rows: readonly AutomationCandidate[]) => {
+      for (const category of new Set<AutomationCategory>(rows.map(row => row.category))) {
+        if (!gaps.some(gap => gap.code === "judgment-unavailable" && gap.category === category)) gaps.push({ code: "judgment-unavailable", category });
+      }
+    };
+    const port = this.fit();
+    if (!port) { unjudged(judged); return fits; }
+    const project = JSON.stringify(evidence.map(entry => [entry.workspace_id, entry.workspace, entry.path, entry.signals]));
+    const wording = port.wording();
+    const memoryKey = (candidate: AutomationCandidate) => createHash("sha256")
+      .update(JSON.stringify([fitKey(candidate), candidate.title, candidate.purpose, project, wording])).digest("hex");
+    const ask: AutomationCandidate[] = [], skipped: AutomationCandidate[] = [];
+    for (const candidate of judged) {
+      const known = this.#fits.get(memoryKey(candidate));
+      if (known) fits.set(fitKey(candidate), known);
+      else if (background && this.#unanswered.has(memoryKey(candidate))) skipped.push(candidate);
+      else ask.push(candidate);
+    }
+    unjudged(skipped);
+    if (!ask.length) return fits;
+    const remember = (key: string) => { if (this.#unanswered.size >= MAX_FITS) this.#unanswered.delete(this.#unanswered.values().next().value!); this.#unanswered.add(key); };
+    let refused: unknown;
+    try {
+      const answered = await port.judge({ candidates: ask, evidence }, { ...signal ? { signal } : {},
+        beforeDispatch: () => { try { assertCurrent(); } catch (error) { refused = error; throw error; } } });
+      for (const candidate of ask) {
+        const verdict = answered.get(fitKey(candidate));
+        if (!verdict) { remember(memoryKey(candidate)); continue; }
+        this.#unanswered.delete(memoryKey(candidate));
+        if (this.#fits.size >= MAX_FITS) this.#fits.delete(this.#fits.keys().next().value!);
+        this.#fits.set(memoryKey(candidate), verdict);
+        fits.set(fitKey(candidate), verdict);
+      }
+    } catch (error) {
+      // The project changing, or the person cancelling, ends the scan; any other failure only leaves these candidates unjudged.
+      if (refused !== undefined || signal?.aborted) throw refused ?? error;
+      for (const candidate of ask) remember(memoryKey(candidate));
+      unjudged(ask);
+    }
+    return fits;
   }
 
   #held(subject: Project, token: string): SavedReport {

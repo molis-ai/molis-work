@@ -8,6 +8,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import { automationRecommendationActions, type AutomationPreferences, type AutomationReport } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import { packageAuthor } from "./fixtures/code-package.js";
 import { attachAutomationWorkspace } from "./fixtures/automation-workspace.js";
+import { automationFitModel } from "./fixtures/automation-fit-model.js";
 import { contentBundle } from "./fixtures/content-package.js";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
 
@@ -117,6 +118,7 @@ test("AUT-01/05: a directory removed during its original read cannot produce or 
 // AUT-02, AUT-03, AUT-04, AUT-05, AUT-06 and AUT-07 are cited individually here; the range is a summary.
 test("AUT-02–07: only actual Skill matches, setting state stays with the Skill owner, and Pages saves once", { timeout: 70_000 }, async t => {
   const fixture = await openTestHome(t);
+  const model = await automationFitModel(t, fixture);
   const project = await fixture.createProject("Recommendations with a signed Skill", ["pages"]);
   const other = await fixture.createProject("Separate project", ["pages"]);
   const base = `/projects/${project.project_id}`;
@@ -135,6 +137,12 @@ test("AUT-02–07: only actual Skill matches, setting state stays with the Skill
   assert.equal(suggestion.next.kind, "skill");
   assert.ok(suggestion.evidence.some(row => row.path === "package.json"));
   assert.ok(suggestion.effect && suggestion.requirements.length && suggestion.risk);
+  // The match is the text model's verdict on the skill's own words and the project's evidence; no file content goes with it.
+  assert.equal(model.asked.length, 1);
+  const asked = model.asked[0]!.candidates.map(row => row.name);
+  assert.ok(asked.includes("review-tests") && !asked.includes("coverage-tests"), "a Skill already named in the project is not asked about");
+  assert.ok(model.asked[0]!.project_evidence.some(entry => entry.path === "package.json"));
+  assert.doesNotMatch(JSON.stringify(model.asked), /local fixture/u);
   assert.equal(first.preferences?.revision, "absent");
   const save = (at: TestProject) => fixture.web.post<{ document_id: string; open: { surface: string; id: string; title: string } }>(pathFor(at) + "/save", { save_token: first.save_token });
   await assert.rejects(save(other), { status: 409, code: "actions.conflict" });
@@ -158,6 +166,7 @@ test("AUT-02–07: only actual Skill matches, setting state stays with the Skill
   assert.equal((await scan(fixture, other)).preferences?.choices.length, 0);
   await set("show");
   assert.equal((await scan(fixture, project)).groups.find(group => group.category === "skills")?.suggestions[0]?.id, suggestion.id);
+  assert.equal(model.asked.length, 1, "looking again at the same project does not ask the model again");
   const raw = await readFile(preferencesPath(fixture.home), "utf8");
   assert.doesNotMatch(raw, /package.json|markdown|request_id/);
   await writeFile(preferencesPath(fixture.home), "{broken");

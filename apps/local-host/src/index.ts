@@ -522,6 +522,6 @@ export {
 export {
   AUTOMATION_OFFERS_FILE, AUTOMATION_OFFERS_PATH, AUTOMATION_PREFERENCES_FILE, AUTOMATION_PREFERENCES_PATH,
   AutomationRecommender, changeOfferRecord, forgetAutomationOffers, forgetAutomationPreferences, hideAutomationSuggestions,
-  offersQuiet, readOfferRecord, setOffersQuiet,
-  type AdoptedSkill, type Adoption, type AutomationCandidate, type AutomationScanPorts, type OfferRecord, type OfferedItem, type ScanServiceHints,
+  modelAutomationFit, offersQuiet, readOfferRecord, setOffersQuiet,
+  type AdoptedSkill, type Adoption, type AutomationCandidate, type AutomationFit, type AutomationFitPort, type AutomationScanPorts, type OfferRecord, type OfferedItem, type ScanServiceHints,
 } from "./automation-recommender/index.js";

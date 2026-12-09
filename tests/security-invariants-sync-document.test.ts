@@ -39,7 +39,7 @@ test('PCSYNC-05/15 document commits journal additions/deletions atomically and A
   const f = fixture(); f.edit('__proto__', 'first'); const frozen = f.doc.replica.next()!;
   f.edit('__proto__', 'second'); assert.deepEqual(f.open().replica.next(), frozen);
   assert.throws(() => f.doc.replica.receive({ ...frozen, value: 'forged receipt', revision: 1 }), { code: 'plugin.sync_invalid' });
-  assert.throws(() => f.doc.replica.acknowledge(frozen.key, 'wrong operation', 1));
+  assert.throws(() => f.doc.replica.acknowledge(frozen.key, 'wrong operation', 1), { code: "plugin.sync_invalid" });
   f.doc.replica.acknowledge(frozen.key, frozen.operationId, 1);
   assert.equal(f.doc.replica.cursor(), 0); assert.equal(f.doc.replica.counts().pending, 1);
   const second = f.doc.replica.next()!; assert.equal(second.value, 'second'); assert.equal(second.base, 1);
@@ -54,12 +54,12 @@ test('PCSYNC-14/15/16 document conflicts preserve both bodies, validate CAS choi
   const f = fixture(); f.edit('item', 'local'); const operation = f.doc.replica.next()!;
   f.doc.replica.receive({ ...operation, operationId: 'other:1', value: 'remote', revision: 2 });
   assert.equal(f.doc.replica.inspectConflict!('item')!.local, 'local');
-  assert.throws(() => f.doc.replica.resolve('item', 'remote', 1));
+  assert.throws(() => f.doc.replica.resolve('item', 'remote', 1), { code: "plugin.sync_conflict" });
   f.doc.replica.resolve('item', 'remote', 2); assert.equal(f.doc.read().items[0]!.body, 'remote'); assert.equal(f.doc.replica.next(), null);
   const history = f.doc.replica.recoveries!()[0]!;
   assert.equal(f.doc.replica.inspectRecovery!(history.id)!.local, 'local');
   f.doc.replica.restoreRecovery!(history.id, 'local', 2); assert.equal(f.doc.read().items[0]!.body, 'local');
-  assert.throws(() => f.doc.replica.restoreRecovery!(history.id, 'remote', 2));
+  assert.throws(() => f.doc.replica.restoreRecovery!(history.id, 'remote', 2), { code: "plugin.sync_conflict" });
   assert.ok(f.doc.replica.next());
   const other = fixture(); other.doc.replica.receive({ operationId: 'remote:1', key: 'item', base: 0, revision: 1, value: 'first' });
   other.doc.replica.receive({ operationId: 'remote:2', key: 'item', base: 1, revision: 2, value: { invalid: true } });
@@ -164,8 +164,8 @@ test('local document deletion retains an unfrozen original atomically and can un
  const f=fixture();f.edit('unuploaded','unique original');f.edit('unuploaded',null);
  assert.equal(f.doc.read().items.length,0);const saved=f.doc.replica.recoveries!()[0]!;assert.equal(saved.choice,'local_delete');assert.equal(saved.revision,0);assert.equal(f.doc.replica.inspectRecovery!(saved.id)!.local,'unique original');
  f.doc.replica.restoreRecovery!(saved.id,'local',0);assert.equal(f.doc.read().items[0]!.body,'unique original');assert.equal(f.doc.replica.cursor(),0);assert.equal(f.doc.replica.next()!.base,0);
- const stale=fixture();stale.edit('one','original');stale.edit('one',null);const prior=stale.doc.replica.recoveries!()[0]!;stale.edit('one','later edit');assert.throws(()=>stale.doc.replica.restoreRecovery!(prior.id,'local',0));assert.equal(stale.doc.read().items[0]!.body,'later edit');
- const missing=fixture();missing.edit('one','irreplaceable');missing.unavailable(true);const before=missing.raw();assert.throws(()=>missing.edit('one',null));assert.equal(missing.raw(),before,'failure to freeze unique bytes must roll back deletion');
+ const stale=fixture();stale.edit('one','original');stale.edit('one',null);const prior=stale.doc.replica.recoveries!()[0]!;stale.edit('one','later edit');assert.throws(()=>stale.doc.replica.restoreRecovery!(prior.id,'local',0), { code: "plugin.sync_conflict" });assert.equal(stale.doc.read().items[0]!.body,'later edit');
+ const missing=fixture();missing.edit('one','irreplaceable');missing.unavailable(true);const before=missing.raw();assert.throws(()=>missing.edit('one',null), { code: "plugin.sync_unavailable" });assert.equal(missing.raw(),before,'failure to freeze unique bytes must roll back deletion');
 });
 
 test('an SDK document at any version but the current one is refused without rewriting its original bytes',()=>{

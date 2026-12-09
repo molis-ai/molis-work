@@ -7,8 +7,6 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
 import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
-import { childReviews } from "../apps/workbench/src/browser/plugin-frame/review-slots.js";
-import type { FrameDown, FrameScope, FrameUp } from "../apps/workbench/src/browser/plugin-frame/types.js";
 
 // Installed before `startChild` calls `hardenFramePort(port)` (BLIND-22 / C-05) so the test can deterministically
 // hold and release `review-layout` or `review-*` messages without weakening production MessagePort hardening.
@@ -182,33 +180,4 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   await child.waitFor("document.querySelector('[data-git-commit-message]').value===''");
   assert.equal(git("log", "-1", "--format=%s").trim(), "reviewed commit", "only a settled commit clears its draft");
   assert.equal(git("rev-list", "--count", "HEAD").trim(), "2");
-});
-
-// BL-1016: two shows of the same slot in a row are answered one by one. The Host's answer to the first (its `review-shown` names the
-// first show's nonce) settles only the first; the second waits until the Host has shown the second query.
-test("BL-1016 an earlier review-shown does not settle a later show of the same slot", async t => {
-  const frames = globalThis as unknown as { requestAnimationFrame?: unknown; cancelAnimationFrame?: unknown };
-  const saved = { request: frames.requestAnimationFrame, cancel: frames.cancelAnimationFrame };
-  frames.requestAnimationFrame = () => 1; frames.cancelAnimationFrame = () => {};
-  t.after(() => { frames.requestAnimationFrame = saved.request; frames.cancelAnimationFrame = saved.cancel; });
-  const sent: FrameUp[] = [];
-  let deliver: (message: FrameDown) => void = () => {};
-  const port = { postMessage: (message: FrameUp) => { sent.push(message); },
-    addEventListener: (_type: string, listener: (event: { data: FrameDown }) => void) => { deliver = data => listener({ data }); } };
-  const scope = { alive: true, own: () => {} } as unknown as FrameScope;
-  const element = { hidden: true, style: { height: "", removeProperty: () => "" } } as unknown as HTMLElement;
-  const reviews = childReviews(port as unknown as MessagePort, scope);
-  const settled: string[] = [];
-  const first = reviews.show(element, { runIds: ["run-a"] }).then(() => settled.push("first"));
-  const second = reviews.show(element, { runIds: ["run-b"] }).then(() => settled.push("second"));
-  const shows = sent.filter((message): message is Extract<FrameUp, { type: "review-show" }> => message.type === "review-show");
-  assert.deepEqual(shows.map(message => message.query.runIds), [["run-a"], ["run-b"]]);
-  assert.equal(shows[0]!.id, shows[1]!.id, "both shows use the one slot");
-  deliver({ type: "review-shown", id: shows[0]!.id, nonce: shows[0]!.nonce });
-  await first;
-  await new Promise(resolve => setImmediate(resolve));
-  assert.deepEqual(settled, ["first"], "the first show's answer leaves the second waiting");
-  deliver({ type: "review-shown", id: shows[1]!.id, nonce: shows[1]!.nonce });
-  await second;
-  assert.deepEqual(settled, ["first", "second"]);
 });

@@ -161,7 +161,7 @@ def assign_nodes(batches, reviewed_rows, groups, special_items):
             u = f'{b}.{i}'
             if u in nodes:
                 u = f'{b}.item-{i}'
-            nodes[u] = dict(b=b, members=[i], name=item['t'], lane='main', legacy=[], ext='')
+            nodes[u] = dict(b=b, members=[i], name=item['t'], lane=None, legacy=[], ext='')
     return nodes
 
 

@@ -1,4 +1,3 @@
-import { MEMORY_CONFIRMATION_SCRIPT } from "./memory-confirmation.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { renderMemoryPreferences } from "./settings-memory-preferences.js";
 import { escapeHtml, t as uiText, renderListToolbar, renderSettingRow, renderSettingsSection } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -122,7 +121,6 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
       if (chosen) return;
       (shown(trigger) || shown(fallback) || $("[data-memory-add]"))?.focus({ preventScroll: true });
     };
-    const ask = (${MEMORY_CONFIRMATION_SCRIPT})(root, el, readText, focusBack);
     const allowUndo = () => Promise.resolve(true);
     // From the personal page a memory moves into a project the person picks; that project's own route decides and checks it.
     const projectChoices = (() => { try { return JSON.parse(root.dataset.memoryProjects || "[]"); } catch { return []; } })();
@@ -514,7 +512,7 @@ export const MEMORY_SETTINGS_CLIENT_SCRIPT = String.raw`
     }
 
     const { textEditor, classificationText, expiryText, renewalEditor, itemEditor, historyPanel } = (${MEMORY_EDITORS_CLIENT_SCRIPT})({
-      L, el, button, paint, run, ask, fail, api, mutation, day, actorText, appliesText, CLASS, sceneText, pluginScenes, KIND, FORMAL_KIND, sessionMode, params,
+      L, el, button, paint, run, fail, api, mutation, day, actorText, appliesText, CLASS, sceneText, pluginScenes, KIND, FORMAL_KIND, sessionMode, params,
       scope: () => scope, busy: () => busy, reader: () => reader, removing: () => removing });
 
     const BATCH_STATES = { completed: "workbench.settings-memory.done", "already-absent": "workbench.settings-memory.removed", conflict: "workbench.settings-memory.version-conflicts", "not-executed": "workbench.settings-memory.not-run-yet", unknown: "workbench.settings-memory.outcome-unknown" };

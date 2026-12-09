@@ -1,4 +1,4 @@
-use crate::native_language::tr;
+use crate::native_language::{text, words};
 use base64::Engine;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -98,59 +98,19 @@ pub async fn platform_read_selected_file(path: String) -> Result<SelectedFile, S
     .await
     .map_err(|error| {
         eprintln!("platform_read_selected_file join error: {error}");
-        tr(
-            "读取所选文件没能完成，请再试一次。",
-            "Couldn’t finish reading the selected file. Please try again.",
-            "選択したファイルの読み込みを完了できませんでした。もう一度お試しください。",
-        )
-        .to_string()
+        text(words::FILES_COULDNT_FINISH_READING_SELECTED_FILE).to_string()
     })?
 }
 
 fn read_selected_with(path: &Path, home: &Path, now: Instant) -> Result<SelectedFile, String> {
-    let invalid_path = || {
-        tr(
-            "所选文件路径无效。",
-            "The selected file path isn’t valid.",
-            "選択したファイルのパスが無効です。",
-        )
-        .to_string()
-    };
-    let not_allowed = || {
-        tr(
-            "所选文件未通过安全核验，已拒绝读取。",
-            "The selected file didn’t pass security checks and was blocked.",
-            "選択したファイルはセキュリティ確認を通過しなかったため読み込めませんでした。",
-        )
-        .to_string()
-    };
-    let not_regular = || {
-        tr(
-            "只能读取普通文件。",
-            "Only regular files can be read.",
-            "通常のファイルのみ読み込めます。",
-        )
-        .to_string()
-    };
+    let invalid_path = || text(words::FILES_SELECTED_FILE_PATH_ISNT_VALID).to_string();
+    let not_allowed = || text(words::FILES_SELECTED_FILE_DIDNT_PASS_SECURITY).to_string();
+    let not_regular = || text(words::FILES_ONLY_REGULAR_FILES_CAN_READ).to_string();
     if !path.is_absolute() || path.to_string_lossy().contains('\0') {
         return Err(invalid_path());
     }
-    let read_err = || {
-        tr(
-            "读不了所选文件，请检查文件是否还在以及访问权限。",
-            "Couldn’t read the selected file. Check that it still exists and is readable.",
-            "選択したファイルを読み込めませんでした。ファイルの存在とアクセス権を確認してください。",
-        )
-        .to_string()
-    };
-    let too_large = || {
-        tr(
-            "请选择不超过 32 MB 的单个文件。",
-            "Choose a file up to 32 MB.",
-            "32 MB 以下のファイルを選択してください。",
-        )
-        .to_string()
-    };
+    let read_err = || text(words::FILES_COULDNT_READ_SELECTED_FILE_CHECK).to_string();
+    let too_large = || text(words::FILES_CHOOSE_FILE_UP_32_MB).to_string();
     let link_meta = std::fs::symlink_metadata(path).map_err(|error| {
         eprintln!("selected_file metadata error: {error}");
         read_err()
@@ -199,13 +159,7 @@ fn read_selected_with(path: &Path, home: &Path, now: Instant) -> Result<Selected
     Ok(SelectedFile {
         name: real
             .file_name()
-            .ok_or_else(|| {
-                tr(
-                    "所选文件缺少文件名。",
-                    "The selected file doesn’t have a valid name.",
-                    "選択したファイルに有効なファイル名がありません。",
-                )
-            })?
+            .ok_or_else(|| text(words::FILES_SELECTED_FILE_DOESNT_HAVE_VALID))?
             .to_string_lossy()
             .into_owned(),
         bytes_base64: base64::engine::general_purpose::STANDARD.encode(bytes),

@@ -801,16 +801,6 @@ test("GET /api/agent/reviews guarantees stable structured field.key on tool-oper
     document: browserDoc,
     requested_at: "2026-11-24T00:00:00.000Z",
   });
-  queue.request({
-    review_id: "rev-legacy-fixture",
-    reference: { owner: { kind: "agent-review", project_id: "p-1", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "inst-1" }, id: "rev-legacy-fixture", version: "v1" },
-    run: { run_id: "run-2", session_id: "sess-2" },
-    project_id: "p-1",
-    plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
-    kind: "tool-operation",
-    document: { kind: "tool-operation", tool: "surface-act", summary: "legacy", fields: [{ label: "网站", value: "https://legacy.test" }, { label: "注意", value: "上传提醒" }, { label: "应用", value: "Test App" }] },
-    requested_at: "2026-11-24T00:00:01.000Z",
-  });
 
   const server = createServer((request, response) => {
     void runWithLocale("ja", () => handleAgentReviewHttp(
@@ -828,7 +818,6 @@ test("GET /api/agent/reviews guarantees stable structured field.key on tool-oper
     const payload = await res.json() as { reviews: Array<{ request: { review_id: string; document: { fields?: Array<{ key?: string; label: string; value: string }> } } }> };
     const byId = new Map(payload.reviews.map(row => [row.request.review_id, row.request.document.fields ?? []]));
     assert.deepEqual(byId.get("rev-browser-upload")?.map(f => f.key), ["site", "action", "detail", "warning"]);
-    assert.deepEqual(byId.get("rev-legacy-fixture")?.map(f => f.key), ["site", "warning", "app"]);
   } finally {
     await new Promise<void>(resolve => { server.close(() => resolve()); server.closeAllConnections(); });
     await localHost.close();

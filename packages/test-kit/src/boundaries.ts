@@ -31,6 +31,7 @@ export type BoundaryViolationCode =
   | "plugin-private-ui-dependency"
   | "plugin-upward-dependency"
   | "production-test-kit-dependency"
+  | "prologue-sdk-outside-agent-host"
   | "public-sdk-private-dependency"
   | "relative-cross-owner"
   | "undeclared-workspace-dependency";
@@ -52,6 +53,8 @@ export interface BoundaryViolation {
 
 const CONTRACTS_PACKAGE_NAME = "@molis-ai/molis-work-contracts";
 const PLUGIN_SDK_PACKAGE_NAME = "@molis-ai/molis-work-plugin-sdk";
+const PROLOGUE_SDK_PACKAGE_NAME = "@prologue/sdk";
+const PROLOGUE_SDK_SOLE_CONSUMER_PATH = "horizontal/agent-host";
 
 /**
  * The private UI packages. A Plugin draws with the public parts of the Plugin SDK (`/ui`, `/browser`, `/page-globals`), the
@@ -279,6 +282,19 @@ export function evaluateImportBoundary(observation: ImportObservation): readonly
         "app-direct-database",
         observation,
         `${importer.name} is an App composition boundary and must not import database implementation ${specifier}`,
+      ),
+    );
+  }
+
+  if (
+    (specifier === PROLOGUE_SDK_PACKAGE_NAME || specifier.startsWith(`${PROLOGUE_SDK_PACKAGE_NAME}/`))
+    && importer.path !== PROLOGUE_SDK_SOLE_CONSUMER_PATH
+  ) {
+    violations.push(
+      violation(
+        "prologue-sdk-outside-agent-host",
+        observation,
+        `${importer.name} must not import ${specifier}; ${PROLOGUE_SDK_SOLE_CONSUMER_PATH} is the sole @prologue/sdk consumer`,
       ),
     );
   }

@@ -111,7 +111,7 @@
 | git `read-tree` | 写 | `--empty`，只在带 `scratch_index` 时允许 |
 | git `update-index` | 写 | 只在带 `scratch_index` 时允许。`-q --unmerged --ignore-missing --ignore-submodules --refresh`（0），或 `-z --index-info`，规则见下方 |
 | git `merge-file` | 读 | `-p`（0，必须带）、`--diff3`（0）、`-L`（1，空格，值不以 `-` 开头），可出现三次；文件只认 `scratch()` 里的路径 |
-| git `commit` | 写 | `-F`（1，空格，只认 `-`，即从 stdin 读提交说明） |
+| git `commit` | 写 | `-F`（1，空格，只认 `-`，即从 stdin 读提交说明）；可加 `--cleanup=verbatim`（只认这一个模式，`=` 形式），提交说明照本人原文保存（决定 90） |
 | git `switch` | 写 | `--create=<合法分支名>`（只用 `=` 形式，名字按 refname 规则校验、不许以 `-` 开头）；或 `--end-of-options <合法分支名>`（切到已有分支）。不许 `-c`/`-C` 短写 |
 | git `branch` | 写 | 不开放（`-c` 在 `branch` 里是复制分支；本批搬家后没有调用方需要） |
 | git `merge` | 写 | `--no-edit`（0）加 `--end-of-options <ref>`；或 `--abort`。`-s`、`-X`、`--strategy*` 拒 |

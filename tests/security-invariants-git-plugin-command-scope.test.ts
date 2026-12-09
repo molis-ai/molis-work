@@ -233,6 +233,17 @@ test("S-git-plugin-command-scope ③ a pull request's title and description atta
   assert.throws(() => plan("--title="), (error: ActionError) => error.code.startsWith("vcs."), "a pull request needs a title");
 });
 
+test("S-git-plugin-command-scope ② decision 90: commit takes --cleanup=verbatim and no other cleanup mode or form", () => {
+  const plan = (...args: string[]) => planVcsRun({ program: "git", args: ["commit", ...args], stdin: "m", hasScratchIndex: false }, "write", new Set(["git"] as const));
+  assert.deepEqual(plan("-F", "-").argv, ["commit", "-F", "-"]);
+  assert.deepEqual(plan("--cleanup=verbatim", "-F", "-").argv, ["commit", "--cleanup=verbatim", "-F", "-"]);
+  assert.deepEqual(plan("-F", "-", "--cleanup=verbatim").argv, ["commit", "-F", "-", "--cleanup=verbatim"]);
+  for (const args of [["--cleanup=strip", "-F", "-"], ["--cleanup=scissors", "-F", "-"], ["--cleanup=whitespace", "-F", "-"], ["--cleanup=default", "-F", "-"],
+    ["--cleanup=", "-F", "-"], ["--cleanup", "verbatim", "-F", "-"], ["--cleanup=verbatim", "--cleanup=verbatim", "-F", "-"], ["--cleanup=verbatim"]]) {
+    assert.throws(() => plan(...args), (error: ActionError) => error.code.startsWith("vcs."), args.join(" "));
+  }
+});
+
 test("S-git-plugin-command-scope ④ directories outside what the call may use are refused: unknown, input for writing, outside the derived area, .., links", async () => {
   const f = await fixture();
   const w = f.writer();
@@ -377,6 +388,13 @@ test("S-git-plugin-command-scope ⑧ S-53 signature placeholders, a plugin's own
   assert.ok(!Object.values(f.requests.at(-1)!.env).includes(INHERITED_HOOKS), "a write does not inherit core.hooksPath either");
   const author = await f.read.run({ program: "git", args: ["log", "-1", "--format=%ae"], directory: dir });
   assert.equal(author.stdout.trim(), "person@example.invalid");
+  // Decision 90: with --cleanup=verbatim the commit keeps the person's message as written, its spaces and blank lines included.
+  await writeFile(path.join(f.out, "verbatim.txt"), "v\n");
+  await git(f.out, "add", "verbatim.txt");
+  const message = "keep the spaces  \n\n\n# and this line\nend  ";
+  const verbatim = await f.writer().run({ program: "git", args: ["commit", "--cleanup=verbatim", "-F", "-"], directory: dir, stdin: message });
+  assert.equal(verbatim.exit_code, 0, verbatim.stderr);
+  assert.ok((await f.read.run({ program: "git", args: ["log", "-1", "--format=%B"], directory: dir })).stdout.startsWith(message));
 });
 
 test("S-git-plugin-command-scope ⑨ S-11 writeReviewedFiles and publishIndex refuse what the review did not name, changed files, links, .git paths and a busy or moved index, leaving disk and index unchanged", async () => {

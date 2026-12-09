@@ -969,7 +969,8 @@
   "GET <missing>/api/board": {
     "status": 404,
     "type": "application/json",
-    "error": "Molis Work 数据库不存在，请先初始化"
+    "code": "actions.missing",
+    "error": "找不到这项内容，可能已被删除或移动。"
   },
   "GET <missing>/ (page)": {
     "status": 404,

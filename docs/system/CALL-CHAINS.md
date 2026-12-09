@@ -112,7 +112,7 @@
 **现状与缺口**
 
 - Coding 的 Agent 轮次、`agent.run.start` 等能力和 Character 冻结在 [Prologue AI 手册](../platform/PROLOGUE-AI.md#agent-rounds-coding-as-the-example) 里有逐步说明，结构与上表第 3 到 7 步相同，只是动作工具来自角色的精确 `action_tools`。
-- 助理的 `remember`（#28）把本人在这项工作里自己打的消息（宿主保存的轮次；定时安排拼出的轮次、助理写给子任务的话、页面自己写的话——浏览器交还的那一句、卡片失效后请助理重新准备的那一句、插件页替本人发出的交办——在写入时标了 `written_by`，不算；之前的构建存下的轮次没有标记，要等维护补）交给写入门，写入门只在要记的内容就是其中某一整条消息的全文时记作「你说过」，记下来的是那条消息本身，不是模型交来的版本（`apps/local-host/src/assistant/assistant-memory-tools.ts`、`horizontal/memory/src/spoken.ts` 的 `theirWords`；只容许 `horizontal/memory/src/text.ts` 的 `fold` 列出的大小写、全角半角、空白、引号样式和最后一个句号的差别，不做 Unicode 归一化）；改写、删减、只取其中一句、拼接都不是，一律作为建议等本人认可，不再读意思。已有的自动记忆只在它自己的正文与本人的某条消息是同样的话时才变成「你说过」；判断“已经记着”也按同样的话，逗号、符号、问号不同的是另一条。「忘掉」是停用，记成助理做的、本人可撤销，彻底删除留给本人；子任务没有记住和忘掉。经 `memory.write` 动作调用的其他 Agent（Coding 会话、插件里的 Agent）宿主没有它和本人的对话，没有可核对的原话，它交来的 `said` 不算消息，所以它写的一律作为建议等本人认可。
+- 助理的 `remember`（#28）把本人在这项工作里自己打的消息（宿主保存的轮次；定时安排拼出的轮次、助理写给子任务的话、页面自己写的话——浏览器交还的那一句、卡片失效后请助理重新准备的那一句、插件页替本人发出的交办——在写入时标了 `written_by`，不算；之前的构建存下的轮次没有标记，要等维护补）交给写入门。调 `remember` 本身就是模型判断本人要求记住（任何说法、任何语言，决定 90，不再用「记住：」开头词表）；写入门只在要记的内容一字不差地出现在其中恰好一条消息里时记作「你说过」，记下来的是那整条消息本身，不是模型交来的版本或其中一段（`apps/local-host/src/assistant/assistant-memory-tools.ts`、`horizontal/memory/src/spoken.ts` 的 `theirMessage`；只容许 `horizontal/memory/src/text.ts` 的 `fold` 列出的大小写、全角半角、空白、引号样式和最后一个句号的差别，不做 Unicode 归一化），所以截掉否定、例外或数字也改不了记下的意思；那条消息里说了「不要记」（`DO_NOT_REMEMBER`，单向否决）则拒绝、不留建议；改写、拼接、找不到或出现在两条意思不同的消息里，一律作为建议等本人认可，不再读意思。提炼建议与自动晋升保留的是模型的措辞，那里用严格的 `theirWords`（内容须是某整条消息的全文）。已有的自动记忆只在它自己的正文与本人的某条消息是同样的话时才变成「你说过」；判断“已经记着”也按同样的话，逗号、符号、问号不同的是另一条。「忘掉」是停用，记成助理做的、本人可撤销，彻底删除留给本人；子任务没有记住和忘掉。经 `memory.write` 动作调用的其他 Agent（Coding 会话、插件里的 Agent）宿主没有它和本人的对话，没有可核对的原话，它交来的 `said` 不算消息，所以它写的一律作为建议等本人认可。
 - 助理和 Agent 每一轮的冻结记录带调用编号（`frozen.call_id`），这一轮的所有工具调用和调用记录里的行同号，所以按编号能把一轮和它走过的每一步对上（W3-01 E）。编号只记在 Molis Work 自己的冻结记录里，Prologue 的运行元数据没有它（决定 2026-10-10）；设置页的诊断还不显示每一轮的编号（W3-01 F）。
 - 助理的实现 `AssistantService`（`apps/local-host/src/assistant/assistant-service.ts`）已就地按包形边界拆开（决定 3：提醒与跟进 W4-05，其余七个协作者 W5-10 批 B，见 `docs/system/HUGE-CLASS-MIGRATION.md` §3），剩搬成独立包。
 
@@ -469,7 +469,7 @@ B9 其余三组的写入已接入动作，见 §10.1.1；插件创作台一组�
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 打开表单 | 设置 › 能力包页（`apps/workbench/src/browser/kit/`）读 `skills.authored.read`、`skills.sources.read`、`skills.cases.list` | 自己的技能 / 别的技能的一份 / 来源的新版 → 表单字段；什么都不写 | 本人 | 读不到如实提示 | 无 |
 | 2 | 改与预览 | 页面本地改字段；`skills.authored.revise`、`skills.trials.run` → `HostCompleteText`（`apps/local-host/src/agent-definitions/skill-workshop.ts`） | 一句话改 → 改后的字段交回表单；一个已知答案 × 入口（助理/插件场景）× 两边（现在生效的或原来的/正在改的）→ 结果与判定；都不保存 | 本人；只调模型、无工具；试用的动作记录来源 `trial` | 无模型 `actions.connection_required`；回答整份交回不截短（不是表单字段的标 `json_invalid`、表单不动）；试用的裁判失败时结果照样交回、判定为 `unknown`，某一格失败或超时只标那一格 `failed`（带错误码）、其他格照常交回；只有取消或撤权不交回（C-09） | 该动作的 `action.call` 标 `trial` |
-| 3 | 已知答案 | `skills.cases.{put,remove}`（`skill-cases.ts`） | 已保存技能的已知答案；新技能的先留在页面，保存后一起记下 | 本人；技能要是这个范围里自己的 | 超过 `SKILL_CASES_MAX` 在写入事务里拒绝 | `skill_cases` |
+| 3 | 已知答案 | `skills.cases.{put,remove}`（`skill-cases.ts`） | 已保存技能的已知答案；新技能的先留在页面，保存后一起记下 | 本人；技能要是这个范围里自己的 | 写入事务核验技能归属与字段有效（无条数上限，决定 87 `A5-1`） | `skill_cases` |
 | 4 | 保存 | `/api/plugin-trust/skills/authored/save` → 安装提供方（`skill-authoring.ts` 的 `saveOwnSkill`） | 字段 → 安装「我的技能」包（只留这一版），立即生效；新技能保存后就在用（本人随时可以关掉）；`lineage` 在安装的同一次提交里记下 | 只给本人；助理/MCP/工作流/插件页面都拒绝 | 字段/重名/场景不可用拒绝；来源记不下整次保存不生效 | 已生成分发包；来源 `skill_lineage` |
 | 5 | 收尾 | 页面调 `skills.settings.set`（`turnOffSource`） | 保存改的一份后关掉原来的（按使用的地方） | 本人；关不掉如实提示 | 关不上不影响保存，页面说清 | `skill_settings` |
 

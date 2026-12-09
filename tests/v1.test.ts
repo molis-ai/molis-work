@@ -444,31 +444,31 @@ test("user relation maintenance keeps direction, reason, history, and idempotenc
 test("Goal Tree create payload rejects retired acceptance_criteria fields before confirmation", () => {
   const { store, coordinator } = fixture();
   createLeaf(coordinator, "criterion-owner");
-  assert.throws(
-    () => coordinator.goalTreeSubmission.submitGoalTreeProposal({
-      project_id: "board-1",
-      actor_id: "runtime-criterion-conflict",
-      submitted_session_id: "session",
-      summary: "当前树创建不能夹带旧验收字段。",
-      items: [currentTreeItem({
-        item_id: "criterion-conflict-item",
-        kind: "goal",
-        payload: {
-          goal_id: "criterion-conflicting-goal",
-          title: "带重复验收条件 ID 的 Goal",
-          outcome: "冲突验收",
-          acceptance_criteria: [{
-            criterion_id: "criterion-owner-criterion",
-            statement: "不能复用",
-            decision_method: "inspection",
-            pass_condition: "唯一",
-          }],
-        },
-      })],
-      idempotency_key: "criterion-conflict-proposal",
-    }),
-    (error: unknown) => error instanceof ActionError && error.code === "goals.goal_tree_proposal.payload_unknown",
-  );
+  // plugins-14: undeclared extra fields (e.g. legacy acceptance_criteria) on Goal Tree proposal payloads are stripped instead of rejecting the whole proposal.
+  const submitted = coordinator.goalTreeSubmission.submitGoalTreeProposal({
+    project_id: "board-1",
+    actor_id: "runtime-criterion-conflict",
+    submitted_session_id: "session",
+    summary: "提案包含未知扩展字段时忽略未声明字段。",
+    items: [currentTreeItem({
+      item_id: "criterion-conflict-item",
+      kind: "goal",
+      payload: {
+        goal_id: "criterion-conflicting-goal",
+        title: "带扩展字段的 Goal",
+        outcome: "正常入库",
+        acceptance_criteria: [{
+          criterion_id: "criterion-owner-criterion",
+          statement: "不能复用",
+          decision_method: "inspection",
+          pass_condition: "唯一",
+        }],
+      },
+    })],
+    idempotency_key: "criterion-conflict-proposal",
+  });
+  assert.equal(submitted.proposal.items.length, 1);
+  assert.equal("acceptance_criteria" in submitted.proposal.items[0]!.payload, false);
   assert.equal(goalsQueryOf(store).getGoal("board-1", "criterion-conflicting-goal"), null);
   store.close();
 });

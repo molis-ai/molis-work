@@ -50,7 +50,7 @@ async function standIn(t: TestContext, hosts: readonly string[]) {
 
 function packageManifest(plugin_id: string, service: Partial<PluginConnectionServiceDeclaration> & { service_id: string }): PluginManifest {
   return {
-    plugin_uuid: plugin_id, version: "1.0.0", name: "Feed package", kind: "integration",
+    plugin_uuid: plugin_id, name: "Feed package", kind: "integration",
     publisher: { publisher_id: "example" },
     entrypoints: [{ deployment: "local", entrypoint: "./plugin.mjs" }],
     permissions: [{ permission: "connections:use", reason: "通过本人选的账号读取来源" }],

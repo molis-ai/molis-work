@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILL_CASES_MAX, SKILLS_PERMISSIONS, skillAuthoringActions, skillCatalogActions, skillPlaceholders, skillWorkshopActions, type SkillAuthoredFields,
+import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILLS_PERMISSIONS, skillAuthoringActions, skillCatalogActions, skillPlaceholders, skillWorkshopActions, type SkillAuthoredFields,
   type SkillFieldsProposal, type SkillAuthoredSaveRequest, type SkillAuthoredSaveResult, type SkillBodyReadResult, type SkillCase, type SkillCatalogEntry, type SkillSourceFields, type SkillTrial } from "@molis-ai/molis-work-contracts/services/skills";
 import { currentObservationSource, readRecords } from "@molis-ai/molis-work-service-observation";
 import { homeSqlitePath, openSqliteConnection } from "@molis-ai/molis-work-storage";
@@ -146,11 +146,11 @@ test("SKP-11 S-skill-authoring saving takes effect at once; the known answers st
     assert.deepEqual([unchanged?.name, (await h.call<{ body: string }>(h.person, skillAuthoringActions.read, { ref: unchanged!.ref })).body], ["周报整理", "# 周报整理\n\n按负责人分组。"]);
     assert.deepEqual((await h.cases(first.skill_id)).map(item => item.case_id), [kept.case_id]);
 
-    // At most SKILL_CASES_MAX known answers, checked where they are written; removing one makes room again.
-    for (let index = 2; index <= SKILL_CASES_MAX; index++) await h.call(h.person, skillWorkshopActions.putCase, { scope: "project", skill_id: first.skill_id, ...KNOWN, title: `第 ${index} 份` });
-    await assert.rejects(h.call(h.person, skillWorkshopActions.putCase, { scope: "project", skill_id: first.skill_id, ...KNOWN, title: "第六份" }), refused("skills.case_invalid", "case_id"));
+    // Decision 87 A5-1 / DOC-02: no business cap on known answers (6+ succeed cleanly); removing one updates the list and invalid fields are still refused.
+    for (let index = 2; index <= 6; index++) await h.call(h.person, skillWorkshopActions.putCase, { scope: "project", skill_id: first.skill_id, ...KNOWN, title: `第 ${index} 份` });
+    assert.equal((await h.cases(first.skill_id)).length, 6, "more than the retired cap of 5 known answers can be stored");
     assert.deepEqual(await h.call(h.person, skillWorkshopActions.removeCase, { scope: "project", skill_id: first.skill_id, case_id: kept.case_id }), { case_id: kept.case_id });
-    assert.equal((await h.cases(first.skill_id)).length, SKILL_CASES_MAX - 1);
+    assert.equal((await h.cases(first.skill_id)).length, 5);
     await assert.rejects(h.call(h.person, skillWorkshopActions.removeCase, { scope: "project", skill_id: first.skill_id, case_id: kept.case_id }), refused("skills.case_invalid", "case_id"));
     await assert.rejects(h.call(h.person, skillWorkshopActions.putCase, { scope: "project", skill_id: first.skill_id, ...KNOWN, expected: "  " }), refused("skills.case_invalid", "expected"));
   } finally { await h.close(); }

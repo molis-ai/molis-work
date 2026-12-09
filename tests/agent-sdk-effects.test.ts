@@ -21,6 +21,7 @@ import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { hostPluginPermits } from "./fixtures/plugin-permits.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /** A call made for the plugin the Host issued `caller` to, with the original call's own fence: what the plugin's SDK presents. */
 const as = (caller: HostPluginCaller, fence: { signal?: AbortSignal; beforeEffect?: () => Promise<void>; current?: () => void } = {}): ActionCallContext =>
@@ -47,8 +48,8 @@ test("I6-02: a real Node questionnaire refusal preserves each problem and the pe
     assert.match(JSON.stringify(body.messages), /45/);
     return cogniaModelResponse("安排已确认。");
   });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "f5311a8f-1df7-4b28-a774-c262f905b89c", appVersion: "1.0.0" },
-    storageRoot: join(home, "sdk"), questionTypes: ["choice", "number"], reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "f5311a8f-1df7-4b28-a774-c262f905b89c", appVersion: "1.0.0" },
+    storageRoot: join(home, "sdk"), questionTypes: ["choice", "number"], reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only",
   });
@@ -123,9 +124,9 @@ test("an SDK effect queued by an invocation cannot lose its guard just because t
 test("plugin start revocation at SDK commit rejects only its invocation; accepted work survives disconnect and restart", { timeout: 30_000 }, async t => {
   const home = await mkdtemp(join(tmpdir(), "agent-sdk-effects-")), appId = "0e2a7941-804c-47a1-9f49-7aa005602ef9", storageRoot = join(home, "runtime");
   const directory = { canonical_path: home, realpath_verified: true };
-  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId, appVersion: "1.0.0" }, storageRoot,
+  const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId, appVersion: "1.0.0" }, storageRoot,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
-  let adapter = await make(); const agentHost = new AgentHost(); agentHost.register(adapter);
+  let adapter = await make(); const agentHost = new AgentHost({ permissions: testPermissionService() }); agentHost.register(adapter);
   const permits = hostPluginPermits(testPluginUuid("com.example.sdk-effects"));
   const local = new LocalHost<{ project_id: string }>({ runtimeFactory: { open: project => ({ project_id: project.project_id }), close: () => {} }, pluginPermits: permits.pluginPermits });
   const finished = Promise.withResolvers<void>(); let originalSession = "";
@@ -190,7 +191,7 @@ test("plugin start revocation at SDK commit rejects only its invocation; accepte
 // W2-18-CODING-EFFECT-03: check both commits of actual SDK Session creation, including rejected half completion.
 for (const phase of ["sdk-session", "owner-index"] as const) test(`new Session revoked at ${phase} leaves no readable unpublished SDK Session or index`, async t => {
   const home = await mkdtemp(join(tmpdir(), "agent-session-effects-")), appId = "2102421e-3192-4db7-971f-42ca5b6ad332";
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId, appVersion: "1.0.0" }, storageRoot: home, modelConfiguration: async () => null });
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId, appVersion: "1.0.0" }, storageRoot: home, modelConfiguration: async () => null });
   const inspector = createNodeHost({ storageRoot: home }), entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(); let current = true;
   t.after(async () => { release.resolve(); await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const pending = adapter.withEffect({ beforeEffect: async () => {
@@ -242,7 +243,7 @@ for (const stage of ["configuration", "credential", "sdk-acceptance"] as const) 
     const home = await mkdtemp(join(tmpdir(), "switch-original-call-")); await writeFile(join(home, "note.txt"), "A real bounded read before finishing.");
     const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>(), network = Promise.withResolvers<void>(), response = Promise.withResolvers<void>();
     const models: string[] = []; let held = false, current = true, credentialReads = 0;
-    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "ff39c6e5-cf16-40e3-8404-bb5dbaea8d06", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
+    const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "ff39c6e5-cf16-40e3-8404-bb5dbaea8d06", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
       modelConfiguration: async selection => {
         const name = selection?.model_id === "denied" ? "C" : selection?.model_id === "peer" ? "B" : "START";
         if (stage === "configuration" && name === "C" && !held) { held = true; entered.resolve(); await release.promise; }
@@ -252,7 +253,7 @@ for (const stage of ["configuration", "credential", "sdk-acceptance"] as const) 
         if (stage === "credential" && ref === "C" && !held) { held = true; entered.resolve(); await release.promise; }
         return "fixture-only";
       } });
-    const host = new AgentHost(); host.register(adapter);
+    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
     const permits = hostPluginPermits(testPluginUuid("com.example.switch-authority"));
     const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} }, pluginPermits: permits.pluginPermits });
     registerAgentHostCapabilities<null>({ register: (definition, handler) => local.registerAction(definition, handler) }, { agentHost: () => host, projectId: () => "project", authority: () => ({ manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [home] }) });
@@ -321,7 +322,7 @@ for (const invalidation of ["plugin-stopped", "character-removed"] as const)
       requests.push({ endpoint: url, model: JSON.parse(init.body).model });
       return cogniaModelResponse("Finished with B, which must not happen.");
     });
-    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "9633f9ae-4f6f-40b1-964c-c2b4f3dcae9c", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
+    const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "9633f9ae-4f6f-40b1-964c-c2b4f3dcae9c", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"),
       modelConfiguration: async selection => selection?.model_id === "peer"
         ? { protocol: "anthropic-compatible", endpoint: peerEndpoint, model: "B", credential_ref: "B" }
         : { protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "START", credential_ref: "START" },
@@ -332,7 +333,7 @@ for (const invalidation of ["plugin-stopped", "character-removed"] as const)
       instructions: "Verify before answering.", host_tools: null, project_id: null, owner_actor_id: "person", saved_at: "2026-10-15T00:00:00Z" };
     const resolveCharacter = () => { if (!characterAvailable) throw new Error("Character removed"); return structuredClone(character); };
     const readCharacter = () => { if (!characterAvailable) throw new Error("Character removed"); return structuredClone(character); };
-    const host = new AgentHost(); host.register(adapter);
+    const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter);
     const permits = hostPluginPermits(testPluginUuid("com.example.switcher"));
     const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} }, pluginPermits: permits.pluginPermits });
     registerAgentHostCapabilities<null>({ register: (definition, handler) => local.registerAction(definition, handler) }, { agentHost: () => host, projectId: () => "project",
@@ -357,13 +358,20 @@ for (const invalidation of ["plugin-stopped", "character-removed"] as const)
     for (;;) { view = await adapter.read(handle.ref); if (["completed", "failed", "stopped", "cancelled"].includes(view.phase)) break;
       assert.ok(Date.now() < deadline, "the round did not end"); await new Promise(resolve => setTimeout(resolve, 10)); }
     assert.deepEqual(requests, [{ endpoint: modelEndpoint, model: "START" }], "the new endpoint received nothing");
-    const reason = invalidation === "plugin-stopped" ? "此插件实例已停止，请重新打开" : "这一轮所用的角色已移出或删除，请另选角色后继续";
-    assert.equal(view.phase, "failed");
-    assert.equal(view.stop_reason, `EFFECT_NOT_AUTHORIZED: The App refused this network dispatch before sending: ${reason}`, "the round says why it ended");
-    // The switch took effect at that call boundary (the SDK's model-switched), and the call it took effect for was refused before
-    // sending: the view shows the switch, no request left over, and usage from the first model only.
-    assert.deepEqual(view.model_switch, { now: "B" });
-    assert.deepEqual(view.usage.tokens, { input: 20, output: 10 }, "only START's call is counted");
+    if (invalidation === "plugin-stopped") {
+      // P1-15 / ai-05 (C-09): stopping the owning plugin immediately cancels the active run via revocationSignal
+      // before the in-flight turn can advance to the switch boundary or dispatch to the new endpoint.
+      assert.equal(view.phase, "cancelled");
+      assert.notEqual(view.model_switch?.now, "B");
+    } else {
+      const reason = "这一轮所用的角色已移出或删除，请另选角色后继续";
+      assert.equal(view.phase, "failed");
+      assert.equal(view.stop_reason, `EFFECT_NOT_AUTHORIZED: The App refused this network dispatch before sending: ${reason}`, "the round says why it ended");
+      // The switch took effect at that call boundary (the SDK's model-switched), and the call it took effect for was refused before
+      // sending: the view shows the switch, no request left over, and usage from the first model only.
+      assert.deepEqual(view.model_switch, { now: "B" });
+      assert.deepEqual(view.usage.tokens, { input: 20, output: 10 }, "only START's call is counted");
+    }
     assert.equal(view.frozen.model_id, "START");
     assert.equal((await adapter.readSession(session)).runs.length, 1, "nothing started another round");
   });

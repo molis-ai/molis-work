@@ -20,6 +20,7 @@ import { MCP_MESSAGE_MAX_BYTES, MCP_PERSON_SUBJECT, callMcpConnectionTool as cal
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, actionReachesAudience, bindActionClient, isIrreversible, type ActionDefinition, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type CallPrincipal, type PermissionRevokedEvent, type PermissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
+import { mcpToolEffect } from "@molis-ai/molis-work-app-local-host";
 import { captureHostLog, stdioMcpLaunch, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { CATALOG_LOCAL_MCP_SERVERS } from "@molis-ai/molis-work-integration-catalog";
 import { createAgentConnectorPorts } from "../apps/local-host/dist/agent-connector-ports.js";
@@ -63,6 +64,7 @@ import { connectorDefinition, connectorText } from "./fixtures/connector-text.js
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 async function body(request: IncomingMessage): Promise<string> {
   const chunks: Buffer[] = [];
@@ -1145,8 +1147,8 @@ test("official MCP OAuth flows through Host into Agent selections, refreshes, an
     assert.equal(connectorAuthorizationStatus(temp, started.authorizationId)?.status, "connected");
     const ports = createAgentConnectorPorts(temp, host.resolveMcpConnectionToken);
     await assert.rejects(ports.resolveMcpConnection(started.connectionId, remote.endpoint + "?other=1"), /完整服务地址/);
-    adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.connector-agent-review", appVersion: "1.0.0" },
-      reviewQueue: new AgentReviewQueue(), storageRoot: join(temp, "runtime"), modelConfiguration: async () => null,
+    adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.connector-agent-review", appVersion: "1.0.0" },
+      reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }), storageRoot: join(temp, "runtime"), modelConfiguration: async () => null,
       resolveMcpConnection: ports.resolveMcpConnection, resolveCredential: ports.resolveMcpCredential, subscribeMcpConnections: ports.subscribeMcpConnections });
     const owner = { project_id: "review", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" };
     const library = adapter.mcpLibrary!;
@@ -2275,8 +2277,8 @@ test("RAC2885 Agent source withdrawal after validate blocks cached dispatch, inc
       await host.completeMcpAuthorization(temp, { state: remote.authorize(started.authorizationUrl!), code: "valid-code", origin: callbackOrigin });
       const registry = await homeIntegrationRegistry(temp), source = registry.mcpOwner("notion")!;
       const ports = createAgentConnectorPorts(temp, host.resolveMcpConnectionToken);
-      adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.t068-agent-source-tail", appVersion: "1.0.0" },
-        reviewQueue: new AgentReviewQueue(), storageRoot: join(temp, "runtime"), modelConfiguration: async () => null,
+      adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.t068-agent-source-tail", appVersion: "1.0.0" },
+        reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }), storageRoot: join(temp, "runtime"), modelConfiguration: async () => null,
         resolveMcpConnection: ports.resolveMcpConnection, resolveCredential: ports.resolveMcpCredential,
         subscribeMcpConnections: ports.subscribeMcpConnections });
       const owner = { project_id: "source-tail", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, library = adapter.mcpLibrary!;
@@ -2336,8 +2338,8 @@ test("RAC2885 Agent source withdrawal during an actual in-flight tool never deli
     await host.completeMcpAuthorization(temp, { state: remote.authorize(started.authorizationUrl!), code: "valid-code", origin: callbackOrigin });
     const registry = await homeIntegrationRegistry(temp), source = registry.mcpOwner("notion")!;
     const ports = createAgentConnectorPorts(temp, host.resolveMcpConnectionToken);
-    adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.t068-agent-source-flight", appVersion: "1.0.0" },
-      reviewQueue: new AgentReviewQueue(), storageRoot: join(temp, "runtime"), modelConfiguration: async () => null,
+    adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.t068-agent-source-flight", appVersion: "1.0.0" },
+      reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }), storageRoot: join(temp, "runtime"), modelConfiguration: async () => null,
       resolveMcpConnection: ports.resolveMcpConnection, resolveCredential: ports.resolveMcpCredential,
       subscribeMcpConnections: ports.subscribeMcpConnections });
     const owner = { project_id: "source-flight", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, library = adapter.mcpLibrary!;
@@ -2438,4 +2440,12 @@ test("F-hc-07 S-10 remote MCP refuses literal loopback and private/metadata HTTP
     );
   }
   assert.equal(fetched, 0, "private literal HTTPS MCP endpoints never open a network request");
+});
+
+test("mcpToolEffect honors readOnlyHint, destructiveHint, and openWorldHint (defaulting omitted destructiveHint to destructive)", () => {
+  assert.equal(mcpToolEffect({ readOnlyHint: true }), "read");
+  assert.equal(mcpToolEffect({ destructiveHint: true }), "destructive");
+  assert.equal(mcpToolEffect({ destructiveHint: false, openWorldHint: false }), "local_write");
+  assert.equal(mcpToolEffect({ destructiveHint: false }), "external_send");
+  assert.equal(mcpToolEffect(undefined), "destructive");
 });

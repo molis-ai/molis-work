@@ -196,6 +196,7 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
    * marks the key held (`replica_reasserts.held`, no content), so two devices that share an identity cannot keep resending.
    */
   ownedLocally?(key: string): boolean;
+  onDeleteSettled?(key: string): void;
 }): SqliteReplica {
   const serial=replicaSerialization(()=>owner.authorize(),owner.protection);
   const comparison=(key:string,event:SyncEvent,local:unknown)=>{
@@ -242,7 +243,7 @@ export function createSqliteReplica(db: ReplicaDatabase, owner: {
   // A change of this device's own, sent after the resend, ends the hold.
   const settleReassert=(key:string,through:number)=>db.prepare('DELETE FROM replica_reasserts WHERE key=? AND through_seq<?').run(key,through);
   // Once this device's deletion is accepted, what the last copy carried beyond this version's fields goes with it.
-  const settleDeletion=(key:string,value:unknown)=>{if(value===null)writeReplicaExtras(db,key,undefined);};
+  const settleDeletion=(key:string,value:unknown)=>{if(value===null){writeReplicaExtras(db,key,undefined);owner.onDeleteSettled?.(key);}};
   const adapter: SqliteReplica = {
     ...replicaRecovery(db,owner,head,(key,value)=>apply({key,value}),run=>replicaTransaction(db,run),key=>queueReplicaChange(db,key),comparison,serial),
     cursor,
@@ -379,6 +380,3 @@ function canonical(value:unknown):string {
 function replicaFailureMessage(error:unknown):string {
   return error instanceof SyntaxError?'同步内容格式无效，原内容已保留':error instanceof Error?error.message:'无法应用同步内容';
 }
-
-/** SQL fragment for owner triggers; the technical table remains owned here. */
-export function replicaApplyingSql():string {return "(SELECT applying FROM replica_state WHERE id=1)";}

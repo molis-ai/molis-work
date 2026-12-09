@@ -11,8 +11,19 @@ import { shouldSaveReviewScreenshots, specEvidenceDirectory } from "./fixtures/r
 // One Chrome for the file; each test still gets its own Home and browser context (#2459).
 const chrome = sharedGoalChrome();
 
+/** The model as quick entry asks it: what each line's date words mean. The page and Todo count the day. */
+const QUICK_DATES: Record<string, unknown[]> = {
+  "明天前给王总回电话": [{ phrase: "明天前", when: { kind: "days", offset: 1, time: null }, by: true }],
+  "今天整理会议纪要": [{ phrase: "今天", when: { kind: "days", offset: 0, time: null } }],
+  "今天交周报": [{ phrase: "今天", when: { kind: "days", offset: 0, time: null } }],
+};
+const quickDatesModel = async (prompt: string) => {
+  const data = prompt.split("\n").map(line => line.trim()).find(line => line.startsWith('{"now":'));
+  return JSON.stringify({ dates: QUICK_DATES[data ? JSON.parse(data).text : ""] ?? [] });
+};
+
 for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, complete and undo, batch, detail editing, delete`, { timeout: 120_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome });
+  const browser = await openGoalBrowser(t, true, undefined, quickDatesModel, undefined, undefined, { chrome });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory } = browser;
   const child = await pluginFrameBrowser(t, browser, "todo");
@@ -44,11 +55,11 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   await noOverflow();
   await screenshot("empty");
 
-  // Quick entry: the date is read without a model and shown before saving; the row lands in the view that answers it.
+  // Quick entry: once typing pauses the model reads the date words, shown before saving; the row lands in the view that answers it.
   await type("[data-todo-quick-input]", "明天前给王总回电话");
   await waitFor("document.querySelector('[data-todo-quick-parts]').textContent.includes('截止 明天')");
   assert.equal(await evaluate("document.querySelector('[data-todo-quick-submit]').disabled"), false);
-  await screenshot("quick-parse");
+  await screenshot("quick-dates");
   await click("[data-todo-quick-submit]");
   await waitFor("document.querySelector('[data-todo-note-text]').textContent.startsWith('已记下「给王总回电话」')");
   assert.match(String(await evaluate("document.querySelector('[data-todo-note-text]').textContent")), /即将到期/);
@@ -62,13 +73,17 @@ for (const width of [1440, 390]) test(`Todo ${width}px: quick entry, views, comp
   const call = byTitle("给王总回电话")!;
   assert.equal(call.due_date !== null && call.planned_date === null, true);
 
+  const chipped = () => waitFor("document.querySelector('[data-todo-quick-parts] .todo-chip') !== null");
   await type("[data-todo-quick-input]", "今天整理会议纪要");
+  await chipped();
   await click("[data-todo-quick-submit]");
   await waitFor(`document.querySelector('[data-todo-rows]').textContent.includes('整理会议纪要')`);
+  // Saving never waits for the reading: a line with no dates goes in as written.
   await type("[data-todo-quick-input]", "问问设计进展");
   await click("[data-todo-quick-submit]");
   await waitFor("Boolean(document.querySelector('[data-todo-note-text]').textContent.includes('问问设计进展'))");
   await type("[data-todo-quick-input]", "今天交周报");
+  await chipped();
   await click("[data-todo-quick-submit]");
   await waitFor(`document.querySelector('[data-todo-rows]').textContent.includes('交周报')`);
   assert.equal(all().length, 4);

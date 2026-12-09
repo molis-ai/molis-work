@@ -374,7 +374,7 @@ export interface SetGoalEventAgreementInput {
   actor_id: string;
   actor_kind?: "user" | "runtime";
   idempotency_key: string;
-  /** Left out, the change stands on the versions as they are now and the later write wins. */
+  /** Optional observation baseline (D6): local saves use last-write-wins and return `previous_agreement` for undo. */
   expected_config_version?: number;
   expected_agreement_version?: number;
   outcome?: string;
@@ -392,7 +392,7 @@ export interface SubmitGoalEventClosureInput {
   kind: GoalEventClosureKind;
   result?: string;
   reason?: string;
-  /** Left out, the closure stands on the versions as they are now and the later write wins. */
+  /** Optional observation baseline (D6): local closures apply against current versions and return `previous_work_status` for undo. */
   expected_config_version?: number;
   expected_agreement_version?: number;
   /** Set by Goals' own handler, never by a caller: the requirements as the platform has them for this call (§10.3). */
@@ -422,6 +422,7 @@ export interface GoalEventMutationResult {
 
 export interface GoalEventProgressResult extends GoalEventMutationResult {
   progress_summary: GoalEventProgressSummaryView;
+  previous_cursor?: number;
 }
 
 export interface GoalEventConcernResult extends GoalEventMutationResult {
@@ -438,6 +439,7 @@ export interface GoalEventDecisionResult extends GoalEventMutationResult {
 
 export interface GoalEventAgreementResult extends GoalEventMutationResult {
   agreement: GoalEventAgreementView;
+  previous_agreement?: GoalEventAgreementView;
 }
 
 export interface GoalEventClosureResult {
@@ -447,6 +449,7 @@ export interface GoalEventClosureResult {
   recorded: true;
   completion_applied: boolean;
   work_status: GoalEventWorkStatus;
+  previous_work_status?: GoalEventWorkStatus;
   unmet_reasons: GoalEventUnmetReason[];
   closure: GoalEventClosureView;
 }

@@ -123,11 +123,10 @@ for (const width of [1440,390]) test(`Form ${width}px: author, preview, historic
   assert.ok(await evaluate("document.querySelector('[data-question-title]').getBoundingClientRect().width >= 180"));
   assert.ok(await evaluate('document.documentElement.scrollWidth <= window.innerWidth'));
   await screenshot('editor');
-  // A rejected one-option draft must remain editable and resume saving once repaired.
+  // P1-07 (#2830): a one-option choice draft saves as it is (only publishing asks for two), and adding an option back saves again.
   const choice='[data-form-question]:nth-child(2)';
-  await click(choice+' [data-option-remove]');await idle();
-  await waitFor("document.querySelector('[data-form-editor-status]').textContent === '保存失败'");
-  assert.equal(read().forms[0]!.questions[1]!.options!.length,2);
+  await click(choice+' [data-option-remove]');await idle();await saved();
+  assert.equal(read().forms[0]!.questions[1]!.options!.length,1);
   await click(choice+' [data-option-add]');await idle();
   await input(choice+' .form-option-row:last-child [data-option-label]','是');await saved();
   assert.equal(await evaluate("document.querySelector('[data-form-note]').hidden"),true);

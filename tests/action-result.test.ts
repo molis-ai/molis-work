@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { actionDotPathValue, declaredUndo, presentActionResult, type ActionDefinition, type ActionResultView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionDotPathValue, actionErrorFromAvailability, declaredUndo, presentActionResult, type ActionAvailability, type ActionDefinition, type ActionResultView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 
 const view: ActionResultView = { summary: "已保存材料", title_pointer: "/item/name", text_pointer: "/item/body",
@@ -79,4 +79,18 @@ test("a declared undo reads its input from the output by dot path, and offers no
     assert.equal(declaredUndo(undoing(undo), missing), null, "an output that does not say what to undo offers no undo");
   assert.equal(declaredUndo(undoing(undefined), { item: { id: "a1" } }), null);
   assert.equal(declaredUndo(undoing(undo, "query"), { item: { id: "a1", revision: 3 } }), null);
+});
+
+test("actionErrorFromAvailability preserves text_key and text_args", () => {
+  const unavailable: ActionAvailability = {
+    available: false,
+    code: "demo.not_ready",
+    reason: "Demo not ready",
+    text_key: "demo.error.not-ready",
+    text_args: { count: 3 },
+  };
+  const err = actionErrorFromAvailability(unavailable);
+  assert.equal(err.code, "demo.not_ready");
+  assert.equal(err.text_key, "demo.error.not-ready");
+  assert.deepEqual(err.text_args, { count: 3 });
 });

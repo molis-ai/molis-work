@@ -24,26 +24,12 @@ export interface AssetSnapshot {
   readonly sha256?: string;
 }
 
-/** An asset's bytes, stored and fetched by its UUID; the digest checks and deduplicates. `local: false` means not yet fetched to this machine. */
-export interface AssetBlobInfo {
-  readonly asset_uuid: AssetUuid;
-  readonly sha256: string;
-  readonly size: number;
-  readonly media_type: string;
-  readonly local: boolean;
-}
-
 /** The one shape kept anywhere other than the owner: owner, asset UUID and the snapshot. */
 export interface AssetRef {
   readonly owner: AssetOwner;
   readonly asset_uuid: AssetUuid;
   readonly snapshot: AssetSnapshot;
 }
-
-/** Resolving a reference with its owner. When it is not found, the caller still shows the snapshot and says the original is gone. */
-export type AssetResolution =
-  | { readonly found: true; readonly partition_id: string; readonly current: AssetSnapshot }
-  | { readonly found: false; readonly reason: "deleted" | "owner_unavailable" | "not_local" };
 
 /** Asset UUIDs are spelled like plugin UUIDs. */
 const ASSET_UUID = new RegExp(PLUGIN_UUID_PATTERN, "u");

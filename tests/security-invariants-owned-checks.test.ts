@@ -14,6 +14,7 @@ import { openTestHome } from "./fixtures/test-home.js";
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { scriptedModelServer, takingUpSteps, untilSetup } from "./fixtures/connector-assistant-model.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 type Checker = NonNullable<NonNullable<PrologueNodeAdapterOptions["checks"]>["owned"]>[number];
 async function fixture(t: TestContext, read: Checker["read"], allowed: () => boolean = () => true) {
@@ -30,8 +31,8 @@ async function fixture(t: TestContext, read: Checker["read"], allowed: () => boo
       assert.deepEqual(scope, { ...owner, session_id: sessionId });
       if (!allowed()) throw new Error("fixture-private-authorization-detail");
     }, read };
-  const queue = new AgentReviewQueue();
-  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.owned-checks", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const open = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.owned-checks", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `${model.base}/v1/messages`, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-model", checks: { owned: [checker] } });
   let adapter = await open();

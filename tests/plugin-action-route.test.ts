@@ -128,7 +128,9 @@ test("a route answers a failed action with the status of its kind and one body",
   assert.deepEqual(await answer(Object.assign(new Error("别处的"), { code: "actions.forbidden" })), { status: 403, body: { error: "别处的", code: "actions.forbidden" } });
   // A failure with no code of ours is a bug or an outage, not the caller's mistake.
   assert.deepEqual(await answer(new Error("boom")), { status: 500, body: { error: "boom", code: "actions.execution_failed" } });
-  assert.deepEqual(await answer("not an error"), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed" } });
+  // With nothing of its own to say, the body names the generic sentence by its key; an error that only reads like it is its own message.
+  assert.deepEqual(await answer("not an error"), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
+  assert.deepEqual(await answer(new Error("能力执行失败")), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed" } });
 });
 
 test("a route refuses a caller that is not the plugin's owner, and one without a Host action client, with coded bodies", async () => {

@@ -14,7 +14,6 @@ import { activeLocale, DEFAULT_WEB_LOCALE } from "../web-locale.js";
  * installation runs and cleared when it stops, is disabled, is revoked, or leaves; built-in plugins are read from the generated registry instead.
  */
 const installedScenes = new Map<string, MemoryPluginScene>();
-const homeInstalledScenes = new Map<string, Map<string, MemoryPluginScene>>();
 const installedKey = (projectId: string, pluginId: string) => `${projectId}\u0000${pluginId}`;
 
 /** The installed-plugin host records the scene an installation declares (`memory_scene`), the same declaration a built-in carries. */
@@ -32,46 +31,16 @@ export function forgetProjectInstalledMemoryScenes(projectId: string): void {
   for (const key of installedScenes.keys()) if (key.startsWith(prefix)) installedScenes.delete(key);
 }
 
-/** The Home installed-plugin host records the scene a Home-scoped installation declares while running and clears it on stop/disable/revoke/uninstall. */
-export function rememberHomeInstalledMemoryScene(home: string, pluginId: string, scene: MemoryPluginScene | undefined): void {
-  if (scene) {
-    let entries = homeInstalledScenes.get(home);
-    if (!entries) homeInstalledScenes.set(home, entries = new Map());
-    entries.set(pluginId, scene);
-  } else {
-    forgetHomeInstalledMemoryScene(home, pluginId);
-  }
-}
-
-export function forgetHomeInstalledMemoryScene(home: string, pluginId: string): void {
-  const entries = homeInstalledScenes.get(home);
-  if (!entries) return;
-  entries.delete(pluginId);
-  if (!entries.size) homeInstalledScenes.delete(home);
-}
-
-export function forgetHomeInstalledMemoryScenes(home: string): void {
-  homeInstalledScenes.delete(home);
-}
-
-function activeHomeSceneFor(pluginId: string): MemoryPluginScene | undefined {
-  for (const entries of homeInstalledScenes.values()) {
-    const found = entries.get(pluginId);
-    if (found) return found;
-  }
-  return undefined;
-}
-
 /**
  * A plugin's declared memory scene from its Manifest (`memory_scene`, PEQ-09): a built-in's from the registry, an installed plugin's as
- * its project's or Home's host recorded it (equal standing); undeclared plugins are `"common"`. `explicit` is a declaration the caller already holds.
+ * its project's host recorded it; undeclared plugins are `"common"`. `explicit` is a declaration the caller already holds.
  */
 export function pluginMemoryScene(pluginId: string | null | undefined, explicit?: MemoryPluginScene, projectId?: string | null): MemoryPluginScene {
   if (explicit) return explicit;
   if (!pluginId) return "common";
   const builtin = builtinPluginByManifestId(pluginId);
   if (builtin) return builtin.manifest.memory_scene || "common";
-  return (projectId && installedScenes.get(installedKey(projectId, pluginId))) || activeHomeSceneFor(pluginId) || "common";
+  return (projectId && installedScenes.get(installedKey(projectId, pluginId))) || "common";
 }
 
 /** Who reads Skills in a plugin's workspace rounds: its declared scene (its Manifest's `memory_scene`), or `agent` when it declares none. */

@@ -10,7 +10,7 @@ import { ActionError, PERSONAL_SPACE_PROJECT_ID, type ActionExecutionContext } f
 import { fencedMaterials, instructed, composeInstructedPrompt, type InstructedPrompt } from '@molis-ai/molis-work-contracts/platform/model-prompts';
 import { CONTENT_PACKAGE_FILES, type PluginAgentBody } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { SKILL_LIMITS, type PluginMethodDeclaration, type SkillAppliesTo } from '@molis-ai/molis-work-contracts/platform/plugin-agent';
-import { SKILL_AUTHORED_PLUGIN_UUIDS, SKILL_DRAFT_INTENT_CHARS, skillErrors, type SkillAuthoredFields, type SkillAuthoredRemoveRequest, type SkillAuthoredRemoveResult,
+import { SKILL_AUTHORED_PLUGIN_UUIDS, skillErrors, type SkillAuthoredFields, type SkillAuthoredRemoveRequest, type SkillAuthoredRemoveResult,
   type SkillAuthoredSaveRequest, type SkillAuthoredSaveResult, type SkillFieldsProposal, type SkillScope } from '@molis-ai/molis-work-contracts/services/skills';
 import type { SkillCaseStore } from './agent-definitions/skill-cases.js';
 import { builtinActiveSkillScenes, skillAudienceActive } from './memory/memory-plugin-scene.js';
@@ -25,7 +25,7 @@ import type { SkillImportPorts } from './skill-import.js';
 
 /** The package's own name; the settings page shows its own words for this plugin id. */
 const PACKAGE_NAME = '我的技能';
-const NAME_CHARS = 80, SUMMARY_CHARS = 300;
+const SUMMARY_CHARS = 300;
 
 interface Who { project_id: string; actor_id: string }
 /** What a save writes: the fields, in a scope, as a new Skill or replacing one of the person's own. */
@@ -52,27 +52,22 @@ function assertScopeInPartition(scope: SkillScope, who: Who): void {
 }
 
 const bodyPath = (skillId: string) => `${CONTENT_PACKAGE_FILES.skills}/${skillId}/${CONTENT_PACKAGE_FILES.body}`;
-const lineCount = (text: string) => text.split('\n').length;
 
-/** The fields as they are kept: trimmed, the body's line ends as `\n`. A field that is empty or over its limit is refused by name. */
+/** The fields as they are kept: trimmed, the body's line ends as `\n`. Only structural emptiness, single-line name, and Prologue's body budget are checked (A7). */
 function checkedFields(input: SkillAuthoredFields): SkillAuthoredFields {
   const refuse = (field: string, message: string): never => { throw skillErrors.authored_invalid(message, { field }); };
   const name = input.name.trim(), description = input.description.trim(), body = input.body.replace(/\r\n?/gu, '\n').trim();
   const whenNot = input.when_not_to_use?.trim(), hint = input.argument_hint?.trim();
   if (!name) refuse('name', '请给技能起个名称');
-  if (name.length > NAME_CHARS) refuse('name', `名称限 ${NAME_CHARS} 字`);
   if (/[\r\n]/u.test(name)) refuse('name', '名称只能写一行');
   if (!description) refuse('description', '请写什么时候用它');
-  if (description.length > SKILL_LIMITS.descriptionChars) refuse('description', `「什么时候用它」限 ${SKILL_LIMITS.descriptionChars} 字`);
-  if (whenNot && whenNot.length > SKILL_LIMITS.whenChars) refuse('when_not_to_use', `「什么时候不用」限 ${SKILL_LIMITS.whenChars} 字`);
-  if (hint && hint.length > SKILL_LIMITS.argumentHintChars) refuse('argument_hint', `参数提示限 ${SKILL_LIMITS.argumentHintChars} 字`);
   if (!body) refuse('body', '请写怎么做');
-  if (body.length > SKILL_LIMITS.bodyChars || lineCount(body) > SKILL_LIMITS.bodyLines) refuse('body', `正文限 ${SKILL_LIMITS.bodyLines} 行、${SKILL_LIMITS.bodyChars} 字`);
+  if (body.length > SKILL_LIMITS.bodyChars) refuse('body', `正文限 ${SKILL_LIMITS.bodyChars} 字`);
   return { name, description, applies_to: input.applies_to, body, ...(whenNot ? { when_not_to_use: whenNot } : {}), ...(hint ? { argument_hint: hint } : {}) };
 }
 
 const declarationOf = (skillId: string, fields: SkillAuthoredFields): PluginMethodDeclaration => ({
-  skill_id: skillId, version: 1, name: fields.name, summary: cutHead(fields.description, SUMMARY_CHARS), tools: [], description: fields.description,
+  skill_id: skillId, name: fields.name, summary: cutHead(fields.description, SUMMARY_CHARS), tools: [], description: fields.description,
   ...(fields.when_not_to_use ? { when_not_to_use: fields.when_not_to_use } : {}), applies_to: fields.applies_to,
   ...(fields.argument_hint ? { argument_hint: fields.argument_hint } : {}), body: bodyPath(skillId),
 }) as PluginMethodDeclaration;
@@ -171,7 +166,7 @@ export async function draftSkill(intent: string, complete: HostTextForCommit | u
   resolve: (prompt: InstructedPrompt) => string = value => composeInstructedPrompt(value.instruction.body, value.data),
   declared: (appliesTo: unknown) => boolean = appliesTo => skillAudienceActive(appliesTo, builtinActiveSkillScenes())): Promise<SkillFieldsProposal> {
   const asked = intent.trim();
-  if (!asked || asked.length > SKILL_DRAFT_INTENT_CHARS) throw skillErrors.authored_invalid(`请用 1～${SKILL_DRAFT_INTENT_CHARS} 字说想让这个技能做什么`, { field: 'intent' });
+  if (!asked) throw skillErrors.authored_invalid('请说想让这个技能做什么', { field: 'intent' });
   if (!complete) throw textModelRequired('起草技能');
   await authority?.beforeDispatch?.();
   const answer = await complete(resolve(instructed(SKILL_DRAFT, fencedMaterials({ intent: asked }, randomBytes(8).toString('hex')))), authority);

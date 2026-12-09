@@ -139,6 +139,101 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
     return this.lease(key, () => partitionPluginScope(this.options.home, partitionId, pluginId, record.install_id), reason);
   }
 
+  /**
+   * Attaches a managed `(plugin, partition)` instance directly inside this same assembly (e.g. an open partition's package lifecycle
+   * handle for install, disabled-overlay restore, upgrade or uninstall, or an in-memory test plugin). Reuses an already-running instance
+   * with the same `installId` (seamlessly upgrading a cold-woken due/sync instance without killing it), replaces one with a different
+   * `installId`, and waits for any in-flight stop so two instances of one pair never overlap (`C-09`, `P0-1 / host-01`).
+   */
+  async attach(
+    pluginId: string,
+    partitionId: string,
+    installId: string,
+    start: (scope: PartitionPluginScope) => Promise<Handle>,
+  ): Promise<{ readonly handle: Handle; readonly lease: PartitionPluginLease }> {
+    const key = keyOf(pluginId, partitionId);
+    for (let attempt = 0; ; attempt += 1) {
+      if (this.closed) throw new ActionError("actions.plugin_unavailable", "插件宿主已关闭");
+      const stopping = this.stopping.get(key);
+      if (stopping) {
+        await stopping.catch(() => {});
+        continue;
+      }
+      const existing = this.running.get(key);
+      if (existing) {
+        if (existing.scope.install_id !== installId) {
+          await this.stopPlugin(pluginId, partitionId);
+          if (attempt + 1 >= MEMBERSHIP_READS) throw new ActionError("actions.plugin_unavailable", "这个插件在这里刚被停下，请再试一次");
+          continue;
+        }
+        existing.pending += 1;
+        let handle: Handle;
+        try {
+          handle = await existing.ready;
+        } finally {
+          existing.pending -= 1;
+        }
+        if (this.running.get(key) !== existing) {
+          if (attempt + 1 >= MEMBERSHIP_READS) throw new ActionError("actions.plugin_unavailable", "这个插件在这里刚停下");
+          continue;
+        }
+        existing.handle ??= handle;
+        existing.leases += 1;
+        existing.lastUsed = this.now();
+        let released = false;
+        const held = existing;
+        return {
+          handle,
+          lease: {
+            scope: held.scope,
+            release: () => {
+              if (released) return;
+              released = true;
+              held.leases -= 1;
+              held.lastUsed = this.now();
+            },
+          },
+        };
+      }
+      const scope = partitionPluginScope(this.options.home, partitionId, pluginId, installId);
+      const began = this.now();
+      const ready = start(scope);
+      const created: Running<Handle> = { key, scope, ready, leases: 0, pending: 0, lastUsed: began };
+      this.running.set(key, created);
+      ready.then(handle => {
+        created.handle = handle;
+        this.tell(scope, "start", "open", began);
+      }, error => {
+        if (this.running.get(key) === created) this.running.delete(key);
+        this.tell(scope, "start", "open", began, error);
+      });
+      created.pending += 1;
+      let handle: Handle;
+      try {
+        handle = await created.ready;
+      } finally {
+        created.pending -= 1;
+      }
+      if (this.running.get(key) !== created) throw new ActionError("actions.plugin_unavailable", "这个插件在这里刚停下");
+      created.handle ??= handle;
+      created.leases += 1;
+      created.lastUsed = this.now();
+      let released = false;
+      return {
+        handle,
+        lease: {
+          scope: created.scope,
+          release: () => {
+            if (released) return;
+            released = true;
+            created.leases -= 1;
+            created.lastUsed = this.now();
+          },
+        },
+      };
+    }
+  }
+
   private async lease(key: string, scopeOf: () => PartitionPluginScope, reason: PartitionWakeReason): Promise<PartitionPluginLease> {
     let entry = this.running.get(key);
     if (!entry) {
@@ -198,9 +293,9 @@ export class PartitionPluginAssembly<Handle extends PartitionPluginHandle = Part
     return this.stopEntries(due, "idle");
   }
 
-  /** Stops this plugin's instances (it was disabled there, or uninstalled), in one partition or in all of them. */
-  async stopPlugin(pluginId: string, partitionId?: string): Promise<void> {
-    await this.stopEntries([...this.running.values()].filter(entry => entry.scope.plugin_id === pluginId && (partitionId === undefined || entry.scope.partition_id === partitionId)), "plugin");
+  /** Stops this plugin's instances (it was disabled there, uninstalled, or its partition is closing), in one partition or in all of them. */
+  async stopPlugin(pluginId: string, partitionId?: string, reason: PartitionStopReason = "plugin"): Promise<void> {
+    await this.stopEntries([...this.running.values()].filter(entry => entry.scope.plugin_id === pluginId && (partitionId === undefined || entry.scope.partition_id === partitionId)), reason);
   }
 
   /** Stops every instance in a partition, before the partition is deleted or recycled. */

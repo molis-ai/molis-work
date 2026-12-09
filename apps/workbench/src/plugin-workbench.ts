@@ -1,4 +1,3 @@
-import { pluginRouteBase, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { HostSurfaceRegistration, PluginWorkbenchRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
 import {
   declaresOwner,
@@ -44,45 +43,12 @@ export interface BuiltinPluginWorkbenchPack extends Omit<PluginWorkbenchRegistra
   readonly plugin_uuid?: string;
   /** The contributions as the platform registers them: each owned by the plugin its catalog entry's Manifest names (PG-098), never by what the contribution says. */
   readonly contributions: readonly OwnedUiContribution[];
-  /** Embedded companion bundle URLs derived solely from `manifest.ui.embedded_plugins`. */
-  readonly clientAssets?: readonly string[];
-  /** Embedded companion stylesheet ids derived solely from `manifest.ui.embedded_plugins`. */
-  readonly stylesheetUses?: readonly string[];
   /** Specialized platform feature sheets declared in `manifest.ui.style_features`. */
   readonly styleFeatures?: readonly PluginFrameStyleFeature[];
   /** Derived from `manifest.ui.search_row`. */
   readonly searchRow?: PluginSearchRow;
   /** Derived from `manifest.ui.record_row`. */
   readonly recordRow?: PluginSearchRow;
-}
-
-type Registered = PluginWorkbenchRegistration & { readonly project_plugin_id: string };
-
-/** Where a plugin's client bundle is served; a page loads it before it mounts the client. */
-const bundleUrl = (id: string): string => `/assets/molis-work-plugins/${encodeURIComponent(id)}.js`;
-
-/**
- * Embeddable companion plugins declared in `manifest.ui.embedded_plugins` whose views opt in with `embeddable: true`:
- * each companion ships a bundle of its own, which the page loads beside this plugin's; its factory reaches the caller as
- * `host.clients[<plugin_uuid>]` and mounts on the ports this plugin gives it, as the plugin it belongs to.
- */
-function embeddedClients(manifest: PluginManifest, catalog: readonly HostSurfaceRegistration[]): readonly HostSurfaceRegistration[] {
-  const ids = manifest.ui.embedded_plugins;
-  if (!ids?.length) return [];
-  return ids.flatMap(uuid => {
-    const target = catalog.find(entry => entry.manifest.plugin_uuid === uuid);
-    if (!target || !target.manifest.ui.views?.some(view => view.embeddable === true)) return [];
-    return [target];
-  });
-}
-
-function withUsedClients(user: Registered, factory: string, embedded: readonly HostSurfaceRegistration[]): string {
-  const used = embedded.map(target => {
-    if (!target.workbench?.clientFactory) throw new Error(`${user.project_plugin_id} embeds ${target.project_plugin_id}, which has no clientFactory`);
-    const bundleKey = JSON.stringify(target.project_plugin_id), plugin = JSON.stringify(target.manifest.plugin_uuid), base = JSON.stringify(pluginRouteBase(target.manifest.plugin_uuid));
-    return `${plugin}: ports => globalThis.molisWorkbenchPluginFactories[${bundleKey}]({ ...host, ...ports, pluginId: ${plugin}, pluginRoute: path => host.route(${base} + path) })`;
-  });
-  return `(host) => (${factory})({ ...host, clients: { ${used.join(", ")} } })`;
 }
 
 /**
@@ -98,25 +64,14 @@ export function pluginWorkbenchPacks(catalog: readonly HostSurfaceRegistration[]
     .map((registered) => {
       const { order: _order, ...rest } = registered;
       const manifest = owners.get(registered.project_plugin_id)!;
-      const embedded = embeddedClients(manifest, catalog);
-      const embeddedIds = embedded.map(target => target.project_plugin_id);
       const searchRow = toSearchRow(manifest.ui.search_row);
       const recordRow = toSearchRow(manifest.ui.record_row);
       const styleFeatures = manifest.ui.style_features?.length ? manifest.ui.style_features : undefined;
-      const pack = {
+      return {
         ...rest,
-        ...(embeddedIds.length > 0 ? { stylesheetUses: embeddedIds } : {}),
         ...(styleFeatures ? { styleFeatures } : {}),
         ...(searchRow ? { searchRow } : {}),
         ...(recordRow ? { recordRow } : {}),
-      };
-      const factory = registered.clientFactory;
-      if (factory === undefined) return pack;
-      const assets = embeddedIds.map(bundleUrl);
-      return {
-        ...pack,
-        ...(assets.length > 0 ? { clientAssets: assets } : {}),
-        clientFactory: embedded.length > 0 ? withUsedClients(registered, factory, embedded) : factory,
       };
     })
     .map(pack => ({ ...pack, plugin_uuid: owners.get(pack.project_plugin_id)!.plugin_uuid, contributions: pack.contributions.map(contribution => {
@@ -183,9 +138,9 @@ export function pluginFrameServedStylesheet(id: string, packs: readonly BuiltinP
   return `${extra}${own}`;
 }
 
-/** The sheets a plugin's frame links: its own, then those of the embedded companion plugins it declares in `manifest.ui.embedded_plugins`. */
+/** The sheet a plugin's frame links: strictly its own stylesheet, never another plugin's (C-10 frame isolation). */
 function framedStyles(pack: BuiltinPluginWorkbenchPack, packs: readonly BuiltinPluginWorkbenchPack[]): string[] {
-  return [...new Set([pack.project_plugin_id, ...(pack.stylesheetUses ?? [])])].filter(id => pluginFrameServedStylesheet(id, packs) !== null);
+  return pluginFrameServedStylesheet(pack.project_plugin_id, packs) !== null ? [pack.project_plugin_id] : [];
 }
 
 /** The links a plugin's settings page needs beside the host's own settings sheet: the sheets its frame would link (PG-070). */
@@ -208,7 +163,7 @@ export function pluginRecordRows(packs: readonly BuiltinPluginWorkbenchPack[] = 
     : []);
 }
 
-/** A surface's client: the bundle that carries its factory and what it prepares first (the bundles of the clients it embeds among them). */
+/** A surface's client: the bundle that carries its factory and its own stylesheet (C-10 frame isolation). */
 export interface PluginSurfaceClient { readonly id: string; readonly plugin_id: string; readonly bundle: string; readonly assets: readonly string[]; readonly styles: readonly string[]; readonly factory: string; readonly searchRow?: PluginSearchRow; readonly recordRow?: PluginSearchRow; readonly pageRoutes?: readonly string[]; readonly fragmentRoutes?: readonly string[] }
 
 const catalogEntryOf = (catalog: readonly HostSurfaceRegistration[], projectPluginId: string): HostSurfaceRegistration | undefined =>
@@ -226,7 +181,7 @@ export function pluginSurfaceClients(packs: readonly BuiltinPluginWorkbenchPack[
       id: pack.project_plugin_id,
       plugin_id: entry?.manifest.plugin_uuid ?? "",
       bundle: pack.project_plugin_id,
-      assets: pack.clientAssets ?? [],
+      assets: [],
       styles: framedStyles(pack, packs),
       factory: pack.clientFactory,
       searchRow: pack.searchRow,

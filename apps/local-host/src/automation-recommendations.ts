@@ -39,7 +39,7 @@ function control(entry: RecommendationEntry, caller: ActionExecutionContext) {
 }
 
 /** The project read as the person, only the files of its folders, nothing written (AUT-01). */
-function scanAs(entry: RecommendationEntry, caller: ActionExecutionContext) {
+function scanAs(entry: RecommendationEntry, caller: ActionExecutionContext, background = false) {
   const assertCurrent = () => { requireSynchronous(caller.assert_authority_current?.()); };
   const fileAction = { ...workspaceReadActions.file, provider_id: HOST_PROVIDER_ID };
   const files = bindActionClient(entry.files, () => ({
@@ -47,7 +47,7 @@ function scanAs(entry: RecommendationEntry, caller: ActionExecutionContext) {
     permissions: ["workspace:read"], signal: caller.signal, query_only: true, allowed_actions: [fileAction],
     assert_authority_current: assertCurrent,
   }));
-  return entry.service.scan(subject(entry, caller), { ...entry.source, locale: caller.locale, read: query => files.invoke(fileAction, query),
+  return entry.service.scan(subject(entry, caller), { ...entry.source, locale: caller.locale, signal: caller.signal, background, read: query => files.invoke(fileAction, query),
     candidates: () => entry.candidates(caller) }, { assertCurrent, beforeEffect: caller.beforeEffect });
 }
 
@@ -61,7 +61,7 @@ export const automationRecommendationProvider = () => webEntryProvider(AUTOMATIO
     if (offering.has(key) || lookedRecently(entry.home, who)) return { offered: false, reason: "recent" };
     offering.add(key);
     try {
-      const report = await scanAs(entry, caller), guard = control(entry, caller);
+      const report = await scanAs(entry, caller, true), guard = control(entry, caller);
       await guard.beforeEffect();
       if (offersQuiet(entry.home, caller.actor_id)) return { offered: false, reason: "off" };
       return await offerProjectAutomation(entry.home, who, report, entry.assistant, guard.assertCurrent);

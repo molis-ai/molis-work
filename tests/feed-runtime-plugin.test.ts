@@ -1571,10 +1571,8 @@ test("RAC-1034 a binding saved through the platform's scene configuration is one
   assert.ok(target, "the platform lists the rule as a place the scene is configured");
   const binding = { binding_id: feedSceneBindingId(plain.rule_id), scene_id: feedCaptureScene.scene_id, scene_version: feedCaptureScene.version, project_id: DEMO_PROJECT_ID,
     function: f.judgment, enabled: true, title: "bound later", href: "/x" };
-  await assert.rejects(f.client.bind(context, binding, { provider_id: target!.provider_id, expected_revision: "stale-revision" }), (error: ActionError) => error instanceof ActionError);
-  const unchanged = (await f.client.invoke(caller(READ).context, feedRuleActions.list, {}) as unknown as { items: Array<{ rule_id: string; judgment?: unknown }> }).items.find(rule => rule.rule_id === plain.rule_id)!;
-  assert.equal(unchanged.judgment ?? null, null, "a stale revision saved nothing");
-  await f.client.bind(context, binding, { provider_id: target!.provider_id, expected_revision: target!.revision ?? null });
+  // D6: caller stale expected_revision succeeds LWW; owner still guards intra-request TOCTOU with live target revision.
+  await f.client.bind(context, binding, { provider_id: target!.provider_id, expected_revision: "stale-revision" });
   const saved = (await f.client.invoke(caller(READ).context, feedRuleActions.list, {}) as unknown as { items: Array<{ rule_id: string; judgment?: { capability_id: string }; revision: string }> }).items.find(rule => rule.rule_id === plain.rule_id)!;
   assert.equal(saved.judgment?.capability_id, JUDGE.capability_id);
   assert.notEqual(saved.revision, plain.revision);

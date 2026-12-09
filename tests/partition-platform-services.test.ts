@@ -662,7 +662,6 @@ test("UPP-34 overviewRows remove/removePrefix and real EvidenceContentStore disk
 test("UPP-34 parsePluginManifest validates databases.partition SQL safety, overview_projection.title_text, market, dependencies and push", () => {
   const base = (extra: Record<string, unknown> = {}) => ({
     plugin_uuid: TODO_PLUGIN,
-    version: "1.0.0",
     name: "Sample Todo",
     kind: "app",
     publisher: { publisher_id: "pub-1" },

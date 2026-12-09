@@ -353,6 +353,24 @@ test("B-F2: a title and question list a workflow hands over are kept whole, howe
   assert.ok(form.questions.every(question => question.type === "text" && !question.required), "every question is an optional fill-in");
 });
 
+test("decision 91: a handed-over list keeps its headings and Markdown as written, and the CSV keeps an answer's line breaks", async t => {
+  const f = await fixture(t);
+  const workflow = bindActionClient(f.client, (): ActionCallContext => ({ ...f.caller, audience: "workflow" }));
+  const long = "长🟢".repeat(3000) + "\n";
+  const body = ["# 调查", "## 基本信息 **必读**", "- 你的 snake_case_name 是？", "1. a*b 等于几？", "* `code` 和 [链接](https://example.invalid) 怎么写？", "- " + long.trim()].join("\r\n");
+  const received = await workflow.invoke(formContentActions.receive, { title: "调查", body, request_id: "workflow:run-90:1" });
+  let { form } = await f.bound.invoke(actions.get, { id: received.subject.id });
+  assert.deepEqual(form.questions.map(question => question.title),
+    ["你的 snake_case_name 是？", "a*b 等于几？", "`code` 和 [链接](https://example.invalid) 怎么写？", long.trim()], "each line's text is kept as written");
+  assert.equal(form.description, "基本信息 **必读**", "a heading is kept in the description; the one that repeats the title is the title");
+  form = (await f.bound.invoke(actions.update, { id: form.id, questions: [{ id: "q", type: "text", title: "多行" }] })).form;
+  await f.bound.invoke(actions.publish, { id: form.id });
+  const answer = "第一行\n第二行 🟢\r\n" + "很长".repeat(5000);
+  await f.bound.invoke(actions.submit, { id: form.id, answers: { q: answer }, source: "fill", request_id: "multi-line" });
+  const { content } = await f.bound.invoke(actions.csv, { id: form.id });
+  assert.ok(content.includes('"' + answer + '"'), "a multi-line answer is one quoted cell with its line breaks (RFC 4180)");
+});
+
 test("B-F2: a form takes any number of questions, long titles and long answers, and an answer file of any size imports", async t => {
   const f = await fixture(t);
   const { form: created } = await f.bound.invoke(actions.create, { title: "T".repeat(81) });
@@ -452,4 +470,41 @@ test("113-6 Form lists and responses continue past a deleted anchor and count an
   assert.deepEqual(remaining.items.map(row => row.id), responses.slice(answers.items.length));
   assert.equal(remaining.next_cursor, null);
   assert.equal(remaining.analysis.submission_count, 56);
+});
+
+test("P1-07 draft choice questions with 0 or 1 option save cleanly; publish enforces >= 2 options", async t => {
+  const f = await fixture(t);
+  const { invoke } = f;
+  const { form: created } = await invoke("create", { title: "未完成草稿" });
+
+  // Saving choice/dropdown questions with 0 or 1 option succeeds cleanly as a draft.
+  const withZero = (await invoke("update", {
+    id: created.id,
+    questions: [
+      { id: "q0", type: "singleChoice", title: "还没写选项", options: [] },
+      { id: "q1", type: "multiChoice", title: "只有一个选项", options: [{ id: "o1", label: "选项甲" }] },
+      { id: "q2", type: "dropdown", title: "下拉空选项", options: [] },
+    ],
+  })).form as FormRecord;
+  assert.deepEqual(withZero.questions.map(q => [q.type, q.options?.length]), [
+    ["singleChoice", 0],
+    ["multiChoice", 1],
+    ["dropdown", 0],
+  ]);
+
+  // Completeness validation lives strictly on publish.
+  await assert.rejects(f.bound.invoke(actions.publish, { id: created.id }), { code: "form.invalid" });
+  assert.equal((await invoke("get", { id: created.id })).form.status, "draft");
+
+  // Completing the options allows publish to succeed.
+  await invoke("update", {
+    id: created.id,
+    questions: [
+      { id: "q0", type: "singleChoice", title: "已补齐", options: [{ id: "a", label: "甲" }, { id: "b", label: "乙" }] },
+      { id: "q1", type: "multiChoice", title: "已补齐", options: [{ id: "o1", label: "选项甲" }, { id: "o2", label: "选项乙" }] },
+      { id: "q2", type: "dropdown", title: "已补齐", options: [{ id: "d1", label: "一" }, { id: "d2", label: "二" }] },
+    ],
+  });
+  const published = (await invoke("publish", { id: created.id })).form as FormRecord;
+  assert.equal(published.status, "published");
 });

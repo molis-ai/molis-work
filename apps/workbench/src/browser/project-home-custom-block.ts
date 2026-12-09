@@ -29,7 +29,10 @@ export interface MountedCustomPageBlock {
   dispose(): void;
 }
 
-const encoder = new TextEncoder();
+let cachedEncoder: TextEncoder | undefined;
+function encodeUtf8(text: string): Uint8Array<ArrayBuffer> {
+  return (cachedEncoder ??= new TextEncoder()).encode(text) as Uint8Array<ArrayBuffer>;
+}
 
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = "";
@@ -38,7 +41,7 @@ function bytesToBase64(bytes: Uint8Array): string {
 }
 
 async function sha256CspHash(text: string): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(text));
+  const digest = await crypto.subtle.digest("SHA-256", encodeUtf8(text));
   return `'sha256-${bytesToBase64(new Uint8Array(digest))}'`;
 }
 
@@ -68,7 +71,7 @@ function sanitizeBodyHtml(html: string): string {
 
 function buildCustomBlockBridge(challenge: string, assetId: string, origin: string): string {
   const cfg = JSON.stringify({ challenge, assetId, origin }).replaceAll("<", "\\u003c");
-  return `(() => {
+  return `void function () {
   const cfg = ${cfg};
   let port = null;
   let seq = 0;
@@ -137,7 +140,7 @@ function buildCustomBlockBridge(challenge: string, assetId: string, origin: stri
       },
     }),
   });
-})();`;
+}.call(window);`;
 }
 
 const BASE_BLOCK_STYLE =

@@ -42,7 +42,7 @@ export { readAssistantReviewWords } from "./assistant-review-html.js";
 export { BUILTIN_PLUGIN_CATALOG, OWN_DIRECTORY_SURFACES, hostSurfaceDirectory, manifestFor, pluginMarketCards, pluginTabTitles, islandEntries, railEntries, settingsEntries, sideOpenedPlugins, sideOpenedItemPlugins, sidePlaces, creatableKinds, homeStarts, builtinPluginDirectory, pluginDirectoryFor, extendPluginIds, shippedDefaultPlugins } from "./plugin-catalog.js";
 export { HOST_FRAMED_SURFACES } from "./host-surfaces.js";
 export { clientPluginDirectory, renderPluginDirectoryData, renderPluginTabTitlesData, sanitizePluginDirectory, scriptJson, type PluginDirectoryEntry } from "./plugin-directory.js";
-export { declaredStageContributionId, stageContributionId, stageOpeningView, stageDataAction, stageObjectAction, stageSurfaceDescriptors, stageDataInput, renderStagePage, withoutPagePublisher, type RenderedStagePage } from "./declared-stages.js";
+export { declaredStageContributionId, stageContributionId, stageOpeningView, stageDataAction, stageObjectAction, stageSurfaceDescriptors, stageDataInput, renderStagePage, type RenderedStagePage } from "./declared-stages.js";
 export { pluginWorkbenchPacks } from "./plugin-workbench.js";
 export type { BuiltinPluginWorkbenchPack } from "./plugin-workbench.js";
 export { renderAgentReviewRecovery } from "./agent-review-recovery.js";
@@ -119,3 +119,6 @@ export { SYNC_SETTINGS_CLIENT_SCRIPT } from './settings-sync.js';
 
 export { replaceHomeSlice } from "./browser/home-slice.js";
 export { matchFileHandlers, dispatchFileHandler } from "./file-handlers.js";
+export { TAB_WORKSPACE_FACTORY_SCRIPT } from "./scripts/client/tab-workspace.js";
+export { PLUGIN_WORKBENCH_FACTORY_SCRIPT } from "./scripts/client/plugin-workbench.js";
+export { SIDE_FILES_FACTORY_SCRIPT, renderSideFiles } from "./side-panel-files.js";

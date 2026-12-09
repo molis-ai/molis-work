@@ -1,8 +1,40 @@
-// WUA-32 V2U-07: the page-session scope has one parser, and a page without it fails closed instead of
-// silently leaving its account browser caches (and its old page) in place during switch or logout.
+// WUA-32 V2U-07 & ui-01: the page-session scope has one parser, a page without it fails closed,
+// and account transitions share the same unsaved-draft prompt gate as language reloads so unkept view text (`true`),
+// deadline timeouts (`'late'`), typed inputs, declared unsaved state, and browser-only drafts are never silently dropped.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { runInNewContext } from "node:vm";
+import { buildSync } from "esbuild";
 import { ACCOUNT_CACHE_SCOPE_MISSING, accountCacheOwner, pageSessionScope } from "@molis-ai/molis-work-app-workbench";
+
+function loadUnsavedLeaveModule() {
+  const entry = fileURLToPath(new URL("../apps/workbench/src/browser/unsaved-leave.ts", import.meta.url));
+  const code = buildSync({
+    entryPoints: [entry],
+    bundle: true,
+    write: false,
+    platform: "browser",
+    format: "iife",
+    globalName: "UnsavedLeave",
+  }).outputFiles[0]!.text;
+  const ctx = {
+    HTMLInputElement: class FakeInput {},
+    HTMLTextAreaElement: class FakeTextArea {},
+    Element: class FakeElement {},
+    HTMLElement: class FakeHtmlElement {},
+    document: { addEventListener() {}, querySelectorAll: () => [] },
+    window: {} as Record<string, unknown>,
+  };
+  ctx.window.parent = ctx.window;
+  return {
+    mod: runInNewContext(code + "; UnsavedLeave;", ctx) as {
+      prepareOutcome(value: boolean | "late"): { late: boolean; unkept: boolean };
+      confirmUnsavedLeave(options: Record<string, unknown>): Promise<boolean>;
+    },
+    ctx,
+  };
+}
 
 test("WUA-32 page-session scope extraction is one shared function", () => {
   assert.equal(pageSessionScope("proof-value.scope-value"), "scope-value");
@@ -24,4 +56,112 @@ test("WUA-32 a page with the Host scope installs exactly that partition", () => 
   const owner = accountCacheOwner("host-scope", scope => { installed = scope; return { clear: async () => {}, hasDrafts: async () => false }; });
   assert.equal(installed, "host-scope");
   assert.equal(typeof owner.clear, "function");
+});
+
+test("ui-01 confirmUnsavedLeave prompts on unkept view text (edited:true), late timeout, declared unsaved, and browser drafts without dropping signals", async () => {
+  const { mod } = loadUnsavedLeaveModule();
+  assert.deepEqual({ ...mod.prepareOutcome(false) }, { late: false, unkept: false });
+  assert.deepEqual({ ...mod.prepareOutcome(true) }, { late: false, unkept: true });
+  assert.deepEqual({ ...mod.prepareOutcome("late") }, { late: true, unkept: true });
+
+  const emptyDoc = { querySelectorAll: () => [] };
+
+  // 1. View returns edited: true (prepare() === true): account switch MUST ask (previously silently dropped!).
+  let prompts = 0;
+  let lastState: Record<string, unknown> | undefined;
+  let beforeCalled = 0;
+  let afterAnswer: boolean | undefined;
+  const declined = await mod.confirmUnsavedLeave({
+    transition: { prepare: async () => true, hasDrafts: async () => false },
+    purpose: "switch",
+    doc: emptyDoc,
+    includeBrowserDrafts: true,
+    includeBackgroundTasks: true,
+    beforeAsk: () => { beforeCalled++; },
+    afterAsk: (ok: boolean) => { afterAnswer = ok; },
+    prompt: (state: Record<string, unknown>) => { lastState = state; return { title: "Switch?" }; },
+    confirm: async () => { prompts++; return false; },
+  });
+  assert.equal(declined, false, "declining prompt aborts account switch");
+  assert.equal(prompts, 1, "account switch asks once when a view reports unkept text (prepare() === true)");
+  assert.equal(beforeCalled, 1);
+  assert.equal(afterAnswer, false);
+  assert.equal(lastState?.unkept, true);
+  assert.equal(lastState?.late, false);
+
+  // 2. Late timeout ('late') skips hasDrafts() and still asks.
+  let hasDraftsCalls = 0;
+  prompts = 0;
+  const acceptedLate = await mod.confirmUnsavedLeave({
+    transition: {
+      prepare: async () => "late",
+      hasDrafts: async () => { hasDraftsCalls++; return true; },
+    },
+    purpose: "logout",
+    doc: emptyDoc,
+    includeBrowserDrafts: true,
+    prompt: (state: Record<string, unknown>) => { lastState = state; return { title: "Sign out?" }; },
+    confirm: async () => { prompts++; return true; },
+  });
+  assert.equal(acceptedLate, true);
+  assert.equal(prompts, 1);
+  assert.equal(hasDraftsCalls, 0, "late timeout stands in for hasDrafts without waiting on the unsettled write");
+  assert.equal(lastState?.late, true);
+  assert.equal(lastState?.unkept, true);
+
+  // 3. Browser-only draft (e.g. assistant draft) triggers confirmation on account switch, but NOT on same-account reload.
+  prompts = 0;
+  await mod.confirmUnsavedLeave({
+    transition: { prepare: async () => false, hasDrafts: async () => true },
+    purpose: "switch",
+    doc: emptyDoc,
+    includeBrowserDrafts: true,
+    prompt: (state: Record<string, unknown>) => { lastState = state; return { title: "Switch?" }; },
+    confirm: async () => { prompts++; return true; },
+  });
+  assert.equal(prompts, 1, "browser-only drafts prompt before account switch");
+  assert.equal(lastState?.drafts, true);
+
+  prompts = 0;
+  const reloadAllowed = await mod.confirmUnsavedLeave({
+    transition: { prepare: async () => false, hasDrafts: async () => true },
+    purpose: "reload",
+    doc: emptyDoc,
+    prompt: () => ({ title: "Reload?" }),
+    confirm: async () => { prompts++; return false; },
+  });
+  assert.equal(reloadAllowed, true, "same-account language reload keeps browser drafts without prompting");
+  assert.equal(prompts, 0);
+
+  // 4. Declared unsaved context triggers confirmation on both account switch and language reload (and respects ask:false).
+  const unsavedDoc = {
+    querySelectorAll: (selector: string) => selector === "[data-assistant-context]"
+      ? [{ getAttribute: () => JSON.stringify({ unsaved: true }) }]
+      : [],
+  };
+  prompts = 0;
+  const hiddenReload = await mod.confirmUnsavedLeave({
+    transition: { prepare: async () => false, hasDrafts: async () => false },
+    purpose: "reload",
+    doc: unsavedDoc,
+    ask: false,
+    prompt: () => ({ title: "Reload?" }),
+    confirm: async () => { prompts++; return true; },
+  });
+  assert.equal(hiddenReload, false, "hidden tab defers reload without opening dialog when unsaved edits exist");
+  assert.equal(prompts, 0);
+
+  // 5. Clean page with no unkept text, drafts, or tasks proceeds with zero prompts.
+  prompts = 0;
+  const clean = await mod.confirmUnsavedLeave({
+    transition: { prepare: async () => false, hasDrafts: async () => false },
+    purpose: "switch",
+    doc: emptyDoc,
+    includeBrowserDrafts: true,
+    includeBackgroundTasks: true,
+    prompt: () => ({ title: "Switch?" }),
+    confirm: async () => { prompts++; return false; },
+  });
+  assert.equal(clean, true);
+  assert.equal(prompts, 0);
 });

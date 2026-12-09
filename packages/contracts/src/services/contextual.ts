@@ -136,17 +136,6 @@ export interface SurfaceLanding {
   readonly screen?: SurfaceScreenAnchor;
 }
 
-/** The context as it was when the person clicked; every preview and execution uses this, never the live selection. */
-export interface FrozenFocus {
-  readonly focus: SurfaceFocus;
-  /** Where it was going to be put, frozen with it: the preview and the write both use this one. */
-  readonly landing?: SurfaceLanding;
-  /** Page-side handle to map the frozen anchors through later edits. */
-  readonly token: string;
-  readonly frozen_at: string;
-}
-
-
 /** Letters a tool may show as its face, besides an icon name from the design system. */
 export type ContextToolGlyph = "B" | "I" | "U" | "S" | "H1" | "H2" | "H3" | "A";
 
@@ -289,7 +278,6 @@ export interface ContextualJudgeResponse {
     readonly screened: readonly string[];
   };
 }
-
 
 /**
  * A creation entry's input, drafted for the thing in hand or for a sentence the person wrote (context-program §6,

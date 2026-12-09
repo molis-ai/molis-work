@@ -1,5 +1,4 @@
 /** Generated as the F2 contract-only workspace boundary. */
-import type { ContractDescriptor } from "./package.js";
 import type { PluginInstanceRecord } from "./plugin.js";
 import type { ArtifactVersionRecord } from "../modules/artifacts.js";
 import type { ConnectorHealth, ConnectorPollResult } from "../services/connector-host.js";
@@ -20,11 +19,3 @@ export interface PluginDevelopmentResult {
   artifacts: ArtifactVersionRecord[];
   rendered_ui: Array<{ contribution_id: string; surface: string; html: string }>;
 }
-
-export const platformToolingContract = {
-  contractId: "io.molis.work.platform.tooling.v1",
-  kind: "platform",
-  schemaVersion: 1,
-  maturity: "contract-only",
-  ssot: "docs/platform/CONTRACTS-AND-OPERATIONS.md",
-} as const satisfies ContractDescriptor;

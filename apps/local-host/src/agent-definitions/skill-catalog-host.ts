@@ -97,18 +97,14 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
           const { packaged: kept, publishedAt } = packages.load(record.plugin_id, record.package_digest);
           if (authoredHere) authoredAt = publishedAt;
           if (kept?.manifest.kind === "content" && pluginManifestDigest(kept.manifest) === record.manifest_digest) reader = kept.localePacks ?? null;
-          bodies = (kept?.agentBodies ?? []).map(body => {
-            const declaredVersion = manifest.methods!.find(method => method.skill_id === body.entry_id)?.version;
-            return {
-              skill_id: body.entry_id,
-              ...(declaredVersion !== undefined ? { version: declaredVersion } : {}),
-              name: body.name,
-              summary: body.purpose,
-              tools: [],
-              body: body.body,
-              ...(body.body_by_locale ? { body_by_locale: body.body_by_locale } : {}),
-            };
-          });
+          bodies = (kept?.agentBodies ?? []).map(body => ({
+            skill_id: body.entry_id,
+            name: body.name,
+            summary: body.purpose,
+            tools: [],
+            body: body.body,
+            ...(body.body_by_locale ? { body_by_locale: body.body_by_locale } : {}),
+          }));
         } catch { availability = { available: false, reason: "resource_invalid" }; bodies = []; }
       }
       const locale = matchLocale(caller.locale ?? activeLocale(), manifest.ui.locales?.available ?? [], reader?.default ?? DEFAULT_WEB_LOCALE);

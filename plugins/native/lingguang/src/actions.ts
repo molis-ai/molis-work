@@ -8,7 +8,7 @@ import type { LingguangSpark, LingguangSparkSummary } from "./contract.js";
 import type { LingguangConversationState, LingguangStores } from "./store.js";
 import { createLingguangSearchHandlers, lingguangSearchActions, revisionOf } from "./search.js";
 import { lingguangErrors } from "./error.js";
-import { cutCharacters, cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 const text = { type: "string" };
 const id = { type: "string", minLength: 1 };
@@ -18,7 +18,7 @@ const sparkSummary = object({ id, project_id: id, title: text, summary: text, so
 const conversation = object({ id, project_id: id, spark_ids: { type: "array", items: id }, created_at: text, updated_at: text });
 const message = object({ id, conversation_id: id, role: { enum: ["user", "assistant", "stub"] }, body: text, created_at: text });
 const conversationState = object({ conversation, sparks: { type: "array", items: spark }, messages: { type: "array", items: message } });
-const fields = { title: { type: "string", maxLength: 80 }, body: { type: "string" } };
+const fields = { title: text, body: text };
 const read = ["lingguang:read"], write = ["lingguang:write"];
 const CONCURRENT = new Set(["conversation.message", "material.read", "source.read"]);
 type MaterialUpload = { file_name: string; data_base64: string };
@@ -59,8 +59,8 @@ export const lingguangActions = {
   create: declaring(define<{ title?: string; body?: string; request_id?: string }, { spark: LingguangSpark }>("create", "记下灵光", "在当前项目保存一条灵光；带同一 request_id 重试同样的内容时返回第一次保存的那条，同一 request_id 换了内容会被拒绝", "local_write",
     object({ ...fields, request_id: { type: "string", minLength: 1, maxLength: 160 } }, []), object({ spark }), write), { intake: LINGGUANG_INTAKE,
     undo: { capability_id: "lingguang.revert", input: { id: "spark.id", expected_updated_at: "spark.created_at" } } }),
-  update: define<{ id: string; title?: string; body?: string; expected_updated_at?: string }, { spark: LingguangSpark }>("update", "修改灵光", "修改当前项目灵光；提供读取时的 updated_at 可防止覆盖其他编辑", "local_write",
-    object({ id, ...fields, expected_updated_at: text }, ["id"]), object({ spark }), write),
+  update: define<{ id: string; title?: string; body?: string; expected_updated_at?: string }, { spark: LingguangSpark; previous: LingguangSpark }>("update", "修改灵光", "修改当前项目灵光；默认以最后写入为准并返回修改前内容供撤销（expected_updated_at 仅作可选观察基线）", "local_write",
+    object({ id, ...fields, expected_updated_at: text }, ["id"]), object({ spark, previous: spark }), write),
   discard: define<{ ids: string[]; expected_updated_at?: Record<string, string> }, { ok: true }>("discard", "丢弃灵光", "全部对象校验通过后将所选灵光移出列表，保留原数据；按灵光 id 提供读取时的 updated_at 可防止丢掉别处刚写了字的那条，其中任何一条已变化则整批不丢",
     "local_write", object({ ids, expected_updated_at: { type: "object", additionalProperties: text } }, ["ids"]), object({ ok: { const: true } }), write),
   revert: define<{ id: string; expected_updated_at: string }, { ok: true }>("revert", "撤销记下灵光", "撤销刚记下的一条灵光：移出列表、保留原数据；记下之后在别处改过就拒绝，不丢也不改", "local_write",
@@ -68,7 +68,7 @@ export const lingguangActions = {
   openConversation: define<{ spark_ids: string[] }, LingguangConversationState>("conversation.open", "打开灵光对话", "为所选灵光打开或恢复原有对话与历史，不调用模型", "local_write", object({ spark_ids: ids }), conversationState, [...read, ...write]),
   getConversation: define<{ id: string }, LingguangConversationState>("conversation.get", "读取灵光对话", "读取当前项目的一场对话、关联灵光和历史消息", "query", object({ id }), conversationState, read),
   message: define<{ id: string; body: string }, LingguangConversationState>("conversation.message", "继续灵光对话", "结合所选灵光和历史生成回复；需要文字模型，失败保留原会话且不生成占位回复", "local_write",
-    object({ id, body: { type: "string", minLength: 1, maxLength: 2000, pattern: "\\S" } }), conversationState, [...read, ...write, "model:invoke"], { cost: "metered" }),
+    object({ id, body: { type: "string", minLength: 1, pattern: "\\S" } }), conversationState, [...read, ...write, "model:invoke"], { cost: "metered" }),
   searchEntries: lingguangSearchActions.entries,
   subject: lingguangSearchActions.subject,
   /**
@@ -88,8 +88,8 @@ export const lingguangActions = {
 export function prepareLingguangFragmentOffers(input: FragmentOffersInput): FragmentActionOffer[] {
   const text = input.fragment.targets.map(target => target.text.trim()).filter(Boolean).join("\n\n");
   if (!text) return [];
-  const first = text.split("\n")[0]!.trim();
-  const title = [...first].length > 40 ? [...first].slice(0, 39).join("") + "…" : first;
+  // The whole first line is the title (decision 91); the page shortens it only in display.
+  const title = text.split("\n")[0]!.trim();
   const from = input.fragment.object.title ? `\n\n出自：${input.fragment.object.title}` : "";
   const body = text + from;
   return [{ offer_id: "capture", title: "记下灵光", action: { capability_id: "lingguang.create" },
@@ -132,7 +132,11 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
       return keptMaterial(await ports.readSource!(input, caller));
     }, () => reading(ports.readSource)),
     bind(lingguangActions.create, (input, caller) => ports.write(caller, store => ({ spark: store.create(input) }))),
-    bind(lingguangActions.update, (input, caller) => ports.write(caller, store => ({ spark: store.update(input.id, input) }))),
+    bind(lingguangActions.update, (input, caller) => ports.write(caller, store => {
+      const previous = store.get(input.id);
+      const spark = store.update(input.id, input);
+      return { spark, previous };
+    })),
     bind(lingguangActions.discard, (input, caller) => ports.write(caller, store => { store.discard(input.ids, input.expected_updated_at); return { ok: true }; })),
     bind(lingguangActions.revert, (input, caller) => ports.write(caller, store => { store.discard([input.id], { [input.id]: input.expected_updated_at }); return { ok: true }; })),
     bind(lingguangActions.openConversation, (input, caller) => ports.write(caller, store => store.openConversation(input.spark_ids))),
@@ -160,26 +164,13 @@ const reading = (port: unknown): ActionAvailability => port ? { available: true 
 /** What a spark keeps of a reading: all of it, and it says when the reading itself is not all of the source (decision 70). */
 function keptMaterial(read: LingguangHostMaterial): LingguangMaterial {
   const coverage = typeof read.coverage === "string" ? { status: read.coverage, issues: [] as string[] } : { status: read.coverage?.status, issues: read.coverage?.issues ?? [] };
-  return { text: read.text, ...(read.title ? { title: cutCharacters(read.title, 200) } : {}), ...(read.file_name ? { file_name: read.file_name } : {}),
+  return { text: read.text, ...(read.title ? { title: read.title } : {}), ...(read.file_name ? { file_name: read.file_name } : {}),
     ...(read.source_url ? { source_url: read.source_url } : {}), ...(read.status !== undefined ? { status: read.status } : {}), ...(coverage.status && coverage.status !== "sufficient" ? { partial: true } : {}), ...(coverage.issues.length ? { issues: coverage.issues } : {}) };
-}
-const SPARK_IN_PROMPT = 12_000;
-/** A spark's opening part for the conversation, said so when the rest is left out: up to SPARK_IN_PROMPT UTF-16 units, as the whole prompt is counted, and never half a character. */
-function sparkOpening(body: string): string {
-  if (body.length <= SPARK_IN_PROMPT) return body;
-  let end = 0;
-  for (const character of body) {
-    if (end + character.length > SPARK_IN_PROMPT) break;
-    end += character.length;
-  }
-  return body.slice(0, end) + "\n（以下省略）";
 }
 function conversationPrompt(state: LingguangConversationState, body: string): InstructedPrompt {
   // The person may rewrite the instruction, so the untrusted-materials notice belongs to the fixed fence below, not to the instruction (S-13).
-  // A spark read from a file or page can be long: the conversation gets its opening part, said so.
-  const material = { sparks: state.sparks.map(({ title, body }) => ({ title, body: sparkOpening(body) })),
+  // Every spark goes whole: the text model has no size limit of its own; the chosen model and its provider answer for what they accept.
+  const material = { sparks: state.sparks.map(({ title, body }) => ({ title, body })),
     history: state.messages.filter(message => message.role !== "stub").map(({ role, body }) => ({ role, body })), message: body };
-  const data = fencedMaterials(material, "MATERIALS_" + randomUUID());
-  if (data.length > 180_000) throw lingguangErrors.context_too_large("这场对话的材料过长，请减少所选灵光后开启对话");
-  return instructed(LINGGUANG_CONVERSATION, data);
+  return instructed(LINGGUANG_CONVERSATION, fencedMaterials(material, "MATERIALS_" + randomUUID()));
 }

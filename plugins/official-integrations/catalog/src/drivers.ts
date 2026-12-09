@@ -50,15 +50,9 @@ export const disjoint = <T>(what: string, ...parts: readonly Readonly<Record<str
 /** The documents' refusal of a credential, by its own code. */
 const DOCUMENT_REFUSED = externalDocumentErrors.needs_auth("").code;
 
-/** The catalog's own services, each an integration over the Host's provider. */
-const catalogIntegrations: NonNullable<IntegrationDrivers["integrations"]> = ({ provider, now }) => CATALOG_CONNECTORS.map(({ id: connectorId }) => createCatalogIntegrationPlugin({ connectorId, now,
-    providerFor: provider(connectorId, account => createCatalogProvider({ connectorId, ...(account.bound ? {
-      authExtras: () => account.context(),
-      resolveToken: async (forceRefresh, control) => {
-        const credential = await account.credential(control, forceRefresh);
-        return credential.ok ? credential.token : null;
-      },
-    } : {}) })) }));
+/** The catalog's own services: Manifest declarations and test-override provider slot; production runs in `extension-entry.ts`. */
+const catalogIntegrations: NonNullable<IntegrationDrivers["integrations"]> = ({ provider, now }) =>
+  CATALOG_CONNECTORS.map(({ id: connectorId }) => createCatalogIntegrationPlugin({ connectorId, now, providerFor: provider(connectorId) }));
 
 /**
  * What the official integrations declare the Host does for their services (D3 A, D5-07: one package): their integrations, listed RSS,

@@ -5,13 +5,9 @@ import { clipFingerprint, clipTitleFor, isConcealedClipboard, isHttpUrl } from "
 import { shelfErrors } from "./errors.js";
 
 export const CLIPBOARD_LIMIT = 10;
-const MAX_CLIP_TEXT_BYTES = 256 * 1024;
 
 function clipText(body: string): string {
-  const trimmed = body.trim();
-  const bytes = Buffer.from(trimmed, "utf8");
-  if (bytes.byteLength <= MAX_CLIP_TEXT_BYTES) return trimmed;
-  return bytes.subarray(0, MAX_CLIP_TEXT_BYTES).toString("utf8");
+  return body.trim();
 }
 
 function isFileUrl(text: string): boolean {

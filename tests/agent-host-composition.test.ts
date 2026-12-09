@@ -9,6 +9,7 @@ import test, { type TestContext } from "node:test";
 import {
   LocalProjectDatabase,
   MolisWorkLocalHost,
+  assistantRoundActions,
   composeAgentHost,
   molisWorkHostProjectReference,
 } from "@molis-ai/molis-work-app-local-host";
@@ -639,4 +640,20 @@ test("S-17 a plugin's round that writes is given no action gateway and no tools:
   const w = await roundWorld(t), a = await w.open("Operator");
   await a.run({ role_id: "operator" });
   assert.deepEqual(w.rounds.map(round => [round.gateway === undefined, round.tools]), [[true, false]]);
+});
+
+test("P1-05 ai-01: composeAgentHost and assistantRoundActions fail closed when UnifiedPermissionService is unavailable", async () => {
+  const localHost = new MolisWorkLocalHost();
+  const hostWithoutPermissions = Object.create(localHost, { permissions: { value: undefined } }) as MolisWorkLocalHost;
+  try {
+    assert.throws(() => composeAgentHost({ localHost: hostWithoutPermissions, workspaceFor: () => null }), { code: "actions.unavailable" });
+    const actions = await assistantRoundActions(
+      hostWithoutPermissions,
+      { work_id: "work-no-ups", session_id: null, project_ref: null } as never,
+      () => new Set(),
+    ).actions!("prologue", () => {});
+    await assert.rejects(() => actions.discover(), { code: "assistant.authority" });
+  } finally {
+    await localHost.close();
+  }
 });

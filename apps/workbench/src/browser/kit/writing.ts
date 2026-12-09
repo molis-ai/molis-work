@@ -112,7 +112,7 @@ export function skillWriting(page: WritingPage) {
 
   return {
     run, leaving, focus: focusIn, decorate: skill.decorate,
-    asking: () => view.asking && askingMarkup(view.asking, c.limits, Boolean(project)),
+    asking: () => view.asking && askingMarkup(view.asking, Boolean(project)),
     workshop: () => view.workshop && workshopMarkup(view.workshop, c.limits),
   };
 }

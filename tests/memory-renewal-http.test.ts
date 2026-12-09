@@ -23,7 +23,8 @@ test("HTTP renewal keeps the original decision after a lost response, rejects in
   assert.notEqual((await post(body, false)).status, 200);
   // Identity fields the body names are dropped before the Service (W1-b): checked below, where they replay the person's own renewal.
   const identities = [{ actor_id: "other-person" }, { owner: "other-person" }, { person: true }, { namespace: "foreign-plugin" }, { session_id: "untrusted-session" }];
-  for (const injected of [{ expires_at: null }, { expires_at: undefined }, { text: "Mixed edit" }, { expected_version: undefined }]) {
+  // D6 (decision 88): expected_version is optional on a local save, so leaving it out is not a refusal; a renewal without an expiry or mixed with an edit still is.
+  for (const injected of [{ expires_at: null }, { expires_at: undefined }, { text: "Mixed edit" }]) {
     const response = await post({ ...body, ...injected, operation_id: randomUUID() });
     assert.notEqual(response.status, 200, JSON.stringify(await response.json()));
   }

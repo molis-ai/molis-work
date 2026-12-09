@@ -113,7 +113,7 @@ export function drawFlow(page: WorkflowsPage) {
   if (current && current.dataset.id === flow.workflow_id) { patchFlowRow(page, current); paintSave(page); return; }
   view.innerHTML = `<article class="wf-editor" data-id="${esc(flow.workflow_id)}">`
     + `<header class="plugin-stage-detail-bar wf-editor__bar"><button class="plugin-stage-back" type="button" data-wf-action="back" aria-label="${esc(uiText.text("workflows.editor.back"))}" title="${esc(uiText.text("workflows.editor.back"))}">${ico("chevron-right")}</button>`
-    + `<input class="mw-input wf-title-input" data-wf-title data-inline-title value="${esc(flow.title)}" aria-label="${esc(uiText.text("workflows.editor.name"))}" maxlength="120">`
+    + `<input class="mw-input wf-title-input" data-wf-title data-inline-title value="${esc(flow.title)}" aria-label="${esc(uiText.text("workflows.editor.name"))}">`
     + `<span class="wf-return-slot" data-wf-return>${returnHtml(page)}</span>`
     + `<span class="wf-save-state" data-wf-save-state data-state="idle" aria-live="polite">${esc(uiText.text("workflows.save.saved"))}</span>`
     + `<button class="mw-btn mw-btn--ghost wf-danger" type="button" data-wf-action="delete">${ico("trash")}<span>${esc(uiText.text("workflows.editor.delete"))}</span></button></header>`

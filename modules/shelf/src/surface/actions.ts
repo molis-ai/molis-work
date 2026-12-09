@@ -135,7 +135,10 @@ export interface ShelfActionPorts {
 }
 
 function isDirectShelfHuman(caller: ActionCallContext): boolean {
-  return caller.audience === "user" && isDirectHuman(caller) && !("parent_action" in caller && caller.parent_action);
+  return caller.audience === "user"
+    && isDirectHuman(caller)
+    && !("parent_action" in caller && caller.parent_action)
+    && !("enclosing_plugins" in caller && Array.isArray(caller.enclosing_plugins) && caller.enclosing_plugins.length > 0);
 }
 
 function assertSensitiveReadable(item: ShelfItemRecord | undefined, caller: ActionCallContext): void {
@@ -168,7 +171,12 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     return decoded;
   };
   return [
-    bind(shelfActions.snapshot, () => ports.snapshot()),
+    bind(shelfActions.snapshot, async (_input, caller) => {
+      const snap = await ports.snapshot();
+      if (isDirectShelfHuman(caller)) return snap;
+      const sanitize = (entry: ShelfItemRecord) => entry.sensitive ? { ...entry, preview_text: null } : entry;
+      return { ...snap, materials: snap.materials.map(sanitize), results: snap.results.map(sanitize) };
+    }),
     bind(shelfActions.list, async (_input, caller) => {
       const { materials, results, running_jobs } = await ports.snapshot();
       const sanitize = (entry: ShelfItemRecord) => entry.sensitive && !isDirectShelfHuman(caller) ? { ...entry, preview_text: null } : entry;
@@ -247,10 +255,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
       for (const targetId of targetIds) {
         const target = await resolveItem(ports, targetId);
         if (target?.sensitive) {
-          if (definition === shelfActions.generate) {
-            throw shelfErrors.forbidden("敏感材料不发送给 AI 处理", { floor: "C-03" });
-          }
-          assertSensitiveReadable(target, caller);
+          throw shelfErrors.forbidden("敏感材料不支持自动提取或 AI 处理", { floor: "C-03" });
         }
       }
       const beforeEffect = () => caller.beforeEffect();

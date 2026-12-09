@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -234,14 +234,51 @@ test("P1-19 D12 C-03 sensitive files are admitted with sensitive flag for the pe
     assert.notEqual(templateItem.sensitive, true, ".env.example must not be marked sensitive");
     assert.ok(templateItem.preview_text?.includes("API_SECRET=replace-me"));
 
-    // Direct human can still inspect and download their own admitted sensitive files.
+    // Direct human can still inspect, download, and edit their own admitted sensitive files,
+    // and editing must keep `preview_text` null so secrets never persist into catalog previews.
     const humanRead = await humanClient.invoke(a.readText, { item_id: envItem.item_id });
     assert.equal(humanRead.text, secretEnv);
+    const editedEnvText = `${secretEnv}SECOND_SECRET=dummy-edited-value\n`;
+    const editedEnv = await humanClient.invoke(a.edit, {
+      item_id: envItem.item_id,
+      text: editedEnvText,
+      expected_content_hash: humanRead.content_hash,
+    });
+    assert.equal(editedEnv.item.sensitive, true);
+    assert.equal(editedEnv.item.preview_text, null, "human edit of a sensitive file must keep preview_text null");
+    const catalogJson = readFileSync(join(testShelfRoot(home), "catalog.json"), "utf8");
+    assert.doesNotMatch(catalogJson, /dummy-edited-value|dummy-env-secret-value/u, "catalog.json must never store sensitive preview_text");
     const humanFile = await humanClient.invoke(a.file, { item_id: keyItem.item_id });
     assert.equal(Buffer.from(humanFile.bytes_base64, "base64").toString("utf8"), secretKey);
 
-    // AI recipes are ALWAYS refused on sensitive items (even when initiated by direct human).
-    const storeWithAi = openTestShelfStore(home, {}, shelfTestAi());
+    // Both AI recipes AND local `extract_text` are ALWAYS refused on sensitive items (even for direct human)
+    // so sensitive PDFs/images cannot be laundered into non-sensitive result items.
+    const sensitivePdf = (await humanClient.invoke(a.admit, {
+      filename: "vault.pdf",
+      bytes_base64: Buffer.from("%PDF-1.4\n", "utf8").toString("base64"),
+      mime: "application/pdf",
+      sensitive: true,
+    })).item;
+    assert.equal(sensitivePdf.sensitive, true);
+    assert.equal(sensitivePdf.preview_text, null);
+    await assert.rejects(
+      humanClient.invoke(a.extract, { recipe: "extract_text", item_id: sensitivePdf.item_id }),
+      isC03ShelfForbidden,
+      "extract_text action must refuse sensitive PDFs with C-03",
+    );
+    const storeWithAi = openTestShelfStore(home, {
+      extract: async () => ({
+        text: "extracted secret",
+        extractor: "test",
+        pages: [],
+        coverage: { status: "sufficient", processed_pages: 1, total_pages: 1, issues: [] },
+      }),
+    }, shelfTestAi());
+    await assert.rejects(
+      storeWithAi.runJob({ recipe: "extract_text", item_id: sensitivePdf.item_id }),
+      isC03ShelfForbidden,
+      "planJob must refuse extract_text on sensitive items with C-03",
+    );
     await assert.rejects(
       storeWithAi.runJob({ recipe: "summarize", item_id: envItem.item_id }),
       isC03ShelfForbidden,
@@ -314,11 +351,12 @@ test("P1-19 D12 C-03 sensitive files are admitted with sensitive flag for the pe
       assert.equal(templateRead.text, safeTemplate);
     }
 
-    // Delegated human caller (e.g., plugin-delegated or scene-bound) is also refused on `shelf.files.content` and `shelf.items.read`.
+    // Delegated human caller is refused on `shelf.items.read`, `shelf.files.content`, and omitted from `shelf.files.entries`.
     const delegatedClient = bindActionClient(client, () => ({
       ...human,
       delegated_by: "00000000-0000-4000-8000-000000000099",
     }));
+    await assert.rejects(delegatedClient.invoke(a.readText, { item_id: envItem.item_id }), isC03ShelfForbidden);
     await assert.rejects(
       delegatedClient.invoke(a.fileContent, { subject: { kind: "shelf_item", id: envItem.item_id } }),
       isC03ShelfForbidden,
@@ -326,6 +364,16 @@ test("P1-19 D12 C-03 sensitive files are admitted with sensitive flag for the pe
     const delegatedFiles = await delegatedClient.invoke(a.files, { cursor: null, limit: 50 });
     assert.equal(delegatedFiles.entries.some(entry => entry.subject.id === envItem.item_id), false);
     assert.equal(delegatedFiles.entries.some(entry => entry.subject.id === templateItem.item_id), true);
+
+    // Plugin-enclosed human caller is refused at the Host permission boundary AND directly inside Shelf's own handlers.
+    const enclosedContext: ActionCallContext = {
+      ...human,
+      enclosing_plugins: ["00000000-0000-4000-8000-000000000099"],
+    };
+    await assert.rejects(
+      client.invoke(enclosedContext, a.readText, { item_id: envItem.item_id }),
+      { code: "actions.plugin_permission" },
+    );
 
     // Plugin caller is refused at the Host caller-verification boundary AND directly inside Shelf's action handlers with C-03.
     await assert.rejects(
@@ -337,17 +385,28 @@ test("P1-19 D12 C-03 sensitive files are admitted with sensitive flag for the pe
       shelfStorePorts(() => directStore, () => ({ available: false, code: "actions.connection_required", reason: "test" })),
     );
     const directRead = directHandlers.find(binding => binding.capability_id === a.readText.capability_id)!;
-    const directExec = {
-      ...plugin,
-      signal: new AbortController().signal,
-      beforeEffect: async () => {},
-      assert_authority_current: () => {},
-    };
-    await assert.rejects(
-      async () => await directRead.handle(directExec, { item_id: envItem.item_id }),
-      isC03ShelfForbidden,
-      "Shelf's own handler must refuse plugin callers with C-03",
-    );
+    const directFileContent = directHandlers.find(binding => binding.capability_id === a.fileContent.capability_id)!;
+    const directSnapshot = directHandlers.find(binding => binding.capability_id === a.snapshot.capability_id)!;
+    for (const nonDirect of [plugin, enclosedContext]) {
+      const directExec = {
+        ...nonDirect,
+        signal: new AbortController().signal,
+        beforeEffect: async () => {},
+        assert_authority_current: () => {},
+      };
+      await assert.rejects(
+        async () => await directRead.handle(directExec, { item_id: envItem.item_id }),
+        isC03ShelfForbidden,
+        "Shelf's own readText handler must refuse plugin/enclosed callers with C-03",
+      );
+      await assert.rejects(
+        async () => await directFileContent.handle(directExec, { subject: { kind: "shelf_item", id: envItem.item_id } }),
+        isC03ShelfForbidden,
+        "Shelf's own fileContent handler must refuse plugin/enclosed callers with C-03",
+      );
+      const snap = await directSnapshot.handle(directExec, {}) as { materials: Array<{ item_id: string; preview_text: string | null }> };
+      assert.equal(snap.materials.find(row => row.item_id === envItem.item_id)?.preview_text, null);
+    }
 
     // MCP client is refused on sensitive items and cannot read secrets, while reading `.env.example` succeeds.
     const mcp = createActionMcpPorts({

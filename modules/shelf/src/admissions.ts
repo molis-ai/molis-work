@@ -238,6 +238,9 @@ export class ShelfAdmissions {
     if (item.group !== "result") throw shelfErrors.not_result("只有生成结果可以再用作材料");
     if (!item.relative_path) throw shelfErrors.missing_output("这次没有生成文件");
     const bytes = readShelfCopy(this.files, item.relative_path);
-    return this.admit({ filename: item.name, bytes, mime: item.mime }, item.preview_text);
+    return this.admit(
+      { filename: item.name, bytes, mime: item.mime, ...(item.sensitive ? { sensitive: true } : {}) },
+      item.sensitive ? null : item.preview_text,
+    );
   }
 }

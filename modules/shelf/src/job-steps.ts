@@ -75,8 +75,8 @@ export function planJob(input: ShelfRunJobInput, access: ShelfCatalogAccess, por
   const items = itemIds.map((id) => requireItem(catalog, id));
   for (const item of items) {
     if (item.group !== "material" || item.hidden) throw shelfErrors.item_not_found("请先选择一份材料");
-    if (item.sensitive && spec.requires_agent) {
-      throw shelfErrors.forbidden("敏感材料不发送给 AI 处理", { floor: "C-03" });
+    if (item.sensitive) {
+      throw shelfErrors.forbidden("敏感材料不支持自动提取或 AI 处理", { floor: "C-03" });
     }
     if (item.reference_only) {
       throw shelfErrors.invalid("仅保存引用的大文件不支持此处理");

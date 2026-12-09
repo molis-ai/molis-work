@@ -360,11 +360,35 @@ pub fn admit_bytes(
     bytes: &[u8],
     origin: Option<&Path>,
 ) -> Result<AdmitReceipt, String> {
-    let molis_home = crate::web_service::molis_work_home();
+    admit_bytes_with(
+        filename,
+        bytes,
+        origin,
+        &crate::web_service::molis_work_home(),
+        |target, body, original| {
+            post_json_offering(target, body, original).and_then(parse_admit_receipt)
+        },
+    )
+}
+
+fn admit_bytes_with<F>(
+    filename: &str,
+    bytes: &[u8],
+    origin: Option<&Path>,
+    molis_home: &Path,
+    mut send: F,
+) -> Result<AdmitReceipt, String>
+where
+    F: FnMut(&str, &serde_json::Value, Option<&str>) -> Result<AdmitReceipt, String>,
+{
     let canonical = origin.and_then(|path| fs::canonicalize(path).ok());
-    let reason = canonical
+    let checked = canonical
         .as_deref()
-        .and_then(|real| sensitive_path_reason(real, &molis_home));
+        .map(Path::to_path_buf)
+        .or_else(|| origin.map(Path::to_path_buf));
+    let reason = checked
+        .as_deref()
+        .and_then(|candidate| sensitive_path_reason(candidate, molis_home));
     if matches!(reason, Some(SensitivePathReason::MolisHome)) {
         return Err(blocked_home_err());
     }
@@ -384,8 +408,7 @@ pub fn admit_bytes(
     if original.is_some() {
         body["original"] = serde_json::Value::Bool(true);
     }
-    post_json_offering(&format!("{SHELF_API}/items"), &body, original.as_deref())
-        .and_then(parse_admit_receipt)
+    send(&format!("{SHELF_API}/items"), &body, original.as_deref())
 }
 
 fn folder_entries(
@@ -1515,5 +1538,54 @@ mod tests {
         assert_eq!(folder_body.unwrap()["sensitive"], true);
 
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn d12_c03_admit_bytes_checks_dangling_origin_for_molis_home_and_credentials() {
+        let molis_home = std::path::Path::new("/tmp/molis-nonexistent-home-1c");
+
+        // Non-existent path inside Molis Home must still be refused before sending.
+        let dangling_home = molis_home.join("config").join("missing-token");
+        let mut called = false;
+        assert!(super::admit_bytes_with(
+            "missing-token",
+            b"secret",
+            Some(&dangling_home),
+            molis_home,
+            |_, _, _| {
+                called = true;
+                unreachable!();
+            },
+        )
+        .is_err());
+        assert!(!called);
+
+        // Non-existent path inside `.ssh` must still be marked sensitive, with no original header.
+        let dangling_ssh = std::path::Path::new("/tmp/molis-nonexistent-user-1c/.ssh/config");
+        let mut captured: Option<(serde_json::Value, Option<String>)> = None;
+        super::admit_bytes_with(
+            "config",
+            b"Host prod",
+            Some(dangling_ssh),
+            molis_home,
+            |_, body, original| {
+                captured = Some((body.clone(), original.map(str::to_owned)));
+                Ok(super::AdmitReceipt {
+                    item_id: "item_dangling_ssh".into(),
+                    original_registered: None,
+                })
+            },
+        )
+        .expect("dangling .ssh origin should still be admitted as sensitive");
+        let (body, original) = captured.unwrap();
+        assert_eq!(body["sensitive"], true);
+        assert!(
+            body.get("original").is_none(),
+            "non-existent origin must not set original=true"
+        );
+        assert!(
+            original.is_none(),
+            "non-existent origin must not send Sec-Molis-Work-Original-Path"
+        );
     }
 }

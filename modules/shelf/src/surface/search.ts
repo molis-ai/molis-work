@@ -36,7 +36,10 @@ export const shelfSubjectAction: ActionDefinition<SubjectContextRequest, ActionS
 );
 
 function isDirectShelfHuman(caller: ActionCallContext): boolean {
-  return caller.audience === "user" && isDirectHuman(caller) && !("parent_action" in caller && caller.parent_action);
+  return caller.audience === "user"
+    && isDirectHuman(caller)
+    && !("parent_action" in caller && caller.parent_action)
+    && !("enclosing_plugins" in caller && Array.isArray(caller.enclosing_plugins) && caller.enclosing_plugins.length > 0);
 }
 
 function shelfSubjectContext(snapshot: ShelfSnapshot, request: SubjectContextRequest, caller: ActionCallContext): ActionSubjectContext {

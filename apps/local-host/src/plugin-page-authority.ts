@@ -70,7 +70,6 @@ interface PageSelection {
   readonly release?: PageRelease;
   readonly objectPresentation?: { surfaces: readonly string[]; permissions: readonly string[] };
   readonly surfaceSlotSource?: SurfaceSlotSource;
-  readonly embedded?: readonly { plugin_id: string; install_id: string; installation_generation: string; assertCurrent(): void }[];
   assertCurrent(): void;
 }
 
@@ -110,7 +109,6 @@ interface PageTextSource {
   readonly id: string;
   readonly manifest: PluginManifest;
   readonly reader: PluginTextReader | null;
-  readonly embedded: boolean;
 }
 /** Words only (surface-composition §14.6): one shown source's bounded keys, never a page, action or form. */
 interface TextGrant {
@@ -131,7 +129,6 @@ interface Page {
   readonly origin_page: string;
   readonly refreshOwner: RefreshOwner & { lifetime: AbortController; generation: string };
   readonly activation: Activation;
-  readonly embedded: readonly Activation[];
   readonly project_id: string | null;
   readonly requests: Set<AbortController>;
   readonly match: ReturnType<typeof pluginRouteMatcher>;
@@ -147,29 +144,15 @@ const homes = new Map<string, PluginPageAuthority>();
 const hostBindings = new WeakMap<PluginPageAuthority, number>();
 const requests = new WeakMap<IncomingMessage, { page: Page; check(): void; pageCurrent(): void; signal: AbortSignal; surfaceSlot: boolean; checkSource(source: unknown): void }>();
 
-/** The list can only come from the same stage selection as the original, actual nested render. */
-function capturedEmbedded(activations: ReadonlySet<Activation>, page: Activation, selection?: PageSelection): Activation[] {
-  return (selection?.embedded ?? []).map(selected => {
-    if (!page.manifest.ui.embedded_plugins?.includes(selected.plugin_id)) throw refused();
-    selected.assertCurrent();
-    const exact = [...activations].find(active => active.manifest.plugin_uuid === selected.plugin_id && active.actor_id === page.actor_id
-      && active.project_id === page.project_id && active.install_id === selected.install_id
-      && active.instance?.installation_generation === selected.installation_generation);
-    if (!exact) throw refused();
-    exact.assertCurrent();
-    return exact;
-  });
-}
-
 function assertTextSource(activation: Activation, connected: ReadonlySet<Activation>) {
   if (!connected.has(activation) || (activation.instance && !pluginActivationOpen(activation.instance))) throw refused();
   activation.assertCurrent();
 }
 
 function pageTextSources(id: string, page: Page): PageTextSource[] {
-  return [page.activation, ...page.embedded].map((activation, index) => ({
-    id, manifest: activation.manifest, reader: activation.instance ? pluginTextReader(activation.instance) : null, embedded: index > 0,
-  }));
+  return [{
+    id, manifest: page.activation.manifest, reader: page.activation.instance ? pluginTextReader(page.activation.instance) : null,
+  }];
 }
 
 
@@ -270,14 +253,13 @@ export class PluginPageAuthority {
       : boundView ? undefined : stageOpeningView(manifest) ?? (views.length === 1 ? views[0] : undefined);
     if (requestedViewId !== undefined && view?.view_id !== requestedViewId) throw refused();
     const action = view?.refresh?.action && manifest.actions?.find(item => item.capability_id === view.refresh!.action);
-    const embedded = capturedEmbedded(this.activations, activation, selected);
     const id = randomUUID(), origin_page = randomUUID();
     const match = pluginRouteMatcher(activation.manifest);
     const owner = this.slots.capture(() => this.close(id));
     if (!owner) throw new ActionError("actions.unavailable", "打开的插件页面过多，请关闭不用的页面");
     const refreshOwner = this.owners.get(activation)!;
-    this.pages.set(id, { origin_page, refreshOwner, activation, embedded, project_id: projectId, requests: new Set(), owner, match, assertScope, selection: selected });
-    return { page_id: id, refresh: { origin_page, activation: refreshOwner.generation, partition_id: activation.project_id, embedded: embedded.map(item => item.manifest.plugin_uuid),
+    this.pages.set(id, { origin_page, refreshOwner, activation, project_id: projectId, requests: new Set(), owner, match, assertScope, selection: selected });
+    return { page_id: id, refresh: { origin_page, activation: refreshOwner.generation, partition_id: activation.project_id,
       ...(view ? { view: { view_id: view.view_id, refresh: view.refresh, ...(action ? { action: { capability_id: action.capability_id } } : {}) } } : {}) }, storage_scope: `${this.storageScope}:${activation.install_id}:${activation.project_id ?? "home"}` };
   }
 
@@ -404,7 +386,6 @@ export class PluginPageAuthority {
         if (this.pages.get(id) !== page || page.closing) throw refused();
         page.owner.assertCurrent(request); page.selection?.assertCurrent();
         assertTextSource(page.activation, this.activations);
-        for (const embedded of page.embedded) assertTextSource(embedded, this.activations);
       }
     };
     check();
@@ -501,11 +482,7 @@ export class PluginPageAuthority {
     const checkSource = (source: unknown) => {
       check();
       if (!page.refreshOwner.current()) throw refused();
-      if (source === undefined || source === page.activation.manifest.plugin_uuid) return;
-      const embedded = page.embedded.find(item => item.manifest.plugin_uuid === source);
-      if (!embedded || embedded.project_id !== page.activation.project_id) throw refused();
-      page.selection?.embedded?.find(item => item.plugin_id === source)?.assertCurrent();
-      assertTextSource(embedded, this.activations);
+      if (source !== undefined && source !== page.activation.manifest.plugin_uuid) throw refused();
     };
     requests.set(request, { page, check, pageCurrent, checkSource, signal: controller.signal, surfaceSlot });
     const release = () => {

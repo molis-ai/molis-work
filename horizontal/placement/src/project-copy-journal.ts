@@ -35,11 +35,26 @@ function planValue(input:unknown,spaceId:string):ProjectCopyPlan {
  return {operationId:input.operationId,sourceSpaceId:input.sourceSpaceId,targetSpaceId:spaceId,fingerprint:input.fingerprint,projects,assets};
 }
 const planHash=(plan:ProjectCopyPlan)=>createHash('sha256').update(JSON.stringify(plan)).digest('hex');
+const RETAINED_COMPLETE_RECEIPTS = 500;
+const MAX_JOURNAL_BYTES = 16 * 1024 * 1024;
+function pruneCompletedReceipts(journal: Journal): void {
+ const completed = Object.entries(journal.operations).filter(([, entry]) => entry.state === 'complete').map(([id]) => id);
+ const excess = completed.length - RETAINED_COMPLETE_RECEIPTS;
+ if (excess > 0) {
+  for (const id of completed.slice(0, excess)) delete journal.operations[id];
+ }
+ // If still above the on-disk file safety budget, roll off oldest completed receipts while keeping every in-flight 'copying' receipt.
+ const remaining = excess > 0 ? completed.slice(excess) : completed;
+ let index = 0;
+ while (index < remaining.length && Buffer.byteLength(JSON.stringify(journal)) > MAX_JOURNAL_BYTES) {
+  delete journal.operations[remaining[index++]!];
+ }
+}
 function readJournal(raw:string|null,spaceId:string):Journal {
  if(raw===null)return {format:1,spaceId,operations:{}};
- if(Buffer.byteLength(raw)>16*1024*1024)throw errors.copy_journal_invalid('复制回执超过读取预算，原记录已保留');
+ if(Buffer.byteLength(raw)>MAX_JOURNAL_BYTES)throw errors.copy_journal_invalid('复制回执超过读取预算，原记录已保留');
  let value:unknown;try{value=JSON.parse(raw);}catch{throw errors.copy_journal_invalid('复制回执不是完整 JSON，原记录已保留');}
- if(!object(value)||!exact(value,['format','spaceId','operations'])||value.format!==1||value.spaceId!==spaceId||!object(value.operations)||Object.keys(value.operations).length>1000)throw errors.copy_journal_invalid('复制回执不是当前空间的现行格式，原记录已保留');
+ if(!object(value)||!exact(value,['format','spaceId','operations'])||value.format!==1||value.spaceId!==spaceId||!object(value.operations))throw errors.copy_journal_invalid('复制回执不是当前空间的现行格式，原记录已保留');
  const operations:Record<string,ProjectCopyReceipt>={};
  for(const [id,entry] of Object.entries(value.operations)){
   if(!object(entry)||!exact(entry,['plan','planHash','attempt','applied','published','state'])||!text(entry.attempt)||!hash(entry.planHash)||!Array.isArray(entry.applied)||!entry.applied.every(a=>text(a,2500))||!unique(entry.applied)||!Array.isArray(entry.published)||!entry.published.every(p=>text(p,80))||!unique(entry.published)||!['copying','complete'].includes(String(entry.state)))throw errors.copy_journal_invalid('复制阶段回执无效');
@@ -59,8 +74,9 @@ export function createProjectCopyJournal(storage:{read():string|null;compareAndS
  return {get,list,reserve(input){const plan=planValue(structuredClone(input),targetSpaceId),digest=planHash(plan);return change(journal=>{
   const old=Object.hasOwn(journal.operations,plan.operationId)?journal.operations[plan.operationId]:null;
   if(old){if(old.planHash!==digest)throw errors.copy_journal_conflict('同一复制请求不能更换原件或目标，请使用原回执重试');return old;}
-  if(Object.keys(journal.operations).length>=1000)throw errors.copy_journal_invalid('复制回执数量已满，原记录已保留');
-  const receipt:ProjectCopyReceipt={plan,planHash:digest,attempt:randomUUID(),applied:[],published:[],state:'copying'};Object.defineProperty(journal.operations,plan.operationId,{value:receipt,enumerable:true,writable:true,configurable:true});return receipt;
+  const receipt:ProjectCopyReceipt={plan,planHash:digest,attempt:randomUUID(),applied:[],published:[],state:'copying'};Object.defineProperty(journal.operations,plan.operationId,{value:receipt,enumerable:true,writable:true,configurable:true});
+  pruneCompletedReceipts(journal);
+  return receipt;
  });},start(id,digest){const attempt=randomUUID();change(journal=>{const receipt=Object.hasOwn(journal.operations,id)?journal.operations[id]:null;if(!receipt||receipt.planHash!==digest||receipt.state!=='copying')throw errors.copy_journal_conflict('复制请求已完成或内容不符');journal.operations[id]={...receipt,attempt};});return {attempt,check(){const receipt=get(id);authorize();if(!receipt||receipt.attempt!==attempt||receipt.state!=='copying')throw errors.copy_journal_conflict('复制已由新的请求接管，旧提交已停止');}};},
  applied(id,attempt,assetId){change(journal=>{const receipt=requireAttempt(journal,id,attempt);if(!receipt.plan.assets.some(asset=>asset.id===assetId))throw errors.copy_journal_scope('资产不属于已确认的复制');if(!receipt.applied.includes(assetId))journal.operations[id]={...receipt,applied:[...receipt.applied,assetId].sort()};});},
  published(id,attempt,projectId){change(journal=>{const receipt=requireAttempt(journal,id,attempt);if(receipt.applied.length!==receipt.plan.assets.length||!receipt.plan.projects.some(project=>project.targetId===projectId))throw errors.copy_journal_conflict('全部内容尚未保存，不能发布项目');if(!receipt.published.includes(projectId))journal.operations[id]={...receipt,published:[...receipt.published,projectId].sort()};});},

@@ -10,6 +10,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AssistantService, AssistantStore, LocalHost, assistantAuthority, QUESTION_CARD_TYPES, installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 // specs/ai-interaction-experience AC-07 (§15.9, BL-156): a question the Assistant asked survives a restart. The round is parked
 // on it, the card takes the answer, and the next round carries it. A next round that cannot start leaves the answer queued
@@ -38,15 +39,15 @@ async function until<T>(read: () => T | Promise<T>, what: string): Promise<NonNu
 async function parkedWork(t: TestContext, name: string) {
   installHostUiText();
   const home = await mkdtemp(join(tmpdir(), `interaction-parked-${name}-`));
-  const local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const bodies: string[] = [];
   const modelEndpoint = await loopbackModel(t, async (input: string | URL | Request, init?: RequestInit) => {
     bodies.push(await new Request(input, init).text());
     return bodies.length === 1 ? reply({ name: "ask-user", input: ASKED }) : reply(undefined, "好的，按 45 分钟约。");
   });
   const open = async () => {
-    const queue = new AgentReviewQueue(), host = new AgentHost({ reviews: queue });
-    const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: `be2b7509-c08c-4daa-8a20-f8b94ad81e45${name}-test`, appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
+    const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ reviews: queue });
+    const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: `be2b7509-c08c-4daa-8a20-f8b94ad81e45${name}-test`, appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
       questionTypes: QUESTION_CARD_TYPES, modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
       resolveCredential: () => "fixture-only" });
     host.register(adapter);

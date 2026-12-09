@@ -1,15 +1,6 @@
 import type { ActionSubject } from "../platform/action-subjects.js";
 import type { ActionReference } from "../platform/actions.js";
 import type { ReviewOwner, ReviewReference, ReviewRequest, ReviewRequirement, ReviewTarget, TrustedReviewDecisionRecord } from "../platform/reviews.js";
-import type { ContractDescriptor } from "../platform/package.js";
-
-export const servicesProjectApprovalsContract = {
-  contractId: "io.molis.work.service.project-approvals.v1",
-  kind: "service",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "specs/agent-approval/spec.md",
-} as const satisfies ContractDescriptor;
 
 export type TrustedReviewReference = ReviewReference<Extract<ReviewOwner, { kind: "trusted-decision" }> & { readonly scope: "project" }>;
 
@@ -121,8 +112,8 @@ export interface ProjectApprovalRulePage extends ProjectApprovalRules {
   readonly next_cursor: { readonly order: number; readonly id: string } | null;
 }
 
-/** The reason is optional: saving a rule never asks the person to explain it (user 2026-12-06; AGENTS 不强迫填原因说明). */
-export type ProjectApprovalRuleChange = { readonly expected_revision?: string; readonly reason?: string } & (
+/** The reason is optional and local saves use last-write-wins (SUP-07 / D6; AGENTS 不强迫填原因说明、不用单人 CAS 阻断本机保存). */
+export type ProjectApprovalRuleChange = { readonly reason?: string } & (
   | { readonly kind: "set"; readonly scope: { readonly kind: "project_default" }; readonly requires_person: boolean }
   | { readonly kind: "withdraw"; readonly id: string }
 );
@@ -133,7 +124,7 @@ export const PROJECT_APPROVAL_RULE_FILTER_SCHEMA = { type: "object", properties:
 const ruleReason = { type: "string", maxLength: 2000 } as const;
 export const PROJECT_APPROVAL_RULE_CHANGE_SCHEMA = {
   type: "object", properties: {
-    expected_revision: id, reason: ruleReason, kind: { enum: ["set", "withdraw"] }, id,
+    reason: ruleReason, kind: { enum: ["set", "withdraw"] }, id,
     requires_person: { type: "boolean" },
     scope: { type: "object", properties: { kind: { const: "project_default" } }, required: ["kind"] },
   },

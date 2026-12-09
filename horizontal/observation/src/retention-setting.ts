@@ -9,7 +9,7 @@ import { assertPersonCaller } from "./access.js";
 import { sweepExpiredRecords } from "./cleanup.js";
 import { observationErrors } from "./errors.js";
 import type { ManagementActionDeps } from "./management-actions.js";
-import { readStoredSettings, preferenceLayer, writeStoredSettings } from "./management-state.js";
+import { DEFAULT_RETENTION_MODE, readStoredSettings, preferenceLayer, writeStoredSettings } from "./management-state.js";
 
 export const RETENTION_KEY = "observation.retention";
 const SPACE_KEY = "observation.space_reminder";
@@ -38,7 +38,7 @@ function snapshot(db: DatabaseSync, key: string): SettingSnapshot {
   const bytes = stored.space_reminder_bytes;
   const value: JsonValue = reminder ? (bytes === null ? {} : { bytes }) : stored.retention_mode;
   return { key, state: "ok", revision: String(layer.revision), layer_revisions: { personal: String(layer.revision) }, layers: {
-    provider_default: reminder ? {} : "keep", ...(layer.explicit && { personal: value }),
+    provider_default: reminder ? {} : DEFAULT_RETENTION_MODE, ...(layer.explicit && { personal: value }),
   } };
 }
 
@@ -65,7 +65,7 @@ export function retentionSettingHandlers(deps: ManagementActionDeps) {
             writeStoredSettings(db, { ...readStoredSettings(db), space_reminder_bytes: bytes ?? null }, { "space-reminder": "set" in change });
             return;
           }
-          const value = "set" in change ? change.set : "keep";
+          const value = "set" in change ? change.set : DEFAULT_RETENTION_MODE;
           if (!OBSERVATION_RETENTION_MODES.includes(value as ObservationRetentionMode)) throw observationErrors.setting_invalid("清理期限无效");
           writeStoredSettings(db, { ...readStoredSettings(db), retention_mode: value as ObservationRetentionMode }, { retention: "set" in change });
           if ((sweepExpiredRecords(db, deps.env.now())?.deleted_records ?? 0) > 0) swept = true;

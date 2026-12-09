@@ -10,6 +10,8 @@ import { ActionService } from "@molis-ai/molis-work-kernel";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { actionReachesAudience, bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ActionCallContext, ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { mkdtempSync, rmSync } from "node:fs";
+import { openIssuesSyncStore } from "./fixtures/plugin-sync-stores.js";
 import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
@@ -249,4 +251,24 @@ test("C-08 S-issues-discard-token: issues.discard requires the one-time creation
   assert.deepEqual(await bound.invoke(issuesActions.discard, { id: decoy.id, creation_token: decoy.creation_token! }), { id: decoy.id, discarded: true });
   assert.equal(store.list({}).items.length, 1);
   await assert.rejects(bound.invoke(issuesActions.discard, { id: decoy.id, creation_token: decoy.creation_token! }), { code: "actions.missing" });
+});
+
+test("Issues update and delete succeed without expected_version or with stale expected_version", async t => {
+  const root = mkdtempSync(join(tmpdir(), "issues-local-cas-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const issuesOwner = openIssuesSyncStore(join(root, "issues-home"), "alice");
+  t.after(() => issuesOwner.close());
+  const issueCaller = {
+    actor_id: "alice", project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const },
+    permissions: ["issues:read", "issues:write"], beforeEffect: async () => {},
+  };
+  const issue = await issuesOwner.store.create({ title: "Initial", type: "bug", description: "desc" }, issueCaller);
+  const issueV2 = await issuesOwner.store.update({ id: issue.id, title: "No version" }, issueCaller);
+  assert.equal(issueV2.title, "No version");
+  assert.equal(issueV2.version, 2);
+  const issueV3 = await issuesOwner.store.update({ id: issue.id, expected_version: 1, title: "Stale version ok" }, issueCaller);
+  assert.equal(issueV3.title, "Stale version ok");
+  assert.equal(issueV3.version, 3);
+  const deleted = await issuesOwner.store.delete({ id: issue.id, expected_version: 1 }, issueCaller);
+  assert.equal(deleted.deleted, true);
 });

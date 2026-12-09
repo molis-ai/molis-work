@@ -51,22 +51,21 @@ const link = (name: string) => `<link rel="stylesheet" href="/assets/molis-work-
 /** The page a surface hands its frame: the JSON string in the surface's data script. */
 const documentOf = (surface: string): string => JSON.parse(/<script type="application\/json" data-plugin-document>([\s\S]*?)<\/script>/.exec(surface)![1]!) as string;
 
-test("RAC-759 a frame's page starts with its plugin's sheet and the sheets of the plugins whose classes it draws, and no plugin lists a sheet that does not exist", () => {
+test("RAC-759 C-10 a frame's page links strictly its own plugin stylesheet (never another plugin's), and no plugin lists a sheet that does not exist", () => {
   const clients = pluginSurfaceClients(packs);
   for (const client of clients) {
-    const pack = packs.find((one) => one.project_plugin_id === client.id)!;
-    const wanted = [client.id, ...(pack.stylesheetUses ?? [])].filter((id) => pluginFrameServedStylesheet(id, packs) !== null);
-    assert.deepEqual([...client.styles], [...new Set(wanted)], `${client.id}: its own sheet first, then the used ones, only where a sheet exists`);
+    const wanted = pluginFrameServedStylesheet(client.id, packs) !== null ? [client.id] : [];
+    assert.deepEqual([...client.styles], wanted, `${client.id}: links strictly its own sheet when present`);
   }
   const coding = clients.find((client) => client.id === "coding")!;
-  assert.deepEqual([...coding.styles].sort(), ["coding", "git"], "Coding mounts the Git client, so its frame links its sheet");
+  assert.deepEqual([...coding.styles], ["coding"], "Coding links strictly its own sheet and never Git's (C-10 isolation)");
   assert.ok(!clients.find((client) => client.id === "diff")!.styles.includes("diff"), "the Diff plugin's rules are all shared, so it has no sheet to link");
   assert.deepEqual([...clients.find((client) => client.id === "shelf")!.styles], ["shelf"], "Shelf's page loads Shelf's own sheet");
-  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", "coding", "Coding")), `${link("coding")}${link("git")}<p>x</p>`);
+  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", "coding", "Coding")), `${link("coding")}<p>x</p>`);
   assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", "diff", "Diff")), "<p>x</p>", "a plugin with no sheet of its own adds nothing");
   assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", "feed", "Feed")), `${link("feed")}<p>x</p>`, "the Feed owner loads its own sheet");
-  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", "a-copy", "t", false, false, "coding")), `${link("coding")}${link("git")}<p>x</p>`,
-    "a standalone view of a plugin's bundle takes the bundle's sheets");
+  assert.equal(documentOf(renderPluginFrameSurface("<p>x</p>", "a-copy", "t", false, false, "coding")), `${link("coding")}<p>x</p>`,
+    "a standalone view of a plugin's bundle takes strictly its own sheet");
   assert.ok(!renderPluginFrameSurface("<p>x</p>", "coding", "Coding").includes("<link"), "the links travel inside the inert page data, never in the shell's own markup");
 });
 
@@ -204,7 +203,7 @@ test("RAC-2591 Coding's rules reach the pages that use them: its own from coding
   for (const rule of CODING_SHARED_MARKERS) {
     assert.ok(workbench.includes(rule) && pluginBase.includes(rule) && !own.includes(rule), `${rule} lives in design-system (shared by workbench and plugin-base)`);
   }
-  assert.equal(pluginSettingsStyleLinks(CODING_SETTINGS_CONTRIBUTION, packs), `${link("coding")}${link("git")}`, "the settings page links the sheets its frame links");
+  assert.equal(pluginSettingsStyleLinks(CODING_SETTINGS_CONTRIBUTION, packs), link("coding"), "the settings page links strictly its own sheet (C-10 isolation)");
   const page = renderMolisWorkSettings(codingSettingsView());
   assert.ok(page.indexOf('href="/assets/molis-work-settings.css"') < page.indexOf('href="/assets/molis-work-plugins/coding.css"'), "linked after the settings sheet");
 });

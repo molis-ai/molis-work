@@ -71,10 +71,6 @@ export function markTrustedDecisionSubmitted(execution: ActionExecutionContext):
   current.submitted = true;
 }
 
-export function trustedDecisionSubmitted(execution: ActionExecutionContext): boolean {
-  return executing.get(execution)?.submitted === true;
-}
-
 /** Only the original SQL writer's definitive refusal can clear a submission. */
 export function markTrustedDecisionRolledBack(execution: ActionExecutionContext): void {
   const current = executing.get(execution);

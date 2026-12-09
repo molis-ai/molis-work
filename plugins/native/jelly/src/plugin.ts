@@ -14,7 +14,7 @@ export function createJellyPlugin(): PluginDefinition {
     manifest: jellyManifest,
     partitionSync: syncBindings,
     async start(context) {
-      for (const permission of jellyManifest.permissions) context.requireGrant(permission.permission);
+      // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
       const services = context.services;
       if (!services?.database) throw new ActionError("actions.unredeemed", "宿主未提供 Jelly 库");
       const { database, due, ui } = services;

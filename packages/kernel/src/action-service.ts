@@ -772,8 +772,8 @@ export class ActionService implements ActionClient, ActionRegistryPort {
         requiredPermissions.push(...target.activation_permissions ?? []);
         if (!this.scenePermitted(context, scene.definition, scene.provider, requiredPermissions, "local_write")) throw new ActionError("actions.forbidden", "缺少启用此位置所需的权限");
       }
-      if (options.expected_revision !== undefined && target.revision !== options.expected_revision) throw new ActionError("actions.binding_changed", "配置已变化，请刷新后再试");
-      // Even without a caller precondition, the owner must detect edits made after this read.
+      // D6: local scene-binding saves use last-write-wins instead of rejecting a stale caller expected_revision;
+      // pass the live target revision into the owner write so edits racing across awaits inside this request are still caught.
       targetRevision = target.revision;
       if (await this.requireSceneAsync(context, named, purpose) !== scene) throw new ActionError("actions.provider_changed", "消费场景已重新加载");
       binding = { ...binding, title: target.title, ...(target.href ? { href: target.href } : { href: undefined }) };

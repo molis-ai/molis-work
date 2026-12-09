@@ -12,7 +12,7 @@ Molis Work has one spatial shell. Plugins, modules, and settings pages contribut
    - Far right keeps only two toggles: **Sidebar** and **Split pane**.
    - On desktop, reserve `var(--desktop-window-safe-inline-start, 88px)` on the left for macOS traffic lights, collapsing to `0` in fullscreen (**never hard-code `84px`**).
 2. **Main workspace & right side panel**:
-   - Binary-tree split-pane sheets; each `.tab-pane-body` / `.tab-workspace-exclusive` declares `container: plugin-stage / inline-size`. Only the currently visible N panes mount live plugin iframes.
+   - Binary-tree split-pane sheets; each `.tab-pane-body` / `.tab-workspace-exclusive` declares `container: plugin-stage / inline-size`. There is no per-page plugin pane cap (`#127`) and hidden tabs are not evicted by a frame-count ceiling (Decision 88 D17); only currently visible panes mount live plugin iframes.
    - Right side panel hosts platform views (Project Materials, Browser, Computer, Team Discussion, Docked Assistant, On-Demand Help, Shelf) plus plugin-declared Opt-In Manifest side views (**never hard-code plugin names or static whitelists in platform code**). Open/close state and width belong to the Host; plugins request focus via `molis:side-open`. **Background tasks live neither in the title bar nor as a right-sidebar tab** — open them from the composer's top-right strip or the "In progress" info bar.
    - Bottom-left itemized acceptance rail (`320px`) opens on demand; context toolbar `mw-ctx` and global search `⌘K` are the only floating tool launchers.
 3. **Helm v13 bottom bar (three equal-height `74px` floating islands, uniform spacing)**:

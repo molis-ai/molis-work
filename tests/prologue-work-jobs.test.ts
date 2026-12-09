@@ -11,6 +11,7 @@ import type { AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { reply } from "./fixtures/fixture-replies.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // specs/prologue-adoption §6.0o: a job a work follows is a step under the work's root that no session holds. The Host's
 // wait on the owner's status query ends it the way the job ended; nothing goes on from it, the work's wait for its parts
@@ -46,8 +47,8 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
     const client = local.actionClient(project);
     return { actions: { client: { discover: async () => client.discover(caller), invoke: (reference: never, input: unknown) => client.invoke(caller, reference, input) } } };
   };
-  const queue = new AgentReviewQueue();
-  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work-jobs", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const open = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "io.molis.work-jobs", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only",
     checks: { workAuthority } });
   let adapter = await open();

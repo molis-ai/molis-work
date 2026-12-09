@@ -390,7 +390,7 @@ export const FUNCTIONS_CLIENT_RENDER_PART = `  const say = globalThis.t.text;
         btnEl.dataset.functionsSceneVersion = String(aim.scene_version);
         btnEl.disabled = !availability.available;
         configReads.set(btnEl, { id: rec.id, scene_id: aim.scene_id, scene_version: aim.scene_version,
-          provider_id: aim.provider_id, binding_id: aim.binding_id, expected_revision: aim.revision, enabled: !active });
+          provider_id: aim.provider_id, binding_id: aim.binding_id, enabled: !active });
         section.append(btnEl); box.append(section);
         if (own) shown.add(targetKey(aim));
       });

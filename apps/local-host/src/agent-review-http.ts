@@ -133,8 +133,8 @@ export const agentReviewActions = {
     } catch (error) { throw conflict(error, uiText.text("workbench.agent-review.cannot-decide")); }
   }),
   recover: door.define({ capability_id: "agent.reviews.recover", scope: "home", effect: "local_write",
-    title: "核对一项结果未知的原操作", description: "本人按原执行记录重新核对，或在确认后记下原操作没有发生。",
-    input_schema: { type: "object", properties: { review_id: reviewId, action: { enum: ["refresh", "not-happened"] }, confirmed: { type: "boolean" },
+    title: "核对一项结果未知的原操作", description: "本人按原执行记录重新核对，一步按未发生收口，或撤销未发生收口（SUP-04）。",
+    input_schema: { type: "object", properties: { review_id: reviewId, action: { enum: ["refresh", "not-happened", "undo"] },
       revision: { type: "string", maxLength: 200 }, reason: { type: "string", maxLength: 2000 } }, required: ["review_id", "action"] } },
   async ({ ports, page }, input, caller) => {
     const assertCurrent = () => {
@@ -149,7 +149,6 @@ export const agentReviewActions = {
     const observe = ports.observe;
     try {
       if (!observe) throw new Error(uiText.text("workbench.agent-review.reconcile-unavailable"));
-      if (input.action === "not-happened" && input.confirmed !== true) throw new Error(uiText.text("workbench.agent-review.must-confirm"));
       return { view: await ports.agentHost.reviews.recover({ review_id: input.review_id, action: input.action, actor_id: ports.actorId,
         ...(input.revision !== undefined ? { revision: input.revision } : {}), ...(input.reason !== undefined ? { reason: input.reason } : {}) }, observe, {
         beforeEffect: async () => { await caller.beforeEffect(); await page?.beforeEffect(); }, assertCurrent,
@@ -273,11 +272,10 @@ export async function handleAgentReviewHttp(
       const control = webEffectControl(request, response, ports.host, ports.assertAccountCurrent);
       const body = await readLocalWebBody(request);
       if (typeof body.review_id !== "string" || body.review_id === "") { sendLocalWebJson(response, 404, { error: uiText.text("workbench.agent-review.operation-missing") }); return true; }
-      if (body.action !== "refresh" && body.action !== "not-happened") { sendLocalWebJson(response, 409, { error: uiText.text("workbench.agent-review.bad-recovery-action") }); return true; }
+      if (body.action !== "refresh" && body.action !== "not-happened" && body.action !== "undo") { sendLocalWebJson(response, 409, { error: uiText.text("workbench.agent-review.bad-recovery-action") }); return true; }
       try {
         const { view } = await door.invoke({ ...asPerson(request, ports, responseAbortSignal(response)), assertCurrent: control.assertCurrent },
           agentReviewActions.recover.definition, { review_id: body.review_id, action: body.action,
-          ...(typeof body.confirmed === "boolean" ? { confirmed: body.confirmed } : {}),
           ...(typeof body.revision === "string" ? { revision: body.revision } : {}), ...(typeof body.reason === "string" ? { reason: body.reason } : {}) });
         sendLocalWebJson(response, 200, { view, html: renderAgentReviewRecovery(view, escapeHtml) });
       } catch (error) { refuse(response, error); }

@@ -492,7 +492,7 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
       const rowEl = el("div", "up-grant up-rule-row");
       const copy = el("span", "up-grant-copy");
       copy.append(el("strong", "", ruleName(rule)), el("span", "up-grant-hint", text(rule.requires_person ? "person-required" : "no-extra-rule") + (rule.created_at ? " · " + date(rule.created_at) : "")));
-      const withdrawBtn = button(text("revoke"), () => void submitRule({ kind: "withdraw", id: rule.id, expected_revision: policy.revision }), "ghost", "sm");
+      const withdrawBtn = button(text("revoke"), () => void submitRule({ kind: "withdraw", id: rule.id }), "ghost", "sm");
       rowEl.append(copy, withdrawBtn);
       ruleList.append(rowEl);
     }
@@ -523,12 +523,12 @@ globalThis.molisWorkBindAuthorizationSettings = (container = document) => {
 
   ruleSwitch?.addEventListener("change", () => {
     if (!policy) return;
-    void submitRule({ kind: "set", scope: { kind: "project_default" }, requires_person: ruleSwitch.checked, expected_revision: policy.revision });
+    void submitRule({ kind: "set", scope: { kind: "project_default" }, requires_person: ruleSwitch.checked });
   });
   ruleForm?.addEventListener("submit", event => {
     event.preventDefault();
     if (!policy) return;
-    void submitRule({ kind: "set", scope: { kind: "project_default" }, requires_person: ruleSwitch.checked, expected_revision: policy.revision });
+    void submitRule({ kind: "set", scope: { kind: "project_default" }, requires_person: ruleSwitch.checked });
   });
 
   async function loadReviews() {

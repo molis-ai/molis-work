@@ -10,6 +10,7 @@ import { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { acquireStorageOwner, initializeMemoryForgetting, openMemoryLedger } from "@molis-ai/molis-work-storage";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { observeMemoryBackend } from "./fixtures/memory-service-home.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // BL-1072 end to end on the vendored SDK, one question per memory operation: the runtime policy is asked once for a whole
 // recall or list, with the space it reads and the entries it names (none for a recall), never per entry. Its answer is
@@ -43,7 +44,7 @@ async function fixture(t: TestContext) {
     },
     promotion: { policy: "memory.write-gate", version: 1, decide: (caller, request) => service.promotion.decide(caller, request) },
   };
-  adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, memory,
+  adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "1.0.0" }, storageRoot: join(home, "agent-runtime"), storageOwner, memory,
     modelConfiguration: async () => { assert.fail("recall and lists must not call a model"); } });
   // When set, the Service's next tombstone fails once: the forgetting stays accepted with its cleanup unfinished.
   let failTombstone = false;

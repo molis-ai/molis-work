@@ -109,8 +109,8 @@ async function setup(t: TestContext, targets: readonly ActionDefinition[] = [NOT
 
 const attempted = (instance: WorkflowInstance) => instance.steps[0]!.pending?.attempted_at;
 
-test("W5-01-WORKFLOWS-01 the Manifest asks for the permissions the plugin needs, and start refuses when one of them was not granted", async () => {
-  // Installing grants every declared permission (install means grant), and start requires each of them.
+test("W5-01-WORKFLOWS-01 the Manifest asks for the permissions the plugin needs, and start succeeds when one grant is withheld (P1-34 lazy checks)", async () => {
+  // Installing grants every declared permission (install means grant); individual permissions are enforced lazily by platform services on use (P1-34 / Decision 70 & 87).
   // Decision 87 A2 / U-01: reading Feed stations requires an explicit `feed:read` declaration on the delegating plugin.
   const required = workflowsManifest.permissions.map(item => item.permission).sort();
   assert.deepEqual(required, ["actions:delegate", "feed:read", "model:invoke", "storage:private", "workflows:read", "workflows:write"]);
@@ -131,7 +131,8 @@ test("W5-01-WORKFLOWS-01 the Manifest asks for the permissions the plugin needs,
   assert.equal(started.kind, "app");
   assert.deepEqual((started.routes ?? []).map(route => route.route_id).sort(), (workflowsManifest.routes ?? []).map(route => route.route_id).sort());
   for (const missing of required) {
-    await assert.rejects(createWorkflowsPlugin().start(contextWith(required.filter(permission => permission !== missing), services)), { code: "plugin.grant_denied" }, `start without ${missing}`);
+    const partial = await createWorkflowsPlugin().start(contextWith(required.filter(permission => permission !== missing), services));
+    assert.equal(partial.kind, "app", `start without ${missing} succeeds and leaves enforcement to lazy service checks`);
   }
   await assert.rejects(createWorkflowsPlugin().start(contextWith(required, noDatabase)), { code: "actions.unredeemed" });
   await assert.rejects(createWorkflowsPlugin().start(contextWith(required, noActions)), { code: "actions.unredeemed" });

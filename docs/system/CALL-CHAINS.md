@@ -469,7 +469,7 @@ B9 其余三组的写入已接入动作，见 §10.1.1；插件创作台一组�
 | --- | --- | --- | --- | --- | --- | --- |
 | 1 | 打开表单 | 设置 › 能力包页（`apps/workbench/src/browser/kit/`）读 `skills.authored.read`、`skills.sources.read`、`skills.cases.list` | 自己的技能 / 别的技能的一份 / 来源的新版 → 表单字段；什么都不写 | 本人 | 读不到如实提示 | 无 |
 | 2 | 改与预览 | 页面本地改字段；`skills.authored.revise`、`skills.trials.run` → `HostCompleteText`（`apps/local-host/src/agent-definitions/skill-workshop.ts`） | 一句话改 → 改后的字段交回表单；一个已知答案 × 入口（助理/插件场景）× 两边（现在生效的或原来的/正在改的）→ 结果与判定；都不保存 | 本人；只调模型、无工具；试用的动作记录来源 `trial` | 无模型 `actions.connection_required`；回答整份交回不截短（不是表单字段的标 `json_invalid`、表单不动）；试用的裁判失败时结果照样交回、判定为 `unknown`，某一格失败或超时只标那一格 `failed`（带错误码）、其他格照常交回；只有取消或撤权不交回（C-09） | 该动作的 `action.call` 标 `trial` |
-| 3 | 已知答案 | `skills.cases.{put,remove}`（`skill-cases.ts`） | 已保存技能的已知答案；新技能的先留在页面，保存后一起记下 | 本人；技能要是这个范围里自己的 | 超过 `SKILL_CASES_MAX` 在写入事务里拒绝 | `skill_cases` |
+| 3 | 已知答案 | `skills.cases.{put,remove}`（`skill-cases.ts`） | 已保存技能的已知答案；新技能的先留在页面，保存后一起记下 | 本人；技能要是这个范围里自己的 | 写入事务核验技能归属与字段有效（无条数上限，决定 87 `A5-1`） | `skill_cases` |
 | 4 | 保存 | `/api/plugin-trust/skills/authored/save` → 安装提供方（`skill-authoring.ts` 的 `saveOwnSkill`） | 字段 → 安装「我的技能」包（只留这一版），立即生效；新技能保存后就在用（本人随时可以关掉）；`lineage` 在安装的同一次提交里记下 | 只给本人；助理/MCP/工作流/插件页面都拒绝 | 字段/重名/场景不可用拒绝；来源记不下整次保存不生效 | 已生成分发包；来源 `skill_lineage` |
 | 5 | 收尾 | 页面调 `skills.settings.set`（`turnOffSource`） | 保存改的一份后关掉原来的（按使用的地方） | 本人；关不掉如实提示 | 关不上不影响保存，页面说清 | `skill_settings` |
 

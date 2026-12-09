@@ -1,9 +1,10 @@
 import { reviewDecisionStorage } from "./review-decision-storage.ts";
+import { testPermissionService } from "./test-permissions.ts";
 import assert from "node:assert/strict";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
 
-const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store }), references = [];
+const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store }), references = [];
 async function create(id, finish) {
   const caller = { id }, execution = { id };
   references.push(new WeakRef(caller), new WeakRef(execution));

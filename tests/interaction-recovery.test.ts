@@ -10,6 +10,7 @@ import { questionAnswer } from "@molis-ai/molis-work-plugin-sdk";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 // specs/ai-interaction-experience AC-08: two places answer one question. AC-07 (a question outliving the Host closing) is met
 // by BL-156: a normal shutdown parks the waiting round and its question is answered after reopening (interaction-parked-answer,
@@ -32,8 +33,8 @@ async function fixture(t: import("node:test").TestContext, name: string) {
     bodies.push(JSON.parse(await new Request(input, init).text()) as { messages?: unknown });
     return bodies.length === 1 ? cogniaScriptedResponse({ name: "ask-user", input: ASKED }) : cogniaModelResponse("复盘会已安排。");
   });
-  const open = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: `23a42a8f-e27f-4ce0-a21a-e785f48b36e4${name}-test`, appVersion: "1.0.0" },
-    storageRoot: join(home, "sdk"), questionTypes: QUESTION_CARD_TYPES, referenceKinds: hostReferenceKinds(), reviewQueue: new AgentReviewQueue(),
+  const open = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: `23a42a8f-e27f-4ce0-a21a-e785f48b36e4${name}-test`, appVersion: "1.0.0" },
+    storageRoot: join(home, "sdk"), questionTypes: QUESTION_CARD_TYPES, referenceKinds: hostReferenceKinds(), reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     readReferences: async (_owner, picked) => picked.map(item => item.id === "g1" ? { label: "Q4 发布" } : null),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "fixture-only",

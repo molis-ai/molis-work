@@ -755,7 +755,7 @@ export function connectorAccountActionProvider(home: string, remember: Connector
             return result;
           });
         } catch (error) {
-          if (!caller.signal?.aborted && error instanceof Error && error.message === "连接已改变，请重新执行") {
+          if (!caller.signal?.aborted && error instanceof ActionError && error.code === "connector.request.changed") {
             throw accountErrors.disconnected("读取期间连接已变化，请重新检查");
           }
           throw error;

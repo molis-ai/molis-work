@@ -1,15 +1,19 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiLocalePack } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { packPluginProject, validatePluginManifestFile } from "@molis-ai/molis-work-plugin-cli";
+import { createPluginProject, packPluginProject, validatePluginManifestFile } from "@molis-ai/molis-work-plugin-cli";
+import { PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
 import { parsePluginManifest, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import { createTextReader } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { ref } from "./fixtures/home-sandbox.js";
+import { openTestHome } from "./fixtures/test-home.js";
 
 function manifest() {
   return {
@@ -169,4 +173,79 @@ test("standalone Plugin CLI refuses dev and install with plugin.host_required an
     assert.match(help.stdout, /^  molis-work plugin dev /m);
     assert.doesNotMatch(help.stdout, /molis-work-plugin (dev|install) /);
   } finally { rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("create --kind app escapes --name markup, packs bundled index.mjs + prompts + skills, installs in ExtensionHost and fires onDue", { timeout: 120_000 }, async t => {
+  const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
+  const work = await mkdtemp(join(tmpdir(), "molis-authoring-app-e2e-"));
+  t.after(() => rm(work, { recursive: true, force: true }));
+
+  const projectDir = join(work, "field-tracker");
+  const created = await createPluginProject({
+    directory: projectDir,
+    name: 'Field <Tracker> & "App"',
+    kind: "app",
+  });
+  const pluginId = created.plugin_id;
+
+  const enLocale = JSON.parse(await readFile(join(projectDir, "locales/en.json"), "utf8")) as { messages: Record<string, string> };
+  const titleText = enLocale.messages[`${pluginId}.main.title`] ?? "";
+  assert.equal(titleText.includes("<"), false, `unescaped '<' in locale: ${titleText}`);
+  assert.equal(titleText.includes(">"), false, `unescaped '>' in locale: ${titleText}`);
+  assert.ok(titleText.includes("Field") && titleText.includes("Tracker"), titleText);
+
+  const bundlePath = join(work, "field-tracker.bundle.json");
+  const bundle = await packPluginProject(projectDir, bundlePath);
+  assert.equal(bundle.payload.manifest.kind, "app");
+  assert.equal("version" in bundle.payload.manifest, false, "app plugin manifest is versionless");
+  const packedFiles = new Map(bundle.payload.files.map(file => [file.path, Buffer.from(file.content_base64, "base64").toString("utf8")]));
+  assert.ok(packedFiles.has("manifest.json"));
+  assert.ok(packedFiles.has("index.mjs"));
+  assert.ok(packedFiles.has("prompts/helper.md"), "CLI pack includes prompts/helper.md");
+  assert.ok(packedFiles.has("skills/guide/SKILL.md"), "CLI pack includes skills/guide/SKILL.md");
+  const bundledIndex = packedFiles.get("index.mjs")!;
+  assert.equal(bundledIndex.includes('from "@molis-ai/molis-work-plugin-sdk"'), false, "SDK imports are bundled into self-contained index.mjs");
+  assert.equal(bundledIndex.includes('from "@molis-ai/molis-work-contracts"'), false, "contracts imports are bundled into self-contained index.mjs");
+
+  const sampleBundle = await packPluginProject(join(repoRoot, "examples/plugin-sample"), join(work, "sample.bundle.json"));
+  assert.equal(sampleBundle.payload.manifest.kind, "app");
+  assert.equal("version" in sampleBundle.payload.manifest, false);
+  const sampleIndex = Buffer.from(sampleBundle.payload.files.find(file => file.path === "index.mjs")!.content_base64, "base64").toString("utf8");
+  assert.equal(sampleIndex.includes('from "@molis-ai/molis-work-plugin-sdk"'), false);
+
+  const home = await openTestHome(t);
+  const project = await home.createProject("App E2E Space");
+  const person: ActionCallContext = {
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    project_id: project.project_id,
+    audience: "user",
+    principal: { kind: "human", entry: "workbench" },
+    permissions: [...PLUGIN_INSTALL_PERMISSIONS, "storage:private"],
+    user_action: { source: "management", conversation_ref: "e2e", message_ref: "install-app" },
+  };
+  const client = home.host.actionClient(project.reference);
+  const preview = await client.invoke(person, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
+  await client.invoke(person, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
+
+  const statusRef = { capability_id: `${pluginId}.status`, provider_id: pluginId };
+  const scheduleRef = { capability_id: `${pluginId}.reminders.schedule`, provider_id: pluginId };
+
+  const before = await client.invoke(person, statusRef, {}) as { delivered_count: number; last_entry_key: string | null };
+  assert.deepEqual(before, { delivered_count: 0, last_entry_key: null });
+
+  await client.invoke(person, scheduleRef, {
+    entry_key: "due-e2e-1",
+    due_at: new Date(Date.now() - 1000).toISOString(),
+    title: "Check field tracker",
+  });
+
+  const deadline = Date.now() + 15_000;
+  let after: { delivered_count: number; last_entry_key: string | null } = before;
+  while (Date.now() < deadline) {
+    after = await client.invoke(person, statusRef, {}) as { delivered_count: number; last_entry_key: string | null };
+    if (after.delivered_count >= 1) break;
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.equal(after.delivered_count, 1, "DueTimer woke installed external app plugin in ExtensionHost and fired onDue");
+  assert.equal(after.last_entry_key, "due-e2e-1");
 });

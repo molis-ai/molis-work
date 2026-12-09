@@ -188,6 +188,42 @@ function checkNoRootSource(repositoryRoot) {
   return fs.existsSync(path.join(repositoryRoot, "src")) ? ["root src/ is retired; put code in a workspace package"] : [];
 }
 
+/**
+ * Kernel two-halves separation (decision 89): kernel core never imports contextual ranking, and contextual ranking stays pure
+ * (contracts, node:crypto, and pure local helpers only — no I/O, DB, network, or other packages).
+ */
+const KERNEL_CONTEXTUAL_ALLOWED_LOCAL = new Set(["./subject-offer-choices.js", "./whole-units.js"]);
+
+export function checkKernelContextualBoundary(repositoryRoot) {
+  const kernelSrc = path.join(repositoryRoot, "packages/kernel/src");
+  if (!fs.existsSync(kernelSrc)) return [];
+  const errors = [];
+  for (const filePath of filesUnder(kernelSrc, candidate => SOURCE_EXTENSIONS.has(path.extname(candidate)))) {
+    const rel = path.relative(kernelSrc, filePath).split(path.sep).join("/");
+    const repoRel = path.relative(repositoryRoot, filePath).split(path.sep).join("/");
+    const isContextual = rel === "contextual.ts" || rel.startsWith("contextual/");
+    const source = fs.readFileSync(filePath, "utf8");
+    for (const specifier of extractImportSpecifiers(source)) {
+      if (!isContextual) {
+        if (specifier === "@molis-ai/molis-work-kernel/contextual" || /^\.\.?\/contextual(?:\/|\.js|$)/u.test(specifier)) {
+          errors.push(`${repoRel}: kernel core must not import contextual ranking (${specifier})`);
+        }
+      } else {
+        const allowed =
+          specifier.startsWith("@molis-ai/molis-work-contracts/")
+          || specifier === "node:crypto"
+          || specifier.startsWith("./contextual/")
+          || KERNEL_CONTEXTUAL_ALLOWED_LOCAL.has(specifier)
+          || (rel.startsWith("contextual/") && specifier.startsWith("./"));
+        if (!allowed) {
+          errors.push(`${repoRel}: kernel contextual ranking must remain pure and cannot import ${specifier}`);
+        }
+      }
+    }
+  }
+  return errors;
+}
+
 const HOST_INTEGRATION_FREE_DIRECTORIES = ["apps/local-host/src", "apps/workbench/src"];
 const INTEGRATION_PACKAGE_PREFIX = "@molis-ai/molis-work-integration-";
 
@@ -419,6 +455,7 @@ export function checkPackageBoundaries(repositoryRoot) {
     ...actionContractCycleProblems(repositoryRoot),
     ...checkLayerExceptionsInUse(sourceImports.edges, dependencyGraph.edges),
     ...rootSource.map((message) => `[root-source] ${message}`),
+    ...checkKernelContextualBoundary(repositoryRoot).map((message) => `[kernel-contextual-boundary] ${message}`),
     ...migratedIntegrationOwnership.errors.map((message) => `[integration-owner] ${message}`),
   ];
 

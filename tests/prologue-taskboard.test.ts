@@ -7,6 +7,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const response = (text: string, tool?: {name:string; input:unknown}) => {
   const events: string[] = [], emit=(type:string,value:any)=>events.push(`event: ${type}\ndata: ${JSON.stringify({type,...value})}\n\n`);
@@ -74,14 +75,14 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
     }
     throw new Error(stage);
   });
-  const make=()=>createPrologueNodeAdapter({ boardPermission: sameProjectBoards,app:{appId:'60b14a55-d147-43c6-bb07-01a4e6ae4aaf',appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:new AgentReviewQueue(),
+  const make=()=>createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,app:{appId:'60b14a55-d147-43c6-bb07-01a4e6ae4aaf',appVersion:'1.0.0'},storageRoot:join(root,'runtime'),reviewQueue:new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'test-only'});
   let adapter=await make();
   const owner={project_id:'b',plugin_id:'4195638c-0ef3-4d89-9f95-e97baad5e8c8',install_id:'i',actor_id:'user'},directory={canonical_path:root,realpath_verified:true};
   const plan={source:{artifact_id:'fixed-plan',version:1},title:'Original plan',steps:[{id:'step-1',title:'读取 sample.txt',acceptance:'内容为 ORIGINAL PLAN EVIDENCE'},{id:'step-2',title:'核对材料',acceptance:'记录结果，不修改文件'}]};
   const material={material_id:'plan',source_artifact_id:plan.source.artifact_id,source_version:1,title:plan.title,text:JSON.stringify(plan)};
   try{
-    const host=new AgentHost();host.register(adapter);const authority={manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root]};
+    const host=new AgentHost({ permissions: testPermissionService() });host.register(adapter);const authority={manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root]};
     const session=await adapter.createSession({...owner,directory,title:'Original'}),other=await adapter.createSession({...owner,directory,title:'Other'});
     const request=(at=session)=>({...owner,session:at,directory,role_id:'builder',task:'Follow original steps.',execution_plan:plan,text_materials:[material]});
     const finish=async(ref:any)=>{const deadline=Date.now()+20_000;for(;;){const view=await adapter.read(ref);if(['completed','failed','stopped','cancelled'].includes(view.phase))return view;if(Date.now()>deadline)throw new Error('Timeout '+JSON.stringify(view));await new Promise(resolve=>setTimeout(resolve,10));}};

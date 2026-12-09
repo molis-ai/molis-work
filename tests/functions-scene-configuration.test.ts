@@ -61,7 +61,13 @@ test("system configuration writes Home, Inbox and existing Feed rules through th
       target = await readTarget();
       assert.equal(target.binding?.function.provider_id, "system.functions");
       assert.equal(target.binding?.function.capability_id, ruleFunctionAction(record).capability_id);
-      await assert.rejects(actions.invoke(functionContextActions.configure, request), { code: "actions.binding_changed" });
+      // D6: re-configuring with a stale expected_revision succeeds LWW instead of blocking single-user saves.
+      await actions.invoke(functionContextActions.configure, { ...request, enabled: false });
+      assert.equal((await readTarget()).binding?.enabled, false);
+      await actions.invoke(functionContextActions.configure, request);
+      target = await readTarget();
+      assert.equal(target.binding?.enabled, true);
+      assert.equal(target.binding?.function.provider_id, "system.functions");
       const originalBinding = target.binding!;
       if (sceneId === "feed.capture") assert.equal(feed.outRules.list(reference.project_id).find(row => row.rule_id === original.rule_id)!.judgment?.provider_id, "system.functions");
       else if (sceneId === "inbox.next") assert.equal((await actions.invoke(inboxActions.readJudgment, {})).function_key, key, "Inbox's own plugin keeps the binding");

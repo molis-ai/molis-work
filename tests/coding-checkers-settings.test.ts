@@ -13,6 +13,7 @@ import { AgentHost, registerAgentHostCapabilities } from "@molis-ai/molis-work-s
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { callerPlugin, projectPluginCaller, type CallerPlugin } from "./fixtures/plugin-callers.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const { list, save } = agentWriteCheckerActions;
 const NODE: AgentWriteChecker = { checker_id: "node-check", display_name: "Node 语法", executable: "node", args: ["--check", "{file}"], applies_to: [".js", ".mjs"] };
@@ -86,7 +87,7 @@ test("PA-25 a plugin's own route reaching the Host as the plugin is refused, and
   };
   const workspace = { workspace_id: "app", canonical_path: "/tmp/app", realpath_verified: true, display_name: "app" };
   registerAgentHostCapabilities({ register(definition, handler) { handlers.set(definition.capability_id, handler as never); return () => {}; } },
-    { agentHost: () => new AgentHost(), projectId: () => "project", authority: () => ({ manifest: { roles: [], prompts: [] }, authorizedDirectories: [] }),
+    { agentHost: () => new AgentHost({ permissions: testPermissionService() }), projectId: () => "project", authority: () => ({ manifest: { roles: [], prompts: [] }, authorizedDirectories: [] }),
       writeCheckers: async () => ({ workspaces: [workspace], store }) });
   const call = (invocation: Record<string, unknown>) => handlers.get(save.capability_id)!({}, { workspace_id: "app", expected_version: 0, checkers: [NODE] },
     { beforeEffect: async () => {}, assertAuthorityCurrent() {}, ...invocation });

@@ -97,8 +97,12 @@ export function ensureSystemAgentService(localHost: MolisWorkLocalHost, homeDire
         resolveMcpConnection: connectors.resolveMcpConnection, saveMcpConnection: connectors.saveMcpConnection,
         subscribeMcpConnections: connectors.subscribeMcpConnections,
         modelConfiguration: selection => models(store => prologueModelConfiguration(store?.resolveConfiguration(selection) ?? null)),
-        // Work delegations and board access both ask the Host's one unified permission service (batch 113 P3b).
-        permissions: localHost.permissions?.service,
+        // Work delegations and board access both ask the Host's one unified permission service (batch 113 P3b / P1-05).
+        permissions: (() => {
+          const service = localHost.permissions?.service;
+          if (!service) throw new ActionError("actions.unavailable", "权限服务尚未装配，无法启动 Agent 服务");
+          return service;
+        })(),
         boardPermission: hostBoardPermission(localHost.permissions?.service),
         resolveCredential: ref => models(store => {
           const provider = store?.list().find(entry => entry.credential_ref === ref);

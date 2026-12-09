@@ -9,6 +9,7 @@ import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-a
 import { codingAgentManifest, codingPrompts } from "@molis-ai/molis-work-plugin-coding";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const requireSdk = createRequire(new URL("../horizontal/agent-host/package.json", import.meta.url));
 const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
@@ -89,7 +90,7 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
     return toolResponse("dispatch-subagent", { instruction: "CHILD_WRITE: update sample.txt in your own root only.",
       tools: ["read", "write", ...(decision === "command" ? ["run-command"] : [])], workspace: "writer-a", character, idempotencyKey: "writer-a", maxTurns: 3 });
   });
-  let queue = new AgentReviewQueue();
+  let queue = new AgentReviewQueue({ permissions: testPermissionService() });
   if (decision === "bridge-failure") {
     const original = queue.request.bind(queue);
     t.mock.method(queue, "request", (input: Parameters<typeof original>[0]) => {
@@ -97,7 +98,7 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
       return original(input);
     });
   }
-  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "81c82c0f-475f-4080-950c-cbd8409867bb", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  const make = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "81c82c0f-475f-4080-950c-cbd8409867bb", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   let adapter = await make();
   try {
@@ -156,7 +157,7 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
           writeReview = review.review_id;
           if (decision === "restart-pending") {
             const count = calls;
-            await adapter.close(); queue = new AgentReviewQueue(); adapter = await make();
+            await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make();
             await queue.refresh("b");
             assert.equal(calls, count, "restart at pending cannot call the provider");
             await assert.rejects(queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "user" }));
@@ -196,7 +197,7 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
     const commandResult = decision === "command" ? await adapter.readCommandOutput({ runtime_id: "prologue", session_id: before[0]!.child_run!.session_id }, { run_id: before[0]!.child_run!.run_id, call_id: "fixture-run-command" }) : undefined;
     if (commandResult) assert.ok(JSON.stringify(commandResult).includes(childPath), "command result identifies the actual child cwd");
     const originalReviews = queue.list("b").map(request => ({ request, receipt: queue.receipt(request.review_id) }));
-    const count = calls; await adapter.close(); queue = new AgentReviewQueue(); adapter = await make();
+    const count = calls; await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make();
     assert.deepEqual(await adapter.subagents!.list(handle.ref), before); await queue.refresh("b");
     const restoredReviews = queue.list("b").map(request => ({ request, receipt: queue.receipt(request.review_id) }));
     assert.deepEqual(restoredReviews.filter(row => originalReviews.some(old => old.request.review_id === row.request.review_id)), originalReviews,
@@ -207,7 +208,7 @@ for (const decision of ["approve", "reject", "stop", "bridge-failure", "escape",
     if (newlyRecovered.length) {
       assert.equal(newlyRecovered[0]!.receipt?.status, "cancelled");
       assert.equal(newlyRecovered[0]!.receipt?.decided_at, null, "the unknown cancellation time is not the restart time");
-      await adapter.close(); queue = new AgentReviewQueue(); adapter = await make(); await queue.refresh("b");
+      await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make(); await queue.refresh("b");
       assert.deepEqual(queue.list("b").map(request => ({ request, receipt: queue.receipt(request.review_id) })), restoredReviews);
     }
     assert.equal(calls, count, "restoring children never replays model or file operations");
@@ -269,8 +270,8 @@ test("production writers role runs two isolated children concurrently with indep
     return toolResponse();
   });
   let parentLooked = "";
-  let queue = new AgentReviewQueue();
-  const make = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "7a5498c9-42f2-4226-8e40-671f179c9e42", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
+  let queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const make = () => createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "7a5498c9-42f2-4226-8e40-671f179c9e42", appVersion: "1.0.0" }, storageRoot: join(root, "runtime"), reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: endpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   let adapter = await make();
   try {
@@ -321,7 +322,7 @@ test("production writers role runs two isolated children concurrently with indep
     const before = await adapter.subagents!.list(handle.ref); assert.equal(before.length, 2);
     assert.ok(before.every(child => child.state === "completed" && child.role_id === "coding-builder"));
     assert.deepEqual(before.map(child => child.workspace_path).sort(), [...childPaths].sort());
-    const count = calls; await adapter.close(); queue = new AgentReviewQueue(); adapter = await make();
+    const count = calls; await adapter.close(); queue = new AgentReviewQueue({ permissions: testPermissionService() }); adapter = await make();
     assert.deepEqual(await adapter.subagents!.list(handle.ref), before); await queue.refresh("b"); assert.equal(calls, count);
     assert.equal(queue.list("b").filter(review => review.kind === "text-edit").length, 2);
     for (const review of queue.list("b").filter(review => review.kind === "text-edit")) assert.equal(queue.receipt(review.review_id)?.effect_settled, review.document.kind === "text-edit" && review.document.workspace_path === childPaths[0]);

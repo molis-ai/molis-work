@@ -7,8 +7,8 @@ import { sharedGoalChrome } from "./fixtures/goal-browser.js";
 const chrome = sharedGoalChrome();
 import test from "node:test";
 
-for (const surface of ["git", "coding"] as const) for (const reply of ["success", "failure"] as const) test(`QEA-78 ${surface} keeps the later file's diff and action when an earlier staging review ${reply} arrives`,{timeout:120_000},async t=>{
-  const ctx=await gitEditor(t,surface,false,chrome);if(!ctx)return;
+for (const reply of ["success", "failure"] as const) test(`QEA-78 git keeps the later file's diff and action when an earlier staging review ${reply} arrives`,{timeout:120_000},async t=>{
+  const ctx=await gitEditor(t,false,chrome);if(!ctx)return;
   const {frame,root,git}=ctx;
   await writeFile(join(root,"one.txt"),"changed one\n");await writeFile(join(root,"two.txt"),"changed two\n");
   await frame.click('[data-git-refresh]');await ctx.show();
@@ -32,8 +32,8 @@ for (const surface of ["git", "coding"] as const) for (const reply of ["success"
   assert.deepEqual(await frame.evaluate("[document.querySelector('[data-git-title]').textContent,document.querySelector('[data-git-index-action]').hidden]"), ["two.txt", false]);
 });
 
-for (const surface of ["git", "coding"] as const) test(`QEA-78 ${surface} retries an unknown staging response with the original operation and writes only once`, { timeout: 120_000 }, async t => {
-  const ctx = await gitEditor(t, surface, false, chrome); if (!ctx) return;
+test(`QEA-78 git retries an unknown staging response with the original operation and writes only once`, { timeout: 120_000 }, async t => {
+  const ctx = await gitEditor(t, false, chrome); if (!ctx) return;
   const { frame, root, browser, git } = ctx;
   await writeFile(join(root, "one.txt"), "retry original staging review\n");
   await frame.click("[data-git-refresh]"); await ctx.show();
@@ -63,15 +63,15 @@ for (const surface of ["git", "coding"] as const) test(`QEA-78 ${surface} retrie
   assert.equal(git("show", ":one.txt"), "retry original staging review");
 });
 
-for (const surface of ["git", "coding"] as const) test(`QEA-77 QEA-78 ${surface} returns to a usable directory after switching away from a conflict and a fixed diff`, { timeout: 120_000 }, async t => {
-  const ctx = await gitEditor(t, surface, true, chrome); if (!ctx) return;
+test(`QEA-77 QEA-78 git returns to a usable directory after switching away from a conflict and a fixed diff`, { timeout: 120_000 }, async t => {
+  const ctx = await gitEditor(t, true, chrome); if (!ctx) return;
   const { frame, browser } = ctx;
   await browser.setViewport(1440, 1000);
   const roundTrip = async () => {
     await browser.click('[data-plugin-strip] [data-plugin-id=goals]');
     await browser.waitFor("document.body.dataset.desktopSurface === 'goals'");
-    await browser.click(`[data-plugin-strip] [data-plugin-id=${surface}]`);
-    await browser.waitFor(`document.body.dataset.desktopSurface === ${JSON.stringify(surface)}`);
+    await browser.click("[data-plugin-strip] [data-plugin-id=git]");
+    await browser.waitFor("document.body.dataset.desktopSurface === 'git'");
     await ctx.show();
     assert.equal(await frame.evaluate("document.querySelector('[data-git-results]').hidden"), true, "no abandoned heading or disabled result remains after re-entry");
     assert.equal(await frame.evaluate("document.querySelector('[data-git-browser]').checkVisibility()"), true);

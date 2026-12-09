@@ -23,6 +23,7 @@ import { promisify } from "node:util";
 import m_surface_close_test from "node:test";
 import { createPrologueNodeAdapter as m_surface_close_createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { sameProjectBoards as m_surface_close_sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const deferred = () => { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; };
 const session = (id: string) => ({ ref: { kind: "session" as const, id, revision: 1 } });
@@ -226,7 +227,7 @@ test("APR-11: actual Adapter credential failure after attach releases that Surfa
   const root = await mkdtemp(join(tmpdir(), "molis-surface-start-")), page = driver();
   let fail = true, modelCalls = 0;
   const modelEndpoint = await loopbackModel(t, async () => { modelCalls += 1; return cogniaScriptedResponse(undefined, "Finished."); });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "d2beca80-79bd-47a8-b416-6fa24cf32cbe", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: new AgentReviewQueue(),
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "d2beca80-79bd-47a8-b416-6fa24cf32cbe", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential() { if (fail) throw new Error("credential temporarily unreadable"); return "test-only"; },
     surfaces: { driverFor: () => page.surface, siteDecisions: () => [] },
@@ -264,14 +265,14 @@ const observationId = (body: Record<string, unknown>) => {
 };
 
 async function sdkFixture(t: TestContext, surface: HostSurfaceDriver, script: (body: Record<string, unknown>, turn: number) => Response) {
-  const root = await mkdtemp(join(tmpdir(), "molis-surface-round-")), queue = new AgentReviewQueue(); let calls = 0;
+  const root = await mkdtemp(join(tmpdir(), "molis-surface-round-")), queue = new AgentReviewQueue({ permissions: testPermissionService() }); let calls = 0;
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const raw = init.body;
     assert.ok(typeof raw === "string" || raw instanceof Uint8Array);
     const body: unknown = JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw));
     assert.ok(record(body)); return script(body, calls++);
   });
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "d6abc687-0054-4e64-bfc7-f2a49e4659b7", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "d6abc687-0054-4e64-bfc7-f2a49e4659b7", appVersion: "1.0.0" }, storageRoot: root, reviewQueue: queue,
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only", surfaces: { driverFor: () => surface.kind === "browser" ? surface : null,
       ...(surface.kind === "desktop" ? { desktop: () => surface } : {}), siteDecisions: () => [] },
@@ -354,7 +355,7 @@ for (const kind of ["browser", "desktop"] as const) for (const failure of ["expi
 
 for (const ending of ["cancelled", "expired"] as const) for (const stage of ["document", "reference", "authority"] as const) test(`APR-13: ${ending} during approval ${stage} read publishes and saves no new review`, async () => {
   const time = Date.now(), now = () => new Date(time);
-  const queue = new AgentReviewQueue({ now }), entered = deferred(), release = deferred(); let active = true, saved = 0;
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), now }), entered = deferred(), release = deferred(); let active = true, saved = 0;
   const pending: ProloguePending = { ref: { kind: "pending", id: "original", revision: 1 }, kind: "effect-approval", state: "open", why: "Original request",
     effectRef: { kind: "effect", id: "effect", revision: 1 }, origin: { session: "session", run: "run" } };
   const hold = async (at: typeof stage) => { if (stage === at) { entered.resolve(); await release.promise; } };
@@ -377,7 +378,7 @@ for (const ending of ["cancelled", "expired"] as const) for (const stage of ["do
 
 test("Decision 70: an open approval pending waits without wall-clock expiry refusal", async () => {
   let time = Date.now(); const now = () => new Date(time);
-  const queue = new AgentReviewQueue({ now });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), now });
   const pending: ProloguePending = { ref: { kind: "pending", id: "open-wait", revision: 1 }, kind: "effect-approval", state: "open", why: "Wait for person",
     effectRef: { kind: "effect", id: "effect", revision: 1 }, origin: { session: "session", run: "run" } };
   const bridge = new PrologueApprovalBridge({ queue, now, pendings: {
@@ -679,7 +680,7 @@ test("APR-11: a failed Surface close still drains the actual SDK and retains own
   assert.ok("diagnostics" in f.adapter && typeof f.adapter.diagnostics === "function");
   assert.equal(f.adapter.diagnostics().state, "stopped", "Surface failure cannot skip the SDK final drain");
   assert.equal(page.releases.length, 2); assert.equal(page.releases[0], page.releases[1]); assert.deepEqual(page.inputs, []);
-  const reopen = () => createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "d6abc687-0054-4e64-bfc7-f2a49e4659b7", appVersion: "1.0.0" }, storageRoot: f.root,
+  const reopen = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "d6abc687-0054-4e64-bfc7-f2a49e4659b7", appVersion: "1.0.0" }, storageRoot: f.root,
     modelConfiguration: async () => { throw new Error("Closing must not request a model"); } });
   const busy = reopen(); await assert.rejects(busy, { code: "agent.storage_busy" }); await busy.close();
   await f.adapter.close(); assert.equal(page.releases.length, 2, "completed driver cleanup must not repeat");
@@ -734,7 +735,7 @@ for (const phase of ["prepare", "cancel", "cancel-unresolved"] as const) m_surfa
     } finally { bytes.fill(0); }
   }
   m_surface_close_assert.equal(records.length, 1); m_surface_close_assert.equal(records[0]!.state, phase === "prepare" ? "awaiting-approval" : "cancelled", "cleanup cannot erase the original record or infer the result of a lost reply");
-  const reopened = await m_surface_close_createPrologueNodeAdapter({ boardPermission: m_surface_close_sameProjectBoards, app: { appId: "f74ab205-51dd-457b-8f85-a18c35bc2b39", appVersion: "1.0.0" }, storageRoot: root,
+  const reopened = await m_surface_close_createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: m_surface_close_sameProjectBoards, app: { appId: "f74ab205-51dd-457b-8f85-a18c35bc2b39", appVersion: "1.0.0" }, storageRoot: root,
     modelConfiguration: async () => { throw new Error("Recovery must not dispatch a model"); } });
   await reopened.close();
   const after = await store.list({ kind });

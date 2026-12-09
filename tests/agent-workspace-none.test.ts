@@ -5,6 +5,7 @@ import { PrologueAgentAdapter, type PrologueRuntimePort, type PrologueStartInput
 import type { AgentStartRequest, AgentFrozenCharacter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { importedCharacterInstructions } from "../horizontal/agent-host/dist/character-import.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const owner = { project_id: "board", plugin_id: "unknown.inference", install_id: "installation", actor_id: "user" };
 const directory = { canonical_path: "/authorized", realpath_verified: true };
@@ -27,7 +28,7 @@ function fixture(workspaceNone = true, selectModel?: () => Promise<void>) {
     return { run: { ref: { id: ref.run_id }, subscribe(fn) { fn({ type: "text-delta", text: "A grounded finding" }); fn({ type: "completed" }); return () => {}; }, async cancel() {} },
       control: { state: "completed", stop() {}, pause() {}, resume() {}, async steer() { return { steerId: "s", replayed: false }; }, subscribe() { return () => {}; } } };
   }, async shutdown() {} };
-  const make = () => { const adapter = new PrologueAgentAdapter({ runtime, async modelConfiguration() { await selectModel?.(); return { protocol: "anthropic-compatible", endpoint: "https://model.example/messages", model: "fixture", credential_ref: "fixture" }; } }); const host = new AgentHost(); host.register(adapter); return { host, adapter }; };
+  const make = () => { const adapter = new PrologueAgentAdapter({ runtime, async modelConfiguration() { await selectModel?.(); return { protocol: "anthropic-compatible", endpoint: "https://model.example/messages", model: "fixture", credential_ref: "fixture" }; } }); const host = new AgentHost({ permissions: testPermissionService() }); host.register(adapter); return { host, adapter }; };
   return { ...make(), make, starts, stored };
 }
 

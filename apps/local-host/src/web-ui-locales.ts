@@ -34,16 +34,16 @@ export async function handlePageLocales({ request, response, url, serverOptions 
       serverOptions.assertAccountCurrent?.();
       const common = pluginTextForOwner("workbench");
       if (!common) throw new ActionError("actions.unavailable", readErrorWord("common.error.unavailable"));
-      const owners = new Map<PluginTextReader | PluginManifest, { owner: string; pages: string[]; embedded: string[]; packs: UiLocalePack[] }>();
-      for (const { id, manifest, reader, embedded } of sources) {
+      const owners = new Map<PluginTextReader | PluginManifest, { owner: string; pages: string[]; packs: UiLocalePack[] }>();
+      for (const { id, manifest, reader } of sources) {
         if (manifest.ui.locales && !reader) throw new ActionError("actions.unavailable", readErrorWord("common.error.unavailable"));
         const identity = reader ?? manifest;
         let existing = owners.get(identity);
         if (!existing) {
-          existing = { owner: manifest.plugin_uuid, pages: [], embedded: [], packs: reader ? projectTextPacks(reader, locale, manifest.ui.locales?.available.includes(locale) === true) : [] };
+          existing = { owner: manifest.plugin_uuid, pages: [], packs: reader ? projectTextPacks(reader, locale, manifest.ui.locales?.available.includes(locale) === true) : [] };
           owners.set(identity, existing);
         }
-        (embedded ? existing.embedded : existing.pages).push(id);
+        existing.pages.push(id);
       }
       // Only the keys the response showed, from that one source: two sources of one owner never lend each other words.
       const surface = granted.map(({ id, manifest, reader, keys }) => {

@@ -334,12 +334,14 @@ export interface ActionMetadata {
   readonly plugin?: false;
   /**
    * `personal`: what it reads or writes is the person's own, kept in the personal space and in no project (their Assistant's rules and timed
-   * rounds, their judgment rules, their plugin drafts). A plugin calling as itself is asked in the personal space: one enabled there follows
-   * that space's default; one of any other space is refused, ticked under the personal space's switch or not (batch 113 P3, C-11).
+   * rounds, their judgment rules, their plugin drafts). Under Decision 88 D4 (user 2026-12-08, evaluated by the single authoritative UPS policy
+   * in `horizontal/permissions`), the person and all AI callers (assistant, workflow, external MCP) are exempt even when the personal space has
+   * not ticked the caller's project; only plugin callers are gated (a plugin enabled in the personal space follows that space's default; a plugin
+   * of any other space is refused, ticked under the personal space's switch or not; `C-11`, `C-09`).
    * `home`: what it reads or writes is the person's, Home-wide and in no space (their connected accounts and connection settings, web search
    * with their accounts, the Shelf, where things sit across spaces, the Assistant's delegations, where a capability is used). A plugin calling
    * as itself is asked in the Home scope, the same mechanism: a plugin enabled in the Home follows its default; a plugin of a project is not
-   * enabled there and is refused (C-09). The person, an Agent, a workflow and an MCP client are not asked about it (batch 113 #2627).
+   * enabled there and is refused (`C-09`). The person, an Agent, a workflow and an MCP client are not gated by this field (Decision 88 D4).
    */
   readonly space?: "personal" | "home";
   /** Provider owns transaction/conflict safety across awaits; Host still tracks lifetime. Default is serial. */
@@ -743,7 +745,7 @@ export interface ActionSceneHandlerBinding {
   readonly version: number;
   bindings(context: ActionCallContext): readonly ActionSceneBinding[] | Promise<readonly ActionSceneBinding[]>;
   targets?(context: ActionCallContext): readonly ActionSceneTargetDefinition[] | Promise<readonly ActionSceneTargetDefinition[]>;
-  /** Must write through the authoritative owner; when options are supplied, atomically reject a stale expected_revision. */
+  /** Must write through the authoritative owner; when options are supplied, expected_revision guards the Kernel's intra-request read-to-write TOCTOU window (D6). */
   bind(context: ActionSceneExecutionContext, binding: ActionSceneBinding, options?: ActionSceneConfigureOptions): void | Promise<void>;
   prepare?(context: ActionCallContext, event: unknown): { input: unknown; state?: unknown } | Promise<{ input: unknown; state?: unknown }>;
   consume(context: ActionSceneExecutionContext, input: unknown, result: unknown, execution: { binding: ActionSceneBinding; state?: unknown }): unknown | Promise<unknown>;

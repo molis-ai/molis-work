@@ -51,7 +51,7 @@ S-15 原章节入口：[调用者](security-invariants/S-15.md#调用者)、[权
 
 ### 并发请求去重与引用计数取消（C-09 / C-11）
 
-多调用方复用同一在途 Promise（in-flight dedupe / coalescing）前，必须先同步完成当前调用方的权限、范围、撤权与 `AbortSignal` 核验；采用引用计数控制共享取消（仅当所有等待者均取消时才中止底层操作），绝不让单方取消杀伤同伴或把有权限者的结果泄漏给无权或已取消的调用方。
+多调用方复用同一在途 Promise（in-flight dedupe / coalescing）前，必须先同步完成当前调用方的权限、范围、撤权与 `AbortSignal` 核验；采用引用计数控制共享取消（仅当所有等待者均取消时才中止底层操作），绝不让单方取消杀伤同伴或把有权限者的结果泄漏给无权或已取消的调用方，见 [S-inflight-dedupe](security-invariants/S-inflight-dedupe.md)。
 
 ### C-09 取消 / 撤权 / 停用零业务写入的精确三条封闭例外
 

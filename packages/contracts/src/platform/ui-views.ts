@@ -60,7 +60,7 @@ export interface UiViewDeclaration {
    * Only the plugin that provides the record (its `plugin_uuid`) is matched: another plugin declaring the same kind never receives it.
    */
   readonly record_kinds?: readonly string[];
-  /** Another plugin's page may embed this view, naming this plugin by its UUID in `ui.embedded_plugins`. Omitted means it cannot. */
+  /** Another plugin or host surface may embed this view in its own isolated `srcdoc` frame. Omitted means it cannot. */
   readonly embeddable?: true;
   /** `side` views only: the chord (`Mod+Shift+<letter>`) that opens this view from any partition; the Host assigns it and settles clashes. */
   readonly keys?: string;

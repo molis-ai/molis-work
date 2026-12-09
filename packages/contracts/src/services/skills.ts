@@ -1,7 +1,6 @@
 export { skillErrors } from "./skill-errors.js";
 
 import { PLUGIN_INSTALL_WRITE } from "../platform/plugin-trust.js";
-import type { ContractDescriptor } from "../platform/package.js";
 import type { ActionDefinition, ActionSchema } from "../platform/actions.js";
 import { inputSchemaFor } from "../platform/action-input.js";
 import { objectSchema as object } from "../platform/object-schema.js";
@@ -9,20 +8,6 @@ import { isPluginSceneName, PLUGIN_SCENE_SCHEMA, SCENE_NAME_PATTERN, SKILL_APPLI
 import { CHARACTER_IMPORT_LIMITS, CHARACTER_IMPORT_RUNTIMES, type CharacterImportRuntimeId } from "../modules/character-import.js";
 import type { SkillSelection } from "./agent-definitions.js";
 import { skillRefSchema, skillSelectionSchema as skillSelection } from "./skill-ref-schema.js";
-
-/**
- * The Skill catalog (specs/skill-packs/contract-design.md §6–§8): every installed Skill a scope (a project, or the personal space)
- * can see, with its state there, read on demand. Not a second registry: the Host's register of Agent definitions keeps it, and the
- * Skills come from installed Plugins' Manifest `methods`. The Host registers catalog, read, settings and import actions;
- * Assistant and Coding consumption is delivered separately in batch 09.
- */
-export const servicesSkillsContract = {
-  contractId: "io.molis.work.service.skills.v1",
-  kind: "service",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "specs/skill-packs/contract-design.md",
-} as const satisfies ContractDescriptor;
 
 /** The system provider of the catalog, its reads and its settings (§8). Who registers the import actions is the import slice's to say. */
 export const SKILLS_PROVIDER_ID = "system.skills";

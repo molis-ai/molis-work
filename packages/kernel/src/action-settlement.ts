@@ -1,5 +1,4 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { isDeepStrictEqual } from "node:util";
 import { requireSynchronous, type ActionCallContext, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { currentCallId, insideHandler, newCallId, withCallId, withCallIdSync } from "./call-scope.js";
@@ -105,17 +104,6 @@ interface HandlerOrigin {
   readonly active: () => boolean;
 }
 const handlers = new AsyncLocalStorage<HandlerOrigin>();
-
-/** Only an actual dispatcher-issued execution context identifies a nested call; inherited ALS alone grants nothing. */
-export function isActiveNestedAction(context: ActionCallContext): boolean {
-  const origin = handlers.getStore();
-  return !!origin && origin.active() && !origin.execution.signal?.aborted
-    && context.actor_id === origin.execution.actor_id && context.audience === origin.execution.audience
-    && context.project_id === origin.execution.project_id && isDeepStrictEqual(context.principal, origin.execution.principal)
-    && context.runtime_session_id === origin.execution.runtime_session_id && context.plugin_install_id === origin.execution.plugin_install_id
-    && context.host_plugin === origin.execution.host_plugin && "beforeEffect" in context
-    && context.beforeEffect === origin.execution.beforeEffect;
-}
 
 /** The execution context of the handler whose asynchronous work this is, finished or not; none outside every handler. */
 export function runningHandlerContext(): ActionExecutionContext | undefined { return handlers.getStore()?.execution; }

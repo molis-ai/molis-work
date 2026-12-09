@@ -71,12 +71,6 @@ export {
   type ProjectCharacterRef,
 } from "./character-role-scope.js";
 export { characterErrors } from "./characters-errors.js";
-import type { ContractDescriptor } from "../platform/package.js";
-
-export const modulesCharactersContract = {
-  contractId: "io.molis.work.module.characters.v1", kind: "module", schemaVersion: 1,
-  maturity: "partial", ssot: "specs/coding-plugin/spec.md",
-} as const satisfies ContractDescriptor;
 
 export const CHARACTER_PLUGIN_ID = "system.characters";
 

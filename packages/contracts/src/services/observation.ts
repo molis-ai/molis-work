@@ -1,7 +1,6 @@
 import type { ActionCallContext, ActionDefinition } from "../platform/actions.js";
 import { inputSchemaFor } from "../platform/action-input.js";
 import { objectSchema } from "../platform/object-schema.js";
-import type { ContractDescriptor } from "../platform/package.js";
 import type { CallPrincipal } from "../platform/permissions.js";
 import { observationHoldActions } from "./observation-holds.js";
 import {
@@ -19,18 +18,6 @@ export type {
   ObservationHoldReleaseResult,
   ObservationHoldView,
 } from "./observation-holds.js";
-
-// The observation layer's write, read and management contract (specs/observation-collection/contract-design.md, batches 28 & 29):
-// what one record of the work says, the classes of where it came from, the three ways facts come in, what the coverage register can say,
-// and the actions for querying records, evidence and coverage, configuring uses and retention, inspecting space and running clean-up.
-
-export const servicesObservationContract = {
-  contractId: "io.molis.work.service.observation.v1",
-  kind: "service",
-  schemaVersion: 1,
-  maturity: "implemented",
-  ssot: "specs/observation-collection/contract-design.md",
-} as const satisfies ContractDescriptor;
 
 export const OBSERVATION_PROVIDER_ID = "system.observation";
 
@@ -237,13 +224,6 @@ export interface ObservationReportResult {
 }
 
 export type ObservationRecordKind = (typeof OBSERVATION_RECORD_KINDS)[number];
-export const OBSERVATION_RECORD_KIND_HUES = {
-  user: "blue",
-  ai: "plum",
-  content: "slate",
-  flow: "ochre",
-  present: "clay",
-} as const satisfies Record<ObservationRecordKind, "blue" | "plum" | "slate" | "ochre" | "clay">;
 
 /** Space breakdown categories: the five record kinds plus stored evidence snapshots (files / images / bodies). */
 export const OBSERVATION_SPACE_KINDS = ["user", "ai", "content", "flow", "present", "files"] as const;

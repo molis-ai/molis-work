@@ -12,28 +12,12 @@ export type { AssistantCard, AssistantCardChoice, AssistantPreparedCard } from "
 import type { AssistantActivity } from "./assistant-activity.js";
 import type { AssistantPendingReview } from "./assistant-review.js";
 export type { AssistantActivity, AssistantActivityFailure } from "./assistant-activity.js";
-import type { ContractDescriptor } from "../platform/package.js";
 import type { DirectoryReadOrigin } from "../platform/plugin-directory.js";
 import type { OwnedTextRef } from "../platform/ui-text.js";
 import type { AgentRetryWait, AgentRunPhase, AgentRunUsage, AgentRuntimeDiagnostics, AgentTurnView } from "./agent-host.js";
 import type { AgentPendingQuestion, AgentQuestionReask } from "./agent-interaction.js";
 import type { AgentInputSend, AgentQueuedInput, AgentSteerMode } from "./agent-inputs.js";
 import type { MemoryChange } from "./memory.js";
-
-/**
- * The system Assistant: one personal assistant, many independent pieces of work.
- *
- * A work is the Assistant's own fact — its scope, title, Prologue session and the rounds it started. What was said and
- * done lives in the Prologue session; business results stay with their owning module. Plugins take part through the
- * context and capability contracts, never by the Assistant knowing them one by one.
- */
-export const servicesAssistantContract = {
-  contractId: "io.molis.work.service.assistant.v1",
-  kind: "service",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "specs/archive/system-assistant/spec.md",
-} as const satisfies ContractDescriptor;
 
 /** The identity the Assistant's sessions are owned by. It is a system module, not an installed Plugin. */
 export const ASSISTANT_PLUGIN_ID = "system.assistant";
@@ -202,11 +186,6 @@ export interface AssistantEffectDetail {
   capability_id: string;
   /** For work carried by a plugin's own session. */
   session_id?: string | null;
-}
-
-export interface AssistantSurfaceChangedDetail {
-  plugin_id: string;
-  object: AssistantObjectRef;
 }
 
 /** An object a surface shows, by its owner's identity and version. */

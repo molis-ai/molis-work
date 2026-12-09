@@ -1,16 +1,8 @@
-import type { ContractDescriptor } from "../platform/package.js";
 import type { AccountView, ClientEnvironmentConfig } from "./account-dto.js";
 
 export type { LoginCapabilities, LoginMethodsView, ProfileUpdateRequest, ProductReauthenticationRequest, ProductTransactionRequest, AccountView, SessionView, UserView, Scope as AccountScope } from "./account-dto.js";
 export type { AuditEvent } from "./account-dto.js";
 export type { TenantCreationPolicyView, TenantView, PlatformTenantView, Membership, Invitation, OwnershipTransfer } from "./account-dto.js";
-
-export const servicesAccountContract = {
-  contractId: "io.molis.work.service.account.v1",
-  kind: "service",
-  schemaVersion: 1,
-  maturity: "partial", ssot: "docs/horizontal/account.md",
-} as const satisfies ContractDescriptor;
 
 /** Trusted Host configuration, never supplied by an HTTP request or action input. */
 export type AccountEnvironmentConfig = ClientEnvironmentConfig & { readonly applicationId: string };

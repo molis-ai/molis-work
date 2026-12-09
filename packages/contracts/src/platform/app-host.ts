@@ -1,20 +1,5 @@
-import type { ContractDescriptor } from "./package.js";
 import type { ActionCallOrigin } from "./actions.js";
 export * from "./runtime-project-host.js";
-
-/** Async boundary for an existing, finite method API; does not add or dispatch operation names. */
-export type AsyncApplicationMethods<Application> = {
-  [Method in keyof Application]: Application[Method] extends (...args: infer Args) => infer Result
-    ? (...args: Args) => Promise<Awaited<Result>> : never;
-};
-
-export const platformAppHostContract = {
-  contractId: "io.molis.work.platform.app-host.v1",
-  kind: "platform",
-  schemaVersion: 1,
-  maturity: "partial",
-  ssot: "docs/system/ARCHITECTURE.md",
-} as const satisfies ContractDescriptor;
 
 /** A read that may hold until something changes (following a live round) is a query declared `scheduling: "concurrent"`. */
 export type HostCapabilityOperation = "query" | "command";
@@ -70,17 +55,6 @@ export interface HostPluginCaller {
   readonly assertActive: () => void;
   /** Aborted synchronously when this plugin activation stops or is disabled (`C-09`). */
   readonly signal?: AbortSignal;
-}
-
-/** In-process authority callbacks are separate from serializable business inputs. */
-export interface HostCapabilityCallOptions {
-  /** Host-enforced narrowing inherited from a read-only callback; Plugin invocation options cannot remove it. */
-  query_only?: true;
-  /** Cancellation narrows this invocation; it never grants caller authority. */
-  signal?: AbortSignal;
-  before_effect?: () => void | Promise<void>;
-  /** A stricter original-call fence, invoked synchronously without borrowing the target's authority. */
-  assert_authority_current?: () => void;
 }
 export interface HostCapabilityInvocation extends ActionCallOrigin {
   readonly signal?: AbortSignal;

@@ -585,13 +585,17 @@ test("CHO-13: Coding /state inspects git, missing deps, scripts/ports, and .env.
 test("BP coding plan answer: the last valid JSON block is the proposal, and an answer without JSON is no plan", () => {
   const source = buildSync({ entryPoints: [fileURLToPath(new URL("../plugins/native/coding/src/plan-content.ts", import.meta.url))],
     bundle: true, write: false, format: "iife", globalName: "CodingPlanContent", platform: "node", target: "es2022" }).outputFiles[0]!.text;
-  const { parseCodingPlanAnswer } = vm.runInNewContext(source + ";CodingPlanContent") as { parseCodingPlanAnswer(answer: string): { title: string; steps: { story_points?: number }[] } };
+  const { parseCodingPlanAnswer } = vm.runInNewContext(source + ";CodingPlanContent") as { parseCodingPlanAnswer(answer: string): { title: string; steps: { story_points?: number }[]; blockers: string } };
   const plan = (title: string, points?: number) => JSON.stringify({ title, steps: [{ title: "步骤", acceptance: "通过", ...(points === undefined ? {} : { story_points: points }) }] });
   const block = (text: string) => "```json\n" + text + "\n```";
   assert.equal(parseCodingPlanAnswer(["先写一版：", block(plan("初稿")), "改一下：", block(plan("定稿"))].join("\n")).title, "定稿");
   assert.equal(parseCodingPlanAnswer([block(plan("可用")), block("{ 没写完")].join("\n")).title, "可用", "a broken last block falls back to the last valid one");
   assert.equal(parseCodingPlanAnswer(block(plan("点数", 4))).steps[0]!.story_points, 4, "a value off the Fibonacci scale keeps the plan");
   assert.throws(() => parseCodingPlanAnswer("我会先读代码再改。"), /有效计划/);
+  // Decision 89: what is unresolved is a list, and none is the empty list, not a word to recognise.
+  const listed = (blockers: unknown) => parseCodingPlanAnswer(JSON.stringify({ ...JSON.parse(plan("阻塞")), blockers })).blockers;
+  assert.equal(listed([]), "");
+  assert.equal(listed(["缺折扣约定", "  ", "等产品确认"]), "缺折扣约定\n等产品确认");
 });
 
 test("CHO-29, CHO-30, CHO-31, CHO-32, CHO-33: Fibonacci story points validation and leaf-only weighted progress", () => {

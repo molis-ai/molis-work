@@ -36,7 +36,7 @@ export interface PlansClient {
 }
 
 type PlanField<Kind extends "input" | "textarea"> = { node: HTMLLabelElement; input: HTMLElementTagNameMap[Kind] };
-type StepFields = { title: HTMLInputElement; acceptance: HTMLTextAreaElement; after: HTMLInputElement; points: HTMLInputElement; estimateReason: HTMLInputElement; parent?: number; basePoints?: number; baseSource?: "agent" | "human" };
+type StepFields = { title: HTMLInputElement; acceptance: HTMLTextAreaElement; after: HTMLInputElement; noWait: HTMLInputElement; points: HTMLInputElement; estimateReason: HTMLInputElement; parent?: number; basePoints?: number; baseSource?: "agent" | "human" };
 
 /** The plan being edited: its inputs, and what it was opened from. */
 interface Editor {
@@ -106,18 +106,18 @@ function describe(_L: PlanPorts["translate"], parent: HTMLElement, content: Codi
 /** The plan as the editor compares it with what it was opened from. */
 const shape = (content: Partial<CodingPlanContent> | undefined) => JSON.stringify({ title: content?.title || "", steps: (content?.steps || []).map(step => ({ title: step.title || "", acceptance: step.acceptance || "", ...(step.after ? { after: step.after } : {}), ...(step.parent !== undefined ? { parent: step.parent } : {}), ...(step.story_points !== undefined ? { story_points: step.story_points } : {}), ...(step.estimate_reason ? { estimate_reason: step.estimate_reason } : {}) })), blockers: content?.blockers || "", change_reason: content?.change_reason || "" });
 
-// A step's waits are typed as earlier step numbers: empty keeps the default (the step before), localized "none" means none.
+// A step's waits are earlier step numbers typed in its field: empty keeps the default (the step before). Waiting for none is
+// its own checkbox, never a word typed into the field (decision 89).
 const afterOf = (text: string): number[] | undefined => {
   const value = text.trim();
-  if (!value) return undefined;
-  if (value.toLocaleLowerCase() === uiText.text("coding.plan.none").trim().toLocaleLowerCase() || /^(无|没有|不等|none|なし|0)$/i.test(value)) return [];
-  return value.split(/[\s,，、]+/).filter(Boolean).map(Number);
+  return value ? value.split(/[\s,，、]+/).filter(Boolean).map(Number) : undefined;
 };
-const afterText = (_L: PlanPorts["translate"], after: readonly number[] | undefined) => after === undefined ? "" : after.length ? after.join(uiText.text("coding.list.joiner")) : uiText.text("coding.plan.none");
+const stepAfter = (step: StepFields): number[] | undefined => step.noWait.checked ? [] : afterOf(step.after.value);
+const afterText = (after: readonly number[] | undefined) => after?.length ? after.join(uiText.text("coding.list.joiner")) : "";
 
 function validateEditor(editor: Editor): string | null {
   for (const [index, step] of editor.steps.entries()) {
-    const after = afterOf(step.after.value);
+    const after = stepAfter(step);
     if (after !== undefined && (after.some(n => !Number.isSafeInteger(n) || n < 1 || n > index) || new Set(after).size !== after.length)) {
       return uiText.text("coding.server.plan-after", { step: index + 1 });
     }
@@ -132,7 +132,7 @@ function validateEditor(editor: Editor): string | null {
 
 function values(editor: Editor): CodingPlanContent {
   const steps: EditedStep[] = editor.steps.map((step, index) => {
-    const after = afterOf(step.after.value);
+    const after = stepAfter(step);
     const rawPoints = step.points.value.trim();
     const rawNumber = rawPoints ? Number(rawPoints) : undefined;
     // Never serialize invalid input (NaN -> null) as clearing saved story points; save() rejects it explicitly.
@@ -165,16 +165,15 @@ function remember(state: Plans) {
 }
 
 // Reordering or removing steps renumbers them; every typed wait and parent follows its step, and a removed or later parent is dropped.
-function renumber(state: Plans, editor: Editor, map: (n: number) => number | null) {
+function renumber(editor: Editor, map: (n: number) => number | null) {
   for (const [index, step] of editor.steps.entries()) {
     if (step.parent !== undefined) {
       const nextParent = map(step.parent);
       step.parent = nextParent !== null && nextParent < index + 1 ? nextParent : undefined;
     }
-    const after = afterOf(step.after.value);
+    const after = stepAfter(step);
     if (!after?.length) continue;
-    const next = after.map(map).filter((n): n is number => n !== null);
-    step.after.value = next.length ? afterText(state.ports.translate, next) : "";
+    step.after.value = afterText(after.map(map).filter((n): n is number => n !== null));
   }
 }
 
@@ -191,27 +190,35 @@ function savedEditor(id: string): { revision: number; content: CodingPlanContent
 
 /** One step of the editor: its title, acceptance and waits, and the buttons that move or remove it. */
 function addStep(state: Plans, editor: Editor, steps: HTMLElement, value: EditedStep) {
-  const { translate: readText } = state.ports;
   const row = el("section", "", "coding-material"), title = field(uiText.text("coding.plan.step"), value.title, "input"), acceptance = field(uiText.text("coding.board.insert-acceptance"), value.acceptance, "textarea");
-  const after = field(uiText.text("coding.plan.after-field"), afterText(readText, value.after), "input");
+  const after = field(uiText.text("coding.plan.after-field"), afterText(value.after), "input");
   after.input.inputMode = "numeric";
   after.node.dataset.codingPlanAfter = "";
+  const noWaitRow = el("label", "", "mw-check-row"), noWait = el("input");
+  noWait.type = "checkbox";
+  noWait.className = "mw-check";
+  noWait.checked = value.after?.length === 0;
+  noWaitRow.dataset.codingPlanNoWait = "";
+  noWaitRow.append(noWait, el("span", uiText.text("coding.plan.no-wait")));
+  const syncWait = () => { after.input.disabled = noWait.checked; };
+  noWait.addEventListener("change", () => { syncWait(); remember(state); });
+  syncWait();
   const points = field(uiText.text("coding.plan.points-field"), value.story_points !== undefined ? String(value.story_points) : "", "input");
   points.input.inputMode = "numeric";
   points.input.placeholder = "1, 2, 3, 5, 8, 13, 21";
   points.node.dataset.codingPlanPoints = "";
   const estimateReason = field(uiText.text("coding.plan.points-reason-field"), value.estimate_reason || "", "input");
   estimateReason.node.dataset.codingPlanPointsReason = "";
-  const entry: StepFields = { title: title.input, acceptance: acceptance.input, after: after.input, points: points.input, estimateReason: estimateReason.input, ...(value.parent !== undefined ? { parent: value.parent } : {}), basePoints: value.story_points, baseSource: value.estimate_source };
+  const entry: StepFields = { title: title.input, acceptance: acceptance.input, after: after.input, noWait, points: points.input, estimateReason: estimateReason.input, ...(value.parent !== undefined ? { parent: value.parent } : {}), basePoints: value.story_points, baseSource: value.estimate_source };
   editor.steps.push(entry);
-  row.append(title.node, acceptance.node, after.node, points.node, estimateReason.node);
+  row.append(title.node, acceptance.node, after.node, noWaitRow, points.node, estimateReason.node);
   row.append(button(state, uiText.text("coding.plan.move-up"), () => {
     const index = editor.steps.indexOf(entry), above = editor.steps[index - 1];
     if (index > 0 && above) {
       editor.steps[index - 1] = entry;
       editor.steps[index] = above;
       steps.insertBefore(row, row.previousElementSibling);
-      renumber(state, editor, n => n === index ? index + 1 : n === index + 1 ? index : n);
+      renumber(editor, n => n === index ? index + 1 : n === index + 1 ? index : n);
       remember(state);
     }
   }));
@@ -219,7 +226,7 @@ function addStep(state: Plans, editor: Editor, steps: HTMLElement, value: Edited
     const gone = editor.steps.indexOf(entry) + 1;
     editor.steps = editor.steps.filter(one => one !== entry);
     row.remove();
-    renumber(state, editor, n => n === gone ? null : n > gone ? n - 1 : n);
+    renumber(editor, n => n === gone ? null : n > gone ? n - 1 : n);
     remember(state);
   }));
   steps.append(row);

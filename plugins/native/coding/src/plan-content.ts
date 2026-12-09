@@ -41,6 +41,13 @@ export function parseCodingPlan(value: unknown, defaultEstimateSource?: "agent" 
     if (typeof value !== "string" || value.length > max || !optional && !value.trim()) throw Object.assign(new Error(`${label}无效或过长`), { codingKey: "coding.server.field-invalid", codingValues: { label: { key: label }, maximum: max } });
     return value.trim();
   };
+  // The planner lists what is unresolved, [] when nothing is: "none" is the empty list, never a word to recognise
+  // (decision 89). A person's edit sends the field's text as it stands.
+  const blockersOf = (value: unknown): string => {
+    if (!Array.isArray(value)) return text(value ?? "", "coding.field.plan-blockers", 2000, true);
+    const items = value.map(item => text(item, "coding.field.plan-blockers", 2000, true)).filter(Boolean);
+    return text(items.join("\n"), "coding.field.plan-blockers", 2000, true);
+  };
   if (!Array.isArray(entry.steps) || !entry.steps.length || entry.steps.length > 20) throw Object.assign(new Error("计划需包含 1–20 个有序步骤"), { codingKey: "coding.server.plan-steps-count" });
   const content: CodingPlanContent = { title: text(entry.title, "coding.field.plan-title", 200), steps: entry.steps.map((step: unknown, index: number) => {
     if (!step || typeof step !== "object" || Array.isArray(step)) throw Object.assign(new Error("计划步骤无效"), { codingKey: "coding.server.plan-step-shape" });
@@ -68,7 +75,7 @@ export function parseCodingPlan(value: unknown, defaultEstimateSource?: "agent" 
       if (reason) parsed.estimate_reason = reason;
     }
     return parsed;
-  }), blockers: text(entry.blockers ?? "", "coding.field.plan-blockers", 2000, true).replace(/^(无|没有|暂无|none|n\/a)[。.]?$/i, ""), change_reason: text(entry.change_reason ?? "", "coding.field.plan-change-reason", 2000, true) };
+  }), blockers: blockersOf(entry.blockers), change_reason: text(entry.change_reason ?? "", "coding.field.plan-change-reason", 2000, true) };
   if (JSON.stringify(content).length > 12_000) throw Object.assign(new Error("计划正文超过 12,000 字符，请保留具体步骤与完成条件"), { codingKey: "coding.server.plan-long" });
   return content;
 }

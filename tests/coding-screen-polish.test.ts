@@ -109,6 +109,14 @@ test("POLISH-24 增减行还没读到时只写改了几个文件；没改文件�
   assert.doesNotMatch(bare, /mw-btn--primary/, "没有下一步要做的事，就没有实心主键");
 });
 
+test("决定 89：「只说没做」跟着宿主的结论走，不看回复开头的措辞", () => {
+  const base = { ref: { run_id: "r-said" }, phase: "completed", started_at: "2026-11-18T10:00:00.000Z", ended_at: "2026-11-18T10:00:02.000Z", activity: [] };
+  const promised = footer({ ...base, ended_without_acting: true, turns: [{ kind: "assistant", text: "Let me read the login files first." }] } as FooterRun);
+  assert.match(promised, /data-coding-nudge="r-said"/, "宿主判定只说没做，就给「让它接着做」，不管它用什么语言说");
+  const answered = footer({ ...base, turns: [{ kind: "assistant", text: "我先说结论：这里不需要改。" }] } as FooterRun);
+  assert.doesNotMatch(answered, /data-coding-nudge/, "回复以「我先」开头不等于没做事");
+});
+
 test("POLISH-26 「开始前已红」是普通说明，用灰色徽标；要重跑的核对摊开不折叠", () => {
   const baseline = { call_id: "c0", name: "run-command", target: "pnpm test:baseline", state: "completed", output: "exit 1\nbaseline red" };
   const unit = { call_id: "c1", name: "run-command", target: "pnpm test:unit", state: "completed", output: "exit 0\npass" };

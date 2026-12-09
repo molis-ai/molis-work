@@ -375,5 +375,6 @@ test("ONB-41, C9: the model-failure classifier covers all six recoverable classe
   assert.equal(classifyContextModelFailure({ name: "TimeoutError" }), "timeout");
   assert.equal(classifyContextModelFailure(new Error("fetch failed")), "connection");
   assert.equal(classifyContextModelFailure(new Error("maximum context length exceeded")), "context_limit");
+  assert.equal(classifyContextModelFailure(Object.assign(new Error("x"), { code: "onboarding.context.notes_not_shorter" })), "context_limit");
   assert.equal(classifyContextModelFailure(new Error("something else")), "unknown");
 });

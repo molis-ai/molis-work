@@ -326,7 +326,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
     throw new Error(message);
   }
   signal?.throwIfAborted();
-  if (typeof result.value !== "string" || !result.value.trim()) throw Object.assign(new Error("模型没有返回正文，材料已保留，可重试"), { execution: { run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage } });
+  if (typeof result.value !== "string" || !result.value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回正文，材料已保留，可重试", undefined, { run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage });
   return { ...result, value: result.value.trim(), prompt_includes_cache };
 }
 

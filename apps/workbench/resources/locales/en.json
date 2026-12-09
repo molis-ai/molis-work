@@ -7571,7 +7571,6 @@
     "workbench.assistant-side-context.marked-value": "{value}{mark}",
     "workbench.assistant-side-context.open-named": "Open: {title}",
     "workbench.assistant-side-context.preview-named": "Preview: {name}",
-    "workbench.assistant-side-context.selection-named": "Selection: {text}",
     "workbench.assistant-side-kit.action-named": "{label}: {name}",
     "workbench.assistant-side-kit.moved-named": "Moved to “{title}”",
     "workbench.assistant-side-path.acceptance-named": "Acceptance: {value}",

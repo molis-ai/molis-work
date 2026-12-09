@@ -30,7 +30,7 @@ export function classifyContextModelFailure(error: unknown, needsModel = false):
   if (status === 429 || status === 402 || /\b(?:429|402|rate[_ -]?limit|quota|billing|insufficient[_ -]?quota|too many requests)\b|额度|限流|配额|频率|余额/iu.test(code + " " + msg)) {
     return "rate_limit";
   }
-  if (code === "agent.inference.empty" || /^模型没有返回(?:正文|文字)/u.test(msg)) {
+  if (code === "agent.inference.empty") {
     return "invalid_output";
   }
   if (name === "AbortError" || name === "TimeoutError" || /\b(?:ETIMEDOUT|UND_ERR_HEADERS_TIMEOUT|timeout|timed[_ -]?out|deadline)\b/iu.test(code + " " + msg) || msg.includes("超时")) {
@@ -39,7 +39,7 @@ export function classifyContextModelFailure(error: unknown, needsModel = false):
   if (/\b(?:ECONNREFUSED|ENOTFOUND|ECONNRESET|EAI_AGAIN|ENETUNREACH|fetch failed|socket hang up|network error)\b|无法连接|连接失败|网络错误/iu.test(code + " " + msg)) {
     return "connection";
   }
-  if (/\b(?:context[_ -]?length|maximum context|token limit|prompt is too long)\b|分批整理结果过长|未能归纳长材料|上下文过长|超出.*窗口/iu.test(code + " " + msg)) {
+  if (code === "onboarding.context.notes_not_shorter" || /\b(?:context[_ -]?length|maximum context|token limit|prompt is too long)\b/iu.test(code + " " + msg)) {
     return "context_limit";
   }
   return "unknown";

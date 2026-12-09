@@ -127,7 +127,7 @@ test("SKP-02 SKP-04 SKC-07 a round lists the catalog's Skills for the Assistant;
 
     // Chosen with “/”: its body goes with this round, said as the person's choice; it is recorded once the round accepted it.
     const sent = await service.send({ text: "整理一下：周三定了双周会", request_id: "method-send-1",
-      materials: [{ material_id: "method-1", kind: "method", title: "方法：会议纪要", explicit: true, method: { kind: "skill", ref: skill.ref } }] }, { project_ref: h.reference });
+      materials: [{ material_id: "method-1", kind: "method", title: "会议纪要", explicit: true, method: { kind: "skill", ref: skill.ref } }] }, { project_ref: h.reference });
     await until(async () => (await service.read(sent.work.work_id)).work.state === "completed", "first round");
     const first = requests.at(-1)!;
     assert.ok(first.includes(`用户为这一轮选定的方法「${MEETING_NOTES.id}」`), "the chosen method reaches the model as the person's choice");

@@ -7,8 +7,10 @@ import { join } from "node:path";
 import { actionResultSubject, bindActionClient, type ActionCallContext, type ActionReference, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { JELLY_PLUGIN_ID, JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, JELLY_CLIENT_FACTORY_SCRIPT, createJellyActionHandlers, jellyActions as a, jellyContentActions, jellyManifest, jellySearchActions } from "@molis-ai/molis-work-plugin-jelly";
+import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openJellyStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
+import { simulatedPrincipal } from "./fixtures/principals.js";
 import { pageTextScript } from "./fixtures/page-text.js";
 
 const zone = "Asia/Shanghai";
@@ -59,16 +61,26 @@ test("a single entry is created, moved as a whole, completed, changed on what it
   const created = await f.bound.invoke(a.createItem, input), { item } = created;
   assert.equal(item.title, "交稿"); assert.equal(item.revision, 1); assert.equal(item.kind, "task"); assert.equal(item.category_id, "uncategorized");
   assert.deepEqual(actionResultSubject(a.createItem.action, input, created), { subject: { kind: "jelly_item", id: item.id }, revision: "1" });
-  // Undoing a creation takes back only an entry no one has changed since; a changed one stays and says why.
-  assert.deepEqual(a.createItem.action.undo, { capability_id: "jelly.item.discard", input: { id: "item.id", expected_revision: "item.revision" } });
-  const fresh = (await f.bound.invoke(a.createItem, { item: { title: "刚建", start_date: "2026-09-12" } })).item;
+  // Undoing a creation takes back only an entry no one has changed since, using the one-time creation_token (Decision 88 / Ruling 28 D1, C-08).
+  assert.deepEqual(a.createItem.action.undo, { capability_id: "jelly.item.discard", input: { id: "item.id", creation_token: "creation_token" } });
+  assert.deepEqual(inspectActionDeclarations([a.createItem, a.discardItem], undefined), []);
+  assert.equal(a.discardItem.action.effect, "local_write", "Decision 88 / Ruling 28 D1: taking back an unchanged new entry with its one-time creation token is one-step local_write");
+  assert.equal(typeof created.creation_token, "string");
+  assert.ok(created.creation_token.length >= 32, "creation token carries cryptographic entropy");
+  const readBack = await f.bound.invoke(a.item, { id: item.id });
+  assert.equal(JSON.stringify(readBack).includes(created.creation_token), false, "jelly.item.get never leaks creation_token");
+  const freshCreated = await f.bound.invoke(a.createItem, { item: { title: "刚建", start_date: "2026-09-12" } });
+  const fresh = freshCreated.item;
   await f.bound.invoke(a.updateItem, { id: fresh.id, patch: { title: "刚建又改" } });
-  await assert.rejects(f.bound.invoke(a.discardItem, { id: fresh.id, expected_revision: fresh.revision }), { code: "jelly.conflict" });
+  await assert.rejects(f.bound.invoke(a.discardItem, { id: fresh.id, creation_token: freshCreated.creation_token }), { code: "jelly.conflict" });
   assert.equal((await f.bound.invoke(a.item, { id: fresh.id })).item?.title, "刚建又改");
   await f.bound.invoke(a.deleteItem, { id: fresh.id });
-  const untouched = (await f.bound.invoke(a.createItem, { item: { title: "撤回", start_date: "2026-09-12" } })).item;
-  assert.deepEqual(await f.bound.invoke(a.discardItem, { id: untouched.id, expected_revision: untouched.revision }), { ok: true });
+  const untouchedCreated = await f.bound.invoke(a.createItem, { item: { title: "撤回", start_date: "2026-09-12" } });
+  const untouched = untouchedCreated.item;
+  assert.ok(untouchedCreated.creation_token !== freshCreated.creation_token, "each creation issues a distinct token");
+  assert.deepEqual(await f.bound.invoke(a.discardItem, { id: untouched.id, creation_token: untouchedCreated.creation_token }), { ok: true });
   await assert.rejects(f.bound.invoke(a.item, { id: untouched.id }), { code: "jelly.not_found" });
+  await assert.rejects(f.bound.invoke(a.discardItem, { id: untouched.id, creation_token: untouchedCreated.creation_token }), { code: "jelly.not_found" });
   // UPP-35: an open entry is an `event` row of the partition's overview, its times read in its own zone, with no reminder.
   assert.deepEqual(f.events(), [{ row_id: item.id, title: "交稿", starts_at: "2026-09-10T01:00:00.000Z", ends_at: "2026-09-11T02:00:00.000Z", all_day: 0, time_zone: zone, remind_at: null }]);
   const moved = (await f.bound.invoke(a.updateItem, { id: item.id, patch: { start_date: "2026-09-15" } })).item;
@@ -95,6 +107,48 @@ test("a single entry is created, moved as a whole, completed, changed on what it
   const stale = await f.bound.invoke(a.restore, { rows: restore });
   assert.deepEqual([stale.skipped, stale.rows.items], [[item.id], []]);
   assert.equal((await f.month()).items[0]?.title, "改过");
+});
+
+test("C-08 jelly.item.discard refuses non-creators, cross-item tokens, and replayed tokens with zero rows deleted", async t => {
+  const f = fixture(t);
+  const victim = await f.bound.invoke(a.createItem, { item: { title: "重要日程", start_date: "2026-09-14" } });
+  const decoy = await f.bound.invoke(a.createItem, { item: { title: "对照日程", start_date: "2026-09-15" } });
+  assert.equal(JSON.stringify(await f.month()).includes(victim.creation_token), false, "calendar.list never leaks creation_token");
+
+  // Non-creator agent, workflow, and MCP callers that only know (id, revision) cannot discard an existing entry.
+  const attackers: readonly ActionCallContext[] = [
+    { ...f.caller, actor_id: "assistant", audience: "agent", principal: simulatedPrincipal("agent", "assistant") },
+    { ...f.caller, actor_id: "mcp-ext", audience: "mcp", principal: simulatedPrincipal("mcp", "mcp-ext") },
+    { ...f.caller, actor_id: "wf-1", audience: "workflow", principal: simulatedPrincipal("workflow", "wf-1") },
+  ];
+  for (const attacker of attackers) {
+    await assert.rejects(
+      f.service.invoke(attacker, a.discardItem, { id: victim.item.id, expected_revision: victim.item.revision } as never),
+      { code: "actions.input_invalid" },
+    );
+    await assert.rejects(
+      f.service.invoke(attacker, a.discardItem, { id: victim.item.id, creation_token: "forged-token", expected_revision: victim.item.revision } as never),
+      { code: "jelly.not_found" },
+    );
+    await assert.rejects(
+      f.service.invoke(attacker, a.discardItem, { id: victim.item.id, creation_token: decoy.creation_token }),
+      { code: "jelly.not_found" },
+    );
+  }
+  await assert.rejects(f.bound.invoke(a.discardItem, { id: victim.item.id, creation_token: victim.item.id }), { code: "jelly.not_found" });
+  await assert.rejects(f.bound.invoke(a.discardItem, { id: victim.item.id, creation_token: "   " }), { code: "actions.input_invalid" });
+  assert.deepEqual((await f.month()).items.map(entry => entry.id).sort(), [decoy.item.id, victim.item.id].sort(), "0 rows deleted on every refused discard");
+
+  // Deleting an entry via jelly.item.delete invalidates its creation token even if another entry reuses its id.
+  await f.bound.invoke(a.deleteItem, { id: decoy.item.id });
+  await f.bound.invoke(a.createItem, { item: { id: decoy.item.id, title: "重建同 ID", start_date: "2026-09-15" } });
+  await assert.rejects(f.bound.invoke(a.discardItem, { id: decoy.item.id, creation_token: decoy.creation_token }), { code: "jelly.not_found" });
+  assert.equal((await f.bound.invoke(a.item, { id: decoy.item.id })).item?.title, "重建同 ID");
+
+  // Only the genuine token deletes the untouched victim once, clearing its overview row too.
+  assert.deepEqual(await f.bound.invoke(a.discardItem, { id: victim.item.id, creation_token: victim.creation_token }), { ok: true });
+  assert.equal(f.events().some(row => row.row_id === victim.item.id), false, "overview row removed alongside discarded entry");
+  await assert.rejects(f.bound.invoke(a.discardItem, { id: victim.item.id, creation_token: victim.creation_token }), { code: "jelly.not_found" });
 });
 
 test("a weekly series answers each scope at one occurrence, and its occurrences come back with the series id", async t => {

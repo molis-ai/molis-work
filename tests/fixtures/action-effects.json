@@ -65,6 +65,7 @@
   "decided_local_write": [
     "pages.discard",
     "issues.discard",
+    "jelly.item.discard",
     "todo.changes.revert",
     "feed.rules.delete",
     "assistant.panel.followups.remove",

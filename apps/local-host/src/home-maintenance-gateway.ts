@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { actionErrorFromResponse, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from "./action-gateway.js";
 import { createHomeSnapshot, createOnlineHomeSnapshot, type HomeSnapshotResult } from "./home-backup.js";
@@ -91,7 +92,7 @@ export async function requestResidentHomeSnapshot(options: {
     ? path.dirname(path.dirname(home))
     : null;
   const endpoint = ownEndpoint ?? (installationRoot ? readHostEndpoint(installationRoot) : null);
-  const address = explicitUrl || (endpoint ? `http://127.0.0.1:${endpoint.port}` : null);
+  const address = explicitUrl || (endpoint ? loopbackOrigin(endpoint.port) : null);
   if (!address) return null;
   const origin = residentHostOrigin(address);
   const probeSignal = options.signal ?? new AbortController().signal;

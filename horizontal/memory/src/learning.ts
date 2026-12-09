@@ -10,6 +10,7 @@ import { callerClassAllowed, callerClassReadPossible } from "./class-restriction
 import { newMemoryClassification } from "./classification.js";
 import { consumerAccess, formationAllowed } from "./prefs.js";
 import { looksLikeInstruction, sameText } from "./text.js";
+import { DO_NOT_REMEMBER } from "./spoken.js";
 import { CANDIDATE_TTL_MS } from "./policy.js";
 
 export interface MemoryProposal {
@@ -51,14 +52,12 @@ export class MemoryLearning {
   constructor(private readonly ports: LearningPorts) {}
 
   /**
-   * Whether a turn is eligible for memory extraction (`sweep-07` / `P1-21`):
-   * no brittle keyword regex decides whether a turn has durable facts — the extraction model itself decides.
-   * Only an explicit opt-out (`skipLearning`), blank input, or disabled learning places skip formation.
+   * Only structural conditions decide whether the formation model is asked: the person said something, and there is somewhere they
+   * allow learning into. Whether what they said is worth keeping is the model's judgment, in any language. The one word check left is
+   * a veto: an explicit "don't remember" stops this round and never starts one; the model is told the same in its instructions.
    */
-  worthLearning(caller: MemoryCaller, said: readonly string[], options?: { readonly skipLearning?: boolean }): boolean {
-    if (options?.skipLearning) return false;
-    const latest = said.at(-1) ?? "";
-    if (!latest.trim()) return false;
+  worthLearning(caller: MemoryCaller, said: readonly string[]): boolean {
+    if (!(said.at(-1) ?? "").trim() || said.some(text => DO_NOT_REMEMBER.test(text))) return false;
     return this.places(caller).length > 0;
   }
 
@@ -156,12 +155,12 @@ export class MemoryLearning {
     }
   }
 
-  async learn(caller: MemoryCaller, input: { said: readonly string[]; sources?: readonly AgentMemorySourceSnapshot[]; skipLearning?: boolean }): Promise<MemoryLearningResult> {
+  async learn(caller: MemoryCaller, input: { said: readonly string[]; sources?: readonly AgentMemorySourceSnapshot[] }): Promise<MemoryLearningResult> {
     caller = this.ports.operations.caller({ ...caller, source_use: "learning" });
     const backend = this.ports.backend.withCaller(caller);
     const skipped = async (): Promise<MemoryLearningResult> => ({ learned: [], formation: await backend.candidates.form({
       operation_id: caller.operation_id!, trigger: "none", ...(caller.signal ? { signal: caller.signal } : {}) }) });
-    if (!this.worthLearning(caller, input.said, { skipLearning: input.skipLearning })) return skipped();
+    if (!this.worthLearning(caller, input.said)) return skipped();
     const snapshot = await this.snapshot(caller), sources = formationSources(caller, snapshot, input.sources ?? []);
     await this.ports.bindFormationSources?.(sources.refs);
     const retrying = this.ports.operations.find(caller, "form");

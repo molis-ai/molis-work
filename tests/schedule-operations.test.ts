@@ -282,19 +282,15 @@ function jobTitles(t: TestContext) {
   };
 }
 
-test('a reminder names its job after at most 120 UTF-16 units of its text, never half a character (RAC-1675)', t => {
+test('a reminder names its job by its whole text, however long (decision 91, RAC-1675)', t => {
   const titles = jobTitles(t);
-  assert.equal(titles.reminder('提'.repeat(150)), '提'.repeat(120), 'a long text still names the job with 120 units');
-  // 'a' and 99 emoji are 199 units, which reminders take; unit 120 is the first half of the 60th emoji.
-  assert.equal(titles.reminder('a' + '😀'.repeat(99)), 'a' + '😀'.repeat(59), 'a cut inside an emoji leaves the whole emoji out');
+  const text = '提'.repeat(500) + '\n' + '😀'.repeat(300);
+  assert.equal(titles.reminder(text), text);
 });
 
-test('a timed operation names its job after at most 120 UTF-16 units of 「plugin：operation」, never half a character, so the Scheduler takes it (RAC-1676)', t => {
+test('a timed operation names its job by the whole 「plugin：operation」, however long (decision 91, RAC-1676)', t => {
   const titles = jobTitles(t);
-  assert.equal(titles.operation('提'.repeat(130), '汇总'), '提'.repeat(120), 'a long plugin name still names the job with 120 units');
-  // Neither the plugin name nor the operation's description has a limit: 150 emoji are 300 units, and 120 characters of
-  // them would be 240, past the 200 the Scheduler takes.
-  assert.equal(titles.operation('定时笔记', '😀'.repeat(150)), '定时笔记：' + '😀'.repeat(57), 'a cut inside an emoji leaves the whole emoji out');
+  assert.equal(titles.operation('提'.repeat(300), '😀'.repeat(300)), '提'.repeat(300) + '：' + '😀'.repeat(300));
 });
 
 test('a timed operation whose result has no text keeps the first 2000 characters of its JSON, never half a character (RAC-1804)', async t => {

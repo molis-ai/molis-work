@@ -44,8 +44,8 @@ export class CogniaStore {
   constructor(private readonly db: CogniaSql, private readonly transaction: <T>(run: () => T) => T = run => run(), private readonly release: () => void = () => {}) {}
   close(): void { this.release(); }
   domains(): Domain[] { return this.db.all("SELECT id,name FROM cognia_domains ORDER BY name") as unknown as Domain[]; }
-  createDomain(name: unknown): Domain { const clean = stringField(name, "请输入领域名称", 120); const found = this.domains().find(d => d.name === clean); if (found) return found; const domain = { id: randomUUID(), name: clean }; this.db.run("INSERT INTO cognia_domains VALUES (?,?)", [domain.id, domain.name]); return domain; }
-  renameDomain(id: string, name: unknown): Domain { const clean = stringField(name, "请输入领域名称", 120); requireCognia(this.domains().some(d => d.id === id), "领域不存在", cogniaErrors.not_found); requireCognia(!this.domains().some(d => d.name === clean && d.id !== id), "领域名称已存在", cogniaErrors.conflict); this.db.run("UPDATE cognia_domains SET name=? WHERE id=?", [clean, id]); return { id, name: clean }; }
+  createDomain(name: unknown): Domain { const clean = stringField(name, "请输入领域名称"); const found = this.domains().find(d => d.name === clean); if (found) return found; const domain = { id: randomUUID(), name: clean }; this.db.run("INSERT INTO cognia_domains VALUES (?,?)", [domain.id, domain.name]); return domain; }
+  renameDomain(id: string, name: unknown): Domain { const clean = stringField(name, "请输入领域名称"); requireCognia(this.domains().some(d => d.id === id), "领域不存在", cogniaErrors.not_found); requireCognia(!this.domains().some(d => d.name === clean && d.id !== id), "领域名称已存在", cogniaErrors.conflict); this.db.run("UPDATE cognia_domains SET name=? WHERE id=?", [clean, id]); return { id, name: clean }; }
   deleteDomain(id: string): void { this.transaction(() => {
     requireCognia(this.domains().some(d => d.id === id), "领域不存在", cogniaErrors.not_found);
     for (const material of this.materials().filter(m => m.domain_id === id)) {
@@ -60,7 +60,7 @@ export class CogniaStore {
   private domain(id: unknown): string | null { if (id === null || id === undefined || id === "") return null; requireCognia(typeof id === "string" && this.domains().some(d => d.id === id), "领域不存在", cogniaErrors.not_found); return id; }
   private atPath(sourceId: string, path: string): Material | null { return parse<Material>(this.db.get("SELECT body FROM cognia_materials WHERE source_id=? AND path=?", [sourceId, path])); }
   sources(): Source[] { return this.db.all("SELECT body FROM cognia_sources ORDER BY rowid DESC").map(r => parse<Source>(r)!); }
-  renameSource(id: string, name: unknown): Source { const source = this.sources().find(s => s.id === id); requireCognia(source && !["manual", "knowledge"].includes(id), "来源不存在或由系统管理", cogniaErrors.not_found); const updated = { ...source, name: stringField(name, "请输入来源名称", 200) }; this.db.run("UPDATE cognia_sources SET body=? WHERE id=?", [JSON.stringify(updated), id]); return updated; }
+  renameSource(id: string, name: unknown): Source { const source = this.sources().find(s => s.id === id); requireCognia(source && !["manual", "knowledge"].includes(id), "来源不存在或由系统管理", cogniaErrors.not_found); const updated = { ...source, name: stringField(name, "请输入来源名称") }; this.db.run("UPDATE cognia_sources SET body=? WHERE id=?", [JSON.stringify(updated), id]); return updated; }
   deleteSource(id: string): void { this.transaction(() => { const source = this.sources().find(s => s.id === id); requireCognia(source && !["manual", "knowledge"].includes(id), "来源不存在或由系统管理", cogniaErrors.not_found); this.removePreviewsFor(preview => preview.source.id === id); this.db.run("DELETE FROM cognia_materials WHERE source_id=?", [id]); this.db.run("DELETE FROM cognia_sources WHERE id=?", [id]); }); }
   private removePreviewsFor(matches: (preview: SavedPreview) => boolean): void {
     const rows = this.db.all("SELECT id,body FROM cognia_previews") as Array<{ id: string; body: string }>;
@@ -91,11 +91,11 @@ export class CogniaStore {
   preview(input: { kind: unknown; name: unknown; locator: string; source_id?: unknown; domain_id?: unknown; files: ImportFile[] }): Preview {
     requireCognia(["obsidian", "llm-wiki", "markdown"].includes(String(input.kind)), "请选择来源格式");
     requireCognia(Array.isArray(input.files) && input.files.length <= COGNIA_LIMITS.files, "每批最多 1000 个文件，请选择较小目录");
-    const sourceId = input.source_id ? stringField(input.source_id, "来源无效") : input.locator.startsWith("local:") ? contentHash(input.locator) : randomUUID();
+    const sourceId = input.source_id ? stringField(input.source_id, "来源无效", 500) : input.locator.startsWith("local:") ? contentHash(input.locator) : randomUUID();
     const existing = this.sources().find(s => s.id === sourceId);
     requireCognia(!input.source_id || existing, "来源不存在", cogniaErrors.not_found);
     requireCognia(!existing || existing.locator === input.locator || existing.locator === "upload" && input.locator === "upload", "来源目录不一致");
-    const source: Source = existing ?? { id: sourceId, name: stringField(input.name, "请输入来源名称", 200), kind: input.kind as Source["kind"], locator: input.locator, domain_id: this.domain(input.domain_id) };
+    const source: Source = existing ?? { id: sourceId, name: stringField(input.name, "请输入来源名称"), kind: input.kind as Source["kind"], locator: input.locator, domain_id: this.domain(input.domain_id) };
     const preview: SavedPreview = { id: randomUUID(), source, entries: [], files: [], expires_at: Date.now() + 30 * 60_000 };
     const seen = new Set<string>(); let total = 0;
     for (const file of input.files) {
@@ -144,7 +144,7 @@ export class CogniaStore {
     this.db.run("INSERT INTO cognia_materials VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET body=excluded.body,updated_at=excluded.updated_at", [material.id, material.source_id, material.path, material.updated_at, JSON.stringify(material)]);
   }
   createMaterial(input: { title: unknown; body: unknown; domain_id?: unknown }): Material {
-    const title = stringField(input.title, "请输入标题", 500); requireCognia(typeof input.body === "string" && Buffer.byteLength(input.body) <= COGNIA_LIMITS.text_bytes, "正文无效或超过 2 MB");
+    const title = stringField(input.title, "请输入标题"); requireCognia(typeof input.body === "string" && Buffer.byteLength(input.body) <= COGNIA_LIMITS.text_bytes, "正文无效或超过 2 MB");
     const domain_id = this.domain(input.domain_id), id = randomUUID();
     return this.transaction(() => {
       const source: Source = { id: "manual", name: "手动添加", locator: "manual", kind: "markdown", domain_id: null };
@@ -158,7 +158,7 @@ export class CogniaStore {
     // D6 non-interference: single-user local saves use LWW; `_expectedEtag` is accepted as an optional observation baseline.
     const current = this.read(id), imported = !["manual", "knowledge"].includes(current.source_id);
     requireCognia(current.role !== "attachment", "附件不是文字，请在来源中修改后重新导入");
-    const title = stringField(input.title, "请输入标题", 500);
+    const title = stringField(input.title, "请输入标题");
     requireCognia(typeof input.body === "string" && Buffer.byteLength(input.body) <= COGNIA_LIMITS.text_bytes, "正文无效或超过 2 MB");
     const domain_id = this.domain(input.domain_id), body = input.body as string;
     const material: Material = { ...current, ...metadata(body, title), title, body, domain_id, revision: current.revision + 1, hash: contentHash(body), bytes: Buffer.byteLength(body), updated_at: new Date().toISOString(), ...(imported ? { edited: true as const } : {}) };

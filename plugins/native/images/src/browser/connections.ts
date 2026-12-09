@@ -1,6 +1,5 @@
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { button, text } from "./dom.js";
-import { checkLimits } from "./limits.js";
 import { IMAGES_DIRECTORY_TOPIC } from "../refresh.js";
 import type { ImageConnection, ImagesPage } from "./types.js";
 
@@ -162,8 +161,7 @@ export function syncSaving(page: ImagesPage): void {
 
 async function saveConnection(page: ImagesPage): Promise<void> {
   const { s, el } = page;
-  checkLimits(page);
-  // A field left empty or too long may sit in the folded 高级: open it first, so the browser can point at the field.
+  // A field left empty may sit in the folded 高级: open it first, so the browser can point at the field.
   if (!s.saving && !el.connectionForm.checkValidity()) page.field<HTMLDetailsElement>("advanced").open = true;
   if (s.saving || !el.connectionForm.reportValidity()) return;
   const input = {

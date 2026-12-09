@@ -390,7 +390,8 @@ test("D0124 D0335 S-47 hidden plugin UI cannot navigate or open an object; visib
   assert.equal(await child.evaluate("document.querySelectorAll('[data-mw-announce]').length"), 0, "the frame keeps no read-out region of its own");
   await browser.evaluate("window.__heard=[];for(const r of document.querySelectorAll('[data-mw-announce]'))new MutationObserver(()=>{if(r.textContent)__heard.push(r.textContent)}).observe(r,{childList:true,characterData:true,subtree:true});true");
   await browser.evaluate("document.querySelector('iframe[data-plugin-frame=cognia]').hidden=true");
-  await child.evaluate("uiForTest.view.refreshShell();uiForTest.openPlugin('todo');uiForTest.openItem('todo','fake','Fake');uiForTest.openBeside('todo','fake','Fake');molisAnnounce('hidden line');molisAnnounce('hidden alert',{urgent:true});new Promise(resolve=>setTimeout(resolve,100))");
+  assert.equal(await child.evaluate("typeof uiForTest.view.refreshShell"), "undefined", "D10: refreshShell is removed from UiPageView");
+  await child.evaluate("uiForTest.openPlugin('todo');uiForTest.openItem('todo','fake','Fake');uiForTest.openBeside('todo','fake','Fake');molisAnnounce('hidden line');molisAnnounce('hidden alert',{urgent:true});new Promise(resolve=>setTimeout(resolve,100))");
   assert.equal(await state(), before, "hidden messages do not change the active pane or create item tabs");
   await browser.evaluate("document.querySelector('iframe[data-plugin-frame=cognia]').hidden=false");
   await child.evaluate("molisAnnounce('   ');molisAnnounce('visible line');true");
@@ -406,32 +407,6 @@ test("D0124 D0335 S-47 hidden plugin UI cannot navigate or open an object; visib
   await browser.waitFor("document.body.dataset.desktopSurface==='cognia'");
   await child.evaluate("uiForTest.openItem('todo','fake',undefined)");
   await browser.waitFor("document.body.dataset.desktopSurface==='todo'");
-});
-
-test("D0124 S-47 refresh cooldown survives the document reload", { timeout: 90_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
-  await browser.command("Page.addScriptToEvaluateOnNewDocument", { source: "window.__refreshDocument=crypto.randomUUID()" }, browser.sessionId);
-  await pluginFrameInitScript(t, browser, `
-    window.__refreshDocument=crypto.randomUUID();
-    let factories;Object.defineProperty(globalThis,'molisWorkbenchPluginFactories',{configurable:true,get:()=>factories,set:value=>{
-      factories=new Proxy(value,{set:(target,key,factory)=>{target[key]=host=>{window.uiForTest=host;return factory(host)};return true}});
-    }});
-  `);
-  const child = await pluginFrameBrowser(t, browser, "cognia");
-  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=cognia` }, browser.sessionId));
-  await child.waitFor("window.uiForTest");
-  const before = await browser.evaluate<string>("window.__refreshDocument");
-  await browser.navigate(() => child.evaluate("setTimeout(()=>uiForTest.view.refreshShell(),100);true"));
-  const fresh = child;
-  await fresh.waitFor("window.uiForTest");
-  const after = await browser.evaluate<string>("window.__refreshDocument");
-  assert.notEqual(after, before, "the first visible request actually reloads the shell");
-  const key = await browser.evaluate<string>("Object.keys(sessionStorage).find(key=>key.startsWith('molis-shell-refresh:'))");
-  assert.ok(key, "the limiter is retained outside the plugin's storage namespace");
-  // Keep this check independent of browser startup speed: the parent time is inside the just-opened cooldown window.
-  await browser.evaluate(`sessionStorage.setItem(${JSON.stringify(key)},String(Date.now()))`);
-  await fresh.evaluate("uiForTest.view.refreshShell();uiForTest.view.refreshShell();new Promise(resolve=>setTimeout(resolve,150))");
-  assert.equal(await browser.evaluate("window.__refreshDocument"), after, "the new document rejects a reload burst too");
 });
 
 // D0109 / S-47: use the actual child SDK and parent bridge, but keep the browser's print UI out of this lifecycle check.

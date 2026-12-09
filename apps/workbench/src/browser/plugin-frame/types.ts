@@ -169,7 +169,8 @@ export type FrameUp =
   | { type: "on-closing"; action: Parameters<UiPageView["onClosing"]>[0] }
   | PlacementUp
   | { type: "open-behind"; itemId: string; title: string }
-  | { type: "review-show"; id: number; query: UiPageReviewQuery }
+  /** `nonce` counts this slot's shows; the Host answers `review-shown` with the nonce of the query it actually showed (BL-1016). */
+  | { type: "review-show"; id: number; nonce: number; query: UiPageReviewQuery }
   | { type: "review-layout"; id: number; box: {x: number; y: number; width: number; height: number} | null }
   | { type: "review-close"; id: number }
   | { type: "workspace"; id: number; operation: "add" | "set_read_write" | "read_instructions"; value: string; credential?: string }
@@ -224,7 +225,7 @@ export type FrameDown =
   | { type: "connection-slot"; id: number; value?: UiConnectionSlotChoice | null; error?: string; need?: true }
   | PlacementDown
   | { type: "review-size"; id: number; height: number }
-  | { type: "review-shown"; id: number; error?: string }
+  | { type: "review-shown"; id: number; nonce: number; error?: string }
   | { type: "review-decided"; id: number; outcome: UiPageReviewOutcome }
   | { type: "workspace-result"; id: number; workspace?: { workspace_id: string }; instructions?: UiPageInstructionSettings; error?: string; status?: number }
   | { type: "embedded"; id: number; error?: string }

@@ -53,7 +53,6 @@ async function roomAction(
   path: string,
   url: URL,
   body: Record<string, unknown> | null,
-  res: ServerResponse,
 ) {
   const room = { id: link.room, project_id: link.project, title: link.title, owner_id: "", latest_message: null };
   if (!body && path === "/session") {
@@ -69,9 +68,13 @@ async function roomAction(
   const root = "/rooms/" + link.room;
   if (path !== root && !path.startsWith(root + "/")) throw cloudImFailure(403);
   const sub = path.slice(root.length);
-  if (!body && sub === "/events") {
-    client.watch(link, res);
-    return;
+  if (body && sub === "/refresh") {
+    try {
+      await client.refresh(link);
+    } catch (err) {
+      if (!offline(err)) throw err;
+    }
+    return { ok: true };
   }
   if (!body && !sub)
     return {
@@ -204,7 +207,7 @@ export async function cloudImHttp(
     else if (body && op === "/revoke") {
       await client.revoke(link);
       result = {};
-    } else result = await roomAction(client, link, op, url, body, res);
+    } else result = await roomAction(client, link, op, url, body);
     if (!res.headersSent) sendLocalWebJson(res, 200, result);
     return true;
   } catch (err) {

@@ -10,6 +10,7 @@ export type { ShelfSettingsUiModel } from "./settings-ui.js";
 export { SHELF_STYLES } from "./styles.js";
 export { SHELF_CLIENT_FACTORY_SCRIPT } from "./client.js";
 export type { ShelfPluginRouteHandler, ShelfPluginRouteRequest, ShelfPluginRouteResponse } from "./routes.js";
+export { ShelfRouteJobRegistry, type ShelfRouteJobStatus, type ShelfRouteJobView } from "./browser-jobs.js";
 export { createShelfRouteHandlers } from "./route-handlers.js";
 export type { ShelfRouteHandlerPorts } from "./route-handlers.js";
 export {

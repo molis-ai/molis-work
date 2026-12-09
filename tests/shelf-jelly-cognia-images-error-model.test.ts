@@ -49,8 +49,8 @@ interface OwnerSpec {
 
 const SPECS: Readonly<Record<Owner, OwnerSpec>> = {
   shelf: { holder: shelfModule, status: {
-    busy: 400, cancelled: 400, conflict: 409, empty_file: 400, empty_selection: 400, extraction_unavailable: 400, hash_changed: 400,
-    forbidden: 403, image_unsupported: 400, invalid: 400, invalid_file: 400, item_not_found: 404, job_failed: 400, missing_output: 400,
+    busy: 400, cancelled: 400, conflict: 409, empty_file: 400, empty_selection: 400, extraction_unavailable: 400, forbidden: 403, hash_changed: 400,
+    image_unsupported: 400, invalid: 400, invalid_file: 400, item_not_found: 404, job_failed: 400, missing_output: 400,
     no_model: 409, no_ocr: 400, no_text: 400, not_found: 404, not_result: 400, not_text: 400, origin_changed: 400, path_invalid: 400, recipe_unavailable: 409,
     source_conflict: 400, sync_unavailable: 503, too_large: 400, unavailable: 400,
   } },

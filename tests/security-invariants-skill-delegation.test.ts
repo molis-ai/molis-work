@@ -131,7 +131,7 @@ test("S-skill-delegation 2, CPK-05: a Skill the person chose in the Assistant re
   const project = h.f.project.project_id;
   const sent = await h.f.call<AssistantSendResult>(project, "/api/assistant/send", { text: "整理这次会议", request_id: randomUUID(),
     scope: { kind: "project", project_id: project }, executor: { kind: "plugin", plugin_id: CODING },
-    materials: [{ kind: "method", title: "方法：会议纪要", explicit: true, method: { kind: "skill", ref: h.skill } }] });
+    materials: [{ kind: "method", title: "会议纪要", explicit: true, method: { kind: "skill", ref: h.skill } }] });
   assert.equal(sent.status, 200, JSON.stringify(sent.body));
   const session = (sent.body.work.executor as { session_id: string }).session_id;
   const [run] = await h.runs(session);

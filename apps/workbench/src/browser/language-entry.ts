@@ -5,7 +5,7 @@ import { installLanguageText } from "./language-text.js";
 import { surfaceTextState } from "./surface-text.js";
 import { installLanguageAssets } from "./language-asset.js";
 import { nativeLanguagePublisher } from "./native-language.js";
-import { pageConfirm } from "./page-dialog.js";
+import { pageConfirm, pagePrompt } from "./page-dialog.js";
 import { watchTypedInputs } from "@molis-ai/molis-work-design-system/unsaved-inputs";
 import { confirmUnsavedLeave } from "./unsaved-leave.js";
 import { RELOAD_IN_PLACE_KEY } from "../reload-in-place.js";
@@ -19,6 +19,7 @@ type LanguageAsset = { readonly catalog: UiLanguageCatalog; readonly pack: UiLoc
 declare global {
   var molisWorkRequest: UiRequest;
   var molisWorkPageConfirm: typeof pageConfirm;
+  var molisWorkPagePrompt: typeof pagePrompt;
   var molisWorkInstallSettingsText: ((root: HTMLElement, page: Document) => void) | undefined;
 }
 
@@ -100,6 +101,7 @@ function documentLanguage(initial: LanguageAsset) {
   const settingsText = new Map<HTMLElement, readonly InlinePageText[]>();
   const text = installLanguageText(tag, packsFor(initial.pack, inline), intlLocale(initial.catalog));
   globalThis.molisWorkPageConfirm = pageConfirm;
+  globalThis.molisWorkPagePrompt = pagePrompt;
   const reselect = () => text.select(packsFor(initial.pack, [...inline, ...[...settingsText.values()].flat()], surface.packs()));
   const surface = surfaceTextState(() => molisWorkRequest, () => tag, reselect);
   globalThis.molisWorkInstallSettingsText = (root, page) => { settingsText.set(root, viewPacks(page)); reselect(); };

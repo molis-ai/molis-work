@@ -450,3 +450,7 @@ A protected settings start binds its human intent to the one-use authorization s
 Local project copy includes guidance and project-default approval rules in the preview, staging and publication checks. Platform records use the same copy ports as portable content. See [project copy](../../docs/horizontal/placement.md#copying-a-local-project-into-a-personal-space).
 
 A successful HTTP mutation normally schedules a debounced sync. A route that only recorded a local check and found no portable changes can mark its own response with `markSyncUnchanged`. Clients cannot set this marker. Real writes and new offers still notify the scheduler.
+
+### Desktop first launch
+
+The installer and the memory preflight use the same fresh Home check. Before launch the desktop may already own an empty single-instance lock and a live Unix socket under `run`. Other runtime records, symlinks, nonempty lock files or business data prevent fresh initialization. Installation never recreates missing preferences in an existing Home.

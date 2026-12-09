@@ -8,7 +8,7 @@ export { CATALOG_VERSION_ACCESS,LocalCatalogMetadata,catalogOwner,inspectCatalog
 
 export { atomicWriteFileSync, syncPath } from "./adapters/atomic-write.js";
 export { parseMemoryForgetting, serializeMemoryForgetting, mergeMemoryForgetting, inspectMemoryForgetting,
-  initializeMemoryForgetting, openMemoryForgetting, MEMORY_FORGETTING_HOME_STORE } from "./adapters/memory-forgetting.js";
+  initializeMemoryForgetting, memoryHomeBusinessEntries, openMemoryForgetting, MEMORY_FORGETTING_HOME_STORE } from "./adapters/memory-forgetting.js";
 export { createAtomicFileDocument } from './adapters/file-document.js';
 export { assertPortableConfig, personalConfigJournal, personalConfigReplica } from './personal-config-replica.js';
 export { ensureStorageSpace, readStorageSpace, personalStorageSpace, bindDatabaseSpace, readDatabaseSpace, spaceAssetRef, STORAGE_SPACE_SCHEMA_SQL, type StorageSpace, type SpaceAssetRef } from './space.js';

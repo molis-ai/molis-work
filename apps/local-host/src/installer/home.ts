@@ -11,7 +11,7 @@ import { ensureDirectory, writeOwnedText, readInstalledRelease, replaceOwnedJson
 import { launcherSource } from "./home-launcher.js";
 import { keepPreviousRelease, liftRollbackHold } from "./home-rollback.js";
 import { resolveConfiguredHome } from "../product-home.js";
-import { prepareMemoryHome } from "../memory/memory-initialization.js";
+import { freshMemoryHome, prepareMemoryHome } from "../memory/memory-initialization.js";
 
 /** Installs App-owned files and initializes a new Home's memory prefs; external Runtime configuration is separate. */
 
@@ -174,7 +174,7 @@ async function inspectExistingHomeInstall(homeDirectory: string, releaseDirector
 /** A failed installation keeps complete Home prefs; only the program files belong to release rollback. */
 async function prepareInstallHome(homeDirectory: string, directories: readonly string[]): Promise<boolean> {
   await ensureDirectory(homeDirectory);
-  const initializedMemory = (await fs.readdir(homeDirectory)).length === 0 && prepareMemoryHome(homeDirectory);
+  const initializedMemory = freshMemoryHome(homeDirectory, undefined) && prepareMemoryHome(homeDirectory);
   await Promise.all(directories.map(ensureDirectory));
   return initializedMemory;
 }

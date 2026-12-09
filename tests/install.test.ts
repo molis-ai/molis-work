@@ -3,6 +3,8 @@ import { memoryActions, MEMORY_PERMISSIONS } from "@molis-ai/molis-work-contract
 import { homeSqlitePath, MEMORY_LEDGER_STORE, openMemoryLedger } from "@molis-ai/molis-work-storage";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
+import { createServer } from "node:net";
+import { once } from "node:events";
 import { promisify } from "node:util";
 import { chmod, copyFile, lstat, mkdtemp, mkdir, readFile, readdir, readlink, realpath, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -1044,5 +1046,44 @@ test("F-host-subsystems-w2-02 rolling back launcher mutations preserves 0o755 ex
     }
     const output = await execFileAsync(installed.launchers.cli, [], { cwd: directory });
     assert.equal(output.stdout.trim(), "cli:embedded");
+  });
+});
+
+test("SMK-01 desktop lock and live activation socket precede the first install without hiding Home damage", async () => {
+  await withTemporaryDirectory(async directory => {
+    const source = await fixtureSource(directory, "1.0.0");
+    for (const mode of ["lock", "socket", "other", "business", "nonempty", "symlink", "fake-socket"]) {
+      const home = join(directory, mode);
+      const run = join(home, "run");
+      await mkdir(run, {recursive:true});
+      const lock = join(run, "desktop.lock");
+      if (mode === "symlink") {
+        await writeFile(join(directory, "target"), "");
+        await symlink(join(directory, "target"), lock);
+      } else await writeFile(lock, mode === "nonempty" ? "unexpected" : "");
+      if (mode === "other") await writeFile(join(run, "endpoint.json"), "{}");
+      if (mode === "business") await writeFile(join(home, "work.db"), "preserve");
+      if (mode === "fake-socket") await writeFile(join(run, "desktop.sock"), "");
+      const server = mode === "socket" ? createServer() : undefined;
+      if (server) {
+        server.listen(join(run, "desktop.sock"));
+        await once(server, "listening");
+      }
+      try {
+        const memoryPath = homeSqlitePath(home, MEMORY_LEDGER_STORE);
+        const installed = await installMolisWorkHome({homeDirectory:home, sourceDirectory:source});
+        if (mode === "lock" || mode === "socket") {
+          assert.ok(installed.written_paths.includes(memoryPath));
+          const ledger = openMemoryLedger({homeDirectory:home});
+          try { for (const layer of ["personal", "project-default"] as const) assert.ok(ledger.prefs(LOCAL_PERSON_ACTOR_ID, layer)); }
+          finally { ledger.close(); }
+          const repeated = await installMolisWorkHome({homeDirectory:home, sourceDirectory:source});
+          assert.ok(!repeated.written_paths.includes(memoryPath));
+        } else {
+          assert.ok(!installed.written_paths.includes(memoryPath), mode);
+          await assert.rejects(stat(memoryPath), {code:"ENOENT"});
+        }
+      } finally { if (server) await new Promise<void>(resolve => server.close(() => resolve())); }
+    }
   });
 });

@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import { readdirSync, type Stats } from "node:fs";
+import { lstatSync, readdirSync, type Stats } from "node:fs";
 import { join } from "node:path";
 import type { MemoryForgettingDecision, MemoryForgettingFacts, MemoryForgettingPort, MemoryScope } from "@molis-ai/molis-work-contracts/services/memory";
 import type { HomeStoreDeclaration } from "../home-stores.js";
@@ -113,7 +113,7 @@ function current(input: ForgettingOwner): void {
 /** Only the original fresh-Home owner may explicitly establish the empty decision set. */
 export function initializeMemoryForgetting(input: ForgettingOwner): void {
   current(input);
-  if (readdirSync(input.homeDirectory).some(name => name !== "agent-runtime" && (name !== "storage-space.json" || readStorageSpace(input.homeDirectory) === null))
+  if (memoryHomeBusinessEntries(input.homeDirectory).some(name => name !== "agent-runtime")
     || !hasOnlyStorageOwnerFiles(join(input.homeDirectory, "agent-runtime"), input.storageOwner)) throw invalid();
   atomicWriteFileSync(filePath(input.homeDirectory), serializeMemoryForgetting({ format_version: 1, decisions: [] }), { mode: 0o600, durable: true });
   current(input);
@@ -163,4 +163,25 @@ export function openMemoryForgetting(input: ForgettingOwner): MemoryForgettingPo
       current(input); return old ?? next;
     },
   };
+}
+
+/** The installer, preflight and locked initializer must agree about first-launch metadata. */
+export function memoryHomeBusinessEntries(home: string): string[] {
+  return readdirSync(home).filter(entry => {
+    if (entry === "run") return !desktopStartupOnly(join(home, entry));
+    return entry !== "storage-space.json" || readStorageSpace(home) === null;
+  });
+}
+
+// The desktop owns its single-instance lock before invoking the installer. Never
+// follow links or treat any other launch record (e.g. a Host endpoint) as empty.
+function desktopStartupOnly(run: string): boolean {
+  if (!lstatSync(run).isDirectory()) return false;
+  const entries = readdirSync(run);
+  if (!entries.includes("desktop.lock")) return false;
+  return entries.every(name => {
+    const entry = lstatSync(join(run, name));
+    if (name === "desktop.lock") return entry.isFile() && entry.size === 0 && entry.nlink === 1;
+    return name === "desktop.sock" && entry.isSocket();
+  });
 }

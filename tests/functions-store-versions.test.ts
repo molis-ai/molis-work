@@ -163,4 +163,24 @@ test("F-modules-server-05 judgmentConfigReplica round-trips a rule, applies remo
 
   replicaB.receive({ ...outgoing, operationId: "delete", base: 2, revision: 5, value: null });
   assert.throws(() => storeB.get(rule.id), { code: "functions.not_found" });
+
+  // P1-09 data-11: unknown future fields on a synced rule survive apply + local edit round-trip via replica_extras and clear on delete.
+  replicaA.acknowledge(outgoing.key, outgoing.operationId, 1);
+  const rule2 = storeA.update(storeA.create({ primitive: "choice", name: "Postel Rule" }).id, { instructions: "Initial", criteria });
+  const out2 = replicaA.next()!;
+  assert.equal(out2.key, rule2.id);
+  const extended = structuredClone(out2.value as { space_id: string; data: Record<string, unknown>; future_envelope?: string });
+  extended.future_envelope = "env-v2";
+  extended.data.future_rule_option = { mode: "strict-v2" };
+  replicaB.receive({ ...out2, revision: 6, value: extended });
+  assert.equal(storeB.get(rule2.id).instructions, "Initial");
+  storeB.update(rule2.id, { instructions: "Updated on B" });
+  const outboundB = replicaB.next()!;
+  const outValue = outboundB.value as { space_id: string; data: Record<string, unknown>; future_envelope?: string };
+  assert.equal(outValue.future_envelope, "env-v2");
+  assert.equal(outValue.data.instructions, "Updated on B");
+  assert.deepEqual(outValue.data.future_rule_option, { mode: "strict-v2" });
+  replicaB.acknowledge(outboundB.key, outboundB.operationId, 7);
+  replicaB.receive({ ...out2, operationId: "delete-2", base: 7, revision: 8, value: null });
+  assert.equal((dbB.prepare("SELECT COUNT(*) AS n FROM personal_judgment_rules_replica_extras").get() as { n: number }).n, 0);
 });

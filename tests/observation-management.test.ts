@@ -184,7 +184,7 @@ test("ONB-22/30 OCL-12: adopting retention commits cleanup and receipt together,
   assert.deepEqual(await f.service.invoke(person({ project_id: null }), retentionActions.write, write), saved);
   const restored = (await user().invoke(retentionActions.write, { ...write, request_id: "undo-retention",
     expected_revision: saved.values[0]!.revision, change: { inherit: true } })).values[0]!;
-  assert.ok(restored.state === "ok" && restored.source === "provider_default" && restored.value === "keep");
+  assert.ok(restored.state === "ok" && restored.source === "provider_default" && restored.value === "90");
   assert.equal(readRecords(f.db()).some(r => r.fact === "notes.older"), false);
 });
 
@@ -197,8 +197,10 @@ test("ONB-22/30 OCL-15: adopting a space reminder preserves records and an inter
   assert.ok(before.state === "ok" && before.source === "provider_default");
   await f.changePreference("observation.retention", "manual");
   assert.deepEqual(await read(), before, "retention has its own revision");
-  const request = { key, layer: "personal" as const, expected_revision: before.revision, request_id: "warn-now", change: { set: { bytes: 0 } } };
+  const request = { key, layer: "personal" as const, expected_revision: before.revision, request_id: "warn-now",
+    change: { set: { bytes: 0 } }, recovery: { previous: { inherit: true as const } } };
   const saved = await user().invoke(retentionActions.write, request);
+  assert.deepEqual(saved.previous, { inherit: true });
   assert.equal((await user().invoke(observationActions.spaceGet, {})).reminder_status, "exceeded");
   await f.service.invoke(pluginCaller("notes", "notes-install"), observationActions.report, {
     facts: [{ fact: "notes.kept", outcome: "succeeded" }],
@@ -207,13 +209,17 @@ test("ONB-22/30 OCL-15: adopting a space reminder preserves records and an inter
   await f.changePreference("observation.space_reminder", 9999);
   f.reopen();
   assert.deepEqual(await user().invoke(retentionActions.write, request), saved);
+  // Explicit adoption undo (`recovery.undo_of`) still refuses to overwrite an intervening manual choice.
   await assert.rejects(user().invoke(retentionActions.write, { ...request, request_id: "undo-space",
-    expected_revision: saved.values[0]!.revision, change: { inherit: true } }), { kind: "conflict" });
+    expected_revision: saved.values[0]!.revision, change: { inherit: true }, recovery: { undo_of: "warn-now" } }), { kind: "conflict" });
   const manual = await read();
   assert.ok(manual.state === "ok" && manual.source === "personal");
   assert.deepEqual(manual.value, { bytes: 9999 });
   assert.ok(readRecords(f.db()).some(r => r.fact === "notes.kept"));
-  await user().invoke(retentionActions.write, { ...request, request_id: "clear-space", expected_revision: manual.revision, change: { inherit: true } });
+  // A direct user save (without recovery) commits last-write-wins even with a stale expected_revision and returns previous for undo.
+  const cleared = await user().invoke(retentionActions.write, { key, layer: "personal" as const, request_id: "clear-space",
+    expected_revision: saved.values[0]!.revision, change: { inherit: true } });
+  assert.deepEqual(cleared.previous, { set: { bytes: 9999 } });
   assert.equal((await user().invoke(observationActions.spaceGet, {})).reminder_status, "none");
 });
 
@@ -545,12 +551,12 @@ test("OCL-12 PWA-111 PWA-112: retention shortfalls are reported without silent e
   const f = createFixture(t, { now: () => new Date(clockMs) });
 
   const initial = await f.service.invoke(person(), observationActions.settingsGet, {});
-  assert.equal(initial.retention.mode, "keep");
-  assert.equal(initial.retention.shortfall, false);
+  assert.equal(initial.retention.mode, "90");
+  assert.equal(initial.retention.shortfall, true);
   assert.deepEqual(initial.retention.requirements.map(r => [r.consumer, r.need_days, r.kept]), [
     ["weekly_report", 7, true],
     ["cross_period_compare", 60, true],
-    ["evaluation_samples", 120, true],
+    ["evaluation_samples", 120, false],
   ]);
 
   // Setting 30 days reports shortfalls (`kept: false`) for 60d and 120d without silently extending retention!
@@ -569,7 +575,14 @@ test("OCL-12 PWA-111 PWA-112: retention shortfalls are reported without silent e
     ["cross_period_compare", true],
     ["evaluation_samples", false],
   ]);
-  await f.changePreference("observation.retention", "keep");
+  const setKeep = await f.changePreference("observation.retention", "keep");
+  assert.equal(setKeep.retention.mode, "keep");
+  assert.equal(setKeep.retention.shortfall, false);
+  assert.deepEqual(setKeep.retention.requirements.map(r => [r.consumer, r.kept]), [
+    ["weekly_report", true],
+    ["cross_period_compare", true],
+    ["evaluation_samples", true],
+  ]);
 
   // Seed old (45 days ago) and recent (2 days ago) records, sharing one common snapshot and holding one old-only snapshot.
   const oldIso = "2026-09-30T12:00:00.000Z";
@@ -651,13 +664,14 @@ test("OCL-12 PWA-111 PWA-112: retention shortfalls are reported without silent e
 });
 
 test("OCL-12 OCL-15: space.get breaks down 5 record kinds, files and projects, and space_reminder_bytes warns without blocking writes", async t => {
-  const f = createFixture(t);
+  const clock = Date.parse("2026-11-14T12:00:00.000Z");
+  const f = createFixture(t, { now: () => new Date(clock) });
 
   // Seed records across all 5 display kinds + snapshots across p1 and p2:
   // 1) `user`: system command (`system.mcp`)
-  f.layer.observed(person({ project_id: "p1" }), systemWriteAction, exitDone(90, 95, { grant: "mcp-1" }, { ok: true }));
+  f.layer.observed(person({ project_id: "p1" }), systemWriteAction, exitDone(clock - 20, clock - 15, { grant: "mcp-1" }, { ok: true }));
   // 2) `content`: plugin write command (`notes.save`) + plugin fact (`pages.saved`)
-  f.layer.observed(person({ project_id: "p1" }), writeAction, exitDone(100, 110, { text: "content-write-payload" }, { ok: true }));
+  f.layer.observed(person({ project_id: "p1" }), writeAction, exitDone(clock - 10, clock - 5, { text: "content-write-payload" }, { ok: true }));
   await f.service.invoke(pluginCaller("pages", "pages-install", { project_id: "p1" }), observationActions.report, {
     facts: [{ fact: "pages.saved", outcome: "succeeded" }],
   });
@@ -695,7 +709,7 @@ test("OCL-12 OCL-15: space.get breaks down 5 record kinds, files and projects, a
   assert.equal(spaceExceeded.reminder_status, "exceeded");
 
   // Even when `exceeded`, new records continue to write without deletion or refusal!
-  f.layer.observed(person({ project_id: "p1" }), systemWriteAction, exitDone(200, 210, { text: "still-writes-past-reminder" }, { ok: true }));
+  f.layer.observed(person({ project_id: "p1" }), systemWriteAction, exitDone(clock + 10, clock + 20, { text: "still-writes-past-reminder" }, { ok: true }));
   const afterExceeded = await f.service.invoke(person({ project_id: "p1" }), observationActions.recordsQuery, { use: "lookback" });
   assert.ok(afterExceeded.records.length >= 6, "space reminder never deletes records or blocks new writes");
 });
@@ -791,4 +805,64 @@ test("F-horiz-runtime-22: cleanup.apply re-checks beforeEffect and cancellation 
     await assert.rejects(pending, mode === "abort" ? /abort|cancel|取消/i : /cleanup authority revoked/);
     assert.equal(readRecords(f.db()).length, 1, `records must remain intact after ${mode} during readableProjects`);
   }
+});
+
+test("L5-15 (P1-23 / A4-1): default 90-day rolling retention automatically sweeps >90-day unheld records on day rollover while preserving recent and held records", async t => {
+  const dayMs = 86_400_000;
+  let nowMs = Date.parse("2026-08-01T12:00:00.000Z");
+  const f = createFixture(t, { now: () => new Date(nowMs) });
+
+  const initial = await f.service.invoke(person(), observationActions.settingsGet, {});
+  assert.equal(initial.retention.mode, "90", "fresh observation store defaults to 90-day rolling retention");
+  const pref = (await bindActionClient(f.service, person).invoke(retentionActions.read, { keys: [RETENTION_KEY] })).values[0]!;
+  assert.ok(pref.state === "ok" && pref.source === "provider_default" && pref.value === "90");
+
+  // Seed two records at day 0 with unique evidence blobs: one unheld, one protected by an active evaluation hold.
+  await f.service.invoke(pluginCaller("notes", "notes-install"), observationActions.report, {
+    facts: [
+      {
+        fact: "notes.day0_unheld",
+        outcome: "succeeded",
+        evidence: [{ role: "body", ref: { kind: "content", media_type: "text/plain", text: "UNHELD_DAY0_PAYLOAD" } }],
+      },
+      {
+        fact: "notes.day0_held",
+        outcome: "succeeded",
+        evidence: [{ role: "body", ref: { kind: "content", media_type: "text/plain", text: "HELD_DAY0_PAYLOAD" } }],
+      },
+    ],
+  });
+  f.layer.flush();
+  const heldRecord = readRecords(f.db()).find(r => r.fact === "notes.day0_held")!;
+  assert.ok(heldRecord);
+  await f.service.invoke(person(), observationActions.holdsPut, {
+    hold_id: "hold-l5-15",
+    sample_id: "sample-l5-15",
+    project_id: "p1",
+    record_ids: [heldRecord.record_id],
+    expires_at: null,
+  });
+
+  // Day 50: write a mid-window record (will be 45 days old at day 95, well inside 90d).
+  nowMs += 50 * dayMs;
+  await f.service.invoke(pluginCaller("notes", "notes-install"), observationActions.report, {
+    facts: [{ fact: "notes.day50", outcome: "succeeded" }],
+  });
+  f.layer.flush();
+  assert.equal((f.db().prepare("SELECT COUNT(*) AS n FROM evidence_blobs").get() as { n: number }).n, 2);
+
+  // Day 95: flushing a new record on a new UTC day automatically runs the 90-day rolling sweep without needing a restart or manual trigger.
+  nowMs += 45 * dayMs;
+  await f.service.invoke(pluginCaller("notes", "notes-install"), observationActions.report, {
+    facts: [{ fact: "notes.day95", outcome: "succeeded" }],
+  });
+  f.layer.flush();
+
+  const factsAfter = readRecords(f.db()).map(r => r.fact);
+  assert.equal(factsAfter.includes("notes.day0_unheld"), false, ">90-day unheld record is automatically swept");
+  assert.equal(factsAfter.includes("notes.day0_held"), true, "active evaluation hold exempts held record from 90-day sweep");
+  assert.equal(factsAfter.includes("notes.day50"), true, "record within 90 days stays intact");
+  assert.equal(factsAfter.includes("notes.day95"), true, "freshly written record stays intact");
+  assert.equal((f.db().prepare("SELECT COUNT(*) AS n FROM evidence_blobs").get() as { n: number }).n, 1, "unreferenced blob from expired record is reclaimed");
+  assert.ok(readCoverageGaps(f.db()).some(gap => gap.state === "expired" && gap.reason === "retention_expired"));
 });

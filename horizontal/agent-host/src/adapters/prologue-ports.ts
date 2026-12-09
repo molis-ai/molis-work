@@ -61,6 +61,8 @@ export interface PrologueAdapterPorts {
   stopHeld?(runId: string): { target: string; summary: string } | undefined;
   /** True when the run was held for only saying what it would do, and called nothing after its one continuation. */
   endedOnPromise?(runId: string, sessionId: string): boolean;
+  /** Sanitizes leaked internal identifiers inline on a person-facing business reply (`D-61` / `D18`, never denies/rewrites). */
+  sanitizeReply?(runId: string, sessionId: string, text: string): string;
   /** Project actual SDK Context receipts into the App's existing memory ledger. Never a model tool. */
   memoryUsage?(receipt: AgentMemoryUseReceipt): void | Promise<void>;
   /**
@@ -94,6 +96,7 @@ export interface PrologueStartInput {
   assertBeforeStart?: AgentStartExecution["assertBeforeStart"];
   beforeDispatch?: AgentStartExecution["beforeDispatch"];
   assertBeforeDispatch?: AgentStartExecution["assertBeforeDispatch"];
+  revocationSignal?: AgentStartExecution["revocationSignal"];
   delegation?: AgentStartExecution["delegation"];
   disposeDispatch?: AgentStartExecution["disposeDispatch"];
   subagentGateway?: AgentStartExecution["subagentGateway"];

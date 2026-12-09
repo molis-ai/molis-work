@@ -20,12 +20,19 @@ function memorySecrets() {
   return { values, get: (key: string) => values.get(key) ?? null, createIfAbsent: (key: string, value: string) => { if (values.has(key)) return false; values.set(key, value); return true; } };
 }
 
-function fixture(t: test.TestContext, options: { demo?: string[]; now?: () => Date; batchRows?: number } = {}) {
+function fixture(t: test.TestContext, options: { demo?: string[]; now?: () => Date; batchRows?: number; maxDiskBytes?: number } = {}) {
   const home = mkdtempSync(join(tmpdir(), "observation-layer-"));
   const secrets = memorySecrets(), projects = new Set(["p1", "p2", ...(options.demo ?? [])]);
   const env: ObservationEnvironment = { platformVersion: "0.test", now: options.now ?? (() => new Date()),
     projectClass: id => projects.has(id) ? "user" : undefined };
-  const open = () => new ObservationLayer({ home, env, keys: has => observationKeys(secrets, has), flushDelayMs: 5, batchRows: options.batchRows });
+  const open = () => new ObservationLayer({
+    home,
+    env,
+    keys: has => observationKeys(secrets, has),
+    flushDelayMs: 5,
+    batchRows: options.batchRows,
+    ...(options.maxDiskBytes !== undefined ? { maxDiskBytes: options.maxDiskBytes } : {}),
+  });
   let layer = open();
   t.after(() => { layer.close(); rmSync(home, { recursive: true, force: true }); });
   const db = observationBlock(t, home, () => layer);
@@ -428,4 +435,66 @@ test("SLIM-20-L1-resource SLIM-20-L1s report admission charges detail and subjec
   assert.deepEqual(report(caller, [fact]), { accepted: 1, rejected: [] });
   assert.throws(() => report(caller, [fact]), { code: "observation.report_quota_exceeded" });
   assert.deepEqual(f.records().map(row => [row.detail.note, row.subjects]), [[fact.detail.note, fact.subjects], [fact.detail.note, fact.subjects]]);
+});
+
+test("L5-15 (P1-23 / A4-1): total disk rolling cap defaults to 64 MiB and rolls off oldest non-held records & unreferenced blobs when exceeded", t => {
+  assert.equal(OBSERVATION_LIMITS.max_disk_bytes, 64 * 1024 * 1024);
+  assert.equal(OBSERVATION_LIMITS.default_retention_days, 90);
+
+  const cap = 3_000;
+  let nowMs = Date.parse("2026-11-14T12:00:00.000Z");
+  const f = fixture(t, { now: () => new Date(nowMs), maxDiskBytes: cap });
+  const caller = pluginCaller("notes", "notes-disk-cap");
+  const report = reporter(f.layer);
+  const pseudoRandomBlob = (seed: number, len = 600) => {
+    let out = "";
+    let state = (seed + 1) * 2654435761 >>> 0;
+    for (let i = 0; i < len; i++) {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      out += String.fromCharCode(33 + (state % 90));
+    }
+    return out;
+  };
+  const storedBytes = () => {
+    const rec = f.db().prepare(`SELECT COALESCE(SUM(64 + LENGTH(CAST(record_id AS BLOB)) + LENGTH(CAST(fact AS BLOB)) + LENGTH(CAST(subjects AS BLOB)) + LENGTH(CAST(conditions AS BLOB)) + LENGTH(CAST(detail AS BLOB)) + LENGTH(CAST(evidence AS BLOB))), 0) AS bytes FROM records`).get() as { bytes: number };
+    const blob = f.db().prepare(`SELECT COALESCE(SUM(32 + LENGTH(CAST(digest AS BLOB)) + LENGTH(body)), 0) AS bytes FROM evidence_blobs`).get() as { bytes: number };
+    return Number(rec.bytes) + Number(blob.bytes);
+  };
+
+  // Write the first two records and place an active evaluation hold on the 2nd record so disk rolling skips it.
+  for (let i = 1; i <= 2; i++) {
+    nowMs += 1_000;
+    assert.deepEqual(report(caller, [{
+      fact: `notes.rec_${i}`,
+      outcome: "succeeded",
+      evidence: [{ role: "body", ref: { kind: "content", media_type: "text/plain", text: pseudoRandomBlob(i) } }],
+    }]), { accepted: 1, rejected: [] });
+  }
+  f.layer.flush();
+  const heldRec = readRecords(f.db()).find(r => r.fact === "notes.rec_2")!;
+  assert.ok(heldRec);
+  const heldRowSeq = (f.db().prepare("SELECT seq FROM records WHERE record_id = ?").get(heldRec.record_id) as { seq: number }).seq;
+  f.db().prepare("INSERT INTO evaluation_holds (hold_id, owner, sample_id, project_id, created_at, updated_at, expires_at, note) VALUES ('hold-cap', 'system.evaluation', 'sample-cap', 'p1', ?, ?, NULL, NULL)").run(new Date(nowMs).toISOString(), new Date(nowMs).toISOString());
+  f.db().prepare("INSERT INTO evaluation_hold_records (hold_id, record_id, seq) VALUES ('hold-cap', ?, ?)").run(heldRec.record_id, heldRowSeq);
+
+  // Push well past the 3,000-byte cap with newer records carrying distinct incompressible evidence.
+  for (let i = 3; i <= 8; i++) {
+    nowMs += 1_000;
+    assert.deepEqual(report(caller, [{
+      fact: `notes.rec_${i}`,
+      outcome: "succeeded",
+      evidence: [{ role: "body", ref: { kind: "content", media_type: "text/plain", text: pseudoRandomBlob(i) } }],
+    }]), { accepted: 1, rejected: [] });
+    f.layer.flush();
+  }
+
+  const totalAfter = storedBytes();
+  assert.ok(totalAfter <= cap, `stored bytes (${totalAfter}) must be rolled down to <= cap (${cap})`);
+  const remainingFacts = readRecords(f.db()).map(r => r.fact);
+  assert.equal(remainingFacts.includes("notes.rec_1"), false, "oldest unheld record was rolled off");
+  assert.equal(remainingFacts.includes("notes.rec_2"), true, "held record was preserved across disk cap eviction");
+  assert.equal(remainingFacts.includes("notes.rec_8"), true, "newest record remains after disk cap eviction");
+  const blobCount = (f.db().prepare("SELECT COUNT(*) AS n FROM evidence_blobs").get() as { n: number }).n;
+  assert.equal(blobCount, remainingFacts.length, "unreferenced evidence blobs from evicted records were reclaimed");
+  assert.ok(readCoverageGaps(f.db()).some(gap => gap.state === "expired" && gap.reason === "disk_cap"), "expired disk_cap coverage gap was recorded");
 });

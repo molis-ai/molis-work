@@ -44,9 +44,7 @@ export function createCodingPlugin(ports: CodingPluginPorts = {}): PluginDefinit
     agent_skills: codingSkills,
     instructions: CODING_INSTRUCTIONS,
     async start(context: PluginStartContext): Promise<PluginAppContribution> {
-      for (const permission of codingManifest.permissions) {
-        context.requireGrant(permission.permission);
-      }
+      // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
       // The session tables are Coding's own library in this partition (`databases.partition`), lent as `services.database`.
       // Without it nothing here can keep a session, so the plugin does not start.
       const database = context.services?.database;

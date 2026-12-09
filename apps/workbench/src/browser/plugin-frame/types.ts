@@ -181,7 +181,7 @@ export type FrameUp =
   | ConnectionNeedUp | PackageInstallUp | ReturnUp | ComposerUp | SurfaceSlotUp
   | FrameRequest | ContextUp | PresentationMessage | { type: "ready" } | { type: "failed"; message: string }
   | { type: "interaction" } | { type: "interaction-claim"; secret: string; claimId?: string } | { type: "modal"; open: boolean } | { type: "read-document"; id: number; object?: { id: string; surface: string }; input?: Readonly<Record<string, string>> }
-  | { type: "document-cancel"; id: number } | { type: "refresh-shell" }
+  | { type: "document-cancel"; id: number }
   | { type: "context-intake"; intake_id: string; id: string; title: string; text: string; credential?: string }
   | { type: "copy"; id: number; text: string; credential?: string }
   | { type: "announce"; text: string; urgent?: boolean }
@@ -256,6 +256,9 @@ export type FrameDown =
   | { type: "interaction-credential"; token: string; expiresAt: number; claimId?: string }
   | { type: "interaction-credential-clear" }
   | { type: "storage-sync"; area: "localStorage" | "sessionStorage"; key: string; newValue: string | null }
+  /** A `context` or `storage` message the page sent was not taken (P1-10); `code` is prefixed `workbench.`. A storage refusal carries the value actually kept. */
+  | { type: "frame-refused"; of: "context"; code: string; message: string }
+  | { type: "frame-refused"; of: "storage"; code: string; message: string; area: "localStorage" | "sessionStorage"; key: string; current: string | null }
   | { type: "toolbar-action"; id: string; event?: string; action_id?: string }
   | { type: "collapse" } | { type: "dispose" };
 

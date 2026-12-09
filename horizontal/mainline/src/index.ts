@@ -136,16 +136,16 @@ const isTaskSource = (view: ActionView) => isTaskProvider(view) || isRunsSource(
 const referenceOf = (view: ActionView): Required<ActionReference> => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id });
 const same = (a: ActionReference, b: Required<ActionReference>) => a.capability_id === b.capability_id && a.provider_id === b.provider_id;
 
-/** One slow provider cannot keep the reader waiting or hold another's answer behind it. */
-async function beforeDeadline<T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>, milliseconds = 2_000, reason = "后台任务读取超时，请重试"): Promise<T> {
-  const lifetime = createExecutionLifetime({ signal, timeout: { milliseconds, reason: new ActionError("actions.timeout", reason) } });
+/** Waits until the provider answers or the caller's signal cancels the read (Decision 88 / D8: no platform wall-clock cutoff). */
+async function untilCancelled<T>(signal: AbortSignal | undefined, work: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const lifetime = createExecutionLifetime({ signal });
   try { lifetime.assertActive(); return await lifetime.wait(work(lifetime.signal)); }
   finally { lifetime.dispose(); }
 }
 
-/** One source asked once, read-only and bounded: its rows after the check, or null when the answer as a whole cannot be read. */
+/** One source asked once, read-only: its rows after the check, or null when the answer as a whole cannot be read. */
 async function rowsFrom(caller: ActionCallContext, client: Pick<ActionClient, "invoke">, view: ActionView, views: readonly ActionView[]): Promise<SourceTaskRow[] | null> {
-  const source = referenceOf(view), ask = (input: unknown) => beforeDeadline(caller.signal, signal => client.invoke({ ...caller, query_only: true, signal }, source, input));
+  const source = referenceOf(view), ask = (input: unknown) => untilCancelled(caller.signal, signal => client.invoke({ ...caller, query_only: true, signal }, source, input));
   if (isTaskProvider(view)) return backgroundTaskRows(await ask({}), source, view.action.subject_kinds ?? []);
   const decide = views.find(other => isRunDecisionOf(other, source));
   return backgroundTaskRows(missedRunTasks(await ask(missedRunsWindow()), decide && referenceOf(decide)), source, [MISSED_RUN_KIND]);
@@ -165,7 +165,7 @@ export async function readBackgroundTasks(caller: ActionCallContext, client: Act
       const rows = await rowsFrom(caller, client, view, views);
       if (!rows) return issue("actions.output_invalid");
       const projected = reviews && rows.some(row => row.held_reviews)
-        ? await beforeDeadline(caller.signal, signal => reviews.read({ ...reader, signal }, view.provider, rows)).catch(() => undefined)
+        ? await untilCancelled(caller.signal, signal => reviews.read({ ...reader, signal }, view.provider, rows)).catch(() => undefined)
         : undefined;
       caller.signal?.throwIfAborted();
       const tasks = rows.map(({ held_reviews, ...row }) => {
@@ -252,11 +252,8 @@ export interface WorkEventSourceAnswer {
   failure?: { kind: "unavailable"; code: string; reason: string } | { kind: "failed"; code: string; error: unknown };
 }
 
-/** A registrant gets longer than a task provider: it may read its own store for a day's window. */
-const EVENT_SOURCE_MILLISECONDS = 5_000;
-
 /**
- * Every given registrant asked once, in parallel, each bounded: the answers in the order the registrants were given. An event
+ * Every given registrant asked once, in parallel (Decision 88 / D8: no platform wall-clock cutoff): the answers in the order the registrants were given. An event
  * id said twice, or an object kind the registrant did not declare, voids that registrant's answer. Nothing is discovered here:
  * the caller passes the registrants it found in its own directory, so a registrant it cannot see is not asked.
  */
@@ -270,12 +267,9 @@ export async function gatherWorkEvents(caller: ActionCallContext, client: Pick<A
     if (!view.availability.available) return { view, source, failure: { kind: "unavailable", code: view.availability.code, reason: view.availability.reason } };
     try {
       const read = (signal = caller.signal) => client.invoke({ ...caller, signal }, source, window) as Promise<WorkEventCollection>;
-      let late = false;
-      // The line stops waiting at five seconds. Only cancellation or revocation stops the provider's work.
-      const result = await beforeDeadline(caller.signal, budget => {
-        const started = performance.now();
-        return slice ? slice(view, window, (signal = budget) => read(signal), () => late || performance.now() - started >= EVENT_SOURCE_MILLISECONDS) : read(budget);
-      }, EVENT_SOURCE_MILLISECONDS, "事件读取超时，请重试").finally(() => { late = true; });
+      // Decision 88 / D8: no platform wall-clock cutoff; waits until the provider answers or caller cancels/revokes.
+      const result = await untilCancelled(caller.signal, signal =>
+        slice ? slice(view, window, (override = signal) => read(override), () => signal.aborted) : read(signal));
 
       const ids = new Set<string>();
       for (const event of result.events) {
@@ -371,8 +365,8 @@ async function heldEvents(reader: ActionCallContext, client: ActionClient, scope
     const roles = timeRoles(declared);
     if (!roles.due && !roles.happened && !roles.status) return [];
     try {
-      const values = await beforeDeadline(reader.signal, signal => client.invoke({ ...reader, signal }, referenceOf(view),
-        { subjects: off.filter(subject => subject.kind === kind), fields: [...new Set([roles.title, roles.due, roles.happened, roles.status].filter((key): key is string => !!key))] }), EVENT_SOURCE_MILLISECONDS, "事项里的对象读取超时") as PresentationValues;
+      const values = await untilCancelled(reader.signal, signal => client.invoke({ ...reader, signal }, referenceOf(view),
+        { subjects: off.filter(subject => subject.kind === kind), fields: [...new Set([roles.title, roles.due, roles.happened, roles.status].filter((key): key is string => !!key))] })) as PresentationValues;
       return values.items.flatMap((entry): GatheredWorkEvent[] => {
         if ((entry.state !== "ok" && entry.state !== "stale") || !entry.values) return [];
         const value = (key?: string) => key ? entry.values![key] : undefined, text = (key?: string) => typeof value(key) === "string" ? value(key) as string : undefined;

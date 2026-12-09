@@ -51,7 +51,7 @@ test("UPG3-04 the diagnostic number is the same for one store every time, anothe
   assert.equal(describeUnavailable(refusalAt(catalog))?.diagnostic_id, owner.diagnostic_id);
   assert.notEqual(diagnosticId(catalog), diagnosticId(join("projects", "p1", "molis-work.db")));
   assert.equal(owner.diagnostic_id.includes("catalog"), false);
-  const library = describeUnavailable({ code: "storage.schema_structure_mismatch", path: join("projects", "p1", "molis-work.db") });
+  const library = describeUnavailable({ code: "storage.schema_version_mismatch", path: join("projects", "p1", "molis-work.db") });
   assert.deepEqual(library && { block: library.block, reason: library.reason, project_id: library.project_id }, { block: { kind: "project" }, reason: "structure_mismatch", project_id: "p1" });
   assert.equal(describeUnavailable({ ...refusalAt(catalog), newer: true })?.reason, "store_too_new", "a store from a newer version is named as such");
   assert.equal(describeUnavailable({ ...refusalAt(catalog), newer: true })?.diagnostic_id, owner.diagnostic_id, "the number follows the store, not the reason");

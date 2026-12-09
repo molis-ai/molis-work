@@ -1,9 +1,9 @@
 import type { UiClientScope, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { DraftStore, FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import type { Issue, IssueImage, IssueSummary } from "../store.js";
+import type { CreatedIssue, Issue, IssueImage, IssueSummary } from "../store.js";
 import type { IssueNote } from "./note.js";
 
-export type { Issue, IssueImage, IssueSummary };
+export type { CreatedIssue, Issue, IssueImage, IssueSummary };
 
 /** The common request lifetime plus the mounted page's event and timer ownership. */
 export interface Scope extends UiClientScope {
@@ -54,7 +54,7 @@ export interface NamedResult { status: "named"; title: string; type: string | nu
 /** The model gave a title but no type Issue knows: nothing was saved, and the person picks the type. */
 export interface TitledResult { status: "needs_type"; title: string }
 export interface QuestionResult { status: "needs_input"; question: string }
-export interface SavedResult { status: "saved"; issue: Issue }
+export interface SavedResult { status: "saved"; issue: CreatedIssue }
 
 export interface MediaZoom {
   state(): string;

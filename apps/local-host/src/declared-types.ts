@@ -4,7 +4,7 @@ import type { PluginRuntimeDatabase } from "@molis-ai/molis-work-plugin-runtime"
 import type { ArtifactVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { ARTIFACT_PRODUCER } from "@molis-ai/molis-work-module-artifacts";
 import { installedReleaseManifest, pluginInstallRecords } from "./plugin-install-records.js";
-import { artifactManifestSource, artifactTypeDeclarations, HOST_ARTIFACT_PRODUCERS, type InstalledArtifactView } from "./artifact-type-registry.js";
+import { artifactManifestSource, artifactTypeDeclarationKey, artifactTypeDeclarations, HOST_ARTIFACT_PRODUCERS, type InstalledArtifactView } from "./artifact-type-registry.js";
 import { builtinPluginByManifestId } from "./plugin-registry.js";
 
 type Declares = { artifacts: Pick<PluginManifest["artifacts"], "produces">; process_items?: PluginManifest["process_items"] };
@@ -29,7 +29,7 @@ export function projectArtifactDeclaration(db: object, version: ArtifactVersionR
     const binding = ARTIFACT_PRODUCER.binding_signature;
     if (binding !== version.producer_binding_signature) return undefined;
     const source = { ...host, artifacts: { produces: host.produces.filter(sameType), consumes: [] } };
-    return artifactTypeDeclarations([source]).get(version.artifact_type_id);
+    return artifactTypeDeclarations([source]).get(artifactTypeDeclarationKey(id, version.artifact_type_id));
   }
   const views = [...projectViews.get(db) ?? []].filter(view => view.alive());
   const installation = views.flatMap(view => view.effectiveManifests().filter(m => m.plugin_uuid === id).map(manifest => ({ manifest, provider: view.providerId?.(id) })))[0];
@@ -37,7 +37,7 @@ export function projectArtifactDeclaration(db: object, version: ArtifactVersionR
   const manifest = installation?.manifest ?? (views.some(view => view.knownPluginIds().includes(id)) ? undefined : shipped?.manifest);
   if (!manifest) return undefined;
   const source = artifactManifestSource(manifest, shipped?.project_plugin_id ?? id);
-  const declaration = artifactTypeDeclarations([{ ...source, artifacts: { ...source.artifacts, produces: source.artifacts.produces.filter(sameType) } }]).get(version.artifact_type_id);
+  const declaration = artifactTypeDeclarations([{ ...source, artifacts: { ...source.artifacts, produces: source.artifacts.produces.filter(sameType) } }]).get(artifactTypeDeclarationKey(id, version.artifact_type_id));
   return declaration && { ...declaration, provider_id: installation?.provider ?? id };
 }
 

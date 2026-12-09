@@ -26,7 +26,7 @@ const IMAGE = { read_permission: "image:read", write_permission: "image:write", 
 /** A Manifest that declares image generation, with `permissions` declared (all four by default). */
 function imageManifest(pluginId: string, options: { permissions?: readonly string[] } = {}): PluginManifest {
   const permissions = options.permissions ?? [IMAGE.read_permission, IMAGE.write_permission, IMAGE.generate_permission, "model:invoke"];
-  return { plugin_uuid: pluginId, version: "1.0.0", name: "image port", kind: "app", publisher: { publisher_id: "example" },
+  return { plugin_uuid: pluginId, name: "image port", kind: "app", publisher: { publisher_id: "example" },
     entrypoints: [{ deployment: "local", entrypoint: "./index.mjs" }], permissions: permissions.map(permission => ({ permission, reason: "probe" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [],
     image_generation: IMAGE } as PluginManifest;

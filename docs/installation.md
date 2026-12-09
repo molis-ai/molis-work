@@ -18,7 +18,7 @@ pnpm desktop:start:macos    # 启动已安装 App
 
 自动化或验收时可设置 `MOLIS_WORK_SKIP_OPEN=1`，只安装、不立即打开窗口；也可以用 `MOLIS_WORK_APP_DIR` 指定其他用户级安装目录。
 
-打开 App 时，App 自带的程序比 Home 里装的新才装进 Home：版本更高，或版本相同但构建更晚（比两边 `dist/.molis-work-build.json` 的 `created_at`）。所以开发期重装同版本的新构建，打开后就换上新程序，只换一次；构建更早的 App 不会盖掉之后 `pnpm install:local` 装进来的新构建；回到上一版以后，同版本的 App 一律不再装（比刚离开的更晚的构建也不装），要换回就在设置 › 更新点「重新装上 <版本>」，下次打开 App 时装上，或者跑 `pnpm install:local`。
+打开 App 时，App 自带的程序比 Home 里装的新才装进 Home：版本更高，或版本相同但构建更晚（比两边 `dist/.molis-work-build.json` 的 `created_at`）。所以开发期重装同版本的新构建，打开后就换上新程序，只换一次；构建更早的 App 不会盖掉之后 `pnpm install:local` 装进来的新构建。
 
 构建脚本下载固定的 Node LTS，并使用 Node 官方 `SHASUMS256.txt` 校验后再生成 payload。Apple Silicon 与 Intel 分别构建，不能把两个架构的 native addon 混成一个伪 universal 包。未显式提供 `APPLE_SIGNING_IDENTITY` 时，脚本固定使用 `-`（内部 ad-hoc），避免 Tauri 自动选择本机其他开发证书；指定身份则原样保留。产物通过 codesign 完整性验证后，输出实际签名信息。签名完整不代表 Apple 公证或 Gatekeeper 放行；脚本不会替用户删除 quarantine 标记。
 
@@ -90,7 +90,7 @@ pnpm install:local
 
 ## 演示与开发启动
 
-CLI 的 `demo` 子命令已退役。常规使用请在 Web 工作台中新建或打开项目；仓库日常开发可使用根目录 `./Start.sh --env dev` 启动隔离的 dev Home，截图与开发演练仍可按需使用 `examples/seed-demo.mts`。
+CLI 的 `demo` 子命令已退役。常规使用请在 Web 工作台中新建或打开项目；仓库日常开发可使用根目录 `./Start.sh --env dev` 启动隔离的 dev Home。
 
 ## 启动 Web：常驻或临时
 

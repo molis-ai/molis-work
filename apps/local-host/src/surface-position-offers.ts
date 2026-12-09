@@ -1,4 +1,3 @@
-import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { ActionError, requireSynchronous, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceConsequence } from "@molis-ai/molis-work-contracts/services/surface-composition";
@@ -28,9 +27,9 @@ export function positionOfferIntent(value: unknown): OfferIntent | null {
   throw new ActionError("actions.input_invalid", "原操作请求无效");
 }
 
-const windows = new WeakMap<AbortSignal, Map<string, OfferWindow>>();
-const runOutsideRequest = AsyncLocalStorage.snapshot();
-const WINDOW_TTL = 5 * 60 * 1000;
+interface TrackedOfferWindow extends OfferWindow { readonly claimed: boolean }
+const windows = new WeakMap<AbortSignal, Map<string, TrackedOfferWindow>>();
+/** Memory safety bound per live web session; evicts the oldest unclaimed offer FIFO instead of wall-clock expiring offers (Decision 88 / D8). */
 const WINDOWS_PER_SESSION = 4;
 
 export interface OfferWindow {
@@ -46,24 +45,25 @@ export interface OfferWindow {
 export function beginPositionOffer(scope: string): OfferWindow | undefined {
   const session = webSurfaceSession();
   if (!session) return undefined;
-  const entries = windows.get(session) ?? new Map<string, OfferWindow>();
-  if (entries.size >= WINDOWS_PER_SESSION) return undefined;
+  const entries = windows.get(session) ?? new Map<string, TrackedOfferWindow>();
+  if (entries.size >= WINDOWS_PER_SESSION) {
+    const oldestIdle = [...entries.values()].find(entry => !entry.claimed);
+    if (!oldestIdle) return undefined;
+    oldestIdle.close();
+  }
   windows.set(session, entries);
-  const id = randomUUID(), controller = new AbortController(), expires = Date.now() + WINDOW_TTL;
+  const id = randomUUID(), controller = new AbortController();
   const assertCurrent = () => {
     session.throwIfAborted(); controller.signal.throwIfAborted();
-    if (Date.now() >= expires) { close(); throw expired(); }
   };
   let binding: Binding | undefined, claimed = false;
   const close = () => {
-    entries.delete(id); clearTimeout(timer); session.removeEventListener("abort", close);
+    entries.delete(id); session.removeEventListener("abort", close);
     binding = undefined; controller.abort(expired());
   };
-  // The expiry timer does not inherit the originating HTTP request's async context.
-  const timer = runOutsideRequest(() => setTimeout(close, WINDOW_TTL).unref());
   session.addEventListener("abort", close, { once: true });
-  const window: OfferWindow = {
-    scope, signal: controller.signal, assertCurrent, close,
+  const window: TrackedOfferWindow = {
+    scope, signal: controller.signal, get claimed() { return claimed; }, assertCurrent, close,
     closeUnlessPrepared() { if (!binding || claimed) close(); },
     prepare(value) {
       assertCurrent();

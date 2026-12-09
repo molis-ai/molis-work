@@ -516,7 +516,7 @@ test('an upgrade during subscriber activation hands pending events to the new ve
   const ensure = rig.supervisor.ensureStarted.bind(rig.supervisor); let hold = true;
   rig.supervisor.ensureStarted = async id => { if (id === FILES && hold) { hold = false; entered.resolve(); await finish.promise; } return ensure(id); };
   rig.publish(CODING, CHANGED, 1, 'first'); await entered.promise;
-  const upgraded = { ...files.definition, manifest: { ...files.definition.manifest, version: '2.0.0', upgrade_compatibility: { compatible_from_versions: ['1.0.0'] } } };
+  const upgraded = { ...files.definition, manifest: { ...files.definition.manifest, summary: 'Upgraded subscriber' } };
   assert.equal((await rig.supervisor.upgrade(FILES, upgraded))?.status, 'running');
   await rig.bus.resume(BOARD); rig.publish(CODING, CHANGED, 1, 'second'); finish.resolve(); await rig.bus.drain();
   assert.deepEqual(seen, ['first', 'second']);

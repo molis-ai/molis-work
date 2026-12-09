@@ -1,33 +1,38 @@
 # Guardrails and their data (tooling/gates)
 
 Status: current. Since `113-2` (decision 70) only checks that hold a `C-01..C-12` security floor or prevent real, irreversible
-damage may block a merge. Every one of them passes or fails on the working tree alone: there is no number that "may only go
+damage may block a merge, plus the absolute syntax-tree lint rules of decision 89 ("Static checks"). Every one of them passes or fails on the working tree alone: there is no number that "may only go
 down", no comparison with the merge-base, no baseline to update and no `--base`, `--update` or `--report` option. Quality rules
 (length, counts, lint style, document shape, public API shape, page weight) live in the development requirements
 (`docs/system/DEVELOPMENT-REQUIREMENTS.md`), the Skills (`skills/`) and the reviewers' prompts (`docs/prompts/`), and are judged
 in review. The implementation of each check is described in [scripts/gates/README.md](../../scripts/gates/README.md); the
 history of the retired gates is in [specs/archive/repository-anti-corruption](../../specs/archive/repository-anti-corruption/spec.md) §5a.
 
-## The seven guardrails
+## The CI guardrails (2 standalone commands + 8 health guardrails)
+
+Under [Decision 88](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-88) D13, the planned batch gates (`110`/`111` G1–G5, `56` `N22-G`, and `91B-4` static CSS/`confirm()` bans) remain merge-blocking gates as those batches land, so the count of active health guardrails grows with each corresponding PR. Under D15, `F-TEST-03` also forbids 1-argument `assert.throws`/`assert.rejects`, CI runs `cargo test --lib` on `server/`, and `security-invariants-*` no longer auto-retries. Under 2026-12-08 `A10`, `security-invariants.mjs` extracts test titles via AST and verifies code-column symbols exist (dead-export cleanup is one-off with no blocking dead-export gate).
 
 | # | Guardrail | What it guards | Where it runs |
 | --- | --- | --- | --- |
 | 1 | Secret scan: no API key, token, private key, JWT or `secret = "…"` literal in the lines a change adds | C-02 (secrets stay isolated; only references travel) | `pnpm secrets:check` (`scripts/check-secrets.mjs`); CI step "No credentials in the commits this change adds" |
-| 2 | Security invariants: every record under `docs/system/security-invariants/` names tests that exist, with title fragments found in them, and the CI column names tests CI actually runs; every `tests/security-invariants-*.test.ts` is named by a record | C-01..C-12 (a floor with no test behind it is no floor) | `pnpm health:check` |
-| 3 | Package boundaries: dependency direction and cycles, no deep imports into another package, `node:sqlite` only (no `better-sqlite3`), plugin code kept off the Node built-ins it must reach through platform services, platform code that imports no plugin package, the install-package self-check | C-10 (one extension process, partitioned libraries, no npm lifecycle scripts), C-03/C-06 (plugins reach files and processes only through the platform's path checks and restricted execution), and the one-way package graph `AGENTS.md` requires | `pnpm boundary:check` (`scripts/check-package-boundaries.mjs`); CI step "Package boundaries" |
-| 4 | Table owners: a table is read and written only by the package that creates it, except what `table-owners.json` lists | C-10 / C-12 (independent partition libraries; no second writer corrupting another owner's rows) | `pnpm health:check` |
-| 5 | Test evidence: no test process loads one package from both its source (`../P/src`) and its build (package name, `../P/dist`), absolute zero; and no test under `tests/` writes a two-argument `assert.throws` / `assert.rejects` whose second argument is a string or `undefined` (F-TEST-03) | The evidence behind every floor: a split process tests a different module instance from the one the product runs, and a string matcher accepts any error, so a refusal test passes for the wrong reason | `pnpm health:check`; fix splits with `node scripts/test-imports.mjs --write`, matchers with a `RegExp`, an error object or a validation function |
-| 6 | Generated, vendored and interface words consistent: the built-in plugin registry matches its generator; every `vendor/**/*.tgz` has a `.sha256` and `.provenance.json` that match the archive; every `t(…)` key exists for every declared language with the same arguments | Real damage: a stale registry assembles the wrong plugins; an unrecorded vendored archive is code nobody can rebuild; a missing word shows a raw key to the user | `pnpm health:check` |
-| 7 | Plugin names in the platform: platform sources (`apps`, `packages`, `horizontal`, `modules`, `server`) name no plugin (its `plugin_uuid`, package, reverse-DNS id, id-prefixed permission/type/action, legacy tokens, or distinct short id/class/data-attr/filename; per User 2026-12-06 approval #18, TS comments and generic HTML/VCS/PDF/UI/English bare words are ignored). Every remaining entry is listed in `platform-plugin-names.json`, one line per file with its count and rationale/owner; any other place fails at once, a listed file that names more fails, and a line its file no longer matches must be lowered or deleted. Lines are only ever deleted, never added (user 2026-12-05) | Decision 70's platform–plugin decoupling: the platform branches on no plugin, so every plugin is treated alike | `pnpm health:check` |
+| 2 | Package boundaries: dependency direction and cycles, no deep imports into another package, `node:sqlite` only (no `better-sqlite3`), plugin code kept off the Node built-ins it must reach through platform services, platform code that imports no plugin package, the install-package self-check | C-10 (tiered extension processes by `local_access`, partitioned libraries, no npm lifecycle scripts), C-03/C-06 (plugins reach files and processes only through the platform's path checks and restricted execution), and the one-way package graph `AGENTS.md` requires | `pnpm boundary:check` (`scripts/check-package-boundaries.mjs`); CI step "Package boundaries" |
+| 3 | Health 1 — Security invariants: every record under `docs/system/security-invariants/` names tests that exist, AST-extracted title fragments match, code-column symbols exist (A10), and the CI column names tests CI actually runs; every `tests/security-invariants-*.test.ts` is named by a record | C-01..C-12 (a floor with no test behind it is no floor) | `pnpm health:check` |
+| 4 | Health 2 — Table owners: a table is read and written only by the package that creates it, except what `table-owners.json` lists | C-10 / C-12 (independent partition libraries; no second writer corrupting another owner's rows) | `pnpm health:check` |
+| 5 | Health 3 — Plugin names in the platform: platform sources (`apps`, `packages`, `horizontal`, `modules`, `server`) name no plugin (per User 2026-12-06 approval #18, TS comments and generic HTML/VCS/PDF/UI/English bare words are ignored). Every remaining entry is listed in `platform-plugin-names.json`, one line per file with its count and rationale/owner; lines are only ever deleted, never added (user 2026-12-05) | Decision 70's platform–plugin decoupling: the platform branches on no plugin, so every plugin is treated alike | `pnpm health:check` |
+| 6 | Health 4 — Test import splits: no test process loads one package from both its source (`../P/src`) and its build (package name, `../P/dist`), absolute zero | Test evidence integrity: a split process tests a different module instance from the one the product runs | `pnpm health:check`; fix splits with `node scripts/test-imports.mjs --write` |
+| 7 | Health 5 — Refusal assertions (`F-TEST-03`): no test under `tests/` writes a 1-argument `assert.throws`/`assert.rejects` (D15 ①) or a 2-argument call whose second argument is a string or `undefined` | Refusal evidence integrity: an unchecked or bare-string matcher accepts any error, so a refusal test passes for the wrong reason | `pnpm health:check`; fix matchers with a `RegExp`, an error object or a validation function |
+| 8 | Health 6 — Plugin registry: the built-in plugin registry matches `node scripts/generate-plugin-registry.mjs` | Real damage: a stale registry assembles the wrong plugins | `pnpm health:check` |
+| 9 | Health 7 — Vendored packages: every `vendor/**/*.tgz` has a `.sha256` and `.provenance.json` that match the archive | Supply-chain integrity: an unrecorded vendored archive is code nobody can verify or rebuild | `pnpm health:check` |
+| 10 | Health 8 — Interface words: every `t(…)` key exists for every declared language with the same arguments | Real damage: a missing word shows a raw key to the user | `pnpm health:check` |
 
-`pnpm health:check` (`scripts/check-health-gates.mjs`) runs guardrails 2, 4, 5, 6 and 7 in one pass and prints which passed. The
+`pnpm health:check` (`scripts/check-health-gates.mjs`) runs the 8 health guardrails (rows 3–10) in one pass and prints which passed. The
 secret scan reads the commits of a change and the package boundaries need the test kit built, so they are their own commands;
 in CI all of them are steps of the one `checks` job.
 
 ```sh
-pnpm health:check                     # guardrails 2, 4, 5, 6, 7 on this working tree
+pnpm health:check                     # the 8 health guardrails (rows 3–10) on this working tree
 node scripts/check-health-gates.mjs --root <dir>   # the same on another repository root (the guardrails' own tests use scratch repositories)
-pnpm boundary:check                   # guardrail 3 (builds the test kit first)
+pnpm boundary:check                   # guardrail 2 (builds the test kit first)
 git fetch origin main && pnpm secrets:check        # guardrail 1, every commit of the branch since its merge base with origin/main
 ```
 
@@ -43,7 +48,7 @@ successful change selection (`scripts/ci-test-selection.mjs`).
 | Job | What it runs |
 | --- | --- |
 | `build` | `pnpm build` once on Linux; every Linux job unpacks the same outputs |
-| `checks` | Secret scan; shell and Python checks (`native-checks.mjs shell` / `python`, when such files changed); the guardrails (`node scripts/check-health-gates.mjs`); package boundaries; the product launchers' `tsc`; the product contract tests; `pnpm test:contracts`; the guardrail and CI scripts' own tests when their inputs changed (`node scripts/run-tests.mjs --gate-rules`). It replaced the old `gates`, `gates-built`, two `gate-rules` shards, `secret-scan` and `shell-checks` jobs |
+| `checks` | Secret scan; shell and Python checks (`native-checks.mjs shell` / `python`, when such files changed); the guardrails (`node scripts/check-health-gates.mjs`); the blocking lint rules (`pnpm lint:ci`); package boundaries; the product launchers' `tsc`; the product contract tests; `pnpm test:contracts`; the guardrail and CI scripts' own tests when their inputs changed (`node scripts/run-tests.mjs --gate-rules`). It replaced the old `gates`, `gates-built`, two `gate-rules` shards, `secret-scan` and `shell-checks` jobs |
 | `native-checks` | rustfmt, clippy and `cargo test`, the Swift type check (macOS; only when native inputs changed) |
 | `security-invariants` | `pnpm test:security` (with Linux Chrome hard preflight + `--no-sandbox` and `--fail-on-all-skipped`), 5 shards (was 8) |
 | `security-invariants-macos` | `pnpm test:security:macos --with-macos-cases`, 2 shards (skipped on pull requests and `merge_group`; runs nightly on `main`, on unverified pushes and on manual runs) |
@@ -58,12 +63,12 @@ is gone. The release workflow still runs `scripts/verify-release-versions.mjs --
 
 | Path | What it is | Who changes it |
 | --- | --- | --- |
-| `platform-plugin-names.json` | Every platform file that still names a plugin on main: its count and the item or lane that removes it (guardrail 7). Lines are lowered or deleted as the names go; a new line is never added | The lane that removes a name lowers or deletes its line in the same PR |
+| `platform-plugin-names.json` | Every platform file that still names a plugin on main: its count and the item or lane that removes it (Health 3). Lines are lowered or deleted as the names go; a new line is never added | The lane that removes a name lowers or deletes its line in the same PR |
 | `secret-allowlist.txt` | Known test values the secret scan lets through, each with a reason (read by `scripts/check-secrets.mjs`) | People, in review |
 | `table-owners.json` | The table-owner allowances: `shared` (tables several packages write on purpose: owner, users, reason; empty today), `same_name` (a table two packages each create in different databases; empty today), `areas` (a directory inside a package that owns its tables as a package would: Feed's `src/store`). Checked in both directions, so an entry that no longer matches the code fails | People, in review |
 | `page-asset-budgets.json` | Reference sizes for routes, total payloads and the four first-screen routes' cold and warm ceilings, read by the on-demand tools `pnpm page-assets:check` and `node scripts/gates/first-screen.mjs`. Not a CI gate; raising a ceiling or moving an asset off a route is explained in the PR | People, in review |
 | `first-screen.json` | The fixed project and requests the first-screen sampler measures (`scripts/first-screen/manifest.mjs`) | With the change that needs it |
-| `lint/*.grit` | The repository's own Biome rules (`no-empty-catch.grit`, `no-double-cast.grit`), see "Static checks" | People, in review |
+| `lint/*.grit` | The repository's own Biome rules (`no-empty-catch.grit`, `no-double-cast.grit` remind; `no-window-dialog.grit`, `no-compat-name.grit` also block through `lint/ci/biome.jsonc`), see "Static checks" | People, in review |
 
 ## On-demand tools
 
@@ -125,7 +130,20 @@ CJK leaking into `en.json`, Japanese quality rules, and binary `zh`/`en` branche
 ## Static checks (Biome)
 
 Biome (the root `biome.jsonc`, one exact devDependency) is a reminder in the editor and in `pnpm lint`
-(`biome lint --max-diagnostics=none`). It is not a CI gate and has no per-file baseline since `113-2`. The rule set:
+(`biome lint --max-diagnostics=none`). The root rule set is not a CI gate and has no per-file baseline since `113-2`.
+
+Decision 89 (2026-12-08) adds a second, blocking set: `pnpm lint:ci` runs only the rules listed in
+`lint/ci/biome.jsonc`, over shipping code (tests and fixtures are left out, because a test may build an old shape to prove it is
+refused), in CI step "Lint rules that block" and in `pnpm t1`. Each rule there is absolute: no baseline, no count, no per-file
+exception. A rule joins it only with the existing hits already fixed, and only when it reads the syntax tree rather than counting
+text. A Biome version cannot select one plugin with `--only`, which is why the set has its own configuration.
+
+| Blocking rule | What it flags |
+| --- | --- |
+| `no-window-dialog` (`lint/no-window-dialog.grit`) | `window` / `globalThis` / `self` `.confirm` / `.alert` / `.prompt` calls; use `pageConfirm()` in workbench pages, `host.confirm` / `host.prompt` in plugin pages |
+| `no-compat-name` (`lint/no-compat-name.grit`) | A declared name (binding, property, private member) starting `legacy`, `compat` or `backfill` in either case; pre-1.0 changes a contract or store in place and keeps no compatibility path (`AGENTS.md`) |
+
+The reminder rule set of the root `biome.jsonc` (it also lists the two blocking rules, so the editor shows them):
 
 | Rule | What it flags |
 | --- | --- |

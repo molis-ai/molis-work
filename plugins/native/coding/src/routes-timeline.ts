@@ -33,20 +33,20 @@ function stepAmendment(value: unknown): AgentStepAmendment {
   const entry = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const id = (key: string) => { const found = entry[key]; if (typeof found !== "string" || !/^(step|user)-\d{1,3}$/.test(found)) throw codingFailure("coding.server.step-ref"); return found; };
   const words = (key: string, label: string, max: number) => { const found = entry[key]; if (typeof found !== "string" || !found.trim() || found.length > max) throw codingFailure("coding.server.fill-in", { label: { key: label }, max }); return found.trim(); };
-  const optionalWords = (key: string, max: number) => {
+  const optionalWords = (key: string, label: string, max: number) => {
     const found = entry[key];
     if (found === undefined || found === null) return undefined;
-    if (typeof found !== "string" || found.length > max) throw codingFailure("coding.server.fill-in", { label: { key: "coding.field.skip-reason" }, max });
+    if (typeof found !== "string" || found.length > max) throw codingFailure("coding.server.fill-in", { label: { key: label }, max });
     const trimmed = found.trim();
     return trimmed || undefined;
   };
   switch (entry.kind) {
     case "skip": {
-      const reason = optionalWords("reason", 300) ?? "用户跳过";
+      const reason = optionalWords("reason", "coding.field.skip-reason", 300) ?? "用户跳过";
       return { kind: "skip", node: id("node"), reason };
     }
     case "remove-scope": {
-      const reason = optionalWords("reason", 300) ?? "移出本轮范围";
+      const reason = optionalWords("reason", "coding.field.skip-reason", 300) ?? "移出本轮范围";
       return { kind: "remove-scope", node: id("node"), reason };
     }
     case "estimate": {
@@ -58,7 +58,8 @@ function stepAmendment(value: unknown): AgentStepAmendment {
     case "progress": {
       const progress = Number(entry.progress);
       if (!Number.isFinite(progress) || progress < 0 || progress > 1) throw codingFailure("coding.server.plan-change");
-      return { kind: "progress", node: id("node"), progress, basis: words("basis", "coding.field.result-note", 300) };
+      const basis = optionalWords("basis", "coding.field.result-note", 300) ?? "用户更新进度";
+      return { kind: "progress", node: id("node"), progress, basis };
     }
     case "insert": {
       const points = entry.story_points === undefined || entry.story_points === null ? undefined : entry.story_points;
@@ -73,11 +74,22 @@ function stepAmendment(value: unknown): AgentStepAmendment {
         ...(estimateReason ? { estimate_reason: estimateReason } : {}),
       };
     }
-    case "unblock": return { kind: "unblock", node: id("node"), note: words("note", "coding.field.decision", 500) };
+    case "unblock": {
+      const note = optionalWords("note", "coding.field.decision", 500) ?? "用户决定继续";
+      return { kind: "unblock", node: id("node"), note };
+    }
     case "move": if (entry.direction !== "up" && entry.direction !== "down") throw codingFailure("coding.server.move-direction"); return { kind: "move", node: id("node"), direction: entry.direction };
     case "assign": if (entry.to !== "me" && entry.to !== "session") throw codingFailure("coding.server.reassign-target"); return { kind: "assign", node: id("node"), to: entry.to };
-    case "resolve": if (entry.state !== "succeeded" && entry.state !== "failed") throw codingFailure("coding.server.result"); return { kind: "resolve", node: id("node"), state: entry.state, note: words("note", "coding.field.result-note", 500) };
-    case "reconcile": if (entry.action !== "confirm-done" && entry.action !== "rerun") throw codingFailure("coding.server.plan-change"); return { kind: "reconcile", node: id("node"), action: entry.action, note: words("note", "coding.field.result-note", 500) };
+    case "resolve": {
+      if (entry.state !== "succeeded" && entry.state !== "failed") throw codingFailure("coding.server.result");
+      const note = optionalWords("note", "coding.field.result-note", 500) ?? (entry.state === "succeeded" ? "用户标记完成" : "用户标记失败");
+      return { kind: "resolve", node: id("node"), state: entry.state, note };
+    }
+    case "reconcile": {
+      if (entry.action !== "confirm-done" && entry.action !== "rerun") throw codingFailure("coding.server.plan-change");
+      const note = optionalWords("note", "coding.field.result-note", 500) ?? (entry.action === "confirm-done" ? "用户确认已完成" : "用户决定重新运行");
+      return { kind: "reconcile", node: id("node"), action: entry.action, note };
+    }
     default: throw codingFailure("coding.server.plan-change");
   }
 }
@@ -155,7 +167,7 @@ const ROUTES: RouteMaker[] = [
       if (body.taskboard_id !== board.taskboard_id || body.board_version !== board.version) throw codingFailure("coding.server.step-report-changed");
       if (!["accepted", "needs-work"].includes(String(body.action)) || body.action === "accepted" && (node.state !== "succeeded" || Boolean(node.unknown_outcome))) throw codingFailure("coding.server.accept-succeeded-only");
       const notes = typeof body.notes === "string" ? body.notes.trim() : "";
-      if (notes.length > 4000 || body.action === "needs-work" && !notes) throw codingFailure("coding.server.rework-reason");
+      if (notes.length > 4000) throw codingFailure("coding.server.rework-reason");
       await beforeWrite(); beforeWrite.assert_current();
       const key = stepVerdictKey(record.session_id, ref.run_id, node.id), saved = context.services!.storage!.get(key);
       const revision = typeof saved === "string" ? JSON.parse(saved).revision : 0;

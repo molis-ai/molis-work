@@ -2,7 +2,9 @@ import type { ArtifactVersionRecord, ProcessItemRecord } from '@molis-ai/molis-w
 import { ARTIFACT_TABLES, PROCESS_ITEM_TABLES, type ArtifactsSqliteDatabase } from './repository.js';
 import type { ArtifactsServiceOptions } from './service.js';
 import { createFixedVersionReplication } from './fixed-version-replication.js';
-import { validateFixedVersionBundle, type PortableVersionBundle } from './fixed-version-replication-shape.js';
+import { mergeFixedVersionExtras, splitFixedVersionBundle, validateFixedVersionBundle, type FixedVersionExtras, type PortableVersionBundle } from './fixed-version-replication-shape.js';
+
+export { mergeFixedVersionExtras, splitFixedVersionBundle, type FixedVersionExtras };
 
 /** Only a trusted personal-space Host constructs this port. No HTTP caller supplies authority. */
 export interface ArtifactReplicationContext {

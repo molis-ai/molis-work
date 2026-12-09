@@ -20,6 +20,7 @@ export const shelfErrors = defineErrorCodes("shelf", {
   empty_file: "invalid",
   empty_selection: "invalid",
   extraction_unavailable: "invalid",
+  forbidden: "forbidden",
   hash_changed: "invalid",
   image_unsupported: "invalid",
   invalid: "invalid",

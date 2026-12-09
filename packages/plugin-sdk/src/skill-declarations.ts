@@ -20,7 +20,7 @@ const RESOURCE_ROLES = Object.keys(SKILL_RESOURCE_FOLDERS) as Array<keyof typeof
 const METHODS_ONLY = ["applies_to", "user_invocable", "argument_hint", "native_only_reason", "locales"] as const;
 /** Every key a method in Manifest `methods` may write; any other is refused by name, so a packaged method carries nothing unread (S-105). */
 const METHOD_KEYS: ReadonlySet<string> = new Set<keyof PluginMethodDeclaration>([
-  "skill_id", "version", "name", "summary", "tools", "description", "when_to_use", "when_not_to_use", "applies_to", "user_invocable",
+  "skill_id", "name", "summary", "tools", "description", "when_to_use", "when_not_to_use", "applies_to", "user_invocable",
   "argument_hint", "native_only_reason", "body", "locales", "resources", "connector_categories",
 ]);
 
@@ -68,7 +68,7 @@ export function packagePathProblem(path: unknown): string | null {
 }
 
 /**
- * A Plugin's methods for other Agents (Manifest `methods`): each a declared, versioned Skill for business work, saying when to pick it
+ * A Plugin's methods for other Agents (Manifest `methods`): each a declared, versionless Skill for business work, saying when to pick it
  * (`description`) and which built-in Agent may (`applies_to`). Both are required here and in no other place (SKP-08, SKC-03).
  */
 export function inspectSkillDeclarations(methods: unknown): PluginDeclarationProblem[] {

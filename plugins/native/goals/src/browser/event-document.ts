@@ -362,9 +362,9 @@ export function eventDocumentClient(host: EventDocumentHost) {
     }
     return true;
   };
-  /** A 409: a version conflict keeps the input and shows the current versions; any other refusal reads the document back. */
+  /** A 409: a protected decision version conflict keeps the input and shows the current versions; any other refusal reads the document back. */
   const answerConflict = async (form: HTMLFormElement, kind: string, body: FormReply, currentGoal: string, restore: EventRestore, status: HTMLElement | null, conflict: HTMLElement | null) => {
-    const versionConflict = kind === "decision" && body.code === "actions.conflict" || body.code?.endsWith(".stale_version");
+    const versionConflict = kind === "decision" && body.code === "actions.conflict";
     if (!versionConflict) {
       showStatusText(status, body.error || globalThis.t.text("goals.event-document-client.saved-reading-current-facts-back"));
       try { await reread(currentGoal, restore); } catch (readError) { readBreak(status, readError); }

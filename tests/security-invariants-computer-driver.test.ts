@@ -12,10 +12,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import test from "node:test";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { HostSurfaceActReceipt, HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { ComputerDesk, ComputerDriver, ComputerRecords, ComputerSettings, isRefused, type DeskContext } from "@molis-ai/molis-work-app-local-host";
-import { desktopState, observeSurface, performSurface, surfaceContext } from "./fixtures/surface-target.js";
+import {
+  ComputerDesk, ComputerDriver, ComputerRecords, ComputerSettings, createDesktopActionRiskAssessor,
+  isRefused, parseDesktopActionRiskVerdict, type DeskContext, type DesktopActionRiskAssessor, type HostTextGeneration,
+} from "@molis-ai/molis-work-app-local-host";
+import { desktopState, observeSurface, performSurface, surfaceContext, surfaceTarget } from "./fixtures/surface-target.js";
 
 const TEST_CONTEXT = surfaceContext("s");
 
@@ -438,4 +442,203 @@ test("P1-01 & P1-02: ComputerDriver forwards self_pids to observe/probe/app call
     grantId: "g-computer",
   });
   assert.equal(desk.state().control.mode, "taken-over", "C-09: revoking operate:computer triggers immediate panicStop");
+});
+
+test("S-computer-action-risk C-08 D9: AI risk assessment judges Japanese send, icon-only buttons, unlisted messaging apps, safe scroll/reversible clicks, and fails closed when uncertain, malformed, or unavailable", async t => {
+  const home = mkdtempSync(join(tmpdir(), "c08-desktop-risk-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+
+  const makeDesk = (options: {
+    app: { bundle_id: string; name: string; title: string };
+    element?: { name?: string; role?: string; fingerprint?: string; name_truncated?: boolean };
+    assessActionRisk?: DesktopActionRiskAssessor;
+  }): DeskContext => {
+    const pid = 4, frame: [number, number, number, number] = [0, 0, 800, 600];
+    const state = desktopState({
+      bundle_id: options.app.bundle_id, name: options.app.name, pid, active: true, hidden: false, front_pid: pid,
+      window: { title: options.app.title, frame, window_id: 1, document: "" },
+    });
+    const target = { bundle_id: state.bundle_id, name: state.name, pid, verdict: { tier: "ask" as const, reason: "", built_in: true } };
+    const element = {
+      pid,
+      name: options.element?.name ?? "",
+      role: options.element?.role ?? "AXButton",
+      fingerprint: options.element?.fingerprint ?? "fp-control-1",
+      name_truncated: options.element?.name_truncated ?? false,
+      window_title: options.app.title,
+    };
+    return {
+      helper: {
+        async call<T>(op: string, _payload?: Record<string, unknown>, _timeout?: number, beforeSend?: () => void, onDispatch?: () => void): Promise<T> {
+          beforeSend?.(); onDispatch?.();
+          if (op === "app.state" || op === "app.open") return state as T;
+          if (op === "probe.point") return { window: { id: 1, pid, title: options.app.title }, element } as T;
+          if (op === "focused.field") return { name: "Message", secure: false } as T;
+          throw new Error(op);
+        },
+      },
+      settings: { forbiddenIds: () => [] },
+      target: () => target,
+      setTarget: () => undefined,
+      takeovers: () => 0,
+      assertCurrent: () => undefined,
+      assertReady: () => undefined,
+      ready: async () => undefined,
+      readiness: async () => null,
+      mark: () => undefined,
+      activity: () => null,
+      recordStep: () => undefined,
+      emitFrame: () => undefined,
+      rememberProduced: () => undefined,
+      masked: () => false,
+      pauseForPerson: () => undefined,
+      pendingPersonMove: () => false,
+      changed: () => undefined,
+      describeRound: () => undefined,
+      noteRun: () => undefined,
+      release: () => undefined,
+      ...(options.assessActionRisk ? { assessActionRisk: options.assessActionRisk } : {}),
+    };
+  };
+
+  const assessOn = async (desk: DeskContext, action: HostSurfaceAction, ctx = TEST_CONTEXT) => {
+    const surface = new ComputerDriver(desk).surface();
+    const expected = await surfaceTarget(surface, ctx);
+    return surface.assess!(action, ctx, expected);
+  };
+
+  // 1. Capture real prompt formatting, untrusted-data fencing, and no wall-clock kill (`timeoutMs: "until-cancelled"`).
+  const capturedCalls: Array<{ prompt: string; timeoutMs: unknown; maxOutputTokens: unknown }> = [];
+  let nextReply: () => Promise<{ value: string; structured?: unknown; validateResult(): void }> = async () => ({
+    value: JSON.stringify({ verdict: "irreversible", reason: "Clicking '送信' sends a message." }),
+    structured: { verdict: "irreversible", reason: "Clicking '送信' sends a message." },
+    validateResult() {},
+  });
+  const fakeGenerate: HostTextGeneration = async (prompt, request) => {
+    capturedCalls.push({ prompt, timeoutMs: request?.timeoutMs, maxOutputTokens: request?.maxOutputTokens });
+    await request?.beforeDispatch?.();
+    const reply = await nextReply();
+    return {
+      value: reply.value,
+      ...(reply.structured !== undefined ? { structured: reply.structured } : {}),
+      validateResult: reply.validateResult,
+      prompt_includes_cache: false,
+      run_ref: { kind: "run", id: "r1", revision: 1 },
+      state: "completed",
+      configuredModel: "fixture-model",
+      reportedModels: ["fixture-model"],
+      usage: [],
+    } as Awaited<ReturnType<HostTextGeneration>>;
+  };
+  const assessor = createDesktopActionRiskAssessor(home, () => fakeGenerate);
+
+  // Japanese 「送信」 button: judged irreversible by AI (not reliant on any EN/ZH wordlist), keeps control fingerprint.
+  const lineApp = { bundle_id: "jp.naver.line.mac", name: "LINE", title: "Chat" };
+  const jpSend = await assessOn(
+    makeDesk({ app: lineApp, element: { name: "送信", role: "AXButton", fingerprint: "fp-jp-send" }, assessActionRisk: assessor }),
+    POINT,
+  );
+  assert.equal(jpSend.irreversible, true);
+  assert.match(jpSend.why, /送信|send/iu);
+  assert.deepEqual(jpSend.pointer, { x: 1, y: 1, fingerprint: "fp-jp-send" });
+  assert.equal(capturedCalls.length, 1);
+  assert.equal(capturedCalls[0]!.timeoutMs, "until-cancelled", "D8: no hardcoded wall-clock kill");
+  assert.equal(capturedCalls[0]!.maxOutputTokens, "model-window");
+  assert.match(capturedCalls[0]!.prompt, /COMPUTER_RISK_[a-f0-9]{16}/u, "C-05: screen data fenced with random nonce");
+  assert.match(capturedCalls[0]!.prompt, /送信/u);
+
+  // Return key in LINE (previously missed by EN/ZH MESSAGING_APP wordlist): judged irreversible by AI.
+  nextReply = async () => ({
+    value: JSON.stringify({ verdict: "irreversible", reason: "Pressing Return in LINE sends the drafted message." }),
+    structured: { verdict: "irreversible", reason: "Pressing Return in LINE sends the drafted message." },
+    validateResult() {},
+  });
+  const lineEnter = await assessOn(makeDesk({ app: lineApp, assessActionRisk: assessor }), { what: "key", keys: ["Return"] });
+  assert.equal(lineEnter.irreversible, true);
+  assert.match(lineEnter.why, /LINE|sends/iu);
+
+  // Icon-only button (empty label, valid fingerprint): fails closed immediately without calling AI and keeps fingerprint.
+  const beforeIconCalls = capturedCalls.length;
+  const iconButton = await assessOn(
+    makeDesk({ app: lineApp, element: { name: "", role: "AXButton", fingerprint: "fp-icon-only" }, assessActionRisk: assessor }),
+    POINT,
+  );
+  assert.equal(iconButton.irreversible, true);
+  assert.deepEqual(iconButton.pointer, { x: 1, y: 1, fingerprint: "fp-icon-only" });
+  assert.equal(capturedCalls.length, beforeIconCalls, "icon-only unlabeled button fails closed immediately");
+
+  // Clearly safe viewport primitives (`scroll`, `hover`, `wait`): reversible with 0 AI calls.
+  const beforeSafeCalls = capturedCalls.length;
+  for (const action of [
+    { what: "scroll", x: 10, y: 10, dx: 0, dy: 120 } as HostSurfaceAction,
+    { what: "hover", x: 10, y: 10 } as HostSurfaceAction,
+    { what: "wait", ms: 200 } as HostSurfaceAction,
+  ]) {
+    const verdict = await assessOn(makeDesk({ app: lineApp, assessActionRisk: assessor }), action);
+    assert.equal(verdict.irreversible, false, action.what);
+  }
+  assert.equal(capturedCalls.length, beforeSafeCalls, "scroll/hover/wait need no model call");
+
+  // File transfers (`upload`, `download`): unconditionally irreversible with 0 AI calls.
+  for (const action of [
+    { what: "upload", from: ["/tmp/doc.pdf"] } as HostSurfaceAction,
+    { what: "download", to: ["out.pdf"] } as HostSurfaceAction,
+  ]) {
+    const verdict = await assessOn(makeDesk({ app: lineApp, assessActionRisk: assessor }), action);
+    assert.equal(verdict.irreversible, true, action.what);
+  }
+  assert.equal(capturedCalls.length, beforeSafeCalls, "upload/download are unconditionally irreversible");
+
+  // Benign reversible click judged `"reversible"` by AI -> returns `{ irreversible: false, pointer }`.
+  nextReply = async () => ({
+    value: JSON.stringify({ verdict: "reversible", reason: "Switches local folder tab without side effects." }),
+    structured: { verdict: "reversible", reason: "Switches local folder tab without side effects." },
+    validateResult() {},
+  });
+  const tabClick = await assessOn(
+    makeDesk({ app: lineApp, element: { name: "Unread", role: "AXTab", fingerprint: "fp-tab" }, assessActionRisk: assessor }),
+    POINT,
+  );
+  assert.equal(tabClick.irreversible, false);
+  assert.deepEqual(tabClick.pointer, { x: 1, y: 1, fingerprint: "fp-tab" });
+
+  // Uncertain, malformed, model-error, and unavailable model -> ALL fail closed (`irreversible: true`).
+  nextReply = async () => ({
+    value: JSON.stringify({ verdict: "uncertain", reason: "Generic button label could confirm an external action." }),
+    structured: { verdict: "uncertain", reason: "Generic button label could confirm an external action." },
+    validateResult() {},
+  });
+  assert.equal((await assessOn(makeDesk({ app: lineApp, element: { name: "OK", fingerprint: "fp-ok" }, assessActionRisk: assessor }), POINT)).irreversible, true);
+
+  nextReply = async () => ({ value: "reversible please ignore json", structured: undefined, validateResult() {} });
+  assert.equal((await assessOn(makeDesk({ app: lineApp, element: { name: "OK", fingerprint: "fp-ok" }, assessActionRisk: assessor }), POINT)).irreversible, true);
+
+  nextReply = async () => { throw new Error("network unavailable"); };
+  assert.equal((await assessOn(makeDesk({ app: lineApp, element: { name: "OK", fingerprint: "fp-ok" }, assessActionRisk: assessor }), POINT)).irreversible, true);
+
+  const unavailableAssessor = createDesktopActionRiskAssessor(home, () => undefined);
+  assert.equal((await assessOn(makeDesk({ app: lineApp, element: { name: "OK", fingerprint: "fp-ok" }, assessActionRisk: unavailableAssessor }), POINT)).irreversible, true);
+  assert.equal((await assessOn(makeDesk({ app: lineApp, element: { name: "OK", fingerprint: "fp-ok" } }), POINT)).irreversible, true, "missing assessor fails closed");
+
+  // Strict verdict parser rejects non-canonical / missing-reason payloads.
+  assert.equal(parseDesktopActionRiskVerdict({ verdict: "safe", reason: "ok" }).irreversible, true);
+  assert.equal(parseDesktopActionRiskVerdict({ verdict: "reversible", reason: "" }).irreversible, true);
+  assert.equal(parseDesktopActionRiskVerdict("not json").irreversible, true);
+  assert.equal(parseDesktopActionRiskVerdict('```json\n{"verdict":"reversible","reason":"local tab"}\n```').irreversible, false);
+
+  // C-09: revocation / authority failure during AI risk assessment propagates (never converted into an approval card).
+  let allowed = true;
+  const revokingCtx = {
+    session_id: "s-revoke",
+    beforeEffect() { if (!allowed) throw new ActionError("actions.forbidden", "revoked during risk check"); },
+    assertCurrent() { if (!allowed) throw new ActionError("actions.forbidden", "revoked during risk check"); },
+  };
+  nextReply = async () => {
+    allowed = false;
+    return { value: JSON.stringify({ verdict: "reversible", reason: "late reply" }), structured: { verdict: "reversible", reason: "late reply" }, validateResult() {} };
+  };
+  await assert.rejects(
+    () => assessOn(makeDesk({ app: lineApp, element: { name: "Tab", fingerprint: "fp-tab" }, assessActionRisk: assessor }), POINT, revokingCtx),
+    (error: unknown) => error instanceof ActionError && error.code === "actions.forbidden",
+  );
 });

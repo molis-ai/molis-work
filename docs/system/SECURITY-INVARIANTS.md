@@ -51,7 +51,7 @@ S-15 原章节入口：[调用者](security-invariants/S-15.md#调用者)、[权
 
 ### 并发请求去重与引用计数取消（C-09 / C-11）
 
-多调用方复用同一在途 Promise（in-flight dedupe / coalescing）前，必须先同步完成当前调用方的权限、范围、撤权与 `AbortSignal` 核验；采用引用计数控制共享取消（仅当所有等待者均取消时才中止底层操作），绝不让单方取消杀伤同伴或把有权限者的结果泄漏给无权或已取消的调用方。
+多调用方复用同一在途 Promise（in-flight dedupe / coalescing）前，必须先同步完成当前调用方的权限、范围、撤权与 `AbortSignal` 核验；采用引用计数控制共享取消（仅当所有等待者均取消时才中止底层操作），绝不让单方取消杀伤同伴或把有权限者的结果泄漏给无权或已取消的调用方，见 [S-inflight-dedupe](security-invariants/S-inflight-dedupe.md)。
 
 ### C-09 取消 / 撤权 / 停用零业务写入的精确三条封闭例外
 
@@ -69,7 +69,7 @@ S-15 原章节入口：[调用者](security-invariants/S-15.md#调用者)、[权
 
 ### 进程环境净化分级与凭据文件边界（C-03 / C-06）
 
-- `~/.ssh`、真私钥（非 `.pub`）、`id_ecdsa`/`id_dsa`、真实 `.env`（非 `.env.example`）、`.netrc`、`.git-credentials` 为 AI、插件与 MCP 的禁读地板；本人手选本机资料允许读取（仍严格守路径穿越与符号链接边界）。
+- `~/.ssh`、真私钥（非 `.pub`）、`id_ecdsa`/`id_dsa`、真实 `.env`（非 `.env.example`）、`.netrc`、`.git-credentials` 为 AI、插件与 MCP 的禁读地板（关联项目工作区读、窗口读、列目录、出处核验与项目内引用均以解析后的真实路径作为 `resourcePath` 经 UPS 核验，详见 [S-workspace-credential-read](security-invariants/S-workspace-credential-read.md)）；本人直接操作允许读取（仍严格守路径穿越与符号链接边界）。
 - 用户交互终端原样继承本人登录环境（含 6 个 `NPM_CONFIG_*`/`PNPM_CONFIG_NPM_PATH` 与 `GIT_CONFIG_GLOBAL`/`SYSTEM` 的继承值），严禁 AI 或插件覆写这些变量。
 - MCP 与插件子进程配置环境变量按族禁设动态加载、脚本注入与主目录/配置目录重定向类变量（`LD_*`/`DYLD_*`/`NODE_OPTIONS`/`RUBYOPT`/`PERL5OPT` 及 `HOME`/`XDG_*` 等，详见 [S-36](security-invariants/S-36.md) 与 [S-53](security-invariants/S-53.md)）。
 

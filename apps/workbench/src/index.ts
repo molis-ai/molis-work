@@ -13,7 +13,7 @@ export { WORK_RECORDS_FACTORY_SCRIPT } from "./scripts/client/work-records.js";
 export { ASSISTANT_STEP_ROW_FACTORY_SCRIPT, ASSISTANT_THREAD_REPLY_SCRIPT } from "./scripts/client/assistant-step-row.js";
 export type { MolisWorkOnboardingRenderOptions } from "./onboarding-renderer.js";
 export type { WebProjectNavigation, WebSettingsSection } from "./settings-navigation.js";
-export { listPluginSettingsNavItems, findPluginSettingsNavItem, pluginSettingsDataAction, pluginSettingsNavItemsFrom } from "./plugin-settings-catalog.js";
+export { listPluginSettingsNavItems, findPluginSettingsNavItem, manifestSettingsViews, pluginSettingsDataAction, pluginSettingsNavItemsFrom, type ManifestSettingsViewDescriptor } from "./plugin-settings-catalog.js";
 export type { ChooserArrival } from "./arrival/chooser.js";
 export { composeProjectBrief, summarizeProjectBrief, type BriefEvent, type BriefProgressItem, type ProjectBriefInput, type ProjectBriefModel, type ProjectBriefSummary } from "./arrival/project-brief.js";
 export type { DynamicPluginSettingsNavItem, WebSettingsProject, WebInstallationDiagnostics, WebPeriodicTask, MolisWorkSettingsView } from "./settings-view.js";
@@ -119,3 +119,6 @@ export { SYNC_SETTINGS_CLIENT_SCRIPT } from './settings-sync.js';
 
 export { replaceHomeSlice } from "./browser/home-slice.js";
 export { matchFileHandlers, dispatchFileHandler } from "./file-handlers.js";
+export { TAB_WORKSPACE_FACTORY_SCRIPT } from "./scripts/client/tab-workspace.js";
+export { PLUGIN_WORKBENCH_FACTORY_SCRIPT } from "./scripts/client/plugin-workbench.js";
+export { SIDE_FILES_FACTORY_SCRIPT, renderSideFiles } from "./side-panel-files.js";

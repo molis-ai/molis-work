@@ -8,8 +8,8 @@ import { identifier, text, count, boolean, object } from "./contract/goal-action
 import { goalRecordSchema, goalArchiveResultSchema, goalTrashResultSchema, goalEntryActions } from "./contract/goal-actions.js";
 
 type ActiveInput = { goal_id: string; reason?: string; idempotency_key: string };
-type ArchiveInput = { goal_id: string; reason: string; idempotency_key: string; archived: boolean };
-type TrashInput = { goal_id: string; reason?: string; idempotency_key: string; trashed: boolean; user_confirmed?: boolean };
+type ArchiveInput = { goal_id: string; reason?: string; idempotency_key: string; archived: boolean };
+type TrashInput = { goal_id: string; reason?: string; idempotency_key: string; trashed: boolean };
 export interface GoalsLifecycleActionPorts {
   lifecycle: GoalsLifecycleApi;
   setActiveGoal: GoalsCommandApi["setActiveGoal"];
@@ -18,14 +18,14 @@ export interface GoalsLifecycleActionPorts {
 }
 /** Keeps an action the person confirms out of generated plugins, even through an agent audience. */
 const notForPlugins = <I, O>(definition: ActionDefinition<I, O>): ActionDefinition<I, O> => ({ ...definition, action: { ...definition.action, plugin: false } });
-const write = { goal_id: identifier, reason: identifier, idempotency_key: identifier };
+const write = { goal_id: identifier, reason: text, idempotency_key: identifier };
 export const goalsLifecycleActions = {
   active: goalEntryActions.active,
   archive: affectsGoalSlices(goalAction<ArchiveInput, ReturnType<GoalsLifecycleApi["setArchived"]>>("goals.archive.set", "设置目标归档状态", "任何状态的目标都可以归档，也可恢复归档；归档清除匹配的当前目标，保留原有事实和全部历史", "local_write",
-    object({ ...write, archived: boolean }), goalArchiveResultSchema), "home", "search", "mainline"),
+    object({ ...write, archived: boolean }, ["goal_id", "idempotency_key", "archived"]), goalArchiveResultSchema), "home", "search", "mainline"),
   // Trashed Goals can be restored; it stays out of generated plugins because it needs the person's confirmation.
   trash: affectsGoalSlices(notForPlugins(goalAction<TrashInput, ReturnType<GoalsLifecycleApi["setTrashed"]>>("goals.trash.set", "移入或恢复回收站", "移入回收站会停用它的关系并清除当前目标标记，之后可恢复；恢复时只恢复两端可用的关系，保留未恢复关系和完整历史", "local_write",
-    object({ ...write, reason: text, trashed: boolean, user_confirmed: boolean }, ["goal_id", "idempotency_key", "trashed"]), goalTrashResultSchema)), "home", "search", "mainline"),
+    object({ ...write, trashed: boolean }, ["goal_id", "idempotency_key", "trashed"]), goalTrashResultSchema)), "home", "search", "mainline"),
   trashed: goalAction<PageRequest, Page<GoalRecord> & { observed_event_cursor: number }>("goals.trash.list", "读取回收站", "读取当前项目回收站中的完整目标与事件游标；不会修改状态或打开页面", "query",
     object(pageFields, []), object({ ...pageSchema(goalRecordSchema).properties, observed_event_cursor: count })),
 } as const;
@@ -41,7 +41,7 @@ export function createGoalsLifecycleActionHandlers(ports: GoalsLifecycleActionPo
       return ports.lifecycle.setArchived(projectId, goal, { ...goalActor(caller), idempotency_key });
     } },
     { ...goalsLifecycleActions.trash, handle: (caller, input) => {
-      const { idempotency_key, user_confirmed: _ignored, ...goal } = input as TrashInput;
+      const { idempotency_key, ...goal } = input as TrashInput;
       return ports.lifecycle.setTrashed(projectId, goal, { ...goalActor(caller), idempotency_key });
     } },
     bindActionHandler(goalsLifecycleActions.trashed, input => ({ ...ports.trashedPage(projectId, input), observed_event_cursor: ports.eventCursor() })),

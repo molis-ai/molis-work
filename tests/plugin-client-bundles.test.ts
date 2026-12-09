@@ -9,7 +9,7 @@ import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refre
 import { HOTKEY_OCCUPIED, HOTKEY_RECORDING, SHELF_RECIPES } from "@molis-ai/molis-work-module-shelf";
 import { renderShelfWorkbench, SHELF_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-module-shelf/surface";
 import * as coding from "@molis-ai/molis-work-plugin-coding";
-import { CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT, codingManifest } from "@molis-ai/molis-work-plugin-coding";
+import { CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
 import { COGNIA_CLIENT_FACTORY_SCRIPT, renderCogniaWorkbench } from "@molis-ai/molis-work-plugin-cognia";
 import { DATASET_CLIENT_FACTORY_SCRIPT, renderDatasetWorkbench } from "@molis-ai/molis-work-plugin-dataset";
 import { DIFF_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-diff";
@@ -78,8 +78,6 @@ const BUNDLES: readonly BundleSpec[] = [
     requestFile: "plugins/native/coding/src/browser/main/request.ts",
     requestPattern: /molisWorkRequest/u,
     disallowPluginIdOrRoute: true,
-    allowedUuids: new Set(codingManifest.ui.embedded_plugins ?? []),
-    allowedUuidFileSuffix: "/browser/workbench.ts",
     ignoreFetchFileSuffix: "/browser/types.ts",
   },
   {
@@ -153,7 +151,7 @@ const BUNDLES: readonly BundleSpec[] = [
     browserDir: "plugins/native/git/src/browser",
     script: GIT_CLIENT_FACTORY_SCRIPT,
     scriptHeader: /^\(host, git\) => \{/u,
-    marks: ["onRefresh", "/prepare-index", "/pr-support", "offerCommitDraft", "data-git-conflict-resolve", "git.outcome.succeeded", "<<<<<<<"],
+    marks: ["onRefresh", "/prepare-index", "/pr-support", "data-git-conflict-resolve", "git.outcome.succeeded", "<<<<<<<"],
     forbiddenBundle: /molis-commit-draft:|git\.outcome\.succeeded.*"zh"|"en":/u,
     checkEsbuildVersion: true,
     checkTypecheckScript: true,
@@ -455,7 +453,7 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
   };
   for (const permission of issuesManifest.permissions ?? []) addRef(permission.reason_text);
   for (const action of issuesManifest.actions ?? []) {
-    if (["issues.create", "issues.delete"].includes(action.capability_id)) issuesUsed.add(`issues.capability-library.${action.capability_id.replaceAll(".", "-")}-v1.title`);
+    if (["issues.create", "issues.delete"].includes(action.capability_id)) issuesUsed.add(`issues.capability-library.${action.capability_id.replaceAll(".", "-")}.title`);
     addRef(action.action.title_text);
     addRef(action.action.description_text);
   }
@@ -519,7 +517,7 @@ test("RAC-144 Cognia English parity and retired source-word dictionary", () => {
 test("RAC-168 PCL-09 RAC-916-L4 RAC-166 RAC-1320 Git/Goals/Pages/Shelf unique bundle contracts", () => {
   // Git rootless mount returns null
   const gitFactory = new Function(`return ${GIT_CLIENT_FACTORY_SCRIPT}`)() as (host: unknown, git?: unknown) => unknown;
-  assert.equal(gitFactory({ root: { querySelector: () => null }, translate: (key: string) => key, openResult() {}, closeResult() {}, route: (p: string) => p, pluginRoute: (p: string) => p, reviews: { show: async () => {} } }), null);
+  assert.equal(gitFactory({ root: { querySelector: () => null }, translate: (key: string) => key, route: (p: string) => p, pluginRoute: (p: string) => p, reviews: { show: async () => {} } }), null);
   // Goals has no legacy pageClient
   assert.equal("pageClient" in (goalsRegistration.workbench ?? {}), false);
   // Pages comment side client uses pluginRoute and ships both oversize keys

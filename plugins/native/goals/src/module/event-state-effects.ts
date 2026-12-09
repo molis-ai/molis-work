@@ -307,23 +307,21 @@ export class GoalEventStateEffects {
       );
       if (replay) return { ...replay, replayed: true };
       const goal = this.core.requireOwnedWritable(input.project_id, input.goal_id);
-      // Both versions are optional (BP goals closure versions optional): given, a stale one is refused; left out, the later write wins.
+      // D6: version fields are optional observation baselines only; local closures apply against current versions and return previous_work_status for undo.
       const configVersion = this.host.configVersion(goal.goal_id);
       const expectedConfig = input.expected_config_version == null ? configVersion : requiredVersion(
         input.expected_config_version,
         "goals.event_closure.expected_config_version_required",
         "收尾的 expected_config_version 必须是非负整数",
       );
+      const agreementVersion = this.records.owner.latestAgreement(goal.goal_id)?.version ?? 0;
       const expectedAgreement = input.expected_agreement_version == null
-        ? this.records.owner.latestAgreement(goal.goal_id)?.version ?? 0
+        ? agreementVersion
         : requiredVersion(
           input.expected_agreement_version,
           "goals.event_closure.expected_agreement_version_required",
           "收尾的 expected_agreement_version 必须是非负整数",
         );
-      this.core.assertConfigVersion(goal, expectedConfig);
-      this.core.assertAgreementVersion(goal, expectedAgreement, "goals.event_closure.stale_version");
-      const agreementVersion = expectedAgreement;
       const status = this.records.owner.workStatus(goal.goal_id);
       if (status === "cancelled") {
         throw goalErrors["goals.event_closure.cancelled"]("已取消的 Goal 需要显式继续后才能再收尾");
@@ -345,7 +343,7 @@ export class GoalEventStateEffects {
           completion_applied: false,
           unmet_reasons: [],
           expected_config_version: expectedConfig,
-          expected_agreement_version: agreementVersion,
+          expected_agreement_version: expectedAgreement,
           config_version: configVersion,
           agreement_version: agreementVersion,
         });
@@ -359,7 +357,7 @@ export class GoalEventStateEffects {
           reason,
           completionApplied: false,
           expectedConfigVersion: expectedConfig,
-          expectedAgreementVersion: agreementVersion,
+          expectedAgreementVersion: expectedAgreement,
           configVersion,
           agreementVersion,
           unmetReasons: [],
@@ -367,7 +365,7 @@ export class GoalEventStateEffects {
           at: event.received_at,
         });
         syncClosedState(this.records, goal, "cancelled", event.received_at);
-        const outcome = this.closureOutcome(goal, event.event_id, event.journal_seq);
+        const outcome = { ...this.closureOutcome(goal, event.event_id, event.journal_seq), previous_work_status: status };
         this.context.remember(goal.project_id, input.actor_id, "submit_goal_event_closure", input.idempotency_key, hash, outcome, event.received_at);
         return { ...outcome, replayed: false };
       }
@@ -386,7 +384,7 @@ export class GoalEventStateEffects {
         completion_applied: applied,
         unmet_reasons: unmet,
         expected_config_version: expectedConfig,
-        expected_agreement_version: agreementVersion,
+        expected_agreement_version: expectedAgreement,
         config_version: configVersion,
         agreement_version: agreementVersion,
       });
@@ -400,7 +398,7 @@ export class GoalEventStateEffects {
         reason,
         completionApplied: applied,
         expectedConfigVersion: expectedConfig,
-        expectedAgreementVersion: agreementVersion,
+        expectedAgreementVersion: expectedAgreement,
         configVersion,
         agreementVersion,
         unmetReasons: unmet,
@@ -412,7 +410,7 @@ export class GoalEventStateEffects {
         this.context.repository.clearActiveGoalIfMatches(goal.goal_id, event.received_at);
         syncClosedState(this.records, goal, "completed", event.received_at);
       }
-      const outcome = this.closureOutcome(goal, event.event_id, event.journal_seq);
+      const outcome = { ...this.closureOutcome(goal, event.event_id, event.journal_seq), previous_work_status: status };
       this.context.remember(goal.project_id, input.actor_id, "submit_goal_event_closure", input.idempotency_key, hash, outcome, event.received_at);
       return { ...outcome, replayed: false };
     });

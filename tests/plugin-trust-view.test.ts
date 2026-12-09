@@ -268,6 +268,9 @@ test("P1-08 & #449: home_library is retired, personal-space scope warning and su
   assert.equal((PLUGIN_RETAINED_KINDS as readonly string[]).includes("home_library"), false, "home_library removed from PLUGIN_RETAINED_KINDS");
   assert.equal("home_library" in PLUGIN_RETAINED_ICONS, false, "home_library removed from PLUGIN_RETAINED_ICONS");
   assert.equal("home_library" in PLUGIN_RETAINED_WORDS, false, "home_library removed from PLUGIN_RETAINED_WORDS");
+  assert.equal((PLUGIN_RETAINED_KINDS as readonly string[]).includes("installation_binding"), false, "installation_binding removed from PLUGIN_RETAINED_KINDS (SLIM-03)");
+  assert.equal("installation_binding" in PLUGIN_RETAINED_ICONS, false, "installation_binding removed from PLUGIN_RETAINED_ICONS");
+  assert.equal("installation_binding" in PLUGIN_RETAINED_WORDS, false, "installation_binding removed from PLUGIN_RETAINED_WORDS");
 
   const say = (key: string, values?: Record<string, string | number>) =>
     values ? `${key}(${Object.entries(values).map(([k, v]) => `${k}=${v}`).join(",")})` : key;
@@ -301,4 +304,12 @@ test("P1-08 & #449: home_library is retired, personal-space scope warning and su
   assert.ok(homeAndSupersedesHtml.includes("data-predecessor-notice"), "supersedes install shows predecessor read consent notice");
   assert.ok(homeAndSupersedesHtml.includes("Old Notes"));
   assert.ok(homeAndSupersedesHtml.includes("data-inherit-predecessor-grants"), "opt-in predecessor grant inheritance checkbox rendered");
+});
+
+test("permissionWords maps common platform permissions to dedicated plain-language keys", () => {
+  for (const perm of ["artifact:read", "artifact:write", "ui:register", "workspace:read", "workspace:write", "memory:read"]) {
+    const words = permissionWords(PERMISSION_WORDS, perm);
+    assert.notEqual(words.name, PERMISSION_WORDS.platform.name, `${perm} should have a dedicated plain-language key`);
+    assert.notEqual(words.name, PERMISSION_WORDS.own.name, `${perm} should not fall back to plugin-own key`);
+  }
 });

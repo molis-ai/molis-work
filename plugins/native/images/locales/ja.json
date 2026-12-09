@@ -19,7 +19,7 @@
     "images.background.generating": "{model} で生成中",
     "images.background.open": "画像を開く",
     "images.background.stop-summary": "このパソコンでの待機を停止します（提供元では生成や課金が続く場合があります）",
-    "images.capability-library.images-jobs-start-v1.title": "画像を生成",
+    "images.capability-library.images-jobs-start.title": "画像を生成",
     "images.compose.before-action": "生成前の確認",
     "images.compose.cost": "画像を生成すると選択したサービスを呼び出します。利用量に応じて提供元から課金される場合があります。",
     "images.compose.example": "例：早朝の机、コーヒーと開いた本、左側から差し込む朝日、フィルム写真風、温かみのある色調。",

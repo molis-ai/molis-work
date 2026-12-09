@@ -8,8 +8,6 @@ import { forgetConnectorPluginBindings, hasConnectorPluginBindings, hasConnector
 import { resolvePrologueInference } from "./prologue-inference-host.js";
 import { imageBaseUrl, imageConnectionSnapshot, imageConnectionViews, imagePortErrors } from "./plugin-image-connections.js";
 
-const IMAGE_TIMEOUT_MS = 180_000;
-
 /**
  * The namespace a plugin's image slots are bound under in `connectors.db` (scope `home`): derived by the Host from the plugin's UUID, never
  * from anything the plugin declares, so no plugin can bind under, read or use another plugin's image connections (RAC-2631).
@@ -108,8 +106,8 @@ async function generate(home: string, namespace: string, request: PluginImageGen
     if (!state.available || state.authorization_id !== snapshot.authorization_id) throw imagePortErrors.image_connection_changed("本次生成使用的账号已断开或停用");
   };
   const run = async (signal: AbortSignal) => {
-    const lifetime = createExecutionLifetime({ signal, timeout: { milliseconds: IMAGE_TIMEOUT_MS, reason: imagePortErrors.image_timeout(`等待厂商响应已超过 ${IMAGE_TIMEOUT_MS / 1000} 秒。厂商可能仍在生成或计费，请检查用量后再手动重试。`) },
-      monitor: { intervalMs: 200, check: current } });
+    // Decision 88 / Ruling 28 D8: no platform wall-clock timeout — image generation waits until cancelled, revoked, or completed.
+    const lifetime = createExecutionLifetime({ signal, monitor: { intervalMs: 200, check: current } });
     const beforeDispatch = async () => { lifetime.assertActive(); await dispatch.beforeEffect(); lifetime.assertActive(); current(); };
     try {
       const pending = (async () => {
@@ -120,7 +118,7 @@ async function generate(home: string, namespace: string, request: PluginImageGen
           : `${target.base_url}/models/${encodeURIComponent(request.model)}:generateContent`;
         return inference.generateImages({ protocol: request.protocol, endpoint, model: request.model, prompt: request.prompt,
           ...(request.size ? { size: request.size } : {}), ...(request.aspect_ratio ? { aspect_ratio: request.aspect_ratio } : {}),
-          signal: lifetime.signal, beforeDispatch, timeout_ms: IMAGE_TIMEOUT_MS, credential_ref: `image-generation:${target.slot_id}`,
+          signal: lifetime.signal, beforeDispatch, credential_ref: `image-generation:${target.slot_id}`,
           resolveCredential: () => { lifetime.assertActive(); current(); return withConnectorConnections(home, store => store.resolveToken(connectionId, "model-api")); } });
       })();
       const result = await lifetime.wait(pending);

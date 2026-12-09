@@ -46,17 +46,6 @@ export function pluginHeldElsewhere(home: string, pluginId: string, self: Instal
 }
 
 /**
- * The identities (`install_id`) installed anywhere in the Home right now: an installation whose state is not `uninstalled`, in the Home's
- * plugin store or any project's, leaving out `without` (the exact installation asking, whose own record may not be settled yet). A record
- * kept only for its private data does not count: what the person authorized goes with the uninstall, and a reinstall asks again (S-57
- * extension §5.1). `null` when the Home cannot be read all the way through (logged): the caller then keeps what it would have deleted.
- */
-export function installedIdentities(home: string, without?: InstallRef): Set<string> | null {
-  const holders = readHolders(home, without?.install_id ?? null);
-  return holders && installedIn(holders, without);
-}
-
-/**
  * One read of what every installation in the Home holds, for a step that decides several things on it (an uninstall, a reinstall's clean-up):
  * every decision gets the same answer, so one that kept something because the Home could not be read is not taken back by a later read in the
  * same step (B27-UN-02). null: the Home could not be read all the way through, logged once (`installation_holders_unreadable`); every
@@ -83,8 +72,8 @@ export const sameInstallScope = (a: InstallScope, b: InstallScope): boolean => a
 
 /**
  * Every installation that holds a claim anywhere in the Home, with the scope it lives in: the Home's one install table (every partition's
- * installations, batch 109-3), or the standalone table of a homeless library a caller passes as `current`, read as they are on disk. This is where a plugin's names are kept one owner for
- * (S-82) and where the last holder of a plugin's rules is told, so what cannot be read is not guessed at: it throws, and the caller
+ * installations, batch 109-3), or the standalone table of a homeless library a caller passes as `current`, read as they are on disk. This is where
+ * the last holder of a plugin's rules and bindings is told, so what cannot be read is not guessed at: it throws, and the caller
  * refuses (or counts the plugin as held). `current` is the database of the installation scope asking, read as it is open.
  * The selection limits which libraries are opened. The optional filter runs before any release Manifest is read.
  */

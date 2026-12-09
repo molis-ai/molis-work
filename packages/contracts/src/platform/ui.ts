@@ -111,7 +111,6 @@ export interface UiPageView<Element = unknown> {
   readDocument(query?: { object?: { id: string; surface: string }; input?: Readonly<Record<string, string>>; signal?: AbortSignal }): Promise<string>;
   /** Replace the current own-action cleanup; null cancels it. The Host runs it before revoking this page. */
   onClosing(action: { reference: ActionReference; input: unknown } | null): void;
-  refreshShell(): void;
   /** The shell displays another current-project object inside this slot; its DOM and authority stay outside this page. */
   embed(element: Element, target: { surface: string; itemId: string; title?: string }): { ready: Promise<void>; dispose(): void };
   /** Reserve this contribution's declared position. The trusted shell reads and draws the objects outside the plugin page. */
@@ -500,15 +499,6 @@ export interface UiContributionDescriptor extends UiContributionDeclaration {
 /** Whether a declaration names an owner of its own, which a plugin is never allowed to (the platform fills `plugin_id`). Every registration refuses it. */
 export function declaresOwner(declaration: object): boolean {
   return "plugin_id" in declaration;
-}
-
-/**
- * What the platform adds to the model of a view that opens slots (`UiContributionDescriptor.slots`): for each slot id, the markup the
- * running plugins it embeds (`manifest.ui.embedded_plugins`) drew in it through a surface that targets that slot, in the order the
- * Manifest lists them. A slot nothing fills is absent; an embedded plugin that is not running adds nothing.
- */
-export interface UiNestedContentModel {
-  readonly nested?: Readonly<Record<string, string>>;
 }
 
 export interface UiRenderRequest<TModel = unknown> {

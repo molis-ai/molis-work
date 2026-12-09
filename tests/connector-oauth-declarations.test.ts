@@ -53,7 +53,7 @@ function serviceProfile(serviceId: string) {
 
 function manifest(serviceId: string, oauth: unknown): PluginManifest {
   return {
-    plugin_uuid: "05a35333-0dde-4b4f-8e55-2bc3b8993816", version: "1.0.0", name: "oauth-fixture", kind: "integration",
+    plugin_uuid: "05a35333-0dde-4b4f-8e55-2bc3b8993816", name: "oauth-fixture", kind: "integration",
     publisher: { publisher_id: "io.example" },
     entrypoints: [{ deployment: "local", entrypoint: "./dist/index.js" }],
     permissions: [], capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] },

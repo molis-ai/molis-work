@@ -106,14 +106,13 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
     return body as ProjectApprovalRulePage;
   };
   await assert.rejects(env.web.get(settings()), { code: "actions.forbidden" });
-  const emptyRules = await readRules();
-  const edit = { kind: "set", scope: { kind: "project_default" }, expected_revision: emptyRules.revision,
-    requires_person: true, reason: "Review project writes" };
-  await assert.rejects(env.web.post(settings(other.project_id), edit), { code: "actions.conflict" });
+  const edit = { kind: "set", scope: { kind: "project_default" }, requires_person: true, reason: "Review project writes" };
   // An `actor_id` in the body is dropped before the action reads it (batch 113 W1-b): the entry stamps who acted.
   const revisedRules = await env.web.post<ProjectApprovalRulePage>(settings(), { ...edit, actor_id: "forged-rule-author" });
   assert.equal(revisedRules.rules[0]?.created_by, LOCAL_PERSON_ACTOR_ID);
-  await assert.rejects(env.web.post(settings(), edit), { code: "actions.conflict" });
+  // SUP-07 / D6: repeated local rule saves succeed LWW without CAS conflict, and projects remain isolated.
+  const repeatedRules = await env.web.post<ProjectApprovalRulePage>(settings(), edit);
+  assert.equal(repeatedRules.project_default_requires_person, true);
   assert.deepEqual((await readRules(other.project_id)).rules, []);
   const lookup = (request_id: string): TrustedReviewLookup => ({ action, request_id });
   const read = (id: string) => env.web.post<ReviewRequest>(prefix() + "/request", lookup(id));
@@ -135,10 +134,16 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
   ]) {
     fixture.present(offer => ({ ...offer, request: { ...offer.request, requirements: [{
       id: "evidence-scope", version: "1", target: webReview.target, statement: "Review checked note", requires_person: true,
-      evidence: [{ target: { ...webReview.target, owner: otherOwner }, tier: "machine_checked" }],
+      evidence: [{ kind: "check", target: { ...webReview.target, owner: otherOwner }, reported_by: "agent:test", method: "checked note", verdict: "supports", gap: null }],
     }] } }));
     await assert.rejects(read("web"), { code: "actions.input_invalid" });
   }
+  // P1-31: retired tier-based ReviewEvidence payloads are rejected.
+  fixture.present(offer => ({ ...offer, request: { ...offer.request, requirements: [{
+    id: "evidence-legacy-tier", version: "1", target: webReview.target, statement: "Review checked note", requires_person: true,
+    evidence: [{ target: webReview.target, tier: "machine_checked" } as never],
+  }] } }));
+  await assert.rejects(read("web"), { code: "actions.input_invalid" });
   fixture.present();
   assert.deepEqual(await read("web"), webReview);
   assert.deepEqual((await mcp<ReviewRequest>("molis_work_v1_review_request", lookup("web"))).reference, webReview.reference);
@@ -215,7 +220,7 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
   assert.ok(sources.some(row => row.id === web.record.decision_id && row.person === LOCAL_PERSON_ACTOR_ID && row.title === "Web note"));
   assert.ok(sources.some(row => row.id === mcpRecord.decision_id && row.person === LOCAL_PERSON_ACTOR_ID && row.title === "MCP note"));
   const beforeRuleChange = await read("stale");
-  await env.web.post(settings(), { ...edit, expected_revision: revisedRules.revision, requires_person: false, reason: "Policy updated" });
+  await env.web.post(settings(), { ...edit, requires_person: false, reason: "Policy updated" });
   await assert.rejects(env.web.post(prefix() + "/decide", { reference: beforeRuleChange.reference, choice_id: "accept", request_key: "old-rule" }),
     { code: "actions.conflict" });
   const stale = await read("stale");
@@ -238,7 +243,7 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
     const owner = { kind: "plugin", plugin_id: fixture.pluginId } as const;
     for (let index = 0; index < 51; index++) db.transaction(() => rule.commit({
       kind: "set", scope: { kind: "object", owner, subject: { kind: "note", id: String(index) } },
-      expected_revision: rule.read(false).revision, requires_person: true, reason: "Original rule",
+      requires_person: true, reason: "Original rule",
     }, LOCAL_PERSON_ACTOR_ID, new Date().toISOString(), () => undefined)).immediate();
     db.prepare("UPDATE project_approval_rules SET rule_order=? WHERE id=(SELECT id FROM project_approval_rules WHERE project_id=? ORDER BY rule_order DESC LIMIT 1)")
       .run(Number.MAX_SAFE_INTEGER, pid);
@@ -254,18 +259,18 @@ test("APR-17/18 S-17 the real Web and management MCP reach one original review i
   const following = await readRules(pid, next);
   assert.equal(following.revision, firstPage.revision);
   assert.equal(following.next_cursor, null);
-  assert.equal(following.rules.length, 3);
+  assert.equal(following.rules.length, 4);
   assert.equal(following.rules.some(row => firstPage.rules.some(prior => prior.id === row.id)), false);
   const earlier = following.rules.find(row => row.state === "active" && row.scope.kind === "object");
   assert.ok(earlier);
-  await env.web.post(settings(), { kind: "withdraw", id: earlier.id, expected_revision: following.revision, reason: "Original rule no longer applies" });
+  await env.web.post(settings(), { kind: "withdraw", id: earlier.id, reason: "Original rule no longer applies" });
   const updated = await readRules(pid, next);
   assert.notEqual(updated.revision, following.revision);
   assert.equal(updated.rules.find(row => row.id === earlier.id)?.state, "withdrawn");
-  await assert.rejects(env.web.post(settings(), { ...edit, expected_revision: updated.revision }), { code: "actions.conflict" });
+  await assert.rejects(env.web.post(settings(), edit), { code: "actions.conflict" });
   assert.deepEqual(await readRules(pid, next), updated, "running out of available rule orders does not modify any existing rule");
-  await assert.rejects(env.web.post(settings(), { kind: "withdraw", id: earlier.id, expected_revision: following.revision,
-    reason: "Stale page" }), { code: "actions.conflict" });
+  await assert.rejects(env.web.post(settings(), { kind: "withdraw", id: earlier.id,
+    reason: "Already withdrawn" }), { code: "actions.missing" });
 });
 
 const option = { id: "accept", label: { literal: "Accept" }, availability: { available: true }, accepts: [], returns: [] };

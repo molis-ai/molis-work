@@ -86,14 +86,16 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     // Coding's own Skills are offered as exact references to this installation (specs/capability-pack §2.2, 9-4).
     const ownSkill=(await request(a+'/state')).body.skills.find((item:{ref:{skill_id:string}})=>item.ref.skill_id==='coding-review-change').ref;
     assert.equal((await request(a+'/sessions/'+session,'PATCH',{draft,question_drafts,expected_input_revision:0,configuration,mcp_sources:[{server:'docs-service',configuration_version:3}],mcp_tools:[{server:'retained-server',tool:'retained-tool',version:'schema-1',configuration_version:2}],skills:[ownSkill]})).status,200);
-    for (const premise of [{}, {expected_input_revision:0}]) {
-      const stale = await request(a+'/sessions/'+session,'PATCH',{...premise,draft:'outdated input',configuration:{...configuration,provider_id:'must-not-save'},title:'must-not-rename'});
-      assert.equal(stale.status,409); assert.equal(stale.body.code,'coding.inputs_changed');
-    }
+    // D6 / S-117: local draft saves without expected_input_revision or with a stale revision succeed LWW and return previous_inputs for undo.
+    const overwritten = await request(a+'/sessions/'+session,'PATCH',{expected_input_revision:0,draft:'later tab input'});
+    assert.equal(overwritten.status,200); assert.equal(overwritten.body.input_revision,2);
+    assert.deepEqual(overwritten.body.previous_inputs,{draft,question_drafts,revision:1});
+    const restored = await request(a+'/sessions/'+session,'PATCH',{draft:overwritten.body.previous_inputs.draft,question_drafts:overwritten.body.previous_inputs.question_drafts});
+    assert.equal(restored.status,200); assert.equal(restored.body.input_revision,3);
     const unchanged=await request(a+'/sessions/'+session);
     assert.equal(unchanged.body.draft,draft);assert.equal(unchanged.body.session.title,'待检查的任务');assert.deepEqual(unchanged.body.configuration,configuration);
-    const noOp=await request(a+'/sessions/'+session,'PATCH',{draft,question_drafts,expected_input_revision:1});
-    assert.equal(noOp.status,200);assert.equal(noOp.body.input_revision,1,'unchanged saves do not create synchronization edits');
+    const noOp=await request(a+'/sessions/'+session,'PATCH',{draft,question_drafts,expected_input_revision:3});
+    assert.equal(noOp.status,200);assert.equal(noOp.body.input_revision,3,'unchanged saves do not create synchronization edits');
     assert.equal((await request(b+'/sessions/'+session)).status,404);
     assert.equal((await request(b+'/sessions/'+session+'/recovery')).status,404);
     assert.equal((await request(b+'/sessions/'+session+'/runs/other/recover','POST',{expected_version:1})).status,404);
@@ -142,7 +144,7 @@ test("Coding formal routes preserve drafts and isolate projects across server re
     const reopened=await request(a+'/sessions/'+session);
     assert.equal(reopened.status,200);assert.equal(reopened.body.draft,draft);assert.deepEqual(reopened.body.runs,[]);
     assert.deepEqual(reopened.body.question_drafts,question_drafts);
-    assert.equal(reopened.body.input_revision,1);
+    assert.equal(reopened.body.input_revision,3);
     assert.deepEqual(reopened.body.configuration,configuration);
     assert.deepEqual(reopened.body.mcp_sources,[{server:"docs-service",configuration_version:3}]);
     assert.deepEqual(reopened.body.mcp_tools,[{server:"retained-server",tool:"retained-tool",version:"schema-1",configuration_version:2}]);

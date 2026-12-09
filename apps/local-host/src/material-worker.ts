@@ -6,8 +6,8 @@ type MaterialWorker = "material-pdf-worker.js" | "material-documents-worker.js" 
 export async function runMaterialWorker<T>(module: MaterialWorker, data: unknown,
   options: { signal?: AbortSignal; timeoutMs?: number }, subject: string): Promise<T> {
   options.signal?.throwIfAborted();
-  const timeoutMs = options.timeoutMs ?? 120_000;
-  if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 30 * 60_000) throw materialErrors.invalid_limits("提取超时设置无效");
+  const timeoutMs = options.timeoutMs;
+  if (timeoutMs !== undefined && (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0)) throw materialErrors.invalid_limits("提取超时设置无效");
   const worker = new Worker(new URL(`./${module}`, import.meta.resolve("@molis-ai/molis-work-app-local-host")),
     { workerData: data, resourceLimits: { maxOldGenerationSizeMb: 256 } });
   let timer: ReturnType<typeof setTimeout> | undefined, abort: (() => void) | undefined;
@@ -25,7 +25,7 @@ export async function runMaterialWorker<T>(module: MaterialWorker, data: unknown
       });
       worker.once("exit", () => reject(materialErrors.extraction_failed(`${subject}提取进程已退出`)));
       options.signal?.addEventListener("abort", abort, { once: true });
-      timer = setTimeout(() => reject(materialErrors.timeout(`${subject}提取超时`)), timeoutMs);
+      if (timeoutMs !== undefined) timer = setTimeout(() => reject(materialErrors.timeout(`${subject}提取超时`)), timeoutMs);
       if (options.signal?.aborted) abort();
     });
   } finally {

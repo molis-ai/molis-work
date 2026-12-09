@@ -10,6 +10,7 @@ import { isTerminalEventType, type TerminalRunState, type ExactRef, type PackToo
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { permissionScopeKey, subjectKeyOf, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { isTerminalAgentPhase, agentTextMaterialContent, type AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import { projectPeerNotice } from "./prologue-peer-notices.js";
@@ -317,7 +318,10 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
     const parentWork = children.work;
     state.activeRuns.set(observed.run.ref.id, { live: () => ["prepared", "running"].includes(observed.run.state), policy: observed.policy,
       ...(parentWork ? { work: parentWork, workSelection: parentWork.permission.mode !== "original" } : {}),
-      assertAuthority: () => { requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成"); },
+      assertAuthority: () => {
+        if (input.revocationSignal?.aborted) throw agentErrors.review_not_permitted("原轮次授权已撤回");
+        requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
+      },
       steer: async text => { await observed.control.steer({ text, source: "app" }); } });
     let endedDone = false;
     let unsubEnded: (() => void) | undefined;
@@ -567,7 +571,8 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
   deps.options.reviewQueue?.releaseRun(started.run.ref.id);
   state.childAdmissions.delete(started.run.ref.id);
   if (stepBoard) deps.stepBoards.unfollow(started.run.ref.id);
-  deps.workGraphs.ended(started.run.ref, type);
+  // Only report step completion / wake parent work when the caller is still authorized (`C-09`, `ai-05`).
+  if (authorized) deps.workGraphs.ended(started.run.ref, type, at.assertCallerCurrent);
   if (state.liveSessions.get(session.ref.id) === started.run.ref.id) {
     state.liveSessions.delete(session.ref.id);
     // Whoever queued behind this conversation waits on its project cell, which goes once nothing else is in hand. A round
@@ -593,6 +598,8 @@ interface RoundLifecycle {
   readonly extensions?: { close(): Promise<void> };
   readonly codeIntelligence?: { close(): Promise<void> };
   readonly work?: PrologueWorkDelegation;
+  readonly assertCallerCurrent?: () => void;
+  readonly onSettled?: () => void;
 }
 
 /** Single internal lifecycle observer for one round: repair-limit stop, command receipts, and idempotent terminal cleanup. */
@@ -625,6 +632,7 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
     void at.extensions?.close().catch(() => undefined);
     void at.codeIntelligence?.close().catch(() => undefined);
     at.work?.release();
+    at.onSettled?.();
     void deps.roundResources.expire(outputs).catch(() => undefined);
     roundEnded(deps, at, type);
   };
@@ -740,11 +748,35 @@ export async function startPrologueRun(deps: RunDeps, input: PrologueStartInput)
   finally { restore?.(); }
 }
 
+/** Subscribes a live run to plugin-level non-delegation revocations in `UnifiedPermissionService` (`C-09`, `ai-05`). */
+function pluginRevocationSignal(
+  permissions: UnifiedPermissionService | undefined,
+  owner: Pick<SessionIndex["owner"], "plugin_id" | "project_id">,
+  done: AbortSignal,
+): AbortSignal | undefined {
+  if (!permissions || !owner.plugin_id) return undefined;
+  const controller = new AbortController();
+  const homeScope = permissionScopeKey({ kind: "home" });
+  const subjectKey = subjectKeyOf({ kind: "plugin", pluginUuid: owner.plugin_id });
+  const partitionScope = owner.project_id ? permissionScopeKey({ kind: "partition", partitionId: owner.project_id }) : undefined;
+  const unsubscribe = permissions.onRevoked(event => {
+    if (event.capability.startsWith("delegation:")) return;
+    if (event.subjectKey !== subjectKey) return;
+    if (event.scopeKey !== homeScope && event.scopeKey !== partitionScope) return;
+    unsubscribe();
+    controller.abort(agentErrors.review_not_permitted("插件授权已撤回"));
+  });
+  done.addEventListener("abort", () => unsubscribe(), { once: true });
+  return controller.signal;
+}
+
 async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, mode: Mode, work?: PrologueWorkDelegation): ReturnType<PrologueRuntimePort["startAgentRun"]> {
   const { runtime, state } = deps;
   const ref = state.sessions.get(input.session_id);
   const stopping: { current: Promise<void> | undefined } = { current: undefined };
+  const runDone = new AbortController();
   let aborted = false;
+  let revoked = false;
   let accepted: Started | undefined;
   let lifecycle: ReturnType<typeof watchRoundLifecycle> | undefined;
   let actionController: AbortController | undefined;
@@ -754,6 +786,24 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
   let surface: SurfaceAttachment | undefined;
   let unsubMcp: (() => void) | undefined;
   const onAborted = () => { aborted = true; };
+  const onRevocation = () => {
+    if (revoked) return;
+    revoked = true;
+    onAborted();
+    actionController?.abort();
+    if (accepted) void stopSdkRun(accepted.run).catch(() => undefined);
+  };
+  const revocationSignals = [input.revocationSignal, pluginRevocationSignal(deps.options.permissions, index.owner, runDone.signal)]
+    .filter((signal): signal is AbortSignal => Boolean(signal));
+  const combinedRevocation = revocationSignals.length > 1 ? AbortSignal.any(revocationSignals) : revocationSignals[0];
+  if (combinedRevocation) {
+    if (combinedRevocation.aborted) onRevocation();
+    else combinedRevocation.addEventListener("abort", onRevocation, { once: true, signal: runDone.signal });
+  }
+  const assertCallerCurrent = () => {
+    if (revoked) throw agentErrors.review_not_permitted("原轮次授权已撤回");
+    requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
+  };
   const appliedPolicies = new Map<string, () => void>();
   const exactPermissions = new Map<string, { ref: ExactRef<"effect">; control: ReviewDecisionControl }>();
   const activeExact = () => {
@@ -869,8 +919,10 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       throw error;
     });
     accepted = started;
+    if (revoked) throw agentErrors.review_not_permitted("原轮次授权已撤回");
     work?.accept(started.run);
-    lifecycle = watchRoundLifecycle(deps, input, { started, session, projectDirectory: materials.projectDirectory, attemptIndex, actionController, surface, stepBoard: materials.stepBoard, onAborted, actionReviews, work, extensions });
+    lifecycle = watchRoundLifecycle(deps, input, { started, session, projectDirectory: materials.projectDirectory, attemptIndex, actionController, surface, stepBoard: materials.stepBoard, onAborted, actionReviews, work, extensions,
+      assertCallerCurrent, onSettled: () => runDone.abort() });
     if (mcp) {
       let mcpDone = false;
       unsubMcp = started.run.subscribe(event => {
@@ -909,6 +961,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}),
       ...(desktopTargets.length ? { desktop_targets: desktopTargets } : {}), ...(instructions ? { instructions } : {}), ...(code_intelligence ? { code_intelligence } : {}) };
   } catch (error) {
+    runDone.abort();
     onAborted();
     actionController?.abort();
     const failures: unknown[] = [error];

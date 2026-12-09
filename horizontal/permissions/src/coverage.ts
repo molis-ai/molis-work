@@ -36,14 +36,37 @@ function reference(value: unknown, projectId: string): ReviewDecisionReference {
   return { decision_id: value.decision_id, reference: { owner: { ...base, kind: owner.kind }, id, version } };
 }
 
+function commandReceipts(values: unknown): readonly { readonly run_id: string; readonly call_id: string }[] {
+  if (!Array.isArray(values) || values.length === 0) throw invalid();
+  return values.map((entry: unknown) => {
+    if (!isRecord(entry) || !key(entry.run_id) || !key(entry.call_id)) throw invalid();
+    return { run_id: entry.run_id, call_id: entry.call_id };
+  });
+}
+
 function reviewEvidence(values: unknown, owner: Owner): ReviewEvidence[] {
   if (!Array.isArray(values) || values.length > 32) throw invalid();
   return values.map((value: unknown) => {
     if (!isRecord(value)) throw invalid();
     const target = reviewTarget(value.target, owner);
-    if (value.tier === "self_reported" || value.tier === "machine_checked" || value.tier === "peer_reviewed") return { target, tier: value.tier };
-    if (value.tier !== "person_accepted") throw invalid();
-    return { target, tier: "person_accepted", decision: reference(value.decision, owner.project_id) };
+    if (value.kind === "check") {
+      if (!key(value.reported_by)
+        || typeof value.method !== "string" || !value.method.trim()
+        || (value.verdict !== "supports" && value.verdict !== "contradicts")
+        || (value.gap !== null && !key(value.gap))) throw invalid();
+      const receipts = value.command_receipts === undefined ? undefined : commandReceipts(value.command_receipts);
+      return {
+        kind: "check",
+        target,
+        reported_by: value.reported_by,
+        method: value.method,
+        verdict: value.verdict,
+        gap: value.gap,
+        ...(receipts ? { command_receipts: receipts } : {}),
+      };
+    }
+    if (value.kind !== "person_decision") throw invalid();
+    return { kind: "person_decision", target, decision: reference(value.decision, owner.project_id) };
   });
 }
 
@@ -58,7 +81,7 @@ function readRequirements(values: unknown, owner: Owner, read?: ReadDecision, ac
     if (!isRecord(value) || typeof value.statement !== "string" || !value.statement.trim() || value.statement.length > 2000
       || typeof value.requires_person !== "boolean") throw invalid();
     const row = requirement(value, owner);
-    for (const evidence of row.evidence) if (read && evidence.tier === "person_accepted") {
+    for (const evidence of row.evidence) if (read && evidence.kind === "person_decision") {
       const original = read(evidence.decision.decision_id);
       if (!original || (actorId !== undefined && original.actor_id !== actorId) || !same(original.reference, evidence.decision.reference) || !original.review.requirements.some(accepted =>
         accepted.disposition === "accepted" && accepted.id === row.id && accepted.version === row.version

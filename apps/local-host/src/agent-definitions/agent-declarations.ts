@@ -1,5 +1,5 @@
 import type { AgentDefinitionRegistration } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { applySqliteBaseline, openHomeBlockDatabase, type HomeStoreDeclaration, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
+import { applySqliteBaseline, openHomeBlockDatabase, type HomeTables, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 
 const AGENT_DECLARATIONS_STORE = "home";
 type DatabaseSync = ReturnType<typeof openHomeBlockDatabase>;
@@ -20,8 +20,6 @@ export const AGENT_DECLARATIONS_HOME_TABLES: HomeTables = {
   owner: "apps/local-host",
   schema: AGENT_DECLARATIONS_SCHEMA,
 };
-
-export const AGENT_DECLARATIONS_HOME_STORE: HomeStoreDeclaration = { path: AGENT_DECLARATIONS_STORE, library: { baseline: AGENT_DECLARATIONS_BASELINE } };
 
 function normalizeBodyByLocale(bodyByLocale?: Readonly<Record<string, string>>): Record<string, string> | undefined {
   if (!bodyByLocale) {

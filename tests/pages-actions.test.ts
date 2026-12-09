@@ -8,6 +8,7 @@ import type { HostCompleteText } from "@molis-ai/molis-work-app-local-host";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { openPagesStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { openTestHome, type TestHome, type TestProject } from "./fixtures/test-home.js";
+import { simulatedPrincipal } from "./fixtures/principals.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
 /** A project the Home's catalog holds: since the atomic pin (batch 06, N12) only such a project's library takes a Pages publication. */
@@ -107,17 +108,72 @@ test("pages.ai declares the candidate text, the command, the style and whether a
 });
 
 test("a new document can be taken back only while unchanged: create names its undo, discard refuses once it was edited", async () => {
-  assert.deepEqual(actions.create.action.undo, { capability_id: "pages.discard", input: { id: "document.id", expected_version: "created_version" } });
+  assert.deepEqual(actions.create.action.undo, { capability_id: "pages.discard", input: { id: "document.id", creation_token: "creation_token" } });
   assert.deepEqual(inspectActionDeclarations([actions.create, actions.discard], undefined), []);
-  assert.equal(actions.discard.action.effect, "local_write", "W1-d taking back an unchanged new document is an ordinary write (user ruling)");
+  assert.equal(actions.discard.action.effect, "local_write", "Decision 88 / Ruling 28 D1: taking back an unchanged new document with its one-time creation token is one-step local_write");
   await fixture(async ({ bound }) => {
-    const { document: kept } = await bound.invoke(actions.create, { title: "Draft", body: body("First draft") });
-    await bound.invoke(actions.discard, { id: kept.id, expected_version: kept.version });
-    assert.equal((await bound.invoke(actions.list, {})).items.some(doc => doc.id === kept.id), false, "taken back while unchanged");
-    const { document: edited } = await bound.invoke(actions.create, { title: "Plan", body: body("v1") });
-    await bound.invoke(actions.update, { id: edited.id, body: body("v2 by the person"), read_version: edited.version });
-    await assert.rejects(bound.invoke(actions.discard, { id: edited.id, expected_version: edited.version }), { code: "pages.conflict" });
-    assert.equal((await bound.invoke(actions.get, { id: edited.id })).document.version, edited.version + 1, "the edited document stays");
+    const created = await bound.invoke(actions.create, { title: "Draft", body: body("First draft") });
+    assert.equal(typeof created.creation_token, "string");
+    assert.ok(created.creation_token!.length >= 32, "creation token carries cryptographic entropy");
+    const readBack = await bound.invoke(actions.get, { id: created.document.id });
+    assert.equal("creation_token" in readBack.document, false, "reading a document never discloses its creation token");
+    assert.equal(JSON.stringify(readBack).includes(created.creation_token!), false, "pages.get output never leaks creation_token");
+    await bound.invoke(actions.discard, { id: created.document.id, creation_token: created.creation_token! });
+    assert.equal((await bound.invoke(actions.list, {})).items.some(doc => doc.id === created.document.id), false, "taken back while unchanged");
+    // Reusing a consumed token is refused with zero rows deleted.
+    await assert.rejects(bound.invoke(actions.discard, { id: created.document.id, creation_token: created.creation_token! }), { code: "pages.not_found" });
+    const edited = await bound.invoke(actions.create, { title: "Plan", body: body("v1") });
+    assert.ok(edited.creation_token && edited.creation_token !== created.creation_token, "each creation issues a distinct token");
+    await bound.invoke(actions.update, { id: edited.document.id, body: body("v2 by the person"), read_version: edited.document.version });
+    await assert.rejects(bound.invoke(actions.discard, { id: edited.document.id, creation_token: edited.creation_token! }), { code: "pages.conflict" });
+    assert.equal((await bound.invoke(actions.get, { id: edited.document.id })).document.version, edited.document.version + 1, "the edited document stays");
+  });
+});
+
+test("C-08 pages.discard refuses non-creators, cross-document tokens, and replayed tokens with zero rows deleted", async () => {
+  await fixture(async ({ bound, client, caller }) => {
+    const victim = await bound.invoke(actions.create, { title: "Important doc", body: body("Long written content") });
+    const decoy = await bound.invoke(actions.create, { title: "Decoy", body: body("Other page") });
+    assert.ok(victim.creation_token && decoy.creation_token);
+
+    // An agent, workflow, or MCP caller that only reads the document's id and version cannot discard it.
+    const attackers: readonly ActionCallContext[] = [
+      { ...caller, actor_id: "assistant", audience: "agent", principal: simulatedPrincipal("agent", "assistant") },
+      { ...caller, actor_id: "mcp-ext", audience: "mcp", principal: simulatedPrincipal("mcp", "mcp-ext") },
+      { ...caller, actor_id: "wf-1", audience: "workflow", principal: simulatedPrincipal("workflow", "wf-1") },
+    ];
+    for (const attacker of attackers) {
+      // Legacy payload with matching expected_version but no creation_token is rejected before reaching the store.
+      await assert.rejects(
+        client.invoke(attacker, actions.discard, { id: victim.document.id, expected_version: victim.document.version } as never),
+        { code: "actions.input_invalid" },
+      );
+      // Forged/guessed creation_token paired with matching expected_version is refused with 0 rows deleted.
+      await assert.rejects(
+        client.invoke(attacker, actions.discard, { id: victim.document.id, creation_token: "forged-token", expected_version: victim.document.version } as never),
+        { code: "pages.not_found" },
+      );
+      // A valid creation_token issued for another document cannot discard the victim document.
+      await assert.rejects(
+        client.invoke(attacker, actions.discard, { id: victim.document.id, creation_token: decoy.creation_token! }),
+        { code: "pages.not_found" },
+      );
+    }
+
+    // Even the owner presenting a wrong/cross-document/blank token cannot delete the victim or decoy.
+    await assert.rejects(bound.invoke(actions.discard, { id: victim.document.id, creation_token: decoy.creation_token! }), { code: "pages.not_found" });
+    await assert.rejects(bound.invoke(actions.discard, { id: victim.document.id, creation_token: victim.document.id }), { code: "pages.not_found" });
+    await assert.rejects(bound.invoke(actions.discard, { id: victim.document.id, creation_token: "   " }), { code: "actions.input_invalid" });
+    assert.deepEqual((await bound.invoke(actions.list, {})).items.map(doc => doc.id).sort(), [decoy.document.id, victim.document.id].sort(), "0 rows deleted on every refused discard");
+
+    // Deleting a page via pages.delete also invalidates its creation token.
+    await bound.invoke(actions.delete, { id: decoy.document.id });
+    await assert.rejects(bound.invoke(actions.discard, { id: decoy.document.id, creation_token: decoy.creation_token! }), { code: "pages.not_found" });
+
+    // Only the holder of the victim's own creation token can discard it once, while unchanged.
+    await bound.invoke(actions.discard, { id: victim.document.id, creation_token: victim.creation_token! });
+    assert.deepEqual((await bound.invoke(actions.list, {})).items, []);
+    await assert.rejects(bound.invoke(actions.discard, { id: victim.document.id, creation_token: victim.creation_token! }), { code: "pages.not_found" });
   });
 });
 
@@ -266,16 +322,20 @@ test("W4-2-06: pages.create with a request id makes the document once; other con
     const first = await bound.invoke(actions.create, offer!.input as never);
     const again = await bound.invoke(actions.create, offer!.input as never);
     assert.equal(again.document.id, first.document.id, "the same request is the same document");
-    // Only the call that made the document can take it back: the undo reads `created_version`, which a retry does not carry.
-    assert.deepEqual([first.created_version, again.created_version], [1, undefined]);
+    // Only the call that made the document can take it back: the undo reads `creation_token`, which a retry does not carry.
+    assert.equal(typeof first.creation_token, "string");
+    assert.ok(first.creation_token!.length >= 32);
+    assert.equal(again.creation_token, undefined);
     assert.equal((await bound.invoke(actions.list, {})).items.length, 1);
     assert.equal(first.document.title, "接口先不改，只加一层适配。");
     const [other] = (await bound.invoke(actions.intakeOffers, selection({}, "req-other"))).offers;
     assert.notEqual((await bound.invoke(actions.create, other!.input as never)).document.id, first.document.id);
     assert.equal((await bound.invoke(actions.list, {})).items.length, 2);
     await assert.rejects(bound.invoke(actions.create, { ...(offer!.input as object), markdown: "别的内容" } as never), { code: "pages.unavailable", message: /同一个请求的内容已改变，请重新发起/u });
-    // Without a request id, create behaves as it always did.
-    assert.equal((await bound.invoke(actions.create, { title: "无请求号" })).created_version, 1);
+    // Without a request id, create behaves as it always did and issues a one-time creation token.
+    const withoutId = await bound.invoke(actions.create, { title: "无请求号" });
+    assert.equal(typeof withoutId.creation_token, "string");
+    assert.ok(withoutId.creation_token!.length >= 32);
     assert.equal((await bound.invoke(actions.list, {})).items.length, 3);
     // A request whose document has been deleted since is not made again, and says so in create's own words.
     await bound.invoke(actions.delete, { id: first.document.id });

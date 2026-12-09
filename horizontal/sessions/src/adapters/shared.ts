@@ -98,7 +98,7 @@ export function normalizeIsoTimestamp(value: unknown, fallbackMs?: number): stri
 
 export function normalizeTitle(value: unknown): string | null {
   if (typeof value !== "string") return null;
-  const collapsed = value.replace(/\s+/gu, " ").trim();
+  const collapsed = redactSecrets(value).replace(/\s+/gu, " ").trim();
   if (!collapsed) return null;
   return cutCharacters(collapsed, 200);
 }

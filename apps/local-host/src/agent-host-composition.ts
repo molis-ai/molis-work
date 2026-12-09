@@ -363,6 +363,7 @@ async function startAuthority(
       caller?.assertActive();
       if (localHost.lifecycle && localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "能力所在运行环境已关闭");
     },
+    ...(caller?.signal ? { revocationSignal: caller.signal } : {}),
     ...(original ? { original_input: original } : {}),
     ...(caller && record ? { sessionInstallation: { generation: record.installation_generation } } : {}),
     // The pictures a round of this installation brings are its own attachments, read by the platform (audit §6).

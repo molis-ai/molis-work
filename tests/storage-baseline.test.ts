@@ -6,7 +6,7 @@ import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { DatabaseSync } from "node:sqlite";
 import type { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { describeSqliteSchema, ensureStorageSpace, isPathInsideRoot, openOverviewIndex, openTextSearchIndex, homeSqlitePath, openHomeSqliteDatabase, openBaselineHomeSqlite, heldHomeSqlite, onHeldHomeSqliteReleased, releaseHeldHomeSqlite, TEXT_SEARCH_STORE, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { describeSqliteSchema, ensureStorageSpace, isPathInsideRoot, openOverviewIndex, openTextSearchIndex, homeSqlitePath, openHomeSqliteDatabase, openBaselineHomeSqlite, heldHomeSqlite, onHeldHomeSqliteReleased, releaseHeldHomeSqlite, TEXT_SEARCH_STORE, withHeldHomeSqlite, type SqliteBaseline } from "@molis-ai/molis-work-storage";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
 
 test('binding a new Home store before first use does not masquerade as an old business schema', t => {
@@ -396,4 +396,36 @@ test("R-08 isPathInsideRoot canonicalizes symlinks and rejects sibling prefixes,
   assert.equal(isPathInsideRoot(root, join(root, "escape-dir", "nonexistent.txt")), false);
   assert.equal(isPathInsideRoot(root, `${root}/a\0b`), false);
   assert.equal(isPathInsideRoot("", root), false);
+});
+
+test("withHeldHomeSqlite nested SAVEPOINT transaction avoids SQLITE_BUSY and isolates inner rollback", t => {
+  const home = mkdtempSync(join(tmpdir(), "molis-storage-savepoint-"));
+  t.after(() => { releaseHeldHomeSqlite(home); rmSync(home, { recursive: true, force: true }); });
+  ensureStorageSpace(home);
+  const baseline: SqliteBaseline = {
+    version: 1,
+    schema: "CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY, val TEXT NOT NULL);",
+  };
+  const t0 = Date.now();
+  withHeldHomeSqlite(home, "nested-test", baseline, db => {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      db.prepare("INSERT INTO items (id, val) VALUES (?, ?)").run("outer", "kept");
+      withHeldHomeSqlite(home, "nested-test", baseline, innerDb => {
+        innerDb.prepare("INSERT INTO items (id, val) VALUES (?, ?)").run("inner-ok", "yes");
+      }, {});
+      assert.throws(() => withHeldHomeSqlite(home, "nested-test", baseline, innerDb => {
+        innerDb.prepare("INSERT INTO items (id, val) VALUES (?, ?)").run("inner-bad", "no");
+        throw new Error("inner fail");
+      }, {}), /inner fail/);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }, {});
+  assert.ok(Date.now() - t0 < 2_000, "nested SAVEPOINT completed immediately without 5s SQLITE_BUSY self-deadlock");
+  const rows = withHeldHomeSqlite(home, "nested-test", baseline, db =>
+    (db.prepare("SELECT id, val FROM items ORDER BY id").all() as Array<{ id: string; val: string }>).map(row => ({ id: row.id, val: row.val })), {});
+  assert.deepEqual(rows, [{ id: "inner-ok", val: "yes" }, { id: "outer", val: "kept" }]);
 });

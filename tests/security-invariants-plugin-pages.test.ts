@@ -352,10 +352,12 @@ test("SYS-15-U5 S-47 113 P 0b PW-6 Coding and Git previews use public reads; raw
       const result = await response.json(); assert.equal(result.view.phase, "waiting"); assert.match(result.html, /data-phase="waiting"/);
     }
     assert.equal((await f.request(prefix + "/api/plugins/b146d5da-fb05-4e3a-9e7a-1b1038f79ceb/state", {headers})).status, 403);
-    // SYS-15-U7: embedding declares only a presentation invalidation hint; ordinary routes retain their own authority.
-    assert.equal((await f.request(prefix + "/api/host/plugin-page-check", {method: "POST", headers, body: {refresh_activation: refresh.activation, refresh_source: "920e5488-c8d1-41dc-a336-5bcfd3581a69"}})).status, 200);
+    // SYS-15-U7 / C-10: each plugin runs in its own isolated frame without `embedded_plugins`;
+    // a page may check refresh only for its own plugin UUID, never another plugin's.
+    assert.equal((await f.request(prefix + "/api/host/plugin-page-check", {method: "POST", headers, body: {refresh_activation: refresh.activation, refresh_source: builtinPluginUuid(source)}})).status, 200);
     if (source === "coding") {
       assert.equal((await f.request(prefix + "/api/plugins/920e5488-c8d1-41dc-a336-5bcfd3581a69/state", {headers})).status, 403);
+      assert.equal((await f.request(prefix + "/api/host/plugin-page-check", {method: "POST", headers, body: {refresh_activation: refresh.activation, refresh_source: "920e5488-c8d1-41dc-a336-5bcfd3581a69"}})).status, 403);
       assert.equal((await f.request(prefix + "/api/host/plugin-page-check", {method: "POST", headers, body: {refresh_activation: refresh.activation, refresh_source: "94020ba8-1177-4976-a21a-f2ee58b702e2"}})).status, 403);
     }
     // Flip (113 P 0b PW-6): no Manifest list decides; the page plugin's read of Diff's compare in its own space is let through by the permission service.

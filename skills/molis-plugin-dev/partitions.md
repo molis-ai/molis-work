@@ -7,14 +7,14 @@ All stateful plugins (official built-in, Studio-authored, and externally install
 ## Partition Storage (`databases.partition`)
 
 - **Independent SQLite library per `(plugin_uuid, partition)`**: Declare `databases.partition` (`version`, `schema` using idempotent `CREATE TABLE IF NOT EXISTS`, `read_permission`, `write_permission`). The platform opens `<partition root>/libraries/<plugin_uuid>.db` lazily in **`WAL + synchronous=NORMAL`** on a pooled connection that closes cleanly when idle (`<home>/projects/personal/libraries/<plugin_uuid>.db` in Personal Space; `<home>/projects/<project_id>/libraries/<plugin_uuid>.db` in a project). Two plugins can never share a file. External code packages may also install into Personal Space (`<home>/projects/personal/`) with a clear "runs across all projects" install warning.
-- **Two-layer local folder model (action-as-grant)**: OS-granted folders stay readable; each project-linked folder has one switch (`read` vs `read_write`, stored in `UnifiedPermissionService` as `dir:write:<workspace_id>`, surviving re-clones and inode changes). Multiple projects may link the same folder; each project has one always-read-write default working directory (`outputs/<project_id>/`). Read linked folders via `projects.directories.get`; writes in read-only folders refuse with `projects.directory_read_only`.
+- **Two-layer local folder model (action-as-grant, `#38`)**: OS-granted folders stay readable; each project-linked folder has one switch (`read` vs `read_write`, stored in `UnifiedPermissionService` as `dir:write:<workspace_id>`, surviving re-clones and inode changes). Once a folder is set to `read_write`, AI file writes proceed without per-write confirmation (`dir:write:<workspace_id>` grants writes directly; cautious mode applies only to command execution, `#38`). Multiple projects may link the same folder; each project has one always-read-write default working directory (`outputs/<project_id>/`). Read linked folders via `projects.directories.get`; writes in read-only folders refuse with `projects.directory_read_only`.
 - **Strict partition isolation (`C-10`/`C-11`)**: Each instance sees only its own partition's `libraries/<plugin_uuid>.db` and `plugin-files/<plugin_uuid>/`. Path traversal (`..`), symlinks, or foreign partition reads are refused; never accept `partition_id` / `project_id` in action inputs.
 - **Project deletion**: Deleting a project deletes the partition's entire library cleanly; customize the confirmation line via `databases.partition.deletion` (`{ label, order }`).
 - **Cross-partition move & copy (`user` audience only)**: Declare three actions (`defineObjectExportAction`, `defineObjectPutAction`, `defineObjectRemoveAction`):
   - `export`: returns self-contained `{ record, revision }` stripping partition-local refs (folders, Goals, pinned versions).
   - `put`: writes into the target partition (`target_id` for move — accepts identical `sameCarriedRecord` retries and refuses differing collisions; omits `target_id` for copy with `request_id` idempotency).
   - `remove`: removes the original only if `revision` still matches (conflict rolls back the target copy).
-- **One idempotent baseline (no upgrade engine)**: `schema` declares the full current structure with `CREATE TABLE IF NOT EXISTS` (`C-12`). Changing a published plugin's DB structure ships as a new plugin with a new UUID (same-UUID replacement with changed `databases` is refused with `plugin.upgrade_validation_failed`; use `supersedes` + `services.predecessor` for optional read-only migration).
+- **One idempotent baseline (no platform upgrade engine or schema lock, D11)**: `schema` declares the full current structure with `CREATE TABLE IF NOT EXISTS` (`C-12`). On same-UUID replacement, the platform does **not** refuse changed `databases.partition` schemas (Decision 88 / Ruling 28 D11) — plugins add any new columns/tables lazily on open with idempotent SQL, and breaking replacements can optionally ship as a new UUID using `supersedes` + `services.predecessor` for read-only migration.
 - **Cross-partition user preferences (`person_settings.keys`)**: Store preferences shared across all partitions via `{ key, kind: "preference" | "secret_ref" | "connection_ref" | "local_path", portable? }`. Only `preference` may set `portable: true` (`S-person-settings-private`). Accessible only to the local human and your own background tasks (never project Agents, Assistant, or foreign plugins). Subscribe to live/sync updates via `context.services.personSettings.onChange(refresh)`.
 
 ```json
@@ -47,7 +47,20 @@ await services.database.transaction(caller.beforeEffect, tx => {
 
 - **Zero-wake read-only indexing**: Platform reads via `SQLITE_OPEN_READONLY` without executing plugin code, stamping `(partition_id, install_id)` from the file path. Disabling/uninstalling/deleting removes projected rows immediately.
 - **Cross-space visibility**: Ordinary project spaces stay isolated; **Personal Space (`personal`, `<home>/projects/personal/`)** is the sole space with a **Cross-space access** switch + allowed-spaces checklist in **Space Settings** (stored in `UnifiedPermissionService`, instant `C-09` revocation). Pages page `overview.read` via `/api/runtime/overview/read` until `next_cursor === null` (`?openPlugin=<plugin_uuid>&openItem=<row_id>`).
-- **Due reminders**: Setting `remind_at` (or calling `services.due.register({ entry_key, due_at })`, listing via `services.due.list({ cursor, page_size })`) wakes only your plugin in that partition. Check `beforeEffect()` inside due callbacks before mutating; rolling-window plugins register `OVERVIEW_REFRESH_ENTRY_KEY` to rebuild their window after downtime (without notifying users). Missed scheduled runs while offline are not backfilled.
+- **Due reminders (`services.due` + `PluginDefinition.onDue`)**: Setting `remind_at` (or calling `services.due.register({ entry_key, due_at })`, listing via `services.due.list({ cursor, page_size })`) wakes only your plugin in that partition and invokes `PluginDefinition.onDue(entries, context)` (works identically for built-in and external plugins, even in dormant partitions). Check `await context.beforeEffect()` inside `onDue` before mutating; rolling-window plugins register `OVERVIEW_REFRESH_ENTRY_KEY` to rebuild their window after downtime (without notifying users). Missed scheduled runs while offline are not backfilled (D14).
+
+```ts
+// Register a due wakeup and handle delivery on PluginDefinition.onDue
+await context.services.due?.register({ entry_key: `task:${id}`, due_at: dueIso });
+
+// On your PluginDefinition:
+async onDue(entries, context) {
+  await context.beforeEffect();
+  for (const entry of entries) {
+    // Handle due entry_key cleanly within context.signal
+  }
+}
+```
 
 ## Attention Entries (Items Waiting on the Person)
 

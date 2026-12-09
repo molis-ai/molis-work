@@ -73,20 +73,13 @@ fn file_skip_reason(name: &str) -> Option<&'static str> {
         lower.as_str(),
         ".env.example" | ".env.sample" | ".env.template"
     );
-    let secret = (!env_template && (lower == ".env" || lower.starts_with(".env.")))
-        || matches!(
-            extension,
-            "pem" | "key" | "p12" | "pfx" | "keystore" | "jks"
-        )
-        || ["id_rsa", "id_ed25519", "id_ecdsa", "id_dsa"]
-            .iter()
-            .any(|key| lower == *key)
+    let secret = crate::sensitive_path::is_credential_path(name)
+        || matches!(extension, "pem" | "key" | "keystore" | "jks")
         || (lower.starts_with("credentials") && lower.ends_with(".json"))
         || ((lower.starts_with("service-account") || lower.starts_with("service_account"))
             && lower.ends_with(".json"))
         || (lower.starts_with("client_secret") && lower.ends_with(".json"))
         || lower == "auth.json"
-        || matches!(lower.as_str(), ".npmrc" | ".netrc" | ".pypirc" | ".pgpass")
         || lower.starts_with("secrets.")
         || lower.starts_with("secret.")
         || extension == "tfstate"
@@ -118,15 +111,7 @@ fn modified_ms(seconds: i64, nanos: i64) -> u64 {
 }
 
 fn is_blocked_root_with_home(canonical: &Path, molis_home: &Path) -> bool {
-    if crate::selected_file::is_blocked_home_path(canonical, molis_home) {
-        return true;
-    }
-    canonical.components().any(|component| {
-        component
-            .as_os_str()
-            .to_str()
-            .is_some_and(|name| matches!(name, ".ssh" | ".gnupg" | ".aws" | ".molis-work"))
-    })
+    crate::sensitive_path::is_sensitive_path(canonical, molis_home)
 }
 
 pub(crate) fn open_root(path: &Path) -> Result<File, String> {

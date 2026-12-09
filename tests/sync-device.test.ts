@@ -479,3 +479,68 @@ test('F-modules-server-20 revoked setDevice does not persist device.json and ret
   await sync2.run();
   await assert.rejects(() => sync2.retryItem(childNs, 'k1', 'download'), /依赖|开启|可用/);
 });
+
+test('P1-09 native-01 data-11: PersonalSync round and save preserve unknown top-level and selection fields while keeping host-declared cascade_children', async t => {
+  t.mock.timers.reset();
+  const root = mkdtempSync(join(tmpdir(), 'molis-sync-postel-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const space = personalStorageSpace('https://auth.example.test', 'work', 'alice');
+  ensureStorageSpace(root, space);
+  const selA = { plugin_uuid: 'c6dcb00f-7498-4d19-91e4-18d43d1b683c', collection_id: 'notes', cascade_children: true as const };
+  const selB = { plugin_uuid: 'c736532b-cf53-402b-bc66-b0f6ca08da68', collection_id: 'tasks' };
+  const nsA = syncNamespace(selA);
+  let putBody: Record<string, unknown> | undefined;
+  let serverPolicy: Record<string, unknown> = {
+    spaceId: space.spaceId,
+    revision: 1,
+    note: 'future-top-level',
+    selections: [{ ...selA, future: { retentionDays: 90 } }],
+  };
+  const noopReplica = () => ({ cursor: () => 0, next: () => null, receive() {}, acknowledge() {}, counts: () => ({ pending: 0, conflicts: 0 }), conflicts: () => [], resolve() {} });
+  const sync = new PersonalSync({
+    home: root, spaceId: space.spaceId, endpoint: 'http://127.0.0.1:8788',
+    authority: { signal: new AbortController().signal, assertCurrent() {}, accessToken: async () => 'synthetic' },
+    registrations: [
+      { selection: selA, title: 'Notes', async refresh() {}, async prepare() {}, withReplica: run => run(noopReplica()) },
+      { selection: selB, title: 'Tasks', async refresh() {}, async prepare() {}, withReplica: run => run(noopReplica()) },
+    ],
+    fetch: async (input, init) => {
+      const url = new URL(String(input));
+      if (url.pathname === '/v1/round') {
+        return Response.json({
+          format: 1,
+          extraSummaryField: 'ignored-safely',
+          policy: serverPolicy,
+          quota: { limitBytes: 100_000_000, usedBytes: 0, extraQuotaField: 1 },
+          heads: [{ namespace: nsA, revision: 0, extraHeadField: 'ok' }],
+        });
+      }
+      if (url.pathname === '/v1/policy' && init?.method === 'PUT') {
+        putBody = JSON.parse(String(init.body)) as Record<string, unknown>;
+        serverPolicy = { ...putBody, revision: Number(putBody.revision) + 1 };
+        return Response.json(serverPolicy);
+      }
+      throw new Error(`unexpected ${init?.method ?? 'GET'} ${url.pathname}`);
+    },
+  });
+  t.after(() => sync.close());
+  await sync.run();
+  assert.equal(sync.status().error, null);
+  // Save edits selections (adding selB and attempting to spoof cascade_children on selB):
+  // previously cached unknown fields (`note`, `future`) and caller unknown fields survive round-trip; host-declared `cascade_children` wins.
+  await sync.save({
+    spaceId: space.spaceId,
+    revision: 1,
+    editorFuture: 'kept',
+    selections: [
+      { plugin_uuid: selA.plugin_uuid, collection_id: selA.collection_id },
+      { plugin_uuid: selB.plugin_uuid, collection_id: selB.collection_id, cascade_children: true, clientExtra: 42 },
+    ],
+  });
+  assert.ok(putBody);
+  assert.equal(putBody.note, 'future-top-level');
+  assert.equal(putBody.editorFuture, 'kept');
+  const savedSelections = putBody.selections as Array<Record<string, unknown>>;
+  assert.deepEqual(savedSelections[0], { plugin_uuid: selA.plugin_uuid, collection_id: selA.collection_id, cascade_children: true, future: { retentionDays: 90 } });
+  assert.deepEqual(savedSelections[1], { plugin_uuid: selB.plugin_uuid, collection_id: selB.collection_id, clientExtra: 42 });
+});

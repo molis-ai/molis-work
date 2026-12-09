@@ -101,13 +101,15 @@ const ROUTES: RouteMaker[] = [
       } else {
         if (!["accepted", "needs-work"].includes(String(body.action)) || child.state !== "completed") throw codingFailure("coding.server.rate-ended-only");
         const notes = typeof body.notes === "string" ? body.notes.trim() : "";
-        if (notes.length > 4000 || body.action === "needs-work" && !notes) throw codingFailure("coding.server.rework-reason");
+        if (notes.length > 4000) throw codingFailure("coding.server.rework-reason");
         await beforeWrite(); beforeWrite.assert_current();
         const key = `subagent-verdict:${record.session_id}:${run.run_id}:${child.subagent_id}`;
-        const previous = context.services!.storage!.get(key);
-        const revision = typeof previous === "string" ? JSON.parse(previous).revision : 0;
-        if (body.expected_revision !== revision) throw codingFailure("coding.server.rating-changed");
-        context.services!.storage!.set(key, JSON.stringify({ revision: revision + 1, status: body.action, notes, actor: request.actor_id, at: new Date().toISOString() }));
+        const priorRaw = context.services!.storage!.get(key);
+        const prior = typeof priorRaw === "string" ? JSON.parse(priorRaw) as { revision: number; status: string; notes: string; actor: string; at: string } : null;
+        const revision = prior?.revision ?? 0;
+        const verdict = { revision: revision + 1, status: body.action, notes, actor: request.actor_id, at: new Date().toISOString() };
+        context.services!.storage!.set(key, JSON.stringify(verdict));
+        return { ok: true, verdict, ...(prior ? { previous_verdict: prior } : {}) };
       }
       return { ok: true };
     });

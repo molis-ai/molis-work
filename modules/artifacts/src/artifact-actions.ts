@@ -127,7 +127,7 @@ export interface ArtifactActionPorts {
   /** The document sources that can be read from here, in the order they were declared, by the words they were declared with. */
   importOffered?(): ArtifactDocumentSourceOffer[] | Promise<ArtifactDocumentSourceOffer[]>;
   importConnections?(): ConnectorConnectionView[] | Promise<ConnectorConnectionView[]>;
-  openProjectReference(input: { reference: string }): Promise<{ filename: string; content_base64: string }>;
+  openProjectReference(input: { reference: string }, caller?: ActionExecutionContext): Promise<{ filename: string; content_base64: string }>;
   /**
    * What the declaring Plugin calls its linking objects and where they open, asked as the caller (「被谁引用」, BL-646); an id it does
    * not name is absent from the answer.
@@ -253,7 +253,7 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
     bind(artifactsActions.importExternal, (input, caller) => ports.importDocument(input, caller)),
     bind(artifactsActions.importSources, async () => ({ sources: await ports.importSources(), offered: (await ports.importOffered?.()) ?? [], connections: (await ports.importConnections?.()) ?? [] })),
     bind(artifactsActions.subjectEmbeds, input => ({ embeds: readSubjectArtifactEmbeds({ projectId: ports.projectId, subjectId: input.subject_id, artifacts: ports.artifacts.query, ledger: ports.ledger, linkKinds: ports.linkKinds, supportedTypes: input.supported_types }) })),
-    bind(artifactsActions.projectReference, input => ports.openProjectReference(input)),
+    bind(artifactsActions.projectReference, (input, caller) => ports.openProjectReference(input, caller)),
     bind(artifactsActions.pluginInputs, async input => ({ inputs: await ports.pluginInputs?.(requireUsable(ports, input.reference)) ?? [] })),
     bind(artifactsActions.bindPluginInput, async (input, caller) => {
       const artifact = requireUsable(ports, input.reference);

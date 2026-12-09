@@ -217,14 +217,16 @@ export function previewCleanup(db: DatabaseSync, input: ObservationCleanupScopeI
   };
 }
 
+type CleanupRow = Pick<CandidateRow, "seq" | "occurred_at" | "row_bytes">;
+
 function executeCleanupCandidates(
   db: DatabaseSync,
-  matching: readonly CandidateRow[],
+  matching: readonly CleanupRow[],
   options: {
     readonly project_id: string;
     readonly started_at: string;
     readonly ended_at: string;
-    readonly reason: "manual_cleanup" | "retention_expired";
+    readonly reason: "manual_cleanup" | "retention_expired" | "disk_cap";
     readonly entry: "workbench" | "host";
     readonly cleaned_at: string;
   },
@@ -321,4 +323,80 @@ export function sweepExpiredRecords(db: DatabaseSync, now: Date): ObservationCle
     entry: "host",
     cleaned_at: nowIso,
   });
+}
+
+/** Measure total stored bytes across `records` and `evidence_blobs` using the same byte formulas as `space.ts`. */
+export function measureStoredBytes(db: DatabaseSync): number {
+  const rec = db.prepare(`SELECT COALESCE(SUM(${RECORD_ROW_BYTES_SQL}), 0) AS bytes FROM records`).get() as { bytes: number };
+  const blob = db.prepare(`SELECT COALESCE(SUM(${BLOB_STORED_BYTES_SQL}), 0) AS bytes FROM evidence_blobs`).get() as { bytes: number };
+  return Number(rec.bytes) + Number(blob.bytes);
+}
+
+/**
+ * Total observation store disk rolling cap (`L5-15`, Decision 87 `A4-1`): when stored `records` + `evidence_blobs` bytes
+ * exceed `maxDiskBytes` (`64 MiB` by default), reclaim any unreferenced snapshots first and then roll off the oldest
+ * non-held records (`ORDER BY occurred_at ASC, seq ASC`) in one transaction until stored bytes fit within `maxDiskBytes`
+ * (or only active evaluation-held records remain), recording an `expired` coverage gap (`disk_cap`).
+ */
+export function enforceDiskCap(
+  db: DatabaseSync,
+  maxDiskBytes: number,
+  now: Date,
+): { readonly result: ObservationCleanupResult | null; readonly stored_bytes: number } {
+  let totalBytes = measureStoredBytes(db);
+  if (!(maxDiskBytes > 0) || totalBytes <= maxDiskBytes) return { result: null, stored_bytes: totalBytes };
+
+  collectUnreferenced(db);
+  totalBytes = measureStoredBytes(db);
+  if (totalBytes <= maxDiskBytes) return { result: null, stored_bytes: totalBytes };
+
+  const nowIso = now.toISOString();
+  const held = activeHeldSeqSet(db, nowIso);
+  const candidates = rowsAs<CleanupRow>(
+    db.prepare(`SELECT seq, occurred_at, ${RECORD_ROW_BYTES_SQL} AS row_bytes FROM records ORDER BY occurred_at ASC, seq ASC`).all(),
+  ).filter((row) => !held.has(row.seq));
+  if (candidates.length === 0) return { result: null, stored_bytes: totalBytes };
+
+  const blobBytes = new Map<string, number>();
+  for (const blob of rowsAs<{ digest: string; bytes: number }>(
+    db.prepare(`SELECT digest, ${BLOB_STORED_BYTES_SQL} AS bytes FROM evidence_blobs`).all(),
+  )) {
+    blobBytes.set(blob.digest, Number(blob.bytes));
+  }
+  const blobRefCount = new Map<string, number>();
+  const seqDigests = new Map<number, string[]>();
+  for (const link of rowsAs<{ seq: number; digest: string }>(
+    db.prepare("SELECT seq, digest FROM record_evidence").all(),
+  )) {
+    blobRefCount.set(link.digest, (blobRefCount.get(link.digest) ?? 0) + 1);
+    let list = seqDigests.get(link.seq);
+    if (!list) seqDigests.set(link.seq, list = []);
+    list.push(link.digest);
+  }
+
+  let remainingBytes = totalBytes;
+  const matching: CleanupRow[] = [];
+  for (const row of candidates) {
+    if (remainingBytes <= maxDiskBytes) break;
+    matching.push(row);
+    remainingBytes -= row.row_bytes;
+    for (const digest of seqDigests.get(row.seq) ?? []) {
+      const nextCount = (blobRefCount.get(digest) ?? 0) - 1;
+      blobRefCount.set(digest, nextCount);
+      if (nextCount === 0) {
+        remainingBytes -= blobBytes.get(digest) ?? 0;
+      }
+    }
+  }
+  if (matching.length === 0) return { result: null, stored_bytes: totalBytes };
+
+  const result = executeCleanupCandidates(db, matching, {
+    project_id: "",
+    started_at: matching[0]!.occurred_at,
+    ended_at: matching[matching.length - 1]!.occurred_at,
+    reason: "disk_cap",
+    entry: "host",
+    cleaned_at: nowIso,
+  });
+  return { result, stored_bytes: measureStoredBytes(db) };
 }

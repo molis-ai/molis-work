@@ -293,6 +293,7 @@
     "workflows.permission.workflows-read.reason": "Read workflows and run progress",
     "workflows.permission.workflows-write.reason": "Edit workflows, start runs, and hand off content to the next step",
     "workflows.permission.actions-delegate.reason": "Run each step’s content actions, plugin actions, and judgment rules with your access",
+    "workflows.permission.feed-read.reason": "Read Feed items when a workflow starts from Feed",
     "workflows.permission.model-invoke.reason": "Use a model to organize content during a workflow handoff",
     "workflows.actions.list.title": "List workflows",
     "workflows.actions.list.description": "Lists workflows in this project a page at a time, most recently changed first, with each step’s current availability and the plugins that can join a workflow.",

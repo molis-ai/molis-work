@@ -40,7 +40,6 @@ export interface UnavailableOwner {
 
 const REASON_OF_CODE: Readonly<Record<string, UnavailableReason>> = {
   "storage.schema_version_mismatch": "structure_mismatch",
-  "storage.schema_structure_mismatch": "structure_mismatch",
 };
 
 /** A store refusal as the explanation needs it: what refused, which store (relative to the Home), and whether it came from a newer version. */

@@ -1097,7 +1097,7 @@ flowchart LR
 
 | Wave-0 编号 | 时机 | 拆解内容（解决哪些跨批文件互撞） | 解锁下游 |
 | --- | --- | --- | --- |
-| **`W0-F`**（`W0-A` ＋ `W0-B`） | `113-8` 后立即 | **`W0-A`**：底座纯合同（含 `REL-3` 的 20L `DiagnosticLogger`）；**`W0-B`**：UI / Slot / `128-1` 传递令牌并将 `[data-dimmed]` 提前至 `91B-0` | 底座各条独立小 PR、`91B-0`、`128-2`、`REL-3-A` |
+| **`W0-F`**（`W0-A` ＋ `W0-B`） | `113-8` 后立即 | **`W0-A`（唯一底座纯合同 PR，`<200` 行纯类型，消除歧义）**：一次冻结 `REL-3` 的 20L `DiagnosticLogger`、`110-1` 个人空间作用域/放置/同步契约与 `111-1` `push` 发布引用契约；**`W0-B`**：UI / Slot / `128-1` 传递令牌并将 `[data-dimmed]` 提前至 `91B-0` | 底座各条独立小 PR（`110`/`111`/`127-1`/`REL-3-A`）、`91B-0`、`128-2` |
 | **`W0-P`**（`P0-A` ＋ `P0-B`） | 阶段 4（`114`～`126`）扇出前 | **`P0-A`**：一次冻结 5 份专项合同（`116-3` 记忆清单、`119-5` `services.materials.extract`、`121-2b` `ActionCardDeclaration`、`124-6` `watchChanges`+`S05 promote_target`、`125-3` `notifications.channels`+角标）＋ `AssistantDrawerSlot`/`ReceiptPresenter` 槽位；**`P0-B`**：将 `apps/workbench/resources/locales/{en,zh,ja}.json` 拆为分域/分插件命名空间、把 `apps/local-host/src/agent-definitions/builtin-*.ts` 与 `tests/prompt-registration.test.ts` 改为按包自注册/模块化、抽取 `horizontal/agent-host/src/character-star-dispatch.ts`（解除 `114-1` 对 `117-2` 的隐藏依赖）、落地共用 `archive-safety.ts`（`114-5a`／`73-B`） | 消除 `114`～`126` 在 `contracts`/`plugin-sdk`（5 路）、`agent-definitions`+`prompt-registration`（9 路）、`locales`（13 路）与 `assistant` 抽屉/回执上的互撞 |
 | **`W0-S`**（`SRV-1`） | `REL-5` 后服务端开工首日 | 一次冻结 `snapshot+delta` ＋ 关系因果 ＋ 三档 ACL 合同与原型 | 立即解锁 `SRV-4` 设计（不再等 `SRV-3-B`）及 20 插件独立同步小 PR |
 

@@ -126,24 +126,24 @@ function stepTools(tools: Tools) {
   const { node } = tools;
   if (node.unknown_outcome) {
     add(tools, uiText.text("coding.board.reconcile-confirm"), "check", () => ask(tools, {
-      fields: [["note", uiText.text("coding.board.reconcile-confirm-note"), 500]],
+      fields: [["note", uiText.text("coding.board.reconcile-confirm-note"), 500, "", true]],
       submit: uiText.text("coding.board.reconcile-confirm"),
       build: ([note]) => ({ kind: "reconcile", node: node.id, action: "confirm-done", note: note! }),
     }));
     add(tools, uiText.text("coding.board.reconcile-rerun"), "undo", () => ask(tools, {
-      fields: [["note", uiText.text("coding.board.reconcile-rerun-note"), 500]],
+      fields: [["note", uiText.text("coding.board.reconcile-rerun-note"), 500, "", true]],
       submit: uiText.text("coding.board.reconcile-rerun"),
       build: ([note]) => ({ kind: "reconcile", node: node.id, action: "rerun", note: note! }),
     }));
   }
   if (node.state === "blocked") {
     add(tools, uiText.text("coding.board.decide"), "edit", () => ask(tools, {
-      fields: [["note", uiText.text("coding.board.decide-note"), 500]], submit: uiText.text("coding.board.decide-ok"), build: ([note]) => ({ kind: "unblock", node: node.id, note: note! }),
+      fields: [["note", uiText.text("coding.board.decide-note"), 500, "", true]], submit: uiText.text("coding.board.decide-ok"), build: ([note]) => ({ kind: "unblock", node: node.id, note: note! }),
     }));
   }
   if (WAITING.includes(node.state) || node.state === "blocked" || node.state === "failed") {
     const skip = (label: string) => add(tools, label, "minus", () => ask(tools, {
-      fields: [["reason", uiText.text("coding.board.skip-reason"), 300]], submit: uiText.text("coding.board.skip"), build: ([reason]) => ({ kind: "skip", node: node.id, reason: reason! }),
+      fields: [["reason", uiText.text("coding.board.skip-reason"), 300, "", true]], submit: uiText.text("coding.board.skip"), build: ([reason]) => ({ kind: "skip", node: node.id, reason: reason! }),
     }));
     skip(node.state === "failed" ? uiText.text("coding.board.pass-over") : uiText.text("coding.board.skip"));
   }
@@ -167,7 +167,7 @@ function stepTools(tools: Tools) {
     if (node.state !== "succeeded") {
       const initPct = node.progress !== undefined ? String(Math.round(node.progress * 100)) : "";
       add(tools, uiText.text("coding.board.progress-edit"), "edit", () => ask(tools, {
-        fields: [["percent", uiText.text("coding.board.progress-percent"), 6, initPct], ["basis", uiText.text("coding.board.progress-basis-input"), 300, node.progress_basis || ""]],
+        fields: [["percent", uiText.text("coding.board.progress-percent"), 6, initPct], ["basis", uiText.text("coding.board.progress-basis-input"), 300, node.progress_basis || "", true]],
         submit: uiText.text("coding.board.progress-save"),
         build: ([pctText, basis]) => {
           const fraction = parseStepProgressPercent(pctText ?? "");
@@ -179,7 +179,7 @@ function stepTools(tools: Tools) {
         },
       }));
       add(tools, uiText.text("coding.board.remove-scope"), "x", () => ask(tools, {
-        fields: [["reason", uiText.text("coding.board.remove-scope-reason"), 300]], submit: uiText.text("coding.board.remove-scope"),
+        fields: [["reason", uiText.text("coding.board.remove-scope-reason"), 300, "", true]], submit: uiText.text("coding.board.remove-scope"),
         build: ([reason]) => ({ kind: "remove-scope", node: node.id, reason: reason! }),
       }));
     }
@@ -200,10 +200,10 @@ function holderTools(tools: Tools) {
   }
   if (open && holder === "person" && node.state !== "not-started") {
     add(tools, uiText.text("coding.board.mark-done"), "check", () => ask(tools, {
-      fields: [["note", uiText.text("coding.board.mark-done-note"), 500]], submit: uiText.text("coding.board.mark-done-ok"), build: ([note]) => ({ kind: "resolve", node: node.id, state: "succeeded", note: note! }),
+      fields: [["note", uiText.text("coding.board.mark-done-note"), 500, "", true]], submit: uiText.text("coding.board.mark-done-ok"), build: ([note]) => ({ kind: "resolve", node: node.id, state: "succeeded", note: note! }),
     }));
     add(tools, uiText.text("coding.board.mark-failed"), "x", () => ask(tools, {
-      fields: [["note", uiText.text("coding.board.mark-failed-note"), 500]], submit: uiText.text("coding.board.mark-failed"), build: ([note]) => ({ kind: "resolve", node: node.id, state: "failed", note: note! }),
+      fields: [["note", uiText.text("coding.board.mark-failed-note"), 500, "", true]], submit: uiText.text("coding.board.mark-failed"), build: ([note]) => ({ kind: "resolve", node: node.id, state: "failed", note: note! }),
     }));
   }
 }

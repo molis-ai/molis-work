@@ -275,6 +275,7 @@
     "workflows.permission.workflows-read.reason": "读取工作流程和每次运行的进度",
     "workflows.permission.workflows-write.reason": "编辑流程、开始运行并把内容交接到下一站",
     "workflows.permission.actions-delegate.reason": "按你的权限调用每一站的内容读写、动作步骤和判断规则",
+    "workflows.permission.feed-read.reason": "工作流程以 Feed 作为起点时读取消息内容",
     "workflows.permission.model-invoke.reason": "在流程交接时调用模型整理内容",
     "workflows.actions.list.title": "工作流程列表",
     "workflows.actions.list.description": "按最近改动分批列出当前项目的工作流程、各步骤当前的可用状态，以及可以接入流程的插件。",

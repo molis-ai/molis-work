@@ -48,7 +48,7 @@ export function contentPackageParts(publisher: string, options: ContentPackageOp
       files[`${folder}/${path}`] = text;
       return { path: `${folder}/${path}`, role: roleOf(path), media_type: "text/markdown", bytes: Buffer.byteLength(text), sha256: sha256(text) };
     });
-    return { skill_id: skill.id, version: skill.version ?? 1, name: skill.name ?? skill.id, summary: `${skill.name ?? skill.id}的做法`, tools: [],
+    return { skill_id: skill.id, name: skill.name ?? skill.id, summary: `${skill.name ?? skill.id}的做法`, tools: [],
       description: `用户要做${skill.name ?? skill.id}时使用。`, applies_to: skill.applies_to ?? "both", body, ...(resources.length ? { resources } : {}),
       ...(skill.connector_categories ? { connector_categories: skill.connector_categories } : {}) };
   });

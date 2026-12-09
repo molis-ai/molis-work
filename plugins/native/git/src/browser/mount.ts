@@ -4,9 +4,9 @@ import type { GitBrowser, GitFactoryHost, GitHost } from "./types.js";
 
 const uiText = globalThis.t;
 
-/** The ports Git needs from the page that holds it, whichever page that is. */
-function ports(host: GitFactoryHost, embedded: boolean, openResult: () => void, closeResult: () => void, browser: () => GitBrowser | null): GitHost {
-  return { ...host, ...gitRequests(host, embedded), openResult, closeResult,
+/** The ports Git needs on its own isolated `srcdoc` page. */
+function ports(host: GitFactoryHost, openResult: () => void, closeResult: () => void, browser: () => GitBrowser | null): GitHost {
+  return { ...host, ...gitRequests(host), openResult, closeResult,
     showReviews: (element, refs, sessionId, workspaceId, _query, control) => host.reviews.show(element, { runIds: refs.map(ref => ref.run_id), sessionId, workspaceId },
       { signal: control.signal, onDecision: state => browser()?.afterDecision?.({ workspaceId, sessionId, state }) }) };
 }
@@ -19,20 +19,15 @@ function onOwnPage(host: GitFactoryHost, root: HTMLElement): GitBrowser | null {
     const button = (event.target as Element).closest<HTMLElement>("[data-companion-open]");
     if (button) host.openPlugin?.(button.dataset.companionOpen ?? "");
   });
-  const browser: GitBrowser | null = gitClient({ ...ports(host, false, () => { root.dataset.companionDetail = "true"; }, () => { root.dataset.companionDetail = "false"; }, () => browser), root });
+  const browser: GitBrowser | null = gitClient({ ...ports(host, () => { root.dataset.companionDetail = "true"; }, () => { root.dataset.companionDetail = "false"; }, () => browser), root });
   const panel = root.querySelector<HTMLElement>("[data-git-browser]"), back = root.querySelector("[data-git-close]");
   if (panel) panel.hidden = false;
   if (back) back.textContent = uiText.text("git.list.back");
   return browser;
 }
 
-/** Mounts Git: in the panel of the page that gave its ports (Coding), or else on Git's own page. */
+/** Mounts Git on its own isolated `srcdoc` page (`C-10`). */
 export function mountGit(host: GitFactoryHost): GitBrowser | null {
-  const { openResult, closeResult } = host;
-  if (openResult && closeResult) {
-    const browser: GitBrowser | null = gitClient(ports(host, true, openResult, closeResult, () => browser));
-    return browser;
-  }
   const root = host.root;
-  return root instanceof HTMLElement && root.matches("[data-companion]") ? onOwnPage(host, root) : null;
+  return typeof HTMLElement === "function" && root instanceof HTMLElement && root.matches("[data-companion]") ? onOwnPage(host, root) : null;
 }

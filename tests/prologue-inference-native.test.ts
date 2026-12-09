@@ -293,3 +293,110 @@ test("SLIM-20-L1s the requested token budget bounds both text and stream events;
     } finally { await inference.close(); }
   }
 });
+
+test("D8 createPrologueInference has no wall-clock kill for text or images, preserves paid partial text as kept('cancelled'), and enforces C-09 revocation", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let cancelledRuns = 0;
+  let emitStream: ((event: { type: string; text?: string }) => void) | undefined;
+  let streamReady = Promise.withResolvers<void>();
+  let imagePayload = new Uint8Array([1, 2, 3, 4]);
+  let imageArmed = Promise.withResolvers<void>();
+  const runtime = {
+    sessions: {
+      create: async () => ({
+        startRun: async (input: { timeoutMs?: number }) => {
+          assert.equal(input.timeoutMs, 2_147_483_647, "omitted timeout_ms passes 32-bit max instead of 120s/180s");
+          return {
+            ref: { kind: "run" as const, id: "d8-run", revision: 1 },
+            cancel: async () => { cancelledRuns++; },
+            subscribe(emit: (event: { type: string; text?: string }) => void) {
+              emitStream = emit;
+              streamReady.resolve();
+              return () => {};
+            },
+          };
+        },
+        archive: async () => {},
+      }),
+    },
+    images: {
+      generate: async (input: { timeoutMs?: number; signal?: AbortSignal }) => {
+        assert.equal(input.timeoutMs, 2_147_483_647, "image generation passes unbounded timer ceiling");
+        await new Promise<void>((resolve, reject) => {
+          const timer = setTimeout(resolve, 200_000);
+          input.signal?.addEventListener("abort", () => { clearTimeout(timer); reject(input.signal!.reason); }, { once: true });
+          imageArmed.resolve();
+        });
+        return { images: [{ kind: "resource" as const, id: "img-1", revision: 1 }] };
+      },
+    },
+    resources: {
+      inspect: () => ({ byteLength: imagePayload.byteLength }),
+      readChunk: async (_ref: unknown, offset: number, length: number) => ({ offset, bytes: imagePayload.subarray(offset, offset + length), done: true }),
+      revoke: async () => {},
+    },
+  };
+  let allowAuthority = true;
+  const inference = createPrologueInference(runtime as never, async () => ({ ref: "cred" as never, assertCurrent: async () => { if (!allowAuthority) throw new Error("cred revoked"); } }), (_guard, work) => work());
+  try {
+    const emit = (): ((event: { type: string; text?: string }) => void) => { assert.ok(emitStream); return emitStream; };
+    // 1. Streaming >130s without timeout_ms completes cleanly.
+    const longText = inference.completeTextResult({
+      protocol: "openai-compatible", endpoint: "https://example.com", model: "slow-model",
+      credential_ref: "c", resolveCredential: () => "k", max_output_tokens: 100, prompt: "write long",
+    });
+    await streamReady.promise;
+    emit()({ type: "text-delta", text: "前半段" });
+    t.mock.timers.tick(135_000);
+    emit()({ type: "text-delta", text: "后半段" });
+    emit()({ type: "completed" });
+    const full = await longText;
+    assert.deepEqual([full.value, full.kept], ["前半段后半段", undefined]);
+
+    // 2. Explicit mid-stream cancellation with keep_partial_on_cancel returns kept("cancelled").
+    emitStream = undefined;
+    streamReady = Promise.withResolvers<void>();
+    const cancel = new AbortController();
+    const receipts: string[] = [];
+    const partialText = inference.completeTextResult({
+      protocol: "openai-compatible", endpoint: "https://example.com", model: "slow-model",
+      credential_ref: "c", resolveCredential: () => "k", max_output_tokens: 100, prompt: "partial",
+      signal: cancel.signal, keep_partial_on_cancel: true, onReceipt: r => receipts.push(r.state),
+    });
+    await streamReady.promise;
+    emit()({ type: "text-delta", text: "已付费正文" });
+    cancel.abort(new Error("user clicked stop"));
+    const partial = await partialText;
+    assert.deepEqual([partial.value, partial.kept, receipts], ["已付费正文", "cancelled", ["cancelled"]]);
+    assert.ok(cancelledRuns >= 1);
+
+    // 3. C-09 revocation still refuses even with keep_partial_on_cancel.
+    emitStream = undefined;
+    streamReady = Promise.withResolvers<void>();
+    const revokedCancel = new AbortController();
+    const revokedText = inference.completeTextResult({
+      protocol: "openai-compatible", endpoint: "https://example.com", model: "slow-model",
+      credential_ref: "c", resolveCredential: () => "k", max_output_tokens: 100, prompt: "revoked",
+      signal: revokedCancel.signal, keep_partial_on_cancel: true,
+    });
+    await streamReady.promise;
+    emit()({ type: "text-delta", text: "revoked-partial" });
+    allowAuthority = false;
+    revokedCancel.abort(new Error("revoked stop"));
+    await assert.rejects(revokedText, /cred revoked/);
+    allowAuthority = true;
+
+    // 4. Image generation running 200s (>180s) completes without wall-clock kill.
+    const slowImages = inference.generateImages({
+      protocol: "openai-images", endpoint: "https://example.com", model: "img-model", prompt: "fox",
+      credential_ref: "c", resolveCredential: () => "k",
+    });
+    await imageArmed.promise;
+    t.mock.timers.tick(200_000);
+    const images = await slowImages;
+    assert.equal(images.length, 1);
+    assert.deepEqual(images[0]!.bytes, imagePayload);
+  } finally {
+    await inference.close();
+  }
+});

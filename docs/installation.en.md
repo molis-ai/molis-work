@@ -18,7 +18,7 @@ pnpm desktop:start:macos    # launch the installed App
 
 For automation or acceptance checks, set `MOLIS_WORK_SKIP_OPEN=1` to install without opening a window. `MOLIS_WORK_APP_DIR` can point the script at another user-level Applications directory.
 
-When the App opens, it installs its bundled program into the Home only if that program is newer: a higher version, or the same version built later (the `created_at` of `dist/.molis-work-build.json` on both sides). Reinstalling a newer development build of the same version therefore switches the Home to it once; an App built earlier never replaces a newer build that `pnpm install:local` put there; and after going back a version, no App of the same version installs again, not even a build later than the one the Home left, until you choose “Install <version> again” in Settings › Update (the App installs it on its next start) or run `pnpm install:local`.
+When the App opens, it installs its bundled program into the Home only if that program is newer: a higher version, or the same version built later (the `created_at` of `dist/.molis-work-build.json` on both sides). Reinstalling a newer development build of the same version therefore switches the Home to it once; an App built earlier never replaces a newer build that `pnpm install:local` put there.
 
 The build downloads a fixed Node LTS release and verifies it against Node's official `SHASUMS256.txt` before creating the payload. Apple Silicon and Intel are built separately so native addons are never mixed into a fake universal package. Without an explicit `APPLE_SIGNING_IDENTITY`, the script sets `-` for internal ad-hoc signing, preventing Tauri from selecting an unrelated local development certificate. An explicit identity is preserved. The script verifies App signature integrity and reports the artifact's actual signature. This is not proof of Apple notarization or Gatekeeper approval; quarantine is never removed automatically.
 
@@ -88,7 +88,7 @@ If an older Session then reports a catalog schema above its reader's supported r
 
 ## Demo and development startup
 
-The CLI `demo` subcommands have been retired. For regular use, create or open projects in the Web workbench; for repository development, run `./Start.sh --env dev` to launch an isolated dev Home. Repository screenshot workflows may still use `examples/seed-demo.mts` directly when needed.
+The CLI `demo` subcommands have been retired. For regular use, create or open projects in the Web workbench; for repository development, run `./Start.sh --env dev` to launch an isolated dev Home.
 
 ## Starting Web: persistent or temporary
 

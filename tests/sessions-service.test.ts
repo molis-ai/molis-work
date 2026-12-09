@@ -745,3 +745,70 @@ test("P1-05 C-09: external session scopes and project AI read permits live in Un
     }
   });
 });
+
+test("C-02 ai-04: attribution suggest redacts secrets before truncating opening messages, titles, directories, and project names", async () => {
+  await withTempDir("molis-sessions-redact-before-cut-", async root => {
+    const homeDir = path.join(root, "home"), userHome = path.join(root, "user");
+    const longDirBase = path.join(root, "w", "a".repeat(80), "b".repeat(80), "c".repeat(80));
+    const tokenSuffix = "SecretPayload9876543210ABCDEF";
+    const dirToken = ["ghp", tokenSuffix].join("_");
+    const titleToken = ["npm", tokenSuffix].join("_");
+    const openingToken = ["sk", "live", tokenSuffix].join("_");
+    const projectToken = ["hf", tokenSuffix].join("_");
+    const longDir = path.join(longDirBase, "d".repeat(Math.max(10, 290 - longDirBase.length)), dirToken);
+    for (const dir of [homeDir, userHome, longDir]) await mkdir(dir, { recursive: true });
+
+    // Place one secret straddling the 200-char title cut and another straddling the 300-char opening cut.
+    const openingText = `${"x".repeat(190)} ${titleToken} ${"y".repeat(60)} ${openingToken} trailing words`;
+    await writeClaudeSession(userHome, "boundary", "cut-1", longDir, openingText, "2026-11-10T10:00:00Z");
+
+    // Place a secret token straddling the 120-character project display_name truncation boundary (chars ~110..145).
+    const longProjectName = `${"p".repeat(110)} ${projectToken} tail`;
+    const snapshot: SessionProjectSnapshot = {
+      projects: [{ project_id: "p-cut", display_name: longProjectName }],
+      directories: [],
+      bindings: [],
+    };
+    let capturedTitle = "";
+    let capturedOpening = "";
+    let capturedDirectory = "";
+    let capturedProjectName = "";
+    const suggester: SessionAttributionSuggester = {
+      promptVersion: () => 1,
+      suggest: async input => {
+        capturedTitle = input.groups[0]?.titles[0] ?? "";
+        capturedOpening = input.groups[0]?.opening[0] ?? "";
+        capturedDirectory = input.groups[0]?.directory ?? "";
+        capturedProjectName = input.projects[0]?.name ?? "";
+        return { items: [{ group: 0, project: 0, alternatives: [], reason: "matched", evidence: [] }] };
+      },
+    };
+    const svc = new SessionsService(homeDir, createHostSessionsPorts(homeDir, () => undefined, () => {}, {
+      homeRoot: userHome,
+      ports: { projects: { read: async op => op(snapshot) }, suggester: () => suggester },
+    }));
+    try {
+      const initial = await svc.scopeRead({}, PERSON_CALLER);
+      await svc.scopeSet({ expected_revision: initial.scope_revision, sources: [{ entry_id: "claude-code", allowed: true, directories: { mode: "all" } }] }, PERSON_CALLER);
+      await svc.waitForDiscoveryIdle();
+      const key = (await svc.list({ view: "unfiled" }, PERSON_CALLER)).sessions[0]!.session_key;
+      await svc.attributionSuggest({ session_keys: [key] }, PERSON_CALLER);
+
+      assert.equal(capturedTitle.includes("npm_"), false, "truncated title must not leak npm_ prefix");
+      assert.equal(capturedTitle.includes("SecretPayload"), false, "truncated title must not leak token payload");
+      assert.ok(capturedTitle.includes("[REDACTED"), "title keeps redaction marker");
+
+      assert.equal(capturedOpening.includes("sk_live_"), false, "truncated opening message must not leak sk_live_ prefix");
+      assert.equal(capturedOpening.includes("SecretPayload"), false, "truncated opening message must not leak token payload");
+      assert.ok(capturedOpening.includes("[REDACTED"), "opening message keeps redaction marker");
+
+      assert.equal(capturedDirectory.includes("ghp_"), false, "truncated directory must not leak ghp_ prefix");
+      assert.equal(capturedDirectory.includes("SecretPayload"), false, "truncated directory must not leak token payload");
+
+      assert.equal(capturedProjectName.includes("hf_"), false, "truncated project name must not leak hf_ prefix");
+      assert.equal(capturedProjectName.includes("SecretPayload"), false, "truncated project name must not leak token payload");
+    } finally {
+      svc.close();
+    }
+  });
+});

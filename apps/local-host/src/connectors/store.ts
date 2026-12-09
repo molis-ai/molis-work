@@ -7,7 +7,7 @@ import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/pl
 import { isPluginConnectionRecordKey } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import { type ConnectorCallObservation, type ConnectorCheckObservation, type ConnectorConnectionAuthMethod, type ConnectorConnectionRecord, type ConnectorConnectionState, type ConnectorConnectionStatus, type ConnectorConnectionView, type ConnectorObservations, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { rollbackPreservingError } from "@molis-ai/molis-work-plugin-sdk";
-import { type HomeStoreDeclaration, type HomeTables, type SqliteBaseline, createFileSecretStore, idempotentSqliteSchema, type openHomeSqliteDatabase, registerHomeTables, runWithMolisWorkHome, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
+import { type HomeTables, type SqliteBaseline, createFileSecretStore, idempotentSqliteSchema, type openHomeSqliteDatabase, registerHomeTables, runWithMolisWorkHome, withHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { CONNECTOR_MCP_CAPABILITY_PREFIX, CUSTOM_MCP_SERVICE, EXTERNAL_MCP_CAPABILITY_PREFIX, EXTERNAL_MCP_PERMISSION, isMcpToolCapability } from "../local-provider-permissions.js";
 import { hostLog } from "../host-log.js";
 import { pluginReachesPersonalSpace } from "../personal-space.js";
@@ -191,26 +191,6 @@ export const isPluginBindingScope = (scope: string): boolean => scope.startsWith
 export function projectBindingsWhere(project_id: string): { readonly where: string; readonly parameters: readonly (string | number)[] } | null {
   if (!part(project_id)) return null;
   return { where: "substr(scope_id, 1, ?) = ? AND instr(scope_id, ?) > 0", parameters: [INSTALLATION.length, INSTALLATION, PROJECT + project_id + RECORD] };
-}
-
-/**
- * The rows of one installation's `per_record` bindings in one project: scopes starting `plugin-installation:<install>/project:<project>/record:`.
- * The separators end both ids, so installation `abc` never matches `abcd` and project `p-1` never `p-10`. `null` when no scope can hold them.
- */
-export function installationProjectBindingsWhere(install_id: string, project_id: string): { readonly where: string; readonly parameters: readonly (string | number)[] } | null {
-  if (!part(install_id) || !part(project_id)) return null;
-  const prefix = INSTALLATION + install_id + PROJECT + project_id + RECORD;
-  return { where: "substr(scope_id, 1, ?) = ?", parameters: [prefix.length, prefix] };
-}
-
-/**
- * Every binding of one installation, in every project: its installation slot's scope exactly, and the `per_record` scopes that start
- * `plugin-installation:<install>/`. The separator ends the id, so installation `abc` never matches `abcd`. `null` when no scope can hold them.
- */
-export function installationBindingsWhere(install_id: string): { readonly where: string; readonly parameters: readonly (string | number)[] } | null {
-  if (!part(install_id)) return null;
-  const slot = INSTALLATION + install_id, prefix = slot + "/";
-  return { where: "(scope_id = ? OR substr(scope_id, 1, ?) = ?)", parameters: [slot, prefix.length, prefix] };
 }
 
 /** The one place a binding scope is read back; `null` for a scope that is not a plugin's (`home`, a built-in consumer's). */
@@ -669,34 +649,16 @@ export class ConnectorConnectionStore {
     return row ? connectionFromRow(row) : null;
   }
 
-  /** A deleted project's `per_record` bindings, of every plugin (S-57 extension X4); the accounts themselves stay. */
+  /** A deleted project's `per_record` bindings, of every plugin (S-71); the accounts themselves stay. */
   forgetProjectBindings(projectId: string): number {
     const match = projectBindingsWhere(projectId);
     return forgetBindings(this.db, match, this.onBindingChange);
   }
 
   /**
-   * One installation's `per_record` bindings in one project, when it is uninstalled there (S-57 extension X4). Its installation slot's
-   * binding is shared by every project the same installation id is in, and stays until the person unbinds it.
-   */
-  forgetInstallationProjectBindings(installId: string, projectId: string): number {
-    const match = installationProjectBindingsWhere(installId, projectId);
-    return forgetBindings(this.db, match, this.onBindingChange);
-  }
-
-  /**
-   * Every binding of one installation, in every project: its installation slot's and all its `per_record` ones. Taken when the last
-   * installation of that `install_id` is uninstalled (BL-596); the accounts themselves stay.
-   */
-  forgetInstallationBindings(installId: string): number {
-    const match = installationBindingsWhere(installId);
-    return forgetBindings(this.db, match, this.onBindingChange);
-  }
-
-  /**
    * The plugins' bindings, each read back from its scope: installation slots and `per_record` ones, of every connection or of one. A caller
-   * asks which installations have any, to see which are still installed (BL-596), or what one connection is bound to, which the platform
-   * reports as its uses (`connectors.plugin_slot.usages`, T-121). A scope that is not a plugin's is a built-in consumer's, not listed.
+   * asks what one connection is bound to, which the platform reports as its uses (`connectors.plugin_slot.usages`, T-121). A scope that is
+   * not a plugin's is a built-in consumer's, not listed.
    */
   pluginBindings(connectionId?: string): Array<PluginBindingTarget & { plugin_id: string; slot_id: string }> {
     return connectorBindingRows(this.db, connectionId).flatMap(row => { const target = parsePluginBindingScope(row.scope_id); return target ? [{ ...target, plugin_id: row.plugin_id, slot_id: row.slot_id }] : []; });
@@ -965,12 +927,15 @@ export function connectorBindingUseId(home: string, connectionId: string, bindin
   return id;
 }
 
+/** Why a request still in flight was stopped: its connection changed under it (reauthorization, disconnect). Callers tell it by its code. */
+export const connectorRequestErrors = defineErrorCodes("connector.request", { changed: "conflict" });
+
 /** Reauthorization and disconnect invalidate work already using that connection. */
 export function invalidateConnectorRequests(home: string, id: string): void {
   const name = connectorHomeKey(home), slots = boundUses.get(name);
   if (slots) for (const [slot, use] of slots) if (use.connectionId === id) slots.delete(slot);
   for (const listener of listeners.get(name) ?? []) listener(id);
-  for (const controller of requests.get(key(home, id))?.keys() ?? []) controller.abort(new Error("连接已改变，请重新执行"));
+  for (const controller of requests.get(key(home, id))?.keys() ?? []) controller.abort(connectorRequestErrors.changed("连接已改变，请重新执行"));
 }
 
 /** A binding change permanently cancels only requests using that exact slot, including A→B→A. */
@@ -1083,9 +1048,6 @@ export function withConnectorsStore<T>(home: string, work: (db: ConnectorsDataba
   }
   return withHeldHomeSqlite(home, CONNECTORS_HOME_TABLES.block, CONNECTORS_BASELINE, work, { prepare: prepareConnectors });
 }
-
-/** This store in the Home's store registry (W4-11, `SLIM-05`). */
-export const CONNECTORS_HOME_STORE: HomeStoreDeclaration = { path: "home", library: { baseline: CONNECTORS_BASELINE } };
 
 /** Pure queries leave an empty Home unchanged; the caller supplies its own empty result. */
 export function readConnectorsStore<T>(home: string, empty: T, read: (db: ConnectorsDatabase) => T): T {

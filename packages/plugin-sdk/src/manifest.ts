@@ -32,6 +32,7 @@ import { pageRouteProblems } from "./page-routes.js";
 import { subjectContextProblems } from "./subject-context.js";
 import { settingsReadActions, stageDataPlacementProblems, uiIconDeclarationProblems, viewPlacementProblems } from "./view-placement-declarations.js";
 import { fileHandlerDeclarationProblems } from "./file-handler-declarations.js";
+import { observationDeclarationProblems } from "./observation-declarations.js";
 import { isPluginUuid } from "./plugin-uuid.js";
 import { isPluginOrPlatformId } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { partitionDeclarationProblems } from "./partition-declarations.js";
@@ -41,6 +42,12 @@ import { uiHelpDeclarationProblems } from "./ui/on-demand-help.js";
 
 
 const ROUTE_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
+const PERMISSION_ENTRY_KEYS: ReadonlySet<string> = new Set(["permission", "reason", "reason_text", "origins"]);
+const RETIRED_TOP_LEVEL_KEYS = [
+  ["version", "Plugin Manifest 不再使用 version 字段：请删除 version"],
+  ["consumes", "Plugin Manifest 不再使用顶层 consumes 字段：请删除 consumes"],
+  ["signature", "Plugin Manifest 不再使用 signature 字段：请删除 signature"],
+] as const;
 
 /**
  * Validate the public wire shape before authors or tools use any Manifest fields. Reading a Manifest records nothing: each of its declarations
@@ -49,6 +56,9 @@ const ROUTE_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
  */
 export function parsePluginManifest(input: unknown): PluginManifest {
   const manifest = record(input, "Manifest");
+  for (const [key, reason] of RETIRED_TOP_LEVEL_KEYS) {
+    if (Object.hasOwn(manifest, key)) invalid(reason);
+  }
   const publisher = manifest.publisher === undefined ? undefined : record(manifest.publisher, "publisher");
   // A plugin's UUID, or a platform part's `system.<name>` (lower-case letters, digits and hyphens): the id stands in routes and file names.
   if (!text(manifest.plugin_uuid) || !isPluginOrPlatformId(manifest.plugin_uuid)
@@ -93,6 +103,10 @@ export function parsePluginManifest(input: unknown): PluginManifest {
     }
     // Install means grant (user decision 2026-11-28): every declared permission is in effect once installed, so none is optional.
     if (Object.hasOwn(permission, "required")) throw pluginErrors.permission_invalid("Plugin permission 不再区分必需与可选：安装即授权，去掉 required");
+    const unknownPermissionKeys = Object.keys(permission).filter(key => !PERMISSION_ENTRY_KEYS.has(key));
+    if (unknownPermissionKeys.length > 0) {
+      throw pluginErrors.permission_invalid(`Plugin permission 包含未声明字段：${unknownPermissionKeys.join("、")}`);
+    }
     // A capability only the platform writes (a person's stored allow, a directory, a space, a platform service) is never a Manifest line: the
     // install sheet's agreement and the person's settings give it, so a Manifest cannot grant it to itself.
     // Read as written but compared as the platform keys it, so a leading space or another letter case is no way past (security review 12-05).
@@ -115,6 +129,9 @@ export function parsePluginManifest(input: unknown): PluginManifest {
     ...runtimeDeclarationProblems(manifest.runtime), ...localAccessDeclarationProblems(manifest.local_access)];
   if (serviceProblems.length > 0) invalid(serviceProblems.join("；"));
   const capabilities = record(manifest.capabilities, "capabilities");
+  if (Object.hasOwn(capabilities, "consumes")) {
+    invalid("capabilities.consumes 已取消：同域已启用能力默认放行，请删除 consumes");
+  }
   strings(capabilities.provides, "capabilities.provides");
   for (const field of ["artifacts", "process_items"] as const) {
     if (field === "process_items" && manifest.process_items === undefined) continue;
@@ -146,13 +163,6 @@ export function parsePluginManifest(input: unknown): PluginManifest {
     throw pluginErrors.declaration_invalid("ui.translations 已取消：界面文字请放在 locales/<语言>.json 并声明 ui.locales，请删掉这一项");
   }
   if (ui.commands !== undefined) throw pluginErrors.declaration_invalid("ui.commands 已取消：没有界面调用插件的命令，请删掉这一项（BL-363）");
-  if (ui.embedded_plugins !== undefined) {
-    strings(ui.embedded_plugins, "ui.embedded_plugins");
-    const ids = ui.embedded_plugins as string[];
-    if (ids.some(id => !isPluginUuid(id) || id === manifest.plugin_uuid) || new Set(ids).size !== ids.length) {
-      invalid("ui.embedded_plugins 必须为不含自身、重复项的插件 UUID");
-    }
-  }
 
   const parsed = input as PluginManifest;
   assertDeclarations(parsed, ui);
@@ -233,6 +243,7 @@ function assertDeclarations(parsed: PluginManifest, ui: Record<string, unknown>)
   problems.push(...uiIconDeclarationProblems(ui.icon, "ui.icon"));
   problems.push(...inspectViewDeclarations(parsed, ui));
   problems.push(...fileHandlerDeclarationProblems(parsed));
+  problems.push(...observationDeclarationProblems(parsed));
   problems.push(...pageRouteProblems(parsed));
   problems.push(...subjectContextProblems(parsed));
   problems.push(...localeDeclarationProblems(parsed));

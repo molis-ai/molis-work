@@ -59,8 +59,15 @@ test('ordered atomic batches, replay, rollback, isolation and UTF-8 body bounds'
   const before = await quota();
   await expectError(write([item('rollback'), item('first', 'mismatch')]), 409, 'IDEMPOTENCY_CONFLICT');
   await expectError(write([item('rollback'), {...item('bad'), policyRevision: 0}]), 409, 'SYNC_CONFLICT');
-  await expectError(write([item('rollback'), {...item('bad'), space: space('bob')}]), 400, 'INVALID_FIELDS');
+  const {mutation: _missingMutation, ...incomplete} = item('bad');
+  await expectError(write([item('rollback'), incomplete]), 400, 'INVALID_FIELDS');
   assert.deepEqual(await quota(), before);
+  // Postel tolerant read (P1-09 / native-01): extra unknown keys (including ignored body `space`) are accepted in caller's own authenticated space.
+  const tolerant = await (await write([{...item('postel-extra'), futureField: 'v2', space: space('bob')}])).json();
+  assert.equal(tolerant.receipts.length, 1);
+  assert.equal(tolerant.receipts[0].accepted, true);
+  const bobChanges = await (await call(`/v1/changes?namespace=${encodeURIComponent(namespace)}&after=0`, null, {user: 'bob'})).json();
+  assert.equal(bobChanges.events.some(e => e.key === 'postel-extra'), false);
   await expectError(write([]), 400, 'INVALID_CHANGE_BATCH');
   await expectError(write([...members, first]), 413, 'CHANGE_BATCH_TOO_LARGE');
   await expectError(write([first], {headers: {'x-molis-sync-after': '0'}}), 400, 'INVALID_CURSOR');

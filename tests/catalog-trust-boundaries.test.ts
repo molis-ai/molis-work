@@ -80,8 +80,8 @@ test("W2-18-CATALOG-ERROR-01: every business-error family produces a closed fail
     const failures: Array<{ service: string; token: string; body: unknown; auth?: boolean }> = [
       { service: "slack", token: FIXTURE, body: { ok: false, error: echo } },
       { service: "slack", token: FIXTURE, auth: true, body: { ok: false, error: "invalid_auth", message: echo } },
-      { service: "wechat", token: `fixture-corp:${FIXTURE}`, body: { errcode: 50000, errmsg: echo } },
-      { service: "lark", token: `fixture-app:${FIXTURE}`, body: { code: 999999, msg: echo } },
+      { service: "slack", token: FIXTURE, body: { errcode: 50000, errmsg: echo } },
+      { service: "slack", token: FIXTURE, body: { code: 999999, msg: echo } },
       { service: "cloudflare", token: FIXTURE, body: { success: false, errors: [{ message: echo }] } },
       { service: "monday", token: FIXTURE, body: { errors: [{ message: echo }], data: null } },
     ];
@@ -107,6 +107,18 @@ test("W2-18-CATALOG-ERROR-01: every business-error family produces a closed fail
       for (const value of [FIXTURE, encoded, uri, quoted]) {
         assert.equal(publicViews.includes(value), false, `${fixture.service}: public failure must not echo credentials`);
         assert.equal(JSON.stringify(stored).includes(value), false, `${fixture.service}: no persisted failure may echo credentials`);
+      }
+    }
+    // Non-feed services that exchange app secrets on Host still keep closed whoami failures with zero credential echo.
+    for (const fixture of [
+      { service: "wechat", token: `fixture-corp:${FIXTURE}`, body: { errcode: 50000, errmsg: echo } },
+      { service: "lark", token: `fixture-app:${FIXTURE}`, body: { code: 999999, msg: echo } },
+    ]) {
+      const whoami = await catalogWhoami({ connectorId: fixture.service, token: fixture.token, fetchImpl: async () => json(fixture.body) });
+      assert.equal(whoami.ok, false, fixture.service);
+      if (!whoami.ok) assert.equal(whoami.failure, "provider", fixture.service);
+      for (const value of [FIXTURE, encoded, uri, quoted]) {
+        assert.equal(JSON.stringify(whoami).includes(value), false, `${fixture.service}: whoami failure must not echo credentials`);
       }
     }
   });

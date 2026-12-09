@@ -15,7 +15,7 @@ function checkedLimits(options: MaterialExtractionOptions): MaterialLimits {
   for (const [key, value] of Object.entries(limits)) {
     if (!Number.isSafeInteger(value) || value <= 0 || value > ceilings[key as keyof MaterialLimits]) throw materialErrors.invalid_limits("提取容量上限无效");
   }
-  if (options.timeoutMs !== undefined && (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs <= 0 || options.timeoutMs > 30 * 60_000)) throw materialErrors.invalid_limits("提取超时设置无效");
+  if (options.timeoutMs !== undefined && (!Number.isSafeInteger(options.timeoutMs) || options.timeoutMs <= 0)) throw materialErrors.invalid_limits("提取超时设置无效");
   if (options.ocrLanguages !== undefined && (!options.ocrLanguages.length || options.ocrLanguages.length > OCR_LANGUAGES.length
     || options.ocrLanguages.some(language => !OCR_LANGUAGES.includes(language)))) throw materialErrors.invalid_limits("文字识别语言无效");
   return limits;
@@ -52,15 +52,14 @@ export const extractMaterial: MaterialExtractor = createMaterialExtractor();
 
 /** No cap of its own: the whole text, as far as the reader's worker can hold it (its memory cap still stops a file it cannot). */
 const WHOLE: MaterialLimits = { maxBytes: Number.MAX_SAFE_INTEGER, maxCharacters: Number.MAX_SAFE_INTEGER, maxTextBytes: Number.MAX_SAFE_INTEGER, maxPages: Number.MAX_SAFE_INTEGER };
-const WHOLE_TIMEOUT_MS = 30 * 60_000;
 
 /**
- * The whole text of a person's material, for the Host's own reading in onboarding (no limits, user 2026-10-22): text files decoded
+ * The whole text of a person's material, for the Host's own reading in onboarding (no limits, user 2026-10-22; no wall-clock timeout, Decision 88 / D8): text files decoded
  * in full, HTML's visible text, every page of a PDF's text layer, a Word file's body as Markdown. Unlike the extractor above it takes
  * no limits from its caller; a file its worker cannot hold fails with the worker's reason, by itself.
  */
 export async function readWholeMaterial(source: MaterialSource, signal?: AbortSignal): Promise<MaterialExtraction> {
-  const extension = path.extname(source.file_name).toLowerCase(), options = { ...signal ? { signal } : {}, timeoutMs: WHOLE_TIMEOUT_MS };
+  const extension = path.extname(source.file_name).toLowerCase(), options = signal ? { signal } : {};
   if (!source.bytes.length) throw materialErrors.invalid_data("文件为空");
   if (extension === ".html" || extension === ".htm") return runMaterialWorker<MaterialExtraction>("material-html-worker.js",
     { kind: "extraction", bytes: new Uint8Array(source.bytes), extension, markdown: true, limits: WHOLE }, options, "HTML");

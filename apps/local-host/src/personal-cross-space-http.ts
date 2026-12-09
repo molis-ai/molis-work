@@ -77,47 +77,42 @@ export async function readPersonalCrossSpaceSettings(
 /**
  * Updates the Personal Space's cross-space switch and ticked projects in `UnifiedPermissionService` (D-13).
  * Turning off `enabled`, `all_projects`, or any project immediately triggers `onRevoked` (C-09).
+ * All input fields are validated before the first write, and `beforeEffect()` is checked before every write
+ * so mid-request session revocation or account switch halts all remaining toggles (`C-09`).
  */
 export async function updatePersonalCrossSpaceSettings(
   service: UnifiedPermissionService,
   partitions: readonly { readonly project_id: string; readonly display_name: string }[],
   body: Record<string, unknown>,
+  beforeEffect?: () => void,
 ): Promise<PersonalCrossSpaceSettings> {
   const caller = personCaller();
   const knownIds = new Set(partitions.filter(row => row.project_id !== PERSONAL_SPACE_PROJECT_ID).map(row => row.project_id));
-  const toggle = (cap: string, enabled: boolean) => service.patchToggle(caller, {
-    scope: PERSONAL_SCOPE, subjectKey: PERSONAL_SUBJECT_KEY, capability: cap, enabled,
-  });
 
+  let desiredEnabled: boolean | undefined;
   if (body.enabled !== undefined) {
     if (typeof body.enabled !== "boolean") throw new ActionError("actions.input_invalid", "跨空间总开关必须是布尔值");
-    await toggle(capability.spaceCross, body.enabled);
+    desiredEnabled = body.enabled;
   }
+  let desiredAllProjects: boolean | undefined;
   if (body.all_projects !== undefined) {
     if (typeof body.all_projects !== "boolean") throw new ActionError("actions.input_invalid", "全部项目开关必须是布尔值");
-    await toggle(capability.spaceUse("all"), body.all_projects);
+    desiredAllProjects = body.all_projects;
   }
+  let desiredProjects: Set<string> | undefined;
   if (body.project_ids !== undefined) {
     if (!Array.isArray(body.project_ids) || body.project_ids.some(id => typeof id !== "string" || !id.trim())) {
       throw new ActionError("actions.input_invalid", "允许使用的空间列表必须是项目 ID 数组");
     }
-    const desired = new Set<string>();
+    desiredProjects = new Set<string>();
     for (const raw of body.project_ids as string[]) {
       const id = raw.trim();
       if (id === PERSONAL_SPACE_PROJECT_ID || id === "all") throw new ActionError("actions.input_invalid", "不能在项目列表里传入保留空间标识");
       if (!knownIds.has(id)) throw new ActionError("actions.missing", "找不到要允许跨空间使用的项目");
-      desired.add(id);
+      desiredProjects.add(id);
     }
-    const existing = await service.listGrants(personReadCaller(), {
-      scopeKey: PERSONAL_SCOPE_KEY, subjectKey: PERSONAL_SUBJECT_KEY, capabilityPrefix: SPACE_USE_PREFIX, effect: "allow",
-    }, { page_size: Number.MAX_SAFE_INTEGER });
-    for (const row of existing.items) {
-      const id = row.capability.slice(SPACE_USE_PREFIX.length);
-      if (id === "all") continue;
-      if (!desired.has(id)) await toggle(row.capability, false);
-    }
-    for (const id of desired) await toggle(capability.spaceUse(id), true);
   }
+  let singleToggle: { readonly id: string; readonly enabled: boolean } | undefined;
   if (body.project_id !== undefined || body.project_enabled !== undefined) {
     if (typeof body.project_id !== "string" || !body.project_id.trim() || typeof body.project_enabled !== "boolean") {
       throw new ActionError("actions.input_invalid", "单个空间切换需要项目 ID 与布尔开关");
@@ -125,8 +120,32 @@ export async function updatePersonalCrossSpaceSettings(
     const id = body.project_id.trim();
     if (id === PERSONAL_SPACE_PROJECT_ID || id === "all") throw new ActionError("actions.input_invalid", "不能切换保留空间标识");
     if (body.project_enabled && !knownIds.has(id)) throw new ActionError("actions.missing", "找不到要允许跨空间使用的项目");
-    await toggle(capability.spaceUse(id), body.project_enabled);
+    singleToggle = { id, enabled: body.project_enabled };
   }
+
+  const toggle = async (cap: string, enabled: boolean) => {
+    beforeEffect?.();
+    return service.patchToggle(caller, {
+      scope: PERSONAL_SCOPE, subjectKey: PERSONAL_SUBJECT_KEY, capability: cap, enabled,
+    });
+  };
+
+  if (desiredEnabled !== undefined) await toggle(capability.spaceCross, desiredEnabled);
+  if (desiredAllProjects !== undefined) await toggle(capability.spaceUse("all"), desiredAllProjects);
+  if (desiredProjects !== undefined) {
+    beforeEffect?.();
+    const existing = await service.listGrants(personReadCaller(), {
+      scopeKey: PERSONAL_SCOPE_KEY, subjectKey: PERSONAL_SUBJECT_KEY, capabilityPrefix: SPACE_USE_PREFIX, effect: "allow",
+    }, { page_size: Number.MAX_SAFE_INTEGER });
+    for (const row of existing.items) {
+      const id = row.capability.slice(SPACE_USE_PREFIX.length);
+      if (id === "all") continue;
+      if (!desiredProjects.has(id)) await toggle(row.capability, false);
+    }
+    for (const id of desiredProjects) await toggle(capability.spaceUse(id), true);
+  }
+  if (singleToggle !== undefined) await toggle(capability.spaceUse(singleToggle.id), singleToggle.enabled);
+  beforeEffect?.();
   return readPersonalCrossSpaceSettings(service, partitions);
 }
 
@@ -157,7 +176,7 @@ export async function handlePersonalCrossSpaceHttp(context: WebRequestContext): 
     if (request.method === "POST") {
       const body = await readLocalWebBody(request);
       control.assertCurrent();
-      const state = await updatePersonalCrossSpaceSettings(service, partitions, body);
+      const state = await updatePersonalCrossSpaceSettings(service, partitions, body, () => control.assertCurrent());
       control.assertCurrent();
       sendLocalWebJson(response, 200, state);
       return true;

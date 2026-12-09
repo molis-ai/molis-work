@@ -1,6 +1,6 @@
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { PluginDatabaseDeclaration, PluginDeployment, PluginExecutor, PluginInstallationCleanup, PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDeployment, PluginExecutor, PluginInstallationCleanup, PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 
 import { pluginManifestDigest } from "./identity.js";
 
@@ -15,16 +15,14 @@ export function installationGrants(manifest: PluginManifest, owner: boolean, req
 }
 
 /**
- * Every reinstall first revokes its earlier installation's authorization; private cleanup follows the existing retention choice. The data an
- * uninstall kept belongs to the plugin's UUID (decision 70): whatever content of the same UUID is installed again takes it over.
+ * Private cleanup before reinstalling an uninstalled record follows its retention choice (Decision 70 / SLIM-03):
+ * authorizations persist across uninstall and reinstall and are never cleared here. The data an uninstall kept belongs
+ * to the plugin's UUID: whatever content of the same UUID is installed again takes it over.
  */
-export function prepareInstallationData(executor: PluginExecutor, installId: string, previous: PluginInstanceRecord | null,
+export function prepareInstallationData(executor: PluginExecutor, previous: PluginInstanceRecord | null,
   cleanupOf: (record: PluginInstanceRecord) => PluginInstallationCleanup): void {
-  if (!previous) { prepareNewInstall(executor, installId); return; }
-  if (previous.state !== "uninstalled") return;
+  if (!previous || previous.state !== "uninstalled" || previous.retain_private_data) return;
   try {
-    executor.prepareReinstall?.(previous);
-    if (previous.retain_private_data) return;
     if (!executor.keptDataDiscarded) {
       if (executor.uninstalled) throw pluginErrors.state_invalid("Plugin 的宿主没有同步数据清理能力，暂不能重装这个不保留数据的安装");
       return;
@@ -34,15 +32,6 @@ export function prepareInstallationData(executor: PluginExecutor, installId: str
   catch (error) {
     if (error instanceof ActionError) throw error;
     throw pluginErrors.executor_failed("Plugin 已卸载数据清理失败，暂不能重装，请重试清理");
-  }
-}
-
-/** A first install in a scope has no earlier row of its own to revoke, but other places' last uninstall may have left its identity's shared bindings (BL-596). */
-function prepareNewInstall(executor: PluginExecutor, installId: string): void {
-  try { executor.prepareNewInstall?.(installId); }
-  catch (error) {
-    if (error instanceof ActionError) throw error;
-    throw pluginErrors.executor_failed("Plugin 早先安装留下的连接绑定清理失败，暂不能安装，请重试");
   }
 }
 
@@ -61,13 +50,12 @@ export function hostBuildGrants(manifest: PluginManifest): string[] {
 
 /**
  * What a start asks for when its entry names no grants, for a plugin that is not of the Host's build: what the existing
- * installation already holds while the Manifest still declares all of it, so the next start of the same build replays it
- * instead of looking like a silent grant change; otherwise every declared permission.
+ * installation (including an uninstalled row of the same UUID, SLIM-03) already holds while the Manifest still declares
+ * all of it, so neither restart nor reinstall resets grants; otherwise every declared permission.
  */
 export function defaultGrants(manifest: PluginManifest, installs: readonly PluginInstanceRecord[]): string[] {
   const declared = new Set(declaredPermissions(manifest));
-  const held = installs.find(record => record.plugin_id === manifest.plugin_uuid
-    && record.state !== "uninstalled")?.grants;
+  const held = installs.find(record => record.plugin_id === manifest.plugin_uuid)?.grants;
   return held && held.every(permission => declared.has(permission)) ? [...held] : [...declared];
 }
 
@@ -132,12 +120,6 @@ export function uninstallRefusal(current: PluginInstanceRecord, options: { retai
   return undefined;
 }
 
-/**
- * The Host supplies who holds the artifact names across the Home (S-82). Setting keys are not among them: a key is named under the plugin that
- * declares it, so different plugins may declare the same one (user decision 2026-11-28, batch 109).
- */
-export type DeclarationOwners = (manifest: PluginManifest, installId?: string) => readonly DeclarationOwner[];
-
 /** The Host's complete, scope-local action declarations for admission of presentation declarations. */
 export type PresentationAdmission = (manifest: PluginManifest) => void;
 
@@ -150,36 +132,11 @@ export function assertPresentationAdmitted(manifest: PluginManifest, admit: Pres
   admit(manifest);
 }
 
-/** A start is an enable, so it rechecks the artifact names it will serve (S-82); a recovery passes no owners and keeps what it held. */
-export function assertStartable(manifest: PluginManifest, record: PluginInstanceRecord, owners?: DeclarationOwners): void {
+/** Artifact types and link kinds are scoped by `(plugin_uuid, id)` (Decision 70 / S-82), so start only checks settings digest alignment. */
+export function assertStartable(manifest: PluginManifest, record: PluginInstanceRecord): void {
   if (manifest.settings_entries?.entries.length && pluginManifestDigest(manifest) !== record.manifest_digest) {
     throw pluginErrors.upgrade_required("设置声明必须属于已安装的发行版本，请先确认升级");
   }
-  assertDeclarationsFree(manifest, record.install_id, owners);
-}
-
-export function assertDeclarationsFree(manifest: PluginManifest, installId: string, owners?: DeclarationOwners): void {
-  if (!owners || (manifest.artifacts.produces.length === 0 && !manifest.artifacts.links?.length)) return;
-  const refusal = declarationClaimRefusal(manifest, owners(manifest, installId));
-  if (refusal) throw pluginErrors.definition_conflict(refusal);
-}
-
-/** The declarations an installation holds in the requested scope or the Host reserves (S-70). */
-export interface DeclarationOwner {
-  readonly plugin_id: string;
-  readonly artifacts?: { readonly produces: readonly { readonly artifact_type_id: string }[]; readonly links?: readonly { readonly kind: string }[] };
-}
-
-function declarationClaimRefusal(manifest: PluginManifest, owners: readonly DeclarationOwner[]): string | undefined {
-  for (const type of manifest.artifacts.produces) {
-    const owner = owners.find(item => item.plugin_id !== manifest.plugin_uuid && item.artifacts?.produces.some(other => other.artifact_type_id === type.artifact_type_id));
-    if (owner) return `成果类型 ${type.artifact_type_id} 已由 ${owner.plugin_id} 声明，${manifest.plugin_uuid} 不能再声明`;
-  }
-  for (const link of manifest.artifacts.links ?? []) {
-    const owner = owners.find(item => item.plugin_id !== manifest.plugin_uuid && item.artifacts?.links?.some(other => other.kind === link.kind));
-    if (owner) return `链接种类 ${link.kind} 已由 ${owner.plugin_id} 声明，${manifest.plugin_uuid} 不能再声明`;
-  }
-  return undefined;
 }
 
 /** The same installation and edition still hold their declarations, including while disabled or recovering. */
@@ -247,22 +204,4 @@ export function followHostBuild(current: PluginInstanceRecord, deployment: Plugi
  */
 export function directlyUsable(manifest: PluginManifest, owner: boolean, installed: PluginInstanceRecord): boolean {
   return owner || installed.manifest_digest === pluginManifestDigest(manifest);
-}
-
-const sameDatabase = (old: PluginDatabaseDeclaration, next: PluginDatabaseDeclaration) => old.version === next.version && old.schema === next.schema;
-
-/**
- * A confirmed replacement of an installed (sandboxed) package keeps the libraries the installation has: there are no upgrade steps (decision 70),
- * so content whose tables differ is another plugin, with its own UUID. Shipped libraries are checked when the Host opens them.
- */
-export function assertInstalledDatabasesUnchanged(current: PluginInstanceRecord, target: PluginManifest, previous: PluginManifest | undefined): void {
-  if (current.execution !== "sandbox") return;
-  if (!target.databases && !previous?.databases) return;
-  if (!previous || pluginManifestDigest(previous) !== current.manifest_digest) {
-    throw pluginErrors.upgrade_validation_failed("缺少当前安装的已验证清单，不能核对插件库");
-  }
-  const old = previous.databases?.partition, next = target.databases?.partition;
-  if (old && !(next && sameDatabase(old, next))) {
-    throw pluginErrors.upgrade_validation_failed("新内容改变了已安装插件库的结构：插件库没有升级步骤，请把它作为新插件（新的 UUID）安装");
-  }
 }

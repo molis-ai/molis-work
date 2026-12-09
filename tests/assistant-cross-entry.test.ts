@@ -116,7 +116,7 @@ for (const failure of ["disabled", "invalid"] as const) test(`W3-09-2-01 assista
     assert.ok(typeof init?.body === "string" || init?.body instanceof Uint8Array); const body: unknown = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body)); requests.push(body);
     assert.ok(requests.length <= 2, "the model receives the refusal and ends the actual round");
     return requests.length === 1 ? reply({ name: "change-capability", input: { capability_id: create.capability_id, provider_id: create.provider.provider_id,
-      input: failure === "invalid" ? { ...subject.input("x", "23:00"), title: "x".repeat(201) } : subject.input("不可写的定时", "23:00") } }) : reply(undefined, "没有执行，原内容保留。");
+      input: failure === "invalid" ? { ...subject.input("x", "23:00"), title: 42 } : subject.input("不可写的定时", "23:00") } }) : reply(undefined, "没有执行，原内容保留。");
   }));
   const roundId = newCallId(), sent = await withCallId(roundId, () => service.send({ text: "创建定时", request_id: randomUUID() }, { project_ref: project.reference }));
   const done = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "completed" ? view : undefined; }, "preflight refusal completed");

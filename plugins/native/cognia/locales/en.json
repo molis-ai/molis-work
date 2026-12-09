@@ -26,7 +26,7 @@
     "cognia.ai.query-hint": "Search this domain using your question, with up to 5 relevant materials.",
     "cognia.ai.question": "Question or synthesis direction",
     "cognia.ai.select-between": "Select 1–5 different materials",
-    "cognia.ai.synthesize-hint": "Only the selected fixed material versions are sent to the model, up to 100,000 characters.",
+    "cognia.ai.synthesize-hint": "Only the selected fixed material versions are sent to the model.",
     "cognia.confirm.delete-domain": "Delete this domain? Its materials will move to Unclassified.",
     "cognia.confirm.delete-source": "Delete this source and its current materials? Earlier fixed versions stay saved.",
     "cognia.confirm.remove-draft": "Remove this draft from the list? Saved materials stay safe.",

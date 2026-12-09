@@ -26,7 +26,7 @@ const recordFields = { id, project_id: id, title: text, description: text, color
 const record = object({ ...recordFields, publication_pending: object({ version, source_version: version }), untitled: { const: true } }, Object.keys(recordFields));
 const changed = object({ presentation: record }), identity = { id };
 const read = ["ppt:read"], write = ["ppt:read", "ppt:write"];
-const outlineInput = object({ ...identity, read_version: version, text: { ...text, minLength: 1, maxLength: 20000 }, page_id: { ...id, maxLength: 200 }, replace: { type: "boolean" } }, ["id"]);
+const outlineInput = object({ ...identity, read_version: version, text: { ...text, minLength: 1 }, page_id: { ...id, maxLength: 200 }, replace: { type: "boolean" } }, ["id"]);
 type OutlineDocument = { id: string; title: string; updated_at: string | null };
 type Identity = { id: string };
 /** Exactly one source: pasted text, or a Pages document read with the caller's own authority. */

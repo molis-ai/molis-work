@@ -31,14 +31,13 @@ const TEXT: Record<string, readonly [en: string, mixed?: string]> = {
   "更新文档": ["Update the docs", "更新 docs"],
   "帮我安排一次试用复盘，材料在附件里": ["Help me plan a review of the trial; the material is attached", "帮我安排一次 trial review，材料在 attachments 里"],
   "试用记录.md": ["trial-notes.md", "试用 notes.md"],
-  "图片：白板.png": ["Picture: whiteboard.png"],
+  "白板.png": ["whiteboard.png"],
   "看过试用记录和白板照片了：12 位试用者里有 7 位卡在第一次导入。要我按这个安排复盘吗？": [
     "I've read the trial notes and the whiteboard photo: 7 of the 12 testers got stuck on the first import. Shall I plan the review around that?",
     "看过 trial notes 和白板照片了：12 位 testers 里有 7 位卡在 first import。要我按这个安排 review 吗？"],
   "Digest · 读取条目": ["Digest · read items"],
   "日程": ["Schedule"],
   "就周五上午吧，叫上王一骏和产品组": ["Friday morning then; invite Yijun Wang and the product team", "就周五上午吧，叫上王一骏和 product team"],
-  "引用：首次使用记录汇总": ["Reference: first-use notes summary"],
   "首次使用记录汇总": ["First-use notes summary", "First-use 记录汇总"],
   "首次使用卡住最久的三处": ["The three places first use stalls longest", "First use 卡住最久的三处"],
   "周五上午 10:00 大家都空，我准备好了日程，等你确认后再创建 🗓️。\n\n- 时长 45 分钟，只看首次使用\n- 议程放在「试用复盘议程 v1」里\n\n通讯录没有授权给我，参加的人请你在确认时核对一下。": [

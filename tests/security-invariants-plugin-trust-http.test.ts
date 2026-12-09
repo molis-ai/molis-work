@@ -5,6 +5,7 @@ import test from "node:test";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import { HomeConsentLedger } from "@molis-ai/molis-work-app-local-host";
 import { PACKAGE_PLUGIN_ID, packageAuthor, codeBundle } from "./fixtures/code-package.js";
+import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { projectInstallation } from "./fixtures/installed-package-host.js";
 import { residentManagement } from "./fixtures/resident-management.js";
 import { assertWrittenNowhere } from "./fixtures/written-nowhere.js";
@@ -109,7 +110,7 @@ test("BL623-08 S-84 the project's 插件 page switches a signed plugin off and o
   assert.equal((await step("uninstall", { keep_data: true })).body.code, "actions.input_invalid", "taking it off names the row's installation");
   assert.deepEqual((await step("uninstall", { keep_data: true, target })).body, { plugin_id: PACKAGE_PLUGIN_ID, state: "uninstalled" });
   assert.equal(await row(), undefined, "it is gone from the overview");
-  assert.equal((await step("disable", { plugin_id: "goals" })).body.code, "plugin.state_invalid", "a plugin that did not come from a signed package is not touched");
+  assert.equal((await step("disable", { plugin_id: GOALS_PLUGIN_ID })).body.code, "plugin.state_invalid", "a plugin that did not come from a signed package is not touched");
 });
 
 test("RAC-409 taking an agreement back through the settings door writes revoked_at, and the overview shows it as revoked", sandboxTimeout, async t => {

@@ -27,7 +27,7 @@ function createDialogsRenderer(primitives: GoalsDialogPrimitives) {
       <div class="dialog-body mw-form__body">
         <p class="goal-trash-target"><strong data-goal-trash-target-title>${uiText("goals.dialogs-ui.no-goal-selected")}</strong><small data-goal-trash-target-id></small></p>
         <p class="goal-trash-note" data-goal-trash-note>${uiText("goals.dialogs-ui.can-be-undone-goal-history-kept-currently-active")}</p>
-        <label class="mw-field"><span class="mw-field__label" data-goal-trash-reason-label>${uiText("goals.dialogs-ui.why-move")}</span><textarea class="mw-textarea" name="reason" rows="3" maxlength="4000" placeholder="${uiText("goals.dialogs-ui.say-why-goal-should-leave-everyday-list-now")}"></textarea></label>
+        <label class="mw-field"><span class="mw-field__label" data-goal-trash-reason-label>${uiText("goals.dialogs-ui.why-move")}</span><textarea class="mw-textarea" name="reason" rows="3" placeholder="${uiText("goals.dialogs-ui.say-why-goal-should-leave-everyday-list-now")}"></textarea></label>
         <p class="form-error mw-alert mw-alert--danger" data-goal-trash-error role="alert" hidden></p>
       </div>
       <footer class="mw-form__footer"><button class="mw-btn mw-btn--secondary" type="button" data-close-goal-trash>${uiText("goals.dialogs-ui.cancel")}</button><button class="mw-btn mw-btn--danger" type="submit" data-goal-trash-submit>${uiText("goals.dialogs-ui.move-trash")}</button></footer>

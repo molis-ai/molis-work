@@ -1,4 +1,4 @@
-import { firstCharacters, required, remembered } from "./dom.js";
+import { required, remembered } from "./dom.js";
 import { imagesRequest } from "./request.js";
 import type { Draft, Elements, ImagesHost, ImagesPage, ImagesState, Scope } from "./types.js";
 
@@ -68,7 +68,7 @@ export function createPage(host: ImagesHost, life: Scope, root: HTMLElement): Im
     /** The generation record on screen, for the placement bar and the Assistant. */
     publishContext(job) {
       const value: Record<string, unknown> = { plugin_id: host.pluginId, surface_title: uiText.text("images.page.title") };
-      if (job) value.object = { kind: "image_job", id: job.id, version: `${job.status}:${(job.images || []).length}`, title: firstCharacters(job.prompt, 80) };
+      if (job) value.object = { kind: "image_job", id: job.id, version: `${job.status}:${(job.images || []).length}`, title: job.prompt };
       root.setAttribute("data-assistant-context", JSON.stringify(value));
     },
     syncGenerate() {

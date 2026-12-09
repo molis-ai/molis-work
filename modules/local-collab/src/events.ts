@@ -6,9 +6,14 @@ interface Change { scopeKind: "project" | "room"; scopeId: string; kind: string;
 /** Appends in the caller's transaction; notify only after commit. */
 export class ServerEvents {
   private readonly streams = new Set<() => void>();
+  private readonly listeners = new Set<() => void>();
   private readonly closers = new Set<() => void>();
   private readonly members = new Map<string, number>();
   constructor(readonly db: ServerDatabase) {}
+  onNotify(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
   append(change: Change): number {
     return Number(this.db.prepare("INSERT INTO mw_events(scope_kind,scope_id,kind,entity_id,thread_id) VALUES (?,?,?,?,?)")
       .run(change.scopeKind, change.scopeId, change.kind, change.entityId, change.threadId ?? null).lastInsertRowid);
@@ -50,6 +55,9 @@ export class ServerEvents {
       flush();
     } catch (error) { close(); throw error; }
   }
-  notify(): void { for (const flush of this.streams) flush(); }
-  close(): void { for (const close of this.closers) close(); }
+  notify(): void {
+    for (const flush of this.streams) flush();
+    for (const listener of this.listeners) { try { listener(); } catch { /* isolate listener failure */ } }
+  }
+  close(): void { this.listeners.clear(); for (const close of this.closers) close(); }
 }

@@ -55,7 +55,7 @@ function renderItemRow(
     acts.push(`<button class="ml-icon-btn" type="button" data-ml-done="${e(itemId)}" aria-label="${e(completionLabel)}" title="${e(completionLabel)}">${icon("check")}</button>`);
   }
   return `<div class="ml-item-row" data-ml-row="${e(itemId)}" data-current="${current}" data-state="${state}">`
-    + `<button class="ml-item-pick" type="button" data-ml-pick="${e(itemId)}" data-state="${state}"${current ? ' aria-current="page"' : ""}>${itemDot(res, count.waiting)}<span class="ml-item-title">${res?.presentation?.markup || e(title)}</span>${pinGlyph}${sub}${badge}</button>`
+    + `<button class="ml-item-pick" type="button" data-ml-pick="${e(itemId)}" data-state="${state}"${current ? ' aria-current="page"' : ""}>${itemDot(res, count.waiting)}<span class="ml-item-title" title="${e(title)}">${res?.presentation?.markup || e(title)}</span>${pinGlyph}${sub}${badge}</button>`
     + `<span class="ml-item-acts">${acts.join("")}</span></div>`;
 }
 

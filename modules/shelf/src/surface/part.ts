@@ -13,6 +13,7 @@ import { shelfSettingsUiContribution } from "./settings-ui.js";
 import { shelfRuntimeActionHandlers, shelfRuntimeActions } from "./runtime-actions.js";
 import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { ShelfRouteJobRegistry } from "./browser-jobs.js";
 import { createShelfRouteHandlers } from "./route-handlers.js";
 import { SHELF_HOME_ROUTES } from "./routes.js";
 import { SHELF_INSTRUCTIONS } from "./prompts.js";
@@ -112,8 +113,9 @@ export function createShelfPart(): PluginDefinition {
     // The sample goes on a shelf that has never held anything, once: the instance writes it itself, under its own current grants.
     await store().initialize();
     const ports = shelfStorePorts(store, selection => model.availability(selection ?? undefined), projects);
+    const routeJobs = new ShelfRouteJobRegistry(() => { context.services?.ui?.invalidate(); });
     const handlers = [...createShelfActionHandlers(ports), ...bindShelfPreferences(context, store, ports.remember)];
-    return { kind: "app", views: [shelfUiContribution, shelfSettingsUiContribution], actions: [...handlers,
+    return { kind: "app", dispose: () => { routeJobs.close(); }, views: [shelfUiContribution, shelfSettingsUiContribution], actions: [...handlers,
       ...shelfRuntimeActionHandlers(context, store),
       ...SHELF_PROJECT_ACTIONS.map(definition => ({ ...definition, handle: (caller: ActionExecutionContext, input: unknown) => {
         if (!caller.project_id) throw new ActionError("actions.project_required", "请在项目中打开 Shelf，再保存项目资料");
@@ -127,9 +129,15 @@ export function createShelfPart(): PluginDefinition {
       } })),
     ], routes: [...resultRoutes(context), ...SHELF_HOME_ROUTES.map(({ route_id }): PluginRouteBinding => ({ route_id, async handle(request) {
       const bound: BoundActionClient = { discover: async () => [], discoverOne: async () => undefined, invoke: (definition, input) => actions.invoke(definition, input, request.execution) };
-      const handlers = createShelfRouteHandlers({ actions: bound, ...(request.execution?.project_id ? {
-        project: { title: request.execution.project_title ?? request.execution.project_id, actions: bound },
-      } : {}) });
+      const handlers = createShelfRouteHandlers({
+        actions: bound,
+        jobs: routeJobs,
+        execution: request.execution,
+        invokeBackground: (definition, input, control) => actions.invoke(definition, input, control),
+        ...(request.execution?.project_id ? {
+          project: { title: request.execution.project_title ?? request.execution.project_id, actions: bound },
+        } : {}),
+      });
       return handlers[route_id]!({ params: request.params, request: { method: request.method as "GET" | "POST", pathname: request.pathname,
         query: new URLSearchParams(request.query), body: request.body && typeof request.body === "object" && !Array.isArray(request.body) ? request.body as Record<string, unknown> : {} } });
     } }))] };

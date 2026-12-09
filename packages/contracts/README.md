@@ -78,7 +78,7 @@ node scripts/run-tests.mjs tests/plugin-authoring.test.ts
 
 `AgentMemoryRecallFact.retrievals` 可选携带 SDK 已脱敏的 `attempts` 与 `cost`，按 App 的 snake_case 公开；尝试顺序、主算法失败/备用来源和原成本保持，不含正文或路径。未提供的用量保持缺省，物理读取的 `unknown` 与 `complete: false` 不转为零或成功。检索 `ready` 只表示备妥，实际派发仍由原 `contexts` 的 call/receipt 与状态证明；此合同不提供 fallback 配置或执行能力。
 
-插件同步集合/快照合同从 `/platform/plugin` 导出；spaceId 级配置格式从 `/modules/sync-replication` 导出。校验不负责授权、持久化或传输，详见[同步接入规范](../../skills/molis-plugin-dev/sync.md)。
+插件同步集合/快照合同从 `/platform/plugin` 导出；spaceId 级配置格式从 `/modules/sync-replication` 导出。校验不负责授权、持久化或传输，详见。
 
 `/platform/settings` 提供设置条目、读写输入及共用返回的合同。动作输入只携带设置键和修改内容，主人和项目从可信上下文获得。写入动作携带 `request_id` 并在同一事务内回读生效值，同时返回被覆盖层的原值 `previous` 供一键撤销；可选 `expected_revision` 仅作为观察/三方合并基线，不以单人 CAS 阻断单机保存或丢弃已生成的付费 AI 成果；取消与撤权止写由 `beforeEffect()` 统一守卫（`C-09`）。按决定 88（裁定 28 D6）的封闭白名单评审规则，本机 `expected_revision` / `expected_version` 冲突拒写**仅允许**用于 `grant`（权限授予）、`acceptance`（本人验收决定，`S-acceptance-person-decides`）以及 `C-12` 多端云同步真并发冲突。接入见 [SDK 的设置说明](../plugin-sdk/README.md#设置)。
 

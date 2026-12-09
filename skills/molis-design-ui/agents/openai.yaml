@@ -1,4 +1,0 @@
-interface:
-  display_name: "Molis Work Design & UI"
-  short_description: "Complete Molis Work UI & visual design guide: 4 skin tokens, Sans+CJK typography, mw-* components & shared mechanisms, settings pages, motion, feedback loops, and design gates"
-  default_prompt: "Use $molis-design-ui to design, implement, or polish this UI surface in Molis Work."

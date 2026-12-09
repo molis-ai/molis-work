@@ -8,9 +8,9 @@ import { nameIssue, type IssueNaming, type IssueNamingInput } from "./naming.js"
 
 const text = { type: "string" }, id = { type: "string", minLength: 1, maxLength: 100 }, version = { type: "integer", minimum: 1 };
 const creationToken = { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" };
-const title = { type: "string", minLength: 1, maxLength: 200, pattern: "\\S" }, type = { enum: ["bug", "experience", "feature"] };
-const description = { type: "string", maxLength: 100000 };
-const images = { type: "array", maxItems: ISSUE_IMAGE_LIMIT, items: object({ name: { type: "string", minLength: 1, maxLength: 200 },
+const title = { type: "string", minLength: 1, pattern: "\\S" }, type = { enum: ["bug", "experience", "feature"] };
+const description = { type: "string" };
+const images = { type: "array", maxItems: ISSUE_IMAGE_LIMIT, items: object({ name: { type: "string", minLength: 1 },
   data_url: { type: "string", maxLength: Math.ceil(ISSUE_IMAGE_BYTES / 3) * 4 + 32, pattern: "^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$" } }) };
 const cursor = { type: ["string", "null"] };
 const properties = { id, title, type, description, image_count: { type: "integer", minimum: 0, maximum: ISSUE_IMAGE_LIMIT }, submitter_id: text, entered_via: { enum: ["manual", "assistant", "mcp"] },
@@ -33,7 +33,7 @@ const prepare = action<IssueDraft, { draft_id: string }>("prepare", "准备问�
 const cancel = action<{ draft_id: string }, { saved_id: string | null }>("cancel_capture", "取消问题草稿", "local_write", object({ draft_id: id }), object({ saved_id: { type: ["string", "null"] } }), ["user"]);
 // The page's own naming (ISSUE-50, ISSUE-51): one bounded call to the Host's text model, made inside the action.
 const naming = (permission: string) => ({ permissions: [permission, "model:invoke"], scheduling: "concurrent" as const, execution: { cost: "metered" as const } });
-const question = object({ status: { const: "needs_input" }, question: { type: "string", minLength: 1, maxLength: 200 } });
+const question = object({ status: { const: "needs_input" }, question: { type: "string", minLength: 1 } });
 const issueResult = { id: "id", revision: "version" };
 const subjectReader = defineSubjectContextAction("issues.subject.read", "issue", "问题", ["issues:read"]);
 const subject: typeof subjectReader = { ...subjectReader, action: { ...subjectReader.action, audiences: ["user"], execution: { cost: "none" } } };
@@ -57,7 +57,7 @@ export const issuesActions = {
 export const ISSUES_ACTIONS = Object.values(issuesActions);
 /** Words and screenshots being edited on a saved record, checked as a capture's are; nothing about them is kept. */
 function editing(input: IssueNamingInput): IssueNamingInput {
-  if (typeof input.description !== "string" || [...input.description].length > 100000 || !input.description.trim() && !input.images?.length) throw new ActionError("actions.input_invalid", "请描述问题或添加图片");
+  if (typeof input.description !== "string" || !input.description.trim() && !input.images?.length) throw new ActionError("actions.input_invalid", "请描述问题或添加图片");
   validateIssueImages([...input.images ?? []]);
   return input;
 }

@@ -20,10 +20,6 @@ import { withMolisWorkProjectCatalog } from '@molis-ai/molis-work-app-desktop';
 import type { ProjectPluginInstalledView } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
 import { projectInstallation } from './fixtures/installed-package-host.js';
 import { ensureInstalledPlugins, releaseInstalledPlugins } from '../apps/local-host/dist/installed-plugin-host.js';
-import { partitionPluginMembers } from '../apps/local-host/dist/project-plugin-enablement.js';
-import { CODING_PLUGIN_ID } from '@molis-ai/molis-work-plugin-coding';
-import { GIT_PLUGIN_ID } from '@molis-ai/molis-work-plugin-git';
-import { DIFF_PLUGIN_ID } from '@molis-ai/molis-work-plugin-diff';
 import { existingPartitionPluginHost, partitionPluginScope, projectActionAvailability, runningPartitionPlatformServices, withConnectorConnections } from '@molis-ai/molis-work-app-local-host';
 import { openTestHome } from './fixtures/test-home.js';
 import { ref as actionRef } from './fixtures/home-sandbox.js';
@@ -1534,24 +1530,4 @@ test('readInstalledManifest returns a deeply frozen manifest and PluginSuperviso
   ]);
   assert.equal(plain.status, 'failed');
   assert.equal(released.status, 'running', 'explicit release_quarantine: true was not swallowed by concurrent plain restart');
-});
-
-test('C-09 P0-1 a built-in reached only through parents switched off in this partition is not a member and does not start', async t => {
-  const home = await openTestHome(t);
-  const project = await home.createProject('Embedded reach', ['coding']);
-  const ids = [CODING_PLUGIN_ID, GIT_PLUGIN_ID, DIFF_PLUGIN_ID];
-  const entries = new Map(ids.map(id => [id, { definition: {} as PluginDefinition }]));
-  const members = async () => (await partitionPluginMembers(home.home, project.project_id, entries, new Set())).members;
-  assert.deepEqual([...await members()].sort(), [...ids].sort(), 'Diff is reached through the Coding and Git it is embedded in');
-
-  await home.withCatalog({ homeDirectory: home.home }, catalog => {
-    catalog.setPartitionPluginDisabled(project.project_id, 'coding', LOCAL_PERSON_ACTOR_ID, true);
-    catalog.setPartitionPluginDisabled(project.project_id, 'git', LOCAL_PERSON_ACTOR_ID, true);
-  });
-  assert.deepEqual(await members(), [], 'switching off every parent leaves the embedded plugin unreachable, so it is not started or woken here');
-
-  await home.withCatalog({ homeDirectory: home.home }, catalog => {
-    catalog.setPartitionPluginDisabled(project.project_id, 'git', LOCAL_PERSON_ACTOR_ID, false);
-  });
-  assert.deepEqual([...await members()].sort(), [GIT_PLUGIN_ID, DIFF_PLUGIN_ID].sort(), 'a parent switched back on reaches its embedded plugin again');
 });

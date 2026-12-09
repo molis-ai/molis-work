@@ -56,12 +56,8 @@ export async function readPartitionPluginMembershipSet(
     if (!catalog.listPartitions().some(row => row.project_id === partitionId)) return null;
     const membership = catalog.projectPluginMembership(partitionId);
     const pluginId = (key: string) => builtinPluginByProjectKey(key)?.manifest.plugin_uuid ?? key;
-    const switchedOff = catalog.disabledPartitionPlugins(partitionId);
-    const off = new Set(switchedOff);
-    // Embedded plugins are reached only through parents that are switched on here (`C-09`, same rule as `readProjectReach`).
-    const active = membership.plugins.filter(key => !off.has(key));
-    const members = new Set([...membership.plugins, ...projectMembershipReach({ plugins: active })].map(pluginId));
-    const disabled = new Set(switchedOff.map(pluginId));
+    const members = new Set([...membership.plugins, ...projectMembershipReach(membership)].map(pluginId));
+    const disabled = new Set(catalog.disabledPartitionPlugins(partitionId).map(pluginId));
     return { members, disabled };
   }, everyWithoutCatalog);
 }

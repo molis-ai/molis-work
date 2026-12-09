@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { AssistantService, AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { AssistantQuestionDrafts } from "../apps/local-host/dist/assistant/assistant-questions.js";
 
 const REQUIRED = ["archived", "created_at", "draft", "draft_revision", "executor", "origin", "revision", "scope", "session_id", "state", "title", "updated_at", "work_id"];
 
@@ -50,4 +51,33 @@ test("W2-18-A4-VIEW-01 a work's view holds exactly the AssistantWork fields, wha
   const needsChoice = service.saveDraft(part.work_id, "");
   assert.deepEqual(Object.keys(needsChoice).sort(), [...REQUIRED, "budget_tokens", "character_selection_required", "delegated_by", "reply_target", "scope_title"].sort());
   assert.equal(needsChoice.character_selection_required, true);
+});
+
+// Decision 90: nothing the person did is dropped from a work. Its rounds are read a page at a time, and every half-written answer stays.
+test("decision 90 a work's own rounds are paged, never dropped, and every half-written answer is kept", async t => {
+  const db = new DatabaseSync(":memory:"), store = new AssistantStore(db);
+  t.after(() => db.close());
+  const host = { adapter: () => ({ readSession: async () => null, read: async () => null }), reviews: { list: () => [] } };
+  const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("no authority in this test"); } }, "web-user");
+  const work = store.create({ actor_id: "web-user", title: "很长的一项工作", scope: { kind: "personal" }, origin: null });
+  store.update("web-user", work.work_id, null, { session_id: "session-1" }, false);
+  const ids = Array.from({ length: 65 }, (_, index) => `run-${index}`);
+  ids.forEach((run_id, index) => store.addRound(work.work_id, { run_id, text: `第 ${index} 轮 🟢`, materials: [], context: null, started_at: new Date(Date.UTC(2026, 11, 9, 0, index)).toISOString() }));
+
+  const latest = await service.reads.assistantPart(store.get("web-user", work.work_id));
+  const pages = [latest.rounds.map(round => round.run_id)];
+  let before = latest.earlier_rounds;
+  while (before) {
+    const page = await service.rounds(work.work_id, before);
+    pages.unshift(page.rounds.map(round => round.run_id));
+    before = page.earlier_rounds;
+  }
+  assert.deepEqual(pages.flat(), ids, "every round, once, in order");
+  assert.ok(pages.length > 1, "a long work is paged");
+  await assert.rejects(service.rounds(work.work_id, "run-elsewhere"), (error: unknown) => (error as { code?: string }).code === "assistant.not_found");
+
+  const drafts = new AssistantQuestionDrafts({ store, actorId: "web-user", fail: (code, message) => Object.assign(new Error(message), { code }) });
+  const asked = Array.from({ length: 7 }, (_, index) => [`pending-${index}`, { answer: `第 ${index} 个回答 🟢\n${"细节".repeat(100)}` }] as const);
+  for (const [pendingId, values] of asked) drafts.save(work.work_id, pendingId, values);
+  assert.deepEqual(drafts.read(work.work_id), Object.fromEntries(asked), "all of them, as written");
 });

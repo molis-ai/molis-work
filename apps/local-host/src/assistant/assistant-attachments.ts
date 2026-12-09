@@ -8,7 +8,6 @@ import { isExternalSessionMaterial } from "./assistant-external-sessions.js";
 import type { AssistantStore } from "./assistant-store.js";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { forgetOwnedAttachments, keepConversationFile, type KeptAttachment, holdsConversationAttachment, readConversationAttachment, type AttachmentOwner, type AttachmentRead, type AttachmentReadResult } from "../material-attachments.js";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { MATERIAL_PART_UNITS, materialParts } from "./assistant-material-parts.js";
 export { extractOoxmlText, OOXML_LIMITS, OoxmlExtractionError, type ExtractOoxmlOptions, type OoxmlErrorReason, type OoxmlLimits } from "./ooxml-extract.js";
 
@@ -109,7 +108,8 @@ export class AssistantMaterialAccess {
    * `room` is how much text the Send still has room for: a document that does not fit is refused (`assistant.limit`) before it is kept.
    */
   async readAttachment(input: { name: string; data: string; room?: number }, control: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void> } = {}): Promise<ChunkedAssistantMaterial> {
-    const name = typeof input?.name === "string" ? cutHead(input.name.trim(), 200) : "";
+    // The person's file name as they gave it (decision 90); the platform's attachment owner checks it.
+    const name = typeof input?.name === "string" ? input.name.trim() : "";
     if (!name || typeof input.data !== "string" || !input.data) throw assistantErrors.invalid("没有收到文件");
     const attachments = this.attachments;
     if (!attachments) throw assistantErrors.unsupported("当前环境不能保存附件");
@@ -300,7 +300,7 @@ export class AssistantMaterialAccess {
       };
     }
     return { material_id: found.material_id, kind: found.kind, title: found.title,
-      ...(text !== undefined ? { text: cutHead(text, MAX_ATTACHMENT_TEXT), ...(text.length > MAX_ATTACHMENT_TEXT ? { truncated: true } : {}) } : {}),
+      ...(text !== undefined ? { text } : {}),
       ...(url ? { url } : {}), ...(found.source ? { source: { ...found.source } } : {}), ...(found.object ? { object: { ...found.object } } : {}), ...(found.draft ? { draft: true } : {}) };
   }
 

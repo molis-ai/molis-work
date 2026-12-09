@@ -112,7 +112,7 @@ export class AssistantOutcomes {
     if (!review || review.run?.session_id !== session || review.project_id !== ownerOf(work)
       || subtaskRun && (review.run.run_id !== subtaskRun.run_id || review.run.session_id !== subtaskRun.session_id)) throw assistantErrors.scope("这项确认不属于这项工作");
     if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("请选择允许或拒绝");
-    const receipt = await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId, ...(input.note ? { note: cutHead(String(input.note), 2000) } : {}) }, {
+    const receipt = await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId, ...(input.note ? { note: String(input.note) } : {}) }, {
       beforeEffect: boundary?.beforeEffect,
       assertCurrent: request => {
         const current = this.store.get(this.actorId, workId);
@@ -129,7 +129,7 @@ export class AssistantOutcomes {
     if (!subtaskRun && input.decision === "reject" && work.executor.kind !== "plugin" && review.run) {
       const latest = await this.link.latestRun(host, work).catch(() => null);
       if (latest && latest.ref.run_id === review.run.run_id && !isTerminalAgentPhase(latest.phase)) {
-        const why = input.note ? `，理由：${cutHead(String(input.note), 500)}` : "";
+        const why = input.note ? `，理由：${String(input.note)}` : "";
         await host.adapter(RUNTIME).inputs?.send(latest.ref, { source: "host", text: `（Molis 转告）用户拒绝了这次修改「${describeReview(review.document).summary}」${why}。它没有执行。不要换别的能力做同一件事；需要时问用户想怎么做。` }).catch(() => undefined);
       }
     }

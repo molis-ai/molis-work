@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { zonedParts } from "@molis-ai/molis-work-plugin-sdk";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentActionReviewControl, AgentRuntimeAdapter, AgentScheduleCapability, AgentScheduledTask } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -11,6 +10,7 @@ import { assistantRoundOpen, assistantStateUnknown, type AssistantFollowUp, type
 import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { assistantWords } from "./assistant-saved-text.js";
+import { MAX_TEXT } from "./assistant-service-shared.js";
 import { repeatingFailure } from "../host-log.js";
 import { sanitizeErrorForNotice } from "../ui-error-words.js";
 import type { PartitionReminder } from "../partition-reminders.js";
@@ -123,9 +123,11 @@ export class AssistantFollowUps<W extends FollowUpWork> {
   async save(input: { work_id: string; text: string; at: string; repeat?: AssistantFollowUp["repeat"]; label: string; time_zone?: string }, control?: AgentActionReviewControl): Promise<AssistantFollowUp> {
     const { ports } = this, work = ports.work(String(input?.work_id ?? ""));
     if (work.reply_target || work.archived) throw assistantErrors.state("评论回复或已归档工作不能添加定时");
-    const text = typeof input.text === "string" ? cutHead(input.text.trim(), 4000) : "";
-    const label = typeof input.label === "string" ? cutHead(input.label.trim(), 120) : "";
+    // Kept as written (decision 90). What the round is asked goes as one Send, so it keeps a Send's own length.
+    const text = typeof input.text === "string" ? input.text.trim() : "";
+    const label = typeof input.label === "string" ? input.label.trim() : "";
     if (!text || !label) throw assistantErrors.invalid("定时要写明到时让助理做什么，以及一句说法");
+    if (text.length > MAX_TEXT) throw assistantErrors.invalid(`到时让助理做的事超过 ${MAX_TEXT} 字，请缩短后再设定时`);
     const at = new Date(String(input.at));
     if (Number.isNaN(at.getTime()) || at.getTime() <= ports.now().getTime()) throw assistantErrors.invalid("时间要在现在之后，并写明日期和时间");
     const repeat = input.repeat ?? "none";
@@ -322,7 +324,8 @@ export class AssistantFollowUps<W extends FollowUpWork> {
    */
   tellReminder(reminder: PartitionReminder): boolean {
     const time_zone = this.ports.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const title = cutHead(reminder.title, 120);
+    // The entry's name as the person wrote it, kept and sent whole (decision 90); a page shortens a long one on screen only.
+    const title = reminder.title;
     const key = reminder.interrupted
       ? (reminder.late ? "workbench.assistant-notice.reminder-interrupted-missed" : "workbench.assistant-notice.reminder-interrupted")
       : (reminder.late ? "workbench.assistant-notice.reminder-missed" : "workbench.assistant-notice.reminder");
@@ -360,7 +363,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
     if (!input || !["quiet", "pause"].includes(input.kind)) throw assistantErrors.invalid("规则只能是“在某处不提醒”或“暂停提醒”");
     const surfaces = Array.isArray(input.surfaces) ? [...new Set(input.surfaces.filter(value => typeof value === "string" && /^[a-z0-9][a-z0-9-]{0,80}$/.test(value)))] : [];
     const except = Array.isArray(input.except) ? [...new Set(input.except.filter(kind => kinds.includes(kind)))] : [];
-    const label = typeof input.label === "string" ? cutHead(input.label.trim(), 200) : "";
+    const label = typeof input.label === "string" ? input.label.trim() : "";
     if (!label) throw assistantErrors.invalid("写一句这条规则的说法，方便以后认出它");
     const until = input.until === undefined || input.until === null || input.until === "" ? undefined : new Date(String(input.until));
     if (until && (Number.isNaN(until.getTime()) || until.getTime() <= this.ports.now().getTime())) throw assistantErrors.invalid("结束时间要在现在之后");

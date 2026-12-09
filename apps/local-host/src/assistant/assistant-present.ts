@@ -1,4 +1,4 @@
-import { cutWithEllipsis, cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { AGENT_TOOLS, classifyPrologueStopReason, type PrologueStopCategory } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentRecoveryReport, AgentRunView, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { failedStep } from "./activity-failure.js";
@@ -23,11 +23,6 @@ export function stateOf(phase: AgentRunView["phase"] | null | undefined, recover
     case "cancelled": case "stopped": return "stopped";
     case "reconcile-required": return "needs-check";
   }
-}
-
-export function titleFrom(text: string): string {
-  const line = text.split(/\r?\n/).map(part => part.trim()).find(Boolean) ?? "新工作";
-  return cutWithEllipsis(line, 40);
 }
 
 /** Titles of the capabilities a scope offered at its latest round start, to name them in the activity. */
@@ -245,7 +240,7 @@ function answerOf(output: string | undefined): string {
       const one = pick as { labels?: unknown; other?: unknown };
       return listJoin([...(Array.isArray(one.labels) ? one.labels.filter((label): label is string => typeof label === "string") : []), ...(typeof one.other === "string" && one.other ? [one.other] : [])]);
     }).filter(Boolean).join(semicolon) : "";
-  return cutWithEllipsis(text, 300, { prefixLength: 300 });
+  return text;
 }
 
 export function recoveryView(report: AgentRecoveryReport): AssistantRecovery {

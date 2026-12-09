@@ -103,7 +103,7 @@ export async function readWorkView(workId: string, store: AssistantStore, ports:
     const usage = work.executor.kind === "plugin" ? null : await link.budget.workUsage(work).catch(() => null);
     const sweepFailed = await swept;
     if (sweepFailed) throw sweepFailed.error;
-    return { work: link.reads.publicWork(shown, state), ...(sdk_subtasks ? { sdk_subtasks } : {}), rounds, reviews: [...(assistant?.reviews ?? []), ...(plugin?.reviews ?? [])],
+    return { work: link.reads.publicWork(shown, state), ...(sdk_subtasks ? { sdk_subtasks } : {}), rounds, ...(assistant?.earlier_rounds ? { earlier_rounds: assistant.earlier_rounds } : {}), reviews: [...(assistant?.reviews ?? []), ...(plugin?.reviews ?? [])],
       cards: store.cards(work.work_id).map(card => cardView(card)), objects: await link.reads.workObjects(work), ...(delegated.length ? { delegated } : {}),
       ...(scheduled.length ? { scheduled } : {}), ...(claim ? { schedule_survives_close: claim.survives_window_close } : {}), ...(unsettled.length ? { unsettled } : {}), ...(jobs.length ? { jobs } : {}), ...(undoable.length ? { undoable } : {}), ...(memory_candidates === null || memory_candidates.length ? { memory_candidates } : {}), ...(memory_changes.length ? { memory_changes } : {}),
       ...(usage && (usage.rounds || usage.budget_tokens !== null) ? { usage } : {}), ...(problem ? { problem } : {}),

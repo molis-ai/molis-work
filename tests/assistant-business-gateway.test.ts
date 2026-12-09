@@ -541,7 +541,8 @@ test("a JSON-string input is refused like any input that does not match the cont
 });
 
 test("APR-07 BL-360: switching an action off while it waits refuses approval and keeps the original wait rejectable", { timeout: 60_000 }, async t => {
-  const reason = "这项能力已被关闭，不要保存";
+  // Decision 90: the person's reason goes to the review and to the round whole, however long.
+  const reason = `这项能力已被关闭，不要保存🟢${"原因说明".repeat(600)}`;
   const f = await fixture(t, [
     () => reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "held" } } }),
     body => { assert.ok(JSON.stringify(body.messages).includes(reason)); return reply(undefined, "这项能力已被关闭，没有保存。"); },
@@ -563,6 +564,7 @@ test("APR-07 BL-360: switching an action off while it waits refuses approval and
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0, "rejecting the same wait does not run either");
     assert.deepEqual(f.queue.receipt(original.review_id)?.source, { kind: "person", actor_id: "web-user" });
     assert.equal(f.queue.receipt(original.review_id)?.status, "rejected");
+    assert.equal(f.queue.receipt(original.review_id)?.note, reason);
     const change = done.rounds[0]!.activity.find(item => item.verb === "change")!;
     assert.deepEqual([change.state, change.reason], ["failed", "declined"]);
     assert.equal(done.work.state, "completed");

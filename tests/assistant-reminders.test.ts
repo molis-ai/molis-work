@@ -65,21 +65,18 @@ test("a reminder that fell due in a partition is told once, where to open it, un
   }
 });
 
-// BL-971: the title is cut at 120 UTF-16 units once, and both the saved notice text and the open target read that one cut, never half an emoji.
-test("a reminder title at the cut keeps or drops a trailing emoji whole, the same in the notice text and the open target", () => {
+// Decision 90: the entry's name as the person wrote it is kept whole in the saved notice text and the open target (a page shortens it on screen only).
+test("a reminder title is kept whole in the notice text and the open target, however long", () => {
   const clock = new Date("2026-09-29T09:04:00Z");
   const store = new AssistantStore(new DatabaseSync(":memory:"), () => clock);
   const service = new AssistantService(store, { pages: async () => ["home"], host: async () => { throw new Error("no rounds here"); }, authority: async () => { throw new Error("no rounds here"); },
     timeZone: "Asia/Shanghai" }, "web-user", () => clock);
-  for (const [ascii, expected] of [[118, `${"a".repeat(118)}😀`], [119, "a".repeat(119)]] as const) {
-    const id = `t-${ascii}`;
-    assert.equal(service.followUps.tellReminder(reminder({ entry_key: `task:${id}`, title: `${"a".repeat(ascii)}😀`, open: { surface: "todo", id } })), true);
-    const saved = service.notices.notices("goals").find(notice => notice.open?.id === id);
-    assert.ok(saved);
-    assert.equal(noticeText(saved, "zh"), `提醒（待办 · 17:03）：${expected}`);
-    assert.deepEqual(saved.open, { surface: "todo", id, title: expected, project_id: "project-a" });
-    assert.equal(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(noticeText(saved, "zh") + saved.open!.title), false);
-  }
+  const title = `${"给王总回电话😀".repeat(200)}结束`;
+  assert.equal(service.followUps.tellReminder(reminder({ entry_key: "task:long", title, open: { surface: "todo", id: "long" } })), true);
+  const saved = service.notices.notices("goals").find(notice => notice.open?.id === "long");
+  assert.ok(saved);
+  assert.ok(noticeText(saved, "zh").endsWith(title));
+  assert.deepEqual(saved.open, { surface: "todo", id: "long", title, project_id: "project-a" });
 });
 
 test("a reminder reaches the Assistant of its own Home only, and is refused while nobody takes reminders so its due entry is tried again", async () => {

@@ -28,7 +28,7 @@ import { carriesExternalSessionInput, stripExternalSessionPersistence } from "./
 import { ownerOf, roundStartInput } from "./assistant-round-start.js";
 import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding, assistantWorkPermission, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { recoveryAction } from "./assistant-parked-answer.js";
-import { RUNTIME, MAX_TEXT, sessionRef, HANDOVER_MARK, assertSendCurrent, type AssistantServicePorts, type AssistantCaller, type RoundMaterials } from "./assistant-service-shared.js";
+import { RUNTIME, sessionRef, HANDOVER_MARK, assertSendCurrent, type AssistantServicePorts, type AssistantCaller, type RoundMaterials } from "./assistant-service-shared.js";
 import { RELATION_WORDS, describeObjects, type CapabilityTitles } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantRoundMaterials } from "./assistant-round-materials.js";
@@ -83,7 +83,7 @@ export class AssistantDispatch {
   constructor(private readonly store: Pick<AssistantStore, "addRound" | "preferences" | "get" | "permissionTransitions" | "markTold" | "relations" | "rounds" | "saveUnsettled" | "update">, private readonly ports: AssistantServicePorts, private readonly actorId: string, private readonly now: () => Date, private readonly starting: Map<string, string>, private readonly titles: Map<string, CapabilityTitles>, private readonly recalled: Map<string, string>, private readonly chosenMemory: Map<string, Awaited<ReturnType<MemoryService["forRun"]>>>, private readonly link: AssistantDispatchLinks) {}
 
   /** Where the person's words to a round under way go: its open question, or a supplement. */
-  private readonly inputs = new AssistantInputs(MAX_TEXT);
+  private readonly inputs = new AssistantInputs();
 
   /**
    * The plugin that carries a work and its session: the one it is handed to, or, for a work handed back to the Assistant, the one whose
@@ -149,7 +149,8 @@ export class AssistantDispatch {
 
   /** What the executor is told when the Assistant hands it a work: the person's requests, where it got to, and its objects. */
   private async handoverBrief(work: StoredWork): Promise<string> {
-    const asked = this.store.rounds(work.work_id).filter(round => round.executor !== "plugin").slice(-8).map(round => `- ${cutHead(round.text, 600)}`);
+    // Every request the person made here, each as they wrote it (decision 90): the executor reads them whole in its task.
+    const asked = this.store.rounds(work.work_id).filter(round => round.executor !== "plugin").map(round => `- ${round.text}`);
     const part = work.session_id ? await this.link.assistantPart(work).catch(() => null) : null;
     const reply = part?.rounds.at(-1)?.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n").slice(-1500) ?? "";
     const objects = await this.link.workObjects(work);

@@ -60,7 +60,7 @@ function fakeExecutor(pluginId = PLUGIN, kind = KIND) {
   return { sessions, calls, started, actions, respond, receipt, views, controls: () => calls.filter(call => call.role === "run.control") };
 }
 
-function fixture(executors: Array<ReturnType<typeof fakeExecutor>> = [fakeExecutor()]) {
+function fixture(executors: Array<ReturnType<typeof fakeExecutor>> = [fakeExecutor()], ports: Partial<ConstructorParameters<typeof AssistantService>[1]> = {}) {
   const exec = executors[0]!;
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const host = { adapter: () => ({ readSession: async () => ({}), read: async () => null }), reviews: { list: () => [] } };
@@ -72,7 +72,7 @@ function fixture(executors: Array<ReturnType<typeof fakeExecutor>> = [fakeExecut
       return await owner.actions.invoke(definition, input, control as never) as Out;
     } });
   const service = new AssistantService(store, { pages: async () => ["home"], host: async () => host as never, authority: async () => { throw new Error("not used"); },
-    personActions: async () => actions }, "web-user");
+    personActions: async () => actions, ...ports }, "web-user");
   const caller = { project_ref: PROJECT_REF };
   const plugin = { kind: "plugin" as const, plugin_id: PLUGIN };
   const project = { kind: "project" as const, project_id: "project" };
@@ -333,6 +333,62 @@ test("B36F-02 an Assistant work handed to a plugin stays one work and needs an A
   view = await service.dispatcher.handover(work.work_id, { to: plugin });
   assert.equal((view.work.executor as { session_id: string }).session_id, sessionId);
   assert.equal(exec.calls.filter(call => call.role === "session.open").length, opens);
+});
+
+async function eventually<T>(read: () => T, ready: (value: T) => boolean): Promise<T> {
+  for (let attempt = 0; attempt < 200; attempt++) { const value = read(); if (ready(value)) return value; await new Promise(resolve => setTimeout(resolve, 5)); }
+  return read();
+}
+
+// Decision 90: what the person typed is never cut. Long texts with two-unit characters and line breaks travel whole.
+test("decision 90 a new work starts named by the whole request, an automatic title replaces it only while the person has not renamed it, and the task carries the request, selection and material whole", async () => {
+  let answer: string | null = null;
+  const gate = { open: Promise.withResolvers<void>() };
+  const asked: string[] = [];
+  const { exec, store, service, caller, plugin, project } = fixture(undefined, { workTitle: async request => { asked.push(request); await gate.open.promise; return answer; } });
+  const request = `  写一个加法函数 🟢\n${"细节🟢\n".repeat(3_900)}  `;
+  const selection = "选中的一段 🟢\n".repeat(9_000), material = "材料正文 🟢\n".repeat(9_000), name = `很长的文件名🟢${"名".repeat(300)}.txt`;
+  const sent = await service.send({ executor: plugin, scope: project, text: request, request_id: randomUUID(), materials: [{ material_id: "m1", kind: "text", title: name, text: material, explicit: true }],
+    context: { source: { surface: "pages", title: "文档" }, selection: { text: selection }, captured_at: "2026-12-09T00:00:00.000Z" } }, caller);
+  assert.equal(store.get("web-user", sent.work.work_id).title, request.trim(), "no automatic title yet: the request as written, only its outer blanks gone");
+  assert.deepEqual(asked, [request], "the text model is asked with the whole request");
+  const task = exec.started.at(-1)!.task;
+  for (const whole of [request, selection, material, name]) assert.ok(task.includes(whole), "the executor's task carries it whole");
+  const round = store.rounds(sent.work.work_id).at(-1)!;
+  assert.deepEqual([round.text, round.context?.selection?.text, round.materials[0]!.title, round.materials[0]!.text], [request, selection, name, material], "stored as typed");
+
+  answer = "加法函数";
+  gate.open.resolve();
+  assert.equal((await eventually(() => store.get("web-user", sent.work.work_id), work => work.title !== request.trim())).title, "加法函数");
+
+  // The person names a work before the automatic title arrives: theirs stays.
+  gate.open = Promise.withResolvers<void>();
+  const named = await service.send({ executor: plugin, scope: project, text: "另一件事", request_id: randomUUID() }, caller);
+  await service.rename(named.work.work_id, store.get("web-user", named.work.work_id).revision, "我起的名字");
+  gate.open.resolve();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(store.get("web-user", named.work.work_id).title, "我起的名字");
+
+  // No usable answer, or the service closed first (C-09): the request stays the title and nothing is written.
+  gate.open = Promise.withResolvers<void>();
+  const closed = await service.send({ executor: plugin, scope: project, text: "第三件事", request_id: randomUUID() }, caller);
+  const before = store.get("web-user", closed.work.work_id).revision;
+  service.close();
+  gate.open.resolve();
+  await new Promise(resolve => setTimeout(resolve, 20));
+  assert.deepEqual([store.get("web-user", closed.work.work_id).title, store.get("web-user", closed.work.work_id).revision], ["第三件事", before]);
+});
+
+test("decision 90 handing a work to a plugin carries every request the person made, each whole", async () => {
+  const { exec, store, service, plugin } = fixture();
+  const work = store.create({ actor_id: "web-user", title: "长工作", scope: { kind: "project", project_id: "project" }, origin: null, project_ref: PROJECT_REF });
+  const requests = Array.from({ length: 12 }, (_, index) => `第 ${index + 1} 个要求 🟢\n${"说明🟢\n".repeat(1_000)}`);
+  requests.forEach((text, index) => store.addRound(work.work_id, { run_id: `assistant-${index + 1}`, text, materials: [], context: null, started_at: `2026-09-28T00:00:${String(index).padStart(2, "0")}.000Z` }));
+  await service.dispatcher.handover(work.work_id, { to: plugin, mode: "execute" });
+  await service.send({ work_id: work.work_id, text: "开始吧", request_id: randomUUID() }, { project_ref: PROJECT_REF });
+  const task = exec.started.at(-1)!.task;
+  for (const text of requests) assert.ok(task.includes(text), "every earlier request, whole");
+  assert.ok(task.endsWith("用户现在的要求：开始吧"), "and the request now, after the brief, not cut off");
 });
 
 test("handing a work to a plugin carries what its documents say now, read from their owner, since the plugin cannot read them itself", async () => {

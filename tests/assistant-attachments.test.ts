@@ -309,6 +309,10 @@ test("a picture the person brings is kept by the platform's attachments and show
     const [short] = await service.materialAccess.documentInputs([await service.materialAccess.readAttachment({ name: "short.txt", data: Buffer.from("短短一句", "utf8").toString("base64") })]);
     assert.equal(short!.truncated, undefined);
     assert.equal(short!.text, "短短一句");
+    // Decision 90: the person's file name is kept as they gave it (here 244 UTF-16 units, every 🟢 whole).
+    const name = `${"报告🟢".repeat(60)}.txt`;
+    const named = await service.materialAccess.readAttachment({ name, data: Buffer.from("正文", "utf8").toString("base64") });
+    assert.ok(named.title.startsWith(name), "the whole name, then what the platform says about the file");
   } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
 });
 

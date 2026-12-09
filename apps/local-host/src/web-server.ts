@@ -57,11 +57,11 @@ import { installationDiagnostics } from "./web-project-presentation.js";
 import { awaitWebServerShutdown } from "./web-server-close.js";
 import { onHostWake } from "./host-presence.js";
 import { handleLanguagePreference, languagePreview, requestLanguage } from "./web-ui-preference.js";
+import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 
 function loopbackWebOrigin(server: http.Server): string {
   const address = server.address();
-  if (address && typeof address === "object") return `http://127.0.0.1:${address.port}`;
-  return "http://127.0.0.1:4173";
+  return loopbackOrigin(address && typeof address === "object" ? address.port : DEFAULT_HOST_PORT);
 }
 
 /** The native terminal, attached once the server exists; a Character launch made before that is refused. */

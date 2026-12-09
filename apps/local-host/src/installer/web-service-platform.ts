@@ -2,6 +2,8 @@ import { readTextOrNull } from "../file-reads.js";
 import { unboundConfirmation, type ConfirmationAuthority } from "./confirmation-authority.js";
 import { installerErrors } from "./errors.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { hostChildEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
+import { DEFAULT_HOST_PORT, loopbackOrigin } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
@@ -10,7 +12,7 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { SERVICE_LABEL, type MolisWorkWebServiceManagerOptions, type MolisWorkWebServiceState, type MolisWorkWebServiceDetection, type WebServiceReceipt } from "./web-service-contract.js";
 import { actionGatewayHomeId } from "../action-gateway.js";
-import { DEFAULT_HOST_PORT, readHostEndpoint, selectAvailableHostPort } from "../host-endpoint.js";
+import { readHostEndpoint, selectAvailableHostPort } from "../host-endpoint.js";
 import { resolveConfiguredHome } from "../product-home.js";
 import { WEB_CONTROL_TOKEN_RELATIVE_PATH, webHealthProof } from "../web-control-token.js";
 const execFileAsync = promisify(execFile);
@@ -120,7 +122,7 @@ ${args}
 
 async function runCommand(file: string, args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
   try {
-    const result = await execFileAsync(file, args, { encoding: "utf8" });
+    const result = await execFileAsync(file, args, { encoding: "utf8", env: hostChildEnvironment(process.env), shell: false });
     return { code: 0, stdout: result.stdout, stderr: result.stderr };
   } catch (error) {
     const failure = error as Error & { code?: number | string; stdout?: string; stderr?: string };
@@ -134,7 +136,7 @@ async function molisWorkWebHealthCheck(homeDirectory: string, expectedProcessId?
     if (token.length < 32 || token.length > 512 || /[\r\n\0]/.test(token)) return false;
     const port = readHostEndpoint(homeDirectory)?.port ?? DEFAULT_HOST_PORT;
     const challenge = randomBytes(32).toString("base64url");
-    const response = await fetch(`http://127.0.0.1:${port}/health?challenge=${challenge}`, {
+    const response = await fetch(`${loopbackOrigin(port)}/health?challenge=${challenge}`, {
       headers: { accept: "application/json", "x-molis-work-home-id": actionGatewayHomeId(homeDirectory) },
       redirect: "error",
       signal: AbortSignal.timeout(1_000),

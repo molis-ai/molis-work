@@ -1,4 +1,3 @@
-import type { ContractDescriptor } from "../platform/package.js";
 import { defineErrorCodes, type ActionDefinition, type ActionSchema } from "../platform/actions.js";
 import { inputSchemaFor } from "../platform/action-input.js";
 import { objectSchema as object } from "../platform/object-schema.js";
@@ -8,20 +7,6 @@ import {
 } from "../platform/kit-report.js";
 import type { PromptOverridesFile, SkillSelection } from "./agent-definitions.js";
 import { SKILL_SCENE_CHOICE_SCHEMA, type SkillSceneChoice } from "./skills.js";
-
-/**
- * The AI kit (能力包, specs/capability-pack/contract-design.md §4): packs and what each holds — roles with their prompts, Skills, MCP
- * and tools — gathered on every call from the owners' own reports (`platform/kit-report`). Nothing here is stored or registered:
- * a pack is a plugin's installation, Molis Work's own (`system:builtin`) or the person's Characters (`system:characters`), and its
- * state is read from what it holds. The Host registers the one query; the gatherer is `horizontal/kit`.
- */
-export const servicesKitContract = {
-  contractId: "io.molis.work.service.kit.v1",
-  kind: "service",
-  schemaVersion: 1,
-  maturity: "contract-only",
-  ssot: "specs/capability-pack/contract-design.md",
-} as const satisfies ContractDescriptor;
 
 /** The system provider of `kit.catalog.list`, registered once for the Home: every project sees the same query. */
 export const KIT_PROVIDER_ID = "system.kit";

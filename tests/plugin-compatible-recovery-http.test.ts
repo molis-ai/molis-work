@@ -28,7 +28,8 @@ for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restor
     const created = await request("/api/settings/projects", "POST", { display_name: "Recovery", user_confirmed: true });
     assert.equal(created.status, 201);
     const projectId = (await created.json()).project.project_id;
-    assert.equal((await request(`/api/settings/projects/${projectId}/plugins`, "POST", { plugin_id: "coding", expected_revision: await projectPluginRevisionAt(origin, projectId) })).status, 200);
+    // Diff is enabled on its own: Coding no longer reaches it (S-72, C-10).
+    for (const plugin_id of ["coding", "diff"]) assert.equal((await request(`/api/settings/projects/${projectId}/plugins`, "POST", { plugin_id, expected_revision: await projectPluginRevisionAt(origin, projectId) })).status, 200);
     // The Home's one install table (batch 109-3): the project's own library keeps no installation.
     db = openHomePluginStore(root).db;
     const repository = new SqlitePluginRuntimeRepository(db);

@@ -8,6 +8,7 @@ import {
   type CodingUiPrimitives,
 } from "@molis-ai/molis-work-plugin-coding";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 
@@ -156,8 +157,9 @@ test("A4-1 Coding index → 审查卡：真实 writer 轮次调用 coding.find-s
   mkdirSync(join(root, "src"), { recursive: true });
   writeFileSync(join(root, "src/a.ts"), "export function greet(): string {\n  return 'hi';\n}\n\nexport const x = greet();\n");
   process.env.FAKE_LSP_LOG = join(root, "server.log");
-  const queue = new AgentReviewQueue();
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
+  const permissions = testPermissionService();
+  const queue = new AgentReviewQueue({ permissions });
+  const adapter = await createPrologueNodeAdapter({ permissions, boardPermission: sameProjectBoards,
     app: { appId: "d0ff4523-071e-4232-b580-ce8e6734c57d", appVersion: "1.0.0" },
     storageRoot: join(runtimeDir, "sdk"),
     reviewQueue: queue,
@@ -306,10 +308,11 @@ test("K-1 BL-302 PA-27 PA-29 子任务写后检查 → 子 SessionIndex → 审�
     return sse("parent-3", { text: "Parent done." });
   });
 
-  const queue = new AgentReviewQueue();
+  const permissions = testPermissionService();
+  const queue = new AgentReviewQueue({ permissions });
   const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "user" };
   const nodeChecker = { checker_id: "node-check", display_name: "Node 语法", executable: "node", args: ["--check", "{file}"], applies_to: [".js", ".mjs"] };
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
+  const adapter = await createPrologueNodeAdapter({ permissions, boardPermission: sameProjectBoards,
     app: { appId: "molis.subagent.after-write.test", appVersion: "1.0.0" },
     storageRoot: join(root, "sdk"),
     reviewQueue: queue,

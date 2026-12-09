@@ -145,7 +145,7 @@ test("real Host: unopened content of every wired plugin is searchable, kept curr
     // authority among them, see, through the partition's live installation overlay.
     installedByHand.add(plugin);
     const installId = installIdentity(plugin.manifest);
-    const platform = await existingPartitionPluginHost(home)!.packagedInstance(plugin.manifest.plugin_uuid, refA.project_id, installId);
+    const platform = await existingPartitionPluginHost(home)!.openPluginInstance(plugin.manifest.plugin_uuid, refA.project_id, installId);
     runtime = platform.runtime;
     runtime.install({ definition: plugin, deployment: "local", grants: ["newcomer:read"] });
     await runtime.start(installId);

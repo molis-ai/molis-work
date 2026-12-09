@@ -4,12 +4,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentReviewDocument, AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const BOARD = "board-coding", PLUGIN = "4195638c-0ef3-4d89-9f95-e97baad5e8c8", AT = "2026-09-24T00:00:00.000Z";
 const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
 function harness() {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
   const executed: string[] = [];
   const ask = (review_id: string, session: string, document: AgentReviewDocument, kind: AgentReviewRequest["kind"] = "command") => {
     queue.request({ review_id, reference: { owner: { kind: "agent-review", project_id: BOARD, plugin_id: PLUGIN, install_id: "install" }, id: review_id, version: "proposal-1" }, run: { run_id: `run-${session}`, session_id: session }, project_id: BOARD, plugin_id: PLUGIN, kind, document, requested_at: AT });
@@ -79,7 +80,7 @@ test("a command that names extra paths or the network is approved once, never as
 });
 
 test("SAI-06/08: revocation after acceptance retains the decision without establishing lasting approval", async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
   let current = true;
   const ask = (review_id: string) => queue.request({ review_id, reference: { owner: { kind: "agent-review", project_id: BOARD, plugin_id: PLUGIN, install_id: "install" }, id: review_id, version: "proposal-1" }, project_id: BOARD, plugin_id: PLUGIN,
     run: { run_id: "run-s1", session_id: "s1" }, kind: "command", requested_at: AT,
@@ -94,7 +95,7 @@ test("SAI-06/08: revocation after acceptance retains the decision without establ
 });
 
 test("SAI-06/08: a decision with uncertain delivery cannot establish automatic lasting approval", async () => {
-  const queue = new AgentReviewQueue({ decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => new Date(AT) });
   const ask = (review_id: string) => queue.request({ review_id, reference: { owner: { kind: "agent-review", project_id: BOARD, plugin_id: PLUGIN, install_id: "install" }, id: review_id, version: "proposal-1" }, project_id: BOARD, plugin_id: PLUGIN,
     run: { run_id: "run-s1", session_id: "s1" }, kind: "command", requested_at: AT,
     document: { kind: "command", command: "npm", args: ["test"], cwd: ".", timeout_ms: 30000, env_allowlist: ["PATH"], escalate: false } });

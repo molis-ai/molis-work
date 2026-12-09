@@ -19,6 +19,8 @@ export type CodingProviderRequest = { messages: Array<{ content: string | Array<
 /** Real HTTP, catalog, workspace authorization, Agent Host and the installed SDK; only the provider response is controlled. */
 export async function codingProductHost(t: TestContext, respond: (request: CodingProviderRequest, turn: number) => Response | Promise<Response>, options: {
   pluginFixtures?: NonNullable<ConstructorParameters<typeof MolisWorkLocalHost>[0]>["pluginFixtures"];
+  /** What the person enables in both projects; Coding brings Git. Diff is reachable only when listed (S-72). */
+  plugins?: readonly string[];
 } = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "coding-product-"))), directory = join(home, "work");
   const previousBackend = process.env.MOLIS_WORK_SECRET_BACKEND; process.env.MOLIS_WORK_SECRET_BACKEND = "file";
@@ -33,7 +35,7 @@ export async function codingProductHost(t: TestContext, respond: (request: Codin
   await mkdir(directory);
   const project = await catalog.createProject({ display_name: "Coding product path", actor_id: "web-user" });
   const other = await catalog.createProject({ display_name: "Other material owner", actor_id: "web-user" });
-  for (const row of [project, other]) catalog.addProjectPlugin({ project_id: row.project_id, plugin_id: "coding", actor_id: "web-user" });
+  for (const row of [project, other]) for (const plugin_id of options.plugins ?? ["coding"]) catalog.addProjectPlugin({ project_id: row.project_id, plugin_id, actor_id: "web-user" });
   // The person turned these plugins on (Coding and the Git it brings), as the product's own entries record it (决定 70 行为即授权; batch 113
   // P3): their agreement to the services those plugins use only on a stored allow.
   for (const row of [project, other]) await recordShippedEnabledConsentAtHome(home, row.project_id, catalog.listProjectPlugins(row.project_id));

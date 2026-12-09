@@ -49,7 +49,6 @@ export const EVALUATION_OPPORTUNITY_POSTURES = ["act", "clarify", "continue", "q
 export type EvaluationOpportunityPosture = (typeof EVALUATION_OPPORTUNITY_POSTURES)[number];
 
 export const EVALUATION_FUNNEL_STAGES = ["presented", "viewed", "selected", "executed", "completed", "adopted"] as const;
-export type EvaluationFunnelStage = (typeof EVALUATION_FUNNEL_STAGES)[number];
 
 export interface EvaluationEvidencePointer {
   readonly record_id: string;

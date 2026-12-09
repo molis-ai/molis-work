@@ -6,6 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { createPrologueNodeAdapter, isDispatchRefusal, type PrologueTextInput } from "@molis-ai/molis-work-service-agent-host";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
 // The request body the fixture model received: Anthropic image blocks carry the base64 in source.data, OpenAI ones in a data URL.
@@ -35,7 +36,7 @@ async function fixture(run: (f: {
   });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.input-images.test", appVersion: "1.0.0" }, storageRoot: storage, modelConfiguration: async () => { throw new Error("unused"); } }).catch(async error => {
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.input-images.test", appVersion: "1.0.0" }, storageRoot: storage, modelConfiguration: async () => { throw new Error("unused"); } }).catch(async error => {
     server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(home, { recursive: true, force: true }); throw error;
   });
   const input = (extra: Partial<PrologueTextInput> = {}): PrologueTextInput => ({ protocol: "openai-compatible", endpoint: `http://127.0.0.1:${address.port}/chat/completions`,

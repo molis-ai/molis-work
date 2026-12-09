@@ -15,6 +15,7 @@ import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { AssistantService, AssistantStore, LocalHost, assistantAuthority, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 // The Host marks a passage it brings only the beginning of in its own words.
 installHostUiText();
@@ -258,9 +259,9 @@ const pagesDefinition: ActionDefinition = { capability_id: pagesAction.capabilit
 
 /** The Assistant on the Host as it runs: what a page's card becomes once placed, or the Host's refusal. */
 async function assistantHost(t: { after(fn: () => unknown): void }) {
-  const db = new DatabaseSync(":memory:"), local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const db = new DatabaseSync(":memory:"), local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   t.after(async () => { await local.close(); db.close(); });
-  const host = new AgentHost(), project = { project_id: "p", storage_key: "memory:bl-976" };
+  const host = new AgentHost({ permissions: testPermissionService() }), project = { project_id: "p", storage_key: "memory:bl-976" };
   local.actionRegistry(project).registerProvider({ provider: { provider_id: pagesAction.provider_id, kind: "plugin", title: "Pages" }, definitions: [pagesDefinition],
     handlers: [{ ...pagesDefinition, async handle() { return { saved: true }; } }] });
   const store = new AssistantStore(db);

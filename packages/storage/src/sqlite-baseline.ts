@@ -2,7 +2,7 @@ import { closeSync, existsSync, openSync, readSync, realpathSync, statSync } fro
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
-import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { homeSqlitePath, openHomeSqliteDatabase } from "./home-sqlite.js";
 import { closeHomeLibraryPools } from "./partition-library.js";
 import { resetSecretStoreCache } from "./adapters/file-secret-store.js";
@@ -44,9 +44,6 @@ export function sqliteVersionRefusal(path: string, found: number, expected: numb
     `${store} 的结构版本是 ${found}，这个版本的 Molis Work 用 ${expected}，不能在这里使用。它没有被改动：请备份后移走它让它重建。`,
     { path: store, found, expected });
 }
-
-export const isSqliteVersionRefusal = (error: unknown): error is ActionError =>
-  error instanceof ActionError && error.code === "storage.schema_version_mismatch";
 
 /** Rewrites plain `CREATE TABLE/INDEX/TRIGGER/VIEW` DDL into idempotent `IF NOT EXISTS` form. */
 export function idempotentSqliteSchema(schema: string): string {

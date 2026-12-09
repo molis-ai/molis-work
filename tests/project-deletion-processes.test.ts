@@ -17,6 +17,7 @@ import { homeBusinessTree } from "./fixtures/home-storage-files.js";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { MolisWorkServer } from "../apps/desktop/launchers/mcp/server.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
 
 /**
  * What deleting a project does when the process that deletes it is not the one that has every service: another process
@@ -40,7 +41,7 @@ async function scratchHome(t: TestContext): Promise<{ home: string }> {
 }
 /** The Home as an app that has run in it leaves it: an Agent runtime directory and a search index. */
 async function ranBefore(home: string): Promise<void> {
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "0.0.0" },
+  const adapter = await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.work", appVersion: "0.0.0" },
     storageRoot: join(home, "agent-runtime"), modelConfiguration: async () => { throw new Error("Runtime presence must not call a model"); } });
   await adapter.close();
   openTextSearchIndex({ homeDirectory: home }).close();

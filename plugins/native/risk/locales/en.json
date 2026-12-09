@@ -162,7 +162,7 @@
     "risk.actions.update.title": "Update risk",
     "risk.actions.update.description": "Updates specified fields on an open risk; the last save wins. Closed risks must be reopened first.",
     "risk.actions.status-set.title": "Change risk status",
-    "risk.actions.status-set.description": "Changes a risk’s status to open, mitigating, accepted, or closed with an optional note. Closing also deletes its scheduled review.",
+    "risk.actions.status-set.description": "Changes a risk’s status to open, mitigating, accepted, or closed with an optional note. Closing permanently deletes its scheduled review and conversation history.",
     "risk.actions.links-add.title": "Link item to risk",
     "risk.actions.links-add.description": "Links an item you can access to this risk after confirming it exists. Already linked items aren’t duplicated.",
     "risk.actions.links-remove.title": "Unlink item from risk",

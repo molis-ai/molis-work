@@ -6,6 +6,7 @@ import { promisify } from "node:util";
 import type { ActionCallContext, ActionDefinition, ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { inheritableEnvironment } from "@molis-ai/molis-work-contracts/platform/local-process";
 import { type ConnectorMethodOption, connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
+import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { LOCAL_SEARCH_PATH_SYNTAX, type NodePty, hostSearchPath, hostSearchPathNow, loadNodePty, resolveLocalExecutable } from "@molis-ai/molis-work-service-runtime-host";
 import { type CliDriver, builtinCliDrivers } from "../builtin-drivers.js";
@@ -35,9 +36,8 @@ function definition(service: string): CliDriver {
   return value;
 }
 function clean(raw: string): string {
-  return raw.replace(/\x1b\[[0-?]*[ -/]*[@-~]/gu, "").replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/gu, "")
-    .replace(/((?:access_token|refresh_token|client_secret|api_key)\s*[=:]\s*)[^\s&,]+/giu, "$1[redacted]")
-    .replace(/\b(?:gh[pousr]_|github_pat_|xox[baprs]-|sk_(?:live|test)_|rk_(?:live|test)_)[A-Za-z0-9_-]+/gu, "[redacted]").slice(-32_768);
+  const plain = raw.replace(/\x1b\[[0-?]*[ -/]*[@-~]/gu, "").replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/gu, "");
+  return redactSecrets(plain).replace(/\b(?:sk|rk)_test_[A-Za-z0-9_-]+/gu, "[REDACTED TOKEN]").slice(-32_768);
 }
 function safeValue(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(safeValue);

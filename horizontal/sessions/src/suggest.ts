@@ -90,7 +90,7 @@ function buildProjectMaterials(
   snapshot.projects.forEach((proj, idx) => {
     materials.push({
       ref: idx,
-      name: redactSecrets(cutCharacters(proj.display_name, 120)),
+      name: cutCharacters(redactSecrets(proj.display_name), 120),
       directories: (dirsByProject.get(proj.project_id) ?? []).slice(0, 10),
     });
     projectIdsByRef.push(proj.project_id);
@@ -119,7 +119,7 @@ async function readOpeningMessages(
     const messages: string[] = [];
     for (const entry of out.entries) {
       if (entry.role !== "you") continue;
-      const cleaned = redactSecrets(cutCharacters(entry.text.replace(/\s+/gu, " ").trim(), OPENING_MESSAGE_MAX_CHARS));
+      const cleaned = cutCharacters(redactSecrets(entry.text).replace(/\s+/gu, " ").trim(), OPENING_MESSAGE_MAX_CHARS);
       if (cleaned) messages.push(cleaned);
       if (messages.length >= OPENING_MAX_MESSAGES) break;
     }
@@ -168,7 +168,7 @@ function prepareSuggestionGroups(
       const titles: string[] = [];
       for (const r of rows) {
         if (!r.title) continue;
-        const clean = redactSecrets(cutCharacters(r.title, 200));
+        const clean = cutCharacters(redactSecrets(r.title), 200);
         if (clean && !titles.includes(clean)) {
           titles.push(clean);
           if (titles.length >= TITLES_MAX_PER_GROUP) break;
@@ -209,7 +209,7 @@ async function queryModelForGroups(
     groupMaterials.push({
       ref: idx,
       tools: group.tools,
-      directory: group.directory ? redactSecrets(cutCharacters(group.directory, 300)) : null,
+      directory: group.directory ? cutCharacters(redactSecrets(group.directory), 300) : null,
       titles: group.titles,
       opening,
     });
@@ -266,12 +266,12 @@ function sanitizeDraftItem(
     }
   }
   if (typeof rawItem.reason === "string") {
-    reason = redactSecrets(rawItem.reason.replace(/\s+/gu, " ").trim());
+    reason = redactSecrets(rawItem.reason).replace(/\s+/gu, " ").trim();
   }
   if (Array.isArray(rawItem.evidence)) {
     for (const ev of rawItem.evidence) {
       if (ev && (ev.kind === "directory" || ev.kind === "title" || ev.kind === "message") && typeof ev.text === "string" && ev.text.trim()) {
-        evidence.push({ kind: ev.kind, text: redactSecrets(ev.text.replace(/\s+/gu, " ").trim()) });
+        evidence.push({ kind: ev.kind, text: redactSecrets(ev.text).replace(/\s+/gu, " ").trim() });
       }
     }
   }

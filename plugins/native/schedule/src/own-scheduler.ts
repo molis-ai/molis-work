@@ -44,7 +44,7 @@ function normalizeIdentity(value: string, label: string): string {
 
 function normalizeTitle(value: string): string {
   const trimmed = value.trim();
-  if (!trimmed || trimmed.length > 200) throw scheduleErrors.job_invalid("标题无效");
+  if (!trimmed) throw scheduleErrors.job_invalid("标题无效");
   return trimmed;
 }
 

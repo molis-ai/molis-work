@@ -68,7 +68,7 @@ import { assertFormationFacts, automaticMemoryHold, candidateExpired, CANDIDATE_
 import { memoryErrors } from "./errors.js";
 import { applies, disableEarlierContentUndo, isExpired, personOnly, placeOf, visibleTo } from "./places.js";
 import { candidateView, changeView, memoryActor, pairKey, useTitle } from "./shapes.js";
-import { UNCHECKED, UNSAID, theirWords } from "./spoken.js";
+import { DO_NOT_REMEMBER, UNCHECKED, UNSAID, theirMessage } from "./spoken.js";
 import { keywordScore, looksLikeInstruction, recallKeywords, sameText, sameWords, similarity } from "./text.js";
 import { fromEntryMeta, restoredEntryFacts, toEntryMeta } from "./facts.js";
 import { newMemoryClassification, requestedMemoryClassification, assertManagedMemorySession } from "./classification.js";
@@ -450,7 +450,7 @@ export class MemoryService {
       scope: request.scope, text: request.text, kind: request.kind ?? (request.scope === "project" ? "convention" : "preference"), applies: request.applies ?? {}, expires_at: request.expires_at ?? null,
       classificationMeta: requestedMemoryClassification(caller, request.expires_at ?? null, request.classification),
       source: caller.person ? "manual" : "said", basis: "explicit",
-      evidence: [...(said ? [{ kind: "said" as const, text: said.slice(0, 200), at: stamp.at }] : []),
+      evidence: [...(said ? [{ kind: "said" as const, text: said, at: stamp.at }] : []),
         ...(request.rests_on ? [{ kind: "object" as const, ref: { kind: String(request.rests_on.kind).slice(0, 200), id: String(request.rests_on.id).slice(0, 200), project_id: request.scope === "project" ? caller.project_id : null },
           at: stamp.at }] : [])],
       approved_by: { by: "person" }, ...(request.replaces ? { replaces: request.replaces } : {}), said, ...(options.originals ? { originals: options.originals } : {}), ...(options.sources ? { sources: options.sources } : {}),
@@ -485,10 +485,12 @@ export class MemoryService {
     let prefs = this.scopeCommands.prefsAt(caller.actor_id, where);
     const projectName = projectId ? await this.ports.projectTitle?.(projectId).catch(() => null) ?? null : null, appliesText = memoryAppliesText(input.scope, input.applies, projectName);
     const refused = (reason: string): MemoryWriteResult => ({ outcome: "refused", reason, applies_text: appliesText, memory: null, candidate: null, change_id: null });
-    // “They said it” holds only when the text is the whole of a message the person typed that the Host saved (spoken.ts), and then what is kept is that message as they wrote it.
-    const claims = !!input.said && !caller.person, spoken = claims ? theirWords(input.text, input.originals ?? []) : null, text = spoken ?? input.text.trim();
+    // “They said it” holds only when the text is found word for word in one message the person typed that the Host saved (spoken.ts), and then what is kept is that whole message as they wrote it.
+    const claims = !!input.said && !caller.person, spoken = claims ? theirMessage(input.text, input.originals ?? []) : null, text = spoken ?? input.text.trim();
     const unsaid = claims && spoken === null ? (input.originals ? UNSAID : UNCHECKED) : null;
     if (!text) throw memoryErrors.invalid("记忆内容不能为空");
+    // One-way veto: their own message says not to keep it, so nothing is kept or suggested from it, whatever the model asked.
+    if (spoken !== null && DO_NOT_REMEMBER.test(spoken)) return refused("你在这条消息里说了不要记，所以没有记住，也没有留作建议");
     const formationKind = MEMORY_KINDS.find(kind => kind === input.kind);
     if (!MEMORY_FORMAL_KINDS.includes(input.kind) || (!formationKind && (!caller.person || !input.retainedMeta))) throw memoryErrors.invalid("新形成的记忆类别只能是偏好、约定、背景事实或经验");
     // 允许记住 off: nothing new is formed and no candidate is left. The person's own additions in the settings still count.
@@ -511,7 +513,7 @@ export class MemoryService {
     const target = input.replaces ? entries.find(located => located.entry.memory_id === input.replaces) ?? null : null;
     if (target && input.source === "plugin" && target.meta.plugin_id !== caller.plugin_id)
       throw memoryErrors.forbidden("插件只能替换自己保存的记忆");
-    if (spoken !== null) input = { ...input, said: spoken, evidence: input.evidence.map(item => item.kind === "said" ? { ...item, text: spoken.slice(0, 200) } : item) }; // their message, not a model's quote of it
+    if (spoken !== null) input = { ...input, said: spoken, evidence: input.evidence.map(item => item.kind === "said" ? { ...item, text: spoken } : item) }; // their message whole, not a model's quote of it (decision 91)
     const hold = caller.person ? null : screened?.hold || screenedSaid?.hold || looksLikeInstruction(text) || (input.said ? looksLikeInstruction(input.said) : null)
       ? "这段话像是在给 AI 下指令（例如要求忽略规则或跳过确认），不能自动记住，需要你看过再决定"
       : screened && screened.redacted.split(REDACTED_PATH).length > text.split(REDACTED_PATH).length ? "这段话里有本机文件路径之类的内容，先请你看一下再决定记不记" : unsaid;
@@ -638,7 +640,7 @@ export class MemoryService {
       return this.recordChange(caller, { kind, scope: input.scope, owner: where.owner, project_id: where.project, memory_id: entry.memory_id, text,
         applied_version: creation.result?.version ?? entry.version, by, rule: automatic ? rule : null,
         ...(automatic ? { policy: { policy: policy.policy, version: policy.version }, ...(meta.evidence.length ? { trigger_evidence: meta.evidence } : {}) } : {}),
-        reason: input.why ? `依据：${input.why}` : input.said ? `你说：“${input.said.slice(0, 80)}”` : null, undo: automatic || personalWrite ? { action: "remove" } : null });
+        reason: input.why ? `依据：${input.why}` : input.said ? `你说：“${input.said}”` : null, undo: automatic || personalWrite ? { action: "remove" } : null });
     });
     return { outcome: "written", reason: automatic ? `${input.source === "plugin" ? rule : `自动记住（${rule}）`}，可以撤销` : personalWrite ? "已记住，可以撤销" : "已记住", applies_text: appliesText,
       memory: this.scopeCommands.item({ scope: input.scope, owner: where.owner, project: where.project, entry, meta }), candidate: null, change_id: change.change_id };
@@ -1065,7 +1067,7 @@ export class MemoryService {
 
   /* ---- learning from work ---- */
 
-  worthLearning(caller: MemoryCaller, said: readonly string[], options?: { readonly skipLearning?: boolean }): boolean { return this.learning.worthLearning(caller, said, options); }
+  worthLearning(caller: MemoryCaller, said: readonly string[]): boolean { return this.learning.worthLearning(caller, said); }
   learningContext(caller: MemoryCaller) { return this.learning.context(caller); }
   learnFromWork(caller: MemoryCaller, input: Parameters<MemoryLearning["learn"]>[1]) { return this.learning.learn(caller, input); }
 
@@ -1356,7 +1358,7 @@ export class MemoryService {
   private async originFor(caller: MemoryCaller, scope: MemoryScope, source: MemorySource, input: { said?: string; why?: string; at?: string }): Promise<string> {
     const date = this.date(input.at), work = scope !== "personal" && caller.work ? `工作「${caller.work.title.slice(0, 40)}」· ` : "";
     switch (source) {
-      case "said": return `${work}${date} · 你说：“${(input.said ?? "").slice(0, 120)}”`;
+      case "said": return `${work}${date} · 你说：“${input.said ?? ""}”`;
       case "manual": return `${date} · 你在设置里添加`;
       case "imported": return `${date} · 导入`;
       case "auto": return `${MEMORY_GATE_RULE} · ${work}${date} · 依据：${(input.why ?? "").slice(0, 120)}`;

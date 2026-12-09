@@ -12,6 +12,7 @@ import { connectorAssistantModel } from "./fixtures/connector-assistant-model.js
 import { homeSqlitePath } from "@molis-ai/molis-work-storage";
 import { AssistantService, AssistantStore, ComputerDesk, ComputerRecords, ComputerSettings, LocalHost, assistantAuthority, captureHostLog,
   assistantServiceFor, ensureSystemAgentService, eachListener, homeAgentDefinitions, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
+import { withTestPermissions } from "./fixtures/test-permissions.js";
 
 type StoredCardOf = ReturnType<AssistantStore["addCard"]>;
 
@@ -33,7 +34,7 @@ const project = { project_id: "project", storage_key: "memory:project" };
 const person: ActionCallContext = { actor_id: "web-user", project_id: "project", audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] };
 const noRounds = async (): Promise<never> => { throw new Error("no rounds here"); };
 const newLocalHost = (options: Partial<ConstructorParameters<typeof LocalHost>[0]> = {}) =>
-  new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, ...options });
+  withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} }, ...options }));
 
 function desk() {
   const home = mkdtempSync(path.join(tmpdir(), "host-log-desk-"));

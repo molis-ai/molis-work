@@ -50,8 +50,7 @@ export function installMaterial(page: LingguangPage): void {
     const issues = reading.partial && reading.issues && reading.issues.length
       ? uiText.text("lingguang.reading.issues", { issues: reading.issues.join(uiText.text("lingguang.reading.issue-separator")) }) : "";
     const body = [reading.text, origin, issues].filter(Boolean).join("\n\n");
-    // 80 characters, as lingguang.create counts a title: a cut by units could leave half of a two-unit character at the end.
-    const payload = await request<{ spark: Spark }>("POST", api, { title: [...(reading.title || fallbackTitle)].slice(0, 80).join(""), body });
+    const payload = await request<{ spark: Spark }>("POST", api, { title: reading.title || fallbackTitle, body });
     s.picks = new Set([payload.spark.id]);
     await page.loadList();
     page.fillEditor(payload.spark);

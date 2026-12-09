@@ -1,6 +1,5 @@
-// RAC-2170–2174: what the workbench's context script hands on is cut on a whole character. The limits stay in UTF-16 units, the way the
-// Host counts them (contextual-request.ts reads a target at 4000 and a heading at 200). Two places in the shared part of the script
-// (context-actions.ts) cut: the passage the person selected (2000 a target) and the headings above it (120 each). The text a card carries
+// RAC-2170–2174: what the workbench's context script hands on. The passage the person selected goes on whole, every paragraph of it
+// (决定 91); only the page's own headings above it are cut, on a whole character, at 120 UTF-16 units each. The text a card carries
 // to the Assistant goes whole; the Host's card check keeps the one rule for brought text (CONVERSATION_ATTACHMENT_LIMITS.material_text_chars):
 // past it the text brings its beginning, cut on a whole character, and its title says so. The shipped factory runs on a small page port, as
 // the host sends it (the same esbuild pass as served-page-text.ts); the plugin frame's own copy of the part is cut out of the script the host sends to frames.
@@ -15,6 +14,7 @@ import { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { AssistantService, AssistantStore, LocalHost, assistantAuthority, installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
 
 // The Host marks a passage it brings only the beginning of in its own words.
 installHostUiText();
@@ -24,7 +24,7 @@ const PAIR = "\u{1F7E2}"; // two UTF-16 units: U+D83D U+DFE2
 const HALF = "\ud83d"; // the first half of PAIR, as a page could hand it over
 const lone = (text: string) => /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/.test(text);
 
-interface Target { kind: string; role?: string; text: string; truncated?: boolean }
+interface Target { kind: string; role?: string; text: string }
 interface Focus { context_id: string; targets: Target[]; surroundings?: { heading_path: string[] } }
 interface Request { path: string; body: Record<string, unknown> }
 
@@ -130,11 +130,12 @@ const targetsOf = (focus: Focus | null): Target[] => { assert.ok(focus, "the sur
 const SAYS = "选中的一句话";
 
 const PASSAGES = [
-  { name: "unit 2000 is the first half of a pair", text: "字".repeat(1999) + PAIR + "字".repeat(5), expected: "字".repeat(1999) },
-  { name: "a pair ends exactly at unit 2000", text: "字".repeat(1998) + PAIR + "字".repeat(5), expected: "字".repeat(1998) + PAIR },
-  { name: "1000 pairs after one plain character", text: "a" + PAIR.repeat(1000), expected: "a" + PAIR.repeat(999) },
-  { name: "3000 plain characters", text: "a".repeat(3000), expected: "a".repeat(2000) },
+  { name: "a pair across unit 2000", text: "字".repeat(1999) + PAIR + "字".repeat(5) },
+  { name: "1000 pairs after one plain character", text: "a" + PAIR.repeat(1000) },
+  { name: "an over-long paste of 30000 characters", text: "a".repeat(30000) },
 ];
+// Twelve paragraphs selected at once, each longer than a screen.
+const PARAGRAPHS = Array.from({ length: 12 }, (_, index) => `第${index + 1}段` + "字".repeat(3000));
 const HEADINGS = [
   { name: "unit 120 is the first half of a pair", title: "章".repeat(119) + PAIR + "章".repeat(5), expected: "章".repeat(119) },
   { name: "a pair ends exactly at unit 120", title: "章".repeat(118) + PAIR + "章".repeat(5), expected: "章".repeat(118) + PAIR },
@@ -150,13 +151,17 @@ const CARDS = [
 type PlacedCard = { card: { materials?: Array<{ title: string; text: string }> } };
 const materialOf = (body: Record<string, unknown>) => (body.card as { materials: Array<{ title: string; text: string }> }).materials[0]!;
 
-for (const { name, text, expected } of PASSAGES) {
-  test(`RAC-2170 a selected passage over 2000 units is cut on a whole character, still marked cut: ${name}`, () => {
+for (const { name, text } of PASSAGES) {
+  test(`RAC-2170 a selected passage goes on whole, however long, and is not marked cut: ${name}`, () => {
     const targets = targetsOf(page(CONTEXT_ACTIONS_FACTORY_SCRIPT, "frame").select(text));
-    assert.deepEqual(targets, [{ kind: "text_range", role: "paragraph", text: expected, truncated: true }]);
-    assert.equal(lone(targets[0]!.text), false, "no half of a character is left");
+    assert.deepEqual(targets, [{ kind: "text_range", role: "paragraph", text }]);
   });
 }
+
+test("RAC-2170 every paragraph of a long selection goes on, each whole", () => {
+  const targets = targetsOf(page(CONTEXT_ACTIONS_FACTORY_SCRIPT, "frame").select(PARAGRAPHS.join("\n\n")));
+  assert.deepEqual(targets.map(target => target.text), PARAGRAPHS);
+});
 
 for (const { name, title, expected } of HEADINGS) {
   test(`RAC-2171 a heading above the passage is cut at 120 units on a whole character: ${name}`, () => {
@@ -199,11 +204,6 @@ for (const { name, second, expected } of CARDS) {
   });
 }
 
-test("RAC-2173 a passage of exactly 2000 units is not cut and not marked", () => {
-  const text = "字".repeat(1998) + PAIR;
-  assert.deepEqual(targetsOf(page(CONTEXT_ACTIONS_FACTORY_SCRIPT, "frame").select(text)), [{ kind: "text_range", role: "paragraph", text }]);
-});
-
 test("RAC-2173 a heading of exactly 120 units stays as it is, also when it ends on a pair or on half of one a page handed over", () => {
   for (const title of ["章".repeat(118) + PAIR, "章".repeat(119) + HALF]) {
     assert.deepEqual(page(CONTEXT_ACTIONS_FACTORY_SCRIPT, "frame").select(SAYS, [title])?.surroundings?.heading_path, [title]);
@@ -221,10 +221,9 @@ test("RAC-2173 what a card carries, exactly one material's text, stays as it is 
   }
 });
 
-for (const { name, text, expected } of PASSAGES.slice(0, 2)) {
-  test(`RAC-2174 the reader a plugin frame runs cuts a passage on a whole character as well: ${name}`, () => {
-    const targets = targetsOf(page(frameCopy(), "frame").select(text));
-    assert.deepEqual(targets, [{ kind: "text_range", role: "paragraph", text: expected, truncated: true }]);
+for (const { name, text } of PASSAGES) {
+  test(`RAC-2174 the reader a plugin frame runs hands a passage on whole as well: ${name}`, () => {
+    assert.deepEqual(targetsOf(page(frameCopy(), "frame").select(text)), [{ kind: "text_range", role: "paragraph", text }]);
   });
 }
 
@@ -258,9 +257,9 @@ const pagesDefinition: ActionDefinition = { capability_id: pagesAction.capabilit
 
 /** The Assistant on the Host as it runs: what a page's card becomes once placed, or the Host's refusal. */
 async function assistantHost(t: { after(fn: () => unknown): void }) {
-  const db = new DatabaseSync(":memory:"), local = new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } });
+  const db = new DatabaseSync(":memory:"), local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   t.after(async () => { await local.close(); db.close(); });
-  const host = new AgentHost(), project = { project_id: "p", storage_key: "memory:bl-976" };
+  const host = new AgentHost({ permissions: testPermissionService() }), project = { project_id: "p", storage_key: "memory:bl-976" };
   local.actionRegistry(project).registerProvider({ provider: { provider_id: pagesAction.provider_id, kind: "plugin", title: "Pages" }, definitions: [pagesDefinition],
     handlers: [{ ...pagesDefinition, async handle() { return { saved: true }; } }] });
   const store = new AssistantStore(db);
@@ -287,10 +286,38 @@ function assistantStrip() {
       reload=async()=>{},poll=()=>{},stepRow=null,detailsPane=null,api=async()=>({}),aboutObject=async()=>{},ensureExecutors=async()=>{},
       askAssistant=()=>{},leaveDiscussion=()=>{},showWork=()=>{ begun.push("left the work in front"); },drawHead=()=>{},render=()=>{ begun.push("a new conversation"); };
     ${ISLAND.slice(fresh, freshEnd)}
-    ${ISLAND.slice(begin, end)}`);
-  run({ addEventListener: (type: string, fn: (event: unknown) => Promise<void>) => { listeners[type] = fn; } }, files, begun, { t: { text: pageText("zh") } });
-  return { files, begun, open: (detail: unknown) => listeners["molis:assistant-open"]!({ detail: JSON.parse(JSON.stringify(detail)) }) };
+    ${ISLAND.slice(begin, end)}
+    globalThis.tidyMessage = tidyMessage;`);
+  const scope: { t: unknown; tidyMessage?: (raw: unknown) => { text: string } | null } = { t: { text: pageText("zh") } };
+  run({ addEventListener: (type: string, fn: (event: unknown) => Promise<void>) => { listeners[type] = fn; } }, files, begun, scope);
+  return { files, begun, open: (detail: unknown) => listeners["molis:assistant-open"]!({ detail: JSON.parse(JSON.stringify(detail)) }),
+    /** What the Assistant keeps of a page's `molis:assistant-message` before it sends its words. */
+    tidy: scope.tidyMessage! };
 }
+
+/** The Assistant's own reading of a selection on the page (assistant-materials.ts, as it is joined into the island): what it holds to send. */
+function assistantSelection(text: string) {
+  const begin = ISLAND.indexOf('  document.addEventListener("selectionchange", () => {\n    const cur = getSelection();'), end = ISLAND.indexOf("  const declaredKinds = {};", begin);
+  assert.ok(begin > 0 && end > begin, "the island still reads the selection on the page");
+  let listener: () => void = () => undefined;
+  const node = { nodeType: 1, closest: () => null };
+  const read = new Function("document", "getSelection", "island", "joined", "removed", "paintMats", `let sel = null;
+    ${ISLAND.slice(begin, end)}
+    return () => sel;`)({ addEventListener: (_type: string, fn: () => void) => { listener = fn; } }, () => ({ isCollapsed: false, anchorNode: node, toString: () => text }),
+    { contains: () => false }, new Set(), new Set(), () => undefined) as () => { text: string } | null;
+  listener();
+  return read();
+}
+
+// 决定 91: what the person selects, and the words a page hands the Assistant to send for them, go whole, however long.
+const LONG_WORDS = "请把这段整理成周报：" + "原话".repeat(20000) + PAIR;
+test("决定 91 the words a page hands the Assistant to send go whole, however long", () => {
+  const message = assistantStrip().tidy({ message_id: "m1", purpose: "delegate", source: { surface: "pages" }, text: "  " + LONG_WORDS + "\n" });
+  assert.equal(message?.text, LONG_WORDS, "only the spaces around it go");
+});
+test("决定 91 a selection the Assistant takes along is kept whole, however long", () => {
+  assert.equal(assistantSelection(LONG_WORDS)?.text, LONG_WORDS);
+});
 
 /**
  * The workbench page and, beside it, a side pane's own document, each running the shipped context script. A surface on the left (`main`)
@@ -518,4 +545,16 @@ test("U-LIM a text file read only in part brings its beginning and its title say
   const pdf = await upload.upload(new File(["%PDF-1.4"], "brief.pdf", { type: "application/pdf" }), [{ ref: done.ref }]);
   assert.equal(asked.at(-1)!.body.room, limits.round_text_chars - limits.material_text_chars);
   assert.deepEqual(pdf, { state: "failed", reason: `workbench.assistant-attachments.text-over-total-bring-only-part-need:${limits.round_text_chars}` });
+});
+
+// 决定 91: a page's unsaved draft goes with a Send whole, however long (the frame no longer drops a long page context either).
+test("决定 91 a 100,000-character unsaved draft goes with the Send whole", () => {
+  const begin = ISLAND.indexOf("  const sendMaterials = () => {"), end = ISLAND.indexOf("  const takeMaterials = ", begin);
+  assert.ok(begin > 0 && end > begin, "the island still gathers what a Send carries in sendMaterials");
+  const draft = "草稿正文".repeat(25_000);
+  const ctx = { plugin_id: "p", unsaved: true, draft_text: draft, object: { kind: "doc", id: "d1", title: "计划" } };
+  const gather = new Function("pageCtx", "pageObject", "files", "curId", "joined", "removed", "readText", "objectKey",
+    `${ISLAND.slice(begin, end)}\nreturn sendMaterials;`)(() => ctx, () => ({ object: ctx.object, included: true }), [], null, new Set(), new Set(),
+    (key: string) => key, () => "doc:d1") as () => Array<{ material_id: string; text?: string }>;
+  assert.equal(gather().find(item => item.material_id === "draft")?.text, draft);
 });

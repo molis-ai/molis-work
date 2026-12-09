@@ -36,9 +36,13 @@ function decode(row: PluginSqlRow): IssueSummary {
 function text(value: unknown, name: string, maximum: number, nonempty = false): asserts value is string {
   if (typeof value !== "string" || [...value].length > maximum || nonempty && !value.trim()) throw new ActionError("actions.input_invalid", `${name}格式不正确或太长`);
 }
+/** What the person writes is taken whole, however long; only a missing or (for a title) blank one is refused. */
+function words(value: unknown, name: string, nonempty = false): asserts value is string {
+  if (typeof value !== "string" || nonempty && !value.trim()) throw new ActionError("actions.input_invalid", `${name}格式不正确`);
+}
 function fields(input: Partial<IssueCreate>): void {
-  if (input.title !== undefined) text(input.title, "标题", 200, true);
-  if (input.description !== undefined) text(input.description, "描述", 100000);
+  if (input.title !== undefined) words(input.title, "标题", true);
+  if (input.description !== undefined) words(input.description, "描述");
   if (input.images !== undefined) validateIssueImages(input.images);
   if (input.type !== undefined && !ISSUE_TYPES.includes(input.type)) throw new ActionError("actions.input_invalid", "请选择问题类型");
 }
@@ -85,7 +89,7 @@ export class IssueStore {
   }
   /** `capture.named`: the title and type came from Issue's own model call, so the list says it was named for the person. */
   async create(input: IssueCreate, caller: ActionExecutionContext, capture?: { id: string; validate: () => void; named?: boolean }): Promise<CreatedIssue> {
-    text(input.title, "标题", 200, true); text(input.description, "描述", 100000);
+    words(input.title, "标题", true); words(input.description, "描述");
     if (!ISSUE_TYPES.includes(input.type)) throw new ActionError("actions.input_invalid", "请选择问题类型");
     fields(input);
     return this.db.transaction(caller.beforeEffect, db => {

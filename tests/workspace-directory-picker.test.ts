@@ -152,7 +152,7 @@ test("pick route reports the window result and does not open one without a proje
     [new ActionError("actions.service_unavailable", "项目目录服务尚未装配"), 503],
     [new ActionError("actions.input_invalid", "目录需要核对"), 400],
     [new ActionError("actions.forbidden", "没有目录权限"), 403],
-    [new ActionError("host.workspace_not_found", "找不到当前 Project 的这条工作目录", { kind: "not_found" }), 404],
+    [new ActionError("actions.missing", "找不到当前 Project 的这条工作目录"), 404],
   ] as const) {
     for (const request of [{ method: "GET", readBody: base.readBody }, { method: "POST", readBody: async () => ({ change: "repair", input: { workspace_id: "current", workspace_path: "/tmp/next", expected_revision: "r1" } }) }]) {
       let invoked = 0;

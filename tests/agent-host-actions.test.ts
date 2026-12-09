@@ -319,7 +319,7 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
   const reference = molisWorkHostProjectReference({ databasePath: join(root, "project.db"), projectId: PROJECT });
   const composition = composeAgentHost({ localHost, workspaceFor: () => null });
   const queue = composition.agentHost.reviews;
-  const adapter = await createPrologueNodeAdapter({ boardPermission: sameProjectBoards,
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
     app: { appId: "17d4c274-699c-4667-8aac-41941d49a6af", appVersion: "1.0.0" },
     storageRoot: join(root, "runtime"),
     reviewQueue: queue,

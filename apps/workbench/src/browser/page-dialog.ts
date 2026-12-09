@@ -122,3 +122,9 @@ export function openPageDialog(options: UiConfirmOptions, hooks: PageDialogHooks
 export async function pageConfirm(options: UiConfirmOptions, signal?: AbortSignal): Promise<boolean> {
   return await openPageDialog(options, { signal }) === true;
 }
+
+/** Asks for one line inside the page: the text as typed, or null when cancelled, dismissed or once `signal` aborts. */
+export async function pagePrompt(options: UiConfirmOptions, initial = "", signal?: AbortSignal): Promise<string | null> {
+  const answer = await openPageDialog(options, { initial, signal });
+  return typeof answer === "string" ? answer : null;
+}

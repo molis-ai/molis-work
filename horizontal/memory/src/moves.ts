@@ -70,9 +70,7 @@ export class MemoryMoves {
     let source: MemoryPurgeTarget;
     if (located) assertManagedMemorySession(caller, located.entry.meta);
     if (located) {
-      const previous = operations.find(caller, `change:${request.memory_id}`);
-      if (request.expected_version !== undefined && request.expected_version !== located.entry.version && !previous)
-        throw memoryErrors.conflict("记忆已变化，请重新查看后再决定");
+      // Single-user local move/erase applies against the live version (Decision 88 / P1-06); crash-recovery replay still checks `stamp.expected_version`.
       source = located;
     } else if (kind === "erase" && !operations.find(caller, `change:${request.memory_id}`)) {
       // Not one this caller can see, and no earlier try of this erase to finish: nothing to erase, nothing written.
@@ -82,10 +80,9 @@ export class MemoryMoves {
     const target = destinationOf(located ?? source), to = target.scope;
     this.ports.bindTarget?.({ scope: source.scope, owner: source.owner, project: source.scope === "project" ? source.owner : located?.project ?? null });
     const stamp = located ? operations.begin(caller, `change:${request.memory_id}`, { kind, scope: source.scope, owner: source.owner,
-      memory_id: request.memory_id, expected_version: request.expected_version ?? located.entry.version, original_state: located.meta.state })
+      memory_id: request.memory_id, expected_version: located.entry.version, original_state: located.meta.state })
       : operations.find(caller, `change:${request.memory_id}`)!;
-    if (request.expected_version !== undefined && request.expected_version !== stamp.expected_version
-      || located && located.entry.version !== stamp.expected_version)
+    if (located && located.entry.version !== stamp.expected_version)
       throw memoryErrors.conflict("重试不能改变原先确认的记忆版本");
     const previous = operations.find(caller, `${kind}-create`);
     if (!located && !previous) throw memoryErrors.conflict("原操作缺少新记忆的创建身份，不能重建");

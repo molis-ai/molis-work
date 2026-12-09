@@ -318,17 +318,13 @@ function toTurn(row: TurnRow): ScheduleConversationTurnRecord {
 
 function normalizeTitle(value: string): string {
   const trimmed = value.trim();
-  if (!trimmed || [...trimmed].length > 80) {
-    throw scheduleErrors.task_invalid("请填写 1 到 80 字的标题", undefined, { key: "schedule.error.title-length" });
-  }
+  if (!trimmed) throw scheduleErrors.task_invalid("请填写标题", undefined, { key: "schedule.error.title-missing" });
   return trimmed;
 }
 
 function normalizeInstructions(value: string): string {
   const trimmed = value.trim();
-  if (!trimmed || [...trimmed].length > 8_000) {
-    throw scheduleErrors.task_invalid("请填写 Agent 到点要做的说明", undefined, { key: "schedule.error.instructions-missing" });
-  }
+  if (!trimmed) throw scheduleErrors.task_invalid("请填写 Agent 到点要做的说明", undefined, { key: "schedule.error.instructions-missing" });
   return trimmed;
 }
 

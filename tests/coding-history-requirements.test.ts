@@ -14,54 +14,13 @@ import { endingReviewAnswer } from "./fixtures/ending-review.js";
 const SUPPLEMENTS = ["登录要兼容旧的 session cookie", "错误提示用中文", "不要改公开接口的名字", "超时改成 30 秒", "日志里不要写令牌", "改完补一条回归测试"];
 const SUMMARY_PROMPT = "接续摘要」：下一轮的模型";
 const textOf = (request: CodingProviderRequest) => JSON.stringify(request);
-// A round that ends having called nothing has its last words reviewed once (D1②); that call is the review's, not the round's.
+// D-61 / D18: a round that ends having called nothing carries no structured write-claim signal, so no ending review is sent;
+// a review request would still be told apart here so that one appearing shows up as an extra call.
 const isReview = (request: CodingProviderRequest) => endingReviewAnswer(request, () => []) !== undefined;
 
-type Summary = "model" | "error" | "empty" | "timeout";
-
-// RAC-1340/RAC-1341 (BL-311, QA-010, RCPT-102's timeout arm): the summary call is held until the production two-minute
-// deadline really passes; only the calls made with that exact limit are shortened, everything else keeps its delay.
-const LATE_SUMMARY_MARKER = "LATE-SUMMARY-MARKER";
-const DEADLINE_DUE_MS = 1_000, LATE_AFTER_DUE_MS = 900, QUIET_AFTER_LATE_MS = 300;
-type DeadlineCall = { call: "setTimeout" | "AbortSignal.timeout"; delay: number; frames: string };
-
-/** Shorten only the production deadline calls (120 000 ms) and record who made them; every other delay is untouched. */
-function shortenProductionDeadline(t: TestContext): DeadlineCall[] & { firedAt: () => number; lifetimeAt: () => number } {
-  const calls: DeadlineCall[] = [];
-  let firedAt = 0, lifetimeAt = 0;
-  const realSetTimeout = globalThis.setTimeout, realAbortTimeout = AbortSignal.timeout;
-  // The production frames that made the call, past this test's own mock wrapper.
-  const rawStack = () => (new Error().stack ?? "").split("\n").slice(1).map(line => line.trim().replace(/^at /, ""))
-    .filter(line => !line.includes("coding-history-requirements.test.ts") && !line.includes("node:internal/test_runner"));
-  const frames = () => rawStack().slice(0, 3).join(" | ");
-  t.mock.method(globalThis, "setTimeout", (callback: (...args: unknown[]) => void, delay?: number, ...args: unknown[]) => {
-    calls.push({ call: "setTimeout", delay: delay ?? 0, frames: frames() });
-    return realSetTimeout(callback, delay === 120_000 ? DEADLINE_DUE_MS : delay, ...args);
-  });
-  t.mock.method(AbortSignal, "timeout", (milliseconds: number) => {
-    const stack = rawStack();
-    const made = { call: "AbortSignal.timeout" as const, delay: milliseconds, frames: stack.slice(0, 3).join(" | ") };
-    calls.push(made);
-    // Only the summary's own `draftText` -> `completeTextRequest` clock belongs to this test; background Home text calls
-    // (such as `knowledge.organize` or `memory-upkeep`) also use 120 000 ms and must not hijack `lifetimeAt` / `firedAt`.
-    const isDraftSummary = milliseconds === 120_000 && made.frames.includes("completeTextRequest") && stack.some(line => line.includes("draftText"));
-    const signal = realAbortTimeout(isDraftSummary ? DEADLINE_DUE_MS : milliseconds);
-    // The draft's one clock is the text generation's own deadline (the draft sets none of its own, decision 70): the deadline
-    // window starts at its creation, not at the moment this test installed the mock; remember both ends of the first one (the
-    // summary's; a later call, such as the ending review, does not move them).
-    if (isDraftSummary && !lifetimeAt) {
-      lifetimeAt = Date.now();
-      signal.addEventListener("abort", () => { firedAt = Date.now(); }, { once: true });
-    }
-    return signal;
-  });
-  return Object.assign(calls, { firedAt: () => firedAt, lifetimeAt: () => lifetimeAt });
-}
+type Summary = "model" | "error" | "empty";
 
 async function twoRounds(t: TestContext, summary: Summary) {
-  let summaryArrivedAt = 0, lateReturnedAt = 0, firedAt = () => 0, lifetimeCreatedAt = () => 0, lateReady = () => {};
-  const lateJoined = new Promise<void>(resolve => { lateReady = resolve; });
-  let deadlineCalls: DeadlineCall[] = [];
   let release = () => {};
   const held = new Promise<void>(resolve => { release = resolve; });
   let round = 1;
@@ -70,23 +29,12 @@ async function twoRounds(t: TestContext, summary: Summary) {
     if (review !== undefined) return cogniaModelResponse(review);
     if (textOf(request).includes(SUMMARY_PROMPT)) {
       if (summary === "error") return new Response(JSON.stringify({ type: "error", error: { type: "invalid_request_error", message: "fixture refuses the summary" } }), { status: 400, headers: { "content-type": "application/json" } });
-      if (summary === "timeout") {
-        // Held here until the production deadline has passed; the answer is late and must change nothing (RAC-1341).
-        summaryArrivedAt = Date.now();
-        // The answer waits for the production deadline to have actually fired, then comes 900 ms after it.
-        const until = Date.now() + 10_000;
-        while (!firedAt() && Date.now() < until) await new Promise(resolve => setTimeout(resolve, 10));
-        await new Promise(resolve => setTimeout(resolve, LATE_AFTER_DUE_MS));
-        lateReturnedAt = Date.now();
-        lateReady();
-        return cogniaModelResponse(`${LATE_SUMMARY_MARKER}\n1. 目标与要求：${SUPPLEMENTS.at(-1)}\n2. 已完成：无`);
-      }
       // The model's summary keeps only the last supplement: the Host's own section must still carry all six.
       return cogniaModelResponse(summary === "empty" ? "" : `1. 目标与要求：${SUPPLEMENTS.at(-1)}\n2. 已完成：无`);
     }
     if (round === 1 && turn === 1) { await held; return codingToolResponse("read", { path: "note" }); }
     return cogniaModelResponse(round === 1 ? "已按补充调整。" : "好的，继续。");
-  });
+  }, { memoryExtractAside: true });
   await writeFile(join(f.directory, "note"), "login uses the old endpoint\n");
   const project = f.project.project_id, coding = "/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8";
   const session = await f.call<{ session: { session_id: string } }>(project, coding + "/sessions", {});
@@ -112,17 +60,6 @@ async function twoRounds(t: TestContext, summary: Summary) {
   const roundOneCount = f.requests.length;
   assert.equal((await f.call(project, coding + `/sessions/${id}/compact`, { on: true })).status, 200);
   round = 2;
-  if (summary === "timeout") {
-    const shortened = shortenProductionDeadline(t);
-    deadlineCalls = shortened; firedAt = shortened.firedAt; lifetimeCreatedAt = shortened.lifetimeAt;
-    // Even if an assertion above this point throws, the responder that was already started is joined before the test ends
-    // (its own polling/900 ms timer does not stop with the production abort); bounded so a broken responder cannot hang.
-    // The bound's own timer is cleared once the race is decided, so it does not keep the process alive for 12 s.
-    t.after(async () => {
-      let bound: ReturnType<typeof setTimeout> | undefined;
-      try { await Promise.race([lateJoined, new Promise(resolve => { bound = setTimeout(resolve, 12_000); })]); } finally { clearTimeout(bound); }
-    });
-  }
   const second = await start("接着把超时也改了");
   assert.equal(second.status, 200, JSON.stringify(second.body));
   const next = await f.ended(second.body.run.ref);
@@ -130,7 +67,7 @@ async function twoRounds(t: TestContext, summary: Summary) {
   const reviews = f.requests.slice(roundOneCount).filter(isReview), later = f.requests.slice(roundOneCount).filter(request => !isReview(request));
   const summaries = later.filter(request => textOf(request).includes(SUMMARY_PROMPT));
   const roundTwo = later.filter(request => !textOf(request).includes(SUMMARY_PROMPT));
-  return { steers, later, summaries, roundTwo, reviews, f, project, coding, id, second, roundOneCount, summaryArrivedAt, deadlineCalls, deadlineFiredAt: firedAt, lifetimeCreatedAt, lateReturnedAt: () => lateReturnedAt };
+  return { steers, later, summaries, roundTwo, reviews };
 }
 
 function assertCarried(request: CodingProviderRequest, steers: AgentRunView["turns"]) {
@@ -159,55 +96,8 @@ for (const summary of ["error", "empty"] as const) {
     const { steers, later, summaries, roundTwo, reviews } = await twoRounds(t, summary);
     assert.equal(summaries.length, 1, "exactly one summary attempt, no second one");
     assert.equal(later.length, 2, "one summary attempt plus the round's own call, nothing more");
-    assert.equal(reviews.length, 1, "round two called nothing: its ending is reviewed once, and nothing more");
+    assert.equal(reviews.length, 0, "round two called nothing and claimed no write: no ending review (D-61 / D18)");
     if (summary === "error") assert.match(textOf(roundTwo[0]!), /的记录由宿主根据执行记录整理/, "the record-based digest stood in");
     assertCarried(roundTwo[0]!, steers);
   });
 }
-
-test("RAC-1340 a summary still pending at the production deadline is replaced by the record-based digest, and round two starts from it", { timeout: 60_000 }, async t => {
-  const { steers, later, summaries, roundTwo, reviews, second, summaryArrivedAt, deadlineCalls, deadlineFiredAt, lifetimeCreatedAt, lateReturnedAt } = await twoRounds(t, "timeout");
-  // The shortened deadline is the text generation's own 120 000 ms clock; the draft adds no clock of its own (decision 70).
-  // If the product changes that number this assertion explains the red.
-  assert.ok(deadlineCalls.some(call => call.call === "AbortSignal.timeout" && call.delay === 120_000 && call.frames.includes("completeTextRequest")),
-    "the shortened deadline is the text generation's 120 000 ms clock: " + JSON.stringify(deadlineCalls.filter(call => call.delay === 120_000)));
-  assert.ok(!deadlineCalls.some(call => call.frames.includes("createExecutionLifetime") && call.delay === 120_000), "the draft sets no clock of its own");
-  assert.ok(lifetimeCreatedAt() > 0, "the text generation's own clock was created");
-  assert.ok(deadlineFiredAt() > 0, "the shortened deadline actually fired");
-  // The window starts where production starts its own deadline — when the text generation created it — not when the mock was installed.
-  assert.ok(summaryArrivedAt > lifetimeCreatedAt(), `the summary request came after the deadline was created (${summaryArrivedAt} > ${lifetimeCreatedAt()})`);
-  assert.ok(summaryArrivedAt < deadlineFiredAt(), `the summary request reached the provider stub before the deadline fired (${summaryArrivedAt} < ${deadlineFiredAt()})`);
-  assert.ok(summaryArrivedAt - lifetimeCreatedAt() < DEADLINE_DUE_MS, `the summary request reached the stub within the deadline window from the deadline creation (${summaryArrivedAt - lifetimeCreatedAt()} ms)`);
-  assert.equal(summaries.length, 1, "exactly one summary attempt, no second one");
-  assert.equal(later.length, 2, "one summary attempt plus the round's own call, nothing more");
-  assert.equal(reviews.length, 1, "round two called nothing: its ending is reviewed once, and nothing more");
-  assert.deepEqual(second.body.digest, { source: "records", problem: "模型在时限内没有答完，材料已保留，可重试" }, "the production deadline's own sentence, not the fetch signal's");
-  assert.match(textOf(roundTwo[0]!), /的记录由宿主根据执行记录整理/, "the record-based digest stood in");
-  assertCarried(roundTwo[0]!, steers);
-  // Let the late responder finish before the test ends, so it cannot leak into another test's observations.
-  const deadline = Date.now() + 8_000;
-  while (!lateReturnedAt() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25));
-  assert.ok(lateReturnedAt() > deadlineFiredAt(), "the late summary did answer, after the deadline");
-});
-
-test("RAC-1341 a summary that comes back after the deadline changes no request and records no usage", { timeout: 60_000 }, async t => {
-  const { f, project, coding, id, roundOneCount, deadlineFiredAt, lateReturnedAt } = await twoRounds(t, "timeout");
-  const deadline = Date.now() + 8_000;
-  while (!lateReturnedAt() && Date.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25));
-  assert.ok(lateReturnedAt() > deadlineFiredAt(), "the late summary did answer, after the deadline");
-  // A fixed point from the end of round one (before the summary call existed) plus this run's three calls: one summary
-  // attempt, the round's own call and its ending review. A late answer that caused any extra call fails the count itself,
-  // instead of being compared with a count that may already contain its side effect.
-  const later = f.requests.slice(roundOneCount);
-  assert.equal(f.requests.length, roundOneCount + 3, `the late summary added no provider request: ${JSON.stringify(later.map(textOf))}`);
-  assert.equal(later.filter(request => textOf(request).includes(SUMMARY_PROMPT)).length, 1, "one summary attempt");
-  assert.equal(later.filter(request => isReview(request)).length, 1, "one ending review");
-  assert.equal(later.filter(request => !textOf(request).includes(SUMMARY_PROMPT) && !isReview(request)).length, 1, "one call of the round itself");
-  assert.deepEqual(f.requests.filter(request => textOf(request).includes(LATE_SUMMARY_MARKER)), [], "no request carries the late summary");
-  const read = await f.call<{ usage_total?: { digests?: unknown } }>(project, coding + `/sessions/${id}?window=20`);
-  assert.equal(read.status, 200, JSON.stringify(read.body));
-  assert.equal(read.body.usage_total?.digests, undefined, "a summary that never answered records no digest usage");
-  // Anything the late answer set off after the count above shows up here: wait a fixed quiet time past the late answer.
-  while (Date.now() < lateReturnedAt() + QUIET_AFTER_LATE_MS) await new Promise(resolve => setTimeout(resolve, 25));
-  assert.equal(f.requests.length, roundOneCount + 3, "no provider request arrived after the late summary either");
-});

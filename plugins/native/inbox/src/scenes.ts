@@ -9,7 +9,7 @@ export const inboxNextScene: ActionSceneDefinition = {
   trigger: "事项进入 Inbox 或用户要求重新判断", scope: "project", subject_kinds: ["inbox_entry"],
   permissions: ["inbox:read", "model:invoke", "judgments:write"], configuration_permissions: ["inbox:write"],
   event_schema: { type: "object", properties: { entry_key: { type: "string", minLength: 1 } }, required: ["entry_key"] },
-  input_schema: { type: "object", properties: { content: { type: "string", minLength: 1, maxLength: 8000 } }, required: ["content"] },
+  input_schema: { type: "object", properties: { content: { type: "string", minLength: 1 } }, required: ["content"] },
   result_type: "molis.behavior-recommendation.v1",
   default_rule: { function_key: SYSTEM_INBOX_NEXT_FUNCTION_KEY, name: "挑 Inbox 下一步", instructions: "看这条 Inbox 该显示哪个按钮。", subject_kinds: ["inbox_entry"],
     joins: [HOME_DOCK_SCENE_ID],

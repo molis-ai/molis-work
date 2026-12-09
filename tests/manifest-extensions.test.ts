@@ -6,9 +6,11 @@ import { join } from "node:path";
 import test from "node:test";
 import { bundlePluginProject } from "@molis-ai/molis-work-plugin-cli";
 import { buildDraft } from "@molis-ai/molis-work-plugin-studio";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DOM_EVENTS } from "@molis-ai/molis-work-contracts/platform/dom-events";
-import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle, type PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { OBSERVATION_PROVIDER_ID, observationActions, type ObservationCoverageGetOutput } from "@molis-ai/molis-work-contracts/services/observation";
+import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import {
   createActionDefinition,
   isSafePackagedSvgPath,
@@ -29,11 +31,15 @@ import { readCodePackage, runningPluginDirectory } from "@molis-ai/molis-work-ap
 import {
   clientPluginDirectory,
   dispatchFileHandler,
+  manifestSettingsViews,
   matchFileHandlers,
   renderHomePluginPage,
   renderPluginRail,
   sanitizePluginDirectory,
 } from "@molis-ai/molis-work-app-workbench";
+import { codeBundle, NOTES_CLIENT, packageAuthor, withActionNamespace } from "./fixtures/code-package.js";
+import { sandboxTimeout } from "./fixtures/home-sandbox.js";
+import { openTestHome } from "./fixtures/test-home.js";
 
 const PLUGIN_UUID = "9a4b7c1d-2e3f-4a5b-8c6d-1e2f3a4b5c6d";
 const SECOND_UUID = "2b5c8d9e-3f4a-4b6c-9d7e-2f3a4b5c6d7e";
@@ -587,4 +593,303 @@ test("A3 + P0-07: CLI bundlePluginProject and Studio buildDraft both package dec
   assert.ok(studioResult.outputs.includes("assets/icon.svg"), "Studio copies ui.icon svg_path");
   assert.ok(studioResult.outputs.includes("assets/btn.svg"), "Studio copies toolbar_actions svg_path");
   assert.ok(studioResult.outputs.includes("skills/helper/SKILL.md"), "Studio copies skills tree");
+});
+
+// ============================================================================
+// 5. Runtime Manifest observation.coverage & settings views (host-02, ai-03)
+// ============================================================================
+
+test("ai-03 observation.coverage: parsePluginManifest accepts valid declarations with Postel tolerance and refuses spoofed/invalid entries", () => {
+  const valid = makeManifest({
+    observation: {
+      coverage: [
+        {
+          fact: `${PLUGIN_UUID}.sync_step`,
+          entries: ["plugin"],
+          state: "complete",
+          record_kind: "flow",
+          ...({ future_bucket: "v2" } as Record<string, unknown>),
+        },
+        {
+          fact: `${PLUGIN_UUID}.raw_body`,
+          entries: ["plugin", "workbench"],
+          state: "by_rule",
+          reason: "content_not_kept",
+        },
+      ],
+      ...({ future_hint: true } as Record<string, unknown>),
+    },
+  });
+  const parsed = parsePluginManifest(valid);
+  assert.equal(parsed.observation?.coverage?.length, 2);
+
+  expectDeclarationRefusal(
+    () => parsePluginManifest(makeManifest({
+      observation: { coverage: [{ fact: "action.call", entries: ["plugin"], state: "complete" }] },
+    })),
+    /前缀/,
+  );
+  expectDeclarationRefusal(
+    () => parsePluginManifest(makeManifest({
+      observation: { coverage: [{ fact: `${SECOND_UUID}.spoof`, entries: ["plugin"], state: "complete" }] },
+    })),
+    /前缀/,
+  );
+  expectDeclarationRefusal(
+    () => parsePluginManifest(makeManifest({
+      observation: {
+        coverage: [
+          { fact: `${PLUGIN_UUID}.dup`, entries: ["plugin"], state: "complete" },
+          { fact: `${PLUGIN_UUID}.dup`, entries: ["plugin"], state: "complete" },
+        ],
+      },
+    })),
+    /重复/,
+  );
+  expectDeclarationRefusal(
+    () => parsePluginManifest(makeManifest({
+      observation: { coverage: [{ fact: `${PLUGIN_UUID}.no_entries`, entries: [], state: "complete" }] },
+    })),
+    /非空数组/,
+  );
+  expectDeclarationRefusal(
+    () => parsePluginManifest(makeManifest({
+      observation: { coverage: [{ fact: `${PLUGIN_UUID}.bad_reason`, entries: ["plugin"], state: "complete", reason: "unexpected" }] },
+    })),
+    /complete/,
+  );
+  expectDeclarationRefusal(
+    () => parsePluginManifest(makeManifest({
+      observation: { coverage: [{ fact: `${PLUGIN_UUID}.missing_reason`, entries: ["plugin"], state: "by_rule" }] },
+    })),
+    /reason/,
+  );
+  expectDeclarationRefusal(
+    () => parsePluginManifest(makeManifest({
+      observation: { coverage: [{ fact: `${PLUGIN_UUID}.bad_kind`, entries: ["plugin"], state: "complete", record_kind: "invalid" as "flow" }] },
+    })),
+    /record_kind/,
+  );
+});
+
+test("host-02 manifestSettingsViews: derives settings nav descriptors from runtime Manifest ui.views[slot=settings]", () => {
+  const snapshotAction = createActionDefinition("lab.settings.snapshot", "query", {
+    audiences: ["user"],
+    permissions: [],
+    subject_kinds: [],
+    title: "Read settings snapshot",
+    description: "Read current settings snapshot",
+    input_schema: { type: "object", properties: {} },
+    output_schema: { type: "object", properties: {} },
+  });
+  const manifest = makeManifest({
+    actions: [snapshotAction],
+    ui: {
+      contributions: [`${PLUGIN_UUID}.settings`],
+      views: [{
+        view_id: "settings",
+        slot: "settings",
+        title: "Lab Preferences",
+        icon: "sparkles",
+        order: 95,
+        settings_data: { action: "lab.settings.snapshot" },
+        settings_address: { query: ["tab"], hash: ["#general"] },
+      }],
+    },
+  });
+  const views = manifestSettingsViews(manifest);
+  assert.equal(views.length, 1);
+  assert.equal(views[0]?.section_id, PLUGIN_UUID);
+  assert.equal(views[0]?.contribution_id, `${PLUGIN_UUID}.settings`);
+  assert.equal(views[0]?.label, "Lab Preferences");
+  assert.equal(views[0]?.icon, "sparkles");
+  assert.equal(views[0]?.order, 95);
+  assert.equal(views[0]?.settings_data_action?.capability_id, "lab.settings.snapshot");
+  assert.deepEqual(views[0]?.address, { query: "tab", hash: "#general" });
+});
+
+test("host-02 & ai-03: externally installed plugins dynamically surface slot=settings views in settings nav/page and register manifest.observation.coverage at runtime", sandboxTimeout, async t => {
+  const home = await openTestHome(t);
+  const projectOne = await home.createProject("External Settings One");
+  const projectTwo = await home.createProject("External Settings Two");
+
+  const installIn = async (projectId: string, bundle: PluginPackageBundle) => {
+    const base = `/projects/${encodeURIComponent(projectId)}/api/plugin-trust`;
+    const preview = await home.web.post<{ preview_id: string }>(`${base}/install/preview`, { bundle });
+    await home.web.post(`${base}/install/confirm`, { preview_id: preview.preview_id, consent: true });
+    return base;
+  };
+
+  // External package #1: declarative `slot: "settings"` view + `settings_data` query + `observation.coverage` (flow)
+  const settingsContributionId = `${PLUGIN_UUID}.settings`;
+  const snapshotActionId = "extlab.settings.snapshot";
+  const obsFact = `${PLUGIN_UUID}.sync_step`;
+  const declarativeBundle = codeBundle(packageAuthor(), (files, manifest) => {
+    withActionNamespace(files, manifest, "extlab.notes");
+    manifest.actions = [
+      ...(manifest.actions ?? []),
+      createActionDefinition(snapshotActionId, "query", {
+        audiences: ["user"],
+        permissions: [],
+        subject_kinds: [],
+        title: "Snapshot",
+        description: "Return live settings snapshot",
+        input_schema: { type: "object", properties: {} },
+        output_schema: { type: "object", properties: { mode: { type: "string" }, badge: { type: "string" } } },
+      }),
+    ];
+    manifest.ui = {
+      ...manifest.ui,
+      contributions: [settingsContributionId],
+      views: [{
+        view_id: "settings",
+        slot: "settings",
+        title: "External Lab Settings",
+        icon: "sparkles",
+        order: 120,
+        settings_data: { action: snapshotActionId },
+        settings_address: { query: ["tab"], hash: ["#general"] },
+      }],
+    };
+    manifest.observation = {
+      coverage: [{ fact: obsFact, entries: ["plugin"], state: "complete", record_kind: "flow" }],
+    };
+    const descriptor = {
+      contribution_id: settingsContributionId,
+      kind: "settings-page",
+      label: "External Lab Settings",
+      surfaces: [{ surface_id: "settings", target_slot_id: "workbench.settings", format: "declarative-html" }],
+      slots: [],
+    };
+    files[PLUGIN_PACKAGE_FILES.entry] = `
+export default {
+  start() {
+    return {
+      kind: "app",
+      views: [{
+        descriptor: ${JSON.stringify(descriptor)},
+        render: ({ model }) => '<section data-ext-settings="1" data-mode="' + String(model?.data?.mode ?? "") + '"><h1>' + String(model?.data?.badge ?? "") + '</h1></section>',
+      }],
+      actions: [
+        { capability_id: "extlab.notes.list", version: 1, handle: () => [] },
+        { capability_id: "extlab.notes.add", version: 1, handle: () => true },
+        { capability_id: ${JSON.stringify(snapshotActionId)}, version: 1, handle: () => ({ mode: "strict", badge: "external-live-ok" }) },
+      ],
+    };
+  },
+};
+`;
+  }, { pluginId: PLUGIN_UUID, name: "External Lab" });
+
+  // External package #2: packaged `client.mjs` with `slot: "settings"` (empty declarative render)
+  const clientSettingsContributionId = `${SECOND_UUID}.settings`;
+  const clientBundle = codeBundle(packageAuthor(), (files, manifest) => {
+    withActionNamespace(files, manifest, "extclient.notes");
+    manifest.ui = {
+      ...manifest.ui,
+      contributions: [clientSettingsContributionId],
+      views: [{ view_id: "settings", slot: "settings", title: "Client Lab Settings", icon: "tune" }],
+    };
+    const descriptor = {
+      contribution_id: clientSettingsContributionId,
+      kind: "settings-page",
+      label: "Client Lab Settings",
+      surfaces: [{ surface_id: "settings", target_slot_id: "workbench.settings", format: "declarative-html" }],
+      slots: [],
+    };
+    files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!.replace(
+      "views: []",
+      `views: [{ descriptor: ${JSON.stringify(descriptor)}, render: () => "" }]`,
+    );
+    files[PLUGIN_PACKAGE_FILES.client] = NOTES_CLIENT.replaceAll("fixture.notes.", "extclient.notes.");
+  }, { pluginId: SECOND_UUID, name: "Client Lab" });
+
+  const baseOne = await installIn(projectOne.project_id, declarativeBundle);
+  await installIn(projectOne.project_id, clientBundle);
+
+  // 1. Settings navigation lists BOTH externally installed slot="settings" plugins for projectOne
+  const navRes = await fetch(`${home.origin}/settings/appearance?project=${encodeURIComponent(projectOne.project_id)}`);
+  assert.equal(navRes.status, 200);
+  const navHtml = await navRes.text();
+  assert.ok(navHtml.includes(`/settings/${PLUGIN_UUID}?project=${encodeURIComponent(projectOne.project_id)}`), "declarative external settings view appears in settings navigation");
+  assert.ok(navHtml.includes("External Lab Settings"), "settings navigation renders external view title");
+  assert.ok(navHtml.includes(`/settings/${SECOND_UUID}?project=${encodeURIComponent(projectOne.project_id)}`), "client.mjs external settings view appears in settings navigation");
+  assert.ok(navHtml.includes("Client Lab Settings"));
+
+  // 2. Opening `/settings/<uuid>?project=<projectOne>` renders live declarative settings view + `settings_data` inside an opaque srcdoc frame
+  const pageRes = await fetch(`${home.origin}/settings/${PLUGIN_UUID}?project=${encodeURIComponent(projectOne.project_id)}`);
+  assert.equal(pageRes.status, 200);
+  const pageHtml = await pageRes.text();
+  assert.match(pageHtml, /data-plugin-slot="workbench\.settings"/, "external settings view mounts in workbench.settings slot");
+  assert.match(pageHtml, /\/assets\/molis-work-plugin-frame\.js/, "standalone settings loads plugin frame bridge");
+  const docMatch = /<script type="application\/json" data-plugin-document>([\s\S]*?)<\/script>/u.exec(pageHtml);
+  assert.ok(docMatch?.[1], "settings frame carries inert JSON payload");
+  const framedDoc = JSON.parse(docMatch[1]) as string;
+  assert.match(framedDoc, /data-ext-settings="1"/);
+  assert.match(framedDoc, /data-mode="strict"/);
+  assert.match(framedDoc, /external-live-ok/);
+
+  // 2b. Opening a live workbench.settings page grant for the external plugin succeeds via POST /api/host/plugin-pages
+  const settingsGrant = await home.web.post<{ page_id?: string; storage_scope?: string }>(
+    `/projects/${encodeURIComponent(projectOne.project_id)}/api/host/plugin-pages`,
+    {
+      plugin_id: PLUGIN_UUID,
+      mount: { contribution_id: settingsContributionId, surface: "settings", target_slot_id: "workbench.settings" },
+    },
+  );
+  assert.ok(settingsGrant.page_id, "external plugin settings frame obtains a live workbench.settings page grant");
+  assert.ok(settingsGrant.storage_scope);
+
+  // 3. Opening client.mjs-backed external settings view mounts with `data-installed-plugin` + `data-plugin-page-source`
+  const clientPageRes = await fetch(`${home.origin}/settings/${SECOND_UUID}?project=${encodeURIComponent(projectOne.project_id)}`);
+  assert.equal(clientPageRes.status, 200);
+  const clientPageHtml = await clientPageRes.text();
+  assert.match(clientPageHtml, /data-plugin-slot="workbench\.settings"/);
+  assert.ok(clientPageHtml.includes(`data-installed-plugin="${SECOND_UUID}"`), "client.mjs settings frame exposes installed owner");
+  assert.ok(clientPageHtml.includes(`data-plugin-page-source="/projects/${encodeURIComponent(projectOne.project_id)}/plugins/${SECOND_UUID}?frame=workbench`), "client.mjs settings frame exposes projection page source");
+
+  // 4. Project workbench settings drawer also lists externally installed slot="settings" views
+  const workbenchRes = await fetch(`${home.origin}/projects/${encodeURIComponent(projectOne.project_id)}/`);
+  assert.equal(workbenchRes.status, 200);
+  const workbenchHtml = await workbenchRes.text();
+  assert.ok(workbenchHtml.includes(`data-settings-section="${PLUGIN_UUID}"`), "in-workbench settings drawer includes external settings view");
+
+  // 5. S-94 cross-project isolation: projectTwo does NOT list or open projectOne's external plugin settings
+  const navTwoRes = await fetch(`${home.origin}/settings/appearance?project=${encodeURIComponent(projectTwo.project_id)}`);
+  assert.equal(navTwoRes.status, 200);
+  assert.equal((await navTwoRes.text()).includes(PLUGIN_UUID), false, "projectTwo settings nav does not leak projectOne's external plugin");
+  const pageTwoRes = await fetch(`${home.origin}/settings/${PLUGIN_UUID}?project=${encodeURIComponent(projectTwo.project_id)}`);
+  assert.equal(pageTwoRes.status, 404, "projectTwo cannot open projectOne's external settings view");
+
+  // 6. Dynamic runtime observation.coverage: `observation.coverage.get` includes external plugin's flow fact + built-ins' manifest facts with zero restart
+  const personCaller: ActionCallContext = {
+    actor_id: LOCAL_PERSON_ACTOR_ID,
+    audience: "user",
+    principal: { kind: "human", entry: "workbench" },
+    project_id: null,
+    permissions: [],
+  };
+  const readCoverage = async () => await home.host.homeActionClient().invoke(
+    personCaller,
+    { capability_id: observationActions.coverageGet.capability_id, provider_id: OBSERVATION_PROVIDER_ID },
+    { use: "lookback" },
+  ) as ObservationCoverageGetOutput;
+
+  const beforeUninstall = await readCoverage();
+  const extCoverage = beforeUninstall.entries.find(entry => entry.fact === obsFact);
+  assert.ok(extCoverage, "externally installed plugin's manifest.observation.coverage dynamically enters observation.coverage.get");
+  assert.equal(extCoverage.owner, `plugin:${PLUGIN_UUID}`);
+  assert.equal(extCoverage.state, "complete");
+  assert.equal(extCoverage.kind, "flow", "record_kind: flow classifies external plugin facts as flow");
+  assert.equal(extCoverage.scope_group, "flow");
+  assert.ok(beforeUninstall.entries.some(entry => entry.fact.endsWith(".task_turn") && entry.owner.startsWith("plugin:")), "Schedule coverage remains active from manifest");
+  assert.ok(beforeUninstall.entries.some(entry => entry.fact.endsWith(".step") && entry.kind === "flow"), "Workflows flow coverage remains active from manifest");
+
+  // Uninstalling the external plugin dynamically removes its coverage entry without restarting the Host
+  const overview = await home.web.get<{ plugins: ProjectPluginInstalledView[] }>(`${baseOne}/overview`);
+  const installedRow = overview.plugins.find(item => item.plugin_id === PLUGIN_UUID);
+  assert.ok(installedRow?.uninstall_target);
+  await home.web.post(`${baseOne}/installed/uninstall`, { plugin_id: PLUGIN_UUID, keep_data: false, target: installedRow.uninstall_target });
+  const afterUninstall = await readCoverage();
+  assert.equal(afterUninstall.entries.some(entry => entry.fact === obsFact), false, "uninstalled external plugin's observation coverage is dynamically dropped");
 });

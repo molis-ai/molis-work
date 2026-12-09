@@ -53,6 +53,11 @@ export const workflowsManifest: PluginManifest = {
     { route_id: "workflows.instance_start", method: "POST", path: "/workflows/:id/instances", max_body_bytes: WORKFLOWS_BODY_BYTES },
   ],
   artifacts: { produces: [], consumes: [] },
+  observation: {
+    coverage: [
+      { fact: `${WORKFLOWS_PLUGIN_ID}.step`, entries: ["plugin"], state: "complete", record_kind: "flow" },
+    ],
+  },
   ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "workflows" },
     help: {
       default_topic: "page",

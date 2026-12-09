@@ -25,8 +25,11 @@ import type { ObservationWriter } from "./writer.js";
 export interface ManagementActionDeps {
   readonly env: ObservationEnvironment;
   readonly writer: ObservationWriter;
-  readonly flowOwners?: ReadonlySet<string>;
+  readonly flowOwners?: ReadonlySet<string> | (() => ReadonlySet<string>);
 }
+
+const resolveFlowOwners = (value: ManagementActionDeps["flowOwners"]): ReadonlySet<string> | undefined =>
+  typeof value === "function" ? value() : value;
 
 export async function handleSettingsGet(deps: ManagementActionDeps, caller: ActionCallContext): Promise<ObservationSettingsView> {
   assertPersonCaller(caller);
@@ -88,7 +91,8 @@ export async function handleSettingsSet(
 
 export function handleSpaceGet(deps: ManagementActionDeps, caller: ActionCallContext): ObservationSpaceView {
   assertPersonCaller(caller);
-  return deps.writer.withDatabaseForAction(db => computeObservationSpace(db, deps.flowOwners));
+  const flowOwners = resolveFlowOwners(deps.flowOwners);
+  return deps.writer.withDatabaseForAction(db => computeObservationSpace(db, flowOwners));
 }
 
 export async function handleCleanupPreview(
@@ -103,7 +107,8 @@ export async function handleCleanupPreview(
       throw observationErrors.forbidden("所选项目不存在、已删除或正在关闭");
     }
   }
-  return deps.writer.withDatabaseForAction(db => previewCleanup(db, input, deps.env.now(), deps.flowOwners));
+  const flowOwners = resolveFlowOwners(deps.flowOwners);
+  return deps.writer.withDatabaseForAction(db => previewCleanup(db, input, deps.env.now(), flowOwners));
 }
 
 export async function handleCleanupApply(
@@ -121,7 +126,8 @@ export async function handleCleanupApply(
   await caller.beforeEffect?.();
   caller.assert_authority_current?.();
   caller.signal?.throwIfAborted();
-  const result = deps.writer.withDatabaseForAction(db => applyCleanup(db, input, deps.env.now(), deps.flowOwners));
+  const flowOwners = resolveFlowOwners(deps.flowOwners);
+  const result = deps.writer.withDatabaseForAction(db => applyCleanup(db, input, deps.env.now(), flowOwners));
   if (result.deleted_records > 0) deps.writer.clearFolds();
   return result;
 }

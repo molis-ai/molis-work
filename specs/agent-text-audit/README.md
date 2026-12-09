@@ -1,13 +1,14 @@
 # Agent text audit — P1 ledger summary
 
 Date 2026-12-08, from `origin/main` 377e2b9a1a. Plan and user decisions: Claude Docs doc 「开发文档精简与可执行化方案」 §9.
-This directory only adds documentation. No code, gate or CI changes.
+The P1 ledger itself is documentation only. P2 added gate and CI changes, recorded in [§ P2 outcome](#p2-outcome-2026-12-08) and decision 89. The current state and next steps are in [HANDOFF.md](HANDOFF.md).
 
 ## Files
 
 | File | Contents |
 | --- | --- |
 | `ledger.jsonl` | One row per claim: path, line range, heading, bytes, `kind`, `class` (restates / enforceable / judgment), `enforced_by`, `proposal`, `evidence`, `claim`, `confidence` |
+| `HANDOFF.md` | Where the audit stands, the user decisions of 2026-12-08, the eval setup, the pilot and next steps |
 | `inventory.jsonl` | Every markdown file with tier and scope. Only `scope: agent-doc` (151 files) is classified |
 
 Out of scope:

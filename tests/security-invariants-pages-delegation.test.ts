@@ -10,6 +10,8 @@ import { createPagesActionHandlers, ownPagesStores, pagesActions, pagesManifest,
 import { pagesBodyContent } from "@molis-ai/molis-work-plugin-pages/contract";
 import { goalsDeliverableActions, goalsArtifactInputActions } from "@molis-ai/molis-work-plugin-goals";
 import { openTestHome } from "./fixtures/test-home.js";
+import { simulatedPrincipal } from "./fixtures/principals.js";
+import { permitsInOneSpace } from "./fixtures/plugin-permits.js";
 
 const body = (text: string) => ({ type: "doc" as const, content: [{ type: "paragraph", content: [{ type: "text", text }] }] });
 const caller: ActionCallContext = { actor_id: "owner", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: "a", permissions: PAGES_ACTION_PERMISSIONS };
@@ -23,7 +25,7 @@ function fixture() {
     db.exec("BEGIN IMMEDIATE");
     try { const result = run(); db.exec("COMMIT"); return result; } catch (error) { db.exec("ROLLBACK"); throw error; }
   });
-  const service = new ActionService();
+  const service = new ActionService(undefined, { pluginPermits: permitsInOneSpace });
   const dispose = service.registerProvider({ provider: { provider_id: pagesManifest.plugin_uuid, title: "Pages", kind: "plugin", project_id: "a" },
     definitions: PAGES_ACTIONS, handlers: createPagesActionHandlers({ ...ownPagesStores(run => run(store)),
       modelAvailability: () => ({ available: false, code: "actions.connection_required", reason: "fixture" }), prepareImport: async () => { throw new Error("unused"); } }) });
@@ -68,7 +70,7 @@ test("APR-07/08: Pages declares real effects; a content grant cannot acquire mov
     for (const goal_id of ["foreign-goal", "  ", null]) assert.deepEqual(extractActionDelegation(definition.action, { ...(definition === pagesActions.create ? { title: "New" } : { id: "doc" }), goal_id }),
       { state: "confirmation-required", reason: "target-unsupported" });
   }
-  for (const key of ["delete", "discard"] as const) assert.deepEqual(extractActionDelegation(pagesActions[key].action, { id: "doc", ...(key === "discard" ? { expected_version: 1 } : {}) }),
+  for (const key of ["delete", "discard"] as const) assert.deepEqual(extractActionDelegation(pagesActions[key].action, { id: "doc", ...(key === "discard" ? { creation_token: "token-1" } : {}) }),
     { state: "resolved", operations: [{ key, targets: { document: "doc" } }] });
 });
 
@@ -183,4 +185,38 @@ test("APR-07/08: actual Pages writes still reject wrong targets without side eff
   const blocks = stored.content as { attrs: { id: string; copy_of?: string } }[];
   assert.equal(blocks[1]?.attrs.copy_of, blocks[0]?.attrs.id, "the later body is kept and marked as the other version");
   assert.equal(merged.version, edited.version + 1);
+});
+
+test("C-08 S-pages-discard-token: pages.discard requires the one-time creation token and never deletes unowned or edited documents", async t => {
+  const f = fixture(); t.after(() => f.close());
+  const first = await f.bound.invoke(pagesActions.create, { title: "Victim", body: body("Keep me") });
+  const second = await f.bound.invoke(pagesActions.create, { title: "Other", body: body("Other") });
+  assert.equal(typeof first.creation_token, "string");
+  assert.ok(first.creation_token!.length >= 32);
+  assert.notEqual(first.creation_token, second.creation_token);
+  assert.equal(JSON.stringify(await f.bound.invoke(pagesActions.get, { id: first.document.id })).includes(first.creation_token!), false);
+  assert.equal(JSON.stringify(await f.bound.invoke(pagesActions.list, {})).includes(first.creation_token!), false);
+
+  // Non-creator agent, workflow, MCP, and same-space plugin callers with only (id, version) or forged/cross-document tokens are refused with 0 rows deleted.
+  const agent: ActionCallContext = { ...caller, actor_id: "agent-1", audience: "agent", principal: simulatedPrincipal("agent", "agent-1") };
+  const mcp: ActionCallContext = { ...caller, actor_id: "mcp-1", audience: "mcp", principal: simulatedPrincipal("mcp", "mcp-1") };
+  const workflow: ActionCallContext = { ...caller, actor_id: "wf-1", audience: "workflow", principal: simulatedPrincipal("workflow", "wf-1") };
+  const plugin: ActionCallContext = { ...caller, actor_id: "plugin:other", audience: "plugin", principal: simulatedPrincipal("plugin", "plugin:other") };
+  assert.ok(f.service.discover(plugin).some(view => view.capability_id === "pages.discard"), "same-space plugin can reach local_write pages.discard and must be stopped by creation_token");
+  for (const actor of [agent, mcp, workflow, plugin]) {
+    await assert.rejects(f.service.invoke(actor, pagesActions.discard, { id: first.document.id, expected_version: first.document.version } as never), { code: "actions.input_invalid" });
+    await assert.rejects(f.service.invoke(actor, pagesActions.discard, { id: first.document.id, creation_token: "guessed-token", expected_version: first.document.version } as never), { code: "pages.not_found" });
+    await assert.rejects(f.service.invoke(actor, pagesActions.discard, { id: first.document.id, creation_token: second.creation_token! }), { code: "pages.not_found" });
+  }
+  assert.equal(f.store.list().length, 2, "refused discards delete 0 rows");
+
+  // Editing invalidates discard even with the genuine token.
+  await f.bound.invoke(pagesActions.update, { id: first.document.id, body: body("Edited by human"), read_version: first.document.version });
+  await assert.rejects(f.bound.invoke(pagesActions.discard, { id: first.document.id, creation_token: first.creation_token! }), { code: "pages.conflict" });
+  assert.equal(f.store.get(first.document.id).version, 2, "edited document stays intact");
+
+  // Genuine token deletes the unchanged document once, then reusing it is refused.
+  await f.bound.invoke(pagesActions.discard, { id: second.document.id, creation_token: second.creation_token! });
+  assert.equal(f.store.list().length, 1);
+  await assert.rejects(f.bound.invoke(pagesActions.discard, { id: second.document.id, creation_token: second.creation_token! }), { code: "pages.not_found" });
 });

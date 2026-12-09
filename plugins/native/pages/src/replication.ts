@@ -48,6 +48,7 @@ export function pagesCollection(projectId: string): PluginSyncCollectionDefiniti
         ||db.prepare("SELECT 1 FROM page_generations WHERE json_extract(record_json,'$.status')='running' LIMIT 1").get())throw syncError('busy','请先完成或恢复文档生成、成果发布');
       if(value===null){
         if(kind==='folder'&&db.prepare('SELECT 1 FROM pages WHERE folder_id=? LIMIT 1').get(id))throw syncError('dependencies','等待文件夹内文档更新');
+        if(kind==='document')db.prepare('DELETE FROM page_creations WHERE page_id=?').run(id);
         db.prepare('DELETE FROM '+table+' WHERE id=?').run(id);
         return;
       }

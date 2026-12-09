@@ -291,3 +291,19 @@ test("ASC-53: a service asking to be left alone for a day is looked at again wit
   const retryAt = Date.parse((await read(home.host, row.connection_id)).connectivity.retry_at ?? "");
   assert.ok(retryAt <= Date.now() + 60 * 60 * 1000 + 5_000, "an outside Retry-After is taken at no more than an hour");
 });
+
+test("sweep-20: every service reads Retry-After as delay-seconds or an HTTP date, and a value past any date is no time rather than a crash", async t => {
+  for (const serviceId of ["slack", "github", "gmail"]) {
+    const home = await openTestHome(t), row = withConnectorConnections(home.home, store => store.createToken({ serviceId, displayName: "Work", token: "fixture-status-secret" }));
+    const before = Date.now();
+    t.mock.method(globalThis, "fetch", async () => new Response("{}", { status: 429, headers: { "retry-after": new Date(before + 120_000).toUTCString(), "content-type": "application/json" } }));
+    await assert.rejects(home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: row.connection_id }));
+    const dated = Date.parse((await read(home.host, row.connection_id)).connectivity.retry_at ?? "");
+    assert.ok(dated >= before + 110_000 && dated <= Date.now() + 130_000, `${serviceId} reads an HTTP date`);
+    t.mock.restoreAll();
+    t.mock.method(globalThis, "fetch", async () => new Response("{}", { status: 429, headers: { "retry-after": "99999999999999", "content-type": "application/json" } }));
+    await assert.rejects(home.host.homeActionClient().invoke(caller, connectorManagementActions.check, { connection_id: row.connection_id }), (error: unknown) => !(error instanceof RangeError));
+    assert.equal((await read(home.host, row.connection_id)).connectivity.last_check?.code, "connector.check.rate_limited", serviceId);
+    t.mock.restoreAll();
+  }
+});

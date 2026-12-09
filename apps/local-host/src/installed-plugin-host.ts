@@ -419,6 +419,8 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
         const wasPersonal = standing && isPersonalScopePackage(packages.installedManifest(standing));
         const elsewhere = !isHere(pluginId) ? standing : undefined;
         installing.add(pluginId);
+        // The partition's membership rounds leave this instance to the install until it commits and is enabled here (`enableHere`).
+        const releaseHold = partitionHost()?.holdInstall(pluginId, projectId);
         try {
           if (elsewhere && elsewhere.package_digest === release.digest) {
             control.assertCurrent?.();
@@ -431,7 +433,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
           if (wasPersonal && !isPersonalScopePackage(next)) await onlyHere?.(pluginId);
           await enableHere?.(pluginId);
           if (here) here = new Set([...here, pluginId]);
-        } finally { installing.delete(pluginId); }
+        } finally { installing.delete(pluginId); releaseHold?.(); }
         // What it enabled with it here (`dependencies[].enable_with`) starts too.
         await readHere();
         await startNewlyHere();

@@ -307,6 +307,11 @@ export class PartitionPluginHost {
   private readonly releasing = new Map<string, number>();
   /** Each running partition's event buses, given to every instance started there. */
   private readonly peers = new Map<string, PartitionPeers>();
+  /**
+   * Package installs in flight, keyed by `[pluginId, partitionId]` (count of holders). The install owns that instance until it commits and
+   * makes the package a member (`enableHere`), so a membership round meanwhile does not take it for one that left the partition.
+   */
+  private readonly installing = new Map<string, number>();
 
   constructor(readonly home: string, private readonly startInstance: StartInstance) {
     this.assembly = new PartitionPluginAssembly<PartitionPluginInstance>({
@@ -633,6 +638,24 @@ export class PartitionPluginHost {
     return handle.platform;
   }
 
+  /**
+   * A package is being installed (or upgraded, or enabled from another partition) into this partition: until the answer is called, the
+   * partition's membership rounds leave its instance to that install, which becomes a member only once it commits (`P0-1 / host-01`). A
+   * finished install is a member then; one that did not finish took its own start back and is stopped by the next round.
+   */
+  holdInstall(pluginId: string, partitionId: string): () => void {
+    const key = JSON.stringify([pluginId, partitionId]);
+    this.installing.set(key, (this.installing.get(key) ?? 0) + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const remaining = (this.installing.get(key) ?? 1) - 1;
+      if (remaining <= 0) this.installing.delete(key);
+      else this.installing.set(key, remaining);
+    };
+  }
+
   /** Stops a plugin's unified `assembly` instances, in one partition or across all partitions (optionally skipping `except`), and refreshes cached package entries (`C-09`). */
   async stopPlugin(pluginId: string | undefined, partitionId?: string, except?: string, reason: PartitionStopReason = "plugin"): Promise<void> {
     forgetInstalledPackageEntry(this.home, pluginId);
@@ -823,7 +846,8 @@ export class PartitionPluginHost {
         }
         continue;
       }
-      if (!read.known) continue;
+      // Not a member yet because its install has not committed: that install owns the instance (`holdInstall`).
+      if (!read.known || this.installing.has(key)) continue;
       this.failures.delete(key);
       this.incompleteStarts.delete(key);
       const existing = this.assembly.started(pluginId, partitionId);

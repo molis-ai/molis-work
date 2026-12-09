@@ -72,8 +72,8 @@ export const sameInstallScope = (a: InstallScope, b: InstallScope): boolean => a
 
 /**
  * Every installation that holds a claim anywhere in the Home, with the scope it lives in: the Home's one install table (every partition's
- * installations, batch 109-3), or the standalone table of a homeless library a caller passes as `current`, read as they are on disk. This is where a plugin's names are kept one owner for
- * (S-82) and where the last holder of a plugin's rules is told, so what cannot be read is not guessed at: it throws, and the caller
+ * installations, batch 109-3), or the standalone table of a homeless library a caller passes as `current`, read as they are on disk. This is where
+ * the last holder of a plugin's rules and bindings is told, so what cannot be read is not guessed at: it throws, and the caller
  * refuses (or counts the plugin as held). `current` is the database of the installation scope asking, read as it is open.
  * The selection limits which libraries are opened. The optional filter runs before any release Manifest is read.
  */

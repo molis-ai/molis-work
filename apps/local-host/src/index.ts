@@ -132,9 +132,8 @@ export { readProjectReview, decideProjectReview } from "./project-review-command
 export { projectReviewPerson } from "./project-review-entry.js";
 
 export { createNotificationDelivery, declaredNotificationReceivers } from "./plugin-notification-delivery.js";
-export { HOST_ARTIFACT_PRODUCERS, artifactTypeDeclarations, copyOutTypes, declaredArtifactTypes, artifactContinuers, artifactReferrerActions, artifactLinkSubjectActions, continuerReadsFile, artifactProducerSources, artifactLinkKinds, linkKindProblems, installedArtifacts, supervisedArtifacts, type ArtifactProducerSource, type CopyOutTypes, type InstalledArtifactView } from "./artifact-type-registry.js";
-export { bindProjectArtifacts } from "./declared-types.js";
-export { declarationOwnersFor } from "./declaration-owners.js";
+export { HOST_ARTIFACT_PRODUCERS, artifactLinkKindKey, artifactTypeDeclarationKey, artifactTypeDeclarations, copyOutTypes, declaredArtifactTypes, artifactContinuers, artifactReferrerActions, artifactLinkSubjectActions, continuerReadsFile, artifactProducerSources, artifactLinkKinds, installedArtifacts, supervisedArtifacts, type ArtifactProducerSource, type CopyOutTypes, type InstalledArtifactView } from "./artifact-type-registry.js";
+export { bindProjectArtifacts, projectArtifactDeclaration } from "./declared-types.js";
 export { heldInstalls, pluginHeldElsewhere, type HeldInstall, type InstallRef, type InstallScope } from "./plugin-holders.js";
 export { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.js";
 export { seedSceneRules, withFunctionsService } from "./judgment-rules-host.js";

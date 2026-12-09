@@ -150,4 +150,4 @@ export type { ArtifactDocumentImportPorts, ArtifactOriginalFile, ImportedArtifac
 export { ARTIFACT_ORIGINAL_INLINE_MAX_BYTES, ARTIFACTS_HOME_STORE, artifactOriginalPath, artifactsProjectData, openArtifactOriginal, storeArtifactOriginal } from "./artifact-original-store.js";
 export type { StoredArtifactOriginal } from "./artifact-original-store.js";
 export { readSubjectArtifactEmbeds, type SubjectArtifactEmbed } from "./artifact-subject-context.js";
-export { linkKindOf, type ArtifactLinkKind, type ArtifactLinkKinds } from "./artifact-link-kinds.js";
+export { artifactLinkKindKey, linkKindOf, type ArtifactLinkKind, type ArtifactLinkKinds } from "./artifact-link-kinds.js";

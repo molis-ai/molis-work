@@ -246,8 +246,8 @@ test("W3-07-6-01: nonempty and unsupported development state are refused before 
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });
 
-// S-82: the development run reserves the names this build ships, so a plugin learns here what its real install would refuse.
-test("RAC-417 S-82 a development plugin that declares a type this build already owns is refused and stores nothing", async () => {
+// S-82 (User 2026-12-08 ruling, Decision 70): artifact types are scoped by `(plugin_uuid, artifact_type_id)`, so a development plugin declaring a shipped type under its own UUID runs cleanly.
+test("RAC-417 S-82 a development plugin declaring a shipped artifact type under its own UUID runs cleanly without cross-UUID conflict", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-work-plugin-dev-owned-type-"));
   try {
     const sample = join(directory, "sample");
@@ -260,7 +260,9 @@ test("RAC-417 S-82 a development plugin that declares a type this build already 
     writeFileSync(join(sample, "manifest.json"), JSON.stringify(manifest));
     mkdirSync(join(sample, "node_modules/@molis-ai"), { recursive: true });
     symlinkSync(join(root, "packages/plugin-sdk"), join(sample, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
-    await assert.rejects(runLocalPluginDevelopment({ directory: sample, state_directory: join(directory, "state"),
-      grants: manifest.permissions.map(value => value.permission) }), error => error instanceof Error && (error.message.includes(CODING_REPORT_TYPE) || error.message.includes("已由")));
+    const result = await runLocalPluginDevelopment({ directory: sample, state_directory: join(directory, "state"),
+      grants: manifest.permissions.map(value => value.permission) });
+    assert.equal(result.health.ok, true);
+    assert.equal(result.poll.ok, true);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });

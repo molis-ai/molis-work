@@ -1,0 +1,102 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { personalStorageSpace, readStorageSpace, teamStorageSpace } from '@molis-ai/molis-work-storage';
+import type { StorageSpace, TeamSpaceStatus, TeamRevocationCode } from '@molis-ai/molis-work-contracts/platform/storage';
+import { TEAM_ID_HEADER } from '@molis-ai/molis-work-contracts/platform/storage';
+import type { TenantView } from '@molis-ai/molis-work-contracts/services/account';
+import { cloudServiceEndpoint } from './cloud-service-endpoint.js';
+import type { PersonalAccountLease } from './personal-auth.js';
+import type { WebAccountSession } from './personal-web-sessions.js';
+
+export function accountSpace(lease: PersonalAccountLease, teamId?: string): StorageSpace {
+  return teamId === undefined
+    ? personalStorageSpace(lease.authOrigin, lease.applicationId, lease.userId)
+    : teamStorageSpace(lease.authOrigin, lease.applicationId, teamId);
+}
+
+export function replicaHome(home: string, lease: PersonalAccountLease, space: StorageSpace): string {
+  const memberId = accountSpace(lease).spaceId;
+  return space.kind === 'team' ? path.join(home, 'teams', memberId, space.spaceId) : path.join(home, 'spaces', memberId);
+}
+
+export function nextCachedTeam(home:string, lease:PersonalAccountLease, after:string, exclude?:string) {
+  const root=path.join(fs.realpathSync(home),'teams'), replicas=path.join(root,accountSpace(lease).spaceId);
+  if(!fs.lstatSync(replicas,{throwIfNoEntry:false}))return;
+  if(fs.realpathSync(replicas)!==replicas)throw new Error('SPACE_DIRECTORY_UNSAFE');
+  const ids=fs.readdirSync(replicas,{withFileTypes:true}).filter(e=>e.isDirectory() && /^space_[a-f0-9]{64}$/.test(e.name) && e.name!==exclude)
+    .map(e=>e.name).sort();
+  const id=ids.find(candidate=>candidate>after)??ids[0];
+  if(!id)return;
+  const directory=path.join(replicas,id);
+  try {
+    if(fs.realpathSync(directory)!==directory)return {id};
+    const space=readStorageSpace(directory);
+    return {id,space: space?.kind==='team' && space.issuer===lease.authOrigin && space.applicationId===lease.applicationId
+      && space.spaceId===id ? space : undefined};
+  } catch { return {id}; } // An invalid entry cannot redirect this request or starve later replicas.
+}
+
+/** Check every ancestor before creating its child so a symlink cannot redirect even the initial mkdir. */
+export function prepareReplicaHome(home: string, directory: string) {
+  let current = fs.realpathSync(home);
+  for (const name of path.relative(home, directory).split(path.sep)) {
+    if (!['spaces', 'teams'].includes(name) && !/^space_[a-f0-9]{64}$/.test(name)) throw new Error('SPACE_DIRECTORY_UNSAFE');
+    current = path.join(current, name);
+    try { fs.mkdirSync(current, {mode: 0o700}); } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+    if (!fs.lstatSync(current).isDirectory()) throw new Error('SPACE_DIRECTORY_UNSAFE');
+  }
+}
+
+export async function listTeamSpaces(session: WebAccountSession): Promise<Array<{
+  space: StorageSpace;
+  name: string;
+  role: TenantView['myRole'];
+}>> {
+  const lease = session.auth.accountLease(), teams = [];
+  let cursor: string | null = null;
+  const seen = new Set<string>();
+  do {
+    const {data} = await session.auth.sessions.invoke('listMyTenants', {query: {limit: 100, ...(cursor ? {cursor} : {})}}, lease);
+    lease.assertCurrent();
+    // AccountSessionManager validates this response against Auth's MyTenantsPage schema.
+    const page = data as {items: TenantView[]; nextCursor: string|null};
+    for (const tenant of page.items) if (tenant.status === 'ACTIVE') teams.push({
+      space: accountSpace(lease, tenant.tenantId), name: tenant.name, role: tenant.myRole,
+    });
+    cursor = page.nextCursor;
+    if (cursor && seen.has(cursor)) throw new Error('INVALID_TENANT_CURSOR');
+    if (cursor) seen.add(cursor);
+  } while (cursor);
+  return teams;
+}
+
+export class TeamAccessRevoked extends Error {
+  constructor(readonly code: TeamRevocationCode) { super(code); }
+}
+
+export class TeamSeatUnconfirmed extends Error {
+  constructor() { super('TEAM_SEAT_UNCONFIRMED'); }
+}
+
+export async function readTeamStatus(lease: PersonalAccountLease, teamId: string): Promise<TeamSpaceStatus> {
+  const origin = cloudServiceEndpoint();
+  if (!origin) throw new Error('SYNC_UNAVAILABLE');
+  const signal = AbortSignal.any([lease.signal, AbortSignal.timeout(15_000)]);
+  const get = (token: string) => fetch(new URL('/v1/team/status', origin), {
+    signal, redirect: 'error', headers: {Authorization: 'Bearer ' + token, [TEAM_ID_HEADER]: teamId},
+  });
+  const token = await lease.accessToken();
+  let response = await get(token);
+  if (response.status === 401) {
+    await response.body?.cancel();
+    response = await get(await lease.accessToken(token));
+  }
+  const data = await response.json() as TeamSpaceStatus & {error?: string};
+  lease.assertCurrent();
+  if (response.status === 403 && (data.error === 'TEAM_MEMBERSHIP_REVOKED' || data.error === 'TEAM_SEAT_REVOKED')) throw new TeamAccessRevoked(data.error);
+  if (response.status === 503 && data.error === 'TEAM_SEAT_UNCONFIRMED') throw new TeamSeatUnconfirmed();
+  if (!response.ok || data.teamId !== teamId || data.seatAssigned !== true || !['OWNER','ADMIN','MEMBER'].includes(data.role)
+    || typeof data.readOnly !== 'boolean' || typeof data.active !== 'boolean' || typeof data.syncEnabled !== 'boolean'
+    || !Number.isSafeInteger(data.usedBytes) || !Number.isSafeInteger(data.limitBytes) || data.usedBytes < 0 || data.limitBytes < 0) throw new Error('SYNC_TEAM_UNAVAILABLE');
+  return data;
+}

@@ -16,6 +16,7 @@ import { PAGE_INSTALL_MAX_BYTES, pagePackageInstall } from "./plugin-page-instal
 import { pagePerson, pageTaskGrants } from "./plugin-page-task-grants-http.js";
 import { stageObjectAction } from "@molis-ai/molis-work-app-workbench";
 import { stageOpeningView } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { TEAM_PAGE_DRAFT_BODY_BYTES, teamPageDraft } from './team-page-drafts.js';
 import { handlePageLocales } from "./web-ui-locales.js";
 
 /** Resolve the same running stage half as rendering; the request names a surface, never an installation. */
@@ -65,6 +66,7 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
   const invalidate = request.method === "POST" && /^\/api\/plugins\/([^/]+)\/invalidate$/u.exec(url.pathname);
   const close = /^\/api\/host\/plugin-pages\/([^/]+)$/u.exec(url.pathname);
   const action = url.pathname === "/api/host/plugin-page-actions" && request.method === "POST";
+  const drafts = url.pathname === "/api/host/plugin-page-drafts" && request.method === "POST";
   const files = url.pathname === "/api/host/plugin-page-files" && request.method === "POST";
   const check = url.pathname === "/api/host/plugin-page-check" && request.method === "POST";
   const workspace = url.pathname === "/api/host/plugin-page-workspaces" && request.method === "POST";
@@ -72,10 +74,19 @@ export async function handlePluginPageHttp(context: WebRequestContext, project?:
   const need = url.pathname === "/api/host/plugin-page-connection" && request.method === "POST";
   const taskGrants = url.pathname === "/api/host/plugin-page-task-grants" && request.method === "POST";
   const install = url.pathname === "/api/host/plugin-page-install" && request.method === "POST";
-  if (!invalidate && !install && !slot && !need && !taskGrants && !workspace && !files && !action && !check && !(url.pathname === "/api/host/plugin-pages" && request.method === "POST") && !(close && request.method === "DELETE")) return false;
+  if (!drafts && !invalidate && !install && !slot && !need && !taskGrants && !workspace && !files && !action && !check && !(url.pathname === "/api/host/plugin-pages" && request.method === "POST") && !(close && request.method === "DELETE")) return false;
   try {
     if (!serverOptions.homeDirectory) throw new ActionError("actions.unavailable", "插件页面需要 Home");
     const pages = pluginPagesFor(serverOptions.homeDirectory);
+    if (drafts) {
+      const page = pluginPageRequest(request);
+      if (!page || !request.headers['x-molis-context-page'] || (project?.project_id ?? null) !== page.project_id)
+        throw new ActionError('actions.forbidden', '需要当前插件页面');
+      const input = await readLocalWebBody(request, TEAM_PAGE_DRAFT_BODY_BYTES);
+      await page.beforeEffect();
+      sendLocalWebJson(response, 200, teamPageDraft(serverOptions.homeDirectory, page, input));
+      return true;
+    }
     if (invalidate) {
       const page = pluginPageRequest(request);
       if (!page || page.plugin_id !== invalidate[1]) throw new ActionError("actions.forbidden", "刷新需要该插件自己的页面授权");

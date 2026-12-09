@@ -76,6 +76,8 @@ export interface ProjectGuidancePorts {
   /** The hash a request is remembered by: the same canonical JSON hash Goals used, so a receipt written before the move still replays. */
   requestHash(value: unknown): string;
   now?(): Date;
+  /** Bind locally authored revisions to the upload queue in this same transaction. */
+  localRevision?(revisionId: string, projectId: string, actorId: string): void;
 }
 
 const normalize = (value: string) => value.replace(/\r\n?/g, "\n").trim();
@@ -142,6 +144,7 @@ export function createProjectGuidance(ports: ProjectGuidancePorts) {
       active, changed_by, change_kind, confirmation_summary, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
       .run(revisionId, entry.guidance_id, projectId, entry.revision, entry.kind, entry.content, entry.content_hash, JSON.stringify(entry.source_refs),
         entry.active ? 1 : 0, actorId, entry.change_kind, entry.confirmation_summary, entry.reason, at);
+    ports.localRevision?.(revisionId, projectId, actorId);
     const cursor = journal.appendEvent({ eventId: randomUUID(), projectId, actorId, type: eventType, objectType: PROJECT_GUIDANCE_OBJECT_TYPE,
       objectId: entry.guidance_id, reason: entry.reason, payload, at });
     return { revisionId, cursor };

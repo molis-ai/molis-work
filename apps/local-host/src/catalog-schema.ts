@@ -9,13 +9,18 @@ import { CATALOG_OWNER, CATALOG_SCHEMA_VERSION, CATALOG_UPGRADES, catalogErrors,
 import {createProjectCatalogReplicationSchema} from './project-catalog-replication-schema.js';
 import {readDatabaseSpace} from '@molis-ai/molis-work-storage';
 
+function journalsProjects(db: Parameters<typeof readDatabaseSpace>[0]): boolean {
+  const kind = readDatabaseSpace(db)?.kind;
+  return kind === "personal" || kind === "team";
+}
+
 /** A new catalog: every owner's current tables on one local connection, at the catalog's version. */
-export function initializeCatalog(storage: LocalSqliteStorage, personal = readDatabaseSpace(storage.db)?.kind === "personal"): void {
+export function initializeCatalog(storage: LocalSqliteStorage, replicated = journalsProjects(storage.db)): void {
   const db = storage.db;
   const metadata = new LocalCatalogMetadata(db);
   metadata.create();
   createProjectsSchema(db);
-  createProjectCatalogReplicationSchema(db, personal);
+  createProjectCatalogReplicationSchema(db, replicated);
   createRuntimeContextBindingTables(db);
   createRuntimeContextSetupRequestTable(db);
   createRuntimeContextSuggestionRejectionTable(db);
@@ -81,7 +86,7 @@ const PERSONAL_CATALOG_BASELINE = { get version() { return CATALOG_BASELINE.vers
   get schema() { return catalogSchemaStatements(true); } };
 
 /** The baseline an upgraded catalog must match: a personal space's has its sync triggers, so it is compared with that kind's (`db` is the catalog's own connection). */
-export const catalogBaselineFor = (db: Parameters<typeof readDatabaseSpace>[0]) => readDatabaseSpace(db)?.kind === "personal" ? PERSONAL_CATALOG_BASELINE : CATALOG_BASELINE;
+export const catalogBaselineFor = (db: Parameters<typeof readDatabaseSpace>[0]) => journalsProjects(db) ? PERSONAL_CATALOG_BASELINE : CATALOG_BASELINE;
 
 export function assertOwnedCatalog(storage: LocalSqliteStorage, databasePath: string): void {
   assertCatalogOwner(new LocalCatalogMetadata(storage.db).owner(),databasePath);

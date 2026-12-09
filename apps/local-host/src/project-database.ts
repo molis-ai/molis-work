@@ -3,7 +3,9 @@ import type {ReplicaInputValue,ReplicaOutputValue} from "@molis-ai/molis-work-st
 import type {ReplicaDatabase} from "@molis-ai/molis-work-storage";
 import { catalogErrors } from "./project-catalog-contract.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { sqliteErrorName, shareReplicaTriggerDefinitions, applySqliteBaseline, LocalSqliteStorage, checkSqliteBaselineVersion, ensureStorageSpace, bindDatabaseSpace, readDatabaseSpace, readStorageSpace, assertStorageOwner, type StorageOwner, type StorageSpace } from "@molis-ai/molis-work-storage";
+import { PERSONAL_SPACE_PROJECT_ID } from './personal-space.js';
+import { PROJECT_GUIDANCE_JOURNAL } from '@molis-ai/molis-work-module-projects';
+import { restrictTeamReplicaQueues, sqliteErrorName, shareReplicaTriggerDefinitions, applySqliteBaseline, LocalSqliteStorage, checkSqliteBaselineVersion, ensureStorageSpace, bindDatabaseSpace, readDatabaseSpace, readStorageSpace, assertStorageOwner, type StorageOwner, type StorageSpace } from "@molis-ai/molis-work-storage";
 import pathUtil from 'node:path';
 import fs from 'node:fs';
 import { existsSync } from "node:fs";
@@ -47,7 +49,12 @@ export class LocalProjectDatabase extends LocalSqliteStorage {
       if (!options.existingOnly) applySqliteBaseline(this.db, path, PROJECT_DATABASE_BASELINE);
       projectReplicationTriggers(this.db);
       this.pluginDatabases = options.existingOnly ? new Map() : openProjectPluginDatabases(this.db, path);
-      if (home) bindDatabaseSpace(this.db, ensureStorageSpace(home));
+      if (home) {
+        const space = ensureStorageSpace(home);
+        bindDatabaseSpace(this.db, space);
+        if (space.kind === 'team') restrictTeamReplicaQueues(this.db,
+          partition && partition.partitionId !== PERSONAL_SPACE_PROJECT_ID ? [PROJECT_GUIDANCE_JOURNAL] : []);
+      }
       if (project) {
         this.db.pragma("synchronous=EXTRA");
         // Leaving WAL needs the file to itself. While another connection still holds it (an independent Goals or catalog entry opened

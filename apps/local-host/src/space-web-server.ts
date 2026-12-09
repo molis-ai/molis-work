@@ -6,13 +6,14 @@ import { WEB_ACCOUNT_COOKIE, type WebAccountSession } from "./personal-web-sessi
 import { prepareMemoryHome, preflightMemoryHome } from "./memory/memory-initialization.js";
 import { bindPersonalSpaceAuthority } from './personal-space-authority.js';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
-import path from 'node:path';
 import fs from 'node:fs';
 import type { Duplex } from 'node:stream';
-import { ensureStorageSpace, personalStorageSpace, runWithMolisWorkHome, type StorageSpace } from '@molis-ai/molis-work-storage';
+import { ensureStorageSpace, runWithMolisWorkHome, type StorageSpace } from '@molis-ai/molis-work-storage';
 import { createPersonalAccountHttp } from './personal-http.js';
 import { createPersonalNativeSession } from './personal-native-session.js';
-import { personalCloudConfig } from './personal-auth.js';
+import type { PersonalAccountLease } from './personal-auth.js';
+import { accountSpace, listTeamSpaces, nextCachedTeam, prepareReplicaHome, readTeamStatus, replicaHome, TeamAccessRevoked, TeamSeatUnconfirmed } from './team-spaces.js';
+import { markTeamRevoked, resumeTeamEvictions } from './team-revocation.js';
 import { controlTokenMatches, resolveWebControlToken, sendWebHealth } from './web-control-token.js';
 import { shouldNotifySync, authorizeLocalWebRequest, finalizeLocalMutation, parseLocalRequestUrl, refuseForeignRequest, refuseLocalWebRequest, requestHost, sendLocalWebJson, sendLocalWebRefusal, type LocalMutationState } from './web-http.js';
 import type { WebServerOptions } from './web-types.js';
@@ -35,7 +36,7 @@ import { readErrorWord } from './ui-error-words.js';
 import { resolveWebLocale, runWithLocale } from './web-locale.js';
 
 interface Surface {
-  home:string; space:StorageSpace; token:string; server:SpaceWebSurface;
+  home:string; space:StorageSpace; token:string; server:SpaceWebSurface; readOnly():boolean;
   releaseAuthority?:()=>void;
   finishBootstrap?:()=>void;
   users:Map<string,()=>boolean>; connections:Map<Duplex,()=>boolean>; responses:Map<ServerResponse,()=>boolean>;
@@ -46,10 +47,25 @@ function disconnectSurface(entry:Surface,graceful=false){
   for(const socket of entry.connections.keys())socket.destroy();
 }
 
+function refuseTeamWrite(response: ServerResponse) {
+  sendLocalWebJson(response,409,{code:'TEAM_SYNC_READ_ONLY',error:readErrorWord('common.error.sync-read-only')});
+}
+
+/** The action gateways resolve their operation against the Host's live action availability policy. */
+function readOnlyBusinessRequest(method: string|undefined, path: string) {
+  if(method==='GET'||method==='HEAD')return true;
+  const route=path.replace(/^\/projects\/[^/]+(?=\/api\/)/u,'');
+  return method==='POST' && (route===ACTION_GATEWAY_PATH || route==='/api/host/plugin-page-actions'
+    || route==='/api/host/plugin-pages' || route==='/api/host/plugin-page-check' || route==='/api/host/plugin-page-files' || route==='/api/host/plugin-page-drafts'
+    || route==='/api/search/query' || route==='/api/search/references' || route==='/api/search/open')
+    || method==='DELETE' && /^\/api\/host\/plugin-pages\/[^/]+$/u.test(route);
+}
+
 function dispatchPersonalSurface(entry:Surface,request:IncomingMessage,response:ServerResponse,url:URL,valid:()=>boolean,notify:(space:string)=>void){
   entry.responses.set(response,valid);
   response.once('close',()=>entry.responses.delete(response));
   if(!valid()){sendLocalWebJson(response,401,{error:readErrorWord('common.error.account-changed')});return;}
+  if(entry.readOnly()&&!readOnlyBusinessRequest(request.method,url.pathname)){refuseTeamWrite(response);return;}
   if(!url.pathname.startsWith('/api/sync')&&['POST','PUT','PATCH','DELETE'].includes(request.method??'')){
     // Sync routes are dispatched before this point. Covers Web API, MCP HTTP, and action mutations.
     response.once('finish',()=>{
@@ -64,6 +80,7 @@ type SelectedSpace = { space:StorageSpace; directory:string; session:WebAccountS
 export interface SpaceWebSurface extends http.Server {
   /** Resolves after the runtime and background writers have released their Home. */
   spaceDisposed?:Promise<void>;
+  storageOwner?():import('@molis-ai/molis-work-storage').StorageOwner;
   projectSyncLifecycle?:import('./project-deletion-service.js').ProjectDeletionService;
   withSyncCatalog?:LocalWebCatalogRunner;
   readSyncCatalog?:import('./personal-runtime-sync-authority.js').SyncCatalogReader;
@@ -88,11 +105,11 @@ function dispatchNativeAccountCallback(request:IncomingMessage,response:ServerRe
 
 /** A delayed surface open must not borrow a newer account's lease for an older selected directory. */
 function personalSurfaceLease(space: StorageSpace, session: WebAccountSession | null) {
-  if (space.kind !== 'personal') return undefined;
+  if (space.kind === 'local') return undefined;
   if (!session || session.space !== 'account') throw new Error('SPACE_CHANGED');
   const lease = session.auth.accountLease();
   lease.assertCurrent();
-  if (personalStorageSpace(lease.authOrigin, lease.applicationId, lease.userId).spaceId !== space.spaceId) throw new Error('SPACE_CHANGED');
+  if (accountSpace(lease, space.teamId ?? undefined).spaceId !== space.spaceId) throw new Error('SPACE_CHANGED');
   return lease;
 }
 
@@ -118,11 +135,17 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
   let transition:Promise<void>|undefined, transitionError:string|undefined;
   let activeLease:import('./personal-auth.js').PersonalAccountLease|undefined;
   let activeSpaceId:string|undefined;
+  let teamChoice: {id: string; owner: AbortSignal; readOnly:boolean; observation:number} | undefined;
+  const selectedAccountSpace = (lease: PersonalAccountLease) => accountSpace(lease, teamChoice?.owner === lease.signal ? teamChoice.id : undefined);
+  const unmarked = new Map<string,string>();
+  let inactiveRecovery:Promise<void>|undefined, recoveryRetry:AbortSignal|undefined;
+  let nextTeamCheck=0, lastCachedTeam='', checkActiveNext=true, checkingTeam=false;
+  let statusInFlight: {choice:NonNullable<typeof teamChoice>; promise:Promise<void>} | undefined;
   const credentials=new Map<string,{signal:AbortSignal;token:string}>();
   let initializationFailure:import('./home-storage-lifetime.js').HomeInitializationFailure|undefined;
-  const account=runWithMolisWorkHome(home,()=>createPersonalAccountHttp(native,{ready:retry=>settleAccount(retry),loginDelivered:()=>options.webSessions?.revokeScope(rootToken),status:()=>{
+  const account=runWithMolisWorkHome(home,()=>createPersonalAccountHttp(native,{ready:retry=>settleAccount(retry),selectSpace,refreshTeam,loginDelivered:()=>options.webSessions?.revokeScope(rootToken),status:()=>{
     let ready=false;try{activeLease?.assertCurrent();ready=!!activeLease&&!transition&&!transitionError;}catch{ /* Revocation is immediate, before asynchronous cleanup. */ }
-    return {ready,switching:!!transition,...(activeSpaceId&&surfaces.get(activeSpaceId)?{viewScope:webPageScope(surfaces.get(activeSpaceId)!.token)}:{}),...(transitionError?{error:transitionError}:{})};
+    return {ready,switching:!!transition,teamSpace:!!activeLease && teamChoice?.owner===activeLease.signal,...(activeSpaceId&&surfaces.get(activeSpaceId)?{viewScope:webPageScope(surfaces.get(activeSpaceId)!.token)}:{}),...(transitionError?{error:transitionError}:{})};
   }}));
   const mutations=new Map<string,LocalMutationState>();
   const surfaces=new Map<string,Surface>();
@@ -135,25 +158,26 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
   }
   async function releaseRetired(disposeCurrent=false):Promise<void>{
     if(disposeCurrent){
+      await inactiveRecovery?.catch(()=>undefined);
       for(const entry of [...surfaces.values()])retire(entry,true);
       for(const entry of [...retiring.values()])entry.retry?.();
     }
     await closeHostResourceSteps(new Set(),[...retiring.entries()].map(([id,entry])=>[id,()=>entry.disposed] as const),disposeCurrent);
     if(initializationFailure){await initializationFailure.close();initializationFailure=undefined;}
   }
-  async function settleAccount(retry=false):Promise<void> {
-    if(transition){await transition;return settleAccount(retry);}
+  async function settleAccount(retry=false, force=false):Promise<void> {
+    if(transition){await transition;return settleAccount(retry,force);}
     if(transitionError&&!retry)throw new Error(transitionError);
-    const session=account.current(),identity=session?.auth.identity();
-    const space=identity?personalStorageSpace(personalCloudConfig()!.authOrigin,identity.applicationId,identity.userId):null;
-    try{activeLease?.assertCurrent();if(activeLease&&space?.spaceId===activeSpaceId&&!transitionError)return;}catch{ /* Close the revoked owner before selecting a successor. */ }
+    const session=account.current(),lease=session?.auth.accountLease();
+    const space=lease?selectedAccountSpace(lease):null;
+    try{activeLease?.assertCurrent();if(!force&&activeLease&&space?.spaceId===activeSpaceId&&!transitionError)return;}catch{ /* Close the revoked owner before selecting a successor. */ }
     // A second window can observe revocation before the initiating logout finishes.
     // Its return to the device must join the same cleanup, never retire a newly reopened Home.
     if(!session&&!activeLease&&!retiring.size&&!transitionError&&!initializationFailure)return;
-    const lease=session?.auth.accountLease();
     transition=(async()=>{
       transitionError=undefined;activeLease=undefined;activeSpaceId=undefined;
       for(const entry of syncs.values())entry.service?.close();syncs.clear();
+      if(inactiveRecovery)await inactiveRecovery.catch(()=>undefined);
       for(const entry of [...surfaces.values()])retire(entry);
       for(const entry of [...retiring.values()])entry.retry?.();
       await releaseRetired();
@@ -161,15 +185,127 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
       if(!space||!session||!lease)return;
       lease.assertCurrent();
       let entry:Surface;
-      try{entry=openSurface({space,directory:path.join(home,'spaces',space.spaceId),session});}
+      try{
+        const directory=replicaHome(home,lease,space);
+        const personalHome=replicaHome(home,lease,accountSpace(lease));
+        if(fs.existsSync(personalHome)) {
+          prepareReplicaHome(home,personalHome);
+          try { await recoverMarked(lease); recoveryRetry=undefined; }
+          catch(error) { recoveryRetry=lease.signal; throw error; }
+          lease.assertCurrent();
+          if(selectedAccountSpace(lease).spaceId!==space.spaceId)throw new Error('SPACE_CHANGED');
+        }
+        entry=openSurface({space,directory,session});
+      }
       catch(error){if(error instanceof Error&&'close' in error&&typeof error.close==='function')initializationFailure=error as import('./home-storage-lifetime.js').HomeInitializationFailure;throw error;}
       lease.assertCurrent();entry.users.set('current-account',()=>{try{lease.assertCurrent();return !stopping;}catch{return false;}});
       entry.finishBootstrap?.();activeLease=lease;activeSpaceId=space.spaceId;
     })().catch(error=>{transitionError='账号环境尚未就绪，请重试。';throw error;}).finally(()=>{transition=undefined;});
     return transition;
   }
+  async function recoverMarked(lease: PersonalAccountLease) {
+    const personal=accountSpace(lease), personalHome=replicaHome(home,lease,personal);
+    for(const [teamHome,ownerHome] of unmarked) if(ownerHome===personalHome) {
+      markTeamRevoked({teamHome,personalHome,userId:lease.userId,assertCurrent:lease.assertCurrent});
+      unmarked.delete(teamHome);
+    }
+    const personalOwner=surfaces.get(personal.spaceId)?.server.storageOwner?.();
+    await resumeTeamEvictions({personalHome,personalOwner,userId:lease.userId,assertCurrent:lease.assertCurrent});
+  }
+  async function handleRevocation(lease: PersonalAccountLease, space: StorageSpace) {
+    lease.assertCurrent();
+    const teamHome=replicaHome(home,lease,space), personalHome=replicaHome(home,lease,accountSpace(lease));
+    if(!fs.existsSync(teamHome))return;
+    unmarked.set(teamHome,personalHome);
+    const selected=selectedAccountSpace(lease).spaceId===space.spaceId;
+    if(selected) {teamChoice=undefined;recoveryRetry=lease.signal;}
+    try {
+      markTeamRevoked({teamHome,personalHome,userId:lease.userId,assertCurrent:lease.assertCurrent});
+      unmarked.delete(teamHome);
+    } finally {
+      if(selected) {
+        const recovery=settleAccount(true,true);
+        account.revokeSpacePages();
+        await recovery;
+      } else if(!transition) {
+        await recoverInactive(lease);
+      }
+    }
+  }
+  async function recoverInactive(lease:PersonalAccountLease) {
+    if(inactiveRecovery)return inactiveRecovery;
+    const pending=recoverMarked(lease);
+    inactiveRecovery=pending;
+    try {await pending;} finally {if(inactiveRecovery===pending)inactiveRecovery=undefined;}
+  }
+  async function checkOneReplica(lease:PersonalAccountLease) {
+    // Resume an interrupted Shelf export even if the team was subsequently re-enabled.
+    await recoverInactive(lease).catch(()=>undefined);
+    lease.assertCurrent();
+    if(stopping || transition || activeLease?.signal!==lease.signal)return;
+    const selected=selectedAccountSpace(lease);
+    const active=selected.kind==='team';
+    if(active && checkActiveNext) {
+      checkActiveNext=false;
+      await refreshTeam(lease);
+      return;
+    }
+    checkActiveNext=true;
+    const candidate=nextCachedTeam(home,lease,lastCachedTeam,active ? selected.spaceId : undefined);
+    if(candidate) {
+      lastCachedTeam=candidate.id;
+      if(candidate.space)await checkedTeamStatus(lease,candidate.space);
+    } else if(active)await refreshTeam(lease);
+  }
+  function observeTeamMode(choice: NonNullable<typeof teamChoice>, spaceId: string, readOnly: boolean) {
+    if (choice !== teamChoice || choice.readOnly===readOnly)return;
+    choice.readOnly=readOnly;
+    if(readOnly) {
+      const entry=surfaces.get(spaceId);
+      if(entry) {
+        for(const socket of entry.connections.keys())socket.destroy();
+        for(const response of entry.responses.keys()) {
+          const request=response.req, url=parseLocalRequestUrl(request.url);
+          if(url && !readOnlyBusinessRequest(request.method,url.pathname))response.destroy();
+        }
+      }
+    }
+  }
+  async function checkedTeamStatus(lease: PersonalAccountLease, space: StorageSpace) {
+    const choice = teamChoice?.owner===lease.signal && teamChoice.id===space.teamId ? teamChoice : undefined;
+    const observation = choice ? ++choice.observation : 0;
+    const updateMode = (readOnly: boolean) => {
+      if(choice && choice===teamChoice && choice.observation===observation)observeTeamMode(choice,space.spaceId,readOnly);
+    };
+    try {
+      const status = await readTeamStatus(lease, space.teamId!);
+      updateMode(status.readOnly);
+      return status;
+    }
+    catch (error) {
+      if (error instanceof TeamAccessRevoked) await handleRevocation(lease, space);
+      else if (error instanceof TeamSeatUnconfirmed) updateMode(true);
+      throw error;
+    }
+  }
+  async function refreshTeam(lease: PersonalAccountLease) {
+    const choice=teamChoice;
+    if(!choice || choice.owner !== lease.signal)return;
+    if(statusInFlight?.choice===choice)return statusInFlight.promise;
+    const pending=checkedTeamStatus(lease,accountSpace(lease,choice.id)).then(()=>undefined);
+    statusInFlight={choice,promise:pending};
+    try {await pending;} finally {if(statusInFlight?.promise===pending)statusInFlight=undefined;}
+  }
+  async function selectSpace(lease: PersonalAccountLease, teamId: string|null, assertPrepared:()=>void) {
+    lease.assertCurrent();
+    const status=teamId===null ? null : await checkedTeamStatus(lease, accountSpace(lease, teamId));
+    assertPrepared();
+    teamChoice = status ? {id:status.teamId,owner:lease.signal,readOnly:status.readOnly,observation:0} : undefined;
+    try { await settleAccount(true); }
+    catch (error) { teamChoice = undefined; await settleAccount(true); throw error; }
+  }
   const syncFor=async(selected:ReturnType<typeof selection>,request:IncomingMessage)=>{
-    if(selected.space.kind!=='personal'||!withCatalog)return null;
+    if(selected.space.kind==='local'||!withCatalog)return null;
     const id=selected.space.spaceId;
     if(syncStarts.has(id))await syncStarts.get(id);
     const old=syncs.get(id);if(old?.active())return old.service;
@@ -181,7 +317,15 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     const active=()=>{try{lease.assertCurrent();return !stopping&&!lease.signal.aborted&&selection(request).space.spaceId===id;}catch{return false;}};
     const start=(async()=>{
       const entry=await surface(selected);attach(entry,request);const core=entry.server;
-      const service=await createPersonalSync(selected.directory,selected.space,lease,core.withSyncCatalog??withCatalog,()=>{if(!active())throw new Error('SYNC_ACCOUNT_CHANGED');},core.discoverSync,core.projectSyncLifecycle,core.readSyncCatalog);
+      const service=await createPersonalSync(selected.directory,selected.space,lease,core.withSyncCatalog??withCatalog,()=>{if(!active())throw new Error('SYNC_ACCOUNT_CHANGED');},core.discoverSync,core.projectSyncLifecycle,core.readSyncCatalog,
+        selected.space.kind==='team' ? () => handleRevocation(owner,selected.space) : undefined,
+        () => {
+          const choice=teamChoice;
+          if(choice?.owner===owner.signal && choice.id===selected.space.teamId) {
+            choice.observation++;
+            observeTeamMode(choice,id,true);
+          }
+        });
       if(!active()){service?.close();return;}
       syncs.set(id,{active,service});
       lease.signal.addEventListener('abort',()=>service?.close(),{once:true});
@@ -192,11 +336,10 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
 
   const selection=(request:IncomingMessage)=>{
     const session=account.context(request);
-    const identity=session?.auth.identity();
-    const space=identity
-      ? personalStorageSpace(personalCloudConfig()!.authOrigin,identity.applicationId,identity.userId):local;
-    const directory=space.kind==='local'?home:path.join(home,'spaces',space.spaceId);
-    if(space.kind==='personal' && (options.localHost||options.databasePath))throw new Error('SPACE_FIXTURE_NOT_SUPPORTED');
+    const lease=session?.auth.accountLease();
+    const space=lease ? selectedAccountSpace(lease) : local;
+    const directory=lease ? replicaHome(home,lease,space) : home;
+    if(space.kind!=='local' && (options.localHost||options.databasePath))throw new Error('SPACE_FIXTURE_NOT_SUPPORTED');
     return {space,directory,session};
   };
   const surface=async(selected:ReturnType<typeof selection>):Promise<Surface>=>{
@@ -218,10 +361,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     const known=surfaces.get(space.spaceId)??retiring.get(space.spaceId);
     if(known)return known.token;
     const issued=credentials.get(space.spaceId);if(issued?.signal===lease.signal)return issued.token;
-    const spaces=path.join(home,'spaces');fs.mkdirSync(spaces,{recursive:true,mode:0o700});
-    if(fs.realpathSync(spaces)!==path.join(fs.realpathSync(home),'spaces'))throw new Error('SPACE_DIRECTORY_UNSAFE');
-    fs.mkdirSync(directory,{recursive:true,mode:0o700});
-    if(fs.realpathSync(directory)!==path.join(fs.realpathSync(spaces),space.spaceId))throw new Error('SPACE_DIRECTORY_UNSAFE');
+    prepareReplicaHome(home,directory);
     const token=bootstrapSpace(directory,space,undefined,()=>resolveWebControlToken({homeDirectory:directory,renew:true}));
     credentials.set(space.spaceId,{signal:lease.signal,token});return token;
   };
@@ -233,10 +373,11 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     const initialLease=personalSurfaceLease(space,selected.session);
     const coreOptions=space.kind==='local'?{...options,homeDirectory:directory}:{homeDirectory:directory};
     const token=tokenFor(selected);
-    const core=runWithMolisWorkHome(directory,()=>createCore({...coreOptions,controlToken:token,webSessions:options.webSessions,accountRegistration:space.kind==='personal',localWorkbench:space.kind==='local',...(selected.session?{account:{environment:selected.session.auth.config,session:selected.session.auth.sessions}}:{}),mcpCredentialHomeDirectory:home,runtimeIntegrationService:options.runtimeIntegrationService,webServiceManager:options.webServiceManager,installationDiagnostics:options.installationDiagnostics,...(initialLease?{cloudImLease:initialLease,isNativeAccountRequest:request=>!!account.context(request,true),assertAccountCurrent:()=>{if(stopping)throw new ActionError("actions.unavailable","服务正在关闭。");initialLease.assertCurrent();}}:{})}));
+    const readOnly=()=>space.kind==='team' && (!teamChoice || teamChoice.owner!==initialLease?.signal || teamChoice.id!==space.teamId || teamChoice.readOnly);
+    const core=runWithMolisWorkHome(directory,()=>createCore({...coreOptions,controlToken:token,teamReadOnly:readOnly,webSessions:options.webSessions,accountRegistration:space.kind!=='local',localWorkbench:space.kind==='local',...(selected.session?{account:{environment:selected.session.auth.config,session:selected.session.auth.sessions}}:{}),mcpCredentialHomeDirectory:home,runtimeIntegrationService:options.runtimeIntegrationService,webServiceManager:options.webServiceManager,installationDiagnostics:options.installationDiagnostics,...(initialLease?{...(space.kind==='personal'?{cloudImLease:initialLease}:{}),isNativeAccountRequest:request=>!!account.context(request,true),assertAccountCurrent:()=>{if(stopping)throw new ActionError("actions.unavailable","服务正在关闭。");initialLease.assertCurrent();if(selectedAccountSpace(initialLease).spaceId!==space.spaceId)throw new Error('SPACE_CHANGED');}}:{})}));
     core.address=address;
-    result={home:directory,space,token,server:core,users:new Map(),connections:new Map(),responses:new Map()};
-    if(space.kind==='personal'){
+    result={home:directory,space,token,server:core,readOnly,users:new Map(),connections:new Map(),responses:new Map()};
+    if(space.kind!=='local'){
       const current=result;
       let bootstrapping=true;current.finishBootstrap=()=>{bootstrapping=false;};
       current.releaseAuthority=bindPersonalSpaceAuthority(directory,space.spaceId,()=>{
@@ -250,6 +391,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     return result;
   };
   const retire=(entry:Surface,graceful=false)=>{
+    credentials.delete(entry.space.spaceId);
     options.webSessions?.revokeScope(entry.token);
     entry.releaseAuthority?.();
     surfaces.delete(entry.space.spaceId);
@@ -268,6 +410,16 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
       for(const [id,active] of entry.users)if(!active())entry.users.delete(id);
       if(!entry.users.size)retire(entry);
     }
+  };
+  const sweepTeams=()=>{
+    if(stopping||checkingTeam||transition||Date.now()<nextTeamCheck)return;
+    const lease=activeLease??(transitionError?account.current()?.auth.accountLease():undefined);
+    if(!lease || transitionError && recoveryRetry!==lease.signal)return;
+    nextTeamCheck=Date.now()+30_000;
+    checkingTeam=true;
+    const check=transitionError?settleAccount(true):checkOneReplica(lease);
+    void check.catch(()=>{ /* Inconclusive status and incomplete exports are retried on the next sweep. */ })
+      .finally(()=>{checkingTeam=false;});
   };
   const attach=(entry:Surface,request:IncomingMessage)=>{
     const selected=selection(request);
@@ -339,7 +491,7 @@ function createSpaceContext(options:WebServerOptions,createCore:(options:WebServ
     };
   };
   const isSpaceTransitioning=()=>Boolean(transition)||account.preparing()||retiring.size>0;
-  return {home,native,account,rootToken,tokenFor,mutations,surface,selection,attach,sweep,syncFor,copyContextFor,resume,notifySyncChange,surfaces,retiring,stop,settleAccount,releaseRetired,isAccountReady,isSpaceTransitioning,activeSurface:()=>activeSpaceId?surfaces.get(activeSpaceId):undefined,isStopping:()=>stopping};
+  return {home,native,account,rootToken,tokenFor,mutations,surface,selection,attach,sweep,sweepTeams,syncFor,copyContextFor,resume,notifySyncChange,surfaces,retiring,stop,settleAccount,checkedTeamStatus,releaseRetired,isAccountReady,isSpaceTransitioning,activeSurface:()=>activeSpaceId?surfaces.get(activeSpaceId):undefined,isStopping:()=>stopping};
 }
 
 async function closeSpaceSurface(core: SpaceWebSurface):Promise<void> {
@@ -357,6 +509,11 @@ function bindSpaceSockets(server:http.Server,sessions:WebSessions,{surface,selec
         socket.destroy();return;
       }
       const entry=await surface(selection(request));
+      if(entry.readOnly()) {
+        const body=JSON.stringify({code:'TEAM_SYNC_READ_ONLY',error:readErrorWord('common.error.sync-read-only')});
+        socket.end('HTTP/1.1 409 Conflict\r\nContent-Type: application/json\r\nContent-Length: '+Buffer.byteLength(body)+'\r\nConnection: close\r\n\r\n'+body);
+        return;
+      }
       sessions.bind(request, entry.token);
       // The socket's own guard (webSocketAuthority) holds the account session open with the page session, never this entry.
       renewOnWebSessionUse(request,connection=>account.renew(request,connection));
@@ -390,7 +547,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
   // The installation login response must survive retirement of the previous business Home.
   const loginSessions = new WebSessions(resolveConfiguredHome(options.homeDirectory) + ":installation-login");
   options = { ...options, webSessions: sessions };
-  const {home,native,account,rootToken,tokenFor,mutations,surface,selection,attach,sweep,syncFor,copyContextFor,resume,notifySyncChange,surfaces,retiring,stop,settleAccount,releaseRetired,isAccountReady,isSpaceTransitioning,activeSurface,isStopping}=createSpaceContext(options,createCore,withCatalog,()=>server?.address()??null);
+  const {home,native,account,rootToken,tokenFor,mutations,surface,selection,attach,sweep,sweepTeams,syncFor,copyContextFor,resume,notifySyncChange,surfaces,retiring,stop,settleAccount,checkedTeamStatus,releaseRetired,isAccountReady,isSpaceTransitioning,activeSurface,isStopping}=createSpaceContext(options,createCore,withCatalog,()=>server?.address()??null);
   const rootMaintenance=new Set<Promise<void>>();
   let timer:ReturnType<typeof setInterval>|undefined, shutdown:(()=>Promise<void>)|undefined;
   try {
@@ -457,6 +614,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
           const entry = [...surfaces.values()].find(item => actionGatewayHomeId(item.home) === gatewayHome);
           const active = () => !!entry && [...entry.users.values()].some(valid => valid());
           if (entry && active() && controlTokenMatches(entry.token, request.headers['x-molis-work-control-token'])) {
+            if(entry.readOnly()&&!readOnlyBusinessRequest(request.method,url.pathname)){refuseTeamWrite(response);return;}
             entry.responses.set(response, active);
             response.once('close', () => entry.responses.delete(response));
             if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method ?? '')) {
@@ -519,6 +677,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
             url,
             spaceId: selected.space.spaceId,
             local: selected.space.kind === 'local',
+            readOnly: () => surfaces.get(selected.space.spaceId)?.readOnly()===true,
             expired: () => Boolean(selected.session?.auth.expired()),
             service: () => syncFor(selected, request),
             copy: () => copyContextFor(selected, request, response),
@@ -560,14 +719,28 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
           }
         }
         if(account.preparing()){respondAccountPreparation(response,request.method==='GET'&&!url.pathname.startsWith('/api/')&&accountEntry?()=>accountEntry.render(webPageToken(request),request,url,readErrorWord('common.error.account-switching')):undefined);return;}
-        if(selected.space.kind==='personal'&&!isAccountReady(selected.space.spaceId))await settleAccount();
+        if(selected.space.kind!=='local'&&!isAccountReady(selected.space.spaceId))await settleAccount();
         token=tokenFor(selected);
         if(url.pathname==='/api/spaces'){
           if(!authorizeLocalWebRequest(request,response,url,token,mutations))return;
           if(request.method!=='GET'){sendLocalWebJson(response,405,{error:readErrorWord('common.error.method-not-allowed')});return;}
-          const identity=selected.session?.auth.identity();
-          const personal=identity?personalStorageSpace(personalCloudConfig()!.authOrigin,identity.applicationId,identity.userId):null;
-          sendLocalWebJson(response,200,{current:selected.space,spaces:personal?[personal]:[selected.space]});return;
+          if (url.searchParams.get('view') !== 'teams' || !selected.session) {
+            sendLocalWebJson(response,200,{current:selected.space,spaces:[selected.space]});return;
+          }
+          if (!webRequestAuthenticated(request,token)) { refuseLocalWebRequest(response); return; }
+          const lease=selected.session.auth.accountLease();
+          const [status,teams]=await Promise.allSettled([
+            selected.space.kind==='team'?checkedTeamStatus(lease,selected.space):Promise.resolve(null),
+            listTeamSpaces(selected.session),
+          ]);
+          if(status.status==='rejected' && status.reason instanceof TeamAccessRevoked) {
+            sendLocalWebJson(response,403,{code:status.reason.code,error:readErrorWord('common.error.account-changed')});return;
+          }
+          lease.assertCurrent();
+          if(selection(request).space.spaceId!==selected.space.spaceId)throw new Error('SPACE_CHANGED');
+          sendLocalWebJson(response,200,{current:selected.space,teams:teams.status==='fulfilled'?teams.value:[],
+            seatUnconfirmed:status.status==='rejected' && status.reason instanceof TeamSeatUnconfirmed,
+            status:status.status==='fulfilled'?status.value:null,unavailable:status.status==='rejected'||teams.status==='rejected'});return;
         }
         // A stale page cannot use another scope's control token, including on GET APIs.
         const supplied=request.headers['x-molis-work-control-token'];
@@ -599,7 +772,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
   }));
   bindSpaceSockets(server,sessions,{surface,selection,attach,account});
   attachHostPresence(server,home);
-  timer=setInterval(sweep,1000);timer.unref();
+  timer=setInterval(()=>{sweep();sweepTeams();},1000);timer.unref();
   shutdown=awaitWebServerShutdown(server,()=>{clearInterval(timer);sessions.close();loginSessions.close();stop();},
     async () => {
       await Promise.allSettled([...rootMaintenance]);

@@ -1,3 +1,4 @@
+import { TEAM_ID_HEADER } from '@molis-ai/molis-work-contracts/platform/storage';
 import type {SyncAuthority} from './index.js';
 import {isTransportBackoff,BillingReadUnavailable,type syncTransportBackoff} from './transport-backoff.js';
 import {syncQuotaError,syncResponseMessage} from './quota.js';
@@ -69,7 +70,7 @@ export function syncTransport(ports:{
       const finishWrite=method==='GET'?undefined:ports.onWrite();
       try{
         return await untilAborted(ports.fetch()(new URL(route,ports.endpoint()),{
-          method,signal,redirect:'error',headers:{Authorization:`Bearer ${token}`,...(body===undefined?{}:{'Content-Type':type}),...(after===undefined?{}:{'x-molis-sync-after':String(after)})},
+          method,signal,redirect:'error',headers:{...(authority.team ? {[TEAM_ID_HEADER]:authority.team.id} : {}),Authorization:`Bearer ${token}`,...(body===undefined?{}:{'Content-Type':type}),...(after===undefined?{}:{'x-molis-sync-after':String(after)})},
           ...(body===undefined?{}:{body}),
         }),signal);
       }catch(error){
@@ -90,6 +91,20 @@ export function syncTransport(ports:{
       response=await attempt(await untilAborted(recover(authority,token),signal));
     }
     check();
+    if (authority.team && (response.status === 403 || response.status === 409 || response.status === 503)) {
+      const failure = await untilAborted(response.clone().json().catch(() => null), signal);
+      check();
+      const code = failure && typeof failure === 'object' && 'error' in failure ? failure.error : undefined;
+      if (response.status === 403 && (code === 'TEAM_SEAT_REVOKED' || code === 'TEAM_MEMBERSHIP_REVOKED')) {
+        await authority.team.revoke(code);
+        throw new Error(code);
+      }
+      if ((response.status === 409 && code === 'TEAM_SYNC_READ_ONLY')
+        || (response.status === 503 && code === 'TEAM_SEAT_UNCONFIRMED')) {
+        authority.team.readOnly?.();
+        throw new Error(code);
+      }
+    }
     try{
       await untilAborted(ports.backoff.check(response,()=>{
         signal.throwIfAborted();

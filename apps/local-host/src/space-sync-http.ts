@@ -7,13 +7,18 @@ import {executeLocalProjectsCopy,listCopyableLocalProjects,previewLocalProjectsC
 import { localizeWebErrorMessage, readErrorWord } from "./ui-error-words.js";
 
 /** The caller has already checked the current space, Origin, control token and mutation key. */
-export async function serveSpaceSync(input:{request:IncomingMessage;response:ServerResponse;url:URL;spaceId:string;local:boolean;expired?():boolean;service():Promise<LocalPersonalSync|null>;copy?():Promise<LocalProjectsCopyContext|null>|LocalProjectsCopyContext|null}){
+export async function serveSpaceSync(input:{request:IncomingMessage;response:ServerResponse;url:URL;spaceId:string;local:boolean;readOnly?():boolean;expired?():boolean;service():Promise<LocalPersonalSync|null>;copy?():Promise<LocalProjectsCopyContext|null>|LocalProjectsCopyContext|null}){
   const {request,response,url}=input,query=url.searchParams,namespace=query.get('namespace')??'',key=query.get('key')??'';
   try{
     const body=request.method==='POST'||request.method==='PUT'?await readLocalWebBody(request):{};
     if(query.getAll('spaceId').some(spaceId=>spaceId!==input.spaceId)
       ||Object.hasOwn(body,'spaceId')&&body.spaceId!==input.spaceId){
       sendLocalWebJson(response,409,{error:readErrorWord('common.error.account-changed')});return;
+    }
+    if(input.readOnly?.() && request.method!=='GET') {
+      const allowed=request.method==='POST' && (['/api/sync/run','/api/sync/wake','/api/sync/purge-trash','/api/sync/history/purge'].includes(url.pathname)
+        || url.pathname==='/api/sync/retry-item' && body.direction==='download');
+      if(!allowed){sendLocalWebJson(response,409,{code:'TEAM_SYNC_READ_ONLY',error:readErrorWord('common.error.sync-read-only')});return;}
     }
     if (url.pathname.startsWith('/api/sync/copy/')) {
       if (input.local) {

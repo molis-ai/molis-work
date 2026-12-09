@@ -83,7 +83,8 @@ export class ProjectDeletionService {
     requiredDeletionIdempotencyKey(input.idempotency_key);
     const deleteOutput = requiredOutputFiles(input.output_files) === "delete";
     return this.withCatalog({ homeDirectory }, async catalog => {
-      if (readStorageSpace(catalog.homeDirectory)?.kind === 'personal') throw catalogErrors.personal_deletion_unavailable('个人项目暂不支持永久删除，请使用项目回收与恢复');
+      const kind = readStorageSpace(catalog.homeDirectory)?.kind;
+      if (kind === 'personal' || kind === 'team') throw catalogErrors.personal_deletion_unavailable('云空间项目请使用项目回收与恢复');
       // An already deleted project is not in the list: its persisted receipt replays without asking the terminals or the runtime.
       const project = catalog.listPartitions().find(item => item.project_id === input.project_id.trim());
       if (!project) return catalog.deleteProject(input);
@@ -132,8 +133,9 @@ export class ProjectDeletionService {
     requiredDeletionIdempotencyKey(input.idempotency_key);
     return this.withCatalog({ homeDirectory }, async catalog => {
       guards.authorize();
-      if (readStorageSpace(catalog.homeDirectory)?.kind !== 'personal') {
-        throw catalogErrors.project_storage_invalid('仅个人空间项目可按服务端过期凭据最终清理');
+      const kind = readStorageSpace(catalog.homeDirectory)?.kind;
+      if (kind !== 'personal' && kind !== 'team') {
+        throw catalogErrors.project_storage_invalid('仅云空间项目可按服务端过期凭据最终清理');
       }
       const existing = catalog.findProjectDeletion(input.actor_id, input.idempotency_key);
       if (existing) {

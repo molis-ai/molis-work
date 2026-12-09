@@ -17,6 +17,8 @@ mod round;
 mod routes;
 mod schema;
 mod signed_identity;
+mod team;
+mod team_assets;
 
 /// D1 may put the trigger message on either the exception or its cause. A binding
 /// in another JS realm can also return an exception without a local Error prototype.

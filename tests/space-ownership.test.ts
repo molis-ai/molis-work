@@ -11,7 +11,7 @@ import { createServer, type Server } from 'node:http';
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import {
-  ensureStorageSpace, personalStorageSpace, bindDatabaseSpace, readDatabaseSpace, spaceAssetRef,
+  ensureStorageSpace, personalStorageSpace, teamStorageSpace, bindDatabaseSpace, readDatabaseSpace, spaceAssetRef,
   openHomeSqliteDatabase, homeSqlitePath, openBaselineHomeSqlite, openExistingBaselineHomeSqlite,
 } from '@molis-ai/molis-work-storage';
 import { LocalProjectDatabase, RuntimeIntegrationService, MolisWorkWebServiceManager } from '@molis-ai/molis-work-app-local-host';
@@ -31,7 +31,7 @@ test('terminal jobs receive the Host space, not a caller-selected Home', async t
   await close(server);
 });
 
-test('space identity is immutable, personal IDs are portable and team spaces are reserved', () => {
+test('space identity is immutable, personal IDs are portable and teams have their own namespace', () => {
   const home = mkdtempSync(join(tmpdir(), 'space-identity-'));
   try {
     const local = ensureStorageSpace(home);
@@ -42,7 +42,11 @@ test('space identity is immutable, personal IDs are portable and team spaces are
     assert.notEqual(personalStorageSpace('https://auth.example', 'work', 'bob').spaceId, alice.spaceId);
     assert.notEqual(personalStorageSpace('https://other.example', 'work', 'alice').spaceId, alice.spaceId);
     assert.throws(() => ensureStorageSpace(home, alice), /SPACE_OWNERSHIP_MISMATCH/);
-    assert.throws(() => ensureStorageSpace(join(home, 'team'), {...alice, kind:'team', teamId:'team-1'}), /TEAM_SPACE_NOT_AVAILABLE/);
+    const team = teamStorageSpace('https://auth.example', 'work', 'alice');
+    assert.notEqual(team.spaceId, alice.spaceId);
+    assert.notEqual(team.spaceId, teamStorageSpace('https://auth.example', 'work', 'bob').spaceId);
+    assert.deepEqual(ensureStorageSpace(join(home, 'team'), team), team);
+    assert.throws(() => ensureStorageSpace(join(home, 'team'), {...team, teamId:'different'}), /SPACE_METADATA_INVALID/);
     assert.deepEqual(spaceAssetRef(alice, 'pages', 'page-1', 'project-1'), {
       spaceId:alice.spaceId, owner:'pages', assetId:'page-1', projectId:'project-1',
     });
@@ -66,7 +70,7 @@ test('binding legacy data preserves content and refuses to relabel databases', (
 test('projects, Goal stores and plugin stores inherit the same space; copied plugin databases fail closed', async () => {
   const root = mkdtempSync(join(tmpdir(), 'space-stores-'));
   try {
-    const spaces = [ensureStorageSpace(join(root,'local')), personalStorageSpace('https://auth.example','work','alice'), personalStorageSpace('https://auth.example','work','bob')];
+    const spaces = [ensureStorageSpace(join(root,'local')), personalStorageSpace('https://auth.example','work','alice'), personalStorageSpace('https://auth.example','work','bob'), teamStorageSpace('https://auth.example','work','alice')];
     for (const [i,space] of spaces.entries()) {
       const home = join(root,String(i));ensureStorageSpace(home,space);
       const catalog = await openMolisWorkProjectCatalog({homeDirectory:home});

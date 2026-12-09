@@ -15,7 +15,8 @@ import { readHomePluginInstallations } from './home-plugin-store.js';
 import { personSettingsInstallations } from './partition-platform-services.js';
 import { hostSurfaceByProjectKey } from './host-surfaces.js';
 import { pluginPagesFor } from "./plugin-page-authority.js";
-import type { StorageSpace } from '@molis-ai/molis-work-contracts/platform/storage';
+import { createTeamSync } from './team-sync.js';
+import type { StorageSpace, TeamRevocationCode } from '@molis-ai/molis-work-contracts/platform/storage';
 import type { PersonalAccountLease } from './personal-auth.js';
 import type { LocalWebCatalogRunner } from './web-project-settings.js';
 import { isPlatformSyncSelection, PLATFORM_SYNC_COLLECTIONS, projectApprovalSyncSelection } from './platform-sync-catalog.js';
@@ -54,10 +55,15 @@ function inactiveCollections(members: ReturnType<typeof syncMembership>, cold: R
 }
 
 /** Built-in bindings only; the sync service and Rust transport never import plugin owners. */
-export async function createPersonalSync(home:string,space:StorageSpace,lease:PersonalAccountLease,withCatalog:LocalWebCatalogRunner,assertActive:()=>void,discover?: ((authorize:()=>void, cold?: Set<string>)=>Promise<readonly SyncRegistration[]>) & { generation?(): number },lifecycleService?:ProjectDeletionService,readCatalog?:import('./personal-runtime-sync-authority.js').SyncCatalogReader) {
+export async function createPersonalSync(home:string,space:StorageSpace,lease:PersonalAccountLease,withCatalog:LocalWebCatalogRunner,assertActive:()=>void,discover?: ((authorize:()=>void, cold?: Set<string>)=>Promise<readonly SyncRegistration[]>) & { generation?(): number },lifecycleService?:ProjectDeletionService,readCatalog?:import('./personal-runtime-sync-authority.js').SyncCatalogReader,onTeamRevoked?:(reason:TeamRevocationCode)=>Promise<void>|void,onTeamReadOnly?:()=>void) {
   const endpoint = cloudServiceEndpoint();
   if(!endpoint)return null;
   const check=()=>{lease.assertCurrent();assertActive();};
+  if (space.kind === 'team') {
+    if (!space.teamId || !onTeamRevoked) throw new Error('TEAM_SYNC_AUTHORITY_REQUIRED');
+    return createTeamSync({home, space, teamId: space.teamId, lease, withCatalog, readCatalog,
+      check, endpoint, revoke: onTeamRevoked, readOnly: onTeamReadOnly, lifecycleService});
+  }
   let children:readonly SyncRegistration[]=[],discovered:readonly (SyncRegistration & { settingsRevision?(): string | null })[]=[];
   let inactive: ReturnType<typeof inactiveCollections> | undefined;
   const hasPluginReference=(projectId:string,reference:{owner:string;collectionId?:string;assetId:string;version?:number})=>{

@@ -17,7 +17,7 @@ function open(home:string,authorize:()=>void){
   const store=new LocalSqliteStorage(path,{fileMustExist:true});
   try{
     const space=ensureStorageSpace(home),bound=readDatabaseSpace(store.db);
-    if(space.kind!=='personal'||bound?.spaceId!==space.spaceId||bound.ownerUserId!==space.ownerUserId)throw new Error('项目资料库不属于当前个人空间');
+    if(space.kind==='local'||bound?.spaceId!==space.spaceId||bound.kind!==space.kind||bound.ownerUserId!==space.ownerUserId||bound.teamId!==space.teamId)throw new Error('项目资料库不属于当前个人空间');
     assertOwnedCatalog(store,path);assertCurrentCatalog(store,path);initializeReplica(journal(store.db),false);
     return {store,space,close: () => store.close()};
   }catch(error){store.close();throw error;}

@@ -39,7 +39,9 @@ async function renameProjectFromHttp(request: IncomingMessage, response: ServerR
     if (typeof body.expected_display_name !== "string") throw projectCatalogErrors.project_name_conflict(readErrorWord("common.error.project-rename-stale"));
     const expectedName = body.expected_display_name;
     await withCatalog({ homeDirectory }, async catalog => {
-      const project = await catalog.commit(() => catalog.renameProject(decodeURIComponent(projectId), displayName, LOCAL_PERSON_ACTOR_ID, expectedName));
+      const id = decodeURIComponent(projectId);
+      const project = await catalog.commit(() => catalog.renameProject(id, displayName, LOCAL_PERSON_ACTOR_ID, expectedName,
+        { principal: {kind: "human", entry: "workbench"}, project_id: id }));
       sendJson(response, 200, { project: settingsProject(project) });
     });
   } catch (error) {
@@ -76,7 +78,8 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
       }
       try {
         await withMolisWorkProjectCatalog({ homeDirectory }, async (catalog) => {
-          const project = await catalog.createProject({ display_name: displayName, actor_id: LOCAL_PERSON_ACTOR_ID });
+          const project = await catalog.createProject({ display_name: displayName, actor_id: LOCAL_PERSON_ACTOR_ID }, undefined,
+            { principal: {kind: "human", entry: "workbench"}, project_id: null });
           await catalog.chooseOutput({ principal: { kind: "human", entry: "workbench" }, project_id: project.project_id },
             project.project_id, catalog.defaultOutputDirectoryId(project.project_id));
           sendJson(response, 201, {

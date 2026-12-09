@@ -1,5 +1,6 @@
 export { accountSessionForHost } from "./account-host.js";
 export {syncDocumentFiles} from './sync-document-files.js';
+export { markTeamRevoked, resumeTeamEvictions } from "./team-revocation.js";
 export { onboardingTakers, type OnboardingTaker } from "./onboarding-takers.js";
 export { openRuntimeProjectCopyDirectory, type RuntimeProjectCopyDirectory, type RuntimeProjectCopyInput } from "./runtime-project-copy.js";
 export { installMolisWorkHome } from "./installer/home.js";
@@ -449,7 +450,7 @@ export { derivedNamespace as vcsDerivedNamespace } from "./plugin-vcs-files.js";
 export { TERMINAL_RUNTIMES, isTerminalRuntime, terminalRuntimeRecipe, type TerminalRuntime } from "./plugin-terminal-runtimes.js";
 
 export { pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
-export { readProjectGuidance } from "./project-guidance-actions.js";
+export { readProjectGuidance, projectGuidanceActionProvider } from "./project-guidance-actions.js";
 export { entryUserAction } from "./entry-user-action.js";
 
 export { builtinSyncBindings } from "./builtin-sync.js";

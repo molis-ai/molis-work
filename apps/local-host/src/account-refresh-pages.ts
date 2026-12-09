@@ -172,6 +172,13 @@ export class AccountRefreshPages {
     diagnostics.publish({ event: 'left', pageId });
   }
 
+  /** Same account, different Home. Every old document must discard its scoped browser state. */
+  revokeSpace(): void {
+    const prepared=this.preparation?.required;
+    for (const [id,page] of this.pages) if (!prepared?.has(id)) this.emit(page, {type:'revoked', preparation:null});
+    this.close();
+  }
+
   close(): void {
     this.clear('revoked');
     for (const [id, page] of this.pages) this.remove(id, page);

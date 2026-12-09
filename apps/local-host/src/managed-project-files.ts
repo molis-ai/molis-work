@@ -13,7 +13,7 @@ export class ManagedProjectFiles {
   constructor(private readonly projects: Pick<ProjectsModule, "query" | "lifecycle">,
     private readonly projectsDirectory: string,
     private readonly validation: Pick<RuntimeProjectBindingValidation, "requiredActorId">, private readonly commit: CatalogCommit) {}
-async createProject(input: CreateMolisWorkProjectInput, synced=false, beforeEffect=()=>{}): Promise<MolisWorkProjectRecord> {
+async createProject(input: CreateMolisWorkProjectInput, synced=false, beforeEffect=()=>{}, localTitle?: (record: MolisWorkProjectRecord) => void): Promise<MolisWorkProjectRecord> {
     beforeEffect();
     const actorId = this.validation.requiredActorId(input.actor_id);
     if (input.project_id) {
@@ -27,6 +27,7 @@ async createProject(input: CreateMolisWorkProjectInput, synced=false, beforeEffe
       if (existing) return existing;
       beforeEffect();
       this.projects.lifecycle.register(record, synced ? "project.sync_prepared" : "project.created", actorId);
+      localTitle?.(record);
       return record;
     }, beforeEffect);
   }

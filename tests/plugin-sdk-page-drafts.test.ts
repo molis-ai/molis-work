@@ -533,3 +533,23 @@ test("saveOnDraftFlush saves at once when the platform flushes, hands that save 
   assert.equal(flush().length, 0);
   assert.equal(saves, 4, "the page's lifetime ended: no more saves");
 });
+
+test('T2 team form drafts retain baselines only for changed text, including after a remount', async () => {
+  const storage = Object.assign(drafts(), {teamRecovery: true as const});
+  const first = noteForm();
+  first.fields[0]!.value = 'unchanged team title';
+  first.fields[1]!.value = 'shared';
+  const open = formDraft(new DraftStore(storage),'p',asForm(first));
+  first.type(first.fields[1]!, 'my shared text');
+  await settled();
+  const saved = () => JSON.parse(storage.saved.get('form-draft:p')!);
+  assert.deepEqual(saved().fields, {body: 'my shared text'});
+  assert.deepEqual(saved().original, {body:'shared'});
+  open.stop();
+  const again = noteForm();
+  again.fields[1]!.value = 'updated by teammate';
+  assert.equal(await formDraft(new DraftStore(storage),'p',asForm(again)).restore(),true);
+  again.type(again.fields[1]!, 'my shared text!');
+  await settled();
+  assert.deepEqual(saved().original,{body:'shared'});
+});

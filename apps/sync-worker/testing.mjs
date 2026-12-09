@@ -19,12 +19,13 @@ export async function applyMigrations(db){
 }
 
 /** Synthetic upstream + ephemeral D1 only. No Cloudflare credentials or live Auth. */
-export async function cloudFixture(t,{authOrigin='https://auth.example.test',mode='cloud',schema=true,rateLimit=600,imAuth,drainUpload=false,signedAuth,billing,permanentCleanup=true}={}) {
+export async function cloudFixture(t,{authOrigin='https://auth.example.test',mode='cloud',schema=true,rateLimit=600,imAuth,drainUpload=false,signedAuth,billing,teamAuth,permanentCleanup=true}={}) {
   const {Miniflare,Response,convertV4MiniflareOptions}=await import(process.env.MOLIS_SYNC_MINIFLARE_MODULE||'miniflare');
   const requests=[];
   const options={modulesRoot:fileURLToPath(new URL('./dist/',import.meta.url)),modules:[{type:'ESModule',path:fileURLToPath(new URL('./dist/index.js',import.meta.url))},{type:'CompiledWasm',path:fileURLToPath(new URL('./dist/index_bg.wasm',import.meta.url))}],compatibilityDate:'2026-09-19',d1Persist:false,r2Persist:false,ratelimits:{SYNC_RATE_LIMIT:{namespace_id:'471982705',simple:{limit:rateLimit,period:60}}},r2Buckets:{FILES:"isolated-blobs"},d1Databases:{DB:'cloud-quota-test'},bindings:{DEPLOYMENT_MODE:mode,AUTH_ORIGIN:authOrigin,BILLING_ORIGIN:'https://billing.example.test',APPLICATION_ID:'work'},outboundService:async request=>{
     const url=new URL(request.url);
     if(url.origin==='https://billing.example.test'){
+      if(teamAuth && url.searchParams.get('ownerKind')==='TENANT')return teamAuth.billing(request,Response);
       assert.equal(url.pathname,'/api/v1/entitlements/check');
       assert.equal(request.method,'POST');
       assert.equal(url.searchParams.get('product'),'WORK');
@@ -34,6 +35,7 @@ export async function cloudFixture(t,{authOrigin='https://auth.example.test',mod
       return Response.json({data:{active:true,seatAssigned:true,entitlements:{syncEnabled:true,storageLimitBytes:100000000}}});
     }
     requests.push(request.url);assert.equal(new URL(request.url).origin,new URL(authOrigin).origin);
+    if(teamAuth && (url.pathname==='/api/v1/tenants'||url.pathname.startsWith('/api/v1/tenants/')))return teamAuth.member(request,Response);
     if(imAuth && new URL(request.url).pathname.startsWith('/api/v1/'))return imAuth(request,Response);
     if(signedAuth&&new URL(request.url).pathname!=='/api/v1/users/me')return signedAuth(request,Response);
     const user=request.headers.get('Authorization')?.replace('Bearer ','');
@@ -60,6 +62,10 @@ export async function cloudFixture(t,{authOrigin='https://auth.example.test',mod
         return response;
       }};`,
   });
+  if(teamAuth){
+    options.bindings.AUTH_INTERNAL_SECRET='fixture-secret';
+    options.serviceBindings={AuthInternal: request=>teamAuth.policy(request,Response)};
+  }
   if(signedAuth)options.bindings.SYNC_READ_AUTH='signed';
   if(permanentCleanup)options.bindings.SYNC_PERMANENT_CLEANUP='enabled';
   const mf=new Miniflare(convertV4MiniflareOptions(options));

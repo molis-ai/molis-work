@@ -12,6 +12,9 @@ const errors = defineErrorCodes("storage.owner", { recovery_required: "unavailab
  */
 function journalDirectories(storageDirectory: string): string[] {
   const space = dirname(storageDirectory), spaces = dirname(space);
+  if (basename(dirname(spaces)) === "teams") {
+    return [storageDirectory, join(dirname(dirname(spaces)), basename(storageDirectory))];
+  }
   return basename(spaces) === "spaces" ? [storageDirectory, join(dirname(spaces), basename(storageDirectory))] : [storageDirectory];
 }
 

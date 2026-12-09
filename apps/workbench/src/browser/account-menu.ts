@@ -83,8 +83,8 @@ function createAccountMenu() {
   menu.className = 'mw-account-popover'; menu.hidden = true; menu.id = 'mw-account-menu';
   menu.setAttribute('role', 'region'); menu.setAttribute('aria-label', uiText.text("workbench.account-menu.account"));
   const avatarIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>';
-  menu.innerHTML = `<div class="mw-account-summary"><span class="mw-account-avatar" aria-hidden="true">${avatarIcon}</span><div class="mw-account-summary-copy"><strong data-menu-name></strong><small data-menu-email></small></div></div><div class="mw-account-renew" data-account-renew><p class="mw-account-note" data-account-expired-note hidden></p><button type="button" data-personal-action="login"></button></div><a class="mw-account-sync" data-sync-indicator hidden><span data-sync-indicator-label></span></a><button type="button" data-personal-action="switch"></button><button type="button" data-personal-action="logout"></button><button type="button" data-unified-account-link><span data-unified-account-name></span></button><p class="mw-account-feedback" role="status"></p><p class="mw-account-feedback" role="alert"></p>`;
-  for (const [action, label] of [['login', 'workbench.account.sign-in-register'], ['switch', 'workbench.account.switch-account'], ['logout', 'workbench.account.sign-out']]) {
+  menu.innerHTML = `<div class="mw-account-summary"><span class="mw-account-avatar" aria-hidden="true">${avatarIcon}</span><div class="mw-account-summary-copy"><strong data-menu-name></strong><small data-menu-email></small></div></div><div class="mw-account-renew" data-account-renew><p class="mw-account-note" data-account-expired-note hidden></p><button type="button" data-personal-action="login"></button></div><a class="mw-account-sync" data-sync-indicator hidden><span data-sync-indicator-label></span></a><button type="button" data-personal-action="spaces"></button><button type="button" data-personal-action="switch"></button><button type="button" data-personal-action="logout"></button><button type="button" data-unified-account-link><span data-unified-account-name></span></button><p class="mw-account-feedback" role="status"></p><p class="mw-account-feedback" role="alert"></p>`;
+  for (const [action, label] of [['login', 'workbench.account.sign-in-register'], ['spaces', 'workbench.spaces.switch'], ['switch', 'workbench.account.switch-account'], ['logout', 'workbench.account.sign-out']]) {
     requiredElement(menu, '[data-personal-action=' + action + ']').textContent = uiText.text(label);
   }
   // The menu's sync row says what the dot on the avatar says, in words, and goes to the details (sync-indicator.ts paints it).
@@ -148,7 +148,7 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
     });
     // Expired, the bar's small line is a short word that fits; the whole sentence is its hover text and the menu's note.
     document.querySelectorAll<HTMLElement>('[data-personal-status]').forEach(el => {
-      el.textContent = uiText.text(expired ? "workbench.account-menu.login-expired" : space === 'account' ? "workbench.account-menu.personal-space" : "workbench.account-menu.local-space");
+      el.textContent = uiText.text(expired ? "workbench.account-menu.login-expired" : space === 'team' ? "workbench.spaces.team" : space === 'account' ? "workbench.account-menu.personal-space" : "workbench.account-menu.local-space");
       if (expired) el.title = uiText.text("workbench.account-menu.login-expired-toast"); else el.removeAttribute('title');
     });
     document.querySelectorAll('[data-account-compact-label]').forEach(el => { el.textContent = uiText.text(identity ? "workbench.account-menu.account" : "workbench.account-menu.sign"); });
@@ -175,6 +175,7 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
     login.classList.toggle('mw-btn', primaryLogin);
     login.classList.toggle('mw-btn--primary', primaryLogin);
     login.classList.toggle('mw-btn--md', primaryLogin);
+    requiredElement(menu,'[data-personal-action=spaces]').hidden = !identity;
     requiredElement(menu,'[data-personal-action=switch]').hidden = !identity;
     requiredElement(menu,'[data-personal-action=logout]').hidden = !identity;
     // Explicit hidden override because menu buttons use display:flex.

@@ -35,8 +35,10 @@ test("BL-100: packed SDK crash prefix closes the original pending call, not the 
   const app = { appId: "3ed1a78e-79f1-4c35-b1ae-43938385ec3a", appVersion: "1.0.0" };
   const child = spawn(process.execPath, ["--input-type=module", "--eval", `
     import { AgentReviewQueue, createPrologueNodeAdapter } from '@molis-ai/molis-work-service-agent-host';
+    import { createPermissionService, memoryPermissionDatabase } from '@molis-ai/molis-work-service-permissions';
     const root = ${JSON.stringify(root)};
-    const adapter = await createPrologueNodeAdapter({ app: ${JSON.stringify(app)}, storageRoot: root + '/runtime', reviewQueue: new AgentReviewQueue(),
+    const permissions = createPermissionService(memoryPermissionDatabase());
+    const adapter = await createPrologueNodeAdapter({ permissions, app: ${JSON.stringify(app)}, storageRoot: root + '/runtime', reviewQueue: new AgentReviewQueue({ permissions }),
       modelConfiguration: async () => ({ protocol: 'openai-compatible', endpoint: ${JSON.stringify(endpoint)}, model: 'stand-in', credential_ref: 'fixture' }), resolveCredential: () => 'stand-in-key' });
     const owner = ${JSON.stringify(owner)}, directory = { canonical_path: root, realpath_verified: true };
     const session = await adapter.createSession({ ...owner, directory, title: 'Pending prefix' });

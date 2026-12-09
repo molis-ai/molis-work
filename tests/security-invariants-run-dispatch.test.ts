@@ -549,11 +549,13 @@ test("P1-15 ai-05 C-09: unified tool-before hook blocks local SDK tools session-
     }
     return cogniaScriptedResponse();
   });
+  const permissions = testPermissionService(t);
   const adapter = await createPrologueNodeAdapter({
+    permissions,
     boardPermission: sameProjectBoards,
     app: { appId: "7a1d5cb4-9530-4bc8-b310-0f4f1db7c010", appVersion: "1.0.0" },
     storageRoot: join(root, "runtime"),
-    reviewQueue: new AgentReviewQueue(),
+    reviewQueue: new AgentReviewQueue({ permissions }),
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
     resolveCredential: () => "test-only",
   });

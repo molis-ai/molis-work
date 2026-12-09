@@ -492,6 +492,26 @@
     "git.error.writer.worktree-unavailable": "この実行で使った作業ツリーはもう存在しないか、Git がこのフォルダー用に作ったものではありません",
     "git.error.writer.recovery": "以前の結果がまだ確認待ちです。確認後に取り込んでください",
     "git.error.writer.running": "この実行、またはセッションの後の実行がまだ続いているか確認待ちです。終わってから取り込んでください",
-    "git.error.writer.child-running": "親タスクまたは子タスクがまだ続いているか確認待ちです。終わってから取り込んでください"
+    "git.error.writer.child-running": "親タスクまたは子タスクがまだ続いているか確認待ちです。終わってから取り込んでください",
+    "git.error.request-invalid": "Git のリクエストが無効です。更新してからもう一度お試しください",
+    "git.error.select-conflict-file": "競合しているファイルを選んでください",
+    "git.error.no-default-folder": "このプロジェクトにはまだ既定のフォルダがありません。プロジェクト設定の「フォルダ」で指定してください",
+    "git.error.result-unreadable": "保存した結果を読み取れなくなりました。再生成や上書きはしません",
+    "git.error.result-mismatch": "保存した結果が元の操作と一致しません",
+    "git.error.result-not-settled": "元の操作が終わっていないか、結果が不明か、このフォルダのものではないため、確定した結果を保存できません",
+    "git.error.diff-switched": "その間に別の差分が選ばれました",
+    "git.error.status-unreadable": "Git の状態を読み取れませんでした",
+    "git.commit.draft.status.A": "追加",
+    "git.commit.draft.status.M": "変更",
+    "git.commit.draft.status.D": "削除",
+    "git.commit.draft.status.R": "名前変更",
+    "git.commit.draft.status.C": "コピー",
+    "git.commit.draft.status.T": "種類変更",
+    "git.commit.draft.status.other": "更新",
+    "git.commit.draft.title-one": "{status} {name}",
+    "git.commit.draft.title-folder": "{folder}/ の {count} 個のファイルを更新",
+    "git.commit.draft.title-many": "{count} 個のファイルを更新",
+    "git.commit.draft.line": "{status} {path}",
+    "git.commit.draft.more": "ほか {count} 個のファイル"
   }
 }

@@ -1,6 +1,7 @@
 import type { ConnectorDirectoryGroupId } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { IntegrationProviderItem } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConnectionWord } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
+import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { asList, asRecord, bearer, CatalogLiveError, nestedText, splitParts, text, tokenContext, USER_AGENT } from "./http.js";
 import { setupLinksFor } from "./setup-links.js";
 import { atlassianBase, catalogCloudOrigin } from "./targets.js";
@@ -855,14 +856,20 @@ const CATALOG: CatalogConnectorDraft[] = [
       },
     },
     feed: {
-      request: (ctx) => get(`https://api.x.com/2/users/${encodeURIComponent(ctx.extra.user_id || "me")}/tweets?max_results=20&tweet.fields=created_at`, bearer(ctx)),
-      read: (json, ctx) => mapList(asRecord(json)?.data, "x", (row) => item({
-        externalId: `x-${text(row.id)}`,
-        title: text(row.text)?.slice(0, 80) || catalogFallback("catalog.fallback.x-post", undefined, ctx.locale),
-        url: text(row.id) ? `https://x.com/i/web/status/${text(row.id)}` : undefined,
-        occurredAt: text(row.created_at),
-        kind: "message",
-      })),
+      // `note_tweet` carries the whole text of a long post; `text` alone stops at the first 280 characters.
+      request: (ctx) => get(`https://api.x.com/2/users/${encodeURIComponent(ctx.extra.user_id || "me")}/tweets?max_results=20&tweet.fields=created_at,note_tweet`, bearer(ctx)),
+      read: (json, ctx) => mapList(asRecord(json)?.data, "x", (row) => {
+        // The person's own post is kept whole as the body (决定 90); the title is only a short list label beside it.
+        const post = text(nestedText(asRecord(row.note_tweet), ["text"]), row.text);
+        return item({
+          externalId: `x-${text(row.id)}`,
+          title: cutCharacters(post, 80) || catalogFallback("catalog.fallback.x-post", undefined, ctx.locale),
+          ...(post ? { body: post } : {}),
+          url: text(row.id) ? `https://x.com/i/web/status/${text(row.id)}` : undefined,
+          occurredAt: text(row.created_at),
+          kind: "message",
+        });
+      }),
     },
   }),
   spec("linkedin", "LinkedIn", "social", { key: "linkedin.connection.summary" }, { key: "linkedin.connection.inbound" }, {

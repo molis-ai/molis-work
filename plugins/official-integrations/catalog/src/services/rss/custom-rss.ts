@@ -30,10 +30,15 @@ const BLOCKED_SUFFIXES = Object.freeze([
   ".arpa",
 ]);
 
+/**
+ * The fetch form of a custom feed address: C-04 (SSRF) normalisation of the outgoing copy only (no fragment, no default port,
+ * lower-case host). It is never the person's text: the owner that stores the source keeps the address exactly as typed beside it.
+ */
 export function normalizeCustomRssFeedUrl(value: string | undefined): string {
   const input = value?.trim() ?? "";
-  if (!input || input.length > CUSTOM_RSS_MAX_URL_LENGTH) {
-    throw invalidCustomRssUrl();
+  if (!input) throw invalidCustomRssUrl();
+  if (input.length > CUSTOM_RSS_MAX_URL_LENGTH) {
+    throw rssErrors.custom_url_invalid(`Custom RSS address is longer than the ${CUSTOM_RSS_MAX_URL_LENGTH}-character request limit; nothing was shortened`);
   }
   let url: URL;
   try {
